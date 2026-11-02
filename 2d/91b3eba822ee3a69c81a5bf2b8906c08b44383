@@ -1,0 +1,58 @@
+autocoding/README.md
+  h_56e8fcc64455cc 13,78
+autocoding/skills/teamclaw-clarify/references/stage-events.md
+  h_56e8fcc64455cc 3,26-27,32-34
+autocoding/skills/teamclaw-clarify/scripts/stage_events.py
+  h_56e8fcc64455cc 122-155,157,159-166,168-182,184,186,188,190-191,193-194,196-197,199-201,203-218,220,222,226-227,229,234,236-240,244-249,251,329,340-343,351-352,355,357-358,360-363
+autocoding/skills/teamclaw-implement/SKILL.md
+  h_56e8fcc64455cc 44-45
+autocoding/skills/teamclaw-implement/references/delivery.md
+  h_56e8fcc64455cc 15-40,47
+autocoding/skills/teamclaw-implement/references/stage-events.md
+  h_56e8fcc64455cc 3,26-27,32-34
+autocoding/skills/teamclaw-implement/scripts/impl/reporting.py
+  h_56e8fcc64455cc 177,184
+autocoding/skills/teamclaw-implement/scripts/implement.py
+  h_56e8fcc64455cc 128-129
+autocoding/skills/teamclaw-implement/scripts/stage_events.py
+  h_56e8fcc64455cc 122-155,157,159-166,168-182,184,186,188,190-191,193-194,196-197,199-201,203-218,220,222,226-227,229,234,236-240,244-249,251,329,340-343,351-352,355,357-358,360-363
+autocoding/skills/teamclaw-implement/tests/test_reporting.py
+  h_56e8fcc64455cc 100
+autocoding/skills/teamclaw-implement/tests/test_stage_events.py
+  h_56e8fcc64455cc 46,48-49,88,92-190
+autocoding/skills/teamclaw-implement/tests/test_workflow_handoff.py
+  h_56e8fcc64455cc 33,40-41,43,50,67
+autocoding/skills/teamclaw-plan/references/stage-events.md
+  h_56e8fcc64455cc 3,26-27,32-34
+autocoding/skills/teamclaw-plan/scripts/stage_events.py
+  h_56e8fcc64455cc 122-155,157,159-166,168-182,184,186,188,190-191,193-194,196-197,199-201,203-218,220,222,226-227,229,234,236-240,244-249,251,329,340-343,351-352,355,357-358,360-363
+autocoding/skills/teamclaw-pr-debate/SKILL.md
+  h_56e8fcc64455cc 3,6,8,12,14,16,18,20-30,34-36,38
+autocoding/skills/teamclaw-pr-debate/references/delivery.md
+  h_56e8fcc64455cc 4,10,13,16,27-30
+autocoding/skills/teamclaw-pr-debate/references/platforms.md
+  h_56e8fcc64455cc 1,3,14,17,23,29-43,45,47-50
+autocoding/skills/teamclaw-pr-debate/references/polling.md
+  h_56e8fcc64455cc 1,3,5,7,9,11-14,16,18,20,22,24,26
+autocoding/skills/teamclaw-pr-debate/scripts/debate.py
+  h_56e8fcc64455cc 2,50,60,63-65,68-71,73,75-80,90,97-117,120,130-143,147,176,192-196,221-222,240,302,313-341,344-348,390-391,402,404-405,407,412,417-418,424,428,430
+autocoding/skills/teamclaw-pr-debate/scripts/stage_events.py
+  h_56e8fcc64455cc 122-155,157,159-166,168-182,184,186,188,190-191,193-194,196-197,199-201,203-218,220,222,226-227,229,234,236-240,244-249,251,329,340-343,351-352,355,357-358,360-363
+autocoding/skills/teamclaw-pr-debate/tests/conftest.py
+  h_56e8fcc64455cc 12-13
+autocoding/skills/teamclaw-pr-debate/tests/test_debate.py
+  h_56e8fcc64455cc 11-22,65,74,76,78-79,84-86,91,107,109,120,122,127,144,150,154-156,161-163,169,172,177,185,187,202,218,235,242,248,253-582
+autocoding/skills/teamclaw-workflow/SKILL.md
+  h_56e8fcc64455cc 13,32
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "2d91b3eba822ee3a69c81a5bf2b8906c08b44383",
+  "prompts": {},
+  "humans": {
+    "h_56e8fcc64455cc": {
+      "author": "iParadox-ant <caizi.xz@antgroup.com>"
+    }
+  }
+}
