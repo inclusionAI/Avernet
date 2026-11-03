@@ -1,0 +1,14 @@
+submodules/avernet
+  h_56e8fcc64455cc 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "f32d86075f6300d06cbae9ee22bdf4bff82468f2",
+  "prompts": {},
+  "humans": {
+    "h_56e8fcc64455cc": {
+      "author": "iParadox-ant <caizi.xz@antgroup.com>"
+    }
+  }
+}
