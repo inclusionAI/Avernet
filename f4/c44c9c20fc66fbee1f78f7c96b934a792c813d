@@ -1,0 +1,36 @@
+apps/baas/docs/teClawHttpAPI.md
+  h_56e8fcc64455cc 12-14
+apps/baas/src/secbaas/enterprise/plugins/sandbox/teclaw/_real.py
+  h_56e8fcc64455cc 16,99,110-131,143
+apps/baas/tests/unit/plugins/sandbox/teclaw/test_real.py
+  h_56e8fcc64455cc 953,966,1673-1760
+apps/proxy/conf/docker/nginx/lua/teclaw_config.lua
+  h_56e8fcc64455cc 94-96
+apps/proxy/sofapyapp/configs/application-default.yaml
+  h_56e8fcc64455cc 6
+apps/proxy/sofapyapp/configs/application-prepub.yaml
+  h_56e8fcc64455cc 15
+apps/proxy/sofapyapp/configs/application-prod.yaml
+  h_56e8fcc64455cc 11
+apps/proxy/sofapyapp/configs/application.yaml
+  h_56e8fcc64455cc 96
+apps/proxy/sofapyapp/servers/web/resolvers/teclaw_resolver.py
+  h_56e8fcc64455cc 12,30,97
+apps/proxy/tests/lua/test_teclaw_angw2.lua
+  h_56e8fcc64455cc 1-50
+apps/proxy/tests/test_teclaw_config.py
+  h_56e8fcc64455cc 48,58,67,77,90,98,105,111,121,133,138,156,165,175,184,192,200,209,238,250,264,349,362,388-425
+apps/proxy/tests/test_teclaw_lua.py
+  h_56e8fcc64455cc 1-25
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "f4c44c9c20fc66fbee1f78f7c96b934a792c813d",
+  "prompts": {},
+  "humans": {
+    "h_56e8fcc64455cc": {
+      "author": "iParadox-ant <caizi.xz@antgroup.com>"
+    }
+  }
+}
