@@ -1,0 +1,22 @@
+apps/baas/src/secbaas/community/core/repository/bot_run_queue_chunk/_orm_repository.py
+  h_56e8fcc64455cc 1-3,5,16-45,69-77
+apps/baas/src/secbaas/community/core/repository/bot_run_queue_chunk/_protocol.py
+  h_56e8fcc64455cc 25-28
+apps/baas/src/secbaas/community/core/service/bot_run/_queue_task_message_dispatcher.py
+  h_56e8fcc64455cc 244-245,276,278-279,282,329,340-341,353-368
+apps/baas/tests/unit/core/repository/bot_run_queue_chunk/test_chunk_idempotency.py
+  h_56e8fcc64455cc 1-207
+apps/baas/tests/unit/core/service/bot_run/test_stream_replay.py
+  h_56e8fcc64455cc 1-212
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "84d7cc118eec4f7afc0591220e30f55b7f9fcb31",
+  "prompts": {},
+  "humans": {
+    "h_56e8fcc64455cc": {
+      "author": "iParadox-ant <caizi.xz@antgroup.com>"
+    }
+  }
+}
