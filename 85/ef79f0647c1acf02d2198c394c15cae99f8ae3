@@ -1,0 +1,30 @@
+src/mobile/lib/main.dart
+  h_f0e9a87bc3eaea 17,26-28,157-166
+src/mobile/lib/pages/loading_page.dart
+  h_f0e9a87bc3eaea 9-10,15,429-431,444-455,460
+src/mobile/lib/pages/service_blocked_page.dart
+  h_f0e9a87bc3eaea 5,63-65
+src/mobile/lib/pages/vpn_check_overlay.dart
+  h_f0e9a87bc3eaea 5,26-38,48,57,62-87,89,93,96,100,103,105,113,116,119
+src/mobile/lib/services/base_api_service.dart
+  h_f0e9a87bc3eaea 13,211-225,303-305,319-320,323,451-458,473-475
+src/mobile/lib/utils/app_router.dart
+  h_f0e9a87bc3eaea 1-42
+src/mobile/lib/utils/navigator_stack_spy.dart
+  h_f0e9a87bc3eaea 1-529
+src/mobile/pubspec.yaml
+  h_f0e9a87bc3eaea 19
+src/mobile/test/utils/navigator_stack_spy_test.dart
+  h_f0e9a87bc3eaea 1-86
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "85ef79f0647c1acf02d2198c394c15cae99f8ae3",
+  "prompts": {},
+  "humans": {
+    "h_f0e9a87bc3eaea": {
+      "author": "小菀 <yuanxinying.yxy@antgroup.com>"
+    }
+  }
+}
