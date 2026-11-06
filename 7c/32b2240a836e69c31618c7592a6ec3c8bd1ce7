@@ -1,0 +1,26 @@
+autocoding/skills/teamclaw-cdo-patrol/SKILL.md
+  h_56e8fcc64455cc 41-42,59,76
+autocoding/skills/teamclaw-cdo-patrol/assets/dima-template.md
+  h_56e8fcc64455cc 17,57
+autocoding/skills/teamclaw-cdo-patrol/assets/report-template.md
+  h_56e8fcc64455cc 11,22
+autocoding/skills/teamclaw-cdo-patrol/references/cdo-intake.md
+  h_56e8fcc64455cc 10,16-22
+autocoding/skills/teamclaw-cdo-patrol/references/coordination.md
+  h_56e8fcc64455cc 29-30,39
+autocoding/skills/teamclaw-cdo-patrol/tests/test_intake.py
+  h_56e8fcc64455cc 6-7,76-105
+autocoding/skills/teamclaw-cdo-patrol/tests/test_patrol_pipeline.py
+  h_56e8fcc64455cc 56-58,67-70,85-90,105-108
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "7c32b2240a836e69c31618c7592a6ec3c8bd1ce7",
+  "prompts": {},
+  "humans": {
+    "h_56e8fcc64455cc": {
+      "author": "iParadox-ant <caizi.xz@antgroup.com>"
+    }
+  }
+}
