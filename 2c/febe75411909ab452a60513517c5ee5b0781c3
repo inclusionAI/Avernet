@@ -1,0 +1,20 @@
+apps/baas/src/secbaas/community/core/repository/bot_run_queue_chunk/_orm_repository.py
+  h_56e8fcc64455cc 1-4,28-29,34,36-70
+apps/baas/src/secbaas/community/core/repository/bot_run_queue_chunk/_protocol.py
+  h_56e8fcc64455cc 27-29
+apps/baas/tests/unit/core/repository/bot_run_queue_chunk/test_chunk_idempotency.py
+  h_56e8fcc64455cc 16,132-134,136-139
+apps/baas/tests/unit/core/repository/bot_run_queue_chunk/test_native_insert.py
+  h_56e8fcc64455cc 1-189
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "2cfebe75411909ab452a60513517c5ee5b0781c3",
+  "prompts": {},
+  "humans": {
+    "h_56e8fcc64455cc": {
+      "author": "iParadox-ant <caizi.xz@antgroup.com>"
+    }
+  }
+}
