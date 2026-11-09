@@ -517,6 +517,7 @@ dependencies = [
  "bcs-a2a-http",
  "bcs-app-identity-api",
  "bcs-bot-store",
+ "bcs-bridge-core",
  "bcs-chat-run-store",
  "bcs-db-api",
  "bcs-db-local",
@@ -543,7 +544,10 @@ dependencies = [
  "serde_json",
  "serde_yaml",
  "sha2",
+ "tempfile",
  "tokio",
+ "tokio-util",
+ "toml",
  "tonic",
  "tracing",
  "tracing-subscriber",
@@ -1118,10 +1122,12 @@ dependencies = [
 name = "bcs-bridge-core"
 version = "0.1.4-beta.3"
 dependencies = [
+ "a2a-lf",
  "anyhow",
  "async-trait",
  "axum",
  "bcs-protocol",
+ "chrono",
  "dirs",
  "futures",
  "libc",
