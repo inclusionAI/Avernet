@@ -1,0 +1,16 @@
+apps/baas/src/secbaas/community/core/service/bot_run/_async_chat_client_pool.py
+  h_56e8fcc64455cc 237-240,270-294
+apps/baas/tests/unit/core/service/bot_run/test_async_chat_client_pool.py
+  h_56e8fcc64455cc 520-559
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "11bccc256bddf26a1a530e404e52738cddcd058b",
+  "prompts": {},
+  "humans": {
+    "h_56e8fcc64455cc": {
+      "author": "iParadox-ant <caizi.xz@antgroup.com>"
+    }
+  }
+}
