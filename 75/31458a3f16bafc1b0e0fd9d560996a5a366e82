@@ -1,0 +1,50 @@
+apps/baas/tests/unit/core/service/bot_run/test_baas_service.py
+  h_56e8fcc64455cc 16,3660-3989
+apps/baas/src/secbaas/community/core/service/bot_run/_claw_service.py
+  h_56e8fcc64455cc 42-45,246-249,317-320,385-388,576,776-782,784,786-789
+apps/baas/src/secbaas/community/core/service/paas/_facade.py
+  h_56e8fcc64455cc 910,956-957,972-973,977-978,993-996
+apps/baas/src/secbaas/community/plugins/sandbox/k8s/real/_real_k8s_sandbox.py
+  h_56e8fcc64455cc 732
+apps/baas/tests/unit/core/service/bot_run/test_claw_service.py
+  h_56e8fcc64455cc 37,909-910,913-917,930-933,935-938,942-963
+apps/baas/src/secbaas/community/plugins/sandbox/k8s/stub/_stub_k8s_sandbox.py
+  h_56e8fcc64455cc 242
+apps/baas/tests/unit/core/service/bot_run/test_async_chat_client_coverage.py
+  h_56e8fcc64455cc 1302-1313,1319-1323,3181-3646
+apps/baas/src/secbaas/community/core/service/bot_runtime/dispatcher/_base_dispatcher.py
+  h_56e8fcc64455cc 97,105,108,115-117,121,125,134-137
+apps/baas/src/secbaas/community/core/service/bot_run/_baas_service.py
+  h_56e8fcc64455cc 61-65,416-418,520-522,612-614,848-850,944-952,955,959-965
+apps/baas/src/secbaas/community/core/service/bot_run/_bot_websocket_client.py
+  h_56e8fcc64455cc 128-129,131-133,135-165,167-168,170,176,184,186,192,194-196,198-239,241-248,250-266,430-433,437,440,453,460-463,471,490-493,502-505,511,514,517-520
+apps/baas/src/secbaas/community/core/service/bot_run/_proxypass_token.py
+  h_56e8fcc64455cc 1-44
+apps/baas/src/secbaas/community/core/service/bot_run/_async_chat_client_pool.py
+  h_56e8fcc64455cc 30,37,120
+apps/baas/tests/unit/core/service/bot_run/test_async_chat_client.py
+  h_56e8fcc64455cc 2074,2076,2080-2093,2108-2113,2115-2171,2173-2229,2234-2236,2240
+apps/baas/tests/unit/core/service/bot_runtime/dispatcher/test_base_dispatcher.py
+  h_56e8fcc64455cc 116,118-122,160-161
+apps/baas/src/secbaas/community/plugins/sandbox/docker/stub/_stub_docker_sandbox_plugin.py
+  h_56e8fcc64455cc 146
+apps/baas/src/secbaas/community/core/service/bot_run/_async_chat_client.py
+  h_56e8fcc64455cc 35-39,45-53,194-258,302,450-451,488-492,526-527,1614-1615,1618,1669-1673,1675-1694,1697-1699,1709-1710,1713,1867,1884-1979,1981,1983-1985,2002-2013,2015,2023-2025,2027-2104,2108
+apps/baas/src/secbaas/community/plugins/bot/teclaw/_stub.py
+  h_56e8fcc64455cc 399
+apps/baas/src/secbaas/community/core/service/bot_runtime/dispatcher/_wss_dispatcher.py
+  h_56e8fcc64455cc 75,84,94,120,125,143,150,160,172
+apps/baas/tests/unit/core/service/bot_run/test_bot_websocket_client.py
+  h_56e8fcc64455cc 20,714-782,1376-1522
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "7531458a3f16bafc1b0e0fd9d560996a5a366e82",
+  "prompts": {},
+  "humans": {
+    "h_56e8fcc64455cc": {
+      "author": "iParadox-ant <caizi.xz@antgroup.com>"
+    }
+  }
+}
