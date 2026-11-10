@@ -1,0 +1,80 @@
+apps/baas/configs/application.yaml
+  h_56e8fcc64455cc 145-148,185-186
+apps/baas/singlebox-configs/application.yaml
+  h_56e8fcc64455cc 122-125,183-184
+apps/baas/sqls/baas_schema.sql
+  h_56e8fcc64455cc 95-105,109-110
+apps/baas/sqls/migrate_baas_bot_run_bcn_callback_delivery.sql
+  h_56e8fcc64455cc 1-79
+apps/baas/src/secbaas/community/api/bcn/_models.py
+  h_56e8fcc64455cc 370-375,379-381
+apps/baas/src/secbaas/community/bootstrap/_configs.py
+  h_56e8fcc64455cc 404-405,421-422
+apps/baas/src/secbaas/community/bootstrap/_container.py
+  h_56e8fcc64455cc 185-186
+apps/baas/src/secbaas/community/bootstrap/_core_services.py
+  h_56e8fcc64455cc 648-649,662-663,821
+apps/baas/src/secbaas/community/bootstrap/_core_tasks.py
+  h_56e8fcc64455cc 59-60,104-107,114-115
+apps/baas/src/secbaas/community/core/repository/bot_run/__init__.py
+  h_56e8fcc64455cc 6-12,16-17
+apps/baas/src/secbaas/community/core/repository/bot_run/_orm_model.py
+  h_56e8fcc64455cc 5,8,41-56,76-86
+apps/baas/src/secbaas/community/core/repository/bot_run/_orm_repository.py
+  h_56e8fcc64455cc 2,4-6,13-18,36,44-50,59-65,72-358,402-404
+apps/baas/src/secbaas/community/core/repository/bot_run/_protocol.py
+  h_56e8fcc64455cc 6,9,27,43-99
+apps/baas/src/secbaas/community/core/repository/bot_run/_record.py
+  h_56e8fcc64455cc 12-20,42-50,73-83
+apps/baas/src/secbaas/community/core/repository/distributed_lock/_orm_repository.py
+  h_56e8fcc64455cc 76,78,81,85-95,102,105-116,122
+apps/baas/src/secbaas/community/core/repository/distributed_lock/_protocol.py
+  h_56e8fcc64455cc 19,21,23,26-27,48-51
+apps/baas/src/secbaas/community/core/service/bcn/_bcn_service.py
+  h_56e8fcc64455cc 38-41,207,216-218
+apps/baas/src/secbaas/community/core/service/bcn/uplink/__init__.py
+  h_56e8fcc64455cc 6,12
+apps/baas/src/secbaas/community/core/service/bcn/uplink/_bcn_uplink_callback.py
+  h_56e8fcc64455cc 1,5-6,21-29,72,74-75,82-85,87-92,95-97,99,101-109,111-113,115-121,123-124,129-137,140-238,240-245
+apps/baas/src/secbaas/community/core/service/bcn/uplink/_uplink_client.py
+  h_56e8fcc64455cc 12,28,105-125,127-135,137-143,174-175,178-183,185,187-190,192-196,198,200,202,204,209,242
+apps/baas/src/secbaas/community/core/service/bot_run/_bot_a2a_client.py
+  h_56e8fcc64455cc 149
+apps/baas/src/secbaas/community/core/service/bot_run/_executor.py
+  h_56e8fcc64455cc 203-205
+apps/baas/src/secbaas/community/core/service/bot_run/_runner.py
+  h_56e8fcc64455cc 192,339,1282,1299
+apps/baas/src/secbaas/community/core/service/distributed_lock/_service.py
+  h_56e8fcc64455cc 62,139,146,148,273,397,423-429,435,440-447,494,496,616
+apps/baas/src/secbaas/community/core/service/scheduler/_tasks/_bot_run_recovery_task.py
+  h_56e8fcc64455cc 1,3-6,11,13,16,18,31,33-59,63,69-70,74-75,88,90-91,100,103-104,106-131,134-137
+apps/baas/tests/integration/core/repository/test_distributed_lock_repository.py
+  h_56e8fcc64455cc 187,203,224,232-234,299,305
+apps/baas/tests/integration/core/repository/test_distributed_lock_sqlite.py
+  h_56e8fcc64455cc 119,127-149,153,157,160,168-173
+apps/baas/tests/unit/core/repository/distributed_lock/test_orm_distributed_lock_repository.py
+  h_56e8fcc64455cc 291,302,313,329,337,344,847,862-865,900,920,927,939,998
+apps/baas/tests/unit/core/service/bcn/test_bcn_service.py
+  h_56e8fcc64455cc 4,573-578,589-592
+apps/baas/tests/unit/core/service/bcn/test_uplink_client.py
+  h_56e8fcc64455cc 1-69
+apps/baas/tests/unit/core/service/bot_run/test_bcn_uplink_executor.py
+  h_56e8fcc64455cc 12,66-68,89,95-96,122-127,168-183,265-314
+apps/baas/tests/unit/core/service/bot_run/test_serializing_executor.py
+  h_56e8fcc64455cc 193-194,199-200,209,214-215,217-219
+apps/baas/tests/unit/core/service/distributed_lock/test_service.py
+  h_56e8fcc64455cc 293,332,492,507-526,609-628,747,752,766,772,775
+apps/baas/tests/unit/core/service/scheduler/test_bot_run_recovery_task.py
+  h_56e8fcc64455cc 1,6,16,18-20,24-25,28-30,32-33,37-39,41,44-47,51-56,59,61-64,67-70,73-76,78-79,81-82,85-88,92-96,98,100,103-104,106-107,112-115,117,119
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "3cdd68ce04e4e13c76d3fd70fd7a787465472c91",
+  "prompts": {},
+  "humans": {
+    "h_56e8fcc64455cc": {
+      "author": "iParadox-ant <caizi.xz@antgroup.com>"
+    }
+  }
+}
