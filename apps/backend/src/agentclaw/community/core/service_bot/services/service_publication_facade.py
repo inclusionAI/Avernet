@@ -70,6 +70,9 @@ from agentclaw.community.core.service_bot.services.bot_publish_service import (
 from agentclaw.community.core.service_bot.services.service_publication_facade_rollback_mixin import (
     ServicePublicationFacadeRollbackMixin,
 )
+from agentclaw.community.core.service_bot.services.service_container_facade_mixin import (
+    ServiceContainerFacadeMixin,
+)
 from agentclaw.community.core.service_bot.services.publish_exceptions import (
     PublishNotFoundError,
     PublishStatusInvalidError,
@@ -115,7 +118,9 @@ class _ServiceEditLockInfo:
     need_lock: bool
 
 
-class ServicePublicationFacade(ServicePublicationFacadeRollbackMixin):
+class ServicePublicationFacade(
+    ServiceContainerFacadeMixin, ServicePublicationFacadeRollbackMixin
+):
     """One authorization and projection boundary for service publications."""
 
     def __init__(
@@ -294,8 +299,12 @@ class ServicePublicationFacade(ServicePublicationFacadeRollbackMixin):
         return {
             "required": True,
             "status": approval.get("status"),
-            "approval_id": approval.get("puid"),
-            "approval_url": approval.get("approval_url"),
+            "approval_id": (
+                None if approval.get("action") == "scale" else approval.get("puid")
+            ),
+            "approval_url": (
+                None if approval.get("action") == "scale" else approval.get("approval_url")
+            ),
         }
 
     def _actions(
@@ -407,87 +416,6 @@ class ServicePublicationFacade(ServicePublicationFacadeRollbackMixin):
             for record in self._visible_records(records)
         ]
         return {"bot_id": bot_id, "items": cards}
-
-    def list_containers(
-        self, bot_id: str, *, actor_id: str, owner_id: str,
-        allow_unpublished: bool = False,
-    ) -> dict[str, Any]:
-        """Return live service-Bot instances after collaborator authorization."""
-        self._resolve_bot(bot_id, actor_id=actor_id, owner_id=owner_id)
-        try:
-            result = self._device_service.get_instances_by_bot(
-                bot_id=bot_id,
-                health_check=True,
-            )
-        except BotOnlinePublicationNotFoundError as exc:
-            if allow_unpublished:
-                return {"bot_id": bot_id, "instances": []}
-            raise ServiceContainerConflictError("service runtime is not live") from exc
-        except (BotPublishNotFoundError, BindingNotFoundError) as exc:
-            raise ServiceContainerConflictError("service runtime is not live") from exc
-        except (DeviceServiceError, BaasServiceError) as exc:
-            raise ServiceContainerUpstreamError("container provider failed") from exc
-        return {"bot_id": bot_id, "instances": result.get("devices", [])}
-
-    def restart_container(
-        self,
-        bot_id: str,
-        instance_id: str,
-        *,
-        actor_id: str,
-        owner_id: str,
-    ) -> dict[str, Any]:
-        """Restart one abnormal live instance; only the Bot owner may do so."""
-        self._resolve_bot(
-            bot_id,
-            actor_id=actor_id,
-            owner_id=owner_id,
-            required_level=PermissionLevel.OWNER,
-        )
-        current = self.list_containers(
-            bot_id,
-            actor_id=actor_id,
-            owner_id=owner_id,
-        )
-        instance = next(
-            (
-                item
-                for item in current["instances"]
-                if item.get("device_uuid") == instance_id
-            ),
-            None,
-        )
-        # COSEC: bind the path instance id to the authorized Bot's live device
-        # inventory before forwarding it to BaaS; an instance id is not authority.
-        if instance is None:
-            raise ServiceContainerNotFoundError("container not found")
-        if instance.get("health_status") != InstanceHealthStatus.ABNORMAL:
-            raise ServiceContainerConflictError("only abnormal containers may restart")
-
-        operator = OperatorContext(
-            staff_id=actor_id,
-            staff=actor_id,
-            nick_name=actor_id,
-            operator_name=actor_id,
-        )
-        try:
-            result = self._device_service.restart_device_by_bot(
-                bot_id=bot_id,
-                device_uuid=instance_id,
-                operator=operator,
-            )
-        except (BotPublishNotFoundError, BindingNotFoundError) as exc:
-            raise ServiceContainerConflictError("service runtime is not live") from exc
-        except InvalidDeviceStatusError as exc:
-            raise ServiceContainerNotFoundError("container not found") from exc
-        except (DeviceServiceError, BaasServiceError) as exc:
-            raise ServiceContainerUpstreamError("container provider failed") from exc
-        return {
-            "bot_id": bot_id,
-            "instance_id": instance_id,
-            "publish_id": result.get("publish_id"),
-            "accepted": True,
-        }
 
     def get_publication(
         self,
