@@ -1,0 +1,64 @@
+apps/backend/docs/flows/README.md
+  h_8cf115709f234f 17
+apps/backend/docs/flows/default-eval-sandbox.md
+  h_8cf115709f234f 3,5-11,13-19
+apps/backend/src/agentclaw/corp/core/default_env_bot/default_env_bot_service.py
+  h_8cf115709f234f 8,13-14,29,65-67,159,192-195,197,235-296,327,370,400-401,403-418,423-429,437-438,461,477-478,649,709-711,714,949,976-979,1416-1418,1453-1454,1457,1515,1583-1606,1662-1664,1681,1796,1970,1976,2208-2210
+apps/backend/src/agentclaw/corp/core/default_env_bot/device_connection.py
+  h_8cf115709f234f 1-71
+apps/backend/src/agentclaw/corp/core/default_env_bot/eval_draft_build_task.py
+  h_8cf115709f234f 262-263,276,278,281
+apps/backend/src/agentclaw/corp/core/default_env_bot/eval_env_switch_config.py
+  h_8cf115709f234f 39,57,121
+apps/backend/src/agentclaw/corp/core/default_env_bot/eval_publish_poll_task.py
+  h_8cf115709f234f 52,132,290,416-428
+apps/backend/src/agentclaw/corp/core/default_env_bot/eval_version_sync_service.py
+  h_8cf115709f234f 3,31-32,82-83,85-86,89-90,180-185
+apps/backend/src/agentclaw/corp/core/default_env_bot/models.py
+  h_8cf115709f234f 17-30,47-48,92-93
+apps/backend/src/agentclaw/corp/core/default_env_bot/publish_scope.py
+  h_8cf115709f234f 1-25
+apps/backend/src/agentclaw/corp/core/default_env_bot/readiness.py
+  h_8cf115709f234f 1-54
+apps/backend/src/agentclaw/corp/core/default_env_bot/repository/protocol.py
+  h_8cf115709f234f 85-102
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/corp/default_env_bot.py
+  h_8cf115709f234f 9,39,55
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/eval_connection.py
+  h_8cf115709f234f 1-34
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/singlebox/default_env_bot.py
+  h_8cf115709f234f 48,50,67,120
+apps/backend/src/agentclaw/corp/plugins/eval_bot_version_repository.py
+  h_8cf115709f234f 9-10,15,18,156-274
+apps/backend/src/agentclaw/corp/plugins/eval_publish_operation_repository.py
+  h_8cf115709f234f 1-33
+apps/backend/tests/corp/adapters/http/eval_connection/test_eval_connection_router.py
+  h_8cf115709f234f 228-254
+apps/backend/tests/corp/core/default_env_bot/test_default_env_bot_di.py
+  h_8cf115709f234f 173-179,181-182,186
+apps/backend/tests/corp/core/default_env_bot/test_default_env_bot_service.py
+  h_8cf115709f234f 96,105,388-389,429-430,447-448,610,612,668,717,899-900,935,1594,1641,1685,1808-1809,1840-1841,1850-1851,1853-1854,1884-1885,1891-1892,1930-1931,1938-1939,1973-1974,2386-2395,2649-2650,2689,2822,2856,2888,2920,3119-3120,3170,3270,3600-3601,3604,3732,3744,3778,3792,3805,3838,3863,3933,3959
+apps/backend/tests/corp/core/default_env_bot/test_default_publish_recovery.py
+  h_8cf115709f234f 116-509
+apps/backend/tests/corp/core/default_env_bot/test_eval_draft_build.py
+  h_8cf115709f234f 381,422,464,777
+apps/backend/tests/corp/core/default_env_bot/test_eval_env_bot_service.py
+  h_8cf115709f234f 74,179,323,367,412,468,516,565,888-889
+apps/backend/tests/corp/core/default_env_bot/test_eval_env_switch_config.py
+  h_8cf115709f234f 419-425
+apps/backend/tests/corp/core/default_env_bot/test_eval_publish_poll_task.py
+  h_8cf115709f234f 406
+apps/backend/tests/corp/core/default_env_bot/test_eval_version_sync_service.py
+  h_8cf115709f234f 247,538-539,550,552,554-559,574,634
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "7872d29d69db896660ab8213c816496400f6c0d2",
+  "prompts": {},
+  "humans": {
+    "h_8cf115709f234f": {
+      "author": "david.zj <david.zj@antgroup.com>"
+    }
+  }
+}
