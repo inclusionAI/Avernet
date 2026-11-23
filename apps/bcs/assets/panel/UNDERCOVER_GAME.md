@@ -53,6 +53,8 @@ The persistent Action Dock is independent of actor details:
 
 Server-side HumanInput validation remains authoritative. Expired/conflicting submissions become stale and trigger refresh. Vote targets and raw structured vote output remain hidden during active collection.
 
+Voting and PK panels can specify `voteTallyNodeId`, a host node in `nodeActorMap`. While that exact node is incomplete in the current run, the panel uses graph status for vote progress. Both refresh and the seat-detail dialog wait to request node details. Published history from earlier stages remains visible, including a regular ballot during PK. After tally completion the panel can show the current published history and host tally. Raw player artifacts still render only as completion markers. This setting governs the game panel; server node-detail and session-history access continue to follow the host's access policies.
+
 ## Runtime and accessibility
 
 The panel polls non-terminal runs, preserves the last good room on refresh failure, keeps eliminated players in their original seats, maps multiple referee nodes to the host area, and shows neutral speech-to-vote and vote-to-tally/next-round bridge states. Layout follows the panel container using `ResizeObserver` with a resize fallback. Controls have accessible names/states, turn changes use `aria-live`, details restore focus, and reduced-motion mode removes nonessential motion.
