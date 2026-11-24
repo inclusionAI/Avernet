@@ -1,0 +1,26 @@
+apps/backend/tests/corp/plugins/prod/test_arca_checked_file_read.py
+  s_415e3c9e89448e::t_9063177af5fb8d 69,80-95
+  s_415e3c9e89448e::t_7f90cd5b2431a5 31,60-66
+  s_415e3c9e89448e::t_ff1b9bc866b522 70
+  s_415e3c9e89448e::t_eb8f2effa4a419 67-68
+apps/backend/src/agentclaw/corp/plugins/prod/sandbox_client.py
+  s_415e3c9e89448e::t_063c9c922ecd47 13,254,257-269
+apps/backend/src/agentclaw/corp/core/devices/services/arca_device_filesystem.py
+  s_415e3c9e89448e::t_ff1b9bc866b522 81-85
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "23945e8e2f9c6458f78d0c8f7d145bc03088e969",
+  "prompts": {},
+  "sessions": {
+    "s_415e3c9e89448e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20cce-7e0f-7113-90e5-442450306709",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  }
+}
