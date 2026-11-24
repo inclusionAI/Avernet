@@ -1,3 +1,7 @@
+apps/bcs-internal/specs/2026-11-20-native-cas-membership/verification.md
+  s_b033c54cc00da7::t_51bed5d5767c1e 20-24,70-78
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/README.md
+  s_b033c54cc00da7::t_51bed5d5767c1e 25
 ---
 {
   "schema_version": "authorship/3.0.0",
