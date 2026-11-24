@@ -1,0 +1,22 @@
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/corp/column.py
+  h_8cf115709f234f 82
+apps/bcs-internal/crates/external-clients/bcs-agentbase-sofarpc/src/dto.rs
+  h_8cf115709f234f 1154
+simulator/docs/docker-perf.md
+  h_8cf115709f234f 108
+simulator/modules/backend/manifest/pod.yaml
+  h_8cf115709f234f 35,173,178,180,219-229,343,346
+simulator/modules/bcsfuse/config/application-dev.yaml
+  h_8cf115709f234f 26-27,38-39
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "b88ab3b5bd078571ff1afdb9dacacd7e1ea5386f",
+  "prompts": {},
+  "humans": {
+    "h_8cf115709f234f": {
+      "author": "david.zj <david.zj@antgroup.com>"
+    }
+  }
+}

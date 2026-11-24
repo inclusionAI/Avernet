@@ -1,0 +1,24 @@
+apps/backend/src/agentclaw/corp/di/token_exchange.py
+  s_fc1557df5d7924::t_c3ddeca1d1127c 89-106,111,115
+apps/backend/src/agentclaw/corp/plugins/prod/README.md
+  s_fc1557df5d7924::t_c3ddeca1d1127c 148-152
+apps/backend/tests/corp/di/test_jit_runtime_selection.py
+  s_fc1557df5d7924::t_ecad4e20f459a7 41,59,98,104,141,144,146-155
+  s_fc1557df5d7924::t_f4f1457c7a9ed5 40,52-54
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "e0512f933e6d7843e0fed9501112256431952f6d",
+  "prompts": {},
+  "sessions": {
+    "s_fc1557df5d7924": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1dde0-66b5-7650-8147-9dd4121d1f49",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "运海 <zhangyunhai.zyh@antgroup.com>"
+    }
+  }
+}
