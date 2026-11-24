@@ -795,7 +795,7 @@ async fn unavailable_authorization_does_not_fall_back_to_frozen_configuration() 
 }
 
 #[tokio::test]
-async fn malformed_client_ids_are_refused_before_any_store_access() {
+async fn malformed_client_ids_fail_the_format_gate_before_business_checks() {
     let p = ports();
     let g = gateway(&p);
     for bad in [
