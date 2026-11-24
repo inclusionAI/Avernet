@@ -1,0 +1,29 @@
+engine/bootloader/bootstrapping/start_service.sh
+  s_3b198be521bb7f::t_678db87338d18f 583,588
+engine/adapter/src/engine/corp/transport/deepseek_harness/arca_container.patch.yml
+  s_3b198be521bb7f::t_678db87338d18f 1-15
+engine/adapter/src/engine/corp/transport/deepseek_harness/client.py
+  s_3b198be521bb7f::t_678db87338d18f 34,62,97,247-252
+engine/bootloader/tests/test_deepseek_harness_bootstrap.py
+  s_3b198be521bb7f::t_678db87338d18f 52,55-56
+engine/adapter/src/engine/corp/transport/deepseek_harness/tests/test_client.py
+  s_3b198be521bb7f::t_ee1a93615bacd3 8,423-424,428-438,447-453,463-470,484
+  s_3b198be521bb7f::t_dc39080eb63c6f 10
+  s_3b198be521bb7f::t_55ba0bed5ae6f6 425-427,439-446,454-462,471-483
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "37b871a5d0875473b4b32fe61172f584575680ff",
+  "prompts": {},
+  "sessions": {
+    "s_3b198be521bb7f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a166c7-61d8-7221-aa2e-e6efde122735",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "evilcoda <yipu.hj@antgroup.com>"
+    }
+  }
+}
