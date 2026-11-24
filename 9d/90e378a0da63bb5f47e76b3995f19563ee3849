@@ -1,0 +1,21 @@
+apps/gateway/configs/application-prepub.yaml
+  s_7c97e57846d67d::t_a22b8ca0dfd500 11
+apps/gateway/tests/test_oss_schema_catalog.py
+  s_7c97e57846d67d::t_a22b8ca0dfd500 85,128
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "9d90e378a0da63bb5f47e76b3995f19563ee3849",
+  "prompts": {},
+  "sessions": {
+    "s_7c97e57846d67d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1ee18-34ed-7dc1-9e5d-7bce40c3556e",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  }
+}
