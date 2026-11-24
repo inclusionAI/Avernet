@@ -1,0 +1,33 @@
+src/mobile/test/pages/teclaw_history_order_test.dart
+  s_53e3cf217fd588::t_be33944cd1c93c 74,76-77,80-81,83,94,109,122,125-126,129,132-133,146-147,150,173,176-177,180,182-192
+  s_53e3cf217fd588::t_3b995b5c24de65 1-73,75,78-79,82,84-93,95-108,110-121,123-124,127-128,130-131,134-145,148-149,151-172,174-175,178-179,181,193
+src/mobile/lib/pages/my_bot_chat_page.dart
+  s_53e3cf217fd588::t_9e6cce1405cb8c 252,255-258,275-278,948-952
+src/mobile/lib/services/bot_service.dart
+  s_53e3cf217fd588::t_9e6cce1405cb8c 613-615,620-626,638-639,641,643,645,659-661,663,665,679-684
+src/mobile/lib/pages/chat/base_chat_page.dart
+  s_53e3cf217fd588::t_be33944cd1c93c 1753-1775,1777,1807,2191
+  s_53e3cf217fd588::t_c3c4193b807d1e 1657,2195
+src/mobile/lib/services/bot_chat_service.dart
+  s_53e3cf217fd588::t_9e6cce1405cb8c 1592-1616,1836-1837,3444,3452
+  s_53e3cf217fd588::t_d6146f6405604a 1797,1838-1843,3348-3356
+src/mobile/test/services/service_bot_preview_refresh_test.dart
+  s_53e3cf217fd588::t_8c90bfa3b3b0ae 98-99,123-124,130,138,144,150,153,159-161,179,181,187,194,201,203-236,242,246,248-249,258,260-262
+  s_53e3cf217fd588::t_d744617d67dde1 1-97,100-122,125-129,131-137,139-143,145-149,151-152,154-158,162-178,180,182-186,188-193,195-200,202,237-241,243-245,247,250-257,259,263
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "10aedd04604481853e02edd7692aa18f26bc141b",
+  "prompts": {},
+  "sessions": {
+    "s_53e3cf217fd588": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1e414-910c-7a70-90f6-6e4adcc2e603",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "小菀 <yuanxinying.yxy@antgroup.com>"
+    }
+  }
+}
