@@ -1,0 +1,49 @@
+apps/backend/src/agentclaw/corp/core/default_env_bot/default_env_bot_service.py
+  s_794c2d2f12b64d::t_7c02fdc5caeecd 1960-1963
+  s_794c2d2f12b64d::t_557aadd7a64de2 1020-1028
+  s_794c2d2f12b64d::t_7c710ff52cb9ee 211-230
+  s_794c2d2f12b64d::t_472f8802203e41 391-393
+  s_794c2d2f12b64d::t_0912fd84b42d94 159-164,171
+  s_794c2d2f12b64d::t_3df0c330a523d0 467-476
+  s_794c2d2f12b64d::t_1732aa9fb43bb4 2388-2404,2415-2417,2420,2432,2437-2438,2440,2443,2446
+  s_794c2d2f12b64d::t_1654873a5eaf48 111-113
+  s_794c2d2f12b64d::t_254653f54c928a 13-17
+  s_794c2d2f12b64d::t_cc9ac86c8cceeb 413-414,418,420-466,477-481,489,491,510-511
+  s_794c2d2f12b64d::t_3bc4770d7837a1 326-344,347-348
+  s_794c2d2f12b64d::t_02fd5787683269 419
+apps/backend/src/agentclaw/corp/adapters/http/default_env_bot/router.py
+  s_794c2d2f12b64d::t_85a85fd090fc0e 80-83
+  s_794c2d2f12b64d::t_bcbb665b9155dc 54-55
+apps/backend/tests/corp/core/default_env_bot/test_default_env_bot_service.py
+  s_794c2d2f12b64d::t_9ff1220ed2dea2 7-8
+  s_794c2d2f12b64d::t_c5cfcc99b73d1a 735,742
+  s_794c2d2f12b64d::t_dc420888af2f88 1814-1815,1828,1842-1847
+  s_794c2d2f12b64d::t_0763c66e56ee84 1871
+  s_794c2d2f12b64d::t_27ecf243abd1e1 587
+  s_794c2d2f12b64d::t_493a672013adb2 921-924
+  s_794c2d2f12b64d::t_92177debdb0f6c 684,691,711-713,716
+  s_794c2d2f12b64d::t_53e452ccea7b56 836-837
+  s_794c2d2f12b64d::t_2ae735467ccf1c 2380,2391
+  s_794c2d2f12b64d::t_15a4c5708db051 95
+  s_794c2d2f12b64d::t_2a61a86c18ac3a 768-835,838-920,925-927
+  s_794c2d2f12b64d::t_731582edb7b98e 622,629,633,640,653-661,664
+  s_794c2d2f12b64d::t_bc42241346dfcb 1913
+  s_794c2d2f12b64d::t_7ea1e0b4a25c46 1784,1810-1811
+  s_794c2d2f12b64d::t_71919919859018 2358
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "0e324c2552343b05696ab4303b2e0574c50e9d16",
+  "prompts": {},
+  "sessions": {
+    "s_794c2d2f12b64d": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "fa0ccc9a-a5df-40a5-b7d2-61e91d7fdf00",
+        "model": "glink/GLM-5.3:glink_domestic"
+      },
+      "human_author": "david.zj <david.zj@antgroup.com>"
+    }
+  }
+}
