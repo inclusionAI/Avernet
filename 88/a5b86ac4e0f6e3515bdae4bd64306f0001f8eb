@@ -1,0 +1,23 @@
+simulator/modules/backend/config/application-local-k8s.yaml
+  s_b7f94a3bd241d6::t_7926670ea4a7b3 165,167
+apps/backend/tests/corp/di/test_simulator_mcp_runtime_headers.py
+  s_b7f94a3bd241d6::t_9d962f387515cd 11,71-72,76-87,89-91
+  s_b7f94a3bd241d6::t_a128a59fa6f4a1 17-69,73-75,88
+  s_b7f94a3bd241d6::t_37b37043d7fbb6 1-10,12-16,70
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "88a5b86ac4e0f6e3515bdae4bd64306f0001f8eb",
+  "prompts": {},
+  "sessions": {
+    "s_b7f94a3bd241d6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20bc8-03e3-7f13-8458-ae13b209eb0e",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  }
+}
