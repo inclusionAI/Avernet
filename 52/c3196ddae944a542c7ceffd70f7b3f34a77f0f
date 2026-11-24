@@ -1,0 +1,33 @@
+apps/bcs-internal/crates/plugins/bcs-sofa-services/src/agent_card_management/provider_registration.rs
+  s_843f7a9b1aad9a::t_8e07f4d764dfcd 95-123,203-210
+apps/bcs-internal/crates/plugins/bcs-sofa-services/tests/a2a.rs
+  s_843f7a9b1aad9a::t_981a040e1cf367 17,66-68
+apps/bcs-internal/crates/plugins/bcs-sofa-services/tests/a2a/fixture.rs
+  s_843f7a9b1aad9a::t_513604d39eba5c 1-103
+apps/bcs-internal/crates/plugins/bcs-sofa-services/tests/a2a/provider_name_race.rs
+  s_843f7a9b1aad9a::t_80531b49b8f9fe 145-224
+apps/bcs-internal/docs/sofa-rpc/agent-card-management-service-spec.md
+  s_843f7a9b1aad9a::t_0a8ab167f710b5 300-308
+apps/bcs-internal/specs/2026-11-19-configured-catalog-labels/requirements/typed-agent-catalog-label-management/spec.md
+  s_843f7a9b1aad9a::t_5eb8426f40ae55 75-91
+apps/bcs-internal/specs/2026-11-19-configured-catalog-labels/validation.md
+  s_843f7a9b1aad9a::t_74df7335a3875a 521-553
+apps/bcs-internal/tests/test_sofa_rpc_catalog_label_preparation.py
+  s_843f7a9b1aad9a::t_cecf0de5e1c56d 43
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "52c3196ddae944a542c7ceffd70f7b3f34a77f0f",
+  "prompts": {},
+  "sessions": {
+    "s_843f7a9b1aad9a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a208e1-7927-7551-a5ad-2696ea61926c",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "仰望 <lifang.shen@antgroup.com>"
+    }
+  }
+}

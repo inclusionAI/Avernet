@@ -1,0 +1,21 @@
+.aci/bcn/bcn-oneid-rust-build.aci.yml
+  s_405f6041118eb1::t_b6eb5df24c9db6 36-42,58-59
+.aci/bcn/prepare-oneid-rust-verification.py
+  s_405f6041118eb1::t_63c8123d0bab02 5,10,21-29,31-34,40-41,53-57
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "baa8d8747711b72517d659d0ecc51bee212b4b78",
+  "prompts": {},
+  "sessions": {
+    "s_405f6041118eb1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1e4a4-3df3-7910-8f9f-0ef7f4920a3e",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卓人 <hx410025@antgroup.com>"
+    }
+  }
+}
