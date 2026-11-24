@@ -729,6 +729,7 @@ RespondHumanNodePath:
     operationId: respond_human_node
     tags: ["Collaboration / State Machine Runs"]
     summary: Submit a Human response for a pending human-input node.
+    description: A node with a runtime_actor assignee accepts responses only from that authenticated Human.
     x-avernet-security:
       user: required
     parameters:
@@ -766,6 +767,7 @@ PendingHumanNodesPath:
     operationId: list_pending_human_nodes
     tags: ["Collaboration / State Machine Runs"]
     summary: List human-input nodes that are still awaiting a response.
+    description: Nodes with a runtime_actor assignee are returned only to that authenticated Human.
     x-avernet-security:
       user: required
     parameters:

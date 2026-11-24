@@ -305,11 +305,8 @@ pub fn validate_definition(
             StateMachineNodeKind::HumanInput => {
                 match (&node.notification, &node.assignee) {
                     (None, None) => {}
-                    (None, Some(_)) => {
-                        return invalid(format!(
-                            "frontend human_input node {node_id} must not define assignee"
-                        ));
-                    }
+                    (None, Some(StateMachineAssignee::RuntimeActor { actor }))
+                        if !actor.trim().is_empty() => {}
                     (
                         Some(notification),
                         Some(StateMachineAssignee::RuntimeActor { actor }),
@@ -328,12 +325,12 @@ pub fn validate_definition(
                             ));
                         }
                     }
-                    (Some(_), Some(StateMachineAssignee::RuntimeActor { .. })) => {
+                    (_, Some(StateMachineAssignee::RuntimeActor { .. })) => {
                         return invalid(format!(
                             "human_input node {node_id} assignee actor must not be empty"
                         ));
                     }
-                    (Some(_), Some(StateMachineAssignee::BotBinding { .. })) => {
+                    (_, Some(StateMachineAssignee::BotBinding { .. })) => {
                         return invalid(format!(
                             "human_input node {node_id} assignee must be runtime_actor"
                         ));
@@ -449,7 +446,7 @@ pub fn validate_definition(
     if initial_nodes.len() != 1 {
         return invalid("state_machine must have exactly one zero in-degree entry node");
     }
-    ensure_human_inputs_are_ordered(&state_machine.nodes)?;
+    validate_human_input_concurrency(&state_machine.nodes)?;
     let final_node = terminal_nodes[0].as_str();
     ensure_all_nodes_on_entry_to_final_paths(
         state_machine,
@@ -683,21 +680,32 @@ fn ensure_all_nodes_on_entry_to_final_paths(
     Ok(())
 }
 
-fn ensure_human_inputs_are_ordered(
+fn validate_human_input_concurrency(
     nodes: &BTreeMap<String, bcs_domain::StateMachineNodeDefinition>,
 ) -> Result<(), CollaborationRuntimeError> {
     let human_nodes = nodes
         .iter()
-        .filter_map(|(node_id, node)| {
-            (node.kind == StateMachineNodeKind::HumanInput).then_some(node_id.as_str())
-        })
+        .filter(|(_, node)| node.kind == StateMachineNodeKind::HumanInput)
         .collect::<Vec<_>>();
 
-    for (index, left) in human_nodes.iter().enumerate() {
-        for right in human_nodes.iter().skip(index + 1) {
-            if !node_reaches(nodes, left, right) && !node_reaches(nodes, right, left) {
+    for (index, &(left_id, left)) in human_nodes.iter().enumerate() {
+        for &(right_id, right) in human_nodes.iter().skip(index + 1) {
+            // Unassigned nodes and channel notifications retain their ordering requirements.
+            if left.notification.is_none()
+                && right.notification.is_none()
+                && matches!(
+                    (&left.assignee, &right.assignee),
+                    (
+                        Some(StateMachineAssignee::RuntimeActor { actor: left_actor }),
+                        Some(StateMachineAssignee::RuntimeActor { actor: right_actor })
+                    ) if left_actor != right_actor
+                )
+            {
+                continue;
+            }
+            if !node_reaches(nodes, left_id, right_id) && !node_reaches(nodes, right_id, left_id) {
                 return invalid(format!(
-                    "human_input nodes {left} and {right} may wait concurrently; MVP requires HumanInput nodes to have an explicit dependency order"
+                    "human_input nodes {left_id} and {right_id} may wait concurrently; only frontend nodes with distinct runtime_actor assignees may wait concurrently"
                 ));
             }
         }

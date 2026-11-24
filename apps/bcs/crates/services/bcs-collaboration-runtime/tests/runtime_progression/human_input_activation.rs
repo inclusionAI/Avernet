@@ -35,6 +35,182 @@ use super::{
 };
 
 #[tokio::test]
+async fn parallel_frontend_human_inputs_are_scoped_to_their_session_assignees() {
+    let group = Arc::new(GroupStore::new());
+    let seeded_group = state_machine_test_group();
+    group.upsert(seeded_group.clone()).await.expect("seed group");
+    let sessions = test_sessions();
+    let mut participants = seeded_group.participants.clone();
+    for actor in ["human_1001", "human_2002"] {
+        let mut human = Participant::human(actor, ParticipantRole::Observer);
+        human.mode = Some(ParticipantMode::Present);
+        participants.push(human);
+    }
+    let session = sessions
+        .create_or_reactivate(CreateOrReactivateCommand {
+            group_id: seeded_group.id.clone(),
+            session_id: None,
+            params: NewSessionParams {
+                session_kind: SessionKind::ServiceInvocation,
+                participants,
+                ..Default::default()
+            },
+        })
+        .await
+        .expect("seed session with two Humans")
+        .session;
+    let store = Arc::new(MemoryCollaborationStore::new());
+    let runtime = test_runtime!(
+        store.clone(),
+        store.clone(),
+        store.clone(),
+        store,
+        group,
+        sessions,
+        Arc::new(RecordingDelivery::default()),
+        noop_judge(),
+    );
+    let definition = r#"
+api_version: bcs.collaboration/v1
+id: parallel_frontend_vote
+version: 1
+name: Parallel Vote
+participants: {}
+runtime:
+  kind: state_machine
+  state_machine:
+    version: 1
+    graph_mode: acyclic
+    nodes:
+      open:
+        kind: human_input
+        display_name: Open voting
+        instruction: Start voting.
+        node_timeout_ms: 60000
+        transitions:
+          complete: { targets: [vote_a, vote_b] }
+      vote_a:
+        kind: human_input
+        display_name: A votes
+        instruction: Submit ballot A.
+        assignee: { type: runtime_actor, actor: human_1001 }
+        node_timeout_ms: 60000
+        transitions:
+          complete: { targets: [tally] }
+      vote_b:
+        kind: human_input
+        display_name: B votes
+        instruction: Submit ballot B.
+        assignee: { type: runtime_actor, actor: human_2002 }
+        node_timeout_ms: 60000
+        transitions:
+          complete: { targets: [tally] }
+      tally:
+        kind: human_input
+        display_name: Tally
+        instruction: Confirm the tally.
+        assignee: { type: runtime_actor, actor: human_1001 }
+        node_timeout_ms: 60000
+"#;
+    let start = |yaml: String| StartStateMachineRunCommand {
+        group_id: seeded_group.id.clone(),
+        session_id: Some(session.id.clone()),
+        definition_yaml: Some(yaml),
+        definition: None,
+        definition_ref: None,
+        participant_bindings: None,
+        opening_message_override: None,
+        input: json!({}),
+        caller_id: Some("bot_driver".to_string()),
+        authenticated_human: None,
+    };
+    let second_assignee = "        assignee: { type: runtime_actor, actor: human_2002 }\n";
+    for (scenario, yaml, error_fragment) in [
+        (
+            "outsider",
+            definition.replace("human_2002", "human_outsider"),
+            "Present Human session participants",
+        ),
+        (
+            "same_actor",
+            definition.replace("human_2002", "human_1001"),
+            "may wait concurrently",
+        ),
+        (
+            "unbound",
+            definition.replace(second_assignee, ""),
+            "may wait concurrently",
+        ),
+    ] {
+        let rejected = runtime
+            .start_state_machine_run(start(yaml.replace(
+                "id: parallel_frontend_vote",
+                &format!("id: parallel_frontend_vote_{scenario}"),
+            )))
+            .await
+            .expect_err("reject an invalid vote assignment");
+        assert!(rejected.to_string().contains(error_fragment), "{rejected}");
+    }
+
+    let started = runtime
+        .start_state_machine_run(start(definition.to_string()))
+        .await
+        .expect("start parallel vote");
+    let run_id = started.view.run.run_id;
+    let pending = |caller: &str| {
+        runtime.list_pending_human_nodes(ListPendingHumanNodesCommand {
+            run_id: run_id.clone(),
+            caller_actor_id: caller.to_string(),
+        })
+    };
+    let submit = |caller: &str, node: &str, content: &str| {
+        runtime.respond_human_node(RespondHumanNodeCommand {
+            run_id: run_id.clone(),
+            node_id: node.to_string(),
+            caller_actor_id: caller.to_string(),
+            content: content.to_string(),
+            source: HumanResponseSource::Http,
+        })
+    };
+
+    for actor in ["human_1001", "human_2002"] {
+        let nodes = pending(actor).await.expect("read unbound opening task");
+        assert_eq!(nodes.len(), 1);
+        assert_eq!(nodes[0].node_id, "open");
+    }
+    submit("human_1001", "open", "Start").await.expect("open voting");
+    for (caller, own_node, other_node, instruction) in [
+        ("human_1001", "vote_a", "vote_b", "Submit ballot A."),
+        ("human_2002", "vote_b", "vote_a", "Submit ballot B."),
+    ] {
+        let nodes = pending(caller).await.expect("read own ballot");
+        assert_eq!(nodes.len(), 1);
+        assert_eq!(nodes[0].node_id, own_node);
+        assert_eq!(nodes[0].instruction, instruction);
+        let error = submit(caller, other_node, "Wrong ballot")
+            .await
+            .expect_err("cross-seat submission must fail");
+        assert!(matches!(error, CollaborationRuntimeError::Forbidden(_)));
+    }
+    assert!(pending("human_outsider").await.is_err());
+
+    submit("human_2002", "vote_b", "B votes")
+        .await
+        .expect("B may vote before A");
+    assert!(pending("human_2002").await.expect("B has voted").is_empty());
+    let still_pending = pending("human_1001").await.expect("A still has a ballot");
+    assert_eq!(still_pending.len(), 1);
+    assert_eq!(still_pending[0].node_id, "vote_a");
+    submit("human_1001", "vote_a", "A votes")
+        .await
+        .expect("A submits independently");
+    let tally = pending("human_1001").await.expect("both votes unlock tally");
+    assert_eq!(tally.len(), 1);
+    assert_eq!(tally[0].node_id, "tally");
+    assert!(pending("human_2002").await.expect("B has no tally task").is_empty());
+}
+
+#[tokio::test]
 async fn human_input_without_authenticated_or_present_human_is_invalid_request() {
     let group = Arc::new(GroupStore::new());
     group

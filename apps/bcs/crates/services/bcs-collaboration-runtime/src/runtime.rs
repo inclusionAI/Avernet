@@ -3494,9 +3494,9 @@ impl CollaborationRuntimeService for CollaborationRuntime {
                 cmd.node_id
             )));
         }
-        // COSEC: IM-targeted input is restricted to its frozen assignee. A
-        // frontend-only node has no assignee and retains the existing rule
-        // that any Present Human participant in the run session may respond.
+        // COSEC: only the frozen assignee may respond to a bound input.
+        // An unbound frontend node accepts responses from any Present Human
+        // participant in the run session.
         let caller_matches_node = match &node_definition.assignee {
             None => true,
             Some(StateMachineAssignee::RuntimeActor { actor }) => actor == &cmd.caller_actor_id,
