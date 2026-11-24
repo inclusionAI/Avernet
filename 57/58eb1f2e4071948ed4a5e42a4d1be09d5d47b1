@@ -1,0 +1,29 @@
+simulator/AGENTS.md
+  s_c3514a76a0dbf3::t_a623293c8ff683 45-50
+simulator/bcn/README.md
+  s_774269863f0994::t_81f85c556ce017 1-437
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "5758eb1f2e4071948ed4a5e42a4d1be09d5d47b1",
+  "prompts": {},
+  "sessions": {
+    "s_774269863f0994": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a207e4-ceb0-7293-9d0f-801f6862cd56",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "仰望 <lifang.shen@antgroup.com>"
+    },
+    "s_c3514a76a0dbf3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20734-6dfe-7521-98b8-ff59645a4011",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "仰望 <lifang.shen@antgroup.com>"
+    }
+  }
+}
