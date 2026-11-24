@@ -1,0 +1,25 @@
+src/mobile/lib/pages/chat/base_chat_page.dart
+  s_1e3db10338fe53::t_d1ace6478d7520 7217-7219,8470,8485-8489,8510-8511,8515,8523-8528
+src/mobile/lib/services/bot_chat_service.dart
+  s_1e3db10338fe53::t_45ba0c2ca8a262 41-50,1225,1314,1323-1327,2909-2921,2955-2964,2966-2977,2995-3009
+src/mobile/test/pages/aicoding_model_session_isolation_test.dart
+  s_1e3db10338fe53::t_44a6b8eed708f9 17,21,112-117,125,437-460,685-689,694-698,767
+src/mobile/test/services/aicoding_model_update_test.dart
+  s_1e3db10338fe53::t_114a8ada174ae3 1-182
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "c751c4505f29d095da2780c05875e973775689e4",
+  "prompts": {},
+  "sessions": {
+    "s_1e3db10338fe53": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1e2fc-7294-7c11-bf5a-26c40e065d74",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "小菀 <yuanxinying.yxy@antgroup.com>"
+    }
+  }
+}
