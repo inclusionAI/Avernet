@@ -1,0 +1,342 @@
+src/backend/src/agentclaw/api/app.py
+  h_f0e9a87bc3eaea 20-22,392-394
+src/backend/src/agentclaw/api/channel/chat_router.py
+  h_f0e9a87bc3eaea 1-81
+src/backend/src/agentclaw/api/channel/router.py
+  h_f0e9a87bc3eaea 5-6,20,40-44,51-67,75,80,82-84,92,106-108,130-132,140,150,159-167,170-172,192-195,215-223,226-228,240,246
+src/backend/src/agentclaw/api/connectors/__init__.py
+  h_f0e9a87bc3eaea 1
+src/backend/src/agentclaw/api/connectors/dingtalk_router.py
+  h_f0e9a87bc3eaea 1-70
+src/backend/src/agentclaw/api/cron/router.py
+  h_f0e9a87bc3eaea 52
+src/backend/src/agentclaw/api/pa/router.py
+  h_f0e9a87bc3eaea 1-128
+src/backend/src/agentclaw/core/channel/services/chat_channels.py
+  h_f0e9a87bc3eaea 1-175
+src/backend/src/agentclaw/core/connectors/__init__.py
+  h_f0e9a87bc3eaea 1
+src/backend/src/agentclaw/core/connectors/dingtalk.py
+  h_f0e9a87bc3eaea 1-357
+src/backend/src/agentclaw/core/connectors/dingtalk_worker.py
+  h_f0e9a87bc3eaea 1-186
+src/backend/src/agentclaw/core/cron/services/cron_relay.py
+  h_f0e9a87bc3eaea 69-80,82-83
+src/backend/src/agentclaw/core/pa/repository.py
+  h_f0e9a87bc3eaea 1-257
+src/backend/src/agentclaw/core/pa/service.py
+  h_f0e9a87bc3eaea 1-53
+src/backend/tests/core/channel/test_chat_channel_api.py
+  h_f0e9a87bc3eaea 1-70
+src/backend/tests/core/channel/test_chat_channels.py
+  h_f0e9a87bc3eaea 1-158
+src/backend/tests/core/channel/test_legacy_channel_security.py
+  h_f0e9a87bc3eaea 1-149
+src/backend/tests/core/connectors/test_dingtalk.py
+  h_f0e9a87bc3eaea 1-340
+src/backend/tests/core/connectors/test_dingtalk_api.py
+  h_f0e9a87bc3eaea 1-76
+src/backend/tests/core/cron/test_brief_subscription_relay.py
+  h_f0e9a87bc3eaea 1-54
+src/backend/tests/core/pa/test_repository.py
+  h_f0e9a87bc3eaea 1-228
+src/backend/tests/core/pa/test_router.py
+  h_f0e9a87bc3eaea 1-74
+src/engine/src/engine/api/app.py
+  h_f0e9a87bc3eaea 71,188
+src/engine/src/engine/api/chat_channels/__init__.py
+  h_f0e9a87bc3eaea 1
+src/engine/src/engine/api/chat_channels/dingtalk.py
+  h_f0e9a87bc3eaea 1-211
+src/engine/src/engine/api/chat_channels/router.py
+  h_f0e9a87bc3eaea 1-44
+src/engine/src/engine/engines/openclaw/cron.py
+  h_f0e9a87bc3eaea 232,234,236,239,248,251,620,622,627,636,639
+src/engine/tests/unit/api/chat_channels/test_dingtalk.py
+  h_f0e9a87bc3eaea 1-243
+src/engine/tests/unit/api/chat_channels/test_router.py
+  h_f0e9a87bc3eaea 1-41
+src/engine/tests/unit/cron/test_brief_reads.py
+  h_f0e9a87bc3eaea 1-56
+src/mobile/android/app/src/debug/AndroidManifest.xml
+  h_f0e9a87bc3eaea 7-8
+src/mobile/android/app/src/debug/res/xml/brief_debug_network_security.xml
+  h_f0e9a87bc3eaea 1-9
+src/mobile/docs/chat-channels.md
+  h_f0e9a87bc3eaea 1-211
+src/mobile/docs/design/pa-brief-architecture.mermaid
+  h_f0e9a87bc3eaea 1-61
+src/mobile/docs/design/pa-brief-flow.mermaid
+  h_f0e9a87bc3eaea 1-32
+src/mobile/docs/dingtalk-connector.md
+  h_f0e9a87bc3eaea 1-184
+src/mobile/docs/pa-briefs.md
+  h_f0e9a87bc3eaea 1-169
+src/mobile/docs/pa-dingtalk-connector-analysis.md
+  h_f0e9a87bc3eaea 1-278
+src/mobile/docs/pa-managed-conversation.md
+  h_f0e9a87bc3eaea 1-171
+src/mobile/docs/pa-memory-architecture-simple.mermaid
+  h_f0e9a87bc3eaea 1-44
+src/mobile/docs/pa-memory-architecture.mermaid
+  h_f0e9a87bc3eaea 1-83
+src/mobile/docs/pa-memory-cloud-mock.md
+  h_f0e9a87bc3eaea 1-136
+src/mobile/docs/pa-memory-local.md
+  h_f0e9a87bc3eaea 1-42
+src/mobile/docs/pa-memory-self-hosted.md
+  h_f0e9a87bc3eaea 1-108
+src/mobile/docs/pa-tasks.md
+  h_f0e9a87bc3eaea 1-101
+src/mobile/lib/models/chat_channel_model.dart
+  h_f0e9a87bc3eaea 1-140
+src/mobile/lib/models/dingtalk_connector_model.dart
+  h_f0e9a87bc3eaea 1-152
+src/mobile/lib/models/pa_brief_model.dart
+  h_f0e9a87bc3eaea 1-466
+src/mobile/lib/models/pa_managed_model.dart
+  h_f0e9a87bc3eaea 1-73
+src/mobile/lib/models/pa_memory_model.dart
+  h_f0e9a87bc3eaea 1-436
+src/mobile/lib/models/pa_model.dart
+  h_f0e9a87bc3eaea 1-321
+src/mobile/lib/models/pa_schedule_draft.dart
+  h_f0e9a87bc3eaea 1-30
+src/mobile/lib/pages/chat/base_chat_page.dart
+  h_f0e9a87bc3eaea 152,164,170,175,184-190,770-804,867-876,1230,3637,5148,5252-5253,5290-5300,5337,5362,5367-5372,5475-5494,5646-5719,5722-5766,8936-8943,8959,9028-9030
+src/mobile/lib/pages/chat/teclaw/teclaw_chat_mixin.dart
+  h_f0e9a87bc3eaea 1587,1741-1753,1781-1789,1807-1811,1820,1889-1890,2035-2043
+src/mobile/lib/pages/message_list_page.dart
+  h_f0e9a87bc3eaea 18,125-129,131,137,139-146,246-298,321,403,423-430
+src/mobile/lib/pages/my_bot_chat_page.dart
+  h_f0e9a87bc3eaea 41-49,67-69,90,93,114,316-344,369-372,885
+src/mobile/lib/pages/pa/pa_assistant_page.dart
+  h_f0e9a87bc3eaea 1-164
+src/mobile/lib/pages/pa/pa_brief_canvas.dart
+  h_f0e9a87bc3eaea 1-171
+src/mobile/lib/pages/pa/pa_brief_page.dart
+  h_f0e9a87bc3eaea 1-471
+src/mobile/lib/pages/pa/pa_brief_settings_page.dart
+  h_f0e9a87bc3eaea 1-356
+src/mobile/lib/pages/pa/pa_chat_channels_page.dart
+  h_f0e9a87bc3eaea 1-507
+src/mobile/lib/pages/pa/pa_cloud_page.dart
+  h_f0e9a87bc3eaea 1-3,6-8,11-14,16-40,46-49,51-109,111-144,146-149,153-232,234-281,283,287-288
+src/mobile/lib/pages/pa/pa_conversation.dart
+  h_f0e9a87bc3eaea 1-1076
+src/mobile/lib/pages/pa/pa_cron_panel.dart
+  h_f0e9a87bc3eaea 1-399
+src/mobile/lib/pages/pa/pa_dingtalk_connector_page.dart
+  h_f0e9a87bc3eaea 1-601
+src/mobile/lib/pages/pa/pa_dingtalk_server_page.dart
+  h_f0e9a87bc3eaea 1-160
+src/mobile/lib/pages/pa/pa_memory_editor.dart
+  h_f0e9a87bc3eaea 1-300
+src/mobile/lib/pages/pa/pa_memory_page.dart
+  h_f0e9a87bc3eaea 1-1690
+src/mobile/lib/pages/pa/pa_memory_server_page.dart
+  h_f0e9a87bc3eaea 1-188
+src/mobile/lib/pages/pa/pa_memory_widgets.dart
+  h_f0e9a87bc3eaea 1-273
+src/mobile/lib/pages/pa/pa_profile_page.dart
+  h_f0e9a87bc3eaea 1-442
+src/mobile/lib/pages/pa/pa_quick_action.dart
+  h_f0e9a87bc3eaea 1-48
+src/mobile/lib/pages/pa/pa_quick_work_menu.dart
+  h_f0e9a87bc3eaea 1-181
+src/mobile/lib/pages/pa/pa_schedule_editor_page.dart
+  h_f0e9a87bc3eaea 1-269
+src/mobile/lib/pages/pa/pa_shell_page.dart
+  h_f0e9a87bc3eaea 1-2,5-11,13-18,20,25-26,32-37,44,47,50-131,137-153,166-172,175-215,226-280,294-378,388-395,399-411,413-438,440-441,447-448,451-464,467-486
+src/mobile/lib/pages/pa/pa_task_detail_page.dart
+  h_f0e9a87bc3eaea 1-270
+src/mobile/lib/pages/pa/pa_tasks_page.dart
+  h_f0e9a87bc3eaea 1-198
+src/mobile/lib/pages/pa/pa_timeline_sheet.dart
+  h_f0e9a87bc3eaea 1-116
+src/mobile/lib/pages/pa/pa_work_item_card.dart
+  h_f0e9a87bc3eaea 1-115
+src/mobile/lib/pages/pa/pa_workbench_page.dart
+  h_f0e9a87bc3eaea 1-108
+src/mobile/lib/pages/widgets/chat_input_bar.dart
+  h_f0e9a87bc3eaea 39-41,64-66,281,283-284
+src/mobile/lib/services/capability_init_service.dart
+  h_f0e9a87bc3eaea 3
+src/mobile/lib/services/chat_channel_service.dart
+  h_f0e9a87bc3eaea 1-133
+src/mobile/lib/services/dingtalk_connector_service.dart
+  h_f0e9a87bc3eaea 1-274
+src/mobile/lib/services/dingtalk_local_connection.dart
+  h_f0e9a87bc3eaea 1-70
+src/mobile/lib/services/mcp_service.dart
+  h_f0e9a87bc3eaea 20,58,64,84,87
+src/mobile/lib/services/pa_assistant_session_store.dart
+  h_f0e9a87bc3eaea 1-55
+src/mobile/lib/services/pa_brief_service.dart
+  h_f0e9a87bc3eaea 1-228
+src/mobile/lib/services/pa_brief_store.dart
+  h_f0e9a87bc3eaea 1-336
+src/mobile/lib/services/pa_controller.dart
+  h_f0e9a87bc3eaea 1-620
+src/mobile/lib/services/pa_managed_service.dart
+  h_f0e9a87bc3eaea 1-227
+src/mobile/lib/services/pa_memory_connection.dart
+  h_f0e9a87bc3eaea 1-56
+src/mobile/lib/services/pa_memory_context.dart
+  h_f0e9a87bc3eaea 1-86
+src/mobile/lib/services/pa_memory_remote_service.dart
+  h_f0e9a87bc3eaea 1-480
+src/mobile/lib/services/pa_memory_store.dart
+  h_f0e9a87bc3eaea 1-383
+src/mobile/lib/services/skillset_service.dart
+  h_f0e9a87bc3eaea 108-109,114-116,120,131,143,146
+src/mobile/lib/services/task_unread_service.dart
+  h_f0e9a87bc3eaea 29,37-38,40-41,55,57,78-79,81,83,87,93-94,96,99-100,104,166-170
+src/mobile/lib/services/teclaw_service.dart
+  h_f0e9a87bc3eaea 4,2455-2464,2480,2482
+src/mobile/lib/widgets/install_bottom_sheet.dart
+  h_f0e9a87bc3eaea 31,47,50-52,67,103,106,126-128,133
+src/mobile/test/models/pa_brief_model_test.dart
+  h_f0e9a87bc3eaea 1-135
+src/mobile/test/models/pa_model_test.dart
+  h_f0e9a87bc3eaea 1-81
+src/mobile/test/models/pa_schedule_draft_test.dart
+  h_f0e9a87bc3eaea 1-35
+src/mobile/test/pages/pa_assistant_page_test.dart
+  h_f0e9a87bc3eaea 1-575
+src/mobile/test/pages/pa_brief_page_test.dart
+  h_f0e9a87bc3eaea 1-149
+src/mobile/test/pages/pa_brief_prompt_scope_test.dart
+  h_f0e9a87bc3eaea 1-85
+src/mobile/test/pages/pa_chat_channels_page_test.dart
+  h_f0e9a87bc3eaea 1-214
+src/mobile/test/pages/pa_cloud_page_test.dart
+  h_f0e9a87bc3eaea 1-112
+src/mobile/test/pages/pa_dingtalk_connector_page_test.dart
+  h_f0e9a87bc3eaea 1-333
+src/mobile/test/pages/pa_dingtalk_server_page_test.dart
+  h_f0e9a87bc3eaea 1-77
+src/mobile/test/pages/pa_managed_conversation_test.dart
+  h_f0e9a87bc3eaea 1-489
+src/mobile/test/pages/pa_memory_conversation_test.dart
+  h_f0e9a87bc3eaea 1-425
+src/mobile/test/pages/pa_memory_page_test.dart
+  h_f0e9a87bc3eaea 1-358
+src/mobile/test/pages/pa_memory_remote_page_test.dart
+  h_f0e9a87bc3eaea 1-139
+src/mobile/test/pages/pa_memory_server_page_test.dart
+  h_f0e9a87bc3eaea 1-88
+src/mobile/test/pages/pa_profile_page_test.dart
+  h_f0e9a87bc3eaea 1-81
+src/mobile/test/pages/pa_quick_work_menu_test.dart
+  h_f0e9a87bc3eaea 1-96
+src/mobile/test/pages/pa_schedule_flow_test.dart
+  h_f0e9a87bc3eaea 1-526
+src/mobile/test/pages/pa_work_item_flow_test.dart
+  h_f0e9a87bc3eaea 1-197
+src/mobile/test/services/chat_channel_service_test.dart
+  h_f0e9a87bc3eaea 1-178
+src/mobile/test/services/dingtalk_connector_service_test.dart
+  h_f0e9a87bc3eaea 1-462
+src/mobile/test/services/dingtalk_local_connection_test.dart
+  h_f0e9a87bc3eaea 1-87
+src/mobile/test/services/pa_assistant_session_store_test.dart
+  h_f0e9a87bc3eaea 1-90
+src/mobile/test/services/pa_brief_service_test.dart
+  h_f0e9a87bc3eaea 1-113
+src/mobile/test/services/pa_brief_store_test.dart
+  h_f0e9a87bc3eaea 1-186
+src/mobile/test/services/pa_controller_test.dart
+  h_f0e9a87bc3eaea 1-271
+src/mobile/test/services/pa_managed_service_test.dart
+  h_f0e9a87bc3eaea 1-287
+src/mobile/test/services/pa_memory_remote_service_test.dart
+  h_f0e9a87bc3eaea 1-237
+src/mobile/test/services/pa_memory_self_hosted_test.dart
+  h_f0e9a87bc3eaea 1-358
+src/mobile/test/services/pa_memory_store_test.dart
+  h_f0e9a87bc3eaea 1-172
+src/mobile/test/services/task_service_model_test.dart
+  h_f0e9a87bc3eaea 71-87
+src/mobile/test/services/task_unread_service_test.dart
+  h_f0e9a87bc3eaea 1-52
+src/mobile/test/support/memory_http_adapter.dart
+  h_f0e9a87bc3eaea 1-42
+src/mobile/test/support/pa_brief_fixtures.dart
+  h_f0e9a87bc3eaea 1-120
+src/mobile/tools/brief_mock/.gitignore
+  h_f0e9a87bc3eaea 1-2
+src/mobile/tools/brief_mock/README.md
+  h_f0e9a87bc3eaea 1-115
+src/mobile/tools/brief_mock/server.py
+  h_f0e9a87bc3eaea 1-1468
+src/mobile/tools/brief_mock/test_memory.py
+  h_f0e9a87bc3eaea 1-344
+src/mobile/tools/brief_mock/test_renderer.cjs
+  h_f0e9a87bc3eaea 1-52
+src/mobile/tools/brief_mock/test_server.py
+  h_f0e9a87bc3eaea 1-154
+src/mobile/tools/brief_mock/web/app.js
+  h_f0e9a87bc3eaea 1-162
+src/mobile/tools/brief_mock/web/index.html
+  h_f0e9a87bc3eaea 1-46
+src/mobile/tools/brief_mock/web/style.css
+  h_f0e9a87bc3eaea 1-162
+src/mobile/tools/dingtalk_connector_local/README.md
+  h_f0e9a87bc3eaea 1-149
+src/mobile/tools/dingtalk_connector_local/requirements.txt
+  h_f0e9a87bc3eaea 1-5
+src/mobile/tools/dingtalk_connector_local/server.py
+  h_f0e9a87bc3eaea 1-161
+src/mobile/tools/dingtalk_connector_local/test_server.py
+  h_f0e9a87bc3eaea 1-72
+src/mobile/tools/dingtalk_connector_mock/.gitignore
+  h_f0e9a87bc3eaea 1-2
+src/mobile/tools/dingtalk_connector_mock/README.md
+  h_f0e9a87bc3eaea 1-92
+src/mobile/tools/dingtalk_connector_mock/manage.py
+  h_f0e9a87bc3eaea 1-83
+src/mobile/tools/dingtalk_connector_mock/server.py
+  h_f0e9a87bc3eaea 1-389
+src/mobile/tools/dingtalk_connector_mock/smoke.py
+  h_f0e9a87bc3eaea 1-88
+src/mobile/tools/dingtalk_connector_mock/test_server.py
+  h_f0e9a87bc3eaea 1-235
+src/pa-memory-server/.dockerignore
+  h_f0e9a87bc3eaea 1-6
+src/pa-memory-server/.gitignore
+  h_f0e9a87bc3eaea 1-6
+src/pa-memory-server/Dockerfile
+  h_f0e9a87bc3eaea 1-10
+src/pa-memory-server/README.md
+  h_f0e9a87bc3eaea 1-232
+src/pa-memory-server/compose.yaml
+  h_f0e9a87bc3eaea 1-16
+src/pa-memory-server/pa_memory/__init__.py
+  h_f0e9a87bc3eaea 1
+src/pa-memory-server/pa_memory/admin.py
+  h_f0e9a87bc3eaea 1-52
+src/pa-memory-server/pa_memory/app.py
+  h_f0e9a87bc3eaea 1-241
+src/pa-memory-server/pa_memory/store.py
+  h_f0e9a87bc3eaea 1-513
+src/pa-memory-server/pyproject.toml
+  h_f0e9a87bc3eaea 1-19
+src/pa-memory-server/scripts/smoke.py
+  h_f0e9a87bc3eaea 1-85
+src/pa-memory-server/tests/test_memory.py
+  h_f0e9a87bc3eaea 1-271
+src/pa-memory-server/uv.lock
+  h_f0e9a87bc3eaea 1-386
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "c22a379d8e467e905d312a2383143a48a5d35c34",
+  "prompts": {},
+  "humans": {
+    "h_f0e9a87bc3eaea": {
+      "author": "小菀 <yuanxinying.yxy@antgroup.com>"
+    }
+  }
+}
