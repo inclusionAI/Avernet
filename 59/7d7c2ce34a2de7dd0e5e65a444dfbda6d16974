@@ -7,6 +7,7 @@ apps/bcs-internal/crates/plugins/bcs-tbase-store/src/lease.rs
   s_b033c54cc00da7::t_23e44dbf548c75 150
   s_b033c54cc00da7::t_79e00eb3d7267a 240-241
   s_b033c54cc00da7::t_20ea3f6033a175 247-252
+  s_b033c54cc00da7::t_34e53e5987a370 1,4-6,379
 apps/bcs-internal/crates/plugins/bcs-tbase-store/README.md
   s_b033c54cc00da7::t_c5d3aa1d219576 29,66-135,332,352
 apps/bcs-internal/crates/plugins/bcs-tbase-store/src/lib.rs
@@ -19,6 +20,24 @@ apps/bcs-internal/crates/plugins/bcs-tbase-store/src/tests/lease_native_model.rs
   s_b033c54cc00da7::t_3e08f125ce8bc0 1-231
 apps/bcs-internal/specs/2026-11-20-native-cas-membership/verification.md
   s_b033c54cc00da7::t_07600ec48d9e9a 1-67
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/README.md
+  s_b033c54cc00da7::t_34e53e5987a370 5-6,57,59-60,90-92
+apps/bcs-internal/crates/plugins/bcs-tbase-store/CONTEXT.md
+  s_b033c54cc00da7::t_34e53e5987a370 17-21
+apps/bcs-internal/crates/plugins/bcs-tbase-store/Cargo.toml
+  s_b033c54cc00da7::t_34e53e5987a370 22
+apps/bcs-internal/crates/plugins/bcs-tbase-store/tests/lease_dev.rs
+  s_b033c54cc00da7::t_34e53e5987a370 83,85-95,116,157,166-168,193,241
+apps/bcs-internal/crates/plugins/bcs-tbase-store/src/document.rs
+  s_b033c54cc00da7::t_34e53e5987a370 12,46
+apps/bcs-internal/README.md
+  s_b033c54cc00da7::t_34e53e5987a370 13-14
+apps/bcs-internal/specs/README.md
+  s_b033c54cc00da7::t_34e53e5987a370 26-27
+apps/bcs-internal/crates/plugins/bcs-tbase-store/src/tests/lease_proxy.rs
+  s_b033c54cc00da7::t_34e53e5987a370 14,16,26
+apps/bcs-internal/specs/2026-11-19-worker-runtime-phase1/verification.md
+  s_b033c54cc00da7::t_34e53e5987a370 14-17
 ---
 {
   "schema_version": "authorship/3.0.0",
