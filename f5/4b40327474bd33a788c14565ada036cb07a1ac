@@ -1,0 +1,21 @@
+apps/bcs-internal/specs/2026-11-19-configured-catalog-labels/README.md
+  s_eb6bd30f028bec::t_e683e357981dd5 1-7
+apps/bcs-internal/specs/2026-11-19-configured-catalog-labels/validation.md
+  s_eb6bd30f028bec::t_5b7790761f0f1f 1-7,496-508
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "f54b40327474bd33a788c14565ada036cb07a1ac",
+  "prompts": {},
+  "sessions": {
+    "s_eb6bd30f028bec": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1f293-4675-7482-9279-64ba3e6e1384",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "仰望 <lifang.shen@antgroup.com>"
+    }
+  }
+}
