@@ -1,0 +1,38 @@
+apps/bcs-internal/crates/plugins/bcs-tbase-store/src/lease.rs
+  s_b033c54cc00da7::t_0c978eaf09012f 10,14-20,22-38,41-77,79,81,84-85,113-120,122-146,149,154,157-159,163-175,179-211,222-229,253-281,283-285,288-308,310-312,321,327-359,363-377
+  s_b033c54cc00da7::t_6d672030832c02 151-153,212-221,242-246
+  s_b033c54cc00da7::t_60fda9a1ef7437 8-9
+  s_b033c54cc00da7::t_9829e37a254700 11-13
+  s_b033c54cc00da7::t_de3f904e9de594 147
+  s_b033c54cc00da7::t_23e44dbf548c75 150
+  s_b033c54cc00da7::t_79e00eb3d7267a 240-241
+  s_b033c54cc00da7::t_20ea3f6033a175 247-252
+apps/bcs-internal/crates/plugins/bcs-tbase-store/README.md
+  s_b033c54cc00da7::t_c5d3aa1d219576 29,66-135,332,352
+apps/bcs-internal/crates/plugins/bcs-tbase-store/src/lib.rs
+  s_b033c54cc00da7::t_91fa44dccaf0d8 26,105,142
+apps/bcs-internal/crates/plugins/bcs-tbase-store/src/tests.rs
+  s_b033c54cc00da7::t_1f59c2f96790c9 10-11,40
+apps/bcs-internal/crates/plugins/bcs-tbase-store/src/tests/lease.rs
+  s_b033c54cc00da7::t_e0485efe671d1c 3,5-21,24-75,78-93,95,98-119,121-197,200,203,206,210-211,213-237,239-258,260-275,280-282,284-285,287-299,301,303,305-384,386,395,403-407,409-414,416-449,451-452,454
+apps/bcs-internal/crates/plugins/bcs-tbase-store/src/tests/lease_native_model.rs
+  s_b033c54cc00da7::t_3e08f125ce8bc0 1-231
+apps/bcs-internal/specs/2026-11-20-native-cas-membership/verification.md
+  s_b033c54cc00da7::t_07600ec48d9e9a 1-67
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "597d7c2ce34a2de7dd0e5e65a444dfbda6d16974",
+  "prompts": {},
+  "sessions": {
+    "s_b033c54cc00da7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1f49a-9c74-7520-a98f-cccfab724cf5",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}
