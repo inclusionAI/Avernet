@@ -1,0 +1,63 @@
+apps/bcs-internal/crates/bootstrap/bcs-internal/src/main.rs
+  s_94c42a5933ce17::t_e1c77508de2803 79-80,234-235,239
+apps/bcs-internal/crates/bootstrap/bcs-internal/src/sofa_rpc.rs
+  s_e3376c1d9f2ef7::t_0f06a383febefb 94-102,144,177,220,232
+apps/bcs-internal/crates/plugins/bcs-sofa-services/proto/README.md
+  s_94c42a5933ce17::t_51cbd546f5b164 1-2,64
+apps/bcs-internal/crates/plugins/bcs-sofa-services/src/agent_card_management/mod.rs
+  s_94c42a5933ce17::t_8f8b3dad80e9db 1-3
+apps/bcs-internal/crates/plugins/bcs-sofa-services/src/config.rs
+  s_94c42a5933ce17::t_b6e92453b4395b 122-128
+apps/bcs-internal/crates/plugins/bcs-sofa-services/src/host.rs
+  s_94c42a5933ce17::t_01345f7c06f84b 5
+apps/bcs-internal/crates/plugins/bcs-sofa-services/src/host_tonic.rs
+  s_94c42a5933ce17::t_4700caf5721441 29,57,62,65,73
+apps/bcs-internal/crates/plugins/bcs-sofa-services/tests/a2a.rs
+  s_94c42a5933ce17::t_992d1f0c1af11b 2-5,229-234,236-238
+apps/bcs-internal/crates/plugins/bcs-sofa-services/tests/provider_host.rs
+  s_94c42a5933ce17::t_1da6ec62a76b66 466-488
+apps/bcs-internal/crates/plugins/bcs-sofa-services/tests/runtime_config.rs
+  s_94c42a5933ce17::t_ccc4148403b9c9 202,206-207
+apps/bcs-internal/crates/plugins/bcs-sofa-services/tests/sofa_provider_host.rs
+  s_94c42a5933ce17::t_73b9e1e59db0ca 489-490,861-862,865-876
+apps/bcs-internal/crates/plugins/bcs-sofa-services/tests/sofa_provider_host/lifecycle.rs
+  s_94c42a5933ce17::t_4d8b235ebea067 1,4-49,51-72,74-84,86-87,89-92,94,96-140,142-144,146,148-163,166-250
+apps/bcs-internal/docs/arch/README.md
+  s_94c42a5933ce17::t_acb22ee8737ccb 5-6
+apps/bcs-internal/docs/arch/agentcard-management-triple-retirement.md
+  s_94c42a5933ce17::t_214315e9b4f7ae 1-40
+apps/bcs-internal/docs/sofa-rpc/agent-card-management-service-spec.md
+  s_94c42a5933ce17::t_0238bbab23ba26 3-5
+apps/bcs-internal/scripts/check-catalog-label-preparation.py
+  s_94c42a5933ce17::t_b097bc015a2367 2,8-11
+apps/bcs-internal/tests/test_sofa_rpc_catalog_label_preparation.py
+  s_94c42a5933ce17::t_e3007c06b2755f 1,6,11-56
+apps/bcs-internal/tests/test_sofa_rpc_packaging.py
+  s_94c42a5933ce17::t_522f71ec6c0c99 292
+apps/bcs-internal/tests/test_sofa_rpc_process.py
+  s_94c42a5933ce17::t_1f11d39902c272 29,490,492-498,504-512
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "5b16bd690aea6544ab221cba4971e391ad218305",
+  "prompts": {},
+  "sessions": {
+    "s_94c42a5933ce17": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20d69-010f-7df2-957c-de77c2ec3c63",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "仰望 <lifang.shen@antgroup.com>"
+    },
+    "s_e3376c1d9f2ef7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1d54a-2df7-7fb1-bbc4-60445dbf47c6",
+        "model": "GLM-5.3"
+      },
+      "human_author": "仰望 <lifang.shen@antgroup.com>"
+    }
+  }
+}
