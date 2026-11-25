@@ -1,0 +1,21 @@
+apps/bcs-internal/bcn-configs/bcs-config-pre.toml
+  s_405f6041118eb1::t_10d010dc42807d 68,74
+apps/bcs-internal/crates/plugins/bcs-app-identity-oneid/CONTEXT.md
+  s_405f6041118eb1::t_10d010dc42807d 33-34
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "a7e6736fad767d2b531970c7340fe829082b5bf2",
+  "prompts": {},
+  "sessions": {
+    "s_405f6041118eb1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1e4a4-3df3-7910-8f9f-0ef7f4920a3e",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卓人 <hx410025@antgroup.com>"
+    }
+  }
+}
