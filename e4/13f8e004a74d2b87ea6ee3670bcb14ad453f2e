@@ -1,0 +1,19 @@
+apps/frontend-nextgen/package.json
+  s_b4a410c26bfee0::t_5ba46210af2a0a 49-52
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "e413f8e004a74d2b87ea6ee3670bcb14ad453f2e",
+  "prompts": {},
+  "sessions": {
+    "s_b4a410c26bfee0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20d78-0d46-7682-840e-1bc8039aa13a",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  }
+}
