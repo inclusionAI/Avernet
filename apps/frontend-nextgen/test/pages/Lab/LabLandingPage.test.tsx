@@ -17,11 +17,17 @@ describe('LabLandingPage(实验室落地页)', () => {
     pushMock.mockClear();
   });
 
-  it('展示社区、待办和任务，并为描述保留两行高度', () => {
+  it('展示社区、待办、任务与计算任务，并为描述保留两行高度', () => {
+    // 待办卡由 dev 的新版落地页引入，计算任务卡由本分支引入，二者共存。
     render(<LabLandingPage />);
     const cards = screen.getAllByRole('article');
-    expect(cards).toHaveLength(3);
-    expect(cards.map((card) => within(card).getByRole('heading').textContent)).toEqual(['社区', '待办', '任务']);
+    expect(cards).toHaveLength(4);
+    expect(cards.map((card) => within(card).getByRole('heading').textContent)).toEqual([
+      '社区',
+      '待办',
+      '任务',
+      '计算任务',
+    ]);
     for (const card of cards) {
       const descriptions = within(card).getAllByText(/./, { selector: 'p' });
       expect(descriptions).toHaveLength(1);
@@ -48,6 +54,15 @@ describe('LabLandingPage(实验室落地页)', () => {
 
     fireEvent.click(card.getByRole('button', { name: /开始体验/ }));
     expect(pushMock).toHaveBeenCalledWith('/lab/tasks');
+  });
+
+  it('计算任务卡:文案对齐 PRD v1.7;开始体验进入 Agent Compute', () => {
+    render(<LabLandingPage />);
+    const card = within(screen.getByRole('article', { name: '计算任务' }));
+    expect(card.getByText(/根据工作目标定义执行 Agent，启动多个容器协同完成批量计算/)).toBeTruthy();
+
+    fireEvent.click(card.getByRole('button', { name: /开始体验/ }));
+    expect(pushMock).toHaveBeenCalledWith('/agent-compute');
   });
 
   it('社区卡:开始体验仍跳 /lab/community(回归)', () => {
