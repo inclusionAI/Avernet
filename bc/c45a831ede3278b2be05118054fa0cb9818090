@@ -1,0 +1,24 @@
+src/mobile/lib/models/tc_generated_brief.dart
+  h_f0e9a87bc3eaea 2,60-61
+src/mobile/lib/models/tc_news_digest.dart
+  h_f0e9a87bc3eaea 2,74-75
+src/mobile/lib/services/tc_news_digest_service.dart
+  h_f0e9a87bc3eaea 3,67-76
+src/mobile/lib/services/tc_scheduled_brief.dart
+  h_f0e9a87bc3eaea 295-305
+src/mobile/lib/utils/lenient_json.dart
+  h_f0e9a87bc3eaea 1-103
+src/mobile/test/utils/lenient_json_test.dart
+  h_f0e9a87bc3eaea 1-54
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "bcc45a831ede3278b2be05118054fa0cb9818090",
+  "prompts": {},
+  "humans": {
+    "h_f0e9a87bc3eaea": {
+      "author": "小菀 <yuanxinying.yxy@antgroup.com>"
+    }
+  }
+}
