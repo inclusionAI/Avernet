@@ -1,5 +1,17 @@
 """Request rejection shared by chat orchestration and wire adapters."""
 
+from secbaas.community.api.bot_runtime import BotServiceError
+
+from ._ws_failure import WsFailure
+
+
+class BotSessionError(Exception):
+    """The current chat attempt finished in an error state."""
+
+    def __init__(self, message: str, *, ws_failure: WsFailure | None = None) -> None:
+        super().__init__(message)
+        self.ws_failure = ws_failure
+
 
 class ChatRequestError(Exception):
     """chat.send / chat.inject 响应 ok=False 时抛出。
@@ -19,11 +31,14 @@ class ChatRequestError(Exception):
         error_code: str | None = None,
         error_message: str | None = None,
         retryable: bool | None = None,
+        *,
+        ws_failure: WsFailure | None = None,
     ):
         super().__init__(message)
         self.error_code = error_code
         self.error_message = error_message
         self.retryable = retryable
+        self.ws_failure = ws_failure
 
 
 class NotConnectedError(Exception):
@@ -37,3 +52,12 @@ class RequestNotSentError(Exception):
     在该状态下不会写出任何数据，对端没有收到请求。等待响应期间断链等
     结果未知的场景不得使用本异常，调用方不得据此透明重放。
     """
+
+
+def exception_ws_failure(error: BaseException) -> WsFailure | None:
+    """Unwrap only the standard BotService wrapper, not retry/transport chains."""
+    if isinstance(error, BotServiceError) and error.__cause__ is not None:
+        error = error.__cause__
+    if isinstance(error, (ChatRequestError, BotSessionError)):
+        return error.ws_failure
+    return None
