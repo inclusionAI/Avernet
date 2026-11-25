@@ -1,0 +1,21 @@
+src/mobile/docs/ws-audit/deepseek-harness-adaptation-2026-11-16.md
+  s_53e3cf217fd588::t_cf7285bbd35f6a 1-35,37-48
+  s_53e3cf217fd588::t_c258e54d6472b6 36,49-114
+  s_53e3cf217fd588::t_db338aeb2bd11f 115-117
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "ec919e3542359a7e04b7562470a1796a7e781189",
+  "prompts": {},
+  "sessions": {
+    "s_53e3cf217fd588": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1e414-910c-7a70-90f6-6e4adcc2e603",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "小菀 <yuanxinying.yxy@antgroup.com>"
+    }
+  }
+}

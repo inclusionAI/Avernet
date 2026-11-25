@@ -1,0 +1,29 @@
+apps/bcs-internal/specs/2026-11-19-worker-runtime-phase1/verification.md
+  s_9dac9fbdf9fc56::t_1f2cd678ab26a6 285-296,299-320
+  s_9dac9fbdf9fc56::t_9f86903cfb9520 344-346
+  s_9dac9fbdf9fc56::t_0a05a3d0b8e6f3 297-298
+  s_9dac9fbdf9fc56::t_fc5033d7277ba9 321-343,347
+apps/bcs-internal/crates/test-support/bcs-worker-proxy-tests/README.md
+  s_9dac9fbdf9fc56::t_fc5033d7277ba9 33-40
+apps/bcs-internal/crates/test-support/bcs-worker-proxy-tests/tests/support/tracking.rs
+  s_9dac9fbdf9fc56::t_2b8e439c4fbdd3 24-25,36-37,205-208
+apps/bcs-internal/crates/test-support/bcs-worker-proxy-tests/tests/proxy_review_fixes.rs
+  s_9dac9fbdf9fc56::t_b1e398e42f6245 2-7,11,15-19,25-28,33-35,59-69,82-92,96-108,117-125,128-133,136-142,144-158,162-164,180-182
+  s_9dac9fbdf9fc56::t_2b8e439c4fbdd3 1,8-10,12-14,20-24,29-32,36-58,70-81,93-95,109-116,126-127,134-135,143,159-161,165-179,183-184
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "c9caf2f61fce15799d0721bbb85d61477b4b87c9",
+  "prompts": {},
+  "sessions": {
+    "s_9dac9fbdf9fc56": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1ef8f-99fd-7003-aabd-a16850889d4d",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}

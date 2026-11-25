@@ -1,0 +1,47 @@
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/peer.rs
+  s_b033c54cc00da7::t_c71b8b1c909657 9,19-20,24-70
+  s_b033c54cc00da7::t_675b545949e27d 4,7,88-92,97-98,147-233,240-243
+apps/bcs-internal/scripts/worker-process-acceptance.py
+  s_b033c54cc00da7::t_4253b3e1042325 272,279-286,481,483-484,489-491,493-513,515-521,524-530,596,623
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/main.rs
+  s_b033c54cc00da7::t_df2ad9e69dac1f 2,17,52,58,75-88,90-94,96-102
+  s_7cb74316caa338::t_0eac1544a21470 18
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/README.md
+  s_b033c54cc00da7::t_4253b3e1042325 54-67,137-141
+devops/pipeline/PRChecker.aci.yml
+  s_b033c54cc00da7::t_e2dc14f5c18584 488-489
+singlebox/ci/checkout_avernet_bcs.sh
+  s_b033c54cc00da7::t_e2dc14f5c18584 142-152,189-191
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/lifecycle.rs
+  s_b033c54cc00da7::t_bcfbf37b9b0a8b 1-258
+apps/bcs-internal/Cargo.lock
+  s_b033c54cc00da7::t_dd814fb9f3871b 2977
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/Cargo.toml
+  s_b033c54cc00da7::t_fecc2d77a2d889 40
+submodules/avernet
+  s_b033c54cc00da7::t_6ff175cfc1d543 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "f60f0b2d4ff237ea7538cc8f907401d700132c9e",
+  "prompts": {},
+  "sessions": {
+    "s_7cb74316caa338": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1f30a-e108-7703-a2d8-42182b554ac6",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    },
+    "s_b033c54cc00da7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1f49a-9c74-7520-a98f-cccfab724cf5",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}
