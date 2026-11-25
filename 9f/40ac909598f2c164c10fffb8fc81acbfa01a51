@@ -1,0 +1,43 @@
+apps/bcs-internal/scripts/worker-process-acceptance.py
+  s_b033c54cc00da7::t_8672e590cb645a 2,127-133,142-144,152,191-241,244-247,331-334,338-349,352-369,376-394,397-398,400,405,411-420,498,514,525-526,533,540-545,550-557,559-560,562-563,567,569-570,572,574-578,585,588-592,594,597-598,612,617-619
+  s_b033c54cc00da7::t_012c3ad2bc9cb7 242-243,370-375,579-584,586-587
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/dev_execution/gateway_fixture.rs
+  s_b033c54cc00da7::t_a3a11f006a253d 30-87
+  s_b033c54cc00da7::t_9f47e51c0fabd3 1-29,88-128
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/README.md
+  s_b033c54cc00da7::t_22408c3ad0340c 1-14,17-29
+  s_b033c54cc00da7::t_f445a4739f5add 15-16
+apps/bcs-internal/README.md
+  s_b033c54cc00da7::t_22408c3ad0340c 22
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/README.md
+  s_b033c54cc00da7::t_22408c3ad0340c 100-101,106-108,114-137
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/src/main.rs
+  s_b033c54cc00da7::t_a3a11f006a253d 81-144,155
+  s_b033c54cc00da7::t_b4da5461e510de 1-80,145-154,156-157
+apps/bcs-internal/Cargo.lock
+  s_b033c54cc00da7::t_429a532fb5c592 1927-1951
+apps/bcs-internal/Cargo.toml
+  s_b033c54cc00da7::t_d828a295d26a3d 3,57-60
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/Cargo.toml
+  s_b033c54cc00da7::t_a935258bc89509 1-30
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/bin/dev_driver.rs
+  s_b033c54cc00da7::t_5a36f3c0d679e1 23,27,71-73,159,161-162,172,293-301
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/dev_execution.rs
+  s_b033c54cc00da7::t_f148bd77984a14 36-40,64,99,158,245,253-301
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "9f40ac909598f2c164c10fffb8fc81acbfa01a51",
+  "prompts": {},
+  "sessions": {
+    "s_b033c54cc00da7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1f49a-9c74-7520-a98f-cccfab724cf5",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}
