@@ -1,0 +1,16 @@
+apps/agentclawscs/docker/bcnworker/Dockerfile
+  h_45bbed694cc8b0 3-8,14
+apps/bcs-internal/worker-configs/worker-config-gray.toml
+  h_45bbed694cc8b0 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "e75dd87176a72f0ac77b30c62d394c432c064ac6",
+  "prompts": {},
+  "humans": {
+    "h_45bbed694cc8b0": {
+      "author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}
