@@ -1,0 +1,19 @@
+apps/evolverun/clawweb/internal/modules/archive/src/components/__tests__/RunDetail.test.tsx
+  s_118944da3d52d1::t_7f8a011ad977e8 5,131
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "18a71c92204649871c1777a17afec57357826c34",
+  "prompts": {},
+  "sessions": {
+    "s_118944da3d52d1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a212f1-f5c7-71d1-9784-e0e8a73b9f55",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}
