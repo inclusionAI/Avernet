@@ -1,0 +1,37 @@
+apps/bcsfuse/tests/ci/test_composition_source_layout.py
+  s_369d72b275548c::t_29587a813c08c4 106-108,126
+apps/bcsfuse/tests/ci/test_public_openapi.py
+  s_369d72b275548c::t_67dbec2bcb0250 20-26
+  s_369d72b275548c::t_29587a813c08c4 1-19,27-37
+apps/backend/tests/corp/scripts/test_publish_pre_openapi.py
+  s_369d72b275548c::t_29587a813c08c4 58-68
+.aci/bcsfuse/bcsfuse-pre-deploy.aci.yml
+  s_369d72b275548c::t_731b2011815894 23,141,213-235
+apps/bcsfuse/docs/deployment/tc-production-release.md
+  s_369d72b275548c::t_731b2011815894 90-100
+apps/bcsfuse/scripts/dump_openapi.py
+  s_369d72b275548c::t_84954bcab6cb1a 1-48,51-57,63-72
+  s_369d72b275548c::t_731b2011815894 49-50,58-62
+apps/bcsfuse/conf/docker/Dockerfile.unified
+  s_369d72b275548c::t_731b2011815894 35
+apps/bcsfuse/requirements-unified.txt
+  s_369d72b275548c::t_731b2011815894 15-17
+apps/backend/scripts/publish_pre_openapi.py
+  s_369d72b275548c::t_84954bcab6cb1a 1,19,23-29,32,46,48,61,63,67-68,77,92,94
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "053832aac1ae77106147f880b5d3ce9e77e89dc8",
+  "prompts": {},
+  "sessions": {
+    "s_369d72b275548c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20cd8-fbe1-78d3-b5c0-47fd76c46499",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "墨馠 <mohan.wy@antgroup.com>"
+    }
+  }
+}

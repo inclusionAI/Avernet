@@ -1,0 +1,21 @@
+apps/backend/src/agentclaw/corp/configs/application-prod.yaml
+  s_fdf2a0ea5d90fc::t_2bc3abb0625f63 15-20
+apps/backend/src/agentclaw/corp/configs/application-prepub.yaml
+  s_fdf2a0ea5d90fc::t_2bc3abb0625f63 15-20
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "8202d733ce4ae3f7cf452a8abf628464f6c5c8a8",
+  "prompts": {},
+  "sessions": {
+    "s_fdf2a0ea5d90fc": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2139d-64fb-7a71-901f-98915583e8f7",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  }
+}
