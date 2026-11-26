@@ -1,0 +1,43 @@
+apps/bcs-internal/crates/plugins/bcs-tbase-store/src/unsupported.rs
+  s_a9c87caa3de52e::t_b3c974ea8a1d09 37,40,43,46
+apps/bcs-internal/crates/plugins/bcs-tbase-store/CONTEXT.md
+  s_a9c87caa3de52e::t_7a635f5516902e 15
+apps/bcs-internal/docs/sofa-tracer.md
+  s_5b44cec08841c4::t_0863dca065d521 462-476
+apps/bcs-internal/Cargo.lock
+  s_5b44cec08841c4::t_a50346e37aa15d 756,780
+apps/bcs-internal/crates/plugins/bcs-tbase-store/tests/document_dev.rs
+  s_a9c87caa3de52e::t_fa999c0c2be431 25
+apps/bcs-internal/crates/plugins/bcs-tbase-store/README.md
+  s_a9c87caa3de52e::t_7a635f5516902e 29,37,68
+  s_a9c87caa3de52e::t_280994e28bc43c 234,254
+apps/bcs-internal/crates/plugins/bcs-tbase-store/src/tests/document.rs
+  s_a9c87caa3de52e::t_61beb5601de61b 281,285,289
+  s_a9c87caa3de52e::t_beb0113fd4e590 15,273
+submodules/avernet
+  s_5b44cec08841c4::t_5c14d618fd1679 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "fa91579cad3a45c8d9de38bfaf90493d10b253a6",
+  "prompts": {},
+  "sessions": {
+    "s_5b44cec08841c4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20bc3-1a1a-7d92-9cc9-503e72584124",
+        "model": "GLM-5.3"
+      },
+      "human_author": "仰望 <lifang.shen@antgroup.com>"
+    },
+    "s_a9c87caa3de52e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1d0b4-74ad-7423-9152-b7e80c647ef8",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}
