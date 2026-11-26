@@ -1,0 +1,14 @@
+.aci/metadata/bcncore.aci-metadata.yml
+  h_45bbed694cc8b0 1-4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "dfed6bdcb6a08dd58b5f64d714fb3577c33a81b9",
+  "prompts": {},
+  "humans": {
+    "h_45bbed694cc8b0": {
+      "author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}
