@@ -1,0 +1,21 @@
+.aci/zbcsfuse/zbcsfuse-build-gray-overlay.aci.yml
+  s_eee8d55fd2c2cc::t_2992433e435979 1-100
+.aci/zbcsfuse/zbcsfuse-dev-ci.aci.yml
+  s_eee8d55fd2c2cc::t_0657bcce377f40 84,86-101
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "5361a1c4a8ed4bfadbb1e965b14ede9d93f7e80c",
+  "prompts": {},
+  "sessions": {
+    "s_eee8d55fd2c2cc": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2180f-a1cb-71d3-87b6-475a7c1305c2",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "墨馠 <mohan.wy@antgroup.com>"
+    }
+  }
+}
