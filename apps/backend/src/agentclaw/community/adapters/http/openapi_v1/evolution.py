@@ -18,6 +18,7 @@ from agentclaw.community.di.evolution_control_config import (
     EvolutionControlConfig,
 )
 from agentclaw.community.utils.avernet_tenant import get_current_avernet_tenant
+from agentclaw.community.di.evolution_control_config import evolution_trust_key
 from agentclaw.community.utils.gateway_principal_config import (
     get_principal_verifier_config,
 )
@@ -64,7 +65,7 @@ async def delivery(
 async def relay(request, bot, user_id, caller, config, clients) -> Response:
     if not config.upstream:
         raise HTTPException(503, "Evolution service is not configured")
-    key = get_principal_verifier_config().signing_key
+    key = evolution_trust_key(get_principal_verifier_config().signing_key)
     if len(key.encode()) < 32:
         raise HTTPException(503, "Evolution service trust is not configured")
     # Bot facts come from the very same cached dependency the shared gate used.

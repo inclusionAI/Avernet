@@ -55,6 +55,7 @@ class Platform:
     worker_image: str = ""
     #: 07 验证服务（平台所有）。None 时作业协议对候选一律回答 pending。
     verification: Any = None
+    native_tasks: Any = None
 
     async def close(self) -> None:
         """Override to release provider resources after runner shutdown."""

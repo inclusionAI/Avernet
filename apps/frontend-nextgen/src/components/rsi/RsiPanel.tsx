@@ -166,6 +166,10 @@ function RsiPanelBody({ scope }: { scope: RsiScope }) {
       setRunId(result.run);
     });
   }
+  const defaultClawEvolve = strategies.find(
+    (item) => item.enabled && item.id === 'clawevolve/bot-evolution' && item.version === '1.0.0',
+  );
+  const templateStrategy = defaultClawEvolve ?? strategies.find((item) => item.enabled);
   const selected = runs.find((item) => item.id === runId);
   return (
     <aside
@@ -216,29 +220,34 @@ function RsiPanelBody({ scope }: { scope: RsiScope }) {
             </Button>
             <Button
               variant="outline"
-              disabled={!loaded || busy || Boolean(pending)}
-              onClick={() => {
-                const strategy = strategies.find((item) => item.enabled);
-                if (!strategy || !document) return;
+              disabled={!loaded || !templateStrategy || busy || Boolean(pending)}
+              onClick={() => void act(async () => {
+                if (!templateStrategy) return;
+                const bindings: unknown = JSON.parse(draft);
+                if (!Array.isArray(bindings)) throw new Error('绑定配置需要是 JSON 数组');
                 setDraft(
                   pretty([
-                    ...document.bindings,
+                    ...bindings,
                     {
                       id: `manual-${Date.now()}`,
-                      strategy: `${strategy.id}@${strategy.version}`,
+                      strategy: `${templateStrategy.id}@${templateStrategy.version}`,
                       trigger: { manual: true },
                       parent: 'active',
                       allowed_genes: ['persona'],
                       verification_profile: 'rules-file@1',
-                      budget: { max_usd: 0.1, max_wall_clock_s: 60 },
-                      params: {},
+                      budget: defaultClawEvolve
+                        ? { max_usd: 0.5, max_wall_clock_s: 600 }
+                        : { max_usd: 0.1, max_wall_clock_s: 60 },
+                      params: defaultClawEvolve
+                        ? { goal: '回答前核实工具执行结果，并在最终答复中引用证据', max_rounds: 1 }
+                        : {},
                       auto_promote_ceiling: null,
                     },
                   ]),
                 );
-              }}
+              })}
             >
-              新增手动绑定示例
+              {defaultClawEvolve ? '新增 ClawEvolve 手动绑定' : '新增手动绑定示例'}
             </Button>
           </div>
           <p className="text-xs text-muted-foreground">

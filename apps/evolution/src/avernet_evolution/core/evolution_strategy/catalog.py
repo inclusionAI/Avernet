@@ -51,6 +51,7 @@ class ContextPart(StrEnum):
     AGENTS = "agents"
     EVALUATION = "evaluation"
     LEDGER = "ledger"
+    NATIVE_TASK = "native_task"
 
 
 class CapabilityStatus(StrEnum):
@@ -169,6 +170,14 @@ CAPABILITIES: tuple[Capability, ...] = (
             CapabilityCall("start_train", operation=True),
         ),
         providers={AnyEngine.ANY: "platform/train-evaluator"},
+    ),
+    Capability(
+        name="native_task",
+        version=1,
+        context_part=ContextPart.NATIVE_TASK,
+        always_granted=False,
+        calls=(CapabilityCall("ensure"), CapabilityCall("observe"), CapabilityCall("result")),
+        providers={Engine.OPENCLAW: "platform/clawevolve"},
     ),
     Capability(
         name="ledger.read",

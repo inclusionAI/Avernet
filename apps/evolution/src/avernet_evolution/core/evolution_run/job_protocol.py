@@ -120,6 +120,7 @@ class JobChannel:
     experience: Any = None  # Explicitly Bot-bound provider (single-Bot compositions only).
     experience_factory: ExperienceQueryFactory | None = None
     agents: Any = None
+    native_tasks: Any = None
     evaluation: Any = None
     operations: Any = None
     budget: Any = None
@@ -381,6 +382,21 @@ class JobChannel:
     def _requires(run: Any, capability: str) -> None:
         if capability not in run.granted:
             raise CapabilityNotGranted(capability)
+
+    async def native_task(self, job_id: str, fencing_token: str, operation: str) -> dict[str, Any]:
+        run = self._run_for(job_id, fencing_token)
+        self._requires(run, "native_task@1")
+        if run.cancel_requested:
+            raise JobUnauthorized(job_id)
+        if self.native_tasks is None:
+            raise RuntimeError("ClawEvolve execution provider is not configured")
+        if operation not in {"ensure", "observe", "result"}:
+            raise ValueError("unknown native task operation")
+        response = await self.native_tasks.request(run, operation)
+        current = self._run_for(job_id, fencing_token)
+        if current.cancel_requested:
+            raise JobUnauthorized(job_id)
+        return response
 
     def _experience_for(self, run: Any) -> Any:
         if self.experience_factory is not None:

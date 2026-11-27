@@ -1,10 +1,23 @@
 """Internal service location, never browser login or user configuration."""
 
+import os
+from pathlib import Path
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
 import httpx
 from injector import inject
+
+
+def evolution_trust_key(default_key: str) -> str:
+    """Use the dedicated local relay key when its mount is configured."""
+    path = os.environ.get("EVOLUTION_RELAY_KEY_FILE")
+    if path is None:
+        return default_key
+    key = Path(path).read_text(encoding="utf-8").strip()
+    if len(key.encode()) < 32:
+        raise ValueError("Invalid Evolution relay key")
+    return key
 
 
 @dataclass(frozen=True)

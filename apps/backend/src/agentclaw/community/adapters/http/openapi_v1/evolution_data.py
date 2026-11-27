@@ -31,6 +31,7 @@ from agentclaw.community.core.repository.protocols.bot import BotRepository
 from agentclaw.community.di import Injected
 from agentclaw.community.di.evolution_control_config import EvolutionControlConfig
 from agentclaw.community.utils.avernet_tenant import avernet_tenant_scope
+from agentclaw.community.di.evolution_control_config import evolution_trust_key
 from agentclaw.community.utils.gateway_principal_config import get_principal_verifier_config
 
 from .bot_access import resolve_bot_permission
@@ -101,7 +102,7 @@ async def _authorize(
     if not config.builtin_data_tenant or len(tokens) != 1:
         raise _refused()
     try:
-        proof = verify_data_proof(get_principal_verifier_config().signing_key, tokens[0])
+        proof = verify_data_proof(evolution_trust_key(get_principal_verifier_config().signing_key), tokens[0])
     except PermissionError:
         raise _refused() from None
     if proof.tenant != config.builtin_data_tenant or proof.bot_id != bot_id:

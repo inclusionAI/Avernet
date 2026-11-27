@@ -232,6 +232,7 @@ async def compose(settings: Settings, platform: Platform) -> Runtime:
             jobs=jobs,
             genome=platform.genome,
             tokens=issuer,
+            native_tasks=platform.native_tasks,
             experience_factory=platform.experience,
             operations=operations,
             budget=budget,

@@ -401,6 +401,7 @@ class LocalContext:
     experience: Any
     agents: Any
     evaluation: Any
+    native_task: Any = None
 
     def requires(self, capability: str) -> None:
         if capability not in self.granted:
@@ -419,6 +420,7 @@ def build_context(
     experience: Any | None = None,
     agents: Any | None = None,
     evaluation: Any | None = None,
+    native_task: Any | None = None,
     workspace: Any | None = None,
     candidates: Any | None = None,
     operations: Any | None = None,
@@ -445,6 +447,7 @@ def build_context(
         experience=experience or _experience(granted),
         agents=agents or _agents(granted),
         evaluation=evaluation or _evaluation(granted),
+        native_task=native_task,
     )
 
 

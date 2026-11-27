@@ -15,7 +15,7 @@ from __future__ import annotations
 import functools
 import logging
 from collections.abc import Callable
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi.responses import JSONResponse, Response
@@ -88,6 +88,14 @@ def build_job_router(get_channel: Callable[[], Any], *, prefix: str = "") -> API
         job_id: str, payload: dict[str, Any], channel: Any = channel_dependency
     ) -> JSONResponse:
         return JSONResponse(await channel.heartbeat(job_id, payload["fencing_token"]))
+
+    @router.post("/jobs/{job_id}/native-task/{operation}")
+    @_guarded
+    async def native_task(
+        job_id: str, operation: Literal["ensure", "observe", "result"],
+        payload: dict[str, Any], channel: Any = channel_dependency,
+    ) -> JSONResponse:
+        return JSONResponse(await channel.native_task(job_id, payload["fencing_token"], operation))
 
     @router.post("/jobs/{job_id}/files")
     @_guarded

@@ -51,6 +51,22 @@ class RemoteCandidates:
 
 
 @dataclass
+class RemoteNativeTask:
+    transport: Any
+    job_id: str
+    fencing_token: str
+
+    async def ensure(self) -> dict[str, Any]:
+        return await self.transport.native_task(self.job_id, self.fencing_token, "ensure")
+
+    async def observe(self) -> dict[str, Any]:
+        return await self.transport.native_task(self.job_id, self.fencing_token, "observe")
+
+    async def result(self) -> dict[str, Any]:
+        return await self.transport.native_task(self.job_id, self.fencing_token, "result")
+
+
+@dataclass
 class RemoteModels:
     """单次模型调用走作业协议；成本由平台按 budgetservice 计入运行预算。"""
 
@@ -247,6 +263,8 @@ class Worker:
                     max_usd=float(budget.get("max_usd") or 0.0),
                     max_wall_clock_s=int(budget.get("max_wall_clock_s") or 0),
                 ),
+                native_task=RemoteNativeTask(self.transport, job_id, fencing)
+                if "native_task@1" in grant.get("granted", []) else None,
                 models=RemoteModels(self.transport, job_id, fencing),
                 experience=RemoteExperience(self.transport, job_id, fencing),
                 agents=RemoteAgents(self.transport, job_id, fencing),

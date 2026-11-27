@@ -87,6 +87,12 @@ class HttpWorkerTransport:
         response = await self._post(f"/jobs/{job_id}:heartbeat", _with_fence(fencing_token))
         return response.json()
 
+    async def native_task(self, job_id: str, fencing_token: str, operation: str) -> dict[str, Any]:
+        if operation not in {"ensure", "observe", "result"}:
+            raise ValueError("unsupported native task operation")
+        response = await self._post(f"/jobs/{job_id}/native-task/{operation}", _with_fence(fencing_token))
+        return response.json()
+
     async def files(self, job_id: str, fencing_token: str) -> dict[str, bytes]:
         response = await self._post(f"/jobs/{job_id}/files", _with_fence(fencing_token))
         return decode_files(response.json()["files"])
