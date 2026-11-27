@@ -392,7 +392,8 @@ class JobChannel:
             raise RuntimeError("ClawEvolve execution provider is not configured")
         if operation not in {"ensure", "observe", "result"}:
             raise ValueError("unknown native task operation")
-        response = await self.native_tasks.request(run, operation)
+        with data_scope(run_data_scope(run)):
+            response = await self.native_tasks.request(run, operation)
         current = self._run_for(job_id, fencing_token)
         if current.cancel_requested:
             raise JobUnauthorized(job_id)
