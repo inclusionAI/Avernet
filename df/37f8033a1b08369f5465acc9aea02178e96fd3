@@ -1,0 +1,21 @@
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/task-guard-auto-analysis.test.ts
+  s_bf4e2e6d9e5d71::t_571b8de3e1522c 113,137,151,177
+apps/evolverun/clawweb/internal/modules/archive/src/components/__tests__/RunDetail.test.tsx
+  s_bf4e2e6d9e5d71::t_733e9b7d0daed3 175,177-181
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "df37f8033a1b08369f5465acc9aea02178e96fd3",
+  "prompts": {},
+  "sessions": {
+    "s_bf4e2e6d9e5d71": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a21664-cdb1-7cd1-b9a8-ed4efbd69d3e",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}
