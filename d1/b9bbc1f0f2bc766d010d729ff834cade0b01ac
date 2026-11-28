@@ -1,0 +1,37 @@
+apps/agentclawscs/docker/bcnworker/scripts/admin/bin/preStop.sh
+  s_77838c58e8255d::t_25ca82f1514344 2,4-11
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/shutdown.rs
+  s_77838c58e8255d::t_25ca82f1514344 1-17,22-45,55-60,67
+  s_77838c58e8255d::t_850aa6052d98c6 18-21,46-54,61-66
+apps/agentclawscs/docker/bcnworker/scripts/admin/bin/start.sh
+  s_77838c58e8255d::t_25ca82f1514344 7-8
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/lifecycle.rs
+  s_77838c58e8255d::t_25ca82f1514344 241,252,266,293-294,301,315
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/main.rs
+  s_77838c58e8255d::t_25ca82f1514344 4,62-64,82,87-88,90-95,103,112,115-119,122,124,127-135,137
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/tests/shutdown_hook.rs
+  s_77838c58e8255d::t_850aa6052d98c6 6-16,35-36,40-47,49-50,54-59,71-80,84-87,103-107,119-123,141-149
+  s_77838c58e8255d::t_a91049efa0ce11 1,5,19-34,37-39,48,51-53,60-70,81-83,88-91,94-102,109-118,124-140,150-151
+apps/agentclawscs/docker/bcnworker/scripts/admin/bin/stop.sh
+  s_77838c58e8255d::t_25ca82f1514344 1-30
+apps/agentclawscs/docker/bcnworker/Dockerfile
+  s_77838c58e8255d::t_25ca82f1514344 9,12
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/README.md
+  s_77838c58e8255d::t_09bcfe6504da19 88-105
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "d1b9bbc1f0f2bc766d010d729ff834cade0b01ac",
+  "prompts": {},
+  "sessions": {
+    "s_77838c58e8255d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a210a1-5473-7400-8d2d-910b5e8261e8",
+        "model": "lingyuan/gpt-6.2-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}

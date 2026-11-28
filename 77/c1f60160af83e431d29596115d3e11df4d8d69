@@ -1,0 +1,14 @@
+apps/evolverun/clawweb/internal/modules/archive/server/middleware/__tests__/request-logger.test.ts
+  h_5f06d4d8b4bdd5 143-144,154-156
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "77c1f60160af83e431d29596115d3e11df4d8d69",
+  "prompts": {},
+  "humans": {
+    "h_5f06d4d8b4bdd5": {
+      "author": "fudp <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

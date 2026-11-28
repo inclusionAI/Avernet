@@ -1,0 +1,24 @@
+apps/bcs-internal/bcn-configs/bcs-config-dev.toml
+  h_10f6235a5d078a 113-122
+apps/bcs-internal/bcn-configs/bcs-config.toml
+  h_10f6235a5d078a 206,219-228
+apps/bcs-internal/configs/bcs-config-dev.toml
+  h_10f6235a5d078a 54-63
+apps/bcs-internal/configs/bcs-config-local.toml
+  h_10f6235a5d078a 98-107
+apps/bcs-internal/configs/bcs-config.toml
+  h_10f6235a5d078a 231,244-253
+apps/bcs-internal/crates/bootstrap/bcs-internal/src/main.rs
+  h_10f6235a5d078a 579-600
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "641d6eb6ddb41f621515bd20e665f670a33533e4",
+  "prompts": {},
+  "humans": {
+    "h_10f6235a5d078a": {
+      "author": "卓人 <hx410025@antgroup.com>"
+    }
+  }
+}
