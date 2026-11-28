@@ -32,6 +32,7 @@ apps/bcs-internal/specs/2026-11-28-direct-a2a-assembly/plan.md
   s_e9764b88b81b9d::t_f622401a322dfc 59-64
   s_e9764b88b81b9d::t_2f10e73620a48c 68-70,77-79
   s_e9764b88b81b9d::t_e1c55d8e083254 88-90,105-107
+  s_e9764b88b81b9d::t_a9dcf3728f76a6 49-54,71-76,91-104
 apps/bcs-internal/scripts/worker-process-acceptance.py
   s_e9764b88b81b9d::t_a78f0f66ef59fa 2,15
   s_e9764b88b81b9d::t_1b10e56018561d 16
