@@ -273,7 +273,6 @@ describe('todoController', () => {
       botId: 'bot-owned:u-1',
       schedulerBotId: 'scheduler-bot-owned:u-1',
       triggerIntervalSeconds: 1800,
-      cronExpression: '*/30 * * * *',
     });
     expect(request).toHaveBeenLastCalledWith(
       '/api/v1/collaboration/tasks/todos/sources/dima/auto-import-rules',
@@ -287,7 +286,6 @@ describe('todoController', () => {
           bot_id: 'bot-owned:u-1',
           scheduler_bot_id: 'scheduler-bot-owned:u-1',
           trigger_interval_seconds: 1800,
-          cron_expression: '*/30 * * * *',
         },
         operation: 'create-todo-auto-import-rule',
       },

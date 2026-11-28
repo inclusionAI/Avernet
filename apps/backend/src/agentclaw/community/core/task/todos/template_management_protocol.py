@@ -42,6 +42,7 @@ class TodoTemplateManagementServiceProtocol(Protocol):
         page: int,
         page_size: int,
         env: str | None = None,
+        published_only: bool = False,
     ) -> TodoTemplatePage: ...
 
     @abstractmethod

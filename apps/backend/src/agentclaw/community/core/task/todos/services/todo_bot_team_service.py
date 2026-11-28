@@ -219,6 +219,7 @@ class TodoBotTeamService(TodoBotTeamServiceProtocol):
             page=page,
             page_size=page_size,
             env=env,
+            published_only=True,
         )
         return BotTeamPage(
             total=templates.total,

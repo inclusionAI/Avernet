@@ -12,6 +12,7 @@ from agentclaw.community.core.repository.implementations.task.todos import (
     TodoProductInteractionRepository,
     TodoArtifactRepository,
     TodoAutoImportRepository,
+    TodoProgressProjectionRepository,
     TodoRepository,
     TodoTemplateRepository,
 )
@@ -23,6 +24,9 @@ from agentclaw.community.core.repository.protocols.task.todo_auto_imports import
 )
 from agentclaw.community.core.repository.protocols.task.todo_product_interactions import (
     TodoProductInteractionRepositoryProtocol,
+)
+from agentclaw.community.core.repository.protocols.task.todo_progress_projection import (
+    TodoProgressProjectionRepositoryProtocol,
 )
 from agentclaw.community.core.repository.protocols.task.todos import (
     TodoRepositoryProtocol,
@@ -41,6 +45,10 @@ from agentclaw.community.core.task.context_collab.executor import (
 from agentclaw.community.core.task.context_collab.l6_products.persistence.repository import (
     ContextCollabRepositoryProtocol,
 )
+from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.contracts import (
+    ProductProfileServiceProtocol,
+)
+from agentclaw.community.core.task.forum.shared.protocols import BbsLLMProtocol
 from agentclaw.community.core.task.task_runner.client.ports import (
     OpenApiBotPort,
     BcsClientPort,
@@ -65,6 +73,14 @@ from agentclaw.community.core.task.task_context.task_artifact.artifact_object_st
 from agentclaw.community.core.task.todos.artifact_service_protocol import (
     TodoArtifactServiceProtocol,
 )
+from agentclaw.community.core.task.todos.auto_import_bot_dispatch import (
+    TodoAutoImportBotDispatchProtocol,
+    TodoAutoImportBotDispatchService,
+    UnavailableTodoAutoImportBotDispatch,
+)
+from agentclaw.community.core.task.todos.auto_import_scheduler import (
+    TodoAutoImportScheduler,
+)
 from agentclaw.community.core.task.todos.auto_import_service_protocol import (
     TodoAutoImportServiceProtocol,
 )
@@ -82,6 +98,16 @@ from agentclaw.community.core.task.todos.execution_protocol import (
 )
 from agentclaw.community.core.task.todos.notification_publisher_protocol import (
     TodoNotificationPublisherProtocol,
+)
+from agentclaw.community.core.task.todos.progress_projection_scheduler import (
+    TodoProgressProjectionScheduler,
+)
+from agentclaw.community.core.task.todos.progress_projection_service import (
+    TodoProgressProjectionService,
+)
+from agentclaw.community.core.task.todos.progress_summary import (
+    TodoProgressLLMProtocol,
+    TodoProgressLLMService,
 )
 from agentclaw.community.core.task.todos.product_creation_protocol import (
     TodoProductCreationServiceProtocol,
@@ -157,13 +183,23 @@ from agentclaw.community.core.task.todos.services.todo_template_service import (
     TodoTemplateService,
 )
 from agentclaw.community.di.modules.config_module import _as_bool, _as_int, _block
-from agentclaw.community.di.todo_config import TodoSchedulerConfig
+from agentclaw.community.di.todo_config import (
+    TodoAutoImportSchedulerConfig,
+    TodoProgressProjectionConfig,
+    TodoSchedulerConfig,
+)
 from agentclaw.community.plugin_api.cache import CachePlugin
 
 logger = logging.getLogger("task.todo")
 
-_TODO_KEYS = frozenset({"scheduler"})
+_TODO_KEYS = frozenset({"scheduler", "auto_import_scheduler", "progress_projection"})
 _SCHEDULER_KEYS = frozenset(field.name for field in fields(TodoSchedulerConfig))
+_AUTO_IMPORT_SCHEDULER_KEYS = frozenset(
+    field.name for field in fields(TodoAutoImportSchedulerConfig)
+)
+_PROGRESS_PROJECTION_KEYS = frozenset(
+    field.name for field in fields(TodoProgressProjectionConfig)
+)
 
 
 class TaskTodoBindings(Module):
@@ -179,6 +215,11 @@ class TaskTodoBindings(Module):
         binder.bind(
             TodoAutoImportRepositoryProtocol,
             to=TodoAutoImportRepository,
+            scope=singleton,
+        )
+        binder.bind(
+            TodoProgressProjectionRepositoryProtocol,
+            to=TodoProgressProjectionRepository,
             scope=singleton,
         )
         binder.bind(
@@ -365,6 +406,180 @@ class TaskTodoBindings(Module):
                 f"({config.heartbeat} >= {config.lock_ttl})"
             )
         return config
+
+    @singleton
+    @provider
+    def todo_auto_import_scheduler_config(self) -> TodoAutoImportSchedulerConfig:
+        default = TodoAutoImportSchedulerConfig()
+        todo = _mapping(_block("todo"), where="todo")
+        _reject_unknown(todo, where="todo", allowed=_TODO_KEYS)
+        scheduler = _mapping(
+            todo.get("auto_import_scheduler", {}), where="todo.auto_import_scheduler"
+        )
+        _reject_unknown(
+            scheduler,
+            where="todo.auto_import_scheduler",
+            allowed=_AUTO_IMPORT_SCHEDULER_KEYS,
+        )
+        return TodoAutoImportSchedulerConfig(
+            enabled=_bool(
+                scheduler, "enabled", default.enabled, "todo.auto_import_scheduler"
+            ),
+            interval=_bounded_int(
+                scheduler,
+                "interval",
+                default.interval,
+                "todo.auto_import_scheduler",
+                minimum=1,
+            ),
+            interval_jitter=_bounded_int(
+                scheduler,
+                "interval_jitter",
+                default.interval_jitter,
+                "todo.auto_import_scheduler",
+                minimum=0,
+            ),
+            batch_size=_bounded_int(
+                scheduler,
+                "batch_size",
+                default.batch_size,
+                "todo.auto_import_scheduler",
+                minimum=1,
+            ),
+            lock_ttl=_bounded_int(
+                scheduler,
+                "lock_ttl",
+                default.lock_ttl,
+                "todo.auto_import_scheduler",
+                minimum=1,
+            ),
+        )
+
+    @singleton
+    @provider
+    @inject
+    def todo_auto_import_dispatch(
+        self,
+        injector: Injector,
+    ) -> TodoAutoImportBotDispatchProtocol:
+        try:
+            bot = injector.get(OpenApiBotPort)
+        except Exception as exc:  # noqa: BLE001 - public columns may omit transport
+            logger.info(
+                "[task][todo-auto-import] OpenApiBotPort unavailable: %s",
+                exc,
+            )
+            return UnavailableTodoAutoImportBotDispatch(str(exc))
+        if bot is None:
+            return UnavailableTodoAutoImportBotDispatch("OpenApiBotPort resolved to None")
+        return TodoAutoImportBotDispatchService(bot)
+
+    @singleton
+    @provider
+    @inject
+    def todo_auto_import_scheduler(
+        self,
+        repository: TodoAutoImportRepositoryProtocol,
+        dispatch: TodoAutoImportBotDispatchProtocol,
+        cache: CachePlugin,
+        config: TodoAutoImportSchedulerConfig,
+    ) -> TodoAutoImportScheduler:
+        return TodoAutoImportScheduler(repository, dispatch, cache, config)
+
+    @singleton
+    @provider
+    def todo_progress_projection_config(self) -> TodoProgressProjectionConfig:
+        default = TodoProgressProjectionConfig()
+        todo = _mapping(_block("todo"), where="todo")
+        _reject_unknown(todo, where="todo", allowed=_TODO_KEYS)
+        scheduler = _mapping(
+            todo.get("progress_projection", {}), where="todo.progress_projection"
+        )
+        _reject_unknown(
+            scheduler,
+            where="todo.progress_projection",
+            allowed=_PROGRESS_PROJECTION_KEYS,
+        )
+        config = TodoProgressProjectionConfig(
+            enabled=_bool(
+                scheduler, "enabled", default.enabled, "todo.progress_projection"
+            ),
+            interval=_bounded_int(
+                scheduler,
+                "interval",
+                default.interval,
+                "todo.progress_projection",
+                minimum=1,
+            ),
+            interval_jitter=_bounded_int(
+                scheduler,
+                "interval_jitter",
+                default.interval_jitter,
+                "todo.progress_projection",
+                minimum=0,
+            ),
+            batch_size=_bounded_int(
+                scheduler,
+                "batch_size",
+                default.batch_size,
+                "todo.progress_projection",
+                minimum=1,
+            ),
+            lock_ttl=_bounded_int(
+                scheduler,
+                "lock_ttl",
+                default.lock_ttl,
+                "todo.progress_projection",
+                minimum=1,
+            ),
+            message_limit=_bounded_int(
+                scheduler,
+                "message_limit",
+                default.message_limit,
+                "todo.progress_projection",
+                minimum=1,
+            ),
+        )
+        if config.message_limit > 200:
+            raise ValueError("todo.progress_projection.message_limit must be at most 200")
+        if config.lock_ttl <= config.interval_jitter:
+            raise ValueError(
+                "todo.progress_projection.lock_ttl must be greater than interval_jitter"
+            )
+        return config
+
+    @singleton
+    @provider
+    @inject
+    def todo_progress_llm(self, injector: Injector) -> TodoProgressLLMProtocol:
+        """Reuse the public BBS completion adapter as a composition detail."""
+        return TodoProgressLLMService(injector.get(BbsLLMProtocol))
+
+    @singleton
+    @provider
+    def todo_progress_projection_service(
+        self,
+        todos: TodoRepositoryProtocol,
+        product_profiles: ProductProfileServiceProtocol,
+        projection: TodoProgressProjectionRepositoryProtocol,
+        llm: TodoProgressLLMProtocol,
+    ) -> TodoProgressProjectionService:
+        return TodoProgressProjectionService(
+            todos=todos,
+            product_profiles=product_profiles,
+            projection=projection,
+            llm=llm,
+        )
+
+    @singleton
+    @provider
+    def todo_progress_projection_scheduler(
+        self,
+        projection: TodoProgressProjectionService,
+        cache: CachePlugin,
+        config: TodoProgressProjectionConfig,
+    ) -> TodoProgressProjectionScheduler:
+        return TodoProgressProjectionScheduler(projection, cache, config)
 
     @singleton
     @provider

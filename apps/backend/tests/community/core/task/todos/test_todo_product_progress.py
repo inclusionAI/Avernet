@@ -216,6 +216,13 @@ class RecordingNotifications:
         )
 
 
+class RecordingProjection:
+    def list_steps(
+        self, *, todo_id: str, stage_rollout_id: int
+    ) -> tuple[Any, ...]:
+        return ()
+
+
 class RecordingProductProfiles:
     def __init__(
         self,
@@ -243,14 +250,13 @@ class RecordingProductProfiles:
         self.calls: list[dict[str, Any]] = []
 
     async def query_collet_rollout(
-        self, collet_id: int, all_rollout: bool = True, *, context: ActorContext
+        self, collet_id: int, all_rollout: bool = True
     ) -> list[ColletRollout]:
         self.calls.append(
             {
                 "op": "query_collet_rollout",
                 "collet_id": collet_id,
                 "all_rollout": all_rollout,
-                "context": context,
             }
         )
         if self.failure is not None:
@@ -261,13 +267,12 @@ class RecordingProductProfiles:
         return values
 
     async def query_stage_rollout_details(
-        self, stage_rollout_id: int, *, context: ActorContext, limit: int = 50
+        self, stage_rollout_id: int, *, limit: int = 50
     ) -> StageRolloutDetails:
         self.calls.append(
             {
                 "op": "query_stage_rollout_details",
                 "stage_rollout_id": stage_rollout_id,
-                "context": context,
                 "limit": limit,
             }
         )
@@ -299,6 +304,7 @@ def _service(
             bot_teams=teams,
             product_profiles=profiles,
             notifications=publisher,
+            projection=RecordingProjection(),
         ),
         todos,
         teams,

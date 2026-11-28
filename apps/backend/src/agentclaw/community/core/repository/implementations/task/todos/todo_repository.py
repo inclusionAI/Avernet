@@ -451,6 +451,29 @@ class TodoRepository(TodoRepositoryProtocol):
             )
             return tuple(row.to_record() for row in rows)
 
+    def list_product_todos_by_statuses(
+        self,
+        *,
+        statuses: tuple[TodoStatus, ...],
+        limit: int,
+    ) -> tuple[TodoRecord, ...]:
+        if not statuses:
+            return ()
+        if type(limit) is not int or limit < 1:
+            raise ValueError("limit must be a positive integer")
+        with self._db.orm_session() as db:
+            rows = (
+                self._scoped_query(db)
+                .filter(
+                    TodoModel.status.in_([status.value for status in statuses]),
+                    TodoModel.product_collet_id.isnot(None),
+                )
+                .order_by(asc(TodoModel.gmt_create), asc(TodoModel.id))
+                .limit(limit)
+                .all()
+            )
+            return tuple(row.to_record() for row in rows)
+
     def bind_context_if_pending(
         self, *, todo_id: str, collab_context_id: str
     ) -> TodoRecord:

@@ -731,6 +731,7 @@ async def test_auto_import_rule_routes_forward_authenticated_human_fields():
             "/openapi/v1/collaboration/tasks/todos/sources/dima/auto-import-rules/active",
         ),
         space_id=None,
+        principal=principal,
         service=service,
     )
 
@@ -777,6 +778,7 @@ async def test_auto_import_detail_update_progress_and_checkpoint_routes():
             "GET",
             "/openapi/v1/collaboration/tasks/todos/sources/dima/auto-import-rules/rule_1",
         ),
+        principal=principal,
         service=service,
     )
     updated = await update_dima_auto_import_rule(
@@ -805,6 +807,7 @@ async def test_auto_import_detail_update_progress_and_checkpoint_routes():
         source_item_id="item_1",
         source_updated_at=AUTO_IMPORT_TIME,
         limit=25,
+        principal=principal,
         service=service,
     )
     checkpoint = await record_dima_auto_import_checkpoint(
@@ -822,6 +825,7 @@ async def test_auto_import_detail_update_progress_and_checkpoint_routes():
             "POST",
             "/openapi/v1/collaboration/tasks/todos/sources/dima/auto-import-rules/rule_1/checkpoints",
         ),
+        principal=principal,
         service=service,
     )
     created_response = Response()
@@ -843,6 +847,7 @@ async def test_auto_import_detail_update_progress_and_checkpoint_routes():
             "/openapi/v1/collaboration/tasks/todos/sources/dima/auto-import-rules/rule_1/todos",
         ),
         response=created_response,
+        principal=principal,
         service=service,
     )
 

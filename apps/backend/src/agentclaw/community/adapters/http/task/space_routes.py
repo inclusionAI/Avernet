@@ -53,7 +53,7 @@ async def list_task_spaces(
     ``user_id`` query parameter is intentionally ignored and cannot select a
     different user's Space memberships.
     """
-    total, records = await run_in_threadpool(
+    total, records = await run_in_threadpool(  # allow-run-in-threadpool: Todo Space protocol implementation is synchronous.
         service.list_spaces,
         user_id=user.staffId,
         keyword=keyword,

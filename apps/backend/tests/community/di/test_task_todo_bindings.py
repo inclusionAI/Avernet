@@ -39,7 +39,11 @@ from agentclaw.community.di.modules.task import todo_bindings
 from agentclaw.community.di.modules.task.todo_bindings import (
     TaskTodoBindings,
 )
-from agentclaw.community.di.todo_config import TodoSchedulerConfig
+from agentclaw.community.di.todo_config import (
+    TodoAutoImportSchedulerConfig,
+    TodoProgressProjectionConfig,
+    TodoSchedulerConfig,
+)
 from agentclaw.community.plugin_api.database import DatabasePlugin
 from agentclaw.community.plugin_api.http_client import HttpClient, QUALIFIER_GENERAL
 from agentclaw.community.plugin_api.mcp_auth import MCPAuthPlugin
@@ -121,6 +125,71 @@ def test_task_todo_bindings_reject_invalid_scheduler_config(
     with pytest.raises(ValueError, match=match):
         TaskTodoBindings().todo_scheduler_config()
 
+
+
+def test_task_todo_bindings_parse_auto_import_scheduler_config(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_block(
+        monkeypatch,
+        {
+            "auto_import_scheduler": {
+                "enabled": False,
+                "interval": "600",
+                "interval_jitter": "2",
+                "batch_size": "25",
+                "lock_ttl": "900",
+            }
+        },
+    )
+
+    assert TaskTodoBindings().todo_auto_import_scheduler_config() == (
+        TodoAutoImportSchedulerConfig(
+            enabled=False,
+            interval=600,
+            interval_jitter=2,
+            batch_size=25,
+            lock_ttl=900,
+        )
+    )
+
+
+def test_task_todo_bindings_parse_progress_projection_config(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_block(
+        monkeypatch,
+        {
+            "progress_projection": {
+                "enabled": True,
+                "interval": "60",
+                "interval_jitter": "1",
+                "batch_size": "20",
+                "lock_ttl": "120",
+                "message_limit": "100",
+            }
+        },
+    )
+
+    assert TaskTodoBindings().todo_progress_projection_config() == (
+        TodoProgressProjectionConfig(
+            enabled=True,
+            interval=60,
+            interval_jitter=1,
+            batch_size=20,
+            lock_ttl=120,
+            message_limit=100,
+        )
+    )
+
+
+def test_task_todo_bindings_reject_invalid_progress_projection_config(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_block(monkeypatch, {"progress_projection": {"message_limit": 201}})
+
+    with pytest.raises(ValueError, match="message_limit must be at most 200"):
+        TaskTodoBindings().todo_progress_projection_config()
 
 def test_task_module_installs_task_owned_todo_bindings():
     source = (ROOT / "src/agentclaw/community/di/modules/task_module.py").read_text()

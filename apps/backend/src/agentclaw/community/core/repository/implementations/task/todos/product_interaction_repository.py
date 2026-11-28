@@ -8,6 +8,7 @@ from sqlalchemy import asc, desc
 from agentclaw.community.core.repository.protocols.task.todo_product_interactions import (
     TodoProductInteractionRepositoryProtocol,
 )
+from agentclaw.community.plugin_api.database import DatabasePlugin
 from agentclaw.community.core.repository.implementations.task.todos.models import (
     TodoModel,
     TodoProductInteractionModel,
@@ -42,7 +43,7 @@ class TodoProductInteractionRepository(TodoProductInteractionRepositoryProtocol)
     """Serialize local interaction creation through the owning Todo row."""
 
     @inject
-    def __init__(self, db) -> None:
+    def __init__(self, db: DatabasePlugin) -> None:
         self._db = db
 
     def _transaction(self):

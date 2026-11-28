@@ -77,6 +77,7 @@ class TodoStageProgress:
     messages_complete: bool | None = None
     ignored_message_count: int = 0
     updated_at: str | None = None
+    stage_rollout_id: int | None = None
 
 
 @dataclass(frozen=True)

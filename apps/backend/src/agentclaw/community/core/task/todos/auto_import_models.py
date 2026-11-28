@@ -29,6 +29,14 @@ class TodoAutoImportProgressStatus(str, Enum):
     DUPLICATE = "duplicate"
 
 
+class TodoAutoImportTriggerStatus(str, Enum):
+    """Outcome of the latest backend-to-Bot dispatch attempt."""
+
+    DISPATCHING = "dispatching"
+    DISPATCHED = "dispatched"
+    FAILED = "failed"
+
+
 @dataclass(frozen=True)
 class TodoAutoImportRuleRecord:
     """One saved automatic Dima import rule owned by a Human."""
@@ -46,6 +54,8 @@ class TodoAutoImportRuleRecord:
     created_by: str
     created_at: datetime
     updated_at: datetime
+    last_triggered_at: datetime | None = None
+    last_trigger_status: TodoAutoImportTriggerStatus | None = None
 
 
 @dataclass(frozen=True)

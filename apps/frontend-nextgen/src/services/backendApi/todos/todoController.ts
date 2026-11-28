@@ -10,11 +10,24 @@ import type {
   TodoAutoImportRuleStatus,
   UpdateTodoAutoImportRuleInput,
 } from '@/domain/todos/models';
-import { userScopedParams } from '../bots/botController';
+import { userScopedParams as buildUserScopedParams } from '../bots/botController';
 import { backendRequest } from '../httpClient';
 import type { BackendApiEnvelope, BackendApiPage, BackendUnknownRecord } from '../types';
 
 // Todo 工作台统一使用 Engine 登录态契约，不复用 OpenAPI。
+
+/**
+ * Todo 域请求必须携带显式 user_id。
+ *
+ * 身份未就绪时不能静默删字段后继续请求（后端会 422）；这里直接抛出。
+ */
+function userScopedParams(params: BackendUnknownRecord = {}) {
+  const scoped = buildUserScopedParams(params);
+   if (typeof scoped.user_id !== 'string' || !scoped.user_id.trim()) {
+    throw new Error('Todo request requires an authenticated user_id');
+  }
+  return scoped;
+}
 const TODO_INTERNAL_API_BASE = '/api/v1/collaboration/tasks';
 const TODO_API_BASE = `${TODO_INTERNAL_API_BASE}/todos`;
 const BOT_TEAM_API_BASE = `${TODO_INTERNAL_API_BASE}/bot-teams`;
@@ -518,7 +531,6 @@ export function createTodoAutoImportRule(input: CreateTodoAutoImportRuleInput) {
       bot_id: input.botId,
       scheduler_bot_id: input.schedulerBotId,
       trigger_interval_seconds: input.triggerIntervalSeconds,
-      cron_expression: input.cronExpression,
     },
     operation: 'create-todo-auto-import-rule',
   });
@@ -543,7 +555,6 @@ export function updateTodoAutoImportRule(ruleId: string, input: UpdateTodoAutoIm
   if (input.botId !== undefined) data.bot_id = input.botId;
   if (input.schedulerBotId !== undefined) data.scheduler_bot_id = input.schedulerBotId;
   if (input.triggerIntervalSeconds !== undefined) data.trigger_interval_seconds = input.triggerIntervalSeconds;
-  if (input.cronExpression !== undefined) data.cron_expression = input.cronExpression;
   if (input.status !== undefined) data.status = input.status;
   return backendRequest<BackendApiEnvelope<TodoAutoImportRuleDto>>(TODO_ENDPOINTS.dimaAutoImportRule(ruleId), {
     method: 'PATCH',

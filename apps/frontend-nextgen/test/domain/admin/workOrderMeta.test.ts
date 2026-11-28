@@ -38,10 +38,16 @@ const MATRIX_BASELINE: Record<string, WorkOrderTypeMeta> = {
   BOT2BOT_PUBLIC_ORDER_COMPLETED: { label: '公开工单', tone: 'purple', category: 'NOTICE' },
   // bot-public-risk-check：Bot 公开风险前置检测结果通知（后端 #3224 已推送）
   BOT_PUBLIC_RISK: { label: 'Bot公开风险检测', tone: 'purple', category: 'NOTICE' },
+  // Todo 产品通知：执行过程需要 Human 进入处理、补充、验收，以及完成/中断结果通知。
+  TODO_HUMAN_ACTION_REQUIRED: { label: '待办人工处理', tone: 'blue', category: 'NOTICE' },
+  TODO_BOT_INFORMATION_REQUIRED: { label: '待办补充信息', tone: 'blue', category: 'NOTICE' },
+  TODO_EXECUTION_INTERRUPTED: { label: '待办执行中断', tone: 'orange', category: 'NOTICE' },
+  TODO_VERIFICATION_REQUIRED: { label: '待办验收', tone: 'blue', category: 'NOTICE' },
+  TODO_COMPLETED: { label: '待办完成', tone: 'green', category: 'NOTICE' },
 };
 
 describe('消息文案矩阵基线（§4.2 全量事件）', () => {
-  it('覆盖且仅覆盖基线中的 18 个 event_type：后端增删事件必须显式改基线', () => {
+  it('覆盖且仅覆盖基线中的 23 个 event_type：后端增删事件必须显式改基线', () => {
     expect(Object.keys(WORK_ORDER_TYPE_META).sort()).toEqual(Object.keys(MATRIX_BASELINE).sort());
   });
 
@@ -49,10 +55,10 @@ describe('消息文案矩阵基线（§4.2 全量事件）', () => {
     expect(WORK_ORDER_TYPE_META[eventType]).toEqual(expected);
   });
 
-  it('分类配比与契约一致：5 个 APPROVAL / 13 个 NOTICE', () => {
+  it('分类配比与契约一致：5 个 APPROVAL / 18 个 NOTICE', () => {
     const categories = Object.values(WORK_ORDER_TYPE_META).map((m) => m.category);
     expect(categories.filter((c) => c === 'APPROVAL')).toHaveLength(5);
-    expect(categories.filter((c) => c === 'NOTICE')).toHaveLength(13);
+    expect(categories.filter((c) => c === 'NOTICE')).toHaveLength(18);
   });
 
   it('resolveWorkOrderType 对全量事件都返回基线 meta（不落 fallback）', () => {

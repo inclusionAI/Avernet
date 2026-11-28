@@ -11,7 +11,8 @@ from injector import Injector
 
 from agentclaw.community.plugin_api.database import DatabasePlugin
 from agentclaw.community.core.repository.protocols.bot import BotRepository
-from agentclaw.community.core.task.task_runner.client.ports import OpenApiBotPort
+from agentclaw.community.core.task.task_runner.client.ports import BcsClientPort, OpenApiBotPort
+from agentclaw.community.core.task.task_runner.client.bcs_bot_token_provider import BcsBotTokenProvider
 from agentclaw.community.core.task.task_discovery.notify_messages_provider import (
     NotifyMessagesProvider,
 )
@@ -66,7 +67,9 @@ from agentclaw.community.core.task.context_collab.l5_methods.openapi_rollout_exe
     OpenApiRolloutExecution,
 )
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.session_messages import (
+    BcsStageSessionMessages,
     OpenApiStageSessionMessages,
+    RoutedStageSessionMessages,
 )
 from agentclaw.community.core.task.context_collab.l6_products.persistence.product_business_repository_adapter import (
     ProductBusinessRepositoryAdapter,
@@ -85,7 +88,6 @@ from agentclaw.community.core.task.context_collab.l6_products.product_profile_se
 )
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.capabilities import (
     UnavailableRolloutExecution,
-    UnavailableStageMessages,
 )
 
 
@@ -161,10 +163,22 @@ class ProductProfileRuntimeModule(Module):
     @provider
     @inject
     def messages(self, injector: Injector) -> StageSessionMessagesPort:
+        """Route persisted session reads to installed host providers.
+
+        OpenAPI and BCS availability may differ by deployment. When neither
+        provider is installed, retain an intentionally empty routing table so
+        callers fail closed instead of receiving a fabricated blank session.
+        """
+        providers: dict[str, object] = {}
         bot = self._optional(injector, OpenApiBotPort)
-        if bot is None:
-            return UnavailableStageMessages()
-        return OpenApiStageSessionMessages(bot)
+        if bot is not None:
+            providers["openapi_bot"] = OpenApiStageSessionMessages(bot)
+        bcs = self._optional(injector, BcsClientPort)
+        if bcs is not None:
+            tokens = self._optional(injector, BcsBotTokenProvider)
+            if tokens is not None:
+                providers["bcs"] = BcsStageSessionMessages(bcs, tokens)
+        return RoutedStageSessionMessages(providers)
 
     @singleton
     @provider

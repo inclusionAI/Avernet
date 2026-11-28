@@ -42,6 +42,7 @@ class TodoTemplateRepositoryProtocol(Protocol):
         status: TodoTemplateStatus | None,
         page: int,
         page_size: int,
+        published_only: bool = False,
     ) -> TodoTemplatePage: ...
 
     @abstractmethod

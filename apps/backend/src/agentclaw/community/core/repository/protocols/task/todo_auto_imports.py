@@ -12,6 +12,7 @@ if TYPE_CHECKING:
         TodoAutoImportProgressRecord,
         TodoAutoImportRuleRecord,
         TodoAutoImportRuleStatus,
+        TodoAutoImportTriggerStatus,
     )
 
 
@@ -54,6 +55,23 @@ class TodoAutoImportRepositoryProtocol(Protocol):
         *,
         space_id: int | None = None,
     ) -> tuple[TodoAutoImportRuleRecord, ...]: ...
+
+    @abstractmethod
+    def list_due_rules(
+        self,
+        *,
+        now: datetime,
+        limit: int,
+    ) -> tuple[TodoAutoImportRuleRecord, ...]: ...
+
+    @abstractmethod
+    def mark_trigger_result(
+        self,
+        *,
+        rule_id: str,
+        triggered_at: datetime,
+        status: TodoAutoImportTriggerStatus,
+    ) -> TodoAutoImportRuleRecord: ...
 
     @abstractmethod
     def update_rule(

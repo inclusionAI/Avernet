@@ -13,6 +13,7 @@ from injector import inject
 from agentclaw.community.core.errors import ValidationError
 from agentclaw.community.core.task.context_collab.g1_secure_govern.actor_context import (
     ActorContext,
+    actor_context_scope,
 )
 from agentclaw.community.core.task.context_collab.l2_agent_network.network_refs import (
     PrincipalRef,
@@ -29,6 +30,9 @@ from agentclaw.community.core.task.context_collab.l5_methods.stage_rollout impor
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.contracts import (
     ProductProfileServiceProtocol,
     StageRolloutDetails,
+)
+from agentclaw.community.core.repository.protocols.task.todo_progress_projection import (
+    TodoProgressProjectionRepositoryProtocol,
 )
 from agentclaw.community.core.task.todos.bot_team_service_protocol import (
     TodoBotTeamServiceProtocol,
@@ -58,6 +62,9 @@ from agentclaw.community.core.task.todos.progress_models import (
     TodoProgressStageStatus,
     TodoProgressStep,
     TodoStageProgress,
+)
+from agentclaw.community.core.task.todos.progress_projection_models import (
+    TodoProgressProjectionStepRecord,
 )
 from agentclaw.community.core.task.todos.product_progress_protocol import (
     TodoProductProgressServiceProtocol,
@@ -240,11 +247,13 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
         bot_teams: TodoBotTeamServiceProtocol,
         product_profiles: ProductProfileServiceProtocol,
         notifications: TodoNotificationPublisherProtocol,
+        projection: TodoProgressProjectionRepositoryProtocol,
     ) -> None:
         self._todos = todos
         self._bot_teams = bot_teams
         self._product_profiles = product_profiles
         self._notifications = notifications
+        self._projection = projection
 
     async def get_progress(
         self,
@@ -318,11 +327,11 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
             source="todo_product",
         )
         try:
-            raw_rollouts = await self._product_profiles.query_collet_rollout(
-                todo.product_collet_id,
-                True,
-                context=context,
-            )
+            with actor_context_scope(context):
+                raw_rollouts = await self._product_profiles.query_collet_rollout(
+                    todo.product_collet_id,
+                    True,
+                )
             runtime = parse_product_rollouts(raw_rollouts)
             projected = self._project_stages(stages, runtime)
         except Exception:
@@ -354,15 +363,16 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
         details_loaded: str | None = None
         if selected is not None and selected.session_id:
             try:
-                details = await self._product_profiles.query_stage_rollout_details(
-                    selected.stage_rollout_id,
-                    context=context,
-                    limit=limit,
-                )
-                details_loaded, projected = self._apply_details(
+                with actor_context_scope(context):
+                    details = await self._product_profiles.query_stage_rollout_details(
+                        selected.stage_rollout_id,
+                        limit=limit,
+                    )
+                details_loaded, projected = await self._apply_details(
                     details,
                     projected,
                     selected_stage_code or "",
+                    todo.todo_id,
                 )
             except Exception:
                 details_failure = "product_stage_details_unavailable"
@@ -688,17 +698,42 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
                     ),
                     attempt_count=attempt_counts.get(stage.stage_key, 0),
                     updated_at=stage.updated_at.isoformat(),
+                    stage_rollout_id=(
+                        runtime_stage.stage_rollout_id
+                        if runtime_stage is not None
+                        else None
+                    ),
                 )
             )
         return tuple(projected)
 
-    @staticmethod
-    def _apply_details(
+    async def _apply_details(
+        self,
         details: StageRolloutDetails,
         stages: tuple[TodoStageProgress, ...],
         stage_code: str,
+        todo_id: str,
     ) -> tuple[str | None, tuple[TodoStageProgress, ...]]:
-        steps, ignored = _messages_steps(details.messages)
+        raw_steps, ignored = _messages_steps(details.messages)
+        projected_stage = next(
+            (stage for stage in stages if stage.code == stage_code),
+            None,
+        )
+        persisted_steps: tuple[TodoProgressStep, ...] = ()
+        if projected_stage is not None:
+            stage_rollout_id = projected_stage.stage_rollout_id
+            if stage_rollout_id is not None:
+                rows = await asyncio.to_thread(
+                    self._projection.list_steps,
+                    todo_id=todo_id,
+                    stage_rollout_id=stage_rollout_id,
+                )
+                persisted_steps = tuple(
+                    _projected_step(record)
+                    for record in rows
+                    if record.stage_code == stage_code
+                )
+        steps = persisted_steps or raw_steps
         projected = []
         for stage in stages:
             if stage.code == stage_code:
@@ -742,6 +777,18 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
         if len(normalized) > max_length:
             raise ValidationError(f"{field} exceeds the maximum length")
         return normalized
+
+
+def _projected_step(
+    record: TodoProgressProjectionStepRecord,
+) -> TodoProgressStep:
+    return TodoProgressStep(
+        step_id=record.progress_step_id,
+        name=record.title,
+        status=record.status,
+        detail=record.detail,
+        occurred_at=record.occurred_at,
+    )
 
 
 def details_complete(value: bool | None) -> bool | None:
