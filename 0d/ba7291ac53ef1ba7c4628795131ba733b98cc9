@@ -24,6 +24,7 @@ devops/hook/test_check_secrets.py
   s_37d9b17345492b::t_d19e6dac0593e4 242
   s_37d9b17345492b::t_f3261354315fa7 278-282
   s_37d9b17345492b::t_7062fa7e090cdf 207,248-249
+  s_37d9b17345492b::t_bb5564527a1145 188-189
 docs/agents/validation.md
   s_37d9b17345492b::t_d19e6dac0593e4 24-33
 apps/evolution/tests/test_backend_access.py
