@@ -1,0 +1,21 @@
+apps/frontend-nextgen/test/collaborationPrivacyComponents.test.tsx
+  s_c3ece772cfb1b0::t_4a90459e322944 72-74,461,469,471-472,501
+apps/frontend-nextgen/test/hooks/useBotWorkshop.test.tsx
+  s_c3ece772cfb1b0::t_4a90459e322944 646-658
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "2d6cb00bc3a49cf35095b71ee98fc0de33b6563e",
+  "prompts": {},
+  "sessions": {
+    "s_c3ece772cfb1b0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a09ddb-44c3-7291-a427-f725a1955ba0",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "evilcoda <yipu.hj@antgroup.com>"
+    }
+  }
+}

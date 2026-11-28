@@ -1,0 +1,37 @@
+apps/frontend-nextgen/test/pages/Workspace/hooks/useBotSessions.test.ts
+  s_11a854f763fa9d::t_27baa0a8b13752 116-119,121-126,131-132,134,136-139,143-145,422
+apps/bcsfuse/docs/architecture/alipay-discover-tr.md
+  h_d4a0e6dd5fd9c5 252
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "29888ea0940c945829d1cbb9a391d8200b007925",
+  "prompts": {},
+  "humans": {
+    "h_45bbed694cc8b0": {
+      "author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    },
+    "h_d4a0e6dd5fd9c5": {
+      "author": "墨馠 <mohan.wy@antgroup.com>"
+    }
+  },
+  "sessions": {
+    "s_11a854f763fa9d": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "5934f71d-f505-4fc5-b732-7d6f8546791c",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    },
+    "s_eee8d55fd2c2cc": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2180f-a1cb-71d3-87b6-475a7c1305c2",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "墨馠 <mohan.wy@antgroup.com>"
+    }
+  }
+}
