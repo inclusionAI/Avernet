@@ -110,6 +110,7 @@ apps/evolution/src/avernet_evolution/core/evolution_run/errors.py
   s_0705537f96b990::t_97f37ae3e8f367 69,71-78,81
   s_0705537f96b990::t_480ec37b99f51c 70
   s_0705537f96b990::t_467f92d41c0d3c 79-80
+  s_37d9b17345492b::t_ed197355ae1df8 11,15,61-64
 apps/backend/src/agentclaw/community/adapters/http/openapi_v1/authorization_rules_genome.py
   s_e118f3e8ee19f0::t_7eff35bde207ef 23
 apps/backend/src/agentclaw/community/adapters/http/openapi_v1/bots/genome.py
@@ -144,6 +145,54 @@ apps/frontend-nextgen/src/services/rsi/errors.ts
   s_0705537f96b990::t_97f37ae3e8f367 20,22
   s_e118f3e8ee19f0::t_ea1ca7f3bd509a 25-36
   s_e118f3e8ee19f0::t_8c911a9f244577 2-8,19,24
+apps/evolution/src/avernet_evolution/core/evolution_verify/store.py
+  s_37d9b17345492b::t_ed197355ae1df8 1,11,13,15,21-22,29-56,59-74,76,78-79,83,85-86,98-101,103,105-107,110-117
+apps/evolution/src/avernet_evolution/core/evolution_run/context.py
+  s_37d9b17345492b::t_ed197355ae1df8 109,113-119,137-139
+apps/evolution/src/avernet_evolution/core/evolution_promote/store.py
+  s_37d9b17345492b::t_ed197355ae1df8 1,18,20,22,25,29-31,37,50-52,54-58,60-61,68-81,83-85,87-105,108-134,136-137,157,161,164,179,181,214,221-223,227-228,232,234-235,237,239-247,250-254
+apps/evolution/tests/unit/evolution_run/test_review_api.py
+  s_37d9b17345492b::t_ed197355ae1df8 5,52,57,60,66,92-93,106,131,173-174,211-212,244-316
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/engine_runtime/sessions/router.py
+  s_37d9b17345492b::t_0f13bdf61aab40 90
+apps/evolution/src/avernet_evolution/core/evolution_run/run_service.py
+  s_37d9b17345492b::t_ed197355ae1df8 185-187
+apps/evolution/src/avernet_evolution/core/evolution_run/store.py
+  s_37d9b17345492b::t_ed197355ae1df8 59,115-118,284,502-518
+apps/evolution/src/avernet_evolution/core/evolution_promote/service.py
+  s_37d9b17345492b::t_ed197355ae1df8 1,6,9-10,27-28,62,66,69-75,78-104,106-116,118,131-132,134-144,146,149-151,153-155,160
+apps/evolution/tests/unit/evolution_run/test_verification.py
+  s_37d9b17345492b::t_ed197355ae1df8 91,124,159
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/engine_runtime/sessions/operator_reads.py
+  s_37d9b17345492b::t_0f13bdf61aab40 1-71
+apps/evolution/src/avernet_evolution/core/evolution_verify/models.py
+  s_37d9b17345492b::t_ed197355ae1df8 194
+apps/evolution/tests/unit/evolution_promote/test_review.py
+  s_37d9b17345492b::t_ed197355ae1df8 44,50,52-58,64,67-68,74,80-83,87,90,96,99,105,107,113,117,123,126,128-130,134,140,147,152-171
+apps/evolution/src/avernet_evolution/core/evolution_run/runner.py
+  s_37d9b17345492b::t_ed197355ae1df8 21,49,93-94
+apps/evolution/src/avernet_evolution/core/evolution_verify/codec.py
+  s_37d9b17345492b::t_ed197355ae1df8 83
+apps/evolution/tests/unit/evolution_promote/test_gate.py
+  s_37d9b17345492b::t_ed197355ae1df8 98-100,106-109,113,117,138
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/engine_runtime/sessions/listing.py
+  s_37d9b17345492b::t_0f13bdf61aab40 24,106-107
+apps/evolution/src/avernet_evolution/core/evolution_promote/models.py
+  s_37d9b17345492b::t_ed197355ae1df8 103-104,106
+apps/evolution/src/avernet_evolution/core/evolution_ledger/ledger.py
+  s_37d9b17345492b::t_ed197355ae1df8 139-141,143-161
+apps/evolution/tests/unit/plugins/test_credentials.py
+  s_37d9b17345492b::t_ed197355ae1df8 7,11,69-71,73-94,106-113
+apps/evolution/src/avernet_evolution/core/evolution_run/events.py
+  s_37d9b17345492b::t_ed197355ae1df8 3-4,99-137,149-157
+apps/evolution/src/avernet_evolution/core/evolution_verify/README.md
+  s_37d9b17345492b::t_ed197355ae1df8 12,19,37-38
+apps/evolution/tests/unit/evolution_verify/test_verdict_persistence.py
+  s_37d9b17345492b::t_ed197355ae1df8 93,100,114,137-157
+apps/evolution/src/avernet_evolution/core/evolution_run/ports.py
+  s_37d9b17345492b::t_ed197355ae1df8 116,121
+apps/frontend-nextgen/test/services/rsi/errors.test.ts
+  s_37d9b17345492b::t_ed197355ae1df8 28-36
 ---
 {
   "schema_version": "authorship/3.0.0",
@@ -156,6 +205,14 @@ apps/frontend-nextgen/src/services/rsi/errors.ts
         "tool": "codex",
         "id": "01a1e42f-4ec8-7b32-ac55-18065c374bb6",
         "model": "Kimi-K3:glink_domestic"
+      },
+      "human_author": "scuhz <1046354211@qq.com>"
+    },
+    "s_37d9b17345492b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2136d-0c32-7d11-bb5b-12b3cc34dc91",
+        "model": "gpt-6.1-sol"
       },
       "human_author": "scuhz <1046354211@qq.com>"
     },
