@@ -1,0 +1,360 @@
+from __future__ import annotations
+
+import asyncio
+from dataclasses import replace
+from datetime import datetime, timezone
+from typing import Any
+
+import pytest
+
+from agentclaw.community.core.errors import ValidationError
+from agentclaw.community.core.task.context_collab.l4_context_primitives.product_status import (
+    StatusEnum,
+)
+from agentclaw.community.core.task.context_collab.l5_methods.collet_rollout import (
+    ColletRollout,
+)
+from agentclaw.community.core.task.context_collab.l5_methods.stage_rollout import (
+    StageRollout,
+)
+from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.contracts import (
+    RolloutList,
+)
+from agentclaw.community.core.task.todos.errors import TodoStateConflictError
+from agentclaw.community.core.task.todos.models import TodoRecord, TodoStatus
+from agentclaw.community.core.task.todos.notification_models import (
+    TodoNotificationEvent,
+    TodoNotificationPublishResult,
+    TodoNotificationPublishStatus,
+    TodoNotificationType,
+)
+from agentclaw.community.core.task.todos.product_state_sync_scheduler import (
+    TodoProductStateSyncScheduler,
+)
+from agentclaw.community.core.task.todos.product_state_sync_service import (
+    TodoProductStateSyncService,
+)
+from agentclaw.community.di.todo_config import TodoStateSyncConfig
+
+NOW = datetime(2026, 11, 29, tzinfo=timezone.utc)
+
+
+def _todo(**overrides: Any) -> TodoRecord:
+    values: dict[str, Any] = {
+        "todo_id": "todo_1",
+        "space_id": 7,
+        "title": "Implement feature",
+        "description": "",
+        "bot_id": "bot_team_1",
+        "bot_name": "Coding team",
+        "status": TodoStatus.IN_PROGRESS,
+        "collab_context_id": None,
+        "created_by": "creator_1",
+        "created_at": NOW,
+        "updated_at": NOW,
+        "owner_id": "owner_1",
+        "product_collet_id": 22,
+    }
+    values.update(overrides)
+    return TodoRecord(**values)
+
+
+def _runtime_stage(status: StatusEnum) -> StageRollout:
+    return StageRollout(
+        name="stage_1",
+        stage_rollout_id=1001,
+        status=status,
+        assignee_type="bot",
+        assignee_uuid="bot_1",
+        input="Execute stage",
+        session_id="session_1",
+        artifacts=[],
+        acceptances=[],
+        error_msg="timeout" if status is StatusEnum.RUN_FAILED else "",
+    )
+
+
+def _rollouts(stage: StageRollout) -> list[ColletRollout]:
+    return [ColletRollout(22, 501, [stage], "todo snapshot", StatusEnum.RUNNING)]
+
+
+class _Repository:
+    def __init__(self, todo: TodoRecord, *, conflict: bool = False) -> None:
+        self.todo = todo
+        self.conflict = conflict
+        self.listed_statuses: tuple[TodoStatus, ...] | None = None
+        self.transitions: list[dict[str, Any]] = []
+
+    def list_product_todos_by_statuses(
+        self, *, statuses: tuple[TodoStatus, ...], limit: int
+    ) -> tuple[TodoRecord, ...]:
+        if limit < 1:
+            raise ValidationError("batch_size must be positive")
+        self.listed_statuses = statuses
+        return (self.todo,) if self.todo.status in statuses else ()
+
+    def transition_status(self, **kwargs: Any) -> TodoRecord:
+        self.transitions.append(kwargs)
+        if self.conflict:
+            raise TodoStateConflictError("todo advanced")
+        self.todo = replace(self.todo, status=kwargs["new_status"])
+        return self.todo
+
+    def get_todo(self, *, todo_id: str) -> TodoRecord:
+        return self.todo
+
+
+class _ProductProfiles:
+    def __init__(self, rollouts: list[ColletRollout]) -> None:
+        self.rollouts = rollouts
+        self.calls: list[dict[str, Any]] = []
+
+    async def query_collet_rollout(
+        self, collet_id: int, all_rollout: bool = True
+    ) -> list[ColletRollout]:
+        self.calls.append(
+            {"collet_id": collet_id, "all_rollout": all_rollout}
+        )
+        return RolloutList(self.rollouts, 4, self.rollouts[-1].rollout_id, False)
+
+
+class _Notifications:
+    def __init__(
+        self,
+        status: TodoNotificationPublishStatus = TodoNotificationPublishStatus.PUBLISHED,
+    ) -> None:
+        self.status = status
+        self.events: list[TodoNotificationEvent] = []
+
+    def publish(self, event: TodoNotificationEvent) -> TodoNotificationPublishResult:
+        self.events.append(event)
+        return TodoNotificationPublishResult(self.status, None)
+
+
+class _Cache:
+    def __init__(self, token: str | None = "lease") -> None:
+        self.token = token
+        self.released: list[tuple[str, str]] = []
+
+    def acquire_lock_strict(self, key: str, ttl: int) -> str | None:
+        assert key == "todo:product-state-sync"
+        assert ttl == 240
+        return self.token
+
+    def release_lock(self, key: str, token: str) -> bool:
+        self.released.append((key, token))
+        return True
+
+
+def _service(
+    repository: _Repository,
+    rollouts: list[ColletRollout],
+    notifications: _Notifications | None = None,
+) -> tuple[
+    TodoProductStateSyncService,
+    _ProductProfiles,
+    _Notifications,
+]:
+    products = _ProductProfiles(rollouts)
+    publisher = notifications or _Notifications()
+    return (
+        TodoProductStateSyncService(
+            todos=repository,
+            product_profiles=products,
+            notifications=publisher,
+        ),
+        products,
+        publisher,
+    )
+
+
+@pytest.mark.parametrize(
+    ("status", "target", "notification_type"),
+    [
+        (
+            StatusEnum.RUN_FAILED,
+            TodoStatus.INTERRUPTED,
+            TodoNotificationType.EXECUTION_INTERRUPTED,
+        ),
+        (
+            StatusEnum.RUN_FINISHED,
+            TodoStatus.PENDING_ACTION,
+            TodoNotificationType.HUMAN_ACTION_REQUIRED,
+        ),
+        (
+            StatusEnum.ACCEPTANCE_FAILED,
+            TodoStatus.PENDING_ACTION,
+            TodoNotificationType.VERIFICATION_REQUIRED,
+        ),
+        (
+            StatusEnum.ACCEPTANCE_SUCCEED,
+            TodoStatus.COMPLETED,
+            TodoNotificationType.TODO_COMPLETED,
+        ),
+    ],
+)
+@pytest.mark.asyncio
+async def test_state_sync_persists_runtime_fact_and_notifies_owner(
+    status: StatusEnum,
+    target: TodoStatus,
+    notification_type: TodoNotificationType,
+) -> None:
+    repository = _Repository(_todo())
+    stage = _runtime_stage(status)
+    service, products, notifications = _service(repository, _rollouts(stage))
+
+    summary, failures = await service.execute_once(now=NOW, batch_size=50)
+
+    assert summary == {
+        "inspected": 1,
+        "transitioned": 1,
+        "delivery_attempts": 1,
+        "failed": 0,
+    }
+    assert failures == ()
+    assert repository.listed_statuses == (
+        TodoStatus.IN_PROGRESS,
+        TodoStatus.PENDING_ACTION,
+        TodoStatus.INTERRUPTED,
+    )
+    assert repository.transitions == [
+        {
+            "todo_id": "todo_1",
+            "expected_status": TodoStatus.IN_PROGRESS,
+            "new_status": target,
+        }
+    ]
+    event = notifications.events[0]
+    assert event.notification_type is notification_type
+    assert event.recipient_id == "owner_1"
+    assert event.summary == (
+        "timeout" if status is StatusEnum.RUN_FAILED else f"阶段状态：{status.value}"
+    )
+    assert products.calls == [{"collet_id": 22, "all_rollout": True}]
+
+
+@pytest.mark.asyncio
+async def test_state_sync_reads_owner_actor_with_product_collet() -> None:
+    todo = _todo(owner_id="", product_collet_id=None)
+    repository = _Repository(todo)
+    service, products, notifications = _service(
+        repository, _rollouts(_runtime_stage(StatusEnum.RUN_FAILED))
+    )
+
+    summary, failures = await service.execute_once(now=NOW, batch_size=50)
+
+    assert summary["inspected"] == 1
+    assert summary["transitioned"] == 0
+    assert summary["delivery_attempts"] == 0
+    assert products.calls == []
+    assert notifications.events == []
+    assert failures == ()
+
+
+@pytest.mark.asyncio
+async def test_state_sync_keeps_current_pending_state_and_retries_delivery() -> None:
+    repository = _Repository(
+        _todo(status=TodoStatus.PENDING_ACTION)
+    )
+    service, _products, notifications = _service(
+        repository,
+        _rollouts(_runtime_stage(StatusEnum.RUN_FINISHED)),
+        _Notifications(TodoNotificationPublishStatus.ALREADY_PUBLISHED),
+    )
+
+    summary, _failures = await service.execute_once(now=NOW, batch_size=50)
+
+    assert summary["transitioned"] == 0
+    assert summary["delivery_attempts"] == 1
+    assert repository.transitions == []
+    assert len(notifications.events) == 1
+
+
+@pytest.mark.asyncio
+async def test_state_sync_conflict_does_not_notify_unless_target_matches() -> None:
+    repository = _Repository(
+        replace(
+            _todo(status=TodoStatus.INTERRUPTED),
+            product_collet_id=22,
+        ),
+        conflict=True,
+    )
+    repository.todo = _todo(status=TodoStatus.INTERRUPTED)
+    service, _products, notifications = _service(
+        repository,
+        _rollouts(_runtime_stage(StatusEnum.RUN_FAILED)),
+    )
+
+    summary, failures = await service.execute_once(now=NOW, batch_size=50)
+
+    assert summary == {
+        "inspected": 1,
+        "transitioned": 0,
+        "delivery_attempts": 1,
+        "failed": 0,
+    }
+    assert failures == ()
+    assert repository.transitions == []
+    assert len(notifications.events) == 1
+
+
+@pytest.mark.asyncio
+async def test_state_sync_failure_is_recorded_for_delivery_retry() -> None:
+    repository = _Repository(_todo(status=TodoStatus.IN_PROGRESS))
+    service, _products, notifications = _service(
+        repository,
+        _rollouts(_runtime_stage(StatusEnum.RUN_FAILED)),
+        _Notifications(TodoNotificationPublishStatus.FAILED),
+    )
+
+    summary, failures = await service.execute_once(now=NOW, batch_size=50)
+
+    assert summary["failed"] == 1
+    assert failures == ("todo_1",)
+    assert len(notifications.events) == 1
+
+
+def test_state_sync_scheduler_runs_under_the_distributed_lease() -> None:
+    repository = _Repository(_todo())
+    stage = _runtime_stage(StatusEnum.RUN_FAILED)
+    service, _products, _notifications = _service(repository, _rollouts(stage))
+    cache = _Cache()
+    scheduler = TodoProductStateSyncScheduler(
+        service,
+        cache,
+        TodoStateSyncConfig(
+            enabled=True,
+            interval=60,
+            interval_jitter=0,
+            batch_size=50,
+            lock_ttl=240,
+        ),
+    )
+
+    result = asyncio.run(scheduler.run_once())
+
+    assert result["status"] == "executed"
+    assert result["inspected"] == 1
+    assert result["failed_todos"] == []
+    assert repository.transitions
+    assert cache.released == [("todo:product-state-sync", "lease")]
+
+
+def test_state_sync_scheduler_skips_work_when_lock_held() -> None:
+    repository = _Repository(_todo())
+    stage = _runtime_stage(StatusEnum.RUN_FAILED)
+    service, _products, notifications = _service(repository, _rollouts(stage))
+    scheduler = TodoProductStateSyncScheduler(
+        service,
+        _Cache(token=None),
+        TodoStateSyncConfig(
+            enabled=True,
+            interval=60,
+            interval_jitter=0,
+            batch_size=50,
+            lock_ttl=240,
+        ),
+    )
+
+    assert asyncio.run(scheduler.run_once()) == {"status": "lock_held"}
+    assert notifications.events == []

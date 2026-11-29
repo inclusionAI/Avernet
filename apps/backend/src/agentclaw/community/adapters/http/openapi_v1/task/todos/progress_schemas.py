@@ -25,12 +25,12 @@ TodoProgressStageStatusSchema = Literal[
 
 
 class TodoProgressStepResponse(BaseModel):
-    """One normalized session message rendered as a sub-step."""
+    """One persisted model summary rendered as a sub-step."""
 
-    step_id: str = Field(description="Stable message identity or deterministic fallback.")
+    step_id: str = Field(description="Stable persisted projection identity.")
     name: str = Field(description="Concise step summary.")
     status: TodoProgressStageStatusSchema = Field(description="Sub-step state.")
-    detail: str = Field(description="Bounded safe text from the runtime message.")
+    detail: str = Field(description="Bounded model-generated progress summary.")
     occurred_at: str | None = Field(
         default=None,
         description="Reliable message timestamp when the provider supplied one.",
@@ -83,7 +83,7 @@ class TodoStageProgressResponse(BaseModel):
     )
     steps: list[TodoProgressStepResponse] = Field(
         default_factory=list,
-        description="Loaded session-message sub-steps in provider order.",
+        description="Persisted model-generated sub-steps in projection order.",
     )
     outputs: list[TodoProgressOutputResponse] = Field(
         default_factory=list,
