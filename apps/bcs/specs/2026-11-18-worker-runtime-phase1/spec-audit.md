@@ -4,6 +4,24 @@ Historical evidence: output byte quotas and original Gateway assumptions below
 are superseded for the current integration by the [2026-11-19 amendment](../2026-11-19-gateway-worker-admission/verification.md). Historical results remain
 bound to their recorded heads; they do not certify the new head.
 
+## 单文档受理后的验收更正
+
+下文是原 SPEC 的历史审计，测试名称和通过记录只对应当时的版本。现行受理以
+[Worker SPEC](spec.md) §4、§8.2 和
+[Inbox provider 契约](../../crates/services/bcs-dist-store/src/inbox/README.md) 为准。
+单文档受理已不使用分片受理 journal，也不再因普通连接池持续拥塞或累计会话 Inbox
+历史条数／字节数来拒绝新 Start。单条输入、单文档、会话在途槽位及实际扫描 I/O 的限额仍保留。
+
+| 现行实现的测试覆盖 | 测试入口 |
+| --- | --- |
+| 启动仍检查池观测与配置的一致性；这是启动检查，不是运行时背压。 | [`startup_requires_consistent_pool_facts_and_bounded_policy`](../../crates/services/bcs-dist-store/tests/inbox_pressure.rs) |
+| 构造后遇到持续拥塞，测试中的新 Start 仍受理，同身份重试仍返回 Duplicate。 | [`pool_observation_does_not_change_single_document_admission_semantics`、`same_identity_retry_remains_idempotent_when_pool_observation_changes`](../../crates/services/bcs-dist-store/tests/inbox_pressure.rs) |
+| 接管扫描读取 `active` 索引，按剩余预算缩小分页，并从游标继续。 | [`takeover_scan_shrinks_to_budget_and_resumes_at_its_cursor`](../../crates/services/bcs-dist-store/tests/inbox_maintenance.rs) |
+| 共享扫描 I/O 并发不超过 8，也不超过连接池的四分之一。 | [`shared_io_cannot_exceed_eight_or_one_quarter_of_the_pool`](../../crates/services/bcs-dist-store/tests/scan_budget.rs) |
+
+这些用例不证明丢失 `active` 索引后的恢复，也不是生产吞吐、发现时延或容量认证。
+
+## 历史审计说明
 
 本稿用于复审定位，不是全部验收完成声明。基线固定为 Avernet `8811efbc9751004747451d00c5ea1e6a30a6b224` 中 `apps/bcs/specs/2026-11-18-worker-runtime-phase1/spec.md`，即 #4144 原文；没有用实施分支后来修改的 SPEC 替换要求。原始三个审计分片检查的实现为 `657e324b1184bad5b5d15e72cb1a1c6c1198b5a2`；本稿另行纳入随后 rebase 后的启动容量和连接池压力补丁及其验证。随后生命周期新增五个target的13项公共组合测试（四target12项并集+quota1项）通过，SPEC/质量审查与五target严格Clippy通过；质量修正后的snapshot race另行1/1通过。第三轮真实PROXY指定控制/输出/监督场景通过，不将其外推为13项全部L3。
 
@@ -212,7 +230,10 @@ bound to their recorded heads; they do not certify the new head.
 
 ## §8.2 冲突、扫描、压力与容量
 
-| 编号 | 原要求；生产实现 | 已验证 | 尚缺或限制 |
+以下为历史验收记录。尤其是 8.2-4～11 中的 journal、容量预留、健康和池压力测试，
+不能作为单文档受理的验收证据；现行覆盖见[文首更正](#单文档受理后的验收更正)。
+
+| 编号 | 原要求；当时的生产实现 | 当时的验证 | 尚缺或限制 |
 | --- | --- | --- | --- |
 | 8.2-1 | 工作预算本地单调钟、业务deadline注入 | L0 EqBudget/scan/health/processor/supervisor；L2 stalehealth/fixedcut/clock tests | 持久wallclock年龄是诊断，不授权健康；lease server time另属平台前提 |
 | 8.2-2 | EQ最多8写或500ms，IO只用剩余预算，timeout保留原条件身份 | L2 admission/closure/fault及5/10/80ms延迟用例  L3 P-L3取得实际命令/条件冲突/取消/延迟分桶。 | 该小规模功能记录不是人为超过8次/500ms的L3争用实验；准确上界用L2断点，无压力实验。 |

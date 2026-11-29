@@ -1,7 +1,5 @@
 # Distributed Admission State Machine Implementation Plan
 
-> **For Claude:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task.
-
 **Goal:** Replace the shard-wide admission journal plus separate intent/canonical records with one scoped admission document while preserving idempotent retry, content-conflict detection, durable Inbox activation, and the existing schedule/checkpoint split.
 
 **Architecture:** Each `(scope, input_id)` maps to one `admission` document containing the request and its phase, task/session references, Inbox position, and final decision. The document is created with CAS and advanced through bounded JSON-CAS transitions. `schedule:<sid>`, `ckpt:<sid>`, and `inbox:<sid>` remain separate authorities; active/wake remain disposable hints. MVP does not promise recovery for an admission whose document was never created.
@@ -52,7 +50,7 @@
 - Modify: `apps/bcs/crates/services/bcs-dist-store/src/inbox/scheduling.rs`
 - Modify: `apps/bcs/crates/services/bcs-dist-store/src/inbox/capacity.rs`
 - Modify: `apps/bcs/crates/services/bcs-dist-store/src/inbox/health.rs`
-- Modify: `apps/bcs/crates/services/bcs-dist-store/src/inbox/scan_scheduler.rs`
+- Remove in follow-up: the unmounted Inbox scan scheduler (`src/inbox/scan_scheduler.rs`); the separate Dispatch scheduler stays in use.
 
 **Steps:**
 1. Remove journal fixed-cut discovery/repair based on global sequence.
