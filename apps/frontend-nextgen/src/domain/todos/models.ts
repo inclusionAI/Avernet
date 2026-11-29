@@ -368,6 +368,7 @@ export interface TodoStageProgress {
   messagesComplete?: boolean;
   ignoredMessageCount: number;
   updatedAt?: string;
+  sessionId?: string;
 }
 
 export interface TodoProgress {

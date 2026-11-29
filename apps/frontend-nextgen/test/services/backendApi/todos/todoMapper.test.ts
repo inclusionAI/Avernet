@@ -52,6 +52,7 @@ const stage = {
   messages_complete: false,
   ignored_message_count: 1,
   updated_at: '2026-11-27T10:00:00Z',
+  session_id: 'session-1',
 };
 
 describe('mapTodoProgressDto contract', () => {
@@ -81,6 +82,7 @@ describe('mapTodoProgressDto contract', () => {
           code: 'analyze',
           status: 'in_progress',
           detailsLoaded: true,
+          sessionId: 'session-1',
           messagesComplete: false,
           ignoredMessageCount: 1,
           attemptCount: 2,

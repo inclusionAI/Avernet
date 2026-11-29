@@ -1,10 +1,11 @@
 import { Button, Card, Empty, Spin } from '@/components/ui';
+import type { BotDomain } from '@/domain/botWorkshop';
 import type { TodoAcceptanceTarget, TodoOwner } from '@/domain/todos/models';
 import { canInteractWithTodo } from '@/domain/todos/status';
 import { useHumanIdentity } from '@/hooks/useHumanIdentity';
 import { useSpaceContext } from '@/hooks/useSpaceContext';
 import { useTodoDetail } from '@/hooks/useTodoDetail';
-import { loadTodoOwners } from '@/services/todos/todoService';
+import { loadTodoBots, loadTodoOwners } from '@/services/todos/todoService';
 import { safeReportError } from '@/utils/errorToast';
 import { useLocation, useParams } from '@umijs/max';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -39,6 +40,7 @@ export default function TodoDetailPage() {
   const approvalDecisionId = useRef<string | null>(null);
   const detail = useTodoDetail(todoId || null);
   const [owners, setOwners] = useState<TodoOwner[]>([]);
+  const [bots, setBots] = useState<BotDomain[]>([]);
 
   useEffect(() => {
     const spaceId = detail.selectedTodo?.spaceId;
@@ -61,6 +63,40 @@ export default function TodoDetailPage() {
       aborted = true;
     };
   }, [detail.selectedTodo?.spaceId]);
+
+  useEffect(() => {
+    const spaceId = detail.selectedTodo?.spaceId;
+    if (!spaceId) {
+      setBots([]);
+      return;
+    }
+    let aborted = false;
+    void loadTodoBots(spaceId)
+      .then((inventory) => {
+        if (!aborted) setBots(inventory);
+      })
+      .catch((cause) => {
+        if (!aborted) {
+          setBots([]);
+          safeReportError(cause, { title: 'Bot 目录加载失败' });
+        }
+      });
+    return () => {
+      aborted = true;
+    };
+  }, [detail.selectedTodo?.spaceId]);
+
+  const ownerBotUserIdMap = useMemo(() => {
+    const map: Record<string, string> = {};
+    bots.forEach((bot) => {
+      const ownerId = bot.ownerId?.trim();
+      if (!ownerId) return;
+      [bot.id, bot.entityId?.trim()].forEach((botId) => {
+        if (botId) map[botId.toLowerCase()] = ownerId;
+      });
+    });
+    return map;
+  }, [bots]);
 
   const todo = useMemo(() => {
     const selectedTodo = detail.selectedTodo;
@@ -193,6 +229,7 @@ export default function TodoDetailPage() {
                     <div className="space-y-5">
                       <TodoProgressPanel
                         progress={detail.progress}
+                        ownerBotUserIdMap={ownerBotUserIdMap}
                         artifacts={detail.artifacts}
                         loading={detail.progressLoading}
                         error={detail.progressError}

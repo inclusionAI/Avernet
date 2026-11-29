@@ -1,4 +1,5 @@
 /** @jest-environment jsdom */
+import type { BotDomain } from '@/domain/botWorkshop';
 import type { TodoArtifact, TodoEvent, TodoProgress, TodoProductInteraction, TodoRecord } from '@/domain/todos/models';
 import TodoDetailPage from '@/pages/Lab/Todos/TodoDetailPage';
 import * as todoService from '@/services/todos/todoService';
@@ -36,6 +37,7 @@ jest.mock('@/hooks/useHumanIdentity', () => ({
 jest.mock('@/services/todos/todoService', () => ({
   loadTodo: jest.fn(),
   loadTodoOwners: jest.fn(),
+  loadTodoBots: jest.fn(),
   acceptTodo: jest.fn(),
   loadTodoInteractions: jest.fn(),
   addTodoInteraction: jest.fn(),
@@ -132,6 +134,7 @@ const productProgress: TodoProgress = {
       attemptCount: 1,
       detailsLoaded: true,
       ignoredMessageCount: 0,
+      sessionId: 'session-1',
     },
     {
       stageInstanceId: 'stage-2',
@@ -287,6 +290,9 @@ beforeEach(() => {
   resetStore();
   mockedService.loadTodo.mockResolvedValue(todo);
   mockedService.loadTodoOwners.mockResolvedValue([]);
+  mockedService.loadTodoBots.mockResolvedValue([
+    { id: 'bot-1', ownerId: 'actual-owner-id' } as unknown as BotDomain,
+  ]);
   mockedService.loadTodoInteractions.mockResolvedValue([
     event(1, { eventType: 'task.created', actorType: 'human', content: '整理三款产品的定价与功能矩阵' }),
     artifactEvent(3, artifacts[0], '产出文本：已完成三款产品的定价对比。'),
@@ -834,6 +840,34 @@ describe('Todo Product interaction', () => {
     expect(within(progressView).getByText('已完成需求澄清')).toBeInTheDocument();
     expect(within(progressView).getByText('代码开发')).toBeInTheDocument();
     expect(within(progressView).getByText('当前阶段')).toBeInTheDocument();
+  });
+
+  it('Product Bot 阶段可打开对应历史会话', async () => {
+    render(<TodoDetailPage />);
+    const progressView = await screen.findByRole('region', { name: '执行阶段进度' });
+
+    fireEvent.click(within(progressView).getByRole('button', { name: '查看会话' }));
+
+    expect(mockedHistory.push).toHaveBeenCalledWith(
+      '/workspace/chat?bot=bot-1%3Aactual-owner-id&session=session-1',
+    );
+  });
+
+  it('Human 阶段和缺失 owner 的 Bot 阶段不展示会话入口', async () => {
+    mockedService.loadTodoBots.mockResolvedValue([]);
+    mockedService.loadTodoProgress.mockResolvedValue({
+      ...productProgress,
+      stages: [
+        { ...productProgress.stages[0], kind: 'human' },
+        productProgress.stages[1],
+      ],
+    });
+
+    render(<TodoDetailPage />);
+    await screen.findByRole('region', { name: '执行阶段进度' });
+
+    expect(screen.queryByRole('button', { name: '查看会话' })).not.toBeInTheDocument();
+    expect(mockedHistory.push).not.toHaveBeenCalled();
   });
 
   it('Product 待办展示平台互动并提交到 Product 互动接口', async () => {

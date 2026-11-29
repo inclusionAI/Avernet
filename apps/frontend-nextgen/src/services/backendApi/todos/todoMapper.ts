@@ -397,6 +397,7 @@ function mapTodoProgressStageDto(dto: Record<string, unknown>): TodoStageProgres
     messagesComplete: optionalBoolean(dto.messages_complete),
     ignoredMessageCount: numberValue(dto.ignored_message_count),
     updatedAt: optionalString(dto.updated_at),
+    sessionId: optionalString(dto.session_id),
   };
 }
 

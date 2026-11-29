@@ -8,6 +8,7 @@ import type { TodoFileArtifact } from './useTodoFilePreview';
 
 export function TodoProgressPanel({
   progress,
+  ownerBotUserIdMap,
   artifacts,
   loading,
   error,
@@ -16,6 +17,7 @@ export function TodoProgressPanel({
   onReadArtifact,
 }: {
   progress: TodoProgress | null;
+  ownerBotUserIdMap: Record<string, string>;
   artifacts: TodoArtifact[];
   loading: boolean;
   error: string | null;
@@ -66,6 +68,8 @@ export function TodoProgressPanel({
           <TodoProgressStageItem
             key={stage.stageInstanceId}
             stage={stage}
+            canViewSession={progress.runtimeKind === 'product_collet'}
+            ownerBotUserIdMap={ownerBotUserIdMap}
             isCurrent={progress.currentStageCode === stage.code}
             isLast={index === progress.stages.length - 1}
             artifacts={artifacts}
