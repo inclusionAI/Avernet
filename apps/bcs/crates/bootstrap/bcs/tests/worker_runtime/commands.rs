@@ -36,6 +36,7 @@ impl Host {
     pub async fn command(&mut self, request: Value) -> anyhow::Result<Value> {
         match field(&request, "op")? {
             "direct_listen" => Ok(json!(super::direct::listen(self, field(&request, "agent_url")?).await?)),
+            "drain_connector" => super::direct::drain_connector(self).await,
             "gateway_listen" => Ok(json!(self.gateway_listen().await?)),
             "admit" => {
                 let sid = Sid(field(&request, "sid")?.into());

@@ -21,11 +21,19 @@ use std::{
     sync::{Arc, Mutex, Weak},
     time::Duration,
 };
-/// The only Connector of the story has no peer to hand partitions to.
-pub struct NoConnectorPeers;
+/// In-process peer channel of the story's Connectors: a partition offer goes
+/// straight to the target engine's control port.
+#[derive(Default)]
+pub struct ConnectorPeers(pub Mutex<Vec<bcs_dist_connector::ConnectorEngine>>);
 #[async_trait]
-impl DistWorkerPeerPort for NoConnectorPeers {
-    async fn handoff(&self, _: &MemberRecord, _: HandoffRequest) -> Result<HandoffOutcome, RuntimeError> {
+impl DistWorkerPeerPort for ConnectorPeers {
+    async fn handoff(&self, target: &MemberRecord, request: HandoffRequest) -> Result<HandoffOutcome, RuntimeError> {
+        let engines: Vec<_> = self.0.lock().unwrap().clone();
+        for candidate in engines {
+            if DistRuntimeControlPort::snapshot(&candidate).await?.instance == target.instance {
+                return DistRuntimeControlPort::accept_handoff(&candidate, request).await;
+            }
+        }
         Err(RuntimeError { code: "peer_offline".into() })
     }
     async fn source_done(&self, _: &MemberRecord, _: Instance, _: ShardClaim, _: RequestId) -> Result<bool, RuntimeError> {
@@ -100,6 +108,9 @@ pub struct Host {
     /// Connector partition owner records (one pool's worth; the story's
     /// dispatches share one pool).
     pub partitions: Arc<CoordinationStore>,
+    /// The Direct story's Connectors, in start order, reachable by each
+    /// other through this channel.
+    pub connectors: Arc<ConnectorPeers>,
     pub runner: Arc<Runner>,
     pub workers: Vec<Worker>,
     pub supervisor: DispatchSupervisor,
@@ -216,6 +227,7 @@ impl Host {
             coordination,
             queue,
             partitions,
+            connectors: Arc::new(ConnectorPeers::default()),
             dispatch,
             runner: Arc::new(Runner::default()),
             workers: vec![],

@@ -139,6 +139,14 @@ def run(host, checks):
         mixed_tid = send('mixed', sid)['result']['task']['id']
         assert wait(mixed_tid, 'TASK_STATE_COMPLETED')['artifacts'][0]['parts'] == mixed_parts()
         checks.append('direct_mixed_parts_survive_blob_and_final_status')
+        # Drain the Connector that owns every partition: it hands them all to
+        # its peer, and the peer runs the next call.
+        drained = host.call('drain_connector')
+        assert drained['outcome'] == 'Drained', drained
+        assert drained['peer_owns_all'], drained
+        after_tid = send('after', sid)['result']['task']['id']
+        assert wait(after_tid, 'TASK_STATE_COMPLETED')['artifacts'][0]['parts'] == [{'text': 'after!'}]
+        checks.append('direct_connector_drain_hands_partitions_to_peer')
     finally:
         for task in list(agent.tasks.values()):
             task['cancel'].set()

@@ -87,34 +87,48 @@ pub async fn listen(host: &Host, agent_url: &str) -> anyhow::Result<String> {
         GatewayHttpConfig::new(&base),
     )?.layer(axum::extract::Extension(caller));
 
-    let instance = WorkerRuntime::fresh_instance("singlebox-connector".into());
-    let mut config = ConnectorConfig::new(instance, pool);
-    config.control_address = base.clone();
-    config.poll_interval = Duration::from_millis(20);
-    config.receive_timeout = Duration::from_millis(20);
-    let connector = stores.connector(
-        config,
-        Arc::new(host.queue.clone()),
-        host.partitions.clone(),
-        Arc::new(super::assembly::NoConnectorPeers),
-        registry,
-        OutboundUrlGuard::new(true, true),
-        None,
-    )?;
-    let running = connector.clone();
-    let mut task = tokio::spawn(async move { running.run().await });
-    let ready = async {
-        while !connector.snapshot().await?.ready {
-            tokio::time::sleep(Duration::from_millis(5)).await;
+    // Two Connectors on the same stores and peer channel. The first starts
+    // alone and claims every partition; the second owns none until the
+    // first drains (`drain_connector`) and hands its partitions over.
+    for (index, node) in ["singlebox-connector", "singlebox-connector-peer"].into_iter().enumerate() {
+        let mut config = ConnectorConfig::new(WorkerRuntime::fresh_instance(node.into()), pool.clone());
+        config.control_address = format!("{base}/{node}");
+        config.poll_interval = Duration::from_millis(20);
+        config.receive_timeout = Duration::from_millis(20);
+        config.ownership_interval = Duration::from_millis(50);
+        config.handoff_reserve = Duration::from_secs(2);
+        let connector = stores.connector(
+            config,
+            Arc::new(host.queue.clone()),
+            host.partitions.clone(),
+            host.connectors.clone(),
+            registry.clone(),
+            OutboundUrlGuard::new(true, true),
+            None,
+        )?;
+        host.connectors.0.lock().unwrap().push(connector.clone());
+        let running = connector.clone();
+        let mut task = tokio::spawn(async move { running.run().await });
+        let ready = async {
+            while !connector.snapshot().await?.ready {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            // The first Connector owns every partition before the peer
+            // starts, so the partitions move only by the drain's handoff.
+            if index == 0 {
+                while !all_owned_by(host, &connector.snapshot().await?.instance).await? {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            }
+            Ok::<_, anyhow::Error>(())
+        };
+        tokio::select! {
+            result = &mut task => {
+                result??;
+                anyhow::bail!("singlebox Connector exited during startup");
+            },
+            result = tokio::time::timeout(Duration::from_secs(10), ready) => result??,
         }
-        Ok::<_, anyhow::Error>(())
-    };
-    tokio::select! {
-        result = &mut task => {
-            result??;
-            anyhow::bail!("singlebox Connector exited during startup");
-        },
-        result = tokio::time::timeout(Duration::from_secs(10), ready) => result??,
     }
     tokio::spawn(async move {
         if let Err(error) = axum::serve(listener, router).await {
@@ -122,4 +136,32 @@ pub async fn listen(host: &Host, agent_url: &str) -> anyhow::Result<String> {
         }
     });
     Ok(format!("{base}/a2a/agents/{agent}"))
+}
+
+/// Whether `owner` holds the owner record of every command partition.
+async fn all_owned_by(host: &Host, owner: &Instance) -> anyhow::Result<bool> {
+    use bcs_service_api::port::repo::distributed::{dispatch::DispatchQueuePort, ownership::ShardLeasePort};
+    for partition in 0..host.queue.command_partitions() {
+        let record = host.partitions.current(ShardId(partition)).await?;
+        if record.is_none_or(|record| record.claim.owner.instance != *owner) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// Drains the first Connector: its calls stop, every partition is handed
+/// to the peer, and it retires. Reports the outcome and whether the peer
+/// now owns every partition.
+pub async fn drain_connector(host: &Host) -> anyhow::Result<serde_json::Value> {
+    let (source, peer) = {
+        let connectors = host.connectors.0.lock().unwrap();
+        (connectors[0].clone(), connectors[1].clone())
+    };
+    let outcome = source.drain(Duration::from_secs(6)).await?;
+    let peer_instance = peer.snapshot().await?.instance;
+    Ok(serde_json::json!({
+        "outcome": format!("{outcome:?}"),
+        "peer_owns_all": all_owned_by(host, &peer_instance).await?,
+    }))
 }
