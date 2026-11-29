@@ -135,11 +135,10 @@ class OpenApiProgressEvidence:
 
 
 class AdaptiveStageImprovementStrategy:
-    """Call a stage Bot for governed human feedback and informational answers."""
+    """Call a failed stage Bot as the human-gated stage improvement agent."""
 
     _REFERENCE = "stage-improvement-agent@1"
     _RUBRIC = "human-feedback-stage-improvement@1"
-    _ANSWER_REFERENCE = "product-stage-assistant@1"
 
     def __init__(
         self, bot: OpenApiBotDeliveryPort, identities: BotRepositoryRolloutIdentity
@@ -264,102 +263,6 @@ class AdaptiveStageImprovementStrategy:
             len(proposal.rerun),
         )
         return proposal
-
-    @runtime_logged
-    async def propose_informational_answer(
-        self, snapshot, feedback, context
-    ) -> AdjustmentProposal:
-        stage = self._answer_stage(snapshot)
-        if stage is None:
-            raise Invalid("informational interaction has no answerable stage")
-        spec = next((spec for spec in snapshot.specs if spec.name == stage.name), None)
-        if spec is None:
-            raise Invalid("informational interaction stage is missing its spec")
-        candidate = next(
-            (
-                candidate
-                for candidate in spec.candidates
-                if candidate.agent_type == "bot"
-            ),
-            None,
-        )
-        if candidate is None:
-            raise Invalid("answerable stage has no Bot assistant")
-        identity = self._identities.resolve(candidate, context)
-        prompt = {
-            "schema": self._ANSWER_REFERENCE,
-            "authorized_by": "human_question",
-            "allowed_actions": ["DO_NOTHING"],
-            "response_contract": {
-                "action": "DO_NOTHING",
-                "message": "answer the human question in the human language",
-                "rerun": [],
-                "patches": [],
-                "request_feedback": False,
-            },
-            "feedback": feedback,
-            "stage": {
-                "name": stage.name,
-                "status": stage.status.value,
-                "error": stage.error_msg,
-                "acceptances": [
-                    {
-                        "condition": result.condition,
-                        "passed": result.passed,
-                        "reason": result.reason,
-                    }
-                    for result in stage.acceptances
-                ],
-                "artifact_names": [artifact.name for artifact in stage.artifacts],
-            },
-            "all_stage_names": [stage.name for stage in snapshot.specs],
-        }
-        logger.info(
-            "CONTEXT_COLLAB， multi_rollout.assistant.dispatch collet_id=%d rollout_id=%d stage_id=%d stage_status=%s",
-            snapshot.collet.id,
-            snapshot.current_rollout_id,
-            stage.stage_rollout_id,
-            stage.status.value,
-        )
-        run = await self._bot.send_and_wait_async(
-            bot_id=f"{identity.bot_id}:{identity.owner_id}",
-            message=json.dumps(prompt, ensure_ascii=False, sort_keys=True),
-            metadata={
-                "product_collet_id": snapshot.collet.id,
-                "product_rollout_id": snapshot.current_rollout_id,
-                "product_stage_rollout_id": stage.stage_rollout_id,
-                "product_capability": self._ANSWER_REFERENCE,
-                "lifecycle_stage": identity.lifecycle_stage,
-            },
-            timeout=180,
-        )
-        proposal = self._parse(run)
-        if proposal.type is not A.DO_NOTHING or proposal.rerun or proposal.patches:
-            raise Invalid("informational Bot answer cannot adjust execution")
-        logger.info(
-            "CONTEXT_COLLAB， multi_rollout.assistant.parsed collet_id=%d rollout_id=%d stage_id=%d action=%s",
-            snapshot.collet.id,
-            snapshot.current_rollout_id,
-            stage.stage_rollout_id,
-            proposal.type.value,
-        )
-        return proposal
-
-    @staticmethod
-    def _answer_stage(snapshot):
-        stages = tuple(snapshot.current().stages)
-        if not stages:
-            return None
-        for status in (S.RUN_FINISHED, S.RUNNING):
-            selected = next((stage for stage in stages if stage.status is status), None)
-            if selected is not None:
-                return selected
-        accepted = tuple(
-            stage for stage in stages if stage.status is S.ACCEPTANCE_SUCCEED
-        )
-        if accepted:
-            return accepted[-1]
-        return stages[-1]
 
     @classmethod
     def _parse(cls, run: dict) -> AdjustmentProposal:
@@ -558,19 +461,19 @@ class AdaptiveProductFeedbackInteraction:
             if stage.status in _FAILURE_STATUSES
         )
         if not failed:
-            # Product Todo dialogs are chat-capable, not silent append-only logs.
-            # The explicit trusted shutdown wording remains privileged; every
-            # other comment is sent to an answerable stage Bot. The answer is
-            # constrained to DO_NOTHING so a normal question cannot rewrite plan.
-            stop = await FeedbackShutdownInteraction().propose(
+            # Product Todo dialogs accept comments while runtime is still live.
+            # No failed graph node can be improved yet, so a normal comment only
+            # becomes a durable receipt; the explicit trusted shutdown wording is
+            # still the one privileged out-of-feedback action.
+            proposal = await FeedbackShutdownInteraction().propose(
                 snapshot, content, context
             )
-            if stop.type is A.SHUTDOWN:
-                return stop
-            answer = await self._strategy.propose_informational_answer(
-                snapshot, content, context
-            )
-            return Adjustment(A.DO_NOTHING, answer.message)
+            if proposal.type is A.DO_NOTHING:
+                return Adjustment(
+                    A.DO_NOTHING,
+                    "反馈已记录。当前阶段尚未进入等待人工修复状态，本次反馈不会调整执行计划。",
+                )
+            return proposal
         proposal = await self._strategy.propose_adjustment(
             self._strategy._REFERENCE, snapshot, content, context
         )

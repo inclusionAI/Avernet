@@ -68,7 +68,7 @@ class LiveBots:
 
 
 class FakeBot:
-    def __init__(self, rerun="build", action="RE_DO", message="retry after feedback"):
+    def __init__(self, rerun="build"):
         self._rerun = rerun
         self.send_message = AsyncMock(side_effect=self._send_message)
         self.send_and_wait_async = AsyncMock(
@@ -76,9 +76,9 @@ class FakeBot:
                 "result": {
                     "content": json.dumps(
                         {
-                            "action": action,
-                            "message": message,
-                            "rerun": [self._rerun] if action == "RE_DO" else [],
+                            "action": "RE_DO",
+                            "message": "retry after feedback",
+                            "rerun": [self._rerun],
                             "patches": [],
                             "request_feedback": False,
                         }
@@ -160,10 +160,8 @@ async def test_hosted_redo_feedback_creates_and_dispatches_a_successor(business)
 
 
 @pytest.mark.asyncio
-async def test_active_product_feedback_answers_questions_and_stop_is_privileged(
-    business,
-):
-    bot = FakeBot(action="DO_NOTHING", message="会补充新回归测试，请继续关注当前任务。")
+async def test_active_product_feedback_is_a_receipt_and_stop_is_privileged(business):
+    bot = FakeBot()
     injector = Injector([ProductProfileRuntimeModule()], auto_bind=False)
     injector.binder.bind(BotRepository, to=LiveBots())
     injector.binder.bind(OpenApiBotDeliveryPort, to=bot)
@@ -190,59 +188,37 @@ async def test_active_product_feedback_answers_questions_and_stop_is_privileged(
         after = await service.query_collet_rollout(collet.id)
 
     assert result.type.value == "DO_NOTHING"
-    assert result.message == "会补充新回归测试，请继续关注当前任务。"
-    bot.send_and_wait_async.assert_awaited_once()
+    assert "反馈已记录" in result.message
+    bot.send_and_wait_async.assert_not_awaited()
     assert after.current_rollout_id == rollouts[0].rollout_id
 
     assert stopped.type.value == "SHUTDOWN"
-    assert bot.send_and_wait_async.await_count == 1
+    bot.send_and_wait_async.assert_not_awaited()
 
 
-def test_active_feedback_adapter_answers_comments_and_explicit_stop() -> None:
-    bot = FakeBot(action="DO_NOTHING", message="当前任务仍在执行，预计需要补充测试。")
+def test_active_feedback_adapter_accepts_comments_and_explicit_stop() -> None:
+    bot = FakeBot()
     strategy = AdaptiveStageImprovementStrategy(
         bot, BotRepositoryRolloutIdentity(LiveBots())
     )
     interaction = AdaptiveProductFeedbackInteraction(strategy)
-    stage = StageRollout(
-        name="build",
-        stage_rollout_id=7,
-        status=StatusEnum.RUNNING,
-        assignee_type="bot",
-        assignee_uuid="worker",
-        input="{}",
-        session_id="session",
-        artifacts=[],
-        acceptances=[],
-        error_msg="",
-    )
-    spec = CompiledStage(
-        "build",
-        (AgentRef("bot", "worker"),),
-        (),
-        ("tests pass",),
-    )
-    snapshot = SimpleNamespace(
-        collet=SimpleNamespace(id=1),
-        current_rollout_id=2,
-        specs=(spec,),
-        current=lambda: SimpleNamespace(stages=[stage]),
-    )
 
     async def call(content: str):
         return await interaction.propose(
-            snapshot,
+            SimpleNamespace(
+                current=lambda: SimpleNamespace(stages=[]),
+                specs=(),
+            ),
             content,
             ActorContext(PrincipalRef("human", "creator"), "test"),
         )
 
-    comment = asyncio.run(call("当前进展如何？"))
+    comment = asyncio.run(call("请补充新回归测试"))
     stop = asyncio.run(call("停止"))
 
     assert comment.type.value == "DO_NOTHING"
-    assert comment.message == "当前任务仍在执行，预计需要补充测试。"
     assert stop.type.value == "SHUTDOWN"
-    assert bot.send_and_wait_async.await_count == 1
+    bot.send_and_wait_async.assert_not_awaited()
 
 
 @pytest.mark.asyncio
