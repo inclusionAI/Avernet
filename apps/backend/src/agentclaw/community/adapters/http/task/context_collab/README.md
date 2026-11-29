@@ -113,23 +113,26 @@ writes or receipt replay. The normal internal middleware owns tenant isolation;
 body/query/header tenant claims cannot select another tenant. There is no Bot
 signature, `X-Avernet-Principal`, Bot/owner claim matching or Bot-principal verifier
 configuration requirement on this route. A Bot principal alone is not a user login.
-The report still checks the persisted allocation, attempt, revision, observed
-completion and acceptance evidence. Actor/tenant fields are not accepted in JSON.
+The report still checks the persisted allocation, attempt, observed completion
+and acceptance evidence. Aggregate revision is server-owned: the service loads it
+and uses it for the atomic CAS write. Actor/tenant/revision fields are not accepted
+in JSON; callers do not query a revision before reporting.
 
 The former `POST /api/v1/collaboration/task/product-progress` route is removed,
 not redirected or retained as an alias (404). Clients must use this route with
 the same normal user authentication as the other internal context-collaboration
-operations. The four request fields and event types are unchanged. Receipts remain
-actor-scoped: an old Bot report receipt is not relabeled or replayed as a human
-receipt; do not blindly resend a previously committed fact under a new identity.
+operations. The request fields are `event`, `request_id` and `attempt`; event types
+are unchanged. The former `expected_revision` field is removed, not optional, and
+is rejected as an extra field (422). Receipts remain actor-scoped: an old Bot
+report receipt is not relabeled or replayed as a human receipt; do not blindly resend a previously committed fact under a new identity.
 
-Example JSON body (IDs/revision/attempt must be from the actual current run):
+Example JSON body (IDs/attempt must be from the actual current run; the current
+five-table binding derives `attempt` as `stage-execution:<stage_rollout_id>`):
 
 ```json
 {
   "request_id": "stage-report-1",
   "attempt": "stage-execution:3",
-  "expected_revision": 4,
   "event": {
     "type": "ACCEPTANCE_SUCCEED",
     "stage_rollout_id": 3,
@@ -154,12 +157,21 @@ reporting an event does not invent runtime completion.
 
 For the current five-table binding, the report commits a
 `product_runtime.stage.progress` row to `ac_context_collab_event`, containing the
-full event, request ID, attempt and claimed aggregate revision under
+full event, request ID, attempt and server-loaded CAS base revision under
 `product-runtime-progress@1`. The row references the real rollout/stage, records
 the authenticated human owner and committed revision, and has private visibility.
 Stage, rollout/Collet state, the receipt and any advance intent commit atomically.
 Persistence failures roll everything back. An identical same-owner report replay
-adds no event and does not redispatch work.
+adds no event and does not redispatch work. Receipt identity contains the event
+and attempt, not the server revision, so retries do not require a version refresh.
+A competing write can still return 409: retry the same request ID and unchanged
+body after checking that the allocation remains valid. A concurrent identical
+commit replays its receipt; a competing stop/replan is never overwritten.
+
+This is also a breaking library change: `ReportContext` has no
+`expected_revision`. Existing revision-bearing receipts are not rewritten or
+reinterpreted as revision-free requests. Reconcile previously committed reports
+from their result/current state; do not blindly resend them as new facts.
 
 | Accepted fact | Progression |
 | --- | --- |
@@ -187,9 +199,9 @@ budget or deadline-control gaps described in the
 
 The report route emits INFO messages prefixed `CONTEXT_COLLAB， `.
 `http.progress.entered` includes the route, authenticated user ID/middleware
-tenant, request ID and claimed revision; `http.progress.returned` includes the stage, event type, committed
-revision and immediate advance-attempt result. `http.progress.failed` records the
-exception type without serializing the request or exception message. These markers
+tenant and request ID; `rollout.report.loaded` adds the server-loaded CAS revision.
+`http.progress.returned` includes the stage, event type, committed revision and
+immediate advance-attempt result. `http.progress.failed` records the exception type without serializing the request or exception message. These markers
 start after authentication/body validation, not before it. Follow the core
 [runtime diagnostics](../../../../core/task/context_collab/l5_methods/README.md#runtime-diagnostics)
 for commit, replay, stage dispatch, Worker recovery and MultiRollout decisions.

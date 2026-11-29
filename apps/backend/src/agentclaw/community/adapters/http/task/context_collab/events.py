@@ -55,9 +55,6 @@ class ProgressReport(BaseModel):
         max_length=128,
         description="Claimed attempt; checked against persisted allocation.",
     )
-    expected_revision: int = Field(
-        gt=0, description="Claimed current aggregate revision; checked by CAS."
-    )
 
 
 @router.post(
@@ -76,12 +73,11 @@ async def report_progress(
     # the shared middleware. Neither is accepted from the report body.
     actor = ActorContext(PrincipalRef("human", user.staffId), "product_progress")
     logger.info(
-        "CONTEXT_COLLAB， http.progress.entered path=%s request_id=%r actor_id=%r tenant=%r expected_revision=%d",
+        "CONTEXT_COLLAB， http.progress.entered path=%s request_id=%r actor_id=%r tenant=%r",
         request.url.path,
         private_body.request_id,
         user.staffId,
         get_current_avernet_tenant(),
-        private_body.expected_revision,
     )
     try:
         with actor_context_scope(actor):
@@ -91,7 +87,6 @@ async def report_progress(
                     actor,
                     private_body.request_id,
                     private_body.attempt,
-                    private_body.expected_revision,
                 ),
             )
     except Exception as exc:

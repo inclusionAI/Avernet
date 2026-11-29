@@ -98,7 +98,6 @@ class ReportContext:
     actor: ActorContext
     request_id: str
     attempt: str
-    expected_revision: int
 
 
 @runtime_checkable

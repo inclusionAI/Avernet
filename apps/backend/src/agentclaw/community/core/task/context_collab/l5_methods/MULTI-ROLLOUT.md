@@ -109,13 +109,22 @@ serialized. Multi intents are fenced by run/generation/plan/allocation, **not**
 superseded merely because a sibling advanced the aggregate revision. Outbox claims
 have durable owner/fence/lease. Lease recovery cannot bypass unknown allocations.
 
-Progress still uses `ReportContext(request_id, attempt, expected_revision)`
-with **aggregate** CAS revision. Two valid sibling reports can conflict normally:
+Progress uses `ReportContext(actor, request_id, attempt)`; callers no longer supply
+`expected_revision`. The service captures the loaded **aggregate** revision and
+retains CAS at commit, so two valid sibling reports can still conflict normally.
+Receipt identity includes the event and attempt, not that server-owned revision:
 
-1. Unknown result: retry the identical original request and revision for its receipt.
-2. Confirmed stale/uncommitted: refresh revision and submit the same business fact
-   with a new technical request ID, retaining its actual allocation/attempt fence.
-3. Do not resubmit terminal, revoked, expired or old-generation allocations.
+1. Unknown result: retry the identical request ID and body for its original receipt.
+2. Confirmed CAS-conflicted/uncommitted: retry that same request unchanged. The
+   service loads fresh state, revalidates allocation/attempt/evidence and commits
+   against the newly loaded revision. It does not blindly overwrite a competing
+   stop/replan. An identical concurrent commit is replayed after CAS conflict.
+3. Do not submit new facts for terminal, revoked, expired or old-generation
+   allocations. Existing receipt replay remains distinct from a new state write.
+
+The old revision-bearing request/receipt contract is not migrated. Remove the
+field from HTTP/library callers; reconcile already committed historical reports
+rather than treating them as new facts under the revision-free receipt identity.
 
 Queries expose [bounded control metadata](multi_rollout_projection.py): phase,
 outcome, focus/winner, counts, plans, namespaces, reservations, peak concurrency,

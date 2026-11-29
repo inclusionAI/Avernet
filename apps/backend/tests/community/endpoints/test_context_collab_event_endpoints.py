@@ -64,3 +64,15 @@ def report_event_unauthenticated():
 )
 def report_event_wrong_owner():
     """An unrelated authenticated user cannot report another owner's stage."""
+
+
+@endpoint_test(
+    method="POST",
+    path=PATH,
+    scenario="removed_revision",
+    seed=seed_running_stage,
+    input=CaseInput(headers=AUTH, json_body={**REPORT, "expected_revision": 2}),
+    expect=ExpectError(status=422),
+)
+def report_event_removed_revision():
+    """Revision is server-owned, not an accepted caller field."""

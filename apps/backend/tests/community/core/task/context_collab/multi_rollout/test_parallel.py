@@ -148,7 +148,7 @@ async def test_untrusted_or_invalid_scores_fail_closed(multi, invalid):
     assert saved(h).multi.phase == "FAILED"
 
 
-async def test_two_nonfocus_progress_reports_keep_aggregate_cas_semantics(multi):
+async def test_prepared_sibling_reports_do_not_need_caller_revision_refresh(multi):
     h = await multi.create(policy(ParallelBestOf(2, 2, "highest-score@1")))
     ids = [r.rollout_id for r in saved(h).rollouts]
     h.state["value"] = "final"
@@ -159,12 +159,10 @@ async def test_two_nonfocus_progress_reports_keep_aggregate_cas_semantics(multi)
     one, ctx1 = report(h, stages[0])
     two, ctx2 = report(h, stages[1])
     first = await h.engine.report(one, ctx1)
-    with pytest.raises(Conflict):
-        await h.engine.report(two, ctx2)
+    second = await h.engine.report(two, ctx2)
+    assert second["revision"] == first["revision"] + 1
     assert await h.engine.report(one, ctx1) == first
-    # Confirm stale request did not commit, refresh revision AND technical ID.
-    two, retry = report(h, stages[1])
-    await h.engine.report(two, retry)
+    assert await h.engine.report(two, ctx2) == second
     assert all(r.status is S.ACCEPTANCE_SUCCEED for r in saved(h).rollouts)
     assert saved(h).multi.phase == "SELECTING"
 
@@ -249,3 +247,56 @@ async def test_owner_authority_revoked_during_evaluation_does_not_adopt(multi):
     with pytest.raises(Forbidden, match="revoked"):
         await task
     assert saved(h).multi.winner == 0 and saved(h).multi.strategy_calls == 1
+
+
+async def test_concurrent_siblings_keep_cas_and_retry_identical_request(multi):
+    h = await multi.create(policy(ParallelBestOf(2, 2, "highest-score@1")))
+    h.state["value"] = "final"
+    for rid in [r.rollout_id for r in saved(h).rollouts]:
+        await h.engine.advance(h.collet.id, h.owner, rollout_id=rid)
+        await h.engine.advance(h.collet.id, h.owner, rollout_id=rid)
+    stages = [r.stages[0] for r in saved(h).rollouts]
+    one, ctx1 = report(h, stages[0])
+    two, ctx2 = report(h, stages[1])
+    revision = saved(h).revision
+    entered = [asyncio.Event(), asyncio.Event()]
+    release = [asyncio.Event(), asyncio.Event()]
+    original_verify = h.evidence.verify.side_effect
+    calls = 0
+
+    async def verify(*args):
+        nonlocal calls
+        index = calls
+        calls += 1
+        await original_verify(*args)
+        entered[index].set()
+        await release[index].wait()
+
+    h.evidence.verify.side_effect = verify
+    tasks = [asyncio.create_task(h.engine.report(one, ctx1))]
+    try:
+        await asyncio.wait_for(entered[0].wait(), 10)
+        tasks.append(asyncio.create_task(h.engine.report(two, ctx2)))
+        await asyncio.wait_for(entered[1].wait(), 10)
+        release[0].set()
+        first = await asyncio.wait_for(tasks[0], 10)
+        release[1].set()
+        with pytest.raises(Conflict):
+            await asyncio.wait_for(tasks[1], 10)
+    finally:
+        for gate in release:
+            gate.set()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        h.evidence.verify.side_effect = original_verify
+
+    assert saved(h).revision == revision + 1
+    assert [r.status for r in saved(h).rollouts] == [
+        S.ACCEPTANCE_SUCCEED,
+        S.RUN_FINISHED,
+    ]
+    # No revision lookup, new context or new request ID is needed for retry.
+    second = await h.engine.report(two, ctx2)
+    assert second["revision"] == revision + 2
+    assert await h.engine.report(one, ctx1) == first
+    assert await h.engine.report(two, ctx2) == second
+    assert all(r.status is S.ACCEPTANCE_SUCCEED for r in saved(h).rollouts)
