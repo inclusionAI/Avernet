@@ -199,7 +199,7 @@ export default function TodoDetailPage() {
                       canSend={detail.productInteractionPage?.canSend ?? false}
                       blockingInteractionId={detail.productInteractionPage?.blockingInteractionId}
                       todoStatus={todo.status}
-                      loading={detail.productInteractionLoading || detail.mutationLoading}
+                      loading={detail.mutationLoading}
                       error={detail.productInteractionError}
                       humanName={humanIdentity?.displayName || '我'}
                       botName={todo.templateId ? todo.templateName || todo.templateId : todo.botName || todo.botId}
@@ -252,7 +252,7 @@ export default function TodoDetailPage() {
                   todoId={todoId || ''}
                   canSend={detail.productInteractionPage?.canSend ?? false}
                   todoStatus={todo.status}
-                  loading={detail.productInteractionLoading || detail.mutationLoading}
+                  loading={detail.mutationLoading}
                   onSubmit={detail.productInteract}
                 />
               ) : null}

@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass
 from enum import StrEnum
-from collections.abc import Sequence
 from typing import TYPE_CHECKING
 import yaml
 
@@ -174,64 +172,10 @@ def resolve_todo_runtime_kind(
 def build_product_collet_content(
     *,
     todo: TodoRecord,
-    source: TodoSourceInput | None,
-    stages: Sequence[TodoStageRecord],
-    product_profile_id: int,
 ) -> str:
-    """Build deterministic, bounded product facts for Product Runtime input."""
+    """Build the minimal task instruction for Product Runtime input."""
 
-    if product_profile_id <= 0:
-        raise ValidationError("product_profile_id must be positive")
-    payload = {
-        "version": 1,
-        "product_profile_id": product_profile_id,
-        "todo": {
-            "id": todo.todo_id,
-            "space_id": todo.space_id,
-            "title": todo.title,
-            "description": todo.description,
-            "template_id": todo.template_id,
-            "template_version_id": todo.template_version_id,
-            "template_name": todo.template_name_snapshot,
-            "owner_id": todo.owner_id or todo.created_by,
-            "owner_name": todo.owner_name or todo.created_by,
-        },
-        "source": (
-            None
-            if source is None
-            else {
-                "type": source.source_type,
-                "container_id": source.container_id,
-                "item_id": source.item_id,
-                "url": source.url,
-                "updated_at": source.updated_at,
-                "metadata": source.metadata,
-            }
-        ),
-        "stages": [
-            {
-                "key": stage.stage_key,
-                "order": stage.stage_order,
-                "name": stage.stage_name,
-                "purpose": stage.purpose,
-                "kind": stage.stage_kind,
-                "executor": {
-                    "type": stage.executor_subject_type,
-                    "id": stage.executor_subject_id,
-                    "name": stage.executor_subject_name,
-                },
-                "owner_user_id": stage.owner_user_id,
-                "completion_gate": json.loads(stage.completion_gate_json),
-            }
-            for stage in sorted(stages, key=lambda item: item.stage_order)
-        ],
-    }
-    return json.dumps(
-        payload,
-        ensure_ascii=False,
-        sort_keys=True,
-        separators=(",", ":"),
-    )
+    return f"标题：{todo.title}\n正文：{todo.description}"
 
 
 MAX_DIMA_IMPORT_BATCH_SIZE = 20

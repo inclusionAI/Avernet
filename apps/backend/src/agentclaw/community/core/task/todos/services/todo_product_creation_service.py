@@ -50,7 +50,6 @@ from agentclaw.community.core.task.todos.models import (
 )
 from agentclaw.community.core.task.todos.product_creation_models import (
     build_single_bot_product_profile_spec,
-    build_single_bot_stage,
     EnsureProductColletResult,
     TodoExecutorKind,
     TodoExecutorSelection,
@@ -356,19 +355,8 @@ class TodoProductCreationService(TodoProductCreationServiceProtocol):
                 todo=todo,
             )
 
-        stages = await asyncio.to_thread(
-            self._repository.list_stages,
-            todo_id=normalized_todo_id,
-        )
-        source = await asyncio.to_thread(
-            self._repository.get_source_binding,
-            todo_id=normalized_todo_id,
-        )
         content = build_product_collet_content(
             todo=todo,
-            source=source,
-            stages=stages,
-            product_profile_id=revision.product_profile_id,
         )
         try:
             with actor_context_scope(
@@ -468,7 +456,6 @@ class TodoProductCreationService(TodoProductCreationServiceProtocol):
                 todo=todo,
             )
         spec = build_single_bot_product_profile_spec(todo)
-        stage = build_single_bot_stage(todo)
         context = ActorContext(
             actor=PrincipalRef("human", actor_id),
             source="todo_product",
@@ -493,16 +480,7 @@ class TodoProductCreationService(TodoProductCreationServiceProtocol):
                 todo=todo,
                 error_code="product_runtime_unavailable",
             )
-        source = await asyncio.to_thread(
-            self._repository.get_source_binding,
-            todo_id=todo.todo_id,
-        )
-        content = build_product_collet_content(
-            todo=todo,
-            source=source,
-            stages=(stage,),
-            product_profile_id=profile.id,
-        )
+        content = build_product_collet_content(todo=todo)
         try:
             with actor_context_scope(context):
                 collet = await self._product_profiles.create_product_collet(
