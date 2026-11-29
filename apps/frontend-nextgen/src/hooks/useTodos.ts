@@ -81,6 +81,9 @@ export function useTodos({ currentSpaceId, initialized }: UseTodosOptions) {
       return;
     }
     void refresh();
+    return () => {
+      requestId.current += 1;
+    };
   }, [currentSpaceId, initialized, refresh, setLoading, setTodos]);
 
   const setKeyword = useCallback((value: string) => {
