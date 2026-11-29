@@ -97,15 +97,19 @@ async def isolated_input(isolation, snapshot, rollout, selected, instruction, co
     shape(envelope, {"workspace", "artifact_namespace", "execution_key"})
     for value in envelope.values():
         text(value, maximum=2048)
-    return {
-        "run_id": c.run_id,
-        "generation": candidate.generation,
-        "candidate_id": candidate.rollout_id,
-        "plan_digest": candidate.plan_digest,
-        "namespace": candidate.namespace,
-        "stage_instruction": instruction,
-        "isolation": envelope,
-    }
+    lines = [
+        f"运行标识：{c.run_id}",
+        f"迭代代数：{candidate.generation}",
+        f"候选执行标识：{candidate.rollout_id}",
+        f"计划摘要：{candidate.plan_digest}",
+        f"候选命名空间：{candidate.namespace}",
+        f"工作目录：{envelope['workspace']}",
+        f"产物命名空间：{envelope['artifact_namespace']}",
+        f"执行键：{envelope['execution_key']}",
+    ]
+    if instruction:
+        lines.extend(["当前节点补充指令：", instruction])
+    return "\n".join(lines)
 
 
 class DurableSwarmMethodRun:

@@ -1,7 +1,5 @@
 """Independent SQL connections, real Swarm/Bot adapter and isolated file outputs."""
 
-import json
-from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 import pytest
@@ -168,10 +166,8 @@ class Evaluator:
             candidate = next(
                 v for v in snapshot.multi.candidates if v.rollout_id == rid
             )
-            output = json.loads(
-                (self.directory / candidate.namespace / "result.txt").read_text()
-            )
-            if output["multi_rollout"]["candidate_id"] != rid:
+            output = (self.directory / candidate.namespace / "result.txt").read_text()
+            if f"候选执行标识：{rid}" not in output.splitlines():
                 raise Invalid("evaluator inspected another candidate's file")
         return tuple(
             CandidateScore(
@@ -212,8 +208,9 @@ class Strategies:
 @pytest.fixture
 def multi(runtime, tmp_path):  # noqa: F811
     h = runtime
-    h.isolation, h.evaluator = Isolation(tmp_path / "workspaces"), Evaluator(
-        tmp_path / "workspaces"
+    h.isolation, h.evaluator = (
+        Isolation(tmp_path / "workspaces"),
+        Evaluator(tmp_path / "workspaces"),
     )
     h.strategy = Strategies(h.evaluator)
     h.notifications = SimpleNamespace(require=lambda: None, notify=AsyncMock())
@@ -238,11 +235,39 @@ def multi(runtime, tmp_path):  # noqa: F811
     original = h.bot.send_message.side_effect
 
     async def send(**kwargs):
-        value = json.loads(kwargs["message"])["multi_rollout"]
-        workspace = Path(value["isolation"]["workspace"])
+        stage_id = int(kwargs["message_id"].removeprefix("stage-execution:"))
+        snapshot = h.repository.get_collet(h.collet.id)
+        rollout = next(
+            r
+            for r in snapshot.rollouts
+            if any(s.stage_rollout_id == stage_id for s in r.stages)
+        )
+        candidate = next(
+            c for c in snapshot.multi.candidates if c.rollout_id == rollout.rollout_id
+        )
+        workspace = h.isolation.directory / candidate.namespace
+        lines = kwargs["message"].splitlines()
+        for expected in (
+            f"运行标识：{snapshot.multi.run_id}",
+            f"迭代代数：{candidate.generation}",
+            f"候选执行标识：{candidate.rollout_id}",
+            f"计划摘要：{candidate.plan_digest}",
+            f"候选命名空间：{candidate.namespace}",
+            f"工作目录：{workspace}",
+            f"产物命名空间：{candidate.namespace}",
+            f"执行键：{candidate.namespace}",
+        ):
+            assert expected in lines
+        stage = next(s for s in rollout.stages if s.stage_rollout_id == stage_id)
+        spec = next(s for s in snapshot.specs if s.name == stage.name)
+        conditions = "\n".join(
+            f"{index}、{condition}"
+            for index, condition in enumerate(spec.conditions, 1)
+        )
+        assert f"你的产物验收标准：\n{conditions}" in kwargs["message"]
         (workspace / "result.txt").write_text(kwargs["message"])
         route = await original(**kwargs)
-        h.isolation.routes[route.session_id] = value["namespace"]
+        h.isolation.routes[route.session_id] = candidate.namespace
         return route
 
     h.bot.send_message.side_effect = send

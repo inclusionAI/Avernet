@@ -125,7 +125,15 @@ class RolloutExecutionPort(Protocol):
         content: str,
         attempt: str,
         context: ActorContext,
-    ) -> SessionRoute: ...
+    ) -> SessionRoute:
+        """Send the frozen Stage task text unchanged, keyed by the stored attempt.
+
+        New dispatches use readable task/predecessor/acceptance sections and an
+        event-report reminder. Reconciliation reuses the originally reserved
+        content verbatim, including legacy JSON, under the same provider key.
+        """
+        ...
+
     async def observe(self, route: SessionRoute) -> str:
         """Return RUNNING / RUN_FINISHED / RUN_FAILED from real runtime facts."""
         ...

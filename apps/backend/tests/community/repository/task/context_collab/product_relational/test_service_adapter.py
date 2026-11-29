@@ -239,14 +239,20 @@ async def test_online_profile_create_dispatches_the_first_single_bot(business):
         },
         message_id="stage-execution:1",
     )
-    assert (
-        '"context": "build a feature"' in bot.send_message.await_args.kwargs["message"]
+    message = bot.send_message.await_args.kwargs["message"]
+    assert message.startswith("你的任务描述：\nbuild a feature\n当前节点：z_design\n")
+    assert "stage_rollout_id：1\n" in message
+    assert "前序节点产物信息：\n无。" in message
+    assert "你的产物验收标准：\n1、design accepted" in message
+    assert message.endswith(
+        "注意：任务完成之后一定要调用/api/v1/collaboration/task/context_collab/events上报产物信息"
     )
 
     with h.db.orm_session() as session:
         row = session.get(StageRolloutRow, rollouts[0].stages[0].stage_rollout_id)
         assert row.status == "RUNNING"
         assert row.session_id == "session-stage-execution:1"
+        assert row.input == message
         assert session.get(ColletRow, collet.id).status == "RUNNING"
         kinds = {kind for (kind,) in session.query(EventRow.event_kind).distinct()}
         assert {
@@ -333,6 +339,9 @@ async def test_worker_retries_unknown_delivery_without_a_new_run_key(business):
 
     assert processed == 2
     assert bot.send_message.await_count == 2
+    messages = [call.kwargs["message"] for call in bot.send_message.await_args_list]
+    assert messages[0] == messages[1]
+    assert messages[0].startswith("你的任务描述：\n")
     assert {call.kwargs["message_id"] for call in bot.send_message.await_args_list} == {
         f"stage-execution:{stage_id}"
     }
@@ -340,6 +349,7 @@ async def test_worker_retries_unknown_delivery_without_a_new_run_key(business):
         recovered = session.get(StageRolloutRow, stage_id)
         assert recovered.session_id == f"session-stage-execution:{stage_id}"
         assert recovered.status == StatusEnum.RUNNING.value
+        assert recovered.input == messages[0]
     assert {pending["kind"] for pending in adapter.pending_intents()} <= {"advance"}
 
 

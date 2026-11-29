@@ -226,6 +226,15 @@ resubmitted as a new owner report. Trusted Bot library callers retain their
 allocated-executor/evidence checks. The old commission A2A report route remains
 v1-only and keeps its own Bot authentication; it cannot write v2 state.
 
+Stage dispatch uses the [L5 readable task-input contract](../../l5_methods/README.md#stage-dispatch-input):
+`input` and the actual Bot message share task description, direct-predecessor
+artifact information and the current Stage's YAML acceptance conditions, plus the
+mandatory `/api/v1/collaboration/task/context_collab/events` reporting reminder.
+The current `stage_rollout_id` is included for reporting. MultiRollout instructions
+and isolation context remain available as labeled text, not a nested JSON blob.
+Only new dispatch reservations adopt this format; existing frozen inputs are not
+rewritten, including unknown-delivery retries using the same provider key.
+
 Candidate authorization receives persisted Method/owner facts: configured
 eligibility alone grants nothing. The driver commits the actual allocation,
 attempt/lease and unknown-delivery fence before dispatch. A dispatch return only

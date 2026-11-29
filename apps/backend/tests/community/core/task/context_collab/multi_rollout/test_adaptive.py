@@ -1,6 +1,5 @@
 import asyncio
 from copy import deepcopy
-import json
 import logging
 import pytest
 
@@ -110,15 +109,9 @@ async def test_feedback_new_plan_real_stage_input_pass_and_durable_uuid(multi):
             await service.interactive(rid, "fix-1", "the concurrency case is missing")
     new_id = snap.current_rollout_id
     await finish(h, new_id)
-    execution_input = json.loads(h.calls[-1]["message"])
-    assert (
-        execution_input["multi_rollout"]["stage_instruction"]
-        == "first add a concurrency regression"
-    )
-    assert (
-        execution_input["multi_rollout"]["plan_digest"]
-        == saved(h).multi.plans[-1].digest
-    )
+    execution_input = h.calls[-1]["message"]
+    assert "当前节点补充指令：\nfirst add a concurrency regression" in execution_input
+    assert f"计划摘要：{saved(h).multi.plans[-1].digest}" in execution_input
     assert saved(h).multi.phase == "SUCCEEDED" and saved(h).multi.winner == new_id
     assert saved(h).rollouts[0] == historical
     assert saved(h).multi.strategy_calls == 1

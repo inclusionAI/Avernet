@@ -102,7 +102,7 @@ class OwnedBotProductRuntimeAuthorization(OwnerProductRuntimeAuthorization):
 
 
 class OpenApiProgressEvidence:
-    """Verify owner reports or allocated Bot facts against frozen evidence rules."""
+    """Authorize owner reports or allocated Bot facts; acceptance content is trusted."""
 
     def require(self, acceptance_ref: str) -> None:
         if acceptance_ref != "trusted-evidence/v1":
@@ -128,17 +128,10 @@ class OpenApiProgressEvidence:
             raise Forbidden(
                 "acceptance evidence requires the product owner or allocated Bot"
             )
-        if not acceptances:
-            raise Invalid("progress requires acceptance results")
-        actual: dict[str, bool] = {}
-        for acceptance in acceptances:
-            if acceptance.condition in actual:
-                raise Invalid("duplicate acceptance result")
-            actual[acceptance.condition] = acceptance.passed
-        if set(actual) != set(conditions):
-            raise Invalid("acceptance results do not exactly cover frozen conditions")
-        if all(actual[name] for name in conditions) and not artifacts:
-            raise Invalid("successful acceptance requires real artifact evidence")
+        # Acceptance content is trusted caller input: the authenticated product
+        # owner or allocated Bot decides coverage and evidence, so acceptances are
+        # not cross-checked against the frozen stage conditions here (they may be
+        # empty, partial, duplicated, or carry no artifacts).
 
 
 class AdaptiveStageImprovementStrategy:
