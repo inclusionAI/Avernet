@@ -59,13 +59,13 @@ Empty readers are released. Startup checks the
 Inbox's document/readers/watches/receipts limits and requires sufficient readers
 for `min(owned shards, resident capacity)`, plus at least 960 KiB document reads.
 
-Repair, discovery, historical enumeration, acquisition and Dispatch supervision
-must share one `ScanBudgetPort` profile/identity: default pool 32, scan IO at most
-8 and at most one quarter of the pool, 1,000 log items/second, 200 Session checks/
-second, burst 128. Each scan class retains a quarter; only the fourth quarter is
-shared. Acquisition cannot bypass this quota. These are limits, not measured
-production capacity. The host drives repair/discovery even when no user input
-arrives and must enforce the declared capacity/health envelope.
+Takeover enumeration, acquisition and Dispatch supervision must share one
+`ScanBudgetPort` profile/identity: default pool 32, scan IO at most 8 and at most
+one quarter of the pool, 1,000 log items/second, 200 Session checks/second, burst
+128. Each scan class retains a quarter; only the fourth quarter is shared.
+Acquisition cannot bypass this quota. These are limits, not measured production
+capacity. Takeover discovers Sessions from the durable active index, not from
+an admission journal.
 
 The physical checkpoint/outbox/Ref frames and finalization reserves use the
 phase-one profile. Frozen metadata/count budgets may be lower. Output units,
@@ -88,8 +88,8 @@ quota error. Retry delay must be between 5 ms and 5 seconds.
 outbox age (None for older unstamped batches), archive wait, resident isolation,
 reader restarts, cached resources and shared scan IO. Parked isolation remains
 queryable through the authorized facade; a zero resident count does not mean no
-durable isolated Sessions. Supervisor pending/reserved bytes and Inbox maintenance
-observations complete host diagnostics. No metric exporter is imposed.
+durable isolated Sessions. Supervisor pending/reserved bytes complement these
+host diagnostics. No metric exporter is imposed.
 
 ## Validation boundary
 

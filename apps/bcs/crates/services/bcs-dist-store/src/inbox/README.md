@@ -1,7 +1,7 @@
 # Reliable Inbox provider
 
-`StoreInboxProducer` implements admission, replay, scheduling and worker
-maintenance over `DocumentCas`, `Stream` and `ZSet`. The admission authority is
+`StoreInboxProducer` implements admission, replay, scheduling and takeover
+enumeration over `DocumentCas`, `Stream` and `ZSet`. The admission authority is
 one document for each `(scope, input_id)`; `schedule:<sid>`, `ckpt:<sid>` and
 `inbox:<sid>` remain separate Session-local documents/streams.
 
@@ -70,13 +70,20 @@ physical duplicates through the admission document. `DeliveryReceipt` remains
 an ephemeral acknowledgement handle; only a committed checkpoint proof can
 advance a read position.
 
-## Closure and maintenance
+## Closure and recovery
 
-Admission maintenance hooks remain for Worker health compatibility, but they do
-not scan a global journal. Closure reads Session-local schedule/checkpoint state
-and verifies terminal task evidence before releasing a closed-generation slot.
-The compatibility `journal_cut` field is always zero in this MVP and carries no
-shard-wide ordering meaning.
+Closure checks Session-local schedule/checkpoint state, settles closed-generation
+Start slots and scans the Inbox through a fixed tail beyond the consumed
+checkpoint prefix. Accepted Starts and checkpoint tasks require verified terminal
+evidence. The Store rechecks the checkpoint before persisting a certificate
+bound to the Session, closed generation and isolation operation. Recovery
+requires the exact stored certificate before reopening at the next generation.
+There is no shard-wide admission journal, maintenance round or retained-history
+observation.
+
+Closure progress and certificate documents no longer carry journal state. Use a
+fresh distributed namespace and rebuild consumers and providers together; rolling
+mixed versions and migration of old closure documents are not supported.
 
 ## Retained limits
 

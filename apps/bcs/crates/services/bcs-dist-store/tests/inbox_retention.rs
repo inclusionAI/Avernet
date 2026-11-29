@@ -60,17 +60,12 @@ fn legacy_history_budget_fields_do_not_control_startup_or_admission() {
 }
 
 #[tokio::test]
-async fn admission_history_has_no_shard_wide_capacity_observation() {
+async fn later_admissions_retain_the_original_admission_record() {
     let store = Arc::new(Recorder::default());
     let p = provider(store.clone(), config());
     for id in ["first", "second", "third"] {
         p.admit(request(id)).await.unwrap();
     }
-    let observation = p.maintenance_observation(ShardId(42)).await.unwrap();
-    assert!(observation.capacity.is_none());
-    assert!(observation.retained_entries.is_none());
-    assert!(observation.retained_bytes.is_none());
-    assert!(observation.retained_sessions.is_none());
     assert!(store
         .model
         .read_document(&layout().admission(&scope(), &InputId("first".into())).unwrap())

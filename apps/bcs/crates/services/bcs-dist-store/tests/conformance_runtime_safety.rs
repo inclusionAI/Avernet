@@ -36,10 +36,6 @@ async fn conformance_admission_and_control() {
     .unwrap();
     let f = Fixture::new().await;
     f.admit("contract-input").await;
-    let port: &StoreInboxProducer = &f.inbox;
-    admission_maintenance_port_contract_tests(port, ShardId(42))
-        .await
-        .unwrap();
     let feed: &StoreTaskFeed = f.feed.as_ref();
     terminal_task_evidence_port_contract_tests(
         feed,

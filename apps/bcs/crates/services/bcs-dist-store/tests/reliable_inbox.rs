@@ -2,7 +2,7 @@
 mod common;
 use bcs_dist_model::*;
 use bcs_dist_store::{inbox::*, layout::KeyLayout};
-use bcs_service_api::port::repo::distributed::{admission::*, inbox::*};
+use bcs_service_api::port::repo::distributed::inbox::*;
 use common::*;
 use std::sync::Arc;
 
@@ -115,9 +115,6 @@ async fn a_failure_before_admission_creation_is_recovered_only_by_caller_retry()
         .await
         .unwrap()
         .is_none());
-    let maintenance = p.repair(ShardId(42)).await.unwrap();
-    assert!(maintenance.round_complete);
-    assert_eq!(maintenance.pending, 0);
 
     assert!(matches!(
         provider(store)
