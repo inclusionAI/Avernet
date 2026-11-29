@@ -67,8 +67,10 @@ write the Product interaction table; Product Todos never post
 single-Todo synchronous reconciliation seam behind the target-sync API. It loads
 the same bounded runtime facts as the distributed scheduler, persists a state
 transition when needed, and then publishes one idempotent notification event.
-It is a trigger for reconciliation, not a direct notification-send API: inactive
-or unbound Todos return a no-op result.
+A running stage maps to `in_progress` but is not a notifiable Human-facing fact;
+no notification is published for it on every scheduler tick. It is a trigger for
+reconciliation, not a direct notification-send API: inactive or unbound Todos
+return a no-op result.
 
 `TodoNotificationPublisherProtocol` is the Todo-owned notification boundary. Its
 adapter first maps bounded Todo events to the existing WorkOrder/Inbox infrastructure,
@@ -76,7 +78,8 @@ which is the authoritative notification record, and uses `delivery_key` (hashed 
 the inbox group ID) for idempotency. The recipient is the Todo owner, with the
 creator retained as the fallback for rows that predate owner bindings; a missing
 recipient is recorded as skipped. After the Inbox record succeeds, the adapter makes
-one best-effort external attempt through `NotifySenderPlugin`; an unavailable or
+one best-effort external attempt through the BBS-owned DingTalk sender
+(`QUALIFIER_BBS_DIGEST`), not the task-discovery sender. An unavailable or
 unconfigured external channel does not change the Inbox publish result. Inbox
 failures do not roll back a persisted Todo fact. Product runtime state is
 synchronized by the distributed `TodoProductStateSyncScheduler`: it scans active
