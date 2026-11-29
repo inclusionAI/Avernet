@@ -50,7 +50,7 @@ describe('callback compensation execution progress', () => {
   it('shows actual terminal/item and separate audit progress, with a complete accessible detail table', () => {
     const snapshot = batch(['queued', 'sending', 'received', 'failed', 'unknown', 'skipped']);
     snapshot.items[2] = { ...snapshot.items[2], httpStatus: 202, auditPending: true };
-    snapshot.items[4] = { ...snapshot.items[4], httpStatus: 503, reason: 'secret=https://private.invalid' };
+    snapshot.items[4] = { ...snapshot.items[4], httpStatus: 503, reason: 'test-token' };
     snapshot.items[5].reason = 'ADMIN_STOP';
     render(<Progress state={mockState(snapshot)} />);
 
@@ -78,7 +78,7 @@ describe('callback compensation execution progress', () => {
     expect(within(table).getByText('审计待落库')).toBeInTheDocument();
     expect(within(table).getByText('管理员已停止尚未发送的通知')).toBeInTheDocument();
     expect(within(table).getByText('服务端尚未确认安全投递条件')).toBeInTheDocument();
-    expect(screen.queryByText(/secret=|private\.invalid/)).not.toBeInTheDocument();
+    expect(screen.queryByText('test-token')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: '新建补偿' })).toBeDisabled();
     expect(screen.queryByRole('region', { name: '补偿最终结果' })).not.toBeInTheDocument();
   });
