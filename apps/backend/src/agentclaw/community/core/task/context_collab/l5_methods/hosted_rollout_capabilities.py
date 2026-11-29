@@ -455,13 +455,27 @@ class AdaptiveProductFeedbackInteraction:
 
     @runtime_logged
     async def propose(self, snapshot, content, context):
-        proposal = await self._strategy.propose_adjustment(
-            self._strategy._REFERENCE, snapshot, content, context
-        )
         failed = tuple(
             stage.name
             for stage in snapshot.current().stages
             if stage.status in _FAILURE_STATUSES
+        )
+        if not failed:
+            # Product Todo dialogs accept comments while runtime is still live.
+            # No failed graph node can be improved yet, so a normal comment only
+            # becomes a durable receipt; the explicit trusted shutdown wording is
+            # still the one privileged out-of-feedback action.
+            proposal = await FeedbackShutdownInteraction().propose(
+                snapshot, content, context
+            )
+            if proposal.type is A.DO_NOTHING:
+                return Adjustment(
+                    A.DO_NOTHING,
+                    "反馈已记录。当前阶段尚未进入等待人工修复状态，本次反馈不会调整执行计划。",
+                )
+            return proposal
+        proposal = await self._strategy.propose_adjustment(
+            self._strategy._REFERENCE, snapshot, content, context
         )
         known = {stage.name for stage in snapshot.specs}
         if proposal.type is A.SHUTDOWN or proposal.type is A.DO_NOTHING:

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from datetime import datetime, timezone
 from typing import Any
 
@@ -55,7 +56,8 @@ def _runtime_stage(
 
 
 def _rollout(
-    *, status: StatusEnum = StatusEnum.RUNNING,
+    *,
+    status: StatusEnum = StatusEnum.RUNNING,
     session_id: str = "session_1",
 ) -> RolloutList:
     rollout = ColletRollout(
@@ -243,6 +245,13 @@ class _LLM:
         )
 
 
+class _BrokenProducts(_Products):
+    async def query_collet_rollout(
+        self, collet_id: int, all_rollout: bool = True
+    ) -> RolloutList:
+        raise RuntimeError("sensitive provider failure")
+
+
 class _NoopLLM:
     def __init__(self) -> None:
         self.calls = 0
@@ -376,3 +385,23 @@ def test_todo_without_collet_is_ignored() -> None:
     assert llm.calls == 0
     assert len(projection.steps) == 0
 
+
+def test_projection_failure_is_isolated_and_logged_without_payload(caplog) -> None:
+    caplog.set_level(logging.ERROR, logger="start")
+    service, _projection = _service(_BrokenProducts(_rollout(), []), _LLM())
+
+    summary, failures = _render(
+        service.execute_once(now=NOW, batch_size=10, message_limit=20)
+    )
+
+    assert summary == {"inspected": 1, "updated": 0, "failed": 1}
+    assert failures == ("todo_1",)
+    messages = [record.getMessage() for record in caplog.records]
+    assert any(
+        message.startswith(
+            "[todo][progress-projection] projection failed todo_id=todo_1 "
+            "error_type=RuntimeError error_site="
+        )
+        for message in messages
+    )
+    assert all("sensitive provider failure" not in message for message in messages)

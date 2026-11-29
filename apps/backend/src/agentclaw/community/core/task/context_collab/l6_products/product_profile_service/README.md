@@ -330,7 +330,10 @@ installs the same hosted seam in pre and production:
   `AdjustmentProposal` and rejected if it uses an unknown action or shape.
 - `AdaptiveProductFeedbackInteraction` maps that governed typed proposal to the
   service interaction contract. RE_DO/OPTIMIZE commit a bounded successor rollout and
-  dispatch its first ready stage; SHUTDOWN/DO_NOTHING cannot edit stages.
+  dispatch its first ready stage; SHUTDOWN/DO_NOTHING cannot edit stages. When no
+  stage has failed, ordinary comments do not dispatch the improvement Agent: they persist as
+  informational `DO_NOTHING` receipts, while the existing trusted shutdown vocabulary still stops
+  the live runtime.
 - `OpenApiCandidateIsolation` derives the per-candidate namespace used in the
   Bot input, admits one adaptive candidate at a time, and requires a complete
   real route/artifacts before attachment.

@@ -1,5 +1,6 @@
 """Product runtime host-capability assembly and admission behavior."""
 
+import asyncio
 import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -21,6 +22,7 @@ from agentclaw.community.core.task.context_collab.l4_context_primitives.product_
     StatusEnum,
 )
 from agentclaw.community.core.task.context_collab.l5_methods.hosted_rollout_capabilities import (
+    AdaptiveProductFeedbackInteraction,
     AdaptiveStageImprovementStrategy,
     BotRepositoryRolloutIdentity,
     OpenApiProgressEvidence,
@@ -155,6 +157,68 @@ async def test_hosted_redo_feedback_creates_and_dispatches_a_successor(business)
     assert after[1].stages[0].status is StatusEnum.RUNNING
     assert after[1].stages[1].status is StatusEnum.CREATE
     assert bot.send_message.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_active_product_feedback_is_a_receipt_and_stop_is_privileged(business):
+    bot = FakeBot()
+    injector = Injector([ProductProfileRuntimeModule()], auto_bind=False)
+    injector.binder.bind(BotRepository, to=LiveBots())
+    injector.binder.bind(OpenApiBotDeliveryPort, to=bot)
+    injector.binder.bind(NotifyMessagesProvider, to=FakeSender())
+    injector.binder.bind(DatabasePlugin, to=business.db)
+    service = injector.get(ProductProfileServiceProtocol)
+
+    with actor_context_scope(business.owner):
+        profile = await service.create_product_profile(
+            "active-feedback", business.stages
+        )
+        collet = await service.create_product_collet(profile.id, "build a feature")
+        rollouts = await service.query_collet_rollout(collet.id)
+        result = await service.interactive(
+            rollouts[0].rollout_id,
+            "active-feedback-1",
+            "请注意补充新回归测试",
+        )
+        stopped = await service.interactive(
+            rollouts[0].rollout_id,
+            "active-feedback-2",
+            "停止",
+        )
+        after = await service.query_collet_rollout(collet.id)
+
+    assert result.type.value == "DO_NOTHING"
+    assert "反馈已记录" in result.message
+    bot.send_and_wait_async.assert_not_awaited()
+    assert after.current_rollout_id == rollouts[0].rollout_id
+
+    assert stopped.type.value == "SHUTDOWN"
+    bot.send_and_wait_async.assert_not_awaited()
+
+
+def test_active_feedback_adapter_accepts_comments_and_explicit_stop() -> None:
+    bot = FakeBot()
+    strategy = AdaptiveStageImprovementStrategy(
+        bot, BotRepositoryRolloutIdentity(LiveBots())
+    )
+    interaction = AdaptiveProductFeedbackInteraction(strategy)
+
+    async def call(content: str):
+        return await interaction.propose(
+            SimpleNamespace(
+                current=lambda: SimpleNamespace(stages=[]),
+                specs=(),
+            ),
+            content,
+            ActorContext(PrincipalRef("human", "creator"), "test"),
+        )
+
+    comment = asyncio.run(call("请补充新回归测试"))
+    stop = asyncio.run(call("停止"))
+
+    assert comment.type.value == "DO_NOTHING"
+    assert stop.type.value == "SHUTDOWN"
+    bot.send_and_wait_async.assert_not_awaited()
 
 
 @pytest.mark.asyncio
