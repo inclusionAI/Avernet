@@ -53,9 +53,11 @@ from agentclaw.community.core.task.todos.product_creation_protocol import (
 )
 from agentclaw.community.core.task.todos.source_models import (
     TodoSourceDraft,
+    TodoSourceInput,
     TodoSourceProject,
     TodoSourceWorkItem,
 )
+from agentclaw.community.core.task.todos.stage_models import TodoStageRecord
 from agentclaw.community.core.task.todos.collaboration.protocol import (
     TodoCollaborationContextRequest,
     TodoCollaborationEventRequest,
@@ -230,7 +232,16 @@ class _FixedTodoArtifacts:
 class _FixedProductCreation:
     """Factory for endpoint-slicing; real runtime Product calls stay isolated."""
 
-    async def start_product_todo(self, **_kwargs: Any) -> TodoRecord:
+    def __init__(self, repository: _InMemoryTodos) -> None:
+        self._repository = repository
+
+    async def start_product_todo(self, **kwargs: Any) -> TodoRecord:
+        todo = self._repository.get_todo(
+            todo_id=kwargs["todo_id"],
+            actor_id=kwargs["actor_id"],
+        )
+        if todo.status is not TodoStatus.NOT_STARTED:
+            raise TodoStateConflictError("Only not-started Todos can run")
         return _todo(status=TodoStatus.IN_PROGRESS)
 
     async def ensure_product_collet(self, **_kwargs: Any) -> EnsureProductColletResult:
@@ -334,6 +345,12 @@ class _InMemoryTodos:
             raise TodoNotFoundError(f"Todo {kwargs['todo_id']} not found")
         return self.todo
 
+    def get_source_binding(self, *, todo_id: str) -> TodoSourceInput | None:
+        return None
+
+    def list_stages(self, *, todo_id: str) -> tuple[TodoStageRecord, ...]:
+        return ()
+
     def list_todos(self, **kwargs: Any) -> TodoPage:
         if self.todo.space_id != kwargs["space_id"]:
             return TodoPage(total=0, items=())
@@ -403,7 +420,7 @@ def _bind_todo_world(
     binder.bind(TodoCollaborationPort, to=collaboration, scope=singleton)
     binder.bind(
         TodoProductCreationServiceProtocol,
-        to=_FixedProductCreation(),
+        to=_FixedProductCreation(repository),
         scope=singleton,
     )
     binder.bind(
