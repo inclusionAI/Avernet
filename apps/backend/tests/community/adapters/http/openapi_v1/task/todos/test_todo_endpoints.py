@@ -380,6 +380,7 @@ async def test_list_todos_maps_product_page_without_internal_fields():
         keyword="release",
         status=TodoStatus.IN_PROGRESS,
         bot_id="bot_2",
+        template_id="todo_tpl_2",
         service=service,
     )
 
@@ -401,6 +402,7 @@ async def test_list_todos_maps_product_page_without_internal_fields():
             "keyword": "release",
             "status": TodoStatus.IN_PROGRESS,
             "bot_id": "bot_2",
+            "template_id": "todo_tpl_2",
             "page": 2,
             "page_size": 25,
         }

@@ -232,7 +232,7 @@ describe('LabTodosPage（产品待办工作台）', () => {
     expect(within(table).getByText(completedAt)).toBeInTheDocument();
   });
 
-  it('状态和搜索条件进入后端查询，执行方在当前页过滤', async () => {
+  it('状态和搜索条件进入后端查询，执行方重置到第一页', async () => {
     render(<LabTodosPage />);
     await screen.findByText('编写实施方案');
 
@@ -255,6 +255,14 @@ describe('LabTodosPage（产品待办工作台）', () => {
 
     await chooseSelect('负责人', 'Coding 小队');
     expect(screen.getByRole('combobox', { name: '负责人' })).toHaveTextContent('Coding 小队');
+    await waitFor(() => expect(mockedService.loadTodos).toHaveBeenLastCalledWith({
+      spaceId: 10,
+      keyword: '会议',
+      status: 'in_progress',
+      templateId: 'todo_tpl_1',
+      page: 1,
+      pageSize: 10,
+    }));
     expect(mockedService.loadTodos.mock.calls.at(-1)?.[0]).not.toHaveProperty('botId');
   });
 

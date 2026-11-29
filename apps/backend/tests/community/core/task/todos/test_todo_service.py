@@ -550,6 +550,7 @@ def test_list_todos_uses_persisted_status_filter_and_database_pagination():
         keyword="  feature  ",
         status="pending_acceptance",
         bot_id="  bot_1  ",
+        template_id="  todo_tpl_1  ",
         page=2,
         page_size=1,
     )
@@ -563,6 +564,7 @@ def test_list_todos_uses_persisted_status_filter_and_database_pagination():
             "keyword": "feature",
             "status": TodoStatus.PENDING_ACCEPTANCE,
             "bot_id": "bot_1",
+            "template_id": "todo_tpl_1",
             "page": 2,
             "page_size": 1,
         }

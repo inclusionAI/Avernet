@@ -140,25 +140,41 @@ export default function LabTodosPage() {
     if (!executorFilter) return;
     if (!executorOptions.some((executor) => todoExecutorFilterValue(executor) === executorFilter)) {
       setExecutorFilter(undefined);
+      todos.setBotId(undefined);
+      todos.setTemplateId(undefined);
     }
-  }, [executorFilter, executorOptions]);
+  }, [executorFilter, executorOptions, todos]);
 
   const visibleTodos = useMemo(() => {
-    const executor = executorFilter;
-    const separator = executor ? executor.indexOf(':') : -1;
-    let filtered = todos.todos;
-    if (executor && separator >= 0) {
-      const type = executor.slice(0, separator);
-      const id = executor.slice(separator + 1);
-      filtered = todos.todos.filter((todo) =>
-        type === 'bot_team' ? todo.templateId === id : todo.botId === id,
-      );
-    }
-    return filtered.map((todo) => {
+    return todos.todos.map((todo) => {
       const ownerName = todo.ownerName || (todo.ownerId ? ownerNameMap.get(todo.ownerId) : undefined);
       return ownerName ? { ...todo, ownerName } : todo;
     });
-  }, [executorFilter, ownerNameMap, todos.todos]);
+  }, [ownerNameMap, todos.todos]);
+
+  const changeExecutorFilter = useCallback(
+    (value: string | undefined) => {
+      setExecutorFilter(value);
+      const separator = value ? value.indexOf(':') : -1;
+      if (!value || separator < 0) {
+        todos.setBotId(undefined);
+        todos.setTemplateId(undefined);
+        return;
+      }
+      const type = value.slice(0, separator);
+      const id = value.slice(separator + 1);
+      if (type === 'bot') {
+        todos.setBotId(id);
+        todos.setTemplateId(undefined);
+        return;
+      }
+      if (type === 'bot_team') {
+        todos.setBotId(undefined);
+        todos.setTemplateId(id);
+      }
+    },
+    [todos],
+  );
 
   if (view === 'bot-teams') {
     return (
@@ -207,7 +223,7 @@ export default function LabTodosPage() {
           total={todos.total}
           onKeywordChange={todos.setKeyword}
           onStatusChange={todos.setStatus}
-          onExecutorFilterChange={setExecutorFilter}
+          onExecutorFilterChange={changeExecutorFilter}
           onAutomation={() => setView('automation')}
           onBotTeams={() => setView('bot-teams')}
           onImportDima={() => setDimaImportOpen(true)}
