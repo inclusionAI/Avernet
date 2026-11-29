@@ -21,19 +21,22 @@ from datetime import UTC, date, datetime
 from typing import TYPE_CHECKING
 
 from injector import inject
-from sqlalchemy import func
-
-from agentclaw.community.core.bot_dormant.auto_reactivate_policy import (
-    AutoReactivatePolicyService,
-)
-from agentclaw.community.core.bot_dormant.auto_reactivate_whitelist import (
-    AutoReactivateWhitelistService,
-)
 from agentclaw.community.core.bot_dormant.baas_client import (
     BaasDormantClient,
 )
+from agentclaw.community.core.bot_dormant.auto_reactivate import (
+    try_auto_reactivate,
+)
+from agentclaw.community.core.bot_dormant.external_input_notify import (
+    enqueue_external_recycle,
+    enqueue_external_warn,
+)
 from agentclaw.community.core.common_config import CommonWhiteListService
-from agentclaw.community.core.bot_dormant.datetime_utils import max_datetime, parse_dt
+from agentclaw.community.core.bot_dormant.datetime_utils import (
+    find_first_warn_dt,
+    max_datetime,
+    parse_dt,
+)
 from agentclaw.community.core.bot_dormant.notify_log import commit_notify_log_idempotent
 from agentclaw.community.core.bot_dormant.scan_policy import (
     DEFAULT_INACTIVE_THRESHOLD_DAYS,
@@ -226,43 +229,6 @@ class DormantBotService:
             source, dry_run,
         )
 
-    def _first_warn_dt(
-        self,
-        session,
-        *,
-        bot_id: str,
-        owner_id: str,
-        last_active: datetime,
-    ) -> datetime | None:
-        """Return the earliest warn_enqueued audit gmt_create for this bot,
-        bounded to the current governance segment.
-
-        Filters:
-        - action_taken='warn_enqueued' — only warn records count
-        - source='dormant_bot_service' — internal_scan only; external links
-          have their own cooldown semantics (see spec)
-        - dry_run=0 — dry_run runs are dress rehearsals; the real-mode cooldown
-          must start from the first real warn
-        - gmt_create > last_active — a user-return resets governance; only warns
-          after the last activity timestamp count
-
-        Returns None if no qualifying warn exists (→ caller should enqueue
-        a fresh warn this run).
-        """
-        from agentclaw.community.core.bot_dormant.sqlite_models import DormantCheckAudit
-        return (
-            session.query(func.min(DormantCheckAudit.gmt_create))
-            .filter(
-                DormantCheckAudit.bot_id == bot_id,
-                DormantCheckAudit.owner_id == owner_id,
-                DormantCheckAudit.action_taken == "warn_enqueued",
-                DormantCheckAudit.source == "dormant_bot_service",
-                DormantCheckAudit.dry_run == 0,
-                DormantCheckAudit.gmt_create > last_active,
-            )
-            .scalar()
-        )
-
     def _enqueue_warn(
         self,
         session,
@@ -355,172 +321,24 @@ class DormantBotService:
         )
 
     def _enqueue_external_warn(
-        self, session, row: DormantExternalInput, bot_name: str, owner_id: str,
+        self, session, row: "DormantExternalInput", bot_name: str, owner_id: str,
         dry_run: bool,
     ) -> None:
-        """Enqueue a warn notification for an external_input row.
-
-        Content priority: row.notify_content (verbatim) → render_external_fallback.
-        dry_run 透传到 notify_log，让 pending-notifications 默认不会拉到预发数据。
-        """
-        from agentclaw.community.core.bot_dormant.templates import render_external_fallback
-
-        dt_str = date.today().strftime("%Y%m%d")
-        content = row.notify_content or render_external_fallback(
-            bot_name=bot_name or row.bot_id,
-            governance_source=row.governance_source,
-            governance_dimension=row.governance_dimension,
-            reason=row.reason,
-            bot_id=row.bot_id,
+        """Compatibility seam around ``external_input_notify.enqueue_external_warn``."""
+        enqueue_external_warn(
+            session, row, bot_name, owner_id, dry_run,
             action_link_pattern=self._action_link_pattern,
-        )
-        log_row = DormantNotifyLog(
-            bot_id=row.bot_id,
-            owner_id=owner_id,
-            entity_id=None,
-            notify_type="warn",
-            notify_target=owner_id,
-            notify_source="external_input",
-            content=content,
-            dt=dt_str,
-            send_status="pending",
-            dry_run=1 if dry_run else 0,
-        )
-        log_row, created = commit_notify_log_idempotent(session, log_row)
-        logger.info(
-            "[dormant.enqueue] event=%s notify_log_id=%s "
-            "notify_type=warn notify_source=external_input "
-            "bot_id=%s owner_id=%s dry_run=%s",
-            "notify_enqueued" if created else "notify_already_exists",
-            log_row.id if log_row is not None else None,
-            row.bot_id, owner_id, dry_run,
         )
 
     def _enqueue_external_recycle(
-        self, session, row: DormantExternalInput, bot_name: str, owner_id: str,
+        self, session, row: "DormantExternalInput", bot_name: str, owner_id: str,
         dry_run: bool,
     ) -> None:
-        """Enqueue the final recycle notification for an external_input row."""
-        from agentclaw.community.core.bot_dormant.templates import render_external_fallback
-
-        dt_str = date.today().strftime("%Y%m%d")
-        content = row.notify_content or render_external_fallback(
-            bot_name=bot_name or row.bot_id,
-            governance_source=row.governance_source,
-            governance_dimension=row.governance_dimension,
-            reason=row.reason,
-            bot_id=row.bot_id,
+        """Compatibility seam around ``external_input_notify.enqueue_external_recycle``."""
+        enqueue_external_recycle(
+            session, row, bot_name, owner_id, dry_run,
             action_link_pattern=self._action_link_pattern,
         )
-        log_row = DormantNotifyLog(
-            bot_id=row.bot_id,
-            owner_id=owner_id,
-            entity_id=None,
-            notify_type="recycle",
-            notify_target=owner_id,
-            notify_source="external_input",
-            content=content,
-            dt=dt_str,
-            send_status="pending",
-            dry_run=1 if dry_run else 0,
-        )
-        log_row, created = commit_notify_log_idempotent(session, log_row)
-        logger.info(
-            "[dormant.enqueue] event=%s notify_log_id=%s "
-            "notify_type=recycle notify_source=external_input "
-            "bot_id=%s owner_id=%s dry_run=%s",
-            "notify_enqueued" if created else "notify_already_exists",
-            log_row.id if log_row is not None else None,
-            row.bot_id, owner_id, dry_run,
-        )
-
-    def _try_auto_reactivate(
-        self,
-        session,
-        c: Candidate,
-        run_id: str,
-        dry_run: bool,
-    ) -> None:
-        """Attempt auto-reactivation after a successful recycle.
-
-        Three-layer guard:
-          1. auto_reactivate_policy.auto_reactivate_enabled == True
-          2. bot is on the auto_reactivate_whitelist
-          3. activate_service is available (wired by DI)
-
-        When ``dry_run`` is True the auto-reactivate path is skipped entirely
-        (no audit rows are written) — the policy's own dry_run flag is checked
-        inside the activate call but the outer skip avoids logging a spurious
-        'skipped' audit for every scan while the feature is being previewed.
-        """
-        if dry_run:
-            return
-
-        policy = self._auto_reactivate_policy
-        if policy is None:
-            return
-
-        if not policy.auto_reactivate_enabled():
-            return
-
-        whitelist = self._auto_reactivate_whitelist
-        if whitelist is None:
-            return
-
-        if not whitelist.is_enabled(bot_id=c.bot_id, owner_id=c.owner_id):
-            return
-
-        activate = self._activate_service
-        if activate is None:
-            logger.warning(
-                "[dormant.run=%s] event=auto_reactivate_skipped "
-                "reason=activate_service_not_wired "
-                "bot_id=%s owner_id=%s",
-                run_id, c.bot_id, c.owner_id,
-            )
-            return
-
-        try:
-            activate.activate(
-                bot_id=c.bot_id,
-                owner_id=c.owner_id,
-            )
-            self._write_audit(
-                session,
-                run_id=run_id,
-                bot_id=c.bot_id,
-                owner_id=c.owner_id,
-                check_result="auto_reactivate",
-                action_taken="auto_reactivate_triggered",
-                dry_run=False,
-                source="auto_reactivate",
-            )
-        except Exception as exc:
-            # Auto-reactivate failure must never block or roll back the
-            # recycle — log and audit independently.
-            logger.exception(
-                "[dormant.run=%s] event=auto_reactivate_failed "
-                "bot_id=%s owner_id=%s",
-                run_id, c.bot_id, c.owner_id,
-            )
-            try:
-                self._write_audit(
-                    session,
-                    run_id=run_id,
-                    bot_id=c.bot_id,
-                    owner_id=c.owner_id,
-                    check_result="auto_reactivate",
-                    action_taken="auto_reactivate_failed",
-                    dry_run=False,
-                    error_msg=str(exc)[:512],
-                    source="auto_reactivate",
-                )
-            except Exception:
-                logger.exception(
-                    "[dormant.run=%s] event=auto_reactivate_audit_failed "
-                    "bot_id=%s owner_id=%s",
-                    run_id, c.bot_id, c.owner_id,
-                )
 
     def _process_external_inputs(self, session, dry_run: bool, summary: RunSummary,
                                  run_id: str, protected_owner_ids: frozenset[str], env: str) -> None:
@@ -1047,7 +865,7 @@ class DormantBotService:
             return
 
         # days_inactive >= N → 治理候选, 看冷静期
-        first_warn_dt = self._first_warn_dt(
+        first_warn_dt = find_first_warn_dt(
             session,
             bot_id=c.bot_id,
             owner_id=c.owner_id,
@@ -1116,6 +934,10 @@ class DormantBotService:
         # After a successful recycle (real mode only), conditionally trigger
         # auto-reactivation when the bot is on the whitelist and the policy
         # enables it.  Failure here never rolls back the recycle.
-        self._try_auto_reactivate(
+        try_auto_reactivate(
             session, c, run_id, dry_run,
+            policy=self._auto_reactivate_policy,
+            whitelist=self._auto_reactivate_whitelist,
+            activate_service=self._activate_service,
+            write_audit=self._write_audit,
         )

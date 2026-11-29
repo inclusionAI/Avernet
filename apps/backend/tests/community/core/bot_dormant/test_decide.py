@@ -26,6 +26,15 @@ import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
+from agentclaw.community.core.bot_dormant.activate_service import (
+    ActivateBotService,
+)
+from agentclaw.community.core.bot_dormant.auto_reactivate_policy import (
+    AutoReactivatePolicyService,
+)
+from agentclaw.community.core.bot_dormant.auto_reactivate_whitelist import (
+    AutoReactivateWhitelistService,
+)
 from agentclaw.community.core.bot_dormant.baas_client import (
     AliveResult,
     BaasDormantClient,
@@ -1791,18 +1800,6 @@ async def test_cooldown_not_yet_satisfied_continues_warning(monkeypatch):
 # Auto-reactivation after recycle (AC-1 ~ AC-4)
 # ---------------------------------------------------------------------------
 
-from agentclaw.community.core.bot_dormant.auto_reactivate_policy import (
-    AutoReactivatePolicy,
-    AutoReactivatePolicyService,
-)
-from agentclaw.community.core.bot_dormant.auto_reactivate_whitelist import (
-    AutoReactivateWhitelistService,
-)
-from agentclaw.community.core.bot_dormant.activate_service import (
-    ActivateBotService,
-)
-
-
 def _make_auto_reactivate_policy_service(
     *, enabled: bool = True, dry_run: bool = False,
 ) -> AutoReactivatePolicyService:
@@ -2157,6 +2154,83 @@ def test_auto_reactivate_policy_disabled_no_activate():
     policy_svc = _make_auto_reactivate_policy_service(enabled=False)
     whitelist = _make_auto_reactivate_whitelist(
         enabled_bots=frozenset({("bot_disabled", "owner_disabled")}),
+    )
+
+    bot = BotModel(
+        bot_id=candidate.bot_id,
+        entity_id=candidate.entity_id,
+        entity_type="user",
+        creator_id="u1",
+        owner_id=candidate.owner_id,
+        bot_name=candidate.bot_name,
+        status="ACTIVE",
+        is_delete=0,
+        bot_type="personal",
+        gmt_create=candidate.gmt_create,
+        gmt_modified=_now(),
+    )
+    session.add(bot)
+    session.commit()
+
+    svc = _make_service(session, baas_client=baas, bot_service=bot_svc)
+    svc._activate_service = activate_svc
+    svc._auto_reactivate_policy = policy_svc
+    svc._auto_reactivate_whitelist = whitelist
+
+    _insert_audit(
+        session,
+        bot_id=candidate.bot_id,
+        owner_id=candidate.owner_id,
+        action_taken="warn_enqueued",
+        gmt_create=_now() - timedelta(days=svc._M + 1),
+        dry_run=0,
+    )
+
+    summary: RunSummary = _run(svc.process_run(dry_run=False))
+
+    assert summary.recycled == 1
+    activate_svc.activate.assert_not_called()
+    audits = (
+        session.query(DormantCheckAudit)
+        .filter(DormantCheckAudit.source == "auto_reactivate")
+        .all()
+    )
+    assert len(audits) == 0
+
+
+@pytest.mark.unit
+def test_auto_reactivate_policy_dry_run_skips_activate():
+    """Policy enabled but policy dry_run=True → activate NOT called (preview mode).
+
+    The scan-level dry_run flag is a different switch: this test runs the scan
+    in real mode (dry_run=False) while the auto-reactivate policy asks for a
+    preview, which must not trigger a real activation.
+    """
+    session = _make_session()
+    days_inactive = N + M
+    candidate = Candidate(
+        bot_id="bot_policy_dry",
+        entity_id="789",
+        owner_id="owner_policy_dry",
+        bot_name="Policy Dry Run Bot",
+        gmt_create=_now() - timedelta(days=days_inactive),
+    )
+
+    baas = AsyncMock(spec=BaasDormantClient)
+    baas.check_alive = AsyncMock(
+        return_value=AliveResult(result="false", last_session_time=None)
+    )
+
+    bot_svc = MagicMock()
+    bot_svc.stop_bot = MagicMock(return_value=True)
+    bot_svc.update_status = MagicMock()
+
+    activate_svc = MagicMock(spec=ActivateBotService)
+    activate_svc.activate = MagicMock()
+
+    policy_svc = _make_auto_reactivate_policy_service(enabled=True, dry_run=True)
+    whitelist = _make_auto_reactivate_whitelist(
+        enabled_bots=frozenset({("bot_policy_dry", "owner_policy_dry")}),
     )
 
     bot = BotModel(
