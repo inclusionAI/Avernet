@@ -3,6 +3,7 @@ import {
   TODO_STATUS_CLASS,
   TODO_STATUS_LABEL,
   TODO_STATUS_OPTIONS,
+  canInteractWithProductTodo,
   canInteractWithTodo,
 } from '@/domain/todos/status';
 
@@ -38,7 +39,15 @@ describe('Todo status presentation contract', () => {
     expect(statuses.every((status) => TODO_STATUS_CLASS[status].length > 0)).toBe(true);
   });
 
-  it('allows interaction only when the backend is waiting for human action', () => {
+  it('keeps legacy Context interaction limited to pending human action', () => {
     expect(statuses.filter(canInteractWithTodo)).toEqual(['pending_action']);
+  });
+
+  it('allows Product interaction while the Collet is running, pending, or interrupted', () => {
+    expect(statuses.filter(canInteractWithProductTodo)).toEqual([
+      'in_progress',
+      'interrupted',
+      'pending_action',
+    ]);
   });
 });

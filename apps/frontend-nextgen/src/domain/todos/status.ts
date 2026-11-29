@@ -28,6 +28,18 @@ export const TODO_STATUS_CLASS: Record<TodoStatus, string> = {
   cancelled: 'border-border bg-muted text-muted-foreground',
 };
 
+const PRODUCT_TODO_INTERACTION_STATUSES = new Set<TodoStatus>([
+  'in_progress',
+  'pending_action',
+  'interrupted',
+]);
+
+/** 历史 Context 互动仅在 Bot 明确等待人工时开启。 */
 export function canInteractWithTodo(status: TodoStatus): boolean {
   return status === 'pending_action';
+}
+
+/** Product 互动在已绑定 Product Collet 的进行、待处理、中断状态均可发起。 */
+export function canInteractWithProductTodo(status: TodoStatus): boolean {
+  return PRODUCT_TODO_INTERACTION_STATUSES.has(status);
 }

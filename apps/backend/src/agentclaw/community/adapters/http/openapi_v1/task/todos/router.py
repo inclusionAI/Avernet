@@ -182,6 +182,11 @@ async def list_todos(
         max_length=MAX_BOT_ID_LENGTH,
         description="Only return Todos assigned to this Bot.",
     ),
+    template_id: str | None = Query(
+        default=None,
+        max_length=MAX_BOT_ID_LENGTH,
+        description="Only return Todos created from this Bot team template.",
+    ),
     service: TodoServiceProtocol = Injected(TodoServiceProtocol),
 ) -> Envelope[Page[TodoResponse]]:
     """List the caller's Todos in the selected product Space."""
@@ -193,6 +198,7 @@ async def list_todos(
         keyword=keyword,
         status=status,
         bot_id=bot_id,
+        template_id=template_id,
         page=page_params.page,
         page_size=page_params.page_size,
     )

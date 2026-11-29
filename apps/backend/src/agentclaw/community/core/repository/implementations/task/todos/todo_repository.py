@@ -397,6 +397,7 @@ class TodoRepository(TodoRepositoryProtocol):
         keyword: str | None,
         status: TodoStatus | None,
         bot_id: str | None,
+        template_id: str | None,
         page: int,
         page_size: int,
         order_by_status: bool = True,
@@ -416,6 +417,8 @@ class TodoRepository(TodoRepositoryProtocol):
                 query = query.filter(TodoModel.status == status.value)
             if bot_id is not None:
                 query = query.filter(TodoModel.bot_id == bot_id)
+            if template_id is not None:
+                query = query.filter(TodoModel.template_id == template_id)
             total = query.count()
             order_by = [asc(TodoModel.gmt_create), asc(TodoModel.id)]
             if status is None and order_by_status:

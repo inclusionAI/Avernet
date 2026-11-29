@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime, timezone
 
 import pytest
@@ -89,11 +90,16 @@ def _todo(todo_id: str) -> TodoRecord:
     )
 
 
-def _aggregate(repo: TodoRepository, *, todo_id="todo_1", source=None):
+def _aggregate(repo: TodoRepository, *, todo_id="todo_1", source=None, template_id="todo_tpl_1"):
+    stage_instance_id = f"stage_{todo_id}"
     return repo.create_todo_with_stages(
-        record=_todo(todo_id),
+        record=replace(
+            _todo(todo_id),
+            template_id=template_id,
+            current_stage_instance_id=stage_instance_id,
+        ),
         participant_bindings=(),
-        stages=(_stage(todo_id),),
+        stages=(replace(_stage(todo_id), stage_instance_id=stage_instance_id),),
         source=source,
     )
 
@@ -138,6 +144,25 @@ def test_product_todo_aggregate_stage_failure_rolls_back_todo_and_source(db, mon
         assert session.query(TodoModel).count() == 0
         assert session.query(TodoSourceBindingModel).count() == 0
         assert session.query(TodoStageInstanceModel).count() == 0
+
+
+def test_list_todos_filters_by_template_before_pagination(db) -> None:
+    repo = TodoRepository(db)
+    first = _aggregate(repo, todo_id="todo_1")
+    _aggregate(repo, todo_id="todo_2", template_id="todo_tpl_2")
+
+    page = repo.list_todos(
+        space_id=7,
+        keyword=None,
+        status=None,
+        bot_id=None,
+        template_id=first.template_id,
+        page=1,
+        page_size=1,
+    )
+
+    assert page.total == 1
+    assert [todo.todo_id for todo in page.items] == ["todo_1"]
 
 
 def test_bind_product_collet_uses_compare_and_set_semantics(db) -> None:

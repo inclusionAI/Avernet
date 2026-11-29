@@ -19,6 +19,7 @@ export function useTodos({ currentSpaceId, initialized }: UseTodosOptions) {
   const [keyword, setKeywordState] = useState('');
   const [status, setStatusState] = useState<TodoStatus | undefined>();
   const [botId, setBotIdState] = useState<string | undefined>();
+  const [templateId, setTemplateIdState] = useState<string | undefined>();
   const requestId = useRef(0);
 
   const todos = useTodoStore((state) => state.todos);
@@ -46,6 +47,7 @@ export function useTodos({ currentSpaceId, initialized }: UseTodosOptions) {
         ...(trimmedKeyword ? { keyword: trimmedKeyword } : {}),
         ...(status ? { status } : {}),
         ...(botId ? { botId } : {}),
+        ...(templateId ? { templateId } : {}),
         page,
         pageSize,
       });
@@ -58,7 +60,18 @@ export function useTodos({ currentSpaceId, initialized }: UseTodosOptions) {
     } finally {
       if (currentRequestId === requestId.current) setLoading(false);
     }
-  }, [botId, currentSpaceId, keyword, page, pageSize, setError, setLoading, setTodos, status]);
+  }, [
+    botId,
+    currentSpaceId,
+    keyword,
+    page,
+    pageSize,
+    setError,
+    setLoading,
+    setTodos,
+    status,
+    templateId,
+  ]);
 
   useEffect(() => {
     if (!initialized || currentSpaceId === undefined) {
@@ -82,6 +95,11 @@ export function useTodos({ currentSpaceId, initialized }: UseTodosOptions) {
 
   const setBotId = useCallback((value: string | undefined) => {
     setBotIdState(value);
+    setPage(DEFAULT_PAGE);
+  }, []);
+
+  const setTemplateId = useCallback((value: string | undefined) => {
+    setTemplateIdState(value);
     setPage(DEFAULT_PAGE);
   }, []);
 
@@ -116,6 +134,7 @@ export function useTodos({ currentSpaceId, initialized }: UseTodosOptions) {
     keyword,
     status,
     botId,
+    templateId,
     loading,
     mutationLoading,
     error,
@@ -127,6 +146,7 @@ export function useTodos({ currentSpaceId, initialized }: UseTodosOptions) {
     setKeyword,
     setStatus,
     setBotId,
+    setTemplateId,
     refresh,
     create,
   };
