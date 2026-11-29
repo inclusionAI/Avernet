@@ -21,6 +21,25 @@ use std::{
     sync::{Arc, Mutex, Weak},
     time::Duration,
 };
+/// In-process peer channel of the story's Connectors: a partition offer goes
+/// straight to the target engine's control port.
+#[derive(Default)]
+pub struct ConnectorPeers(pub Mutex<Vec<bcs_dist_connector::ConnectorEngine>>);
+#[async_trait]
+impl DistWorkerPeerPort for ConnectorPeers {
+    async fn handoff(&self, target: &MemberRecord, request: HandoffRequest) -> Result<HandoffOutcome, RuntimeError> {
+        let engines: Vec<_> = self.0.lock().unwrap().clone();
+        for candidate in engines {
+            if DistRuntimeControlPort::snapshot(&candidate).await?.instance == target.instance {
+                return DistRuntimeControlPort::accept_handoff(&candidate, request).await;
+            }
+        }
+        Err(RuntimeError { code: "peer_offline".into() })
+    }
+    async fn source_done(&self, _: &MemberRecord, _: Instance, _: ShardClaim, _: RequestId) -> Result<bool, RuntimeError> {
+        Err(RuntimeError { code: "peer_offline".into() })
+    }
+}
 #[derive(Default)]
 struct Peers(Mutex<BTreeMap<String, Weak<WorkerRuntime>>>);
 #[async_trait]
@@ -86,6 +105,12 @@ pub struct Host {
     pub coordination: Arc<CoordinationStore>,
     pub dispatch: Arc<StoreDispatch>,
     pub queue: bcs_dist_connector_store::StoreDispatchQueue,
+    /// Connector partition owner records (one pool's worth; the story's
+    /// dispatches share one pool).
+    pub partitions: Arc<CoordinationStore>,
+    /// The Direct story's Connectors, in start order, reachable by each
+    /// other through this channel.
+    pub connectors: Arc<ConnectorPeers>,
     pub runner: Arc<Runner>,
     pub workers: Vec<Worker>,
     pub supervisor: DispatchSupervisor,
@@ -143,11 +168,18 @@ impl Host {
             )
             .unwrap(),
         );
+        let partitions = Arc::new(
+            CoordinationStore::new(model.clone(), model.clone(), model.clone(), layout.clone())
+                .unwrap()
+                .with_partition_owners(PoolId(if direct { "direct-pool" } else { "fixture-pool" }.into()))
+                .unwrap(),
+        );
         let queue = bcs_dist_connector_store::StoreDispatchQueue::new(
             model.clone(),
             model.clone(),
             model.clone(),
             coordination.clone(),
+            partitions.clone(),
             layout.clone(),
             Arc::new(SystemClock),
             bcs_dist_connector_store::DispatchBoardConfig::new(
@@ -194,6 +226,8 @@ impl Host {
             archive,
             coordination,
             queue,
+            partitions,
+            connectors: Arc::new(ConnectorPeers::default()),
             dispatch,
             runner: Arc::new(Runner::default()),
             workers: vec![],

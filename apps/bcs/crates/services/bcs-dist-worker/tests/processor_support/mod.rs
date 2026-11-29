@@ -225,6 +225,8 @@ pub struct Fixture {
     pub publisher: Arc<FaultPublisher>,
     pub dispatch: Arc<StoreDispatch>,
     pub queue: bcs_dist_connector_store::StoreDispatchQueue,
+    /// Connector partition owner records the queue checks claims against.
+    pub partitions: Arc<CoordinationStore>,
     pub runtime: Arc<WorkerRuntime>,
     pub processor: WorkerProcessor,
     pub clock: Arc<ClockAt>,
@@ -335,11 +337,18 @@ impl Fixture {
             failure_entered: tokio::sync::Notify::new(),
             failure_resume: tokio::sync::Notify::new(),
         });
+        let partitions = Arc::new(
+            CoordinationStore::new(model.clone(), model.clone(), model.clone(), layout.clone())
+                .unwrap()
+                .with_partition_owners(PoolId("pool".into()))
+                .unwrap(),
+        );
         let queue = bcs_dist_connector_store::StoreDispatchQueue::new(
             model.clone(),
             model.clone(),
             model.clone(),
             coordination.clone(),
+            partitions.clone(),
             layout.clone(),
             clock.clone(),
             bcs_dist_connector_store::DispatchBoardConfig::new(
@@ -422,6 +431,7 @@ impl Fixture {
             feed,
             publisher,
             queue,
+            partitions,
             dispatch,
             runtime,
             processor,

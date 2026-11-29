@@ -36,7 +36,7 @@ use bcs_service_api::{
     application::dist_gateway::GatewayError,
     port::dist_agent::DistSessionAuthorizerPort,
     port::dist_runtime::DistWorkerPeerPort,
-    port::repo::distributed::{budget::ScanBudgetPort, session::Checkpoint},
+    port::repo::distributed::{budget::ScanBudgetPort, ownership::ShardLeasePort, session::Checkpoint},
     types::dist_runtime::RuntimeError,
 };
 use std::sync::Arc;
@@ -145,10 +145,18 @@ impl DirectA2aStores {
         Ok((runtime, processor, supervisor))
     }
 
+    /// `partitions` must be the partition owner store `queue` was built with
+    /// (a `CoordinationStore` built `with_partition_owners(config.pool)` over
+    /// the same backends), so the engine's partition claims and the queue's
+    /// ownership checks read the same records. `peers` reaches other
+    /// Connectors' control endpoints for the drain handoff.
+    #[allow(clippy::too_many_arguments, reason = "one argument per Connector port")]
     pub fn connector(
         &self,
         config: ConnectorConfig,
         queue: Arc<StoreDispatchQueue>,
+        partitions: Arc<dyn ShardLeasePort>,
+        peers: Arc<dyn DistWorkerPeerPort>,
         registry: Arc<dyn BotRegistryCoreService>,
         guard: OutboundUrlGuard,
         grpc: Option<GrpcMeshConfig>,
@@ -164,6 +172,8 @@ impl DirectA2aStores {
                 queue,
                 agent: Arc::new(client),
                 membership: self.coordination.clone(),
+                partitions,
+                peers,
                 inbox: self.inbox.clone(),
                 blobs: self.archive.clone(),
                 rules: Arc::new(DistConnectorRules),
