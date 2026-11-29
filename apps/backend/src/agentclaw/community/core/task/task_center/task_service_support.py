@@ -6,6 +6,7 @@ import hashlib
 import json
 import logging
 import os
+import threading
 import uuid
 from datetime import datetime, timedelta
 from typing import Any
@@ -25,10 +26,102 @@ from agentclaw.community.core.task.task_harness.harness import TaskHarness
 logger = logging.getLogger("task.service")
 
 _STARTUP_REGISTRATION_LEASE_SECONDS = 300
+_REGISTRATION_HEARTBEAT_INTERVAL_SECONDS = 60
+_TERMINAL_REGISTRATION_STATUSES = {
+    Status.DONE,
+    Status.SUCCESS,
+    Status.FAILED,
+    Status.HUNG,
+    Status.CANCELLED,
+}
 
 
 def _registration_owner_id() -> str:
     return f"task-harness:{os.getpid()}:{uuid.uuid4().hex}"
+
+
+class _StartupHarnessLeaseKeeper:
+    """Keep the startup registration lease while this worker remains healthy."""
+
+    def __init__(
+        self,
+        *,
+        harness: TaskHarness,
+        task_info_repo: TaskInfoRepositoryProtocol,
+        lease_repo: TaskGraphRepositoryProtocol,
+        owner_id: str,
+        task_ids: list[str],
+    ) -> None:
+        self._harness = harness
+        self._task_info_repo = task_info_repo
+        self._lease_repo = lease_repo
+        self._owner_id = owner_id
+        self._task_ids = list(task_ids)
+        self._stop_event = threading.Event()
+
+    def start(self) -> None:
+        threading.Thread(
+            target=self._run,
+            daemon=True,
+            name="task-harness-registration-lease",
+        ).start()
+
+    def heartbeat_once(self) -> None:
+        for task_id in list(self._task_ids):
+            try:
+                record = self._task_info_repo.get(task_id)
+                if record is None:
+                    self._release(task_id)
+                    continue
+                if record.status in _TERMINAL_REGISTRATION_STATUSES:
+                    self._release(task_id)
+                    continue
+                renewed = self._lease_repo.heartbeat(
+                    task_id,
+                    instance_id=self._owner_id,
+                    lease_seconds=_STARTUP_REGISTRATION_LEASE_SECONDS,
+                )
+            except Exception:  # noqa: BLE001 - lost ownership must stop polling
+                logger.exception(
+                    "[task][task-service] harness registration lease heartbeat failed "
+                    "task_id=%s owner=%s",
+                    task_id,
+                    self._owner_id,
+                )
+                renewed = False
+            if not renewed:
+                logger.warning(
+                    "[task][task-service] harness registration lease lost "
+                    "task_id=%s owner=%s",
+                    task_id,
+                    self._owner_id,
+                )
+                self._task_ids.remove(task_id)
+                self._harness.unregister(task_id)
+
+    def stop(self) -> None:
+        self._stop_event.set()
+
+    def _release(self, task_id: str) -> None:
+        self._task_ids.remove(task_id)
+        self._harness.unregister(task_id)
+        try:
+            self._lease_repo.release_lease(task_id, instance_id=self._owner_id)
+        except Exception:  # noqa: BLE001 - an expired lease makes release optional
+            logger.exception(
+                "[task][task-service] harness registration lease release failed "
+                "task_id=%s owner=%s",
+                task_id,
+                self._owner_id,
+            )
+
+    def _run(self) -> None:
+        while not self._stop_event.wait(
+            _REGISTRATION_HEARTBEAT_INTERVAL_SECONDS
+        ):
+            self.heartbeat_once()
+            if not self._task_ids:
+                return
 
 
 def recover_harness_registration(
@@ -75,6 +168,14 @@ def recover_harness_registration(
         "lease_skipped=%d owner=%s lease_seconds=%d",
         len(registered), skipped, owner_id, _STARTUP_REGISTRATION_LEASE_SECONDS,
     )
+    if lease_repo is not None and registered:
+        _StartupHarnessLeaseKeeper(
+            harness=harness,
+            task_info_repo=task_info_repo,
+            lease_repo=lease_repo,
+            owner_id=owner_id,
+            task_ids=registered,
+        ).start()
 
 
 def normalize_owner_bot_id(request: TaskInfoRequest) -> TaskInfoRequest:
