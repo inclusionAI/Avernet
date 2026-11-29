@@ -53,7 +53,13 @@ never treated as the stored owner. The scope is restored on success and error,
 including nested/concurrent callers; singleton services do not retain an actor.
 Tenant/environment keep their existing trusted scope and cannot be supplied in
 the request body. The actor carrier is transport-free and does not authenticate
-unverified claims itself.
+unverified claims itself. The default Product runtime authorization validates the
+trusted caller, not ownership equality: authenticated callers in the current
+tenant/environment can create/update, query rollouts and Stage messages, interact,
+dispatch and report. Stored ownership remains execution/audit metadata and is
+never substituted for the actual caller in receipts or report audit. Candidate
+participation/resource grants and runtime/evidence capability checks remain
+independent. This does not change legacy L4 Task/Method governance.
 
 Creates generate internal receipt identifiers. Repeating a Profile create with the
 same name in the same trusted tenant/environment returns the existing Profile. The
@@ -109,8 +115,8 @@ unchanged.
   caller indentation, comments and line wrapping are therefore not durable data.
   Existing `product-profile/config@1` string-stages rows remain readable.
 - `update_product_profile(profile_id, ...)` is a restricted edit/lifecycle method.
-  The currently recorded Profile owner is authorized first. DRAFT Profiles may
-  change `name`, `description` and `stages`, and may transition to `ONLINE`.
+  The trusted caller is validated without an owner-only restriction. DRAFT
+  Profiles may change `name`, `description` and `stages`, and may transition to `ONLINE`.
   `ONLINE` Profiles may transition only to `OFFLINE`; content edits are then
   rejected. A renamed Profile may not take a name already used by another Profile
   in the same authoritative scope. `DRAFT -> OFFLINE`, `OFFLINE -> ONLINE` and
@@ -203,8 +209,8 @@ is DI-bound to that engine. Its [HTTP ingress](../../../../../adapters/http/task
 is only `POST /api/v1/collaboration/task/context_collab/events`. It uses the same
 normal `get_current_user` authentication as the other internal context-collaboration
 routes, not the Bot signature verifier. Delivery binds `staffId` as a human actor;
-the recorded product owner may report both runtime failures and acceptance facts.
-An unrelated user is denied before writes or receipt replay. Tenant comes from the
+any authenticated user may report both runtime failures and acceptance facts,
+without matching the stored product owner. Tenant comes from the
 shared internal middleware, never from report body/query/header claims.
 `X-Avernet-Principal` and Bot-principal verifier configuration are not required.
 The body carries only `event/request_id`; `attempt` and `expected_revision` are
@@ -212,10 +218,10 @@ removed from both HTTP and `ReportContext`. Use `ReportContext(actor, request_id
 for library calls. The service resolves the persisted attempt by stage ID and
 captures the loaded aggregate revision for CAS, rather than asking the reporting
 Agent to discover either value. Successors get new stage IDs. Allocation, lease
-and evidence checks remain enforced. `ACCEPTANCE_SUCCEED` directly accepts a
-validly dispatched Stage in `CREATE`, `RUNNING` or `RUN_FINISHED`, without waiting
-for runtime completion. `ACCEPTANCE_FAILED` still requires observed
-`RUN_FINISHED`; `RUN_FINISHED` remains a provider observation/state, not a report
+and evidence checks remain enforced. `ACCEPTANCE_SUCCEED` and `ACCEPTANCE_FAILED`
+directly settle a validly dispatched Stage in `CREATE`, `RUNNING` or `RUN_FINISHED`,
+without waiting for runtime completion. `RUN_FINISHED` remains a provider
+observation/state, not a report
 event type. Receipt identity retains the event/stored-attempt, not that revision:
 unchanged requests replay after subsequent writes; CAS-conflicted duplicates
 re-read their receipt without redispatching.
@@ -226,7 +232,7 @@ not rewritten; reconcile their committed results rather than blindly resending.
 The former `POST /api/v1/collaboration/task/product-progress` route is removed
 (404); clients must change route/authentication. Actor-scoped receipts are not
 migrated from Bot to human identities, so a previously committed Bot report must not be blindly
-resubmitted as a new owner report. Trusted Bot library callers retain their
+resubmitted as a new user report. Trusted Bot library callers retain their
 allocated-executor/evidence checks. The old commission A2A report route remains
 v1-only and keeps its own Bot authentication; it cannot write v2 state.
 
@@ -248,10 +254,11 @@ recorded as a cancellation reconciliation intent. Pending/claimed/unknown and
 requested-but-unconfirmed cancellation remain distinguishable durable facts.
 
 Progress checks the current rollout, persisted allocation, lease, revision and
-trusted validator. Successful acceptance persists the caller's reported artifacts
-and acceptance results and may directly advance a dispatched Stage before its
-provider finishes. It does not synthesize provider completion; later worker ticks
-skip accepted Stages and cannot overwrite them with stale runtime observations.
+trusted validator. Both successful and failed acceptance persist the caller's
+reported artifacts and acceptance results before provider completion is observed.
+Success may advance a dispatched Stage; failure follows the configured failure
+or feedback policy. Neither synthesizes provider completion; later worker ticks
+skip settled Stages and cannot overwrite them with stale runtime observations.
 Acceptance content need not exactly cover the frozen conditions; successful
 acceptance cannot contain a failed result. Failure facts can have no artifacts.
 Confirmed runtime failures stop the failed candidate; interactive MultiRollout
@@ -314,9 +321,10 @@ installs the same hosted seam in pre and production:
   uses the BaaS `online` lifecycle stage.
 - `OpenApiRolloutExecution` dispatches the actual Bot and observes/cancels the
   real provider run.
-- `OpenApiProgressEvidence` accepts the authenticated product owner (or the
-  allocated Bot for trusted library calls), requires exact frozen-condition
-  coverage, and requires artifacts for a PASS. HTTP reports never impersonate the Bot.
+- `OpenApiProgressEvidence` accepts any authenticated user on the report path (or
+  the allocated Bot for trusted library calls). Acceptance content is caller-owned,
+  not required to cover every frozen condition. HTTP reports retain the user's
+  identity and never impersonate the stored owner or allocated Bot.
 - `AdaptiveStageImprovementStrategy` calls the failed stage's configured Bot as
   `stage-improvement-agent@1`; its JSON response is parsed into a typed
   `AdjustmentProposal` and rejected if it uses an unknown action or shape.
@@ -349,7 +357,7 @@ five-table business graph; it does not bypass the later storage boundary below.
 ## Storage, recovery and compatibility
 
 > Five-table cutover: profile/Collet creation, business reads, synchronous dispatch,
-> owner-authenticated progress persistence and progress-triggered next-stage
+> user-authenticated progress persistence and progress-triggered next-stage
 > dispatch now use the [relational adapter](../persistence/product_business_repository_adapter.py). New
 > Profiles are ONLINE; only ONLINE Profiles admit Collets, and Collet creation still
 > validates execution/evidence and MultiRollout capabilities before persistence.
@@ -485,7 +493,8 @@ interaction permits only SHUTDOWN; adaptive adjustments require WAITING_FEEDBACK
 Trusted SHUTDOWN can fence an in-flight selection/adaptation. Ordinary serial
 profiles retain their previous proposal/CAS behavior.
 
-Owner-authenticated progress retains its separate request_id/attempt, with the
+User-authenticated progress retains its separate request_id and server-resolved
+attempt, with the
 **aggregate** CAS revision captured inside the service. A valid non-focus candidate
 may report; concurrent sibling reports can CAS-conflict normally. Retry the
 unchanged request ID/body without discovering a revision, following the

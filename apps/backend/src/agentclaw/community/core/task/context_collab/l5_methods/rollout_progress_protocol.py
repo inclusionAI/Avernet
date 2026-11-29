@@ -16,8 +16,9 @@ class RolloutProgressServiceProtocol(Protocol):
         """Accept a fact under trusted actor/scope plus allocation and CAS fences.
 
         Delivery binds the normal authenticated user and the middleware tenant,
-        never body identity claims. User reports require the recorded product
-        owner; Bot library callers still require executor/evidence authority.
+        never body identity claims. Any authenticated user in the current scope
+        may report without product ownership; Bot library callers still require
+        executor/evidence authority. Receipts and audit retain the actual caller.
         ReportContext carries only actor and request_id. Callers supply neither
         attempt nor aggregate revision: the service resolves the stage's stored
         execution allocation and captures the loaded revision for atomic CAS.
@@ -25,11 +26,12 @@ class RolloutProgressServiceProtocol(Protocol):
         its successor. Receipt identity still includes the event and stored
         attempt, not the server revision; existing revision-free receipts and
         identical retries replay the original result even after other writes.
-        After a valid delivered allocation, ACCEPTANCE_SUCCEED may transition a
-        stage directly from CREATE, RUNNING or RUN_FINISHED. It persists the
-        verified business result and enables successor advancement without waiting
-        for a provider completion observation or synthesizing RUN_FINISHED.
-        ACCEPTANCE_FAILED still requires an observed RUN_FINISHED stage.
+        After a valid delivered allocation, ACCEPTANCE_SUCCEED and
+        ACCEPTANCE_FAILED may transition a stage directly from CREATE, RUNNING or
+        RUN_FINISHED. Both persist the verified business result without waiting
+        for provider completion or synthesizing RUN_FINISHED. Only successful
+        acceptance enables successor advancement; failure follows the configured
+        failure/feedback policy.
         A competing uncommitted write may still conflict; retry the unchanged
         request, never bypass allocation,
         terminal/stopped execution, deadline or evidence checks.

@@ -1,7 +1,7 @@
 # Internal context collaboration HTTP adapter
 
 This package provides the existing context collaboration routes, two product
-creation routes, stage rollout detail queries and owner-authenticated product-event
+creation routes, stage rollout detail queries and user-authenticated product-event
 reporting.
 The HTTP composition root mounts its exported `router` through
 [collaboration registration](../collaboration_registration.py). The former
@@ -132,17 +132,19 @@ schema, normal `get_current_user` authentication, the 2 MiB body guard and
 `POST /context_collab/{collab_context_id}/events` endpoint, which continues to
 operate on L4 Task/Collet events rather than product rollouts.
 
-The authenticated user's `staffId` becomes the human report actor. The caller
-must be the recorded product owner; an unrelated logged-in user is denied before
-writes or receipt replay. The normal internal middleware owns tenant isolation;
+The authenticated user's `staffId` becomes the human report actor. Any logged-in
+user in the current tenant/environment scope can report; the caller need not be
+the recorded product owner. The same owner-independent access applies to product
+creation/update, rollout queries, Stage messages, interactive adjustments and
+dispatch. Audit/receipt identity remains the actual caller, not the stored owner.
+The normal internal middleware owns tenant isolation;
 body/query/header tenant claims cannot select another tenant. There is no Bot
 signature, `X-Avernet-Principal`, Bot/owner claim matching or Bot-principal verifier
 configuration requirement on this route. A Bot principal alone is not a user login.
 The report still checks the persisted allocation, lease and acceptance evidence;
-only failed acceptance requires observed runtime completion. Attempt and aggregate
-revision are server-owned: the service loads the stage's allocation and uses the
-loaded revision for the atomic
-CAS write. Actor/tenant/attempt/revision fields are not accepted in JSON; callers
+neither successful nor failed acceptance requires observed runtime completion.
+Attempt and aggregate revision are server-owned: the service loads the stage's
+allocation and uses the loaded revision for the atomic CAS write. Actor/tenant/attempt/revision fields are not accepted in JSON; callers
 do not discover execution keys or query a revision before reporting.
 
 The former `POST /api/v1/collaboration/task/product-progress` route is removed,
@@ -177,21 +179,22 @@ reported; the service resolves its persisted attempt, not a caller claim):
 Only `RUN_FAILED`, `ACCEPTANCE_SUCCEED` and `ACCEPTANCE_FAILED` are valid event
 types. Acceptance content is trusted caller input: it does not have to exactly
 cover the frozen stage conditions, and artifacts are not mandatory for a
-successful acceptance. `ACCEPTANCE_SUCCEED` can be reported directly for a valid,
-delivered allocation while its Stage is `CREATE`, `RUNNING` or `RUN_FINISHED`;
-there is no need to wait for the platform to observe runtime completion. The
-accepted business result enables successor advancement without inventing a
-provider completion fact. `ACCEPTANCE_FAILED` still requires an already observed
-`RUN_FINISHED` Stage. `RUN_FINISHED` itself is a provider observation/state, not a
-caller-controlled event type; reporting it returns 422.
+successful acceptance. Both `ACCEPTANCE_SUCCEED` and `ACCEPTANCE_FAILED` can be
+reported directly for a valid, delivered allocation while its Stage is `CREATE`,
+`RUNNING` or `RUN_FINISHED`; neither waits for platform-observed completion.
+Success enables successor advancement; failure follows the configured failure or
+feedback path, not the success path. Success still rejects a failed condition;
+failed acceptance needs at least one failed condition with a reason. Neither
+invents a provider completion fact. `RUN_FINISHED` itself is a provider
+observation/state, not a caller-controlled event type; reporting it returns 422.
 
 For the current five-table binding, the report commits a
 `product_runtime.stage.progress` row to `ac_context_collab_event`, containing the
 full event, request ID, server-resolved attempt and server-loaded CAS base revision
 under `product-runtime-progress@1`. The row references the real rollout/stage, records
-the authenticated human owner and committed revision, and has private visibility.
+the authenticated human caller and committed revision, and has private visibility.
 Stage, rollout/Collet state, the receipt and any advance intent commit atomically.
-Persistence failures roll everything back. An identical same-owner report replay
+Persistence failures roll everything back. An identical same-caller report replay
 adds no event and does not redispatch work. Receipt identity contains the event
 and stored attempt, not the server revision, so retries do not require discovering
 either value. A successor gets new stage IDs; historical/revoked allocations
@@ -203,7 +206,7 @@ commit replays its receipt; a competing stop/replan is never overwritten.
 This is also a breaking library change: use `ReportContext(actor, request_id)`;
 neither `attempt` nor `expected_revision` is a constructor field. Existing
 revision-free receipts retain their event/stored-attempt identity, so removing
-`attempt` from an otherwise identical same-owner request can replay its result.
+`attempt` from an otherwise identical same-caller request can replay its result.
 Older revision-bearing receipts are not rewritten or reinterpreted as
 revision-free requests. Reconcile those committed reports from their result/current
 state; do not blindly resend them as new facts.
@@ -275,11 +278,11 @@ tests cover shared route registration on both faces, authenticated actor
 provenance, view-flag forwarding and strict-schema rejection before any service
 call. Event-ingress tests use normal
 user authentication, real DI and the five-table SQLite repository, checking full
-event persistence, human owner provenance, same-owner replay, next-stage dispatch,
-failed-report rollback, owner/tenant authorization, CAS, failure-without-automatic-retry
+event persistence, actual human caller provenance, same-caller replay, next-stage dispatch,
+failed-report rollback, non-owner access and tenant isolation, CAS, failure-without-automatic-retry
 and removal of the old report route. Missing/malformed Bot signatures do not gate
-a normally authenticated owner report; a Bot principal alone cannot replace login.
+a normally authenticated user report; a Bot principal alone cannot replace login.
 
 Stage detail tests additionally cover shared route registration, OpenAPI limit
 bounds, authenticated actor restoration, actual message serialization, unbound
-sessions, domain/provider failures and real-service SQL not-found/owner checks.
+sessions, domain/provider failures and real-service SQL not-found and non-owner access.

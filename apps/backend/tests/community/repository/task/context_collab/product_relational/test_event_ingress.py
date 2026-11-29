@@ -83,6 +83,9 @@ def ingress(business):
     bot = SimpleNamespace(
         send_message=AsyncMock(side_effect=send),
         get_session_runtime_status=AsyncMock(side_effect=observe),
+        get_session_messages=AsyncMock(
+            return_value=[{"role": "assistant", "content": "actual stage output"}]
+        ),
         send_and_wait_async=AsyncMock(
             return_value={
                 "result": {
@@ -184,7 +187,8 @@ def test_owner_failure_without_bot_signature_persists_full_event_once(ingress, c
     denied_replay = h.client.post(
         h.path, json=h.body, headers=h.headers("another-owner")
     )
-    assert denied_replay.status_code == 403
+    # Another user's request is a new actor-scoped fact, not the owner's receipt.
+    assert denied_replay.status_code == 409
     with h.business.db.orm_session() as session:
         assert session.query(EventRow).count() == count
     # Interactive MultiRollout cannot silently rerun after a runtime failure.
@@ -254,11 +258,108 @@ def test_verified_pass_persists_evidence_and_dispatches_next_stage(ingress, capl
 
 
 @pytest.mark.parametrize(
+    "kind", ["ACCEPTANCE_SUCCEED", "ACCEPTANCE_FAILED", "RUN_FAILED"]
+)
+def test_nonowner_can_report_directly_with_real_actor_audit_and_replay(ingress, kind):
+    h = ingress
+    headers = h.headers("collaborator")
+    if kind != "RUN_FAILED":
+        h.body["event"].update(
+            type=kind,
+            artifacts=[
+                {"type": "document", "name": "design", "content": {"text": "design"}}
+            ],
+            acceptances=[
+                {
+                    "condition": "design accepted",
+                    "passed": kind == "ACCEPTANCE_SUCCEED",
+                    "reason": "reviewed",
+                }
+            ],
+            error_msg="",
+        )
+    response = h.client.post(h.path, json=h.body, headers=headers)
+    assert response.status_code == 200, response.text
+    result = response.json()["data"]
+    assert result["accepted"] is True
+    h.bot.get_session_runtime_status.assert_not_awaited()
+    with h.business.db.orm_session() as session:
+        fact = (
+            session.query(EventRow)
+            .filter_by(event_kind="product_runtime.stage.progress")
+            .one()
+        )
+        assert (
+            json.loads(fact.actor_ref)
+            == PrincipalRef("human", "collaborator").to_dict()
+        )
+        assert json.loads(fact.payload)["event"] == h.body["event"]
+        stage = session.get(StageRolloutRow, h.body["event"]["stage_rollout_id"])
+        assert stage.status == kind
+        root = session.get(ColletRow, h.snapshot.collet.id)
+        assert json.loads(root.actor_ref) == h.business.owner.actor.to_dict()
+        revision, count = root.context_version, session.query(EventRow).count()
+    replay = h.client.post(h.path, json=h.body, headers=headers)
+    assert replay.status_code == 200, replay.text
+    assert replay.json()["data"]["revision"] == result["revision"]
+    assert h.bot.send_message.await_count == (2 if kind == "ACCEPTANCE_SUCCEED" else 1)
+    with h.business.db.orm_session() as session:
+        assert session.query(EventRow).count() == count
+        assert session.get(ColletRow, h.snapshot.collet.id).context_version == revision
+
+
+def test_nonowner_queries_messages_and_retries_failure_with_real_dispatch(ingress):
+    h = ingress
+    base = "/api/v1/collaboration/task/context_collab"
+    headers = h.headers("collaborator")
+    response = h.client.get(
+        f"{base}/collets/{h.snapshot.collet.id}/rollouts", headers=headers
+    )
+    assert response.status_code == 200, response.text
+    stage_id = h.body["event"]["stage_rollout_id"]
+    response = h.client.get(f"{base}/stages/{stage_id}/messages", headers=headers)
+    assert response.status_code == 200, response.text
+    assert response.json()["data"]["messages"][0]["content"] == "actual stage output"
+    h.body["event"].update(
+        type="ACCEPTANCE_FAILED",
+        artifacts=[
+            {"type": "document", "name": "design", "content": {"text": "draft"}}
+        ],
+        acceptances=[
+            {
+                "condition": "design accepted",
+                "passed": False,
+                "reason": "needs revision",
+            }
+        ],
+        error_msg="",
+    )
+    failure = h.client.post(h.path, json=h.body, headers=headers)
+    assert failure.status_code == 200, failure.text
+    response = h.client.post(
+        f"{base}/rollouts/{h.snapshot.current_rollout_id}/interactive",
+        json={
+            "interactive_uuid": "collaborator-retry",
+            "interactive_context": "fix the design",
+        },
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["data"]["type"] == "RE_DO"
+    h.bot.send_and_wait_async.assert_awaited_once()
+    assert h.bot.send_message.await_count == 2
+    assert h.bot.send_message.await_args.kwargs["bot_id"] == "worker:creator"
+    with h.business.db.orm_session() as session:
+        root = session.get(ColletRow, h.snapshot.collet.id)
+        assert root.current_rollout_id != h.snapshot.current_rollout_id
+        assert json.loads(root.actor_ref) == h.business.owner.actor.to_dict()
+
+
+@pytest.mark.parametrize(
     "who,status",
     [
         ("unauthenticated", 401),
         ("bot-only", 401),
-        ("wrong-owner", 403),
     ],
 )
 def test_rejected_identity_never_writes_an_event(ingress, who, status):
@@ -266,7 +367,6 @@ def test_rejected_identity_never_writes_an_event(ingress, who, status):
     headers = {
         "unauthenticated": {},
         "bot-only": {"X-Avernet-Principal": "not-a-user-login"},
-        "wrong-owner": h.headers(user_id="another-owner"),
     }[who]
     with h.business.db.orm_session() as session:
         count = session.query(EventRow).count()
@@ -438,42 +538,12 @@ def test_owner_report_has_body_limit_and_no_fake_runtime_completion(ingress):
 
 
 @pytest.mark.parametrize(
-    "source,actor,owner,action",
-    [
-        (
-            "api",
-            PrincipalRef("bot", "worker"),
-            PrincipalRef("human", "creator"),
-            "read",
-        ),
-        (
-            "product_progress",
-            PrincipalRef("human", "other"),
-            PrincipalRef("human", "creator"),
-            "read",
-        ),
-        (
-            "product_progress",
-            PrincipalRef("bot", "worker"),
-            PrincipalRef("human", "other"),
-            "read",
-        ),
-        (
-            "product_progress",
-            PrincipalRef("bot", "worker"),
-            PrincipalRef("human", "creator"),
-            "advance",
-        ),
-    ],
+    "action",
+    ["read", "read_session", "interactive", "advance", "report", "create", "update"],
 )
-def test_progress_load_exception_does_not_grant_general_owner_access(
-    business, source, actor, owner, action
-):
-    from agentclaw.community.core.errors import Forbidden
-
-    context = ActorContext(actor, source, accountable_principal_ref=owner)
-    with pytest.raises(Forbidden):
-        business.repo.authorization.check(action, context, business.owner.actor)
+def test_runtime_operations_do_not_require_recorded_owner(business, action):
+    context = ActorContext(PrincipalRef("human", "collaborator"), "api")
+    business.repo.authorization.check(action, context, business.owner.actor)
 
 
 def test_human_feedback_after_failed_event_dispatches_a_successor(ingress):

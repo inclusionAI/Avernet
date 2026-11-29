@@ -114,7 +114,7 @@ def test_http_uses_authenticated_actor_for_every_product_operation(client, creat
         "test", "outsider", "test"
     )
     for path in reads:
-        assert client.get(path).status_code == 403
+        assert client.get(path).status_code == 200
     assert (
         client.post(
             BASE + "/profiles",
@@ -129,18 +129,19 @@ def test_http_uses_authenticated_actor_for_every_product_operation(client, creat
         client.post(
             BASE + "/collets", json={"profile_id": h.profile.id, "content": "forbidden"}
         ).status_code
-        == 403
+        == 200
     )
     assert (
         client.post(
             f"{BASE}/rollouts/{saved.current_rollout_id}/interactive",
             json={"interactive_uuid": "forbidden", "interactive_context": "forbidden"},
         ).status_code
-        == 403
+        == 200
     )
-    h.interaction.propose.assert_not_awaited()
+    h.interaction.propose.assert_awaited_once()
+    assert h.interaction.propose.call_args.args[-1].actor.principal_id == "outsider"
     h.bot.get_session_messages.assert_not_awaited()
-    assert h.repository.get_collet(h.collet.id).revision == 1
+    assert h.repository.get_collet(h.collet.id).revision == 2
 
     client.app.dependency_overrides[get_current_user] = lambda: AuthenticatedUser(
         "test", "profile-owner", "test"

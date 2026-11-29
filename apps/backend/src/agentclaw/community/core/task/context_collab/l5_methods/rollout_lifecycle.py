@@ -150,9 +150,7 @@ def apply_progress(snapshot: RuntimeSnapshot, event: ProgressEvent) -> None:
             raise Conflict("run failure requires an actual allocation")
         status = S.RUN_FAILED
     else:
-        if event.type is E.ACCEPTANCE_FAILED and stage.status is not S.RUN_FINISHED:
-            raise Conflict("acceptance requires observed runtime completion")
-        # A verified success report can complete an allocated stage before the
+        # A verified acceptance report can settle an allocated stage before the
         # provider's terminal observation; it does not invent a RUN_FINISHED fact.
         # Acceptance content is trusted caller input: it does not have to cover
         # the frozen stage conditions exactly and may repeat or omit conditions.

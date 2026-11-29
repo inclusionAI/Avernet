@@ -7,7 +7,6 @@ import pytest
 from sqlalchemy import create_engine, event as sql_event
 
 from agentclaw.community.core.base import Base
-from agentclaw.community.core.errors import Forbidden
 from agentclaw.community.core.task.context_collab.errors import (
     ContextCollabValidationError as Invalid,
     ContextCollabVersionConflict as Conflict,
@@ -138,7 +137,7 @@ async def test_uuid_reuse_with_changed_content_or_rollout_conflicts(created):
     h.interaction.propose.assert_awaited_once()
 
 
-async def test_replay_does_not_roll_back_later_intervention_or_skip_authorization(
+async def test_replay_does_not_roll_back_later_intervention_or_change_receipt_actor(
     created,
 ):
     h = created
@@ -148,11 +147,16 @@ async def test_replay_does_not_roll_back_later_intervention_or_skip_authorizatio
     await h.service.interactive(rid, "intervention-2", "stop")
     saved = persisted(h)
     assert await h.service.interactive(rid, "intervention-1", "first feedback") == first
-    outsider = ActorContext(PrincipalRef("human", "outsider"), "test")
-    with actor_context_scope(outsider), pytest.raises(Forbidden):
-        await h.service.interactive(rid, "intervention-1", "first feedback")
     assert persisted(h) == saved
-    assert h.interaction.propose.await_count == 2
+    outsider = ActorContext(PrincipalRef("human", "outsider"), "test")
+    with actor_context_scope(outsider):
+        result = await h.service.interactive(rid, "intervention-1", "first feedback")
+        assert result.type is A.SHUTDOWN  # Not the owner's earlier DO_NOTHING receipt.
+        assert (
+            await h.service.interactive(rid, "intervention-1", "first feedback")
+            == result
+        )
+    assert h.interaction.propose.await_count == 3
     assert h.repository.get_collet(h.collet.id).stopped
 
 

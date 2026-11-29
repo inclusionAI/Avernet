@@ -162,11 +162,9 @@ async def test_run_failed_without_artifacts_and_wrong_actor_rejected(created):
     failure = ProgressEvent(
         E.RUN_FAILED, stage.stage_rollout_id, [], [], "worker runtime crashed"
     )
-    outsider = ActorContext(PrincipalRef("human", "another-owner"), "test")
+    outsider = ActorContext(PrincipalRef("bot", "another-worker"), "test")
     with pytest.raises(Forbidden):
-        await h.engine.report(
-            failure, report_context(h, "forged-failure", outsider)
-        )
+        await h.engine.report(failure, report_context(h, "forged-failure", outsider))
     worker = ActorContext(PrincipalRef("bot", "worker-a"), "signed-test-bot")
     context = report_context(h, "runtime-failure", worker)
     result = await h.engine.report(failure, context)
@@ -211,9 +209,7 @@ async def test_successful_acceptance_still_rejects_a_failed_condition(created):
     )
     revision = snapshot(h).revision
     with pytest.raises(Invalid):
-        await h.engine.report(
-            event, report_context(h, "mixed-results")
-        )
+        await h.engine.report(event, report_context(h, "mixed-results"))
     assert snapshot(h).revision == revision
     assert snapshot(h).current().stages[0].status is S.RUN_FINISHED
 
@@ -353,18 +349,50 @@ async def test_direct_success_still_requires_a_delivered_allocation(created):
     assert not h.calls
 
 
-@pytest.mark.parametrize("status", [S.CREATE, S.RUNNING])
-async def test_failed_acceptance_still_requires_runtime_completion(created, status):
+@pytest.mark.parametrize("status", [S.CREATE, S.RUNNING, S.RUN_FINISHED])
+async def test_direct_failed_acceptance_commits_without_advancing(created, status):
     h = created
     await h.engine.advance(h.collet.id, h.owner)
-    if status is S.RUNNING:
+    if status is not S.CREATE:
+        h.state["value"] = "final" if status is S.RUN_FINISHED else "running"
         await h.engine.advance(h.collet.id, h.owner)
     event = stage_event(h, E.ACCEPTANCE_FAILED, False, status=status)
     revision = snapshot(h).revision
-    with pytest.raises(Conflict, match="observed runtime completion"):
-        await h.engine.report(event, report_context(h, "early-rejection"))
+    context = report_context(h, "direct-rejection")
+    observations = h.bot.get_session_runtime_status.await_count
+    result = await h.engine.report(event, context)
+    saved = snapshot(h)
+    stage = saved.current().stages[0]
+    assert result["accepted"] is True
+    assert saved.revision == revision + 1
+    assert stage.status is S.ACCEPTANCE_FAILED
+    assert stage.artifacts == event.artifacts
+    assert stage.acceptances == event.acceptances
+    assert saved.current().status is S.ACCEPTANCE_FAILED
+    assert await h.engine.report(event, context) == result
+    await h.engine.advance(h.collet.id, h.owner)
+    assert snapshot(h).current().stages[0] == stage
+    assert h.bot.get_session_runtime_status.await_count == observations
+    assert len(h.calls) == 1
+
+
+@pytest.mark.parametrize(
+    "acceptances", [[], [AcceptanceResult("design is complete", True, "passed")]]
+)
+async def test_direct_failed_acceptance_still_needs_a_failed_result(
+    created, acceptances
+):
+    h = created
+    await h.engine.advance(h.collet.id, h.owner)
+    event = replace(
+        stage_event(h, E.ACCEPTANCE_FAILED, False, status=S.CREATE),
+        acceptances=acceptances,
+    )
+    revision = snapshot(h).revision
+    with pytest.raises(Invalid, match="failed acceptance needs a failed condition"):
+        await h.engine.report(event, report_context(h, "invalid-failure"))
     assert snapshot(h).revision == revision
-    assert snapshot(h).current().stages[0].status is status
+    assert snapshot(h).current().stages[0].status is S.CREATE
 
 
 async def test_unknown_dispatch_is_not_blindly_retried_after_restart(created):
@@ -679,7 +707,9 @@ async def test_revision_free_report_cannot_revive_stopped_execution(created):
     h.evidence.verify.assert_not_awaited()
 
 
-async def test_report_resolves_persisted_attempt_instead_of_guessing_from_stage(created):
+async def test_report_resolves_persisted_attempt_instead_of_guessing_from_stage(
+    created,
+):
     h = created
     await run_finished(h)
     event = stage_event(h)
@@ -693,7 +723,9 @@ async def test_report_resolves_persisted_attempt_instead_of_guessing_from_stage(
 
     assert result["accepted"] is True
     payload = {"event": event.to_dict(), "attempt": record.attempt}
-    assert h.repository.replay(context.request_id, "progress", payload, h.owner) == result
+    assert (
+        h.repository.replay(context.request_id, "progress", payload, h.owner) == result
+    )
     assert await h.engine.report(event, context) == result
     h.evidence.verify.assert_awaited_once()
 

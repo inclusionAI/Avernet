@@ -103,9 +103,15 @@ class ReportContext:
 
 @runtime_checkable
 class ProductRuntimeAuthorization(Protocol):
-    def check(
-        self, action: str, context: ActorContext, owner: PrincipalRef
-    ) -> None: ...
+    def check(self, action: str, context: ActorContext, owner: PrincipalRef) -> None:
+        """Validate the trusted caller for an operation, independent of ownership.
+
+        The public runtime policy accepts authenticated actors in the repository's
+        tenant/environment scope. Stored ownership is execution/audit metadata,
+        not an operation allowlist. Candidate resource authority is separate.
+        """
+        ...
+
     def check_candidate(
         self, candidate: AgentRef, context: ActorContext, snapshot: RuntimeSnapshot
     ) -> None:

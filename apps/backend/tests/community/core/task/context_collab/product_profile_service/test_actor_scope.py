@@ -128,11 +128,7 @@ async def test_concurrent_callers_cannot_share_the_singleton_services_actor(crea
             assert await asyncio.to_thread(current_actor_context) == actor
             async with storage_read:
                 assert current_actor_context() == actor
-                if actor == outsider:
-                    with pytest.raises(Forbidden):
-                        await h.service.query_collet_rollout(h.collet.id)
-                    return "forbidden"
                 return (await h.service.query_collet_rollout(h.collet.id)).revision
 
-    assert await asyncio.gather(read(h.owner), read(outsider)) == [1, "forbidden"]
+    assert await asyncio.gather(read(h.owner), read(outsider)) == [1, 1]
     assert current_actor_context() == h.owner

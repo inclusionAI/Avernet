@@ -580,11 +580,14 @@ async def test_profile_update_publishes_draft_and_freezes_content_when_online(bu
         profile = await service.create_product_profile("coding", h.stages)
     # Simulate a persisted draft created before the ONLINE creation default.
     with h.db.orm_session() as session:
-        session.get(ProductProfileRow, profile.id).status = (
-            ProductProfileStatus.DRAFT.value
+        session.get(
+            ProductProfileRow, profile.id
+        ).status = ProductProfileStatus.DRAFT.value
+    with actor_context_scope(outsider):
+        updated = await service.update_product_profile(
+            profile.id, description="updated by collaborator"
         )
-    with actor_context_scope(outsider), pytest.raises(Forbidden):
-        await service.update_product_profile(profile.id, name="stolen")
+        assert updated.description == "updated by collaborator"
 
     with actor_context_scope(h.owner):
         existing = await service.create_product_profile("coding", h.stages)
@@ -628,9 +631,9 @@ async def test_profile_update_diagnostics_are_emitted_without_payload(business, 
     with actor_context_scope(h.owner):
         created = await service.create_product_profile("coding", h.stages)
         with h.db.orm_session() as session:
-            session.get(ProductProfileRow, created.id).status = (
-                ProductProfileStatus.DRAFT.value
-            )
+            session.get(
+                ProductProfileRow, created.id
+            ).status = ProductProfileStatus.DRAFT.value
         with caplog.at_level(logging.INFO, logger="start"):
             record = await service.update_product_profile(
                 created.id,
