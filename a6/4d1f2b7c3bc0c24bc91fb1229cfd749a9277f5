@@ -1,0 +1,24 @@
+apps/backend/src/agentclaw/community/core/task/todos/README.md
+  h_7d0b9a8bece088 67-80,348-349,364
+apps/backend/src/agentclaw/community/core/task/todos/product_state_sync_service.py
+  h_7d0b9a8bece088 84-86,91,95-102,114-116,124,126,130,148,180,182-184,196,215-224,245
+apps/backend/src/agentclaw/community/core/task/todos/services/todo_notification_publisher.py
+  h_7d0b9a8bece088 6,8,15-17,31-35,38-39,57-64,67-72,75-81,83-84,86,96,103-111,116-127,132-167,189-191
+apps/backend/tests/community/core/task/todos/test_todo_notification_publisher.py
+  h_7d0b9a8bece088 28-45,72-84,87,105-115,119,127,132,138-149
+apps/backend/tests/community/core/task/todos/test_todo_product_state_sync.py
+  h_7d0b9a8bece088 115,210-211,236-270,291,327-328
+docs/specs/todo/2026-11-26-product-profile-todo-integration/tasks/task-04-human-notification-interaction.md
+  h_7d0b9a8bece088 805-830
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a64d1f2b7c3bc0c24bc91fb1229cfd749a9277f5",
+  "prompts": {},
+  "humans": {
+    "h_7d0b9a8bece088": {
+      "author": "guoke.gk <guoke.gk@antgroup.com>"
+    }
+  }
+}

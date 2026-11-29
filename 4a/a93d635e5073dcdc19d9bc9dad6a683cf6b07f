@@ -1,0 +1,24 @@
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/multi_rollout_controller.py
+  h_7d0b9a8bece088 402-412,414-415,453-491
+apps/backend/src/agentclaw/community/core/task/todos/product_creation_models.py
+  h_7d0b9a8bece088 176-178
+apps/backend/src/agentclaw/community/core/task/todos/services/todo_product_creation_service.py
+  h_7d0b9a8bece088 483
+apps/backend/tests/community/core/task/context_collab/multi_rollout/test_adaptive.py
+  h_7d0b9a8bece088 45-67
+apps/backend/tests/community/core/task/todos/test_todo_product_collet_runtime.py
+  h_7d0b9a8bece088 123-125,128,379,494-496,511,515
+apps/frontend-nextgen/src/pages/Lab/Todos/TodoDetailPage.tsx
+  h_7d0b9a8bece088 202,255
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4aa93d635e5073dcdc19d9bc9dad6a683cf6b07f",
+  "prompts": {},
+  "humans": {
+    "h_7d0b9a8bece088": {
+      "author": "guoke.gk <guoke.gk@antgroup.com>"
+    }
+  }
+}
