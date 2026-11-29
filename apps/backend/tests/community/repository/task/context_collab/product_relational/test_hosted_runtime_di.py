@@ -39,9 +39,6 @@ from agentclaw.community.core.task.context_collab.l6_products.persistence.produc
     ColletRolloutRow,
     StageRolloutRow,
 )
-from agentclaw.community.core.task.context_collab.l6_products.product_profile import (
-    ProductProfileStatus,
-)
 from agentclaw.community.core.task.context_collab.l4_context_primitives.artifact import (
     Artifact,
     ArtifactContentText,
@@ -114,9 +111,6 @@ async def test_hosted_di_admits_an_online_collet_and_saves_business_rows(busines
 
     with actor_context_scope(business.owner):
         profile = await service.create_product_profile("coding", business.stages)
-        await service.update_product_profile(
-            profile.id, status=ProductProfileStatus.ONLINE
-        )
         collet = await service.create_product_collet(profile.id, "build a feature")
 
     assert collet.id > 0
@@ -137,9 +131,6 @@ async def test_hosted_redo_feedback_creates_and_dispatches_a_successor(business)
 
     with actor_context_scope(business.owner):
         profile = await service.create_product_profile("coding", business.stages)
-        await service.update_product_profile(
-            profile.id, status=ProductProfileStatus.ONLINE
-        )
         collet = await service.create_product_collet(profile.id, "build a feature")
         rollouts = await service.query_collet_rollout(collet.id)
         stage_id = rollouts[0].stages[0].stage_rollout_id

@@ -186,7 +186,7 @@ async def test_di_create_profile_and_read_use_only_five_tables(business):
     assert owner == h.owner.actor
     with h.db.orm_session() as session:
         assert session.query(ProductProfileRow).count() == 1
-        assert session.get(ProductProfileRow, profile.id).status == "DRAFT"
+        assert session.get(ProductProfileRow, profile.id).status == "ONLINE"
     with pytest.raises(ContextCollabValidationError), actor_context_scope(h.owner):
         await service.create_product_collet(profile.id, "build a feature")
     assert set(inspect(h.engine).get_table_names()) == {
@@ -218,9 +218,6 @@ async def test_online_profile_create_dispatches_the_first_single_bot(business):
     install(adapter, service)
     with actor_context_scope(h.owner):
         profile = await service.create_product_profile("coding", h.stages)
-        await service.update_product_profile(
-            profile.id, status=ProductProfileStatus.ONLINE
-        )
         collet = await service.create_product_collet(profile.id, "build a feature")
         rollouts = await service.query_collet_rollout(collet.id)
 
@@ -279,9 +276,6 @@ async def test_intent_ledger_claims_and_finishes_only_once(business):
     install(adapter, service)
     with actor_context_scope(h.owner):
         profile = await service.create_product_profile("coding", h.stages)
-        await service.update_product_profile(
-            profile.id, status=ProductProfileStatus.ONLINE
-        )
         collet = await service.create_product_collet(profile.id, "build a feature")
         snapshot = adapter.get_collet(collet.id)
         adapter.save(snapshot, snapshot.revision, intents=({"kind": "advance"},))
@@ -311,9 +305,6 @@ async def test_worker_retries_unknown_delivery_without_a_new_run_key(business):
     install(adapter, service)
     with actor_context_scope(h.owner):
         profile = await service.create_product_profile("coding", h.stages)
-        await service.update_product_profile(
-            profile.id, status=ProductProfileStatus.ONLINE
-        )
         collet = await service.create_product_collet(profile.id, "build a feature")
         stage_id = adapter.get_collet(collet.id).current().stages[0].stage_rollout_id
 
@@ -371,9 +362,6 @@ async def test_human_redo_creates_and_dispatches_a_bounded_successor(business):
     install(adapter, service)
     with actor_context_scope(h.owner):
         profile = await service.create_product_profile("coding", h.stages)
-        await service.update_product_profile(
-            profile.id, status=ProductProfileStatus.ONLINE
-        )
         collet = await service.create_product_collet(profile.id, "build a feature")
         old_rollout = adapter.get_collet(collet.id).current()
         old_stage_id = old_rollout.stages[0].stage_rollout_id
@@ -438,9 +426,6 @@ async def test_worker_confirms_cancellation_from_a_real_terminal_observation(bus
     install(adapter, service)
     with actor_context_scope(h.owner):
         profile = await service.create_product_profile("coding", h.stages)
-        await service.update_product_profile(
-            profile.id, status=ProductProfileStatus.ONLINE
-        )
         collet = await service.create_product_collet(profile.id, "build a feature")
         snapshot = adapter.get_collet(collet.id)
         stage = snapshot.current().stages[0]
@@ -495,9 +480,6 @@ async def test_stale_advance_intent_is_superseded_without_redispatch(business):
     install(adapter, service)
     with actor_context_scope(h.owner):
         profile = await service.create_product_profile("coding", h.stages)
-        await service.update_product_profile(
-            profile.id, status=ProductProfileStatus.ONLINE
-        )
         collet = await service.create_product_collet(profile.id, "build a feature")
         snapshot = adapter.get_collet(collet.id)
         adapter.save(snapshot, snapshot.revision, intents=({"kind": "advance"},))
@@ -527,9 +509,6 @@ async def test_verified_progress_dispatches_the_next_stage(business):
     install(adapter, service)
     with actor_context_scope(h.owner):
         profile = await service.create_product_profile("coding", h.stages)
-        await service.update_product_profile(
-            profile.id, status=ProductProfileStatus.ONLINE
-        )
         collet = await service.create_product_collet(profile.id, "build a feature")
         await service._engine.advance(collet.id, h.owner)
         saved = adapter.get_collet(collet.id)
@@ -594,6 +573,11 @@ async def test_profile_update_publishes_draft_and_freezes_content_when_online(bu
 
     with actor_context_scope(h.owner):
         profile = await service.create_product_profile("coding", h.stages)
+    # Simulate a persisted draft created before the ONLINE creation default.
+    with h.db.orm_session() as session:
+        session.get(ProductProfileRow, profile.id).status = (
+            ProductProfileStatus.DRAFT.value
+        )
     with actor_context_scope(outsider), pytest.raises(Forbidden):
         await service.update_product_profile(profile.id, name="stolen")
 
@@ -638,6 +622,10 @@ async def test_profile_update_diagnostics_are_emitted_without_payload(business, 
     )
     with actor_context_scope(h.owner):
         created = await service.create_product_profile("coding", h.stages)
+        with h.db.orm_session() as session:
+            session.get(ProductProfileRow, created.id).status = (
+                ProductProfileStatus.DRAFT.value
+            )
         with caplog.at_level(logging.INFO, logger="start"):
             record = await service.update_product_profile(
                 created.id,
@@ -672,6 +660,29 @@ async def test_profile_creation_does_not_require_runtime_capabilities(business):
     with actor_context_scope(h.owner):
         profile = await service.create_product_profile("coding", h.stages)
     assert profile.id > 0
+    assert h.repo.get_profile(profile.id).status is ProductProfileStatus.ONLINE
+
+
+@pytest.mark.parametrize("status", list(ProductProfileStatus))
+async def test_same_name_creation_preserves_existing_lifecycle(business, status):
+    h = business
+    adapter = ProductBusinessRepositoryAdapter(h.repo)
+    service = ProductProfileService(
+        adapter,
+        OwnerProductRuntimeAuthorization(),
+        UnavailableRolloutExecution(),
+        SimpleNamespace(propose=None),
+        SimpleNamespace(read=None),
+    )
+    with actor_context_scope(h.owner):
+        profile = await service.create_product_profile("coding", h.stages)
+        with h.db.orm_session() as session:
+            session.get(ProductProfileRow, profile.id).status = status.value
+        duplicate = await service.create_product_profile("coding", ":")
+    assert duplicate == profile
+    assert h.repo.get_profile(profile.id).status is status
+    with h.db.orm_session() as session:
+        assert session.query(ProductProfileRow).count() == 1
 
 
 async def test_progress_survives_independent_next_stage_dispatch_failure(business):
@@ -688,9 +699,6 @@ async def test_progress_survives_independent_next_stage_dispatch_failure(busines
     install(adapter, service)
     with actor_context_scope(h.owner):
         profile = await service.create_product_profile("coding", h.stages)
-        await service.update_product_profile(
-            profile.id, status=ProductProfileStatus.ONLINE
-        )
         collet = await service.create_product_collet(profile.id, "build a feature")
         await service._engine.advance(collet.id, h.owner)
         saved = adapter.get_collet(collet.id)

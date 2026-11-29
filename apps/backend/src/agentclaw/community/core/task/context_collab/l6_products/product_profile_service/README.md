@@ -91,8 +91,10 @@ unchanged.
 
 - `create_product_profile(name, stages)` creates the [default
   composition](configuration.py) internally and validates only the structural
-  Method/YAML configuration. Runtime execution, evidence, adaptation, isolation
-  and notification capabilities are not required until a Collet is created.
+  Method/YAML configuration. New Profiles are persisted as `ONLINE`; no separate
+  publish transition is needed before Collet creation. Existing same-name Profiles
+  retain their stored lifecycle status. Runtime execution, evidence, adaptation,
+  isolation and notification capabilities are not required until a Collet is created.
   Callers cannot supply or override a composition; the stored/returned
   ProductProfile still includes it. Creation is name-idempotent within the
   authoritative tenant/env scope: when the exact name already exists, the service
@@ -270,7 +272,7 @@ five-table business graph; it does not bypass the later storage boundary below.
 > Five-table cutover: profile/Collet creation, business reads, synchronous dispatch,
 > signed progress persistence and progress-triggered next-stage dispatch now use the
 > [relational adapter](../persistence/product_business_repository_adapter.py). New
-> Profiles are DRAFT; only ONLINE Profiles admit Collets, and Collet creation still
+> Profiles are ONLINE; only ONLINE Profiles admit Collets, and Collet creation still
 > validates execution/evidence and MultiRollout capabilities before persistence.
 > The schema still deliberately omits separate control/identity/receipt/Outbox/slot
 > tables and the removed runtime control columns. The L5 execution key is derived from

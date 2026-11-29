@@ -59,16 +59,19 @@ statuses and append product audit/receipt events.
   lifecycle and audit metadata separately from the four-field execution
   definition. Legacy snapshot reads do not invent this metadata.
   `encode_profile_response` is a future delivery encoder, not yet HTTP-wired.
-- New Profiles are explicitly `DRAFT`; reads reject unknown lifecycle values.
+- New Profiles are explicitly written as `ONLINE`; reads reject unknown lifecycle
+  values. This creation-path default does not alter the schema-level `DRAFT`
+  fallback or existing records, so no SQL/data migration is required.
   `creator` and `modifer` are trusted `principal_type:principal_id` audit strings;
   `creator` is projected as the Profile owner for the service's update
   authorization. `update_profile` locks the Profile row, validates the transition
   and preserves `creator` while writing `modifer`. DRAFT Profiles may edit
   name/description/stages and transition to ONLINE; ONLINE Profiles may only
   transition to OFFLINE. `DRAFT -> OFFLINE` and `OFFLINE -> ONLINE` are rejected,
-  and ONLINE/OFFLINE content edits fail closed. There is no automatic
-  `DRAFT -> ONLINE` path and no versioned Profile history. Only `ONLINE` admits
-  new business Collets, checked under the same Profile-row lock order.
+  and ONLINE/OFFLINE content edits fail closed. Existing drafts still require an
+  explicit `DRAFT -> ONLINE` transition; there is no versioned Profile history.
+  Only `ONLINE` admits new business Collets, checked under the same Profile-row
+  lock order.
 - Configuration is closed, bounded [YAML](../product_profile_service/profile_config_yaml.py)
   using `product-profile/config@2`. New writes normalize accepted stages into a
   readable structured YAML list; existing `config@1` rows, where `stages` is a

@@ -65,7 +65,7 @@ def test_create_roundtrip_audit_and_independent_same_name_invocations(business):
     assert second == first
     assert distinct.id != first.id
     assert first == h.repo.get_profile(first.id)
-    assert first.status is P.DRAFT
+    assert first.status is P.ONLINE
     assert first.creator == first.modifer == "human:creator"
     assert first.description == "中文"
     with h.db.orm_session() as session:
@@ -78,7 +78,7 @@ def test_create_roundtrip_audit_and_independent_same_name_invocations(business):
         assert decode_config(row.config) == (h.composition, normalized)
         assert "creator:" not in row.config and "status:" not in row.config
     metadata = encode_profile_response(first)
-    assert metadata["modifer"] == "human:creator" and metadata["status"] == "DRAFT"
+    assert metadata["modifer"] == "human:creator" and metadata["status"] == "ONLINE"
     assert set(encode_profile(first.definition)) == {
         "id",
         "name",
@@ -134,6 +134,9 @@ def test_draft_profile_update_changes_content_and_publishes_atomically(business)
     original = h.repo.create_profile(
         "coding", h.composition, h.stages, h.owner, description="old"
     )
+    # Existing drafts remain editable even though new Profiles start ONLINE.
+    with h.db.orm_session() as session:
+        session.get(ProductProfileRow, original.id).status = P.DRAFT.value
     stages = h.stages.replace("z_design", "design").replace(
         "design accepted", "reviewed design"
     )

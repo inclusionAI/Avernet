@@ -152,7 +152,7 @@ class SqlProductBusinessRepository:
     def create_profile(
         self, name, composition, stages, context: ActorContext, *, description=""
     ) -> ProductProfileRecord:
-        """Create a Profile, or return the existing scoped name unchanged.
+        """Create an ONLINE Profile, or return the existing scoped name unchanged.
 
         Name is the creation identity. A duplicate never mutates the stored
         Profile or validates/overwrites its configuration. The locked lookup
@@ -175,7 +175,7 @@ class SqlProductBusinessRepository:
                 name=name,
                 description=description,
                 config=config,
-                status=ProductProfileStatus.DRAFT.value,
+                status=ProductProfileStatus.ONLINE.value,
                 creator=audit,
                 modifer=audit,
             )
