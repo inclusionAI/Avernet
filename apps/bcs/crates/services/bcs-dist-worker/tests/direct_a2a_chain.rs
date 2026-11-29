@@ -102,7 +102,6 @@ fn gateway(f: &Fixture, directory: Arc<Directory>) -> Router {
     let gateway = bcs_app_dist_gateway::DistGateway::new(
         Arc::new(core),
         directory,
-        Arc::new(bcs_app_dist_gateway::SystemClock),
         bcs_app_dist_gateway::DistGatewayConfig::new(1),
     )
     .unwrap();

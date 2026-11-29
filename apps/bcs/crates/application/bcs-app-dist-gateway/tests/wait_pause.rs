@@ -3,7 +3,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, reason = "test assertions")]
 
 use async_trait::async_trait;
-use bcs_app_dist_gateway::{Clock, DistGateway, DistGatewayConfig};
+use bcs_app_dist_gateway::{DistGateway, DistGatewayConfig};
 use bcs_dist_model::*;
 use bcs_service_api::application::dist_gateway::*;
 use bcs_service_api::application::principal::{BotActor, CallerContext};
@@ -96,19 +96,12 @@ impl DistSessionDirectoryPort for NoGroups {
 
 }
 
-struct TestClock;
-impl Clock for TestClock {
-    fn now(&self) -> TimestampMillis {
-        TimestampMillis(0)
-    }
-}
-
 #[tokio::test]
 async fn a_wait_that_keeps_hitting_gaps_pauses_between_attempts() {
     let core = Arc::new(AlwaysGap::default());
     let mut config = DistGatewayConfig::new(64);
     config.snapshot_cover_retry = Duration::from_millis(50);
-    let gateway = DistGateway::new(core.clone(), Arc::new(NoGroups), Arc::new(TestClock), config).unwrap();
+    let gateway = DistGateway::new(core.clone(), Arc::new(NoGroups), config).unwrap();
     let caller = GatewayCaller {
         tenant: TenantId("t-ant".into()),
         caller: CallerContext::Bot(BotActor {

@@ -77,7 +77,6 @@ impl DirectA2aStores {
         let app = DistGateway::new(
             Arc::new(core),
             Arc::new(DirectSessionDirectory::new(authorizer, tenant, limits)),
-            Arc::new(bcs_app_dist_gateway::SystemClock),
             config,
         )?;
         Ok(bcs_dist_gateway_http::router(Arc::new(app), http))
