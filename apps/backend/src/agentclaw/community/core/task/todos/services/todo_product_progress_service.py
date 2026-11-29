@@ -528,6 +528,11 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
                         if runtime_stage is not None
                         else None
                     ),
+                    session_id=(
+                        _safe_text(runtime_stage.session_id) or None
+                        if runtime_stage is not None
+                        else None
+                    ),
                 )
             )
         return tuple(projected)

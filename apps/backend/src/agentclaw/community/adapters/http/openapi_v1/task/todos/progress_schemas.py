@@ -108,6 +108,10 @@ class TodoStageProgressResponse(BaseModel):
         default=None,
         description="Last reliable stage update timestamp.",
     )
+    session_id: str | None = Field(
+        default=None,
+        description="Runtime session identity for the bound Bot execution.",
+    )
 
     @classmethod
     def from_record(cls, record: TodoStageProgress) -> "TodoStageProgressResponse":
@@ -157,6 +161,7 @@ class TodoStageProgressResponse(BaseModel):
             messages_complete=record.messages_complete,
             ignored_message_count=record.ignored_message_count,
             updated_at=record.updated_at,
+            session_id=record.session_id,
         )
 
 
