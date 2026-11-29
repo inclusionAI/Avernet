@@ -822,6 +822,7 @@ describe('TodoDetailPage', () => {
 
 describe('Todo Product interaction', () => {
   beforeEach(() => {
+    mockedService.loadTodo.mockResolvedValue({ ...todo, status: 'in_progress' });
     mockedService.loadTodoProgress.mockResolvedValue(productProgress);
     mockedService.loadTodoProductInteractionPage.mockResolvedValue({
       items: [productInteraction()],

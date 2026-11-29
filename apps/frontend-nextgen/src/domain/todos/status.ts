@@ -31,3 +31,7 @@ export const TODO_STATUS_CLASS: Record<TodoStatus, string> = {
 export function canInteractWithTodo(status: TodoStatus): boolean {
   return status === 'pending_action';
 }
+
+export function canInteractWithProductTodo(status: TodoStatus): boolean {
+  return status === 'in_progress' || status === 'pending_action';
+}

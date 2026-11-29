@@ -3,6 +3,7 @@ import {
   TODO_STATUS_CLASS,
   TODO_STATUS_LABEL,
   TODO_STATUS_OPTIONS,
+  canInteractWithProductTodo,
   canInteractWithTodo,
 } from '@/domain/todos/status';
 
@@ -38,7 +39,11 @@ describe('Todo status presentation contract', () => {
     expect(statuses.every((status) => TODO_STATUS_CLASS[status].length > 0)).toBe(true);
   });
 
-  it('allows interaction only when the backend is waiting for human action', () => {
+  it('allows Context interaction only when the backend is waiting for human action', () => {
     expect(statuses.filter(canInteractWithTodo)).toEqual(['pending_action']);
+  });
+
+  it('allows Product interaction while running or waiting for human action', () => {
+    expect(statuses.filter(canInteractWithProductTodo)).toEqual(['in_progress', 'pending_action']);
   });
 });
