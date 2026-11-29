@@ -110,6 +110,7 @@ class _Repository:
         self.rules: dict[str, TodoAutoImportRuleRecord] = {}
         self.progress: list[TodoAutoImportProgressRecord] = []
         self.checkpoint_calls: list[TodoAutoImportCheckpoint] = []
+        self.complete_scan_calls: list[dict[str, Any]] = []
 
     def create_rule(self, **kwargs: Any) -> TodoAutoImportRuleRecord:
         rule = TodoAutoImportRuleRecord(
@@ -196,6 +197,13 @@ class _Repository:
         self.progress.append(progress)
         return progress
 
+    def complete_scan(self, **kwargs: Any) -> TodoAutoImportRuleRecord:
+        rule = self.get_rule(rule_id=kwargs["rule_id"])
+        self.complete_scan_calls.append(kwargs)
+        updated = replace(rule, cursor_updated_at=kwargs["cursor_updated_at"])
+        self.rules[rule.rule_id] = updated
+        return updated
+
     def list_progress(self, **kwargs: Any) -> tuple[TodoAutoImportProgressRecord, ...]:
         return tuple(self.progress[: kwargs["limit"]])
 
@@ -250,7 +258,6 @@ def _checkpoint(**overrides: Any) -> TodoAutoImportCheckpoint:
         "status": TodoAutoImportProgressStatus.IMPORTED,
         "todo_id": "todo_1",
         "detail": "created",
-        "cursor_updated_at": NOW,
     }
     values.update(overrides)
     return TodoAutoImportCheckpoint(**values)
@@ -409,7 +416,6 @@ def test_checkpoint_validates_outcome_container_and_aware_times() -> None:
         _checkpoint(source_container_id="P9"),
         _checkpoint(status=TodoAutoImportProgressStatus.IMPORTED, todo_id=None),
         _checkpoint(source_updated_at=NOW.replace(tzinfo=None)),
-        _checkpoint(cursor_updated_at=NOW.replace(tzinfo=None)),
         _checkpoint(status="unknown"),
     ]
     for checkpoint in invalid:
@@ -417,7 +423,7 @@ def test_checkpoint_validates_outcome_container_and_aware_times() -> None:
             service.record_checkpoint(rule_id=rule.rule_id, checkpoint=checkpoint)
 
 
-def test_failed_checkpoint_may_omit_cursor_and_todo() -> None:
+def test_failed_checkpoint_may_omit_todo() -> None:
     service, repository, _, _ = _service()
     rule = service.create_rule(
         space_id=7,
@@ -433,11 +439,9 @@ def test_failed_checkpoint_may_omit_cursor_and_todo() -> None:
         checkpoint=_checkpoint(
             status=TodoAutoImportProgressStatus.FAILED,
             todo_id=None,
-            cursor_updated_at=None,
         ),
     )
 
-    assert repository.checkpoint_calls[-1].cursor_updated_at is None
     assert repository.checkpoint_calls[-1].todo_id is None
 
 
@@ -514,12 +518,49 @@ def test_process_item_creates_todo_and_checkpoint_in_one_service_call() -> None:
         title="Imported task",
         description="Prepared by the scheduler Bot",
         source=_source(),
-        cursor_updated_at=NOW,
     )
 
     assert result.status is TodoAutoImportProgressStatus.IMPORTED
     assert result.todo_id == "todo_1"
     assert repository.checkpoint_calls == [_checkpoint()]
+
+
+def test_complete_scan_sets_rule_watermark_and_rejects_disabled_rules() -> None:
+    service, repository, _, _ = _service()
+    rule = service.create_rule(
+        space_id=7,
+        actor_id="user_1",
+        source_container_ids=("W1",),
+        filter_text="all",
+        bot_id="team_1",
+        scheduler_bot_id="scheduler_bot",
+    )
+
+    result = service.complete_scan(
+        rule_id=rule.rule_id,
+        cursor_updated_at=NOW,
+    )
+    assert result.cursor_updated_at == NOW
+    assert repository.complete_scan_calls == [
+        {"rule_id": rule.rule_id, "cursor_updated_at": NOW}
+    ]
+
+    with pytest.raises(ValidationError):
+        service.complete_scan(
+            rule_id=rule.rule_id,
+            cursor_updated_at=NOW.replace(tzinfo=None),
+        )
+
+    service.update_rule(
+        rule_id=rule.rule_id,
+        actor_id="user_1",
+        status="disabled",
+    )
+    with pytest.raises(TodoAutoImportRuleDisabledError):
+        service.complete_scan(
+            rule_id=rule.rule_id,
+            cursor_updated_at=NOW,
+        )
 
 
 def test_process_item_retry_after_duplicate_records_existing_todo() -> None:
@@ -548,7 +589,6 @@ def test_process_item_retry_after_duplicate_records_existing_todo() -> None:
             status=TodoAutoImportProgressStatus.DUPLICATE,
             todo_id="existing_todo",
             detail="Dima item already imported",
-            cursor_updated_at=None,
         )
     ]
 

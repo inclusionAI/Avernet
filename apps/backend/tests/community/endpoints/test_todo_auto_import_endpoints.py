@@ -75,7 +75,6 @@ def _progress(
         status=TodoAutoImportProgressStatus.IMPORTED,
         todo_id="todo-imported-1",
         detail="created",
-        cursor_updated_at=NOW,
     )
     return TodoAutoImportProgressRecord(
         progress_id="todo_auto_import_progress_1",
@@ -182,13 +181,22 @@ class _FixedTodoAutoImports:
             status=TodoAutoImportProgressStatus.IMPORTED,
             todo_id="todo-imported-1",
             detail="created",
-            cursor_updated_at=kwargs.get("cursor_updated_at"),
         )
         return TodoAutoImportProcessResult(
             todo_id="todo-imported-1",
             progress=self.record_checkpoint(
                 rule_id=kwargs["rule_id"], checkpoint=checkpoint
             ),
+        )
+
+    def complete_scan(self, **kwargs: Any) -> TodoAutoImportRuleRecord:
+        rule = self.get_rule(rule_id=kwargs["rule_id"])
+        if rule.status is TodoAutoImportRuleStatus.DISABLED:
+            raise TodoAutoImportRuleDisabledError("rule is disabled")
+        return replace(
+            rule,
+            rule_id=kwargs["rule_id"],
+            cursor_updated_at=kwargs["cursor_updated_at"],
         )
 
 
@@ -406,7 +414,6 @@ def list_dima_auto_import_progress_app_only_ok():
             "status": "imported",
             "todo_id": "todo-imported-1",
             "detail": "created",
-            "cursor_updated_at": NOW.isoformat(),
         },
     ),
     seed=_bind_auto_import_world,
@@ -537,10 +544,7 @@ _INTERNAL_PROCESS_BASE = (
     scenario="agent_processes_one_item",
     input=CaseInput(
         path_params={"rule_id": _RULE_ID},
-        json_body={
-            **_CREATE_BODY,
-            "cursor_updated_at": NOW.isoformat(),
-        },
+        json_body=_CREATE_BODY,
     ),
     seed=_bind_auto_import_world,
     expect=ExpectSuccess(
@@ -556,7 +560,7 @@ _INTERNAL_PROCESS_BASE = (
     ),
 )
 def process_dima_auto_import_item_ok():
-    """The scanning Bot can create a Todo and write its checkpoint in one call."""
+    """The scanning Bot can process one selected Dima item."""
 
 
 @endpoint_test(
@@ -572,3 +576,43 @@ def process_dima_auto_import_item_ok():
 )
 def process_dima_auto_import_item_rejects_invalid_title():
     """A blank title is rejected by the internal request contract."""
+
+
+@endpoint_test(
+    method="POST",
+    path=f"{_INTERNAL_PROCESS_BASE}/{{rule_id}}/scan-complete",
+    scenario="agent_completes_scan",
+    input=CaseInput(
+        path_params={"rule_id": _RULE_ID},
+        json_body={"cursor_updated_at": NOW.isoformat()},
+    ),
+    seed=_bind_auto_import_world,
+    expect=ExpectSuccess(
+        status=200,
+        json_contains={
+            "code": 200000,
+            "data": {
+                "rule_id": _RULE_ID,
+                "status": "enabled",
+                "cursor_updated_at": NOW.isoformat(),
+            },
+        },
+    ),
+)
+def complete_dima_auto_import_scan_ok():
+    """A completed full scan advances the rule watermark without processing an item."""
+
+
+@endpoint_test(
+    method="POST",
+    path=f"{_INTERNAL_PROCESS_BASE}/{{rule_id}}/scan-complete",
+    scenario="disabled_rule",
+    input=CaseInput(
+        path_params={"rule_id": "disabled"},
+        json_body={"cursor_updated_at": NOW.isoformat()},
+    ),
+    seed=_bind_auto_import_world,
+    expect=ExpectError(status=409),
+)
+def complete_dima_auto_import_scan_rejects_disabled_rule():
+    """A disabled rule cannot report a new scan watermark."""

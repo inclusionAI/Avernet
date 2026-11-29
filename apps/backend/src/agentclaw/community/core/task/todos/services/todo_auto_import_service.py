@@ -299,11 +299,6 @@ class TodoAutoImportService(TodoAutoImportServiceProtocol):
             progress_status = TodoAutoImportProgressStatus(checkpoint.status)
         except ValueError as exc:
             raise ValidationError("unsupported auto-import progress status") from exc
-        cursor_updated_at = (
-            _aware_datetime(checkpoint.cursor_updated_at, "cursor_updated_at")
-            if checkpoint.cursor_updated_at is not None
-            else None
-        )
         todo_id = _optional_text(checkpoint.todo_id, "todo_id", MAX_TODO_ID_LENGTH)
         if (
             progress_status
@@ -330,7 +325,6 @@ class TodoAutoImportService(TodoAutoImportServiceProtocol):
                 status=progress_status,
                 todo_id=todo_id,
                 detail=detail,
-                cursor_updated_at=cursor_updated_at,
             ),
         )
 
@@ -427,7 +421,6 @@ class TodoAutoImportService(TodoAutoImportServiceProtocol):
         title: str,
         description: str,
         source: TodoSourceInput,
-        cursor_updated_at: datetime | None = None,
     ) -> TodoAutoImportProcessResult:
         source_updated_at = _source_updated_at(source)
         try:
@@ -458,10 +451,28 @@ class TodoAutoImportService(TodoAutoImportServiceProtocol):
                 status=status,
                 todo_id=todo_id,
                 detail=detail,
-                cursor_updated_at=cursor_updated_at,
             ),
         )
         return TodoAutoImportProcessResult(todo_id=todo_id, progress=progress)
+
+    def complete_scan(
+        self,
+        *,
+        rule_id: str,
+        cursor_updated_at: datetime,
+    ) -> TodoAutoImportRuleRecord:
+        normalized_rule_id = _required_text(rule_id, "rule_id", 64)
+        rule = self._repository.get_rule(rule_id=normalized_rule_id)
+        if rule.status is not TodoAutoImportRuleStatus.ENABLED:
+            raise TodoAutoImportRuleDisabledError("Todo auto-import rule is disabled")
+        normalized_cursor = _aware_datetime(
+            cursor_updated_at,
+            "cursor_updated_at",
+        )
+        return self._repository.complete_scan(
+            rule_id=normalized_rule_id,
+            cursor_updated_at=normalized_cursor,
+        )
 
     def _require_active_published_bot_team(
         self,

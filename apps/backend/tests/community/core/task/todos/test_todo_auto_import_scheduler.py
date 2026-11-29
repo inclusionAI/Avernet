@@ -146,15 +146,26 @@ def test_dispatch_sends_structured_scan_job_to_owner_scoped_bot() -> None:
     assert payload["rule_id"] == "rule_1"
     assert payload["space_id"] == 7
     assert payload["source_container_ids"] == ["W1", "P1"]
+    assert payload["starting_cursor_updated_at"] is None
+    assert payload["scan_complete_cursor_updated_at"] == NOW.isoformat()
     assert payload["scheduler_bot_id"] == "scheduler_bot"
     assert "[DIMA-TODO-IMPORT]" in message
-    assert "读取范围: W1, P1" in message
+    assert "读取范围（Dima 容器 ID，以 ID 为准）:" in message
+    assert "- W1" in message
+    assert "- P1" in message
     assert "筛选条件: 高优研发事项" in message
+    assert "增量查询起点: 从 Dima 当前可见数据开始" in message
+    assert f"本轮扫描截止水位: {NOW.isoformat()}" in message
     assert (
         "https://backend.example/api/v1/collaboration/tasks/todos/"
         "sources/dima/auto-import-rules/rule_1/items/process"
     ) in message
-    assert ("一次完成创建 Todo 和写入 checkpoint") in message
+    assert (
+        "https://backend.example/api/v1/collaboration/tasks/todos/"
+        "sources/dima/auto-import-rules/rule_1/scan-complete"
+    ) in message
+    assert "不要调用扫描完成接口" in message
+    assert "处理接口会根据 rule_id 自动绑定" in message
 
 
 def test_dispatch_backend_url_is_required() -> None:

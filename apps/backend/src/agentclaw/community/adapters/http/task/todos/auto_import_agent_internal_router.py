@@ -13,8 +13,10 @@ from agentclaw.community.adapters.http.openapi_v1.responses import (
     envelope_errors,
 )
 from agentclaw.community.adapters.http.openapi_v1.task.todos.schemas import (
+    CompleteTodoAutoImportScanRequest,
     ProcessTodoAutoImportItemRequest,
     TodoAutoImportProcessItemResponse,
+    TodoAutoImportRuleResponse,
 )
 from agentclaw.community.api.task.todo_auto_import_service import (
     TodoAutoImportServiceProtocol,
@@ -60,9 +62,35 @@ async def process_dima_auto_import_item(
             updated_at=body.source.updated_at,
             metadata=body.source.metadata,
         ),
-        cursor_updated_at=body.cursor_updated_at,
     )
     return envelope(TodoAutoImportProcessItemResponse.from_result(result), request)
+
+
+@router.post(
+    "/sources/dima/auto-import-rules/{rule_id}/scan-complete",
+    response_model=Envelope[TodoAutoImportRuleResponse],
+)
+@envelope_errors
+async def complete_dima_auto_import_scan(
+    rule_id: Annotated[
+        str,
+        Path(
+            min_length=1,
+            max_length=64,
+            description="Automatic Dima import rule identifier.",
+        ),
+    ],
+    body: CompleteTodoAutoImportScanRequest,
+    request: Request,
+    service: TodoAutoImportServiceProtocol = Injected(TodoAutoImportServiceProtocol),
+) -> Envelope[TodoAutoImportRuleResponse]:
+    """Advance the rule cursor after the agent completes the configured scan."""
+    rule = await run_in_threadpool(
+        service.complete_scan,
+        rule_id=rule_id,
+        cursor_updated_at=body.cursor_updated_at,
+    )
+    return envelope(TodoAutoImportRuleResponse.from_record(rule), request)
 
 
 __all__ = ["router"]

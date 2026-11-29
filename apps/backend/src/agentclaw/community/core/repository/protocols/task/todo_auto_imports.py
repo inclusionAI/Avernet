@@ -74,6 +74,14 @@ class TodoAutoImportRepositoryProtocol(Protocol):
     ) -> TodoAutoImportRuleRecord: ...
 
     @abstractmethod
+    def complete_scan(
+        self,
+        *,
+        rule_id: str,
+        cursor_updated_at: datetime,
+    ) -> TodoAutoImportRuleRecord: ...
+
+    @abstractmethod
     def update_rule(
         self,
         *,

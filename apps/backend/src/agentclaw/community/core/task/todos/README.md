@@ -40,7 +40,13 @@ preparation creates the name-idempotent one-stage Profile
 Creation or Dima import never rolls back the persisted Todo because runtime
 preparation failed; the scheduler retries the missing Collet.
 
-`TodoProductProgressServiceProtocol` and `TodoProductProgressService` project the user-facing progress view. The persisted Todo stage snapshot is the product skeleton: it owns stage identity, order, Bot, and acceptance criteria. The Product runtime rollout and its session messages only add runtime facts such as status, retry, blocker, current step, or sub-steps; they do not rename, reorder, or introduce user-visible stages. A runtime stage that cannot be matched to the Todo snapshot or read through the protocol remains explicitly unavailable/unknown rather than being guessed from source text.
+`TodoProductProgressServiceProtocol` and `TodoProductProgressService` project the user-facing progress view. The persisted Todo stage snapshot is the product skeleton: it owns stage identity, order, Bot, and acceptance criteria. The Product runtime rollout and its session messages only add runtime facts such as status, retry, blocker, current step, or sub-steps; they do not rename, reorder, or introduce user-visible stages.
+For a BotTeam, the visible skeleton is only the user-configured nodes. The
+compatibility approval stage is hidden from Progress and is not a top-level node;
+its approval outcome is surfaced through the owning node's runtime status,
+blocker, interaction, and notification facts. A runtime stage that cannot be
+matched to the Todo snapshot or read through the protocol remains explicitly
+unavailable/unknown rather than being guessed from source text.
 
 `ac_todo_product_interaction` is the local authoritative record for Product-Todo
 Human dialogs. Each row is created under the owning Todo row lock and only one
@@ -201,6 +207,14 @@ transaction. A successful create followed by a failed checkpoint is recovered
 by retrying the same request: source uniqueness returns the existing Todo, and
 the retry records a duplicate or imported checkpoint. A creation failure
 returns a failed checkpoint when that checkpoint can be persisted.
+
+Batch completion is reported separately through
+`/api/v1/collaboration/tasks/todos/sources/dima/auto-import-rules/{rule_id}/scan-complete`.
+The request advances only the rule-level scan cursor after every configured
+container has been read and every selected item has been processed. The
+cursor is monotonic, so a duplicate completion with the same watermark is
+idempotent. An empty scan marks completion without an item write; a failed read
+or item must not call the endpoint.
 
 Each due rule is therefore dispatched as its own one-shot message. The
 instruction names only that rule's configured Dima containers and its

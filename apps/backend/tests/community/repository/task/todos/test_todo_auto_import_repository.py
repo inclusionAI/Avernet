@@ -8,6 +8,7 @@ import pytest
 from agentclaw.community.core.repository.implementations.task.todos.todo_auto_import_repository import (
     TodoAutoImportRepository,
 )
+from agentclaw.community.core.errors import ValidationError
 from agentclaw.community.core.task.todos.auto_import_models import (
     TodoAutoImportCheckpoint,
     TodoAutoImportProgressStatus,
@@ -44,7 +45,6 @@ def _checkpoint(**overrides) -> TodoAutoImportCheckpoint:
         "status": TodoAutoImportProgressStatus.IMPORTED,
         "todo_id": "todo_1",
         "detail": "created",
-        "cursor_updated_at": SOURCE_TIME,
     }
     values.update(overrides)
     return TodoAutoImportCheckpoint(**values)
@@ -89,9 +89,7 @@ def test_management_is_owner_scoped_but_execution_reads_are_tenant_scoped(db) ->
         repo.get_owned_rule(rule_id=created.rule_id, created_by="user_2")
 
 
-def test_checkpoint_is_idempotent_per_source_version_and_cursor_only_moves_forward(
-    db,
-) -> None:
+def test_checkpoint_is_idempotent_per_source_version(db) -> None:
     repo = TodoAutoImportRepository(db)
     rule = _create(repo)
 
@@ -112,18 +110,35 @@ def test_checkpoint_is_idempotent_per_source_version_and_cursor_only_moves_forwa
     assert retried.status is TodoAutoImportProgressStatus.DUPLICATE
     assert retried.detail == "already imported"
     assert len(repo.list_progress(rule_id=rule.rule_id)) == 1
-    assert repo.get_rule(rule_id=rule.rule_id).cursor_updated_at == SOURCE_TIME.replace(
-        tzinfo=None
+    assert repo.get_rule(rule_id=rule.rule_id).cursor_updated_at is None
+
+
+def test_complete_scan_is_idempotent_and_only_moves_forward(db) -> None:
+    repo = TodoAutoImportRepository(db)
+    rule = _create(repo)
+
+    completed = repo.complete_scan(
+        rule_id=rule.rule_id,
+        cursor_updated_at=SOURCE_TIME,
+    )
+    retried = repo.complete_scan(
+        rule_id=rule.rule_id,
+        cursor_updated_at=SOURCE_TIME,
     )
 
+    assert completed.cursor_updated_at == SOURCE_TIME.replace(tzinfo=None)
+    assert retried.cursor_updated_at == SOURCE_TIME.replace(tzinfo=None)
+
     with pytest.raises(TodoAutoImportCursorConflictError):
-        repo.record_checkpoint(
+        repo.complete_scan(
             rule_id=rule.rule_id,
-            checkpoint=_checkpoint(
-                source_item_id="2026112500000000002",
-                source_updated_at=SOURCE_TIME + timedelta(minutes=1),
-                cursor_updated_at=SOURCE_TIME - timedelta(seconds=1),
-            ),
+            cursor_updated_at=SOURCE_TIME - timedelta(seconds=1),
+        )
+
+    with pytest.raises(ValidationError, match="timezone-aware"):
+        repo.complete_scan(
+            rule_id=rule.rule_id,
+            cursor_updated_at=SOURCE_TIME.replace(tzinfo=None),
         )
 
 
@@ -140,7 +155,6 @@ def test_progress_filters_by_container_item_and_source_version(db) -> None:
             source_updated_at=second_time,
             status=TodoAutoImportProgressStatus.SKIPPED,
             todo_id=None,
-            cursor_updated_at=None,
         ),
     )
 

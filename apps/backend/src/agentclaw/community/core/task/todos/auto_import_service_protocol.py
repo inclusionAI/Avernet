@@ -106,5 +106,12 @@ class TodoAutoImportServiceProtocol(Protocol):
         title: str,
         description: str,
         source: TodoSourceInput,
-        cursor_updated_at: datetime | None = None,
     ) -> TodoAutoImportProcessResult: ...
+
+    @abstractmethod
+    def complete_scan(
+        self,
+        *,
+        rule_id: str,
+        cursor_updated_at: datetime,
+    ) -> TodoAutoImportRuleRecord: ...
