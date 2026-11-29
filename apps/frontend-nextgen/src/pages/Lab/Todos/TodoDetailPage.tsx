@@ -1,18 +1,17 @@
-import { Badge, Button, Card, Empty, Spin } from '@/components/ui';
+import { Button, Card, Empty, Spin } from '@/components/ui';
 import type { TodoAcceptanceTarget, TodoOwner } from '@/domain/todos/models';
-import { TODO_STATUS_CLASS, TODO_STATUS_LABEL, canInteractWithTodo } from '@/domain/todos/status';
+import { canInteractWithTodo } from '@/domain/todos/status';
 import { useHumanIdentity } from '@/hooks/useHumanIdentity';
 import { useSpaceContext } from '@/hooks/useSpaceContext';
 import { useTodoDetail } from '@/hooks/useTodoDetail';
 import { loadTodoOwners } from '@/services/todos/todoService';
-import { cn } from '@/utils/cn';
 import { safeReportError } from '@/utils/errorToast';
-import { history, useLocation, useParams } from '@umijs/max';
-import { ArrowLeft } from 'lucide-react';
+import { useLocation, useParams } from '@umijs/max';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { TodoAcceptanceActions } from './components/TodoAcceptanceActions';
 import { TodoArtifactList } from './components/TodoArtifactList';
 import { TodoDetailTab } from './components/TodoDetailPrimitives';
+import { TodoDetailHeader } from './components/TodoDetailHeader';
 import { TodoDetailSidebar } from './components/TodoDetailSidebar';
 import { TodoInteractionPanel } from './components/TodoInteractionPanel';
 import { TodoProductInteractionComposer, TodoProductInteractionPanel } from './components/TodoProductInteractionPanel';
@@ -162,25 +161,7 @@ export default function TodoDetailPage() {
         </div>
       ) : todo ? (
         <>
-          <header className="border-b border-divider bg-background px-4 pt-6 pb-4 sm:px-6 lg:px-10">
-            <div className="mx-auto flex w-full max-w-[1200px] items-center gap-3">
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label="返回待办列表"
-                className="size-8 rounded-lg bg-muted/70 hover:bg-muted"
-                onClick={() => history.push('/lab/todos')}
-              >
-                <ArrowLeft className="size-4" aria-hidden />
-              </Button>
-              <h1 className="m-0 min-w-0 truncate text-[18px] font-semibold tracking-tight text-foreground">
-                {todo.title}
-              </h1>
-              <Badge className={cn('shrink-0 border-0 px-2 py-0.5 text-xs', TODO_STATUS_CLASS[todo.status])}>
-                {TODO_STATUS_LABEL[todo.status]}
-              </Badge>
-            </div>
-          </header>
+          <TodoDetailHeader todo={todo} />
 
           <div className="mx-auto flex w-full max-w-[1200px] flex-col items-start gap-6 px-4 py-6 sm:px-6 lg:flex-row lg:px-10">
             <div className="min-w-0 flex-1 space-y-5">
