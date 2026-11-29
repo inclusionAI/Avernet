@@ -19,8 +19,6 @@
 //!
 //! - [`held_index`]: the unfinished calls of one command partition.
 //! - [`doc`]: decoding the stored dispatch document and building its patches.
-//! - [`membership`]: an explicit stub of the membership provider; it fails
-//!   with `need_contract_not_implemented`.
 //!
 //! Key names and versions come from `bcs-dist-store` (`layout`, `version`,
 //! `command`); nothing here builds one. The dispatch document is the truth:
@@ -102,7 +100,6 @@ pub mod doc;
 pub mod feed;
 pub mod held;
 pub mod held_index;
-pub mod membership;
 pub mod queue;
 
 mod shared;

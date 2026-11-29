@@ -95,7 +95,7 @@ async fn pending_hints_of_a_dead_consumer_are_taken_over() {
 
     let mut config = config(1);
     config.reclaim_min_idle = Duration::ZERO;
-    let mut live = queue_with(&store, Arc::new(bcs_dist_connector_store::membership::PendingMembership), config)
+    let mut live = queue_with(&store, Arc::new(FixedLiveness(bcs_service_api::port::repo::distributed::ownership::Liveness::Unknown)), config)
         .notifications(pool(), instance("conn-08"))
         .await
         .unwrap();
@@ -131,7 +131,7 @@ async fn idle_takeover_covers_every_partition_with_a_small_max() {
     let store = Arc::new(Recorder::default());
     let streams = CommandStreams::new(max(3));
     let worker = WorkerFixture { store: store.clone(), streams };
-    let pending_stub = || Arc::new(bcs_dist_connector_store::membership::PendingMembership);
+    let pending_stub = || Arc::new(FixedLiveness(bcs_service_api::port::repo::distributed::ownership::Liveness::Unknown));
     let mut dead = queue_with(&store, pending_stub(), config(3))
         .notifications(pool(), instance("conn-dead"))
         .await
@@ -193,7 +193,7 @@ async fn every_partition_is_read_and_acked_on_its_own_stream() {
     let worker = WorkerFixture { store: store.clone(), streams };
     let q = queue_with(
         &store,
-        Arc::new(bcs_dist_connector_store::membership::PendingMembership),
+        Arc::new(FixedLiveness(bcs_service_api::port::repo::distributed::ownership::Liveness::Unknown)),
         config(4),
     );
     let mut feed = q.notifications(pool(), instance("conn-03")).await.unwrap();
@@ -243,7 +243,7 @@ async fn malformed_entries_are_acked_and_skipped() {
     // Nothing is left pending for anyone.
     let mut config = config(1);
     config.reclaim_min_idle = Duration::ZERO;
-    let mut other = queue_with(&store, Arc::new(bcs_dist_connector_store::membership::PendingMembership), config)
+    let mut other = queue_with(&store, Arc::new(FixedLiveness(bcs_service_api::port::repo::distributed::ownership::Liveness::Unknown)), config)
         .notifications(pool(), instance("conn-09"))
         .await
         .unwrap();
@@ -280,7 +280,7 @@ async fn a_feed_reads_only_the_partitions_assigned_to_it() {
     for did in &dids {
         worker.notify_did(did).await;
     }
-    let q = queue_with(&store, Arc::new(bcs_dist_connector_store::membership::PendingMembership), config(2));
+    let q = queue_with(&store, Arc::new(FixedLiveness(bcs_service_api::port::repo::distributed::ownership::Liveness::Unknown)), config(2));
     let mut feed = q.notifications(pool(), instance("conn-03")).await.unwrap();
     // Owns nothing yet: reads nothing.
     assert!(feed.receive(max(10), SHORT).await.unwrap().is_empty());

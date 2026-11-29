@@ -29,7 +29,7 @@
 use super::{ConnectorEngine, failed, lock};
 use crate::config::Backoff;
 use bcs_dist_model::*;
-use bcs_service_api::port::repo::distributed::common::{PageRequest, StoreError};
+use bcs_service_api::port::repo::distributed::common::PageRequest;
 use bcs_service_api::port::repo::distributed::ownership::{
     ClaimShard, HandoffOutcome, HandoffRequest, LeaseClaim, Liveness, MemberRecord, RuntimeRole, ShardClaim,
 };
@@ -39,9 +39,6 @@ use std::collections::BTreeMap;
 use std::num::NonZeroU32;
 use std::sync::atomic::Ordering;
 use tokio::time::{Instant, timeout};
-
-/// Member pages read per candidate list (100 members each).
-const MEMBER_PAGES: usize = 10;
 
 /// Highest-random-weight order of `candidates` for `partition`, best first.
 /// Every Connector computes the same order from the same member list.
@@ -68,8 +65,12 @@ pub(super) struct Ownership {
     /// The partitions this process owns, with the owner record's claim (the
     /// proof its dispatch claims carry).
     pub owned: BTreeMap<u32, ShardClaim>,
-    /// Bumped whenever `owned` changes; the main loop re-assigns its feed
-    /// when it differs from the value it last applied.
+    /// Change counter of `owned`, bumped on every gain or loss. The main
+    /// loop compares it with the value it last applied and re-points its
+    /// command feed only when it differs, so it does not rebuild the
+    /// partition list on every pass. Needed because `owned` also changes
+    /// outside the main loop: an accepted handoff (`accept`, on the control
+    /// path) adds a partition between rounds.
     pub version: u64,
     /// Partitions acquired and not recovered yet.
     pub recover: Vec<u32>,
@@ -78,6 +79,12 @@ pub(super) struct Ownership {
 }
 
 impl Ownership {
+    /// Records that this process owns `partition` under `claim` (the owner
+    /// record's claim, the proof its dispatch claims carry). A partition not
+    /// owned before is queued for recovery (`recover`) and bumps `version`;
+    /// a new claim for an owned one (a higher epoch) only replaces the proof
+    /// and bumps `version`; the same claim again changes nothing. Either way
+    /// the partition is no longer waiting to be claimed.
     fn keep(&mut self, partition: u32, claim: ShardClaim) {
         if self.owned.get(&partition) != Some(&claim) {
             if !self.owned.contains_key(&partition) {
@@ -89,6 +96,10 @@ impl Ownership {
         self.claimable_since.remove(&partition);
     }
 
+    /// Records that this process no longer owns `partition` (another owner
+    /// is recorded, a claim answered `NotOwner`, or it was handed over):
+    /// drops the proof and any pending recovery, and bumps `version` if it
+    /// was owned.
     pub(super) fn lose(&mut self, partition: u32) {
         if self.owned.remove(&partition).is_some() {
             self.version += 1;
@@ -110,18 +121,18 @@ impl ConnectorEngine {
         (ownership.version, ownership.owned.keys().copied().collect())
     }
 
-    /// Live, non-draining Connectors, this process included.
+    /// Live, non-draining Connectors, this process included: every page of
+    /// the member list.
     ///
-    /// `None` when the list cannot be read (no claim this round). With the
-    /// stub membership (`need_contract_not_implemented`) this process is the
-    /// only candidate. This process is added when the list does not show it
-    /// yet (a registration not listed yet), unless it is draining.
+    /// `None` when the list cannot be read (no claim this round). This
+    /// process is added when the list does not show it yet (a registration
+    /// not listed yet), unless it is draining.
     async fn candidates(&self) -> Option<Vec<MemberRecord>> {
         let inner = &self.inner;
         let me = &inner.config.me;
         let mut members = Vec::new();
         let mut after = None;
-        for _ in 0..MEMBER_PAGES {
+        loop {
             let page = inner
                 .ports
                 .membership
@@ -140,10 +151,6 @@ impl ConnectorEngine {
                     if after.is_none() {
                         break;
                     }
-                }
-                Err(StoreError::NotApplied { code }) if code == crate::delayed::NEED_CONTRACT => {
-                    members.clear();
-                    break;
                 }
                 Err(error) => {
                     tracing::warn!(?error, "Connector member list unavailable; no partition claim this round");
@@ -273,7 +280,7 @@ impl ConnectorEngine {
                             return;
                         }
                         // A failure is left to the re-posted hints.
-                        let _ = self.decide(&did).await;
+                        let _ = self.claim_and_run(&did).await;
                     }
                 }
                 Err(error) => tracing::warn!(partition, ?error, "held index of an acquired partition unreadable"),

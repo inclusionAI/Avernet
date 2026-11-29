@@ -13,7 +13,6 @@ pub mod store;
 use async_trait::async_trait;
 use bcs_dist_connector::rules::DistConnectorRules;
 use bcs_dist_connector::{ConnectorConfig, ConnectorEngine, ConnectorPorts};
-use bcs_dist_connector_store::membership::PendingMembership;
 use bcs_dist_model::*;
 use bcs_dist_store::codec::decode_inbox_entry;
 use bcs_dist_store::inbox::{InboxProducerConfig, StoreInboxProducer};
@@ -393,7 +392,7 @@ impl Rig {
             worker: WorkerFixture::new(&store),
             agent: Arc::new(ScriptedAgent::new(&store)),
             blobs: Arc::new(MemoryBlobs::default()),
-            membership: Arc::new(PendingMembership),
+            membership: Arc::new(Members::default()),
             owners: MemoryOwners::default(),
             peers: Arc::new(LocalPeers::default()),
             config,

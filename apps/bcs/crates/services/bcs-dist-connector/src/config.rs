@@ -86,12 +86,14 @@ pub struct ConnectorConfig {
     /// partition claimable, so the best-ranked one normally wins. Also how
     /// long a draining Connector skips a peer that refused a handoff.
     pub candidate_backoff: Duration,
-    /// Longest wait of one handoff request to a peer, and of one partition
-    /// owner write.
+    /// Longest wait of one handoff request to a peer, and of one call to the
+    /// partition owner records (`ShardLeasePort`: read, claim, or commit a
+    /// handoff).
     pub peer_timeout: Duration,
-    /// Part of a drain's grace period kept for handing the partitions over:
-    /// calls still running this long before the deadline are stopped. At
-    /// most half the grace period is kept.
+    /// Time a drain keeps back for handing the partitions over. Calls still
+    /// running `handoff_reserve` before the drain deadline are stopped, and
+    /// the rest of the grace goes to the handoffs. Capped at half the grace:
+    /// with `drain(4 s)` and the 5 s default, calls get 2 s and handoffs 2 s.
     pub handoff_reserve: Duration,
 }
 
@@ -143,10 +145,7 @@ pub struct ConnectorPorts {
     /// cancel.
     pub agent: Arc<dyn DistAgentClientPort>,
     /// Registration of this process, the list of live Connectors and proof
-    /// of death of others: the composition injects the real provider
-    /// (`CoordinationStore`); without one, the stub `PendingMembership`
-    /// answers `need_contract_not_implemented` and this process counts as
-    /// the only Connector.
+    /// of death of others: the composition injects `CoordinationStore`.
     pub membership: Arc<dyn MembershipPort>,
     /// Owner records of the command partitions of `pool`: a
     /// `CoordinationStore` built `with_partition_owners(pool)`.

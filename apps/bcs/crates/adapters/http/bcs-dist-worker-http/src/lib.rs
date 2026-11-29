@@ -87,6 +87,9 @@ async fn wake(
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)
 }
 
+// TODO(connector-peer-refactor): Connector routes do not belong in the
+// Worker's HTTP adapter. Move this route (and its handler) to a Connector
+// (or shared peer) HTTP adapter crate.
 /// The Connector's peer route: a draining Connector offers one of its
 /// command partitions (`HttpWorkerPeer::connector` calls it). Explicit
 /// composition only, like `worker_router`.

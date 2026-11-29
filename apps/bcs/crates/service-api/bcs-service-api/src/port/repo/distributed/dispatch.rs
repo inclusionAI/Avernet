@@ -142,14 +142,10 @@ pub trait DispatchQueuePort: Send + Sync {
     /// failed), never too little.
     async fn held_in(
         &self,
-        _pool: &PoolId,
-        _partition: u32,
-        _limit: NonZeroU32,
-    ) -> Result<Vec<Did>, StoreError> {
-        Err(StoreError::NotApplied {
-            code: "held_listing_unsupported".into(),
-        })
-    }
+        pool: &PoolId,
+        partition: u32,
+        limit: NonZeroU32,
+    ) -> Result<Vec<Did>, StoreError>;
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -171,9 +167,8 @@ pub trait CommandFeedPort: Send {
     /// Reliable takeover/no-action determination, NOT remote completion.
     async fn ack(&mut self, delivery: &CommandDelivery) -> Result<(), StoreError>;
     /// Read only these partitions from now on (the ones this instance owns).
-    /// Reads already in flight may still deliver; the claim decides. The
-    /// default ignores it and keeps reading every partition.
-    fn assign(&mut self, _partitions: &[u32]) {}
+    /// Reads already in flight may still deliver; the claim decides.
+    fn assign(&mut self, partitions: &[u32]);
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]

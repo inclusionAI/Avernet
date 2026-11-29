@@ -371,6 +371,15 @@ impl DispatchQueuePort for Script {
     ) -> Result<Box<dyn CommandFeedPort>, StoreError> {
         self.call("DispatchQueuePort::notifications", (pool, me))
     }
+
+    async fn held_in(
+        &self,
+        pool: &PoolId,
+        partition: u32,
+        limit: NonZeroU32,
+    ) -> Result<Vec<Did>, StoreError> {
+        self.call("DispatchQueuePort::held_in", (pool, partition, limit))
+    }
 }
 
 #[async_trait]
@@ -385,6 +394,10 @@ impl CommandFeedPort for Script {
 
     async fn ack(&mut self, delivery: &CommandDelivery) -> Result<(), StoreError> {
         self.call("CommandFeedPort::ack", (delivery,))
+    }
+
+    fn assign(&mut self, partitions: &[u32]) {
+        self.call::<()>("CommandFeedPort::assign", (partitions,))
     }
 }
 
@@ -521,6 +534,14 @@ impl DistWorkerRuntimeService for Script {
 
 #[async_trait]
 impl DistConnectorRuntimeService for Script {
+    async fn accept_handoff(
+        &self,
+        source: Instance,
+        request: HandoffRequest,
+    ) -> Result<HandoffOutcome, RuntimeError> {
+        self.call("DistConnectorRuntimeService::accept_handoff", (source, request))
+    }
+
     async fn snapshot(&self) -> Result<RuntimeSnapshot, RuntimeError> {
         self.call("DistConnectorRuntimeService::snapshot", ())
     }

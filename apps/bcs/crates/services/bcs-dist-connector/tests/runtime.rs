@@ -279,21 +279,6 @@ async fn a_lost_registration_stops_claiming_but_not_held_calls() {
 }
 
 #[tokio::test]
-async fn the_pending_membership_stub_does_not_stop_the_connector() {
-    // MembershipPort provider pending from the executor team: registration
-    // fails with need_contract and the Connector runs without it.
-    let rig = Rig::new().await;
-    let events = rig.agent.start_stream();
-    rig.worker.create().await;
-    rig.worker.notify().await;
-    let running = rig.start();
-    until("accepted", || async { rig.phase().await == "accepted" }).await;
-    assert!(running.engine.snapshot().await.unwrap().ready);
-    events.send(final_event()).unwrap();
-    until("the call ends", || async { rig.phase().await == "ended" }).await;
-}
-
-#[tokio::test]
 async fn the_registration_is_kept_alive_during_the_drain_grace_period() {
     let mut rig = Rig::new().await;
     let leases = Arc::new(Leases { lose_after: usize::MAX, ..Leases::default() });
@@ -329,6 +314,7 @@ async fn a_feed_outage_does_not_let_the_registration_expire() {
         async fn ack(&mut self, _: &CommandDelivery) -> Result<(), StoreError> {
             Ok(())
         }
+        fn assign(&mut self, _: &[u32]) {}
     }
     struct BrokenQueue;
     #[async_trait]
@@ -347,6 +333,9 @@ async fn a_feed_outage_does_not_let_the_registration_expire() {
         }
         async fn notifications(&self, _: PoolId, _: Instance) -> Result<Box<dyn CommandFeedPort>, StoreError> {
             Ok(Box::new(BrokenFeed))
+        }
+        async fn held_in(&self, _: &PoolId, _: u32, _: std::num::NonZeroU32) -> Result<Vec<Did>, StoreError> {
+            Ok(Vec::new())
         }
     }
     let mut rig = Rig::new().await;
@@ -389,6 +378,9 @@ impl DispatchQueuePort for GatedQueue {
     }
     async fn notifications(&self, pool: PoolId, me: Instance) -> Result<Box<dyn CommandFeedPort>, StoreError> {
         self.inner.notifications(pool, me).await
+    }
+    async fn held_in(&self, pool: &PoolId, partition: u32, limit: std::num::NonZeroU32) -> Result<Vec<Did>, StoreError> {
+        self.inner.held_in(pool, partition, limit).await
     }
 }
 

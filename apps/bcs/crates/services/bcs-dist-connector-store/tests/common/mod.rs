@@ -12,10 +12,8 @@
 use async_trait::async_trait;
 use bcs_dist_model::*;
 use bcs_dist_store::inbox::Clock;
-use bcs_dist_connector_store::membership::PendingMembership;
 use bcs_dist_connector_store::{DispatchBoardConfig, StoreDispatchQueue};
 use bcs_dist_store::command::{CommandStreams, DID_FIELD};
-use bcs_dist_store::error::need_contract;
 use bcs_dist_store::layout::KeyLayout;
 use bcs_dist_store::version;
 use bcs_service_api::port::repo::distributed::common::{
@@ -505,9 +503,14 @@ pub fn queue_owned(
     .unwrap()
 }
 
-/// A queue with the pending membership stub, as it runs today.
+/// A queue whose membership cannot prove any holder dead (`Unknown`).
 pub fn queue(store: &Arc<Recorder>) -> StoreDispatchQueue {
-    queue_with(store, Arc::new(PendingMembership), config(1))
+    queue_with(store, Arc::new(FixedLiveness(Liveness::Unknown)), config(1))
+}
+
+/// Answer of a test Worker method no test calls.
+fn unused() -> PortError {
+    PortError::NotApplied { code: "not_used_in_tests".into() }
 }
 
 pub fn claim_request(me: &Instance) -> DispatchClaimRequest {
@@ -725,13 +728,13 @@ impl DispatchControlPort for WorkerFixture {
         Ok(())
     }
     async fn get(&self, _: &Did) -> Result<Option<DispatchRecord>, PortError> {
-        Err(need_contract())
+        Err(unused())
     }
     async fn scan_due(&self, _: ShardId, _: TimestampMillis, _: PageRequest) -> Result<Page<Did>, PortError> {
-        Err(need_contract())
+        Err(unused())
     }
     async fn reschedule(&self, _: &Did, _: Revision, _: TimestampMillis) -> Result<RecheckOutcome, PortError> {
-        Err(need_contract())
+        Err(unused())
     }
 }
 

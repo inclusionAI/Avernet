@@ -36,6 +36,9 @@ impl HttpWorkerPeer {
     ) -> Result<Self, RuntimeError> {
         Self::with_routes(instance, headers, timeout, "/internal/bcn/worker")
     }
+    // TODO(connector-peer-refactor): the Connector should not borrow the
+    // Worker's client. Move this peer client to a crate shared by the Worker
+    // and the Connector, under a role-neutral name (not `HttpWorkerPeer`).
     /// A client of the Connector peer route (`connector_router`): a draining
     /// Connector offers its partitions with `handoff`. `source_done` is not
     /// served there.

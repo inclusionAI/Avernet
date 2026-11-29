@@ -4,11 +4,9 @@
 mod common;
 
 use bcs_dist_model::*;
-use bcs_dist_store::error::NEED_CONTRACT;
 use bcs_service_api::port::repo::distributed::common::StoreError;
 use bcs_service_api::port::repo::distributed::dispatch::*;
 use bcs_service_api::port::repo::distributed::ownership::{Liveness, MembershipPort};
-use bcs_dist_connector_store::membership::PendingMembership;
 use bcs_store_api::StoreCapability;
 use common::*;
 use std::sync::Arc;
@@ -137,9 +135,9 @@ async fn invalid_dispatch_id_fails_before_any_write() {
 }
 
 #[tokio::test]
-async fn pending_membership_means_held_by_other() {
-    // MembershipPort provider pending from the executor team: the stub cannot
-    // prove a holder dead, so another instance's call is never taken over.
+async fn a_holder_not_proven_dead_is_held_by_other() {
+    // Membership answers `Unknown`: the holder cannot be proven dead, so
+    // another instance's call is never taken over without a partition proof.
     let store = store();
     WorkerFixture::new(&store).create().await;
     let q = queue(&store);
@@ -152,26 +150,6 @@ async fn pending_membership_means_held_by_other() {
     assert_eq!(stored(&store).await.1, 1_000_000_000);
     // Listed once, by the holder's claim.
     assert_eq!(held_members(&store).await, vec![DID.to_owned()]);
-}
-
-#[tokio::test]
-async fn pending_membership_fails_with_need_contract() {
-    use bcs_dist_connector_store::membership::PendingMembership;
-    use bcs_service_api::port::repo::distributed::common::PageRequest;
-    use bcs_service_api::port::repo::distributed::ownership::{MembershipLease, MembershipPort, RuntimeRole};
-    use std::num::NonZeroU32;
-    use std::time::Duration;
-    let stub = PendingMembership;
-    let need = StoreError::NotApplied { code: NEED_CONTRACT.into() };
-    let me = instance("conn-03");
-    let lease = MembershipLease { instance: me.clone() };
-    let ttl = Duration::from_secs(3);
-    assert_eq!(stub.register(me.clone(), RuntimeRole::Connector, String::new(), ttl).await, Err(need.clone()));
-    assert_eq!(stub.renew(&lease, ttl).await, Err(need.clone()));
-    assert_eq!(stub.set_draining(&lease).await, Err(need.clone()));
-    assert_eq!(stub.liveness(&me).await, Err(need.clone()));
-    let page = PageRequest { after: None, limit: NonZeroU32::MIN };
-    assert_eq!(stub.members(RuntimeRole::Connector, page).await, Err(need));
 }
 
 #[tokio::test]
@@ -299,8 +277,7 @@ async fn resume_owned_reports_what_the_document_shows() {
 #[tokio::test]
 async fn startup_fails_without_a_required_capability() {
     use bcs_dist_connector_store::StoreDispatchQueue;
-    use bcs_dist_connector_store::membership::PendingMembership;
-    for capability in [
+        for capability in [
         StoreCapability::PersistentJsonMerge,
         StoreCapability::ZSet,
         StoreCapability::Stream,
@@ -312,7 +289,7 @@ async fn startup_fails_without_a_required_capability() {
             store.clone(),
             store.clone(),
             store.clone(),
-            Arc::new(PendingMembership),
+            Arc::new(FixedLiveness(Liveness::Unknown)),
             Arc::new(MemoryOwners::default()),
             layout(),
             Arc::new(FixedClock(NOW)),
@@ -333,7 +310,7 @@ async fn startup_fails_without_a_required_capability() {
             store.clone(),
             store.clone(),
             store.clone(),
-            Arc::new(PendingMembership),
+            Arc::new(FixedLiveness(Liveness::Unknown)),
             Arc::new(MemoryOwners::default()),
             layout(),
             Arc::new(FixedClock(NOW)),
@@ -404,7 +381,7 @@ async fn a_stale_or_foreign_ownership_proof_claims_nothing() {
     let store = store();
     WorkerFixture::new(&store).create().await;
     let owners = MemoryOwners::default();
-    let q = queue_owned(&store, Arc::new(PendingMembership), Arc::new(owners.clone()), config(1));
+    let q = queue_owned(&store, Arc::new(FixedLiveness(Liveness::Unknown)), Arc::new(owners.clone()), config(1));
     let me = instance("conn-03");
     let stale = owners.set(0, &me, 1);
     owners.set(0, &instance("conn-07"), 2);

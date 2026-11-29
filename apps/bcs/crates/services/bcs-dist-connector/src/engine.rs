@@ -28,8 +28,7 @@
 //!   generation, because no actor runs it any more.
 //! - orphan: a held call whose actor is gone and whose resume has not
 //!   succeeded yet; retried on every main-loop pass.
-//! - lease: this process's membership registration (who is alive). With the
-//!   default stub membership there is none.
+//! - lease: this process's membership registration (who is alive).
 //! - partition owner: this process reads and runs the calls of the command
 //!   partitions it owns (see [`partitions`]); a hint of another partition is
 //!   acked without a claim.
@@ -90,8 +89,8 @@ struct Inner {
     /// "live" always also checks `task.is_finished()`.
     actors: Mutex<HashMap<Did, Actor>>,
     /// This process's membership registration. `Some` once `register`
-    /// succeeded and never cleared; `None` when it never registered (stub
-    /// membership, or a drain that came before the registration).
+    /// succeeded and never cleared; `None` before that (also when a drain
+    /// came before the registration).
     lease: Mutex<Option<MembershipLease>>,
     /// Held calls whose actor died and whose resume has not succeeded yet.
     /// The `Holder` is the generation to resume from. Retried by `reap`,
@@ -242,8 +241,8 @@ impl ConnectorEngine {
     async fn run_loop(&self) -> Result<(), RuntimeError> {
         let inner = &self.inner;
         let config = inner.config.clone();
-        // Returns `Ok` without a lease for the stub membership, and `Ok` when
-        // a drain started meanwhile (the draining check below then stops).
+        // Returns `Ok` without a lease when a drain started meanwhile (the
+        // draining check below then stops).
         self.register().await?;
         let mut feed = inner
             .ports
@@ -342,7 +341,7 @@ impl ConnectorEngine {
     /// A hint that fails every time is therefore retried forever.
     async fn handle(&self, feed: &mut dyn CommandFeedPort, delivery: CommandDelivery) {
         let did = delivery.did.clone();
-        if let Err(error) = self.decide(&did).await {
+        if let Err(error) = self.claim_and_run(&did).await {
             // No decision, no ack: the hint stays pending and comes back.
             tracing::warn!(did = %did.0, ?error, "claim failed; hint left pending");
             return;
@@ -360,7 +359,7 @@ impl ConnectorEngine {
     /// left alone: its owner reads its hints (a read started before the
     /// partition moved can still deliver one here). `NotOwner` means the
     /// partition moved meanwhile: it is dropped until the next round.
-    async fn decide(&self, did: &Did) -> Result<(), StoreError> {
+    async fn claim_and_run(&self, did: &Did) -> Result<(), StoreError> {
         let inner = &self.inner;
         // Read after the gate, so a drain that handed the partition over
         // (holding the gate) leaves no proof behind for this claim.
@@ -582,9 +581,8 @@ impl ConnectorEngine {
 
     /// Registers this instance before anything is claimed.
     ///
-    /// Only the answer of the "no provider wired" stub lets the Connector run
-    /// unregistered. A refusal (for example an invalid control address) fails
-    /// the start. Any other failure may have applied the registration, so it
+    /// A refusal (for example an invalid control address) fails the start.
+    /// Any other failure may have applied the registration, so it
     /// is asked again (an identical registration is idempotent) until it
     /// answers: claiming without a lease that is renewed would let the
     /// registration expire under running calls. The retries end with the
@@ -593,8 +591,7 @@ impl ConnectorEngine {
     ///
     /// Outcomes, in short:
     /// - `Ok`, lease stored: registered (renewed at once if it took retries);
-    /// - `Ok`, no lease: stub membership (`need_contract_not_implemented`),
-    ///   or a drain started before the registration answered;
+    /// - `Ok`, no lease: a drain started before the registration answered;
     /// - `Err(membership_registration_refused)`: a permanent refusal;
     /// - `Err(membership_lost)`: not confirmed within `membership_ttl`, or the
     ///   catch-up renewal found it lost.
@@ -643,10 +640,6 @@ impl ConnectorEngine {
                     }
                     return Ok(());
                 }
-                Err(StoreError::NotApplied { code }) if code == crate::delayed::NEED_CONTRACT => {
-                    tracing::warn!("no membership provider wired; running without a registration");
-                    return Ok(());
-                }
                 Err(error @ (StoreError::Invalid { .. } | StoreError::UnsupportedFormat { .. })) => {
                     tracing::error!(?error, "membership registration refused");
                     return Err(failed("membership_registration_refused"));
@@ -673,8 +666,8 @@ impl ConnectorEngine {
     /// no I/O of the main loop or of a drain (ownership rounds, recovery,
     /// handoffs) can delay a renewal. Ends when the registration is retired,
     /// when `run` failed, or when a renewal finds it lost (then the main loop
-    /// is told through `lost` and `stop`). Without a registration (stub
-    /// membership) there is nothing to renew.
+    /// is told through `lost` and `stop`). Without a registration (a drain
+    /// came first) there is nothing to renew.
     fn start_heartbeat(&self) {
         if lock(&self.inner.lease).is_none() {
             return;
@@ -707,7 +700,7 @@ impl ConnectorEngine {
     ///
     /// `true` means "no reason to stop", not "renewed": it is also the answer
     /// for a temporary error (the next renewal tries again) and when there is
-    /// no lease to renew (`None`: stub membership or never registered).
+    /// no lease to renew (`None`: never registered).
     async fn renew(&self) -> bool {
         let Some(lease) = lock(&self.inner.lease).clone() else {
             return true;
@@ -727,8 +720,8 @@ impl ConnectorEngine {
 
     /// Ends this instance's registration for good (drain only). Afterwards
     /// liveness answers `Dead` for it at once, instead of after the lifetime
-    /// runs out. No registration (stub membership, or a drain before
-    /// registering): nothing to do. A failure is only logged: the
+    /// runs out. No registration (a drain before registering): nothing to
+    /// do. A failure is only logged: the
     /// registration then expires on its own, because nothing renews it.
     async fn retire(&self) {
         silence_heartbeat(&self.inner);

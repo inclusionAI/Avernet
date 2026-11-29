@@ -10,7 +10,7 @@ use bcs_dist_store::codec::{
 };
 use bcs_store_api::stream::{StreamEntry, StreamId};
 use std::num::NonZeroU32;
-use bcs_dist_store::error::{NEED_CONTRACT, from_read, from_write, need_contract};
+use bcs_dist_store::error::{from_read, from_write};
 use bcs_dist_store::identity::{digest_fields, digest_json};
 use bcs_dist_store::layout::{HeartbeatCopy, KeyLayout};
 use bcs_dist_store::version;
@@ -126,12 +126,6 @@ fn errors_keep_unknown_apart_and_hide_provider_text() {
     assert!(matches!(from_read(&unknown), StoreError::NotApplied { .. }));
     let invalid = from_write(&PluginError::InvalidInput("secret detail".into()), "adm-1");
     assert!(matches!(invalid, StoreError::Invalid { ref code } if !code.contains("secret")));
-    assert_eq!(
-        need_contract(),
-        StoreError::NotApplied {
-            code: NEED_CONTRACT.into()
-        }
-    );
 }
 
 #[test]

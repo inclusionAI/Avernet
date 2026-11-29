@@ -50,13 +50,9 @@ pub trait DistConnectorRuntimeService: Send + Sync {
     /// against the source claim.
     async fn accept_handoff(
         &self,
-        _authenticated_source: Instance,
-        _request: HandoffRequest,
-    ) -> Result<HandoffOutcome, RuntimeError> {
-        Err(RuntimeError {
-            code: "connector_handoff_unsupported".into(),
-        })
-    }
+        authenticated_source: Instance,
+        request: HandoffRequest,
+    ) -> Result<HandoffOutcome, RuntimeError>;
     async fn snapshot(&self) -> Result<RuntimeSnapshot, RuntimeError>;
     async fn drain(&self, grace: Duration) -> Result<DrainOutcome, RuntimeError>;
 }
