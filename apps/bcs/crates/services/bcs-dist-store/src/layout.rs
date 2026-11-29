@@ -171,10 +171,7 @@ impl KeyLayout {
         Ok(format!("{}:held", self.partition_prefix(pool, partition)?))
     }
     fn partition_prefix(&self, pool: &PoolId, partition: u32) -> Result<String, StoreError> {
-        segment(&pool.0)?;
-        if pool.0.contains(':') {
-            return Err(invalid("pool_contains_colon"));
-        }
+        pool.validate().map_err(invalid)?;
         Ok(format!(
             "{PREFIX}:{}:{}:{}:{}",
             self.cluster,
