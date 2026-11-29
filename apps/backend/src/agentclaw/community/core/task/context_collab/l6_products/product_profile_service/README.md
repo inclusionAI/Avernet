@@ -199,18 +199,22 @@ in the intended tenant/environment. The public app does **not** silently start a
 new background scheduler. The same engine's `report(ProgressEvent, ReportContext)`
 is the independent ingress; it is not a sixth ProductProfileService method.
 The separate [RolloutProgressServiceProtocol](../../l5_methods/rollout_progress_protocol.py)
-is DI-bound to that engine. Its [HTTP ingress](../../../../../adapters/http/task/product_progress.py)
-is `POST /api/v1/collaboration/task/product-progress` (also available as
-`POST /api/v1/collaboration/task/context_collab/events`), authenticated using the
-existing signed, single-Bot principal verifier. The signed tenant scopes SQL;
-actor and accountable owner come only from verified claims. Delivery binds the
-Bot actor scope for repository reads; matching accountable ownership permits only
-the internal read needed for reporting, not general owner access. The body carries
-`event/request_id/attempt/expected_revision`; claims about attempts/revisions are
-checked against persisted facts, not trusted as authority. There is no human
-SSO fallback. A valid signature alone does not grant acceptance rights: the
-installed evidence capability must authorize that verifier. The old commission
-A2A report route remains v1-only; it cannot write v2 state.
+is DI-bound to that engine. Its [HTTP ingress](../../../../../adapters/http/task/context_collab/events.py)
+is only `POST /api/v1/collaboration/task/context_collab/events`. It uses the same
+normal `get_current_user` authentication as the other internal context-collaboration
+routes, not the Bot signature verifier. Delivery binds `staffId` as a human actor;
+the recorded product owner may report both runtime failures and acceptance facts.
+An unrelated user is denied before writes or receipt replay. Tenant comes from the
+shared internal middleware, never from report body/query/header claims.
+`X-Avernet-Principal` and Bot-principal verifier configuration are not required.
+The body still carries `event/request_id/attempt/expected_revision`; allocation,
+revision, observed completion and evidence checks remain enforced. The former
+`POST /api/v1/collaboration/task/product-progress` route is removed (404); clients
+must change route/authentication. Actor-scoped receipts are not migrated from Bot
+to human identities, so a previously committed Bot report must not be blindly
+resubmitted as a new owner report. Trusted Bot library callers retain their
+allocated-executor/evidence checks. The old commission A2A report route remains
+v1-only and keeps its own Bot authentication; it cannot write v2 state.
 
 Candidate authorization receives persisted Method/owner facts: configured
 eligibility alone grants nothing. The driver commits the actual allocation,
@@ -282,8 +286,9 @@ installs the same hosted seam in pre and production:
   uses the BaaS `online` lifecycle stage.
 - `OpenApiRolloutExecution` dispatches the actual Bot and observes/cancels the
   real provider run.
-- `SignedOpenApiEvidence` accepts only the existing signed Bot ingress identity,
-  requires exact frozen-condition coverage, and requires artifacts for a PASS.
+- `OpenApiProgressEvidence` accepts the authenticated product owner (or the
+  allocated Bot for trusted library calls), requires exact frozen-condition
+  coverage, and requires artifacts for a PASS. HTTP reports never impersonate the Bot.
 - `AdaptiveStageImprovementStrategy` calls the failed stage's configured Bot as
   `stage-improvement-agent@1`; its JSON response is parsed into a typed
   `AdjustmentProposal` and rejected if it uses an unknown action or shape.
@@ -316,8 +321,8 @@ five-table business graph; it does not bypass the later storage boundary below.
 ## Storage, recovery and compatibility
 
 > Five-table cutover: profile/Collet creation, business reads, synchronous dispatch,
-> signed progress persistence and progress-triggered next-stage dispatch now use the
-> [relational adapter](../persistence/product_business_repository_adapter.py). New
+> owner-authenticated progress persistence and progress-triggered next-stage
+> dispatch now use the [relational adapter](../persistence/product_business_repository_adapter.py). New
 > Profiles are ONLINE; only ONLINE Profiles admit Collets, and Collet creation still
 > validates execution/evidence and MultiRollout capabilities before persistence.
 > The schema still deliberately omits separate control/identity/receipt/Outbox/slot
@@ -452,7 +457,7 @@ interaction permits only SHUTDOWN; adaptive adjustments require WAITING_FEEDBACK
 Trusted SHUTDOWN can fence an in-flight selection/adaptation. Ordinary serial
 profiles retain their previous proposal/CAS behavior.
 
-Signed progress retains its separate request_id/attempt/**aggregate**
+Owner-authenticated progress retains its separate request_id/attempt/**aggregate**
 expected_revision. A valid non-focus candidate may report; concurrent sibling
 reports can CAS-conflict normally. Follow the original-request replay and then
 confirmed-stale/new-technical-ID retry procedure in the L5 guide.

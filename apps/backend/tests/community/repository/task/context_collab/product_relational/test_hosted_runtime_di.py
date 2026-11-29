@@ -10,6 +10,7 @@ from injector import Injector
 from agentclaw.community.core.repository.protocols.bot import BotRepository
 from agentclaw.community.plugin_api.database import DatabasePlugin
 from agentclaw.community.core.task.context_collab.g1_secure_govern.actor_context import (
+    ActorContext,
     actor_context_scope,
 )
 from agentclaw.community.core.task.context_collab.l2_agent_network.network_refs import (
@@ -25,7 +26,7 @@ from agentclaw.community.core.task.context_collab.l4_context_primitives.product_
 from agentclaw.community.core.task.context_collab.l5_methods.hosted_rollout_capabilities import (
     AdaptiveStageImprovementStrategy,
     BotRepositoryRolloutIdentity,
-    SignedOpenApiEvidence,
+    OpenApiProgressEvidence,
 )
 from agentclaw.community.core.task.context_collab.l5_methods.rollout_contracts import (
     CompiledStage,
@@ -199,13 +200,20 @@ async def test_stage_improvement_requires_a_typed_bot_proposal():
 
 
 @pytest.mark.asyncio
-async def test_signed_evidence_binds_progress_to_allocated_bot_and_artifacts():
-    evidence = SignedOpenApiEvidence()
+@pytest.mark.parametrize("principal_type", ["human", "bot"])
+async def test_evidence_accepts_owner_or_allocated_bot_with_real_artifacts(
+    principal_type,
+):
+    evidence = OpenApiProgressEvidence()
     route = SessionRoute("openapi_bot", "session", "worker", "creator", "online", "run")
     context = SimpleNamespace(
         source="product_progress",
-        actor=PrincipalRef("bot", "worker"),
-        accountable_principal_ref=PrincipalRef("human", "creator"),
+        actor=PrincipalRef(
+            principal_type, "creator" if principal_type == "human" else "worker"
+        ),
+        accountable_principal_ref=(
+            PrincipalRef("human", "creator") if principal_type == "bot" else None
+        ),
     )
     acceptance = AcceptanceResult("tests pass", True, "")
     artifact = Artifact(
@@ -225,6 +233,42 @@ async def test_signed_evidence_binds_progress_to_allocated_bot_and_artifacts():
     with pytest.raises(ContextCollabValidationError, match="artifact evidence"):
         await evidence.verify(
             "trusted-evidence/v1", route, ("tests pass",), [], [acceptance], context
+        )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "actor,source,accountable",
+    [
+        (PrincipalRef("human", "another-owner"), "product_progress", None),
+        (
+            PrincipalRef("human", "another-owner"),
+            "product_progress",
+            PrincipalRef("human", "creator"),
+        ),
+        (PrincipalRef("human", "creator"), "api", None),
+        (
+            PrincipalRef("bot", "another-bot"),
+            "product_progress",
+            PrincipalRef("human", "creator"),
+        ),
+        (PrincipalRef("bot", "worker"), "product_progress", None),
+        (
+            PrincipalRef("bot", "worker"),
+            "product_progress",
+            PrincipalRef("bot", "creator"),
+        ),
+    ],
+)
+async def test_evidence_rejects_untrusted_report_identity(actor, source, accountable):
+    from agentclaw.community.core.errors import Forbidden
+
+    evidence = OpenApiProgressEvidence()
+    route = SessionRoute("openapi_bot", "session", "worker", "creator", "online", "run")
+    context = ActorContext(actor, source, accountable_principal_ref=accountable)
+    with pytest.raises(Forbidden):
+        await evidence.verify(
+            "trusted-evidence/v1", route, ("tests pass",), [], [], context
         )
 
 

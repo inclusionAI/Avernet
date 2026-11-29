@@ -1,14 +1,11 @@
-"""Signed HTTP -> real DI/SQL -> verified progress -> synchronous DAG advance."""
+"""User-authenticated HTTP -> real DI/SQL -> progress -> synchronous DAG advance."""
 
 import asyncio
 import json
 import logging
-import secrets
-from time import time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
-import jwt
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -16,7 +13,7 @@ from fastapi_injector import attach_injector
 from injector import Injector
 
 from agentclaw.community.adapters.http.app import _domain_error_handler
-from agentclaw.community.adapters.http.task import commission_a2a_auth
+from agentclaw.community.adapters.http.middleware import AvernetTenantMiddleware
 from agentclaw.community.adapters.http.task.collaboration_registration import (
     mount_collaboration_routers,
 )
@@ -24,7 +21,6 @@ from agentclaw.community.api.task.product_profile_service import (
     ProductProfileServiceProtocol,
 )
 from agentclaw.community.core.errors import DomainError
-from agentclaw.community.core.gateway_principal import PrincipalVerifierConfig
 from agentclaw.community.core.repository.protocols.bot import BotRepository
 from agentclaw.community.core.task.context_collab.g1_secure_govern.actor_context import (
     ActorContext,
@@ -53,13 +49,12 @@ from agentclaw.community.core.task.task_discovery.notify_messages_provider impor
 from agentclaw.community.di.modules.task.product_profile_runtime import (
     ProductProfileRuntimeModule,
 )
+from agentclaw.community.plugin_api.auth import AuthPlugin
+from agentclaw.community.plugins.local.auth import LocalAuth
 from agentclaw.community.plugin_api.database import DatabasePlugin
-from agentclaw.community.utils.avernet_tenant import DEFAULT_AVERNET_TENANT
+from agentclaw.community.utils.avernet_tenant import avernet_tenant_scope
 
-PATHS = [
-    "/api/v1/collaboration/task/context_collab/events",
-    "/api/v1/collaboration/task/product-progress",
-]
+PATH = "/api/v1/collaboration/task/context_collab/events"
 
 
 class LiveBots:
@@ -68,15 +63,9 @@ class LiveBots:
         return "live", "creator"
 
 
-@pytest.fixture(params=PATHS)
-def ingress(business, monkeypatch, request):
+@pytest.fixture
+def ingress(business):
     h = business
-    key = secrets.token_hex(32)
-    monkeypatch.setattr(
-        commission_a2a_auth,
-        "get_principal_verifier_config",
-        lambda: PrincipalVerifierConfig(key, "backend", "gateway"),
-    )
 
     async def send(**kwargs):
         return BotSendResult(kwargs["message_id"], f"session-{kwargs['message_id']}")
@@ -112,6 +101,7 @@ def ingress(business, monkeypatch, request):
     )
     injector = Injector([ProductProfileRuntimeModule()], auto_bind=False)
     injector.binder.bind(DatabasePlugin, to=h.db)
+    injector.binder.bind(AuthPlugin, to=LocalAuth())
     injector.binder.bind(BotRepository, to=LiveBots())
     injector.binder.bind(OpenApiBotDeliveryPort, to=bot)
     injector.binder.bind(
@@ -131,31 +121,12 @@ def ingress(business, monkeypatch, request):
     stage = snapshot.current().stages[0]
     app = FastAPI()
     app.add_exception_handler(DomainError, _domain_error_handler)
+    app.add_middleware(AvernetTenantMiddleware)
     mount_collaboration_routers(app)
     attach_injector(app, injector)
 
-    def headers(bot_id="worker", owner="creator", tenant=DEFAULT_AVERNET_TENANT):
-        now = int(time())
-        claims = {
-            "iss": "gateway",
-            "aud": "backend",
-            "iat": now,
-            "exp": now + 300,
-            "principals": [
-                {
-                    "type": "bot",
-                    "tenant": tenant,
-                    "bot": {
-                        "bot_uuid": bot_id,
-                        "owner_id": owner,
-                        "tenant": tenant,
-                        "app_id": 1,
-                        "agent_code": "executor",
-                    },
-                }
-            ],
-        }
-        return {"X-Avernet-Principal": jwt.encode(claims, key, algorithm="HS256")}
+    def headers(user_id="creator"):
+        return {"x-user-id": user_id}
 
     body = {
         "request_id": "event-1",
@@ -173,7 +144,8 @@ def ingress(business, monkeypatch, request):
         yield SimpleNamespace(
             business=h,
             client=client,
-            path=request.param,
+            path=PATH,
+            service=service,
             headers=headers,
             body=body,
             snapshot=snapshot,
@@ -182,10 +154,14 @@ def ingress(business, monkeypatch, request):
         )
 
 
-def test_failure_persists_full_event_and_bot_provenance_once(ingress, caplog):
+def test_owner_failure_without_bot_signature_persists_full_event_once(ingress, caplog):
     caplog.set_level(logging.INFO, logger="start")
     h = ingress
-    response = h.client.post(h.path, json=h.body, headers=h.headers())
+    response = h.client.post(
+        h.path,
+        json=h.body,
+        headers={**h.headers(), "X-Avernet-Principal": "not-a-jwt"},
+    )
     assert response.status_code == 200, response.text
     assert response.json()["data"]["accepted"] is True
     with h.business.db.orm_session() as session:
@@ -196,15 +172,18 @@ def test_failure_persists_full_event_and_bot_provenance_once(ingress, caplog):
         )
         assert json.loads(fact.payload)["event"] == h.body["event"]
         assert json.loads(fact.payload)["attempt"] == h.body["attempt"]
-        assert json.loads(fact.actor_ref) == PrincipalRef("bot", "worker").to_dict()
+        assert json.loads(fact.actor_ref) == PrincipalRef("human", "creator").to_dict()
         assert fact.collet_stage_rollout_id == h.body["event"]["stage_rollout_id"]
         assert fact.collet_rollout_id == h.snapshot.current_rollout_id
         assert fact.context_version_after == h.body["expected_revision"] + 1
         assert session.get(ColletRow, h.snapshot.collet.id).status == "RUN_FAILED"
         count = session.query(EventRow).count()
-    other_path = next(path for path in PATHS if path != h.path)
-    replay = h.client.post(other_path, json=h.body, headers=h.headers())
+    replay = h.client.post(h.path, json=h.body, headers=h.headers())
     assert replay.status_code == 200, replay.text
+    denied_replay = h.client.post(
+        h.path, json=h.body, headers=h.headers("another-owner")
+    )
+    assert denied_replay.status_code == 403
     with h.business.db.orm_session() as session:
         assert session.query(EventRow).count() == count
     # Interactive MultiRollout cannot silently rerun after a runtime failure.
@@ -277,19 +256,17 @@ def test_verified_pass_persists_evidence_and_dispatches_next_stage(ingress, capl
 @pytest.mark.parametrize(
     "who,status",
     [
-        ("unsigned", 401),
-        ("wrong-bot", 403),
+        ("unauthenticated", 401),
+        ("bot-only", 401),
         ("wrong-owner", 403),
-        ("wrong-tenant", 404),
     ],
 )
 def test_rejected_identity_never_writes_an_event(ingress, who, status):
     h = ingress
     headers = {
-        "unsigned": {"x-user-id": "creator"},
-        "wrong-bot": h.headers(bot_id="another-bot"),
-        "wrong-owner": h.headers(owner="another-owner"),
-        "wrong-tenant": h.headers(tenant="another-tenant"),
+        "unauthenticated": {},
+        "bot-only": {"X-Avernet-Principal": "not-a-user-login"},
+        "wrong-owner": h.headers(user_id="another-owner"),
     }[who]
     with h.business.db.orm_session() as session:
         count = session.query(EventRow).count()
@@ -301,6 +278,52 @@ def test_rejected_identity_never_writes_an_event(ingress, who, status):
             session.get(ColletRow, h.snapshot.collet.id).context_version
             == h.body["expected_revision"]
         )
+
+
+def test_user_report_cannot_select_a_foreign_tenant(ingress):
+    h = ingress
+
+    async def create_foreign():
+        with (
+            avernet_tenant_scope("foreign-tenant"),
+            actor_context_scope(h.business.owner),
+        ):
+            profile = await h.service.create_product_profile(
+                "foreign", h.business.stages
+            )
+            collet = await h.service.create_product_collet(profile.id, "foreign work")
+            return h.engine.repository.get_collet(collet.id)
+
+    foreign = asyncio.run(create_foreign())
+    stage_id = foreign.current().stages[0].stage_rollout_id
+    body = {
+        **h.body,
+        "expected_revision": foreign.revision,
+        "attempt": f"stage-execution:{stage_id}",
+        "event": {**h.body["event"], "stage_rollout_id": stage_id},
+    }
+    response = h.client.post(
+        h.path + "?tenant=foreign-tenant",
+        json=body,
+        headers={**h.headers(), "X-Avernet-Tenant": "foreign-tenant"},
+    )
+    assert response.status_code == 404, response.text
+    with avernet_tenant_scope("foreign-tenant"), actor_context_scope(h.business.owner):
+        assert (
+            h.engine.repository.get_collet(foreign.collet.id).revision
+            == foreign.revision
+        )
+
+
+def test_removed_product_progress_route_is_not_mounted(ingress):
+    h = ingress
+    response = h.client.post(
+        "/api/v1/collaboration/task/product-progress", json=h.body, headers=h.headers()
+    )
+    assert response.status_code == 404
+    paths = h.client.app.openapi()["paths"]
+    assert "/api/v1/collaboration/task/product-progress" not in paths
+    assert "x-avernet-security" not in paths[h.path]["post"]
 
 
 def test_persistence_failure_rolls_back_event_state_and_receipt(ingress):
@@ -385,7 +408,7 @@ def test_acceptance_failure_does_not_start_an_automatic_successor(ingress):
     assert h.bot.send_message.await_count == 1
 
 
-def test_signed_report_has_body_limit_and_no_fake_runtime_completion(ingress):
+def test_owner_report_has_body_limit_and_no_fake_runtime_completion(ingress):
     from agentclaw.community.adapters.http.task.product_body_limits import (
         MAX_PRODUCT_BODY_BYTES,
     )
@@ -397,7 +420,7 @@ def test_signed_report_has_body_limit_and_no_fake_runtime_completion(ingress):
         headers={**h.headers(), "Content-Type": "application/json"},
     )
     assert response.status_code == 413
-    # The executor cannot manufacture RUN_FINISHED with an arbitrary event kind.
+    # A report cannot manufacture RUN_FINISHED with an arbitrary event kind.
     response = h.client.post(
         h.path,
         json={**h.body, "event": {**h.body["event"], "type": "RUN_FINISHED"}},

@@ -22,7 +22,7 @@ from agentclaw.community.adapters.http.task.product_body_limits import (
     MAX_PRODUCT_BODY_BYTES,
     ProductBodyLimitRoute,
 )
-from agentclaw.community.adapters.http.task.product_progress import report_progress
+from agentclaw.community.adapters.http.task.context_collab.events import report_progress
 from agentclaw.community.adapters.http.task.product_profiles import (
     create_collet,
     create_profile,
@@ -383,7 +383,14 @@ def test_registration_shares_guarded_handlers_and_keeps_existing_routes(delivery
         assert isinstance(routes[0], ProductBodyLimitRoute)
     paths = app.openapi()["paths"]
     assert "post" in paths[BASE]
-    assert paths[BASE + "/events"]["post"]["x-avernet-security"] == {"bot": "required"}
+    assert "x-avernet-security" not in paths[BASE + "/events"]["post"]
+    assert "/api/v1/collaboration/task/product-progress" not in paths
+    assert (
+        delivery.client.post(
+            "/api/v1/collaboration/task/product-progress", json={}
+        ).status_code
+        == 404
+    )
     assert "get" in paths[BASE + "/{collab_context_id}"]
     assert "post" in paths[BASE + "/{collab_context_id}/events"]
     assert "post" in paths[LEGACY + "/profiles"]

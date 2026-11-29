@@ -512,3 +512,75 @@ DEPLOY_PROFILE=test uv run --no-sync pytest tests/community/architecture -q
 ```
 
 结果：**471 passed，44 warnings**。
+
+## 2026-11-29 增量：事件上报使用普通用户认证并移除旧入口
+
+按用户要求，本轮将产品进度 HTTP 上报收敛为唯一入口
+`POST /api/v1/collaboration/task/context_collab/events`：
+
+- handler 和 `ProgressReport` 移至 `context_collab/events.py`，删除
+  `product_progress.py` 及其路由挂载。旧 `/api/v1/collaboration/task/product-progress`
+  返回 404，OpenAPI 不再公布该路由或 events 的 Bot-only security 扩展。
+- 上报沿用其他内部 context-collaboration 接口的 `get_current_user`，不再依赖
+  `require_commission_bot`、`X-Avernet-Principal` 或 Bot 签名验证器配置。
+  使用已认证 `staffId` 记录 human actor；保留普通登录、产品 Owner 权限与共享
+  middleware 的租户隔离，不把 body/query/header 声明提升为 actor/tenant。
+- G1 明确拒绝非 Owner 的 human 报告；L5 接受 Owner 的 `RUN_FAILED`。
+  已安装的 `OpenApiProgressEvidence` 同时校验 Owner 验收事实与既有可信 Bot
+  库调用。HTTP 不冒充执行 Bot。attempt、aggregate CAS revision、幂等、实际
+  完成观察、验收条件精确覆盖、成功产物证据和失败事务回滚规则不变。
+- 原 Bot 审计/receipt 不改写为 human；身份迁移不承诺跨 actor 重放。旧 commission
+  A2A 的 v1 Bot 认证不受影响，无 DDL 或数据迁移。
+- 影响面为该 HTTP 消费者、独立 progress Service API 的授权语义、共享 runtime
+  evidence 装配及对应测试；客户端需迁移路径并携带普通用户登录态。未探测或修改
+  仓库外消费者。同步更新[HTTP 合同](../../src/agentclaw/community/adapters/http/task/context_collab/README.md#product-event-reporting-and-task-advancement)、
+  [产品运行合同](../../src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/README.md#runtime-and-authority)、
+  [存储边界](../../src/agentclaw/community/core/task/context_collab/l6_products/persistence/RELATIONAL-STORAGE.md)
+  和 [MultiRollout 进度合同](../../src/agentclaw/community/core/task/context_collab/l5_methods/MULTI-ROLLOUT.md#scheduling-progress-and-recovery)。
+
+### 实际验证
+
+命令均在 `apps/backend/` 执行：
+
+```bash
+DEPLOY_PROFILE=test uv run --no-sync pytest -q \
+  tests/community/core/task/context_collab \
+  tests/community/repository/task/context_collab \
+  tests/community/adapters/http/task --tb=short
+```
+
+结果：**2159 passed，19 warnings**。包含真实 DI/SQLite 的 Owner 无 Bot 签名上报、
+事件/状态/receipt 原子提交、同 Owner 重放、非 Owner/缺登录拒绝、租户隔离、
+成功推进、失败等待反馈以及旧路径 404。
+
+```bash
+DEPLOY_PROFILE=test uv run --no-sync pytest -q \
+  tests/community/architecture \
+  tests/community/framework/test_coverage_gate.py \
+  tests/community/adapters/http/openapi_v1/test_explicit_user_id.py \
+  tests/community/adapters/http/openapi_v1/test_schema_docs.py \
+  tests/community/core/bot_config_surface/test_no_handler_only_checks.py --tb=short
+```
+
+结果：**531 passed，45 warnings**；覆盖架构与 HTTP 快速门禁。
+
+```bash
+DEPLOY_PROFILE=test uv run --no-sync pytest -q \
+  tests/community/endpoints/test_endpoint_runner.py \
+  -k 'context_collab/events' --tb=short
+```
+
+结果：**4 passed，2245 deselected，19 warnings**；通过真实 app 路由与服务/SQL
+验证成功、错误 attempt、缺登录和非 Owner。
+
+补充重跑 `test_progress_http.py` 与 `test_event_ingress.py`：**28 passed**，
+确认新增的异常后 actor scope 恢复、已提交 receipt 的非 Owner 重放拒绝断言。
+变更 Python 的 Ruff format/check、每文件小于 1000 行、Markdown 相对链接目标及
+`git diff --check` 均通过。
+
+初次聚焦运行曾有新增测试漏导入 `ActorContext`；首次 HTTP 门禁加载还发现旧 alias
+测试引用了已删除的 `signed_headers`。均已修正，并将重复端点用例收敛到唯一
+`test_context_collab_event_endpoints.py` 后重跑通过；这些失败不代表当前残留问题。
+
+本轮未执行完整 Backend CI/coverage、真实 SSO/BaaS/部署验证，也未 commit/push。
+单元/路由测试不证明线上已更新，仓库外旧调用方的迁移仍需对应部署协调。

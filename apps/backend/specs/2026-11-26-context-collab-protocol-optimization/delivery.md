@@ -38,7 +38,7 @@
 | interactive | `POST /rollouts/{rollout_id}/interactive` |
 | query_stage_rollout_details | `GET /stages/{stage_rollout_id}/messages` |
 
-独立上报为 `POST /api/v1/collaboration/task/product-progress`，不是 ProductProfileService 的第六个方法。其窄 [Protocol](../../src/agentclaw/community/core/task/context_collab/l5_methods/rollout_progress_protocol.py) DI-bound 到同一 L5 引擎；[HTTP adapter](../../src/agentclaw/community/adapters/http/task/product_progress.py) 复用既有 Bot-only 签名 principal verifier。tenant、actor、accountable owner 只来自可信认证结果，body 的 attempt/revision 只是须与已存事实核验的声明。普通用户登录、正文 actor/tenant 不构成 Bot 上报授权。旧 commission A2A 入口仍为 v1，不能改写 v2。
+独立上报为 `POST /api/v1/collaboration/task/product-progress`，不是 ProductProfileService 的第六个方法。其窄 [Protocol](../../src/agentclaw/community/core/task/context_collab/l5_methods/rollout_progress_protocol.py) DI-bound 到同一 L5 引擎；[HTTP adapter（现已迁移至 events.py）](../../src/agentclaw/community/adapters/http/task/context_collab/events.py) 复用既有 Bot-only 签名 principal verifier。tenant、actor、accountable owner 只来自可信认证结果，body 的 attempt/revision 只是须与已存事实核验的声明。普通用户登录、正文 actor/tenant 不构成 Bot 上报授权。旧 commission A2A 入口仍为 v1，不能改写 v2。
 
 成功验收仍需受信 evidence capability；签名不代替验收权限。报告/干预/停止竞争在同一 revision CAS 上裁决，回执幂等；晚到旧轮次不能污染当前事实。`overall_acceptance=owner` 下所有阶段通过只令 Collet 到 RUN_FINISHED，不伪造旧根 Task/Work 已被 owner 接受。
 
@@ -70,7 +70,7 @@ DEPLOY_PROFILE=test .venv/bin/python -m pytest -q \
 | 真实签名验证、跨租户、非执行者、伪造 attempt、可信验收者、无 SSO 降级 | [test_progress_http.py](../../tests/community/core/task/context_collab/product_profile_service/test_progress_http.py) |
 | OpenAPI/BCS 消息端口实参等于已存 session/provider/Bot/owner；拒绝越权且无出站调用 | [test_session_ports.py](../../tests/community/core/task/context_collab/product_profile_service/test_session_ports.py) |
 | DAG 提取冲突、显式 source/version/digest 映射、缺运行历史拒绝 | [test_migration.py](../../tests/community/core/task/context_collab/product_profile_service/test_migration.py) |
-| 完整 app 注册、真实 SQL/服务 happy/error，非 handler-only 覆盖 | [产品端点](../../tests/community/endpoints/test_product_profile_endpoints.py)、[进度端点](../../tests/community/endpoints/test_product_progress_endpoints.py) |
+| 完整 app 注册、真实 SQL/服务 happy/error，非 handler-only 覆盖 | [产品端点](../../tests/community/endpoints/test_product_profile_endpoints.py)、[进度端点（现已收敛至 events 路由）](../../tests/community/endpoints/test_context_collab_event_endpoints.py) |
 
 这些测试使用真实隔离 SQLite 和真实运行/消息 adapter 的代码，出站能力是有记录的 Protocol double；**不是仅 mock 服务返回消息数组，也不等同于真实 provider 联调**。
 
@@ -169,3 +169,14 @@ BACKEND_CI_SKIP_INSTALL=1 BACKEND_CI_PYTEST_WORKERS=4 \
 - 完整 Backend CI 使用同一 `scripts/ci_test.sh`、4 workers 与标准覆盖率阈值，显式以本轮修改前/后的临时工作区 tree 作为 `--base`/`--head`（仅使用独立 `GIT_INDEX_FILE` 建快照，真实 index 保持为空）：**35,402 passed、41 skipped、651 warnings、13 subtests passed，644.37s（10m44s）**，最终输出 **`backend CI gate passed`**。case pass rate **100%（35,456/35,456）**，全源行覆盖率 **90.80% ≥ 75%**，本轮新增可执行行覆盖率 **100%（14/14）≥ 80%**；不是用空提交差异跳过增量门禁。
 - 复用本轮完整 CI 生成的 XML 报告，额外对 `HEAD` 到全部未提交修改的 tree 运行标准报告检查器，并用工作区 diff/未跟踪源文件扫描核对遗漏：两者均通过。包括上一轮参数精简在内，共 **5 个修改的 Python 源文件，增量覆盖率 100%（47/47）**。CI 后源码/测试与已验证 tree 的内容哈希一致，仅追加本交付记录，没有再次改变实现。
 - 全部 **13 个**修改/新增 Python 文件的 Ruff format 与 F401/F811/F821、**17 个**相关文件的末尾换行/尾空格/源文件行数上限与相对文档链接、`git diff --check` 均通过；真实未提交修改的凭据扫描和仓库 SAST block gate 通过。未改 mandatory gates、hooks 或真实暂存区，未执行本轮 commit/push。真实 provider/目标 MySQL、企业集成和部署仍未验证，不把本地 SQL/Protocol double 结果当作外部联调证据。
+
+
+## 2026-11-29 后续合同变更：上报入口及身份
+
+前文 Bot-only `/product-progress`、签名身份验证及其测试命令为原实现的历史证据，
+不再描述当前 HTTP 合同。按用户要求，唯一产品进度上报入口已收敛为
+`POST /api/v1/collaboration/task/context_collab/events`，沿用普通用户认证与
+产品 Owner 权限，不再要求 Bot principal 签名。旧路由和重复端点测试已移除。
+当前请求、身份、租户与迁移边界见
+[接口合同](../../src/agentclaw/community/adapters/http/task/context_collab/README.md#product-event-reporting-and-task-advancement)；
+本轮验证见[存储/产品运行交付记录](../2026-11-27-context-collab-relational-product-storage/delivery.md)。

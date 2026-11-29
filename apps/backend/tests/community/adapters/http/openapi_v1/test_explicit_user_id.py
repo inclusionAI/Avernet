@@ -719,8 +719,12 @@ _LOGS_PREFIX = f"{PUBLIC_API_PREFIX}/bots/logs"
 # Space-scoped rather than Bot-addressed, even though create and update accept
 # a Bot in the body. Product profile/progress operations are also not
 # Bot-addressed, and the five BotTeam management operations are Space-scoped:
-# none 177 -> 194 across the merged protocol and product surfaces, plus release-only account surfaces: 194 -> 197.
-# Todo Product interaction list/create/cancel add three non-Bot operations.
+# none 177 -> 195 across the merged protocol and product surfaces. Product
+# runtime adds four Human/Space-scoped operations -- one Todo progress read and
+# three Product interaction operations -- so none 195 -> 199. The merged dev
+# baseline carries the template self-service and Agent Coding work-items
+# snapshots, bringing the no-Bot aggregate to 200. The non-production Todo
+# status preview adds one more route with no Bot dimension: none 200 -> 201.
 _BOT_ID_PLACEMENT = {"path": 238, "query": 2, "none": 201}
 
 
