@@ -264,11 +264,6 @@ class TaskTodoBindings(Module):
             scope=singleton,
         )
         binder.bind(
-            TodoProductStateSyncServiceProtocol,
-            to=TodoProductStateSyncService,
-            scope=singleton,
-        )
-        binder.bind(
             TodoProductInteractionServiceProtocol,
             to=TodoProductInteractionService,
             scope=singleton,

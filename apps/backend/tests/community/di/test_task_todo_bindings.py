@@ -9,12 +9,27 @@ from injector import Injector, Module
 from agentclaw.community.core.repository.implementations.task.todos import (
     TodoTemplateRepository,
 )
+from agentclaw.community.core.repository.protocols.task.todos import (
+    TodoRepositoryProtocol,
+)
 from agentclaw.community.core.repository.protocols.task.todo_templates import (
     TodoTemplateRepositoryProtocol,
 )
 from agentclaw.community.core.spaces.protocols import SpaceAccessServiceProtocol
 from agentclaw.community.core.task.context_collab.l6_products.operations.collaboration_creation import (
     ContextCollabService,
+)
+from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.contracts import (
+    ProductProfileServiceProtocol,
+)
+from agentclaw.community.core.task.todos.notification_publisher_protocol import (
+    TodoNotificationPublisherProtocol,
+)
+from agentclaw.community.core.task.todos.product_state_sync_protocol import (
+    TodoProductStateSyncServiceProtocol,
+)
+from agentclaw.community.core.task.todos.product_state_sync_service import (
+    TodoProductStateSyncService,
 )
 from agentclaw.community.core.task.todos.template_management_protocol import (
     TodoTemplateManagementServiceProtocol,
@@ -282,6 +297,30 @@ def test_task_todo_bindings_resolve_template_repository_and_service():
 
     assert service._repository is repository
     assert service._space_access is not None
+
+
+def test_task_todo_bindings_resolve_product_state_sync_service():
+    """The targeted Product route must receive a fully constructed sync service."""
+    todos, product_profiles, notifications = object(), object(), object()
+    injector = Injector(
+        [
+            TaskTodoBindings(),
+            _InstanceModule(
+                {
+                    TodoRepositoryProtocol: todos,
+                    ProductProfileServiceProtocol: product_profiles,
+                    TodoNotificationPublisherProtocol: notifications,
+                }
+            ),
+        ]
+    )
+
+    service = injector.get(TodoProductStateSyncServiceProtocol)
+
+    assert isinstance(service, TodoProductStateSyncService)
+    assert service._todos is todos
+    assert service._product_profiles is product_profiles
+    assert service._notifications is notifications
 
 
 def test_task_todo_bindings_resolve_source_client_and_service():
