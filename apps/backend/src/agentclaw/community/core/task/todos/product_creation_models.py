@@ -7,13 +7,17 @@ from dataclasses import dataclass
 from enum import StrEnum
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
+import yaml
 
 from agentclaw.community.core.errors import ValidationError
+from agentclaw.community.core.task.todos.stage_models import (
+    TodoStageRecord,
+    TodoStageStatus,
+)
 
 if TYPE_CHECKING:
     from agentclaw.community.core.task.todos.models import TodoRecord
     from agentclaw.community.core.task.todos.source_models import TodoSourceInput
-    from agentclaw.community.core.task.todos.stage_models import TodoStageRecord
 
 
 class TodoExecutorKind(StrEnum):
@@ -38,6 +42,82 @@ class TodoOwnerInput:
 
     user_id: str
     user_name: str
+
+
+@dataclass(frozen=True)
+class TodoSingleBotProductProfileSpec:
+    """One-Todo ProductProfile projection for a direct Bot executor."""
+
+    name: str
+    stages: str
+
+
+def build_single_bot_product_profile_spec(
+    todo: TodoRecord,
+) -> TodoSingleBotProductProfileSpec:
+    """Build a stable one-stage runtime graph from a direct-Bot Todo."""
+
+    if not todo.bot_id.strip():
+        raise ValidationError("bot_id must not be empty")
+    name = f"todo_single_bot:{todo.todo_id}"
+    stages = yaml.safe_dump(
+        {
+            "stages": [
+                {
+                    "name": "execute",
+                    "candidates": [
+                        {
+                            "type": "bot",
+                            "uuid": todo.bot_id,
+                        }
+                    ],
+                    "depends_on": [],
+                    "acceptance": [
+                        {
+                            "condition": "任务完成",
+                        }
+                    ],
+                }
+            ]
+        },
+        sort_keys=False,
+        allow_unicode=True,
+    )
+    return TodoSingleBotProductProfileSpec(name=name, stages=stages)
+
+
+def build_single_bot_stage(todo: TodoRecord) -> TodoStageRecord:
+    """Build the in-memory stage snapshot used by the direct-Bot runtime."""
+
+    if not todo.bot_id.strip():
+        raise ValidationError("bot_id must not be empty")
+    return TodoStageRecord(
+        stage_instance_id=f"todo_stage_{todo.todo_id}",
+        todo_id=todo.todo_id,
+        template_version_id="",
+        stage_key="execute",
+        stage_order=0,
+        stage_name="执行",
+        purpose=todo.title,
+        stage_kind="bot",
+        executor_binding_key=None,
+        executor_subject_type="bot",
+        executor_subject_id=todo.bot_id,
+        executor_subject_name=todo.bot_name,
+        owner_binding_key=None,
+        owner_user_id=todo.owner_id or todo.created_by,
+        owner_user_name=todo.owner_name or todo.created_by,
+        completion_gate_json='{"required_artifacts":[]}',
+        status=TodoStageStatus.NOT_STARTED,
+        collab_context_id=None,
+        pending_action_kind=None,
+        state_reason=None,
+        requested_action=None,
+        started_at=None,
+        completed_at=None,
+        created_at=todo.created_at,
+        updated_at=todo.updated_at,
+    )
 
 
 class TodoRuntimeKind(StrEnum):
@@ -77,15 +157,18 @@ def resolve_todo_runtime_kind(
 
     if product_profile_id is None:
         if todo.product_collet_id is not None:
-            return TodoRuntimeKind.INVALID_BINDING
-        return TodoRuntimeKind.LEGACY_CONTEXT
+            return TodoRuntimeKind.PRODUCT_COLLET
+        if todo.collab_context_id is not None:
+            return TodoRuntimeKind.LEGACY_CONTEXT
+        if todo.bot_id.strip():
+            return TodoRuntimeKind.PRODUCT_RUNTIME_PENDING
+        return TodoRuntimeKind.INVALID_BINDING
 
     if todo.product_collet_id is not None:
         return TodoRuntimeKind.PRODUCT_COLLET
     if todo.collab_context_id is not None:
         return TodoRuntimeKind.INVALID_BINDING
     return TodoRuntimeKind.PRODUCT_RUNTIME_PENDING
-
 
 
 def build_product_collet_content(

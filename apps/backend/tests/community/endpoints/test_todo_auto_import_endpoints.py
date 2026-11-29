@@ -12,6 +12,7 @@ from agentclaw.community.api.task.todo_auto_import_service import (
 )
 from agentclaw.community.core.task.todos.auto_import_models import (
     TodoAutoImportCheckpoint,
+    TodoAutoImportProcessResult,
     TodoAutoImportProgressRecord,
     TodoAutoImportProgressStatus,
     TodoAutoImportRuleRecord,
@@ -171,6 +172,24 @@ class _FixedTodoAutoImports:
         if kwargs["source"].item_id == "duplicate":
             raise TodoSourceAlreadyImportedError("todo-existing-1")
         return _todo(title=kwargs["title"], description=kwargs["description"])
+
+    def process_item(self, **kwargs: Any) -> TodoAutoImportProcessResult:
+        self.get_rule(rule_id=kwargs["rule_id"])
+        checkpoint = TodoAutoImportCheckpoint(
+            source_container_id=kwargs["source"].container_id,
+            source_item_id=kwargs["source"].item_id,
+            source_updated_at=NOW,
+            status=TodoAutoImportProgressStatus.IMPORTED,
+            todo_id="todo-imported-1",
+            detail="created",
+            cursor_updated_at=kwargs.get("cursor_updated_at"),
+        )
+        return TodoAutoImportProcessResult(
+            todo_id="todo-imported-1",
+            progress=self.record_checkpoint(
+                rule_id=kwargs["rule_id"], checkpoint=checkpoint
+            ),
+        )
 
 
 def _bind_auto_import_world(world) -> None:
@@ -504,3 +523,52 @@ def create_todo_from_disabled_auto_import_rule_conflicts():
 )
 def create_todo_from_auto_import_rule_reports_duplicate():
     """Duplicate source identity returns the existing Todo id."""
+
+
+
+_INTERNAL_PROCESS_BASE = (
+    "/api/v1/collaboration/tasks/todos/sources/dima/auto-import-rules"
+)
+
+
+@endpoint_test(
+    method="POST",
+    path=f"{_INTERNAL_PROCESS_BASE}/{{rule_id}}/items/process",
+    scenario="agent_processes_one_item",
+    input=CaseInput(
+        path_params={"rule_id": _RULE_ID},
+        json_body={
+            **_CREATE_BODY,
+            "cursor_updated_at": NOW.isoformat(),
+        },
+    ),
+    seed=_bind_auto_import_world,
+    expect=ExpectSuccess(
+        status=200,
+        json_contains={
+            "code": 200000,
+            "data": {
+                "status": "imported",
+                "todo_id": "todo-imported-1",
+                "progress": {"rule_id": _RULE_ID, "source_item_id": "dima-task-1"},
+            },
+        },
+    ),
+)
+def process_dima_auto_import_item_ok():
+    """The scanning Bot can create a Todo and write its checkpoint in one call."""
+
+
+@endpoint_test(
+    method="POST",
+    path=f"{_INTERNAL_PROCESS_BASE}/{{rule_id}}/items/process",
+    scenario="invalid_title",
+    input=CaseInput(
+        path_params={"rule_id": _RULE_ID},
+        json_body={**_CREATE_BODY, "title": ""},
+    ),
+    seed=_bind_auto_import_world,
+    expect=ExpectError(status=422),
+)
+def process_dima_auto_import_item_rejects_invalid_title():
+    """A blank title is rejected by the internal request contract."""

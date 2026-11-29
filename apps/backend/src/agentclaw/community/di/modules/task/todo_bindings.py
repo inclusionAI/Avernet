@@ -34,9 +34,6 @@ from agentclaw.community.core.repository.protocols.task.todos import (
 from agentclaw.community.core.repository.protocols.task.todo_templates import (
     TodoTemplateRepositoryProtocol,
 )
-from agentclaw.community.core.repository.protocols.work_orders import (
-    WorkOrderRepositoryProtocol,
-)
 from agentclaw.community.core.spaces.protocols import SpaceAccessServiceProtocol
 from agentclaw.community.core.task.context_collab.executor import (
     ContextCollabExecutor,
@@ -461,6 +458,7 @@ class TaskTodoBindings(Module):
     def todo_auto_import_dispatch(
         self,
         injector: Injector,
+        task_dispatch: TaskDispatchConfig,
     ) -> TodoAutoImportBotDispatchProtocol:
         try:
             bot = injector.get(OpenApiBotPort)
@@ -472,7 +470,10 @@ class TaskTodoBindings(Module):
             return UnavailableTodoAutoImportBotDispatch(str(exc))
         if bot is None:
             return UnavailableTodoAutoImportBotDispatch("OpenApiBotPort resolved to None")
-        return TodoAutoImportBotDispatchService(bot)
+        return TodoAutoImportBotDispatchService(
+            bot,
+            backend_base_url=task_dispatch.backend_url,
+        )
 
     @singleton
     @provider
@@ -627,12 +628,11 @@ class TaskTodoBindings(Module):
     def todo_scheduler(
         self,
         repository: TodoRepositoryProtocol,
-        templates: TodoTemplateRepositoryProtocol,
-        execution: TodoExecutionServiceProtocol,
+        creation: TodoProductCreationServiceProtocol,
         cache: CachePlugin,
         config: TodoSchedulerConfig,
     ) -> TodoScheduler:
-        return TodoScheduler(repository, templates, execution, cache, config)
+        return TodoScheduler(repository, creation, cache, config)
 
 
 def _mapping(value: Any, *, where: str) -> dict[str, Any]:

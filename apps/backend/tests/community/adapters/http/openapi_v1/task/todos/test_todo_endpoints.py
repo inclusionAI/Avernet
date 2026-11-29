@@ -259,6 +259,10 @@ class _RecordedProductCreationService:
             todo=self.last_todo,
         )
 
+    async def start_product_todo(self, **kwargs: Any) -> TodoRecord:
+        self.runtime_calls.append(kwargs)
+        return _todo(status=TodoStatus.IN_PROGRESS)
+
 
 class _RecordedDimaImportService:
     def __init__(self) -> None:
@@ -464,7 +468,7 @@ async def test_create_todo_maps_bot_team_executor_and_owner_to_product_service()
     assert response.status_code == 201
     assert payload.data.owner_id == "owner_1"
     assert payload.data.owner_name == "Owner One"
-    assert payload.data.product_runtime_status == "not_applicable"
+    assert payload.data.product_runtime_status is None
     assert legacy_service.calls == []
     assert product_service.calls == [
         {
@@ -935,6 +939,7 @@ def test_auto_import_cursor_conflict_maps_to_409():
 @pytest.mark.asyncio
 async def test_get_and_run_use_authenticated_actor():
     service = _RecordedService()
+    product_service = _RecordedProductCreationService()
 
     detail = await get_todo(
         todo_id="todo_1",
@@ -948,14 +953,16 @@ async def test_get_and_run_use_authenticated_actor():
         request=_request("POST", "/openapi/v1/collaboration/tasks/todos/todo_1/run"),
         principal={"user_id": "human_1"},
         user_id="human_1",
-        service=service,
+        product_service=product_service,
     )
 
     assert detail.data.todo_id == "todo_1"
     assert started.data.status == TodoStatus.IN_PROGRESS
     assert service.calls == [
         {"op": "get_todo", "todo_id": "todo_1", "actor_id": "human_1"},
-        {"op": "start_todo", "todo_id": "todo_1", "actor_id": "human_1"},
+    ]
+    assert product_service.runtime_calls == [
+        {"todo_id": "todo_1", "actor_id": "human_1"},
     ]
 
 
@@ -1410,7 +1417,9 @@ async def test_todo_progress_route_projects_stable_service_value():
 
     result = await get_todo_progress(
         todo_id="todo_1",
-        request=_request("GET", "/openapi/v1/collaboration/tasks/todos/todo_1/progress"),
+        request=_request(
+            "GET", "/openapi/v1/collaboration/tasks/todos/todo_1/progress"
+        ),
         principal={"user_id": "human_1"},
         user_id="human_1",
         expanded_stage_code="stage_1",

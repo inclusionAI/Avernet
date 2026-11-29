@@ -18,6 +18,13 @@ from agentclaw.community.core.task.context_collab.l4_context_primitives.collet i
 from agentclaw.community.core.task.context_collab.l4_context_primitives.product_status import (
     StatusEnum,
 )
+from agentclaw.community.core.task.context_collab.l6_products.product_profile import (
+    ProductProfile,
+    ProductProfileStatus,
+)
+from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.configuration import (
+    default_composition,
+)
 from agentclaw.community.core.task.todos.product_creation_models import (
     build_product_collet_content,
     resolve_todo_runtime_kind,
@@ -93,8 +100,8 @@ def _stage(order: int = 0) -> TodoStageRecord:
         (1, 1, "context_1", TodoRuntimeKind.PRODUCT_COLLET),
         (1, None, None, TodoRuntimeKind.PRODUCT_RUNTIME_PENDING),
         (None, None, "context_1", TodoRuntimeKind.LEGACY_CONTEXT),
-        (None, None, None, TodoRuntimeKind.LEGACY_CONTEXT),
-        (None, 1, None, TodoRuntimeKind.INVALID_BINDING),
+        (None, None, None, TodoRuntimeKind.PRODUCT_RUNTIME_PENDING),
+        (None, 1, None, TodoRuntimeKind.PRODUCT_COLLET),
         (1, None, "context_1", TodoRuntimeKind.INVALID_BINDING),
     ],
 )
@@ -166,6 +173,30 @@ class RecordingProductProfiles:
     def __init__(self, *, failure: Exception | None = None) -> None:
         self.calls: list[dict[str, object]] = []
         self.failure = failure
+
+    async def create_product_profile(self, name, stages):
+        self.calls.append(
+            {
+                "operation": "create_profile",
+                "name": name,
+                "stages": stages,
+                "context": current_actor_context(),
+            }
+        )
+        if self.failure is not None:
+            raise self.failure
+        return ProductProfile(101, name, default_composition(), stages)
+
+    async def update_product_profile(self, profile_id, **kwargs):
+        self.calls.append(
+            {
+                "operation": "update_profile",
+                "profile_id": profile_id,
+                "context": current_actor_context(),
+                **kwargs,
+            }
+        )
+        return None
 
     async def create_product_collet(
         self,
@@ -277,7 +308,9 @@ def _service_for_pending_todo(profiles: RecordingProductProfiles, repository: ob
 
 
 @pytest.mark.asyncio
-async def test_authenticated_actor_context_and_protocol_result_are_used_by_ensure() -> None:
+async def test_authenticated_actor_context_and_protocol_result_are_used_by_ensure() -> (
+    None
+):
     from agentclaw.community.core.task.todos.bot_team_models import (
         BotTeamRecord,
         BotTeamRevisionRecord,
@@ -362,9 +395,7 @@ async def test_authenticated_actor_context_and_protocol_result_are_used_by_ensur
         repository=repository,
     )
 
-    result = await service.ensure_product_collet(
-        todo_id="todo_1", actor_id="creator_1"
-    )
+    result = await service.ensure_product_collet(todo_id="todo_1", actor_id="creator_1")
 
     assert result.status is TodoProductColletStatus.READY
     assert result.todo.product_collet_id == 22
@@ -383,12 +414,8 @@ async def test_product_collet_failure_is_retryable_and_retries_protocol_call() -
     repository = _pending_runtime_repository()
     service = _service_for_pending_todo(profiles, repository)
 
-    first = await service.ensure_product_collet(
-        todo_id="todo_1", actor_id="creator_1"
-    )
-    second = await service.ensure_product_collet(
-        todo_id="todo_1", actor_id="creator_1"
-    )
+    first = await service.ensure_product_collet(todo_id="todo_1", actor_id="creator_1")
+    second = await service.ensure_product_collet(todo_id="todo_1", actor_id="creator_1")
 
     assert first.status is TodoProductColletStatus.RETRYABLE_FAILURE
     assert first.error_code == "product_runtime_unavailable"
@@ -396,7 +423,8 @@ async def test_product_collet_failure_is_retryable_and_retries_protocol_call() -
     assert second.status is TodoProductColletStatus.RETRYABLE_FAILURE
     assert len(profiles.calls) == 2
     assert all(
-        call["context"] == ActorContext(
+        call["context"]
+        == ActorContext(
             PrincipalRef("human", "creator_1"),
             "todo_product",
         )
@@ -417,3 +445,98 @@ async def test_cas_conflict_does_not_overwrite_another_product_collet() -> None:
     assert result.error_code == "product_collet_conflict"
     assert result.todo.product_collet_id is None
     assert len(repository.calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_single_bot_todo_creates_a_stable_one_stage_product_runtime() -> None:
+    from agentclaw.community.core.task.todos.services.todo_product_creation_service import (
+        TodoProductCreationService,
+    )
+
+    profiles = RecordingProductProfiles()
+
+    class BotTeams:
+        pass
+
+    class Templates:
+        pass
+
+    class Todos:
+        pass
+
+    class Repository:
+        def __init__(self) -> None:
+            self.calls: list[dict[str, object]] = []
+            self.bound: TodoRecord | None = None
+
+        def get_todo(self, **kwargs: object) -> TodoRecord:
+            if self.bound is not None:
+                return self.bound
+            return _todo(
+                product_collet_id=None,
+                template_id="",
+                template_version_id="",
+            )
+
+        def get_source_binding(self, **kwargs: object) -> TodoSourceInput | None:
+            self.calls.append(kwargs)
+            return TodoSourceInput(
+                source_type="dima",
+                container_id="P1",
+                item_id="DIM-1",
+            )
+
+        def bind_product_collet(self, **kwargs: object) -> TodoRecord:
+            self.calls.append(kwargs)
+            self.bound = _todo(product_collet_id=kwargs["product_collet_id"])
+            return self.bound
+
+        def transition_status(self, **kwargs: object) -> TodoRecord:
+            self.calls.append(kwargs)
+            assert self.bound is not None
+            return replace(self.bound, status=TodoStatus.IN_PROGRESS)
+
+    repository = Repository()
+    service = TodoProductCreationService(
+        todos=Todos(),
+        bot_teams=BotTeams(),
+        template_creation=Templates(),
+        product_profiles=profiles,
+        repository=repository,
+    )
+
+    started = await service.start_product_todo(
+        todo_id="todo_1",
+        actor_id="creator_1",
+    )
+
+    assert started.status is TodoStatus.IN_PROGRESS
+    assert started.product_collet_id == 22
+    assert profiles.calls[0]["operation"] == "create_profile"
+    assert profiles.calls[1]["operation"] == "update_profile"
+    assert profiles.calls[1]["profile_id"] == 101
+    assert profiles.calls[2]["profile_id"] == 101
+    assert profiles.calls[0]["name"] == "todo_single_bot:todo_1"
+    assert profiles.calls[1]["status"] is ProductProfileStatus.ONLINE
+    assert profiles.calls[0]["context"] == ActorContext(
+        PrincipalRef("human", "creator_1"),
+        "todo_product",
+    )
+    assert profiles.calls[1]["context"] == ActorContext(
+        PrincipalRef("human", "creator_1"),
+        "todo_product",
+    )
+    assert profiles.calls[2]["context"] == ActorContext(
+        PrincipalRef("human", "creator_1"),
+        "todo_product",
+    )
+    assert repository.calls[0] == {"todo_id": "todo_1"}
+    assert repository.calls[1] == {
+        "todo_id": "todo_1",
+        "product_collet_id": 22,
+    }
+    assert repository.calls[2] == {
+        "todo_id": "todo_1",
+        "expected_status": TodoStatus.NOT_STARTED,
+        "new_status": TodoStatus.IN_PROGRESS,
+    }

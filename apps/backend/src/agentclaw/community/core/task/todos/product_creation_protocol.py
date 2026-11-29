@@ -55,3 +55,12 @@ class TodoProductCreationServiceProtocol(Protocol):
         actor_id: str,
         env: str | None = None,
     ) -> EnsureProductColletResult: ...
+
+    @abstractmethod
+    async def start_product_todo(
+        self,
+        *,
+        todo_id: str,
+        actor_id: str,
+        env: str | None = None,
+    ) -> TodoRecord: ...

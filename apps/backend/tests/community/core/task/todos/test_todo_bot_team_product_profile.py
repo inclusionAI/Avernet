@@ -27,6 +27,7 @@ from agentclaw.community.core.task.context_collab.l6_products.contracts import (
 )
 from agentclaw.community.core.task.context_collab.l6_products.product_profile import (
     ProductProfile,
+    ProductProfileStatus,
 )
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.stages_yaml import (
     compile_stages,
@@ -37,6 +38,7 @@ from agentclaw.community.core.task.todos.bot_team_models import (
 )
 from agentclaw.community.core.task.todos.services.todo_bot_team_service import (
     TodoBotTeamService,
+    build_bot_team_product_profile_name,
     build_bot_team_product_profile_spec,
 )
 from agentclaw.community.core.task.todos.template_management_models import (
@@ -85,12 +87,28 @@ def _definition() -> BotTeamDefinition:
     )
 
 
-def test_product_profile_spec_is_deterministic_and_uses_only_original_bot_nodes() -> None:
-    first = build_bot_team_product_profile_spec(_definition(), _COMPOSITION)
-    second = build_bot_team_product_profile_spec(_definition(), _COMPOSITION)
+def test_product_profile_spec_is_deterministic_and_uses_only_original_bot_nodes() -> (
+    None
+):
+    first = build_bot_team_product_profile_spec(
+        _definition(),
+        _COMPOSITION,
+        name=build_bot_team_product_profile_name(
+            template_id="todo_tpl_1",
+            version_no=1,
+        ),
+    )
+    second = build_bot_team_product_profile_spec(
+        _definition(),
+        _COMPOSITION,
+        name=build_bot_team_product_profile_name(
+            template_id="todo_tpl_1",
+            version_no=1,
+        ),
+    )
 
     assert first == second
-    assert first.name == "Coding delivery"
+    assert first.name == "todo_team:todo_tpl_1:v1"
     assert first.composition == _COMPOSITION
     compiled = compile_stages(first.stages)
     assert [stage.name for stage in compiled] == [
@@ -128,6 +146,10 @@ class _Profiles:
         if self.error is not None:
             raise self.error
         return ProductProfile(101, name, _COMPOSITION, stages)
+
+    async def update_product_profile(self, profile_id, **_kwargs):
+        self.calls.append({"profile_id": profile_id, **_kwargs})
+        return SimpleNamespace(id=profile_id)
 
 
 class _Templates:
@@ -232,14 +254,24 @@ async def test_create_publishes_profile_before_revision(monkeypatch) -> None:
         definition=_definition(),
     )
 
-    assert profiles.calls == [{
-        "name": "Coding delivery",
-        "stages": build_bot_team_product_profile_spec(_definition(), _COMPOSITION).stages,
-        "context": ActorContext(
-        PrincipalRef("human", "admin-1"),
-        "todo_product",
-        ),
-    }]
+    assert profiles.calls == [
+        {
+            "name": "todo_team:todo_tpl_1:v1",
+            "stages": build_bot_team_product_profile_spec(
+                _definition(),
+                _COMPOSITION,
+                name="todo_team:todo_tpl_1:v1",
+            ).stages,
+            "context": ActorContext(
+                PrincipalRef("human", "admin-1"),
+                "todo_product",
+            ),
+        },
+        {
+            "profile_id": 101,
+            "status": ProductProfileStatus.ONLINE,
+        },
+    ]
     assert [call["operation"] for call in templates.calls] == [
         "create_template",
         "publish_product_version",

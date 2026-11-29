@@ -452,9 +452,13 @@ async def test_dima_import_returns_independent_results_for_each_item() -> None:
         "failed",
     ]
     assert results[0].todo_id == "todo_1"
-    assert results[0].product_runtime_status is TodoProductColletStatus.READY
+    assert results[
+        0
+    ].product_runtime_status is TodoProductColletStatus.NOT_APPLICABLE
     assert results[1].todo_id == "todo_existing"
-    assert results[1].product_runtime_status is TodoProductColletStatus.READY
+    assert results[
+        1
+    ].product_runtime_status is TodoProductColletStatus.NOT_APPLICABLE
     assert results[2].todo_id is None
     assert (
         results[2].product_runtime_status is TodoProductColletStatus.RETRYABLE_FAILURE
@@ -465,13 +469,13 @@ async def test_dima_import_returns_independent_results_for_each_item() -> None:
 
 
 @pytest.mark.asyncio
-async def test_product_collet_failure_preserves_imported_todo_as_retryable_failure() -> (
+async def test_dima_import_returns_imported_without_staring_product_runtime() -> (
     None
 ):
     templates = _TemplateCreation()
     profiles = _ProductProfiles(failure=RuntimeError("protocol unavailable"))
     detail = _detail(product_profile_id=11)
-    service, _todos, _bot_teams, templates = _service(
+    service, _todos, _bot_teams, _templates = _service(
         detail=detail,
         templates=templates,
         product_profiles=profiles,
@@ -490,13 +494,13 @@ async def test_product_collet_failure_preserves_imported_todo_as_retryable_failu
     )
 
     assert len(results) == 1
-    assert results[0].status.value == "failed"
+    assert results[0].status is TodoDimaImportStatus.IMPORTED
     assert results[0].todo_id == "todo_1"
-    assert (
-        results[0].product_runtime_status is TodoProductColletStatus.RETRYABLE_FAILURE
-    )
-    assert results[0].error_code == "product_runtime_unavailable"
-    assert results[0].retryable is True
+    assert results[
+        0
+    ].product_runtime_status is TodoProductColletStatus.NOT_APPLICABLE
+    assert results[0].error_code is None
+    assert results[0].retryable is False
     assert len(templates.calls) == 1
 
 

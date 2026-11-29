@@ -141,3 +141,7 @@ class TodoProductRuntimeNotReadyError(Conflict):
 
 class TodoProductInvalidRuntimeBindingError(Conflict):
     """The Todo's Product and Context runtime bindings conflict."""
+
+
+class TodoProductRuntimeUnavailableError(InternalError):
+    """The Product runtime could not prepare this Todo for execution."""

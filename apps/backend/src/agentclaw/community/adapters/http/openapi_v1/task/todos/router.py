@@ -274,14 +274,7 @@ async def create_todo(
             product_service.create_todo,
             **product_args,
         )
-        runtime = await product_service.ensure_product_collet(
-            todo_id=result.todo_id,
-            actor_id=actor_id,
-        )
-        response_object = TodoResponse.from_record(
-            runtime.todo,
-            product_runtime_status=runtime.status,
-        )
+        response_object = TodoResponse.from_record(result)
     response.status_code = 201
     return created(response_object, request)
 
@@ -602,11 +595,13 @@ async def run_todo(
     request: Request,
     principal: PrincipalDep,
     user_id: str = Query(min_length=1, description=USER_ID_DESCRIPTION),
-    service: TodoServiceProtocol = Injected(TodoServiceProtocol),
+    product_service: TodoProductCreationServiceProtocol = Injected(
+        TodoProductCreationServiceProtocol
+    ),
 ) -> Envelope[TodoResponse]:
-    """Compensate automatic dispatch by running one still-pending Todo."""
+    """Prepare and run one still-not-started Todo through Product runtime."""
     actor_id = call_user(user_id=user_id, principal=principal)
-    result = await service.start_todo(
+    result = await product_service.start_product_todo(
         todo_id=todo_id,
         actor_id=actor_id,
     )
@@ -853,7 +848,7 @@ async def list_todo_interactions(
 ) -> Envelope[list[TodoInteractionResponse]]:
     """Return the Human and Bot conversation projection for one Todo."""
     actor_id = call_user(user_id=user_id, principal=principal)
-    events = await run_in_threadpool(
+    events = await run_in_threadpool(  # allow-run-in-threadpool: TodoServiceProtocol is synchronous.
         service.list_interactions,
         todo_id=todo_id,
         actor_id=actor_id,
