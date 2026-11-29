@@ -33,10 +33,16 @@ from agentclaw.community.core.task.todos.progress_summary import (
     TodoProgressLLMProtocol,
     message_digest,
 )
+from agentclaw.community.core.task.context_collab.l5_methods.runtime_logging import (
+    runtime_error_site,
+)
 from agentclaw.community.core.task.todos.services.todo_product_progress_service import (
     map_product_stage_status,
     parse_product_rollouts,
 )
+from agentclaw.community.log import get_logger
+
+logger = get_logger()
 
 _ACTIVE_PRODUCT_STATUSES = (
     TodoStatus.IN_PROGRESS,
@@ -217,10 +223,13 @@ class TodoProgressProjectionService:
 
 
 def _log_projection_failure(todo_id: str, exc: BaseException) -> None:
-    # Logging is deliberately local and structured in the scheduler; this small
-    # helper keeps the service pure enough for unit tests while preserving a
-    # simple caller-facing failure identifier.
-    del todo_id, exc
+    """Log broad failure facts without serializing provider or message payloads."""
+    logger.error(
+        "[todo][progress-projection] projection failed todo_id=%s error_type=%s error_site=%s",
+        todo_id,
+        type(exc).__name__,
+        runtime_error_site(exc),
+    )
 
 
 def _last_message_id(messages: list[Any]) -> str:

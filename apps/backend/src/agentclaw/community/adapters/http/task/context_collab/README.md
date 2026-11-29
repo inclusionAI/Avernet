@@ -127,20 +127,17 @@ returns a retryable conflict.
 
 `POST /api/v1/collaboration/task/context_collab/events` is the sole product-runtime
 HTTP report route. Its [handler](events.py) uses the strict `ProgressReport`
-schema, normal `get_current_user` authentication, the 2 MiB body guard and
-`RolloutProgressServiceProtocol.report`. It is **not** the legacy
+schema, trusted deployment-network ingress, the 2 MiB body guard and
+`RolloutProgressServiceProtocol.report_internal`. It is **not** the legacy
 `POST /context_collab/{collab_context_id}/events` endpoint, which continues to
 operate on L4 Task/Collet events rather than product rollouts.
 
-The authenticated user's `staffId` becomes the human report actor. Any logged-in
-user in the current tenant/environment scope can report; the caller need not be
-the recorded product owner. The same owner-independent access applies to product
-creation/update, rollout queries, Stage messages, interactive adjustments and
-dispatch. Audit/receipt identity remains the actual caller, not the stored owner.
-The normal internal middleware owns tenant isolation;
-body/query/header tenant claims cannot select another tenant. There is no Bot
-signature, `X-Avernet-Principal`, Bot/owner claim matching or Bot-principal verifier
-configuration requirement on this route. A Bot principal alone is not a user login.
+This route does **not** resolve a browser login or validate the runtime Bot.
+It is reserved for deployment-network trusted callers. Delivery sends only
+`event/request_id`; the service resolves the stage and binds its persisted
+product owner as the `product_progress` actor for authorization, audit and
+receipts. The normal internal middleware still owns tenant isolation, so
+body/query/header tenant claims cannot select another tenant.
 The report still checks the persisted allocation, lease and acceptance evidence;
 neither successful nor failed acceptance requires observed runtime completion.
 Attempt and aggregate revision are server-owned: the service loads the stage's
@@ -148,9 +145,8 @@ allocation and uses the loaded revision for the atomic CAS write. Actor/tenant/a
 do not discover execution keys or query a revision before reporting.
 
 The former `POST /api/v1/collaboration/task/product-progress` route is removed,
-not redirected or retained as an alias (404). Clients must use this route with
-the same normal user authentication as the other internal context-collaboration
-operations. The request fields are only `event` and `request_id`; event types
+not redirected or retained as an alias (404). Clients must use this internal
+route. The request fields are only `event` and `request_id`; event types
 are unchanged. The former `attempt` and `expected_revision` fields are removed,
 not optional, and are rejected as extra fields (422). Receipts remain actor-scoped:
 an old Bot report receipt is not relabeled or replayed as a human receipt; do not
@@ -240,7 +236,7 @@ The report route emits INFO messages prefixed `CONTEXT_COLLAB， `.
 tenant and request ID; `rollout.report.loaded` adds the server-loaded CAS revision.
 `http.progress.returned` includes the stage, event type, committed revision and
 immediate advance-attempt result. `http.progress.failed` records the exception type without serializing the request or exception message. These markers
-start after authentication/body validation, not before it. Follow the core
+start after ingress/body validation, not before it. Follow the core
 [runtime diagnostics](../../../../core/task/context_collab/l5_methods/README.md#runtime-diagnostics)
 for commit, replay, stage dispatch, Worker recovery and MultiRollout decisions.
 
@@ -271,8 +267,8 @@ payload, query rollouts, deliver interactive feedback and query stage messages
 through either HTTP alias. Future changes to
 shared handlers affect both surfaces and must keep their authentication, request
 guards, serialization and error behavior aligned.
-Tests cover injected service calls and actor provenance, strict request schemas,
-auth failures, domain failures, size guards and original route registration;
+Tests cover injected service calls and server-derived actor provenance, strict request schemas,
+tenant and domain failures, size guards and original route registration;
 registered endpoint cases exercise real services. Rollout-query and interactive
 tests cover shared route registration on both faces, authenticated actor
 provenance, view-flag forwarding and strict-schema rejection before any service

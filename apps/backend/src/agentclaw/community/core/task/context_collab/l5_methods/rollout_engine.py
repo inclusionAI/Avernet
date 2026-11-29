@@ -1,4 +1,4 @@
-"""Durable serial rollout driver and independent authenticated progress ingress."""
+"""Durable serial rollout driver and trusted internal progress ingress."""
 
 import asyncio
 from dataclasses import asdict, replace
@@ -11,6 +11,9 @@ from agentclaw.community.core.task.context_collab.errors import (
 from agentclaw.community.core.task.context_collab.g1_secure_govern.actor_context import (
     ActorContext,
     actor_context_scope,
+)
+from agentclaw.community.core.task.context_collab.l2_agent_network.network_refs import (
+    PrincipalRef,
 )
 from agentclaw.community.core.task.context_collab.l4_context_primitives.progress_event import (
     ProgressEvent,
@@ -72,6 +75,24 @@ class RolloutEngine:
         )
 
         self.isolation = isolation
+
+    async def report_internal(
+        self, event: ProgressEvent, request_id: str
+    ) -> dict:
+        event = ProgressEvent.from_dict(event.to_dict())
+        text(request_id, maximum=128)
+        ingress_reader = ActorContext(
+            PrincipalRef("human", "product-runtime-ingress"), "product_progress"
+        )
+        with actor_context_scope(ingress_reader):
+            snapshot = await asyncio.to_thread(
+                self.repository.locate, event.stage_rollout_id, "stage"
+            )
+        actor = ActorContext(
+            PrincipalRef.from_dict(snapshot.owner.to_dict()), "product_progress"
+        )
+        with actor_context_scope(actor):
+            return await self.report(event, ReportContext(actor, request_id))
 
     @runtime_logged
     async def advance(
