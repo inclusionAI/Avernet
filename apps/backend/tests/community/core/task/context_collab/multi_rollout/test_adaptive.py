@@ -87,7 +87,7 @@ async def test_direct_failure_waits_for_feedback_and_nonowner_can_retry(multi, s
     h.strategy.propose_adjustment.assert_not_awaited()
 
     h.strategy.propose_adjustment.return_value = AdjustmentProposal(
-        A.RE_DO, "retry design", (), ("build",)
+        A.RE_DO, "retry design"
     )
     collaborator = ActorContext(PrincipalRef("human", "collaborator"), "api")
     with actor_context_scope(collaborator):
