@@ -235,3 +235,101 @@ def test_identity_exposes_live_bot_and_owner():
     assert identity.bot_id == "worker"
     assert identity.owner_id == "creator"
     assert identity.lifecycle_stage == "online"
+
+
+@pytest.mark.asyncio
+async def test_avernet_assembles_named_delivery_and_creates_real_collet(
+    business, monkeypatch
+):
+    from functools import partial
+    from unittest.mock import Mock
+
+    import httpx
+
+    from agentclaw.community.core.task.context_collab.l1_interoperate_deliver.openapi_bot_delivery import (
+        L1OpenApiBotDelivery,
+    )
+    from agentclaw.community.di.modules import config_module
+    from agentclaw.community.di.modules.openapi_bot_config_module import (
+        OpenApiBotConfigModule,
+    )
+    from agentclaw.community.di.modules.task import product_bot_delivery
+    from agentclaw.community.plugin_api.secret_resolver import SecretResolver
+
+    monkeypatch.setattr(
+        config_module,
+        "read_user_config",
+        lambda: {
+            "openapi_bot": {
+                "base_url": "https://baas.example",
+                "api_key_secret": "test",
+            }
+        },
+    )
+    monkeypatch.setattr(product_bot_delivery, "get_current_env", lambda: "pre")
+    requests = []
+
+    def handler(request):
+        requests.append(request)
+        assert request.url.path == "/openapi/v1/messages"
+        assert request.headers["authorization"] == "Bearer resolved-product-key"
+        return httpx.Response(
+            200,
+            json={
+                "code": 0,
+                "data": {
+                    "message_id": json.loads(request.content)["message_id"],
+                    "session_id": "actual-session",
+                },
+            },
+        )
+
+    monkeypatch.setattr(
+        product_bot_delivery,
+        "L1OpenApiBotDelivery",
+        partial(
+            L1OpenApiBotDelivery,
+            transport=httpx.MockTransport(handler),
+        ),
+    )
+    injector = Injector(
+        [
+            OpenApiBotConfigModule(),
+            product_bot_delivery.ProductBotDeliveryModule(use_secret_names=True),
+            ProductProfileRuntimeModule(),
+        ],
+        auto_bind=False,
+    )
+    resolver = Mock()
+    resolver.get_secret.return_value = SimpleNamespace(
+        secret_value="resolved-product-key"
+    )
+    injector.binder.bind(SecretResolver, to=resolver)
+    injector.binder.bind(BotRepository, to=LiveBots())
+    injector.binder.bind(NotifyMessagesProvider, to=FakeSender())
+    injector.binder.bind(DatabasePlugin, to=business.db)
+    service = injector.get(ProductProfileServiceProtocol)
+    resolver.get_secret.assert_not_called()
+
+    with actor_context_scope(business.owner):
+        profile = await service.create_product_profile(
+            "configured-delivery", business.stages
+        )
+        collet = await service.create_product_collet(profile.id, "build a feature")
+
+    assert collet.status is StatusEnum.RUNNING
+    assert len(requests) == 1
+    resolver.get_secret.assert_called_once_with("test")
+    with business.db.orm_session() as session:
+        stage = (
+            session.query(StageRolloutRow)
+            .join(
+                ColletRolloutRow,
+                StageRolloutRow.collet_rollout_id == ColletRolloutRow.id,
+            )
+            .filter(ColletRolloutRow.collet_id == collet.id)
+            .order_by(StageRolloutRow.id)
+            .first()
+        )
+        assert stage.session_id == "actual-session"
+        assert stage.status == "RUNNING"

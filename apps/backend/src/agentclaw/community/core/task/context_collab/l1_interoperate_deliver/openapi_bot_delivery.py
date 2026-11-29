@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol, runtime_checkable
 from urllib.parse import quote
@@ -120,11 +121,15 @@ class L1OpenApiBotDelivery(OpenApiBotDeliveryPort):
         self,
         *,
         base_url: str,
-        api_key: str,
+        api_key: str | Callable[[], str],
         timeout: float = 30.0,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
-        if not base_url.strip() or not api_key.strip():
+        if (
+            not base_url.strip()
+            or not (isinstance(api_key, str) or callable(api_key))
+            or (isinstance(api_key, str) and not api_key.strip())
+        ):
             raise OpenApiBotError(
                 "BaaS Open-API delivery requires base_url and api_key"
             )
@@ -138,8 +143,20 @@ class L1OpenApiBotDelivery(OpenApiBotDeliveryPort):
         return self._base_url
 
     def _headers(self) -> dict[str, str]:
+        if callable(self._api_key):
+            api_key = self._api_key()
+        else:
+            api_key = self._api_key
+        if (
+            not isinstance(api_key, str)
+            or not api_key
+            or any(not 33 <= ord(c) <= 126 for c in api_key)
+        ):
+            raise OpenApiBotError(
+                "BaaS Open-API credential must be a non-empty bare token"
+            )
         return {
-            "Authorization": f"Bearer {self._api_key}",
+            "Authorization": f"Bearer {api_key}",
             "Accept": "application/json",
         }
 
@@ -151,10 +168,17 @@ class L1OpenApiBotDelivery(OpenApiBotDeliveryPort):
         params: dict[str, Any] | None = None,
         json: dict[str, Any] | None = None,
     ) -> httpx.Response:
+        # Credential backends may block; resolve off-loop and only at I/O time.
+        # A failed lookup is not cached, so the next request can recover.
+        headers = (
+            await asyncio.to_thread(self._headers)
+            if callable(self._api_key)
+            else self._headers()
+        )
         try:
             async with httpx.AsyncClient(
                 base_url=self._base_url,
-                headers=self._headers(),
+                headers=headers,
                 timeout=self._timeout,
                 transport=self._transport,
             ) as client:

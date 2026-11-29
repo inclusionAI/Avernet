@@ -1,26 +1,24 @@
 """Composition root for the product runtime and hosted capability ports.
 
-Every profile uses the same product runtime assembly. Infrastructure modules
-decide whether ``OpenApiBotDeliveryPort``/``BotRepository``/the notification sender are
-installed; when one required port is absent this module keeps the corresponding
-fail-closed default rather than simulating runtime operation.
+Every profile uses the same product runtime assembly. The shared Avernet
+composition root installs OpenAPI delivery from the neutral config/secret ports;
+infrastructure supplies BotRepository and the notification sender. Missing
+capabilities fail closed; installed provider failures are diagnosed separately.
 """
 
 from injector import Module, inject, provider, singleton
 from injector import Injector
 
 from agentclaw.community.plugin_api.database import DatabasePlugin
+from agentclaw.community.log import get_logger
 from agentclaw.community.core.repository.protocols.bot import BotRepository
 from agentclaw.community.core.task.context_collab.l1_interoperate_deliver.openapi_bot_delivery import (
-    L1OpenApiBotDelivery,
     OpenApiBotDeliveryPort,
 )
 from agentclaw.community.core.task.task_runner.client.bcs_bot_token_provider import (
     BcsBotTokenProvider,
 )
 from agentclaw.community.core.task.task_runner.client.ports import BcsClientPort
-from agentclaw.community.di.config import OpenApiBotConfig
-from agentclaw.community.utils.env_utils import get_current_env
 from agentclaw.community.core.task.task_discovery.notify_messages_provider import (
     NotifyMessagesProvider,
 )
@@ -100,6 +98,9 @@ from agentclaw.community.core.task.context_collab.l6_products.product_profile_se
 )
 
 
+logger = get_logger()
+
+
 class ProductProfileRuntimeModule(Module):
     """Install the same product logic and resolve only installed host ports."""
 
@@ -107,27 +108,25 @@ class ProductProfileRuntimeModule(Module):
     def _optional(injector: Injector, interface):
         try:
             return injector.get(interface)
-        except Exception:  # noqa: BLE001 standalone injector has no work-row binding
+        except Exception as exc:
+            installed = injector.binder.has_explicit_binding_for(interface)
+            logger.info(
+                "CONTEXT_COLLAB， runtime.dependency.%s dependency=%s error_type=%s",
+                "failed" if installed else "unavailable",
+                interface.__name__,
+                type(exc).__name__,
+            )
+            if installed:
+                # An installed provider failing is not an absent capability.
+                # Preserve a redacted domain error, never its private payload.
+                from agentclaw.community.core.task.context_collab.errors import (
+                    ContextCollabValidationError,
+                )
+
+                raise ContextCollabValidationError(
+                    f"product runtime dependency {interface.__name__} initialization failed"
+                ) from None
             return None
-
-    @singleton
-    @provider
-    @inject
-    def openapi_bot_delivery(self, injector: Injector) -> OpenApiBotDeliveryPort:
-        """Construct the Product Runtime's L1 BaaS Open-API delivery implementation."""
-
-        cfg = self._optional(injector, OpenApiBotConfig)
-        if cfg is None:
-            return None  # type: ignore[return-value]
-        api_key = (
-            cfg.api_key_secret_prod
-            if get_current_env() == "prod"
-            else cfg.api_key_secret
-        )
-        base_url = cfg.base_url_pre if get_current_env() == "pre" else cfg.base_url
-        if not base_url or not api_key:
-            return None  # type: ignore[return-value]
-        return L1OpenApiBotDelivery(base_url=base_url, api_key=api_key)
 
     @singleton
     @provider
@@ -145,7 +144,13 @@ class ProductProfileRuntimeModule(Module):
         bot = self._optional(injector, OpenApiBotDeliveryPort)
         bots = self._optional(injector, BotRepository)
         if bot is None or bots is None:
+            logger.info(
+                "CONTEXT_COLLAB， runtime.execution.unavailable delivery_available=%s bot_repository_available=%s",
+                bot is not None,
+                bots is not None,
+            )
             return UnavailableRolloutExecution()
+        logger.info("CONTEXT_COLLAB， runtime.execution.configured")
         return OpenApiRolloutExecution(
             bot,
             BotRepositoryRolloutIdentity(bots),
