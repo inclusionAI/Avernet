@@ -1,9 +1,5 @@
-"""Real signature verification + trusted tenant + real engine/SQL progress ingress."""
+"""Normal user authentication + scoped tenant + real engine/SQL progress ingress."""
 
-import secrets
-from time import time
-
-import jwt
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -12,58 +8,40 @@ from injector import Injector
 
 from agentclaw.community.adapters.http.app import _domain_error_handler
 from agentclaw.community.core.errors import DomainError
-from agentclaw.community.adapters.http.task import commission_a2a_auth
-from agentclaw.community.adapters.http.task.product_progress import router
+from agentclaw.community.core.task.context_collab.g1_secure_govern.actor_context import (
+    ActorContext,
+    actor_context_scope,
+    current_actor_context,
+)
+from agentclaw.community.adapters.http.task.context_collab.events import router
 from agentclaw.community.api.task.rollout_progress_service import (
     RolloutProgressServiceProtocol,
 )
-from agentclaw.community.core.gateway_principal import PrincipalVerifierConfig
+from agentclaw.community.plugin_api.auth import AuthPlugin
+from agentclaw.community.plugins.local.auth import LocalAuth
 from agentclaw.community.core.task.context_collab.l2_agent_network.network_refs import (
     PrincipalRef,
 )
-from agentclaw.community.utils.avernet_tenant import DEFAULT_AVERNET_TENANT
+from agentclaw.community.utils.avernet_tenant import (
+    DEFAULT_AVERNET_TENANT,
+    avernet_tenant_scope,
+)
 
-PATH = "/api/v1/collaboration/task/product-progress"
+PATH = "/api/v1/collaboration/task/context_collab/events"
 
 
 @pytest.fixture
-def progress_client(runtime, monkeypatch):
-    key = secrets.token_hex(32)
-    monkeypatch.setattr(
-        commission_a2a_auth,
-        "get_principal_verifier_config",
-        lambda: PrincipalVerifierConfig(key, "backend", "gateway"),
-    )
+def progress_client(runtime):
     injector = Injector(auto_bind=False)
     injector.binder.bind(RolloutProgressServiceProtocol, to=runtime.engine)
+    injector.binder.bind(AuthPlugin, to=LocalAuth())
     app = FastAPI()
     app.add_exception_handler(DomainError, _domain_error_handler)
-    app.include_router(router)
+    app.include_router(router, prefix="/api/v1/collaboration/task")
     attach_injector(app, injector)
 
-    def headers(bot_id="worker-a", tenant=DEFAULT_AVERNET_TENANT, *, signing_key=key):
-        now = int(time())
-        claims = {
-            "iss": "gateway",
-            "aud": "backend",
-            "iat": now,
-            "exp": now + 300,
-            "principals": [
-                {
-                    "type": "bot",
-                    "tenant": tenant,
-                    "bot": {
-                        "bot_uuid": bot_id,
-                        "owner_id": "actual-owner",
-                        "tenant": tenant,
-                        "app_id": 1,
-                        "agent_code": "executor",
-                    },
-                }
-            ],
-        }
-        token = jwt.encode(claims, signing_key, algorithm="HS256")
-        return {"X-Avernet-Principal": token}
+    def headers(user_id="profile-owner"):
+        return {"x-user-id": user_id}
 
     with TestClient(app) as client:
         yield client, headers
@@ -76,7 +54,7 @@ async def running_report(h):
     stage = snapshot.current().stages[0]
     record = next(r for r in snapshot.records if r.stage_id == stage.stage_rollout_id)
     return {
-        "request_id": "signed-report",
+        "request_id": "owner-report",
         "attempt": record.attempt,
         "expected_revision": snapshot.revision,
         "event": {
@@ -90,13 +68,18 @@ async def running_report(h):
 
 
 @pytest.mark.asyncio
-async def test_signed_failure_commits_and_replays_original_receipt(
+async def test_owner_failure_without_bot_signature_commits_and_replays(
     created, progress_client
 ):
     h = created
     client, headers = progress_client
     body = await running_report(h)
-    response = client.post(PATH, json=body, headers=headers())
+    ambient = ActorContext(PrincipalRef("human", "unrelated"), "test")
+    with actor_context_scope(ambient):
+        response = client.post(
+            PATH, json=body, headers={**headers(), "X-Avernet-Principal": "not-a-jwt"}
+        )
+        assert current_actor_context() == ambient
     assert response.status_code == 200, response.text
     assert response.json()["data"]["accepted"] is True
     assert client.post(PATH, json=body, headers=headers()).json() == response.json()
@@ -107,28 +90,33 @@ async def test_signed_failure_commits_and_replays_original_receipt(
 
 
 @pytest.mark.asyncio
-async def test_signed_identity_tenant_and_attempt_are_not_body_authority(
+async def test_user_identity_tenant_and_attempt_are_not_body_authority(
     created, progress_client
 ):
     h = created
     client, headers = progress_client
     body = await running_report(h)
-    for kwargs, expected in (
-        ({"headers": headers("another-bot")}, 403),
-        ({"headers": headers(tenant="other-tenant")}, 404),
-        ({"headers": headers(signing_key=secrets.token_hex(32))}, 401),
-        ({"headers": {"x-user-id": "profile-owner"}}, 401),
+    for request_headers, expected in (
+        (headers("another-user"), 403),
+        ({}, 401),
+        ({"X-Avernet-Principal": "not-a-user-login"}, 401),
     ):
-        response = client.post(PATH, json=body, **kwargs)
+        response = client.post(PATH, json=body, headers=request_headers)
         assert response.status_code == expected, response.text
-    bad = client.post(PATH, json={**body, "attempt": "forged"}, headers=headers())
+    with avernet_tenant_scope("other-tenant"):
+        response = client.post(PATH, json=body, headers=headers())
+        assert response.status_code == 404, response.text
+    ambient = ActorContext(PrincipalRef("human", "unrelated"), "test")
+    with actor_context_scope(ambient):
+        bad = client.post(PATH, json={**body, "attempt": "forged"}, headers=headers())
+        assert current_actor_context() == ambient
     assert bad.status_code == 409
     assert h.repository.get_collet(h.collet.id).revision == body["expected_revision"]
     assert not h.evidence.verify.called
 
 
 @pytest.mark.asyncio
-async def test_signed_success_still_needs_trusted_evidence_verifier(
+async def test_owner_success_still_needs_trusted_evidence_verifier(
     created, progress_client
 ):
     h = created
@@ -151,13 +139,14 @@ async def test_signed_success_still_needs_trusted_evidence_verifier(
             {"condition": "design is complete", "passed": True, "reason": "verified"}
         ],
     )
+    h.evidence.owner = PrincipalRef("human", "another-verifier")
     denied = client.post(PATH, json=body, headers=headers())
     assert denied.status_code == 403
-    h.evidence.owner = PrincipalRef("bot", "validator-bot")
-    response = client.post(PATH, json=body, headers=headers("validator-bot"))
+    h.evidence.owner = h.owner.actor
+    response = client.post(PATH, json=body, headers=headers())
     assert response.status_code == 200, response.text
     assert h.evidence.verify.call_args.args[-1].actor == PrincipalRef(
-        "bot", "validator-bot"
+        "human", "profile-owner"
     )
     assert (
         h.repository.get_collet(h.collet.id).current().stages[0].status.value

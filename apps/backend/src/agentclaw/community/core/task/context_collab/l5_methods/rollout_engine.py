@@ -488,12 +488,13 @@ class RolloutEngine:
             raise Conflict("historical, revoked, unbound or expired allocation")
         if event.type is E.RUN_FAILED:
             actor = context.actor.actor
-            if (actor.principal_type, actor.principal_id) != (
+            is_owner = actor.principal_type == "human" and actor == snapshot.owner
+            if not is_owner and (actor.principal_type, actor.principal_id) != (
                 stage.assignee_type,
                 stage.assignee_uuid,
             ):
                 raise Forbidden(
-                    "failure fact must come from the actual allocated executor"
+                    "failure fact must come from the recorded owner or allocated executor"
                 )
         else:
             spec = next(s for s in snapshot.specs if s.name == stage.name)
@@ -559,7 +560,7 @@ class RolloutEngine:
         if event.type is E.ACCEPTANCE_SUCCEED and getattr(
             self.repository, "dispatches_on_progress", False
         ):
-            # A signed, verified progress fact has already committed. Do not make
+            # A verified progress fact has already committed. Do not make
             # it retry merely because the *next* independent network dispatch
             # failed; record that transition separately for operators.
             committed["advanced_after_progress"] = False

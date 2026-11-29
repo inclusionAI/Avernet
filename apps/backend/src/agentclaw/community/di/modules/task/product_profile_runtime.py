@@ -55,7 +55,7 @@ from agentclaw.community.core.task.context_collab.l5_methods.hosted_rollout_capa
     FeedbackShutdownInteraction,
     OpenApiCandidateIsolation,
     OwnedBotProductRuntimeAuthorization,
-    SignedOpenApiEvidence,
+    OpenApiProgressEvidence,
 )
 from agentclaw.community.core.task.context_collab.l5_methods.multi_rollout_contracts import (
     MultiRolloutStrategyPort,
@@ -154,7 +154,7 @@ class ProductProfileRuntimeModule(Module):
         return OpenApiRolloutExecution(
             bot,
             BotRepositoryRolloutIdentity(bots),
-            SignedOpenApiEvidence(),
+            OpenApiProgressEvidence(),
         )
 
     @singleton

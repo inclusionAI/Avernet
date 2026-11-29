@@ -3,7 +3,8 @@
 These adapters are composition-root seams over installed infrastructure:
 
 * Bot identity and authority come from the scoped Bot repository.
-* Progress verification only accepts the existing signed Bot ingress identity.
+* Progress verification accepts the authenticated product owner; trusted Bot
+  library callers retain their allocated executor/owner checks.
 * The stage-improvement decision is an actual Bot call that must return a typed
   JSON proposal; no worker prose is silently promoted into a privileged action.
 * Notifications use the deployment's configured notification sender.
@@ -30,6 +31,7 @@ from agentclaw.community.core.task.context_collab.g1_secure_govern.product_runti
 )
 from agentclaw.community.core.task.context_collab.l2_agent_network.network_refs import (
     AgentRef,
+    PrincipalRef,
 )
 from agentclaw.community.core.task.context_collab.l4_context_primitives.product_status import (
     AdjustTypeEnum as A,
@@ -99,8 +101,8 @@ class OwnedBotProductRuntimeAuthorization(OwnerProductRuntimeAuthorization):
             raise Forbidden("Bot candidate is not owned by the recorded product owner")
 
 
-class SignedOpenApiEvidence:
-    """Verify only progress from the existing signed Bot ingress identity."""
+class OpenApiProgressEvidence:
+    """Verify owner reports or allocated Bot facts against frozen evidence rules."""
 
     def require(self, acceptance_ref: str) -> None:
         if acceptance_ref != "trusted-evidence/v1":
@@ -118,16 +120,16 @@ class SignedOpenApiEvidence:
         self.require(acceptance_ref)
         if route.provider != "openapi_bot":
             raise Invalid("unsupported evidence route provider")
-        if (
-            context.source != "product_progress"
-            or context.actor.principal_type != "bot"
-            or context.actor.principal_id != route.bot_id
-            or context.accountable_principal_ref is None
-            or context.accountable_principal_ref.principal_id != route.owner_id
-        ):
-            raise Forbidden("acceptance evidence does not come from the allocated Bot")
+        is_owner = context.actor == PrincipalRef("human", route.owner_id)
+        is_executor = context.actor == PrincipalRef(
+            "bot", route.bot_id
+        ) and context.accountable_principal_ref == PrincipalRef("human", route.owner_id)
+        if context.source != "product_progress" or not (is_owner or is_executor):
+            raise Forbidden(
+                "acceptance evidence requires the product owner or allocated Bot"
+            )
         if not acceptances:
-            raise Invalid("Bot progress requires acceptance results")
+            raise Invalid("progress requires acceptance results")
         actual: dict[str, bool] = {}
         for acceptance in acceptances:
             if acceptance.condition in actual:

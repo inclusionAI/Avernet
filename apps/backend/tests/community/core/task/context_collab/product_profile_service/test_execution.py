@@ -165,8 +165,11 @@ async def test_run_failed_without_artifacts_and_wrong_actor_rejected(created):
     failure = ProgressEvent(
         E.RUN_FAILED, stage.stage_rollout_id, [], [], "worker runtime crashed"
     )
+    outsider = ActorContext(PrincipalRef("human", "another-owner"), "test")
     with pytest.raises(Forbidden):
-        await h.engine.report(failure, report_context(h, failure, "forged-failure"))
+        await h.engine.report(
+            failure, report_context(h, failure, "forged-failure", outsider)
+        )
     worker = ActorContext(PrincipalRef("bot", "worker-a"), "signed-test-bot")
     context = report_context(h, failure, "runtime-failure", worker)
     result = await h.engine.report(failure, context)

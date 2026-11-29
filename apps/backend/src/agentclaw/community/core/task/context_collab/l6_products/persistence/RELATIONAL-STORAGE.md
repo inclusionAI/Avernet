@@ -47,7 +47,8 @@ statuses and append product audit/receipt events.
   the same transaction as the business state change. Verified progress additionally
   appends a private `product_runtime.stage.progress` Event with the complete
   event, request ID, attempt and claimed revision (`product-runtime-progress@1`),
-  real rollout/stage references, signed Bot provenance and committed revision.
+  real rollout/stage references, the verified actor (the human owner for HTTP
+  reports) and committed revision.
   This fact, stage/aggregate updates, receipt and intents share one transaction;
   replay does not duplicate the fact, and storage failure rolls back all of them.
 - [ProductBusinessRepositoryAdapter](product_business_repository_adapter.py) is

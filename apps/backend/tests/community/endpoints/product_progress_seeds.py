@@ -1,11 +1,7 @@
-"""SQL execution-fact fixtures with an ephemeral signed Bot principal."""
+"""SQL execution-fact fixtures for normal authenticated owner reports."""
 
-import secrets
 from dataclasses import replace
 from time import time
-from types import SimpleNamespace
-
-import jwt
 
 from agentclaw.community.api.task.rollout_progress_service import (
     RolloutProgressServiceProtocol,
@@ -29,57 +25,14 @@ from agentclaw.community.core.task.context_collab.l6_products.persistence.rollou
     SqlProductRuntimeRepository,
 )
 from agentclaw.community.plugin_api.database import DatabasePlugin
-from agentclaw.community.utils.avernet_tenant import DEFAULT_AVERNET_TENANT
-from agentclaw.community.utils.gateway_principal_config import (
-    init_principal_verifier_config,
-)
 from tests.community.endpoints.product_profile_seeds import (
     seed_collet,
     IsolatedExecutionBoundary,
 )
 
-_KEY = secrets.token_hex(32)
-
-
-class SigningKeyResolver:
-    def get_secret(self, name):
-        return SimpleNamespace(secret_value=_KEY)
-
-
-def signed_headers():
-    now = int(time())
-    tenant = DEFAULT_AVERNET_TENANT
-    token = jwt.encode(
-        {
-            "iss": "gateway",
-            "aud": "backend",
-            "iat": now,
-            "exp": now + 3600,
-            "principals": [
-                {
-                    "type": "bot",
-                    "tenant": tenant,
-                    "bot": {
-                        "bot_uuid": "worker",
-                        "owner_id": "u1",
-                        "tenant": tenant,
-                        "app_id": 1,
-                        "agent_code": "executor",
-                    },
-                }
-            ],
-        },
-        _KEY,
-        algorithm="HS256",
-    )
-    return {"X-Avernet-Principal": token}
-
 
 def seed_running_stage(world):
     seed_collet(world)
-    init_principal_verifier_config(
-        SigningKeyResolver(), "ephemeral-test-key", strict=False
-    )
     repository = SqlProductRuntimeRepository(world.get(DatabasePlugin))
     snapshot = repository.get_collet(1)
     stage = snapshot.current().stages[0]

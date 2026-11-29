@@ -1,7 +1,8 @@
 # Internal context collaboration HTTP adapter
 
 This package provides the existing context collaboration routes, two product
-creation routes, stage rollout detail queries and signed product-event reporting.
+creation routes, stage rollout detail queries and owner-authenticated product-event
+reporting.
 The HTTP composition root mounts its exported `router` through
 [collaboration registration](../collaboration_registration.py). The former
 `task.context_collab` module import and its public handler exports remain valid.
@@ -99,20 +100,28 @@ Event history. This query does not write state, advance stages or start a worker
 
 ## Product event reporting and task advancement
 
-`POST /api/v1/collaboration/task/context_collab/events` is the product-runtime
-alias of `POST /api/v1/collaboration/task/product-progress`. Both use the same
-strict `ProgressReport` schema, signed Bot dependency, 2 MiB body guard and
-`RolloutProgressServiceProtocol.report` implementation. This route is **not**
-the legacy `POST /context_collab/{collab_context_id}/events` endpoint, which
-continues to operate on L4 Task/Collet events rather than product rollouts.
+`POST /api/v1/collaboration/task/context_collab/events` is the sole product-runtime
+HTTP report route. Its [handler](events.py) uses the strict `ProgressReport`
+schema, normal `get_current_user` authentication, the 2 MiB body guard and
+`RolloutProgressServiceProtocol.report`. It is **not** the legacy
+`POST /context_collab/{collab_context_id}/events` endpoint, which continues to
+operate on L4 Task/Collet events rather than product rollouts.
 
-Authentication requires a verified `X-Avernet-Principal` carrying exactly one
-Bot, its owner and tenant. Human SSO, `x-user-id` and JSON actor/tenant values are
-not substitutes. Delivery binds that Bot as the task-local actor; it never
-promotes the Bot to its owner. A matching signed accountable owner permits the
-internal aggregate read needed for report verification only; ordinary Bot reads
-and owner operations remain denied. Allocation, attempt, revision, completion
-and trusted evidence are still checked before writes.
+The authenticated user's `staffId` becomes the human report actor. The caller
+must be the recorded product owner; an unrelated logged-in user is denied before
+writes or receipt replay. The normal internal middleware owns tenant isolation;
+body/query/header tenant claims cannot select another tenant. There is no Bot
+signature, `X-Avernet-Principal`, Bot/owner claim matching or Bot-principal verifier
+configuration requirement on this route. A Bot principal alone is not a user login.
+The report still checks the persisted allocation, attempt, revision, observed
+completion and acceptance evidence. Actor/tenant fields are not accepted in JSON.
+
+The former `POST /api/v1/collaboration/task/product-progress` route is removed,
+not redirected or retained as an alias (404). Clients must use this route with
+the same normal user authentication as the other internal context-collaboration
+operations. The four request fields and event types are unchanged. Receipts remain
+actor-scoped: an old Bot report receipt is not relabeled or replayed as a human
+receipt; do not blindly resend a previously committed fact under a new identity.
 
 Example JSON body (IDs/revision/attempt must be from the actual current run):
 
@@ -147,10 +156,10 @@ For the current five-table binding, the report commits a
 `product_runtime.stage.progress` row to `ac_context_collab_event`, containing the
 full event, request ID, attempt and claimed aggregate revision under
 `product-runtime-progress@1`. The row references the real rollout/stage, records
-the authenticated Bot and committed revision, and has private visibility. Stage,
-rollout/Collet state, the receipt and any advance intent commit atomically.
-Persistence failures roll everything back. An identical report replay, including
-across the two HTTP aliases, adds no event and does not redispatch work.
+the authenticated human owner and committed revision, and has private visibility.
+Stage, rollout/Collet state, the receipt and any advance intent commit atomically.
+Persistence failures roll everything back. An identical same-owner report replay
+adds no event and does not redispatch work.
 
 | Accepted fact | Progression |
 | --- | --- |
@@ -170,15 +179,15 @@ advance/reconciliation/cancellation work and runtime observation. Full durable
 MultiRollout installations also schedule `check_deadlines` and supply controller
 capabilities. No scheduler or database Event watcher is started by this HTTP
 route. The current five-table path supports the static Swarm/human-successor
-flow; this alias does not implement the remaining durable parallel selection,
+flow; this route does not implement the remaining durable parallel selection,
 budget or deadline-control gaps described in the
 [storage boundary](../../../../core/task/context_collab/l6_products/persistence/RELATIONAL-STORAGE.md).
 
 ### Report diagnostics
 
-Both signed report aliases emit INFO messages prefixed `CONTEXT_COLLAB， `.
-`http.progress.entered` includes the route, signed Bot/tenant, request ID and claimed
-revision; `http.progress.returned` includes the stage, event type, committed
+The report route emits INFO messages prefixed `CONTEXT_COLLAB， `.
+`http.progress.entered` includes the route, authenticated user ID/middleware
+tenant, request ID and claimed revision; `http.progress.returned` includes the stage, event type, committed
 revision and immediate advance-attempt result. `http.progress.failed` records the
 exception type without serializing the request or exception message. These markers
 start after authentication/body validation, not before it. Follow the core
@@ -211,10 +220,12 @@ shared handlers affect both surfaces and must keep their authentication, request
 guards, serialization and error behavior aligned.
 Tests cover injected service calls and actor provenance, strict request schemas,
 auth failures, domain failures, size guards and original route registration;
-registered endpoint cases exercise real services. Signed event-ingress tests use
-real DI, signature verification and the five-table SQLite repository, checking
-full event persistence, Bot provenance, cross-alias replay, next-stage dispatch,
-failed-report rollback, authorization, CAS and failure-without-automatic-retry.
+registered endpoint cases exercise real services. Event-ingress tests use normal
+user authentication, real DI and the five-table SQLite repository, checking full
+event persistence, human owner provenance, same-owner replay, next-stage dispatch,
+failed-report rollback, owner/tenant authorization, CAS, failure-without-automatic-retry
+and removal of the old report route. Missing/malformed Bot signatures do not gate
+a normally authenticated owner report; a Bot principal alone cannot replace login.
 
 Stage detail tests additionally cover shared route registration, OpenAPI limit
 bounds, authenticated actor restoration, actual message serialization, unbound
