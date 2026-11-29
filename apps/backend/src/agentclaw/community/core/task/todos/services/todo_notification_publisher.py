@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Callable
+from typing import Annotated
 from urllib.parse import quote
 
 from injector import inject
@@ -32,6 +33,7 @@ from agentclaw.community.log import get_logger
 from agentclaw.community.plugin_api.notify_sender import (
     NotifyMessage,
     NotifySenderPlugin,
+    QUALIFIER_BBS_DIGEST,
 )
 from agentclaw.community.utils.env_utils import get_current_env
 
@@ -76,7 +78,7 @@ class TodoNotificationPublisher(TodoNotificationPublisherProtocol):
         self,
         *,
         work_orders: WorkOrderRepositoryProtocol,
-        external_sender: NotifySenderPlugin,
+        external_sender: Annotated[NotifySenderPlugin, QUALIFIER_BBS_DIGEST],
         frontend_url_provider: ConfigFrontendUrlProvider,
     ) -> None:
         self._work_orders = work_orders

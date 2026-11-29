@@ -174,6 +174,11 @@ class TodoProductStateSyncService:
                 if current.status is not target_status:
                     return 0, None
 
+        if target_status is TodoStatus.IN_PROGRESS:
+            # Running stages are progress, not a Human-facing state fact. They
+            # must not manufacture a ``todo_completed`` notification on every
+            # scheduler tick.
+            return transitioned, None
         delivered = await self._publish(
             todo=todo,
             runtime=runtime,

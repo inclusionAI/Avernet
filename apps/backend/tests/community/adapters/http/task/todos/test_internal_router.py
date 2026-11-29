@@ -22,6 +22,9 @@ from agentclaw.community.adapters.http.openapi_v1.task.todos.bot_team_router imp
 from agentclaw.community.adapters.http.openapi_v1.task.todos.router import (
     router as public_todo_router,
 )
+from agentclaw.community.adapters.http.openapi_v1.task.todos.state_sync_router import (
+    router as public_todo_state_sync_router,
+)
 from agentclaw.community.adapters.http.openapi_v1.task.todos.template_capability_router import (
     router as public_template_capability_router,
 )
@@ -59,6 +62,7 @@ _PUBLIC_ROUTERS = (
     public_bot_team_router,
     public_auto_import_agent_router,
     public_todo_router,
+    public_todo_state_sync_router,
 )
 _NOW = datetime(2026, 11, 27, 8, 0, tzinfo=timezone.utc)
 

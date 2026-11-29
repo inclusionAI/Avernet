@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Annotated, Any
 
 import pytest
-from injector import Injector, Module
+from injector import Injector, Module, provider, singleton
 
 from agentclaw.community.core.repository.implementations.task.todos import (
     TodoTemplateRepository,
@@ -22,14 +22,27 @@ from agentclaw.community.core.task.context_collab.l6_products.operations.collabo
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.contracts import (
     ProductProfileServiceProtocol,
 )
-from agentclaw.community.core.task.todos.notification_publisher_protocol import (
-    TodoNotificationPublisherProtocol,
-)
 from agentclaw.community.core.task.todos.product_state_sync_protocol import (
     TodoProductStateSyncServiceProtocol,
 )
 from agentclaw.community.core.task.todos.product_state_sync_service import (
     TodoProductStateSyncService,
+)
+from agentclaw.community.core.task.todos.notification_publisher_protocol import (
+    TodoNotificationPublisherProtocol,
+)
+from agentclaw.community.core.task.todos.services.todo_notification_publisher import (
+    TodoNotificationPublisher,
+)
+from agentclaw.community.core.task.task_discovery.frontend_url import (
+    ConfigFrontendUrlProvider,
+)
+from agentclaw.community.core.repository.protocols.work_orders import (
+    WorkOrderRepositoryProtocol,
+)
+from agentclaw.community.plugin_api.notify_sender import (
+    NotifySenderPlugin,
+    QUALIFIER_BBS_DIGEST,
 )
 from agentclaw.community.core.task.todos.template_management_protocol import (
     TodoTemplateManagementServiceProtocol,
@@ -267,9 +280,7 @@ def test_task_todo_bindings_wire_in_process_collaboration_adapter():
     context_collab = object.__new__(ContextCollabService)
 
     repository, executor = object(), object()
-    adapter = TaskTodoBindings().todo_collaboration_port(
-        context_collab, repository, executor
-    )
+    adapter = TaskTodoBindings().todo_collaboration_port(context_collab, repository, executor)
 
     assert isinstance(adapter, InProcessTodoCollaborationAdapter)
     assert adapter._service is context_collab
@@ -321,6 +332,40 @@ def test_task_todo_bindings_resolve_product_state_sync_service():
     assert service._todos is todos
     assert service._product_profiles is product_profiles
     assert service._notifications is notifications
+
+
+class _BbsQualifyingSenderModule(Module):
+    def __init__(self, sender: object):
+        self._sender = sender
+
+    @singleton
+    @provider
+    def bbs_dingtalk_sender(
+        self,
+    ) -> Annotated[NotifySenderPlugin, QUALIFIER_BBS_DIGEST]:
+        return self._sender
+
+
+def test_todo_notification_publisher_uses_bbs_dingtalk_sender():
+    """Todos reuse the BBS-owned DingTalk application, not task discovery."""
+    sender = object()
+    injector = Injector(
+        [
+            TaskTodoBindings(),
+            _BbsQualifyingSenderModule(sender),
+            _InstanceModule(
+                {
+                    WorkOrderRepositoryProtocol: object(),
+                    ConfigFrontendUrlProvider: ConfigFrontendUrlProvider(),
+                }
+            ),
+        ]
+    )
+
+    service = injector.get(TodoNotificationPublisherProtocol)
+
+    assert isinstance(service, TodoNotificationPublisher)
+    assert service._external_sender is sender
 
 
 def test_task_todo_bindings_resolve_source_client_and_service():

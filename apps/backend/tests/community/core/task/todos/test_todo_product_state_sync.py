@@ -237,6 +237,35 @@ async def test_state_sync_persists_runtime_fact_and_notifies_owner(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "status",
+    [StatusEnum.CREATE, StatusEnum.RUNNING],
+)
+async def test_state_sync_does_not_notify_for_running_stages(
+    status: StatusEnum,
+) -> None:
+    repository = _Repository(_todo())
+    service, products, notifications = _service(
+        repository,
+        _rollouts(_runtime_stage(status)),
+    )
+
+    summary, failures = await service.execute_once(now=NOW, batch_size=50)
+
+    assert summary == {
+        "inspected": 1,
+        "transitioned": 0,
+        "delivery_attempts": 0,
+        "delivery_succeeded": 0,
+        "delivery_skipped": 0,
+        "failed": 0,
+    }
+    assert failures == ()
+    assert repository.transitions == []
+    assert products.calls == [{"collet_id": 22, "all_rollout": True}]
+    assert notifications.events == []
+
+@pytest.mark.asyncio
 async def test_targeted_sync_reconciles_one_active_product_todo() -> None:
     repository = _Repository(_todo())
     stage = _runtime_stage(StatusEnum.RUN_FAILED)

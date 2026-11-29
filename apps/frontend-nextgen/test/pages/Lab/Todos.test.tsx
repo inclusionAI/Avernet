@@ -2,10 +2,11 @@
 import type { TodoRecord } from '@/domain/todos/models';
 import LabTodosPage from '@/pages/Lab/Todos';
 import * as todoService from '@/services/todos/todoService';
+import type { TodoPage } from '@/services/todos/todoService';
 import { useTodoStore } from '@/stores/todoStore';
 import '@testing-library/jest-dom';
 import '@testing-library/jest-dom/jest-globals';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { history } from '@umijs/max';
 
 const mockPersonalSpace = {
@@ -189,6 +190,7 @@ describe('LabTodosPage（产品待办工作台）', () => {
       page: 1,
       pageSize: 10,
     }));
+    expect(await screen.findByText('编写实施方案')).toBeInTheDocument();
   });
 
   it('按原型展示待办列表、筛选和产品入口', async () => {
@@ -196,8 +198,8 @@ describe('LabTodosPage（产品待办工作台）', () => {
 
     expect(screen.getByRole('heading', { name: '待办' })).toBeInTheDocument();
     expect(screen.getByText('在同一空间内，让 Bot 与团队协作，与团队一起完成工作')).toBeInTheDocument();
-    const table = await screen.findByRole('table', { name: '待办列表' });
-    expect(within(table).getByText('编写实施方案')).toBeInTheDocument();
+    expect(await screen.findByText('编写实施方案')).toBeInTheDocument();
+    const table = screen.getByRole('table', { name: '待办列表' });
     expect(within(table).getByText('整理会议纪要')).toBeInTheDocument();
     expect(within(table).getByRole('columnheader', { name: '执行方' })).toBeInTheDocument();
     expect(within(table).getByRole('columnheader', { name: '负责人' })).toBeInTheDocument();
@@ -224,9 +226,8 @@ describe('LabTodosPage（产品待办工作台）', () => {
     ]);
 
     render(<LabTodosPage />);
-    const table = await screen.findByRole('table', { name: '待办列表' });
-
-    expect(within(table).getByText('同步 Dima 需求')).toBeInTheDocument();
+    expect(await screen.findByText('同步 Dima 需求')).toBeInTheDocument();
+    const table = screen.getByRole('table', { name: '待办列表' });
     expect(within(table).getByText('Dima 导入')).toBeInTheDocument();
     expect(within(table).getByText('测试用户')).toBeInTheDocument();
     expect(within(table).getByText(completedAt)).toBeInTheDocument();
@@ -263,6 +264,7 @@ describe('LabTodosPage（产品待办工作台）', () => {
       page: 1,
       pageSize: 10,
     }));
+    expect(await screen.findByText('编写实施方案')).toBeInTheDocument();
     expect(mockedService.loadTodos.mock.calls.at(-1)?.[0]).not.toHaveProperty('botId');
   });
 
@@ -288,7 +290,38 @@ describe('LabTodosPage（产品待办工作台）', () => {
       executor: { type: 'bot_team', id: 'todo_tpl_1', revisionId: 'todo_tplv_1' },
       owner: { userId: 'u-1', userName: '测试用户' },
     }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(mockedService.startTodoRun).not.toHaveBeenCalled();
+  });
+
+  it('页面卸载后旧请求不会覆盖新页面的待办列表', async () => {
+    let resolveOldRequest!: (page: TodoPage) => void;
+    const oldRequest = new Promise<TodoPage>((resolve) => {
+      resolveOldRequest = resolve;
+    });
+    mockedService.loadTodos.mockReturnValueOnce(oldRequest);
+
+    const firstPage = render(<LabTodosPage />);
+    await waitFor(() => expect(mockedService.loadTodos).toHaveBeenCalledTimes(1));
+    firstPage.unmount();
+    resetTodoStore();
+
+    const currentTodo = { ...runningTodo, todoId: 'todo-current', title: '新页面待办' };
+    mockedService.loadTodos.mockResolvedValueOnce({
+      items: [currentTodo],
+      total: 1,
+      page: 1,
+      pageSize: 10,
+    });
+    render(<LabTodosPage />);
+    expect(await screen.findByText('新页面待办')).toBeInTheDocument();
+
+    await act(async () => {
+      resolveOldRequest({ items: [], total: 0, page: 1, pageSize: 10 });
+      await oldRequest;
+    });
+
+    expect(screen.getByText('新页面待办')).toBeInTheDocument();
   });
 
   it('从 Dima 多选导入并携带稳定来源身份', async () => {
