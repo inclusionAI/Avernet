@@ -45,7 +45,17 @@ export function CallbackCompensationConfirm({ state }: { state: CallbackCompensa
           disabled={!!state.busy}
           onChange={(event) => state.setAcknowledged(event.target.checked)}
         />
-        <span>我确认只补发通知，不重新执行工作流；HTTP 已接收不代表业务成功，结果未知项不可重发。</span>
+        <span>我确认只补发通知，不重新执行工作流，也不修改原运行结果。</span>
+      </label>
+      <label className="flex items-start gap-2 text-xs leading-6 text-muted-foreground">
+        <input
+          type="checkbox"
+          className="mt-1.5 accent-primary"
+          checked={state.receiptAcknowledged}
+          disabled={!!state.busy}
+          onChange={(event) => state.setReceiptAcknowledged(event.target.checked)}
+        />
+        <span>我理解结果未知项不可自动重发；HTTP 已接收不代表接收方业务处理成功。</span>
       </label>
       {state.expired && (
         <p role="alert" className="text-xs text-destructive">

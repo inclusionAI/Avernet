@@ -33,7 +33,7 @@ export function CallbackCompensationScope({
   const receiver = capabilities.configs.find((config) => config.configId === state.configId);
   return (
     <div className="grid gap-4 md:grid-cols-[1.15fr_1fr]">
-      <section className="space-y-4 rounded-xl border border-border bg-card p-5">
+      <section aria-busy={state.busy === 'preview'} className="space-y-4 rounded-xl border border-border bg-card p-5">
         <div>
           <p className="text-[10px] tracking-widest text-muted-foreground">COMPENSATION SCOPE</p>
           <h3 className="mt-1 font-medium">选择补偿范围</h3>
@@ -117,6 +117,9 @@ export function CallbackCompensationScope({
             onChange={(event) => state.updateRange({ runIds: event.target.value })}
           />
         </label>
+        {state.busy === 'preview' && <div role="status" className="rounded-lg border border-primary/20 bg-primary/5 p-3 text-xs leading-6 text-primary">
+          正在生成所选范围的数据预览…请稍候，窗口不会关闭，也不会发送 HTTP 回调。
+        </div>}
         <Button loading={state.busy === 'preview'} disabled={!!state.busy || !receiver} onClick={state.generatePreview}>
           生成预览
         </Button>
