@@ -10,7 +10,6 @@ mod journal;
 mod listener;
 mod maintenance;
 mod producer;
-mod pressure;
 mod progress;
 mod scheduling;
 mod state;

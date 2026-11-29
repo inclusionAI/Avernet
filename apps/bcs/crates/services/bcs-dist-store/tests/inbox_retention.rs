@@ -1,8 +1,7 @@
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
-    deprecated,
-    reason = "legacy-field compatibility assertions"
+    reason = "inbox retention assertions"
 )]
 mod common;
 use bcs_dist_model::*;
@@ -29,7 +28,6 @@ fn provider(store: Arc<Recorder>, cfg: InboxProducerConfig) -> StoreInboxProduce
         Arc::new(bcs_dist_projection::OutputProjectionService),
         store.clone(),
         store.clone(),
-        store.clone(),
         store,
         layout(),
         Arc::new(FixedClock(100)),
@@ -44,19 +42,6 @@ fn request(id: &str) -> AdmitRequest {
         create_session: Some(spec("g")),
         create_task: Some(task()),
     }
-}
-
-#[test]
-fn legacy_history_budget_fields_do_not_control_startup_or_admission() {
-    let mut cfg = config();
-    cfg.max_history_entries = 1_000_000;
-    cfg.max_history_bytes = 1_000_000_000;
-    cfg.reserved_entries = 0;
-    cfg.reserved_bytes = 0;
-    cfg.max_sessions = 0;
-    let store = Arc::new(Recorder::default());
-    let _p = provider(store.clone(), cfg);
-    assert!(store.calls().is_empty());
 }
 
 #[tokio::test]

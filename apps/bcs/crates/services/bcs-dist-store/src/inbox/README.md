@@ -87,8 +87,14 @@ mixed versions and migration of old closure documents are not supported.
 
 ## Retained limits
 
+The MVP does not reject a new Start based on a Session's cumulative Inbox history
+entry count or bytes, the age of a discovery round, or a provider's report of
+sustained pool congestion. Inbox startup requires DocumentCas, Stream and ZSet,
+not KV or a pool observation. It still checks that the shared scan budget matches
+the configured pool size and stays within its I/O limit.
+
 The provider still enforces per-request encoded input size, per-document size,
-per-schedule slot and byte limits, reader/watch/receipt limits, and shared scan
-IO/rate budgets. It does not maintain namespace-lifetime admission history,
-retained-history byte, reserved-history or distinct-Session ledgers. Output usage
-limits belong to task finalization and remain independent of admission.
+per-schedule slot and byte limits, reader/watch/receipt limits, local storage
+I/O permits and timeouts, and shared scan I/O and rate budgets. It maintains no
+shard-wide history or distinct-Session capacity ledger. Output usage limits
+belong to task finalization and remain independent of admission.

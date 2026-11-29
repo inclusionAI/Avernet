@@ -141,7 +141,6 @@ impl Host {
                 model.clone(),
                 model.clone(),
                 model.clone(),
-                model.clone(),
                 layout.clone(),
                 Arc::new(SystemClock),
                 InboxProducerConfig::new(BackendId("singlebox-memory-mock".into())),

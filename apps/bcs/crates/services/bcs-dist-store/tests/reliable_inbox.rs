@@ -17,7 +17,6 @@ fn provider(store: Arc<Recorder>) -> StoreInboxProducer {
         Arc::new(bcs_dist_projection::OutputProjectionService),
         store.clone(),
         store.clone(),
-        store.clone(),
         store,
         KeyLayout::new("test", "reliable").unwrap(),
         Arc::new(FixedClock(100)),
