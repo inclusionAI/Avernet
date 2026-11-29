@@ -7,15 +7,26 @@ from typing import Any
 
 import pytest
 
-from agentclaw.community.core.task.todos.errors import TodoNotFoundError
+from agentclaw.community.core.errors import Forbidden
 from agentclaw.community.core.task.todos.models import TodoRecord, TodoStatus
+from agentclaw.community.core.task.todos.product_creation_models import (
+    EnsureProductColletResult,
+    TodoProductColletStatus,
+)
 from agentclaw.community.core.task.todos.scheduler import TodoScheduler
 from agentclaw.community.di.todo_config import TodoSchedulerConfig
 
-NOW = datetime(2026, 11, 12, tzinfo=timezone.utc)
+NOW = datetime(2026, 11, 27, tzinfo=timezone.utc)
 
 
-def _todo(todo_id: str, status: TodoStatus) -> TodoRecord:
+def _todo(
+    todo_id: str,
+    status: TodoStatus,
+    *,
+    product_collet_id: int | None = 11,
+    owner_id: str = "owner_1",
+    created_by: str = "creator_1",
+) -> TodoRecord:
     return TodoRecord(
         todo_id=todo_id,
         space_id=7,
@@ -25,17 +36,25 @@ def _todo(todo_id: str, status: TodoStatus) -> TodoRecord:
         bot_name="Bot One",
         status=status,
         collab_context_id=None,
-        created_by="creator_1",
+        created_by=created_by,
         created_at=NOW,
         updated_at=NOW,
+        owner_id=owner_id,
+        product_collet_id=product_collet_id,
     )
 
 
-def _config(*, enabled: bool = False, heartbeat: float = 10) -> TodoSchedulerConfig:
+def _config(
+    *,
+    enabled: bool = False,
+    heartbeat: float = 10,
+    interval: int = 60,
+    batch_size: int = 50,
+) -> TodoSchedulerConfig:
     return TodoSchedulerConfig(
         enabled=enabled,
-        interval=60,
-        batch_size=2,
+        interval=interval,
+        batch_size=batch_size,
         jitter=0,
         lock_ttl=30,
         heartbeat=heartbeat,  # type: ignore[arg-type]
@@ -45,97 +64,68 @@ def _config(*, enabled: bool = False, heartbeat: float = 10) -> TodoSchedulerCon
 class _Repository:
     def __init__(
         self,
-        *,
-        pending: tuple[TodoRecord, ...] = (),
-        pending_acceptance: tuple[TodoRecord, ...] = (),
-        in_progress: tuple[TodoRecord, ...] = (),
+        rows: dict[TodoStatus, tuple[TodoRecord, ...]] | None = None,
     ) -> None:
-        self.rows = {
-            TodoStatus.PENDING: pending,
-            TodoStatus.PENDING_ACCEPTANCE: pending_acceptance,
-            TodoStatus.IN_PROGRESS: in_progress,
-        }
-        self.calls: list[tuple[TodoStatus, int]] = []
+        self.rows = rows or {status: () for status in TodoStatus}
+        self.list_calls: list[tuple[TodoStatus, int]] = []
+        self.transition_calls: list[dict[str, Any]] = []
 
     def list_todos_by_status(self, *, status: TodoStatus, limit: int):
-        self.calls.append((status, limit))
-        return self.rows[status][:limit]
+        self.list_calls.append((status, limit))
+        return self.rows.get(status, ())[:limit]
+
+    def transition_status(self, **kwargs: Any) -> TodoRecord:
+        self.transition_calls.append(kwargs)
+        todo_id = str(kwargs["todo_id"])
+        return replace(
+            _todo(todo_id, TodoStatus.IN_PROGRESS),
+            product_collet_id=11,
+        )
+
+    def get_todo(self, *, todo_id: str) -> TodoRecord:
+        return _todo(todo_id, TodoStatus.IN_PROGRESS)
 
 
-class _Execution:
+class _Creation:
     def __init__(
         self,
         *,
-        failures: set[str] | None = None,
-        vanished: set[str] | None = None,
+        status: TodoProductColletStatus = TodoProductColletStatus.READY,
         delay: float = 0,
-        refresh_result: TodoStatus = TodoStatus.PENDING_ACCEPTANCE,
+        failures: set[str] | None = None,
     ) -> None:
-        self.failures = failures or set()
-        self.vanished = vanished or set()
+        self.status = status
         self.delay = delay
-        self.refresh_result = refresh_result
-        self.calls: list[tuple[str, str]] = []
+        self.failures = failures or set()
+        self.calls: list[dict[str, Any]] = []
 
-    async def dispatch_pending(self, *, todo_id: str, env: str | None = None):
-        self.calls.append(("dispatch", todo_id))
+    async def ensure_product_collet(self, **kwargs: Any) -> EnsureProductColletResult:
         if self.delay:
             await asyncio.sleep(self.delay)
-        if todo_id in self.vanished:
-            raise TodoNotFoundError(f"Todo {todo_id} not found")
+        todo_id = str(kwargs["todo_id"])
+        self.calls.append(kwargs)
         if todo_id in self.failures:
-            raise RuntimeError(f"dispatch {todo_id} failed")
-        return replace(
-            _todo(todo_id, TodoStatus.PENDING), status=TodoStatus.IN_PROGRESS
+            raise RuntimeError(f"ensure {todo_id} failed")
+        todo = _todo(todo_id, TodoStatus.NOT_STARTED)
+        if self.status is TodoProductColletStatus.NOT_APPLICABLE:
+            todo = replace(todo, product_collet_id=None)
+        return EnsureProductColletResult(
+            status=self.status,
+            todo=todo,
+            error_code=(
+                None
+                if self.status is TodoProductColletStatus.READY
+                else self.status.value
+            ),
         )
 
-    async def reconcile_pending_acceptance(self, *, todo_id: str):
-        self.calls.append(("reconcile", todo_id))
-        if self.delay:
-            await asyncio.sleep(self.delay)
-        if todo_id in self.vanished:
-            raise TodoNotFoundError(f"Todo {todo_id} not found")
-        if todo_id in self.failures:
-            raise RuntimeError(f"reconcile {todo_id} failed")
-        return replace(
-            _todo(todo_id, TodoStatus.PENDING_ACCEPTANCE),
-            status=TodoStatus.COMPLETED,
-        )
-
-    async def refresh_in_progress(self, *, todo_id: str):
-        self.calls.append(("refresh", todo_id))
-        if self.delay:
-            await asyncio.sleep(self.delay)
-        if todo_id in self.vanished:
-            raise TodoNotFoundError(f"Todo {todo_id} not found")
-        if todo_id in self.failures:
-            raise RuntimeError(f"refresh {todo_id} failed")
-        return replace(
-            _todo(todo_id, TodoStatus.IN_PROGRESS),
-            status=self.refresh_result,
-        )
-
-    async def resume_claimed_interaction(self, *, todo_id: str):
-        self.calls.append(("resume", todo_id))
-        return replace(_todo(todo_id, TodoStatus.IN_PROGRESS))
-
-
-class _Revision:
-    product_profile_id: int | None = None
-
-
-class _Templates:
-    def __init__(self, profiles: dict[str, int | None] | None = None) -> None:
-        self.profiles = profiles or {}
-        self.calls: list[tuple[str, str]] = []
-
-    def get_version(self, *, template_id: str, template_version_id: str):
-        self.calls.append((template_id, template_version_id))
-        revision = _Revision()
-        revision.product_profile_id = self.profiles.get(
-            (template_id, template_version_id)
-        )
-        return revision
+    async def start_product_todo(self, **kwargs: Any) -> TodoRecord:
+        result = await self.ensure_product_collet(**kwargs)
+        if result.status.value not in {"ready", "not_applicable"}:
+            raise RuntimeError(result.error_code or result.status.value)
+        if result.todo.status is TodoStatus.NOT_STARTED:
+            return replace(result.todo, status=TodoStatus.IN_PROGRESS)
+        return result.todo
 
 
 class _Cache:
@@ -169,192 +159,128 @@ class _Cache:
 
 
 @pytest.mark.asyncio
-async def test_lock_held_skips_repository_scan():
-    repository = _Repository(pending=(_todo("p1", TodoStatus.PENDING),))
-    execution = _Execution()
-    cache = _Cache(token=None)
-    scheduler = TodoScheduler(repository, _Templates(), execution, cache, _config())
-
-    result = await scheduler.run_once()
-
-    assert result["status"] == "lock_held"
-    assert cache.acquire_calls == [("todo:scheduler", 30)]
-    assert repository.calls == []
-    assert execution.calls == []
-
-
-@pytest.mark.asyncio
-async def test_tick_scans_each_status_with_independent_batch_limit_in_order():
+async def test_todo_scheduler_only_uses_product_runtime_and_receiver_actor_scope():
     repository = _Repository(
-        pending=tuple(_todo(f"p{index}", TodoStatus.PENDING) for index in range(1, 4)),
-        pending_acceptance=tuple(
-            _todo(f"a{index}", TodoStatus.PENDING_ACCEPTANCE) for index in range(1, 4)
-        ),
-        in_progress=tuple(
-            _todo(f"i{index}", TodoStatus.IN_PROGRESS) for index in range(1, 4)
-        ),
+        {
+            TodoStatus.NOT_STARTED: (_todo("p1", TodoStatus.NOT_STARTED),),
+            TodoStatus.IN_PROGRESS: (_todo("i1", TodoStatus.IN_PROGRESS),),
+            TodoStatus.PENDING_ACTION: (
+                _todo("a1", TodoStatus.PENDING_ACTION, owner_id=""),
+            ),
+        }
     )
-    execution = _Execution()
-    cache = _Cache()
-    scheduler = TodoScheduler(repository, _Templates(), execution, cache, _config())
+    creation = _Creation()
+    scheduler = TodoScheduler(repository, creation, _Cache(), _config())
 
     result = await scheduler.run_once()
 
     assert result["status"] == "executed"
-    assert repository.calls == [
-        (TodoStatus.PENDING, 2),
-        (TodoStatus.PENDING_ACCEPTANCE, 2),
-        (TodoStatus.IN_PROGRESS, 2),
+    assert result["processed"] == 3
+    assert repository.list_calls == [
+        (TodoStatus.NOT_STARTED, 50),
+        (TodoStatus.IN_PROGRESS, 50),
+        (TodoStatus.PENDING_ACTION, 50),
     ]
-    assert execution.calls == [
-        ("dispatch", "p1"),
-        ("dispatch", "p2"),
-        ("reconcile", "a1"),
-        ("reconcile", "a2"),
-        ("refresh", "i1"),
-        ("refresh", "i2"),
+    assert [call["todo_id"] for call in creation.calls] == ["p1", "i1", "a1"]
+    assert [call["actor_id"] for call in creation.calls] == [
+        "owner_1",
+        "owner_1",
+        "creator_1",
     ]
-    assert cache.release_calls == [("todo:scheduler", "lease-token")]
+    assert repository.transition_calls == []
 
 
 @pytest.mark.asyncio
-async def test_scheduler_resumes_claimed_interaction_after_refresh_leaves_it_running():
+async def test_todo_scheduler_rejects_invalid_product_runtime():
     repository = _Repository(
-        in_progress=(_todo("i1", TodoStatus.IN_PROGRESS),),
+        {TodoStatus.NOT_STARTED: (_todo("bad", TodoStatus.NOT_STARTED),)}
     )
-    execution = _Execution(refresh_result=TodoStatus.IN_PROGRESS)
-    scheduler = TodoScheduler(repository, _Templates(), execution, _Cache(), _config())
+    creation = _Creation(status=TodoProductColletStatus.BINDING_CONFLICT)
+    scheduler = TodoScheduler(repository, creation, _Cache(), _config())
 
     result = await scheduler.run_once()
 
-    assert result["processed"] == 1
-    assert execution.calls == [("refresh", "i1"), ("resume", "i1")]
+    assert result["errors"] == 1
+    assert repository.transition_calls == []
 
 
 @pytest.mark.asyncio
-async def test_single_todo_failures_do_not_stop_remaining_work():
+async def test_todo_scheduler_keeps_one_todo_failure_from_stopping_the_batch():
     repository = _Repository(
-        pending=(
-            _todo("p1", TodoStatus.PENDING),
-            _todo("p2", TodoStatus.PENDING),
-        ),
-        in_progress=(
-            _todo("i1", TodoStatus.IN_PROGRESS),
-            _todo("i2", TodoStatus.IN_PROGRESS),
-        ),
+        {
+            TodoStatus.NOT_STARTED: tuple(
+                _todo(f"p{index}", TodoStatus.NOT_STARTED) for index in range(1, 3)
+            )
+        }
     )
-    execution = _Execution(failures={"p1", "i1"})
-    scheduler = TodoScheduler(repository, _Templates(), execution, _Cache(), _config())
+    creation = _Creation(failures={"p1"})
+    scheduler = TodoScheduler(repository, creation, _Cache(), _config())
 
     result = await scheduler.run_once()
 
-    assert result["errors"] == 2
-    assert execution.calls == [
-        ("dispatch", "p1"),
-        ("dispatch", "p2"),
-        ("refresh", "i1"),
-        ("refresh", "i2"),
-    ]
+    assert result["processed"] == 2
+    assert result["errors"] == 1
+    assert len(creation.calls) == 2
+    assert repository.transition_calls == []
 
 
 @pytest.mark.asyncio
-async def test_todo_vanishing_mid_batch_is_skipped_without_counting_as_error():
-    """A Todo listed by this tick can disappear before its per-Todo reload
-    (concurrent cleanup, table migration, zone data switch). Skipping it is
-    expected behavior, not a tick error, and the rest of the batch runs."""
+async def test_todo_scheduler_lock_held_skips_work():
     repository = _Repository(
-        pending=(
-            _todo("p1", TodoStatus.PENDING),
-            _todo("p2", TodoStatus.PENDING),
-        ),
-        in_progress=(
-            _todo("i1", TodoStatus.IN_PROGRESS),
-            _todo("i2", TodoStatus.IN_PROGRESS),
-        ),
+        {TodoStatus.NOT_STARTED: (_todo("p1", TodoStatus.NOT_STARTED),)}
     )
-    execution = _Execution(vanished={"p1", "i1"})
-    scheduler = TodoScheduler(repository, _Templates(), execution, _Cache(), _config())
+    creation = _Creation()
+    cache = _Cache(token=None)
+    scheduler = TodoScheduler(repository, creation, cache, _config())
 
     result = await scheduler.run_once()
 
-    assert result["errors"] == 0
-    assert result["processed"] == 4
-    assert execution.calls == [
-        ("dispatch", "p1"),
-        ("dispatch", "p2"),
-        ("refresh", "i1"),
-        ("refresh", "i2"),
-    ]
+    assert result == {"status": "lock_held", "errors": 0}
+    assert creation.calls == []
+    assert cache.acquire_calls == [("todo:scheduler", 30)]
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "cache",
-    [
-        _Cache(renew_result=False),
-        _Cache(renew_error=RuntimeError("cache unavailable")),
-    ],
-)
-async def test_lease_loss_stops_remaining_todos_and_releases_original_token(cache):
+async def test_todo_scheduler_lease_loss_stops_remaining_work():
     repository = _Repository(
-        pending=(
-            _todo("p1", TodoStatus.PENDING),
-            _todo("p2", TodoStatus.PENDING),
-        ),
-        in_progress=(_todo("i1", TodoStatus.IN_PROGRESS),),
+        {
+            TodoStatus.NOT_STARTED: tuple(
+                _todo(f"p{index}", TodoStatus.NOT_STARTED) for index in range(1, 3)
+            )
+        }
     )
-    execution = _Execution(delay=0.03)
-    scheduler = TodoScheduler(
-        repository,
-        _Templates(),
-        execution,
-        cache,
-        _config(heartbeat=0.01),
-    )
-
+    creation = _Creation(delay=0.05)
+    cache = _Cache(renew_result=False)
+    scheduler = TodoScheduler(repository, creation, cache, _config(heartbeat=0.01))
     result = await scheduler.run_once()
-
     assert result["status"] == "lease_lost"
-    assert execution.calls == [("dispatch", "p1")]
-    assert repository.calls == [(TodoStatus.PENDING, 2)]
+    assert len(creation.calls) == 1
     assert cache.renew_calls
     assert cache.release_calls == [("todo:scheduler", "lease-token")]
 
 
 @pytest.mark.asyncio
-async def test_disabled_lifecycle_does_not_start_loop():
-    scheduler = TodoScheduler(
-        _Repository(), _Templates(), _Execution(), _Cache(), _config()
-    )
-
+async def test_todo_scheduler_disabled_lifecycle_does_not_start_loop():
+    scheduler = TodoScheduler(_Repository(), _Creation(), _Cache(), _config())
     await scheduler.startup()
     await scheduler.shutdown()
-
     assert scheduler._loop_task is None
 
 
 @pytest.mark.asyncio
-async def test_enabled_lifecycle_starts_and_shutdown_cancels_loop():
+async def test_todo_scheduler_enabled_lifecycle_starts_and_shuts_down_loop():
     scheduler = TodoScheduler(
-        _Repository(),
-        _Templates(),
-        _Execution(),
-        _Cache(),
-        _config(enabled=True),
+        _Repository(), _Creation(), _Cache(), _config(enabled=True)
     )
-
     await scheduler.startup()
     assert scheduler._loop_task is not None
-
     await scheduler.shutdown()
     assert scheduler._loop_task is None
 
 
 @pytest.mark.asyncio
-async def test_loop_survives_one_failed_tick(monkeypatch: pytest.MonkeyPatch):
-    scheduler = TodoScheduler(
-        _Repository(), _Templates(), _Execution(), _Cache(), _config()
-    )
+async def test_todo_scheduler_loop_survives_one_failed_tick(monkeypatch):
+    scheduler = TodoScheduler(_Repository(), _Creation(), _Cache(), _config())
     calls = 0
 
     async def no_sleep(_delay: float) -> None:
@@ -364,7 +290,7 @@ async def test_loop_survives_one_failed_tick(monkeypatch: pytest.MonkeyPatch):
         nonlocal calls
         calls += 1
         if calls == 1:
-            raise RuntimeError("one bad tick")
+            raise Forbidden("one bad tick")
         scheduler._started = False
         return {"status": "executed"}
 
@@ -378,40 +304,3 @@ async def test_loop_survives_one_failed_tick(monkeypatch: pytest.MonkeyPatch):
     await scheduler._loop()
 
     assert calls == 2
-
-
-@pytest.mark.asyncio
-async def test_product_runtime_todos_never_enter_legacy_scheduler_paths():
-    product_pending = replace(
-        _todo("product-pending", TodoStatus.PENDING),
-        template_id="todo_tpl_1",
-        template_version_id="todo_tplv_1",
-    )
-    product_running = replace(
-        _todo("product-running", TodoStatus.IN_PROGRESS),
-        template_id="todo_tpl_1",
-        template_version_id="todo_tplv_1",
-        product_collet_id=11,
-    )
-    legacy_pending = _todo("legacy-pending", TodoStatus.PENDING)
-    repository = _Repository(pending=(product_pending, legacy_pending))
-    repository.rows[TodoStatus.IN_PROGRESS] = (product_running,)
-    templates = _Templates({("todo_tpl_1", "todo_tplv_1"): 22})
-    execution = _Execution()
-
-    scheduler = TodoScheduler(
-        repository,
-        templates,
-        execution,
-        _Cache(),
-        _config(),
-    )
-    result = await scheduler.run_once()
-
-    assert result["errors"] == 0
-    assert result["processed"] == 3
-    assert execution.calls == [("dispatch", "legacy-pending")]
-    assert templates.calls == [
-        ("todo_tpl_1", "todo_tplv_1"),
-        ("todo_tpl_1", "todo_tplv_1"),
-    ]

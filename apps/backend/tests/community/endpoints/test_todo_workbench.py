@@ -44,6 +44,13 @@ from agentclaw.community.core.task.todos.models import (
     TodoRecord,
     TodoStatus,
 )
+from agentclaw.community.core.task.todos.product_creation_models import (
+    EnsureProductColletResult,
+    TodoProductColletStatus,
+)
+from agentclaw.community.core.task.todos.product_creation_protocol import (
+    TodoProductCreationServiceProtocol,
+)
 from agentclaw.community.core.task.todos.source_models import (
     TodoSourceDraft,
     TodoSourceProject,
@@ -220,6 +227,19 @@ class _FixedTodoArtifacts:
         )
 
 
+class _FixedProductCreation:
+    """Factory for endpoint-slicing; real runtime Product calls stay isolated."""
+
+    async def start_product_todo(self, **_kwargs: Any) -> TodoRecord:
+        return _todo(status=TodoStatus.IN_PROGRESS)
+
+    async def ensure_product_collet(self, **_kwargs: Any) -> EnsureProductColletResult:
+        return EnsureProductColletResult(
+            status=TodoProductColletStatus.READY,
+            todo=_todo(status=TodoStatus.IN_PROGRESS),
+        )
+
+
 class _FixedTodoSources:
     def list_projects(self, **_kwargs: Any) -> tuple[TodoSourceProject, ...]:
         return (TodoSourceProject(id="dima-project-1", name="Todo Project"),)
@@ -381,6 +401,11 @@ def _bind_todo_world(
     binder.bind(SpaceAccessServiceProtocol, to=_FixedSpaceAccess(), scope=singleton)
     binder.bind(BotRepository, to=_FixedBots(), scope=singleton)
     binder.bind(TodoCollaborationPort, to=collaboration, scope=singleton)
+    binder.bind(
+        TodoProductCreationServiceProtocol,
+        to=_FixedProductCreation(),
+        scope=singleton,
+    )
     binder.bind(
         TodoArtifactServiceProtocol,
         to=_FixedTodoArtifacts(),
@@ -709,12 +734,12 @@ def get_todo_not_found():
         status=200,
         json_contains={
             "code": 200000,
-            "data": {"status": "in_progress", "collab_context_id": "context_todo_1"},
+            "data": {"status": "in_progress"},
         },
     ),
 )
 def run_todo_ok():
-    """Starting attaches the B collaboration Context."""
+    """Starting prepares the Product runtime and advances the Todo."""
 
 
 @endpoint_test(

@@ -10,12 +10,18 @@ from agentclaw.community.core.errors import ValidationError
 from agentclaw.community.core.repository.protocols.task.todos import (
     TodoRepositoryProtocol,
 )
+from agentclaw.community.core.task.context_collab.errors import (
+    ContextCollabValidationError,
+)
 from agentclaw.community.core.task.context_collab.g1_secure_govern.actor_context import (
     ActorContext,
     actor_context_scope,
 )
 from agentclaw.community.core.task.context_collab.l2_agent_network.network_refs import (
     PrincipalRef,
+)
+from agentclaw.community.core.task.context_collab.l6_products.product_profile import (
+    ProductProfileStatus,
 )
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.contracts import (
     ProductProfileServiceProtocol,
@@ -25,6 +31,9 @@ from agentclaw.community.core.task.todos.bot_team_service_protocol import (
     TodoBotTeamServiceProtocol,
 )
 from agentclaw.community.core.task.todos.errors import (
+    TodoProductInvalidRuntimeBindingError,
+    TodoProductRuntimeNotReadyError,
+    TodoProductRuntimeUnavailableError,
     TodoSourceAlreadyImportedError,
     TodoStateConflictError,
     TodoTemplateStateConflictError,
@@ -37,8 +46,11 @@ from agentclaw.community.core.task.todos.models import (
     MAX_DESCRIPTION_LENGTH,
     MAX_TITLE_LENGTH,
     TodoRecord,
+    TodoStatus,
 )
 from agentclaw.community.core.task.todos.product_creation_models import (
+    build_single_bot_product_profile_spec,
+    build_single_bot_stage,
     EnsureProductColletResult,
     TodoExecutorKind,
     TodoExecutorSelection,
@@ -242,28 +254,11 @@ class TodoProductCreationService(TodoProductCreationServiceProtocol):
                 error_code="todo_id_missing",
                 retryable=True,
             )
-        runtime = await self.ensure_product_collet(
-            todo_id=todo_id,
-            actor_id=actor_id,
-            env=env,
-        )
-        if runtime.status not in {
-            TodoProductColletStatus.READY,
-            TodoProductColletStatus.NOT_APPLICABLE,
-        }:
-            return TodoDimaImportResult(
-                source_work_item_id=item.source.item_id,
-                status=TodoDimaImportStatus.FAILED,
-                todo_id=todo_id,
-                product_runtime_status=runtime.status,
-                error_code=runtime.error_code or "product_runtime_unavailable",
-                retryable=(runtime.status is TodoProductColletStatus.RETRYABLE_FAILURE),
-            )
         return TodoDimaImportResult(
             source_work_item_id=item.source.item_id,
             status=status,
             todo_id=todo_id,
-            product_runtime_status=runtime.status,
+            product_runtime_status=TodoProductColletStatus.NOT_APPLICABLE,
         )
 
     @staticmethod
@@ -304,10 +299,15 @@ class TodoProductCreationService(TodoProductCreationServiceProtocol):
             self._repository.get_todo,
             todo_id=normalized_todo_id,
         )
-        if not todo.template_id or not todo.template_version_id:
+        if todo.product_collet_id is not None:
             return EnsureProductColletResult(
-                status=TodoProductColletStatus.NOT_APPLICABLE,
+                status=TodoProductColletStatus.READY,
                 todo=todo,
+            )
+        if not todo.template_id or not todo.template_version_id:
+            return await self._ensure_single_bot_product_runtime(
+                todo=todo,
+                actor_id=normalized_actor_id,
             )
 
         detail = await asyncio.to_thread(
@@ -405,6 +405,128 @@ class TodoProductCreationService(TodoProductCreationServiceProtocol):
                 todo=await asyncio.to_thread(
                     self._repository.get_todo,
                     todo_id=normalized_todo_id,
+                ),
+                error_code="product_collet_conflict",
+            )
+        return EnsureProductColletResult(
+            status=TodoProductColletStatus.READY,
+            todo=bound,
+        )
+
+    async def start_product_todo(
+        self,
+        *,
+        todo_id: str,
+        actor_id: str,
+        env: str | None = None,
+    ) -> TodoRecord:
+        """Prepare the Product runtime and advance one not-started Todo."""
+
+        result = await self.ensure_product_collet(
+            todo_id=todo_id,
+            actor_id=actor_id,
+            env=env,
+        )
+        if result.status is TodoProductColletStatus.RETRYABLE_FAILURE:
+            raise TodoProductRuntimeUnavailableError(
+                result.error_code or "product_runtime_unavailable"
+            )
+        if result.status not in {
+            TodoProductColletStatus.READY,
+            TodoProductColletStatus.NOT_APPLICABLE,
+        }:
+            raise TodoProductInvalidRuntimeBindingError(result.error_code)
+        todo = result.todo
+        if todo.status is not TodoStatus.NOT_STARTED:
+            return todo
+        if todo.product_collet_id is None:
+            raise TodoProductRuntimeNotReadyError()
+        try:
+            return await asyncio.to_thread(
+                self._repository.transition_status,
+                todo_id=todo.todo_id,
+                expected_status=TodoStatus.NOT_STARTED,
+                new_status=TodoStatus.IN_PROGRESS,
+            )
+        except TodoStateConflictError:
+            return await asyncio.to_thread(
+                self._repository.get_todo,
+                todo_id=todo.todo_id,
+            )
+
+    async def _ensure_single_bot_product_runtime(
+        self,
+        *,
+        todo: TodoRecord,
+        actor_id: str,
+    ) -> EnsureProductColletResult:
+        """Create one one-stage Product runtime for a direct-Bot Todo."""
+
+        if not todo.bot_id:
+            return EnsureProductColletResult(
+                status=TodoProductColletStatus.NOT_APPLICABLE,
+                todo=todo,
+            )
+        spec = build_single_bot_product_profile_spec(todo)
+        stage = build_single_bot_stage(todo)
+        context = ActorContext(
+            actor=PrincipalRef("human", actor_id),
+            source="todo_product",
+        )
+        try:
+            with actor_context_scope(context):
+                profile = await self._product_profiles.create_product_profile(
+                    spec.name,
+                    spec.stages,
+                )
+                try:
+                    await self._product_profiles.update_product_profile(
+                        profile.id,
+                        status=ProductProfileStatus.ONLINE,
+                    )
+                except ContextCollabValidationError as exc:
+                    if "Profile status update has no change" not in str(exc):
+                        raise
+        except Exception:
+            return EnsureProductColletResult(
+                status=TodoProductColletStatus.RETRYABLE_FAILURE,
+                todo=todo,
+                error_code="product_runtime_unavailable",
+            )
+        source = await asyncio.to_thread(
+            self._repository.get_source_binding,
+            todo_id=todo.todo_id,
+        )
+        content = build_product_collet_content(
+            todo=todo,
+            source=source,
+            stages=(stage,),
+            product_profile_id=profile.id,
+        )
+        try:
+            with actor_context_scope(context):
+                collet = await self._product_profiles.create_product_collet(
+                    profile.id,
+                    content,
+                )
+        except Exception:
+            return EnsureProductColletResult(
+                status=TodoProductColletStatus.RETRYABLE_FAILURE,
+                todo=todo,
+                error_code="product_runtime_unavailable",
+            )
+        try:
+            bound = await asyncio.to_thread(
+                self._repository.bind_product_collet,
+                todo_id=todo.todo_id,
+                product_collet_id=collet.id,
+            )
+        except TodoStateConflictError:
+            return EnsureProductColletResult(
+                status=TodoProductColletStatus.BINDING_CONFLICT,
+                todo=await asyncio.to_thread(
+                    self._repository.get_todo,
+                    todo_id=todo.todo_id,
                 ),
                 error_code="product_collet_conflict",
             )

@@ -15,6 +15,9 @@ from agentclaw.community.core.task.context_collab.g1_secure_govern.actor_context
 from agentclaw.community.core.task.context_collab.l2_agent_network.network_refs import (
     PrincipalRef,
 )
+from agentclaw.community.core.task.context_collab.errors import (
+    ContextCollabValidationError,
+)
 from agentclaw.community.core.task.context_collab.l5_methods.method_policies import (
     SwarmStagesPolicy,
 )
@@ -24,6 +27,9 @@ from agentclaw.community.core.task.context_collab.l5_methods.method_profile impo
 from agentclaw.community.core.task.context_collab.l6_products.contracts import (
     MethodCompositionTemplate,
     MethodTemplate,
+)
+from agentclaw.community.core.task.context_collab.l6_products.product_profile import (
+    ProductProfileStatus,
 )
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.contracts import (
     ProductProfileServiceProtocol,
@@ -100,10 +106,21 @@ class TodoBotTeamProductCompositionFactory:
         )
 
 
+def build_bot_team_product_profile_name(
+    *,
+    template_id: str,
+    version_no: int,
+) -> str:
+    """The durable name key for one immutable BotTeam revision."""
+
+    return f"todo_team:{template_id}:v{version_no}"
+
 
 def build_bot_team_product_profile_spec(
     definition: BotTeamDefinition,
     composition: MethodCompositionTemplate,
+    *,
+    name: str | None = None,
 ) -> BotTeamProductProfileSpec:
     """Translate product nodes into strict linear ProductProfile stage YAML."""
 
@@ -115,18 +132,15 @@ def build_bot_team_product_profile_spec(
             {
                 "name": node.code,
                 "candidates": [
-                    {"type": "bot", "uuid": bot_id}
-                    for bot_id in node.bot_ids
+                    {"type": "bot", "uuid": bot_id} for bot_id in node.bot_ids
                 ],
                 "depends_on": [] if previous is None else [previous],
-                "acceptance": [
-                    {"condition": condition} for condition in conditions
-                ],
+                "acceptance": [{"condition": condition} for condition in conditions],
             }
         )
         previous = node.code
     return BotTeamProductProfileSpec(
-        name=definition.name,
+        name=name or definition.name,
         composition=composition,
         stages=yaml.safe_dump(
             {"stages": stages},
@@ -272,11 +286,15 @@ class TodoBotTeamService(TodoBotTeamServiceProtocol):
             raise TodoTemplateStateConflictError(
                 "Bot team must not contain multiple mutable drafts"
             )
-        draft = drafts[0] if drafts else await asyncio.to_thread(
-            self._templates.create_draft,
-            template_id=bot_team_id,
-            actor_id=actor_id,
-            env=env,
+        draft = (
+            drafts[0]
+            if drafts
+            else await asyncio.to_thread(
+                self._templates.create_draft,
+                template_id=bot_team_id,
+                actor_id=actor_id,
+                env=env,
+            )
         )
         draft = await asyncio.to_thread(
             self._templates.update_draft,
@@ -346,7 +364,15 @@ class TodoBotTeamService(TodoBotTeamServiceProtocol):
         env: str | None,
     ) -> TodoTemplateVersionRecord:
         composition = self._composition_factory.build()
-        spec = build_bot_team_product_profile_spec(definition, composition)
+        profile_name = build_bot_team_product_profile_name(
+            template_id=template_id,
+            version_no=version.version_no,
+        )
+        spec = build_bot_team_product_profile_spec(
+            definition,
+            composition,
+            name=profile_name,
+        )
         with actor_context_scope(
             ActorContext(
                 PrincipalRef("human", actor_id),
@@ -357,6 +383,7 @@ class TodoBotTeamService(TodoBotTeamServiceProtocol):
                 spec.name,
                 spec.stages,
             )
+            await self._ensure_profile_online(profile_id=profile.id)
         return await asyncio.to_thread(
             self._templates.publish_product_version,
             template_id=template_id,
@@ -365,6 +392,21 @@ class TodoBotTeamService(TodoBotTeamServiceProtocol):
             actor_id=actor_id,
             env=env,
         )
+
+    async def _ensure_profile_online(
+        self,
+        *,
+        profile_id: int,
+    ) -> None:
+        """Publish an idempotently-created Profile for Collet creation."""
+        try:
+            await self._product_profiles.update_product_profile(
+                profile_id,
+                status=ProductProfileStatus.ONLINE,
+            )
+        except ContextCollabValidationError as exc:
+            if "Profile status update has no change" not in str(exc):
+                raise
 
     def _require_available_bots(
         self,
@@ -453,7 +495,9 @@ class TodoBotTeamService(TodoBotTeamServiceProtocol):
         seen: set[str] = set()
         for node in definition.nodes:
             if not isinstance(node.code, str) or not node.code.strip():
-                raise TodoTemplateValidationError("Bot team node code must not be empty")
+                raise TodoTemplateValidationError(
+                    "Bot team node code must not be empty"
+                )
             if node.code.endswith("__approval"):
                 raise TodoTemplateValidationError(
                     "Bot team node code must not use the reserved __approval suffix"
@@ -536,13 +580,17 @@ class TodoBotTeamService(TodoBotTeamServiceProtocol):
         cls,
         definition: TodoTemplateDefinition,
     ) -> tuple[BotTeamNode, ...]:
-        if definition.schema_version != _SCHEMA_VERSION or definition.binding_schema != (
-            TodoParticipantDefinition(
-                key=_OWNER_KEY,
-                label="待办负责人",
-                subject_type=TodoParticipantSubjectType.HUMAN,
-                required_at=TodoParticipantRequiredAt.TODO_CREATE,
-            ),
+        if (
+            definition.schema_version != _SCHEMA_VERSION
+            or definition.binding_schema
+            != (
+                TodoParticipantDefinition(
+                    key=_OWNER_KEY,
+                    label="待办负责人",
+                    subject_type=TodoParticipantSubjectType.HUMAN,
+                    required_at=TodoParticipantRequiredAt.TODO_CREATE,
+                ),
+            )
         ):
             cls._not_representable()
         owner = TodoParticipantReference(
@@ -558,8 +606,7 @@ class TodoBotTeamService(TodoBotTeamServiceProtocol):
                 or stage.purpose != stage.name
                 or stage.owner_ref != owner
                 or stage.executor_ref.source is not TodoParticipantRefSource.FIXED
-                or stage.executor_ref.subject_type
-                is not TodoParticipantSubjectType.BOT
+                or stage.executor_ref.subject_type is not TodoParticipantSubjectType.BOT
                 or stage.executor_ref.key is not None
                 or not stage.executor_ref.subject_id
             ):

@@ -55,9 +55,11 @@ Tenant/environment keep their existing trusted scope and cannot be supplied in
 the request body. The actor carrier is transport-free and does not authenticate
 unverified claims itself.
 
-Creates generate internal receipt identifiers. Repeating a create, even with
-identical content, creates a new Profile/Collet; there is no content-based
-deduplication. Interventions instead require a caller-generated `interactive_uuid`:
+Creates generate internal receipt identifiers. Repeating a Profile create with the
+same name in the same trusted tenant/environment returns the existing Profile. The
+caller must make the stable name identify immutable configuration (for example a
+BotTeam revision or one direct-Bot Todo); creation does not compare or replace
+stored stages. Interventions instead require a caller-generated `interactive_uuid`:
 
 ```python
 await service.interactive(collet_rollout_id, interactive_uuid, interactive_context)

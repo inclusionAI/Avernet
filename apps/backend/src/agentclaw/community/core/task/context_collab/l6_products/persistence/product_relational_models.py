@@ -53,7 +53,7 @@ class ProductProfileRow(Base):
     modifer = Column(exact(1024), nullable=True)
     env, avernet_tenant, gmt_create, gmt_modified = axes()
     __table_args__ = (
-        Index("idx_cc_profile_scope_name", "avernet_tenant", "env", "name"),
+        Index("uk_cc_profile_scope_name", "avernet_tenant", "env", "name", unique=True),
         {
             "mysql_engine": "InnoDB",
             "mysql_charset": "utf8mb4",

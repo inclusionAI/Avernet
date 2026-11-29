@@ -57,9 +57,9 @@ def test_exact_schema_types_defaults_keys_and_unsigned_parent():
     profile = ProductProfileRow.__table__
     assert str(profile.c.config.type.compile(dialect=dialect)) == "TEXT"
     indexes = {index.name: index for index in profile.indexes}
-    assert set(indexes) == {"idx_cc_profile_scope_name"}
-    assert not indexes["idx_cc_profile_scope_name"].unique
-    assert [c.name for c in indexes["idx_cc_profile_scope_name"].columns] == [
+    assert set(indexes) == {"uk_cc_profile_scope_name"}
+    assert indexes["uk_cc_profile_scope_name"].unique
+    assert [c.name for c in indexes["uk_cc_profile_scope_name"].columns] == [
         "avernet_tenant",
         "env",
         "name",

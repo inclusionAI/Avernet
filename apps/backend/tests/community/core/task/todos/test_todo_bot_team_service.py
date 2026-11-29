@@ -179,7 +179,9 @@ def _version(
         definition=definition or _template_definition(),
         definition_hash=str(version_no) * 64,
         created_by="admin_1",
-        published_by="admin_1" if status is TodoTemplateVersionStatus.PUBLISHED else None,
+        published_by="admin_1"
+        if status is TodoTemplateVersionStatus.PUBLISHED
+        else None,
         published_at=_NOW if status is TodoTemplateVersionStatus.PUBLISHED else None,
         created_at=_NOW,
         updated_at=_NOW,
@@ -269,7 +271,9 @@ class _Templates:
             product_profile_id=kwargs["product_profile_id"],
         )
         self.versions = [
-            published if item.template_version_id == published.template_version_id else item
+            published
+            if item.template_version_id == published.template_version_id
+            else item
             for item in self.versions
         ]
         self.template = replace(
@@ -336,10 +340,15 @@ class _Templates:
 class _Profiles:
     def __init__(self) -> None:
         self.next_id = 100
+        self.names: list[str] = []
 
-    async def create_product_profile(self, _name, _stages):
+    async def create_product_profile(self, name, _stages):
         self.next_id += 1
+        self.names.append(name)
         return SimpleNamespace(id=self.next_id)
+
+    async def update_product_profile(self, profile_id, **_kwargs):
+        return SimpleNamespace(id=profile_id)
 
 
 def _service(*, available_bots: bool = True):
@@ -371,9 +380,7 @@ async def test_create_bot_team_expands_nodes_and_publishes_first_revision() -> N
     assert detail.bot_team.published_revision_id == "todo_tplv_1"
     assert detail.bot_team.status is BotTeamStatus.ACTIVE
     assert detail.revisions[0].nodes == _bot_team_definition().nodes
-    assert access.calls == [
-        {"space_id": 7, "user_id": "admin_1", "env": "pre"}
-    ]
+    assert access.calls == [{"space_id": 7, "user_id": "admin_1", "env": "pre"}]
     assert bots.calls == ["bot_requirement", "bot_simulator", "bot_reviewer"]
 
     created_definition = templates.calls[0]["definition"]
@@ -404,7 +411,9 @@ async def test_create_bot_team_expands_nodes_and_publishes_first_revision() -> N
 
 
 @pytest.mark.asyncio
-async def test_update_bot_team_publishes_new_revision_without_mutating_old_revision() -> None:
+async def test_update_bot_team_publishes_new_revision_without_mutating_old_revision() -> (
+    None
+):
     service, templates, _access, _bots = _service()
     await service.create_bot_team(
         space_id=7,

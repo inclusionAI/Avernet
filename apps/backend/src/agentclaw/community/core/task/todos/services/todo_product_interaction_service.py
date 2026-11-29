@@ -286,24 +286,27 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
         self, todo: TodoRecord, actor_id: str
     ) -> None:
         if not todo.template_id or not todo.template_version_id:
-            raise TodoProductInvalidRuntimeBindingError()
-        detail = self._bot_teams.get_bot_team(
-            bot_team_id=todo.template_id,
-            actor_id=actor_id,
-        )
-        revision = next(
-            (
-                revision
-                for revision in detail.revisions
-                if revision.bot_team_revision_id == todo.template_version_id
-            ),
-            None,
-        )
-        if revision is None:
-            raise TodoProductInvalidRuntimeBindingError()
-        runtime = resolve_todo_runtime_kind(
-            todo, product_profile_id=revision.product_profile_id
-        )
+            runtime = resolve_todo_runtime_kind(
+                todo, product_profile_id=None
+            )
+        else:
+            detail = self._bot_teams.get_bot_team(
+                bot_team_id=todo.template_id,
+                actor_id=actor_id,
+            )
+            revision = next(
+                (
+                    revision
+                    for revision in detail.revisions
+                    if revision.bot_team_revision_id == todo.template_version_id
+                ),
+                None,
+            )
+            if revision is None:
+                raise TodoProductInvalidRuntimeBindingError()
+            runtime = resolve_todo_runtime_kind(
+                todo, product_profile_id=revision.product_profile_id
+            )
         if runtime is TodoRuntimeKind.PRODUCT_RUNTIME_PENDING:
             raise TodoProductRuntimeNotReadyError()
         if runtime is TodoRuntimeKind.LEGACY_CONTEXT:

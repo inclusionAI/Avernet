@@ -23,7 +23,7 @@ from agentclaw.community.core.task.todos.source_models import TodoSourceInput
 from agentclaw.community.di import Injected
 
 router = APIRouter(
-    prefix="/api/v1/collaboration/tasks/todos",
+    prefix="/todos",
     tags=["todo-auto-import-agent-internal"],
 )
 

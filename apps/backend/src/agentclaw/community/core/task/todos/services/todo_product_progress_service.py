@@ -52,6 +52,7 @@ from agentclaw.community.core.task.todos.models import (
     TodoRecord,
 )
 from agentclaw.community.core.task.todos.product_creation_models import (
+    build_single_bot_stage,
     TodoRuntimeKind,
     resolve_todo_runtime_kind,
 )
@@ -285,6 +286,8 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
             todo_id=normalized_todo_id,
             actor_id=normalized_actor_id,
         )
+        if not stages and not todo.template_id and todo.bot_id:
+            stages = (build_single_bot_stage(todo),)
         if normalized_expanded_stage is not None and not any(
             stage.stage_key == normalized_expanded_stage for stage in stages
         ):

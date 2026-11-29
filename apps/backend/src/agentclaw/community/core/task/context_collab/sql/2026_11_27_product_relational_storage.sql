@@ -22,7 +22,7 @@ CREATE TABLE ac_context_collab_product_profile (
     gmt_create TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
     gmt_modified TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
     PRIMARY KEY (id),
-    KEY idx_cc_profile_scope_name (avernet_tenant, env, name)
+    UNIQUE KEY uk_cc_profile_scope_name (avernet_tenant, env, name)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
 
 ALTER TABLE ac_context_collab_collet

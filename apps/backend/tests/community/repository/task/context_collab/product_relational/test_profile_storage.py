@@ -51,7 +51,7 @@ def test_only_five_tables_and_no_snapshot_dependencies(business):
     }
     indexes = inspect(business.engine).get_indexes(ProductProfileRow.__tablename__)
     assert [(i["name"], i["column_names"], bool(i["unique"])) for i in indexes] == [
-        ("idx_cc_profile_scope_name", ["avernet_tenant", "env", "name"], False)
+        ("uk_cc_profile_scope_name", ["avernet_tenant", "env", "name"], True)
     ]
 
 
