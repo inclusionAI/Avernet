@@ -134,6 +134,8 @@ def _todo(
     collab_context_id: str | None = "context_todo_1",
     owner_id: str = "human_1",
     owner_name: str = "Human One",
+    source_type: str = "manual",
+    completed_at: datetime | None = None,
 ) -> TodoRecord:
     return TodoRecord(
         todo_id="todo_1",
@@ -149,6 +151,8 @@ def _todo(
         updated_at=NOW,
         owner_id=owner_id,
         owner_name=owner_name,
+        source_type=source_type,  # type: ignore[arg-type]
+        completed_at=completed_at,
     )
 
 
@@ -386,6 +390,8 @@ async def test_list_todos_maps_product_page_without_internal_fields():
     assert item.todo_id == "todo_1"
     assert item.collab_context_id == "context_todo_1"
     assert item.status == TodoStatus.IN_PROGRESS
+    assert item.source_type == "manual"
+    assert item.completed_at is None
     assert "created_by" not in item.model_dump()
     assert service.calls == [
         {

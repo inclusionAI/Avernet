@@ -29,6 +29,10 @@ function executorName(todo: TodoRecord): string {
   return todo.botName || todo.botId || '—';
 }
 
+function sourceName(todo: TodoRecord): string {
+  return todo.sourceType === 'dima' ? 'Dima 导入' : '手动创建';
+}
+
 export function TodoBoard({
   todos,
   total,
@@ -92,7 +96,7 @@ export function TodoBoard({
         id: 'source',
         header: '创建方式',
         width: '10%',
-        cell: () => <span className="text-xs text-muted-foreground">—</span>,
+        cell: (todo) => <span className="text-xs text-muted-foreground">{sourceName(todo)}</span>,
       },
       {
         id: 'createdAt',
@@ -104,7 +108,7 @@ export function TodoBoard({
         id: 'completedAt',
         header: '完成时间',
         width: '10%',
-        cell: () => <span className="text-xs text-muted-foreground">—</span>,
+        cell: (todo) => <span className="text-xs text-muted-foreground">{formatDateTime(todo.completedAt)}</span>,
       },
     ],
     [],

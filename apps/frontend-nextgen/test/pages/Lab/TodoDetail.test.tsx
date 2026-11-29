@@ -35,6 +35,7 @@ jest.mock('@/hooks/useHumanIdentity', () => ({
 
 jest.mock('@/services/todos/todoService', () => ({
   loadTodo: jest.fn(),
+  loadTodoOwners: jest.fn(),
   acceptTodo: jest.fn(),
   loadTodoInteractions: jest.fn(),
   addTodoInteraction: jest.fn(),
@@ -47,6 +48,12 @@ jest.mock('@/services/todos/todoService', () => ({
   downloadTodoArtifactContent: jest.fn(),
   startTodoRun: jest.fn(),
   loadTodoProgress: jest.fn(),
+}));
+
+jest.mock('@/domain/botAvatar', () => ({
+  generateBotAvatar: jest.fn(() => ''),
+  generateBotAvatarBatch: jest.fn(() => []),
+  resolveBotAvatarUrl: jest.fn(() => ''),
 }));
 
 jest.mock('@/components/ui/notify', () => ({ notifySuccess: jest.fn() }));
@@ -279,6 +286,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   resetStore();
   mockedService.loadTodo.mockResolvedValue(todo);
+  mockedService.loadTodoOwners.mockResolvedValue([]);
   mockedService.loadTodoInteractions.mockResolvedValue([
     event(1, { eventType: 'task.created', actorType: 'human', content: '整理三款产品的定价与功能矩阵' }),
     artifactEvent(3, artifacts[0], '产出文本：已完成三款产品的定价对比。'),
@@ -330,12 +338,36 @@ describe('TodoDetailPage', () => {
     expect(within(progressView).getAllByText('等待处理')).toHaveLength(2);
     expect(within(progressView).getByText('数据分析助手')).toBeInTheDocument();
     expect(screen.getByRole('region', { name: '待办验收' })).toBeInTheDocument();
-    expect(screen.getByRole('complementary', { name: '待办详情' })).toBeInTheDocument();
+    const sidebar = screen.getByRole('complementary', { name: '待办详情' });
+    expect(within(sidebar).getByText('手动创建')).toBeInTheDocument();
+    expect(within(sidebar).getAllByText('—')).not.toHaveLength(0);
     expect(mockedService.loadTodoProgress).toHaveBeenCalledWith('todo-1', {
       expandedStageCode: undefined,
       messageLimit: 50,
     });
     expect(mockedService.loadTodoArtifacts).toHaveBeenCalledWith('todo-1');
+  });
+
+  it('Dima 详情页展示来源、空间成员花名兜底和完成时间', async () => {
+    const completedAt = new Date('2026-11-22T03:04:00Z')
+      .toLocaleString('zh-CN', { hour12: false });
+    mockedService.loadTodo.mockResolvedValue({
+      ...todo,
+      ownerId: '149844',
+      ownerName: undefined,
+      sourceType: 'dima',
+      completedAt: '2026-11-22T03:04:00Z',
+    });
+    mockedService.loadTodoOwners.mockResolvedValue([
+      { userId: '149844', userName: '持续' },
+    ]);
+
+    render(<TodoDetailPage />);
+    const sidebar = await screen.findByRole('complementary', { name: '待办详情' });
+
+    expect(within(sidebar).getByText('Dima 导入')).toBeInTheDocument();
+    expect(within(sidebar).getByText('持续')).toBeInTheDocument();
+    expect(within(sidebar).getByText(completedAt)).toBeInTheDocument();
   });
 
   it('切换互动视图并提交互动', async () => {

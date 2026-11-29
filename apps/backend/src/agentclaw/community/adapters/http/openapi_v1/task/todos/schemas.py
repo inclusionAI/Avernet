@@ -833,6 +833,14 @@ class TodoResponse(BaseModel):
     owner_name: str = Field(
         description="Responsible Human display name when captured by the product flow."
     )
+    source_type: Literal["manual", "dima"] = Field(
+        default="manual",
+        description="Creation channel; a Todo without an external source was created manually.",
+    )
+    completed_at: str | None = Field(
+        default=None,
+        description="ISO-8601 completion timestamp of the final completed stage.",
+    )
     product_runtime_status: (
         Literal[
             "ready",
@@ -874,6 +882,10 @@ class TodoResponse(BaseModel):
             requested_action=record.requested_action,
             owner_id=record.owner_id,
             owner_name=record.owner_name,
+            source_type=record.source_type,
+            completed_at=record.completed_at.isoformat()
+            if record.completed_at
+            else None,
             product_runtime_status=(
                 product_runtime_status.value
                 if product_runtime_status is not None

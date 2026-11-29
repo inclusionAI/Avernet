@@ -128,6 +128,14 @@ export default function LabTodosPage() {
     [bots, currentUserId],
   );
 
+  const ownerNameMap = useMemo(() => {
+    const result = new Map<string, string>();
+    owners.forEach((owner) => {
+      if (owner.userName) result.set(owner.userId, owner.userName);
+    });
+    return result;
+  }, [owners]);
+
   useEffect(() => {
     if (!executorFilter) return;
     if (!executorOptions.some((executor) => todoExecutorFilterValue(executor) === executorFilter)) {
@@ -136,13 +144,21 @@ export default function LabTodosPage() {
   }, [executorFilter, executorOptions]);
 
   const visibleTodos = useMemo(() => {
-    if (!executorFilter) return todos.todos;
-    const separator = executorFilter.indexOf(':');
-    if (separator < 0) return todos.todos;
-    const type = executorFilter.slice(0, separator);
-    const id = executorFilter.slice(separator + 1);
-    return todos.todos.filter((todo) => (type === 'bot_team' ? todo.templateId === id : todo.botId === id));
-  }, [executorFilter, todos.todos]);
+    const executor = executorFilter;
+    const separator = executor ? executor.indexOf(':') : -1;
+    let filtered = todos.todos;
+    if (executor && separator >= 0) {
+      const type = executor.slice(0, separator);
+      const id = executor.slice(separator + 1);
+      filtered = todos.todos.filter((todo) =>
+        type === 'bot_team' ? todo.templateId === id : todo.botId === id,
+      );
+    }
+    return filtered.map((todo) => {
+      const ownerName = todo.ownerName || (todo.ownerId ? ownerNameMap.get(todo.ownerId) : undefined);
+      return ownerName ? { ...todo, ownerName } : todo;
+    });
+  }, [executorFilter, ownerNameMap, todos.todos]);
 
   if (view === 'bot-teams') {
     return (

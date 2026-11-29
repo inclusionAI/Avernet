@@ -105,6 +105,8 @@ export interface TodoDto extends BackendUnknownRecord {
   template_name_snapshot?: string;
   status?: string;
   collab_context_id?: string;
+  source_type?: 'manual' | 'dima';
+  completed_at?: string | null;
   created_at?: string;
   updated_at?: string;
   gmt_create?: string;

@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
+from typing import Literal
 
 MAX_TODO_ID_LENGTH = 64
 MAX_TITLE_LENGTH = 200
@@ -62,6 +63,9 @@ class TodoAcceptanceTargetKind(StrEnum):
     ARTIFACT = "artifact"
 
 
+TodoSourceType = Literal["manual", "dima"]
+
+
 class TodoInteractionMentionActorType(StrEnum):
     BOT = "bot"
 
@@ -108,6 +112,8 @@ class TodoRecord:
     owner_id: str = ""
     owner_name: str = ""
     product_collet_id: int | None = None
+    source_type: TodoSourceType = "manual"
+    completed_at: datetime | None = None
 
 
 @dataclass(frozen=True)
