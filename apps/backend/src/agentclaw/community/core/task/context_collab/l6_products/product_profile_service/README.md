@@ -326,13 +326,14 @@ installs the same hosted seam in pre and production:
   identity and never impersonate the stored owner or allocated Bot.
 - `AdaptiveStageImprovementStrategy` calls the failed stage's configured Bot as
   `stage-improvement-agent@1`; its JSON response is parsed into a typed
-  `AdjustmentProposal` and rejected if it uses an unknown action or shape.
-- `AdaptiveProductFeedbackInteraction` maps that governed typed proposal to the
+  `AdjustmentProposal` and rejected if it uses an unknown action or shape. It also
+  runs the same Bot as `product-stage-assistant@1` for an ordinary live comment.
+- `AdaptiveProductFeedbackInteraction` maps those governed typed proposals to the
   service interaction contract. RE_DO/OPTIMIZE commit a bounded successor rollout and
-  dispatch its first ready stage; SHUTDOWN/DO_NOTHING cannot edit stages. When no
-  stage has failed, ordinary comments do not dispatch the improvement Agent: they persist as
-  informational `DO_NOTHING` receipts, while the existing trusted shutdown vocabulary still stops
-  the live runtime.
+  dispatch its first ready stage. An ordinary comment receives an answerable
+  stage's assistant response, but is constrained to `DO_NOTHING`: it cannot edit
+  the stage graph or rerun stages. The trusted shutdown vocabulary remains the only
+  privileged out-of-feedback action.
 - `OpenApiCandidateIsolation` derives the per-candidate namespace used in the
   Bot input, admits one adaptive candidate at a time, and requires a complete
   real route/artifacts before attachment.
