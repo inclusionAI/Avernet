@@ -696,6 +696,15 @@ class TestHarnessStartupRecovery:
             execution_config={"orchestration_mode": "centralized"},
         ))
 
+        import agentclaw.community.core.repository.implementations.task.task_graph_repository as graph_repo_module
+        monkeypatch.setattr(graph_repo_module, "get_current_env", lambda: "pre")
+        monkeypatch.setattr(
+            graph_repo_module,
+            "get_current_executor_app",
+            lambda: "agentclawengine",
+        )
+        lease_repo = graph_repo_module.TaskGraphRepository(_Database())
+
         graph = TaskGraphService()
         harness = TaskHarness(graph)
         monkeypatch.setattr(harness, "run_poll_loop", lambda: None)
@@ -704,7 +713,20 @@ class TestHarnessStartupRecovery:
             harness=harness,
             task_info_repo=repo,
             task_id_provider=lambda: "T-NEXT",
+            delivery_intents=lease_repo,
+        )
+
+        second_harness = TaskHarness(TaskGraphService())
+        monkeypatch.setattr(second_harness, "run_poll_loop", lambda: None)
+        TaskService(
+            TaskGraphService(),
+            harness=second_harness,
+            task_info_repo=repo,
+            task_id_provider=lambda: "T-NEXT",
+            delivery_intents=lease_repo,
         )
 
         assert "T-RESTART-RUNNING" in harness._registered
+        assert "T-RESTART-RUNNING" not in second_harness._registered
         assert "T-RESTART-CENTRALIZED" not in harness._registered
+        assert "T-RESTART-CENTRALIZED" not in second_harness._registered
