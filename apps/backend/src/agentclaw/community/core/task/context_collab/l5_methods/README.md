@@ -65,6 +65,7 @@ consumes:
   - SwarmPlanningService
   - StageExecutionService
   - SwarmInteractionPlanner
+  - OpenApiBotDeliveryPort
 internal_dependencies:
   - agentclaw.community.core.task.context_collab.errors
   - agentclaw.community.core.task.context_collab.l2_agent_network
@@ -78,7 +79,7 @@ internal_dependencies:
   - agentclaw.community.core.task.context_collab.persistence.method_store
   - agentclaw.community.core.task.context_collab.swarm_planning
   - agentclaw.community.core.errors
-  - agentclaw.community.core.task.task_runner.client
+  - agentclaw.community.core.task.context_collab.l1_interoperate_deliver
   - agentclaw.community.utils
 ```
 

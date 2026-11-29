@@ -75,7 +75,7 @@ HTTP POST /products/collets
      -> 按静态 DAG 选择第一个 depends_on 全 ACCEPTANCE_SUCCEED 的 stage
      -> candidate authorization + Bot identity resolve
      -> 先提交 assignee/input（session 仍为空，业务状态仍 CREATE）
-     -> OpenApiBotPort.send_message()
+     -> OpenApiBotDeliveryPort.send_message()
           POST /openapi/v1/messages
           bot_id = <bot_id>:<owner_id>
           message_id = stage-execution:<stage_rollout_id>

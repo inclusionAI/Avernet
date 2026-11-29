@@ -229,7 +229,7 @@ is retried after a delayed eligibility time with the same deterministic provider
 and cancellation closes only after a real terminal observation. The public app still
 does not silently start this scheduler.
 
-When the deployment already supplies `OpenApiBotPort`, `BotRepository` and
+When the deployment already supplies the L1 `OpenApiBotDeliveryPort`, `BotRepository` and
 `NotifyMessagesProvider`, the shared
 [product runtime module](../../../../../di/modules/task/product_profile_runtime.py)
 installs the same hosted seam in pre and production:

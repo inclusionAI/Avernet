@@ -17,7 +17,7 @@ from agentclaw.community.core.task.context_collab.g1_secure_govern.product_runti
     OwnerProductRuntimeAuthorization,
 )
 from agentclaw.community.core.errors import Forbidden
-from agentclaw.community.core.task.task_runner.client.ports import (
+from agentclaw.community.core.task.context_collab.l1_interoperate_deliver.openapi_bot_delivery import (
     BotSendResult,
     BotSessionRuntimeStatus,
 )

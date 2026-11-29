@@ -49,7 +49,9 @@ from agentclaw.community.core.task.context_collab.l5_methods.rollout_contracts i
     SessionRoute,
 )
 from agentclaw.community.core.task.domain.json_extract import extract_json
-from agentclaw.community.core.task.task_runner.client.ports import OpenApiBotPort
+from agentclaw.community.core.task.context_collab.l1_interoperate_deliver.openapi_bot_delivery import (
+    OpenApiBotDeliveryPort,
+)
 
 _FAILURE_STATUSES = {S.RUN_FAILED, S.ACCEPTANCE_FAILED}
 
@@ -137,7 +139,7 @@ class AdaptiveStageImprovementStrategy:
     _RUBRIC = "human-feedback-stage-improvement@1"
 
     def __init__(
-        self, bot: OpenApiBotPort, identities: BotRepositoryRolloutIdentity
+        self, bot: OpenApiBotDeliveryPort, identities: BotRepositoryRolloutIdentity
     ) -> None:
         self._bot = bot
         self._identities = identities

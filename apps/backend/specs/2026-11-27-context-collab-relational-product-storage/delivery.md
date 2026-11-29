@@ -278,10 +278,10 @@ DEPLOY_PROFILE=test uv run --no-sync pytest -q   tests/community/adapters/http/t
 按“不能修改测试契约造假，能力必须真实接入”的要求，本阶段将
 `ProductProfileRuntimeModule` 从静态 fail-closed 绑定升级为共享组合根：
 
-- `OpenApiBotPort`、`BotRepository` 与 `NotifyMessagesProvider` 已由当前部署基础设施安装时，自动装配 `BotRepositoryRolloutIdentity`、真实 `OpenApiRolloutExecution`、签名进度校验 `SignedOpenApiEvidence`、`AdaptiveStageImprovementStrategy`、`OpenApiCandidateIsolation`、`ChannelFeedbackNotifications` 与阶段消息读取适配器。
+- `OpenApiBotDeliveryPort`、`BotRepository` 与 `NotifyMessagesProvider` 已由当前部署基础设施安装时，自动装配 `BotRepositoryRolloutIdentity`、真实 `OpenApiRolloutExecution`、签名进度校验 `SignedOpenApiEvidence`、`AdaptiveStageImprovementStrategy`、`OpenApiCandidateIsolation`、`ChannelFeedbackNotifications` 与阶段消息读取适配器。
 - Stage improvement 是一次真实 Bot `send_and_wait` 调用，仅将其 JSON 结果解析为 typed `AdjustmentProposal`；动作、rerun、patch、请求反馈字段任一不满足合同即拒绝，不把自由文本穿孔提升为权限操作。
 - 通知通过部署列现有 `NotifyMessagesProvider` 投递；未配置时保持原 `UnavailableMultiRolloutNotifications`。轻量公共测试环境或缺省工作行中未装端口仍返回原 fail-closed 适配器，因此没有把“发现端口缺省”伪装成“能力可用”。
-- pre/线上没有环境专属代码分支，行为必须一致：两者都依赖同一 composition root。差异只允许出在环境 overlay 提供的 `OpenApiBotPort` base URL/key、数据库/租户 scope 与通知通道配置。pre 和生产都必须部署本次代码并完成同一组真实集成验证。
+- pre/线上没有环境专属代码分支，行为必须一致：两者都依赖同一 composition root。差异只允许出在环境 overlay 提供的 `OpenApiBotDeliveryPort` base URL/key、数据库/租户 scope 与通知通道配置。pre 和生产都必须部署本次代码并完成同一组真实集成验证。
 - 新增 Hosted DI 测试验证 ONLINE Profile 在三个真实工作行端口绑定后，`create_product_collet` 不再命中 “product execution and evidence capabilities are not configured”，且真实写入 Collet/Rollout/Stage/Event；同时覆盖 identity、签名证据和 Agent typed proposal 合同。
 
 实际验证（`apps/backend/`）：
@@ -336,7 +336,7 @@ DEPLOY_PROFILE=test uv run --no-sync pytest -q tests/community/architecture
 
 ## 后续调整：五表单 Bot 同步派发与进度接续（2026-11-29）
 
-- ONLINE Profile 创建 Collet 后不再只提交五表初始化数据。`ProductProfileService` 会通过同一个 L5 `RolloutEngine.advance()` 链路选择第一个 ready stage，先持久化候选分配和任务输入，再调用部署中已有的 `OpenApiBotPort.send_message()`，即 BaaS `POST /openapi/v1/messages`。
+- ONLINE Profile 创建 Collet 后不再只提交五表初始化数据。`ProductProfileService` 会通过同一个 L5 `RolloutEngine.advance()` 链路选择第一个 ready stage，先持久化候选分配和任务输入，再调用部署中已有的 `OpenApiBotDeliveryPort.send_message()`，即 BaaS `POST /openapi/v1/messages`。
 - OpenAPI 消息/回放 identity 不新增 DDL 或 Stage 控制列，由不可变业务主键生成：`message_id/run_id/product_stage_attempt = stage-execution:<stage_rollout_id>`。Bot 为 stage assignee，owner 为 Collet 创建 PrincipalRef，metadata 的 `sender_options.from`、lifecycle 分别使用该 owner 和 BaaS `online`；真实返回的 session_id 落库后置为 `RUNNING` 并记录 dispatch audit event。
 - 五表运行保存路径复用既有 Collet `context_version` 做行锁/CAS，只写 stage/rollout/Collet 的业务字段和聚合状态，不保存 lease、dispatch_state、outbox、attempt 或候选 slot。已分配但无 session 的 CREATE 视为 unknown-delivery，当前不盲目重发。
 - 签名进度报告现在可用五表保存验收、产物、错误和状态，并以确定性 `product-receipt-v1:<hash>` event 重放 request 结果；重复 report 返回原 accepted/revision，不重复调用 provider。可信的 `ACCEPTANCE_SUCCEED` 会尝试派发下一个 ready stage；下一阶段独立失败不影响已提交进度，响应 `advanced_after_progress=false` 并记录 warning。

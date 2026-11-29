@@ -1,7 +1,7 @@
 """Composition root for the product runtime and hosted capability ports.
 
 Every profile uses the same product runtime assembly. Infrastructure modules
-decide whether ``OpenApiBotPort``/``BotRepository``/the notification sender are
+decide whether ``OpenApiBotDeliveryPort``/``BotRepository``/the notification sender are
 installed; when one required port is absent this module keeps the corresponding
 fail-closed default rather than simulating runtime operation.
 """
@@ -11,8 +11,16 @@ from injector import Injector
 
 from agentclaw.community.plugin_api.database import DatabasePlugin
 from agentclaw.community.core.repository.protocols.bot import BotRepository
-from agentclaw.community.core.task.task_runner.client.ports import BcsClientPort, OpenApiBotPort
-from agentclaw.community.core.task.task_runner.client.bcs_bot_token_provider import BcsBotTokenProvider
+from agentclaw.community.core.task.context_collab.l1_interoperate_deliver.openapi_bot_delivery import (
+    L1OpenApiBotDelivery,
+    OpenApiBotDeliveryPort,
+)
+from agentclaw.community.core.task.task_runner.client.bcs_bot_token_provider import (
+    BcsBotTokenProvider,
+)
+from agentclaw.community.core.task.task_runner.client.ports import BcsClientPort
+from agentclaw.community.di.config import OpenApiBotConfig
+from agentclaw.community.utils.env_utils import get_current_env
 from agentclaw.community.core.task.task_discovery.notify_messages_provider import (
     NotifyMessagesProvider,
 )
@@ -105,6 +113,25 @@ class ProductProfileRuntimeModule(Module):
     @singleton
     @provider
     @inject
+    def openapi_bot_delivery(self, injector: Injector) -> OpenApiBotDeliveryPort:
+        """Construct the Product Runtime's L1 BaaS Open-API delivery implementation."""
+
+        cfg = self._optional(injector, OpenApiBotConfig)
+        if cfg is None:
+            return None  # type: ignore[return-value]
+        api_key = (
+            cfg.api_key_secret_prod
+            if get_current_env() == "prod"
+            else cfg.api_key_secret
+        )
+        base_url = cfg.base_url_pre if get_current_env() == "pre" else cfg.base_url
+        if not base_url or not api_key:
+            return None  # type: ignore[return-value]
+        return L1OpenApiBotDelivery(base_url=base_url, api_key=api_key)
+
+    @singleton
+    @provider
+    @inject
     def authorization(self, injector: Injector) -> ProductRuntimeAuthorization:
         bots = self._optional(injector, BotRepository)
         if bots is None:
@@ -115,7 +142,7 @@ class ProductProfileRuntimeModule(Module):
     @provider
     @inject
     def execution(self, injector: Injector) -> RolloutExecutionPort:
-        bot = self._optional(injector, OpenApiBotPort)
+        bot = self._optional(injector, OpenApiBotDeliveryPort)
         bots = self._optional(injector, BotRepository)
         if bot is None or bots is None:
             return UnavailableRolloutExecution()
@@ -129,7 +156,7 @@ class ProductProfileRuntimeModule(Module):
     @provider
     @inject
     def strategy(self, injector: Injector) -> MultiRolloutStrategyPort:
-        bot = self._optional(injector, OpenApiBotPort)
+        bot = self._optional(injector, OpenApiBotDeliveryPort)
         bots = self._optional(injector, BotRepository)
         if bot is None or bots is None:
             return UnavailableMultiRolloutStrategy()
@@ -173,7 +200,7 @@ class ProductProfileRuntimeModule(Module):
         callers fail closed instead of receiving a fabricated blank session.
         """
         providers: dict[str, object] = {}
-        bot = self._optional(injector, OpenApiBotPort)
+        bot = self._optional(injector, OpenApiBotDeliveryPort)
         if bot is not None:
             providers["openapi_bot"] = OpenApiStageSessionMessages(bot)
         bcs = self._optional(injector, BcsClientPort)

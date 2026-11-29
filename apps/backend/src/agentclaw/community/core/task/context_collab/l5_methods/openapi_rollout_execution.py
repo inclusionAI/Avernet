@@ -2,7 +2,9 @@
 
 import asyncio
 from dataclasses import asdict
-from agentclaw.community.core.task.task_runner.client.ports import OpenApiBotPort
+from agentclaw.community.core.task.context_collab.l1_interoperate_deliver.openapi_bot_delivery import (
+    OpenApiBotDeliveryPort,
+)
 from agentclaw.community.core.task.context_collab.errors import (
     ContextCollabValidationError as Invalid,
     ContextCollabNotFoundError as Missing,
@@ -17,7 +19,7 @@ from agentclaw.community.core.task.context_collab.l5_methods.rollout_contracts i
 class OpenApiRolloutExecution:
     def __init__(
         self,
-        bot: OpenApiBotPort,
+        bot: OpenApiBotDeliveryPort,
         identities: RolloutIdentityPort,
         evidence: RolloutEvidencePort,
     ) -> None:

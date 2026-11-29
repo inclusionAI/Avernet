@@ -52,9 +52,9 @@ from agentclaw.community.core.task.context_collab.l4_context_primitives.acceptan
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.contracts import (
     ProductProfileServiceProtocol,
 )
-from agentclaw.community.core.task.task_runner.client.ports import (
+from agentclaw.community.core.task.context_collab.l1_interoperate_deliver.openapi_bot_delivery import (
     BotSendResult,
-    OpenApiBotPort,
+    OpenApiBotDeliveryPort,
 )
 from agentclaw.community.core.task.task_discovery.notify_messages_provider import (
     NotifyMessagesProvider,
@@ -107,7 +107,7 @@ class FakeSender:
 async def test_hosted_di_admits_an_online_collet_and_saves_business_rows(business):
     injector = Injector([ProductProfileRuntimeModule()], auto_bind=False)
     injector.binder.bind(BotRepository, to=LiveBots())
-    injector.binder.bind(OpenApiBotPort, to=FakeBot())
+    injector.binder.bind(OpenApiBotDeliveryPort, to=FakeBot())
     injector.binder.bind(NotifyMessagesProvider, to=FakeSender())
     injector.binder.bind(DatabasePlugin, to=business.db)
     service = injector.get(ProductProfileServiceProtocol)
@@ -122,7 +122,7 @@ async def test_hosted_di_admits_an_online_collet_and_saves_business_rows(busines
     assert collet.id > 0
     assert collet.content == "build a feature"
     assert collet.status is StatusEnum.RUNNING
-    injector.get(OpenApiBotPort).send_message.assert_awaited_once()
+    injector.get(OpenApiBotDeliveryPort).send_message.assert_awaited_once()
 
 
 @pytest.mark.asyncio
@@ -130,7 +130,7 @@ async def test_hosted_redo_feedback_creates_and_dispatches_a_successor(business)
     bot = FakeBot("z_design")
     injector = Injector([ProductProfileRuntimeModule()], auto_bind=False)
     injector.binder.bind(BotRepository, to=LiveBots())
-    injector.binder.bind(OpenApiBotPort, to=bot)
+    injector.binder.bind(OpenApiBotDeliveryPort, to=bot)
     injector.binder.bind(NotifyMessagesProvider, to=FakeSender())
     injector.binder.bind(DatabasePlugin, to=business.db)
     service = injector.get(ProductProfileServiceProtocol)
