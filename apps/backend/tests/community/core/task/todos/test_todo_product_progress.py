@@ -363,6 +363,57 @@ def test_service_queries_current_rollout_and_only_the_current_stage_details() ->
     assert progress.stages[0].steps != ()
 
 
+def test_progress_skeleton_matches_only_bot_team_nodes() -> None:
+    requirement = replace(
+        _stage(1),
+        stage_key="stage_1",
+        stage_name="需求分析",
+        stage_kind="bot",
+        executor_subject_type="bot",
+        executor_subject_id="bot_requirement",
+        executor_subject_name="Requirement Bot",
+    )
+    development = replace(
+        _stage(2, status=TodoStageStatus.NOT_STARTED),
+        stage_key="stage_2",
+        stage_name="代码开发",
+        stage_kind="bot",
+        executor_subject_type="bot",
+        executor_subject_id="bot_developer",
+        executor_subject_name="Developer Bot",
+    )
+    approval = replace(
+        _stage(3, status=TodoStageStatus.NOT_STARTED),
+        stage_key="stage_1__approval",
+        stage_name="需求分析审批",
+        stage_kind="human",
+        executor_subject_type="human",
+        executor_subject_id="owner_1",
+        executor_subject_name="Owner One",
+    )
+    class _NodeTodos(_Todos):
+        def list_stages(self, **kwargs: Any) -> tuple[TodoStageRecord, ...]:
+            self.calls.append({"op": "list_stages", **kwargs})
+            return (requirement, approval, development)
+
+    todos = _NodeTodos(_todo())
+    service = TodoProductProgressService(
+        todos=todos,
+        bot_teams=_BotTeams(),
+        product_profiles=RecordingProductProfiles(),
+        notifications=RecordingNotifications(),
+        projection=RecordingProjection(),
+    )
+
+    progress = asyncio_run(
+        service.get_progress(todo_id="todo_1", actor_id="human_1")
+    )
+
+    assert [stage.name for stage in progress.stages] == ["需求分析", "代码开发"]
+    assert [stage.code for stage in progress.stages] == ["stage_1", "stage_2"]
+    assert all("审批" not in stage.name for stage in progress.stages)
+
+
 def test_service_keeps_skeleton_when_runtime_is_unavailable() -> None:
     products = RecordingProductProfiles(failure=TimeoutError("timeout"))
     service, _todos, _teams, product_profiles, _notifications = _service(products=products)

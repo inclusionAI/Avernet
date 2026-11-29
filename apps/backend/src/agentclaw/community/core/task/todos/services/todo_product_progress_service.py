@@ -281,10 +281,12 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
             todo_id=normalized_todo_id,
             actor_id=normalized_actor_id,
         )
-        stages = await asyncio.to_thread(
-            self._todos.list_stages,
-            todo_id=normalized_todo_id,
-            actor_id=normalized_actor_id,
+        stages = _visible_product_stages(
+            await asyncio.to_thread(
+                self._todos.list_stages,
+                todo_id=normalized_todo_id,
+                actor_id=normalized_actor_id,
+            )
         )
         if not stages and not todo.template_id and todo.bot_id:
             stages = (build_single_bot_stage(todo),)
@@ -797,6 +799,21 @@ def _projected_step(
 def details_complete(value: bool | None) -> bool | None:
     """Do not claim completeness unless the runtime explicitly said it is complete."""
     return True if value is True else value
+
+
+def _visible_product_stages(
+    stages: tuple[TodoStageRecord, ...],
+) -> tuple[TodoStageRecord, ...]:
+    """Keep Bot-team nodes as the user-visible progress skeleton."""
+
+    # A Bot-team revision represents a human approval as a hidden auxiliary
+    # stage. Product Runtime and the progress contract expose only the user's
+    # configured nodes (for example, requirement analysis and code development).
+    return tuple(
+        stage
+        for stage in stages
+        if not stage.stage_key.endswith("__approval")
+    )
 
 
 def _current_stage_code(stages: tuple[TodoStageProgress, ...]) -> str | None:

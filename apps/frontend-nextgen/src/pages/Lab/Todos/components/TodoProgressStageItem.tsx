@@ -58,7 +58,7 @@ export function TodoProgressStageItem({
   const completed = stage.status === 'completed';
   const attention = stage.status === 'pending_action' || stage.status === 'interrupted';
   const hasSteps = stage.detailsLoaded && stage.steps.length > 0;
-  const [stepsExpanded, setStepsExpanded] = useState(running);
+  const [stepsExpanded, setStepsExpanded] = useState(hasSteps && !completed);
 
   return (
     <li className="grid grid-cols-[28px_minmax(0,1fr)] gap-x-3">

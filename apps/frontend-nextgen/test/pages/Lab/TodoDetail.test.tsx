@@ -112,10 +112,36 @@ const productProgress: TodoProgress = {
       executorSubjectId: 'bot-1',
       executorSubjectName: '数据分析助手',
       summary: '等待补充信息',
-      steps: [],
+      steps: [
+        {
+          stepId: 'product-step-1',
+          name: '已完成需求澄清',
+          status: 'completed',
+          detail: '产出需求理解和验收项',
+          occurredAt: '2026-11-27T09:55:00Z',
+        },
+      ],
       outputs: [],
       attemptCount: 1,
       detailsLoaded: true,
+      ignoredMessageCount: 0,
+    },
+    {
+      stageInstanceId: 'stage-2',
+      code: 'develop',
+      name: '代码开发',
+      order: 2,
+      kind: 'bot',
+      status: 'not_started',
+      ownerUserId: 'human-1',
+      ownerUserName: '风太',
+      executorSubjectId: 'bot-2',
+      executorSubjectName: '开发助手',
+      summary: '等待前序节点完成',
+      steps: [],
+      outputs: [],
+      attemptCount: 0,
+      detailsLoaded: false,
       ignoredMessageCount: 0,
     },
   ],
@@ -766,6 +792,16 @@ describe('Todo Product interaction', () => {
     mockedService.addTodoProductInteraction.mockResolvedValue(
       productInteraction({ interactionId: 'pi-2', requestMessage: '补充价格来源' }),
     );
+  });
+
+  it('Product 进度按小队节点名称展示完整节点骨架', async () => {
+    render(<TodoDetailPage />);
+    const progressView = await screen.findByRole('region', { name: '执行阶段进度' });
+
+    expect(within(progressView).getByText('需求分析')).toBeInTheDocument();
+    expect(within(progressView).getByText('已完成需求澄清')).toBeInTheDocument();
+    expect(within(progressView).getByText('代码开发')).toBeInTheDocument();
+    expect(within(progressView).getByText('当前阶段')).toBeInTheDocument();
   });
 
   it('Product 待办展示平台互动并提交到 Product 互动接口', async () => {
