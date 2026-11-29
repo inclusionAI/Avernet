@@ -1,0 +1,72 @@
+"""Readable, frozen task handoff for product Stage dispatch."""
+
+from ..l4_context_primitives.artifact import (
+    Artifact,
+    ArtifactContentFile,
+    ArtifactContentLink,
+    ArtifactContentText,
+)
+from ..errors import ContextCollabValidationError
+from .rollout_contracts import CompiledStage
+from .stage_rollout import StageRollout
+
+
+def _artifact_lines(artifact: Artifact) -> list[str]:
+    lines = [f"产物名称：{artifact.name}", f"产物类型：{artifact.type}"]
+    content = artifact.content
+    if isinstance(content, ArtifactContentText):
+        lines.extend(["产物内容：", content.text])
+    elif isinstance(content, ArtifactContentLink):
+        lines.extend([f"产物链接：{content.link}", f"链接说明：{content.desc}"])
+    elif isinstance(content, ArtifactContentFile):
+        lines.extend(
+            [
+                f"文件名：{content.file_name}",
+                f"文件类型：{content.file_type}",
+                f"存储类型：{content.storage_type}",
+                f"存储路径：{content.storage_path}",
+                "文件内容：",
+                content.file_content,
+            ]
+        )
+    else:
+        raise ContextCollabValidationError("unknown artifact content shape")
+    return lines
+
+
+def render_stage_task_input(
+    content: str,
+    stage: StageRollout,
+    spec: CompiledStage,
+    predecessors: tuple[StageRollout, ...],
+    execution_context: str = "",
+) -> str:
+    """Render actual declared dependencies and this Stage's frozen conditions."""
+    lines = [
+        "你的任务描述：",
+        content,
+        f"当前节点：{stage.name}",
+        f"stage_rollout_id：{stage.stage_rollout_id}",
+    ]
+    if execution_context:
+        lines.extend(["执行上下文：", execution_context])
+    lines.extend(["", "前序节点产物信息："])
+    if not predecessors:
+        lines.append("无。")
+    for predecessor in predecessors:
+        lines.append(f"前序节点：{predecessor.name}")
+        if not predecessor.artifacts:
+            lines.append("无产物。")
+        for artifact in predecessor.artifacts:
+            lines.extend(_artifact_lines(artifact))
+    lines.extend(["", "你的产物验收标准："])
+    lines.extend(
+        f"{index}、{condition}" for index, condition in enumerate(spec.conditions, 1)
+    )
+    lines.extend(
+        [
+            "",
+            "注意：任务完成之后一定要调用/api/v1/collaboration/task/context_collab/events上报产物信息",
+        ]
+    )
+    return "\n".join(lines)

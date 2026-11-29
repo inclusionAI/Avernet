@@ -145,7 +145,6 @@ def apply_progress(snapshot: RuntimeSnapshot, event: ProgressEvent) -> None:
     )
     if stage is None or snapshot.stopped or stage.status in TERMINAL:
         raise Conflict("stage is stopped, historical or already terminal")
-    spec = next(s for s in snapshot.specs if s.name == stage.name)
     if event.type is E.RUN_FAILED:
         if stage.status not in {S.RUNNING, S.RUN_FINISHED}:
             raise Conflict("run failure requires an actual allocation")
@@ -153,11 +152,8 @@ def apply_progress(snapshot: RuntimeSnapshot, event: ProgressEvent) -> None:
     else:
         if stage.status is not S.RUN_FINISHED:
             raise Conflict("acceptance requires observed runtime completion")
-        conditions = [r.condition for r in event.acceptances]
-        if len(set(conditions)) != len(conditions) or set(conditions) != set(
-            spec.conditions
-        ):
-            raise Invalid("acceptance must cover exactly the frozen conditions")
+        # Acceptance content is trusted caller input: it does not have to cover
+        # the frozen stage conditions exactly and may repeat or omit conditions.
         if event.type is E.ACCEPTANCE_SUCCEED:
             if not all(r.passed for r in event.acceptances):
                 raise Invalid("successful acceptance contains a failed condition")

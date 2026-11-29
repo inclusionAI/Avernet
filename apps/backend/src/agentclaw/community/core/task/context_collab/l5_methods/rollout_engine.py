@@ -35,7 +35,6 @@ from agentclaw.community.core.task.context_collab.l5_methods.rollout_lifecycle i
     apply_progress,
     TERMINAL,
 )
-import json
 from .multi_rollout_capabilities import UnavailableMultiRolloutIsolation
 from .multi_rollout_state import candidate_for, stage_rollout, transitions, project
 from .multi_rollout_execution import (
@@ -49,6 +48,7 @@ from .multi_rollout_execution import (
 
 from agentclaw.community.log import get_logger
 from .runtime_logging import runtime_logged
+from .stage_task_input import render_stage_task_input
 
 logger = get_logger()
 
@@ -244,12 +244,10 @@ class RolloutEngine:
             snapshot.execution_ref, snapshot.acceptance_ref, snapshot.specs
         )
         stage = by_name[ready.name]
-        data = {
-            "context": rollout.content,
-            "predecessor_artifacts": {
-                d: [asdict(a) for a in by_name[d].artifacts] for d in ready.depends_on
-            },
-        }
+        record = next(
+            r for r in snapshot.records if r.stage_id == stage.stage_rollout_id
+        )
+        execution_context = ""
         acquire_slot = None
         if snapshot.multi:
             acquire, stopped = reserve_dispatch(snapshot, rollout)
@@ -267,14 +265,23 @@ class RolloutEngine:
                     rollout.rollout_id,
                     min(snapshot.multi.tenant_quota, current_quota),
                 )
-            data["multi_rollout"] = await isolated_input(
+            execution_context = await isolated_input(
                 self.isolation, snapshot, rollout, selected, instruction, context
             )
-        content = json.dumps(data, ensure_ascii=False)
-        text(content)
-        record = next(
-            r for r in snapshot.records if r.stage_id == stage.stage_rollout_id
+        # A reconciliation must reuse the originally reserved provider payload,
+        # including legacy JSON input, under the same immutable message key.
+        content = (
+            stage.input
+            if record.dispatch_state == "unknown"
+            else render_stage_task_input(
+                rollout.content,
+                stage,
+                ready,
+                tuple(by_name[d] for d in ready.depends_on),
+                execution_context,
+            )
         )
+        text(content)
         record.attempt = record.attempt or f"stage-execution:{stage.stage_rollout_id}"
         record.lease_until, record.dispatch_state = int(time()) + 900, "unknown"
         replace_stage(

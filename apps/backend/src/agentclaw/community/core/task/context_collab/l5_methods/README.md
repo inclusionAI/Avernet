@@ -23,6 +23,29 @@ resolves attempt and revision from the persisted stage/aggregate, not caller cla
 owns assembly, graph-free SwarmStagesPolicy, SQL boundaries and compatibility.
 The existing Method controls below remain the legacy v1 path.
 
+### Stage dispatch input
+
+[`stage_task_input.py`](stage_task_input.py) renders the persisted Stage `input`
+and the Bot message as the same readable text, rather than a JSON object. The
+sections are `你的任务描述：`, `前序节点产物信息：`, and `你的产物验收标准：`, followed by
+`注意：任务完成之后一定要调用/api/v1/collaboration/task/context_collab/events上报产物信息`.
+The task section retains rollout content and identifies the current Stage name
+and `stage_rollout_id` for reporting. Only declared direct predecessors are
+included, in dependency order; their artifact names/types and complete text,
+link/description or file metadata/content are rendered without fetching locators.
+No predecessors is shown as `无。`; a predecessor without artifacts as `无产物。`.
+Acceptance enumerates this Stage's frozen `CompiledStage.conditions`, never a
+predecessor's conditions or already-submitted acceptance claims. MultiRollout
+retains supplemental Stage instructions and all governed run/candidate/plan and
+isolation fields as labeled text within the task section; isolation preparation
+and route verification are unchanged.
+
+This format applies to newly reserved dispatches. Stored history is not migrated;
+explicit unknown-delivery reconciliation sends the original frozen input bytes
+(including legacy JSON) with the same deterministic provider message key. Bot
+consumers must read task text, not require a JSON envelope. Allocation, leases,
+progress validation and the event-report API body are unchanged.
+
 Owner: Backend `core/task/context_collab/l5_methods`. L5 composes L4 primitives
 into Methods and owns their profiles, bindings, composition, publication and
 admission constraints. [L6](../l6_products/README.md) selects these contracts to

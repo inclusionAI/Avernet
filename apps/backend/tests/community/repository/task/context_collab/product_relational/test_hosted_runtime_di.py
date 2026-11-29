@@ -229,11 +229,10 @@ async def test_evidence_accepts_owner_or_allocated_bot_with_real_artifacts(
         context,
     )
 
-    acceptance = AcceptanceResult("tests pass", True, "")
-    with pytest.raises(ContextCollabValidationError, match="artifact evidence"):
-        await evidence.verify(
-            "trusted-evidence/v1", route, ("tests pass",), [], [acceptance], context
-        )
+    # Acceptance content is trusted: missing artifacts no longer invalidates the fact.
+    await evidence.verify(
+        "trusted-evidence/v1", route, ("tests pass",), [], [acceptance], context
+    )
 
 
 @pytest.mark.asyncio

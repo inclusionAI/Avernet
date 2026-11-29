@@ -174,9 +174,9 @@ reported; the service resolves its persisted attempt, not a caller claim):
 ```
 
 Only `RUN_FAILED`, `ACCEPTANCE_SUCCEED` and `ACCEPTANCE_FAILED` are valid event
-types. Successful acceptance needs actual artifact evidence and exact coverage
-of the frozen acceptance conditions; failed acceptance must include a failed
-condition and reason. Acceptance requires an already observed `RUN_FINISHED`
+types. Acceptance content is trusted caller input: it does not have to exactly
+cover the frozen stage conditions, and artifacts are not mandatory for a
+successful acceptance. Acceptance still requires an already observed `RUN_FINISHED`
 stage. `RUN_FINISHED` itself is a provider observation, not a caller-controlled
 event type. The host's explicit worker must observe the run before acceptance;
 reporting an event does not invent runtime completion.
