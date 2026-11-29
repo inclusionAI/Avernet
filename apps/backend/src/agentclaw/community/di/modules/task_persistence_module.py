@@ -81,6 +81,10 @@ from agentclaw.community.core.task.task_context.task_artifact.artifact_api_servi
     TaskArtifactApiService,
     TaskArtifactApiServiceProtocol,
 )
+from agentclaw.community.core.task.context_collab.l6_products.artifact_object_file_service import (
+    ContextCollabArtifactObjectFileService,
+    ContextCollabArtifactObjectFileServiceProtocol,
+)
 from agentclaw.community.core.task.task_context.task_artifact.artifact_object_file_service import (
     TaskArtifactObjectFileService,
     TaskArtifactObjectFileServiceProtocol,
@@ -300,6 +304,28 @@ class TaskPersistenceModule(Module):
 
         return TaskArtifactObjectFileService(
             graph_repo=graph_repo,
+            artifact_repo=artifact_repo,
+            object_storage=object_storage,
+            config=config,
+        )
+
+    @singleton
+    @provider
+    def context_collab_artifact_object_file_service(
+        self, injector: Injector
+    ) -> ContextCollabArtifactObjectFileServiceProtocol:
+        """Stage-scoped storage shares the object store, not legacy graph auth."""
+        artifact_repo = injector.get(TaskArtifactRepositoryProtocol)
+        config = injector.get(TaskArtifactStorageConfig)
+        object_storage: TaskArtifactObjectStoragePlugin | None = None
+        try:
+            object_storage = injector.get(TaskArtifactObjectStoragePlugin)
+        except Exception as exc:  # noqa: BLE001 optional storage is unbound
+            logger.info(
+                "[context-collab-artifact] object storage unavailable: %s",
+                type(exc).__name__,
+            )
+        return ContextCollabArtifactObjectFileService(
             artifact_repo=artifact_repo,
             object_storage=object_storage,
             config=config,
