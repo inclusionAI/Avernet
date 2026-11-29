@@ -148,3 +148,55 @@ async def test_send_and_wait_async_polls_until_a_baas_terminal_status():
 def test_constructor_fails_closed_without_api_credentials():
     with pytest.raises(OpenApiBotError, match="base_url and api_key"):
         L1OpenApiBotDelivery(base_url=" ", api_key="")
+
+
+@pytest.mark.asyncio
+async def test_lazy_credentials_resolve_off_loop_and_refresh_without_reconstruction():
+    import threading
+
+    loop_thread = threading.get_ident()
+    keys = iter(["first-key", "second-key"])
+    seen = []
+
+    def credential():
+        assert threading.get_ident() != loop_thread
+        return next(keys)
+
+    def handler(request):
+        seen.append(request.headers["authorization"])
+        return httpx.Response(200, json={"code": 0, "data": {"status": "RUNNING"}})
+
+    client = L1OpenApiBotDelivery(
+        base_url="https://baas.example",
+        api_key=credential,
+        transport=httpx.MockTransport(handler),
+    )
+    await client.get_run("run")
+    await client.get_run("run")
+    assert seen == ["Bearer first-key", "Bearer second-key"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "value",
+    [
+        "",
+        " ",
+        "Bearer private-value",
+        "private-value\n",
+        "private-value\x00",
+        "private-value\u2603",
+        None,
+    ],
+)
+async def test_invalid_lazy_credentials_never_reach_transport_or_error_text(value):
+    requests = []
+    client = L1OpenApiBotDelivery(
+        base_url="https://baas.example",
+        api_key=lambda: value,
+        transport=httpx.MockTransport(lambda request: requests.append(request)),
+    )
+    with pytest.raises(OpenApiBotError, match="bare token") as caught:
+        await client.get_run("run")
+    assert requests == []
+    assert "private-value" not in str(caught.value)

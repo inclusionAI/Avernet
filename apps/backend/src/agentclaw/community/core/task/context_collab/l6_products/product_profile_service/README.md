@@ -242,8 +242,37 @@ is retried after a delayed eligibility time with the same deterministic provider
 and cancellation closes only after a real terminal observation. The public app still
 does not silently start this scheduler.
 
-When the deployment already supplies the L1 `OpenApiBotDeliveryPort`, `BotRepository` and
-`NotifyMessagesProvider`, the shared
+The shared Avernet composition root installs the neutral
+[OpenAPI config reader](../../../../../di/modules/openapi_bot_config_module.py) and
+[Product Bot delivery module](../../../../../di/modules/task/product_bot_delivery.py)
+on every profile. Both `OpenApiBotDeliveryPort` and `OpenApiRolloutExecution` are
+assembled in Avernet; no enterprise runtime binding or enterprise config DTO is
+required. Infrastructure still supplies `BotRepository`, `NotifyMessagesProvider`
+and, for named credentials, the public `SecretResolver` port.
+
+`user_config.openapi_bot` remains the configuration source:
+
+- The reader supplies the neutral `OpenApiBotConfig` independently of any
+  same-named host DTO. The legacy community task-runner module inherits the same
+  reader; Product delivery does not depend on that task-runner module.
+- `prod` uses `api_key_secret_prod`; all other normalized environments use
+  `api_key_secret`. There is no cross-environment credential fallback.
+- Community/test/singlebox retain literal env-injected keys and explicit
+  `base_url_pre` selection in pre; other environments use `base_url`.
+- The already-selected corp/corp_test/local-k8s profiles use secret **names**,
+  resolved through `SecretResolver.get_secret(...).secret_value`. Pre prefers
+  `base_url_pre` when supplied, otherwise the host's overlay-selected `base_url`.
+  Configuration and client construction perform no secret lookup or HTTP I/O.
+  Keys resolve off-loop at request time; a failed lookup is not cached and never
+  falls back to sending the secret name as a Bearer token.
+- Missing host/key or Bot repository keeps the execution capability unavailable.
+  An installed dependency whose provider raises produces an explicit redacted
+  initialization error, rather than being silently treated as unconfigured.
+  Credential lookup failures likewise fail closed without exposing secret values
+  or backend exception messages. Metadata availability is not proof of a working
+  secret backend or remote Bot.
+
+With those dependencies, the shared
 [product runtime module](../../../../../di/modules/task/product_profile_runtime.py)
 installs the same hosted seam in pre and production:
 
@@ -265,6 +294,16 @@ installs the same hosted seam in pre and production:
 - `ChannelFeedbackNotifications` sends human feedback waiting through the
   configured notification sender; unavailable infrastructure binds the
   previous fail-closed capability and blocks Collet admission.
+
+Assembly diagnostics use the `CONTEXT_COLLAB， ` prefix:
+`runtime.delivery.configured` / `runtime.execution.configured` identify installed
+adapters, not successful external calls. `runtime.delivery.unavailable` reports
+only host/key presence booleans; `runtime.execution.unavailable` reports delivery
+and Bot repository availability. `runtime.dependency.failed` distinguishes an
+installed provider failure from `runtime.dependency.unavailable` for an absent
+binding. `runtime.delivery.credential_failed` / `credential_unavailable` identify
+request-time credential problems. No token, secret name, raw config or exception
+payload is logged.
 
 No port discovery failure is reported as capability availability. The same
 module deliberately binds the explicit fail-closed old defaults for standalone
@@ -383,9 +422,12 @@ together; do not rewrite immutable configurations to restore an old request body
 These defaults require installed exact capabilities: `openapi-bot/v1`,
 `trusted-evidence/v1`, `stage-improvement-agent@1`, `per-candidate-workspace@1`
 and idempotent feedback notifications. They identify host contracts, not import
-paths, URLs or bundled production Agents. `ProductProfileRuntimeModule` still
-binds unavailable external ports by default; creation fails closed before writing
-anything when the host has not installed the required capabilities. Host adapters
+paths, URLs or bundled production Agents. The shared Avernet root installs
+real delivery only when the selected host and credential are configured;
+`ProductProfileRuntimeModule` retains unavailable defaults for missing host
+capabilities. Capability admission fails before business writes; a later
+credential lookup or network dispatch failure is a separate runtime failure
+and does not imply that already committed business rows were rolled back. Host adapters
 must implement these exact references. No Agent/provider integration is fabricated.
 
 ### Query and interaction contract
