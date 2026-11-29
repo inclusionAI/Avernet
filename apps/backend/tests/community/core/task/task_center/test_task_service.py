@@ -730,3 +730,65 @@ class TestHarnessStartupRecovery:
         assert "T-RESTART-RUNNING" not in second_harness._registered
         assert "T-RESTART-CENTRALIZED" not in harness._registered
         assert "T-RESTART-CENTRALIZED" not in second_harness._registered
+
+    def test_registration_lease_heartbeat_renews_until_ownership_lost(self):
+        from agentclaw.community.core.task.task_center.task_service_support import (
+            _StartupHarnessLeaseKeeper,
+        )
+
+        class _Harnes:
+            def __init__(self):
+                self.registered = {"task-1"}
+
+            def unregister(self, task_id):
+                self.registered.discard(task_id)
+
+        class _TaskInfoRepo:
+            def __init__(self, record):
+                self.record = record
+
+            def get(self, task_id):
+                return self.record
+
+        class _LeaseRepo:
+            def __init__(self):
+                self.calls = []
+                self.released = []
+                self.renew = True
+
+            def heartbeat(self, task_id, *, instance_id, lease_seconds):
+                self.calls.append((task_id, instance_id, lease_seconds))
+                return self.renew
+
+            def release_lease(self, task_id, *, instance_id):
+                self.released.append((task_id, instance_id))
+
+        harness = _Harnes()
+        lease_repo = _LeaseRepo()
+        record = replace(_scoped_task("task-1", "U-1"), status=Status.RUNNING)
+        keeper = _StartupHarnessLeaseKeeper(
+            harness=harness,
+            task_info_repo=_TaskInfoRepo(record),
+            lease_repo=lease_repo,
+            owner_id="worker-1",
+            task_ids=["task-1"],
+        )
+
+        keeper.heartbeat_once()
+        assert harness.registered == {"task-1"}
+        assert lease_repo.calls == [("task-1", "worker-1", 300)]
+
+        lease_repo.renew = False
+        keeper.heartbeat_once()
+        assert harness.registered == set()
+        assert lease_repo.released == []
+
+        from dataclasses import replace as replace_record
+        keeper._task_info_repo = _TaskInfoRepo(
+            replace_record(record, status=Status.SUCCESS)
+        )
+        keeper._task_ids = ["task-1"]
+        harness.registered = {"task-1"}
+        keeper.heartbeat_once()
+        assert harness.registered == set()
+        assert lease_repo.released == [("task-1", "worker-1")]
