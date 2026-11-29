@@ -48,7 +48,8 @@ class TaskHarness:
     """旁路常驻巡检器。
 
     驱动口:``on_harness_fn``=编排核 ``CentralizedExecutionAdapter.on_harness``(复位 PENDING + 正常重投)。
-    时钟/阈值为可注入 seam(单测定确定性);``register(task_id)`` 登记巡检集(facade.execute 调),
+    时钟/阈值为可注入 seam(单测定确定性);``register(task_id)`` 登记巡检集(facade.execute 调;
+    进程启动时 TaskService 亦会恢复当前 env/app 的 RUNNING Relay 注册态),
     不依赖 TaskGraphService 暴露"列出全部 task"。
     """
 

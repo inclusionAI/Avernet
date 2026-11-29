@@ -628,3 +628,83 @@ class TestZeroCase:
         forbidden = ["N_overview", "N_market", "N_aggregate", "N_verify", "N_report", "N_practice", "n_root", "dim_"]
         hits = [f for f in forbidden if f in src]
         assert hits == [], f"harness 出现写死节点名: {hits}"
+
+
+class TestHarnessStartupRecovery:
+    def test_startup_registers_durable_running_relay_tasks(self, monkeypatch):
+        from contextlib import contextmanager
+
+        from sqlalchemy import create_engine
+        from sqlalchemy.orm import sessionmaker
+        from sqlalchemy.pool import StaticPool
+
+        from agentclaw.community.core.base import Base
+        import agentclaw.community.core.task.repository.models  # noqa: F401
+        from agentclaw.community.core.repository.implementations.task import task_info_repository
+        from agentclaw.community.core.task.repository.types import TaskInfoRecord
+        from agentclaw.community.core.task.task_harness.harness import TaskHarness
+        from agentclaw.community.core.task.task_context.task_graph_service import (
+            TaskGraphService,
+        )
+
+        def _record(task_id: str, status: Status) -> TaskInfoRecord:
+            return TaskInfoRecord(
+                id=0,
+                task_id=task_id,
+                source_type="bot",
+                owner_user_id="U-1",
+                owner_bot_id="B-1",
+                execution_config={"orchestration_mode": "relay"},
+                task_spec={"metadata": {"task_id": task_id}},
+                status=status,
+                env="pre",
+                executor_app="agentclawengine",
+            )
+
+        monkeypatch.setattr(task_info_repository, "get_current_env", lambda: "pre")
+        monkeypatch.setattr(
+            task_info_repository,
+            "get_current_executor_app",
+            lambda: "agentclawengine",
+        )
+
+        engine = create_engine(
+            "sqlite:///:memory:",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        Base.metadata.create_all(engine)
+        session_factory = sessionmaker(bind=engine, autoflush=False)
+
+        class _Database:
+            @contextmanager
+            def orm_session(self):
+                session = session_factory()
+                try:
+                    yield session
+                    session.commit()
+                except Exception:
+                    session.rollback()
+                    raise
+                finally:
+                    session.close()
+
+        repo = task_info_repository.TaskInfoRepository(_Database())
+        repo.insert(_record("T-RESTART-RUNNING", Status.RUNNING))
+        repo.insert(replace(
+            _record("T-RESTART-CENTRALIZED", Status.RUNNING),
+            execution_config={"orchestration_mode": "centralized"},
+        ))
+
+        graph = TaskGraphService()
+        harness = TaskHarness(graph)
+        monkeypatch.setattr(harness, "run_poll_loop", lambda: None)
+        TaskService(
+            graph,
+            harness=harness,
+            task_info_repo=repo,
+            task_id_provider=lambda: "T-NEXT",
+        )
+
+        assert "T-RESTART-RUNNING" in harness._registered
+        assert "T-RESTART-CENTRALIZED" not in harness._registered
