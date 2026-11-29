@@ -802,3 +802,29 @@ git diff --check --cached
 - 无法在 Repository保证 single-flight；
 - 互动消息包含无法安全展示/存储的敏感数据；
 - Legacy/Product无法可靠分流。
+
+## 15. 2026-11-29 Follow-up
+
+Runtime feedback showed a runtime terminal action could persist pending_action
+while both notification channels remained absent: historical Todo rows may have an
+empty owner_id, and the original adapter treated that as recipient_missing
+and skipped Inbox publication before any external attempt could run.
+
+The delivered follow-up expands this task's original 4A boundary without making
+an external sender authoritative:
+
+- Inbox/WorkOrder is still the authoritative local notification record.
+- The recipient resolves to owner_id first and falls back to created_by
+  only when the owner binding is absent.
+- After Inbox persistence succeeds, TodoNotificationPublisher makes one
+  best-effort tc_card delivery through NotifySenderPlugin.
+- A missing or unavailable external channel logs the attempt and does not
+  change the Inbox result; an Inbox failure retries on the next state-sync tick
+  with the same delivery key.
+- Stable Todo deep links and card business IDs are derived from the delivery key.
+
+The authoritative current contract is
+apps/backend/src/agentclaw/community/core/task/todos/README.md. Sections 9.3
+and 11 of this historical plan remain unchanged as the original design record;
+the behavior above supersedes them for rows without an owner binding and for the
+best-effort external delivery path.

@@ -64,17 +64,20 @@ write the Product interaction table; Product Todos never post
 `user_interaction.posted`.
 
 `TodoNotificationPublisherProtocol` is the Todo-owned notification boundary. Its
-adapter maps bounded Todo events to the existing WorkOrder/Inbox infrastructure
-and uses `delivery_key` (hashed as the inbox group ID) for idempotency. The
-recipient is only the explicit Human recipient or the Todo owner; a missing
-recipient is recorded as skipped. Inbox failures do not roll back a persisted Todo
-fact. Product runtime state is synchronized by the distributed
-`TodoProductStateSyncScheduler`: it scans active Product Todos, persists terminal
-runtime facts to the six Todo states with compare-and-set semantics, and then
-publishes the bounded notification facts. Stable delivery keys make repeated
-notification retries idempotent. Notification delivery remains best effort: a
-failed Inbox write does not roll back the persisted Todo fact and the next
-synchronization tick retries the same delivery key.
+adapter first maps bounded Todo events to the existing WorkOrder/Inbox infrastructure,
+which is the authoritative notification record, and uses `delivery_key` (hashed as
+the inbox group ID) for idempotency. The recipient is the Todo owner, with the
+creator retained as the fallback for rows that predate owner bindings; a missing
+recipient is recorded as skipped. After the Inbox record succeeds, the adapter makes
+one best-effort external attempt through `NotifySenderPlugin`; an unavailable or
+unconfigured external channel does not change the Inbox publish result. Inbox
+failures do not roll back a persisted Todo fact. Product runtime state is
+synchronized by the distributed `TodoProductStateSyncScheduler`: it scans active
+Product Todos, persists terminal runtime facts to the six Todo states with
+compare-and-set semantics, and then publishes the bounded notification facts.
+Stable delivery keys make repeated Inbox notification retries idempotent. A failed
+Inbox write does not roll back the persisted Todo fact and the next synchronization
+tick retries the same delivery key.
 
 A template Todo is pinned to an immutable published template version. Its
 ordered stage instances are the product workflow:
@@ -342,6 +345,8 @@ consumes:
   - TodoProductInteractionRepositoryProtocol
   - ProductProfileServiceProtocol
   - WorkOrderRepositoryProtocol
+  - NotifySenderPlugin
+  - ConfigFrontendUrlProvider
   - SpaceAccessServiceProtocol
   - BotRepository
   - CachePlugin
@@ -356,6 +361,7 @@ internal_dependencies:
   - agentclaw.community.core.repository.protocols
   - agentclaw.community.core.spaces
   - agentclaw.community.core.task.context_collab
+  - agentclaw.community.core.task.task_discovery
   - agentclaw.community.core.task.todos
   - agentclaw.community.di.todo_config
   - agentclaw.community.kernel.lifecycle

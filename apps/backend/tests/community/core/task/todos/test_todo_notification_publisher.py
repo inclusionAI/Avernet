@@ -25,6 +25,24 @@ class RecordingWorkOrders:
         return 1
 
 
+class RecordingSender:
+    def __init__(self, result: str | None = "card-1") -> None:
+        self.result = result
+        self.calls: list[tuple[object, str]] = []
+
+    def send(self, message, *, channel: str):
+        self.calls.append((message, channel))
+        return self.result
+
+
+class StaticFrontendUrlProvider:
+    def __init__(self, url: str = "https://frontend.example/") -> None:
+        self._url = url
+
+    def get(self) -> str:
+        return self._url
+
+
 def _event(
     recipient_id: str | None = "owner_1",
     action_version: str = "stage_1:pending_action:1",
@@ -51,9 +69,22 @@ def _event(
     )
 
 
+def _publisher(
+    work_orders: RecordingWorkOrders,
+    external_result: str | None = "card-1",
+) -> tuple[TodoNotificationPublisher, RecordingSender]:
+    sender = RecordingSender(external_result)
+    publisher = TodoNotificationPublisher(
+        work_orders=work_orders,  # type: ignore[arg-type]
+        external_sender=sender,  # type: ignore[arg-type]
+        frontend_url_provider=StaticFrontendUrlProvider(),  # type: ignore[arg-type]
+    )
+    return publisher, sender
+
+
 def test_publisher_uses_delivered_key_as_inbox_group() -> None:
     work_orders = RecordingWorkOrders()
-    publisher = TodoNotificationPublisher(work_orders)  # type: ignore[arg-type]
+    publisher, sender = _publisher(work_orders)
     event = _event()
 
     result = publisher.publish(event)
@@ -71,10 +102,21 @@ def test_publisher_uses_delivered_key_as_inbox_group() -> None:
     assert content["text"] == "请进入待办处理当前阶段"
     assert content["target"] == {"todoId": "todo_1", "focus": "interaction"}
 
+    assert len(sender.calls) == 1
+    message, channel = sender.calls[0]
+    assert channel == "tc_card"
+    assert message.recipient == "owner_1"
+    assert (
+        message.deep_link
+        == "https://frontend.example/lab/todos/todo_1?focus=interaction"
+    )
+    assert message.extra["card_biz_id"].startswith("todo_")
+    assert '"workitem_name": "待办需要人工处理"' in message.extra["card_data"]
+
 
 def test_missing_recipient_is_skipped_and_does_not_touch_inbox() -> None:
     work_orders = RecordingWorkOrders()
-    publisher = TodoNotificationPublisher(work_orders)  # type: ignore[arg-type]
+    publisher, sender = _publisher(work_orders)
 
     result = publisher.publish(_event(recipient_id=None))
 
@@ -82,16 +124,29 @@ def test_missing_recipient_is_skipped_and_does_not_touch_inbox() -> None:
     assert result.status is TodoNotificationPublishStatus.SKIPPED
     assert result.reason == "recipient_missing"
     assert work_orders.calls == []
+    assert sender.calls == []
 
 
 def test_inbox_failure_is_returned_without_raising() -> None:
     work_orders = RecordingWorkOrders(RuntimeError("inbox unavailable"))
-    publisher = TodoNotificationPublisher(work_orders)  # type: ignore[arg-type]
+    publisher, sender = _publisher(work_orders)
 
     result = publisher.publish(_event())
 
     assert result.status is TodoNotificationPublishStatus.FAILED
     assert result.reason == "work_order_notification_unavailable"
+    assert sender.calls == []
+
+
+def test_external_failure_does_not_fail_the_inbox_publish() -> None:
+    work_orders = RecordingWorkOrders()
+    publisher, sender = _publisher(work_orders, external_result=None)
+
+    result = publisher.publish(_event())
+
+    assert result.status is TodoNotificationPublishStatus.PUBLISHED
+    assert len(work_orders.calls) == 1
+    assert len(sender.calls) == 1
 
 
 def test_delivery_key_is_stable_for_the_same_action_fact() -> None:
