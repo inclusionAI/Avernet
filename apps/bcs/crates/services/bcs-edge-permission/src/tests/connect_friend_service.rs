@@ -802,6 +802,153 @@ use super::*;
     }
 
 
+    /// `ConnectService` double that makes the enriching and pure paginated
+    /// reads separately observable. The legacy id-only projection must call
+    /// the pure read so it does not pay for display enrichment (and then
+    /// re-query the registry itself).
+    #[derive(Default)]
+    struct RecordingListConnect {
+        enriched_calls: std::sync::atomic::AtomicUsize,
+        pure_calls: std::sync::atomic::AtomicUsize,
+    }
+
+    fn one_bot_page(name: Option<&str>) -> FriendEntriesPage {
+        FriendEntriesPage {
+            total: 1,
+            items: vec![bcs_domain::edge_permission::FriendListEntry {
+                actor_id: "botA".to_string(),
+                name: name.map(str::to_string),
+                summary: None,
+                is_online: false,
+                kind: ActorKind::Bot,
+            }],
+        }
+    }
+
+    #[async_trait]
+    impl ConnectService for RecordingListConnect {
+        async fn create_connect(
+            &self,
+            _caller: &str,
+            _to_bot: &str,
+            _message: Option<String>,
+            _request_auth: Option<RequestAuthHeaders>,
+        ) -> ServiceResult<ConnectResult> {
+            unreachable!("legacy list projection never creates")
+        }
+
+        async fn approve(
+            &self,
+            _request_id: &str,
+            _decider: &str,
+            _request_auth: Option<RequestAuthHeaders>,
+        ) -> ServiceResult<Vec<u64>> {
+            unreachable!("legacy list projection never approves")
+        }
+
+        async fn reject(
+            &self,
+            _request_id: &str,
+            _decider: &str,
+            _reason: Option<String>,
+        ) -> ServiceResult<()> {
+            unreachable!("legacy list projection never rejects")
+        }
+
+        async fn cancel(&self, _request_id: &str) -> ServiceResult<()> {
+            unreachable!("legacy list projection never cancels")
+        }
+
+        async fn get_request(&self, _request_id: &str) -> ServiceResult<PermissionRequest> {
+            unreachable!("legacy list projection never reads requests")
+        }
+
+        async fn revoke_friend(
+            &self,
+            _caller: &str,
+            _target: &str,
+            _request_auth: Option<RequestAuthHeaders>,
+        ) -> ServiceResult<Vec<u64>> {
+            unreachable!("legacy list projection never revokes")
+        }
+
+        async fn list_friends(
+            &self,
+            _actor: &str,
+        ) -> ServiceResult<Vec<bcs_domain::edge_permission::FriendListEntry>> {
+            unreachable!("legacy list projection uses the paginated read")
+        }
+
+        async fn list_friends_paginated(
+            &self,
+            _actor: &str,
+            _query: FriendListQuery,
+        ) -> ServiceResult<FriendEntriesPage> {
+            self.enriched_calls
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(one_bot_page(Some("Enriched")))
+        }
+
+        async fn list_friend_ids_paginated(
+            &self,
+            _actor: &str,
+            _query: FriendListQuery,
+        ) -> ServiceResult<FriendEntriesPage> {
+            self.pure_calls
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(one_bot_page(None))
+        }
+
+        async fn list_requests(
+            &self,
+            _actor: &str,
+            _direction: RequestDirection,
+            _status: Option<RequestStatus>,
+            _page: u32,
+            _page_size: u32,
+        ) -> ServiceResult<RequestsPage> {
+            unreachable!("legacy list projection never lists requests")
+        }
+    }
+
+    #[tokio::test]
+    async fn legacy_list_projection_uses_pure_paginated_read() {
+        let registry = BotCore::memory();
+        registry
+            .register(
+                "botA".to_string(),
+                BotCapabilities {
+                    name: Some("BotA".to_string()),
+                    visibility: "protected".to_string(),
+                    ..Default::default()
+                },
+            )
+            .await
+            .expect("register bot");
+
+        let connect = Arc::new(RecordingListConnect::default());
+        let facade = EdgeConnectFriendService::new(connect.clone(), Arc::new(registry));
+        let friends = facade
+            .list_friends(ListFriendsCommand {
+                caller_actor_id: "botA".to_string(),
+                target_actor_id: "botA".to_string(),
+            })
+            .await
+            .expect("list ok");
+
+        assert_eq!(friends.len(), 1);
+        assert_eq!(
+            connect.pure_calls.load(std::sync::atomic::Ordering::SeqCst),
+            1,
+            "legacy projection must use the pure paginated read"
+        );
+        assert_eq!(
+            connect.enriched_calls.load(std::sync::atomic::Ordering::SeqCst),
+            0,
+            "legacy projection must not call the enriching read"
+        );
+    }
+
 #[path = "friend_cutover.rs"]
 mod friend_cutover;
 

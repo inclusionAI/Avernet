@@ -33,7 +33,7 @@ impl BotServiceImpl {
         loop {
             let page = self
                 .connect_service
-                .list_friends_paginated(
+                .list_friend_ids_paginated(
                     actor_id,
                     FriendListQuery {
                         target_type: Some(ActorKind::Bot),

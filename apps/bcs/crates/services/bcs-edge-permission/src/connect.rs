@@ -5,8 +5,11 @@
 
 use std::collections::HashSet;
 use std::sync::Arc;
+use std::time::Duration;
 
 use async_trait::async_trait;
+use tokio::task::JoinSet;
+use tokio::time::{timeout_at, Instant};
 use tracing::{info, warn};
 use uuid::Uuid;
 use bcs_domain::actor::{ActorKind, ActorStatus};
@@ -255,32 +258,106 @@ impl DbConnectService {
 
         // ── Human enrichment ────────────────────────────────────────────
         if let Some(user_directory) = &self.user_directory {
-            for entry in entries.iter_mut().filter(|e| e.kind == ActorKind::Human) {
-                let Some(staff_no) = entry.actor_id.strip_prefix("human_") else {
-                    continue;
-                };
-                match user_directory.lookup_by_staff_no(staff_no).await {
-                    Ok(Some(profile)) => {
-                        entry.name = profile
-                            .nick_name
-                            .as_deref()
-                            .map(str::trim)
-                            .filter(|n| !n.is_empty())
-                            .map(|n| n.to_string());
-                    }
-                    Ok(None) => {
-                        // No profile; name stays None — frontend falls back to
-                        // staff-no display.
-                    }
-                    Err(_) => {
-                        // Lookup failed; name stays None — frontend falls back
-                        // to staff-no display.
-                    }
+            self.enrich_human_names(entries, user_directory).await;
+        }
+    }
+
+    /// Best-effort, bounded and time-boxed human name enrichment.
+    ///
+    /// A serial `lookup_by_staff_no` per human friend made list latency grow
+    /// linearly with the page size and let a slow or wedged directory delay
+    /// the whole response indefinitely. Lookups now run with bounded
+    /// concurrency under one total budget; entries whose lookup has not
+    /// completed by the deadline keep `name = None`, so the caller still gets
+    /// a usable list and the frontend falls back to the staff number.
+    async fn enrich_human_names(
+        &self,
+        entries: &mut [FriendListEntry],
+        user_directory: &Arc<dyn UserDirectoryPlugin>,
+    ) {
+        let pending: Vec<(usize, String)> = entries
+            .iter()
+            .enumerate()
+            .filter(|(_, entry)| entry.kind == ActorKind::Human)
+            .filter_map(|(index, entry)| {
+                entry
+                    .actor_id
+                    .strip_prefix("human_")
+                    .filter(|staff_no| !staff_no.is_empty())
+                    .map(|staff_no| (index, staff_no.to_string()))
+            })
+            .collect();
+        if pending.is_empty() {
+            return;
+        }
+
+        let deadline = Instant::now() + HUMAN_ENRICH_TIMEOUT;
+        let mut next = pending.into_iter();
+        let mut tasks: JoinSet<_> = JoinSet::new();
+        while tasks.len() < HUMAN_LOOKUP_CONCURRENCY {
+            match next.next() {
+                Some((index, staff_no)) => {
+                    let directory = user_directory.clone();
+                    tasks.spawn(async move {
+                        (index, directory.lookup_by_staff_no(&staff_no).await)
+                    });
                 }
+                None => break,
+            }
+        }
+
+        loop {
+            // Bind the result before matching so the borrow held by
+            // `join_next()` (inside the timeout future) ends before we touch
+            // the set again.
+            let outcome = timeout_at(deadline, tasks.join_next()).await;
+            let joined = match outcome {
+                Ok(Some(joined)) => joined,
+                Ok(None) => break,
+                Err(_) => {
+                    warn!(
+                        pending = tasks.len() + next.len(),
+                        timeout_ms = HUMAN_ENRICH_TIMEOUT.as_millis() as u64,
+                        "user-directory enrichment timed out; leaving remaining names unset"
+                    );
+                    tasks.abort_all();
+                    break;
+                }
+            };
+            match joined {
+                Ok((index, Ok(Some(profile)))) => {
+                    entries[index].name = profile
+                        .nick_name
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|name| !name.is_empty())
+                        .map(str::to_string);
+                }
+                // Absent profile or lookup error: name stays None so the
+                // frontend falls back to the staff number.
+                Ok((_, Ok(None))) | Ok((_, Err(_))) => {}
+                Err(join_error) => {
+                    warn!(error = %join_error, "user-directory enrichment task failed");
+                }
+            }
+            if let Some((index, staff_no)) = next.next() {
+                let directory = user_directory.clone();
+                tasks.spawn(async move {
+                    (index, directory.lookup_by_staff_no(&staff_no).await)
+                });
             }
         }
     }
 }
+
+/// Maximum number of user-directory lookups in flight during best-effort
+/// human name enrichment.
+const HUMAN_LOOKUP_CONCURRENCY: usize = 8;
+
+/// Total time budget for best-effort human name enrichment. Slow or wedged
+/// directories must not delay the friend list indefinitely; unfinished
+/// lookups degrade to `name = None`.
+const HUMAN_ENRICH_TIMEOUT: Duration = Duration::from_millis(300);
 
 /// Id-by-prefix actor-kind discriminator (D11).
 ///
@@ -838,7 +915,7 @@ impl DbConnectService {
                         error = %err,
                         "retrying edge-permission friend-edge sync after lock wait timeout"
                     );
-                    tokio::time::sleep(std::time::Duration::from_millis(20 * attempts)).await;
+                    tokio::time::sleep(Duration::from_millis(20 * attempts)).await;
                 }
                 Err(err) => return Err(err),
             }

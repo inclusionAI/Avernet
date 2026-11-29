@@ -649,17 +649,28 @@ impl ConnectService for DbConnectService {
         actor: &str,
         query: FriendListQuery,
     ) -> ServiceResult<FriendEntriesPage> {
+        let mut page = self.list_friend_ids_paginated(actor, query).await?;
+        self.enrich_friend_entries(&mut page.items).await;
+        Ok(page)
+    }
+
+    /// Pure repository-backed friend page: identity and kind only. Callers that
+    /// only need actor ids (legacy list projection, candidate-id collection)
+    /// use this so they do not pay for display enrichment they discard.
+    async fn list_friend_ids_paginated(
+        &self,
+        actor: &str,
+        query: FriendListQuery,
+    ) -> ServiceResult<FriendEntriesPage> {
         let page = self.edge_grants.list_friends_paginated(actor, &self.env, query).await?;
-        let mut items: Vec<FriendListEntry> = page.items.into_iter().map(|id| FriendListEntry {
+        let items = page.items.into_iter().map(|id| FriendListEntry {
             kind: actor_kind_of(&id),
             actor_id: id,
             name: None,
             summary: None,
             is_online: false,
         }).collect();
-        let total = page.total;
-        self.enrich_friend_entries(&mut items).await;
-        Ok(FriendEntriesPage { items, total })
+        Ok(FriendEntriesPage { items, total: page.total })
     }
 
     async fn list_requests(

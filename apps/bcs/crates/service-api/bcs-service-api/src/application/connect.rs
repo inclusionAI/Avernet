@@ -115,6 +115,33 @@ pub trait ConnectService: Send + Sync {
         query: FriendListQuery,
     ) -> ServiceResult<FriendEntriesPage>;
 
+    /// Bounded friend list WITHOUT display enrichment.
+    ///
+    /// Returns identity/kind only: `name`/`summary` stay `None` and
+    /// `is_online` stays `false`. Callers that only need actor ids, or that
+    /// perform their own projection, must use this instead of
+    /// [`ConnectService::list_friends_paginated`] so they do not pay for
+    /// display-enrichment backend reads they discard.
+    ///
+    /// Filtering and pagination have the same repository-backed semantics as
+    /// `list_friends_paginated`. The default delegates to
+    /// `list_friends_paginated` and strips the display fields so existing
+    /// implementations keep compiling; production implementations should
+    /// override it with a pure repository read.
+    async fn list_friend_ids_paginated(
+        &self,
+        actor: &str,
+        query: FriendListQuery,
+    ) -> ServiceResult<FriendEntriesPage> {
+        let mut page = self.list_friends_paginated(actor, query).await?;
+        for entry in &mut page.items {
+            entry.name = None;
+            entry.summary = None;
+            entry.is_online = false;
+        }
+        Ok(page)
+    }
+
     /// Owner inbox / sent list (`GET /friends/requests`). Paginated.
     /// Generated reverse Connect mirrors are excluded before totals and pagination.
     async fn list_requests(

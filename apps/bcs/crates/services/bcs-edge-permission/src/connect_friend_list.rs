@@ -20,7 +20,7 @@ impl EdgeConnectFriendService {
         let mut query = FriendListQuery {
             target_type: Some(ActorKind::Bot), offset: 0, limit: 100,
         };
-        let mut page = self.connect.list_friends_paginated(&command.target_actor_id, query)
+        let mut page = self.connect.list_friend_ids_paginated(&command.target_actor_id, query)
             .await.map_err(FriendUseCaseError::service)?;
         // The legacy wire response is unpaged. Bound this invocation by its
         // initial total, so concurrent additions cannot keep the loop running.
@@ -64,7 +64,7 @@ impl EdgeConnectFriendService {
             if query.offset >= total {
                 break;
             }
-            page = self.connect.list_friends_paginated(&command.target_actor_id, query)
+            page = self.connect.list_friend_ids_paginated(&command.target_actor_id, query)
                 .await.map_err(FriendUseCaseError::service)?;
         }
         Ok(friends)

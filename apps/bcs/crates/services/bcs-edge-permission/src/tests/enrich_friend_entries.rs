@@ -266,3 +266,200 @@ async fn list_friends_paginated_preserves_total_after_enrichment() {
         assert!(entry.name.is_some(), "name enriched on page 2: {entry:?}");
     }
 }
+
+// ── Bounded / time-boxed human enrichment ──────────────────────────
+
+/// User-directory stub that counts lookups and sleeps before answering, so
+/// serial-vs-bounded behaviour and the total budget are observable. The delay
+/// is read per call so setup can seed edges without paying the simulated
+/// directory latency.
+struct SlowUserDirectoryPlugin {
+    delay_ms: Arc<std::sync::atomic::AtomicU64>,
+    calls: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+#[async_trait]
+impl UserDirectoryPlugin for SlowUserDirectoryPlugin {
+    async fn lookup_by_staff_no(
+        &self,
+        staff_no: &str,
+    ) -> Result<Option<bcs_user_directory_api::UserDirectoryProfile>, bcs_user_directory_api::UserDirectoryError>
+    {
+        self.calls
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let delay = self.delay_ms.load(std::sync::atomic::Ordering::SeqCst);
+        if delay > 0 {
+            tokio::time::sleep(std::time::Duration::from_millis(delay)).await;
+        }
+        Ok(Some(bcs_user_directory_api::UserDirectoryProfile {
+            staff_no: staff_no.to_string(),
+            nick_name: Some("Alice".to_string()),
+        }))
+    }
+
+    async fn lookup_department_by_staff_no(
+        &self,
+        _staff_no: &str,
+    ) -> Result<Option<String>, bcs_user_directory_api::UserDirectoryError> {
+        Ok(None)
+    }
+}
+
+/// Seed approved human→bot edges directly (no connect/notification path), so
+/// tests only exercise the list path under measurement.
+async fn seed_human_friends(
+    eg: &Arc<dyn EdgeGrantRepoPort>,
+    pp: &Arc<dyn PermissionProfileRepoPort>,
+    bot: &str,
+    humans: &[String],
+) {
+    let profile = pp.ensure_default_profile(bot, "dev").await.unwrap();
+    for human in humans {
+        eg.insert_grant(EdgeGrant {
+            edge_id: 0,
+            env: "dev".into(),
+            from_id: human.clone(),
+            to_id: bot.to_string(),
+            grant_kind: GrantKind::PermissionProfile,
+            grant_ref_id: profile,
+            rules: None,
+            status: EdgeStatus::Approved,
+            originator_policy_type: OriginatorPolicyType::Any,
+            originator_policy_data: None,
+        })
+        .await
+        .unwrap();
+    }
+}
+
+#[tokio::test]
+async fn list_friends_human_enrichment_uses_bounded_concurrency() {
+    let (eg, pp, rq, bc, db) = assemble().await;
+    let registry = Arc::new(BotCore::memory());
+    seed_bot_for_enrich(&db, "x:boundedbot", "BoundedBot", "helper", &registry).await;
+    let delay_ms = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let user_dir = Arc::new(SlowUserDirectoryPlugin {
+        delay_ms: delay_ms.clone(),
+        calls: calls.clone(),
+    });
+    let svc = service_with_enrichment(&eg, &pp, &rq, &bc, registry, Some(user_dir));
+
+    let humans: Vec<String> = (0..32).map(|i| format!("human_b{i:04}")).collect();
+    seed_human_friends(&eg, &pp, "x:boundedbot", &humans).await;
+
+    // 32 serial 20ms lookups would take ~640ms.
+    delay_ms.store(20, std::sync::atomic::Ordering::SeqCst);
+    let started = std::time::Instant::now();
+    let friends = svc.list_friends("x:boundedbot").await.expect("list ok");
+    let elapsed = started.elapsed();
+
+    assert_eq!(friends.len(), 32);
+    assert_eq!(
+        calls.load(std::sync::atomic::Ordering::SeqCst),
+        32,
+        "one lookup per human friend"
+    );
+    assert!(
+        elapsed < std::time::Duration::from_millis(400),
+        "bounded lookups should finish well under the serial ~640ms baseline, took {elapsed:?}"
+    );
+    assert!(
+        friends.iter().all(|f| f.kind == ActorKind::Human && f.name.as_deref() == Some("Alice")),
+        "every lookup completed inside the budget"
+    );
+}
+
+#[tokio::test]
+async fn list_friends_human_enrichment_times_out_to_none() {
+    let (eg, pp, rq, bc, db) = assemble().await;
+    let registry = Arc::new(BotCore::memory());
+    seed_bot_for_enrich(&db, "x:stuckbot", "StuckBot", "helper", &registry).await;
+    let delay_ms = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let user_dir = Arc::new(SlowUserDirectoryPlugin {
+        delay_ms: delay_ms.clone(),
+        calls: calls.clone(),
+    });
+    let svc = service_with_enrichment(&eg, &pp, &rq, &bc, registry, Some(user_dir));
+
+    let humans: Vec<String> = (0..3).map(|i| format!("human_t{i:04}")).collect();
+    seed_human_friends(&eg, &pp, "x:stuckbot", &humans).await;
+
+    delay_ms.store(10_000, std::sync::atomic::Ordering::SeqCst);
+    let started = std::time::Instant::now();
+    let friends = svc.list_friends("x:stuckbot").await.expect("list ok");
+    let elapsed = started.elapsed();
+
+    assert_eq!(friends.len(), 3);
+    assert!(
+        elapsed < std::time::Duration::from_secs(2),
+        "a wedged directory must not delay the list past the enrichment budget, took {elapsed:?}"
+    );
+    assert!(
+        friends.iter().all(|f| f.name.is_none()),
+        "unfinished lookups degrade to name=None"
+    );
+}
+
+// ── Pure (unenriched) page used by id-only callers ─────────────────
+
+struct CountingUserDirectoryPlugin {
+    calls: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+#[async_trait]
+impl UserDirectoryPlugin for CountingUserDirectoryPlugin {
+    async fn lookup_by_staff_no(
+        &self,
+        staff_no: &str,
+    ) -> Result<Option<bcs_user_directory_api::UserDirectoryProfile>, bcs_user_directory_api::UserDirectoryError>
+    {
+        self.calls
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Ok(Some(bcs_user_directory_api::UserDirectoryProfile {
+            staff_no: staff_no.to_string(),
+            nick_name: Some("Alice".to_string()),
+        }))
+    }
+
+    async fn lookup_department_by_staff_no(
+        &self,
+        _staff_no: &str,
+    ) -> Result<Option<String>, bcs_user_directory_api::UserDirectoryError> {
+        Ok(None)
+    }
+}
+
+#[tokio::test]
+async fn list_friend_ids_paginated_skips_display_enrichment() {
+    let (eg, pp, rq, bc, db) = assemble().await;
+    let registry = Arc::new(BotCore::memory());
+    seed_bot_for_enrich(&db, "x:purebot", "PureBot", "helper", &registry).await;
+    let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let user_dir = Arc::new(CountingUserDirectoryPlugin { calls: calls.clone() });
+    let svc = service_with_enrichment(&eg, &pp, &rq, &bc, registry, Some(user_dir));
+    seed_human_friends(&eg, &pp, "x:purebot", &["human_pure01".to_string()]).await;
+
+    let page = svc
+        .list_friend_ids_paginated("x:purebot", FriendListQuery {
+            target_type: None, offset: 0, limit: 10,
+        })
+        .await
+        .expect("pure page ok");
+    assert_eq!(page.total, 1);
+    assert_eq!(page.items[0].actor_id, "human_pure01");
+    assert_eq!(page.items[0].kind, ActorKind::Human);
+    assert!(page.items[0].name.is_none(), "pure page must not enrich");
+    assert!(!page.items[0].is_online);
+    assert_eq!(
+        calls.load(std::sync::atomic::Ordering::SeqCst),
+        0,
+        "pure page must not touch the user directory"
+    );
+
+    // Sanity: the display path still enriches and does hit the directory.
+    let enriched = svc.list_friends("x:purebot").await.expect("enriched list ok");
+    assert_eq!(enriched[0].name.as_deref(), Some("Alice"));
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+}
