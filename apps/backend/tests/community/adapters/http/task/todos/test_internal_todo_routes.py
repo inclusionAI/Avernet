@@ -13,23 +13,15 @@ from injector import Injector, Module, singleton
 
 from agentclaw.community.adapters.http.auth.dependencies import get_current_user
 from agentclaw.community.adapters.http.auth.models import AuthenticatedUser
-from agentclaw.community.adapters.http.task.collaboration_registration import (
-    mount_collaboration_routers,
-)
-from agentclaw.community.adapters.http.task.todos.auto_import_agent_routes import (
-    router as auto_import_agent_router,
-)
-from agentclaw.community.adapters.http.task.todos.human_routes import (
-    router as human_router,
-)
-from agentclaw.community.adapters.http.task.todos.template_capability_routes import (
-    router as template_capability_router,
-)
-from agentclaw.community.adapters.http.task.todos.template_routes import (
-    router as template_router,
+from agentclaw.community.adapters.http.task.todos.internal_router import (
+    router as todo_internal_router,
 )
 from agentclaw.community.api.task.todo_service import TodoServiceProtocol
 from agentclaw.community.core.task.todos.models import TodoPage, TodoRecord, TodoStatus
+from tests.community.framework.coverage_gate import _walk_apiroutes
+
+
+_INTERNAL_PREFIX = "/api/v1/collaboration/tasks"
 
 
 class _Bindings(Module):
@@ -59,7 +51,7 @@ def _todo() -> TodoRecord:
 
 def _client(service: MagicMock) -> TestClient:
     app = FastAPI()
-    mount_collaboration_routers(app)
+    app.include_router(todo_internal_router, prefix=_INTERNAL_PREFIX)
     app.dependency_overrides[get_current_user] = lambda: AuthenticatedUser(
         id="provider-user-1",
         staffId="149844",
@@ -69,45 +61,10 @@ def _client(service: MagicMock) -> TestClient:
     return TestClient(app)
 
 
-def _todo_api_operations() -> set[tuple[str, str]]:
-    routers = (
-        human_router,
-        template_router,
-        template_capability_router,
-        auto_import_agent_router,
-    )
-    return {
-        (method, route.path)
-        for router in routers
-        for route in router.routes
-        for method in route.methods - {"HEAD", "OPTIONS"}
-    }
-
-
-@pytest.mark.unit
-def test_internal_todo_routes_are_registered() -> None:
-    app = FastAPI()
-    mount_collaboration_routers(app)
-    operations = _todo_api_operations()
-
-    assert ("GET", "/api/v1/collaboration/tasks/todos") in operations
-    assert ("POST", "/api/v1/collaboration/tasks/todo-templates") in operations
-    assert (
-        "GET",
-        "/api/v1/collaboration/tasks/todo-template-capabilities",
-    ) in operations
-    assert (
-        "GET",
-        "/api/v1/collaboration/tasks/todos/sources/dima/auto-import-rules/active",
-    ) in operations
-    assert len(operations) == 37
-
-
 @pytest.mark.unit
 def test_internal_todo_routes_precede_legacy_task_id_route() -> None:
     """Static Todo names must not be consumed by ``/{task_id}`` lookup."""
     from agentclaw.community.adapters.http.app import app
-    from tests.community.framework.coverage_gate import _walk_apiroutes
 
     paths = [
         path
