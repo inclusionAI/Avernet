@@ -38,6 +38,9 @@ from agentclaw.community.core.task.todos.notification_models import (
 from agentclaw.community.core.task.todos.notification_publisher_protocol import (
     TodoNotificationPublisherProtocol,
 )
+from agentclaw.community.core.task.todos.product_state_sync_models import (
+    TodoProductStateSyncResult,
+)
 from agentclaw.community.core.task.todos.services.todo_product_progress_service import (
     parse_product_rollouts,
 )
@@ -117,6 +120,30 @@ class TodoProductStateSyncService:
                 "failed": len(failures),
             },
             tuple(failures),
+        )
+
+    async def sync_todo(
+        self,
+        *,
+        todo: TodoRecord,
+        now: datetime,
+    ) -> TodoProductStateSyncResult:
+        """Synchronously reconcile and notify one active Product Todo."""
+        if now.tzinfo is None:
+            raise ValueError("now must be timezone-aware")
+        if todo.status not in _SYNC_STATUSES or todo.product_collet_id is None:
+            return TodoProductStateSyncResult(
+                todo_id=todo.todo_id,
+                synced=False,
+                transitioned=False,
+                notification_status=None,
+            )
+        transitioned, delivery_status = await self._sync_todo(todo, now=now)
+        return TodoProductStateSyncResult(
+            todo_id=todo.todo_id,
+            synced=delivery_status is not None,
+            transitioned=transitioned == 1,
+            notification_status=delivery_status,
         )
 
     async def _sync_todo(

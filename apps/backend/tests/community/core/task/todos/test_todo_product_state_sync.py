@@ -28,6 +28,9 @@ from agentclaw.community.core.task.todos.notification_models import (
     TodoNotificationPublishStatus,
     TodoNotificationType,
 )
+from agentclaw.community.core.task.todos.product_state_sync_models import (
+    TodoProductStateSyncResult,
+)
 from agentclaw.community.core.task.todos.product_state_sync_scheduler import (
     TodoProductStateSyncScheduler,
 )
@@ -231,6 +234,52 @@ async def test_state_sync_persists_runtime_fact_and_notifies_owner(
         "timeout" if status is StatusEnum.RUN_FAILED else f"阶段状态：{status.value}"
     )
     assert products.calls == [{"collet_id": 22, "all_rollout": True}]
+
+
+@pytest.mark.asyncio
+async def test_targeted_sync_reconciles_one_active_product_todo() -> None:
+    repository = _Repository(_todo())
+    stage = _runtime_stage(StatusEnum.RUN_FAILED)
+    service, products, notifications = _service(repository, _rollouts(stage))
+    before = repository.todo
+
+    result = await service.sync_todo(todo=before, now=NOW)
+
+    assert result == TodoProductStateSyncResult(
+        todo_id="todo_1",
+        synced=True,
+        transitioned=True,
+        notification_status=TodoNotificationPublishStatus.PUBLISHED,
+    )
+    assert repository.listed_statuses is None
+    assert repository.transitions == [
+        {
+            "todo_id": "todo_1",
+            "expected_status": TodoStatus.IN_PROGRESS,
+            "new_status": TodoStatus.INTERRUPTED,
+        }
+    ]
+    assert products.calls == [{"collet_id": 22, "all_rollout": True}]
+    assert notifications.events[0].recipient_id == "owner_1"
+
+
+@pytest.mark.asyncio
+async def test_targeted_sync_ignores_inactive_and_unbound_todos() -> None:
+    repository = _Repository(_todo(status=TodoStatus.COMPLETED, product_collet_id=None))
+    service, products, notifications = _service(
+        repository, _rollouts(_runtime_stage(StatusEnum.RUN_FAILED))
+    )
+
+    result = await service.sync_todo(todo=repository.todo, now=NOW)
+
+    assert result == TodoProductStateSyncResult(
+        todo_id="todo_1",
+        synced=False,
+        transitioned=False,
+        notification_status=None,
+    )
+    assert products.calls == []
+    assert notifications.events == []
 
 
 @pytest.mark.asyncio

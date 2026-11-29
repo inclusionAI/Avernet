@@ -15,6 +15,7 @@ from tests.community.endpoints.product_profile_seeds import (
 )
 
 BASE = "/api/v1/collaboration/task/products"
+CONTEXT_BASE = "/api/v1/collaboration/task/context_collab"
 AUTH = {"x-user-id": "u1"}
 
 
@@ -149,6 +150,72 @@ def interactive_happy():
 )
 def interactive_missing_uuid():
     """Every intervention requires an explicit idempotency identity."""
+
+
+@endpoint_test(
+    method="GET",
+    path=CONTEXT_BASE + "/collets/{collet_id}/rollouts",
+    scenario="happy",
+    seed=seed_collet,
+    input=CaseInput(
+        headers=AUTH,
+        path_params={"collet_id": 1},
+        query_params={"all_rollout": "false"},
+    ),
+    expect=ExpectSuccess(
+        status=200,
+        json_contains={"data": {"revision": 1, "current_rollout_id": 2}},
+    ),
+)
+def query_context_collab_rollouts_happy():
+    """The context-collab alias exposes the same rollout projection."""
+
+
+@endpoint_test(
+    method="GET",
+    path=CONTEXT_BASE + "/collets/{collet_id}/rollouts",
+    scenario="missing",
+    seed=seed_service,
+    input=CaseInput(headers=AUTH, path_params={"collet_id": 999}),
+    expect=ExpectError(status=404),
+)
+def query_context_collab_rollouts_missing():
+    """The context-collab alias never creates a missing Collet."""
+
+
+@endpoint_test(
+    method="POST",
+    path=CONTEXT_BASE + "/rollouts/{rollout_id}/interactive",
+    scenario="happy",
+    seed=seed_collet,
+    input=CaseInput(
+        headers=AUTH,
+        path_params={"rollout_id": 2},
+        json_body={
+            "interactive_uuid": "endpoint-context-review",
+            "interactive_context": "review",
+        },
+    ),
+    expect=ExpectSuccess(status=200, json_contains={"data": {"type": "DO_NOTHING"}}),
+)
+def interactive_context_collab_happy():
+    """The context-collab alias delivers the same conservative interaction."""
+
+
+@endpoint_test(
+    method="POST",
+    path=CONTEXT_BASE + "/rollouts/{rollout_id}/interactive",
+    scenario="missing_interactive_uuid",
+    seed=seed_collet,
+    input=CaseInput(
+        headers=AUTH,
+        path_params={"rollout_id": 2},
+        json_body={"interactive_context": "review"},
+    ),
+    expect=ExpectError(status=422),
+)
+def interactive_context_collab_missing_uuid():
+    """The context-collab alias also requires an idempotency identity."""
 
 
 @endpoint_test(

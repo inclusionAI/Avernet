@@ -717,7 +717,9 @@ _LOGS_PREFIX = f"{PUBLIC_API_PREFIX}/bots/logs"
 # three Product interaction operations -- so none 195 -> 199. The merged dev
 # baseline carries the template self-service operations; its Agent Coding
 # work-items snapshot then adds one more no-Bot aggregate: none 199 -> 200.
-_BOT_ID_PLACEMENT = {"path": 238, "query": 2, "none": 200}
+# The targeted Product state-trigger is Human/Space-scoped and adds another
+# no-Bot aggregate: none 200 -> 201.
+_BOT_ID_PLACEMENT = {"path": 238, "query": 2, "none": 201}
 
 
 def _schema() -> dict:
@@ -955,7 +957,9 @@ def test_the_pinned_number_of_operations_take_it():
     # Product Dima batch import is also Human/Space-scoped: 348 -> 349.
     # Product runtime adds four more Human/Space-scoped operations, one
     # Todo progress read and three Product interaction operations: 349 -> 353.
-    assert len(taking) == 353
+    # The targeted Product state trigger adds one more explicit user-scoped
+    # operation: 353 -> 354.
+    assert len(taking) == 354
 
 
 def test_the_exempt_operations_take_none():

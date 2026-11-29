@@ -63,6 +63,13 @@ Legacy Context Todos continue to use the original interaction event flow and nev
 write the Product interaction table; Product Todos never post
 `user_interaction.posted`.
 
+`TodoProductStateSyncServiceProtocol` and `TodoProductStateSyncService` own the
+single-Todo synchronous reconciliation seam behind the target-sync API. It loads
+the same bounded runtime facts as the distributed scheduler, persists a state
+transition when needed, and then publishes one idempotent notification event.
+It is a trigger for reconciliation, not a direct notification-send API: inactive
+or unbound Todos return a no-op result.
+
 `TodoNotificationPublisherProtocol` is the Todo-owned notification boundary. Its
 adapter first maps bounded Todo events to the existing WorkOrder/Inbox infrastructure,
 which is the authoritative notification record, and uses `delivery_key` (hashed as
@@ -326,6 +333,7 @@ provides:
   - TodoProductCreationService
   - TodoProductProgressServiceProtocol
   - TodoProductProgressService
+  - TodoProductStateSyncServiceProtocol
   - TodoProductStateSyncService
   - TodoProductStateSyncScheduler
   - TodoProductInteractionServiceProtocol

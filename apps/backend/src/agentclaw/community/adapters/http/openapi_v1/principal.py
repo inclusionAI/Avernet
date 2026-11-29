@@ -127,6 +127,16 @@ USER_ID_DESCRIPTION = (
 )
 
 
+def call_user(*, user_id: str, principal: Principal) -> str:
+    """Confirm the named owner is the verified Human and return it."""
+    owner_id = caller_owner_id(principal)
+    if user_id != owner_id:
+        raise UserIdMismatchError(
+            f"named user_id does not match authenticated owner {owner_id}"
+        )
+    return owner_id
+
+
 def caller_owner_id(principal: Principal) -> str:
     """Return the caller's owner id, or raise :class:`MissingPrincipalError`.
 

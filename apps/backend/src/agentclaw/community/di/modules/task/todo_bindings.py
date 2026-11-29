@@ -115,6 +115,9 @@ from agentclaw.community.core.task.todos.product_interaction_protocol import (
 from agentclaw.community.core.task.todos.product_state_sync_scheduler import (
     TodoProductStateSyncScheduler,
 )
+from agentclaw.community.core.task.todos.product_state_sync_protocol import (
+    TodoProductStateSyncServiceProtocol,
+)
 from agentclaw.community.core.task.todos.product_state_sync_service import (
     TodoProductStateSyncService,
 )
@@ -258,6 +261,11 @@ class TaskTodoBindings(Module):
         binder.bind(
             TodoProductProgressServiceProtocol,
             to=TodoProductProgressService,
+            scope=singleton,
+        )
+        binder.bind(
+            TodoProductStateSyncServiceProtocol,
+            to=TodoProductStateSyncService,
             scope=singleton,
         )
         binder.bind(
@@ -648,7 +656,7 @@ class TaskTodoBindings(Module):
         todos: TodoRepositoryProtocol,
         product_profiles: ProductProfileServiceProtocol,
         notifications: TodoNotificationPublisherProtocol,
-    ) -> TodoProductStateSyncService:
+    ) -> TodoProductStateSyncServiceProtocol:
         return TodoProductStateSyncService(
             todos=todos,
             product_profiles=product_profiles,
@@ -659,7 +667,7 @@ class TaskTodoBindings(Module):
     @provider
     def todo_product_state_sync_scheduler(
         self,
-        sync: TodoProductStateSyncService,
+        sync: TodoProductStateSyncServiceProtocol,
         cache: CachePlugin,
         config: TodoStateSyncConfig,
     ) -> TodoProductStateSyncScheduler:
