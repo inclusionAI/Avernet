@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+from datetime import datetime, timedelta
 from typing import Any
 
 from agentclaw.community.core.task.domain.identity import (
@@ -12,9 +13,43 @@ from agentclaw.community.core.task.domain.identity import (
     resolve_scoped_entry_bot_identity as resolve_entry_bot_identity,
 )
 from agentclaw.community.core.task.domain.models import Status, TaskInfo
+from agentclaw.community.core.repository.protocols.task import (
+    TaskInfoRepositoryProtocol,
+)
 from agentclaw.community.core.task.domain.requests import TaskInfoRequest
+from agentclaw.community.core.task.task_harness.harness import TaskHarness
 
 logger = logging.getLogger("task.service")
+
+
+def recover_harness_registration(
+    *,
+    harness: TaskHarness,
+    task_info_repo: TaskInfoRepositoryProtocol | None,
+) -> None:
+    """Register durable RUNNING Relay tasks so process restart resumes patrol.
+
+    This is registration recovery only: it does not redrive or reset state.
+    After a restart, the normal harness rules (including the Relay 6-hour
+    stale cutoff) apply once the task is registered.
+    """
+    if task_info_repo is None:
+        return
+    try:
+        records = task_info_repo.list_running_relay(
+            created_since=datetime.now() - timedelta(days=30)
+        )
+    except Exception:  # noqa: BLE001 - startup must keep the app alive
+        logger.exception(
+            "[task][task-service] harness startup registration recovery query failed"
+        )
+        return
+    for record in records:
+        harness.register(record.task_id)
+    logger.info(
+        "[task][task-service] harness startup recovered registration count=%d",
+        len(records),
+    )
 
 
 def normalize_owner_bot_id(request: TaskInfoRequest) -> TaskInfoRequest:

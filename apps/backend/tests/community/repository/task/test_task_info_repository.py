@@ -210,3 +210,63 @@ def test_list_records_page_filters_and_returns_total(db):
 
     assert total == 1
     assert [record.task_id for record in records] == ["T-2"]
+
+
+def test_list_running_relay_filters_scope_and_creation_window(
+    db, monkeypatch
+) -> None:
+    from datetime import datetime, timedelta
+
+    from agentclaw.community.core.repository.implementations.task import task_info_repository
+    from agentclaw.community.core.task.repository.models import TaskInfoModel
+
+    monkeypatch.setattr(task_info_repository, "get_current_env", lambda: "pre")
+    monkeypatch.setattr(
+        task_info_repository, "get_current_executor_app", lambda: "agentclawengine"
+    )
+    repo = TaskInfoRepository(db)
+    now = datetime.now()
+
+    repo.insert(replace(
+        _record("T-RELAY-OLD", Status.RUNNING),
+        execution_config={"orchestration_mode": "relay"},
+        env="pre",
+        executor_app="agentclawengine",
+    ))
+    repo.insert(replace(
+        _record("T-RELAY-NEW", Status.RUNNING),
+        execution_config={"orchestration_mode": "relay"},
+        env="pre",
+        executor_app="agentclawengine",
+    ))
+    repo.insert(replace(
+        _record("T-CENTRALIZED", Status.RUNNING),
+        execution_config={"orchestration_mode": "centralized"},
+        env="pre",
+        executor_app="agentclawengine",
+    ))
+    repo.insert(replace(
+        _record("T-PENDING-RELAY", Status.PENDING),
+        execution_config={"orchestration_mode": "relay"},
+        env="pre",
+        executor_app="agentclawengine",
+    ))
+    repo.insert(replace(
+        _record("T-OTHER-ENV", Status.RUNNING),
+        execution_config={"orchestration_mode": "relay"},
+        env="prod",
+        executor_app="agentclawengine",
+    ))
+    repo.insert(replace(
+        _record("T-OTHER-APP", Status.RUNNING),
+        execution_config={"orchestration_mode": "relay"},
+        env="pre",
+        executor_app="agentclaw",
+    ))
+
+    with db.orm_session() as session:
+        old = session.query(TaskInfoModel).filter_by(task_id="T-RELAY-OLD").one()
+        old.gmt_create = now - timedelta(days=31)
+    records = repo.list_running_relay(created_since=now - timedelta(days=30))
+
+    assert [record.task_id for record in records] == ["T-RELAY-NEW"]

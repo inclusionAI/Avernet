@@ -224,3 +224,30 @@ class TaskInfoRepository(TaskInfoRepositoryProtocol):
                 q = q.filter(self._model.gmt_modified >= gmt_modified_since)
             rows = q.order_by(self._model.gmt_modified.desc()).limit(limit).all()
             return [r.to_record() for r in rows]
+
+    def list_running_relay(
+        self,
+        *,
+        created_since: datetime,
+    ) -> list[TaskInfoRecord]:
+        """Return recoverable Relay tasks for the current environment and app.
+
+        The caller owns the persistence cutoff. Results are oldest-first so a
+        restart handles the longest-outstanding work first.
+        """
+        with self._db.orm_session() as db:
+            execution_config = SafeJsonDocument(self._model.execution_config)
+            orchestration_mode = JsonText(execution_config, "$.orchestration_mode")
+            rows = (
+                db.query(self._model)
+                .filter(
+                    self._model.env == get_current_env(),
+                    self._model.executor_app == get_current_executor_app(),
+                    self._model.status == Status.RUNNING.value,
+                    self._model.gmt_create >= created_since,
+                    orchestration_mode == "relay",
+                )
+                .order_by(self._model.gmt_create.asc(), self._model.id.asc())
+                .all()
+            )
+            return [row.to_record() for row in rows]

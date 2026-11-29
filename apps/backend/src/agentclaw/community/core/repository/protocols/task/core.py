@@ -97,6 +97,15 @@ class TaskInfoRepositoryProtocol(Protocol):
         """Rows in one or more statuses, newest ``gmt_modified`` first (dashboard query)."""
         ...
 
+    @abstractmethod
+    def list_running_relay(
+        self,
+        *,
+        created_since: datetime,
+    ) -> list["TaskInfoRecord"]:
+        """Running Relay rows for this environment/app, oldest ``gmt_create`` first."""
+        ...
+
 
 @runtime_checkable
 class TaskNodeRepositoryProtocol(Protocol):

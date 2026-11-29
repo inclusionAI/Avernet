@@ -68,6 +68,7 @@ from agentclaw.community.core.task.task_center.task_service_support import (
     STATIC_PLAN_TEMPLATES,
     build_submit_trajectory_event_kwargs,
     normalize_owner_bot_id,
+    recover_harness_registration,
 )
 
 from agentclaw.community.core.task.task_center.task_service_execution import (
@@ -202,9 +203,14 @@ class TaskService(TaskServiceControlMixin, TaskServiceIntakeMixin, TaskServiceDe
             callback_repo=callback_repo,
             task_context_service=self._task_context_service,
         )
-        # harness 复位重投入口回填(编排核已建,harness 才能拿到 on_harness)+ 启动旁路巡检 daemon 线程
+        # harness 复位重投入口回填(编排核已建,harness 才能拿到 on_harness);
+        # 启动先恢复 RUNNING Relay 注册态,再启动旁路巡检 daemon 线程。
         if self._harness is not None:
             self._harness.set_on_harness(self._recovery.recover)
+            recover_harness_registration(
+                harness=self._harness,
+                task_info_repo=self._task_info_repo,
+            )
             import threading as _t
 
             _t.Thread(
