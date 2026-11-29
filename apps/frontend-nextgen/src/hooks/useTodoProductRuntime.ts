@@ -1,6 +1,6 @@
 import { notifySuccess } from '@/components/ui/notify';
 import type { CreateTodoProductInteractionInput, TodoRecord } from '@/domain/todos/models';
-import { canInteractWithTodo } from '@/domain/todos/status';
+import { canInteractWithProductTodo } from '@/domain/todos/status';
 import {
   addTodoProductInteraction,
   loadTodoProductInteractionPage,
@@ -107,7 +107,7 @@ export function useTodoProductRuntime({
         !todoId ||
         !selectedTodo ||
         !isProductInteractionRuntime ||
-        !canInteractWithTodo(selectedTodo.status)
+        !canInteractWithProductTodo(selectedTodo.status)
       ) {
         safeReportError(new Error('当前待办不支持 Product 互动'), { title: '互动失败' });
         return false;

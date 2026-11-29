@@ -1,6 +1,6 @@
 import { Button, Card, Empty } from '@/components/ui';
 import type { CreateTodoProductInteractionInput, TodoProductInteraction, TodoStatus } from '@/domain/todos/models';
-import { canInteractWithTodo } from '@/domain/todos/status';
+import { canInteractWithProductTodo } from '@/domain/todos/status';
 import { ChevronDown, ChevronRight, User } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { ConversationReply } from './product-interaction/ConversationReply';
@@ -45,7 +45,7 @@ export function TodoProductInteractionPanel({
   const conversations = useMemo(() => buildInteractionConversations(interactions), [interactions]);
   const latestConversation = conversations.at(-1);
   const latestInteraction = latestConversation?.interactions.at(-1);
-  const sendDisabled = loading || !canSend || !canInteractWithTodo(todoStatus);
+  const sendDisabled = loading || !canSend || !canInteractWithProductTodo(todoStatus);
 
   useEffect(() => {
     setReplyMessage('');

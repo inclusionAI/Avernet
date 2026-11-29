@@ -1,6 +1,6 @@
 import { Button, Textarea } from '@/components/ui';
 import type { CreateTodoProductInteractionInput, TodoStatus } from '@/domain/todos/models';
-import { canInteractWithTodo } from '@/domain/todos/status';
+import { canInteractWithProductTodo } from '@/domain/todos/status';
 import { cn } from '@/utils/cn';
 import { Send } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -21,7 +21,7 @@ export function TodoProductInteractionComposer({
   onSubmit,
 }: TodoProductInteractionComposerProps) {
   const [message, setMessage] = useState('');
-  const statusAllowsInteraction = canInteractWithTodo(todoStatus);
+  const statusAllowsInteraction = canInteractWithProductTodo(todoStatus);
   const sendDisabled = loading || !canSend || !statusAllowsInteraction;
 
   useEffect(() => {
