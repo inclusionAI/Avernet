@@ -1,13 +1,15 @@
 import { Badge, Button, Card, Empty, Spin } from '@/components/ui';
-import type { TodoAcceptanceTarget } from '@/domain/todos/models';
+import type { TodoAcceptanceTarget, TodoOwner } from '@/domain/todos/models';
 import { TODO_STATUS_CLASS, TODO_STATUS_LABEL, canInteractWithTodo } from '@/domain/todos/status';
 import { useHumanIdentity } from '@/hooks/useHumanIdentity';
 import { useSpaceContext } from '@/hooks/useSpaceContext';
 import { useTodoDetail } from '@/hooks/useTodoDetail';
+import { loadTodoOwners } from '@/services/todos/todoService';
 import { cn } from '@/utils/cn';
+import { safeReportError } from '@/utils/errorToast';
 import { history, useLocation, useParams } from '@umijs/max';
 import { ArrowLeft } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { TodoAcceptanceActions } from './components/TodoAcceptanceActions';
 import { TodoArtifactList } from './components/TodoArtifactList';
 import { TodoDetailTab } from './components/TodoDetailPrimitives';
@@ -37,7 +39,39 @@ export default function TodoDetailPage() {
   const [rejectionDecisionId, setRejectionDecisionId] = useState<string | null>(null);
   const approvalDecisionId = useRef<string | null>(null);
   const detail = useTodoDetail(todoId || null);
-  const todo = detail.selectedTodo;
+  const [owners, setOwners] = useState<TodoOwner[]>([]);
+
+  useEffect(() => {
+    const spaceId = detail.selectedTodo?.spaceId;
+    if (!spaceId) {
+      setOwners([]);
+      return;
+    }
+    let aborted = false;
+    void loadTodoOwners(spaceId)
+      .then((members) => {
+        if (!aborted) setOwners(members);
+      })
+      .catch((cause) => {
+        if (!aborted) {
+          setOwners([]);
+          safeReportError(cause, { title: '空间成员加载失败' });
+        }
+      });
+    return () => {
+      aborted = true;
+    };
+  }, [detail.selectedTodo?.spaceId]);
+
+  const todo = useMemo(() => {
+    const selectedTodo = detail.selectedTodo;
+    if (!selectedTodo) return null;
+    const ownerName = selectedTodo.ownerName
+      || (selectedTodo.ownerId
+        ? owners.find((owner) => owner.userId === selectedTodo.ownerId)?.userName
+        : undefined);
+    return ownerName ? { ...selectedTodo, ownerName } : selectedTodo;
+  }, [detail.selectedTodo, owners]);
 
   useEffect(() => {
     setRejectionMode(false);

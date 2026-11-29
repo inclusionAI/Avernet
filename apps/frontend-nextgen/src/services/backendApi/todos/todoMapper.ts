@@ -76,6 +76,8 @@ export function mapTodoDto(dto: TodoDto): TodoRecord {
     templateName: stringValue(dto.template_name_snapshot) || undefined,
     status: statusValue(dto.status),
     collabContextId: collabContextId || undefined,
+    sourceType: dto.source_type === 'dima' ? 'dima' : 'manual',
+    completedAt: stringValue(dto.completed_at) || undefined,
     createdAt: stringValue(dto.created_at ?? dto.gmt_create),
     updatedAt: stringValue(dto.updated_at ?? dto.gmt_modified),
   };

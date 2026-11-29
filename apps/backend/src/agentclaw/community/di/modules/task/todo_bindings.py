@@ -112,6 +112,12 @@ from agentclaw.community.core.task.todos.product_creation_protocol import (
 from agentclaw.community.core.task.todos.product_interaction_protocol import (
     TodoProductInteractionServiceProtocol,
 )
+from agentclaw.community.core.task.todos.product_state_sync_scheduler import (
+    TodoProductStateSyncScheduler,
+)
+from agentclaw.community.core.task.todos.product_state_sync_service import (
+    TodoProductStateSyncService,
+)
 from agentclaw.community.core.task.todos.product_progress_protocol import (
     TodoProductProgressServiceProtocol,
 )
@@ -184,12 +190,15 @@ from agentclaw.community.di.todo_config import (
     TodoAutoImportSchedulerConfig,
     TodoProgressProjectionConfig,
     TodoSchedulerConfig,
+    TodoStateSyncConfig,
 )
 from agentclaw.community.plugin_api.cache import CachePlugin
 
 logger = logging.getLogger("task.todo")
 
-_TODO_KEYS = frozenset({"scheduler", "auto_import_scheduler", "progress_projection"})
+_TODO_KEYS = frozenset(
+    {"scheduler", "auto_import_scheduler", "progress_projection", "state_sync"}
+)
 _SCHEDULER_KEYS = frozenset(field.name for field in fields(TodoSchedulerConfig))
 _AUTO_IMPORT_SCHEDULER_KEYS = frozenset(
     field.name for field in fields(TodoAutoImportSchedulerConfig)
@@ -197,6 +206,7 @@ _AUTO_IMPORT_SCHEDULER_KEYS = frozenset(
 _PROGRESS_PROJECTION_KEYS = frozenset(
     field.name for field in fields(TodoProgressProjectionConfig)
 )
+_STATE_SYNC_KEYS = frozenset(field.name for field in fields(TodoStateSyncConfig))
 
 
 class TaskTodoBindings(Module):
@@ -581,6 +591,79 @@ class TaskTodoBindings(Module):
         config: TodoProgressProjectionConfig,
     ) -> TodoProgressProjectionScheduler:
         return TodoProgressProjectionScheduler(projection, cache, config)
+
+    @singleton
+    @provider
+    def todo_state_sync_config(self) -> TodoStateSyncConfig:
+        default = TodoStateSyncConfig()
+        todo = _mapping(_block("todo"), where="todo")
+        _reject_unknown(todo, where="todo", allowed=_TODO_KEYS)
+        scheduler = _mapping(todo.get("state_sync", {}), where="todo.state_sync")
+        _reject_unknown(
+            scheduler,
+            where="todo.state_sync",
+            allowed=_STATE_SYNC_KEYS,
+        )
+        config = TodoStateSyncConfig(
+            enabled=_bool(scheduler, "enabled", default.enabled, "todo.state_sync"),
+            interval=_bounded_int(
+                scheduler,
+                "interval",
+                default.interval,
+                "todo.state_sync",
+                minimum=1,
+            ),
+            interval_jitter=_bounded_int(
+                scheduler,
+                "interval_jitter",
+                default.interval_jitter,
+                "todo.state_sync",
+                minimum=0,
+            ),
+            batch_size=_bounded_int(
+                scheduler,
+                "batch_size",
+                default.batch_size,
+                "todo.state_sync",
+                minimum=1,
+            ),
+            lock_ttl=_bounded_int(
+                scheduler,
+                "lock_ttl",
+                default.lock_ttl,
+                "todo.state_sync",
+                minimum=1,
+            ),
+        )
+        if config.lock_ttl <= config.interval_jitter:
+            raise ValueError(
+                "todo.state_sync.lock_ttl must be greater than interval_jitter"
+            )
+        return config
+
+    @singleton
+    @provider
+    def todo_product_state_sync_service(
+        self,
+        todos: TodoRepositoryProtocol,
+        product_profiles: ProductProfileServiceProtocol,
+        notifications: TodoNotificationPublisherProtocol,
+    ) -> TodoProductStateSyncService:
+        return TodoProductStateSyncService(
+            todos=todos,
+            product_profiles=product_profiles,
+            notifications=notifications,
+        )
+
+    @singleton
+    @provider
+    def todo_product_state_sync_scheduler(
+        self,
+        sync: TodoProductStateSyncService,
+        cache: CachePlugin,
+        config: TodoStateSyncConfig,
+    ) -> TodoProductStateSyncScheduler:
+        return TodoProductStateSyncScheduler(sync, cache, config)
 
     @singleton
     @provider

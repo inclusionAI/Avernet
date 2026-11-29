@@ -38,8 +38,20 @@ class TodoProgressProjectionConfig:
     message_limit: int = 200
 
 
+@dataclass(frozen=True)
+class TodoStateSyncConfig:
+    """Distributed backend loop that persists Product runtime product state."""
+
+    enabled: bool = True
+    interval: int = 60
+    interval_jitter: int = 5
+    batch_size: int = 50
+    lock_ttl: int = 240
+
+
 __all__ = [
     "TodoSchedulerConfig",
     "TodoAutoImportSchedulerConfig",
     "TodoProgressProjectionConfig",
+    "TodoStateSyncConfig",
 ]

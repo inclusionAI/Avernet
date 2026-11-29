@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import logging
 from dataclasses import dataclass
-from datetime import datetime, timezone
 from typing import Any
 
 from injector import inject
@@ -38,14 +37,6 @@ from agentclaw.community.core.task.todos.bot_team_service_protocol import (
     TodoBotTeamServiceProtocol,
 )
 from agentclaw.community.core.task.todos.errors import TodoNotFoundError
-from agentclaw.community.core.task.todos.notification_models import (
-    TodoNotificationEvent,
-    TodoNotificationType,
-    build_todo_notification_delivery_key,
-)
-from agentclaw.community.core.task.todos.notification_publisher_protocol import (
-    TodoNotificationPublisherProtocol,
-)
 from agentclaw.community.core.task.todos.models import (
     MAX_ACTOR_ID_LENGTH,
     MAX_TODO_ID_LENGTH,
@@ -153,59 +144,18 @@ def _safe_text(value: Any) -> str:
     return value.strip()[:_MAX_SAFE_TEXT_LENGTH]
 
 
-def _message_id(value: Any, index: int) -> str:
-    raw = (
-        value.get("message_id")
-        if isinstance(value, dict)
-        else value.get("id")
-        if isinstance(value, dict)
-        else None
-    )
-    text = _safe_text(raw)
-    return text or f"message-{index + 1}"
+def _ignored_message_count(messages: list[Any]) -> int:
+    return sum(not (isinstance(message, dict) and _message_has_text(message)) for message in messages)
 
 
-def _message_text(value: dict[str, Any]) -> str:
+def _message_has_text(message: dict[str, Any]) -> bool:
     for key in ("text", "content", "message"):
-        candidate = value.get(key)
-        if isinstance(candidate, str):
-            return _safe_text(candidate)
-        if isinstance(candidate, dict):
-            nested = candidate.get("text")
-            if isinstance(nested, str):
-                return _safe_text(nested)
-    return ""
-
-
-def _messages_steps(
-    messages: list[Any],
-) -> tuple[tuple[TodoProgressStep, ...], int]:
-    steps: list[TodoProgressStep] = []
-    ignored = 0
-    for index, message in enumerate(messages):
-        if not isinstance(message, dict):
-            ignored += 1
-            continue
-        text = _message_text(message)
-        if not text:
-            ignored += 1
-            continue
-        error = _safe_text(message.get("error_code"))
-        occurred = _safe_text(message.get("created_at") or message.get("timestamp"))
-        steps.append(
-            TodoProgressStep(
-                step_id=_message_id(message, index),
-                name=text,
-                status=(
-                    TodoProgressStageStatus.INTERRUPTED
-                    if error
-                    else TodoProgressStageStatus.IN_PROGRESS
-                ),
-                detail=text,
-                occurred_at=occurred or None,
-            )
-        )
-    return tuple(steps), ignored
+        candidate = message.get(key)
+        if isinstance(candidate, str) and candidate.strip():
+            return True
+        if isinstance(candidate, dict) and isinstance(candidate.get("text"), str):
+            return bool(candidate["text"].strip())
+    return False
 
 
 def _artifact_output(artifact: Any) -> TodoProgressOutput | None:
@@ -247,13 +197,11 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
         todos: TodoServiceProtocol,
         bot_teams: TodoBotTeamServiceProtocol,
         product_profiles: ProductProfileServiceProtocol,
-        notifications: TodoNotificationPublisherProtocol,
         projection: TodoProgressProjectionRepositoryProtocol,
     ) -> None:
         self._todos = todos
         self._bot_teams = bot_teams
         self._product_profiles = product_profiles
-        self._notifications = notifications
         self._projection = projection
 
     async def get_progress(
@@ -393,11 +341,6 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
             )
             for stage in projected
         )
-        await self._publish_runtime_notification(
-            todo=todo,
-            runtime=runtime,
-            projected=projected,
-        )
         return TodoProgress(
             todo_id=todo.todo_id,
             status=todo.status,
@@ -408,129 +351,6 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
             rollout_revision=runtime.revision,
             stopped=runtime.stopped,
             stages=projected,
-        )
-
-    async def _publish_runtime_notification(
-        self,
-        *,
-        todo: TodoRecord,
-        runtime: ProductRolloutSnapshot,
-        projected: tuple[TodoStageProgress, ...],
-    ) -> None:
-        stage = next(
-            (
-                item
-                for item in projected
-                if item.status
-                in {
-                    TodoProgressStageStatus.PENDING_ACTION,
-                    TodoProgressStageStatus.INTERRUPTED,
-                }
-            ),
-            None,
-        )
-        runtime_stages = runtime.current.stages
-        if stage is None:
-            if not runtime_stages or not all(
-                runtime_stage.status is StatusEnum.ACCEPTANCE_SUCCEED
-                for runtime_stage in runtime_stages
-            ):
-                return
-            stage = next(
-                (
-                    item
-                    for item in projected
-                    if item.code == runtime_stages[0].name
-                    and item.status is TodoProgressStageStatus.COMPLETED
-                ),
-                None,
-            )
-            if stage is None:
-                return
-            await self._publish_notification(
-                todo=todo,
-                runtime=runtime,
-                stage=stage,
-                runtime_stage=runtime_stages[0],
-                notification_type=TodoNotificationType.TODO_COMPLETED,
-            )
-            return
-
-        runtime_stage = next(
-            (
-                item
-                for item in runtime_stages
-                if item.name == stage.code
-            ),
-            None,
-        )
-        if runtime_stage is None:
-            return
-        if runtime_stage.status is StatusEnum.ACCEPTANCE_FAILED:
-            notification_type = TodoNotificationType.VERIFICATION_REQUIRED
-        elif runtime_stage.status is StatusEnum.RUN_FINISHED:
-            notification_type = TodoNotificationType.HUMAN_ACTION_REQUIRED
-        elif runtime_stage.status is StatusEnum.RUN_FAILED:
-            notification_type = TodoNotificationType.EXECUTION_INTERRUPTED
-        else:
-            return
-        await self._publish_notification(
-            todo=todo,
-            runtime=runtime,
-            stage=stage,
-            runtime_stage=runtime_stage,
-            notification_type=notification_type,
-        )
-
-    async def _publish_notification(
-        self,
-        *,
-        todo: TodoRecord,
-        runtime: ProductRolloutSnapshot,
-        stage: TodoStageProgress,
-        runtime_stage: StageRollout,
-        notification_type: TodoNotificationType,
-    ) -> None:
-        action_version = f"{stage.code}:{stage.status.value}:{stage.attempt_count}"
-        event = TodoNotificationEvent(
-            delivery_key=build_todo_notification_delivery_key(
-                todo_id=todo.todo_id,
-                notification_type=notification_type,
-                rollout_revision=runtime.revision,
-                stage_rollout_id=runtime_stage.stage_rollout_id,
-                action_version=action_version,
-            ),
-            notification_type=notification_type,
-            todo_id=todo.todo_id,
-            space_id=str(todo.space_id),
-            recipient_id=todo.owner_id or None,
-            title=todo.title,
-            summary=stage.summary or stage.requested_action or todo.title,
-            stage_code=stage.code,
-            stage_rollout_id=runtime_stage.stage_rollout_id,
-            rollout_revision=runtime.revision,
-            action_version=action_version,
-            occurred_at=datetime.now(timezone.utc),
-        )
-        try:
-            result = await asyncio.to_thread(self._notifications.publish, event)
-        except Exception as error:
-            _LOG.warning(
-                "Todo notification publication raised %s",
-                type(error).__name__,
-                extra={
-                    "todo_id": todo.todo_id,
-                    "notification_delivery_key": event.delivery_key,
-                },
-            )
-            return
-        _LOG.info(
-            "Todo notification publication completed",
-            extra={
-                "todo_id": todo.todo_id,
-                "notification_delivery_key": event.delivery_key,
-                "notification_status": result.status.value,
-            },
         )
 
     def _runtime_kind(
@@ -719,7 +539,7 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
         stage_code: str,
         todo_id: str,
     ) -> tuple[str | None, tuple[TodoStageProgress, ...]]:
-        raw_steps, ignored = _messages_steps(details.messages)
+        ignored = _ignored_message_count(details.messages)
         projected_stage = next(
             (stage for stage in stages if stage.code == stage_code),
             None,
@@ -738,7 +558,7 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
                     for record in rows
                     if record.stage_code == stage_code
                 )
-        steps = persisted_steps or raw_steps
+        steps = persisted_steps
         projected = []
         for stage in stages:
             if stage.code == stage_code:

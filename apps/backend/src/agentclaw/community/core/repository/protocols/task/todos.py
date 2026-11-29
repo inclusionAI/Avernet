@@ -90,7 +90,7 @@ class TodoRepositoryProtocol(Protocol):
         statuses: tuple[TodoStatus, ...],
         limit: int,
     ) -> tuple[TodoRecord, ...]:
-        """Return active Product-bound Todos for read-only projection work."""
+        """Return active Product-bound Todos for periodic runtime work."""
         ...
 
     @abstractmethod

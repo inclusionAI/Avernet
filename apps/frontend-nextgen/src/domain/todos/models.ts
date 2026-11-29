@@ -220,6 +220,8 @@ export interface TodoRecord {
   templateName?: string;
   status: TodoStatus;
   collabContextId?: string;
+  sourceType?: TodoSourceType;
+  completedAt?: string;
   createdAt: string;
   updatedAt: string;
 }
