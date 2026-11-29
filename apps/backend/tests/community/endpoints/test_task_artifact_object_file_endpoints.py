@@ -33,6 +33,7 @@ from agentclaw.community.core.task.task_context.task_artifact.models import (
     ArtifactKind,
     FileContent,
     StorageType,
+    artifact_content_hash,
 )
 from agentclaw.community.core.task.task_context.task_artifact.artifact_object_storage import (
     TaskArtifactObjectStoragePlugin,
@@ -375,4 +376,121 @@ def upload_object_file_relay_empty_token_header():
     expect=ExpectError(status=409),
 )
 def upload_object_file_relay_unclaimed():
+    pass
+
+
+# Credential-free stage file copies use a fixed todo_task namespace and no graph.
+_CONTEXT_BASE = "/api/v1/collaboration/task/context_collab/artifacts"
+_CONTEXT_KEY = "task-artifacts/todo_task/15/analysis-report.pdf"
+
+
+def _seed_context_download_row(world):
+    _seed_download_row(world)
+    repository = world.get(TaskArtifactRepositoryProtocol)
+    original = repository.get_by_artifact_id(_ARTIFACT_ID)
+    world.get(TaskArtifactObjectStoragePlugin).put_object(_CONTEXT_KEY, _UPLOAD_PAYLOAD)
+    content = replace(original.content, storage_id=_CONTEXT_KEY)
+    repository.append(
+        replace(
+            original,
+            artifact_id="task-art-stage-file",
+            task_id="todo_task",
+            node_id="15",
+            attempt=None,
+            creator="system",
+            content=content,
+            content_hash=artifact_content_hash(content),
+        )
+    )
+
+
+def _assert_stage_scope_persisted(response, world):
+    artifact_id = response.json()["data"]["artifact_id"]
+    record = world.get(TaskArtifactRepositoryProtocol).get_by_artifact_id(artifact_id)
+    assert record.task_id == "todo_task"
+    assert record.node_id == "15"
+    assert record.attempt is None
+    assert record.creator == "system"
+    assert record.content.storage_id == _CONTEXT_KEY
+    stored = world.get(TaskArtifactObjectStoragePlugin).get_object(_CONTEXT_KEY)
+    assert stored.content == _UPLOAD_PAYLOAD
+
+
+@endpoint_test(
+    method="POST",
+    path=f"{_CONTEXT_BASE}/object-file",
+    scenario="happy_no_login_or_graph",
+    input=CaseInput(
+        form_data={"stage_rollout_id": 15, "is_final_artifact": "true"},
+        files=[("file", ("analysis-report.pdf", _UPLOAD_PAYLOAD, "application/pdf"))],
+    ),
+    expect=ExpectSuccess(
+        status=200,
+        json_contains={
+            "code": 200000,
+            "data": {
+                "artifact_name": "analysis-report.pdf",
+                "task_id": "todo_task",
+                "stage_rollout_id": 15,
+                "kind": "file",
+                "content": {
+                    "storage_type": "object_file",
+                    "is_final_artifact": "true",
+                },
+            },
+        },
+    ),
+    extra_assertions=(_assert_stage_scope_persisted,),
+)
+def upload_context_collab_object_file_happy():
+    pass
+
+
+@endpoint_test(
+    method="POST",
+    path=f"{_CONTEXT_BASE}/object-file",
+    scenario="err_invalid_stage_rollout_id",
+    input=CaseInput(
+        form_data={"stage_rollout_id": 0},
+        files=[("file", ("a.pdf", b"bytes"))],
+    ),
+    expect=ExpectError(status=422),
+)
+def upload_context_collab_object_file_requires_stage():
+    pass
+
+
+@endpoint_test(
+    method="GET",
+    path=f"{_CONTEXT_BASE}/{{artifact_id}}/content",
+    scenario="happy_no_login",
+    seed=_seed_context_download_row,
+    input=CaseInput(path_params={"artifact_id": "task-art-stage-file"}),
+    expect=ExpectSuccess(status=200),
+    extra_assertions=(_assert_download_payload,),
+)
+def download_context_collab_object_file_happy():
+    pass
+
+
+@endpoint_test(
+    method="GET",
+    path=f"{_CONTEXT_BASE}/{{artifact_id}}/content",
+    scenario="err_not_found",
+    input=CaseInput(path_params={"artifact_id": "unknown-artifact"}),
+    expect=ExpectError(status=404),
+)
+def download_context_collab_object_file_not_found():
+    pass
+
+
+@endpoint_test(
+    method="GET",
+    path=f"{_CONTEXT_BASE}/{{artifact_id}}/content",
+    scenario="err_protected_legacy_artifact_is_not_exposed",
+    seed=_seed_download_row,
+    input=CaseInput(path_params={"artifact_id": _ARTIFACT_ID}),
+    expect=ExpectError(status=404),
+)
+def download_context_collab_object_file_rejects_other_namespace():
     pass
