@@ -17,6 +17,7 @@ from agentclaw.community.api.task.rollout_progress_service import (
 from agentclaw.community.core.gateway_principal import GatewayBot
 from agentclaw.community.core.task.context_collab.g1_secure_govern.actor_context import (
     ActorContext,
+    actor_context_scope,
 )
 from agentclaw.community.core.task.context_collab.l2_agent_network.network_refs import (
     PrincipalRef,
@@ -68,15 +69,16 @@ async def report_progress(
 ) -> Envelope[dict]:
     # The dependency verifies issuer/audience/signature/expiry and exactly one
     # Bot. Never promote its owner, nor accept a body or query tenant/actor.
-    with avernet_tenant_scope(bot.tenant):
+    actor = ActorContext(
+        PrincipalRef("bot", bot.bot_uuid),
+        "product_progress",
+        accountable_principal_ref=PrincipalRef("human", bot.owner_id),
+    )
+    with avernet_tenant_scope(bot.tenant), actor_context_scope(actor):
         result = await service.report(
             ProgressEvent.from_dict(private_body.event),
             ReportContext(
-                ActorContext(
-                    PrincipalRef("bot", bot.bot_uuid),
-                    "product_progress",
-                    accountable_principal_ref=PrincipalRef("human", bot.owner_id),
-                ),
+                actor,
                 private_body.request_id,
                 private_body.attempt,
                 private_body.expected_revision,

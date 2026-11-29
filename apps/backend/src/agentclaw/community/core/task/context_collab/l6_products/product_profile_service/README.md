@@ -196,9 +196,12 @@ new background scheduler. The same engine's `report(ProgressEvent, ReportContext
 is the independent ingress; it is not a sixth ProductProfileService method.
 The separate [RolloutProgressServiceProtocol](../../l5_methods/rollout_progress_protocol.py)
 is DI-bound to that engine. Its [HTTP ingress](../../../../../adapters/http/task/product_progress.py)
-is `POST /api/v1/collaboration/task/product-progress`, authenticated using the
+is `POST /api/v1/collaboration/task/product-progress` (also available as
+`POST /api/v1/collaboration/task/context_collab/events`), authenticated using the
 existing signed, single-Bot principal verifier. The signed tenant scopes SQL;
-actor and accountable owner come only from verified claims. The body carries
+actor and accountable owner come only from verified claims. Delivery binds the
+Bot actor scope for repository reads; matching accountable ownership permits only
+the internal read needed for reporting, not general owner access. The body carries
 `event/request_id/attempt/expected_revision`; claims about attempts/revisions are
 checked against persisted facts, not trusted as authority. There is no human
 SSO fallback. A valid signature alone does not grant acceptance rights: the

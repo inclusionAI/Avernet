@@ -13,6 +13,16 @@ class OwnerProductRuntimeAuthorization:
             # Precise allocation/attempt and acceptance authority are checked
             # by the ingress and trusted validator before any commit.
             return
+        if (
+            action == "read"
+            and context.source == "product_progress"
+            and context.actor.principal_type == "bot"
+            and context.accountable_principal_ref == owner
+        ):
+            # The signed report ingress may load its owner's aggregate for
+            # allocation/evidence checks. This does not authorize a report or
+            # promote the Bot into its human owner; all writes remain fenced.
+            return
         if context.actor != owner:
             raise Forbidden("product operation requires its recorded owner")
 

@@ -9,6 +9,9 @@ spec §6.1 的单数 ``/api/v1/collaboration/task``,与既有内部
 
 from __future__ import annotations
 
+from agentclaw.community.adapters.http.task.context_collab.events import (
+    router as events_router,
+)
 from agentclaw.community.adapters.http.task.context_collab.products import (
     router as products_router,
 )
@@ -42,6 +45,7 @@ from fastapi import APIRouter, Depends, Request
 
 router = APIRouter(prefix="/api/v1/collaboration/task", tags=["task-context-collab"])
 router.include_router(products_router)
+router.include_router(events_router)
 
 
 def _actor_context(user: AuthenticatedUser) -> ActorContext:

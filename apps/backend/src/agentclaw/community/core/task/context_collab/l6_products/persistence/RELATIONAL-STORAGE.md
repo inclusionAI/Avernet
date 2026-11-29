@@ -44,7 +44,12 @@ statuses and append product audit/receipt events.
   aggregate rollout/Collet status, deterministic dispatched/late-delivery audit
   events and replayable operation-result receipt events. It appends product runtime
   intents, confirms cancellation and creates bounded human-successor rollouts in
-  the same transaction as the business state change.
+  the same transaction as the business state change. Verified progress additionally
+  appends a private `product_runtime.stage.progress` Event with the complete
+  event, request ID, attempt and claimed revision (`product-runtime-progress@1`),
+  real rollout/stage references, signed Bot provenance and committed revision.
+  This fact, stage/aggregate updates, receipt and intents share one transaction;
+  replay does not duplicate the fact, and storage failure rolls back all of them.
 - [ProductBusinessRepositoryAdapter](product_business_repository_adapter.py) is
   the new `ProductProfileRepository`/`RolloutRepository` binding. Profile and
   Collet creation use the business repository; `get_collet`/`locate` reconstruct
