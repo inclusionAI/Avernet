@@ -322,6 +322,7 @@ async def create_dima_auto_import_rule(
         source_container_ids=tuple(body.source_container_ids),
         filter_text=body.filter_text,
         bot_id=body.bot_id,
+        scheduler_bot_id=body.scheduler_bot_id,
     )
     response.status_code = 201
     return created(TodoAutoImportRuleResponse.from_record(rule), request)
