@@ -3,6 +3,7 @@ import { createRunBaasRouter, computeAvailableInterventions } from "./run-baas-r
 import type { RunSubworkflowsReader } from "../contracts/run-subworkflows.js";
 import { createRunReadRouter } from "../services/run-read-http.js";
 import { registerRunExecutionRecord } from "./run-execution-record.js";
+import type { AppConfigRepository } from "../repositories/app-config-repository.js";
 
 /**
  * Runs API routes — reads from flow_runs, node_executions, flow_events.
@@ -78,7 +79,9 @@ function toSafeRunFields(run: Record<string, unknown>): Record<string, unknown> 
   };
 }
 
-interface RunsRouterOptions {
+export interface RunsRouterOptions {
+  /** Dedicated service-token configuration from cm_app_config; absent configuration fails closed. */
+  executionRecordConfigRepo?: Pick<AppConfigRepository, "findByKey"> | null;
   /** Enable only on mounts with verified per-run view authorization. */
   exposeRuntimeMetadata?: boolean;
 }
@@ -101,7 +104,10 @@ export function createRunsRouter(
   const exposeRuntimeMetadata = options.exposeRuntimeMetadata === true;
   const effectiveRunSubviews = runSubviews ?? (facadeRepo && 'listRuns' in facadeRepo ? facadeRepo : null);
   const effectiveFacadeRepo = facadeRepo && !('listRuns' in facadeRepo) ? facadeRepo : null;
-  registerRunExecutionRecord(router, flowRunRepo, nodeExecRepo, botPermRepo, effectiveRunSubviews);
+  registerRunExecutionRecord(router, flowRunRepo, nodeExecRepo, {
+    executionRecordConfigRepo: options.executionRecordConfigRepo,
+    restrictFanoutPayloads: Boolean(effectiveRunSubviews),
+  });
   router.use(createRunReadRouter(flowRunRepo, nodeExecRepo, eventRepo, botPermRepo, workflowSpecRepo,
     executionStepLogRepo, effectiveRunSubviews, exposeRuntimeMetadata));
   router.use(createRunBaasRouter(flowRunRepo, eventRepo, effectiveFacadeRepo));
@@ -402,7 +408,7 @@ export function createRunsRouter(
     try {
       const flowId = String(req.params.flowId);
 
-      const run = await flowRunRepo.findByFlowId(flowId);
+      const run = await flowRunRepo.findForAbort(flowId);
       if (!run) {
         res.status(404).json({ error: "Not Found", message: `Flow ${flowId} not found` });
         return;
@@ -425,16 +431,18 @@ export function createRunsRouter(
 
       // 1. Update flow_runs status to "cancelled" with abort info, set completed_at
       const completedAt = Math.floor(Date.now() / 1000);
-      const updated = await flowRunRepo.abort(flowId, reason);
+      // Capture once: never re-read a newer attempt to authorize this request or cleanup.
+      const retryEpoch = run.retry_epoch ?? undefined;
+      const updated = await flowRunRepo.abort(flowId, reason, retryEpoch);
 
       if (!updated) {
-        res.status(500).json({ error: "Internal Server Error", message: "中止操作失败：无法更新流程状态" });
+        res.status(409).json({ error: "Conflict", message: "流程状态或执行轮次已变化，中止操作未写入" });
         return;
       }
 
       // 2. Reconcile all still-running node_executions to "skipped" with abort reason
       //    This writes the abort action into the node process table (node_executions)
-      const reconciledNodes = await nodeExecRepo.reconcileStaleRunning(flowId, "cancelled", `Workflow aborted by ${operatorName}(${operatorId}): ${reason}`);
+      const reconciledNodes = await nodeExecRepo.reconcileStaleRunning(flowId, "cancelled", `Workflow aborted by ${operatorName}(${operatorId}): ${reason}`, retryEpoch);
 
       // 3. Release flow control slots if available
       if (flowControlRepo) {

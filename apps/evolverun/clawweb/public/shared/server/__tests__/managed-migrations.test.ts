@@ -5,6 +5,9 @@ import { migrations } from '../schema.js';
 import { workflowSnapshotMigrations } from '../schema-workflow-snapshot.js';
 import { flowRunLinkMysqlUpgradeDdl } from '../schema-flow-run-links.js';
 import { ordinaryRunRequestDdl } from '../schema-ordinary-run-request.js';
+import { callbackCompensationDdl, callbackCompensationMigrations } from '../schema-callback-compensation.js';
+import { distributedLockDdl } from '../schema-distributed-lock.js';
+import { approvalConsumptionColumnDdl, approvalConsumptionIndexDdl, approvalConsumptionMigrations } from '../schema-approval-consumption.js';
 
 type Migration = (typeof migrations)[number];
 
@@ -17,6 +20,7 @@ const probes = vi.hoisted(() => ({
 
 vi.mock('../schema.js', async importOriginal => {
   const actual = await importOriginal<typeof import('../schema.js')>();
+  const { callbackCompensationMigrations } = await import('../schema-callback-compensation.js');
   const ordinary: Migration = {
     version: 2,
     description: 'Ordinary SQL and callback probe',
@@ -37,6 +41,7 @@ vi.mock('../schema.js', async importOriginal => {
       ordinary,
       actual.migrations.find(m => m.version === 144)!,
       healing,
+      ...callbackCompensationMigrations,
     ],
   };
 });
@@ -64,7 +69,9 @@ function createDb(dbType: 'mysql' | 'zdas', options: {
       ...migrations.flatMap(m => m.sql.map(ddl => dialectFor(dbType).renderDdl(ddl))),
       ...workflowSnapshotMigrations.flatMap(m => m.sql.map(ddl => dialectFor(dbType).renderDdl(ddl))),
       probes.ordinaryCallback, probes.healingCallback, tagAlter, flowRunLinkMysqlUpgradeDdl,
+      approvalConsumptionColumnDdl, approvalConsumptionIndexDdl.mysql,
       `${dialectFor(dbType).renderDdl(ordinaryRunRequestDdl)} ENGINE=InnoDB`,
+      dialectFor(dbType).renderDdl(distributedLockDdl) + (dbType === 'mysql' ? ' ENGINE=InnoDB' : ''),
       'ALTER TABLE flow_runs ADD COLUMN ordinary_run_marker VARCHAR(64) DEFAULT NULL',
       'ALTER TABLE ordinary_run_requests ADD COLUMN parent_run_marker VARCHAR(64) DEFAULT NULL',
       'ALTER TABLE ordinary_run_requests ADD COLUMN child_run_marker VARCHAR(64) DEFAULT NULL',
@@ -81,6 +88,20 @@ function createDb(dbType: 'mysql' | 'zdas', options: {
     if (sql === 'SELECT MAX(version) as v FROM schema_version') {
       if (!options.canDdl) throw new Error('Unexpected schema_version read');
       return [{ v: options.current ?? 0 }] as T[];
+    }
+    if (sql.includes("TABLE_NAME = 'clawweb_distributed_locks'")) {
+      if (sql.includes('information_schema.TABLES')) return [{ engine: 'InnoDB' }] as T[];
+      if (sql.includes('information_schema.COLUMNS')) return [
+        ...Object.entries({ lock_id: 64, environment: 16, scene: 64, tenant_id: 128, resource_key: 256, owner_token: 64 })
+          .map(([name, capacity]) => ({ name, capacity, data_type: 'varchar', is_nullable: name === 'owner_token' ? 'YES' : 'NO', extra: '' })),
+        ...['id', 'lease_ms', 'expires_at_ms', 'next_acquire_at_ms', 'version']
+          .map(name => ({ name, data_type: 'bigint', is_nullable: 'NO', extra: name === 'id' ? 'auto_increment' : '' })),
+        ...['gmt_create', 'gmt_modified'].map(name => ({ name, data_type: 'timestamp', is_nullable: 'NO', extra: '' })),
+      ] as T[];
+      if (sql.includes('information_schema.STATISTICS')) return [
+        { name: 'PRIMARY', column_name: 'id', sub_part: null, seq: 1 },
+        { name: 'uk_clawweb_distributed_lock', column_name: 'lock_id', sub_part: null, seq: 1 },
+      ] as T[];
     }
     if (sql.includes("TABLE_NAME = 'workflow_evolution_analysis_runs'") && sql.includes('information_schema.TABLES')) return [] as T[];
     if (sql.includes("TABLE_NAME = 'workflow_deploy_history'") && sql.includes("COLUMN_NAME = 'tag_name'") && sql.includes('information_schema.COLUMNS')) return [{ IS_NULLABLE: 'NO' }] as T[];
@@ -159,7 +180,7 @@ describe.each(['mysql', 'zdas'] as const)('runMigrations on %s', dbType => {
     expect(query.mock.calls.some(([sql]) => sql.includes('schema_version'))).toBe(false);
   });
 
-  it.each([0, 1, 2, 145, 146, 147, 148, 149, 150, 154, 155, 156, 200])('preserves version gating at %i when DDL is available', async current => {
+  it.each([0, 1, 2, 145, 146, 147, 148, 149, 150, 154, 155, 156, 158, 159, 160, 200])('preserves version gating at %i when DDL is available', async current => {
     const { db, exec, query } = createDb(dbType, { canDdl: true, current });
 
     await runMigrations(db, dbType);
@@ -179,6 +200,46 @@ describe.each(['mysql', 'zdas'] as const)('runMigrations on %s', dbType => {
     expect(exec).toHaveBeenCalledWith(expect.stringContaining(tagAlter));
     expect(healing.migrate).toHaveBeenCalledExactlyOnceWith(db);
     expect(exec).toHaveBeenCalledWith(probes.healingSql);
+    expect(exec.mock.calls.some(([sql]) => sql === approvalConsumptionColumnDdl)).toBe(current < 159);
+    expect(exec.mock.calls.some(([sql]) => sql === approvalConsumptionIndexDdl.mysql)).toBe(current < 159);
+    for (const ddl of callbackCompensationDdl) {
+      expect(exec.mock.calls.filter(([sql]) => sql === db.dialect.renderDdl(ddl))).toHaveLength(current < 160 ? 1 : 0);
+    }
+  });
+
+  it.each([
+    { sqlPrefix: approvalConsumptionColumnDdl, message: "Duplicate column name 'processed_at'" },
+    { sqlPrefix: approvalConsumptionIndexDdl.mysql, message: "Duplicate key name 'idx_approval_cards_polling'" },
+  ])('tolerates already-applied approval DDL at $sqlPrefix', async ({ sqlPrefix, message }) => {
+    const { db, exec } = createDb(dbType, {
+      canDdl: true, current: 158, failure: { sqlPrefix, error: new Error(message) },
+    });
+    await expect(runMigrations(db, dbType)).resolves.toBeUndefined();
+    expect(exec).toHaveBeenCalledWith(approvalConsumptionColumnDdl);
+    expect(exec).toHaveBeenCalledWith(approvalConsumptionIndexDdl.mysql);
+    expect(exec.mock.calls.filter(([sql, params]) => sql === ledgerInsert && Number(params?.[0]) >= 159)
+      .map(([, params]) => params)).toEqual([
+      [159, approvalConsumptionMigrations[0].description],
+      [160, callbackCompensationMigrations[0].description],
+    ]);
+    expect(exec).toHaveBeenLastCalledWith(ledgerInsert, [160, callbackCompensationMigrations[0].description]);
+  });
+
+  it.each([
+    { sqlPrefix: approvalConsumptionColumnDdl, message: 'ALTER command denied' },
+    { sqlPrefix: approvalConsumptionColumnDdl, message: 'Duplicate key name unrelated' },
+    { sqlPrefix: approvalConsumptionIndexDdl.mysql, message: 'Duplicate column name unrelated' },
+    { sqlPrefix: approvalConsumptionIndexDdl.mysql, message: 'no such column: status' },
+    { sqlPrefix: approvalConsumptionIndexDdl.mysql, message: 'already exists' },
+    { sqlPrefix: approvalConsumptionIndexDdl.mysql, message: 'disk full' },
+  ])('propagates approval DDL failure: $message at $sqlPrefix', async ({ sqlPrefix, message }) => {
+    const error = new Error(message);
+    const { db, exec } = createDb(dbType, { canDdl: true, current: 158, failure: { sqlPrefix, error } });
+    await expect(runMigrations(db, dbType)).rejects.toBe(error);
+    expect(exec).not.toHaveBeenCalledWith(ledgerInsert, [159, expect.any(String)]);
+    expect(exec).not.toHaveBeenCalledWith(ledgerInsert, [160, expect.any(String)]);
+    expect(exec).not.toHaveBeenCalledWith(db.dialect.renderDdl(callbackCompensationDdl[0]));
+    if (sqlPrefix === approvalConsumptionColumnDdl) expect(exec).not.toHaveBeenCalledWith(approvalConsumptionIndexDdl.mysql);
   });
 
   it('does not record v148 when the post-DDL schema remains too narrow', async () => {
@@ -270,7 +331,7 @@ it('defers v151 on an explicit ALTER permission denial without applying or recor
     const second = createDb('mysql', { canDdl: true, current: 150 });
     const originalQuery = second.db.query;
     second.db.query = async <T>(sql: string, params?: unknown[]): Promise<T[]> => {
-      if (sql.includes('COLUMN_NAME AS name')) return (params?.[0] === 'flow_runs'
+      if (sql.includes('COLUMN_NAME AS name') && sql.includes('TABLE_NAME = ?')) return (params?.[0] === 'flow_runs'
         ? ['ordinary_run_marker'] : ['parent_run_marker', 'child_run_marker']).map(name =>
           ({ name, data_type: 'varchar', max_length: 64, is_nullable: 'YES', column_default: null })) as T[];
       return originalQuery<T>(sql, params);
@@ -278,7 +339,7 @@ it('defers v151 on an explicit ALTER permission denial without applying or recor
     const originalExec = second.db.exec;
     second.db.exec = async (sql, params) => sql === later.sql[0] ? { affectedRows: 1 } : originalExec(sql, params);
     await runMigrations(second.db, 'mysql');
-    expect(second.exec.mock.calls.filter(([sql]) => sql === ledgerInsert).map(([, params]) => params?.[0]).filter(version => Number(version) >= 151)).toEqual([151, 152, 155, 156]);
+    expect(second.exec.mock.calls.filter(([sql]) => sql === ledgerInsert).map(([, params]) => params?.[0]).filter(version => Number(version) >= 151)).toEqual([151, 152, 155, 156, 158, 159, 160]);
   } finally { mutableMigrations.pop(); }
 });
 
@@ -296,7 +357,7 @@ it('defers v150 on explicit table CREATE denial, blocks higher versions, and res
     second.db.exec = async (sql, params) => sql === later.sql[0] ? { affectedRows: 1 } : exec(sql, params);
     await runMigrations(second.db, 'mysql');
     expect(second.exec.mock.calls.filter(([sql]) => sql === ledgerInsert).map(([, params]) => params?.[0])
-      .filter(version => Number(version) >= 150)).toEqual([150, 151, 152, 155, 156]);
+      .filter(version => Number(version) >= 150)).toEqual([150, 151, 152, 155, 156, 158, 159, 160]);
   } finally { mutableMigrations.pop(); }
 });
 
@@ -401,7 +462,7 @@ it.each(['missing', 'nullable', 'narrow', 'engine', 'prefix'])
       repaired.db.exec = async (sql, params) => sql === later.sql[0] ? { affectedRows: 1 } : execute(sql, params);
       await runMigrations(repaired.db, 'mysql');
       expect(repaired.exec.mock.calls.filter(([sql]) => sql === ledgerInsert).map(([, params]) => params?.[0])
-        .filter(version => Number(version) >= 150)).toEqual([150, 151, 152, 155, 156]);
+        .filter(version => Number(version) >= 150)).toEqual([150, 151, 152, 155, 156, 158, 159, 160]);
     } finally { mutableMigrations.pop(); }
   });
 

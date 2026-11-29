@@ -1,3 +1,4 @@
+import { createCallbackCompensationRuntime, type CallbackCompensationHost } from './callback-compensation-runtime.js';
 import express, { type RequestHandler } from "express";
 import { withWorkflowBackgroundContext } from '@avernet/clawweb-shared/server/services/workflow-background-log';
 import compression from "compression";
@@ -107,7 +108,7 @@ export type UnifiedSaveHost = Readonly<{
 
 /** Server-only ACL for complete Editor deployment candidates; omission denies
  * Editor deployment. It never supplies identity or grants Pack file writes. */
-export function createClawWebBootstrap(options: { sessionRecovery?: SessionRecoveryRuntime; unifiedSave?: UnifiedSaveHost; authorizeSnapshotDeploy?: AuthorizeSnapshotDeploy; aistudioTrain?: AIStudioTrainPublicAuth } = {}): ClawWebBootstrap {
+export function createClawWebBootstrap(options: { sessionRecovery?: SessionRecoveryRuntime; unifiedSave?: UnifiedSaveHost; authorizeSnapshotDeploy?: AuthorizeSnapshotDeploy; aistudioTrain?: AIStudioTrainPublicAuth; callbackCompensation?: CallbackCompensationHost } = {}): ClawWebBootstrap {
   return {
     async start(context) {
       const port = Number.parseInt(process.env.PORT ?? "3001", 10);
@@ -134,6 +135,8 @@ export function createClawWebBootstrap(options: { sessionRecovery?: SessionRecov
         adminConfig = fallbackAdminConfig;
       }
       const app = express();
+      const callbackCompensation = createCallbackCompensationRuntime(db, context.environment, options.callbackCompensation);
+      callbackCompensation.mountSecurity(app);
       app.use(compression());
       // This adapter consumes the raw body itself. Mount before *any* body parser;
       // parsing here first would defeat its duplicate-key and bounded-body checks.
@@ -260,7 +263,11 @@ export function createClawWebBootstrap(options: { sessionRecovery?: SessionRecov
       app.use("/api/insight/v1", createSessionRecoveryRouter(options.sessionRecovery));
       app.use("/api/insight/v1", createInsightManagementRuntime(db).router);
       app.use("/api/insight/v1", createInsightRouter(insight.service));
-      // Approval API: user-facing (GET/POST /api/approval/:id/...) and internal (POST /api/approval-cards/...)
+      // Keep browser approval identity separate from authenticated engine delivery/ACKs.
+      const engineAuth = createInternalEngineAuth({
+        environment: context.environment,
+        publicKeyB64: resolveSignatureConfig().publicKeyB64,
+      });
       const approvalCardRepo = new ApprovalCardRepository(db);
       app.use("/api/approval", createApprovalRouter(db, {
         resolveSessionIdentity: async (request) => {
@@ -270,7 +277,7 @@ export function createClawWebBootstrap(options: { sessionRecovery?: SessionRecov
             : { ok: false, error: "未登录或登录状态已失效" };
         },
       }));
-      app.use("/api/approval-cards", createInternalApprovalCardsRouter(approvalCardRepo));
+      app.use("/api/approval-cards", engineAuth, createInternalApprovalCardsRouter(approvalCardRepo));
 
       // AutoHeal fallbacks only; the router resolves DB overrides on each save/deploy.
       const autoHealConfig = resolveAutoHealConfig();
@@ -291,10 +298,6 @@ export function createClawWebBootstrap(options: { sessionRecovery?: SessionRecov
       const alertRepo = new AlertRepository(db);
       const flowControlRepo = new FlowControlRepository(db);
       const execStepLogRepo = new ExecutionStepLogRepository(db);
-      const engineAuth = createInternalEngineAuth({
-        environment: context.environment,
-        publicKeyB64: resolveSignatureConfig().publicKeyB64,
-      });
       app.use("/api/internal/runs", engineAuth, createInternalRunsRouter(
         flowRunRepo, nodeExecRepo, resolveFlowControlConfig(),
       ));
@@ -346,6 +349,7 @@ export function createClawWebBootstrap(options: { sessionRecovery?: SessionRecov
         gitConfig: autoHealGitConfig,
         gitAuthor: autoHealAuthor,
       })));
+      callbackCompensation.mountRoutes(app);
       app.use("/api/workflows", createWorkflowsRouter(
         workflowSpecRepo,
         null,
@@ -379,6 +383,7 @@ export function createClawWebBootstrap(options: { sessionRecovery?: SessionRecov
         execStepLogRepo,
         facadeRepo,
         new RunSubworkflowsService(new RunSubworkflowsRepository(db), botPermRepo),
+        { executionRecordConfigRepo: new AppConfigRepository(db) },
       ));
       app.use(["/api/auto-heal/save", "/api/auto-heal/unified-save", "/api/auto-heal/editor-save-first-draft", "/api/auto-heal/deploy", "/api/auto-heal/editor-deploy"], packWriteGuard);
       app.use("/api/auto-heal", createAutoHealRouter({
@@ -397,6 +402,7 @@ export function createClawWebBootstrap(options: { sessionRecovery?: SessionRecov
 
       const staticDir = resolve(dirname(fileURLToPath(import.meta.url)), "../web");
       mountStaticFrontend(app, staticDir);
+      callbackCompensation.start();
       const server = app.listen(port, "127.0.0.1", () => {
         console.info(`[clawweb] Public runner listening on http://127.0.0.1:${port}`);
       });
@@ -404,6 +410,7 @@ export function createClawWebBootstrap(options: { sessionRecovery?: SessionRecov
         stop: async () => {
           if (repairPoll) clearInterval(repairPoll);
           await closeHttpServer(server);
+          await callbackCompensation.stop();
           await clawevolve.stop();
           await closeDatabase();
         },
