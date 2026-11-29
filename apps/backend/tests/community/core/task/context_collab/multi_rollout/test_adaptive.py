@@ -428,3 +428,54 @@ async def test_runtime_diagnostics_cover_nested_swarm_feedback_and_adjustment(
         "private human feedback" not in message and "private proposal" not in message
         for message in logs
     )
+
+
+@pytest.mark.parametrize("action", [A.OPTIMIZE, A.RE_DO, A.SHUTDOWN])
+async def test_typed_replanning_actions_survive_legacy_controller_storage(
+    multi, action
+):
+    from agentclaw.community.core.task.context_collab.l5_methods.stage_replanning import (
+        parse_replanning_result,
+    )
+
+    h = multi
+    rid = await waiting(h)
+    payload = {
+        "schema_version": "todo-replan@1",
+        "action": action.value,
+        "reason": "decision grounded in failure evidence",
+        "adjustment": "bounded next action",
+        "stages": [
+            {
+                "stage": "build",
+                "action": action.value,
+                "adjustment": "stage action detail",
+            }
+        ],
+    }
+    feedback = "停止任务" if action is A.SHUTDOWN else "please assess"
+    h.strategy.propose_adjustment.return_value = parse_replanning_result(
+        {"result": {"content": payload}}, saved(h), feedback=feedback
+    )
+    result = await h.service.interactive(rid, "typed-stage-actions", feedback)
+    reconstructed = saved(h)
+    assert result.type is action
+    committed = reconstructed.multi.decisions[-1]["proposal"]
+    assert committed["stage_adjustments"] == [
+        {"stage": "build", "type": action.value, "adjustment": "stage action detail"}
+    ]
+    if action is A.OPTIMIZE:
+        assert reconstructed.multi.plans[-1].patches == (
+            StagePatch("build", "stage action detail"),
+        )
+        assert len(reconstructed.multi.plans) == 2
+    elif action is A.RE_DO:
+        assert committed["rerun"] == ["build"]
+        assert len(reconstructed.multi.plans) == 1
+        assert not reconstructed.multi.plans[-1].patches
+    else:
+        assert reconstructed.stopped
+        assert len(reconstructed.rollouts) == 1
+        assert not committed["patches"] and not committed["rerun"]
+    assert await h.service.interactive(rid, "typed-stage-actions", feedback) == result
+    h.strategy.propose_adjustment.assert_awaited_once()

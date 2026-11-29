@@ -66,12 +66,22 @@ class CandidateScore:
 
 
 @dataclass(frozen=True)
+class StageAdjustment:
+    """Validated replanning intent, distinct from an executable instruction patch."""
+
+    stage: str
+    type: AdjustTypeEnum
+    adjustment: str
+
+
+@dataclass(frozen=True)
 class AdjustmentProposal:
     type: AdjustTypeEnum
     message: str
     patches: tuple[StagePatch, ...] = ()
     rerun: tuple[str, ...] = ()
     request_feedback: bool = False
+    stage_adjustments: tuple[StageAdjustment, ...] = ()
 
 
 @dataclass

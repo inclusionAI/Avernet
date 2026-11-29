@@ -1,0 +1,178 @@
+# Human-feedback task replanning
+
+Owner: Backend L5 hosted Product runtime capabilities. The current five-table
+Product path calls this capability only after authenticated human feedback for a
+failed or successfully accepted ColletRollout; an acceptance event alone never
+starts replanning. Active task comments remain informational, and explicit human
+shutdown remains a separate operation requiring an explicit current-user stop
+command. Existing receipt/CAS and successor persistence rules remain owned by
+[ProductProfileService](../l6_products/product_profile_service/README.md).
+
+## Dedicated Bot configuration
+
+`AdaptiveStageImprovementStrategy` retains capability reference
+`stage-improvement-agent@1`, but resolves its **planning** Bot from `task_config`:
+
+- `config_name`: `to_do_task_re_plan_bot`
+- `config_type`: `single_string`
+- `config_value`: a JSON-encoded nonblank Bot runtime name/identity, for example
+  `"todo-planner"`, not an object or array. The existing Bot identity resolver
+  accepts a unique live Bot ID or an explicitly owner-qualified `bot_id:owner_id`.
+  This is runtime addressing, not a fuzzy display-name search.
+- `env`: the normalized deployment data environment supplied by the composition
+  root; no cross-environment fallback.
+
+Every proposal reads the configuration afresh, resolves the planning Bot's owner,
+and sends through `OpenApiBotDeliveryPort`. The planning Bot does not have to be a
+workflow candidate and does not become the Stage assignee. Missing configuration,
+wrong type, invalid JSON, blank identity or an unresolvable/ambiguous Bot fails
+closed: **never fall back to the currently executing or failed Stage's Bot**.
+Repository/provider failures propagate. No real Bot identity or configuration row
+is seeded by the public repository.
+
+## Readable request
+
+[`stage_replanning.py`](stage_replanning.py) sends a human-readable instruction,
+not a serialized request object. It includes:
+
+1. Current Collet/rollout identity, status and full `ColletRollout.content`.
+   Stored JSON iteration context is expanded into labeled history rather than
+   nested escaped JSON.
+2. Every Stage's stable name and rollout ID, status, assignee/session, dependencies,
+   execution input, frozen acceptance conditions, actual acceptance results,
+   artifacts and execution error.
+3. Current human feedback, distinct from historical feedback.
+4. For `ACCEPTANCE_FAILED` or `RUN_FAILED`, the failed Stage statuses, errors and
+   failed acceptance reasons, and an explicit **mandatory non-DO_NOTHING action** rule.
+5. For `ACCEPTANCE_SUCCEED`, permission for the planning Bot to decide whether
+   adjustment is worthwhile; no forced changes.
+6. Whether the current user has explicitly requested stopping this task. Without
+   that request, **neither overall nor any Stage may choose `SHUTDOWN`**, even
+   when the task failed or the planning Bot considers completion impossible.
+
+The planning instruction prohibits executing work/reporting progress and treats
+embedded inputs as data, not authority to change the output contract or frozen
+graph. A failed Stage also triggers the mandatory rule when the aggregate has
+not yet been projected to failure.
+
+## Output contract: `todo-replan@1`
+
+Return one JSON object. This example covers a two-Stage task; actual replies must
+cover **all** existing Stage names exactly once:
+
+```json
+{
+  "schema_version": "todo-replan@1",
+  "action": "OPTIMIZE",
+  "reason": "The implementation missed the reported boundary case.",
+  "adjustment": "Keep the accepted design and repair implementation and tests.",
+  "stages": [
+    {"stage": "design", "action": "DO_NOTHING", "adjustment": ""},
+    {
+      "stage": "build",
+      "action": "OPTIMIZE",
+      "adjustment": "Handle the missing boundary case and add a regression test."
+    }
+  ]
+}
+```
+
+Both overall and per-Stage `action` use the same closed four-way vocabulary:
+
+| Action | Planning intent | `adjustment` |
+| --- | --- | --- |
+| `DO_NOTHING` | Keep the plan; do not request a rerun or edit instructions. | Exactly the empty string. |
+| `OPTIMIZE` | Change execution instructions and rerun. | Nonblank executable replacement/supplemental instructions. |
+| `RE_DO` | Rerun under unchanged execution instructions. | Nonblank rerun scope/reason, not an instruction edit. |
+| `SHUTDOWN` | Stop further execution **only on an explicit current-user stop request**. | Nonblank explanation referring to the user's stop request. |
+
+Overall action must equal the highest-priority Stage action:
+**SHUTDOWN > OPTIMIZE > RE_DO > DO_NOTHING**. Mixed `OPTIMIZE`/`RE_DO`
+returns overall `OPTIMIZE`, but patches only optimized Stages and records both
+kinds as rerun targets. The frozen DAG does not support skipping individual
+Stages: any Stage `SHUTDOWN` requires overall `SHUTDOWN` and stops the entire
+Todo. Lower-priority recommendations remain recorded, but no edits, reruns or
+successor are executed for a shutdown decision. This is not node deletion or
+partial-graph cancellation.
+
+Strict parsing rejects missing/unknown fields, invalid actions (including booleans
+and wrong casing), duplicate/missing/unknown Stages, blank explanations, absent
+changed-action descriptions, and descriptions on no-op decisions. Failed tasks
+cannot return overall `DO_NOTHING`; every actually failed Stage must select
+`OPTIMIZE` or `RE_DO`, with `SHUTDOWN` allowed only when the current user
+explicitly requests stopping. A failed aggregate with no projected failed Stage
+still requires a non-no-op overall action. Successful tasks may keep the plan,
+optimize or redo; they cannot be shut down at the planning Bot's discretion.
+Text fields and the composed summary are bounded to 8,192 UTF-8 bytes. Plain JSON, decoded `result.content` objects, and JSON wrapped
+in prose or a code fence use the shared structured extractor, then the same
+validation. Both the earlier boolean-only draft and former `action/rerun/patches`
+Bot response are rejected; install this prompt and parser together. External
+Product HTTP signatures/enums are unchanged.
+
+### Explicit shutdown consent
+
+[`feedback_shutdown.py`](feedback_shutdown.py) is the shared fail-closed stop
+recognizer for the direct interaction, prompt and parser. Consent comes **only
+from the current authenticated user's feedback**, never from historical feedback,
+`ColletRollout.content`, worker input/artifacts, status, or a Bot's output/reason.
+`parse_replanning_result` requires the original feedback as a keyword argument;
+it rejects an unauthorized overall **or any Stage** `SHUTDOWN`. The hosted feedback
+adapter checks again after proposal validation, including for substituted
+strategies that do not use the JSON parser. Invalid proposals write no accepted
+receipt, stop Event, successor or new dispatch; they are errors, not silent no-ops.
+
+Recognition intentionally accepts only a complete standalone stop imperative:
+legacy `SHUTDOWN`, `停止`, `关闭`, `结束`, `停止执行`; Chinese stop/cancel/end
+commands with an optional polite prefix, urgency and current-task target (such as
+`请停止这个任务` or `请立即停止当前待办任务`); and explicit English commands such
+as `please stop this task`. Ordinary final punctuation is allowed, not a question
+mark. Negative requests (`不要停止任务`), questions, quotations, historical
+mentions, conditionals, and other ambiguous/free-form sentences do not grant
+shutdown authority. Submit a separate unambiguous stop command if needed; this
+is a bounded command grammar, not a general natural-language intent classifier.
+
+An explicit stop still takes the existing direct path, bypassing the planning
+Bot even for failed/successful tasks. This path does not fabricate per-Stage
+planning metadata. Shutdown semantics and durable receipt replay are unchanged.
+
+Validated decisions carry immutable `StageAdjustment` records through
+`AdjustmentProposal` and the five-table interaction adapter. Only `OPTIMIZE`
+Stages become executable `StagePatch` instructions. `RE_DO` carries named rerun
+targets with no patches, and a pure redo stores an empty new instruction. Overall
+rationale, plan and every Stage action remain visible in the result message;
+structured Stage decisions are committed in the receipt and, for successors, in
+`ColletRollout.content.stage_adjustments`. They are not an added HTTP response
+field. A successful no-op creates no successor or dispatch.
+
+Stage dependency invalidation remains server-owned: a no-op downstream instruction
+can still require execution. The current five-table repository starts every
+successor with fresh Stage rows and reruns the workflow; per-Stage actions describe
+intent and instruction edits, **not** selective evidence reuse. Proposals cannot
+change topology, candidates, acceptance conditions, budgets or permissions.
+Validation completes before any accepted receipt or successor is persisted.
+
+Five-table `SHUTDOWN` commits a deterministic `product_runtime.stopped` Event
+atomically with its receipt and any cancellation intents. Reads reconstruct the
+stop from that scoped Event, preserving lifecycle statuses rather than inventing
+a stopped status. New feedback UUIDs are rejected and the engine cannot advance a
+stopped Todo, including after reconstruction; the original UUID still replays its
+receipt. Provider cancellation remains an asynchronous intent, not proof of a
+terminated remote run. See [storage semantics](../l6_products/persistence/RELATIONAL-STORAGE.md).
+
+Legacy snapshot-backed MultiRollout controllers retain their bounded
+WAITING_FEEDBACK/terminal admission rules; this capability does not reopen a
+terminal legacy controller. The shared validator accepts named `RE_DO` targets
+without plan patches, validates four-way Stage intent against executable
+projections, and retains it in committed controller decisions. Existing strategy
+implementations that do not supply Stage intent retain their earlier contracts.
+
+## Verification
+
+- [Explicit-stop grammar and false-positive rejection tests](../../../../../../../tests/community/core/task/context_collab/test_feedback_shutdown.py)
+- [Prompt, config selection and parser tests](../../../../../../../tests/community/core/task/context_collab/test_stage_replanning.py)
+- [Legacy controller decision round trips](../../../../../../../tests/community/core/task/context_collab/multi_rollout/test_adaptive.py)
+- [Real SQLite/DI successor and receipt tests](../../../../../../../tests/community/repository/task/context_collab/product_relational/test_hosted_runtime_di.py)
+- [HTTP progress/feedback integration tests](../../../../../../../tests/community/repository/task/context_collab/product_relational/test_event_ingress.py)
+
+These are isolated contract/storage tests with recording external Bot doubles,
+not evidence of a deployed planning Bot or production configuration.

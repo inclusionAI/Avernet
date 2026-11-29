@@ -56,9 +56,18 @@ becomes quality feedback in either mode. Autonomous mode requires an explicit
 host delegation grant, rechecked at the actual strategy call. Autonomous no-op may request bounded human
 feedback; otherwise it terminates NO_PROGRESS rather than spinning.
 
-Human and autonomous proposals pass the **same controller validator**:
+Human and autonomous proposals pass the **same controller validator**. Hosted
+human-feedback decisions additionally carry the complete four-way per-Stage
+intent from the [replanning contract](REPLANNING.md), which is validated against
+patches/rerun targets and retained in the decision journal. These hosted
+human-feedback proposals may select overall or per-Stage `SHUTDOWN` only when
+the current human feedback explicitly requests stopping; failure, task history
+or the planning Bot's judgment never provides that consent. Generic autonomous
+controller budget/deadline termination remains a separate policy, not user
+shutdown consent:
 
-- RE_DO creates fresh candidate IDs under the unchanged plan.
+- RE_DO creates fresh candidate IDs under the unchanged plan; it may record
+  existing Stage rerun targets, but cannot carry instruction patches.
 - OPTIMIZE creates a new immutable RunPlan, limited to existing stage instructions,
   original-candidate narrowing/selection and a recomputed rerun successor closure.
   Instructions/selection are projected into actual per-stage provider input.
