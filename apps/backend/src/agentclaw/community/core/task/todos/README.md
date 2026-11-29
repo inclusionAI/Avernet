@@ -40,7 +40,7 @@ preparation creates the name-idempotent one-stage Profile
 Creation or Dima import never rolls back the persisted Todo because runtime
 preparation failed; the scheduler retries the missing Collet.
 
-`TodoProductProgressServiceProtocol` and `TodoProductProgressService` project the user-facing progress view. The persisted Todo stage snapshot is the product skeleton: it owns stage identity, order, Bot, and acceptance criteria. The Product runtime rollout and its session messages only add runtime facts such as status, retry, blocker, current step, or sub-steps; they do not rename, reorder, or introduce user-visible stages.
+`TodoProductProgressServiceProtocol` and `TodoProductProgressService` project the user-facing progress view. The persisted Todo stage snapshot is the product skeleton: it owns stage identity, order, Bot, and acceptance criteria. The Product runtime rollout adds authoritative node status, retry and blocker facts; session messages are evidence for persisted model-generated sub-step summaries. Raw session messages are not returned to clients, and runtime facts do not rename, reorder, or introduce user-visible stages.
 For a BotTeam, the visible skeleton is only the user-configured nodes. The
 compatibility approval stage is hidden from Progress and is not a top-level node;
 its approval outcome is surfaced through the owning node's runtime status,
@@ -68,10 +68,13 @@ adapter maps bounded Todo events to the existing WorkOrder/Inbox infrastructure
 and uses `delivery_key` (hashed as the inbox group ID) for idempotency. The
 recipient is only the explicit Human recipient or the Todo owner; a missing
 recipient is recorded as skipped. Inbox failures do not roll back a persisted Todo
-fact. The current implementation observes product runtime facts while serving
-Progress, so it relies on the stable delivery key to keep Inbox idempotent. It does
-not yet persist a notification-delivery ledger or run a compensation scheduler;
-failed/delivery-unknown retries remain documented follow-up work.
+fact. Product runtime state is synchronized by the distributed
+`TodoProductStateSyncScheduler`: it scans active Product Todos, persists terminal
+runtime facts to the six Todo states with compare-and-set semantics, and then
+publishes the bounded notification facts. Stable delivery keys make repeated
+notification retries idempotent. Notification delivery remains best effort: a
+failed Inbox write does not roll back the persisted Todo fact and the next
+synchronization tick retries the same delivery key.
 
 A template Todo is pinned to an immutable published template version. Its
 ordered stage instances are the product workflow:
@@ -320,6 +323,8 @@ provides:
   - TodoProductCreationService
   - TodoProductProgressServiceProtocol
   - TodoProductProgressService
+  - TodoProductStateSyncService
+  - TodoProductStateSyncScheduler
   - TodoProductInteractionServiceProtocol
   - TodoProductInteractionService
   - TodoNotificationPublisherProtocol

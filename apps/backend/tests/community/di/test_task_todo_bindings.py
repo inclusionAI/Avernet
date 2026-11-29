@@ -43,6 +43,7 @@ from agentclaw.community.di.todo_config import (
     TodoAutoImportSchedulerConfig,
     TodoProgressProjectionConfig,
     TodoSchedulerConfig,
+    TodoStateSyncConfig,
 )
 from agentclaw.community.plugin_api.database import DatabasePlugin
 from agentclaw.community.plugin_api.http_client import HttpClient, QUALIFIER_GENERAL
@@ -189,6 +190,43 @@ def test_task_todo_bindings_reject_invalid_progress_projection_config(
 
     with pytest.raises(ValueError, match="message_limit must be at most 200"):
         TaskTodoBindings().todo_progress_projection_config()
+
+
+def test_task_todo_bindings_parse_state_sync_config(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_block(
+        monkeypatch,
+        {
+            "state_sync": {
+                "enabled": True,
+                "interval": "30",
+                "interval_jitter": "1",
+                "batch_size": "20",
+                "lock_ttl": "90",
+            }
+        },
+    )
+
+    assert TaskTodoBindings().todo_state_sync_config() == TodoStateSyncConfig(
+        enabled=True,
+        interval=30,
+        interval_jitter=1,
+        batch_size=20,
+        lock_ttl=90,
+    )
+
+
+def test_task_todo_bindings_reject_invalid_state_sync_config(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_block(monkeypatch, {"state_sync": {"lock_ttl": 1, "interval_jitter": 2}})
+
+    with pytest.raises(
+        ValueError, match="todo.state_sync.lock_ttl must be greater than interval_jitter"
+    ):
+        TaskTodoBindings().todo_state_sync_config()
+
 
 def test_task_module_installs_task_owned_todo_bindings():
     source = (ROOT / "src/agentclaw/community/di/modules/task_module.py").read_text()

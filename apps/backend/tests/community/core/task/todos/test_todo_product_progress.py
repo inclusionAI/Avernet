@@ -28,6 +28,10 @@ from agentclaw.community.core.task.todos.bot_team_models import (
 from agentclaw.community.core.task.todos.models import TodoRecord, TodoStatus
 from agentclaw.community.core.task.todos.progress_models import (
     TodoProgressStageStatus,
+    TodoProgressStep,
+)
+from agentclaw.community.core.task.todos.progress_projection_models import (
+    TodoProgressProjectionStepRecord,
 )
 from agentclaw.community.core.task.todos.services.todo_product_progress_service import (
     TodoProductProgressService,
@@ -35,13 +39,6 @@ from agentclaw.community.core.task.todos.services.todo_product_progress_service 
 from agentclaw.community.core.task.todos.services.todo_product_progress_service import (
     parse_product_rollouts,
     map_product_stage_status,
-)
-from agentclaw.community.core.task.todos.notification_models import (
-    TodoNotificationEvent,
-    TodoNotificationPublishResult,
-    TodoNotificationPublishStatus,
-    TodoNotificationType,
-    build_todo_notification_delivery_key,
 )
 from agentclaw.community.core.task.todos.stage_models import (
     TodoStageRecord,
@@ -202,22 +199,14 @@ class _BotTeams:
         return BotTeamDetail(bot_team=team, revisions=(revision,))
 
 
-class RecordingNotifications:
-    def __init__(self) -> None:
-        self.events: list[TodoNotificationEvent] = []
-
-    def publish(self, event: TodoNotificationEvent) -> TodoNotificationPublishResult:
-        self.events.append(event)
-        return TodoNotificationPublishResult(
-            TodoNotificationPublishStatus.PUBLISHED, None
-        )
-
-
 class RecordingProjection:
+    def __init__(self, steps: tuple[Any, ...] = ()) -> None:
+        self.steps = steps
+
     def list_steps(
         self, *, todo_id: str, stage_rollout_id: int
     ) -> tuple[Any, ...]:
-        return ()
+        return self.steps
 
 
 class RecordingProductProfiles:
@@ -283,30 +272,25 @@ def _service(
     todo: TodoRecord = _todo(),
     profile_id: int | None = 55,
     products: RecordingProductProfiles | None = None,
-    notifications: RecordingNotifications | None = None,
 ) -> tuple[
     TodoProductProgressService,
     _Todos,
     _BotTeams,
     RecordingProductProfiles,
-    RecordingNotifications,
 ]:
     todos = _Todos(todo)
     teams = _BotTeams(profile_id)
     profiles = products or RecordingProductProfiles()
-    publisher = notifications or RecordingNotifications()
     return (
         TodoProductProgressService(
             todos=todos,
             bot_teams=teams,
             product_profiles=profiles,
-            notifications=publisher,
             projection=RecordingProjection(),
         ),
         todos,
         teams,
         profiles,
-        publisher,
     )
 
 
@@ -342,7 +326,7 @@ def test_rollout_parser_rejects_missing_metadata() -> None:
 
 
 def test_service_queries_current_rollout_and_only_the_current_stage_details() -> None:
-    service, _todos, _teams, products, _notifications = _service()
+    service, _todos, _teams, products = _service()
 
     progress = asyncio_run(
         service.get_progress(todo_id="todo_1", actor_id="human_1", limit=25)
@@ -360,7 +344,43 @@ def test_service_queries_current_rollout_and_only_the_current_stage_details() ->
     assert products.calls[0]["all_rollout"] is True
     assert products.calls[-1]["stage_rollout_id"] == 1001
     assert products.calls[-1]["limit"] == 25
-    assert progress.stages[0].steps != ()
+    assert progress.stages[0].steps == ()
+
+
+def test_progress_uses_only_persisted_summary_steps() -> None:
+    summarized_step = TodoProgressProjectionStepRecord(
+        progress_step_id="summary_1",
+        todo_id="todo_1",
+        stage_rollout_id=1001,
+        stage_code="stage_1",
+        status=TodoProgressStageStatus.IN_PROGRESS,
+        title="完成环境配置",
+        detail="完成环境配置\n当前正在进行：代码实现",
+        occurred_at="2026-11-27T10:00:00Z",
+        model_version="test-model",
+        created_at=NOW,
+        updated_at=NOW,
+    )
+    todos = _Todos(_todo())
+    service = TodoProductProgressService(
+        todos=todos,
+        bot_teams=_BotTeams(),
+        product_profiles=RecordingProductProfiles(),
+        projection=RecordingProjection(steps=(summarized_step,)),
+    )
+
+    progress = asyncio_run(service.get_progress(todo_id="todo_1", actor_id="human_1"))
+
+    assert progress.stages[0].steps == (
+        TodoProgressStep(
+            step_id="summary_1",
+            name="完成环境配置",
+            status=TodoProgressStageStatus.IN_PROGRESS,
+            detail="完成环境配置\n当前正在进行：代码实现",
+            occurred_at="2026-11-27T10:00:00Z",
+        ),
+    )
+    assert all("执行失败" not in step.detail for step in progress.stages[0].steps)
 
 
 def test_progress_skeleton_matches_only_bot_team_nodes() -> None:
@@ -401,7 +421,6 @@ def test_progress_skeleton_matches_only_bot_team_nodes() -> None:
         todos=todos,
         bot_teams=_BotTeams(),
         product_profiles=RecordingProductProfiles(),
-        notifications=RecordingNotifications(),
         projection=RecordingProjection(),
     )
 
@@ -416,7 +435,7 @@ def test_progress_skeleton_matches_only_bot_team_nodes() -> None:
 
 def test_service_keeps_skeleton_when_runtime_is_unavailable() -> None:
     products = RecordingProductProfiles(failure=TimeoutError("timeout"))
-    service, _todos, _teams, product_profiles, _notifications = _service(products=products)
+    service, _todos, _teams, product_profiles = _service(products=products)
 
     progress = asyncio_run(
         service.get_progress(todo_id="todo_1", actor_id="human_1")
@@ -430,7 +449,7 @@ def test_service_keeps_skeleton_when_runtime_is_unavailable() -> None:
 
 def test_legacy_todo_never_calls_product_runtime() -> None:
     products = RecordingProductProfiles()
-    service, _todos, _teams, product_profiles, _notifications = _service(
+    service, _todos, _teams, product_profiles = _service(
         todo=_todo(
             template_id="",
             template_version_id="",
@@ -450,7 +469,7 @@ def test_legacy_todo_never_calls_product_runtime() -> None:
 
 def test_product_pending_reports_provisioning_without_runtime_query() -> None:
     products = RecordingProductProfiles()
-    service, _todos, _teams, product_profiles, _notifications = _service(
+    service, _todos, _teams, product_profiles = _service(
         todo=_todo(product_collet_id=None), products=products
     )
 
@@ -468,59 +487,3 @@ def asyncio_run(coroutine: Any):
     import asyncio
 
     return asyncio.run(coroutine)
-
-
-def _single_stage_rollout(status: StatusEnum) -> ColletRollout:
-    return ColletRollout(
-        collet_id=22,
-        rollout_id=501,
-        stages=[
-            replace(
-                _runtime_stage(1, status=status, stage_rollout_id=1001),
-                status=status,
-            )
-        ],
-        content="todo snapshot",
-        status=StatusEnum.RUNNING,
-    )
-
-
-@pytest.mark.parametrize(
-    ("runtime_status", "notification_type"),
-    [
-        (StatusEnum.RUN_FINISHED, TodoNotificationType.HUMAN_ACTION_REQUIRED),
-        (StatusEnum.ACCEPTANCE_FAILED, TodoNotificationType.VERIFICATION_REQUIRED),
-        (StatusEnum.RUN_FAILED, TodoNotificationType.EXECUTION_INTERRUPTED),
-        (StatusEnum.ACCEPTANCE_SUCCEED, TodoNotificationType.TODO_COMPLETED),
-    ],
-)
-def test_progress_goals_notify_owner_with_stable_delivery_identity(
-    runtime_status: StatusEnum, notification_type: TodoNotificationType
-) -> None:
-    products = RecordingProductProfiles(
-        rollouts=[_single_stage_rollout(runtime_status)]
-    )
-    service, _todos, _teams, _product_profiles, notifications = _service(
-        todo=_todo(owner_id="owner_1"), products=products
-    )
-
-    progress = asyncio_run(service.get_progress(todo_id="todo_1", actor_id="human_1"))
-    asyncio_run(service.get_progress(todo_id="todo_1", actor_id="human_1"))
-
-    assert len(notifications.events) == 2
-    assert all(
-        item.notification_type is notification_type for item in notifications.events
-    )
-    assert notifications.events[0].recipient_id == "owner_1"
-    assert notifications.events[0].notification_type is notification_type
-    assert notifications.events[0].delivery_key == (
-        build_todo_notification_delivery_key(
-            todo_id="todo_1",
-            notification_type=notification_type,
-            rollout_revision=4,
-            stage_rollout_id=1001,
-            action_version=notifications.events[0].action_version,
-        )
-    )
-    assert len({item.delivery_key for item in notifications.events}) == 1
-    assert progress.runtime_unavailable is False
