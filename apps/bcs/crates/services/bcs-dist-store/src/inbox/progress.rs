@@ -151,25 +151,8 @@ impl StoreInboxProducer {
     ) -> Result<Progress, StoreError> {
         let mut fields = crate::codec::encode_inbox_entry(&c.request.input)?;
         fields.insert("admission".into(), key.as_bytes().to_vec());
-        if c.append_credits == 0 {
-            self.reserve_append(
-                c.sid(),
-                self.reliable_bytes(&c.request)?,
-                c.start(),
-                true,
-                key,
-            )
-            .await?;
-            c.append_credits = 1;
-            return Ok(if self.save(key, Some(v), &c, key).await? {
-                Progress::Changed
-            } else {
-                Progress::Retry
-            });
-        }
-        // Consume exactly one durable credit before append. A lost claim reply
-        // cannot authorize an uncharged append; a later visit uses repair reserve.
-        c.append_credits -= 1;
+        // Persist the attempt before issuing IO. A retry may append another row,
+        // but only the position selected by CAS can be delivered.
         c.append_attempts = c
             .append_attempts
             .checked_add(1)

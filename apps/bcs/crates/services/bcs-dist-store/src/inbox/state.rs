@@ -20,7 +20,10 @@ pub(super) struct AdmissionRecord {
     pub decision: Option<Decision>,
     pub registered: bool,
     pub append_attempts: u64,
-    pub append_credits: u64,
+    // Older v1 readers require a number here. Always emit zero and ignore old
+    // values; no admission or retry decision depends on this field anymore.
+    #[serde(rename = "append_credits", skip_deserializing)]
+    pub legacy_append_credits: u64,
     pub phase: Phase,
 }
 impl AdmissionRecord {

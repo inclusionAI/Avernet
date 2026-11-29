@@ -223,3 +223,33 @@ async fn invalid_frozen_output_limits_are_rejected_before_admission_creation() {
             .is_none()
     );
 }
+
+#[tokio::test]
+async fn retry_reads_legacy_credits_but_writes_a_v1_compatible_record() {
+    use bcs_service_api::port::repo::distributed::common::StoreError;
+    use bcs_store_api::{WriteOutcome, document::DocumentStorePlugin};
+
+    for credit in [0_u64, 1] {
+        let store = Arc::new(Recorder::default());
+        let r = request("legacy");
+        let key = KeyLayout::new("test", "reliable")
+            .unwrap()
+            .admission(&r.scope, &r.input.input_id)
+            .unwrap();
+        // Leave an unconfirmed v1 record and simulate either legacy credit value.
+        store.lose_write(1);
+        let p = provider(store.clone());
+        assert!(matches!(p.admit(r.clone()).await, Err(StoreError::OutcomeUnknown { .. })));
+        let mut doc = store.model.read_document(&key).await.unwrap().unwrap();
+        assert_eq!(doc.value["append_credits"].as_u64(), Some(0));
+        doc.value["append_credits"] = credit.into();
+        let write = store.model.replace_document(&key, doc.version, &doc.value).await.unwrap();
+        assert!(matches!(write, WriteOutcome::Applied { .. }));
+
+        let retry = provider(store.clone()).admit(r).await.unwrap();
+        assert!(matches!(retry, AdmitOutcome::Duplicate(_)));
+        let saved = store.model.read_document(&key).await.unwrap().unwrap().value;
+        assert_eq!(saved["append_attempts"], 1);
+        assert_eq!(saved["append_credits"].as_u64(), Some(0));
+    }
+}
