@@ -340,6 +340,7 @@ def test_service_queries_current_rollout_and_only_the_current_stage_details() ->
     assert [stage.code for stage in progress.stages] == ["stage_1", "stage_2"]
     assert progress.stages[0].status is TodoProgressStageStatus.IN_PROGRESS
     assert progress.stages[0].attempt_count == 2
+    assert progress.stages[0].session_id == "session_1"
     assert products.calls[0]["collet_id"] == 22
     assert products.calls[0]["all_rollout"] is True
     assert products.calls[-1]["stage_rollout_id"] == 1001

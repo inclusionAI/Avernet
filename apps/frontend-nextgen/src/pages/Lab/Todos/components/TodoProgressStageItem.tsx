@@ -1,8 +1,11 @@
 import { Badge, Button } from '@/components/ui';
 import type { TodoArtifact, TodoProgress, TodoProgressStageStatus, TodoStageProgress } from '@/domain/todos/models';
+import { resolveSingleConversationBotTarget } from '@/pages/internal/taskTodoSessionNavigation';
 import { getPreviewKind } from '@/services/workspace/sessionFileUtils';
+import { getCollaborationBotConversationUrl } from '@/utils/collaborationSquare';
 import { cn } from '@/utils/cn';
-import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Circle, Download, Loader2, RefreshCw, UserRound } from 'lucide-react';
+import { history } from '@umijs/max';
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Circle, Download, Loader2, MessageCircle, RefreshCw, UserRound } from 'lucide-react';
 import { useState } from 'react';
 import type { TodoFileArtifact } from './useTodoFilePreview';
 
@@ -39,6 +42,8 @@ function formatDateTime(value?: string): string | undefined {
 
 export function TodoProgressStageItem({
   stage,
+  canViewSession,
+  ownerBotUserIdMap,
   isCurrent,
   isLast,
   artifacts,
@@ -47,6 +52,8 @@ export function TodoProgressStageItem({
   onPreviewFile,
 }: {
   stage: TodoStageProgress;
+  canViewSession: boolean;
+  ownerBotUserIdMap: Record<string, string>;
   isCurrent: boolean;
   isLast: boolean;
   artifacts: TodoArtifact[];
@@ -59,6 +66,16 @@ export function TodoProgressStageItem({
   const attention = stage.status === 'pending_action' || stage.status === 'interrupted';
   const hasSteps = stage.detailsLoaded && stage.steps.length > 0;
   const [stepsExpanded, setStepsExpanded] = useState(hasSteps && !completed);
+  const sessionId = stage.sessionId;
+  const botSessionTarget =
+    canViewSession && stage.kind === 'bot' && sessionId
+      ? resolveSingleConversationBotTarget(stage.executorSubjectId, ownerBotUserIdMap)
+      : null;
+  const conversationUrl = botSessionTarget
+    ? sessionId
+      ? getCollaborationBotConversationUrl(`${botSessionTarget.botId}:${botSessionTarget.ownerId}`, sessionId)
+      : null
+    : null;
 
   return (
     <li className="grid grid-cols-[28px_minmax(0,1fr)] gap-x-3">
@@ -106,6 +123,18 @@ export function TodoProgressStageItem({
           {isCurrent ? <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[10px] text-primary">当前阶段</span> : null}
           {stage.attemptCount > 1 ? <span className="text-xs text-muted-foreground">第 {stage.attemptCount} 次尝试</span> : null}
           {stage.updatedAt ? <span className="text-xs text-muted-foreground">{formatDateTime(stage.updatedAt)}</span> : null}
+          {conversationUrl ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-auto gap-1 rounded-md px-1.5 text-xs text-primary hover:bg-primary/10"
+              leftIcon={<MessageCircle className="size-3.5" aria-hidden />}
+              onClick={() => history.push(conversationUrl)}
+            >
+              查看会话
+            </Button>
+          ) : null}
           {completed && hasSteps ? (
             <Button
               type="button"

@@ -1308,6 +1308,7 @@ class _RecordedProgressService:
                     owner_user_name="Human One",
                     executor_subject_id="bot_1",
                     executor_subject_name="Coding Bot",
+                    session_id="session_1",
                     summary="正在分析需求",
                     current_step="需求分析完成",
                 ),
@@ -1443,4 +1444,5 @@ async def test_todo_progress_route_projects_stable_service_value():
     assert result.data.todo_id == "todo_1"
     assert result.data.runtime_kind == "product_collet"
     assert result.data.stages[0].status == "in_progress"
+    assert result.data.stages[0].session_id == "session_1"
     assert result.data.stages[0].current_step == "需求分析完成"
