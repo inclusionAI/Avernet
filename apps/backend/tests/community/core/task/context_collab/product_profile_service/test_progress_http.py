@@ -123,8 +123,6 @@ async def test_owner_success_still_needs_trusted_evidence_verifier(
     h = created
     client, headers = progress_client
     body = await running_report(h)
-    h.state["value"] = "final"
-    await h.engine.advance(h.collet.id, h.owner)
     body["event"].update(
         type="ACCEPTANCE_SUCCEED",
         error_msg="",

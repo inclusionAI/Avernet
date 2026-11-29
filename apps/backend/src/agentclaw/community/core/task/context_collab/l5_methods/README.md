@@ -23,6 +23,15 @@ resolves attempt and revision from the persisted stage/aggregate, not caller cla
 owns assembly, graph-free SwarmStagesPolicy, SQL boundaries and compatibility.
 The existing Method controls below remain the legacy v1 path.
 
+For a valid delivered allocation, `ACCEPTANCE_SUCCEED` directly accepts a Stage
+in `CREATE`, `RUNNING` or `RUN_FINISHED`, saves its reported artifacts/acceptances
+and enables successor advancement. It does not wait for a provider terminal
+observation or synthesize a `RUN_FINISHED` fact. Subsequent worker observations
+cannot regress the accepted Stage. `ACCEPTANCE_FAILED` still requires observed
+`RUN_FINISHED`. Actor/evidence, allocation/lease, historical/stopped/terminal,
+MultiRollout isolation/deadline, receipt and aggregate CAS checks remain in force.
+`RUN_FINISHED` remains an observation/state, not a report event type.
+
 ### Stage dispatch input
 
 [`stage_task_input.py`](stage_task_input.py) renders the persisted Stage `input`
@@ -30,8 +39,11 @@ and the Bot message as the same readable text, rather than a JSON object. The
 sections are `你的任务描述：`, `前序节点产物信息：`, and `你的产物验收标准：`, followed by
 `注意：任务完成之后一定要调用/api/v1/collaboration/task/context_collab/events上报产物信息`.
 The task section retains rollout content and identifies the current Stage name
-and `stage_rollout_id` for reporting. Only declared direct predecessors are
-included, in dependency order; their artifact names/types and complete text,
+and `stage_rollout_id` for reporting. Immediately before the endpoint reminder,
+reporting instructions repeat this execution's actual `stage_rollout_id` and tell
+the Bot to remember it and copy it into the request body's `event.stage_rollout_id`,
+never a predecessor's or historical execution's ID. Only declared direct predecessors
+are included, in dependency order; their artifact names/types and complete text,
 link/description or file metadata/content are rendered without fetching locators.
 No predecessors is shown as `无。`; a predecessor without artifacts as `无产物。`.
 Acceptance enumerates this Stage's frozen `CompiledStage.conditions`, never a

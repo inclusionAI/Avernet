@@ -40,6 +40,14 @@ REMINDER = (
 )
 
 
+def assert_report_stage_id(message, stage_id):
+    assert (
+        f"请记住本次任务的 stage_rollout_id={stage_id}，"
+        "上报结果时必须将该值填入请求体的 event.stage_rollout_id 字段，"
+        "不要使用其他节点或历史执行的 ID。"
+    ) in message
+
+
 def test_predecessors_keep_all_artifact_content_shapes_and_dependency_order():
     stage = StageRollout("实现", 14, S.CREATE, "", "", "", "", [], [], "")
     predecessor = replace(
@@ -102,6 +110,7 @@ def test_predecessors_keep_all_artifact_content_shapes_and_dependency_order():
     )
     assert "前序节点：讨论\n无产物。" in result
     assert "你的产物验收标准：\n1、代码可运行\n2、回归测试通过\n包括中文场景" in result
+    assert_report_stage_id(result, stage.stage_rollout_id)
     assert result.endswith(REMINDER)
 
 
@@ -121,6 +130,7 @@ async def test_dispatch_saves_same_text_with_current_stage_conditions(runtime):
     assert stage.input == message
     assert message.startswith("你的任务描述：\n介绍一下各自的能力\n")
     assert f"当前节点：analysis\nstage_rollout_id：{stage.stage_rollout_id}" in message
+    assert_report_stage_id(message, stage.stage_rollout_id)
     assert "前序节点产物信息：\n无。\n" in message
     assert "你的产物验收标准：\n1、设计文档完整\n2、覆盖所有需求" in message
     assert "tests pass" not in message
@@ -154,6 +164,11 @@ async def test_successor_dispatch_has_accepted_predecessor_and_own_conditions(cr
 
     assert len(h.calls) == 2
     assert second.input == message
+    assert second.stage_rollout_id != first.stage_rollout_id
+    assert_report_stage_id(message, second.stage_rollout_id)
+    assert (
+        f"请记住本次任务的 stage_rollout_id={first.stage_rollout_id}，" not in message
+    )
     assert "前序节点产物信息：\n前序节点：analysis\n产物名称：设计.md" in message
     assert "产物内容：\n# 设计\n接口与实现思路" in message
     assert "你的产物验收标准：\n1、tests pass" in message

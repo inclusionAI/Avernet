@@ -66,6 +66,11 @@ def render_stage_task_input(
     lines.extend(
         [
             "",
+            (
+                f"请记住本次任务的 stage_rollout_id={stage.stage_rollout_id}，"
+                "上报结果时必须将该值填入请求体的 event.stage_rollout_id 字段，"
+                "不要使用其他节点或历史执行的 ID。"
+            ),
             "注意：任务完成之后一定要调用/api/v1/collaboration/task/context_collab/events上报产物信息",
         ]
     )

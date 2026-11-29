@@ -58,9 +58,9 @@ def snapshot(h):
     return h.repository.get_collet(h.collet.id)
 
 
-def stage_event(h, kind=E.ACCEPTANCE_SUCCEED, passed=True):
+def stage_event(h, kind=E.ACCEPTANCE_SUCCEED, passed=True, *, status=S.RUN_FINISHED):
     saved = snapshot(h)
-    stage = next(s for s in saved.current().stages if s.status is S.RUN_FINISHED)
+    stage = next(s for s in saved.current().stages if s.status is status)
     condition = next(s.conditions[0] for s in saved.specs if s.name == stage.name)
     return ProgressEvent(
         kind,
@@ -238,12 +238,16 @@ async def test_untrusted_verifier_is_rejected_without_caller_attempt(created):
         ("route", None),
     ],
 )
+@pytest.mark.parametrize("status", [S.CREATE, S.RUNNING, S.RUN_FINISHED])
 async def test_server_owned_allocation_still_rejects_invalid_execution(
-    created, field, value
+    created, field, value, status
 ):
     h = created
-    await run_finished(h)
-    event = stage_event(h)
+    await h.engine.advance(h.collet.id, h.owner)
+    if status is not S.CREATE:
+        h.state["value"] = "final" if status is S.RUN_FINISHED else "running"
+        await h.engine.advance(h.collet.id, h.owner)
+    event = stage_event(h, status=status)
     saved = snapshot(h)
     record = next(r for r in saved.records if r.stage_id == event.stage_rollout_id)
     setattr(record, field, value)
@@ -260,22 +264,107 @@ async def test_server_owned_allocation_still_rejects_invalid_execution(
     h.evidence.verify.assert_not_awaited()
 
 
-async def test_dispatch_return_never_proves_runtime_completion(created):
+@pytest.mark.parametrize("status", [S.CREATE, S.RUNNING, S.RUN_FINISHED])
+async def test_direct_success_commits_evidence_replays_and_advances(created, status):
     h = created
     await h.engine.advance(h.collet.id, h.owner)
-    saved = snapshot(h)
-    stage = saved.current().stages[0]
-    event = ProgressEvent(
-        E.ACCEPTANCE_SUCCEED,
-        stage.stage_rollout_id,
-        [Artifact("doc", "evidence", ArtifactContentText("result"))],
-        [AcceptanceResult("design is complete", True, "passed")],
-        "",
-    )
-    with pytest.raises(Conflict):
-        await h.engine.report(event, report_context(h, "too-early"))
-    assert snapshot(h).current().stages[0].status is S.CREATE
+    if status is not S.CREATE:
+        h.state["value"] = "final" if status is S.RUN_FINISHED else "running"
+        await h.engine.advance(h.collet.id, h.owner)
+    before = snapshot(h)
+    assert before.current().stages[0].status is status
+    event = stage_event(h, status=status)
+    context = report_context(h, "direct-success")
+    observations = h.bot.get_session_runtime_status.await_count
+
+    result = await h.engine.report(event, context)
+
+    stored = snapshot(h)
+    first = stored.current().stages[0]
+    assert result["accepted"] is True
+    assert stored.revision == before.revision + 1
+    assert first.status is S.ACCEPTANCE_SUCCEED
+    assert first.artifacts == event.artifacts
+    assert first.acceptances == event.acceptances
+    assert await h.engine.report(event, context) == result
+    assert snapshot(h).revision == stored.revision
+    h.evidence.verify.assert_awaited_once()
+    # Report does not observe the provider or synthesize runtime completion.
+    assert h.bot.get_session_runtime_status.await_count == observations
     assert len(h.calls) == 1
+
+    # A later worker tick skips the accepted stage even if its provider is still
+    # running, and dispatches the next stage with the newly accepted artifacts.
+    h.state["value"] = "running"
+    await h.engine.advance(h.collet.id, h.owner)
+    assert snapshot(h).current().stages[0] == first
+    assert h.bot.get_session_runtime_status.await_count == observations
+    assert len(h.calls) == 2
+    assert "verified content" in h.calls[1]["message"]
+    assert await h.engine.report(event, context) == result
+    with pytest.raises(Conflict, match="already terminal"):
+        await h.engine.report(event, report_context(h, "new-terminal-report"))
+
+
+@pytest.mark.parametrize("provider_state", ["running", "final", "error"])
+async def test_late_runtime_observation_cannot_overwrite_direct_success(
+    created, provider_state
+):
+    h = created
+    await h.engine.advance(h.collet.id, h.owner)
+    event = stage_event(h, status=S.CREATE)
+    context = report_context(h, "success-during-observation")
+    entered, release = asyncio.Event(), asyncio.Event()
+    original = h.bot.get_session_runtime_status.side_effect
+    h.state["value"] = provider_state
+
+    async def delayed(*args, **kwargs):
+        entered.set()
+        await release.wait()
+        return await original(*args, **kwargs)
+
+    h.bot.get_session_runtime_status.side_effect = delayed
+    observing = asyncio.create_task(h.engine.advance(h.collet.id, h.owner))
+    try:
+        await asyncio.wait_for(entered.wait(), 10)
+        result = await h.engine.report(event, context)
+        accepted = snapshot(h).current().stages[0]
+    finally:
+        release.set()
+        await asyncio.wait_for(observing, 10)
+
+    assert snapshot(h).current().stages[0] == accepted
+    assert accepted.status is S.ACCEPTANCE_SUCCEED
+    assert accepted.artifacts == event.artifacts
+    assert await h.engine.report(event, context) == result
+    assert len(h.calls) == 2
+    h.bot.get_session_runtime_status.assert_awaited_once()
+
+
+async def test_direct_success_still_requires_a_delivered_allocation(created):
+    h = created
+    event = stage_event(h, status=S.CREATE)
+    revision = snapshot(h).revision
+    with pytest.raises(Conflict, match="allocation"):
+        await h.engine.report(event, report_context(h, "unallocated-success"))
+    assert snapshot(h).revision == revision
+    assert snapshot(h).current().stages[0].status is S.CREATE
+    h.evidence.verify.assert_not_awaited()
+    assert not h.calls
+
+
+@pytest.mark.parametrize("status", [S.CREATE, S.RUNNING])
+async def test_failed_acceptance_still_requires_runtime_completion(created, status):
+    h = created
+    await h.engine.advance(h.collet.id, h.owner)
+    if status is S.RUNNING:
+        await h.engine.advance(h.collet.id, h.owner)
+    event = stage_event(h, E.ACCEPTANCE_FAILED, False, status=status)
+    revision = snapshot(h).revision
+    with pytest.raises(Conflict, match="observed runtime completion"):
+        await h.engine.report(event, report_context(h, "early-rejection"))
+    assert snapshot(h).revision == revision
+    assert snapshot(h).current().stages[0].status is status
 
 
 async def test_unknown_dispatch_is_not_blindly_retried_after_restart(created):

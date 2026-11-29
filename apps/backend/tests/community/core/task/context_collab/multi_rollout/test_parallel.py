@@ -94,6 +94,37 @@ async def test_four_candidates_two_overlapping_real_calls_and_stable_winner(
     assert len(await h.service.query_collet_rollout(h.collet.id, False)) == 1
 
 
+@pytest.mark.parametrize("status", [S.CREATE, S.RUNNING])
+async def test_direct_success_qualifies_candidate_before_provider_completion(
+    multi, status
+):
+    h = await multi.create(policy(ParallelBestOf(1, 1, "highest-score@1")))
+    rid = saved(h).current_rollout_id
+    await h.engine.advance(h.collet.id, h.owner, rollout_id=rid)
+    if status is S.RUNNING:
+        await h.engine.advance(h.collet.id, h.owner, rollout_id=rid)
+    stage = saved(h).current().stages[0]
+    assert stage.status is status
+    observations = h.bot.get_session_runtime_status.await_count
+    event, context = report(h, stage)
+
+    result = await h.engine.report(event, context)
+
+    assert result["accepted"] is True
+    assert saved(h).current().stages[0].status is S.ACCEPTANCE_SUCCEED
+    assert saved(h).multi.phase == "SELECTING"
+    with h.repository.db.orm_session() as session:
+        assert session.query(ProductCandidateSlotRow).count() == 0
+    assert await h.engine.report(event, context) == result
+    await h.controller.select(h.collet.id, h.owner)
+    assert saved(h).multi.winner == rid
+    assert saved(h).multi.phase == "SUCCEEDED"
+    assert saved(h).collet.status is S.ACCEPTANCE_SUCCEED
+    assert h.bot.get_session_runtime_status.await_count == observations
+    h.strategy.evaluate.assert_awaited_once()
+    assert len(h.calls) == 1
+
+
 async def test_no_accepted_candidate_is_not_a_winner(multi):
     h = await multi.create(policy(ParallelBestOf(2, 2, "highest-score@1")))
     for rid in [r.rollout_id for r in saved(h).rollouts]:

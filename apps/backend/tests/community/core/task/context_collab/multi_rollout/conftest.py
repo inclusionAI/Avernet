@@ -265,6 +265,10 @@ def multi(runtime, tmp_path):  # noqa: F811
             for index, condition in enumerate(spec.conditions, 1)
         )
         assert f"你的产物验收标准：\n{conditions}" in kwargs["message"]
+        assert (
+            f"请记住本次任务的 stage_rollout_id={stage_id}，"
+            "上报结果时必须将该值填入请求体的 event.stage_rollout_id 字段，"
+        ) in kwargs["message"]
         (workspace / "result.txt").write_text(kwargs["message"])
         route = await original(**kwargs)
         h.isolation.routes[route.session_id] = candidate.namespace
