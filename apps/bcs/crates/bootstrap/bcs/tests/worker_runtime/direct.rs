@@ -93,7 +93,13 @@ pub async fn listen(host: &Host, agent_url: &str) -> anyhow::Result<String> {
     config.poll_interval = Duration::from_millis(20);
     config.receive_timeout = Duration::from_millis(20);
     let connector = stores.connector(
-        config, Arc::new(host.queue.clone()), registry, OutboundUrlGuard::new(true, true), None,
+        config,
+        Arc::new(host.queue.clone()),
+        host.partitions.clone(),
+        Arc::new(super::assembly::NoConnectorPeers),
+        registry,
+        OutboundUrlGuard::new(true, true),
+        None,
     )?;
     let running = connector.clone();
     let mut task = tokio::spawn(async move { running.run().await });

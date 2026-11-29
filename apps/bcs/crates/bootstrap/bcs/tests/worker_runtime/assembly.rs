@@ -21,6 +21,17 @@ use std::{
     sync::{Arc, Mutex, Weak},
     time::Duration,
 };
+/// The only Connector of the story has no peer to hand partitions to.
+pub struct NoConnectorPeers;
+#[async_trait]
+impl DistWorkerPeerPort for NoConnectorPeers {
+    async fn handoff(&self, _: &MemberRecord, _: HandoffRequest) -> Result<HandoffOutcome, RuntimeError> {
+        Err(RuntimeError { code: "peer_offline".into() })
+    }
+    async fn source_done(&self, _: &MemberRecord, _: Instance, _: ShardClaim, _: RequestId) -> Result<bool, RuntimeError> {
+        Err(RuntimeError { code: "peer_offline".into() })
+    }
+}
 #[derive(Default)]
 struct Peers(Mutex<BTreeMap<String, Weak<WorkerRuntime>>>);
 #[async_trait]
@@ -149,7 +160,7 @@ impl Host {
         let partitions = Arc::new(
             CoordinationStore::new(model.clone(), model.clone(), model.clone(), layout.clone())
                 .unwrap()
-                .with_partition_owners(PoolId("a2a".into()))
+                .with_partition_owners(PoolId(if direct { "direct-pool" } else { "fixture-pool" }.into()))
                 .unwrap(),
         );
         let queue = bcs_dist_connector_store::StoreDispatchQueue::new(

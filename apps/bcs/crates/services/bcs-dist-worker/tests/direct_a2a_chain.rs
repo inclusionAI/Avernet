@@ -271,6 +271,8 @@ async fn direct_rounds_stream_and_resume_on_the_original_downstream_context() {
             inbox: f.inbox.clone(),
             agent: Arc::new(client),
             membership: f.coordination.clone(),
+            partitions: f.partitions.clone(),
+            peers: Arc::new(NoConnectorPeers),
             blobs: f.archive.clone(),
             rules: Arc::new(DistConnectorRules),
         },
@@ -377,5 +379,30 @@ async fn a_confirmed_abort_keeps_the_context_and_an_unconfirmed_abort_rotates_it
         let cp = f.coordination.load(&sid).await.unwrap().unwrap().checkpoint;
         assert_eq!(cp.downstream_generation, generation);
         assert!(cp.pending_cancel_did.is_none());
+    }
+}
+
+/// The test's only Connector has no peer to hand partitions to.
+struct NoConnectorPeers;
+#[async_trait]
+impl bcs_service_api::port::dist_runtime::DistWorkerPeerPort for NoConnectorPeers {
+    async fn handoff(
+        &self,
+        _: &bcs_service_api::port::repo::distributed::ownership::MemberRecord,
+        _: bcs_service_api::port::repo::distributed::ownership::HandoffRequest,
+    ) -> Result<
+        bcs_service_api::port::repo::distributed::ownership::HandoffOutcome,
+        bcs_service_api::types::dist_runtime::RuntimeError,
+    > {
+        Err(bcs_service_api::types::dist_runtime::RuntimeError { code: "peer_offline".into() })
+    }
+    async fn source_done(
+        &self,
+        _: &bcs_service_api::port::repo::distributed::ownership::MemberRecord,
+        _: Instance,
+        _: bcs_service_api::port::repo::distributed::ownership::ShardClaim,
+        _: RequestId,
+    ) -> Result<bool, bcs_service_api::types::dist_runtime::RuntimeError> {
+        Err(bcs_service_api::types::dist_runtime::RuntimeError { code: "peer_offline".into() })
     }
 }
