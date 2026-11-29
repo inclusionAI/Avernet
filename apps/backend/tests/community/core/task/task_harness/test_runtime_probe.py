@@ -251,6 +251,41 @@ class TestTaskRuntimeLivenessProbe(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.detail["lifecycle_stage"], "draft")
         self.assertEqual(result.detail["engine_run_id"], "engine-run")
 
+    async def test_current_active_run_id_reads_latest_runtime_status(self):
+        bot = _FakeBot()
+        probe = TaskRuntimeLivenessProbe(bot=bot)
+        node = _Node(
+            session_id="s1", assignee="b1", assignee_owner_id="u1",
+            lifecycle_stage="draft",
+        )
+
+        self.assertEqual(await probe.current_active_run_id(node), "engine-run")
+        self.assertEqual(bot.session_bot_ids[-1], "b1:u1")
+        self.assertEqual(bot.session_stages[-1], "draft")
+
+    async def test_current_active_run_id_ignores_missing_and_terminal_runs(self):
+        bot = _FakeBot()
+        probe = TaskRuntimeLivenessProbe(bot=bot)
+        node = _Node(session_id="s1")
+
+        bot.runtime = dict(found=False, reason="NO_ACTIVE_RUN")
+        self.assertIsNone(await probe.current_active_run_id(node))
+
+        bot.runtime = dict(
+            found=True, run_id="done-run", state="final",
+            started_at=1000, last_event_seq=1,
+        )
+        self.assertIsNone(await probe.current_active_run_id(node))
+
+    async def test_current_active_run_id_survives_status_query_failure(self):
+        class _UnavailableBot(_FakeBot):
+            async def get_session_runtime_status(self, session_id, *, bot_id=None, lifecycle_stage=None):
+                raise TimeoutError("status unavailable")
+
+        probe = TaskRuntimeLivenessProbe(bot=_UnavailableBot())
+
+        self.assertIsNone(await probe.current_active_run_id(_Node(session_id="s1")))
+
     async def test_run_heartbeat_uses_persisted_lifecycle_stage(self):
         bot = _FakeBot()
         probe = TaskRuntimeLivenessProbe(bot=bot)
