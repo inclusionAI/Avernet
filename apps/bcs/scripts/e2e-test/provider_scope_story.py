@@ -115,7 +115,10 @@ class Story:
         cloud = self.bot(standard, self.owner, "cloud-" + uuid.uuid4().hex)
         detail = f"/providers/{pid}/bot-detail"
         for selector in ({"bot_uuid": local}, {"provider_bot_ref": local_ref}):
-            profile = self.request("GET", detail + "?" + urllib.parse.urlencode(selector), token=admin)
+            profile = self.request(
+                "GET", detail + "?" + urllib.parse.urlencode(selector),
+                token=provider["provider_admin_token"],
+            )
             assert (profile["bot_uuid"], profile["provider_bot_ref"], profile["created_by"]) == (local, local_ref, self.owner)
         self.request("GET", f"{detail}?bot_uuid={cloud}", token=admin, status=404)
         outsider = self.bot(provider, self.foreign, "foreign-" + uuid.uuid4().hex)
