@@ -32,6 +32,25 @@ identities!(
     LogGeneration
 );
 
+impl PoolId {
+    pub const MAX_BYTES: usize = 256;
+
+    /// Whether a Connector can serve this pool: it names a command-stream key
+    /// segment, so it must be nonempty, at most [`Self::MAX_BYTES`] bytes, and free of
+    /// `:`, `{`, `}`, whitespace and control characters. A Dispatch committed to a pool
+    /// that fails this can never be claimed and no error is raised, so the Worker
+    /// checks its configured pool with this at startup.
+    pub fn validate(&self) -> Result<(), &'static str> {
+        if self.0.is_empty() || self.0.len() > Self::MAX_BYTES {
+            return Err("pool_length");
+        }
+        if self.0.chars().any(|c| matches!(c, ':' | '{' | '}') || c.is_whitespace() || c.is_control()) {
+            return Err("pool_character");
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct ShardId(pub u32);

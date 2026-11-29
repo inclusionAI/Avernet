@@ -11,7 +11,9 @@ concerns. Authorization says *which Agent*; execution routing says *where*.
 - The Worker validates that the Agent is in `authorized_agents`, then builds the
   `DispatchSpec` with `DispatchRequest::route(dispatch_pool)` before the
   `CreateDispatch` effect is committed. `dispatch_pool` is a required argument of
-  `WorkerProcessor::new`; there is no default.
+  `WorkerProcessor::new`; there is no default. `new` rejects a pool that cannot be a
+  command-stream key segment (`PoolId::validate`, which the Store's key layout also uses: empty, over 256 bytes, `:`, `{`, `}`,
+  whitespace or control characters), since such a Dispatch would never be claimed.
 - `DispatchSpec.pool`, per-pool Store notification and per-pool Connector
   consumption are unchanged.
 

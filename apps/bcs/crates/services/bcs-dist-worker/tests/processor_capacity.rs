@@ -98,3 +98,28 @@ async fn startup_rejects_undeclared_or_incompatible_provider_frames() {
         );
     }
 }
+
+#[tokio::test]
+async fn startup_rejects_a_dispatch_pool_no_connector_could_claim() {
+    let f = Fixture::new(Arc::new(FinishingRunner::default())).await;
+    let too_long = "p".repeat(257);
+    for pool in ["", "a:b", "{x}", "x}", "two words", "tab\there", too_long.as_str()] {
+        let rejected = WorkerProcessor::new(
+            f.runtime.clone(),
+            ports(&f),
+            ProcessorConfig::default(),
+            PoolId(pool.into()),
+        )
+        .err();
+        assert_eq!(rejected.map(|e| e.code), Some("processor_dispatch_pool".into()), "{pool:?}");
+    }
+    assert!(
+        WorkerProcessor::new(
+            f.runtime.clone(),
+            ports(&f),
+            ProcessorConfig::default(),
+            PoolId("fixture-pool".into()),
+        )
+        .is_ok()
+    );
+}

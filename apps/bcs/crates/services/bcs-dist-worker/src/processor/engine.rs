@@ -163,7 +163,7 @@ impl WorkerProcessor {
         config: ProcessorConfig,
         dispatch_pool: PoolId,
     ) -> Result<Self, RuntimeError> {
-        if dispatch_pool.0.is_empty() {
+        if dispatch_pool.validate().is_err() {
             return Err(err("processor_dispatch_pool"));
         }
         if config.cancel_grace.is_zero() || config.concurrency == 0
