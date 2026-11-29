@@ -823,7 +823,6 @@ async def test_auto_import_detail_update_progress_and_checkpoint_routes():
             status="imported",
             todo_id="todo_1",
             detail="created",
-            cursor_updated_at=AUTO_IMPORT_TIME,
         ),
         request=_request(
             "POST",
@@ -897,7 +896,6 @@ async def test_auto_import_detail_update_progress_and_checkpoint_routes():
         status=TodoAutoImportProgressStatus.IMPORTED,
         todo_id="todo_1",
         detail="created",
-        cursor_updated_at=AUTO_IMPORT_TIME,
     )
     created_call = service.calls[4]
     assert created_call["operation"] == "create_todo_from_rule"

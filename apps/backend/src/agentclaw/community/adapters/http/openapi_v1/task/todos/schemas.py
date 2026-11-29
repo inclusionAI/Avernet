@@ -336,7 +336,7 @@ class CreateTodoFromAutoImportRuleRequest(BaseModel):
 
 
 class ProcessTodoAutoImportItemRequest(BaseModel):
-    """Create one rule-bound Todo and record its progress in one request."""
+    """Process one Dima item selected by an automatic import rule."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -352,9 +352,17 @@ class ProcessTodoAutoImportItemRequest(BaseModel):
     source: CreateTodoSourceRequest = Field(
         description="Dima source identity and whitelisted source-field snapshot."
     )
-    cursor_updated_at: datetime | None = Field(
-        default=None,
-        description="Optional fully scanned cursor set on the final processed item.",
+
+
+class CompleteTodoAutoImportScanRequest(BaseModel):
+    """Complete one full scan of all containers configured on a rule."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    cursor_updated_at: datetime = Field(
+        description=(
+            "Timezone-aware Dima update-time watermark covered by the full scan."
+        )
     )
 
 

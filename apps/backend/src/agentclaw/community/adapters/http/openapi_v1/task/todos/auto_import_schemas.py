@@ -206,10 +206,6 @@ class TodoAutoImportCheckpointRequest(BaseModel):
         max_length=MAX_TODO_AUTO_IMPORT_PROGRESS_DETAIL_LENGTH,
         description="Optional diagnostic detail about the processing outcome.",
     )
-    cursor_updated_at: datetime | None = Field(
-        default=None,
-        description="Optional fully scanned update time used to advance the rule cursor.",
-    )
 
 
 class TodoAutoImportProgressResponse(BaseModel):

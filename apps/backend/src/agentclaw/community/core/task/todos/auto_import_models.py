@@ -60,7 +60,7 @@ class TodoAutoImportRuleRecord:
 
 @dataclass(frozen=True)
 class TodoAutoImportCheckpoint:
-    """One source-version outcome plus an optional monotonic scan cursor."""
+    """One source-version outcome recorded by an automatic import Agent."""
 
     source_container_id: str
     source_item_id: str
@@ -68,7 +68,6 @@ class TodoAutoImportCheckpoint:
     status: TodoAutoImportProgressStatus
     todo_id: str | None = None
     detail: str = ""
-    cursor_updated_at: datetime | None = None
 
 
 @dataclass(frozen=True)

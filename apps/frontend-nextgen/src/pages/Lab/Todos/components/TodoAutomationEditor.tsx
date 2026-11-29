@@ -141,9 +141,9 @@ export function TodoAutomationEditor({
             </span>
           </label>
           <label className="block space-y-1.5 text-sm font-medium text-foreground">
-            <span>触发间隔（秒）</span>
+            <span>执行频率（秒）</span>
             <Input
-              aria-label="触发间隔（秒）"
+              aria-label="执行频率（秒）"
               type="number"
               min={1}
               max={86_400}
@@ -152,6 +152,11 @@ export function TodoAutomationEditor({
             />
             {!triggerIntervalValid ? (
               <span className="block text-xs font-normal text-destructive">请输入 1 到 86400 之间的整数。</span>
+            ) : null}
+            {triggerIntervalValid ? (
+              <span className="block text-xs font-normal text-muted-foreground">
+                每 {normalizedTriggerInterval} 秒执行一次。
+              </span>
             ) : null}
           </label>
         </div>

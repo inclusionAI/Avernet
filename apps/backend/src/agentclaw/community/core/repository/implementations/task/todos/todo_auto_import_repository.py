@@ -245,6 +245,35 @@ class TodoAutoImportRepository(TodoAutoImportRepositoryProtocol):
             db.refresh(row)
             return row.to_record()
 
+    def complete_scan(
+        self,
+        *,
+        rule_id: str,
+        cursor_updated_at: datetime,
+    ) -> TodoAutoImportRuleRecord:
+        if (
+            not isinstance(cursor_updated_at, datetime)
+            or cursor_updated_at.tzinfo is None
+        ):
+            raise ValidationError("cursor_updated_at must be timezone-aware")
+        next_cursor = _storage_datetime(cursor_updated_at)
+        with self._transaction() as db:
+            row = self._require_rule(db, rule_id=rule_id, lock=True)
+            current_cursor = (
+                _storage_datetime(row.cursor_updated_at)
+                if row.cursor_updated_at is not None
+                else None
+            )
+            if current_cursor is not None and next_cursor < current_cursor:
+                raise TodoAutoImportCursorConflictError(
+                    "auto-import cursor cannot move backwards"
+                )
+            if current_cursor is None or next_cursor > current_cursor:
+                row.cursor_updated_at = next_cursor
+            db.flush()
+            db.refresh(row)
+            return row.to_record()
+
     def update_rule(
         self,
         *,
@@ -291,27 +320,8 @@ class TodoAutoImportRepository(TodoAutoImportRepositoryProtocol):
         checkpoint: TodoAutoImportCheckpoint,
     ) -> TodoAutoImportProgressRecord:
         source_updated_at = _storage_datetime(checkpoint.source_updated_at)
-        cursor_updated_at = (
-            _storage_datetime(checkpoint.cursor_updated_at)
-            if checkpoint.cursor_updated_at is not None
-            else None
-        )
         with self._transaction() as db:
-            rule = self._require_rule(db, rule_id=rule_id, lock=True)
-            current_cursor = (
-                _storage_datetime(rule.cursor_updated_at)
-                if rule.cursor_updated_at is not None
-                else None
-            )
-            if (
-                cursor_updated_at is not None
-                and current_cursor is not None
-                and cursor_updated_at < current_cursor
-            ):
-                raise TodoAutoImportCursorConflictError(
-                    "auto-import cursor cannot move backwards"
-                )
-
+            self._require_rule(db, rule_id=rule_id, lock=True)
             progress = (
                 self._scope(
                     db.query(TodoAutoImportProgressModel), TodoAutoImportProgressModel
@@ -346,10 +356,6 @@ class TodoAutoImportRepository(TodoAutoImportRepositoryProtocol):
                 progress.todo_id = checkpoint.todo_id
                 progress.detail = checkpoint.detail
 
-            if cursor_updated_at is not None and (
-                current_cursor is None or cursor_updated_at > current_cursor
-            ):
-                rule.cursor_updated_at = cursor_updated_at
             db.flush()
             db.refresh(progress)
             return progress.to_record()

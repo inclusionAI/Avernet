@@ -179,7 +179,6 @@ async def record_dima_auto_import_checkpoint(
             status=TodoAutoImportProgressStatus(body.status),
             todo_id=body.todo_id,
             detail=body.detail,
-            cursor_updated_at=body.cursor_updated_at,
         ),
     )
     return envelope(TodoAutoImportProgressResponse.from_record(progress), request)

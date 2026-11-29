@@ -1,9 +1,10 @@
-"""Context-collab creation routes exercise the real product service and SQL UoW."""
+"""Context-collab product routes exercise the real product service and SQL UoW."""
 
 from tests.community.endpoints.product_profile_seeds import (
     OWNER,
     PROFILE_BODY,
     seed_profile,
+    seed_collet,
     seed_service,
 )
 from tests.community.framework import (
@@ -98,3 +99,70 @@ def create_collet_happy():
 )
 def create_collet_missing_profile():
     """Missing profiles cannot produce a successful creation response."""
+
+
+@endpoint_test(
+    method="GET",
+    path=BASE + "/stages/{stage_rollout_id}/messages",
+    scenario="happy_unbound",
+    seed=seed_collet,
+    input=CaseInput(
+        headers=AUTH,
+        path_params={"stage_rollout_id": 3},
+        query_params={"limit": 10},
+    ),
+    expect=ExpectSuccess(
+        status=200,
+        json_contains={
+            "data": {
+                "stage_rollout_id": 3,
+                "session_id": "",
+                "messages": [],
+                "bound": False,
+                "limit": 10,
+                "order": "provider-defined",
+                "complete": None,
+            }
+        },
+    ),
+)
+def stage_messages_happy_unbound():
+    """An undispatched stage has no fabricated session or messages."""
+
+
+@endpoint_test(
+    method="GET",
+    path=BASE + "/stages/{stage_rollout_id}/messages",
+    scenario="missing",
+    seed=seed_service,
+    input=CaseInput(headers=AUTH, path_params={"stage_rollout_id": 999}),
+    expect=ExpectError(status=404),
+)
+def stage_messages_missing():
+    """The real repository cannot resolve an unknown stage."""
+
+
+@endpoint_test(
+    method="GET",
+    path=BASE + "/stages/{stage_rollout_id}/messages",
+    scenario="forbidden",
+    seed=seed_collet,
+    input=CaseInput(
+        headers={"x-user-id": "outsider"}, path_params={"stage_rollout_id": 3}
+    ),
+    expect=ExpectError(status=403),
+)
+def stage_messages_forbidden():
+    """Session reads remain owner-authorized even for an unbound stage."""
+
+
+@endpoint_test(
+    method="GET",
+    path=BASE + "/stages/{stage_rollout_id}/messages",
+    scenario="invalid_identity",
+    seed=seed_service,
+    input=CaseInput(headers=AUTH, path_params={"stage_rollout_id": 0}),
+    expect=ExpectError(status=422),
+)
+def stage_messages_invalid_identity():
+    """The service rejects nonpositive stage identities before repository access."""
