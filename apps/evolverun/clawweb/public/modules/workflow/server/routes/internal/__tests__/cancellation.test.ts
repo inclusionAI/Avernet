@@ -21,6 +21,7 @@ beforeAll(async () => {
   raw.function('GREATEST', (a: number, b: number) => Math.max(a, b));
   raw.exec(`CREATE TABLE flow_runs (
     flow_id TEXT PRIMARY KEY, status TEXT NOT NULL, retry_epoch INTEGER, started_at INTEGER, completed_at INTEGER,
+    state_json TEXT DEFAULT '{"effectiveFlowTimeoutMinutes":1}',
     result_json TEXT, current_phase TEXT, total_duration_ms INTEGER, total_token_usage INTEGER, gmt_modified INTEGER,
     succeeded_count INTEGER, failed_count INTEGER, input_json TEXT
   );
@@ -64,7 +65,7 @@ for (const status of ['cancelled', 'canceled']) {
       }
       expect((await request('/runs/flow/retry-failed', {})).status).toBe(409);
       expect((await request('/runs/flow/retry-resume', { retry_epoch: 1 })).status).toBe(409);
-      const timeout = await request('/runs/flow/fail-if-running', { reason: 'late timeout' });
+      const timeout = await request('/runs/flow/fail-if-running', { reason: JSON.stringify({ reason: 'flow_timeout', timeoutSecs: 60, ranForSecs: 61 }) });
       expect(timeout.status).toBe(200);
       expect(await timeout.json()).toEqual({ success: true, data: { claimed: false } });
       expect(runRow()).toEqual(before);
@@ -135,18 +136,19 @@ function interceptWrites(before: (sql: string) => void, beforeRead: (sql: string
   return wrap(db);
 }
 
-it('preserves failed mailbox dedupe/claim, legacy status, failed-node retry and retry-resume', async () => {
+it('preserves failed mailbox dedupe/claim and explicit retries without legacy terminal reopening', async () => {
   const first = await request('/retry-requests', { request_id: 'first', flow_id: 'flow' }, 'POST');
   expect(first.status).toBe(200);
   const duplicate = await request('/retry-requests', { request_id: 'duplicate', flow_id: 'flow' }, 'POST');
   expect((await duplicate.json()).data.request_id).toBe('first');
   const claim = await request('/retry-requests/claim', { claim_engine: 'engine', options_version: 1 }, 'POST');
   expect((await claim.json()).data.claimed).toHaveLength(1);
-  expect((await request('/runs/flow/status', { status: 'running' })).status).toBe(200);
-  expect((await request('/runs/flow/completion', { status: 'failed' })).status).toBe(200);
-  expect((await request('/runs/flow/retry-failed', {})).status).toBe(200);
-  expect(raw.prepare('SELECT status FROM node_executions').get()).toEqual({ status: 'pending' });
+  expect((await request('/runs/flow/status', { status: 'running' })).status).toBe(409);
   expect((await request('/runs/flow/retry-resume', { retry_epoch: 1 })).status).toBe(200);
+  expect((await request('/runs/flow/completion', { status: 'failed', retry_epoch: 1 })).status).toBe(200);
+  expect((await request('/runs/flow/retry-failed', {})).status).toBe(409);
+  expect(raw.prepare('SELECT status FROM node_executions').get()).toEqual({ status: 'failed' });
+  expect((await request('/runs/flow/retry-resume', { retry_epoch: 2 })).status).toBe(200);
 });
 
 it('still reports missing runs as 404, not cancellation conflicts', async () => {

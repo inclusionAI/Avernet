@@ -45,6 +45,10 @@ ruling lives in a companion reference: **[`engine-surface.md`](engine-surface.md
 ([简体中文](engine-surface.zh-CN.md)). This README stays the single status board;
 that file holds the inventory.
 
+AICoding-owned public product interfaces are governed by
+**[`aicoding-openapi-guidelines.zh-CN.md`](aicoding-openapi-guidelines.zh-CN.md)**.
+They are OCB-defined contracts, not Track C engine passthrough.
+
 ---
 
 ## The big picture (read this first)
@@ -792,6 +796,14 @@ the generated document — the 56 that take it, the 4 that do not, that `user_id
 is never a body field or a path segment, and that `bot_id`'s placement is
 unchanged — so a route that breaks the rule fails there rather than in review.
 
+**AICoding work-items is a different exception.** It has a user dimension, but
+that dimension is the signed human acting for themself: it takes no
+caller-selectable `user_id`, refuses an app-only caller with `401`, and cannot
+return the owner-mismatch `403` described in this rule. The generated document
+therefore publishes the base error table, not `USER_SCOPED_ERROR_RESPONSES`,
+and `test_explicit_user_id.py` records it in `_AUTHENTICATED_SELF` while
+excluding it from the 403 assertion.
+
 ---
 
 ## Operating shared bots and published stages (`?entity_id=`, `?stage=`)
@@ -1237,21 +1249,21 @@ literals the routes actually publish:
 
 <!-- reserved-component-names -->
 ```text
-all  approvals  authorized  authorized-apps  catalog  ceiling  check-name  copy  collaborations  connection  engine  identity
+aicoding  all  approvals  authorized  authorized-apps  catalog  ceiling  check-name  copy  collaborations  connection  engine  identity
 loadtest  local  logs  market  metadata  mcp  models  resources  routines  service-envs  sessions  skills  spaces
 source-credentials  with-manifest  work-order-notifications  work-orders
 template-queries  template-config-for-others  restart-for-others  status-for-others
 ```
 
-Eight of those twenty-seven — `approvals`, `connection`, `engine`, `identity`,
+Eight of those thirty — `approvals`, `connection`, `engine`, `identity`,
 `models`, `resources`, `routines`, and `sessions` — are held **only by the
 retiring addresses**. Bot-first addressing moved every bot-scoped component out
 of that segment. The tenant-level Skill Workbench status route now keeps
 `skills` current at this level, so once the deprecated addresses are removed the
-list is the nineteen that remain:
+list is the twenty-two that remain:
 
 ```text
-all  authorized  authorized-apps  catalog  ceiling  check-name  collaborations  loadtest  local  logs  market  metadata  mcp  skills
+aicoding  all  authorized  authorized-apps  catalog  ceiling  check-name  collaborations  loadtest  local  logs  market  metadata  mcp  skills
 source-credentials  spaces  with-manifest  work-order-notifications  work-orders
 template-queries  template-config-for-others  restart-for-others  status-for-others
 ```

@@ -3678,6 +3678,37 @@ def test_get_baas_publish_progress_raises_when_baas_fails_public_name():
     with pytest.raises(RuntimeError, match="boom"):
         svc.get_baas_publish_progress(baas_publish_id="789")
 
+def test_get_baas_publish_progress_404_maps_to_public_not_found_error():
+    """BaaS publish-workflow-not-found surfaces as the public 404 error type (from-chain kept)."""
+    from agentclaw.community.core.service_bot.baas_service_errors import (
+        BaasPublishNotFoundError,
+    )
+    from agentclaw.community.core.service_bot.errors import (
+        ServicePublishWorkflowNotFoundError,
+    )
+
+    svc = _pf(Mock(), Mock(), Mock(), Mock(), Mock())
+    original = BaasPublishNotFoundError("BaaS publish not found: 1")
+    svc._baas_service.get_publish_progress.side_effect = original
+
+    with pytest.raises(ServicePublishWorkflowNotFoundError, match="publish workflow not found") as excinfo:
+        svc.get_baas_publish_progress(baas_publish_id=1)
+    assert excinfo.value.__cause__ is original
+
+
+def test_get_baas_publish_progress_other_baas_failure_maps_to_public_upstream_error():
+    """Non-404 BaaS failures surface as the public 502 upstream error type."""
+    from agentclaw.community.core.service_bot.baas_service_errors import BaasServiceError
+    from agentclaw.community.core.service_bot.errors import ServicePublishUpstreamError
+
+    svc = _pf(Mock(), Mock(), Mock(), Mock(), Mock())
+    original = BaasServiceError("BaaS API error: 500 - upstream exploded")
+    svc._baas_service.get_publish_progress.side_effect = original
+
+    with pytest.raises(ServicePublishUpstreamError, match="publish provider failed") as excinfo:
+        svc.get_baas_publish_progress(baas_publish_id=1)
+    assert excinfo.value.__cause__ is original
+
 
 @pytest.mark.unit
 def test_handle_sync_success_skips_destroy_verify_bot_for_teclaw_online_publish():
@@ -4076,7 +4107,8 @@ async def test_process_draft_advances_to_building_and_enqueues_verify_flow():
     # User-driven advance: move DRAFT -> BUILDING synchronously under the lock,
     # then enqueue the durable verify_flow task for the remainder.
     publish_service.update_publish_status.assert_called_once_with(
-        1, PublishStatus.BUILDING.value, PublishStatus.DRAFT.value
+        1, PublishStatus.BUILDING.value, PublishStatus.DRAFT.value,
+        audit_operator_id="op",
     )
     tq.enqueue.assert_called_once()
     assert tq.enqueue.call_args.args[0] == "service_bot.publish.verify_flow"
@@ -4109,7 +4141,8 @@ async def test_process_validating_advances_to_online_pub_and_enqueues_release():
     svc, publish_service = _svc_with_record(record, task_queue_service=tq)
     result = await svc.process(publish_id=1, operator="op")
     publish_service.update_publish_status.assert_called_once_with(
-        1, PublishStatus.ONLINE_PUB.value, PublishStatus.VALIDATING.value
+        1, PublishStatus.ONLINE_PUB.value, PublishStatus.VALIDATING.value,
+        audit_operator_id="op",
     )
     tq.enqueue.assert_called_once()
     assert tq.enqueue.call_args.args[0] == "service_bot.publish.online_release"
@@ -5376,3 +5409,23 @@ async def test_execute_restore_draft_completed_operation_replay_is_noop():
     operation_repo.fail.assert_not_called()
     build_service.restore_teclaw_draft_async.assert_not_called()
     build_service.restore_draft_async.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_retry_audit_actor_is_separate_from_execution_owner():
+    record = _make_publish_record(
+        status=PublishStatus.FAILED.value,
+        ext={"source_status": PublishStatus.ONLINE_PUB.value},
+    )
+    queue = Mock()
+    svc, publish_service = _svc_with_record(record, task_queue_service=queue)
+
+    result = await svc.retry(
+        publish_id=1, operator="execution-owner", audit_operator_id="admin-actor"
+    )
+
+    assert result.status == PublishStatus.ONLINE_PUB
+    assert publish_service.update_publish_status_with_ext.call_args.kwargs[
+        "audit_operator_id"
+    ] == "admin-actor"
+    assert queue.enqueue.call_args.args[1]["operator"] == "execution-owner"
