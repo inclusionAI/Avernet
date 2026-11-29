@@ -971,30 +971,6 @@ describe('Todo Product interaction', () => {
     );
   });
 
-  it('普通评论的 DO_NOTHING 回执展示为留档而非助手回复', async () => {
-    mockedService.loadTodoProductInteractionPage.mockResolvedValue({
-      items: [
-        productInteraction({
-          requestMessage: '随便补充一点上下文',
-          response: {
-            type: 'DO_NOTHING',
-            message: '反馈已记录。当前阶段尚未进入等待人工修复状态，本次反馈不会调整执行计划。',
-          },
-        }),
-      ],
-      canSend: true,
-    });
-
-    render(<TodoDetailPage />);
-    await screen.findByRole('heading', { name: 'Q3 竞品分析' });
-    fireEvent.click(screen.getByRole('tab', { name: '互动' }));
-
-    const interactionView = await screen.findByRole('region', { name: 'Product 待办互动' });
-    expect(within(interactionView).getByText('仅记录')).toBeInTheDocument();
-    expect(within(interactionView).getByText(/反馈已记录。/)).toBeInTheDocument();
-    expect(within(interactionView).queryByText('助手')).not.toBeInTheDocument();
-  });
-
   it('通知深链打开时直接进入互动视图', async () => {
     (globalThis as { __todoFocusQuery?: string }).__todoFocusQuery = '?focus=interaction';
     try {

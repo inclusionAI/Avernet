@@ -59,9 +59,6 @@ export function TodoProductInteractionComposer({
         className="min-h-0 resize-none border-0 bg-transparent p-0 shadow-none focus-visible:ring-0"
         aria-label="评论，与待办助手对话"
       />
-      <p className="m-0 mt-1 text-[11px] leading-4 text-muted-foreground">
-        评论会传给协议互动接口；当前阶段可处理时返回处理结果，否则作为留档，不会调整执行计划。
-      </p>
       <div className="mt-1 flex justify-end">
         <Button
           type="button"
