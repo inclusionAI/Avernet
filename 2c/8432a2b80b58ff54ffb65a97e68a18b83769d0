@@ -1,0 +1,1696 @@
+CONTEXT-MAP.md
+  h_7d0b9a8bece088 30
+apps/baas/AGENTS.md
+  h_7d0b9a8bece088 13,19-24,33
+apps/baas/README.md
+  h_7d0b9a8bece088 44-46,48
+apps/baas/docs/adr/0017-exact-bot-claim.md
+  h_7d0b9a8bece088 95-96,98-100
+apps/baas/docs/adr/README.md
+  h_7d0b9a8bece088 12,37,42-48
+apps/baas/docs/agents/existing-knowledge.md
+  h_7d0b9a8bece088 7-8
+apps/baas/docs/arch/README.md
+  h_7d0b9a8bece088 7
+apps/baas/docs/async-chat-transports.md
+  h_7d0b9a8bece088 69-75
+apps/baas/docs/diagnostics/publish-failures.md
+  h_7d0b9a8bece088 12-14,17-18
+apps/baas/docs/flows/README.md
+  h_7d0b9a8bece088 6
+apps/baas/docs/flows/caller-run-binding.md
+  h_7d0b9a8bece088 1-71
+apps/baas/docs/flows/publish-lifecycle.md
+  h_7d0b9a8bece088 10,13-24,28-30
+apps/baas/src/secbaas/community/core/service/health_check/paas/_arca_paas_health_provider.py
+  h_7d0b9a8bece088 4-5,16,377,379-385,388-389,393-409,420
+apps/baas/src/secbaas/community/core/service/health_check/paas/_claude_code_alive_probe.py
+  h_7d0b9a8bece088 1-226
+apps/baas/tests/README.md
+  h_7d0b9a8bece088 14,16,26,33-39,61,68,73,108-116,124,126-131,182-183,198,215-218,223,227,230-231,237-248,252,271
+apps/baas/tests/architecture/RULES-MANIFEST.md
+  h_7d0b9a8bece088 3
+apps/baas/tests/unit/core/service/health_check/paas/test_claude_code_active_checker.py
+  h_7d0b9a8bece088 1-436
+apps/backend/docs/bot-config-manifest/design.zh-CN.md
+  h_7d0b9a8bece088 328,331
+apps/backend/docs/bot-config-manifest/user-manual.zh-CN.md
+  h_7d0b9a8bece088 233,235,250-252,255,266,572-573,575-582,585-588,590-593,595-596,1642-1647,1823,2308
+apps/backend/docs/openapi-v1/README.md
+  h_7d0b9a8bece088 48-51,799-806,1252,1258,1263,1266
+apps/backend/docs/openapi-v1/README.zh-CN.md
+  h_7d0b9a8bece088 36-39,590-595
+apps/backend/docs/openapi-v1/aicoding-openapi-guidelines.zh-CN.md
+  h_7d0b9a8bece088 1-266
+apps/backend/docs/openapi-v1/engine-surface.md
+  h_7d0b9a8bece088 61-65
+apps/backend/docs/openapi-v1/engine-surface.zh-CN.md
+  h_7d0b9a8bece088 56-59
+apps/backend/docs/openapi-v1/managed-bot-operations.md
+  h_7d0b9a8bece088 100-110
+apps/backend/specs/2026-11-26-engine-config-device-offline-classification/spec.md
+  h_7d0b9a8bece088 1-84
+apps/backend/specs/2026-11-26-release-audit-call-timing/spec.md
+  h_7d0b9a8bece088 1-17
+apps/backend/specs/service-bot-release-audit-single-table/001-spec-output.md
+  h_7d0b9a8bece088 1-40
+apps/backend/sql/2026_11_13_service_bot_release_audit.sql
+  h_7d0b9a8bece088 1-31
+apps/backend/src/agentclaw/community/adapters/http/aicoding/__init__.py
+  h_7d0b9a8bece088 1-6,8-15
+apps/backend/src/agentclaw/community/adapters/http/aicoding/work_items_router.py
+  h_7d0b9a8bece088 1-82
+apps/backend/src/agentclaw/community/adapters/http/app.py
+  h_7d0b9a8bece088 133,974
+apps/backend/src/agentclaw/community/adapters/http/bot_management/router.py
+  h_7d0b9a8bece088 106-110,3472-3499,3629-3654
+apps/backend/src/agentclaw/community/adapters/http/bot_public/public_noauth_router.py
+  h_7d0b9a8bece088 9,11,15,19-24,26-31,39-41,121-156,163,166-169,176-178,181-182,190-196,204-210,212-232
+apps/backend/src/agentclaw/community/adapters/http/expert_chat/router.py
+  h_7d0b9a8bece088 95-105
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/__init__.py
+  h_7d0b9a8bece088 260,331-338,642-645
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/admission_routes.py
+  h_7d0b9a8bece088 414-420
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/aicoding/__init__.py
+  h_7d0b9a8bece088 1-5
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/aicoding/work_items.py
+  h_7d0b9a8bece088 1-121
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/authorization_rules.py
+  h_7d0b9a8bece088 650-652
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/bots/copy.py
+  h_7d0b9a8bece088 487,516-525,540
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/containers/router.py
+  h_7d0b9a8bece088 5,7,84-86,95
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/errors_service_publish.py
+  h_7d0b9a8bece088 1-24
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/managed_bots/schemas.py
+  h_7d0b9a8bece088 106-111
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/responses.py
+  h_7d0b9a8bece088 116,677
+apps/backend/src/agentclaw/community/adapters/http/service_bot/router_publish.py
+  h_7d0b9a8bece088 825,1282,1423
+apps/backend/src/agentclaw/community/adapters/http/task/schemas.py
+  h_7d0b9a8bece088 480,520
+apps/backend/src/agentclaw/community/adapters/http/task/schemas_node_context.py
+  h_7d0b9a8bece088 48,115
+apps/backend/src/agentclaw/community/api/README.md
+  h_7d0b9a8bece088 118,256
+apps/backend/src/agentclaw/community/api/service_publication_facade.py
+  h_7d0b9a8bece088 106-107
+apps/backend/src/agentclaw/community/api/work_items_service.py
+  h_7d0b9a8bece088 1-17
+apps/backend/src/agentclaw/community/core/aicoding/README.md
+  h_7d0b9a8bece088 8,13-14,33,37
+apps/backend/src/agentclaw/community/core/aicoding/services/work_items_service.py
+  h_7d0b9a8bece088 1-469
+apps/backend/src/agentclaw/community/core/aicoding/work_item_bots.py
+  h_7d0b9a8bece088 1-194
+apps/backend/src/agentclaw/community/core/aicoding/work_items_models.py
+  h_7d0b9a8bece088 1-168
+apps/backend/src/agentclaw/community/core/aicoding/work_items_service_protocol.py
+  h_7d0b9a8bece088 1-29
+apps/backend/src/agentclaw/community/core/bot_management/services/bot_service.py
+  h_7d0b9a8bece088 2132
+apps/backend/src/agentclaw/community/core/cron/README.md
+  h_7d0b9a8bece088 54-57,86-97
+apps/backend/src/agentclaw/community/core/cron/protocols.py
+  h_7d0b9a8bece088 25
+apps/backend/src/agentclaw/community/core/cron/services/cron_relay.py
+  h_7d0b9a8bece088 654,663-664,743,751-752,762,833-834,842
+apps/backend/src/agentclaw/community/core/cron/services/cron_runtime_operations.py
+  h_7d0b9a8bece088 546-551
+apps/backend/src/agentclaw/community/core/devices/services/device_instance_service.py
+  h_7d0b9a8bece088 53-56,132
+apps/backend/src/agentclaw/community/core/mcp/services/_defaults.py
+  h_7d0b9a8bece088 55-56
+apps/backend/src/agentclaw/community/core/repository/README.md
+  h_7d0b9a8bece088 419-420
+apps/backend/src/agentclaw/community/core/repository/implementations/bot/template_bots.py
+  h_7d0b9a8bece088 73-89,91-93,96,98,100-109,111-112,136-149
+apps/backend/src/agentclaw/community/core/repository/implementations/harness/scan.py
+  h_7d0b9a8bece088 37-43,455-461,465,469,471,473-498,500-507,511-514
+apps/backend/src/agentclaw/community/core/repository/implementations/platform/quality.py
+  h_7d0b9a8bece088 16,29-35,176-186,199,209,211-225,228-233,255-287
+apps/backend/src/agentclaw/community/core/repository/implementations/publishing/bot_publish.py
+  h_7d0b9a8bece088 54,60-63,79-80,83-85,107,138-139,485-486,488,501-508,519-520,525,546-553,574,589-595,608,614,633-640
+apps/backend/src/agentclaw/community/core/repository/implementations/publishing/release_audit.py
+  h_7d0b9a8bece088 1-181
+apps/backend/src/agentclaw/community/core/repository/protocols/publishing.py
+  h_7d0b9a8bece088 350-351,373-374,414
+apps/backend/src/agentclaw/community/core/service_bot/README.md
+  h_7d0b9a8bece088 23-29,83-84,155-163,398-449
+apps/backend/src/agentclaw/community/core/service_bot/baas_service_errors.py
+  h_7d0b9a8bece088 14-17,43
+apps/backend/src/agentclaw/community/core/service_bot/errors.py
+  h_7d0b9a8bece088 36-48
+apps/backend/src/agentclaw/community/core/service_bot/services/baas_service.py
+  h_7d0b9a8bece088 38,1983-1988
+apps/backend/src/agentclaw/community/core/service_bot/services/bot_publish_service.py
+  h_7d0b9a8bece088 213-214,224,317,319,357-358,373-376,392-393,415,919,1015,1261-1262,1335-1337,1394-1395,1456,1522-1523,1526,1630
+apps/backend/src/agentclaw/community/core/service_bot/services/deploy/arca_snapshot_producer.py
+  h_7d0b9a8bece088 17,30,97-117,122,139-140,143,159-160,183-185,189-204,207-236,238-282
+apps/backend/src/agentclaw/community/core/service_bot/services/deploy/service_skills_manifest.py
+  h_7d0b9a8bece088 44,64,85-95,267,310-314,321,326,337-343,355-359,365-408,434,724
+apps/backend/src/agentclaw/community/core/service_bot/services/publish_approval_service.py
+  h_7d0b9a8bece088 743
+apps/backend/src/agentclaw/community/core/service_bot/services/publish_flow/baas_publish_ops_mixin.py
+  h_7d0b9a8bece088 6-13,46-61
+apps/backend/src/agentclaw/community/core/service_bot/services/publish_flow/ext_state.py
+  h_7d0b9a8bece088 102-103,111-112,125-126,140
+apps/backend/src/agentclaw/community/core/service_bot/services/publish_flow/progress_sync_mixin.py
+  h_7d0b9a8bece088 792-793,798-801
+apps/backend/src/agentclaw/community/core/service_bot/services/publish_flow/retry_ops_mixin.py
+  h_7d0b9a8bece088 74-75,104-105,158,206-209,236-243,245
+apps/backend/src/agentclaw/community/core/service_bot/services/publish_flow_service.py
+  h_7d0b9a8bece088 372-373,398-399,420-421,428-431,772-773,781
+apps/backend/src/agentclaw/community/core/service_bot/services/service_publication_facade.py
+  h_7d0b9a8bece088 40,393-394,403-406,505,788,805
+apps/backend/src/agentclaw/community/core/skill_center/AGENTS.md
+  h_7d0b9a8bece088 267
+apps/backend/src/agentclaw/community/core/task/README.md
+  h_7d0b9a8bece088 289-291
+apps/backend/src/agentclaw/community/core/task/domain/models.py
+  h_7d0b9a8bece088 301-303
+apps/backend/src/agentclaw/community/core/task/task_center/task_service_relay.py
+  h_7d0b9a8bece088 31-34,67-88,93,225-229,231-236,238-239,243,245
+apps/backend/src/agentclaw/community/core/task/task_context/task_graph_support.py
+  h_7d0b9a8bece088 55-76,761,853
+apps/backend/src/agentclaw/community/core/task/task_harness/relay_runtime_monitor.py
+  h_7d0b9a8bece088 100-107,148-157,231-232,237,297
+apps/backend/src/agentclaw/community/di/modules/aicoding_module.py
+  h_7d0b9a8bece088 53-62,105-112,120-127
+apps/backend/src/agentclaw/community/di/modules/service_bot_module.py
+  h_7d0b9a8bece088 126-128,281-282,304-313
+apps/backend/src/agentclaw/community/kernel/service_bot_release_audit.py
+  h_7d0b9a8bece088 1-66
+apps/backend/src/agentclaw/community/plugin_api/README.md
+  h_7d0b9a8bece088 28
+apps/backend/src/agentclaw/community/plugin_api/release_audit_models.py
+  h_7d0b9a8bece088 1-46
+apps/backend/src/agentclaw/community/plugin_api/service_bot_release_audit.py
+  h_7d0b9a8bece088 1-29
+apps/backend/src/agentclaw/community/plugins/community/service_bot_release_audit.py
+  h_7d0b9a8bece088 1-85
+apps/backend/src/agentclaw/community/plugins/local/README.md
+  h_7d0b9a8bece088 18
+apps/backend/src/agentclaw/community/plugins/local/service_bot_release_audit.py
+  h_7d0b9a8bece088 1-9
+apps/backend/tests/community/adapters/http/openapi_v1/inventory/test_inventory_handlers.py
+  h_7d0b9a8bece088 328
+apps/backend/tests/community/adapters/http/openapi_v1/test_aicoding_work_items.py
+  h_7d0b9a8bece088 1-235
+apps/backend/tests/community/adapters/http/openapi_v1/test_container_endpoints.py
+  h_7d0b9a8bece088 198-208
+apps/backend/tests/community/adapters/http/openapi_v1/test_explicit_user_id.py
+  h_7d0b9a8bece088 502-504,517-522,717-720,1056,1060-1067
+apps/backend/tests/community/adapters/http/openapi_v1/test_managed_bot_operations.py
+  h_7d0b9a8bece088 80-100
+apps/backend/tests/community/adapters/http/openapi_v1/test_path_convention.py
+  h_7d0b9a8bece088 95-97
+apps/backend/tests/community/adapters/http/service_bot/test_router_publish_coverage.py
+  h_7d0b9a8bece088 351,564-566,632-634
+apps/backend/tests/community/adapters/http/task/test_schemas.py
+  h_7d0b9a8bece088 173-197
+apps/backend/tests/community/api/aicoding/test_work_items_router.py
+  h_7d0b9a8bece088 1-393
+apps/backend/tests/community/api/bot_management/test_router_part3.py
+  h_7d0b9a8bece088 224-334,419-546
+apps/backend/tests/community/api/bot_public/test_public_noauth_router.py
+  h_7d0b9a8bece088 10,17,19,26-31,36-42,54-60,119-138,150,164-184,188-194,216,232-336,340-346,355,366,375
+apps/backend/tests/community/api/expert_chat/test_router.py
+  h_7d0b9a8bece088 329-369
+apps/backend/tests/community/architecture/test_service_api_conformance.py
+  h_7d0b9a8bece088 72-77,456
+apps/backend/tests/community/contracts/test_service_bot_release_audit.py
+  h_7d0b9a8bece088 1-55
+apps/backend/tests/community/core/aicoding/services/test_work_items_service.py
+  h_7d0b9a8bece088 1-273
+apps/backend/tests/community/core/aicoding/test_work_item_bot_lister.py
+  h_7d0b9a8bece088 1-111
+apps/backend/tests/community/core/bot_management/test_template_bot_repository.py
+  h_7d0b9a8bece088 2,29,36,48-49,51-160
+apps/backend/tests/community/core/cron/services/test_cron_owner_handoff.py
+  h_7d0b9a8bece088 1-92
+apps/backend/tests/community/core/cron/services/test_cron_relay_uses_resolver.py
+  h_7d0b9a8bece088 175,214,449-450,463,496-497,510,534-535,550,570,583-584,653,665-666,748,757-758,829,842-843,978,987-988,1198,1231,1336,1380,1389-1390,1468,1477-1478,1567,1576,1649,1674,1860,1869,1917,1926,1979,1988,2081,2090,2159,2168,2209,2218,2319,2328,2406,2415,2492,2501,2560,2588,2594,2603,2786,2795
+apps/backend/tests/community/core/cron/services/test_cron_targeted_operations.py
+  h_7d0b9a8bece088 502,523,597,619,736,781-806
+apps/backend/tests/community/core/devices/services/test_multi_instance.py
+  h_7d0b9a8bece088 369,371
+apps/backend/tests/community/core/mcp/test_defaults_per_engine.py
+  h_7d0b9a8bece088 569-570,587-598
+apps/backend/tests/community/core/service_bot/services/deploy/test_arca_snapshot_producer.py
+  h_7d0b9a8bece088 507-755,932-940,942-943,947
+apps/backend/tests/community/core/service_bot/services/deploy/test_center_snapshot_delivery.py
+  h_7d0b9a8bece088 1-286
+apps/backend/tests/community/core/service_bot/services/deploy/test_service_artifact_fresh_layout.py
+  h_7d0b9a8bece088 164-166,181-183,195,197-200,202-203,242-244,382,385-387,391-393
+apps/backend/tests/community/core/service_bot/services/test_baas_service_http_methods.py
+  h_7d0b9a8bece088 123-169
+apps/backend/tests/community/core/service_bot/services/test_bot_publish_service.py
+  h_7d0b9a8bece088 440,4082-4129
+apps/backend/tests/community/core/service_bot/services/test_publish_approval_service.py
+  h_7d0b9a8bece088 800
+apps/backend/tests/community/core/service_bot/services/test_publish_flow_service.py
+  h_7d0b9a8bece088 3681-3711,4110-4111,4144-4145,5412-5431
+apps/backend/tests/community/core/service_bot/services/test_service_publication_facade.py
+  h_7d0b9a8bece088 35-36,708,991,1200-1229
+apps/backend/tests/community/core/task/task_center/test_task_service_relay.py
+  h_7d0b9a8bece088 136-138,141-163,165-168
+apps/backend/tests/community/core/task/task_context/test_relay_report.py
+  h_7d0b9a8bece088 197-227
+apps/backend/tests/community/core/task/task_harness/test_harness.py
+  h_7d0b9a8bece088 211-213,243-245,282-284,321-322,327-328,332-333,898-979,981,983
+apps/backend/tests/community/di/test_task_module.py
+  h_7d0b9a8bece088 308-317
+apps/backend/tests/community/endpoints/test_aicoding_work_items.py
+  h_7d0b9a8bece088 1,3-8,11,14-46,48-63
+apps/backend/tests/community/endpoints/test_openapi_aicoding_work_items.py
+  h_7d0b9a8bece088 1-110
+apps/backend/tests/community/endpoints/test_openapi_routine_targets.py
+  h_7d0b9a8bece088 110-141,176
+apps/backend/tests/community/endpoints/test_openapi_service_envs.py
+  h_7d0b9a8bece088 66-75,152-180
+apps/backend/tests/community/http/test_copy_route.py
+  h_7d0b9a8bece088 31-33,359-383
+apps/backend/tests/community/plugins/test_service_bot_release_audit.py
+  h_7d0b9a8bece088 1-137
+apps/backend/tests/community/repository/harness/test_harness_scan_unified.py
+  h_7d0b9a8bece088 233-362
+apps/backend/tests/community/repository/platform/test_quality_repository.py
+  h_7d0b9a8bece088 12-13,204-246,754-918
+apps/backend/tests/community/repository/publishing/test_bot_publish_unified.py
+  h_7d0b9a8bece088 58,983-990
+apps/backend/tests/community/repository/publishing/test_release_audit_production.py
+  h_7d0b9a8bece088 1-725
+apps/backend/tests/community/repository/skill_center/test_skill_batch_and_runtime_name_admission.py
+  h_7d0b9a8bece088 3,6,119,130-159,161-163
+apps/bcs/Cargo.lock
+  h_7d0b9a8bece088 380,382,384,528,534,548,1516-1531,1659,1718,1722,1724,1733,2583
+apps/bcs/Cargo.toml
+  h_7d0b9a8bece088 31,171
+apps/bcs/README.md
+  h_7d0b9a8bece088 21
+apps/bcs/configs/bcs-config-example.toml
+  h_7d0b9a8bece088 224-234
+apps/bcs/configs/bcs-config-local.toml
+  h_7d0b9a8bece088 162-171
+apps/bcs/crates/adapters/http/bcs-dist-gateway-http/src/card.rs
+  h_7d0b9a8bece088 1,8-14,16-17
+apps/bcs/crates/adapters/http/bcs-dist-gateway-http/src/lib.rs
+  h_7d0b9a8bece088 24,69,78-79,88,90-93,98-99
+apps/bcs/crates/adapters/http/bcs-dist-gateway-http/src/mapping.rs
+  h_7d0b9a8bece088 80,89-98,104,115-116
+apps/bcs/crates/adapters/http/bcs-dist-gateway-http/src/request.rs
+  h_7d0b9a8bece088 1-6,8-54
+apps/bcs/crates/adapters/http/bcs-dist-gateway-http/src/rpc.rs
+  h_7d0b9a8bece088 5,8,50,53,78-79,82,130,148-164,175,184,190,196,199,212,220,229,242,246,252,263,292,302,309,319,326
+apps/bcs/crates/adapters/http/bcs-dist-gateway-http/tests/a2a.rs
+  h_7d0b9a8bece088 33-44,48,57,198,275-276,521,525-552,560,750-768
+apps/bcs/crates/adapters/output/bcs-dist-a2a-output/CONTEXT.md
+  h_7d0b9a8bece088 5
+apps/bcs/crates/adapters/output/bcs-dist-a2a-output/Cargo.toml
+  h_7d0b9a8bece088 11
+apps/bcs/crates/adapters/output/bcs-dist-a2a-output/README.md
+  h_7d0b9a8bece088 12-16,30-36
+apps/bcs/crates/adapters/output/bcs-dist-a2a-output/src/lib.rs
+  h_7d0b9a8bece088 22-23,25-46,61,75-79,84,88,90
+apps/bcs/crates/adapters/output/bcs-dist-a2a-output/tests/conformance_output.rs
+  h_7d0b9a8bece088 11,22
+apps/bcs/crates/adapters/output/bcs-dist-a2a-output/tests/output.rs
+  h_7d0b9a8bece088 10,19,50-73,95,97,117-134
+apps/bcs/crates/application/bcs-app-dist-gateway/src/identity.rs
+  h_7d0b9a8bece088 9,11,35-37,53-55
+apps/bcs/crates/application/bcs-app-dist-gateway/src/lib.rs
+  h_7d0b9a8bece088 24,76,84,93,100-101,103,107,109-110,156,161,200
+apps/bcs/crates/application/bcs-app-dist-gateway/src/submit.rs
+  h_7d0b9a8bece088 9,21-22,24,26,29-30,33-34,36-38,42,61,89,93-96,99,101,107-116,121,127,130,151,157,184
+apps/bcs/crates/application/bcs-app-dist-gateway/src/subscribe.rs
+  h_7d0b9a8bece088 46
+apps/bcs/crates/application/bcs-app-dist-gateway/src/wait.rs
+  h_7d0b9a8bece088 55
+apps/bcs/crates/application/bcs-app-dist-gateway/tests/gateway.rs
+  h_7d0b9a8bece088 21,29-31,34-41,43,45-46,48,50-57,61,70,109-110,115,254,266,295,307,317,326,330,342,355,494,526,553,658,662,667,672,674,677,684,694,709,712,740,743-802
+apps/bcs/crates/application/bcs-app-dist-gateway/tests/wait_pause.rs
+  h_7d0b9a8bece088 21-22,44,88-90,92-94,96,119
+apps/bcs/crates/auxiliary/bcs-network-tracing/src/http_client.rs
+  h_7d0b9a8bece088 1,55-65,94-105,119,135
+apps/bcs/crates/bootstrap/bcs/CONTEXT.md
+  h_7d0b9a8bece088 89-94,347-403
+apps/bcs/crates/bootstrap/bcs/Cargo.toml
+  h_7d0b9a8bece088 38-45,52-54
+apps/bcs/crates/bootstrap/bcs/src/dist_agent_registry.rs
+  h_7d0b9a8bece088 1-44
+apps/bcs/crates/bootstrap/bcs/src/dist_direct_a2a.rs
+  h_7d0b9a8bece088 1-173
+apps/bcs/crates/bootstrap/bcs/src/dist_direct_a2a/directory.rs
+  h_7d0b9a8bece088 1-58
+apps/bcs/crates/bootstrap/bcs/src/lib.rs
+  h_7d0b9a8bece088 124-127
+apps/bcs/crates/bootstrap/bcs/src/logging.rs
+  h_7d0b9a8bece088 31-32,40-41,44-53,57,60-69,172,188-190,217-218,220,389-394,552,561,600-607,610-611,613-646
+apps/bcs/crates/bootstrap/bcs/tests/conformance_direct_session_directory.rs
+  h_7d0b9a8bece088 1-94
+apps/bcs/crates/bootstrap/bcs/tests/sqlite_bot_provider_migrations.rs
+  h_7d0b9a8bece088 1-4,7,29-48,50-57,59-90,103-111
+apps/bcs/crates/bootstrap/bcs/tests/worker_runtime/README.md
+  h_7d0b9a8bece088 14-18,24,28-38,58
+apps/bcs/crates/bootstrap/bcs/tests/worker_runtime/assembly.rs
+  h_7d0b9a8bece088 1,80,96-104,183,189,204-216,219-233,247,303-304,314,321,352-359,375
+apps/bcs/crates/bootstrap/bcs/tests/worker_runtime/commands.rs
+  h_7d0b9a8bece088 38
+apps/bcs/crates/bootstrap/bcs/tests/worker_runtime/direct.rs
+  h_7d0b9a8bece088 1-119
+apps/bcs/crates/bootstrap/bcs/tests/worker_runtime/dispatch.rs
+  h_7d0b9a8bece088 40
+apps/bcs/crates/bootstrap/bcs/tests/worker_runtime/gateway.rs
+  h_7d0b9a8bece088 15-18,22-23,25-28,32
+apps/bcs/crates/bootstrap/bcs/tests/worker_runtime/runner.rs
+  h_7d0b9a8bece088 12,23-24,29
+apps/bcs/crates/contracts/bcs-dist-model/CONTEXT.md
+  h_7d0b9a8bece088 4,40-44,72-78
+apps/bcs/crates/contracts/bcs-dist-model/Cargo.toml
+  h_7d0b9a8bece088 4
+apps/bcs/crates/contracts/bcs-dist-model/src/dispatch.rs
+  h_7d0b9a8bece088 1,4-5,12,14,16
+apps/bcs/crates/contracts/bcs-dist-model/src/ids.rs
+  h_7d0b9a8bece088 23
+apps/bcs/crates/contracts/bcs-dist-model/src/input.rs
+  h_7d0b9a8bece088 36
+apps/bcs/crates/contracts/bcs-dist-model/src/lib.rs
+  h_7d0b9a8bece088 1
+apps/bcs/crates/contracts/bcs-dist-model/src/output.rs
+  h_7d0b9a8bece088 2,20-36,43,53,56
+apps/bcs/crates/contracts/bcs-dist-model/src/runner.rs
+  h_7d0b9a8bece088 17
+apps/bcs/crates/contracts/bcs-dist-model/src/session.rs
+  h_7d0b9a8bece088 4-20,22-24,27-30,33,37,39,62-63,65,71-73
+apps/bcs/crates/contracts/bcs-dist-model/src/task.rs
+  h_7d0b9a8bece088 34-43,47-48,105
+apps/bcs/crates/contracts/bcs-dist-model/tests/output_shape.rs
+  h_7d0b9a8bece088 7
+apps/bcs/crates/external-clients/bcs-a2a-http/CONTEXT.md
+  h_7d0b9a8bece088 234-237
+apps/bcs/crates/external-clients/bcs-a2a-http/Cargo.toml
+  h_7d0b9a8bece088 21,24,59
+apps/bcs/crates/external-clients/bcs-a2a-http/src/client.rs
+  h_7d0b9a8bece088 8,15,19-28,34-35,45-46,52-53,57,61-62,65,72,75-76,92
+apps/bcs/crates/external-clients/bcs-a2a-http/src/client_json.rs
+  h_7d0b9a8bece088 2,12-13,16-17,19,21,24,32-33
+apps/bcs/crates/external-clients/bcs-a2a-http/src/delivery.rs
+  h_7d0b9a8bece088 204-208,210-215,217-222,453-454,462
+apps/bcs/crates/external-clients/bcs-a2a-http/src/digest.rs
+  h_7d0b9a8bece088 1-431
+apps/bcs/crates/external-clients/bcs-a2a-http/src/dist_agent/mod.rs
+  h_7d0b9a8bece088 113,117,229,240,306,468-480,482,490,501,530,557
+apps/bcs/crates/external-clients/bcs-a2a-http/src/dist_agent/yaml_registry.rs
+  h_7d0b9a8bece088 4,8,27,37,43,52,203,221,223
+apps/bcs/crates/external-clients/bcs-a2a-http/src/http_client.rs
+  h_7d0b9a8bece088 7,50,54-64,67,91-97
+apps/bcs/crates/external-clients/bcs-a2a-http/src/jsonrpc.rs
+  h_7d0b9a8bece088 4,16,52-59,75,78-80,84,86,90,103-104,109,112-114
+apps/bcs/crates/external-clients/bcs-a2a-http/src/lib.rs
+  h_7d0b9a8bece088 20
+apps/bcs/crates/external-clients/bcs-a2a-http/src/subscribe.rs
+  h_7d0b9a8bece088 2,6,55,57,61,66,68-70,72,88,94,105,120,123,133,146,148-159,161-164
+apps/bcs/crates/external-clients/bcs-a2a-http/tests/client_digest_log.rs
+  h_7d0b9a8bece088 1-436
+apps/bcs/crates/external-clients/bcs-a2a-http/tests/conformance_dist_agent_client.rs
+  h_7d0b9a8bece088 24,52
+apps/bcs/crates/external-clients/bcs-a2a-http/tests/dist_agent.rs
+  h_7d0b9a8bece088 90-91,111-112,215-217,226,249-253,261,265-268,272,275,281,294-298,300-302,313,317,321
+apps/bcs/crates/external-clients/bcs-a2a-http/tests/yaml_registry.rs
+  h_7d0b9a8bece088 20-21
+apps/bcs/crates/external-clients/bcs-a2a-http/tests/yaml_registry_custom_binding.rs
+  h_7d0b9a8bece088 62
+apps/bcs/crates/service-api/bcs-config-api/CONTEXT.md
+  h_7d0b9a8bece088 42-43
+apps/bcs/crates/service-api/bcs-config-api/src/logging.rs
+  h_7d0b9a8bece088 79-88
+apps/bcs/crates/service-api/bcs-config-api/src/tests.rs
+  h_7d0b9a8bece088 115-119
+apps/bcs/crates/service-api/bcs-service-api/CONTEXT.md
+  h_7d0b9a8bece088 3-24
+apps/bcs/crates/service-api/bcs-service-api/Cargo.toml
+  h_7d0b9a8bece088 4
+apps/bcs/crates/service-api/bcs-service-api/src/application/dist_gateway.rs
+  h_7d0b9a8bece088 17,27-28,42-43,67-68,86-87,130,132,136
+apps/bcs/crates/service-api/bcs-service-api/src/core/dist_admission.rs
+  h_7d0b9a8bece088 3,13
+apps/bcs/crates/service-api/bcs-service-api/src/core/dist_connector.rs
+  h_7d0b9a8bece088 34
+apps/bcs/crates/service-api/bcs-service-api/src/core/dist_gateway.rs
+  h_7d0b9a8bece088 77,81
+apps/bcs/crates/service-api/bcs-service-api/src/core/dist_projection.rs
+  h_7d0b9a8bece088 57,70
+apps/bcs/crates/service-api/bcs-service-api/src/core/dist_runner.rs
+  h_7d0b9a8bece088 1,3,5,9-11,24,41,88,90-98,105-154
+apps/bcs/crates/service-api/bcs-service-api/src/port/dist_agent.rs
+  h_7d0b9a8bece088 81-83,85,88,92,95,102,108-112,117-118,120-122,124,129-144,147-152,155-157
+apps/bcs/crates/service-api/bcs-service-api/src/port/repo/distributed/README.md
+  h_7d0b9a8bece088 23-26
+apps/bcs/crates/service-api/bcs-service-api/src/port/repo/distributed/session.rs
+  h_7d0b9a8bece088 57,113-114,126-140
+apps/bcs/crates/service-api/bcs-service-api/tests/distributed_contracts.rs
+  h_7d0b9a8bece088 10,33
+apps/bcs/crates/services/bcs-bot-store/tests/conformance_bot_authority.rs
+  h_7d0b9a8bece088 4,9
+apps/bcs/crates/services/bcs-bot-store/tests/conformance_bot_repo.rs
+  h_7d0b9a8bece088 760,766
+apps/bcs/crates/services/bcs-bot-store/tests/memory_authority.rs
+  h_7d0b9a8bece088 1,5
+apps/bcs/crates/services/bcs-bot-store/tests/memory_authority_fixture.rs
+  h_7d0b9a8bece088 1,5-6,8,13,15-16,380
+apps/bcs/crates/services/bcs-bot-store/tests/support/memory_authority_fixture.rs
+  h_7d0b9a8bece088 1-301
+apps/bcs/crates/services/bcs-direct-a2a-runner/CONTEXT.md
+  h_7d0b9a8bece088 1-41
+apps/bcs/crates/services/bcs-direct-a2a-runner/Cargo.toml
+  h_7d0b9a8bece088 1-25
+apps/bcs/crates/services/bcs-direct-a2a-runner/src/lib.rs
+  h_7d0b9a8bece088 1-247
+apps/bcs/crates/services/bcs-direct-a2a-runner/src/output.rs
+  h_7d0b9a8bece088 1-163
+apps/bcs/crates/services/bcs-direct-a2a-runner/tests/conformance_direct_a2a.rs
+  h_7d0b9a8bece088 1-457
+apps/bcs/crates/services/bcs-dist-connector-store/src/doc.rs
+  h_7d0b9a8bece088 14,108
+apps/bcs/crates/services/bcs-dist-connector-store/src/lib.rs
+  h_7d0b9a8bece088 35-37
+apps/bcs/crates/services/bcs-dist-connector-store/tests/common/mod.rs
+  h_7d0b9a8bece088 389,391,393
+apps/bcs/crates/services/bcs-dist-connector/src/call.rs
+  h_7d0b9a8bece088 103-106,223-224,255-270,443-444,448
+apps/bcs/crates/services/bcs-dist-connector/src/control.rs
+  h_7d0b9a8bece088 49-50,199-201,246
+apps/bcs/crates/services/bcs-dist-connector/src/report.rs
+  h_7d0b9a8bece088 200,266-269
+apps/bcs/crates/services/bcs-dist-connector/src/rules.rs
+  h_7d0b9a8bece088 119
+apps/bcs/crates/services/bcs-dist-connector/src/send.rs
+  h_7d0b9a8bece088 55,62,67-76,121,176,249,260,265-268,336
+apps/bcs/crates/services/bcs-dist-connector/tests/common/mod.rs
+  h_7d0b9a8bece088 26,28,30
+apps/bcs/crates/services/bcs-dist-connector/tests/control.rs
+  h_7d0b9a8bece088 94-95,207-208,405-407,448-449,524-525
+apps/bcs/crates/services/bcs-dist-connector/tests/lifecycle.rs
+  h_7d0b9a8bece088 28,210-211,231-233,236,241,261-280
+apps/bcs/crates/services/bcs-dist-connector/tests/recovery.rs
+  h_7d0b9a8bece088 127-128,143-144,162-163,188-189,205-206,318-319,335-336,355-356,382-383,404,409
+apps/bcs/crates/services/bcs-dist-connector/tests/rig/mod.rs
+  h_7d0b9a8bece088 58,77-85,177-182,191,203,218,229
+apps/bcs/crates/services/bcs-dist-gateway-store/tests/common/mod.rs
+  h_7d0b9a8bece088 93,279,423-426,429,431,464-465
+apps/bcs/crates/services/bcs-dist-gateway-store/tests/task_reader.rs
+  h_7d0b9a8bece088 209-212,215,217
+apps/bcs/crates/services/bcs-dist-gateway/src/lib.rs
+  h_7d0b9a8bece088 54,58,61
+apps/bcs/crates/services/bcs-dist-gateway/tests/conformance_core.rs
+  h_7d0b9a8bece088 37,87,213,290,292
+apps/bcs/crates/services/bcs-dist-gateway/tests/conformance_output_reader.rs
+  h_7d0b9a8bece088 40
+apps/bcs/crates/services/bcs-dist-projection/CONTEXT.md
+  h_7d0b9a8bece088 4
+apps/bcs/crates/services/bcs-dist-projection/README.md
+  h_7d0b9a8bece088 12,19-27,82
+apps/bcs/crates/services/bcs-dist-projection/src/lib.rs
+  h_7d0b9a8bece088 79,83,86,108,115,118-120,143,145-146,154-156,179-182,184,190-200,205-208,211,217,220,227-230
+apps/bcs/crates/services/bcs-dist-projection/src/metadata.rs
+  h_7d0b9a8bece088 20-22,27-28,41-42
+apps/bcs/crates/services/bcs-dist-projection/tests/capacity_profile.rs
+  h_7d0b9a8bece088 32
+apps/bcs/crates/services/bcs-dist-projection/tests/output_bytes.rs
+  h_7d0b9a8bece088 15
+apps/bcs/crates/services/bcs-dist-projection/tests/projection.rs
+  h_7d0b9a8bece088 15,41-72,92-93
+apps/bcs/crates/services/bcs-dist-store/src/codec/mod.rs
+  h_7d0b9a8bece088 28
+apps/bcs/crates/services/bcs-dist-store/src/coordination/README.md
+  h_7d0b9a8bece088 70,74-76,78-83
+apps/bcs/crates/services/bcs-dist-store/src/coordination/capacity.rs
+  h_7d0b9a8bece088 35-36
+apps/bcs/crates/services/bcs-dist-store/src/coordination/control/attempts.rs
+  h_7d0b9a8bece088 183
+apps/bcs/crates/services/bcs-dist-store/src/coordination/control/isolation.rs
+  h_7d0b9a8bece088 98
+apps/bcs/crates/services/bcs-dist-store/src/coordination/control/mod.rs
+  h_7d0b9a8bece088 118
+apps/bcs/crates/services/bcs-dist-store/src/coordination/mod.rs
+  h_7d0b9a8bece088 352
+apps/bcs/crates/services/bcs-dist-store/src/coordination/session.rs
+  h_7d0b9a8bece088 190,384
+apps/bcs/crates/services/bcs-dist-store/src/coordination/shard.rs
+  h_7d0b9a8bece088 11-12
+apps/bcs/crates/services/bcs-dist-store/src/dispatch/control.rs
+  h_7d0b9a8bece088 221
+apps/bcs/crates/services/bcs-dist-store/src/dispatch/storage.rs
+  h_7d0b9a8bece088 100-102
+apps/bcs/crates/services/bcs-dist-store/src/inbox/closure/progress.rs
+  h_7d0b9a8bece088 242
+apps/bcs/crates/services/bcs-dist-store/src/inbox/progress.rs
+  h_7d0b9a8bece088 52
+apps/bcs/crates/services/bcs-dist-store/src/inbox/validation.rs
+  h_7d0b9a8bece088 90
+apps/bcs/crates/services/bcs-dist-store/src/task_feed/follow.rs
+  h_7d0b9a8bece088 149-150
+apps/bcs/crates/services/bcs-dist-store/src/task_feed/publish.rs
+  h_7d0b9a8bece088 12,17,19,25,27,35-38,50
+apps/bcs/crates/services/bcs-dist-store/src/task_feed/reader.rs
+  h_7d0b9a8bece088 85,106-117,124
+apps/bcs/crates/services/bcs-dist-store/tests/admission.rs
+  h_7d0b9a8bece088 230,528,532-533,537
+apps/bcs/crates/services/bcs-dist-store/tests/archive_support/mod.rs
+  h_7d0b9a8bece088 75-76
+apps/bcs/crates/services/bcs-dist-store/tests/common/mod.rs
+  h_7d0b9a8bece088 393-396,399,401
+apps/bcs/crates/services/bcs-dist-store/tests/conformance_coordination.rs
+  h_7d0b9a8bece088 56-57
+apps/bcs/crates/services/bcs-dist-store/tests/conformance_dispatch.rs
+  h_7d0b9a8bece088 79
+apps/bcs/crates/services/bcs-dist-store/tests/control_support/mod.rs
+  h_7d0b9a8bece088 95-96
+apps/bcs/crates/services/bcs-dist-store/tests/coordination.rs
+  h_7d0b9a8bece088 47-48,569
+apps/bcs/crates/services/bcs-dist-store/tests/coordination_limits.rs
+  h_7d0b9a8bece088 135-136
+apps/bcs/crates/services/bcs-dist-store/tests/dispatch_support/mod.rs
+  h_7d0b9a8bece088 213,215,217
+apps/bcs/crates/services/bcs-dist-store/tests/inbox_gates.rs
+  h_7d0b9a8bece088 60-61
+apps/bcs/crates/services/bcs-dist-store/tests/inbox_maintenance.rs
+  h_7d0b9a8bece088 294
+apps/bcs/crates/services/bcs-dist-store/tests/inbox_reader.rs
+  h_7d0b9a8bece088 170-171
+apps/bcs/crates/services/bcs-dist-store/tests/session_control.rs
+  h_7d0b9a8bece088 34-35
+apps/bcs/crates/services/bcs-dist-store/tests/task_feed.rs
+  h_7d0b9a8bece088 497
+apps/bcs/crates/services/bcs-dist-store/tests/task_feed_support/mod.rs
+  h_7d0b9a8bece088 151-152,217-218,271
+apps/bcs/crates/services/bcs-dist-worker/CONTEXT.md
+  h_7d0b9a8bece088 6,20-32
+apps/bcs/crates/services/bcs-dist-worker/Cargo.toml
+  h_7d0b9a8bece088 24-27
+apps/bcs/crates/services/bcs-dist-worker/README.md
+  h_7d0b9a8bece088 6,185-186
+apps/bcs/crates/services/bcs-dist-worker/src/admission.rs
+  h_7d0b9a8bece088 44-45,48,52-54,108
+apps/bcs/crates/services/bcs-dist-worker/src/lib.rs
+  h_7d0b9a8bece088 27-29
+apps/bcs/crates/services/bcs-dist-worker/src/output.rs
+  h_7d0b9a8bece088 71,75-76,78
+apps/bcs/crates/services/bcs-dist-worker/src/processor/README.md
+  h_7d0b9a8bece088 82-85
+apps/bcs/crates/services/bcs-dist-worker/src/processor/cancel_fence.rs
+  h_7d0b9a8bece088 1-6,8-41,43
+apps/bcs/crates/services/bcs-dist-worker/src/processor/capacity.rs
+  h_7d0b9a8bece088 28-35,41,60,63,68-71,277
+apps/bcs/crates/services/bcs-dist-worker/src/processor/capacity_tests.rs
+  h_7d0b9a8bece088 11-14
+apps/bcs/crates/services/bcs-dist-worker/src/processor/decision.rs
+  h_7d0b9a8bece088 70,77,83,104-105,113-114,125,137-142
+apps/bcs/crates/services/bcs-dist-worker/src/processor/drive.rs
+  h_7d0b9a8bece088 98-100
+apps/bcs/crates/services/bcs-dist-worker/src/processor/engine.rs
+  h_7d0b9a8bece088 41,57,79,110,162
+apps/bcs/crates/services/bcs-dist-worker/src/processor/lifecycle.rs
+  h_7d0b9a8bece088 70,117
+apps/bcs/crates/services/bcs-dist-worker/src/processor/mod.rs
+  h_7d0b9a8bece088 2
+apps/bcs/crates/services/bcs-dist-worker/src/processor/prepare.rs
+  h_7d0b9a8bece088 53-63,68,73-82,139-140,259-263,290,305,343-347,477-494,497-499,503,513-516,549-550
+apps/bcs/crates/services/bcs-dist-worker/src/processor/references.rs
+  h_7d0b9a8bece088 138-139
+apps/bcs/crates/services/bcs-dist-worker/src/processor/risk.rs
+  h_7d0b9a8bece088 7,28-29,35,42
+apps/bcs/crates/services/bcs-dist-worker/src/processor/tests.rs
+  h_7d0b9a8bece088 34-37,40,42,66,153-154,243-244,284-302,493-494,605-660
+apps/bcs/crates/services/bcs-dist-worker/src/processor/tests/reference_tests.rs
+  h_7d0b9a8bece088 76-77,114,130-131
+apps/bcs/crates/services/bcs-dist-worker/src/processor/thinking.rs
+  h_7d0b9a8bece088 76,112
+apps/bcs/crates/services/bcs-dist-worker/src/processor/transitions.rs
+  h_7d0b9a8bece088 91,125,442
+apps/bcs/crates/services/bcs-dist-worker/src/runner_registry.rs
+  h_7d0b9a8bece088 1-2,4-5,7-11,13-30,34-57,59-76,78-88,90-110
+apps/bcs/crates/services/bcs-dist-worker/src/supervisor/evidence.rs
+  h_7d0b9a8bece088 21,84
+apps/bcs/crates/services/bcs-dist-worker/tests/admission_replay.rs
+  h_7d0b9a8bece088 7,25-28,51
+apps/bcs/crates/services/bcs-dist-worker/tests/direct_a2a_chain.rs
+  h_7d0b9a8bece088 1-381
+apps/bcs/crates/services/bcs-dist-worker/tests/direct_a2a_chain/output.rs
+  h_7d0b9a8bece088 1-147
+apps/bcs/crates/services/bcs-dist-worker/tests/gateway_chain.rs
+  h_7d0b9a8bece088 36-39,43-44,47,49-52,56,144,180,182-187,193,209,218
+apps/bcs/crates/services/bcs-dist-worker/tests/lifecycle_support/mod.rs
+  h_7d0b9a8bece088 6,51-52,60,62-67,73,84,90,92,94,112-113,158
+apps/bcs/crates/services/bcs-dist-worker/tests/processor_control.rs
+  h_7d0b9a8bece088 19,92,126,168,234,285,301,343,365,433,509,565,633,703,730,747
+apps/bcs/crates/services/bcs-dist-worker/tests/processor_execution.rs
+  h_7d0b9a8bece088 9-13,20-21,23-24,32,58-65,68,148,189,260,286,325,377,422,450-553
+apps/bcs/crates/services/bcs-dist-worker/tests/processor_lifecycle.rs
+  h_7d0b9a8bece088 2-5,38,84,100,115-116,144,198
+apps/bcs/crates/services/bcs-dist-worker/tests/processor_lifecycle/quota.rs
+  h_7d0b9a8bece088 6-7,17,19-24,26,28,41,43,60
+apps/bcs/crates/services/bcs-dist-worker/tests/processor_lifecycle/thinking.rs
+  h_7d0b9a8bece088 1-2,4,6-10,12-22,25,34-36,38,40-52,54-62,65-82,84-89
+apps/bcs/crates/services/bcs-dist-worker/tests/processor_resources.rs
+  h_7d0b9a8bece088 121,126,131,204,311,313-318,320,322,325,332,334,417,421,426,479,528,530-543,552,564,609
+apps/bcs/crates/services/bcs-dist-worker/tests/processor_snapshots.rs
+  h_7d0b9a8bece088 2-3,27-28,33
+apps/bcs/crates/services/bcs-dist-worker/tests/processor_snapshots/publication_race.rs
+  h_7d0b9a8bece088 1,5-6
+apps/bcs/crates/services/bcs-dist-worker/tests/processor_support/control_runners.rs
+  h_7d0b9a8bece088 8,10-15,25,46,48-53,59,88,90-95,101,145,147-152,158
+apps/bcs/crates/services/bcs-dist-worker/tests/processor_support/mod.rs
+  h_7d0b9a8bece088 54-56,58,61-63,65,72,74-79,85,101,496-499,502,504
+apps/bcs/crates/services/bcs-dist-worker/tests/supervisor_support/mod.rs
+  h_7d0b9a8bece088 231,233,235
+apps/bcs/crates/services/bcs-dist-worker/tests/support/mod.rs
+  h_7d0b9a8bece088 444-447,450,452,504-505
+apps/bcs/crates/test-support/bcs-dist-test-runner/src/lib.rs
+  h_7d0b9a8bece088 9-11,13,16-18,20,26,28-33,39,67-68,92,140-142,147,153,155,157,165,177-178,200-203,206,208
+apps/bcs/crates/test-support/bcs-test-support/src/contract/distributed/admission.rs
+  h_7d0b9a8bece088 24
+apps/bcs/crates/test-support/bcs-test-support/src/contract/distributed/runtime_safety.rs
+  h_7d0b9a8bece088 124
+apps/bcs/crates/test-support/bcs-test-support/src/contract/distributed/services.rs
+  h_7d0b9a8bece088 11,17,19-20,25-51,63,69,82,94,142,163-166,168-179,182
+apps/bcs/crates/test-support/bcs-test-support/tests/distributed_harness/fixtures.rs
+  h_7d0b9a8bece088 172-173,199-200,209-212,215,217-218,239,241,243
+apps/bcs/crates/test-support/bcs-test-support/tests/distributed_harness/ports.rs
+  h_7d0b9a8bece088 385-389,395,402,408,417,426-429,433-435,464,467,535,539-540
+apps/bcs/crates/test-support/bcs-test-support/tests/distributed_harness/services.rs
+  h_7d0b9a8bece088 4,6-11,16,21,31,40-41,43,46-48,86-87,89,91,102-105,133,135,138,140,172,198,203,206,346,348-351,355,357,361-363,366-368,371
+apps/bcs/crates/test-support/bcs-test-support/tests/distributed_harness/session_spec.rs
+  h_7d0b9a8bece088 52
+apps/bcs/crates/tools/bcs-cli/src/cli/tests/environment.rs
+  h_7d0b9a8bece088 2,91,94,96-106,108-109,111-113,120-125,131-138
+apps/bcs/crates/tools/bcs-cli/tests/command_contracts/bot_group.rs
+  h_7d0b9a8bece088 358-362,395-398
+apps/bcs/crates/tools/bcs-cli/tests/e2e/smoke_test.rs
+  h_7d0b9a8bece088 6,17-24,35,45-68
+apps/bcs/scripts/ci/tests/test_worker_e2e.py
+  h_7d0b9a8bece088 25-26
+apps/bcs/scripts/ci/validate_worker_e2e.py
+  h_7d0b9a8bece088 8-10
+apps/bcs/scripts/e2e-test/direct_worker_story.py
+  h_7d0b9a8bece088 1-147
+apps/bcs/scripts/e2e-test/worker_runtime_dispatch_story.py
+  h_7d0b9a8bece088 107-108
+apps/bcs/scripts/e2e-test/worker_runtime_story.py
+  h_7d0b9a8bece088 19-20,148-149,235-244
+apps/bcs/specs/2026-11-26-distributed-runner-spi/implementation.md
+  h_7d0b9a8bece088 1-44
+apps/bcs/specs/2026-11-26-distributed-runner-spi/spec.md
+  h_7d0b9a8bece088 1-562
+apps/bcs/specs/README.md
+  h_7d0b9a8bece088 11-12,22
+apps/bcsfuse/packages/search-core/README.md
+  h_7d0b9a8bece088 162-179
+apps/bcsfuse/packages/search-core/docs/provider-contracts.md
+  h_7d0b9a8bece088 261-268
+apps/bcsfuse/packages/search-core/docs/search-api.md
+  h_7d0b9a8bece088 53-57,332-336
+apps/bcsfuse/packages/search-core/src/search_core/application/emergency.py
+  h_7d0b9a8bece088 15,98,113,115-128,140-150,155-159,163,165-169,171,188-189,237-337,384
+apps/bcsfuse/packages/search-core/src/search_core/application/retrieval_config.py
+  h_7d0b9a8bece088 1-34
+apps/bcsfuse/packages/search-core/src/search_core/application/search.py
+  h_7d0b9a8bece088 116-118,120-121
+apps/bcsfuse/packages/search-core/src/search_core/bootstrap/catalog.py
+  h_7d0b9a8bece088 28,88,280,350
+apps/bcsfuse/packages/search-core/tests/test_retrieval_config.py
+  h_7d0b9a8bece088 1-200
+apps/evolverun/clawweb/README.md
+  h_7d0b9a8bece088 1-29
+apps/evolverun/clawweb/docs/workflow-timeout-write-policy.md
+  h_7d0b9a8bece088 1-506
+apps/evolverun/clawweb/public/app/clawweb/server/README.md
+  h_7d0b9a8bece088 41-58
+apps/evolverun/clawweb/public/app/clawweb/server/__tests__/callback-compensation-evidence.test.ts
+  h_7d0b9a8bece088 1-58
+apps/evolverun/clawweb/public/app/clawweb/server/__tests__/callback-compensation-runtime.test.ts
+  h_7d0b9a8bece088 1-38
+apps/evolverun/clawweb/public/app/clawweb/server/__tests__/public-approval-consumption-auth.test.ts
+  h_7d0b9a8bece088 1-308
+apps/evolverun/clawweb/public/app/clawweb/server/__tests__/public-execution-record.test.ts
+  h_7d0b9a8bece088 1-112
+apps/evolverun/clawweb/public/app/clawweb/server/callback-compensation-evidence.ts
+  h_7d0b9a8bece088 1-69
+apps/evolverun/clawweb/public/app/clawweb/server/callback-compensation-runtime.ts
+  h_7d0b9a8bece088 1-52
+apps/evolverun/clawweb/public/app/clawweb/server/public-bootstrap.ts
+  h_7d0b9a8bece088 1,111,138-139,266-270,280,352,386,405,413
+apps/evolverun/clawweb/public/modules/clawevolve/server/repositories/__tests__/evolve-repository-access.test.ts
+  h_7d0b9a8bece088 159-171
+apps/evolverun/clawweb/public/modules/clawevolve/server/repositories/evolve-repository.ts
+  h_7d0b9a8bece088 1617-1630
+apps/evolverun/clawweb/public/modules/clawevolve/server/routes/__tests__/evolve.test.ts
+  h_7d0b9a8bece088 5391-5405
+apps/evolverun/clawweb/public/modules/clawevolve/server/routes/evolve.ts
+  h_7d0b9a8bece088 873-875
+apps/evolverun/clawweb/public/modules/clawevolve/server/services/evolve/teamclaw-scope.ts
+  h_7d0b9a8bece088 15-18,23-24
+apps/evolverun/clawweb/public/modules/clawevolve/web/src/components/SkillRegistrationDialog.tsx
+  h_7d0b9a8bece088 21,25-27,33,37,49-50,56-63,67,89
+apps/evolverun/clawweb/public/modules/clawevolve/web/src/pages/SkillCenter.tsx
+  h_7d0b9a8bece088 2,12-13,18,24-28,55,59-66,70-86,91,117-119
+apps/evolverun/clawweb/public/modules/clawevolve/web/src/pages/__tests__/skill-registration-link.test.tsx
+  h_7d0b9a8bece088 1-190
+apps/evolverun/clawweb/public/modules/clawinsight/docs/bot-diagnosis-recovery-config.md
+  h_7d0b9a8bece088 102-116
+apps/evolverun/clawweb/public/modules/clawinsight/docs/session-recovery-api.md
+  h_7d0b9a8bece088 231,256,265-268,408
+apps/evolverun/clawweb/public/modules/clawinsight/docs/session-recovery-contract.md
+  h_7d0b9a8bece088 40-68,86-106,156,164,166,168,170,172
+apps/evolverun/clawweb/public/modules/clawinsight/preview/recovery.ts
+  h_7d0b9a8bece088 27
+apps/evolverun/clawweb/public/modules/clawinsight/server/repositories/monitoring-repository.ts
+  h_7d0b9a8bece088 7-8,89-107
+apps/evolverun/clawweb/public/modules/clawinsight/server/repositories/repair/session-recovery-task-repository.ts
+  h_7d0b9a8bece088 7,15,20-21,41,45-46,69,121-123,139-140,142-147,149-153,157,161-186,193,219,227-241,248-249,257-266,269,273,287-289,291,299,304,313,315,317-321,347-348
+apps/evolverun/clawweb/public/modules/clawinsight/server/routes/session-recovery.ts
+  h_7d0b9a8bece088 6-7,16-17,67-76
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/monitoring/__tests__/bot-config.test.ts
+  h_7d0b9a8bece088 387-442
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/monitoring/__tests__/repository.test.ts
+  h_7d0b9a8bece088 14,34-45
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/monitoring/bot-config-service.ts
+  h_7d0b9a8bece088 4,6,55,57,62-64,72,89-117
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/monitoring/browser-validation.ts
+  h_7d0b9a8bece088 9-15
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/monitoring/directory-contracts.ts
+  h_7d0b9a8bece088 44,49-53
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/monitoring/monitoring-browser-service.ts
+  h_7d0b9a8bece088 3-4,12-13,47-56,81,93-94,98,109,112-117,122,124-127
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/monitoring/monitoring-runtime.ts
+  h_7d0b9a8bece088 8,24,58
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/common/__tests__/logging.test.ts
+  h_7d0b9a8bece088 116-128
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/common/logging.ts
+  h_7d0b9a8bece088 13,19
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/index.ts
+  h_7d0b9a8bece088 2
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/card-configuration.test.ts
+  h_7d0b9a8bece088 17
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/closed-loop.test.ts
+  h_7d0b9a8bece088 115,142,171,211,225,247,263,316,336,353,364,422-423,429,443,490,789,791-792,794,796-798,800-805,807,813,823-825,827,829,831,836-837,844-848,858,861,881,883
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/effect-recheck.test.ts
+  h_7d0b9a8bece088 17-18,68,104,106,135,150
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/effect-resume.test.ts
+  h_7d0b9a8bece088 33,36,48,83,86-100,137,139,228-267
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/intervention-result.test.ts
+  h_7d0b9a8bece088 1,59,65,77,85,97,118,131,146,165,190,195,221,231,244
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/maintenance-lease.test.ts
+  h_7d0b9a8bece088 1-107
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/owner-card.test.ts
+  h_7d0b9a8bece088 7
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/result-delivery.test.ts
+  h_7d0b9a8bece088 7-8,10-12,15-16,19-26,29,31-32,35-37,40-41,43,45-57,59-80,82-88,90-95,97-112,114-121,123-131,133-140,142-152
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/result-reporter.test.ts
+  h_7d0b9a8bece088 12,24,37-79
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/simulation.test.ts
+  h_7d0b9a8bece088 1,76,79,89,99,151,162,165,181-182
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/task-list.test.ts
+  h_7d0b9a8bece088 12-16,25-34,47-75
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/task-service.test.ts
+  h_7d0b9a8bece088 26,28,65,83,92,95,104,109-110,113,124-128,138,140,156,366-367,373-376,420,428-429,436-440,448,451,455,461-462,564,573,579-580,586,591-614
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/user-handoff.test.ts
+  h_7d0b9a8bece088 50,96,98,100-103,106-107,110,143,203,206,218,249,284,309,633,660,665
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/agent-service.ts
+  h_7d0b9a8bece088 36,132,137-138,141,403
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/contracts.ts
+  h_7d0b9a8bece088 63-65,108-109
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/errors.ts
+  h_7d0b9a8bece088 4-13
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/index.ts
+  h_7d0b9a8bece088 8-9,22,26-27,71-100
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/result-delivery.ts
+  h_7d0b9a8bece088 1-71
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/result-reporter.ts
+  h_7d0b9a8bece088 3,6-35,49-52,54,56-68
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/task-contracts.ts
+  h_7d0b9a8bece088 153-155,166,176-178
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/task-list.ts
+  h_7d0b9a8bece088 1,3-4,6-7,12-14,19-69
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/task-service.ts
+  h_7d0b9a8bece088 7,59,75-79,124,357,359,368-369,371,426,428,608-609,619,622,624,630,633,654,674,677-678,684,687,694,698,701,708,712,730,735,806,859,877-879,882,897-899,901
+apps/evolverun/clawweb/public/modules/workflow/docs/approval-consumption-contract.md
+  h_7d0b9a8bece088 1-230
+apps/evolverun/clawweb/public/modules/workflow/docs/approval-consumption-ob-ddl.sql
+  h_7d0b9a8bece088 1-19
+apps/evolverun/clawweb/public/modules/workflow/docs/callback-compensation.md
+  h_7d0b9a8bece088 1-201
+apps/evolverun/clawweb/public/modules/workflow/docs/cross-instance-run-tools.md
+  h_7d0b9a8bece088 64-71,102-104,146-150
+apps/evolverun/clawweb/public/modules/workflow/docs/execution-record-contract.md
+  h_7d0b9a8bece088 3,5,18-21,24-25,37-47,121-164,187-252,257-258,260-262,265-271,280-297
+apps/evolverun/clawweb/public/modules/workflow/docs/internal-version-contract.md
+  h_7d0b9a8bece088 69-77,81-179
+apps/evolverun/clawweb/public/modules/workflow/docs/ordinary-run-request-contract.md
+  h_7d0b9a8bece088 37-41
+apps/evolverun/clawweb/public/modules/workflow/docs/run-detail-contract.md
+  h_7d0b9a8bece088 149-223
+apps/evolverun/clawweb/public/modules/workflow/docs/run-summary-contract.md
+  h_7d0b9a8bece088 85-98
+apps/evolverun/clawweb/public/modules/workflow/docs/workflow-access.md
+  h_7d0b9a8bece088 22-45
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/abort-epoch.test.ts
+  h_7d0b9a8bece088 1-74
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/approval-card-persistence.test.ts
+  h_7d0b9a8bece088 1-112
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/approval-card-routing.test.ts
+  h_7d0b9a8bece088 3,18-19,21,47,54-302
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/epoch-schema-race.test.ts
+  h_7d0b9a8bece088 1-70
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/execution-record-workflow-repository.test.ts
+  h_7d0b9a8bece088 1-260
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/execution-record-workflow.fixture.ts
+  h_7d0b9a8bece088 1-39
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/fanout-mirror.test.ts
+  h_7d0b9a8bece088 3,36,42-47,49,51-54
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/flow-retry-cancellation-race.test.ts
+  h_7d0b9a8bece088 53-56
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/flow-run-lineage.test.ts
+  h_7d0b9a8bece088 62,66-67,71-77,79-81
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/legacy-run-mutation.test.ts
+  h_7d0b9a8bece088 1-25
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/mirror-fence.test.ts
+  h_7d0b9a8bece088 1-106
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/ordinary-run-request-migration.integration.test.ts
+  h_7d0b9a8bece088 6,9-13,16,46,76
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/pack-operation-migration.test.ts
+  h_7d0b9a8bece088 7-13,16,85-86
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/retry-admission.test.ts
+  h_7d0b9a8bece088 1-62
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/retry-checkpoint.fixture.ts
+  h_7d0b9a8bece088 1-50
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/retry-checkpoint.test.ts
+  h_7d0b9a8bece088 1-168
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/retry-epoch.test.ts
+  h_7d0b9a8bece088 6-7,12-14,26,40-42,54,64,75-77,81,90-91,95,99-101,109,120,123,142-143,148,153-154,163,170-171,173-174,177-179,199,205,210-220,224,226-227,232-235,246-247,255-256,259,261
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/retry-legacy-transaction.test.ts
+  h_7d0b9a8bece088 7,20
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/run-cancellation.test.ts
+  h_7d0b9a8bece088 13,19-20,42,66-67,79,88,91,93-103,107,112,116-118
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/terminal-admission.test.ts
+  h_7d0b9a8bece088 1-148
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/timeout-write-policy.test.ts
+  h_7d0b9a8bece088 1-338
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/timeout-write.fixture.ts
+  h_7d0b9a8bece088 1-77
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/approval-card-repository.ts
+  h_7d0b9a8bece088 11,47-48,319-321,325,329-336,338-346,350-377,379
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/callback-compensation-authority.ts
+  h_7d0b9a8bece088 1-62
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/callback-compensation-repository.ts
+  h_7d0b9a8bece088 1-115
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/callback-compensation-source.ts
+  h_7d0b9a8bece088 1-83
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/execution-record-workflow-repository.ts
+  h_7d0b9a8bece088 1-107
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/flow-run-completion.ts
+  h_7d0b9a8bece088 1-36
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/flow-run-mirror.ts
+  h_7d0b9a8bece088 1-60
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/flow-run-repository.ts
+  h_7d0b9a8bece088 1-6,18-19,30-37,111,221-230,286-288,293-294,298-307,486,488,499,501,504-509,512,517-522,526,529-537,540-547,549,568-569,572-575,580-581,583-584,602-606,609-612,616-618,622,661-664
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/flow-run-retry-checkpoint.ts
+  h_7d0b9a8bece088 1-104
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/flow-run-status.ts
+  h_7d0b9a8bece088 1-27
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/flow-run-timeout-write.ts
+  h_7d0b9a8bece088 1-40
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/flow-run-write-fence.ts
+  h_7d0b9a8bece088 1-118
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/node-execution-repository.ts
+  h_7d0b9a8bece088 1,346-347
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/node-reconcile.ts
+  h_7d0b9a8bece088 1-42
+apps/evolverun/clawweb/public/modules/workflow/server/routes/README.md
+  h_7d0b9a8bece088 36-61,94-96
+apps/evolverun/clawweb/public/modules/workflow/server/routes/__tests__/approval-card-legacy-restart.test.ts
+  h_7d0b9a8bece088 1-169
+apps/evolverun/clawweb/public/modules/workflow/server/routes/__tests__/callback-compensations.test.ts
+  h_7d0b9a8bece088 1-84
+apps/evolverun/clawweb/public/modules/workflow/server/routes/__tests__/console-format-safety.test.ts
+  h_7d0b9a8bece088 18-20,113,115,117,120-125,130-145,178,187
+apps/evolverun/clawweb/public/modules/workflow/server/routes/__tests__/execution-record-token.fixture.ts
+  h_7d0b9a8bece088 1-24
+apps/evolverun/clawweb/public/modules/workflow/server/routes/__tests__/internal-approval-cards.test.ts
+  h_7d0b9a8bece088 1-4,11,15,21,43,87,106,108,231,239-240,262-688
+apps/evolverun/clawweb/public/modules/workflow/server/routes/__tests__/internal-logger.test.ts
+  h_7d0b9a8bece088 5-6,8-12,14-24,29,31,33-35,38,44-45,47-49,54,56-57,61,65-66,78,83,85,100,102,105,110,116,129,133,141,143,150,152,159,161,167,171,178,184,188,193,197,216,218,221,230,233,236,241-253,264-461
+apps/evolverun/clawweb/public/modules/workflow/server/routes/__tests__/internal-run-completion.test.ts
+  h_7d0b9a8bece088 1-461
+apps/evolverun/clawweb/public/modules/workflow/server/routes/__tests__/run-detail-runtime-metadata.test.ts
+  h_7d0b9a8bece088 28,36,81-84,114-115
+apps/evolverun/clawweb/public/modules/workflow/server/routes/__tests__/run-execution-record-authorization.test.ts
+  h_7d0b9a8bece088 16-17,20,26-28,33-37,44,52,54,57,65,69-72,74,76,95-96,98-106,108-118,133-135,142-144,152-154,157-160,163-164,166-170,173-199,201-203,208,211,215-216,220,223,227-233,235-236,240,245-247,250-256,259-262,265-299,303,308-309,312-324,327,332-333,338-339,345,350,353-394
+apps/evolverun/clawweb/public/modules/workflow/server/routes/__tests__/run-execution-record-token.test.ts
+  h_7d0b9a8bece088 1-265
+apps/evolverun/clawweb/public/modules/workflow/server/routes/__tests__/run-execution-record-workflow-yaml.test.ts
+  h_7d0b9a8bece088 1-93
+apps/evolverun/clawweb/public/modules/workflow/server/routes/__tests__/run-execution-record.test.ts
+  h_7d0b9a8bece088 14-15,50,62,65,70,82,97,101-104,107,115,119,144,159-160,260,264,267,270-271,274-279,281-285,288,290-291,293,296-300,303-314,316,328-351,353
+apps/evolverun/clawweb/public/modules/workflow/server/routes/__tests__/web-abort-epoch.test.ts
+  h_7d0b9a8bece088 1-101
+apps/evolverun/clawweb/public/modules/workflow/server/routes/__tests__/workflow-collaborator-access.test.ts
+  h_7d0b9a8bece088 9,16,31,37-42,44-45,52-56,70,114-208
+apps/evolverun/clawweb/public/modules/workflow/server/routes/__tests__/workflow-route-logging.test.ts
+  h_7d0b9a8bece088 14-15,20,22-23,27,30-34,36-37,45,48,64-70,72-74,199,250-297
+apps/evolverun/clawweb/public/modules/workflow/server/routes/callback-compensations.ts
+  h_7d0b9a8bece088 1-121
+apps/evolverun/clawweb/public/modules/workflow/server/routes/internal-logger.ts
+  h_7d0b9a8bece088 1,5,7-9,18-19,21-26,30-51,64-71,81-86,89-90,92-96,105-106,111-122,124-126,129-130,138-143
+apps/evolverun/clawweb/public/modules/workflow/server/routes/internal/__tests__/cancellation.test.ts
+  h_7d0b9a8bece088 24,68,139,146,148-151
+apps/evolverun/clawweb/public/modules/workflow/server/routes/internal/__tests__/fanout-state-roundtrip.test.ts
+  h_7d0b9a8bece088 26
+apps/evolverun/clawweb/public/modules/workflow/server/routes/internal/__tests__/flow-run-lineage-replay.test.ts
+  h_7d0b9a8bece088 24,72,104-105
+apps/evolverun/clawweb/public/modules/workflow/server/routes/internal/__tests__/flow-run-lineage.test.ts
+  h_7d0b9a8bece088 66-67
+apps/evolverun/clawweb/public/modules/workflow/server/routes/internal/__tests__/legacy-run-mutation.test.ts
+  h_7d0b9a8bece088 1-43
+apps/evolverun/clawweb/public/modules/workflow/server/routes/internal/__tests__/legacy-timeout-bypass.test.ts
+  h_7d0b9a8bece088 1-113
+apps/evolverun/clawweb/public/modules/workflow/server/routes/internal/__tests__/retry-checkpoint.test.ts
+  h_7d0b9a8bece088 1-72
+apps/evolverun/clawweb/public/modules/workflow/server/routes/internal/__tests__/retry-deprecation.test.ts
+  h_7d0b9a8bece088 1-41
+apps/evolverun/clawweb/public/modules/workflow/server/routes/internal/__tests__/retry-resume.test.ts
+  h_7d0b9a8bece088 10,17,47-49,55,58,60-61,83,85,87-88,106,112,114-119
+apps/evolverun/clawweb/public/modules/workflow/server/routes/internal/__tests__/terminal-admission.test.ts
+  h_7d0b9a8bece088 1-140
+apps/evolverun/clawweb/public/modules/workflow/server/routes/internal/__tests__/terminal-node-count.test.ts
+  h_7d0b9a8bece088 1-104
+apps/evolverun/clawweb/public/modules/workflow/server/routes/internal/__tests__/timeout-write-policy.test.ts
+  h_7d0b9a8bece088 1-123
+apps/evolverun/clawweb/public/modules/workflow/server/routes/internal/approval-cards.ts
+  h_7d0b9a8bece088 17-18,26,30,149-150,159,162-165,182-184,188-206
+apps/evolverun/clawweb/public/modules/workflow/server/routes/internal/node-executions.ts
+  h_7d0b9a8bece088 1,7,306,308,313-317,320-322,325-329,331
+apps/evolverun/clawweb/public/modules/workflow/server/routes/internal/runs.ts
+  h_7d0b9a8bece088 1,3-4,17,38,44-51,312,317,327,330,335-345,352,367-371,374-376,379,385,399,412-415,418,425,476-478,491-493,508,516-517,519,523,525-528,540,558-563,603,630,637-642,650,667-668,689-696,707-710,727-729,731,742,744-747
+apps/evolverun/clawweb/public/modules/workflow/server/routes/run-execution-record.ts
+  h_7d0b9a8bece088 3-4,7-8,36,47-49,52-53,56-57,65,69-72,74-75,77-79
+apps/evolverun/clawweb/public/modules/workflow/server/routes/runs.ts
+  h_7d0b9a8bece088 6,82-84,107-110,411,434-436,439,445
+apps/evolverun/clawweb/public/modules/workflow/server/routes/workflows-list.ts
+  h_7d0b9a8bece088 16-43,46-51,53-68,72,76-97,104,112-117,124-126,129-131,134,136,139-140,166,174-175,177-178,180-183,185-186,191-193,195,199-201
+apps/evolverun/clawweb/public/modules/workflow/server/services/__tests__/execution-record-service.test.ts
+  h_7d0b9a8bece088 31,51-67
+apps/evolverun/clawweb/public/modules/workflow/server/services/__tests__/execution-record-token-service.test.ts
+  h_7d0b9a8bece088 1-41
+apps/evolverun/clawweb/public/modules/workflow/server/services/__tests__/execution-record-workflow-yaml.test.ts
+  h_7d0b9a8bece088 1-88
+apps/evolverun/clawweb/public/modules/workflow/server/services/callback-compensation/__tests__/audit-isolation.test.ts
+  h_7d0b9a8bece088 1-243
+apps/evolverun/clawweb/public/modules/workflow/server/services/callback-compensation/__tests__/authority-race.test.ts
+  h_7d0b9a8bece088 1-216
+apps/evolverun/clawweb/public/modules/workflow/server/services/callback-compensation/__tests__/eligibility.test.ts
+  h_7d0b9a8bece088 1-94
+apps/evolverun/clawweb/public/modules/workflow/server/services/callback-compensation/__tests__/fixture.ts
+  h_7d0b9a8bece088 1-83
+apps/evolverun/clawweb/public/modules/workflow/server/services/callback-compensation/__tests__/restart.test.ts
+  h_7d0b9a8bece088 1-22
+apps/evolverun/clawweb/public/modules/workflow/server/services/callback-compensation/__tests__/schema.test.ts
+  h_7d0b9a8bece088 1-132
+apps/evolverun/clawweb/public/modules/workflow/server/services/callback-compensation/__tests__/transport.test.ts
+  h_7d0b9a8bece088 1-43
+apps/evolverun/clawweb/public/modules/workflow/server/services/callback-compensation/__tests__/worker.test.ts
+  h_7d0b9a8bece088 1-136
+apps/evolverun/clawweb/public/modules/workflow/server/services/callback-compensation/__tests__/workflow.test.ts
+  h_7d0b9a8bece088 1-104
+apps/evolverun/clawweb/public/modules/workflow/server/services/callback-compensation/audit.ts
+  h_7d0b9a8bece088 1-35
+apps/evolverun/clawweb/public/modules/workflow/server/services/callback-compensation/policy.ts
+  h_7d0b9a8bece088 1-109
+apps/evolverun/clawweb/public/modules/workflow/server/services/callback-compensation/protection.ts
+  h_7d0b9a8bece088 1-28
+apps/evolverun/clawweb/public/modules/workflow/server/services/callback-compensation/service.ts
+  h_7d0b9a8bece088 1-326
+apps/evolverun/clawweb/public/modules/workflow/server/services/callback-compensation/transport.ts
+  h_7d0b9a8bece088 1-21
+apps/evolverun/clawweb/public/modules/workflow/server/services/callback-compensation/types.ts
+  h_7d0b9a8bece088 1-82
+apps/evolverun/clawweb/public/modules/workflow/server/services/execution-record-service.ts
+  h_7d0b9a8bece088 5,7-8,11-21,26,88-89
+apps/evolverun/clawweb/public/modules/workflow/server/services/execution-record-token-service.ts
+  h_7d0b9a8bece088 1-55
+apps/evolverun/clawweb/public/modules/workflow/server/services/execution-record-workflow-yaml.ts
+  h_7d0b9a8bece088 1-84
+apps/evolverun/clawweb/public/modules/workflow/server/services/fanout-state-reader.ts
+  h_7d0b9a8bece088 32
+apps/evolverun/clawweb/public/modules/workflow/shared/execution-record.ts
+  h_7d0b9a8bece088 1-2,10-17
+apps/evolverun/clawweb/public/modules/workflow/web/api/__tests__/callback-compensation.test.ts
+  h_7d0b9a8bece088 1-227
+apps/evolverun/clawweb/public/modules/workflow/web/api/callback-compensation-protocol.ts
+  h_7d0b9a8bece088 1-152
+apps/evolverun/clawweb/public/modules/workflow/web/api/callback-compensation.ts
+  h_7d0b9a8bece088 1-91
+apps/evolverun/clawweb/public/modules/workflow/web/components/NodeExecutionList.tsx
+  h_7d0b9a8bece088 1,74-78,85-86,95,141,163,177,188-201,236,238-241,244-255,348
+apps/evolverun/clawweb/public/modules/workflow/web/components/RunArchivePanel.tsx
+  h_7d0b9a8bece088 1-2,4-15,18-21,25,27-36,41-48,52-58,60-87,89-95,98-114,117-150,152-157
+apps/evolverun/clawweb/public/modules/workflow/web/components/RunDagSection.tsx
+  h_7d0b9a8bece088 1-139
+apps/evolverun/clawweb/public/modules/workflow/web/components/RunDagView.tsx
+  h_7d0b9a8bece088 1,7-8,10-13,18-28,31,43-51,54,57,62-66,69-120,122,124,126-127,133-155,157,161-162,165,167-171,174-183,185-186,188-193,198-207,211-216,221-222,226-231,233-234,239-241,247,251-252,258,260,265-267,269-280,282-289
+apps/evolverun/clawweb/public/modules/workflow/web/components/RunLaunchDetails.tsx
+  h_7d0b9a8bece088 16-21,25,27-29,45,57,69,74
+apps/evolverun/clawweb/public/modules/workflow/web/components/RunMarkers.tsx
+  h_7d0b9a8bece088 22,26
+apps/evolverun/clawweb/public/modules/workflow/web/components/RunSummaryHeader.tsx
+  h_7d0b9a8bece088 9,22-25,89-106,108-111,117,130,137,147,158,168,173,183,190,199,206-227,231-244,246-262,266,271-280,283-284,286
+apps/evolverun/clawweb/public/modules/workflow/web/components/__tests__/NodeExecutionListLocate.test.tsx
+  h_7d0b9a8bece088 1-270
+apps/evolverun/clawweb/public/modules/workflow/web/components/__tests__/RunArchivePanel.content.test.tsx
+  h_7d0b9a8bece088 1-162
+apps/evolverun/clawweb/public/modules/workflow/web/components/__tests__/RunArchivePanel.fixture.ts
+  h_7d0b9a8bece088 1-104
+apps/evolverun/clawweb/public/modules/workflow/web/components/__tests__/RunArchivePanel.integration.test.tsx
+  h_7d0b9a8bece088 1-82
+apps/evolverun/clawweb/public/modules/workflow/web/components/__tests__/RunArchivePanel.process.test.tsx
+  h_7d0b9a8bece088 1-241
+apps/evolverun/clawweb/public/modules/workflow/web/components/__tests__/RunArchivePanel.test.tsx
+  h_7d0b9a8bece088 1-168
+apps/evolverun/clawweb/public/modules/workflow/web/components/__tests__/RunDagSection.test.tsx
+  h_7d0b9a8bece088 1-176
+apps/evolverun/clawweb/public/modules/workflow/web/components/__tests__/RunDagView.test.tsx
+  h_7d0b9a8bece088 1-318
+apps/evolverun/clawweb/public/modules/workflow/web/components/__tests__/RunMarkers.integration.test.tsx
+  h_7d0b9a8bece088 195-196,198-200,202-204,206-207,209-210,212-213
+apps/evolverun/clawweb/public/modules/workflow/web/components/__tests__/RunSummaryHeader.test.tsx
+  h_7d0b9a8bece088 7-9,34,38,46-49,51,54-55,58-60,62-78,80-95,99-140,144-145,148-204
+apps/evolverun/clawweb/public/modules/workflow/web/components/__tests__/RunSummaryHeaderLaunch.test.tsx
+  h_7d0b9a8bece088 1,38-41,44,49-51,54,63,67-68,70,134-242
+apps/evolverun/clawweb/public/modules/workflow/web/components/callback-compensation/CallbackCompensation.tsx
+  h_7d0b9a8bece088 1-74
+apps/evolverun/clawweb/public/modules/workflow/web/components/callback-compensation/CallbackCompensationBatch.tsx
+  h_7d0b9a8bece088 1-127
+apps/evolverun/clawweb/public/modules/workflow/web/components/callback-compensation/CallbackCompensationConfirm.tsx
+  h_7d0b9a8bece088 1-65
+apps/evolverun/clawweb/public/modules/workflow/web/components/callback-compensation/CallbackCompensationDialog.tsx
+  h_7d0b9a8bece088 1-120
+apps/evolverun/clawweb/public/modules/workflow/web/components/callback-compensation/CallbackCompensationPreview.tsx
+  h_7d0b9a8bece088 1-151
+apps/evolverun/clawweb/public/modules/workflow/web/components/callback-compensation/CallbackCompensationScope.tsx
+  h_7d0b9a8bece088 1-158
+apps/evolverun/clawweb/public/modules/workflow/web/components/callback-compensation/__tests__/CallbackCompensation.test.tsx
+  h_7d0b9a8bece088 1-663
+apps/evolverun/clawweb/public/modules/workflow/web/components/callback-compensation/__tests__/fixtures.ts
+  h_7d0b9a8bece088 1-59
+apps/evolverun/clawweb/public/modules/workflow/web/components/callback-compensation/primitives.tsx
+  h_7d0b9a8bece088 1-80
+apps/evolverun/clawweb/public/modules/workflow/web/components/run-archive/ArchivePrimitives.tsx
+  h_7d0b9a8bece088 1-81
+apps/evolverun/clawweb/public/modules/workflow/web/components/run-archive/EventAndLogViews.tsx
+  h_7d0b9a8bece088 1-73
+apps/evolverun/clawweb/public/modules/workflow/web/components/run-archive/EvidenceSections.tsx
+  h_7d0b9a8bece088 1-101
+apps/evolverun/clawweb/public/modules/workflow/web/components/run-archive/NodeExecutionsView.tsx
+  h_7d0b9a8bece088 1-187
+apps/evolverun/clawweb/public/modules/workflow/web/components/run-archive/OverviewSection.tsx
+  h_7d0b9a8bece088 1-109
+apps/evolverun/clawweb/public/modules/workflow/web/components/run-archive/ProcessSection.tsx
+  h_7d0b9a8bece088 1-60
+apps/evolverun/clawweb/public/modules/workflow/web/components/run-archive/SuggestedYamlSection.tsx
+  h_7d0b9a8bece088 1-130
+apps/evolverun/clawweb/public/modules/workflow/web/components/run-archive/archive-helpers.ts
+  h_7d0b9a8bece088 1-152
+apps/evolverun/clawweb/public/modules/workflow/web/components/workflow-workspace/OverviewTab.tsx
+  h_7d0b9a8bece088 18,554-560,562-577
+apps/evolverun/clawweb/public/modules/workflow/web/components/workflow-workspace/__tests__/CallbackCompensationOverview.test.tsx
+  h_7d0b9a8bece088 1-185
+apps/evolverun/clawweb/public/modules/workflow/web/hooks/callback-compensation/__tests__/useCallbackCompensationIdentity.test.tsx
+  h_7d0b9a8bece088 1-70
+apps/evolverun/clawweb/public/modules/workflow/web/hooks/callback-compensation/useCallbackCompensation.ts
+  h_7d0b9a8bece088 1-250
+apps/evolverun/clawweb/public/modules/workflow/web/hooks/callback-compensation/useCallbackCompensationBatch.ts
+  h_7d0b9a8bece088 1-153
+apps/evolverun/clawweb/public/modules/workflow/web/hooks/callback-compensation/useCallbackCompensationIdentity.ts
+  h_7d0b9a8bece088 1-63
+apps/evolverun/clawweb/public/modules/workflow/web/hooks/callback-compensation/useCallbackCompensationPending.ts
+  h_7d0b9a8bece088 1-51
+apps/evolverun/clawweb/public/modules/workflow/web/models/__tests__/callbackCompensation.test.ts
+  h_7d0b9a8bece088 1-114
+apps/evolverun/clawweb/public/modules/workflow/web/models/__tests__/callbackCompensationErrors.test.ts
+  h_7d0b9a8bece088 1-23
+apps/evolverun/clawweb/public/modules/workflow/web/models/callbackCompensation.ts
+  h_7d0b9a8bece088 1-106
+apps/evolverun/clawweb/public/modules/workflow/web/models/callbackCompensationErrors.ts
+  h_7d0b9a8bece088 1-84
+apps/evolverun/clawweb/public/modules/workflow/web/models/callbackCompensationTypes.ts
+  h_7d0b9a8bece088 1-67
+apps/evolverun/clawweb/public/modules/workflow/web/pages/RunDetail.tsx
+  h_7d0b9a8bece088 1,10,27,83-84,133,196-204,242-254,316-319,321,327-329,338,433-434,452,467,479,543,562-563,565,567-568
+apps/evolverun/clawweb/public/modules/workflow/web/pages/__tests__/RunDetailLayout.test.tsx
+  h_7d0b9a8bece088 1-111
+apps/evolverun/clawweb/public/modules/workflow/web/pages/__tests__/RunDetailSubworkflow.test.tsx
+  h_7d0b9a8bece088 24,54-63
+apps/evolverun/clawweb/public/shared/README.md
+  h_7d0b9a8bece088 1-80
+apps/evolverun/clawweb/public/shared/server/__tests__/approval-consumption-migration.test.ts
+  h_7d0b9a8bece088 1-206
+apps/evolverun/clawweb/public/shared/server/__tests__/callback-compensation-migration.test.ts
+  h_7d0b9a8bece088 1-142
+apps/evolverun/clawweb/public/shared/server/__tests__/database-init.test.ts
+  h_7d0b9a8bece088 34,36-37
+apps/evolverun/clawweb/public/shared/server/__tests__/distributed-lock-fixture.ts
+  h_7d0b9a8bece088 1-29
+apps/evolverun/clawweb/public/shared/server/__tests__/distributed-lock-schema.test.ts
+  h_7d0b9a8bece088 1-69
+apps/evolverun/clawweb/public/shared/server/__tests__/evolve-merge-migrations.test.ts
+  h_7d0b9a8bece088 45-49
+apps/evolverun/clawweb/public/shared/server/__tests__/flow-run-lineage-migration.test.ts
+  h_7d0b9a8bece088 1,30,40-41,45,61
+apps/evolverun/clawweb/public/shared/server/__tests__/flow-run-link.test.ts
+  h_7d0b9a8bece088 1,25,53,120
+apps/evolverun/clawweb/public/shared/server/__tests__/legacy-approval-cards-fixture.ts
+  h_7d0b9a8bece088 1-10
+apps/evolverun/clawweb/public/shared/server/__tests__/managed-migrations.test.ts
+  h_7d0b9a8bece088 8-10,23,44,72,74,92-105,183,203-242,334,342,360,465
+apps/evolverun/clawweb/public/shared/server/__tests__/ordinary-concurrent-defer.test.ts
+  h_7d0b9a8bece088 1,22
+apps/evolverun/clawweb/public/shared/server/__tests__/ordinary-run-request-migration.test.ts
+  h_7d0b9a8bece088 1,21,34,72,275,299,391,438,483,521,555,571,600,719
+apps/evolverun/clawweb/public/shared/server/__tests__/schema-aistudio-train.test.ts
+  h_7d0b9a8bece088 1,4-6,38-42,71-75
+apps/evolverun/clawweb/public/shared/server/__tests__/sqlite-incompatible-init.test.ts
+  h_7d0b9a8bece088 1,16
+apps/evolverun/clawweb/public/shared/server/__tests__/sqlite-trigger-lock.test.ts
+  h_7d0b9a8bece088 1,19,53,67,106,147,161,176,190
+apps/evolverun/clawweb/public/shared/server/__tests__/workflow-snapshot.test.ts
+  h_7d0b9a8bece088 2,100-103,120-123
+apps/evolverun/clawweb/public/shared/server/db/dialect.ts
+  h_7d0b9a8bece088 31-33,127,275
+apps/evolverun/clawweb/public/shared/server/db/migrations-registry.ts
+  h_7d0b9a8bece088 4-6,12,19-32
+apps/evolverun/clawweb/public/shared/server/logging/README.md
+  h_7d0b9a8bece088 1-74
+apps/evolverun/clawweb/public/shared/server/logging/__tests__/bounded-file-log-sink.rotation.test.ts
+  h_7d0b9a8bece088 1-23
+apps/evolverun/clawweb/public/shared/server/logging/__tests__/bounded-file-log-sink.test.ts
+  h_7d0b9a8bece088 1-185
+apps/evolverun/clawweb/public/shared/server/logging/__tests__/bounded-log-value.test.ts
+  h_7d0b9a8bece088 1-142
+apps/evolverun/clawweb/public/shared/server/logging/__tests__/redact-log-text.test.ts
+  h_7d0b9a8bece088 1-66
+apps/evolverun/clawweb/public/shared/server/logging/bounded-file-log-sink.ts
+  h_7d0b9a8bece088 1-157
+apps/evolverun/clawweb/public/shared/server/logging/bounded-log-value.ts
+  h_7d0b9a8bece088 1-132
+apps/evolverun/clawweb/public/shared/server/logging/redact-log-text.ts
+  h_7d0b9a8bece088 1,3-47
+apps/evolverun/clawweb/public/shared/server/repositories/__tests__/distributed-lock.mysql.test.ts
+  h_7d0b9a8bece088 1-139
+apps/evolverun/clawweb/public/shared/server/repositories/__tests__/distributed-lock.test.ts
+  h_7d0b9a8bece088 1-143
+apps/evolverun/clawweb/public/shared/server/repositories/__tests__/workflow-collaborator-permissions.test.ts
+  h_7d0b9a8bece088 54-93
+apps/evolverun/clawweb/public/shared/server/repositories/bot-workflow-permission-repository.ts
+  h_7d0b9a8bece088 383-418,426
+apps/evolverun/clawweb/public/shared/server/repositories/distributed-lock-repository.ts
+  h_7d0b9a8bece088 1-113
+apps/evolverun/clawweb/public/shared/server/schema-approval-consumption.ts
+  h_7d0b9a8bece088 1-33
+apps/evolverun/clawweb/public/shared/server/schema-callback-compensation.ts
+  h_7d0b9a8bece088 1-59
+apps/evolverun/clawweb/public/shared/server/schema-distributed-lock.ts
+  h_7d0b9a8bece088 1-93
+apps/evolverun/clawweb/public/shared/server/schema.ts
+  h_7d0b9a8bece088 23,119
+apps/evolverun/clawweb/public/shared/server/services/__tests__/distributed-lock.test.ts
+  h_7d0b9a8bece088 1-147
+apps/evolverun/clawweb/public/shared/server/services/__tests__/redaction.test.ts
+  h_7d0b9a8bece088 21-27
+apps/evolverun/clawweb/public/shared/server/services/distributed-lock.ts
+  h_7d0b9a8bece088 1-75
+apps/evolverun/clawweb/public/shared/server/services/redaction.ts
+  h_7d0b9a8bece088 45-65,68,74-75
+apps/evolverun/clawweb/scripts/recovery-effect-recheck/dashboard.mjs
+  h_7d0b9a8bece088 8
+apps/evolverun/clawweb/scripts/sql/callback-compensation-v160.mysql.sql
+  h_7d0b9a8bece088 1-54
+apps/evolverun/clawweb/scripts/sql/distributed-locks-v158.mysql.sql
+  h_7d0b9a8bece088 1-30
+apps/evolverun/docs/clawweb/evolve-host-contract.md
+  h_7d0b9a8bece088 20-35
+apps/evolverun/taskguard/.gitignore
+  h_7d0b9a8bece088 1
+apps/evolverun/taskguard/README.md
+  h_7d0b9a8bece088 19
+apps/evolverun/taskguard/docs/flow-timeout-closeout.md
+  h_7d0b9a8bece088 1-167
+apps/evolverun/taskguard/src/controller.ts
+  h_7d0b9a8bece088 1-9,721,766-767,781-783,785-794,797,814,821,824-834,837-839,844,849-861,863-867,1805-1811,1813-1815,2009-2019,2066-2094,2101-2112,2166-2168,2184,2256,2288-2293,2325,2327-2328,2358-2385,2428,2450-2453,2455-2461,2463,2474-2475,2501-2502,2516-2517,2523,2534-2535,2537-2549,2551-2553,2555-2557,2707-2709,3575,4424-4425,4671,4697-4699,6163,6281,6714,6852,6939,7088-7089,7093,7148,7252-7254,7796-7797,7838-7839,9212,9405,10421-10422,12926-12927,12930,12988,13088,13143,13182-13183,13188,13517-13518,13521,13557,13682,13715-13716,13795,13835-13836,13841
+apps/evolverun/taskguard/src/db/api-repositories/flow-run-api-repository.ts
+  h_7d0b9a8bece088 11-13,49-50,121,125,134,140,151-152,157,163,169-171,173,195-201,204-219,265,269,331
+apps/evolverun/taskguard/src/db/api-repositories/node-execution-api-repository.ts
+  h_7d0b9a8bece088 7-8,130-131,135,156-157,161,232-233,237,239-244,248
+apps/evolverun/taskguard/src/db/api-repositories/write-response.ts
+  h_7d0b9a8bece088 1-15
+apps/evolverun/taskguard/src/db/repositories/flow-run-lifecycle.ts
+  h_7d0b9a8bece088 1-50
+apps/evolverun/taskguard/src/db/repositories/flow-run-repository.ts
+  h_7d0b9a8bece088 1,8,13,23-25,72-73,171-172,175,217-220,223,227,234-235,238-243,316,321-322,394-395,398,401,403,411,414,418,440
+apps/evolverun/taskguard/src/db/repositories/node-execution-repository.ts
+  h_7d0b9a8bece088 10,333,399,517-519,521-524,551,553-558,568
+apps/evolverun/taskguard/src/db/repositories/retry-checkpoint.ts
+  h_7d0b9a8bece088 1-38
+apps/evolverun/taskguard/src/db/repositories/retry-epoch.ts
+  h_7d0b9a8bece088 1-35
+apps/evolverun/taskguard/src/db/repositories/types.ts
+  h_7d0b9a8bece088 21,25,36-38,85-86,100-101,122,124-125,131-134,144-145,240-243,936
+apps/evolverun/taskguard/src/db/schema.ts
+  h_7d0b9a8bece088 885-892
+apps/evolverun/taskguard/src/executors/subworkflow.ts
+  h_7d0b9a8bece088 1-2,251-252
+apps/evolverun/taskguard/src/index.ts
+  h_7d0b9a8bece088 1,3961,3969,3988-3989,4007-4012,4020-4026,4038-4042
+apps/evolverun/taskguard/src/platform/database-taskflow.ts
+  h_7d0b9a8bece088 1-2,111-112,128-130,133,177-192,323-330,333,356-362,365,423-424
+apps/evolverun/taskguard/src/recovery/async-driver.ts
+  h_7d0b9a8bece088 1-51
+apps/evolverun/taskguard/src/recovery/attempt.ts
+  h_7d0b9a8bece088 1-23
+apps/evolverun/taskguard/src/recovery/completion.ts
+  h_7d0b9a8bece088 1-50
+apps/evolverun/taskguard/src/recovery/flow-timeout.ts
+  h_7d0b9a8bece088 1-80
+apps/evolverun/taskguard/src/recovery/manual-retry.ts
+  h_7d0b9a8bece088 1-19
+apps/evolverun/taskguard/src/recovery/scan.ts
+  h_7d0b9a8bece088 1-74
+apps/evolverun/taskguard/src/recovery/timeout-clock.ts
+  h_7d0b9a8bece088 1-15
+apps/evolverun/taskguard/src/recovery/timeout-sweep.ts
+  h_7d0b9a8bece088 1-61
+apps/evolverun/taskguard/src/types.ts
+  h_7d0b9a8bece088 1567-1574
+apps/evolverun/taskguard/tests/async-driver-admission.test.ts
+  h_7d0b9a8bece088 1-142
+apps/evolverun/taskguard/tests/closeout-repositories-http.test.ts
+  h_7d0b9a8bece088 1-140
+apps/evolverun/taskguard/tests/closeout-repositories-sqlite.test.ts
+  h_7d0b9a8bece088 1-264
+apps/evolverun/taskguard/tests/completion-admission.test.ts
+  h_7d0b9a8bece088 1-117
+apps/evolverun/taskguard/tests/fixtures/async-driver-failure.ts
+  h_7d0b9a8bece088 1-49
+apps/evolverun/taskguard/tests/flow-timeout-policy.test.ts
+  h_7d0b9a8bece088 1-105
+apps/evolverun/taskguard/tests/flow-timeout-watchdog.test.ts
+  h_7d0b9a8bece088 1-75
+apps/evolverun/taskguard/tests/manual-retry-clock.test.ts
+  h_7d0b9a8bece088 1-100
+apps/evolverun/taskguard/tests/mind-state-epoch-compatibility.test.ts
+  h_7d0b9a8bece088 1-152
+apps/evolverun/taskguard/tests/post-closeout-ownership.test.ts
+  h_7d0b9a8bece088 1-100
+apps/evolverun/taskguard/tests/recovery-timeout.test.ts
+  h_7d0b9a8bece088 1-76
+apps/evolverun/taskguard/tests/timeout-scan-pagination.test.ts
+  h_7d0b9a8bece088 1-232
+apps/frontend-nextgen/README.md
+  h_7d0b9a8bece088 30-73,150-179,577-585
+apps/frontend-nextgen/assets/task-panel/README.md
+  h_7d0b9a8bece088 14-15
+apps/frontend-nextgen/assets/task-panel/package-lock.json
+  h_7d0b9a8bece088 3,9
+apps/frontend-nextgen/assets/task-panel/package.json
+  h_7d0b9a8bece088 3
+apps/frontend-nextgen/assets/task-panel/src/panel/v2/NodeListViewV2.tsx
+  h_7d0b9a8bece088 4,69,193,196-197
+apps/frontend-nextgen/assets/task-panel/src/panel/v2/TaskNodePanelV2.tsx
+  h_7d0b9a8bece088 7,90
+apps/frontend-nextgen/assets/task-panel/test/panel/v2/NodeListViewV2.coverage.test.tsx
+  h_7d0b9a8bece088 156,159,161-164,168-169,172,174-175,178-179,183-184,198-200,206,259
+apps/frontend-nextgen/assets/task-panel/test/panel/v2/rootNodeConversation.test.tsx
+  h_7d0b9a8bece088 29,33-34,46,48-49,56-57
+apps/frontend-nextgen/docs/task-escort-authoring.md
+  h_7d0b9a8bece088 50-53
+apps/frontend-nextgen/docs/task-escort-ui-alignment-20261126.md
+  h_7d0b9a8bece088 1-153
+apps/frontend-nextgen/package-lock.json
+  h_7d0b9a8bece088 15-16,1781-1783,1786-1789,1792-1797,6796,6810
+apps/frontend-nextgen/package.json
+  h_7d0b9a8bece088 28-29
+apps/frontend-nextgen/src/capabilities/types.ts
+  h_7d0b9a8bece088 699-700
+apps/frontend-nextgen/src/components/BotWorkshop/BotAvatar/AvatarEditor.tsx
+  h_7d0b9a8bece088 3,6-7,15,17,23,25,27,30-41,51,61-100,102-118,120-126,128-161,164,166-168,170-171,174-214,217-218
+apps/frontend-nextgen/src/components/BotWorkshop/BotAvatar/avatarStyles.ts
+  h_7d0b9a8bece088 1-37
+apps/frontend-nextgen/src/components/BotWorkshop/BotCard/DesktopStartProgress.tsx
+  h_7d0b9a8bece088 79-82
+apps/frontend-nextgen/src/components/BotWorkshop/CopyBotModal/CopyBotFormFields.tsx
+  h_7d0b9a8bece088 7,43,55,59,66
+apps/frontend-nextgen/src/components/BotWorkshop/CreateBotModal/CreateBotFormFields.tsx
+  h_7d0b9a8bece088 9,69,129,133,145,234
+apps/frontend-nextgen/src/components/BotWorkshop/CreateBotModal/DesktopDeviceFields.tsx
+  h_7d0b9a8bece088 5,23-24,26-56,58-60,66,70-78,80
+apps/frontend-nextgen/src/components/BotWorkshop/CreateBotModal/agentCoding/AgentCodingSection.tsx
+  h_7d0b9a8bece088 171-172
+apps/frontend-nextgen/src/components/BotWorkshop/CreateBotModal/agentCoding/AgentCodingTemplateCard.tsx
+  h_7d0b9a8bece088 2,25-26,44,48-57,60,69,77,89,96-97,101,106
+apps/frontend-nextgen/src/components/BotWorkshop/CreateBotModal/agentCoding/DynamicTemplateFieldControl.tsx
+  h_7d0b9a8bece088 31,33,42,48,196,198,201
+apps/frontend-nextgen/src/components/BotWorkshop/CreateBotModal/agentCoding/DynamicTemplateFields.tsx
+  h_7d0b9a8bece088 86
+apps/frontend-nextgen/src/components/BotWorkshop/CreateBotModal/agentCoding/legacy/aicoding/configFields/CodeRepoListField.tsx
+  h_7d0b9a8bece088 47,49,52,54,56,111
+apps/frontend-nextgen/src/components/BotWorkshop/CreateBotModal/agentCoding/legacy/aicoding/configFields/YuqueKbReposField.tsx
+  h_7d0b9a8bece088 67-68,71,73,75,80,102,113-116,134,142-145,151,154,156,162
+apps/frontend-nextgen/src/components/BotWorkshop/CreateBotModal/agentCoding/legacy/appcoding/AntCodeProjectSelect.tsx
+  h_7d0b9a8bece088 50,54,64-65,235,237-238,240-242,253,258,264-265,272,274,283
+apps/frontend-nextgen/src/components/BotWorkshop/CreateBotModal/agentCoding/legacy/appcoding/ArchitectNameField.tsx
+  h_7d0b9a8bece088 135,151,163,169,173,184,186,189,191,218,222,227,229,235,237,241,246
+apps/frontend-nextgen/src/components/BotWorkshop/CreateBotModal/agentCoding/legacy/appcoding/CodingModelData.ts
+  h_7d0b9a8bece088 2-3,10-34,42-58,63,71-111
+apps/frontend-nextgen/src/components/BotWorkshop/CreateBotModal/index.tsx
+  h_7d0b9a8bece088 167,170-178
+apps/frontend-nextgen/src/components/BotWorkshop/ExternalBotPanel.tsx
+  h_7d0b9a8bece088 160
+apps/frontend-nextgen/src/components/CollaborationPrivacy/BotFriendManageDrawer/index.tsx
+  h_7d0b9a8bece088 19,59-63,116-124,126-181
+apps/frontend-nextgen/src/components/CollaborationPrivacy/BotGeneralConfigDialog/BotGeneralConfigDialogBody.tsx
+  h_7d0b9a8bece088 35,41,43-44,68-69,81,83,208-209
+apps/frontend-nextgen/src/components/CollaborationPrivacy/BotGeneralConfigDialog/index.tsx
+  h_7d0b9a8bece088 14,19-20
+apps/frontend-nextgen/src/components/CollaborationPrivacy/BotGeneralConfigDialog/useUserRiskStatus.ts
+  h_7d0b9a8bece088 34-35
+apps/frontend-nextgen/src/components/CollaborationPrivacy/PublicationEditor/RiskFlowBanners.tsx
+  h_7d0b9a8bece088 6,22,29-30,57-78,92-96
+apps/frontend-nextgen/src/components/CollaborationPrivacy/PublicationEditor/index.tsx
+  h_7d0b9a8bece088 63-64,69,186
+apps/frontend-nextgen/src/components/CollaborationPrivacy/RelationCard/index.tsx
+  h_7d0b9a8bece088 4,28,42,49,95-109,111,113-114,116,118-133
+apps/frontend-nextgen/src/components/CollaborationPrivacy/settingsSections.tsx
+  h_7d0b9a8bece088 145,163
+apps/frontend-nextgen/src/components/CollaborationSquare/CreateGroupSessionModal/index.tsx
+  h_7d0b9a8bece088 110
+apps/frontend-nextgen/src/components/Community/CommunityFilterBar.tsx
+  h_7d0b9a8bece088 1-20
+apps/frontend-nextgen/src/components/Community/CommunityPage/index.tsx
+  h_7d0b9a8bece088 10,204-216
+apps/frontend-nextgen/src/components/Community/CommunityPersonalCenter/index.tsx
+  h_7d0b9a8bece088 7,46-51
+apps/frontend-nextgen/src/domain/botAvatar.ts
+  h_7d0b9a8bece088 1-5,8
+apps/frontend-nextgen/src/domain/botWorkshop.ts
+  h_7d0b9a8bece088 52-53
+apps/frontend-nextgen/src/domain/collaborationPrivacy/botPublicRisk.ts
+  h_7d0b9a8bece088 70-73
+apps/frontend-nextgen/src/domain/recovery/journey.ts
+  h_7d0b9a8bece088 1-238
+apps/frontend-nextgen/src/domain/recovery/originalSession.ts
+  h_7d0b9a8bece088 1-27
+apps/frontend-nextgen/src/domain/recovery/presentation.ts
+  h_7d0b9a8bece088 1-68
+apps/frontend-nextgen/src/domain/recovery/report.ts
+  h_7d0b9a8bece088 1-91
+apps/frontend-nextgen/src/domain/recovery/types.ts
+  h_7d0b9a8bece088 1-126
+apps/frontend-nextgen/src/domain/taskEscortParity/overviewTypes.ts
+  h_7d0b9a8bece088 49-65,67
+apps/frontend-nextgen/src/hooks/taskEscortParity/useTaskEscortWorkspaceContext.ts
+  h_7d0b9a8bece088 6,72-76,120-129
+apps/frontend-nextgen/src/hooks/useBotWorkshop.ts
+  h_7d0b9a8bece088 177-178
+apps/frontend-nextgen/src/hooks/useCollaborationPrivacy.ts
+  h_7d0b9a8bece088 25,132-142,177
+apps/frontend-nextgen/src/hooks/useCollaborationPrivacyUserRisk.ts
+  h_7d0b9a8bece088 1-7,9-46,48-55,57-103
+apps/frontend-nextgen/src/pages/BotWorkshop/ScheduledTasks/index.tsx
+  h_7d0b9a8bece088 21-22,28
+apps/frontend-nextgen/src/pages/BotWorkshop/ScheduledTasks/useScheduledTasks.ts
+  h_7d0b9a8bece088 16,20,24-25,183
+apps/frontend-nextgen/src/pages/EvolutionFactory/Recovery/RecoveryBotOptions.tsx
+  h_7d0b9a8bece088 1-281
+apps/frontend-nextgen/src/pages/EvolutionFactory/Recovery/RecoveryDetail.tsx
+  h_7d0b9a8bece088 1-205
+apps/frontend-nextgen/src/pages/EvolutionFactory/Recovery/RecoveryDetailSections.tsx
+  h_7d0b9a8bece088 1-137
+apps/frontend-nextgen/src/pages/EvolutionFactory/Recovery/RecoveryHistory.tsx
+  h_7d0b9a8bece088 1-270
+apps/frontend-nextgen/src/pages/EvolutionFactory/Recovery/RecoveryList.tsx
+  h_7d0b9a8bece088 1-295
+apps/frontend-nextgen/src/pages/EvolutionFactory/Recovery/RecoveryPlan.tsx
+  h_7d0b9a8bece088 1-280
+apps/frontend-nextgen/src/pages/EvolutionFactory/Recovery/index.tsx
+  h_7d0b9a8bece088 1-49
+apps/frontend-nextgen/src/pages/EvolutionFactory/Recovery/recovery.css
+  h_7d0b9a8bece088 1-36
+apps/frontend-nextgen/src/pages/EvolutionFactory/index.tsx
+  h_7d0b9a8bece088 6-7,13,16-20,24-36,46-52,64
+apps/frontend-nextgen/src/pages/EvolutionFactory/shared.tsx
+  h_7d0b9a8bece088 1,15-20,24-69,71-72,74-78,87-97,154,164-169
+apps/frontend-nextgen/src/pages/TaskEscort/Navigation.tsx
+  h_7d0b9a8bece088 65-74
+apps/frontend-nextgen/src/pages/TaskEscort/WorkspaceIntroduction.tsx
+  h_7d0b9a8bece088 1-177
+apps/frontend-nextgen/src/pages/TaskEscort/index.tsx
+  h_7d0b9a8bece088 1-2,9,16-18,27,30,35,38-52,54-56,61-73
+apps/frontend-nextgen/src/pages/TaskEscort/introduction.css
+  h_7d0b9a8bece088 1-123
+apps/frontend-nextgen/src/pages/TaskEscort/parity/editor/EditorAuthoringToolbar.tsx
+  h_7d0b9a8bece088 2,27-47,49,62
+apps/frontend-nextgen/src/pages/TaskEscort/parity/editor/WorkflowEditorPage.tsx
+  h_7d0b9a8bece088 94
+apps/frontend-nextgen/src/pages/TaskEscort/parity/editor/canvas/EditorFlowNode.tsx
+  h_7d0b9a8bece088 79,81
+apps/frontend-nextgen/src/pages/TaskEscort/parity/editor/canvas/nodeCatalog.ts
+  h_7d0b9a8bece088 37
+apps/frontend-nextgen/src/pages/TaskEscort/parity/editor/editor-workspace.css
+  h_7d0b9a8bece088 18
+apps/frontend-nextgen/src/pages/TaskEscort/parity/management/ManagementHistory.tsx
+  h_7d0b9a8bece088 10,93-142,146-148
+apps/frontend-nextgen/src/pages/TaskEscort/parity/management/ManagementNotifications.tsx
+  h_7d0b9a8bece088 63-65,67-72,83,87
+apps/frontend-nextgen/src/pages/TaskEscort/parity/overview/RunAnalysisCard.tsx
+  h_7d0b9a8bece088 1-36
+apps/frontend-nextgen/src/pages/TaskEscort/parity/overview/RunArchivePanel.tsx
+  h_7d0b9a8bece088 4-5,22,33,55,59,62,68-70,83-85
+apps/frontend-nextgen/src/pages/TaskEscort/parity/overview/RunDagView.tsx
+  h_7d0b9a8bece088 3,5,18-21,64-132,134-139,141-176,179-185,213-219,222
+apps/frontend-nextgen/src/pages/TaskEscort/parity/overview/RunDetail.tsx
+  h_7d0b9a8bece088 3,5-6,9,11-12,14,26-27,31-32,39-47,49-58,69-71
+apps/frontend-nextgen/src/pages/TaskEscort/parity/overview/RunEvidenceValue.tsx
+  h_7d0b9a8bece088 1-7
+apps/frontend-nextgen/src/pages/TaskEscort/parity/overview/RunInterventionCards.tsx
+  h_7d0b9a8bece088 1-58
+apps/frontend-nextgen/src/pages/TaskEscort/parity/overview/RunLaunchDetails.tsx
+  h_7d0b9a8bece088 1-106
+apps/frontend-nextgen/src/pages/TaskEscort/parity/overview/RunSummaryHeader.tsx
+  h_7d0b9a8bece088 1-135
+apps/frontend-nextgen/src/pages/TaskEscort/parity/overview/runPresentation.css
+  h_7d0b9a8bece088 1-35,37-56,58-67
+apps/frontend-nextgen/src/pages/Workspace/components/GroupChatPane/GroupChatComposer.tsx
+  h_7d0b9a8bece088 5,23,74,143,151
+apps/frontend-nextgen/src/pages/Workspace/components/GroupChatPane/GroupMentionItem.tsx
+  h_7d0b9a8bece088 1-42
+apps/frontend-nextgen/src/pages/Workspace/components/GroupChatPane/index.tsx
+  h_7d0b9a8bece088 107,111,258
+apps/frontend-nextgen/src/pages/Workspace/components/GroupChatPane/mentionHelpers.ts
+  h_7d0b9a8bece088 1,3,9,12-18,20,23-24,32-33,41-44,50,53-54,56-58,60-64,68
+apps/frontend-nextgen/src/pages/Workspace/components/GroupSidebar/GroupSidebarFilterPopover.tsx
+  h_7d0b9a8bece088 1-2,7,9,28,34,65
+apps/frontend-nextgen/src/pages/Workspace/components/GroupSidebar/index.tsx
+  h_7d0b9a8bece088 1,147-156
+apps/frontend-nextgen/src/pages/Workspace/components/ManagePanel/MemberList.tsx
+  h_7d0b9a8bece088 42,59,65-66,158,161,164,193,204-205,231
+apps/frontend-nextgen/src/pages/Workspace/components/Modals/GroupConfigFields.tsx
+  h_7d0b9a8bece088 141-142,150-152,154-156
+apps/frontend-nextgen/src/pages/Workspace/hooks/useGroupChat.ts
+  h_7d0b9a8bece088 9
+apps/frontend-nextgen/src/pages/Workspace/hooks/useManifestHistoryLoader.ts
+  h_7d0b9a8bece088 1,4,11-12,51,55
+apps/frontend-nextgen/src/pages/Workspace/hooks/useSessionManagement.ts
+  h_7d0b9a8bece088 8,72-74,78
+apps/frontend-nextgen/src/services/backendApi/clawinsight/recoveryController.ts
+  h_7d0b9a8bece088 1-59
+apps/frontend-nextgen/src/services/backendApi/collaboration/collaborationBotController.ts
+  h_7d0b9a8bece088 26-27
+apps/frontend-nextgen/src/services/backendApi/harnessFlow/overviewController.ts
+  h_7d0b9a8bece088 68-77,79
+apps/frontend-nextgen/src/services/backendApi/workflows/workflowController.ts
+  h_7d0b9a8bece088 28-30,37,45-52
+apps/frontend-nextgen/src/services/bcs/collabSenderBots.ts
+  h_7d0b9a8bece088 1-4,17-19,30,35,37-64,66-89,91-114,118,120,131,133-134,140,152
+apps/frontend-nextgen/src/services/bcs/libraryCdnInjector.ts
+  h_7d0b9a8bece088 44,139-141,150,173-175,177,223,228,232-246,248
+apps/frontend-nextgen/src/services/botScheduledTasks/locks.ts
+  h_7d0b9a8bece088 14
+apps/frontend-nextgen/src/services/botScheduledTasks/metadata.ts
+  h_7d0b9a8bece088 3-10,15,52-53
+apps/frontend-nextgen/src/services/botScheduledTasks/service.ts
+  h_7d0b9a8bece088 9,39,74,77,79,81
+apps/frontend-nextgen/src/services/botScheduledTasks/types.ts
+  h_7d0b9a8bece088 14-15,19-28,164,175
+apps/frontend-nextgen/src/services/botWorkshop/agentCodingTemplateService.ts
+  h_7d0b9a8bece088 34-41,47-59
+apps/frontend-nextgen/src/services/botWorkshop/botMapper.ts
+  h_7d0b9a8bece088 205
+apps/frontend-nextgen/src/services/botWorkshop/externalBotService.ts
+  h_7d0b9a8bece088 12,46-48
+apps/frontend-nextgen/src/services/recovery/recoveryService.ts
+  h_7d0b9a8bece088 1-13
+apps/frontend-nextgen/src/services/taskEscortParity/overviewMapper.ts
+  h_7d0b9a8bece088 3,10,34-47,79-86
+apps/frontend-nextgen/src/services/taskEscortParity/overviewService.ts
+  h_7d0b9a8bece088 10,12,31,43-46,49-69
+apps/frontend-nextgen/src/services/taskEscortParity/runLaunchDetails.ts
+  h_7d0b9a8bece088 1-124
+apps/frontend-nextgen/src/services/taskEscortParity/workspaceNavigation.ts
+  h_7d0b9a8bece088 27-35,48,68
+apps/frontend-nextgen/src/services/tasks/taskService.ts
+  h_7d0b9a8bece088 11,92
+apps/frontend-nextgen/src/services/workspace/botFriendConversationService.ts
+  h_7d0b9a8bece088 16,28,177-179
+apps/frontend-nextgen/src/services/workspace/botSessionService.ts
+  h_7d0b9a8bece088 167-168,180-187,192,484,699-700
+apps/frontend-nextgen/src/services/workspace/groupChatProvider.ts
+  h_7d0b9a8bece088 17-18,66-73,170-172,574,677-678,680,696-698,736,747,750,755-780
+apps/frontend-nextgen/src/services/workspace/sessionService.ts
+  h_7d0b9a8bece088 272-286
+apps/frontend-nextgen/src/shell/SidebarNavList.tsx
+  h_7d0b9a8bece088 41,48,83
+apps/frontend-nextgen/src/utils/botName.ts
+  h_7d0b9a8bece088 1-18
+apps/frontend-nextgen/test/collaborationPrivacyComponents.test.tsx
+  h_7d0b9a8bece088 68-69,74-77,669-720
+apps/frontend-nextgen/test/components/BotWorkshop/AgentCodingTemplateCard.test.tsx
+  h_7d0b9a8bece088 21,30,47
+apps/frontend-nextgen/test/components/BotWorkshop/BotTable.test.tsx
+  h_7d0b9a8bece088 190-191,194
+apps/frontend-nextgen/test/components/BotWorkshop/CreateBotModal.test.tsx
+  h_7d0b9a8bece088 92-95,123-124,126
+apps/frontend-nextgen/test/components/BotWorkshop/CreateBotModal/agentCoding/legacy/appcoding/CodingModelData.test.ts
+  h_7d0b9a8bece088 1-54
+apps/frontend-nextgen/test/components/BotWorkshop/ExternalBotPanel.test.tsx
+  h_7d0b9a8bece088 2,14,16,27,30,34-37
+apps/frontend-nextgen/test/components/CollaborationPrivacy/BotFriendRoster.test.tsx
+  h_7d0b9a8bece088 19-20,135-136,139,142-144,146,214,234,236-249,254-289
+apps/frontend-nextgen/test/components/CollaborationPrivacy/BotGeneralConfigDialog.test.tsx
+  h_7d0b9a8bece088 654,689-691
+apps/frontend-nextgen/test/components/CollaborationSquare/CreateGroupSessionModal.test.tsx
+  h_7d0b9a8bece088 43-59
+apps/frontend-nextgen/test/components/Community/CommunityPage.test.tsx
+  h_7d0b9a8bece088 148-171
+apps/frontend-nextgen/test/domain/recovery/journey.test.ts
+  h_7d0b9a8bece088 1-72
+apps/frontend-nextgen/test/domain/recovery/originalSession.test.ts
+  h_7d0b9a8bece088 1-30
+apps/frontend-nextgen/test/evolution/recovery.test.tsx
+  h_7d0b9a8bece088 1-66
+apps/frontend-nextgen/test/hooks/useBotWorkshop.test.tsx
+  h_7d0b9a8bece088 614-627
+apps/frontend-nextgen/test/hooks/useCollaborationPrivacy.test.tsx
+  h_7d0b9a8bece088 610-627,630,653-707
+apps/frontend-nextgen/test/integration/taskPanel/v2/TaskNodePanelV2.test.tsx
+  h_7d0b9a8bece088 133,212-213
+apps/frontend-nextgen/test/integration/taskPanel/v2/TaskOverviewV2.test.tsx
+  h_7d0b9a8bece088 208,213-219,223-225,357,436-440,450,452-457,464,479,486,498-506,509,525-534
+apps/frontend-nextgen/test/mocks/resizeObserverMock.js
+  h_7d0b9a8bece088 14-28
+apps/frontend-nextgen/test/pages/BotWorkshop/ScheduledTasks/RoutineDetail.history.test.tsx
+  h_7d0b9a8bece088 1-81
+apps/frontend-nextgen/test/pages/Workspace/components/GroupChatComposer.test.tsx
+  h_7d0b9a8bece088 68-73,147,164,179,194,214,236,249,258,276,291,307,319-342
+apps/frontend-nextgen/test/pages/Workspace/components/GroupChatPane/GroupMentionPanel.test.tsx
+  h_7d0b9a8bece088 1-110
+apps/frontend-nextgen/test/pages/Workspace/components/GroupChatPane/mentionHelpers.test.ts
+  h_7d0b9a8bece088 62-87
+apps/frontend-nextgen/test/pages/Workspace/components/GroupSidebar/GroupSidebar.filterPopover.test.tsx
+  h_7d0b9a8bece088 2,9,21,23-31,33-40,43-61,112-120,150-151,157-162
+apps/frontend-nextgen/test/pages/Workspace/components/GroupSidebar/GroupSidebar.groupListAndView.test.tsx
+  h_7d0b9a8bece088 40
+apps/frontend-nextgen/test/pages/Workspace/components/ManagePanel/MemberList.test.tsx
+  h_7d0b9a8bece088 143,171-172,331,347-349
+apps/frontend-nextgen/test/pages/Workspace/components/Modals/CreateGroupModal.test.tsx
+  h_7d0b9a8bece088 163-180
+apps/frontend-nextgen/test/pages/Workspace/hooks/useGroupSessions.leaveRefresh.test.tsx
+  h_7d0b9a8bece088 2-9,11-13,15-30,33-43,45-47,50-59,61-64,66-67,69,72-80,82-89,91-94,96-101,103,105,107-112
+apps/frontend-nextgen/test/pages/Workspace/hooks/useGroupSessions.test.ts
+  h_7d0b9a8bece088 190
+apps/frontend-nextgen/test/pages/Workspace/hooks/useManifestHistoryLoader.cdn.test.tsx
+  h_7d0b9a8bece088 3,10-15,18-22,26-35,37-39
+apps/frontend-nextgen/test/pages/Workspace/hooks/useSessionManagement.test.tsx
+  h_7d0b9a8bece088 56-82
+apps/frontend-nextgen/test/pages/Workspace/invitationSidebarNavigation.test.tsx
+  h_7d0b9a8bece088 12,95-96
+apps/frontend-nextgen/test/services/backendApi/workflows/workflowController.test.ts
+  h_7d0b9a8bece088 1-37
+apps/frontend-nextgen/test/services/bcs/collabSenderBots.test.ts
+  h_7d0b9a8bece088 1,8-11,54,73-93,95-101,103-125
+apps/frontend-nextgen/test/services/botScheduledTasks/metadata.test.ts
+  h_7d0b9a8bece088 2,34,70-97
+apps/frontend-nextgen/test/services/botScheduledTasks/targets.test.ts
+  h_7d0b9a8bece088 174,191-192,257,417-477
+apps/frontend-nextgen/test/services/botWorkshop/agentCodingTemplateService.test.ts
+  h_7d0b9a8bece088 99-142
+apps/frontend-nextgen/test/services/botWorkshop/externalBotService.test.ts
+  h_7d0b9a8bece088 26,37,49-50
+apps/frontend-nextgen/test/services/workspace/botChatProvider.test.ts
+  h_7d0b9a8bece088 236-254
+apps/frontend-nextgen/test/services/workspace/botConversationRuntimeStage.test.ts
+  h_7d0b9a8bece088 97-125
+apps/frontend-nextgen/test/services/workspace/botSessionService.test.ts
+  h_7d0b9a8bece088 425-459,557-595
+apps/frontend-nextgen/test/services/workspace/conversationService.test.ts
+  h_7d0b9a8bece088 310-331
+apps/frontend-nextgen/test/services/workspace/groupChatProvider.cdn.test.ts
+  h_7d0b9a8bece088 1-174
+apps/frontend-nextgen/test/services/workspace/sessionService.test.ts
+  h_7d0b9a8bece088 414-439
+apps/frontend-nextgen/test/shell/SidebarNavList.test.tsx
+  h_7d0b9a8bece088 25,28-31,34,39,42-44,60,106,143-144
+apps/frontend-nextgen/test/sidePanel/libraryCdnInjector.registerBotCdnList.test.ts
+  h_7d0b9a8bece088 4,103-131
+apps/frontend-nextgen/test/taskEscortParity/editorPage.test.tsx
+  h_7d0b9a8bece088 102-152
+apps/frontend-nextgen/test/taskEscortParity/editorVisualCanvas.test.tsx
+  h_7d0b9a8bece088 13,148-192
+apps/frontend-nextgen/test/taskEscortParity/managementPresentation.test.tsx
+  h_7d0b9a8bece088 1-183
+apps/frontend-nextgen/test/taskEscortParity/overviewDomain.test.ts
+  h_7d0b9a8bece088 63-178
+apps/frontend-nextgen/test/taskEscortParity/overviewService.test.ts
+  h_7d0b9a8bece088 149-272
+apps/frontend-nextgen/test/taskEscortParity/overviewView.test.tsx
+  h_7d0b9a8bece088 57,159,164,168
+apps/frontend-nextgen/test/taskEscortParity/runDetailHook.test.tsx
+  h_7d0b9a8bece088 133-159
+apps/frontend-nextgen/test/taskEscortParity/runPresentation.test.tsx
+  h_7d0b9a8bece088 1-230
+apps/frontend-nextgen/test/taskEscortParity/workspaceContext.test.tsx
+  h_7d0b9a8bece088 194-258
+apps/frontend-nextgen/test/taskEscortParity/workspaceNavigation.test.ts
+  h_7d0b9a8bece088 4,30,54,63-83
+apps/frontend-nextgen/test/taskEscortWorkspace/dashboardEntry.test.tsx
+  h_7d0b9a8bece088 39,54,61-67,75,80-81,102
+apps/frontend-nextgen/test/taskEscortWorkspace/introduction.test.tsx
+  h_7d0b9a8bece088 1-124
+apps/frontend-nextgen/test/taskEscortWorkspace/page.test.tsx
+  h_7d0b9a8bece088 3,8,22,24-25,28-42,92-94,108-109,115,129-131,230-250,253-297,300-313,350-527
+apps/frontend-nextgen/test/utils/botName.test.ts
+  h_7d0b9a8bece088 1-41
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2c8432a2b80b58ff54ffb65a97e68a18b83769d0",
+  "prompts": {},
+  "humans": {
+    "h_7d0b9a8bece088": {
+      "author": "guoke.gk <guoke.gk@antgroup.com>"
+    }
+  }
+}
