@@ -478,3 +478,37 @@ DEPLOY_PROFILE=test uv run --no-sync pytest \
 按用户 2026-11-29 确认，真实 BaaS 生产连通性验证和完整 Backend CI/coverage gate
 不作为本次交付门槛；因此本文只记录聚焦验证，不声称 full CI 已通过。此前尝试
 pre/prod BaaS Open API 时 ACE 均拒绝未登录请求，该通道仍需有效登录身份后才能验证。
+
+## 2026-11-29 增量：Profile 创建同名幂等
+
+- `create_product_profile` 现在在配置编译之前优先按
+  `avernet_tenant + env + name` 查找 Profile。找到时直接返回既有
+  `ProductProfile`，不新增行、不改 `description/status/config`，也不因其
+  `stages` 与持久化配置不同而报错；因此重复调用可重试。
+- `SqlProductBusinessRepository.create_profile` 保留事务内锁定的按名查找，
+  作为预检和持久化之间出现并发创建时的第二道防线；获胜事务插入，另一事务
+  在锁定 lookup 后返回已提交的同一 Profile。历史若已存在绕过应用写入的同名
+  多行，则确定性返回最小 ID。
+- `ProductProfileRepository` 增加 `get_profile_by_name` 读接口，业务仓储和
+  legacy runtime 仓储均实现；`update_product_profile` 拒绝把 Profile 改名为
+  同 scope 下已存在的其他名称，防止绕过 create 幂等规则。
+- 不修改表结构：`idx_cc_profile_scope_name` 仍为非唯一普通索引，唯一性由
+  上述锁定 lookup 和应用写入边界维护，因此已有部署无需新增 DDL 或索引。
+
+增量验证（`apps/backend/`）：
+
+```bash
+DEPLOY_PROFILE=test uv run --no-sync pytest \
+  tests/community/core/task/context_collab/product_profile_service \
+  tests/community/repository/task/context_collab/product_relational \
+  tests/community/core/task/context_collab/multi_rollout/test_default_profile.py \
+  -q
+```
+
+结果：**289 passed，19 warnings**。
+
+```bash
+DEPLOY_PROFILE=test uv run --no-sync pytest tests/community/architecture -q
+```
+
+结果：**471 passed，44 warnings**。

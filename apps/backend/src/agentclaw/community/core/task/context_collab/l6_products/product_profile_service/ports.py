@@ -28,6 +28,7 @@ from agentclaw.community.core.task.context_collab.l6_products.contracts import (
 @runtime_checkable
 class ProductProfileRepository(RolloutRepository, Protocol):
     def get_profile(self, profile_id: int) -> tuple[ProductProfile, PrincipalRef]: ...
+    def get_profile_by_name(self, name: str) -> ProductProfile | None: ...
     def create_profile(
         self,
         name: str,

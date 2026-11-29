@@ -95,6 +95,10 @@ class ProductBusinessRepositoryAdapter:
         principal_type, principal_id = record.creator.split(":", 1)
         return record.definition, PrincipalRef(principal_type, principal_id)
 
+    def get_profile_by_name(self, name: str) -> ProductProfile | None:
+        record = self.business.get_profile_by_name(name)
+        return record.definition if record is not None else None
+
     def create_collet(self, profile, content, context, request_id, *, multi_setup=None):
         del request_id, multi_setup
         history = self.business.create_collet(profile.id, content, context)

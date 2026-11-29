@@ -94,7 +94,11 @@ unchanged.
   Method/YAML configuration. Runtime execution, evidence, adaptation, isolation
   and notification capabilities are not required until a Collet is created.
   Callers cannot supply or override a composition; the stored/returned
-  ProductProfile still includes it.
+  ProductProfile still includes it. Creation is name-idempotent within the
+  authoritative tenant/env scope: when the exact name already exists, the service
+  returns that Profile unchanged without creating a second row or updating its
+  configuration. A concurrent creator takes the locked row that wins and returns
+  it as the committed name owner.
 - The HTTP input `stages` remains a YAML string. New five-table writes use
   `product-profile/config@2`, whose `stages` field is a readable structured YAML
   list. Reads reconstruct the `ProductProfile.stages` YAML string from that list;
@@ -104,7 +108,9 @@ unchanged.
   The currently recorded Profile owner is authorized first. DRAFT Profiles may
   change `name`, `description` and `stages`, and may transition to `ONLINE`.
   `ONLINE` Profiles may transition only to `OFFLINE`; content edits are then
-  rejected. `DRAFT -> OFFLINE`, `OFFLINE -> ONLINE` and same-status-only no-op
+  rejected. A renamed Profile may not take a name already used by another Profile
+  in the same authoritative scope. `DRAFT -> OFFLINE`, `OFFLINE -> ONLINE` and
+  same-status-only no-op
   patches are not accepted. An update re-validates stage YAML and rewrites the
   closed `config@2` document without accepting a caller composition. It updates
   only `modifer` and never rewrites `creator`.

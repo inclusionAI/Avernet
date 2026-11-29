@@ -255,7 +255,7 @@ CREATE TABLE ac_context_collab_product_profile (
 
 `config` 使用 `TEXT`（不是 MEDIUMTEXT），非唯一索引名为 `idx_cc_profile_scope_name`，索引列与顺序仍为 `(avernet_tenant, env, name)`。迁移 SQL 中所有新增及建表字段均携带明确的 MySQL `COMMENT`，不把字段含义只写在文档里。已有上一版五表结构不能靠更新建表 SQL 自动升级：停写并核验所有 `OCTET_LENGTH(config) <= 65535` 后，再将列改为 TEXT 并重命名旧索引；超限记录停止升级并人工评审，不截断配置。
 
-name 不唯一；同名 create 仍是独立调用。新建 Profile 为 DRAFT，DRAFT 阶段可通过受限更新接口修改 name/description/stages；一旦 ONLINE 则冻结 name/description/stages，不允许原地改执行 config，定义变更须在上线前的 DRAFT 阶段完成。status 是独立生命周期元数据；已新增受限 `update_product_profile` 服务方法和 HTTP PATCH，支持 DRAFT→ONLINE、ONLINE→OFFLINE。DRAFT→OFFLINE、OFFLINE→ONLINE 以及仅重复提交当前状态的 no-op 均拒绝。不提供 VersionTable 或历史配置版本。
+同一 `avernet_tenant + env + name` 下 Profile 名称是应用层创建标识：create 遇到同名已有行时直接返回该 Profile，不新增、不更新配置、不对请求 stages 做配置覆盖或冲突报错；即使并发 create，也在锁定 lookup 后返回先提交的 Profile。Profile 更新也拒绝把某个 Profile 改名为其他 Profile 已占用的同名值。索引保持应用维护唯一性的非唯一索引 `idx_cc_profile_scope_name`。新建 Profile 为 DRAFT，DRAFT 阶段可通过受限更新接口修改 name/description/stages；一旦 ONLINE 则冻结 name/description/stages，不允许原地改执行 config，定义变更须在上线前的 DRAFT 阶段完成。status 是独立生命周期元数据；已新增受限 `update_product_profile` 服务方法和 HTTP PATCH，支持 DRAFT→ONLINE、ONLINE→OFFLINE。DRAFT→OFFLINE、OFFLINE→ONLINE 以及仅重复提交当前状态的 no-op 均拒绝。不提供 VersionTable 或历史配置版本。
 
 Profile 状态约定：
 
@@ -541,7 +541,7 @@ COMMIT
 | 位置 | 计划修改 |
 | --- | --- |
 | `core/task/context_collab/l6_products/persistence/profile_models.py`、`profile_repository.py` | legacy 模型指向 `_legacy_v1`，保留旧字符串版本、canonical JSON/摘要/权限；与目标 YAML 模型分离。 |
-| 新增 `core/task/context_collab/l6_products/persistence/product_relational_models.py` | 仅定义目标 Profile/rollout/stage；Profile.config 使用 Text，scope/name 索引名为 idx_cc_profile_scope_name；Profile 无 config_digest/owner_json，新增非空 status（默认 DRAFT）及 nullable creator/modifer（新建审计必须非空）；Stage 移除七列（含 attempt）/阶段顺序与复用来源索引/复用 FK/两个业务唯一键，acceptances 用 String(8192)、error_msg 用 Text（MySQL TEXT 而非 MEDIUMTEXT）；各表真实自增、普通索引/tenant guard，不定义物理外键，新普通索引统一使用 idx 前缀。**不新增五张技术表模型。** |
+| 新增 `core/task/context_collab/l6_products/persistence/product_relational_models.py` | 仅定义目标 Profile/rollout/stage；Profile.config 使用 Text，scope/name 非唯一索引名为 idx_cc_profile_scope_name，应用创建在锁定 lookup 上维护同名唯一性；Profile 无 config_digest/owner_json，新增非空 status（默认 DRAFT）及 nullable creator/modifer（新建审计必须非空）；Stage 移除七列（含 attempt）/阶段顺序与复用来源索引/复用 FK/两个业务唯一键，acceptances 用 String(8192)、error_msg 用 Text（MySQL TEXT 而非 MEDIUMTEXT）；各表真实自增、普通索引/tenant guard，不定义物理外键，新普通索引统一使用 idx 前缀。**不新增五张技术表模型。** |
 | `core/task/context_collab/l4_context_primitives/persistence/models.py` | Collet 新增四列：content/status/product_profile_id/current_rollout_id；不新增 runtime_collet_id/revision/execution_state 及专属索引。Event 仅新增 collet_rollout_id/collet_stage_rollout_id 两列，复用既有 event_id/唯一索引，不新增反馈专用键；物理 unsigned/SQLite 整数变体正确。共享 metadata，由 L6 注册关联索引而非字符串 FK，不让 L4 导入 L6 实现。 |
 | `core/task/context_collab/l6_products/product_profile.py`、`product_profile_service/contracts.py`、`ports.py`、`service.py` | description/status/creator/modifer 元数据与响应，独立 ProductProfileStatus 校验；create 默认 DRAFT 并从可信 actor 写审计，创建 Collet 调用独立配置使用授权并在事务内检查 ONLINE；update 以记录的 Profile owner 授权，在 DRAFT 阶段支持内容编辑和 DRAFT→ONLINE，ONLINE 仅支持下线，并同步 modifer/creator 不变；去掉内部 create 的通用回执 UUID/参数；interactive 专用反馈查重/重放，保持默认 human-gated workflow。 |
 | `core/task/context_collab/g1_secure_govern/` 授权合同/实现及配置绑定 | 增加 ProductProfileUseAuthorizer 与 fail-closed 宿主策略，不依赖已移除的配置 owner；保留发布授权和基于 Collet.actor_ref 的运行授权，不以 creator/modifer 自动放权。 |

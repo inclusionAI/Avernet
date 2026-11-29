@@ -118,6 +118,28 @@ class ProductProfileService(ProductProfileServiceProtocol):
         step = "input-validation"
         try:
             text(name, maximum=256)
+            step = "repository-profile-deduplication"
+            logger.info(
+                "product_profile.create.step.start operation_id=%s step=%s",
+                operation_id,
+                step,
+            )
+            existing_profile = await asyncio.to_thread(
+                self._repository.get_profile_by_name, name
+            )
+            logger.info(
+                "product_profile.create.step.complete operation_id=%s step=%s found=%s",
+                operation_id,
+                step,
+                existing_profile is not None,
+            )
+            if existing_profile is not None:
+                logger.info(
+                    "product_profile.create.complete operation_id=%s profile_id=%d existing=true",
+                    operation_id,
+                    existing_profile.id,
+                )
+                return existing_profile
             step = "configuration-validation"
             logger.info(
                 "product_profile.create.step.start operation_id=%s step=%s",

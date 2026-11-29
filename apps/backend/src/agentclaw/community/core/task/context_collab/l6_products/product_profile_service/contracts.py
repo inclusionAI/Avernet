@@ -50,7 +50,10 @@ class ProductProfileServiceProtocol(Protocol):
     or acceptance failure waits for human feedback before the strategy Agent
     may propose another rollout.
 
-    Creates are independent invocations. Interactive writes replay the result
+    Profile creation is name-idempotent within the authoritative tenant/env
+    scope: a scoped name that already exists returns that Profile unchanged
+    and never creates, updates, or validates/overwrites its configuration.
+    Interactive writes replay the result
     for the same actor/scoped interactive_uuid and identical rollout/content;
     changed content or rollout under that UUID conflicts. Revision CAS is internal.
     """

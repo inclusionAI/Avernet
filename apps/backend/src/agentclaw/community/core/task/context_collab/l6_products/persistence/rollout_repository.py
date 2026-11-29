@@ -152,6 +152,17 @@ class SqlProductRuntimeRepository(RuntimeOutbox):
                 raise Invalid("profile storage identity mismatch")
             return profile, PrincipalRef.from_dict(load(row.owner_json))
 
+    def get_profile_by_name(self, name: str) -> ProductProfile | None:
+        text(name, maximum=256)
+        with self.db.orm_session() as session:
+            for row in self._query(session, Profile).order_by(Profile.id):
+                profile = decode_profile(load(row.definition_json))
+                if profile.name == name:
+                    if profile.id != row.id:
+                        raise Invalid("profile storage identity mismatch")
+                    return profile
+        return None
+
     def create_profile(self, name, composition, stages, context, request_id):
         payload = {
             "name": name,

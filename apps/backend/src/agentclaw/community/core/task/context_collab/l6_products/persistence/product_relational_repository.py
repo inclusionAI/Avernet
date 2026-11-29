@@ -152,14 +152,24 @@ class SqlProductBusinessRepository:
     def create_profile(
         self, name, composition, stages, context: ActorContext, *, description=""
     ) -> ProductProfileRecord:
+        """Create a Profile, or return the existing scoped name unchanged.
+
+        Name is the creation identity. A duplicate never mutates the stored
+        Profile or validates/overwrites its configuration. The locked lookup
+        serializes concurrent creators; an older duplicated row, if bypass writes
+        created one, is deterministic: return the smallest id.
+        """
         text(name, maximum=256)
         if type(description) is not str or len(description) > 2048:
             raise Invalid("description exceeds 2048 characters")
-        self.publisher.check_publish(name, 1, context)
-        audit = audit_identity(context)
-        config = encode_config(composition, stages)
         axes = self._axes()
         with self._transaction(write=True) as session:
+            existing = self._profile_by_name(session, name, axes, lock=True)
+            if existing is not None:
+                return existing
+            self.publisher.check_publish(name, 1, context)
+            audit = audit_identity(context)
+            config = encode_config(composition, stages)
             row = ProductProfileRow(
                 **axes,
                 name=name,
@@ -172,6 +182,29 @@ class SqlProductBusinessRepository:
             session.add(row)
             session.flush()
             return profile_from_row(row)
+
+    def get_profile_by_name(self, name: str) -> ProductProfileRecord | None:
+        text(name, maximum=256)
+        axes = self._axes()
+        with self._transaction() as session:
+            return self._profile_by_name(session, name, axes)
+
+    @staticmethod
+    def _profile_by_name(session, name, axes, *, lock=False):
+        query = (
+            session.query(ProductProfileRow)
+            .filter(
+                ProductProfileRow.avernet_tenant == axes["avernet_tenant"],
+                ProductProfileRow.env == axes["env"],
+                ProductProfileRow.name == name,
+            )
+            .order_by(ProductProfileRow.id)
+        )
+        query = query.with_for_update() if lock else query
+        row = query.first()
+        if row is None:
+            return None
+        return profile_from_row(row)
 
     def _profile(self, session, profile_id, axes, *, lock=False):
         query = self._query(session, ProductProfileRow, axes).filter(
@@ -228,6 +261,10 @@ class SqlProductBusinessRepository:
                 raise Missing("ProductProfile not found in this scope")
             self._exact(row, axes)
             current = profile_from_row(row)
+            if name is not None and name != current.definition.name:
+                existing = self._profile_by_name(session, name, axes, lock=True)
+                if existing is not None and existing.id != current.id:
+                    raise Invalid("ProductProfile name already exists in this scope")
             if current.status is not ProductProfileStatus.DRAFT and any(
                 value is not None for value in (name, description, stages)
             ):

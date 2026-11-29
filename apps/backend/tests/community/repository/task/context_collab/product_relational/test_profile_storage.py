@@ -61,7 +61,9 @@ def test_create_roundtrip_audit_and_independent_same_name_invocations(business):
         "coding", h.composition, h.stages, h.owner, description="中文"
     )
     second = h.repo.create_profile("coding", h.composition, h.stages, h.owner)
-    assert first.id != second.id
+    distinct = h.repo.create_profile("coding-2", h.composition, h.stages, h.owner)
+    assert second == first
+    assert distinct.id != first.id
     assert first == h.repo.get_profile(first.id)
     assert first.status is P.DRAFT
     assert first.creator == first.modifer == "human:creator"

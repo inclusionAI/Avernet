@@ -180,12 +180,12 @@ async def test_di_create_profile_and_read_use_only_five_tables(business):
     outsider = ActorContext(PrincipalRef("human", "outsider"), "api")
     with actor_context_scope(outsider):
         second_profile = await service.create_product_profile("coding", h.stages)
-    assert second_profile.id != profile.id
+    assert second_profile == profile
     assert stored == profile
     assert stored.composition == default_composition()
     assert owner == h.owner.actor
     with h.db.orm_session() as session:
-        assert session.query(ProductProfileRow).count() == 2
+        assert session.query(ProductProfileRow).count() == 1
         assert session.get(ProductProfileRow, profile.id).status == "DRAFT"
     with pytest.raises(ContextCollabValidationError), actor_context_scope(h.owner):
         await service.create_product_collet(profile.id, "build a feature")
@@ -596,6 +596,13 @@ async def test_profile_update_publishes_draft_and_freezes_content_when_online(bu
         profile = await service.create_product_profile("coding", h.stages)
     with actor_context_scope(outsider), pytest.raises(Forbidden):
         await service.update_product_profile(profile.id, name="stolen")
+
+    with actor_context_scope(h.owner):
+        existing = await service.create_product_profile("coding", h.stages)
+        assert existing == profile
+        other_profile = await service.create_product_profile("taken-name", h.stages)
+        with pytest.raises(ContextCollabValidationError):
+            await service.update_product_profile(profile.id, name=other_profile.name)
 
     with actor_context_scope(h.owner):
         record = await service.update_product_profile(

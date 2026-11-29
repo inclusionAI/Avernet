@@ -75,7 +75,11 @@ statuses and append product audit/receipt events.
   string, remain readable. Profile `config`
   uses `TEXT`; its complete serialized YAML is limited to 65535 UTF-8 bytes on
   writes and reads, with no truncation. The non-unique scope/name index is
-  `idx_cc_profile_scope_name` over `(avernet_tenant, env, name)`. Pure structural
+  `idx_cc_profile_scope_name` over `(avernet_tenant, env, name)`. Creation treats
+  that scope/name as an application identity: it locks the indexed lookup, and a
+  duplicate returns the existing Profile unchanged instead of inserting another
+  row or overwriting config. Profile updates also reject renaming one Profile to
+  another Profile's existing scope/name. Pure structural
   compilation is separate from external capability validation. Storage creation
   is **not** runtime capability admission; the eventual service must still
   validate installed execution/evidence/strategy/isolation capabilities.
