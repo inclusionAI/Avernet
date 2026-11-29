@@ -60,6 +60,7 @@ class TodoRepositoryProtocol(Protocol):
         keyword: str | None,
         status: TodoStatus | None,
         bot_id: str | None,
+        template_id: str | None,
         page: int,
         page_size: int,
         order_by_status: bool = True,

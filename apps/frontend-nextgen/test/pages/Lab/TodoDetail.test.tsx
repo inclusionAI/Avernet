@@ -945,6 +945,33 @@ describe('Todo Product interaction', () => {
     );
   });
 
+  it('Product 待办进行中仍允许继续互动', async () => {
+    mockedService.loadTodo.mockResolvedValue({ ...todo, status: 'in_progress' });
+    mockedService.loadTodoProgress.mockResolvedValue({
+      ...productProgress,
+      status: 'in_progress',
+      currentStageCode: 'develop',
+    });
+
+    render(<TodoDetailPage />);
+    await screen.findByRole('heading', { name: 'Q3 竞品分析' });
+    fireEvent.click(screen.getByRole('tab', { name: '互动' }));
+
+    const composer = screen.getByRole('region', { name: '发起 Product 待办互动' });
+    expect(within(composer).getByLabelText('评论，与待办助手对话')).toBeEnabled();
+
+    fireEvent.change(within(composer).getByLabelText('评论，与待办助手对话'), {
+      target: { value: '当前进展如何？' },
+    });
+    fireEvent.click(within(composer).getByRole('button', { name: '发送评论' }));
+
+    await waitFor(() =>
+      expect(mockedService.addTodoProductInteraction).toHaveBeenCalledWith('todo-1', {
+        message: '当前进展如何？',
+      }),
+    );
+  });
+
   it('通知深链打开时直接进入互动视图', async () => {
     (globalThis as { __todoFocusQuery?: string }).__todoFocusQuery = '?focus=interaction';
     try {

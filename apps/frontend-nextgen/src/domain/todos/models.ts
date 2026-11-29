@@ -248,6 +248,7 @@ export interface TodoListQuery {
   keyword?: string;
   status?: TodoStatus;
   botId?: string;
+  templateId?: string;
   page: number;
   pageSize: number;
 }

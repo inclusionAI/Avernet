@@ -32,6 +32,7 @@ class TodoServiceProtocol(Protocol):
         page: int,
         page_size: int,
         bot_id: str | None = None,
+        template_id: str | None = None,
         env: str | None = None,
     ) -> TodoPage: ...
 

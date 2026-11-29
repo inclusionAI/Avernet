@@ -119,6 +119,7 @@ class TodoService(TodoServiceProtocol):
         page: int,
         page_size: int,
         bot_id: str | None = None,
+        template_id: str | None = None,
         env: str | None = None,
     ) -> TodoPage:
         normalized_space_id = self._space_id(space_id)
@@ -137,6 +138,9 @@ class TodoService(TodoServiceProtocol):
             keyword=self._search_text(keyword),
             status=normalized_status,
             bot_id=self._optional_text(bot_id, "bot_id", MAX_BOT_ID_LENGTH),
+            template_id=self._optional_text(
+                template_id, "template_id", MAX_BOT_ID_LENGTH
+            ),
             page=page,
             page_size=page_size,
         )
