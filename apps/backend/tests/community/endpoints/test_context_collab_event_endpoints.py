@@ -1,4 +1,4 @@
-"""Registered signed product-event alias retains the existing progress contract."""
+"""Registered real-service progress delivery using normal user authentication."""
 
 from tests.community.framework import (
     CaseInput,
@@ -8,11 +8,11 @@ from tests.community.framework import (
 )
 from tests.community.endpoints.product_progress_seeds import (
     seed_running_stage,
-    signed_headers,
     REPORT,
 )
 
 PATH = "/api/v1/collaboration/task/context_collab/events"
+AUTH = {"x-user-id": "u1"}
 
 
 @endpoint_test(
@@ -20,14 +20,14 @@ PATH = "/api/v1/collaboration/task/context_collab/events"
     path=PATH,
     scenario="happy",
     seed=seed_running_stage,
-    input=CaseInput(headers=signed_headers(), json_body=REPORT),
+    input=CaseInput(headers=AUTH, json_body=REPORT),
     expect=ExpectSuccess(
         status=200,
         json_contains={"data": {"accepted": True, "type": "RUN_FAILED", "revision": 3}},
     ),
 )
 def report_event_happy():
-    """The alias delegates a signed event to the actual rollout engine."""
+    """The authenticated product owner can report a failure without a Bot signature."""
 
 
 @endpoint_test(
@@ -35,22 +35,32 @@ def report_event_happy():
     path=PATH,
     scenario="invalid_attempt",
     seed=seed_running_stage,
-    input=CaseInput(
-        headers=signed_headers(), json_body={**REPORT, "attempt": "forged"}
-    ),
+    input=CaseInput(headers=AUTH, json_body={**REPORT, "attempt": "forged"}),
     expect=ExpectError(status=409),
 )
 def report_event_invalid_attempt():
-    """An authenticated but unallocated report cannot update the aggregate."""
+    """Authenticated does not mean allocated; the stored attempt fence remains mandatory."""
 
 
 @endpoint_test(
     method="POST",
     path=PATH,
-    scenario="unsigned",
+    scenario="unauthenticated",
     seed=seed_running_stage,
-    input=CaseInput(headers={"x-user-id": "u1"}, json_body=REPORT),
+    input=CaseInput(json_body=REPORT),
     expect=ExpectError(status=401),
 )
-def report_event_unsigned():
-    """The new route does not turn human authentication into Bot authority."""
+def report_event_unauthenticated():
+    """Normal internal user authentication is still required."""
+
+
+@endpoint_test(
+    method="POST",
+    path=PATH,
+    scenario="wrong_owner",
+    seed=seed_running_stage,
+    input=CaseInput(headers={"x-user-id": "another-owner"}, json_body=REPORT),
+    expect=ExpectError(status=403),
+)
+def report_event_wrong_owner():
+    """An unrelated authenticated user cannot report another owner's stage."""

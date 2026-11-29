@@ -109,7 +109,7 @@ serialized. Multi intents are fenced by run/generation/plan/allocation, **not**
 superseded merely because a sibling advanced the aggregate revision. Outbox claims
 have durable owner/fence/lease. Lease recovery cannot bypass unknown allocations.
 
-Signed progress still uses `ReportContext(request_id, attempt, expected_revision)`
+Progress still uses `ReportContext(request_id, attempt, expected_revision)`
 with **aggregate** CAS revision. Two valid sibling reports can conflict normally:
 
 1. Unknown result: retry the identical original request and revision for its receipt.
