@@ -402,6 +402,49 @@ class TaskRuntimeLivenessProbe:
                     "lifecycle_stage": lifecycle_stage},
         )
 
+    async def current_active_run_id(self, node: TaskNode) -> str | None:
+        """Resolve the current in-flight Bot run before same-session recovery.
+
+        A missing persisted run handle is not proof that no Engine run exists.
+        Ask the authoritative runtime observation again and return only an
+        active run identity. Unavailable, missing, or terminal observations
+        return ``None`` so the caller can resume without a stale-run abort.
+        """
+        props = getattr(node.run_info, "extend_props", {}) or {}
+        session_id = str(props.get("session_id") or "").strip() or None
+        if not session_id or self._bot is None:
+            logger.warning(
+                "[task][harness] active-run resolution unavailable "
+                "session=%s bot_configured=%s",
+                session_id, self._bot is not None,
+            )
+            return None
+        bot_id = _bot_identity_from_node(node)
+        lifecycle_stage = str(props.get("lifecycle_stage") or "").strip() or None
+        try:
+            observation = await self._bot.get_session_runtime_status(
+                session_id, bot_id=bot_id, lifecycle_stage=lifecycle_stage,
+            )
+        except Exception as exc:  # Read failure is not a recovery precondition failure.
+            logger.warning(
+                "[task][harness] active-run resolution failed session=%s bot=%s "
+                "stage=%s error=%s",
+                session_id, bot_id, lifecycle_stage, type(exc).__name__,
+            )
+            return None
+        run_id = str(observation.run_id or "").strip() or None
+        if observation.found and observation.state in {"starting", "running"} and run_id:
+            logger.info(
+                "[task][harness] active run resolved session=%s run=%s state=%s",
+                session_id, run_id, observation.state,
+            )
+            return run_id
+        logger.info(
+            "[task][harness] no active run to abort session=%s found=%s reason=%s state=%s",
+            session_id, observation.found, observation.reason, observation.state,
+        )
+        return None
+
     async def _probe_session_messages(
         self, *, session_id: str, previous_cursor: str | None,
         bot_id: str | None, lifecycle_stage: str | None,
