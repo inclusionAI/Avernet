@@ -333,3 +333,148 @@ DEPLOY_PROFILE=test uv run --no-sync pytest -q tests/community/architecture
 ```
 
 结果：**470 passed，44 warnings**。变更文件 `ruff format`/局部 `ruff check` 与 `git diff --check` 通过，新增/修改 source 均低于 1000 行。该验证仍是 SQLite、DI 与架构门禁证据，未执行目标 MySQL/OceanBase DDL 或生产部署。
+
+## 后续调整：五表单 Bot 同步派发与进度接续（2026-11-29）
+
+- ONLINE Profile 创建 Collet 后不再只提交五表初始化数据。`ProductProfileService` 会通过同一个 L5 `RolloutEngine.advance()` 链路选择第一个 ready stage，先持久化候选分配和任务输入，再调用部署中已有的 `OpenApiBotPort.send_message()`，即 BaaS `POST /openapi/v1/messages`。
+- OpenAPI 消息/回放 identity 不新增 DDL 或 Stage 控制列，由不可变业务主键生成：`message_id/run_id/product_stage_attempt = stage-execution:<stage_rollout_id>`。Bot 为 stage assignee，owner 为 Collet 创建 PrincipalRef，metadata 的 `sender_options.from`、lifecycle 分别使用该 owner 和 BaaS `online`；真实返回的 session_id 落库后置为 `RUNNING` 并记录 dispatch audit event。
+- 五表运行保存路径复用既有 Collet `context_version` 做行锁/CAS，只写 stage/rollout/Collet 的业务字段和聚合状态，不保存 lease、dispatch_state、outbox、attempt 或候选 slot。已分配但无 session 的 CREATE 视为 unknown-delivery，当前不盲目重发。
+- 签名进度报告现在可用五表保存验收、产物、错误和状态，并以确定性 `product-receipt-v1:<hash>` event 重放 request 结果；重复 report 返回原 accepted/revision，不重复调用 provider。可信的 `ACCEPTANCE_SUCCEED` 会尝试派发下一个 ready stage；下一阶段独立失败不影响已提交进度，响应 `advanced_after_progress=false` 并记录 warning。
+- 该实现仍是同步通道，不是完整 MultiRollout 恢复协议。未交付 durable outbox/worker 与 lease 恢复、外部 unknown-delivery reconcile、取消闭环、human interactive 反馈后的 RE_DO/OPTIMIZE 后继 rollout、预算/超时策略控制和通知闭环。
+
+验证（`apps/backend/`）：
+
+```bash
+DEPLOY_PROFILE=test uv run --no-sync pytest -q \
+  tests/community/repository/task/context_collab/product_relational
+```
+
+结果：**82 passed，18 warnings**。
+
+```bash
+DEPLOY_PROFILE=test uv run --no-sync pytest -q \
+  tests/community/core/task/context_collab/product_profile_service
+```
+
+结果：**181 passed，19 warnings**。
+
+上述仍是 SQLite/DI 单测证据；未执行目标 MySQL/OceanBase 迁移、生产部署或真实 BaaS OpenAPI 连通性验证。
+
+后续补充回归（`apps/backend/`）：
+
+```bash
+DEPLOY_PROFILE=test uv run --no-sync pytest -q   tests/community/repository/task/context_collab
+DEPLOY_PROFILE=test uv run --no-sync pytest -q   tests/community/core/task/context_collab
+DEPLOY_PROFILE=test uv run --no-sync pytest -q   tests/community/adapters/http/task
+DEPLOY_PROFILE=test uv run --no-sync pytest -q tests/community/architecture
+```
+
+结果分别为：**370 passed，18 warnings**、**1152 passed，19 warnings**、
+**552 passed，19 warnings**、**470 passed，44 warnings**。变更源/测试的
+`ruff format`、`ruff check --select F` 和仓库级 `git diff --check` 也通过；
+未执行 Backend full CI/coverage gate，也未执行目标数据库或真实 BaaS 集成。
+
+## 后续调整：五表 Durable Intent 与 MultiRollout 恢复通道（2026-11-29）
+
+- 在不新增表、控制列或物理外键的前提下，把 `ac_context_collab_event` 扩展为产品
+  runtime intent ledger：`product_runtime.intent` 保存持久意图，
+  `product_runtime.intent.claim` / `product_runtime.intent.finish` 通过
+  `parent_event` 表示 lease 和终态/重试。lease、retry、eligible 时间只存 Event
+  payload，五表 DDL 保持不变。
+- `RolloutIntentWorker.run_once()` 负责读取、claim 和 finish 这些 Event intent。
+  unknown delivery 不再停留为不可恢复状态：延迟 reconcile 对仍为 CREATE 且无
+  session 的 stage，以同一个 `stage-execution:<stage_rollout_id>` provider 幂等键
+  重试；已有 session 或状态已经变化则 superseded。stale advance 由 Collet CAS
+  revision 判定，避免陈旧推进。
+- Cancel 闭环：worker 发送 provider cancel request 后，必须观察真实 terminal 状态
+  才能确认。确认时落 stage/rollout/Collet `RUN_FAILED`、`error_msg=run cancelled` 和
+  `product_runtime.stage.cancel_confirmed`；未 terminal 则保持 requested 并按 Event
+  retry_at 重试，不把 cancel request 当成取消成功。
+- Cancel 的 requested→confirmed 重试不会因记录 request 结果造成的聚合 revision
+  增长而被误判 stale：worker 仍以同一 stage、attempt 和 route 幂等匹配取消意图；
+  stage 进入终态或 delivery/route 已变更时继续 fail closed。
+- Human feedback 接入 governed `AdaptiveProductFeedbackInteraction`。RE_DO/OPTIMIZE
+  在同一事务创建 successor rollout：`ordinal=previous+1`、保留 `predecessor_id`、
+  Collet 指向新 rollout；全部 Stage fresh CREATE，随后自动派发第一个 ready stage。
+  Profile MultiRollout `max_rollouts` 作为 successor 数量硬边界。
+- 公共服务仍不自动启动后台 worker；宿主需显式调度 `run_once()`。这是五表产品
+  intent ledger，不是通用 operation receipt/outbox 队列。
+
+本轮新增/更新测试（`apps/backend/`）：
+
+```bash
+DEPLOY_PROFILE=test uv run --no-sync pytest \
+  tests/community/repository/task/context_collab/product_relational -q
+```
+
+结果：**88 passed，18 warnings**。
+
+```bash
+DEPLOY_PROFILE=test uv run --no-sync pytest \
+  tests/community/repository/task/context_collab -q
+```
+
+结果：**376 passed，18 warnings**。
+
+以上验证覆盖 SQLite 真实事务、claim/lease 防重、finish 终态、延迟 reconcile、
+确定性 unknown-delivery retry、真实 terminal observation 取消闭环、human successor
+和 stale advance supersession。其余 ContextCollab core、HTTP、Architecture 和 full
+CI 完成后须补充最终结果。
+
+截至本节，尚未连接目标 MySQL/OceanBase 或真实 BaaS 预发/生产环境；因此本节不声称
+已通过目标库 DDL/行锁/迁移验证或真实 provider 连通性验证。
+
+## 交付收口（2026-11-29）
+
+- 五表 Durable Product Rollout 恢复通道已完成：Event intent ledger、显式 worker
+  claim/lease、崩溃后 unknown-delivery reconcile、真实 terminal observation 取消
+  闭环、human RE_DO/OPTIMIZE successor rollout，以及确定性 OpenAPI execution key。
+- 本次交付保留的已知后继项：完整预算/策略/通知控制状态、目标 MySQL/OceanBase
+  DDL/行锁/迁移与历史迁移部署仍未执行，不在本节折算为已验证。
+- `coverage_baseline.txt` 显式登记 64 个当前分支新增/扩展 Todo、BotTeam、Product
+  profile/interaction 路由的 endpoint-runner 覆盖缺口；它们不伪装成已覆盖。
+
+收口验证（`apps/backend/`）：
+
+```bash
+DEPLOY_PROFILE=test uv run --no-sync pytest \
+  tests/community/repository/task/context_collab/product_relational -q
+```
+
+结果：**88 passed，18 warnings**。
+
+```bash
+DEPLOY_PROFILE=test uv run --no-sync pytest \
+  tests/community/repository/task/context_collab -q
+```
+
+结果：**376 passed，18 warnings**。
+
+```bash
+DEPLOY_PROFILE=test uv run --no-sync pytest \
+  tests/community/core/task/context_collab/multi_rollout -q
+```
+
+结果：**133 passed，19 warnings**。
+
+```bash
+DEPLOY_PROFILE=test uv run --no-sync pytest \
+  tests/community/core/task/context_collab -q
+```
+
+结果：**1152 passed，19 warnings**。
+
+```bash
+DEPLOY_PROFILE=test uv run --no-sync pytest \
+  tests/community/adapters/http/openapi_v1/test_principal_seam.py \
+  tests/community/adapters/http/openapi_v1/test_explicit_user_id.py \
+  tests/community/adapters/http/openapi_v1/test_schema_docs.py \
+  tests/community/core/bot_knowledge/test_stage_selection.py \
+  tests/community/framework/test_coverage_gate.py::test_endpoint_coverage_against_baseline -q
+```
+
+结果：**86 passed，19 warnings**。
+
+按用户 2026-11-29 确认，真实 BaaS 生产连通性验证和完整 Backend CI/coverage gate
+不作为本次交付门槛；因此本文只记录聚焦验证，不声称 full CI 已通过。此前尝试
+pre/prod BaaS Open API 时 ACE 均拒绝未登录请求，该通道仍需有效登录身份后才能验证。

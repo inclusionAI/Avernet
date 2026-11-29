@@ -34,6 +34,11 @@ from agentclaw.community.core.task.context_collab.l5_methods.rollout_contracts i
 from agentclaw.community.core.task.context_collab.l5_methods.stage_rollout import (
     StageRollout,
 )
+from agentclaw.community.core.task.context_collab.l6_products.persistence.product_relational_models import (
+    ColletRow,
+    ColletRolloutRow,
+    StageRolloutRow,
+)
 from agentclaw.community.core.task.context_collab.l6_products.product_profile import (
     ProductProfileStatus,
 )
@@ -47,7 +52,10 @@ from agentclaw.community.core.task.context_collab.l4_context_primitives.acceptan
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.contracts import (
     ProductProfileServiceProtocol,
 )
-from agentclaw.community.core.task.task_runner.client.ports import OpenApiBotPort
+from agentclaw.community.core.task.task_runner.client.ports import (
+    BotSendResult,
+    OpenApiBotPort,
+)
 from agentclaw.community.core.task.task_discovery.notify_messages_provider import (
     NotifyMessagesProvider,
 )
@@ -63,7 +71,9 @@ class LiveBots:
 
 
 class FakeBot:
-    def __init__(self):
+    def __init__(self, rerun="build"):
+        self._rerun = rerun
+        self.send_message = AsyncMock(side_effect=self._send_message)
         self.send_and_wait_async = AsyncMock(
             return_value={
                 "result": {
@@ -71,7 +81,7 @@ class FakeBot:
                         {
                             "action": "RE_DO",
                             "message": "retry after feedback",
-                            "rerun": ["build"],
+                            "rerun": [self._rerun],
                             "patches": [],
                             "request_feedback": False,
                         }
@@ -79,6 +89,9 @@ class FakeBot:
                 }
             }
         )
+
+    async def _send_message(self, *, bot_id, message, metadata, message_id=None):
+        return BotSendResult(message_id, f"session-{message_id}")
 
     api_key_prefix = "prefix"
 
@@ -108,6 +121,51 @@ async def test_hosted_di_admits_an_online_collet_and_saves_business_rows(busines
 
     assert collet.id > 0
     assert collet.content == "build a feature"
+    assert collet.status is StatusEnum.RUNNING
+    injector.get(OpenApiBotPort).send_message.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_hosted_redo_feedback_creates_and_dispatches_a_successor(business):
+    bot = FakeBot("z_design")
+    injector = Injector([ProductProfileRuntimeModule()], auto_bind=False)
+    injector.binder.bind(BotRepository, to=LiveBots())
+    injector.binder.bind(OpenApiBotPort, to=bot)
+    injector.binder.bind(NotifyMessagesProvider, to=FakeSender())
+    injector.binder.bind(DatabasePlugin, to=business.db)
+    service = injector.get(ProductProfileServiceProtocol)
+
+    with actor_context_scope(business.owner):
+        profile = await service.create_product_profile("coding", business.stages)
+        await service.update_product_profile(
+            profile.id, status=ProductProfileStatus.ONLINE
+        )
+        collet = await service.create_product_collet(profile.id, "build a feature")
+        rollouts = await service.query_collet_rollout(collet.id)
+        stage_id = rollouts[0].stages[0].stage_rollout_id
+
+    with business.db.orm_session() as session:
+        stage = session.get(StageRolloutRow, stage_id)
+        stage.status = StatusEnum.RUN_FAILED.value
+        stage.error_msg = "runtime failure"
+        old_rollout = session.get(ColletRolloutRow, rollouts[0].rollout_id)
+        old_rollout.status = StatusEnum.RUN_FAILED.value
+        root = session.get(ColletRow, collet.id)
+        root.status = StatusEnum.RUN_FAILED.value
+
+    with actor_context_scope(business.owner):
+        result = await service.interactive(
+            rollouts[0].rollout_id, "redo-hosted-1", "please retry"
+        )
+        after = await service.query_collet_rollout(collet.id)
+
+    assert result.type.value == "RE_DO"
+    bot.send_and_wait_async.assert_awaited_once()
+    assert len(after) == 2
+    assert after.current_rollout_id != rollouts[0].rollout_id
+    assert after[1].stages[0].status is StatusEnum.RUNNING
+    assert after[1].stages[1].status is StatusEnum.CREATE
+    assert bot.send_message.await_count == 2
 
 
 @pytest.mark.asyncio

@@ -1,10 +1,12 @@
 """Adapt five-table business storage to the current product service seam.
 
-Creation and reads are backed by `ac_context_collab_*`. Runtime state advances
-remain refused explicitly until the five-table execution contract is adopted;
-missing control facts are never fabricated for compatibility.
+Creation, reads and synchronous first-stage dispatch are backed by the five
+`ac_context_collab_*` tables. Runtime control columns and separate outbox
+control tables remain excluded; provider identity is reconstructed from the
+immutable business IDs and committed assignee/session/owner fields.
 """
 
+import time
 from datetime import datetime, timezone
 
 from agentclaw.community.core.task.context_collab.errors import (
@@ -46,6 +48,13 @@ from ..product_profile_service.snapshot_codec import canonical
 
 class ProductBusinessRepositoryAdapter:
     """Current service/repository adapter over the business five-table UoW."""
+
+    # The five-table product path deliberately dispatches its first ready stage
+    # during Collet admission; the legacy v2 runtime keeps host-worker scheduling.
+    dispatches_on_create = True
+    dispatches_on_progress = True
+    dispatches_on_successor = True
+    reconciles_unknown_delivery = True
 
     def __init__(self, business: SqlProductBusinessRepository) -> None:
         self.business = business
@@ -104,7 +113,38 @@ class ProductBusinessRepositoryAdapter:
         return self._snapshot(profile, history)
 
     @staticmethod
-    def _snapshot(profile: ProductProfile, history) -> RuntimeSnapshot:
+    def _stage_record(stage, owner) -> StageRecord:
+        stage_id = stage.stage_rollout_id
+        execution_key = f"stage-execution:{stage_id}"
+        complete_assignee = bool(stage.assignee_type) and bool(stage.assignee_uuid)
+        if not complete_assignee and (stage.assignee_type or stage.assignee_uuid):
+            raise Invalid("stored stage has an incomplete assignee")
+        if stage.session_id:
+            if not complete_assignee:
+                raise Invalid("stored session has no complete assignee")
+            return StageRecord(
+                stage_id,
+                execution_key,
+                int(time.time()) + 900,
+                SessionRoute(
+                    "openapi_bot",
+                    stage.session_id,
+                    stage.assignee_uuid,
+                    owner.principal_id,
+                    "online",
+                    execution_key,
+                ),
+                dispatch_state="delivered",
+            )
+        return StageRecord(
+            stage_id,
+            execution_key,
+            int(time.time()) + (900 if complete_assignee else 0),
+            None,
+            dispatch_state="unknown" if complete_assignee else "pending",
+        )
+
+    def _snapshot(self, profile: ProductProfile, history) -> RuntimeSnapshot:
         specs, policy = compile_configuration(profile.composition, profile.stages)
         now = datetime.now(timezone.utc).isoformat()
         encoded = encode_composition(profile.composition)
@@ -150,14 +190,14 @@ class ProductBusinessRepositoryAdapter:
             for rollout_id, predecessor in history.predecessors.items()
         }
         records = [
-            StageRecord(stage.stage_rollout_id)
+            self._stage_record(stage, history.owner)
             for rollout in history.rollouts
             for stage in rollout.stages
         ]
         return RuntimeSnapshot(
             history.collet,
             history.owner,
-            1,
+            history.revision,
             history.current_rollout_id,
             list(history.rollouts),
             records,
@@ -172,35 +212,31 @@ class ProductBusinessRepositoryAdapter:
         )
 
     def replay(self, request_id, operation, payload, context):
-        del request_id, operation, payload, context
-        return None
+        return self.business.replay(request_id, operation, payload, context)
 
     def save(self, snapshot, revision, **kwargs):
-        del snapshot, revision, kwargs
-        raise Invalid(
-            "runtime state changes are not implemented for ac_context_collab business storage"
+        receipt = kwargs.get("receipt")
+        return self.business.save_runtime(
+            snapshot,
+            revision,
+            receipt=receipt,
+            intents=kwargs.get("intents", ()),
+            successor=kwargs.get("successor"),
         )
 
     def late_delivery(self, collet_id, stage_id, attempt, route: SessionRoute):
-        del collet_id, stage_id, attempt, route
-        raise Invalid(
-            "runtime delivery state is not implemented for ac_context_collab business storage"
-        )
+        self.business.record_late_delivery(collet_id, stage_id, attempt, route)
 
-    def pending_intents(self, limit: int = 20):
-        del limit
-        raise Invalid(
-            "runtime intents are not implemented for ac_context_collab business storage"
-        )
+    def pending_intents(self, limit: int = 20) -> list[dict]:
+        return self.business.pending_intents(limit)
 
     def claim_intent(self, identity: int) -> str:
-        del identity
-        raise Invalid(
-            "runtime intents are not implemented for ac_context_collab business storage"
-        )
+        return self.business.claim_intent(identity)
 
     def finish_intent(self, identity: int, state: str, fence: str = ""):
-        del identity, state, fence
-        raise Invalid(
-            "runtime intents are not implemented for ac_context_collab business storage"
-        )
+        self.business.finish_intent(identity, state, fence)
+
+    def record_cancellation(
+        self, stage_id: int, state: str, revision: int | None = None
+    ) -> None:
+        self.business.record_cancellation(stage_id, state, revision)

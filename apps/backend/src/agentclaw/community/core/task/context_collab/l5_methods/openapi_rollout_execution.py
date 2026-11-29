@@ -40,6 +40,7 @@ class OpenApiRolloutExecution:
             bot_id=f"{identity.bot_id}:{identity.owner_id}",
             message=content,
             metadata={
+                "sender_options": {"from": identity.owner_id},
                 "lifecycle_stage": identity.lifecycle_stage,
                 "product_stage_attempt": attempt,
             },

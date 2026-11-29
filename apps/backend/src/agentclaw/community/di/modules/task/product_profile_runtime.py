@@ -42,6 +42,7 @@ from agentclaw.community.core.task.context_collab.l5_methods.rollout_worker impo
     RolloutIntentWorker,
 )
 from agentclaw.community.core.task.context_collab.l5_methods.hosted_rollout_capabilities import (
+    AdaptiveProductFeedbackInteraction,
     AdaptiveStageImprovementStrategy,
     BotRepositoryRolloutIdentity,
     ChannelFeedbackNotifications,
@@ -156,7 +157,9 @@ class ProductProfileRuntimeModule(Module):
     @singleton
     @provider
     @inject
-    def interaction(self) -> RolloutInteractionPort:
+    def interaction(self, strategy: MultiRolloutStrategyPort) -> RolloutInteractionPort:
+        if type(strategy) is AdaptiveStageImprovementStrategy:
+            return AdaptiveProductFeedbackInteraction(strategy)
         return FeedbackShutdownInteraction()
 
     @singleton

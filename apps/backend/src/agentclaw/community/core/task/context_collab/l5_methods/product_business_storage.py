@@ -1,8 +1,4 @@
-"""Business-only read contract, NOT a replacement for RuntimeSnapshot.
-
-Missing execution control/route facts are not fabricated as defaults. Until
-those contracts are adopted this view must not be passed to RolloutEngine.
-"""
+"""Business-only read contract for the five-table product storage."""
 
 from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
@@ -27,6 +23,8 @@ class ProductBusinessHistory:
     rollouts: tuple[ColletRollout, ...]
     # Explicit predecessor relationships, not guessed from increasing IDs.
     predecessors: dict[int, int]
+    # Existing L4 context_version is the serial runtime CAS revision.
+    revision: int = 1
 
 
 @runtime_checkable

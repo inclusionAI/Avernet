@@ -3,11 +3,14 @@
 import asyncio
 from dataclasses import asdict, replace
 from time import time
-from uuid import uuid4
 from agentclaw.community.core.errors import Forbidden
 from agentclaw.community.core.task.context_collab.errors import (
     ContextCollabValidationError as Invalid,
     ContextCollabVersionConflict as Conflict,
+)
+from agentclaw.community.core.task.context_collab.g1_secure_govern.actor_context import (
+    ActorContext,
+    actor_context_scope,
 )
 from agentclaw.community.core.task.context_collab.l4_context_primitives.progress_event import (
     ProgressEvent,
@@ -20,6 +23,8 @@ from agentclaw.community.core.task.context_collab.l4_context_primitives.product_
     positive_id,
     text,
 )
+from agentclaw.community.log import get_logger
+
 from agentclaw.community.core.task.context_collab.l5_methods.rollout_contracts import (
     RolloutRepository,
     RolloutExecutionPort,
@@ -44,6 +49,9 @@ from .multi_rollout_execution import (
 )
 
 
+logger = get_logger()
+
+
 class _RetryAllocation(Exception):
     pass
 
@@ -64,15 +72,26 @@ class RolloutEngine:
 
         self.isolation = isolation
 
-    async def advance(self, collet_id: int, context, *, rollout_id: int = 0) -> None:
+    async def advance(
+        self,
+        collet_id: int,
+        context,
+        *,
+        rollout_id: int = 0,
+        retry_unknown_delivery: bool = False,
+    ) -> None:
         for _ in range(32):
             try:
-                return await self._advance(collet_id, context, rollout_id)
+                return await self._advance(
+                    collet_id, context, rollout_id, retry_unknown_delivery
+                )
             except _RetryAllocation:
                 continue
         raise Conflict("candidate allocation contention; retry without dispatch")
 
-    async def _advance(self, collet_id, context, rollout_id):
+    async def _advance(
+        self, collet_id, context, rollout_id, retry_unknown_delivery=False
+    ):
         snapshot = await asyncio.to_thread(self.repository.get_collet, collet_id)
         self.authorization.check("advance", context, snapshot.owner)
         if snapshot.stopped:
@@ -107,9 +126,13 @@ class RolloutEngine:
                 r for r in snapshot.records if r.stage_id == stage.stage_rollout_id
             )
             if record.dispatch_state == "unknown" and record.route is None:
-                raise Conflict(
-                    "dispatch outcome unknown; explicit reconciliation required"
-                )
+                # Reconcile is an explicit host intent admitted after the delayed
+                # outbox eligibility time. It remains restricted to an unbound
+                # CREATE stage and reuses the immutable deterministic provider key.
+                if not (retry_unknown_delivery and stage.status is S.CREATE):
+                    raise Conflict(
+                        "dispatch outcome unknown; explicit reconciliation required"
+                    )
             if record.route and stage.status not in TERMINAL:
                 self.execution.require(
                     snapshot.execution_ref, snapshot.acceptance_ref, snapshot.specs
@@ -214,11 +237,8 @@ class RolloutEngine:
         record = next(
             r for r in snapshot.records if r.stage_id == stage.stage_rollout_id
         )
-        record.attempt, record.lease_until, record.dispatch_state = (
-            uuid4().hex,
-            int(time()) + 900,
-            "unknown",
-        )
+        record.attempt = record.attempt or f"stage-execution:{stage.stage_rollout_id}"
+        record.lease_until, record.dispatch_state = int(time()) + 900, "unknown"
         replace_stage(
             snapshot,
             replace(
@@ -441,11 +461,39 @@ class RolloutEngine:
             "type": event.type.value,
             "revision": snapshot.revision + 1,
         }
-        return await asyncio.to_thread(
+        committed = await asyncio.to_thread(
             self.repository.save,
             snapshot,
             context.expected_revision,
-            receipt=(context.request_id, "progress", payload, context.actor, result),
+            receipt=(
+                context.request_id,
+                "progress",
+                payload,
+                context.actor,
+                result,
+            ),
             intents=tuple(intents),
             release_slots=release_finished(snapshot),
         )
+        if event.type is E.ACCEPTANCE_SUCCEED and getattr(
+            self.repository, "dispatches_on_progress", False
+        ):
+            # A signed, verified progress fact has already committed. Do not make
+            # it retry merely because the *next* independent network dispatch
+            # failed; record that transition separately for operators.
+            committed["advanced_after_progress"] = False
+            try:
+                worker_context = ActorContext(snapshot.owner, "product_worker")
+                with actor_context_scope(worker_context):
+                    await self.advance(snapshot.collet.id, worker_context)
+                committed["advanced_after_progress"] = True
+            except Exception as exc:
+                logger.warning(
+                    "product_rollout.progress.advance_failed collet_id=%d rollout_id=%d error_type=%s error=%s",
+                    snapshot.collet.id,
+                    snapshot.current_rollout_id,
+                    type(exc).__name__,
+                    exc,
+                    exc_info=exc,
+                )
+        return committed

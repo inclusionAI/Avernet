@@ -43,6 +43,7 @@ from agentclaw.community.core.task.context_collab.l5_methods.multi_rollout_polic
     AdaptiveUntilAccepted,
 )
 from agentclaw.community.core.task.context_collab.l5_methods.rollout_contracts import (
+    Adjustment,
     ExecutionIdentity,
     RolloutIdentityPort,
     SessionRoute,
@@ -408,10 +409,6 @@ class FeedbackShutdownInteraction:
     _SHUTDOWN_WORDS = {"SHUTDOWN", "停止", "关闭", "结束", "停止执行"}
 
     async def propose(self, snapshot, content, context):
-        from agentclaw.community.core.task.context_collab.l5_methods.rollout_contracts import (
-            Adjustment,
-        )
-
         del snapshot, context
         normalized = content.strip().strip("。.，,")
         if normalized.upper() in self._SHUTDOWN_WORDS or any(
@@ -424,3 +421,48 @@ class FeedbackShutdownInteraction:
             A.DO_NOTHING,
             "Only an explicit shutdown request is accepted outside feedback waiting.",
         )
+
+
+class AdaptiveProductFeedbackInteraction:
+    """Adapt the governed stage-improvement Bot to the five-table interaction port."""
+
+    def __init__(self, strategy) -> None:
+        self._strategy = strategy
+
+    async def propose(self, snapshot, content, context):
+        proposal = await self._strategy.propose_adjustment(
+            self._strategy._REFERENCE, snapshot, content, context
+        )
+        failed = tuple(
+            stage.name
+            for stage in snapshot.current().stages
+            if stage.status in _FAILURE_STATUSES
+        )
+        known = {stage.name for stage in snapshot.specs}
+        if proposal.type is A.SHUTDOWN or proposal.type is A.DO_NOTHING:
+            if proposal.rerun or proposal.patches:
+                raise Invalid("this adjustment cannot edit stages")
+            return Adjustment(proposal.type, proposal.message)
+        if proposal.type not in {A.RE_DO, A.OPTIMIZE}:
+            raise Invalid("unsupported adjustment action")
+        stages = tuple(proposal.rerun)
+        instruction = ""
+        if proposal.type is A.OPTIMIZE:
+            stages = (
+                tuple(
+                    dict.fromkeys(
+                        patch.stage for patch in proposal.patches if patch.stage
+                    )
+                )
+                or failed
+            )
+            instruction = "\n".join(
+                patch.instruction for patch in proposal.patches if patch.instruction
+            )
+        if not stages:
+            stages = failed
+        if not stages or any(
+            type(name) is not str or name not in known for name in stages
+        ):
+            raise Invalid("adjustment names no known stage")
+        return Adjustment(proposal.type, proposal.message, stages, instruction)

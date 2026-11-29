@@ -221,7 +221,13 @@ The [OpenAPI runtime adapter](../../l5_methods/openapi_rollout_execution.py) and
 Identity resolution, participation/resource grants and evidence validation remain
 injected governed capabilities. Public defaults deny execution/verification and
 use a conservative no-op proposal; missing capabilities cannot produce a runnable
-profile. A host must supply the real capabilities and schedule the worker.
+profile with installed seams. The five-table path synchronously dispatches the first
+ready stage during Collet admission and the next ready stage after a verified
+successful progress report. `RolloutIntentWorker` provides the explicit host pump for
+its durable Event intent ledger: claims are lease-fenced child Events, unknown delivery
+is retried after a delayed eligibility time with the same deterministic provider key,
+and cancellation closes only after a real terminal observation. The public app still
+does not silently start this scheduler.
 
 When the deployment already supplies `OpenApiBotPort`, `BotRepository` and
 `NotifyMessagesProvider`, the shared
@@ -237,6 +243,9 @@ installs the same hosted seam in pre and production:
 - `AdaptiveStageImprovementStrategy` calls the failed stage's configured Bot as
   `stage-improvement-agent@1`; its JSON response is parsed into a typed
   `AdjustmentProposal` and rejected if it uses an unknown action or shape.
+- `AdaptiveProductFeedbackInteraction` maps that governed typed proposal to the
+  service interaction contract. RE_DO/OPTIMIZE commit a bounded successor rollout and
+  dispatch its first ready stage; SHUTDOWN/DO_NOTHING cannot edit stages.
 - `OpenApiCandidateIsolation` derives the per-candidate namespace used in the
   Bot input, admits one adaptive candidate at a time, and requires a complete
   real route/artifacts before attachment.
@@ -252,21 +261,28 @@ five-table business graph; it does not bypass the later storage boundary below.
 
 ## Storage, recovery and compatibility
 
-> Phase-one cutover: profile/Collet creation and business reads now use the five
-> `ac_context_collab_*` tables through the [relational adapter](../persistence/product_business_repository_adapter.py).
-> New Profiles are DRAFT; only ONLINE Profiles admit Collets. Collet creation still
+> Five-table cutover: profile/Collet creation, business reads, synchronous dispatch,
+> signed progress persistence and progress-triggered next-stage dispatch now use the
+> [relational adapter](../persistence/product_business_repository_adapter.py). New
+> Profiles are DRAFT; only ONLINE Profiles admit Collets, and Collet creation still
 > validates execution/evidence and MultiRollout capabilities before persistence.
-> The [relational-storage design](../../../../../../../../specs/2026-11-27-context-collab-relational-product-storage/spec.md)
-> deliberately omits separate control/identity/receipt/Outbox/slot tables and the
-> removed runtime control fields. Consequently execution advances, signed progress,
-> interactive successor persistence and worker dispatch are **not implemented on the
-> new five-table state** and the adapter fails closed for its missing `save` contract.
+> The schema still deliberately omits separate control/identity/receipt/Outbox/slot
+> tables and the removed runtime control columns. The L5 execution key is derived from
+> the immutable stage ID; operation results replay from deterministic receipt audit
+> events. Product runtime intents are also Event rows: the worker's claim/lease and
+> finish outcomes are auditable child Events, so the delayed form of the same static
+> dispatch path, reconcile and cancellation can recover after process death. Human
+> RE_DO/OPTIMIZE feedback creates a bounded successor rollout and dispatches its
+> first stage. Full MultiRollout budget/deadline control remains an explicit remaining
+> boundary; no automatic host scheduler is installed by profile creation.
 
 The service reads and writes the [business DDL](../../sql/2026_11_27_product_relational_storage.sql):
 Profile, Collet, ColletRollout, StageRollout and Event rows are the authority for
 creation and business history. The adapter reconstructs frozen method declarations
 and the static stage graph from immutable configuration for current query views.
-It does not store a second complete snapshot and cannot persist runtime control facts.
+It does not store a second complete snapshot or extra runtime control columns: repository
+saves update stage/rollout/Collet business fields, use the existing Collet CAS revision,
+and append dispatch/late-delivery/receipt audit events.
 The older [v2 runtime DDL](../../sql/2026_11_26_product_runtime_v2.sql) and
 [MultiRollout upgrade](../../sql/2026_11_27_multi_rollout.sql) are retained only for
 historical deployments and unit fixtures; the new service DI does not call
@@ -293,12 +309,13 @@ v2 writes and validating readers, not overwriting newer facts with a v1 snapshot
 
 ## Verification and boundaries
 
-The [focused suites](../../../../../../../../tests/community/core/task/context_collab/product_profile_service/)
-use real isolated SQLite transactions and real execution/message adapter code,
-with recording external Protocol doubles. They cover models/YAML, governance,
-atomic rollback, receipts, CAS, late delivery, shutdown, successor history and
-exact provider/session routing. They are **not** evidence of a live Bot/provider,
-a target MySQL deployment, enterprise integration or remote cancellation.
+The focused SQLite/DI suites use real isolated transactions and real
+execution/message adapter code with recording external Protocol doubles. They cover
+models/YAML, governance, atomic rollback, receipts, CAS, late delivery, shutdown,
+next-stage dispatch, Event intent claims, lease recovery, deterministic unknown-delivery
+reconcile, cancellation terminal observation and human successor rollouts. They are
+**not** evidence of a live Bot/provider, target MySQL/OceanBase migration or locking
+behavior, enterprise deployment, or remote cancellation.
 The change's actual commands/results and remaining migration work belong in its
 [delivery report](../../../../../../../../specs/2026-11-26-context-collab-protocol-optimization/delivery.md).
 

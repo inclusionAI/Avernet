@@ -35,6 +35,9 @@ from agentclaw.community.core.task.context_collab.l5_methods.rollout_contracts i
     StageSessionMessagesPort,
     Adjustment,
 )
+from agentclaw.community.core.task.context_collab.l5_methods.rollout_engine import (
+    RolloutEngine,
+)
 from agentclaw.community.core.task.context_collab.l5_methods.rollout_lifecycle import (
     affected_stages,
 )
@@ -95,6 +98,7 @@ class ProductProfileService(ProductProfileServiceProtocol):
         self._interaction = interaction
         self._messages = messages
         self._multi_rollout = multi_rollout
+        self._engine = RolloutEngine(repository, execution, authorization)
 
     async def create_product_profile(
         self,
@@ -379,15 +383,39 @@ class ProductProfileService(ProductProfileServiceProtocol):
                 operation_id,
                 **kwargs,
             )
+            dispatched = snapshot
+            if getattr(self._repository, "dispatches_on_create", False):
+                step = "runtime-dispatch"
+                logger.info(
+                    "product_collet.create.step.start operation_id=%s profile_id=%d collet_id=%d rollout_id=%d step=%s",
+                    operation_id,
+                    profile.id,
+                    snapshot.collet.id,
+                    snapshot.current_rollout_id,
+                    step,
+                )
+                await self._engine.advance(snapshot.collet.id, context)
+                logger.info(
+                    "product_collet.create.step.complete operation_id=%s profile_id=%d collet_id=%d rollout_id=%d step=%s",
+                    operation_id,
+                    profile.id,
+                    snapshot.collet.id,
+                    snapshot.current_rollout_id,
+                    step,
+                )
+                dispatched = await asyncio.to_thread(
+                    self._repository.get_collet, snapshot.collet.id
+                )
             logger.info(
-                "product_collet.create.complete operation_id=%s profile_id=%d collet_id=%d rollout_id=%d stage_count=%d",
+                "product_collet.create.complete operation_id=%s profile_id=%d collet_id=%d rollout_id=%d stage_count=%d status=%s",
                 operation_id,
                 profile.id,
                 snapshot.collet.id,
                 snapshot.current_rollout_id,
                 len(snapshot.current().stages),
+                dispatched.collet.status.value,
             )
-            return snapshot.collet
+            return dispatched.collet
         except Exception as exc:
             self._log_operation_failure(
                 "product_collet.create", operation_id, step, exc
@@ -594,6 +622,10 @@ class ProductProfileService(ProductProfileServiceProtocol):
             )
             if committed is None:
                 raise
+        if getattr(
+            self._repository, "dispatches_on_successor", False
+        ) and adjustment.type in {A.OPTIMIZE, A.RE_DO}:
+            await self._engine.advance(snapshot.collet.id, context)
         return InteractiveResult(A(committed["type"]), committed["message"])
 
     async def query_stage_rollout_details(
