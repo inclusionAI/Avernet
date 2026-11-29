@@ -515,8 +515,10 @@ def test_human_feedback_after_failed_event_dispatches_a_successor(ingress):
         )
 
 
-def test_acceptance_cannot_substitute_for_runtime_completion(ingress):
+def test_direct_success_persists_and_dispatches_without_observed_completion(ingress):
     h = ingress
+    assert h.snapshot.current().stages[0].status.value == "RUNNING"
+    h.bot.get_session_runtime_status.assert_not_awaited()
     h.body["event"].update(
         type="ACCEPTANCE_SUCCEED",
         error_msg="",
@@ -528,19 +530,33 @@ def test_acceptance_cannot_substitute_for_runtime_completion(ingress):
         ],
     )
     response = h.client.post(h.path, json=h.body, headers=h.headers())
-    assert response.status_code == 409, response.text
-    assert h.bot.send_message.await_count == 1
+    assert response.status_code == 200, response.text
+    assert response.json()["data"]["accepted"] is True
+    assert response.json()["data"]["advanced_after_progress"] is True
+    assert h.bot.send_message.await_count == 2
+    h.bot.get_session_runtime_status.assert_not_awaited()
     with h.business.db.orm_session() as session:
-        assert (
+        fact = (
             session.query(EventRow)
             .filter_by(event_kind="product_runtime.stage.progress")
-            .count()
-            == 0
+            .one()
         )
-        assert (
-            session.get(ColletRow, h.snapshot.collet.id).context_version
-            == h.snapshot.revision
-        )
+        assert json.loads(fact.payload)["event"] == h.body["event"]
+        assert fact.context_version_after == h.snapshot.revision + 1
+        stages = session.query(StageRolloutRow).order_by(StageRolloutRow.id).all()
+        assert [stage.status for stage in stages] == ["ACCEPTANCE_SUCCEED", "RUNNING"]
+        assert json.loads(stages[0].artifacts) == h.body["event"]["artifacts"]
+        assert json.loads(stages[0].acceptances) == h.body["event"]["acceptances"]
+        revision = session.get(ColletRow, h.snapshot.collet.id).context_version
+        count = session.query(EventRow).count()
+
+    replay = h.client.post(h.path, json=h.body, headers=h.headers())
+    assert replay.status_code == 200, replay.text
+    assert replay.json()["data"]["revision"] == response.json()["data"]["revision"]
+    assert h.bot.send_message.await_count == 2
+    with h.business.db.orm_session() as session:
+        assert session.query(EventRow).count() == count
+        assert session.get(ColletRow, h.snapshot.collet.id).context_version == revision
 
 
 def test_dispatch_failure_logs_committed_fact_without_provider_payload(ingress, caplog):
