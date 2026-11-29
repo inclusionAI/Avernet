@@ -137,6 +137,39 @@ async fn provider_bot_detail_finds_plugin_registration_without_delivery_binding(
 }
 
 #[tokio::test]
+async fn provider_bot_detail_rejects_conflicting_binding_ref() {
+    let app = app();
+    let p = provider(&app, Some("https://shared.example.com/webhook")).await;
+    let id = p["provider_id"].as_str().unwrap();
+    let token = p["provider_admin_token"].as_str().unwrap();
+    let (bot, _) = app.core.register_provider_bot_with_bot_uuid(id, token, RegisterProviderBotParams {
+        bot_name: "Reviewer".into(), owners: vec!["alice".into()],
+        provider_bot_ref: "registered-ref".into(), connection_mode: ProviderBotConnectionMode::Plugin,
+        ..Default::default()
+    }).await.unwrap();
+    let uuid_query = format!("bot_uuid={}", bot.bot_uuid);
+    let (status, detail) = bot_detail(&app, &p, &uuid_query, Some(token)).await;
+    assert_eq!(status, StatusCode::OK, "{detail}");
+    assert_eq!(detail["provider_bot_ref"], "registered-ref");
+
+    // Simulate a stale Gateway binding left behind for the same registered Bot.
+    app.bindings.insert_binding(ProviderBotBinding {
+        bot_uuid: bot.bot_uuid,
+        provider_id: id.into(),
+        provider_bot_ref: "stale-binding-ref".into(),
+        webhook_url: None,
+        disabled: false,
+        created_at: 1,
+        updated_at: 1,
+    }).await.unwrap();
+
+    for query in [uuid_query.as_str(), "provider_bot_ref=stale-binding-ref"] {
+        let (status, detail) = bot_detail(&app, &p, query, Some(token)).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{query}: {detail}");
+    }
+}
+
+#[tokio::test]
 async fn list_provider_bots_returns_each_creator_and_keeps_bindings_without_a_creator() {
     let app = app();
     let p = provider(&app, Some("https://shared.example.com/webhook")).await;
