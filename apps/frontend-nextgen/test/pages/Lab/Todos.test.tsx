@@ -349,6 +349,8 @@ describe('LabTodosPage（产品待办工作台）', () => {
     await chooseSelect('选择定时任务执行者', '写作助手');
     expect(within(automationDialog).getByRole('combobox', { name: '选择待办执行小队' })).toHaveTextContent('Coding 小队');
     expect(within(automationDialog).getByRole('combobox', { name: '选择定时任务执行者' })).toHaveTextContent('写作助手');
+    expect(within(automationDialog).getByRole('spinbutton', { name: '执行频率（秒）' })).toHaveValue(1800);
+    expect(within(automationDialog).getByText('每 1800 秒执行一次。')).toBeInTheDocument();
   });
 
   it('点击表格行进入独立待办详情页', async () => {
