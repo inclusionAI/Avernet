@@ -18,12 +18,15 @@ class RolloutProgressServiceProtocol(Protocol):
         Delivery binds the normal authenticated user and the middleware tenant,
         never body identity claims. User reports require the recorded product
         owner; Bot library callers still require executor/evidence authority.
-        ReportContext's attempt is checked against durable allocation facts.
-        Callers do not supply an aggregate revision: the service captures the
-        loaded revision for its atomic CAS write. Receipt identity includes the
-        event and attempt, not the server revision; identical retries replay the
-        original result even after other writes. A competing uncommitted write
-        may still conflict; retry the unchanged request, never bypass allocation,
+        ReportContext carries only actor and request_id. Callers supply neither
+        attempt nor aggregate revision: the service resolves the stage's stored
+        execution allocation and captures the loaded revision for atomic CAS.
+        Successor executions have new stage IDs; an old stage report cannot target
+        its successor. Receipt identity still includes the event and stored
+        attempt, not the server revision; existing revision-free receipts and
+        identical retries replay the original result even after other writes.
+        A competing uncommitted write may still conflict; retry the unchanged
+        request, never bypass allocation,
         terminal/stopped execution, deadline or evidence checks.
         """
         ...

@@ -95,9 +95,10 @@ class Adjustment:
 
 @dataclass(frozen=True)
 class ReportContext:
+    """Trusted caller and idempotency identity; execution comes from the stage."""
+
     actor: ActorContext
     request_id: str
-    attempt: str
 
 
 @runtime_checkable

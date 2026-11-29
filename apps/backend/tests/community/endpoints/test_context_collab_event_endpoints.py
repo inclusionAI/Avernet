@@ -33,13 +33,13 @@ def report_event_happy():
 @endpoint_test(
     method="POST",
     path=PATH,
-    scenario="invalid_attempt",
+    scenario="removed_attempt",
     seed=seed_running_stage,
     input=CaseInput(headers=AUTH, json_body={**REPORT, "attempt": "forged"}),
-    expect=ExpectError(status=409),
+    expect=ExpectError(status=422),
 )
-def report_event_invalid_attempt():
-    """Authenticated does not mean allocated; the stored attempt fence remains mandatory."""
+def report_event_removed_attempt():
+    """Execution attempt is server-owned, not an accepted caller field."""
 
 
 @endpoint_test(

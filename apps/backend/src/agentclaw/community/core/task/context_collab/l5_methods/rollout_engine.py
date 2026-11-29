@@ -438,14 +438,19 @@ class RolloutEngine:
         # Re-validate detached mutable lists, even for typed in-process callers.
         event = ProgressEvent.from_dict(event.to_dict())
         text(context.request_id, maximum=128)
-        text(context.attempt, maximum=128)
         snapshot = await asyncio.to_thread(
             self.repository.locate, event.stage_rollout_id, "stage"
         )
         self.authorization.check("report", context.actor, snapshot.owner)
+        record = next(
+            r for r in snapshot.records if r.stage_id == event.stage_rollout_id
+        )
+        # Stage IDs are immutable across successor executions. Use the stored
+        # allocation, including for historical receipt replay; callers do not
+        # discover or claim an execution attempt.
         payload = {
             "event": event.to_dict(),
-            "attempt": context.attempt,
+            "attempt": record.attempt,
         }
         replay = await asyncio.to_thread(
             self.repository.replay,
@@ -480,17 +485,15 @@ class RolloutEngine:
             (s for s in rollout.stages if s.stage_rollout_id == event.stage_rollout_id),
             None,
         )
-        record = next(
-            r for r in snapshot.records if r.stage_id == event.stage_rollout_id
-        )
         if (
             stage is None
-            or record.attempt != context.attempt
+            or not record.attempt
             or record.lease_until < int(time())
             or record.dispatch_state != "delivered"
             or record.route is None
         ):
             raise Conflict("historical, revoked, unbound or expired allocation")
+        text(record.attempt, maximum=128)
         if event.type is E.RUN_FAILED:
             actor = context.actor.actor
             is_owner = actor.principal_type == "human" and actor == snapshot.owner

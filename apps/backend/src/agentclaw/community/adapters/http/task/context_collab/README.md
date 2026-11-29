@@ -98,6 +98,31 @@ return 403, and invalid IDs/limits or an untrustworthy route return 422. Provide
 failures remain errors rather than fabricated empty messages or collaboration
 Event history. This query does not write state, advance stages or start a worker.
 
+## Collet rollout queries and interactive feedback
+
+`GET /api/v1/collaboration/task/context_collab/collets/{collet_id}/rollouts`
+exposes `ProductProfileServiceProtocol.query_collet_rollout` and
+`POST /api/v1/collaboration/task/context_collab/rollouts/{rollout_id}/interactive`
+exposes `ProductProfileServiceProtocol.interactive`. Both reuse the
+[existing product handlers](../product_profiles.py), the same authenticated human
+actor dependency and body guard as creation; the original
+`GET /api/v1/collaboration/task/products/collets/{collet_id}/rollouts` and
+`POST /api/v1/collaboration/task/products/rollouts/{rollout_id}/interactive`
+paths remain supported. `collet_id` and `rollout_id` are positive integers.
+
+```http
+GET /api/v1/collaboration/task/context_collab/collets/3/rollouts?all_rollout=true
+```
+
+The rollout query returns `rollouts`, the aggregate `revision`,
+`current_rollout_id` and `stopped`; `multi_rollout_control` is present only for
+explicitly selected MultiRollout@1.0 profiles. The query is read-only: it does
+not write, advance or dispatch anything. The interactive route takes the strict
+`interactive_uuid` + `interactive_context` body (unknown fields fail with 422)
+and reuses receipts: retrying the same `interactive_uuid` with identical content
+replays without a second intervention, while a competing in-flight operation
+returns a retryable conflict.
+
 ## Product event reporting and task advancement
 
 `POST /api/v1/collaboration/task/context_collab/events` is the sole product-runtime
@@ -113,26 +138,27 @@ writes or receipt replay. The normal internal middleware owns tenant isolation;
 body/query/header tenant claims cannot select another tenant. There is no Bot
 signature, `X-Avernet-Principal`, Bot/owner claim matching or Bot-principal verifier
 configuration requirement on this route. A Bot principal alone is not a user login.
-The report still checks the persisted allocation, attempt, observed completion
-and acceptance evidence. Aggregate revision is server-owned: the service loads it
-and uses it for the atomic CAS write. Actor/tenant/revision fields are not accepted
-in JSON; callers do not query a revision before reporting.
+The report still checks the persisted allocation, lease, observed completion
+and acceptance evidence. Attempt and aggregate revision are server-owned: the
+service loads the stage's allocation and uses the loaded revision for the atomic
+CAS write. Actor/tenant/attempt/revision fields are not accepted in JSON; callers
+do not discover execution keys or query a revision before reporting.
 
 The former `POST /api/v1/collaboration/task/product-progress` route is removed,
 not redirected or retained as an alias (404). Clients must use this route with
 the same normal user authentication as the other internal context-collaboration
-operations. The request fields are `event`, `request_id` and `attempt`; event types
-are unchanged. The former `expected_revision` field is removed, not optional, and
-is rejected as an extra field (422). Receipts remain actor-scoped: an old Bot
-report receipt is not relabeled or replayed as a human receipt; do not blindly resend a previously committed fact under a new identity.
+operations. The request fields are only `event` and `request_id`; event types
+are unchanged. The former `attempt` and `expected_revision` fields are removed,
+not optional, and are rejected as extra fields (422). Receipts remain actor-scoped:
+an old Bot report receipt is not relabeled or replayed as a human receipt; do not
+blindly resend a previously committed fact under a new identity.
 
-Example JSON body (IDs/attempt must be from the actual current run; the current
-five-table binding derives `attempt` as `stage-execution:<stage_rollout_id>`):
+Example JSON body (`stage_rollout_id` must identify the actual execution being
+reported; the service resolves its persisted attempt, not a caller claim):
 
 ```json
 {
   "request_id": "stage-report-1",
-  "attempt": "stage-execution:3",
   "event": {
     "type": "ACCEPTANCE_SUCCEED",
     "stage_rollout_id": 3,
@@ -157,28 +183,33 @@ reporting an event does not invent runtime completion.
 
 For the current five-table binding, the report commits a
 `product_runtime.stage.progress` row to `ac_context_collab_event`, containing the
-full event, request ID, attempt and server-loaded CAS base revision under
-`product-runtime-progress@1`. The row references the real rollout/stage, records
+full event, request ID, server-resolved attempt and server-loaded CAS base revision
+under `product-runtime-progress@1`. The row references the real rollout/stage, records
 the authenticated human owner and committed revision, and has private visibility.
 Stage, rollout/Collet state, the receipt and any advance intent commit atomically.
 Persistence failures roll everything back. An identical same-owner report replay
 adds no event and does not redispatch work. Receipt identity contains the event
-and attempt, not the server revision, so retries do not require a version refresh.
+and stored attempt, not the server revision, so retries do not require discovering
+either value. A successor gets new stage IDs; historical/revoked allocations
+cannot submit new facts for a successor, and unbound stages cannot invent a route.
 A competing write can still return 409: retry the same request ID and unchanged
 body after checking that the allocation remains valid. A concurrent identical
 commit replays its receipt; a competing stop/replan is never overwritten.
 
-This is also a breaking library change: `ReportContext` has no
-`expected_revision`. Existing revision-bearing receipts are not rewritten or
-reinterpreted as revision-free requests. Reconcile previously committed reports
-from their result/current state; do not blindly resend them as new facts.
+This is also a breaking library change: use `ReportContext(actor, request_id)`;
+neither `attempt` nor `expected_revision` is a constructor field. Existing
+revision-free receipts retain their event/stored-attempt identity, so removing
+`attempt` from an otherwise identical same-owner request can replay its result.
+Older revision-bearing receipts are not rewritten or reinterpreted as
+revision-free requests. Reconcile those committed reports from their result/current
+state; do not blindly resend them as new facts.
 
 | Accepted fact | Progression |
 | --- | --- |
 | `ACCEPTANCE_SUCCEED` | Swarm marks the stage accepted and unlocks YAML successors. The five-table path attempts the next ready stage after committing the fact. |
 | Last stage accepted | Rollout status aggregates from its stages; a separate owner acceptance policy is not bypassed. |
 | `RUN_FAILED` / `ACCEPTANCE_FAILED` | The current execution is failed. Default interactive MultiRollout waits for human feedback; the event alone never asks an Agent to create a successor. |
-| Human feedback | Use `POST /api/v1/collaboration/task/products/rollouts/{rollout_id}/interactive` with a stable `interactive_uuid` and `interactive_context`; a validated RE_DO/OPTIMIZE can create and dispatch a bounded successor. |
+| Human feedback | Use `POST /api/v1/collaboration/task/context_collab/rollouts/{rollout_id}/interactive` (or the original `/products/rollouts/{rollout_id}/interactive` path) with a stable `interactive_uuid` and `interactive_context`; a validated RE_DO/OPTIMIZE can create and dispatch a bounded successor. |
 
 A 200 response confirms acceptance of the fact, not successful execution of the
 next task. `revision` is the report commit revision, not necessarily the newest
@@ -209,15 +240,17 @@ for commit, replay, stage dispatch, Worker recovery and MultiRollout decisions.
 ## Compatibility and runtime boundary
 
 The original `POST /api/v1/collaboration/task/products/profiles` and
-`POST /api/v1/collaboration/task/products/collets` paths remain supported. Both
-path pairs use the same handlers, schemas, authentication scope and body limits.
+`POST /api/v1/collaboration/task/products/collets` paths remain supported. The
+original rollout query, interactive and stage-detail product paths also remain
+supported. All path pairs use the same handlers, schemas, authentication scope
+and body limits.
 The original legacy context create/event/status routes are unchanged. The canonical
 product adapter also exposes `PATCH /products/profiles/{profile_id}` for
 Profile updates; it is not duplicated under this alias in this phase. There are
 no new public `/openapi/v1` routes, but the Service API now includes the
 restricted `update_product_profile` method and uses the same DI bindings.
 
-Creation and stage detail routes call the currently bound ProductProfileService;
+Creation, rollout query, interactive and stage detail routes call the currently bound ProductProfileService;
 event reporting calls the separately bound RolloutProgressServiceProtocol. They do not switch
 its persistence to the relational-storage foundation or start a worker. The
 [product runtime contract](../../../../core/task/context_collab/l6_products/product_profile_service/README.md)
@@ -227,12 +260,16 @@ unconfigured capabilities still fail closed; example Bot IDs are not grants.
 ## Change impact and verification
 
 Consumers can use the new context-collab paths without changing the creation
-payload, and query stage messages through either HTTP alias. Future changes to
+payload, query rollouts, deliver interactive feedback and query stage messages
+through either HTTP alias. Future changes to
 shared handlers affect both surfaces and must keep their authentication, request
 guards, serialization and error behavior aligned.
 Tests cover injected service calls and actor provenance, strict request schemas,
 auth failures, domain failures, size guards and original route registration;
-registered endpoint cases exercise real services. Event-ingress tests use normal
+registered endpoint cases exercise real services. Rollout-query and interactive
+tests cover shared route registration on both faces, authenticated actor
+provenance, view-flag forwarding and strict-schema rejection before any service
+call. Event-ingress tests use normal
 user authentication, real DI and the five-table SQLite repository, checking full
 event persistence, human owner provenance, same-owner replay, next-stage dispatch,
 failed-report rollback, owner/tenant authorization, CAS, failure-without-automatic-retry

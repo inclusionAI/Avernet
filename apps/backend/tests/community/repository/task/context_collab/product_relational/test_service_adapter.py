@@ -514,7 +514,6 @@ async def test_verified_progress_dispatches_the_next_stage(business):
         saved = adapter.get_collet(collet.id)
         assert saved.current().stages[0].status is StatusEnum.RUN_FINISHED
         first = saved.current().stages[0]
-        record = next(r for r in saved.records if r.stage_id == first.stage_rollout_id)
         event = ProgressEvent(
             EventTypeEnum.ACCEPTANCE_SUCCEED,
             first.stage_rollout_id,
@@ -531,7 +530,6 @@ async def test_verified_progress_dispatches_the_next_stage(business):
                     accountable_principal_ref=PrincipalRef("human", "creator"),
                 ),
                 "progress-1",
-                record.attempt,
             ),
         )
         after = adapter.get_collet(collet.id)
@@ -544,7 +542,6 @@ async def test_verified_progress_dispatches_the_next_stage(business):
                     accountable_principal_ref=PrincipalRef("human", "creator"),
                 ),
                 "progress-1",
-                record.attempt,
             ),
         )
         assert replay["accepted"] is True
@@ -701,7 +698,6 @@ async def test_progress_survives_independent_next_stage_dispatch_failure(busines
         await service._engine.advance(collet.id, h.owner)
         saved = adapter.get_collet(collet.id)
         first = saved.current().stages[0]
-        record = next(r for r in saved.records if r.stage_id == first.stage_rollout_id)
         event = ProgressEvent(
             EventTypeEnum.ACCEPTANCE_SUCCEED,
             first.stage_rollout_id,
@@ -719,7 +715,6 @@ async def test_progress_survives_independent_next_stage_dispatch_failure(busines
                     accountable_principal_ref=PrincipalRef("human", "creator"),
                 ),
                 "progress-dispatch-failure",
-                record.attempt,
             ),
         )
     with actor_context_scope(h.owner):

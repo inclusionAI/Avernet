@@ -50,11 +50,6 @@ class ProgressReport(BaseModel):
     request_id: str = Field(
         min_length=1, max_length=128, description="Scoped report idempotency key."
     )
-    attempt: str = Field(
-        min_length=1,
-        max_length=128,
-        description="Claimed attempt; checked against persisted allocation.",
-    )
 
 
 @router.post(
@@ -83,11 +78,7 @@ async def report_progress(
         with actor_context_scope(actor):
             result = await service.report(
                 ProgressEvent.from_dict(private_body.event),
-                ReportContext(
-                    actor,
-                    private_body.request_id,
-                    private_body.attempt,
-                ),
+                ReportContext(actor, private_body.request_id),
             )
     except Exception as exc:
         logger.info(

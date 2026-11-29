@@ -46,15 +46,17 @@ statuses and append product audit/receipt events.
   intents, confirms cancellation and creates bounded human-successor rollouts in
   the same transaction as the business state change. Verified progress additionally
   appends a private `product_runtime.stage.progress` Event with the complete
-  event, request ID, attempt and server-loaded CAS base revision
+  event, request ID, server-resolved attempt and server-loaded CAS base revision
   (`product-runtime-progress@1`),
   real rollout/stage references, the verified actor (the human owner for HTTP
   reports) and committed revision.
   This fact, stage/aggregate updates, receipt and intents share one transaction;
   replay does not duplicate the fact, and storage failure rolls back all of them.
-  Receipt identity excludes the server revision; the audit's `revision` remains
-  the CAS base and `context_version_after` the committed version. No DDL/data
-  migration is needed; historical revision-bearing receipt digests are not
+  Receipt identity retains the event and persisted attempt, never a caller
+  attempt claim, and excludes the server revision; removing the HTTP/library
+  attempt field does not invalidate existing revision-free receipts. The audit's
+  `revision` remains the CAS base and `context_version_after` the committed version.
+  No DDL/data migration is needed; historical revision-bearing receipt digests are not
   rewritten or reinterpreted.
 - [ProductBusinessRepositoryAdapter](product_business_repository_adapter.py) is
   the new `ProductProfileRepository`/`RolloutRepository` binding. Profile and

@@ -26,7 +26,6 @@ def saved(h):
 
 def report(h, stage, passed=True, request=None):
     snap = saved(h)
-    rec = next(r for r in snap.records if r.stage_id == stage.stage_rollout_id)
     spec = next(s for s in snap.specs if s.name == stage.name)
     event = ProgressEvent(
         E.ACCEPTANCE_SUCCEED if passed else E.ACCEPTANCE_FAILED,
@@ -38,7 +37,7 @@ def report(h, stage, passed=True, request=None):
         ],
         "",
     )
-    return event, ReportContext(h.owner, request or uuid4().hex, rec.attempt)
+    return event, ReportContext(h.owner, request or uuid4().hex)
 
 
 async def finish(h, rid, passed=True):

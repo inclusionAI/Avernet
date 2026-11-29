@@ -26,6 +26,8 @@ from agentclaw.community.adapters.http.task.context_collab.events import report_
 from agentclaw.community.adapters.http.task.product_profiles import (
     create_collet,
     create_profile,
+    interactive,
+    query_rollouts,
     stage_messages,
     update_profile,
 )
@@ -50,6 +52,7 @@ from agentclaw.community.core.task.context_collab.l4_context_primitives.collet i
     Collet,
 )
 from agentclaw.community.core.task.context_collab.l4_context_primitives.product_status import (
+    AdjustTypeEnum,
     StatusEnum,
 )
 from agentclaw.community.core.task.context_collab.l6_products.product_profile import (
@@ -60,7 +63,12 @@ from agentclaw.community.core.task.context_collab.l6_products.profile_record imp
     ProductProfileRecord,
 )
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.contracts import (
+    InteractiveResult,
+    RolloutList,
     StageRolloutDetails,
+)
+from agentclaw.community.core.task.context_collab.l5_methods.collet_rollout import (
+    ColletRollout,
 )
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.configuration import (
     default_composition,
@@ -120,6 +128,26 @@ def delivery():
     service.create_product_profile.side_effect = profile
     service.create_product_collet.side_effect = collet
     service.update_product_profile.side_effect = update
+
+    async def rollouts(collet_id, all_rollout=True):
+        actors.append(current_actor_context())
+        return RolloutList(
+            [
+                ColletRollout(
+                    collet_id, 5, [], "implement the feature", StatusEnum.CREATE
+                )
+            ],
+            31,
+            5,
+            False,
+        )
+
+    async def intervene(collet_rollout_id, interactive_uuid, interactive_context):
+        actors.append(current_actor_context())
+        return InteractiveResult(AdjustTypeEnum.RE_DO, "feedback accepted")
+
+    service.query_collet_rollout.side_effect = rollouts
+    service.interactive.side_effect = intervene
     injector = Injector(auto_bind=False)
     injector.binder.bind(ProductProfileServiceProtocol, to=service)
     app = FastAPI()
@@ -374,6 +402,10 @@ def test_registration_shares_guarded_handlers_and_keeps_existing_routes(delivery
         (BASE + "/events", report_progress),
         (BASE + "/stages/{stage_rollout_id}/messages", stage_messages),
         (LEGACY + "/stages/{stage_rollout_id}/messages", stage_messages),
+        (BASE + "/collets/{collet_id}/rollouts", query_rollouts),
+        (LEGACY + "/collets/{collet_id}/rollouts", query_rollouts),
+        (BASE + "/rollouts/{rollout_id}/interactive", interactive),
+        (LEGACY + "/rollouts/{rollout_id}/interactive", interactive),
     ]:
         routes = [
             r for full_path, r in _walk_apiroutes(app.routes) if full_path == path
@@ -396,6 +428,10 @@ def test_registration_shares_guarded_handlers_and_keeps_existing_routes(delivery
     assert "post" in paths[LEGACY + "/profiles"]
     assert "patch" in paths[LEGACY + "/profiles/{profile_id}"]
     assert "post" in paths[LEGACY + "/collets"]
+    assert "get" in paths[BASE + "/collets/{collet_id}/rollouts"]
+    assert "get" in paths[LEGACY + "/collets/{collet_id}/rollouts"]
+    assert "post" in paths[BASE + "/rollouts/{rollout_id}/interactive"]
+    assert "post" in paths[LEGACY + "/rollouts/{rollout_id}/interactive"]
     schemas = app.openapi()["components"]["schemas"]
     assert schemas["ProfileCreate"]["required"] == ["name", "stages"]
     assert schemas["ColletCreate"]["required"] == ["profile_id", "content"]
@@ -511,3 +547,62 @@ def test_stage_details_openapi_declares_get_and_bounded_limit(delivery):
     assert parameters["limit"]["schema"]["default"] == 50
     assert parameters["limit"]["schema"]["minimum"] == 1
     assert parameters["limit"]["schema"]["maximum"] == 200
+
+
+@pytest.mark.parametrize("base", [BASE, LEGACY])
+def test_rollout_query_delegates_with_authenticated_actor(delivery, base):
+    ambient = ActorContext(PrincipalRef("human", "not-the-http-caller"), "test")
+    with actor_context_scope(ambient):
+        response = delivery.client.get(base + "/collets/23/rollouts")
+        assert current_actor_context() == ambient
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert data["revision"] == 31
+    assert data["current_rollout_id"] == 5
+    assert data["stopped"] is False
+    assert "multi_rollout_control" not in data
+    assert data["rollouts"][0]["collet_id"] == 23
+    assert data["rollouts"][0]["rollout_id"] == 5
+    delivery.service.query_collet_rollout.assert_awaited_once_with(23, True)
+    assert delivery.actors == [
+        ActorContext(PrincipalRef("human", "authenticated-staff"), "api")
+    ]
+
+
+@pytest.mark.parametrize("all_rollout", [True, False])
+def test_rollout_query_forwards_the_view_flag(delivery, all_rollout):
+    response = delivery.client.get(
+        BASE + "/collets/23/rollouts", params={"all_rollout": all_rollout}
+    )
+    assert response.status_code == 200, response.text
+    delivery.service.query_collet_rollout.assert_awaited_once_with(23, all_rollout)
+
+
+@pytest.mark.parametrize("base", [BASE, LEGACY])
+def test_interactive_delegates_with_authenticated_actor(delivery, base):
+    ambient = ActorContext(PrincipalRef("human", "not-the-http-caller"), "test")
+    with actor_context_scope(ambient):
+        response = delivery.client.post(
+            base + "/rollouts/9/interactive",
+            json={"interactive_uuid": "uuid-1", "interactive_context": "redo it"},
+        )
+        assert current_actor_context() == ambient
+    assert response.status_code == 200, response.text
+    assert response.json()["data"] == {"type": "RE_DO", "message": "feedback accepted"}
+    delivery.service.interactive.assert_awaited_once_with(9, "uuid-1", "redo it")
+    assert delivery.actors == [
+        ActorContext(PrincipalRef("human", "authenticated-staff"), "api")
+    ]
+
+
+def test_interactive_rejects_unknown_fields_before_service(delivery):
+    response = delivery.client.post(
+        BASE + "/rollouts/9/interactive",
+        json={
+            "interactive_uuid": "uuid-1",
+            "interactive_context": "redo it",
+            "actor": "spoofed",
+        },
+    )
+    assert response.status_code == 422
+    delivery.service.interactive.assert_not_awaited()
