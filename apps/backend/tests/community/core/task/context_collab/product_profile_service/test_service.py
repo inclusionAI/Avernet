@@ -2,7 +2,6 @@ from dataclasses import replace
 import logging
 import pytest
 from injector import Injector
-from agentclaw.community.core.errors import Forbidden
 from agentclaw.community.core.task.context_collab.errors import (
     ContextCollabValidationError as Invalid,
     ContextCollabVersionConflict as Conflict,
@@ -168,20 +167,22 @@ async def test_creation_diagnostics_are_emitted_without_payload(created, caplog)
     assert all("secret-content-for-log-audit" not in m for m in messages)
 
 
-async def test_runtime_authorization_precedes_persistence_and_provider(created):
+async def test_nonowner_can_create_query_and_dispatch_with_recorded_identity(created):
     h = created
     outsider = ActorContext(PrincipalRef("human", "outsider"), "test")
-    with actor_context_scope(outsider), pytest.raises(Forbidden):
-        await h.service.create_product_collet(h.profile.id, "build a feature")
-    with actor_context_scope(outsider), pytest.raises(Forbidden):
-        await h.service.query_collet_rollout(h.collet.id)
-    saved = h.repository.get_collet(h.collet.id)
-    with actor_context_scope(outsider), pytest.raises(Forbidden):
-        await h.service.query_stage_rollout_details(
-            saved.current().stages[0].stage_rollout_id
-        )
-    assert not h.calls
-    h.bot.get_session_messages.assert_not_awaited()
+    with actor_context_scope(outsider):
+        other = await h.service.create_product_collet(h.profile.id, "build a feature")
+        result = await h.service.query_collet_rollout(h.collet.id)
+        stage_id = result[0].stages[0].stage_rollout_id
+        await h.engine.advance(h.collet.id, outsider)
+        details = await h.service.query_stage_rollout_details(stage_id)
+    assert other.id != h.collet.id
+    assert result[0].collet_id == h.collet.id
+    assert details.session_id == "provider-session-1"
+    assert details.messages[0]["content"] == "actual message body"
+    assert h.repository.get_collet(h.collet.id).owner == h.owner.actor
+    assert h.calls[0]["bot_id"] == "worker-a:actual-owner"
+    h.bot.get_session_messages.assert_awaited_once()
 
 
 async def test_profile_creation_does_not_require_runtime_capabilities(runtime):

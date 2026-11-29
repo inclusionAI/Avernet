@@ -23,14 +23,24 @@ resolves attempt and revision from the persisted stage/aggregate, not caller cla
 owns assembly, graph-free SwarmStagesPolicy, SQL boundaries and compatibility.
 The existing Method controls below remain the legacy v1 path.
 
-For a valid delivered allocation, `ACCEPTANCE_SUCCEED` directly accepts a Stage
-in `CREATE`, `RUNNING` or `RUN_FINISHED`, saves its reported artifacts/acceptances
-and enables successor advancement. It does not wait for a provider terminal
-observation or synthesize a `RUN_FINISHED` fact. Subsequent worker observations
-cannot regress the accepted Stage. `ACCEPTANCE_FAILED` still requires observed
-`RUN_FINISHED`. Actor/evidence, allocation/lease, historical/stopped/terminal,
+For a valid delivered allocation, `ACCEPTANCE_SUCCEED` and `ACCEPTANCE_FAILED`
+directly settle a Stage in `CREATE`, `RUNNING` or `RUN_FINISHED` and save its
+reported artifacts/acceptances. Neither waits for a provider terminal observation
+or synthesizes a `RUN_FINISHED` fact. Subsequent worker observations cannot
+regress the settled Stage. Only success enables successor advancement; failure
+follows its configured failure/feedback policy. Caller/evidence, allocation/lease,
+historical/stopped/terminal,
 MultiRollout isolation/deadline, receipt and aggregate CAS checks remain in force.
 `RUN_FINISHED` remains an observation/state, not a report event type.
+
+The public Product runtime authorization hook validates trusted caller identity,
+not equality with the stored owner. Reads (including Stage session messages),
+interactions, dispatch and reporting are available to authenticated callers in
+the current tenant/environment scope. The legacy-named
+`OwnerProductRuntimeAuthorization` retains its import path but no longer imposes
+owner-only operations. Stored owner/provider identities are not rewritten; audit
+and receipts remain caller-scoped. Actual candidate participation/resource grants
+and trusted Bot library report checks remain separate from operation access.
 
 ### Stage dispatch input
 

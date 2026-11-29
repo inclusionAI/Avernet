@@ -61,5 +61,5 @@ router.add_api_route(
     interactive,
     methods=["POST"],
     response_model=Envelope[dict],
-    summary="Deliver an owner interactive intervention with a stable idempotent UUID",
+    summary="Deliver an authenticated intervention with a stable idempotent UUID",
 )

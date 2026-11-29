@@ -45,8 +45,10 @@ class ProductProfileServiceProtocol(Protocol):
 
     Profile creation accepts only name/stages and installs interactive
     MultiRollout NEST Swarm over the static YAML workflow. Profile update is a
-    restricted owner-checked edit/lifecycle transition that never accepts a
-    composition or runtime capability grant. Confirmed execution
+    lifecycle-guarded edit that never accepts a composition or runtime capability
+    grant. Authenticated callers need not match the recorded owner for creation,
+    update, queries, interaction or dispatch; tenant/environment isolation and
+    actual caller audit/receipt identities remain enforced. Confirmed execution
     or acceptance failure waits for human feedback before the strategy Agent
     may propose another rollout.
 

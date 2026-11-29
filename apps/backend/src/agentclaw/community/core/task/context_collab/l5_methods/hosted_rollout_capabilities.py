@@ -3,7 +3,7 @@
 These adapters are composition-root seams over installed infrastructure:
 
 * Bot identity and authority come from the scoped Bot repository.
-* Progress verification accepts the authenticated product owner; trusted Bot
+* Progress verification accepts authenticated users without an owner check; Bot
   library callers retain their allocated executor/owner checks.
 * The stage-improvement decision is an actual Bot call that must return a typed
   JSON proposal; no worker prose is silently promoted into a privileged action.
@@ -90,7 +90,7 @@ class BotRepositoryRolloutIdentity(RolloutIdentityPort):
 
 
 class OwnedBotProductRuntimeAuthorization(OwnerProductRuntimeAuthorization):
-    """Owner authority plus a persisted, owner-scoped candidate participation grant."""
+    """Trusted callers plus a persisted, owner-scoped candidate participation grant."""
 
     def __init__(self, identity: BotRepositoryRolloutIdentity) -> None:
         self._identity = identity
@@ -102,7 +102,7 @@ class OwnedBotProductRuntimeAuthorization(OwnerProductRuntimeAuthorization):
 
 
 class OpenApiProgressEvidence:
-    """Authorize owner reports or allocated Bot facts; acceptance content is trusted."""
+    """Authorize user reports or allocated Bot facts; acceptance content is trusted."""
 
     def require(self, acceptance_ref: str) -> None:
         if acceptance_ref != "trusted-evidence/v1":
@@ -120,16 +120,16 @@ class OpenApiProgressEvidence:
         self.require(acceptance_ref)
         if route.provider != "openapi_bot":
             raise Invalid("unsupported evidence route provider")
-        is_owner = context.actor == PrincipalRef("human", route.owner_id)
+        is_user = context.actor.principal_type == "human"
         is_executor = context.actor == PrincipalRef(
             "bot", route.bot_id
         ) and context.accountable_principal_ref == PrincipalRef("human", route.owner_id)
-        if context.source != "product_progress" or not (is_owner or is_executor):
+        if context.source != "product_progress" or not (is_user or is_executor):
             raise Forbidden(
-                "acceptance evidence requires the product owner or allocated Bot"
+                "acceptance evidence requires an authenticated user or allocated Bot"
             )
-        # Acceptance content is trusted caller input: the authenticated product
-        # owner or allocated Bot decides coverage and evidence, so acceptances are
+        # Acceptance content is trusted caller input: the authenticated user or
+        # allocated Bot decides coverage and evidence, so acceptances are
         # not cross-checked against the frozen stage conditions here (they may be
         # empty, partial, duplicated, or carry no artifacts).
 

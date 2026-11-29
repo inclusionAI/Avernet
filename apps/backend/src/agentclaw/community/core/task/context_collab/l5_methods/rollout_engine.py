@@ -503,13 +503,15 @@ class RolloutEngine:
         text(record.attempt, maximum=128)
         if event.type is E.RUN_FAILED:
             actor = context.actor.actor
-            is_owner = actor.principal_type == "human" and actor == snapshot.owner
-            if not is_owner and (actor.principal_type, actor.principal_id) != (
+            if actor.principal_type != "human" and (
+                actor.principal_type,
+                actor.principal_id,
+            ) != (
                 stage.assignee_type,
                 stage.assignee_uuid,
             ):
                 raise Forbidden(
-                    "failure fact must come from the recorded owner or allocated executor"
+                    "failure fact must come from an authenticated user or allocated executor"
                 )
         else:
             spec = next(s for s in snapshot.specs if s.name == stage.name)

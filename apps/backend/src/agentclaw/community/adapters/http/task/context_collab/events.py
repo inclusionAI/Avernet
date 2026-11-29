@@ -55,7 +55,7 @@ class ProgressReport(BaseModel):
 @router.post(
     "/events",
     response_model=Envelope[dict],
-    summary="Report a stage event as the product owner and advance eligible work",
+    summary="Report a stage event as an authenticated user and advance eligible work",
 )
 @envelope_errors
 async def report_progress(

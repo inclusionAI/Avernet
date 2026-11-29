@@ -197,17 +197,19 @@ async def test_stage_improvement_requires_a_typed_bot_proposal():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("principal_type", ["human", "bot"])
-async def test_evidence_accepts_owner_or_allocated_bot_with_real_artifacts(
+@pytest.mark.parametrize(
+    "principal_type,principal_id",
+    [("human", "creator"), ("human", "collaborator"), ("bot", "worker")],
+)
+async def test_evidence_accepts_any_user_or_allocated_bot_with_real_artifacts(
     principal_type,
+    principal_id,
 ):
     evidence = OpenApiProgressEvidence()
     route = SessionRoute("openapi_bot", "session", "worker", "creator", "online", "run")
     context = SimpleNamespace(
         source="product_progress",
-        actor=PrincipalRef(
-            principal_type, "creator" if principal_type == "human" else "worker"
-        ),
+        actor=PrincipalRef(principal_type, principal_id),
         accountable_principal_ref=(
             PrincipalRef("human", "creator") if principal_type == "bot" else None
         ),
@@ -236,12 +238,6 @@ async def test_evidence_accepts_owner_or_allocated_bot_with_real_artifacts(
 @pytest.mark.parametrize(
     "actor,source,accountable",
     [
-        (PrincipalRef("human", "another-owner"), "product_progress", None),
-        (
-            PrincipalRef("human", "another-owner"),
-            "product_progress",
-            PrincipalRef("human", "creator"),
-        ),
         (PrincipalRef("human", "creator"), "api", None),
         (
             PrincipalRef("bot", "another-bot"),

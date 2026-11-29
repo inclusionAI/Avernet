@@ -145,15 +145,18 @@ def stage_messages_missing():
 @endpoint_test(
     method="GET",
     path=BASE + "/stages/{stage_rollout_id}/messages",
-    scenario="forbidden",
+    scenario="nonowner_unbound",
     seed=seed_collet,
     input=CaseInput(
         headers={"x-user-id": "outsider"}, path_params={"stage_rollout_id": 3}
     ),
-    expect=ExpectError(status=403),
+    expect=ExpectSuccess(
+        status=200,
+        json_contains={"data": {"stage_rollout_id": 3, "messages": [], "bound": False}},
+    ),
 )
-def stage_messages_forbidden():
-    """Session reads remain owner-authorized even for an unbound stage."""
+def stage_messages_nonowner_unbound():
+    """Authenticated non-owner callers may query Stage details in the current scope."""
 
 
 @endpoint_test(

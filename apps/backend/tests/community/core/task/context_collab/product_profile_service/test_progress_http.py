@@ -98,7 +98,6 @@ async def test_user_identity_tenant_and_attempt_are_not_body_authority(
     body = await running_report(h)
     revision = h.repository.get_collet(h.collet.id).revision
     for request_headers, expected in (
-        (headers("another-user"), 403),
         ({}, 401),
         ({"X-Avernet-Principal": "not-a-user-login"}, 401),
     ):

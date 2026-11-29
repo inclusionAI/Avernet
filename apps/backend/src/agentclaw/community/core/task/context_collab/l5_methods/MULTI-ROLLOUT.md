@@ -88,8 +88,8 @@ Publication and Collet creation fail closed unless the host explicitly supplies:
    through this capability on real execution/report paths.
 3. A consistent, current tenant-wide quota (1–8). The built-in SQL admission rows
    arbitrate **across Collets and workers**. Candidate slots are reserved before
-   dispatch and held across stages. A verified successful acceptance can settle
-   the candidate and release its slot before provider completion is observed;
+   dispatch and held across stages. Verified acceptance (success or failure) can
+   settle the candidate and release its slot before provider completion is observed;
    this is business acceptance, not proof that the provider process has exited.
    Unknown delivery and unconfirmed cancellation keep their slots.
 4. An idempotent notification sender, deduplicating its stable key even after a
@@ -111,11 +111,12 @@ serialized. Multi intents are fenced by run/generation/plan/allocation, **not**
 superseded merely because a sibling advanced the aggregate revision. Outbox claims
 have durable owner/fence/lease. Lease recovery cannot bypass unknown allocations.
 
-A validly dispatched Stage may report `ACCEPTANCE_SUCCEED` directly from
-`CREATE`, `RUNNING` or `RUN_FINISHED`; it need not wait for a provider completion
-observation. The business result participates in candidate qualification and
-selection normally, without synthesizing a runtime completion fact. Failed
-acceptance still requires observed `RUN_FINISHED`. Isolation, allocation/lease,
+A validly dispatched Stage may report `ACCEPTANCE_SUCCEED` or `ACCEPTANCE_FAILED`
+directly from `CREATE`, `RUNNING` or `RUN_FINISHED`; neither waits for a provider
+completion observation. Business results participate in candidate qualification,
+selection or failure/feedback handling normally, without synthesizing a runtime
+completion fact. Product queries, interaction, dispatch and reports do not require
+the authenticated caller to be the recorded owner. Isolation, allocation/lease,
 deadline, active-candidate, receipt and CAS fences remain unchanged.
 
 Progress uses `ReportContext(actor, request_id)`; callers supply neither `attempt`

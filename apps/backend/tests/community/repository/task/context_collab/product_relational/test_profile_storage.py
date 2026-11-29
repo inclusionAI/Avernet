@@ -246,8 +246,8 @@ def test_publication_and_use_authorities_are_independent(online):
     assert h.grant.calls[-1] == (h.profile.id, stranger)
     assert history.owner == stranger.actor
     assert h.repo.get_profile(h.profile.id).creator == "human:creator"
-    with pytest.raises(Forbidden):
-        h.repo.get_collet(history.collet.id, h.owner)
+    # Operation access is scope-based, not restricted to the Collet creator.
+    assert h.repo.get_collet(history.collet.id, h.owner) == history
 
 
 @pytest.mark.parametrize("value", ["DRAFT", "OFFLINE"])
