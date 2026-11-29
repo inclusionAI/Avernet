@@ -1,4 +1,4 @@
-"""Normal user authentication + scoped tenant + real engine/SQL progress ingress."""
+"""Trusted internal ingress + scoped tenant + real engine/SQL progress."""
 
 import pytest
 from fastapi import FastAPI
@@ -97,12 +97,13 @@ async def test_user_identity_tenant_and_attempt_are_not_body_authority(
     client, headers = progress_client
     body = await running_report(h)
     revision = h.repository.get_collet(h.collet.id).revision
-    for request_headers, expected in (
-        ({}, 401),
-        ({"X-Avernet-Principal": "not-a-user-login"}, 401),
+    for request_headers in (
+        {},
+        {"X-Avernet-Principal": "not-a-user-login"},
     ):
         response = client.post(PATH, json=body, headers=request_headers)
-        assert response.status_code == expected, response.text
+        assert response.status_code == 200, response.text
+    revision = h.repository.get_collet(h.collet.id).revision
     with avernet_tenant_scope("other-tenant"):
         response = client.post(PATH, json=body, headers=headers())
         assert response.status_code == 404, response.text

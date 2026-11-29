@@ -1,4 +1,4 @@
-"""Independent authenticated progress Service API, separate from product operations."""
+"""Trusted internal progress Service API, separate from product operations."""
 
 from typing import Protocol, runtime_checkable
 
@@ -12,13 +12,28 @@ from agentclaw.community.core.task.context_collab.l5_methods.rollout_contracts i
 
 @runtime_checkable
 class RolloutProgressServiceProtocol(Protocol):
-    async def report(self, event: ProgressEvent, context: ReportContext) -> dict:
-        """Accept a fact under trusted actor/scope plus allocation and CAS fences.
+    async def report_internal(
+        self, event: ProgressEvent, request_id: str
+    ) -> dict:
+        """Accept trusted internal ingress and derive the actor from persisted state.
 
-        Delivery binds the normal authenticated user and the middleware tenant,
-        never body identity claims. Any authenticated user in the current scope
-        may report without product ownership; Bot library callers still require
-        executor/evidence authority. Receipts and audit retain the actual caller.
+        The HTTP boundary is deployment-network trusted and does not resolve a
+        user login. Delivery delegates to this method instead of accepting an
+        actor claim. The implementation resolves the stage, binds the stored
+        product owner as the ``product_progress`` actor, then retains all
+        allocation, lease, evidence and CAS checks. Replays are keyed by the
+        server-derived actor and the unchanged request/event pair.
+        """
+        ...
+
+    async def report(self, event: ProgressEvent, context: ReportContext) -> dict:
+        """Accept a fact under explicit trusted actor/scope plus allocation and CAS fences.
+
+        Explicit library callers bind their own trusted actor and the middleware
+        tenant, never body identity claims. Any authenticated human actor in the
+        current scope may report without product ownership; Bot library callers
+        still require executor/evidence authority. Receipts and audit retain the
+        supplied caller, while the HTTP route uses ``report_internal`` above.
         ReportContext carries only actor and request_id. Callers supply neither
         attempt nor aggregate revision: the service resolves the stage's stored
         execution allocation and captures the loaded revision for atomic CAS.

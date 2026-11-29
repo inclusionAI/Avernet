@@ -206,13 +206,12 @@ new background scheduler. The same engine's `report(ProgressEvent, ReportContext
 is the independent ingress; it is not a sixth ProductProfileService method.
 The separate [RolloutProgressServiceProtocol](../../l5_methods/rollout_progress_protocol.py)
 is DI-bound to that engine. Its [HTTP ingress](../../../../../adapters/http/task/context_collab/events.py)
-is only `POST /api/v1/collaboration/task/context_collab/events`. It uses the same
-normal `get_current_user` authentication as the other internal context-collaboration
-routes, not the Bot signature verifier. Delivery binds `staffId` as a human actor;
-any authenticated user may report both runtime failures and acceptance facts,
-without matching the stored product owner. Tenant comes from the
+is only `POST /api/v1/collaboration/task/context_collab/events`. It is trusted
+deployment-network ingress and does not resolve a browser login or sign the
+runtime Bot. Delivery delegates to `report_internal`, which resolves the stage's
+persisted product owner and binds that owner as the trusted `product_progress`
+actor for both runtime failures and acceptance facts. Tenant comes from the
 shared internal middleware, never from report body/query/header claims.
-`X-Avernet-Principal` and Bot-principal verifier configuration are not required.
 The body carries only `event/request_id`; `attempt` and `expected_revision` are
 removed from both HTTP and `ReportContext`. Use `ReportContext(actor, request_id)`
 for library calls. The service resolves the persisted attempt by stage ID and

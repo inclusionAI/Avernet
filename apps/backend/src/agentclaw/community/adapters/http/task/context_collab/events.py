@@ -1,6 +1,6 @@
-"""Product progress ingress using the normal internal user authentication."""
+"""Product progress ingress from trusted internal runtime callers."""
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from agentclaw.community.adapters.http.openapi_v1.contracts import Envelope
@@ -8,23 +8,11 @@ from agentclaw.community.adapters.http.openapi_v1.responses import (
     envelope,
     envelope_errors,
 )
-from agentclaw.community.adapters.http.auth.dependencies import get_current_user
-from agentclaw.community.adapters.http.auth.models import AuthenticatedUser
 from agentclaw.community.api.task.rollout_progress_service import (
     RolloutProgressServiceProtocol,
 )
-from agentclaw.community.core.task.context_collab.g1_secure_govern.actor_context import (
-    ActorContext,
-    actor_context_scope,
-)
-from agentclaw.community.core.task.context_collab.l2_agent_network.network_refs import (
-    PrincipalRef,
-)
 from agentclaw.community.core.task.context_collab.l4_context_primitives.progress_event import (
     ProgressEvent,
-)
-from agentclaw.community.core.task.context_collab.l5_methods.rollout_contracts import (
-    ReportContext,
 )
 from agentclaw.community.adapters.http.task.product_body_limits import (
     ProductBodyLimitRoute,
@@ -55,31 +43,27 @@ class ProgressReport(BaseModel):
 @router.post(
     "/events",
     response_model=Envelope[dict],
-    summary="Report a stage event as an authenticated user and advance eligible work",
+    summary="Report a stage event as trusted internal runtime and advance eligible work",
 )
 @envelope_errors
 async def report_progress(
     private_body: ProgressReport,
     request: Request,
-    user: AuthenticatedUser = Depends(get_current_user),
     service: RolloutProgressServiceProtocol = Injected(RolloutProgressServiceProtocol),
 ) -> Envelope[dict]:
-    # Actor comes from normal internal authentication; tenant remains scoped by
-    # the shared middleware. Neither is accepted from the report body.
-    actor = ActorContext(PrincipalRef("human", user.staffId), "product_progress")
+    # This is a deployment-network trusted ingress. The service derives the
+    # persisted product owner internally; no caller actor is accepted here.
     logger.info(
-        "CONTEXT_COLLAB， http.progress.entered path=%s request_id=%r actor_id=%r tenant=%r",
+        "CONTEXT_COLLAB， http.progress.entered path=%s request_id=%r tenant=%r",
         request.url.path,
         private_body.request_id,
-        user.staffId,
         get_current_avernet_tenant(),
     )
     try:
-        with actor_context_scope(actor):
-            result = await service.report(
-                ProgressEvent.from_dict(private_body.event),
-                ReportContext(actor, private_body.request_id),
-            )
+        result = await service.report_internal(
+            ProgressEvent.from_dict(private_body.event),
+            private_body.request_id,
+        )
     except Exception as exc:
         logger.info(
             "CONTEXT_COLLAB， http.progress.failed request_id=%r error_type=%s",

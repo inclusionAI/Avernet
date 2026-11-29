@@ -184,11 +184,12 @@ def test_owner_failure_without_bot_signature_persists_full_event_once(ingress, c
         count = session.query(EventRow).count()
     replay = h.client.post(h.path, json=h.body, headers=h.headers())
     assert replay.status_code == 200, replay.text
-    denied_replay = h.client.post(
+    identity_changed_replay = h.client.post(
         h.path, json=h.body, headers=h.headers("another-owner")
     )
-    # Another user's request is a new actor-scoped fact, not the owner's receipt.
-    assert denied_replay.status_code == 409
+    # The trusted ingress derives the persisted owner; caller headers do not
+    # create a new actor-scoped receipt.
+    assert identity_changed_replay.status_code == 200
     with h.business.db.orm_session() as session:
         assert session.query(EventRow).count() == count
     # Interactive MultiRollout cannot silently rerun after a runtime failure.
@@ -260,7 +261,7 @@ def test_verified_pass_persists_evidence_and_dispatches_next_stage(ingress, capl
 @pytest.mark.parametrize(
     "kind", ["ACCEPTANCE_SUCCEED", "ACCEPTANCE_FAILED", "RUN_FAILED"]
 )
-def test_nonowner_can_report_directly_with_real_actor_audit_and_replay(ingress, kind):
+def test_internal_report_uses_server_derived_actor_audit_and_replay(ingress, kind):
     h = ingress
     headers = h.headers("collaborator")
     if kind != "RUN_FAILED":
@@ -291,7 +292,7 @@ def test_nonowner_can_report_directly_with_real_actor_audit_and_replay(ingress, 
         )
         assert (
             json.loads(fact.actor_ref)
-            == PrincipalRef("human", "collaborator").to_dict()
+            == PrincipalRef("human", "creator").to_dict()
         )
         assert json.loads(fact.payload)["event"] == h.body["event"]
         stage = session.get(StageRolloutRow, h.body["event"]["stage_rollout_id"])
@@ -356,28 +357,35 @@ def test_nonowner_queries_messages_and_retries_failure_with_real_dispatch(ingres
 
 
 @pytest.mark.parametrize(
-    "who,status",
+    "who",
     [
-        ("unauthenticated", 401),
-        ("bot-only", 401),
+        "unauthenticated",
+        "bot-only",
     ],
 )
-def test_rejected_identity_never_writes_an_event(ingress, who, status):
+def test_identity_free_status_is_ignored_and_writes_an_event_once(ingress, who):
     h = ingress
     headers = {
         "unauthenticated": {},
         "bot-only": {"X-Avernet-Principal": "not-a-user-login"},
     }[who]
     with h.business.db.orm_session() as session:
-        count = session.query(EventRow).count()
-    response = h.client.post(h.path, json=h.body, headers=headers)
-    assert response.status_code == status, response.text
-    with h.business.db.orm_session() as session:
-        assert session.query(EventRow).count() == count
-        assert (
-            session.get(ColletRow, h.snapshot.collet.id).context_version
-            == h.snapshot.revision
+        progress_count = (
+            session.query(EventRow)
+            .filter_by(event_kind="product_runtime.stage.progress")
+            .count()
         )
+    response = h.client.post(h.path, json=h.body, headers=headers)
+    assert response.status_code == 200, response.text
+    assert response.json()["data"]["accepted"] is True
+    with h.business.db.orm_session() as session:
+        assert (
+            session.query(EventRow)
+            .filter_by(event_kind="product_runtime.stage.progress")
+            .count()
+            == progress_count + 1
+        )
+        assert session.get(ColletRow, h.snapshot.collet.id).status == "RUN_FAILED"
 
 
 def test_user_report_cannot_select_a_foreign_tenant(ingress):

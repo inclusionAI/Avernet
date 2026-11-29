@@ -1,4 +1,4 @@
-"""Registered real-service progress delivery using normal user authentication."""
+"""Registered real-service trusted internal progress delivery."""
 
 from tests.community.framework import (
     CaseInput,
@@ -12,22 +12,19 @@ from tests.community.endpoints.product_progress_seeds import (
 )
 
 PATH = "/api/v1/collaboration/task/context_collab/events"
-AUTH = {"x-user-id": "u1"}
-
-
 @endpoint_test(
     method="POST",
     path=PATH,
     scenario="happy",
     seed=seed_running_stage,
-    input=CaseInput(headers=AUTH, json_body=REPORT),
+    input=CaseInput(json_body=REPORT),
     expect=ExpectSuccess(
         status=200,
         json_contains={"data": {"accepted": True, "type": "RUN_FAILED", "revision": 3}},
     ),
 )
 def report_event_happy():
-    """The authenticated product owner can report a failure without a Bot signature."""
+    """Trusted internal runtime can report a failure without a user login."""
 
 
 @endpoint_test(
@@ -35,7 +32,7 @@ def report_event_happy():
     path=PATH,
     scenario="removed_attempt",
     seed=seed_running_stage,
-    input=CaseInput(headers=AUTH, json_body={**REPORT, "attempt": "forged"}),
+    input=CaseInput(json_body={**REPORT, "attempt": "forged"}),
     expect=ExpectError(status=422),
 )
 def report_event_removed_attempt():
@@ -45,25 +42,31 @@ def report_event_removed_attempt():
 @endpoint_test(
     method="POST",
     path=PATH,
-    scenario="unauthenticated",
+    scenario="no-user-identity",
     seed=seed_running_stage,
     input=CaseInput(json_body=REPORT),
-    expect=ExpectError(status=401),
+    expect=ExpectSuccess(
+        status=200,
+        json_contains={"data": {"accepted": True, "type": "RUN_FAILED", "revision": 3}},
+    ),
 )
-def report_event_unauthenticated():
-    """Normal internal user authentication is still required."""
+def report_event_no_user_identity():
+    """The deployment-trusted ingress does not require user identity."""
 
 
 @endpoint_test(
     method="POST",
     path=PATH,
-    scenario="wrong_owner",
+    scenario="client_identity_headers_are_ignored",
     seed=seed_running_stage,
     input=CaseInput(headers={"x-user-id": "another-owner"}, json_body=REPORT),
-    expect=ExpectError(status=403),
+    expect=ExpectSuccess(
+        status=200,
+        json_contains={"data": {"accepted": True, "type": "RUN_FAILED", "revision": 3}},
+    ),
 )
-def report_event_wrong_owner():
-    """An unrelated authenticated user cannot report another owner's stage."""
+def report_event_client_identity_headers_are_ignored():
+    """The server derives the report actor instead of trusting headers."""
 
 
 @endpoint_test(
@@ -71,7 +74,7 @@ def report_event_wrong_owner():
     path=PATH,
     scenario="removed_revision",
     seed=seed_running_stage,
-    input=CaseInput(headers=AUTH, json_body={**REPORT, "expected_revision": 2}),
+    input=CaseInput(json_body={**REPORT, "expected_revision": 2}),
     expect=ExpectError(status=422),
 )
 def report_event_removed_revision():
