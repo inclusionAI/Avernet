@@ -50,7 +50,6 @@ pub fn session() -> SessionSpec {
     s.limits.max_task_steps = 1024;
     s.authorized_agents = vec![AuthorizedAgent {
         agent: AgentId("agent".into()),
-        pool: PoolId("pool".into()),
     }];
     s
 }
@@ -82,7 +81,7 @@ impl DistRunnerCoreService for Runner {
             RunnerInput::Start { tid, .. } => {
                 if !matches!(self.mode, Mode::Finish) {
                     let p = &c.spec.authorized_agents[0];
-                    actions.push(ActionIntent::StartDispatch(DispatchSpec {
+                    actions.push(ActionIntent::StartDispatch(DispatchRequest {
                         schema_version: 1,
                         sid: c.spec.sid.clone(),
                         tid: tid.clone(),
@@ -90,7 +89,6 @@ impl DistRunnerCoreService for Runner {
                         source: CorrelationKey("answer".into()),
                         attempt: 1,
                         agent: p.agent.clone(),
-                        pool: p.pool.clone(),
                         downstream_context: None,
                         request: Payload::Inline(serde_json::json!("request")),
                         deadline: TimestampMillis(c.now.0 + 60_000),
@@ -294,6 +292,17 @@ pub fn processor_with_blob(
     dispatch: Arc<dyn bcs_service_api::port::repo::distributed::dispatch::DispatchControlPort>,
     blobs: Arc<dyn BlobStorePort>,
 ) -> WorkerProcessor {
+    processor_in_pool(f, runner, output, results, dispatch, blobs, PoolId("pool".into()))
+}
+pub fn processor_in_pool(
+    f: &Fixture,
+    runner: Arc<dyn DistRunnerCoreService>,
+    output: Arc<dyn TaskPublisherPort>,
+    results: Arc<dyn ResultStorePort>,
+    dispatch: Arc<dyn bcs_service_api::port::repo::distributed::dispatch::DispatchControlPort>,
+    blobs: Arc<dyn BlobStorePort>,
+    pool: PoolId,
+) -> WorkerProcessor {
     WorkerProcessor::new(
         f.runtime.clone(),
         ProcessorPorts {
@@ -316,6 +325,7 @@ pub fn processor_with_blob(
             },
         },
         ProcessorConfig::default(),
+        pool,
     )
     .unwrap()
 }

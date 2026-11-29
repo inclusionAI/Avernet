@@ -70,7 +70,6 @@ impl DistSessionDirectoryPort for Directory {
             target: target.clone(),
             authorized_agents: vec![AuthorizedAgent {
                 agent: agent.clone(),
-                pool: PoolId("pool".into()),
             }],
             mode_envelope: ModeConfigEnvelope {
                 mode: CollaborationMode::DirectA2a,

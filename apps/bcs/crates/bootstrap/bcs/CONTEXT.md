@@ -364,8 +364,11 @@ All three roles use the same cluster, namespace and SQL Result/Blob archive.
 The Worker and its durable scan providers share one scan budget. The host drives
 the Worker, processor, supervisor and Connector lifecycles and supplies the
 peer client for the registered Worker instance. Connector resolves the current
-registered agent endpoint and credentials when it calls the agent. Give each
-independent registry a distinct Connector pool when logical agent IDs overlap. Enable this
+registered agent endpoint and credentials when it calls the agent. Agent IDs are
+unique across the deployment: every Connector, in any pool, must resolve the same
+AgentId to the same endpoint and credentials, so a pool never namespaces agents. The Worker's
+`dispatch_pool` is the only place a Dispatch's pool is chosen and must name a pool
+that has Connectors. Enable this
 composition in the distributed host. The standalone server keeps its existing
 Direct and group deployments.
 

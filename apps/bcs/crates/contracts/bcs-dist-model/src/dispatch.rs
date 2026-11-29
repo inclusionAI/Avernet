@@ -18,6 +18,42 @@ pub struct DispatchSpec {
     pub deadline: TimestampMillis,
 }
 
+/// What a Runner asks for: a call to one Agent. It carries no execution route;
+/// the Worker picks the pool and commits the full [`DispatchSpec`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DispatchRequest {
+    pub schema_version: u32,
+    pub sid: Sid,
+    pub tid: Tid,
+    pub did: Did,
+    pub source: CorrelationKey,
+    pub attempt: u32,
+    pub agent: AgentId,
+    pub downstream_context: Option<String>,
+    pub request: Payload,
+    pub deadline: TimestampMillis,
+}
+
+impl DispatchRequest {
+    /// Fix the execution route. Only the Worker calls this, before the
+    /// `CreateDispatch` effect is committed; the pool is immutable afterwards.
+    pub fn route(self, pool: PoolId) -> DispatchSpec {
+        DispatchSpec {
+            schema_version: self.schema_version,
+            sid: self.sid,
+            tid: self.tid,
+            did: self.did,
+            source: self.source,
+            attempt: self.attempt,
+            agent: self.agent,
+            pool,
+            downstream_context: self.downstream_context,
+            request: self.request,
+            deadline: self.deadline,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Holder {
     pub instance: Instance,

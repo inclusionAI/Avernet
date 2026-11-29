@@ -76,7 +76,7 @@ pub async fn listen(host: &Host, agent_url: &str) -> anyhow::Result<String> {
     };
     let router = stores.gateway(
         Arc::new(StoryAuthorizer { agent: AgentId(agent.into()) }),
-        tenant, pool.clone(),
+        tenant,
         SessionLimits {
             max_queued_tasks: 32,
             max_task_steps: 100,

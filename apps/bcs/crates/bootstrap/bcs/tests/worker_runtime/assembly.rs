@@ -241,6 +241,7 @@ impl Host {
                 "worker-direct".into(), "http://worker-direct.example.test".into(),
                 Self::worker_config(shard),
                 ProcessorConfig { cancel_grace: Duration::from_secs(2), ..Default::default() },
+                PoolId("direct-pool".into()),
                 move |_| Ok(peers), host.budget.clone(), host.dispatch.clone(),
             ).await.unwrap();
             host.workers.push(Worker { runtime, processor: Arc::new(processor), stopped: false });
@@ -312,6 +313,7 @@ impl Host {
                 now: Arc::new(|| SystemClock.now()),
             },
             ProcessorConfig::default(),
+            PoolId("fixture-pool".into()),
         )
         .unwrap();
         self.workers.push(Worker {

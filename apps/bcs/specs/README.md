@@ -60,3 +60,4 @@ These entries are task-specific records. Inspect their individual status, eviden
 
 - [2026-11-19 Configured Agent/Group catalog labels](2026-11-19-configured-catalog-labels/README.md) — local implementation tested; public publication, native database and deployment acceptance remain gated.
 - [Gateway/Worker admission and output integration](2026-11-19-gateway-worker-admission/plan.md): A2A conversion and A03/A04/A05 implementation.
+- [2026-11-29 Worker-owned Dispatch pool](2026-11-29-worker-owned-dispatch-pool/spec.md) — Agent authorization no longer carries a pool; the Worker fixes each Dispatch's pool.

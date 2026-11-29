@@ -1,6 +1,7 @@
 #![allow(clippy::unwrap_used, reason = "startup capacity assertions")]
 mod processor_support;
 mod support;
+use bcs_dist_model::PoolId;
 use bcs_dist_projection::OutputProjectionService;
 use bcs_dist_store::inbox::StoreAdmissionControl;
 use bcs_dist_worker::{ProcessorConfig, ProcessorPorts, WorkerProcessor};
@@ -37,7 +38,8 @@ async fn retry_delay_cannot_exceed_the_spec_fairness_bound() {
                 ProcessorConfig {
                     retry_delay: delay,
                     ..ProcessorConfig::default()
-                }
+                },
+                PoolId("fixture-pool".into())
             )
             .is_ok()
         );
@@ -49,7 +51,8 @@ async fn retry_delay_cannot_exceed_the_spec_fairness_bound() {
             ProcessorConfig {
                 retry_delay: Duration::from_millis(5001),
                 ..ProcessorConfig::default()
-            }
+            },
+            PoolId("fixture-pool".into())
         )
         .is_err()
     );
@@ -66,7 +69,8 @@ async fn startup_accepts_maximum_shapes_at_both_envelope_reserves() {
                 ProcessorConfig {
                     envelope_reserve_bytes: bytes,
                     ..ProcessorConfig::default()
-                }
+                },
+                PoolId("fixture-pool".into())
             )
             .is_ok()
         );
@@ -90,7 +94,7 @@ async fn startup_rejects_undeclared_or_incompatible_provider_frames() {
     ] {
         *f.sessions.capacity.lock().unwrap() = capacity;
         assert!(
-            WorkerProcessor::new(f.runtime.clone(), ports(&f), ProcessorConfig::default()).is_err()
+            WorkerProcessor::new(f.runtime.clone(), ports(&f), ProcessorConfig::default(), PoolId("fixture-pool".into())).is_err()
         );
     }
 }

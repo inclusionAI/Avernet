@@ -58,7 +58,6 @@ impl DirectA2aStores {
         &self,
         authorizer: Arc<dyn DistSessionAuthorizerPort>,
         tenant: TenantId,
-        pool: PoolId,
         limits: SessionLimits,
         config: DistGatewayConfig,
         http: GatewayHttpConfig,
@@ -77,7 +76,7 @@ impl DirectA2aStores {
         );
         let app = DistGateway::new(
             Arc::new(core),
-            Arc::new(DirectSessionDirectory::new(authorizer, tenant, pool, limits)),
+            Arc::new(DirectSessionDirectory::new(authorizer, tenant, limits)),
             Arc::new(bcs_app_dist_gateway::SystemClock),
             config,
         )?;
@@ -90,6 +89,7 @@ impl DirectA2aStores {
         control_address: String,
         config: WorkerConfig,
         processor: ProcessorConfig,
+        dispatch_pool: PoolId,
         make_peers: impl FnOnce(&Instance) -> Result<Arc<dyn DistWorkerPeerPort>, RuntimeError>,
         budget: Arc<SharedScanBudget>,
         dispatch: Arc<StoreDispatch>,
@@ -141,7 +141,7 @@ impl DirectA2aStores {
             dispatch,
             now: Arc::new(|| SystemClock.now()),
         };
-        let processor = WorkerProcessor::new(runtime.clone(), ports, processor)?;
+        let processor = WorkerProcessor::new(runtime.clone(), ports, processor, dispatch_pool)?;
         Ok((runtime, processor, supervisor))
     }
 

@@ -95,7 +95,7 @@ flowchart TB
     ROUTER -.-> R_FUTURE
     R_FSM --> PLAN
     R_FSM -->|"MVP caught inside reduce_task"| JUDGE
-    PROC -->|"AgentId + PoolId"| DBOARD
+    PROC -->|"AgentId + Worker-chosen PoolId"| DBOARD
     DBOARD --> CONN
     CONN --> A2A_CLIENT
     CONN -.-> PROV_CLIENT
@@ -152,7 +152,6 @@ pub struct ModeConfigEnvelope {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AuthorizedAgent {
     pub agent: AgentId,
-    pub pool: PoolId,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -190,7 +189,7 @@ pub struct DispatchSpec {
     pub source: CorrelationKey,
     pub attempt: NonZeroU32,       // 1-based attempt number
     pub agent: AgentId,            // Connector resolves endpoint, capabilities & active credentials by AgentId
-    pub pool: PoolId,
+    pub pool: PoolId,              // Chosen by the Worker when it commits CreateDispatch; Runners never set it
     pub downstream_context: Option<String>,
     pub request: Payload,
     pub deadline: TimestampMillis,
@@ -368,7 +367,7 @@ pub enum ActionIntent {
         status: TaskStatus,
         interactions: Vec<Interaction>,
     },
-    StartDispatch(DispatchSpec),
+    StartDispatch(DispatchRequest), // DispatchSpec without `pool`; the Worker adds the pool (see 2026-11-29-worker-owned-dispatch-pool)
     CancelDispatch {
         did: Did,
         intent: CancelIntent,
@@ -514,7 +513,7 @@ pub trait DistSessionDirectoryPort: Send + Sync {
 
 ### 6.1 Direct A2A (`CollaborationMode::DirectA2a`, `mode_version = 1`)
 
-- **Admission, Freeze & Cancel Fence**: `DistSessionDirectoryPort::resolve(scope, SessionTarget::DirectAgent { agent })` reuses existing Bot visibility/friendship/organization checks and freezes `ModeConfigEnvelope { mode: DirectA2a, mode_version: 1, payload: Inline(DirectA2aConfig) }` with `authorized_agents = [AuthorizedAgent { agent, pool }]`; `DirectA2aRunner` declares `shares_session_downstream_context() = true`. Normal turns and confirmed aborts (cleared via Connector's terminal `AgentEvent` in `SessionInbox`) keep `downstream_generation` unchanged so prior conversation history is preserved; only unconfirmed hung cancels expiring `DeadlineKind::CancelGrace` increment `downstream_generation`.
+- **Admission, Freeze & Cancel Fence**: `DistSessionDirectoryPort::resolve(scope, SessionTarget::DirectAgent { agent })` reuses existing Bot visibility/friendship/organization checks and freezes `ModeConfigEnvelope { mode: DirectA2a, mode_version: 1, payload: Inline(DirectA2aConfig) }` with `authorized_agents = [AuthorizedAgent { agent }]`; `DirectA2aRunner` declares `shares_session_downstream_context() = true`. Normal turns and confirmed aborts (cleared via Connector's terminal `AgentEvent` in `SessionInbox`) keep `downstream_generation` unchanged so prior conversation history is preserved; only unconfirmed hung cancels expiring `DeadlineKind::CancelGrace` increment `downstream_generation`.
 - **Execution Semantics**:
   - `Start`: creates `did = "{tid}.agent.1"`, emits `StartDispatch { agent, source: CorrelationKey("agent"), downstream_context: Some(format!("{}:{}", sid.0, downstream_generation)), request }`, and registers dispatch deadline.
   - Streaming (`Delta` / `Tool` / `Snapshot` / `Thinking`): per [events.rs](../../crates/external-clients/bcs-a2a-http/src/dist_agent/events.rs), `Delta` events with `append == true` on an already-created artifact emit `Show(AppendText)`; initial or replacement `Delta` events (`append == false`) and recovery `Snapshot` reconciliations emit `Show(Upsert)` so non-incremental updates never duplicate text; `Thinking` uses Worker's rate-limited ephemeral path.

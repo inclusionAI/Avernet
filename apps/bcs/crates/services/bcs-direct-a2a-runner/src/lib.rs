@@ -59,7 +59,6 @@ impl CollaborationModeRunnerService for DirectA2aRunner {
             return Err(invalid("expected_one_direct_agent"));
         };
         if binding.agent.0.is_empty()
-            || binding.pool.0.is_empty()
             || raw.get("agent").and_then(Value::as_str) != Some(binding.agent.0.as_str())
         {
             return Err(invalid("direct_agent_config_mismatch"));
@@ -107,7 +106,7 @@ impl CollaborationModeRunnerService for DirectA2aRunner {
                             .ok_or_else(|| invalid("direct_dispatch_deadline"))?,
                     );
                     state.deadline = Some(deadline);
-                    actions.push(ActionIntent::StartDispatch(DispatchSpec {
+                    actions.push(ActionIntent::StartDispatch(DispatchRequest {
                         schema_version: DISPATCH_SCHEMA_VERSION,
                         sid: spec.sid.clone(),
                         tid: tid.clone(),
@@ -115,7 +114,6 @@ impl CollaborationModeRunnerService for DirectA2aRunner {
                         source: CorrelationKey("agent".into()),
                         attempt: 1,
                         agent: config.agent.clone(),
-                        pool: config.pool.clone(),
                         downstream_context: Some(format!(
                             "{}:{}",
                             spec.sid.0, downstream_generation
