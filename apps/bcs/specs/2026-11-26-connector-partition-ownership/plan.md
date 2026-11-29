@@ -50,8 +50,8 @@
 ### `bcs-dist-connector`
 - `config.rs`: `ownership_interval` (1 s), `candidate_backoff` (500 ms),
   `peer_timeout` (2 s), `handoff_reserve` (5 s); ports `partitions`, `peers`.
-  This process always counts itself as a candidate; with the stub membership
-  it is the only one (a single Connector owns every partition).
+  This process always counts itself as a candidate; when the member list
+  cannot be read, no partition is claimed that round.
 - `engine/partitions.rs` (new): ownership round, recovery of acquired
   partitions, outgoing handoff on drain, incoming `accept_handoff`.
 - `call.rs`: shared `yielding` flag; the follow loop and `park` stop at a safe
