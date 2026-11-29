@@ -120,38 +120,12 @@ def test_runtime_kind_resolver_is_the_complete_truth_table(
     )
 
 
-def test_product_collet_content_is_stable_and_contains_product_facts() -> None:
-    source = TodoSourceInput(
-        source_type="dima",
-        container_id="P1",
-        item_id="DIM-1",
-        url="https://dima.example/DIM-1",
-        updated_at="2026-11-27T00:00:00Z",
-        metadata={"processor_name": "Owner One"},
-    )
-
-    first = build_product_collet_content(
-        todo=_todo(),
-        source=source,
-        stages=(_stage(0), _stage(1)),
-        product_profile_id=11,
-    )
-    second = build_product_collet_content(
-        todo=_todo(),
-        source=source,
-        stages=(_stage(0), _stage(1)),
-        product_profile_id=11,
-    )
+def test_product_collet_content_contains_only_todo_title_and_description() -> None:
+    first = build_product_collet_content(todo=_todo())
+    second = build_product_collet_content(todo=_todo())
 
     assert first == second
-    assert "Implement Todo" in first
-    assert "Implement and verify" in first
-    assert "Coding delivery" in first
-    assert "DIM-1" in first
-    assert "Stage 0" in first
-    assert "Stage 1" in first
-    assert "Owner One" in first
-    assert "11" in first
+    assert first == "标题：Implement Todo\n正文：Implement and verify"
 
 
 class TestEnsureProductCollet:
@@ -402,6 +376,7 @@ async def test_authenticated_actor_context_and_protocol_result_are_used_by_ensur
     assert len(profiles.calls) == 1
     call = profiles.calls[0]
     assert call["profile_id"] == 11
+    assert call["content"] == "标题：Implement Todo\n正文：Implement and verify"
     context = call["context"]
     assert isinstance(context, ActorContext)
     assert context.actor == PrincipalRef("human", "creator_1")
@@ -516,6 +491,9 @@ async def test_single_bot_todo_creates_a_stable_one_stage_product_runtime() -> N
     assert profiles.calls[1]["operation"] == "update_profile"
     assert profiles.calls[1]["profile_id"] == 101
     assert profiles.calls[2]["profile_id"] == 101
+    assert profiles.calls[2]["content"] == (
+        "标题：Implement Todo\n正文：Implement and verify"
+    )
     assert profiles.calls[0]["name"] == "todo_single_bot:todo_1"
     assert profiles.calls[1]["status"] is ProductProfileStatus.ONLINE
     assert profiles.calls[0]["context"] == ActorContext(
@@ -530,12 +508,11 @@ async def test_single_bot_todo_creates_a_stable_one_stage_product_runtime() -> N
         PrincipalRef("human", "creator_1"),
         "todo_product",
     )
-    assert repository.calls[0] == {"todo_id": "todo_1"}
-    assert repository.calls[1] == {
+    assert repository.calls[0] == {
         "todo_id": "todo_1",
         "product_collet_id": 22,
     }
-    assert repository.calls[2] == {
+    assert repository.calls[1] == {
         "todo_id": "todo_1",
         "expected_status": TodoStatus.NOT_STARTED,
         "new_status": TodoStatus.IN_PROGRESS,

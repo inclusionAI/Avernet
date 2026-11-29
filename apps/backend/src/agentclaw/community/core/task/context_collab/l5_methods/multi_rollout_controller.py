@@ -394,14 +394,25 @@ class MultiRolloutController:
                 )
                 if (
                     type(old) is not Adjustment
-                    or old.type is not A.SHUTDOWN
                     or type(old.stages) is not tuple
                     or type(old.instruction) is not str
                     or old.stages
                     or old.instruction
                 ):
+                    raise Invalid("invalid out-of-feedback interaction proposal")
+                if old.type is A.DO_NOTHING:
+                    return await self._commit_informational_interaction(
+                        snapshot.collet.id,
+                        fence,
+                        old.message,
+                        context,
+                        receipt=(uuid, "interactive", payload, context),
+                        elapsed_ms=int((monotonic() - started) * 1000),
+                    )
+                if old.type is not A.SHUTDOWN:
                     raise Invalid(
-                        "only SHUTDOWN is permitted outside adaptive feedback waiting"
+                        "only SHUTDOWN or informational feedback is permitted "
+                        "outside adaptive feedback waiting"
                     )
                 proposal = AdjustmentProposal(A.SHUTDOWN, old.message)
             else:
@@ -438,6 +449,45 @@ class MultiRolloutController:
         except Exception:
             await self.expire_operation(snapshot.collet.id, fence)
             raise
+
+    @runtime_logged
+    async def _commit_informational_interaction(
+        self,
+        collet_id,
+        fence,
+        message,
+        context,
+        *,
+        receipt,
+        elapsed_ms,
+    ):
+        for _ in range(32):
+            snapshot = await self._fresh(collet_id, fence)
+            self.authorization.check("interactive", context, snapshot.owner)
+            self._attempt_result(
+                snapshot.multi, fence, "committed", elapsed_ms
+            )
+            snapshot.multi.operation = None
+            result = {"type": A.DO_NOTHING.value, "message": message}
+            try:
+                committed = await asyncio.to_thread(
+                    self.repository.save,
+                    snapshot,
+                    snapshot.revision,
+                    receipt=(*receipt, result),
+                )
+            except Conflict:
+                replay = await asyncio.to_thread(self.repository.replay, *receipt)
+                if replay is not None:
+                    return replay
+                continue
+            logger.info(
+                "CONTEXT_COLLAB， multi_rollout.informational_committed collet_id=%d rollout_id=%d elapsed_ms=%d",
+                collet_id,
+                snapshot.current_rollout_id,
+                elapsed_ms,
+            )
+            return committed or result
 
     @runtime_logged
     async def adapt(self, collet_id, context):

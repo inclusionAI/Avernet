@@ -42,6 +42,29 @@ from .helpers import saved, finish
 pytestmark = pytest.mark.asyncio
 
 
+async def test_informational_interaction_while_running_does_not_mutate_workflow(multi):
+    h = multi
+    await h.create(
+        policy(AdaptiveUntilAccepted("interactive", "stage-agent@1", 600))
+    )
+    rid = saved(h).current_rollout_id
+    await h.engine.advance(h.collet.id, h.owner, rollout_id=rid)
+    before = deepcopy(saved(h))
+    assert before.multi.phase == "EXECUTING"
+
+    result = await h.service.interactive(rid, "info-1", "当前进展如何？")
+    snap = saved(h)
+
+    assert result.type is A.DO_NOTHING
+    assert result.message == "unchanged"
+    assert snap.multi.phase == "EXECUTING"
+    assert snap.multi.no_progress == before.multi.no_progress
+    assert snap.multi.operation is None
+    assert len(snap.rollouts) == len(before.rollouts)
+    assert snap.rollouts == before.rollouts
+    assert await h.service.interactive(rid, "info-1", "当前进展如何？") == result
+
+
 async def waiting(h, **limits):
     await h.create(
         policy(AdaptiveUntilAccepted("interactive", "stage-agent@1", 600), **limits)

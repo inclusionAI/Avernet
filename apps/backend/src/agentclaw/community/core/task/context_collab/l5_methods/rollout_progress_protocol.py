@@ -25,6 +25,11 @@ class RolloutProgressServiceProtocol(Protocol):
         its successor. Receipt identity still includes the event and stored
         attempt, not the server revision; existing revision-free receipts and
         identical retries replay the original result even after other writes.
+        After a valid delivered allocation, ACCEPTANCE_SUCCEED may transition a
+        stage directly from CREATE, RUNNING or RUN_FINISHED. It persists the
+        verified business result and enables successor advancement without waiting
+        for a provider completion observation or synthesizing RUN_FINISHED.
+        ACCEPTANCE_FAILED still requires an observed RUN_FINISHED stage.
         A competing uncommitted write may still conflict; retry the unchanged
         request, never bypass allocation,
         terminal/stopped execution, deadline or evidence checks.

@@ -211,10 +211,14 @@ The body carries only `event/request_id`; `attempt` and `expected_revision` are
 removed from both HTTP and `ReportContext`. Use `ReportContext(actor, request_id)`
 for library calls. The service resolves the persisted attempt by stage ID and
 captures the loaded aggregate revision for CAS, rather than asking the reporting
-Agent to discover either value. Successors get new stage IDs. Allocation, lease,
-observed completion and evidence checks remain enforced. Receipt identity retains
-the event/stored-attempt, not that revision: unchanged requests replay after subsequent
-writes; CAS-conflicted duplicates re-read their receipt without redispatching.
+Agent to discover either value. Successors get new stage IDs. Allocation, lease
+and evidence checks remain enforced. `ACCEPTANCE_SUCCEED` directly accepts a
+validly dispatched Stage in `CREATE`, `RUNNING` or `RUN_FINISHED`, without waiting
+for runtime completion. `ACCEPTANCE_FAILED` still requires observed
+`RUN_FINISHED`; `RUN_FINISHED` remains a provider observation/state, not a report
+event type. Receipt identity retains the event/stored-attempt, not that revision:
+unchanged requests replay after subsequent writes; CAS-conflicted duplicates
+re-read their receipt without redispatching.
 A competing distinct write still conflicts, and the same unchanged request can be
 retried against freshly validated state. Existing revision-free receipts remain
 replayable after removing the caller attempt. Older revision-bearing receipts are
@@ -243,8 +247,13 @@ Unknown delivery is not blindly retried. Late dispatch after stop/replan is
 recorded as a cancellation reconciliation intent. Pending/claimed/unknown and
 requested-but-unconfirmed cancellation remain distinguishable durable facts.
 
-Progress checks the current rollout, persisted allocation, lease, revision and trusted validator.
-Success covers exactly all frozen conditions. Failure facts can have no artifacts.
+Progress checks the current rollout, persisted allocation, lease, revision and
+trusted validator. Successful acceptance persists the caller's reported artifacts
+and acceptance results and may directly advance a dispatched Stage before its
+provider finishes. It does not synthesize provider completion; later worker ticks
+skip accepted Stages and cannot overwrite them with stale runtime observations.
+Acceptance content need not exactly cover the frozen conditions; successful
+acceptance cannot contain a failed result. Failure facts can have no artifacts.
 Confirmed runtime failures stop the failed candidate; interactive MultiRollout
 waits for human feedback before an Agent can propose a successor. Autonomous
 MultiRollout still terminates on runtime failure instead of treating it as
