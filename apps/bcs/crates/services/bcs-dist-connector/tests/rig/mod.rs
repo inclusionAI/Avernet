@@ -416,7 +416,6 @@ impl Rig {
                 self.store.clone(),
                 self.store.clone(),
                 self.store.clone(),
-                self.store.clone(),
                 layout(),
                 Arc::new(FixedClock(NOW)),
                 InboxProducerConfig::new(BackendId("model".into())),

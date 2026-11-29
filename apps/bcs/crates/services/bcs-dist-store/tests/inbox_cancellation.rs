@@ -19,7 +19,6 @@ async fn cancellation_after_first_watch_staged_keeps_both_inputs() {
         s.clone(),
         s.clone(),
         s.clone(),
-        s.clone(),
         l.clone(),
         Arc::new(FixedClock(100)),
         InboxProducerConfig::new(BackendId("model".into())),
@@ -91,7 +90,6 @@ async fn duplicate_admission_after_clock_advance_keeps_original_success() {
     let p = StoreInboxProducer::new(
         Arc::new(SharedScanBudget::new(Default::default()).unwrap()),
         Arc::new(bcs_dist_projection::OutputProjectionService),
-        s.clone(),
         s.clone(),
         s.clone(),
         s.clone(),

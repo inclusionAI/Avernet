@@ -14,8 +14,9 @@ bound to their recorded heads; they do not certify the new head.
 
 | 现行实现的测试覆盖 | 测试入口 |
 | --- | --- |
-| 启动仍检查池观测与配置的一致性；这是启动检查，不是运行时背压。 | [`startup_requires_consistent_pool_facts_and_bounded_policy`](../../crates/services/bcs-dist-store/tests/inbox_pressure.rs) |
-| 构造后遇到持续拥塞，测试中的新 Start 仍受理，同身份重试仍返回 Duplicate。 | [`pool_observation_does_not_change_single_document_admission_semantics`、`same_identity_retry_remains_idempotent_when_pool_observation_changes`](../../crates/services/bcs-dist-store/tests/inbox_pressure.rs) |
+| 无 KV、无连接池观测的 provider 可以启动；新 Start 受理后，同身份重试返回 Duplicate。 | [`provider_without_kv_or_pool_observation_accepts_and_replays_input`](../../crates/services/bcs-dist-store/tests/inbox_provider.rs) |
+| 与配置的连接池大小不匹配的共享扫描预算仍会导致启动失败。 | [`startup_still_rejects_incompatible_shared_scan_budget`](../../crates/services/bcs-dist-store/tests/inbox_provider.rs) |
+| 单条输入超过编码大小上限时，在发出存储 I/O 前拒绝。 | [`oversized_input_is_rejected_before_provider_io`](../../crates/services/bcs-dist-store/tests/admission.rs) |
 | 接管扫描读取 `active` 索引，按剩余预算缩小分页，并从游标继续。 | [`takeover_scan_shrinks_to_budget_and_resumes_at_its_cursor`](../../crates/services/bcs-dist-store/tests/inbox_maintenance.rs) |
 | 共享扫描 I/O 并发不超过 8，也不超过连接池的四分之一。 | [`shared_io_cannot_exceed_eight_or_one_quarter_of_the_pool`](../../crates/services/bcs-dist-store/tests/scan_budget.rs) |
 

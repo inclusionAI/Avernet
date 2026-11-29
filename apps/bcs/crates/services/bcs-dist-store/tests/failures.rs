@@ -25,7 +25,6 @@ fn producer(store: &Arc<Recorder>) -> StoreInboxProducer {
         store.clone(),
         store.clone(),
         store.clone(),
-        store.clone(),
         KeyLayout::new("c01", "main").unwrap(),
         Arc::new(FixedClock(1_794_371_200_123)),
         InboxProducerConfig::new(BackendId("tbase".into())),

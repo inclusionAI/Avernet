@@ -38,7 +38,6 @@ fn provider(
             .unwrap(),
         ),
         Arc::new(bcs_dist_projection::OutputProjectionService),
-        store.clone(),
         delay,
         store.clone(),
         store,

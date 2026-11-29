@@ -28,7 +28,6 @@ fn provider_with_budget(
         Arc::new(bcs_dist_projection::OutputProjectionService),
         store.clone(),
         store.clone(),
-        store.clone(),
         store,
         layout(),
         Arc::new(FixedClock(100)),
@@ -121,7 +120,6 @@ async fn valid_single_io_profile_can_enumerate_pending_sessions() {
     let p = StoreInboxProducer::new(
         budget,
         Arc::new(bcs_dist_projection::OutputProjectionService),
-        store.clone(),
         store.clone(),
         store.clone(),
         store,

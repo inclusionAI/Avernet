@@ -296,7 +296,6 @@ impl Fixture {
                 model.clone(),
                 model.clone(),
                 model.clone(),
-                model.clone(),
                 layout.clone(),
                 clock.clone(),
                 config,
