@@ -150,6 +150,52 @@ async fn duplicate_physical_records_advance_coverage_without_business_inputs() {
         first.sessions[0].read_through
     );
 }
+
+#[tokio::test]
+async fn retry_after_append_claims_once_and_delivers_one_position() {
+    let store = Arc::new(Recorder::default());
+    let p = provider(store.clone());
+    let r = request("racing-retry");
+    let key = layout().admission(&r.scope, &r.input.input_id).unwrap();
+    let inbox = layout().inbox(&r.input.sid).unwrap();
+    // First physical append landed; its caller hasn't received the position yet.
+    let pause = store.pause_after("stream.append", &inbox, 1);
+    let first = tokio::spawn({
+        let p = p.clone();
+        let r = r.clone();
+        async move { p.admit(r).await }
+    });
+    pause.reached().await;
+    let before = store.model.read_document(&key).await.unwrap().unwrap().value;
+    assert_eq!(before["append_attempts"], 1);
+    assert!(before["position"].is_null());
+    store.clear();
+    let AdmitOutcome::Duplicate(receipt) = p.admit(r.clone()).await.unwrap() else {
+        panic!("retry did not finish the original admission");
+    };
+    let calls = store.calls();
+    let append_call = format!("stream.append {inbox}");
+    let append = calls.iter().position(|call| call == &append_call).unwrap();
+    let claim = format!("document.replace {key}");
+    assert_eq!(calls[..append].iter().filter(|c| **c == claim).count(), 1);
+    let selected = store.model.read_document(&key).await.unwrap().unwrap().value;
+    assert_eq!(selected["append_attempts"], 2);
+    assert!(selected["position"].is_object());
+    pause.resume();
+    assert_eq!(first.await.unwrap().unwrap(), AdmitOutcome::Accepted(receipt));
+    let final_doc = store.model.read_document(&key).await.unwrap().unwrap().value;
+    assert_eq!(final_doc["position"], selected["position"]);
+
+    let mut feed = p.open(ShardId(42)).await.unwrap();
+    feed.watch(r.input.sid, None).await.unwrap();
+    let batch = feed.next(limits(), Duration::ZERO).await.unwrap();
+    assert!(batch.failures.is_empty());
+    assert_eq!(batch.sessions.len(), 1);
+    let entries = &batch.sessions[0].entries;
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].input_id, r.input.input_id);
+}
+
 async fn persist_commit(store: &Recorder, consumed: Option<InboxPos>) -> CommitReceipt {
     let owner = ShardOwner {
         instance: Instance {

@@ -10,14 +10,16 @@ one document for each `(scope, input_id)`; `schedule:<sid>`, `ckpt:<sid>` and
 1. Validate the authenticated scope, session/task identity, request digest and
    physical encoded-size limits.
 2. Create the admission document with document CAS. The document stores the
-   request, generation, phase, schedule registration, append credit, Inbox
+   request, generation, phase, schedule registration, append attempts, Inbox
    position and final decision. There is no shard-wide admission root, sequence
    journal, intent document or canonical document.
 3. Register the admission key in the Session schedule, then create the frozen
    session spec and task/index records with create-once semantics.
-4. Append the logical input to the Session Inbox. A CAS transition records the
-   selected physical position; a duplicate physical append remains harmless and
-   is classified from the admission document.
+4. Increment `append_attempts` by CAS before each physical Inbox append, then
+   record the returned position by CAS. A retry does not need a separate write
+   to reserve capacity. Only the selected position can be delivered. The v1 JSON
+   field `append_credits` is still written as zero for older readers but ignored
+   on read.
 5. CAS the decision and schedule activation. A retry with the same scoped
    InputId and digest resumes any incomplete phase and returns `Duplicate` after
    a previously accepted record is observed. A different digest returns
