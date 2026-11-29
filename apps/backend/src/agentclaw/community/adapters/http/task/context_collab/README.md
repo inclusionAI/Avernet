@@ -138,9 +138,10 @@ writes or receipt replay. The normal internal middleware owns tenant isolation;
 body/query/header tenant claims cannot select another tenant. There is no Bot
 signature, `X-Avernet-Principal`, Bot/owner claim matching or Bot-principal verifier
 configuration requirement on this route. A Bot principal alone is not a user login.
-The report still checks the persisted allocation, lease, observed completion
-and acceptance evidence. Attempt and aggregate revision are server-owned: the
-service loads the stage's allocation and uses the loaded revision for the atomic
+The report still checks the persisted allocation, lease and acceptance evidence;
+only failed acceptance requires observed runtime completion. Attempt and aggregate
+revision are server-owned: the service loads the stage's allocation and uses the
+loaded revision for the atomic
 CAS write. Actor/tenant/attempt/revision fields are not accepted in JSON; callers
 do not discover execution keys or query a revision before reporting.
 
@@ -176,10 +177,13 @@ reported; the service resolves its persisted attempt, not a caller claim):
 Only `RUN_FAILED`, `ACCEPTANCE_SUCCEED` and `ACCEPTANCE_FAILED` are valid event
 types. Acceptance content is trusted caller input: it does not have to exactly
 cover the frozen stage conditions, and artifacts are not mandatory for a
-successful acceptance. Acceptance still requires an already observed `RUN_FINISHED`
-stage. `RUN_FINISHED` itself is a provider observation, not a caller-controlled
-event type. The host's explicit worker must observe the run before acceptance;
-reporting an event does not invent runtime completion.
+successful acceptance. `ACCEPTANCE_SUCCEED` can be reported directly for a valid,
+delivered allocation while its Stage is `CREATE`, `RUNNING` or `RUN_FINISHED`;
+there is no need to wait for the platform to observe runtime completion. The
+accepted business result enables successor advancement without inventing a
+provider completion fact. `ACCEPTANCE_FAILED` still requires an already observed
+`RUN_FINISHED` Stage. `RUN_FINISHED` itself is a provider observation/state, not a
+caller-controlled event type; reporting it returns 422.
 
 For the current five-table binding, the report commits a
 `product_runtime.stage.progress` row to `ac_context_collab_event`, containing the
