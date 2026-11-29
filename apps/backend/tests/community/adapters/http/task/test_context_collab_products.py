@@ -1,4 +1,4 @@
-"""Creation routes retain DI, authenticated actor scope and HTTP guards."""
+"""Product routes retain DI, authenticated actor scope and HTTP guards."""
 
 import logging
 from types import SimpleNamespace
@@ -26,6 +26,7 @@ from agentclaw.community.adapters.http.task.product_progress import report_progr
 from agentclaw.community.adapters.http.task.product_profiles import (
     create_collet,
     create_profile,
+    stage_messages,
     update_profile,
 )
 from agentclaw.community.api.task.product_profile_service import (
@@ -57,6 +58,9 @@ from agentclaw.community.core.task.context_collab.l6_products.product_profile im
 )
 from agentclaw.community.core.task.context_collab.l6_products.profile_record import (
     ProductProfileRecord,
+)
+from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.contracts import (
+    StageRolloutDetails,
 )
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.configuration import (
     default_composition,
@@ -102,6 +106,17 @@ def delivery():
             "human:authenticated-staff",
         )
 
+    async def messages(stage_rollout_id, *, limit=50):
+        actors.append(current_actor_context())
+        return StageRolloutDetails(
+            stage_rollout_id,
+            "persisted-session",
+            [{"role": "assistant", "content": "artifact ready"}],
+            True,
+            limit,
+        )
+
+    service.query_stage_rollout_details.side_effect = messages
     service.create_product_profile.side_effect = profile
     service.create_product_collet.side_effect = collet
     service.update_product_profile.side_effect = update
@@ -357,6 +372,8 @@ def test_registration_shares_guarded_handlers_and_keeps_existing_routes(delivery
         (LEGACY + "/profiles/{profile_id}", update_profile),
         (BASE + "/collets", create_collet),
         (BASE + "/events", report_progress),
+        (BASE + "/stages/{stage_rollout_id}/messages", stage_messages),
+        (LEGACY + "/stages/{stage_rollout_id}/messages", stage_messages),
     ]:
         routes = [
             r for full_path, r in _walk_apiroutes(app.routes) if full_path == path
@@ -379,3 +396,111 @@ def test_registration_shares_guarded_handlers_and_keeps_existing_routes(delivery
     assert schemas["ColletCreate"]["additionalProperties"] is False
     assert "required" not in schemas["ProfileUpdate"]
     assert schemas["ProfileUpdate"]["additionalProperties"] is False
+
+
+@pytest.mark.parametrize("base", [BASE, LEGACY])
+@pytest.mark.parametrize("limit", [None, 1, 200])
+def test_stage_details_delegate_with_authenticated_actor(delivery, base, limit):
+    ambient = ActorContext(PrincipalRef("human", "not-the-http-caller"), "test")
+    with actor_context_scope(ambient):
+        response = delivery.client.get(
+            base + "/stages/23/messages",
+            params={} if limit is None else {"limit": limit},
+        )
+        assert current_actor_context() == ambient
+    assert response.status_code == 200, response.text
+    assert response.json()["data"] == {
+        "stage_rollout_id": 23,
+        "session_id": "persisted-session",
+        "messages": [{"role": "assistant", "content": "artifact ready"}],
+        "bound": True,
+        "limit": 50 if limit is None else limit,
+        "order": "provider-defined",
+        "complete": None,
+    }
+    delivery.service.query_stage_rollout_details.assert_awaited_once_with(
+        23, limit=50 if limit is None else limit
+    )
+    assert delivery.actors == [
+        ActorContext(PrincipalRef("human", "authenticated-staff"), "api")
+    ]
+    delivery.service.create_product_collet.assert_not_awaited()
+
+
+def test_unbound_stage_details_do_not_fabricate_a_session(delivery):
+    method = delivery.service.query_stage_rollout_details
+    method.side_effect = None
+    method.return_value = StageRolloutDetails(23, "", [], False, 50)
+    response = delivery.client.get(BASE + "/stages/23/messages")
+    assert response.status_code == 200, response.text
+    assert response.json()["data"]["bound"] is False
+    assert response.json()["data"]["session_id"] == ""
+    assert response.json()["data"]["messages"] == []
+    method.assert_awaited_once_with(23, limit=50)
+
+
+@pytest.mark.parametrize("limit", ["0", "201", "-1", "abc", "1.5"])
+def test_stage_details_reject_invalid_limits_before_service_call(delivery, limit):
+    response = delivery.client.get(
+        BASE + "/stages/23/messages", params={"limit": limit}
+    )
+    assert response.status_code == 422
+    delivery.service.query_stage_rollout_details.assert_not_awaited()
+
+
+def test_stage_details_reject_noninteger_identity_before_service_call(delivery):
+    response = delivery.client.get(BASE + "/stages/not-an-id/messages")
+    assert response.status_code == 422
+    delivery.service.query_stage_rollout_details.assert_not_awaited()
+
+
+def test_stage_details_require_http_auth_even_with_ambient_actor(delivery):
+    def unauthenticated():
+        raise HTTPException(401, "not authenticated")
+
+    delivery.client.app.dependency_overrides[get_current_user] = unauthenticated
+    ambient = ActorContext(PrincipalRef("human", "ambient"), "test")
+    with actor_context_scope(ambient):
+        response = delivery.client.get(BASE + "/stages/23/messages")
+        assert current_actor_context() == ambient
+    assert response.status_code == 401
+    delivery.service.query_stage_rollout_details.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "error,status",
+    [
+        (ContextCollabNotFoundError("stage missing"), 404),
+        (ContextCollabValidationError("untrustworthy route"), 422),
+        (Forbidden("not authorized"), 403),
+    ],
+)
+def test_stage_details_map_domain_failures_and_restore_actor(delivery, error, status):
+    delivery.service.query_stage_rollout_details.side_effect = error
+    ambient = ActorContext(PrincipalRef("human", "ambient"), "test")
+    with actor_context_scope(ambient):
+        response = delivery.client.get(BASE + "/stages/23/messages")
+        assert current_actor_context() == ambient
+    assert response.status_code == status, response.text
+    assert response.json().get("data") is None
+    delivery.service.query_stage_rollout_details.assert_awaited_once_with(23, limit=50)
+
+
+def test_stage_details_do_not_hide_provider_failures(delivery):
+    delivery.service.query_stage_rollout_details.side_effect = RuntimeError(
+        "message provider unavailable"
+    )
+    with pytest.raises(RuntimeError, match="message provider unavailable"):
+        delivery.client.get(BASE + "/stages/23/messages")
+
+
+def test_stage_details_openapi_declares_get_and_bounded_limit(delivery):
+    operation = delivery.client.app.openapi()["paths"][
+        BASE + "/stages/{stage_rollout_id}/messages"
+    ]["get"]
+    parameters = {parameter["name"]: parameter for parameter in operation["parameters"]}
+    assert parameters["stage_rollout_id"]["required"] is True
+    assert parameters["stage_rollout_id"]["in"] == "path"
+    assert parameters["limit"]["schema"]["default"] == 50
+    assert parameters["limit"]["schema"]["minimum"] == 1
+    assert parameters["limit"]["schema"]["maximum"] == 200

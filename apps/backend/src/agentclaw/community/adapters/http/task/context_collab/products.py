@@ -1,4 +1,4 @@
-"""Context-collab creation endpoints sharing the existing ProductProfile adapter.
+"""Context-collab product endpoints sharing the existing ProductProfile adapter.
 
 The handlers delegate to ProductProfileServiceProtocol through DI. Sharing them
 retains strict schemas, actor binding, redaction and error mapping on both paths.
@@ -14,6 +14,7 @@ from agentclaw.community.adapters.http.task.product_profiles import (
     authenticated_actor,
     create_collet,
     create_profile,
+    stage_messages,
 )
 
 router = APIRouter(
@@ -35,4 +36,11 @@ router.add_api_route(
     methods=["POST"],
     response_model=Envelope[dict],
     summary="Create a product collet from a persisted profile",
+)
+router.add_api_route(
+    "/stages/{stage_rollout_id}/messages",
+    stage_messages,
+    methods=["GET"],
+    response_model=Envelope[dict],
+    summary="Query stage rollout details and persisted-session messages",
 )
