@@ -130,7 +130,6 @@ def ingress(business):
 
     body = {
         "request_id": "event-1",
-        "attempt": f"stage-execution:{stage.stage_rollout_id}",
         "event": {
             "type": "RUN_FAILED",
             "stage_rollout_id": stage.stage_rollout_id,
@@ -170,7 +169,9 @@ def test_owner_failure_without_bot_signature_persists_full_event_once(ingress, c
             .one()
         )
         assert json.loads(fact.payload)["event"] == h.body["event"]
-        assert json.loads(fact.payload)["attempt"] == h.body["attempt"]
+        assert json.loads(fact.payload)["attempt"] == (
+            f"stage-execution:{h.body['event']['stage_rollout_id']}"
+        )
         assert json.loads(fact.payload)["revision"] == h.snapshot.revision
         assert json.loads(fact.actor_ref) == PrincipalRef("human", "creator").to_dict()
         assert fact.collet_stage_rollout_id == h.body["event"]["stage_rollout_id"]
@@ -297,7 +298,6 @@ def test_user_report_cannot_select_a_foreign_tenant(ingress):
     stage_id = foreign.current().stages[0].stage_rollout_id
     body = {
         **h.body,
-        "attempt": f"stage-execution:{stage_id}",
         "event": {**h.body["event"], "stage_rollout_id": stage_id},
     }
     response = h.client.post(
@@ -323,8 +323,8 @@ def test_removed_product_progress_route_is_not_mounted(ingress):
     assert "/api/v1/collaboration/task/product-progress" not in paths
     assert "x-avernet-security" not in paths[h.path]["post"]
     schema = h.client.app.openapi()["components"]["schemas"]["ProgressReport"]
-    assert set(schema["properties"]) == {"event", "request_id", "attempt"}
-    assert set(schema["required"]) == {"event", "request_id", "attempt"}
+    assert set(schema["properties"]) == {"event", "request_id"}
+    assert set(schema["required"]) == {"event", "request_id"}
 
 
 def test_persistence_failure_rolls_back_event_state_and_receipt(ingress):
@@ -356,14 +356,14 @@ def test_persistence_failure_rolls_back_event_state_and_receipt(ingress):
 @pytest.mark.parametrize(
     "change,status",
     [
-        ({"attempt": "forged"}, 409),
+        ({"attempt": "forged"}, 422),
         ({"expected_revision": 1}, 422),
         ({"expected_revision": True}, 422),
         ({"actor": "creator"}, 422),
         ({"tenant": "another-tenant"}, 422),
     ],
 )
-def test_invalid_report_and_removed_revision_leave_database_unchanged(
+def test_invalid_report_and_server_owned_fields_leave_database_unchanged(
     ingress, change, status
 ):
     h = ingress
@@ -616,7 +616,7 @@ def test_concurrent_identical_reports_replay_without_duplicate_dispatch(ingress)
             ],
         }
     )
-    context = ReportContext(actor, h.body["request_id"], h.body["attempt"])
+    context = ReportContext(actor, h.body["request_id"])
     original_verify = h.engine.execution.evidence.verify
 
     async def race():
@@ -669,3 +669,24 @@ def test_concurrent_identical_reports_replay_without_duplicate_dispatch(ingress)
         payload = json.loads(facts[0].payload)
         assert payload["request_id"] == context.request_id
         assert payload["revision"] == facts[0].context_version_after - 1
+
+
+def test_attempt_free_report_cannot_invent_a_session_binding(ingress):
+    h = ingress
+    stage_id = h.body["event"]["stage_rollout_id"]
+    with h.business.db.transactional_orm_session() as session:
+        session.get(StageRolloutRow, stage_id).session_id = ""
+    with h.business.db.orm_session() as session:
+        count = session.query(EventRow).count()
+
+    response = h.client.post(h.path, json=h.body, headers=h.headers())
+
+    assert response.status_code == 409, response.text
+    with h.business.db.orm_session() as session:
+        assert session.query(EventRow).count() == count
+        assert session.get(StageRolloutRow, stage_id).session_id == ""
+        assert (
+            session.get(ColletRow, h.snapshot.collet.id).context_version
+            == h.snapshot.revision
+        )
+    assert h.bot.send_message.await_count == 1

@@ -55,10 +55,8 @@ async def running_report(h):
     await h.engine.advance(h.collet.id, h.owner)
     snapshot = h.repository.get_collet(h.collet.id)
     stage = snapshot.current().stages[0]
-    record = next(r for r in snapshot.records if r.stage_id == stage.stage_rollout_id)
     return {
         "request_id": "owner-report",
-        "attempt": record.attempt,
         "event": {
             "type": "RUN_FAILED",
             "stage_rollout_id": stage.stage_rollout_id,
@@ -113,7 +111,7 @@ async def test_user_identity_tenant_and_attempt_are_not_body_authority(
     with actor_context_scope(ambient):
         bad = client.post(PATH, json={**body, "attempt": "forged"}, headers=headers())
         assert current_actor_context() == ambient
-    assert bad.status_code == 409
+    assert bad.status_code == 422
     assert h.repository.get_collet(h.collet.id).revision == revision
     assert not h.evidence.verify.called
 
@@ -157,7 +155,7 @@ async def test_owner_success_still_needs_trusted_evidence_verifier(
 
 
 @pytest.mark.asyncio
-async def test_progress_rejects_body_actor_tenant_and_removed_revision(
+async def test_progress_rejects_body_actor_tenant_and_server_owned_execution_fields(
     created, progress_client
 ):
     h = created
@@ -169,6 +167,7 @@ async def test_progress_rejects_body_actor_tenant_and_removed_revision(
         {**body, "tenant": DEFAULT_AVERNET_TENANT},
         {**body, "expected_revision": 1},
         {**body, "expected_revision": True},
+        {**body, "attempt": "stage-execution:3"},
         {**body, "event": {**body["event"], "actor": "worker-a"}},
     ):
         assert client.post(PATH, json=changed, headers=headers()).status_code == 422
@@ -206,11 +205,11 @@ def test_progress_bounds_streamed_body_without_content_length(progress_client, r
     assert not runtime.evidence.verify.called and not runtime.calls
 
 
-def test_progress_schema_has_no_caller_revision(progress_client):
+def test_progress_schema_has_no_caller_revision_or_attempt(progress_client):
     client, _ = progress_client
     schema = client.get("/openapi.json").json()["components"]["schemas"][
         "ProgressReport"
     ]
-    assert set(schema["properties"]) == {"event", "request_id", "attempt"}
-    assert set(schema["required"]) == {"event", "request_id", "attempt"}
-    assert set(ProgressReport.model_fields) == {"event", "request_id", "attempt"}
+    assert set(schema["properties"]) == {"event", "request_id"}
+    assert set(schema["required"]) == {"event", "request_id"}
+    assert set(ProgressReport.model_fields) == {"event", "request_id"}

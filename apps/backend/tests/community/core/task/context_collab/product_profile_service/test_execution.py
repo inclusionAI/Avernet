@@ -71,10 +71,8 @@ def stage_event(h, kind=E.ACCEPTANCE_SUCCEED, passed=True):
     )
 
 
-def report_context(h, event, request_id, actor=None):
-    saved = snapshot(h)
-    record = next(r for r in saved.records if r.stage_id == event.stage_rollout_id)
-    return ReportContext(actor or h.owner, request_id, record.attempt)
+def report_context(h, request_id, actor=None):
+    return ReportContext(actor or h.owner, request_id)
 
 
 async def run_finished(h):
@@ -90,7 +88,7 @@ async def test_full_journey_failure_successor_old_report_and_real_messages(creat
     await run_finished(h)
     old = snapshot(h)
     failed = stage_event(h, E.ACCEPTANCE_FAILED, False)
-    failure_context = report_context(h, failed, "failure-1")
+    failure_context = report_context(h, "failure-1")
     accepted = await h.engine.report(failed, failure_context)
     assert accepted["accepted"] is True
     assert snapshot(h).revision == old.revision + 1
@@ -129,11 +127,11 @@ async def test_full_journey_failure_successor_old_report_and_real_messages(creat
     assert await h.engine.report(failed, failure_context) == accepted
     await run_finished(h)
     passed = stage_event(h)
-    await h.engine.report(passed, report_context(h, passed, "accepted-new-design"))
+    await h.engine.report(passed, report_context(h, "accepted-new-design"))
     assert snapshot(h).current().status is S.RUNNING
     await run_finished(h)
     passed = stage_event(h)
-    await h.engine.report(passed, report_context(h, passed, "accepted-implementation"))
+    await h.engine.report(passed, report_context(h, "accepted-implementation"))
     current = snapshot(h)
     assert current.collet.status is S.ACCEPTANCE_SUCCEED
     assert current.current().status is S.ACCEPTANCE_SUCCEED
@@ -167,10 +165,10 @@ async def test_run_failed_without_artifacts_and_wrong_actor_rejected(created):
     outsider = ActorContext(PrincipalRef("human", "another-owner"), "test")
     with pytest.raises(Forbidden):
         await h.engine.report(
-            failure, report_context(h, failure, "forged-failure", outsider)
+            failure, report_context(h, "forged-failure", outsider)
         )
     worker = ActorContext(PrincipalRef("bot", "worker-a"), "signed-test-bot")
-    context = report_context(h, failure, "runtime-failure", worker)
+    context = report_context(h, "runtime-failure", worker)
     result = await h.engine.report(failure, context)
     assert result["accepted"]
     assert snapshot(h).current().status is S.RUN_FAILED
@@ -197,30 +195,51 @@ async def test_acceptance_cannot_bypass_conditions_or_evidence(created, mutation
     event = mutation(stage_event(h))
     revision = snapshot(h).revision
     with pytest.raises(Invalid):
-        await h.engine.report(event, report_context(h, event, "invalid"))
+        await h.engine.report(event, report_context(h, "invalid"))
     assert snapshot(h).revision == revision
     assert snapshot(h).current().stages[1].status is S.CREATE
 
 
-async def test_untrusted_verifier_and_attempt_or_lease_rejected(created):
+async def test_untrusted_verifier_is_rejected_without_caller_attempt(created):
     h = created
     await run_finished(h)
     event = stage_event(h)
     outsider = ActorContext(PrincipalRef("bot", "worker-a"), "bot")
     with pytest.raises(Forbidden):
-        await h.engine.report(
-            event, report_context(h, event, "forged-passed", outsider)
-        )
-    with pytest.raises(Conflict):
-        await h.engine.report(
-            event,
-            replace(report_context(h, event, "wrong-attempt"), attempt="unallocated"),
-        )
+        await h.engine.report(event, report_context(h, "forged-passed", outsider))
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("attempt", ""),
+        ("lease_until", 1),
+        ("dispatch_state", "pending"),
+        ("dispatch_state", "unknown"),
+        ("dispatch_state", "revoked"),
+        ("route", None),
+    ],
+)
+async def test_server_owned_allocation_still_rejects_invalid_execution(
+    created, field, value
+):
+    h = created
+    await run_finished(h)
+    event = stage_event(h)
     saved = snapshot(h)
-    saved.records[0].lease_until = 1
+    record = next(r for r in saved.records if r.stage_id == event.stage_rollout_id)
+    setattr(record, field, value)
+    if field == "route":
+        stage = saved.current().stages[0]
+        saved.current().stages[0] = replace(stage, session_id="")
     h.repository.save(saved, saved.revision)
-    with pytest.raises(Conflict):
-        await h.engine.report(event, report_context(h, event, "expired"))
+    revision = snapshot(h).revision
+
+    with pytest.raises(Conflict, match="allocation"):
+        await h.engine.report(event, report_context(h, "invalid-allocation"))
+
+    assert snapshot(h).revision == revision
+    h.evidence.verify.assert_not_awaited()
 
 
 async def test_dispatch_return_never_proves_runtime_completion(created):
@@ -236,7 +255,7 @@ async def test_dispatch_return_never_proves_runtime_completion(created):
         "",
     )
     with pytest.raises(Conflict):
-        await h.engine.report(event, report_context(h, event, "too-early"))
+        await h.engine.report(event, report_context(h, "too-early"))
     assert snapshot(h).current().stages[0].status is S.CREATE
     assert len(h.calls) == 1
 
@@ -258,7 +277,7 @@ async def test_optimize_reuses_only_accepted_unaffected_evidence(created):
     h = created
     await run_finished(h)
     event = stage_event(h)
-    await h.engine.report(event, report_context(h, event, "design-pass"))
+    await h.engine.report(event, report_context(h, "design-pass"))
     previous = snapshot(h)
     h.interaction.propose.return_value = Adjustment(
         A.OPTIMIZE, "improve implementation", ("implementation",), "add error handling"
@@ -397,7 +416,7 @@ async def test_report_and_stop_race_on_persisted_revision(created, report_wins):
     h = created
     await run_finished(h)
     event = stage_event(h)
-    context = report_context(h, event, "racing-report")
+    context = report_context(h, "racing-report")
     before = snapshot(h)
     verify_entered, proposal_entered = asyncio.Event(), asyncio.Event()
     finish_verify, finish_proposal = asyncio.Event(), asyncio.Event()
@@ -477,7 +496,7 @@ async def test_whole_product_owner_acceptance_is_not_fabricated(runtime):
     for request in ("owner-design", "owner-implementation"):
         await run_finished(h)
         event = stage_event(h)
-        await h.engine.report(event, report_context(h, event, request))
+        await h.engine.report(event, report_context(h, request))
     assert snapshot(h).current().status is S.ACCEPTANCE_SUCCEED
     assert snapshot(h).collet.status is S.RUN_FINISHED
 
@@ -486,7 +505,7 @@ async def test_report_captures_current_revision_instead_of_caller_preparation(cr
     h = created
     await run_finished(h)
     event = stage_event(h)
-    context = report_context(h, event, "prepared-before-other-write")
+    context = report_context(h, "prepared-before-other-write")
     before = snapshot(h)
     h.repository.save(before, before.revision)
     current_revision = snapshot(h).revision
@@ -507,7 +526,7 @@ async def test_report_cas_conflict_does_not_overwrite_and_same_request_can_retry
     h = created
     await run_finished(h)
     event = stage_event(h)
-    context = report_context(h, event, "retry-without-revision-refresh")
+    context = report_context(h, "retry-without-revision-refresh")
     before_revision = snapshot(h).revision
     original_verify = h.evidence.verify.side_effect
 
@@ -540,7 +559,7 @@ async def test_revision_free_report_cannot_revive_stopped_execution(created):
     h = created
     await run_finished(h)
     event = stage_event(h)
-    context = report_context(h, event, "prepared-before-shutdown")
+    context = report_context(h, "prepared-before-shutdown")
     h.interaction.propose.return_value = Adjustment(A.SHUTDOWN, "stop requested")
     await h.service.interactive(snapshot(h).current_rollout_id, "shutdown", "stop")
     revision = snapshot(h).revision
@@ -550,4 +569,53 @@ async def test_revision_free_report_cannot_revive_stopped_execution(created):
 
     assert snapshot(h).revision == revision
     assert snapshot(h).current().stages[0].status is S.RUN_FINISHED
+    h.evidence.verify.assert_not_awaited()
+
+
+async def test_report_resolves_persisted_attempt_instead_of_guessing_from_stage(created):
+    h = created
+    await run_finished(h)
+    event = stage_event(h)
+    context = report_context(h, "server-owned-allocation")
+    saved = snapshot(h)
+    record = next(r for r in saved.records if r.stage_id == event.stage_rollout_id)
+    record.attempt = "persisted-execution-not-derived-from-stage-id"
+    h.repository.save(saved, saved.revision)
+
+    result = await h.engine.report(event, context)
+
+    assert result["accepted"] is True
+    payload = {"event": event.to_dict(), "attempt": record.attempt}
+    assert h.repository.replay(context.request_id, "progress", payload, h.owner) == result
+    assert await h.engine.report(event, context) == result
+    h.evidence.verify.assert_awaited_once()
+
+
+async def test_report_replays_existing_attempt_bearing_revision_free_receipt(created):
+    from agentclaw.community.core.task.context_collab.l5_methods.rollout_lifecycle import (
+        apply_progress,
+    )
+
+    h = created
+    await run_finished(h)
+    event = stage_event(h)
+    context = report_context(h, "previous-contract-report")
+    saved = snapshot(h)
+    record = next(r for r in saved.records if r.stage_id == event.stage_rollout_id)
+    payload = {"event": event.to_dict(), "attempt": record.attempt}
+    result = {
+        "accepted": True,
+        "stage_rollout_id": event.stage_rollout_id,
+        "type": event.type.value,
+        "revision": saved.revision + 1,
+    }
+    apply_progress(saved, event)
+    h.repository.save(
+        saved,
+        saved.revision,
+        receipt=(context.request_id, "progress", payload, h.owner, result),
+    )
+
+    assert await h.engine.report(event, context) == result
+    assert snapshot(h).revision == result["revision"]
     h.evidence.verify.assert_not_awaited()

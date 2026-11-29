@@ -207,14 +207,17 @@ the recorded product owner may report both runtime failures and acceptance facts
 An unrelated user is denied before writes or receipt replay. Tenant comes from the
 shared internal middleware, never from report body/query/header claims.
 `X-Avernet-Principal` and Bot-principal verifier configuration are not required.
-The body carries only `event/request_id/attempt`; `expected_revision` is removed
-from both HTTP and `ReportContext`. The service captures the loaded aggregate
-revision for CAS rather than asking the reporting Agent to discover it. Allocation,
-observed completion and evidence checks remain enforced. Receipt identity contains
-the event/attempt, not that revision: unchanged requests replay after subsequent
+The body carries only `event/request_id`; `attempt` and `expected_revision` are
+removed from both HTTP and `ReportContext`. Use `ReportContext(actor, request_id)`
+for library calls. The service resolves the persisted attempt by stage ID and
+captures the loaded aggregate revision for CAS, rather than asking the reporting
+Agent to discover either value. Successors get new stage IDs. Allocation, lease,
+observed completion and evidence checks remain enforced. Receipt identity retains
+the event/stored-attempt, not that revision: unchanged requests replay after subsequent
 writes; CAS-conflicted duplicates re-read their receipt without redispatching.
 A competing distinct write still conflicts, and the same unchanged request can be
-retried against freshly validated state. Revision-bearing historical receipts are
+retried against freshly validated state. Existing revision-free receipts remain
+replayable after removing the caller attempt. Older revision-bearing receipts are
 not rewritten; reconcile their committed results rather than blindly resending.
 The former `POST /api/v1/collaboration/task/product-progress` route is removed
 (404); clients must change route/authentication. Actor-scoped receipts are not
@@ -231,7 +234,7 @@ Unknown delivery is not blindly retried. Late dispatch after stop/replan is
 recorded as a cancellation reconciliation intent. Pending/claimed/unknown and
 requested-but-unconfirmed cancellation remain distinguishable durable facts.
 
-Progress checks current rollout, attempt, lease, revision and trusted validator.
+Progress checks the current rollout, persisted allocation, lease, revision and trusted validator.
 Success covers exactly all frozen conditions. Failure facts can have no artifacts.
 Confirmed runtime failures stop the failed candidate; interactive MultiRollout
 waits for human feedback before an Agent can propose a successor. Autonomous

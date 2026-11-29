@@ -109,10 +109,12 @@ serialized. Multi intents are fenced by run/generation/plan/allocation, **not**
 superseded merely because a sibling advanced the aggregate revision. Outbox claims
 have durable owner/fence/lease. Lease recovery cannot bypass unknown allocations.
 
-Progress uses `ReportContext(actor, request_id, attempt)`; callers no longer supply
-`expected_revision`. The service captures the loaded **aggregate** revision and
-retains CAS at commit, so two valid sibling reports can still conflict normally.
-Receipt identity includes the event and attempt, not that server-owned revision:
+Progress uses `ReportContext(actor, request_id)`; callers supply neither `attempt`
+nor `expected_revision`. The service resolves the persisted execution record by
+stage ID and captures the loaded **aggregate** revision for CAS, so two valid
+sibling reports can still conflict normally. Successor executions have new stage
+IDs, not a caller-selected attempt on an old stage. Receipt identity retains the
+event and server-resolved attempt, not that server-owned revision:
 
 1. Unknown result: retry the identical request ID and body for its original receipt.
 2. Confirmed CAS-conflicted/uncommitted: retry that same request unchanged. The
@@ -122,9 +124,11 @@ Receipt identity includes the event and attempt, not that server-owned revision:
 3. Do not submit new facts for terminal, revoked, expired or old-generation
    allocations. Existing receipt replay remains distinct from a new state write.
 
-The old revision-bearing request/receipt contract is not migrated. Remove the
-field from HTTP/library callers; reconcile already committed historical reports
-rather than treating them as new facts under the revision-free receipt identity.
+HTTP/library callers must remove both server-owned execution fields. Existing
+revision-free receipts keep their event/stored-attempt identity and replay without
+a caller attempt. The older revision-bearing request/receipt contract is not
+migrated; reconcile those committed historical reports rather than treating them
+as new facts under the revision-free receipt identity.
 
 Queries expose [bounded control metadata](multi_rollout_projection.py): phase,
 outcome, focus/winner, counts, plans, namespaces, reservations, peak concurrency,

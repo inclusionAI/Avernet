@@ -91,6 +91,16 @@ const runningTodo: TodoRecord = {
   status: 'in_progress',
 };
 
+const dimaTodo: TodoRecord = {
+  ...awaitingAcceptanceTodo,
+  todoId: 'todo-dima',
+  title: '同步 Dima 需求',
+  ownerId: '149844',
+  ownerName: undefined,
+  sourceType: 'dima',
+  completedAt: '2026-11-22T03:04:00Z',
+};
+
 const publishedBotTeam = {
   botTeamId: 'todo_tpl_1',
   spaceId: 10,
@@ -191,12 +201,35 @@ describe('LabTodosPage（产品待办工作台）', () => {
     expect(within(table).getByText('整理会议纪要')).toBeInTheDocument();
     expect(within(table).getByRole('columnheader', { name: '执行方' })).toBeInTheDocument();
     expect(within(table).getByRole('columnheader', { name: '负责人' })).toBeInTheDocument();
+    expect(within(table).getAllByText('手动创建')).toHaveLength(2);
     expect(screen.getByRole('combobox', { name: '待办状态' })).toHaveTextContent('全部状态 (2)');
     expect(screen.getByRole('combobox', { name: '负责人' })).toHaveTextContent('全部负责人');
     expect(screen.getByRole('button', { name: '自动化' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Bot 小队' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '从 Dima 导入' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '发起待办' })).toBeInTheDocument();
+  });
+
+  it('Dima 待办展示来源、花名兜底和完成时间', async () => {
+    const completedAt = new Date('2026-11-22T03:04:00Z')
+      .toLocaleString('zh-CN', { hour12: false });
+    mockedService.loadTodos.mockResolvedValueOnce({
+      items: [dimaTodo],
+      total: 1,
+      page: 1,
+      pageSize: 10,
+    });
+    mockedService.loadTodoOwners.mockResolvedValue([
+      { userId: '149844', userName: '测试用户' },
+    ]);
+
+    render(<LabTodosPage />);
+    const table = await screen.findByRole('table', { name: '待办列表' });
+
+    expect(within(table).getByText('同步 Dima 需求')).toBeInTheDocument();
+    expect(within(table).getByText('Dima 导入')).toBeInTheDocument();
+    expect(within(table).getByText('测试用户')).toBeInTheDocument();
+    expect(within(table).getByText(completedAt)).toBeInTheDocument();
   });
 
   it('状态和搜索条件进入后端查询，执行方在当前页过滤', async () => {

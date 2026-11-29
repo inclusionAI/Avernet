@@ -15,6 +15,10 @@ function formatDateTime(value?: string): string {
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString('zh-CN', { hour12: false });
 }
 
+function sourceName(todo: TodoRecord): string {
+  return todo.sourceType === 'dima' ? 'Dima 导入' : '手动创建';
+}
+
 export function TodoDetailSidebar({ todo, currentSpaceName }: TodoDetailSidebarProps) {
   const executorName = todo.templateId
     ? todo.templateName || todo.templateId
@@ -36,7 +40,9 @@ export function TodoDetailSidebar({ todo, currentSpaceName }: TodoDetailSidebarP
           <TodoDetailItem label="执行方" value={executorName} />
           <TodoDetailItem label="负责人" value={todo.ownerName || todo.ownerId || '—'} />
           <TodoDetailItem label="当前空间" value={currentSpaceName || `空间 ${todo.spaceId}`} />
+          <TodoDetailItem label="创建方式" value={sourceName(todo)} />
           <TodoDetailItem label="创建时间" value={formatDateTime(todo.createdAt)} />
+          <TodoDetailItem label="完成时间" value={formatDateTime(todo.completedAt)} />
           <TodoDetailItem label="更新时间" value={formatDateTime(todo.updatedAt)} />
         </div>
       </div>

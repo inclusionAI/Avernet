@@ -14,7 +14,12 @@ from agentclaw.community.adapters.http.task.product_profiles import (
     authenticated_actor,
     create_collet,
     create_profile,
+    interactive,
+    query_rollouts,
     stage_messages,
+)
+from agentclaw.community.adapters.http.task.product_rollout_schemas import (
+    RolloutQueryResponse,
 )
 
 router = APIRouter(
@@ -43,4 +48,18 @@ router.add_api_route(
     methods=["GET"],
     response_model=Envelope[dict],
     summary="Query stage rollout details and persisted-session messages",
+)
+router.add_api_route(
+    "/collets/{collet_id}/rollouts",
+    query_rollouts,
+    methods=["GET"],
+    response_model=Envelope[RolloutQueryResponse],
+    summary="Query a Collet's rollouts, aggregate revision and MultiRollout control",
+)
+router.add_api_route(
+    "/rollouts/{rollout_id}/interactive",
+    interactive,
+    methods=["POST"],
+    response_model=Envelope[dict],
+    summary="Deliver an owner interactive intervention with a stable idempotent UUID",
 )

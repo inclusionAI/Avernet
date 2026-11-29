@@ -17,6 +17,8 @@ independent [ProgressEvent Service API](rollout_progress_protocol.py). [Runtime 
 and the bounded [intent worker](rollout_worker.py) use durable allocation,
 attempt/lease, actual runtime session and revision facts. They do not import L6
 or use the legacy process-local Swarm Plan as a second write authority.
+Report callers supply only the trusted actor, request ID and event; the service
+resolves attempt and revision from the persisted stage/aggregate, not caller claims.
 [Product runtime integration](../l6_products/product_profile_service/README.md)
 owns assembly, graph-free SwarmStagesPolicy, SQL boundaries and compatibility.
 The existing Method controls below remain the legacy v1 path.
