@@ -87,6 +87,18 @@ class TodoAutoImportProgressRecord:
     updated_at: datetime
 
 
+@dataclass(frozen=True)
+class TodoAutoImportProcessResult:
+    """Outcome of sequentially creating one Todo and recording its progress."""
+
+    todo_id: str | None
+    progress: TodoAutoImportProgressRecord
+
+    @property
+    def status(self) -> TodoAutoImportProgressStatus:
+        return self.progress.status
+
+
 def normalize_source_container_ids(values: object) -> tuple[str, ...]:
     """Return a bounded, de-duplicated set while preserving UI order."""
 

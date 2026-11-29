@@ -23,6 +23,7 @@ from agentclaw.community.core.task.todos.errors import (
     TodoBotScopeError,
     TodoTemplateStateConflictError,
     TodoTemplateValidationError,
+    TodoSourceAlreadyImportedError,
 )
 from agentclaw.community.core.task.todos.models import TodoRecord, TodoStatus
 from agentclaw.community.core.task.todos.product_creation_models import (
@@ -169,8 +170,7 @@ class _Repository:
             bot_id=kwargs["bot_id"] or rule.bot_id,
             scheduler_bot_id=kwargs["scheduler_bot_id"] or rule.scheduler_bot_id,
             trigger_interval_seconds=(
-                kwargs["trigger_interval_seconds"]
-                or rule.trigger_interval_seconds
+                kwargs["trigger_interval_seconds"] or rule.trigger_interval_seconds
             ),
             cron_expression=kwargs["cron_expression"] or rule.cron_expression,
             status=kwargs["status"] or rule.status,
@@ -203,9 +203,15 @@ class _Repository:
 class _ProductCreation:
     def __init__(self) -> None:
         self.calls: list[dict[str, Any]] = []
+        self.duplicate = False
+        self.failure = False
 
     def create_todo(self, **kwargs: Any) -> TodoRecord:
         self.calls.append(kwargs)
+        if self.duplicate:
+            raise TodoSourceAlreadyImportedError("existing_todo")
+        if self.failure:
+            raise RuntimeError("provider unavailable")
         executor = kwargs["executor"]
         return TodoRecord(
             todo_id="todo_1",
@@ -492,6 +498,87 @@ def test_any_rule_reader_can_create_with_rule_owned_scope() -> None:
     ]
 
 
+def test_process_item_creates_todo_and_checkpoint_in_one_service_call() -> None:
+    service, repository, _, _ = _service()
+    rule = service.create_rule(
+        space_id=7,
+        actor_id="user_1",
+        source_container_ids=("W1",),
+        filter_text="all",
+        bot_id="team_1",
+        scheduler_bot_id="scheduler_bot",
+    )
+
+    result = service.process_item(
+        rule_id=rule.rule_id,
+        title="Imported task",
+        description="Prepared by the scheduler Bot",
+        source=_source(),
+        cursor_updated_at=NOW,
+    )
+
+    assert result.status is TodoAutoImportProgressStatus.IMPORTED
+    assert result.todo_id == "todo_1"
+    assert repository.checkpoint_calls == [_checkpoint()]
+
+
+def test_process_item_retry_after_duplicate_records_existing_todo() -> None:
+    service, repository, _, todos = _service()
+    rule = service.create_rule(
+        space_id=7,
+        actor_id="user_1",
+        source_container_ids=("W1",),
+        filter_text="all",
+        bot_id="team_1",
+        scheduler_bot_id="scheduler_bot",
+    )
+    todos.duplicate = True
+
+    result = service.process_item(
+        rule_id=rule.rule_id,
+        title="Imported task",
+        description="Prepared by the scheduler Bot",
+        source=_source(),
+    )
+
+    assert result.status is TodoAutoImportProgressStatus.DUPLICATE
+    assert result.todo_id == "existing_todo"
+    assert repository.checkpoint_calls == [
+        _checkpoint(
+            status=TodoAutoImportProgressStatus.DUPLICATE,
+            todo_id="existing_todo",
+            detail="Dima item already imported",
+            cursor_updated_at=None,
+        )
+    ]
+
+
+def test_process_item_failure_creates_failed_checkpoint() -> None:
+    service, repository, _, todos = _service()
+    rule = service.create_rule(
+        space_id=7,
+        actor_id="user_1",
+        source_container_ids=("W1",),
+        filter_text="all",
+        bot_id="team_1",
+        scheduler_bot_id="scheduler_bot",
+    )
+    todos.failure = True
+
+    result = service.process_item(
+        rule_id=rule.rule_id,
+        title="Imported task",
+        description="Prepared by the scheduler Bot",
+        source=_source(),
+    )
+
+    assert result.status is TodoAutoImportProgressStatus.FAILED
+    assert result.todo_id is None
+    assert repository.checkpoint_calls[-1].detail.startswith(
+        "RuntimeError: provider unavailable"
+    )
+
+
 def test_create_from_rule_rejects_disabled_or_unconfigured_source() -> None:
     service, repository, _, _ = _service()
     rule = service.create_rule(
@@ -521,6 +608,7 @@ def test_create_from_rule_rejects_disabled_or_unconfigured_source() -> None:
             description="",
             source=_source(),
         )
+
 
 @pytest.mark.parametrize(
     ("bot_id", "error_type"),

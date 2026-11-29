@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from agentclaw.community.adapters.http.openapi_v1.enums import _DocumentedEnum
+from agentclaw.community.core.task.todos.auto_import_models import (
+    TodoAutoImportProcessResult,
+)
 from agentclaw.community.core.task.todos.artifact_models import (
     TodoArtifactKind,
     TodoArtifactRecord,
@@ -294,7 +298,11 @@ class CreateTodoRequest(BaseModel):
     def validate_executor_compatibility(self) -> "CreateTodoRequest":
         if self.bot_id is None and self.executor is None:
             raise ValueError("bot_id or executor must be provided")
-        if self.bot_id is not None and self.executor is not None and self.executor.type != "bot":
+        if (
+            self.bot_id is not None
+            and self.executor is not None
+            and self.executor.type != "bot"
+        ):
             raise ValueError("bot_id is only allowed with a Bot executor")
         if (
             self.bot_id is not None
@@ -325,6 +333,55 @@ class CreateTodoFromAutoImportRuleRequest(BaseModel):
     source: CreateTodoSourceRequest = Field(
         description="Dima source identity and whitelisted source-field snapshot."
     )
+
+
+class ProcessTodoAutoImportItemRequest(BaseModel):
+    """Create one rule-bound Todo and record its progress in one request."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: str = Field(
+        min_length=1,
+        max_length=MAX_TITLE_LENGTH,
+        description="Todo title derived from the selected Dima work item.",
+    )
+    description: str = Field(
+        max_length=MAX_DESCRIPTION_LENGTH,
+        description="Todo objective derived from the selected Dima work item.",
+    )
+    source: CreateTodoSourceRequest = Field(
+        description="Dima source identity and whitelisted source-field snapshot."
+    )
+    cursor_updated_at: datetime | None = Field(
+        default=None,
+        description="Optional fully scanned cursor set on the final processed item.",
+    )
+
+
+class TodoAutoImportProcessItemResponse(BaseModel):
+    """Result of the one-request item processing facade."""
+
+    status: Literal["imported", "duplicate", "failed"] = Field(
+        description="Server-committed outcome for this Dima work-item version."
+    )
+    todo_id: str | None = Field(
+        default=None,
+        max_length=64,
+        description="Created or existing Todo identifier.",
+    )
+    progress: TodoAutoImportProgressResponse = Field(
+        description="Persisted retry-safe checkpoint for this source version."
+    )
+
+    @classmethod
+    def from_result(
+        cls, result: TodoAutoImportProcessResult
+    ) -> "TodoAutoImportProcessItemResponse":
+        return cls(
+            status=result.status.value,
+            todo_id=result.todo_id,
+            progress=TodoAutoImportProgressResponse.from_record(result.progress),
+        )
 
 
 class TodoInteractionMentionRequest(BaseModel):
@@ -768,13 +825,16 @@ class TodoResponse(BaseModel):
     owner_name: str = Field(
         description="Responsible Human display name when captured by the product flow."
     )
-    product_runtime_status: Literal[
-        "ready",
-        "retryable_failure",
-        "not_applicable",
-        "binding_conflict",
-        "invalid_binding",
-    ] | None = Field(
+    product_runtime_status: (
+        Literal[
+            "ready",
+            "retryable_failure",
+            "not_applicable",
+            "binding_conflict",
+            "invalid_binding",
+        ]
+        | None
+    ) = Field(
         default=None,
         description="Dynamic Product runtime binding result when explicitly checked.",
     )
