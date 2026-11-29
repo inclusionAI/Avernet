@@ -60,6 +60,16 @@ class TodoServiceProtocol(Protocol):
     ) -> TodoRecord: ...
 
     @abstractmethod
+    def simulate_status(
+        self,
+        *,
+        todo_id: str,
+        actor_id: str,
+        status: TodoStatus | str,
+        env: str | None = None,
+    ) -> TodoRecord: ...
+
+    @abstractmethod
     def list_stages(
         self, *, todo_id: str, actor_id: str, env: str | None = None
     ) -> tuple[TodoStageRecord, ...]: ...

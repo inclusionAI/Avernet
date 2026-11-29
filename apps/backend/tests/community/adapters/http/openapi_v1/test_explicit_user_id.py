@@ -721,7 +721,7 @@ _LOGS_PREFIX = f"{PUBLIC_API_PREFIX}/bots/logs"
 # Bot-addressed, and the five BotTeam management operations are Space-scoped:
 # none 177 -> 194 across the merged protocol and product surfaces, plus release-only account surfaces: 194 -> 197.
 # Todo Product interaction list/create/cancel add three non-Bot operations.
-_BOT_ID_PLACEMENT = {"path": 238, "query": 2, "none": 200}
+_BOT_ID_PLACEMENT = {"path": 238, "query": 2, "none": 201}
 
 
 def _schema() -> dict:
@@ -959,7 +959,8 @@ def test_the_pinned_number_of_operations_take_it():
     # Product Dima batch import is also Human/Space-scoped: 348 -> 349, and the release
     # branch adds one more user-scoped account surface: 349 -> 350.
     # Todo Product interaction list/create/cancel each require explicit user_id.
-    assert len(taking) == 353
+    # The non-production Todo status preview also names the acting user.
+    assert len(taking) == 354
 
 
 def test_the_exempt_operations_take_none():

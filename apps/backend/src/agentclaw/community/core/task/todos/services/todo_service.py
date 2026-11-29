@@ -217,6 +217,27 @@ class TodoService(TodoServiceProtocol):
             env=env,
         )
 
+    def simulate_status(
+        self,
+        *,
+        todo_id: str,
+        actor_id: str,
+        status: TodoStatus | str,
+        env: str | None = None,
+    ) -> TodoRecord:
+        """Advance only the stored product state for a preview-style UI check."""
+        todo, _normalized_actor_id = self._load_todo(
+            todo_id=todo_id, actor_id=actor_id, env=env
+        )
+        target_status = self._status(status)
+        if target_status is None:
+            raise ValidationError("status is required")
+        return self._repository.transition_status(
+            todo_id=todo.todo_id,
+            expected_status=todo.status,
+            new_status=target_status,
+        )
+
     def list_stages(
         self, *, todo_id: str, actor_id: str, env: str | None = None
     ) -> tuple[TodoStageRecord, ...]:

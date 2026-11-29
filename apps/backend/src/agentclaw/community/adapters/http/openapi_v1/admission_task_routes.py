@@ -307,6 +307,10 @@ TASK_TODO_ADMISSION: dict[tuple[str, str], AdmissionMode] = {
     ): AdmissionMode.REFUSED,
     (
         "POST",
+        "/openapi/v1/collaboration/tasks/todos/{todo_id}/simulate-status",
+    ): AdmissionMode.REFUSED,
+    (
+        "POST",
         "/openapi/v1/collaboration/tasks/todos/{todo_id}/run",
     ): AdmissionMode.REFUSED,
     (

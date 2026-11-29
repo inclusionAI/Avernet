@@ -247,6 +247,7 @@ from .task.todos.auto_import_agent_router import (
     router as todo_auto_import_agent_router,
 )
 from .task.todos.bot_team_router import router as todo_bot_team_router
+from .task.todos.preview_router import router as todo_preview_router
 from .task.todos.template_capability_router import (
     router as todo_template_capability_router,
 )
@@ -775,6 +776,11 @@ def build_public_router() -> APIRouter:
     )
     public.include_router(
         todo_auto_import_agent_router,
+        responses=ERROR_RESPONSES,
+        dependencies=_PUBLIC_AUTH,
+    )
+    public.include_router(
+        todo_preview_router,
         responses=ERROR_RESPONSES,
         dependencies=_PUBLIC_AUTH,
     )

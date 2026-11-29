@@ -764,6 +764,44 @@ def run_todo_conflict():
 
 
 @endpoint_test(
+    method="POST",
+    path="/openapi/v1/collaboration/tasks/todos/{todo_id}/simulate-status",
+    scenario="simulate_status",
+    input=CaseInput(
+        path_params={"todo_id": "todo_1"},
+        query_params={"user_id": _USER_ID, "status": "in_progress"},
+        headers=_principal_headers(),
+    ),
+    seed=lambda world: _bind_todo_world(world),
+    expect=ExpectSuccess(
+        status=200,
+        json_contains={
+            "code": 200000,
+            "data": {"status": "in_progress"},
+        },
+    ),
+)
+def simulate_todo_status_ok():
+    """Status simulation advances the stored product state without a runtime run."""
+
+
+@endpoint_test(
+    method="POST",
+    path="/openapi/v1/collaboration/tasks/todos/{todo_id}/simulate-status",
+    scenario="not_found",
+    input=CaseInput(
+        path_params={"todo_id": "todo_missing"},
+        query_params={"user_id": _USER_ID, "status": "in_progress"},
+        headers=_principal_headers(),
+    ),
+    seed=lambda world: _bind_todo_world(world),
+    expect=ExpectError(status=404),
+)
+def simulate_todo_status_not_found():
+    """A status simulation for a missing Todo remains opaque."""
+
+
+@endpoint_test(
     method="GET",
     path="/openapi/v1/collaboration/tasks/todos/{todo_id}/events",
     scenario="project_b_events",
