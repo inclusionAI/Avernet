@@ -3,7 +3,6 @@
 import asyncio
 from dataclasses import asdict
 
-from agentclaw.community.log import get_logger
 from agentclaw.community.core.task.context_collab.g1_secure_govern.actor_context import (
     ActorContext,
 )
@@ -15,6 +14,10 @@ from .rollout_lifecycle import TERMINAL
 from .multi_rollout_execution import DurableSwarmMethodRun
 from .multi_rollout_contracts import FINAL_PHASES
 
+
+from agentclaw.community.log import get_logger
+from .runtime_logging import runtime_logged
+
 logger = get_logger()
 
 
@@ -24,8 +27,14 @@ class RolloutIntentWorker:
         self.multi_rollout = multi_rollout
         self.runs = DurableSwarmMethodRun(engine)
 
+    @runtime_logged
     async def run_once(self, limit: int = 20) -> int:
         intents = await asyncio.to_thread(self.repository.pending_intents, limit)
+        logger.info(
+            "CONTEXT_COLLAB， worker.intents.loaded count=%d limit=%d",
+            len(intents),
+            limit,
+        )
         # Legacy profiles still use their revision-superseding serial path.
         # Candidate allocation/tenant admission is durably arbitrated before IO.
         legacy = [i for i in intents if "run_id" not in i]
@@ -37,8 +46,15 @@ class RolloutIntentWorker:
         for result in results:
             if isinstance(result, BaseException):
                 raise result
-        return completed + sum(results)
+        processed = completed + sum(results)
+        logger.info(
+            "CONTEXT_COLLAB， worker.intents.processed loaded=%d processed=%d",
+            len(intents),
+            processed,
+        )
+        return processed
 
+    @runtime_logged
     async def check_deadlines(self, limit=20):
         ids = await asyncio.to_thread(self.repository.due_collets, limit)
         if self.multi_rollout is None and ids:
@@ -47,10 +63,22 @@ class RolloutIntentWorker:
             await self.multi_rollout.tick(identity)
         return len(ids)
 
+    @runtime_logged
     async def _run(self, intent):
         fence = await asyncio.to_thread(self.repository.claim_intent, intent["id"])
         if not fence:
+            logger.info(
+                "CONTEXT_COLLAB， worker.intent.skipped intent_id=%d reason=not_claimable",
+                intent["id"],
+            )
             return 0
+        logger.info(
+            "CONTEXT_COLLAB， worker.intent.claimed intent_id=%d collet_id=%d kind=%s revision=%d",
+            intent["id"],
+            intent["collet_id"],
+            intent["kind"],
+            intent["revision"],
+        )
         try:
             snapshot = await asyncio.to_thread(
                 self.repository.get_collet, intent["collet_id"]
@@ -144,6 +172,12 @@ class RolloutIntentWorker:
                 self._require_multi()
                 state = await self._multi(intent, snapshot, context)
             elif snapshot.revision != intent["revision"]:
+                logger.info(
+                    "CONTEXT_COLLAB， worker.intent.superseded intent_id=%d expected_revision=%d actual_revision=%d",
+                    intent["id"],
+                    intent["revision"],
+                    snapshot.revision,
+                )
                 state = "superseded"
             else:
                 await self.engine.advance(intent["collet_id"], context)
@@ -151,12 +185,11 @@ class RolloutIntentWorker:
         except Conflict as exc:
             # Safe CAS contention/in-flight work is retryable, not discarded due
             # to an unrelated sibling's aggregate revision.
-            logger.warning(
-                "product_rollout.intent.retry intent_id=%d kind=%s error_type=%s error=%s",
+            logger.info(
+                "CONTEXT_COLLAB， worker.intent.retry intent_id=%d kind=%s error_type=%s",
                 intent["id"],
                 intent.get("kind", "unknown"),
                 type(exc).__name__,
-                exc,
             )
             await asyncio.to_thread(
                 self.repository.finish_intent, intent["id"], "requested", fence
@@ -169,6 +202,13 @@ class RolloutIntentWorker:
             raise
         await asyncio.to_thread(
             self.repository.finish_intent, intent["id"], state, fence
+        )
+        logger.info(
+            "CONTEXT_COLLAB， worker.intent.finished intent_id=%d collet_id=%d kind=%s state=%s",
+            intent["id"],
+            intent["collet_id"],
+            intent["kind"],
+            state,
         )
         return 1
 
@@ -243,6 +283,12 @@ class RolloutIntentWorker:
         elif kind == "notify":
             if c.phase != "WAITING_FEEDBACK" or intent["key"] in c.notifications:
                 return "superseded"
+            logger.info(
+                "CONTEXT_COLLAB， worker.notification.dispatch collet_id=%d rollout_id=%d deadline=%d",
+                snapshot.collet.id,
+                intent["rollout_id"],
+                intent["deadline"],
+            )
             await self.multi_rollout.notifications.notify(
                 intent["key"],
                 snapshot.collet.id,

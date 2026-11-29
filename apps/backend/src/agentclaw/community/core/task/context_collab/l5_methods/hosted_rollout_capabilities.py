@@ -13,6 +13,7 @@ The adapters do not fabricate runtime facts when the required ports are absent.
 
 from __future__ import annotations
 
+
 import json
 from hashlib import sha256
 
@@ -53,7 +54,13 @@ from agentclaw.community.core.task.context_collab.l1_interoperate_deliver.openap
     OpenApiBotDeliveryPort,
 )
 
+from agentclaw.community.log import get_logger
+from .runtime_logging import runtime_logged
+
 _FAILURE_STATUSES = {S.RUN_FAILED, S.ACCEPTANCE_FAILED}
+
+
+logger = get_logger()
 
 
 class BotRepositoryRolloutIdentity(RolloutIdentityPort):
@@ -170,6 +177,7 @@ class AdaptiveStageImprovementStrategy:
         del args
         raise Invalid("adaptive strategy does not select parallel candidates")
 
+    @runtime_logged
     async def propose_adjustment(
         self, reference, snapshot, feedback, context
     ) -> AdjustmentProposal:
@@ -230,6 +238,13 @@ class AdaptiveStageImprovementStrategy:
             },
             "all_stage_names": [stage.name for stage in snapshot.specs],
         }
+        logger.info(
+            "CONTEXT_COLLAB， multi_rollout.improvement.dispatch collet_id=%d rollout_id=%d stage_id=%d failed_status=%s",
+            snapshot.collet.id,
+            snapshot.current_rollout_id,
+            stage.stage_rollout_id,
+            stage.status.value,
+        )
         run = await self._bot.send_and_wait_async(
             bot_id=f"{identity.bot_id}:{identity.owner_id}",
             message=json.dumps(prompt, ensure_ascii=False, sort_keys=True),
@@ -242,7 +257,17 @@ class AdaptiveStageImprovementStrategy:
             },
             timeout=180,
         )
-        return self._parse(run)
+        proposal = self._parse(run)
+        logger.info(
+            "CONTEXT_COLLAB， multi_rollout.improvement.parsed collet_id=%d rollout_id=%d stage_id=%d action=%s patch_count=%d rerun_count=%d",
+            snapshot.collet.id,
+            snapshot.current_rollout_id,
+            stage.stage_rollout_id,
+            proposal.type.value,
+            len(proposal.patches),
+            len(proposal.rerun),
+        )
+        return proposal
 
     @classmethod
     def _parse(cls, run: dict) -> AdjustmentProposal:
@@ -381,6 +406,7 @@ class ChannelFeedbackNotifications:
         if not getattr(self._sender, "channels", frozenset()):
             raise Invalid("feedback notification sender is not installed")
 
+    @runtime_logged
     async def notify(self, key, collet_id, rollout_id, deadline, context) -> None:
         del key
         from agentclaw.community.plugin_api.notify_sender import NotifyMessage
@@ -410,6 +436,7 @@ class FeedbackShutdownInteraction:
 
     _SHUTDOWN_WORDS = {"SHUTDOWN", "停止", "关闭", "结束", "停止执行"}
 
+    @runtime_logged
     async def propose(self, snapshot, content, context):
         del snapshot, context
         normalized = content.strip().strip("。.，,")
@@ -431,6 +458,7 @@ class AdaptiveProductFeedbackInteraction:
     def __init__(self, strategy) -> None:
         self._strategy = strategy
 
+    @runtime_logged
     async def propose(self, snapshot, content, context):
         proposal = await self._strategy.propose_adjustment(
             self._strategy._REFERENCE, snapshot, content, context

@@ -133,6 +133,17 @@ flow; this alias does not implement the remaining durable parallel selection,
 budget or deadline-control gaps described in the
 [storage boundary](../../../../core/task/context_collab/l6_products/persistence/RELATIONAL-STORAGE.md).
 
+### Report diagnostics
+
+Both signed report aliases emit INFO messages prefixed `CONTEXT_COLLAB， `.
+`http.progress.entered` includes the route, signed Bot/tenant, request ID and claimed
+revision; `http.progress.returned` includes the stage, event type, committed
+revision and immediate advance-attempt result. `http.progress.failed` records the
+exception type without serializing the request or exception message. These markers
+start after authentication/body validation, not before it. Follow the core
+[runtime diagnostics](../../../../core/task/context_collab/l5_methods/README.md#runtime-diagnostics)
+for commit, replay, stage dispatch, Worker recovery and MultiRollout decisions.
+
 ## Compatibility and runtime boundary
 
 The original `POST /api/v1/collaboration/task/products/profiles` and

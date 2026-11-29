@@ -16,6 +16,12 @@ from agentclaw.community.core.task.context_collab.l5_methods.rollout_contracts i
 )
 
 
+from agentclaw.community.log import get_logger
+from .runtime_logging import runtime_logged
+
+logger = get_logger()
+
+
 class OpenApiRolloutExecution:
     def __init__(
         self,
@@ -32,12 +38,17 @@ class OpenApiRolloutExecution:
             raise Invalid("Bot execution does not support non-Bot stage candidates")
         self.evidence.require(acceptance_ref)
 
+    @runtime_logged
     async def start(self, execution_ref, candidate, content, attempt, context):
         if execution_ref != "openapi-bot/v1":
             raise Invalid("unsupported Bot execution capability")
         identity = await asyncio.to_thread(self.identities.resolve, candidate, context)
         if any(type(v) is not str or not v.strip() for v in asdict(identity).values()):
             raise Invalid("actual Bot/owner/runtime identity is incomplete")
+        logger.info(
+            "CONTEXT_COLLAB， execution.dispatch.started attempt=%r provider=openapi_bot",
+            attempt,
+        )
         result = await self.bot.send_message(
             bot_id=f"{identity.bot_id}:{identity.owner_id}",
             message=content,
@@ -50,6 +61,10 @@ class OpenApiRolloutExecution:
         )
         if not result.session_id or not result.run_id:
             raise Invalid("Bot dispatch did not return a real session and run")
+        logger.info(
+            "CONTEXT_COLLAB， execution.dispatch.returned attempt=%r route_complete=true",
+            attempt,
+        )
         return SessionRoute(
             "openapi_bot",
             result.session_id,
@@ -59,6 +74,7 @@ class OpenApiRolloutExecution:
             result.run_id,
         )
 
+    @runtime_logged
     async def observe(self, route):
         if route.provider != "openapi_bot":
             raise Invalid("unsupported execution provider")
@@ -71,6 +87,11 @@ class OpenApiRolloutExecution:
             raise Missing("persisted stage session was not found by its provider")
         if observed.session_id != route.session_id or observed.run_id != route.run_id:
             raise Invalid("provider observation belongs to another run/session")
+        logger.info(
+            "CONTEXT_COLLAB， execution.observe.returned attempt=%r provider_state=%s",
+            route.run_id,
+            observed.state,
+        )
         return {
             "starting": "RUNNING",
             "running": "RUNNING",
@@ -79,11 +100,17 @@ class OpenApiRolloutExecution:
             "aborted": "RUN_FAILED",
         }[observed.state]
 
+    @runtime_logged
     async def cancel(self, route):
         await self.bot.cancel_run(route.run_id)
+        logger.info(
+            "CONTEXT_COLLAB， execution.cancel.requested attempt=%r confirmed=false",
+            route.run_id,
+        )
         # The existing port acknowledges a request, not observed cancellation.
         return False
 
+    @runtime_logged
     async def verify(
         self, acceptance_ref, route, conditions, artifacts, acceptances, context
     ):

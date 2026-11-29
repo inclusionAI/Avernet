@@ -39,6 +39,12 @@ from .rollout_lifecycle import affected_stages
 from .rollout_contracts import Adjustment
 
 
+from agentclaw.community.log import get_logger
+from .runtime_logging import runtime_logged
+
+logger = get_logger()
+
+
 class _RetryReservation(Exception):
     pass
 
@@ -54,6 +60,7 @@ class MultiRolloutController:
             interaction,
         )
 
+    @runtime_logged
     def configure(self, policy, stages, execution_ref, context):
         descriptor = self.strategy.require(policy, stages, context)
         if type(descriptor) is not StrategyDescriptor:
@@ -92,6 +99,7 @@ class MultiRolloutController:
             self.notifications.require()
         return MultiRolloutSetup(descriptor, quota)
 
+    @runtime_logged
     async def tick(self, collet_id):
         for _ in range(32):
             snapshot = await asyncio.to_thread(self.repository.get_collet, collet_id)
@@ -99,6 +107,7 @@ class MultiRolloutController:
                 return
             revision = snapshot.revision
             before = digest(asdict(snapshot.multi))
+            previous_phase = snapshot.multi.phase
             intents = transitions(snapshot, int(time()))
             release = self._release_finished(snapshot)
             if not intents and not release and before == digest(asdict(snapshot.multi)):
@@ -111,8 +120,21 @@ class MultiRolloutController:
                     intents=tuple(intents),
                     release_slots=release,
                 )
+                logger.info(
+                    "CONTEXT_COLLAB， multi_rollout.transition.committed collet_id=%d rollout_id=%d previous_phase=%s phase=%s outcome=%s generation=%d intent_count=%d",
+                    collet_id,
+                    snapshot.current_rollout_id,
+                    previous_phase,
+                    snapshot.multi.phase,
+                    snapshot.multi.outcome,
+                    snapshot.multi.generation,
+                    len(intents),
+                )
                 return
             except Conflict:
+                logger.info(
+                    "CONTEXT_COLLAB， multi_rollout.cas.retry collet_id=%d", collet_id
+                )
                 continue
         raise Conflict("controller contention; retry tick")
 
@@ -122,6 +144,7 @@ class MultiRolloutController:
 
         return release_finished(snapshot)
 
+    @runtime_logged
     async def reserve(self, snapshot, kind, key, payload, context, *, interrupt=False):
         generation = snapshot.multi.generation
         for _ in range(32):
@@ -202,6 +225,15 @@ class MultiRolloutController:
             await asyncio.to_thread(self.repository.save, snapshot, snapshot.revision)
         except Conflict:
             raise _RetryReservation() from None
+        logger.info(
+            "CONTEXT_COLLAB， multi_rollout.strategy.reserved collet_id=%d rollout_id=%d kind=%s phase=%s generation=%d strategy_calls=%d",
+            snapshot.collet.id,
+            snapshot.current_rollout_id,
+            kind,
+            c.phase,
+            c.generation,
+            c.strategy_calls,
+        )
         return c.operation.fence
 
     async def _fresh(self, collet_id, fence):
@@ -221,6 +253,7 @@ class MultiRolloutController:
             raise Conflict("strategy completed after deadline")
         return snapshot
 
+    @runtime_logged
     async def select(self, collet_id, context):
         snapshot = await asyncio.to_thread(self.repository.get_collet, collet_id)
         c = snapshot.multi
@@ -242,6 +275,12 @@ class MultiRolloutController:
         )
         try:
             started = monotonic()
+            logger.info(
+                "CONTEXT_COLLAB， multi_rollout.selection.evaluate collet_id=%d qualified_count=%d generation=%d",
+                collet_id,
+                len(qualified),
+                c.generation,
+            )
             scores = await asyncio.wait_for(
                 self.strategy.evaluate(
                     c.descriptor, deepcopy(snapshot), qualified, context
@@ -302,6 +341,13 @@ class MultiRolloutController:
                 project(saved)
                 try:
                     await asyncio.to_thread(self.repository.save, saved, saved.revision)
+                    logger.info(
+                        "CONTEXT_COLLAB， multi_rollout.selection.committed collet_id=%d winner_rollout_id=%d phase=%s elapsed_ms=%d",
+                        collet_id,
+                        winner,
+                        saved.multi.phase,
+                        elapsed_ms,
+                    )
                     return
                 except Conflict:
                     continue
@@ -315,6 +361,7 @@ class MultiRolloutController:
             await self.expire_operation(collet_id, fence)
             raise
 
+    @runtime_logged
     async def interactive(self, snapshot, uuid, content, context):
         payload = {"rollout_id": snapshot.current_rollout_id, "content": content}
         c = snapshot.multi
@@ -367,6 +414,15 @@ class MultiRolloutController:
                     ),
                     timeout=min(240, max(0.1, c.deadline - time())),
                 )
+            logger.info(
+                "CONTEXT_COLLAB， multi_rollout.interactive.proposed collet_id=%d rollout_id=%d action=%s generation=%d",
+                snapshot.collet.id,
+                snapshot.current_rollout_id,
+                proposal.type.value
+                if type(proposal) is AdjustmentProposal and type(proposal.type) is A
+                else "unvalidated",
+                c.generation,
+            )
             return await self.commit_adjustment(
                 snapshot.collet.id,
                 fence,
@@ -383,6 +439,7 @@ class MultiRolloutController:
             await self.expire_operation(snapshot.collet.id, fence)
             raise
 
+    @runtime_logged
     async def adapt(self, collet_id, context):
         snapshot = await asyncio.to_thread(self.repository.get_collet, collet_id)
         c = snapshot.multi
@@ -416,6 +473,7 @@ class MultiRolloutController:
             await self.expire_operation(collet_id, fence)
             raise
 
+    @runtime_logged
     async def commit_adjustment(
         self,
         collet_id,
@@ -549,6 +607,17 @@ class MultiRolloutController:
                     successor=successor,
                     receipt=(*receipt, result) if receipt else None,
                 )
+                logger.info(
+                    "CONTEXT_COLLAB， multi_rollout.adjustment.committed collet_id=%d rollout_id=%d action=%s phase=%s generation=%d successor_created=%s intent_count=%d elapsed_ms=%d",
+                    collet_id,
+                    snapshot.current_rollout_id,
+                    proposal.type.value,
+                    c.phase,
+                    c.generation,
+                    successor is not None,
+                    len(intents),
+                    elapsed_ms,
+                )
                 return committed or result
             except Conflict:
                 if receipt:
@@ -568,6 +637,7 @@ class MultiRolloutController:
                 control.strategy_elapsed_ms.get(kind, 0) + elapsed_ms
             )
 
+    @runtime_logged
     async def expire_operation(self, collet_id, fence):
         # The previous external call has returned/failed. It is now safe to
         # recompute on an explicit retry, charging another strategy call.
@@ -584,9 +654,13 @@ class MultiRolloutController:
                 )
                 return
             except Conflict:
+                logger.info(
+                    "CONTEXT_COLLAB， multi_rollout.cas.retry collet_id=%d", collet_id
+                )
                 continue
         raise Conflict("cannot persist strategy recovery state")
 
+    @runtime_logged
     async def fail_operation(self, collet_id, fence, outcome):
         snapshot = await self._fresh(collet_id, fence)
         intents = stop(snapshot, outcome, "strategy response failed validation")
@@ -594,6 +668,7 @@ class MultiRolloutController:
             self.repository.save, snapshot, snapshot.revision, intents=tuple(intents)
         )
 
+    @runtime_logged
     async def record_cancellation(self, collet_id, stage_id, state):
         for _ in range(32):
             snapshot = await asyncio.to_thread(self.repository.get_collet, collet_id)
@@ -610,9 +685,13 @@ class MultiRolloutController:
                 )
                 return
             except Conflict:
+                logger.info(
+                    "CONTEXT_COLLAB， multi_rollout.cas.retry collet_id=%d", collet_id
+                )
                 continue
         raise Conflict("cancellation reconciliation contention")
 
+    @runtime_logged
     async def record_notification(self, collet_id, key):
         for _ in range(32):
             snapshot = await asyncio.to_thread(self.repository.get_collet, collet_id)
@@ -625,5 +704,8 @@ class MultiRolloutController:
                 )
                 return
             except Conflict:
+                logger.info(
+                    "CONTEXT_COLLAB， multi_rollout.cas.retry collet_id=%d", collet_id
+                )
                 continue
         raise Conflict("notification receipt contention")

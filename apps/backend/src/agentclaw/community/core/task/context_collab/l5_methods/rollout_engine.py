@@ -23,7 +23,6 @@ from agentclaw.community.core.task.context_collab.l4_context_primitives.product_
     positive_id,
     text,
 )
-from agentclaw.community.log import get_logger
 
 from agentclaw.community.core.task.context_collab.l5_methods.rollout_contracts import (
     RolloutRepository,
@@ -49,6 +48,9 @@ from .multi_rollout_execution import (
 )
 
 
+from agentclaw.community.log import get_logger
+from .runtime_logging import runtime_logged
+
 logger = get_logger()
 
 
@@ -72,6 +74,7 @@ class RolloutEngine:
 
         self.isolation = isolation
 
+    @runtime_logged
     async def advance(
         self,
         collet_id: int,
@@ -86,6 +89,11 @@ class RolloutEngine:
                     collet_id, context, rollout_id, retry_unknown_delivery
                 )
             except _RetryAllocation:
+                logger.info(
+                    "CONTEXT_COLLAB， rollout.advance.retry collet_id=%d rollout_id=%d reason=allocation_conflict",
+                    collet_id,
+                    rollout_id,
+                )
                 continue
         raise Conflict("candidate allocation contention; retry without dispatch")
 
@@ -95,6 +103,10 @@ class RolloutEngine:
         snapshot = await asyncio.to_thread(self.repository.get_collet, collet_id)
         self.authorization.check("advance", context, snapshot.owner)
         if snapshot.stopped:
+            logger.info(
+                "CONTEXT_COLLAB， rollout.advance.skipped collet_id=%d reason=stopped",
+                collet_id,
+            )
             return
         if snapshot.multi:
             if snapshot.multi.phase in {"SUCCEEDED", "FAILED", "STOPPED"}:
@@ -119,6 +131,13 @@ class RolloutEngine:
                 )
                 return
         rollout = active_rollout(snapshot, rollout_id)
+        logger.info(
+            "CONTEXT_COLLAB， rollout.advance.loaded collet_id=%d rollout_id=%d revision=%d status=%s",
+            collet_id,
+            rollout.rollout_id,
+            snapshot.revision,
+            rollout.status.value,
+        )
         if rollout.status in TERMINAL:
             return
         for stage in rollout.stages:
@@ -145,6 +164,14 @@ class RolloutEngine:
                 }:
                     raise Invalid("unrecognized runtime observation")
                 observed = S(state)
+                logger.info(
+                    "CONTEXT_COLLAB， rollout.stage.observed collet_id=%d rollout_id=%d stage_id=%d previous_status=%s observed_status=%s",
+                    collet_id,
+                    rollout.rollout_id,
+                    stage.stage_rollout_id,
+                    stage.status.value,
+                    observed.value,
+                )
                 if stage.status is S.RUN_FINISHED and observed is S.RUNNING:
                     raise Conflict("runtime observation would regress a completed run")
                 if observed is S.RUN_FAILED:
@@ -188,7 +215,19 @@ class RolloutEngine:
             None,
         )
         if ready is None:
+            logger.info(
+                "CONTEXT_COLLAB， rollout.advance.skipped collet_id=%d rollout_id=%d reason=no_ready_stage",
+                collet_id,
+                rollout.rollout_id,
+            )
             return
+        logger.info(
+            "CONTEXT_COLLAB， rollout.stage.ready collet_id=%d rollout_id=%d stage_id=%d dependency_count=%d",
+            collet_id,
+            rollout.rollout_id,
+            by_name[ready.name].stage_rollout_id,
+            len(ready.depends_on),
+        )
         instruction = ""
         if snapshot.multi:
             ready, instruction = plan_stage(snapshot, rollout, ready)
@@ -248,6 +287,7 @@ class RolloutEngine:
                 input=content,
             ),
         )
+        allocation_revision = snapshot.revision + 1
         # Slot, dispatch budget and unknown-delivery fence commit before IO.
         project(snapshot)
         try:
@@ -266,6 +306,14 @@ class RolloutEngine:
             )
         except Conflict:
             raise _RetryAllocation() from None
+        logger.info(
+            "CONTEXT_COLLAB， rollout.stage.dispatch_reserved collet_id=%d rollout_id=%d stage_id=%d attempt=%r revision=%d",
+            collet_id,
+            rollout.rollout_id,
+            stage.stage_rollout_id,
+            record.attempt,
+            allocation_revision,
+        )
         route = await self.execution.start(
             snapshot.execution_ref, selected, content, record.attempt, context
         )
@@ -320,6 +368,12 @@ class RolloutEngine:
                     record.attempt,
                     route,
                 )
+                logger.info(
+                    "CONTEXT_COLLAB， rollout.stage.late_delivery collet_id=%d rollout_id=%d stage_id=%d reconciliation=cancellation",
+                    collet_id,
+                    rollout.rollout_id,
+                    stage.stage_rollout_id,
+                )
                 raise Conflict(
                     "dispatch completed after revocation; cancellation reconciliation recorded"
                 )
@@ -336,9 +390,17 @@ class RolloutEngine:
                 if current.multi
                 else {"kind": "advance"}
             )
+            attachment_revision = current.revision + 1
             try:
                 await asyncio.to_thread(
                     self.repository.save, current, current.revision, intents=(intent,)
+                )
+                logger.info(
+                    "CONTEXT_COLLAB， rollout.stage.dispatch_committed collet_id=%d rollout_id=%d stage_id=%d revision=%d",
+                    collet_id,
+                    rollout.rollout_id,
+                    stage.stage_rollout_id,
+                    attachment_revision,
                 )
                 return
             except Invalid:
@@ -372,6 +434,7 @@ class RolloutEngine:
         )
         raise Conflict("delivery attachment contention; cancellation recorded")
 
+    @runtime_logged
     async def report(self, event: ProgressEvent, context: ReportContext) -> dict:
         # Re-validate detached mutable lists, even for typed in-process callers.
         event = ProgressEvent.from_dict(event.to_dict())
@@ -395,6 +458,11 @@ class RolloutEngine:
             context.actor,
         )
         if replay is not None:
+            logger.info(
+                "CONTEXT_COLLAB， rollout.report.replayed request_id=%r stage_id=%d",
+                context.request_id,
+                event.stage_rollout_id,
+            )
             return replay
         if snapshot.multi and int(time()) >= snapshot.multi.deadline:
             raise Conflict(
@@ -445,6 +513,7 @@ class RolloutEngine:
                 event.artifacts,
                 context.actor,
             )
+        previous_status = stage.status.value
         apply_progress(snapshot, event)
         intents = []
         if snapshot.multi:
@@ -475,6 +544,18 @@ class RolloutEngine:
             intents=tuple(intents),
             release_slots=release_finished(snapshot),
         )
+        logger.info(
+            "CONTEXT_COLLAB， rollout.report.committed collet_id=%d rollout_id=%d stage_id=%d request_id=%r event_type=%s previous_status=%s revision=%d intent_count=%d controller_phase=%s",
+            snapshot.collet.id,
+            rollout.rollout_id,
+            event.stage_rollout_id,
+            context.request_id,
+            event.type.value,
+            previous_status,
+            result["revision"],
+            len(intents),
+            snapshot.multi.phase if snapshot.multi else "not_reconstructed",
+        )
         if event.type is E.ACCEPTANCE_SUCCEED and getattr(
             self.repository, "dispatches_on_progress", False
         ):
@@ -487,13 +568,18 @@ class RolloutEngine:
                 with actor_context_scope(worker_context):
                     await self.advance(snapshot.collet.id, worker_context)
                 committed["advanced_after_progress"] = True
+                logger.info(
+                    "CONTEXT_COLLAB， rollout.report.advance_returned collet_id=%d stage_id=%d request_id=%r",
+                    snapshot.collet.id,
+                    event.stage_rollout_id,
+                    context.request_id,
+                )
             except Exception as exc:
-                logger.warning(
-                    "product_rollout.progress.advance_failed collet_id=%d rollout_id=%d error_type=%s error=%s",
+                logger.info(
+                    "CONTEXT_COLLAB， rollout.report.advance_failed collet_id=%d rollout_id=%d stage_id=%d error_type=%s progress_committed=true recovery=durable_intent",
                     snapshot.collet.id,
                     snapshot.current_rollout_id,
+                    event.stage_rollout_id,
                     type(exc).__name__,
-                    exc,
-                    exc_info=exc,
                 )
         return committed

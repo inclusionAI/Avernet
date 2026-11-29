@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import logging
 import secrets
 from time import time
 from types import SimpleNamespace
@@ -181,7 +182,8 @@ def ingress(business, monkeypatch, request):
         )
 
 
-def test_failure_persists_full_event_and_bot_provenance_once(ingress):
+def test_failure_persists_full_event_and_bot_provenance_once(ingress, caplog):
+    caplog.set_level(logging.INFO, logger="start")
     h = ingress
     response = h.client.post(h.path, json=h.body, headers=h.headers())
     assert response.status_code == 200, response.text
@@ -207,9 +209,21 @@ def test_failure_persists_full_event_and_bot_provenance_once(ingress):
         assert session.query(EventRow).count() == count
     # Interactive MultiRollout cannot silently rerun after a runtime failure.
     assert h.bot.send_message.await_count == 1
+    messages = [entry.getMessage() for entry in caplog.records]
+    assert any(
+        "CONTEXT_COLLAB， http.progress.entered" in message for message in messages
+    )
+    assert any(
+        "CONTEXT_COLLAB， rollout.report.committed" in message for message in messages
+    )
+    assert any(
+        "CONTEXT_COLLAB， rollout.report.replayed" in message for message in messages
+    )
+    assert all(h.body["event"]["error_msg"] not in message for message in messages)
 
 
-def test_verified_pass_persists_evidence_and_dispatches_next_stage(ingress):
+def test_verified_pass_persists_evidence_and_dispatches_next_stage(ingress, caplog):
+    caplog.set_level(logging.INFO, logger="start")
     h = ingress
     with actor_context_scope(h.business.owner):
         asyncio.run(h.engine.advance(h.snapshot.collet.id, h.business.owner))
@@ -241,6 +255,20 @@ def test_verified_pass_persists_evidence_and_dispatches_next_stage(ingress):
         assert json.loads(fact.payload)["event"] == h.body["event"]
         stages = session.query(StageRolloutRow).order_by(StageRolloutRow.id).all()
         assert [stage.status for stage in stages] == ["ACCEPTANCE_SUCCEED", "RUNNING"]
+    messages = [entry.getMessage() for entry in caplog.records]
+    for point in (
+        "http.progress.entered",
+        "rollout.report.committed",
+        "rollout.stage.ready",
+        "rollout.stage.dispatch_reserved",
+        "rollout.stage.dispatch_committed",
+        "rollout.report.advance_returned",
+        "http.progress.returned",
+    ):
+        assert any(
+            message.startswith("CONTEXT_COLLAB， " + point) for message in messages
+        ), point
+    assert all('"text": "design"' not in message for message in messages)
     replay = h.client.post(h.path, json=h.body, headers=h.headers())
     assert replay.status_code == 200
     assert h.bot.send_message.await_count == 2
@@ -489,3 +517,55 @@ def test_acceptance_cannot_substitute_for_runtime_completion(ingress):
             session.get(ColletRow, h.snapshot.collet.id).context_version
             == h.body["expected_revision"]
         )
+
+
+def test_dispatch_failure_logs_committed_fact_without_provider_payload(ingress, caplog):
+    h = ingress
+    with actor_context_scope(h.business.owner):
+        asyncio.run(h.engine.advance(h.snapshot.collet.id, h.business.owner))
+        snapshot = h.engine.repository.get_collet(h.snapshot.collet.id)
+    h.body["expected_revision"] = snapshot.revision
+    h.body["event"].update(
+        type="ACCEPTANCE_SUCCEED",
+        error_msg="",
+        artifacts=[
+            {
+                "type": "document",
+                "name": "design",
+                "content": {"text": "private artifact content"},
+            }
+        ],
+        acceptances=[
+            {
+                "condition": "design accepted",
+                "passed": True,
+                "reason": "private evidence reason",
+            }
+        ],
+    )
+    h.bot.send_message.side_effect = RuntimeError("private provider credentials")
+    caplog.set_level(logging.INFO, logger="start")
+    response = h.client.post(h.path, json=h.body, headers=h.headers())
+    assert response.status_code == 200, response.text
+    assert response.json()["data"]["advanced_after_progress"] is False
+    with h.business.db.orm_session() as session:
+        assert (
+            session.query(EventRow)
+            .filter_by(event_kind="product_runtime.stage.progress")
+            .count()
+            == 1
+        )
+        stages = session.query(StageRolloutRow).order_by(StageRolloutRow.id).all()
+        assert stages[0].status == "ACCEPTANCE_SUCCEED" and stages[1].session_id == ""
+    messages = [entry.getMessage() for entry in caplog.records]
+    assert any(
+        "rollout.report.advance_failed" in message
+        and "progress_committed=true" in message
+        for message in messages
+    )
+    assert any(
+        "RolloutEngine.advance state=failed" in message
+        and "error_type=RuntimeError" in message
+        for message in messages
+    )
+    assert all("private " not in message for message in messages)
