@@ -38,6 +38,9 @@ from agentclaw.community.core.task.todos.notification_models import (
 from agentclaw.community.core.task.todos.notification_publisher_protocol import (
     TodoNotificationPublisherProtocol,
 )
+from agentclaw.community.core.task.todos.product_state_sync_models import (
+    TodoProductStateSyncResult,
+)
 from agentclaw.community.core.task.todos.services.todo_product_progress_service import (
     parse_product_rollouts,
 )
@@ -81,16 +84,25 @@ class TodoProductStateSyncService:
         )
         inspected = 0
         transitioned = 0
-        published = 0
+        delivery_attempts = 0
+        delivery_succeeded = 0
+        delivery_skipped = 0
         failures: list[str] = []
         for todo in todos:
             inspected += 1
             try:
-                transitioned_delta, published_delta = await self._sync_todo(
+                transitioned_delta, delivery_status = await self._sync_todo(
                     todo, now=now
                 )
                 transitioned += transitioned_delta
-                published += published_delta
+                if delivery_status is not None:
+                    delivery_attempts += 1
+                    if delivery_status is TodoNotificationPublishStatus.SKIPPED:
+                        delivery_skipped += 1
+                    else:
+                        delivery_succeeded += 1
+                    if delivery_status is TodoNotificationPublishStatus.FAILED:
+                        raise RuntimeError("todo notification unavailable")
             except Exception as exc:  # noqa: BLE001 - isolate one Todo
                 failures.append(todo.todo_id)
                 _LOG.warning(
@@ -102,21 +114,47 @@ class TodoProductStateSyncService:
             {
                 "inspected": inspected,
                 "transitioned": transitioned,
-                "delivery_attempts": published,
+                "delivery_attempts": delivery_attempts,
+                "delivery_succeeded": delivery_succeeded,
+                "delivery_skipped": delivery_skipped,
                 "failed": len(failures),
             },
             tuple(failures),
         )
 
+    async def sync_todo(
+        self,
+        *,
+        todo: TodoRecord,
+        now: datetime,
+    ) -> TodoProductStateSyncResult:
+        """Synchronously reconcile and notify one active Product Todo."""
+        if now.tzinfo is None:
+            raise ValueError("now must be timezone-aware")
+        if todo.status not in _SYNC_STATUSES or todo.product_collet_id is None:
+            return TodoProductStateSyncResult(
+                todo_id=todo.todo_id,
+                synced=False,
+                transitioned=False,
+                notification_status=None,
+            )
+        transitioned, delivery_status = await self._sync_todo(todo, now=now)
+        return TodoProductStateSyncResult(
+            todo_id=todo.todo_id,
+            synced=delivery_status is not None,
+            transitioned=transitioned == 1,
+            notification_status=delivery_status,
+        )
+
     async def _sync_todo(
         self, todo: TodoRecord, *, now: datetime
-    ) -> tuple[int, bool]:
+    ) -> tuple[int, TodoNotificationPublishStatus | None]:
         if todo.product_collet_id is None:
-            return 0, False
+            return 0, None
         runtime = await self._query_runtime(todo)
         runtime_stage, target_status = _runtime_fact(runtime.current.stages)
         if runtime_stage is None or target_status is None:
-            return 0, False
+            return 0, None
 
         transitioned = 0
         if target_status is not todo.status:
@@ -134,7 +172,7 @@ class TodoProductStateSyncService:
                     todo_id=todo.todo_id,
                 )
                 if current.status is not target_status:
-                    return 0, False
+                    return 0, None
 
         delivered = await self._publish(
             todo=todo,
@@ -166,9 +204,11 @@ class TodoProductStateSyncService:
         runtime_stage: StageRollout,
         notification_type: TodoNotificationType,
         now: datetime,
-    ) -> bool:
+    ) -> TodoNotificationPublishStatus:
         attempt_count = _attempt_count(runtime, runtime_stage.name)
-        action_version = f"{runtime_stage.name}:{runtime_stage.status.value}:{attempt_count}"
+        action_version = (
+            f"{runtime_stage.name}:{runtime_stage.status.value}:{attempt_count}"
+        )
         event = TodoNotificationEvent(
             delivery_key=build_todo_notification_delivery_key(
                 todo_id=todo.todo_id,
@@ -180,7 +220,7 @@ class TodoProductStateSyncService:
             notification_type=notification_type,
             todo_id=todo.todo_id,
             space_id=str(todo.space_id),
-            recipient_id=todo.owner_id or None,
+            recipient_id=todo.owner_id or todo.created_by or None,
             title=todo.title,
             summary=(
                 _safe_text(runtime_stage.error_msg)
@@ -199,14 +239,16 @@ class TodoProductStateSyncService:
                 TodoNotificationPublishStatus.FAILED,
                 "work_order_notification_unavailable",
             )
-        if result.status in {
-            TodoNotificationPublishStatus.PUBLISHED,
-            TodoNotificationPublishStatus.ALREADY_PUBLISHED,
-        }:
-            return True
-        if result.status is TodoNotificationPublishStatus.SKIPPED:
-            return False
-        raise RuntimeError("todo notification unavailable")
+        _LOG.info(
+            "[todo][state-sync] notify todo_id=%s recipient_id=%s "
+            "notification_type=%s status=%s reason=%s",
+            todo.todo_id,
+            event.recipient_id or "missing",
+            notification_type.value,
+            result.status.value,
+            result.reason,
+        )
+        return result.status
 
 
 def _runtime_fact(
@@ -227,8 +269,7 @@ def _runtime_fact(
         (
             stage
             for stage in values
-            if stage.status
-            in {StatusEnum.RUN_FINISHED, StatusEnum.ACCEPTANCE_FAILED}
+            if stage.status in {StatusEnum.RUN_FINISHED, StatusEnum.ACCEPTANCE_FAILED}
         ),
         None,
     )

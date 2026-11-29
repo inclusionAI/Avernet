@@ -33,6 +33,9 @@ from agentclaw.community.core.task.todos.models import (
 from agentclaw.community.core.task.todos.product_creation_models import (
     TodoProductColletStatus,
 )
+from agentclaw.community.core.task.todos.product_state_sync_models import (
+    TodoProductStateSyncResult,
+)
 from agentclaw.community.core.task.todos.source_models import (
     MAX_TODO_SOURCE_CONTAINER_ID_LENGTH,
     MAX_TODO_SOURCE_ITEM_ID_LENGTH,
@@ -600,6 +603,39 @@ class TodoStageResponse(BaseModel):
             else None,
             created_at=record.created_at.isoformat(),
             updated_at=record.updated_at.isoformat(),
+        )
+
+
+class TodoProductStateSyncResponse(BaseModel):
+    """Result of synchronizing one Todo with its Product runtime state."""
+
+    todo_id: str = Field(description="A-owned Todo identifier that was synchronized.")
+    synced: bool = Field(
+        description="Whether an active Product runtime fact was found and processed."
+    )
+    transitioned: bool = Field(
+        description="Whether the persisted Todo state changed during this request."
+    )
+    notification_status: (
+        Literal["published", "already_published", "skipped", "failed"] | None
+    ) = Field(
+        default=None,
+        description="Bounded notification result for this runtime fact.",
+    )
+
+    @classmethod
+    def from_record(
+        cls, record: TodoProductStateSyncResult
+    ) -> "TodoProductStateSyncResponse":
+        return cls(
+            todo_id=record.todo_id,
+            synced=record.synced,
+            transitioned=record.transitioned,
+            notification_status=(
+                record.notification_status.value
+                if record.notification_status is not None
+                else None
+            ),
         )
 
 

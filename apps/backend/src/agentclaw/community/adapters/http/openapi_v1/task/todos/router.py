@@ -18,8 +18,8 @@ from agentclaw.community.adapters.http.openapi_v1.dependencies import (
     Principal,
     require_principal,
 )
-from agentclaw.community.adapters.http.openapi_v1.errors import UserIdMismatchError
 from agentclaw.community.adapters.http.openapi_v1.principal import (
+    call_user,
     USER_ID_DESCRIPTION,
     caller_owner_id,
     refuse_app_only_caller,
@@ -74,7 +74,6 @@ from agentclaw.community.core.task.todos.source_models import TodoSourceInput
 from agentclaw.community.core.task.todos.stage_models import TodoParticipantBindingInput
 from agentclaw.community.di import Injected
 from agentclaw.community.plugin_api.auth import AuthRequestContext
-
 from .progress_schemas import TodoProgressResponse
 from .product_interaction_schemas import (
     CreateTodoProductInteractionRequest,
@@ -133,16 +132,6 @@ def _auth_request(request: Request, principal: Principal) -> AuthRequestContext:
         base_url=str(request.base_url),
         verified_actor_user_id=caller_owner_id(principal),
     )
-
-
-def call_user(*, user_id: str, principal: Principal) -> str:
-    """Confirm the named owner is the verified Human and return it."""
-    owner_id = caller_owner_id(principal)
-    if user_id != owner_id:
-        raise UserIdMismatchError(
-            f"named user_id does not match authenticated owner {owner_id}"
-        )
-    return owner_id
 
 
 router = APIRouter(

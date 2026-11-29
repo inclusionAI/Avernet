@@ -28,6 +28,9 @@ from agentclaw.community.core.task.todos.notification_models import (
     TodoNotificationPublishStatus,
     TodoNotificationType,
 )
+from agentclaw.community.core.task.todos.product_state_sync_models import (
+    TodoProductStateSyncResult,
+)
 from agentclaw.community.core.task.todos.product_state_sync_scheduler import (
     TodoProductStateSyncScheduler,
 )
@@ -112,9 +115,7 @@ class _ProductProfiles:
     async def query_collet_rollout(
         self, collet_id: int, all_rollout: bool = True
     ) -> list[ColletRollout]:
-        self.calls.append(
-            {"collet_id": collet_id, "all_rollout": all_rollout}
-        )
+        self.calls.append({"collet_id": collet_id, "all_rollout": all_rollout})
         return RolloutList(self.rollouts, 4, self.rollouts[-1].rollout_id, False)
 
 
@@ -209,6 +210,8 @@ async def test_state_sync_persists_runtime_fact_and_notifies_owner(
         "inspected": 1,
         "transitioned": 1,
         "delivery_attempts": 1,
+        "delivery_succeeded": 1,
+        "delivery_skipped": 0,
         "failed": 0,
     }
     assert failures == ()
@@ -234,6 +237,87 @@ async def test_state_sync_persists_runtime_fact_and_notifies_owner(
 
 
 @pytest.mark.asyncio
+async def test_targeted_sync_reconciles_one_active_product_todo() -> None:
+    repository = _Repository(_todo())
+    stage = _runtime_stage(StatusEnum.RUN_FAILED)
+    service, products, notifications = _service(repository, _rollouts(stage))
+    before = repository.todo
+
+    result = await service.sync_todo(todo=before, now=NOW)
+
+    assert result == TodoProductStateSyncResult(
+        todo_id="todo_1",
+        synced=True,
+        transitioned=True,
+        notification_status=TodoNotificationPublishStatus.PUBLISHED,
+    )
+    assert repository.listed_statuses is None
+    assert repository.transitions == [
+        {
+            "todo_id": "todo_1",
+            "expected_status": TodoStatus.IN_PROGRESS,
+            "new_status": TodoStatus.INTERRUPTED,
+        }
+    ]
+    assert products.calls == [{"collet_id": 22, "all_rollout": True}]
+    assert notifications.events[0].recipient_id == "owner_1"
+
+
+@pytest.mark.asyncio
+async def test_targeted_sync_ignores_inactive_and_unbound_todos() -> None:
+    repository = _Repository(_todo(status=TodoStatus.COMPLETED, product_collet_id=None))
+    service, products, notifications = _service(
+        repository, _rollouts(_runtime_stage(StatusEnum.RUN_FAILED))
+    )
+
+    result = await service.sync_todo(todo=repository.todo, now=NOW)
+
+    assert result == TodoProductStateSyncResult(
+        todo_id="todo_1",
+        synced=False,
+        transitioned=False,
+        notification_status=None,
+    )
+    assert products.calls == []
+    assert notifications.events == []
+
+
+@pytest.mark.asyncio
+async def test_state_sync_falls_back_to_creator_for_notification_recipient() -> None:
+    repository = _Repository(_todo(owner_id="", created_by="creator_1"))
+    service, _products, notifications = _service(
+        repository, _rollouts(_runtime_stage(StatusEnum.RUN_FAILED))
+    )
+
+    summary, failures = await service.execute_once(now=NOW, batch_size=50)
+
+    assert summary["delivery_attempts"] == 1
+    assert summary["delivery_succeeded"] == 1
+    assert summary["delivery_skipped"] == 0
+    assert failures == ()
+    assert notifications.events[0].recipient_id == "creator_1"
+
+
+@pytest.mark.asyncio
+async def test_state_sync_counts_skipped_notification_delivery() -> None:
+    repository = _Repository(_todo())
+    service, _products, notifications = _service(
+        repository,
+        _rollouts(_runtime_stage(StatusEnum.RUN_FAILED)),
+        _Notifications(TodoNotificationPublishStatus.SKIPPED),
+    )
+
+    summary, failures = await service.execute_once(now=NOW, batch_size=50)
+
+    assert summary["delivery_attempts"] == 1
+    assert summary["delivery_succeeded"] == 0
+    assert summary["delivery_skipped"] == 1
+    assert summary["failed"] == 0
+    assert failures == ()
+    assert len(notifications.events) == 1
+
+
+@pytest.mark.asyncio
 async def test_state_sync_reads_owner_actor_with_product_collet() -> None:
     todo = _todo(owner_id="", product_collet_id=None)
     repository = _Repository(todo)
@@ -253,9 +337,7 @@ async def test_state_sync_reads_owner_actor_with_product_collet() -> None:
 
 @pytest.mark.asyncio
 async def test_state_sync_keeps_current_pending_state_and_retries_delivery() -> None:
-    repository = _Repository(
-        _todo(status=TodoStatus.PENDING_ACTION)
-    )
+    repository = _Repository(_todo(status=TodoStatus.PENDING_ACTION))
     service, _products, notifications = _service(
         repository,
         _rollouts(_runtime_stage(StatusEnum.RUN_FINISHED)),
@@ -291,6 +373,8 @@ async def test_state_sync_conflict_does_not_notify_unless_target_matches() -> No
         "inspected": 1,
         "transitioned": 0,
         "delivery_attempts": 1,
+        "delivery_succeeded": 1,
+        "delivery_skipped": 0,
         "failed": 0,
     }
     assert failures == ()

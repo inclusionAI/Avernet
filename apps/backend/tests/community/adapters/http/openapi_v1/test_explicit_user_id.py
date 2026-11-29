@@ -30,7 +30,6 @@ from fastapi.testclient import TestClient
 from agentclaw.community.adapters.http.openapi_v1 import (
     PUBLIC_API_PREFIX,
 )
-from tests.community.adapters.http.openapi_v1.conftest import public_document
 from agentclaw.community.adapters.http.openapi_v1.contracts import (
     ERROR_RESPONSES,
     USER_SCOPED_ERROR_RESPONSES,
@@ -49,6 +48,7 @@ from agentclaw.community.adapters.http.openapi_v1.responses import (
     envelope,
     envelope_errors,
 )
+from tests.community.adapters.http.openapi_v1.conftest import public_document
 
 _CALLER = "u-42"
 #: What the seam sees when no bypass is configured — the shipped default.
@@ -70,12 +70,13 @@ def probe_app() -> FastAPI:
     re-implemented, so deleting that wiring fails here instead of leaving these
     green against a local copy of it.
     """
+    from fastapi.exceptions import RequestValidationError
+
     from agentclaw.community.adapters.http.app import (
         _principal_error_handler,
         _user_id_mismatch_handler,
         _validation_error_handler,
     )
-    from fastapi.exceptions import RequestValidationError
 
     app = FastAPI()
 
@@ -279,15 +280,7 @@ def _without_request_id(response) -> dict:
 #: between "this operation has no user dimension" and "somebody found the
 #: parameter inconvenient".
 _NO_USER_DIMENSION = {
-    *(
-        ("post", f"{PUBLIC_API_PREFIX}/bots/{operation}")
-        for operation in (
-            "template-queries",
-            "template-config-for-others",
-            "restart-for-others",
-            "status-for-others",
-        )
-    ),
+    *(('post', f'{PUBLIC_API_PREFIX}/bots/{operation}') for operation in ('template-queries', 'template-config-for-others', 'restart-for-others', 'status-for-others')),
     # Environment operations declare business operator/owner, not an acting user.
     ("post", "/openapi/v1/bots/{bot_id}/service-envs/{publication_id}/env-publish"),
     ("get", "/openapi/v1/bots/service-envs/env-publish/{baas_publish_id}/progress"),
@@ -722,10 +715,13 @@ _LOGS_PREFIX = f"{PUBLIC_API_PREFIX}/bots/logs"
 # none 177 -> 195 across the merged protocol and product surfaces. Product
 # runtime adds four Human/Space-scoped operations -- one Todo progress read and
 # three Product interaction operations -- so none 195 -> 199. The merged dev
-# baseline carries the template self-service and Agent Coding work-items
-# snapshots, bringing the no-Bot aggregate to 200. The non-production Todo
-# status preview adds one more route with no Bot dimension: none 200 -> 201.
-_BOT_ID_PLACEMENT = {"path": 238, "query": 2, "none": 201}
+# baseline carries the template self-service operations; its Agent Coding
+# work-items snapshot then adds one more no-Bot aggregate: none 199 -> 200.
+# The targeted Product state-trigger is Human/Space-scoped and adds another
+# no-Bot aggregate: none 200 -> 201. This release branch also carries the
+# non-production Todo status preview, adding one final no-Bot aggregate:
+# none 201 -> 202.
+_BOT_ID_PLACEMENT = {"path": 238, "query": 2, "none": 202}
 
 
 def _schema() -> dict:
@@ -960,11 +956,13 @@ def test_the_pinned_number_of_operations_take_it():
     # adds three Human-scoped operations; its five execution operations are
     # tenant-scoped and live in _NO_USER_DIMENSION: 340 -> 343. BotTeam list,
     # create, detail, update, and archive are Human/Space-scoped: 343 -> 348.
-    # Product Dima batch import is also Human/Space-scoped: 348 -> 349, and the release
-    # branch adds one more user-scoped account surface: 349 -> 350.
-    # Todo Product interaction list/create/cancel each require explicit user_id.
-    # The non-production Todo status preview also names the acting user.
-    assert len(taking) == 354
+    # Product Dima batch import is also Human/Space-scoped: 348 -> 349.
+    # Product runtime adds four more Human/Space-scoped operations, one
+    # Todo progress read and three Product interaction operations: 349 -> 353.
+    # The targeted Product state trigger adds one more explicit user-scoped
+    # operation: 353 -> 354. This release branch also carries the
+    # non-production Todo status preview: 354 -> 355.
+    assert len(taking) == 355
 
 
 def test_the_exempt_operations_take_none():
@@ -973,15 +971,7 @@ def test_the_exempt_operations_take_none():
     for method, path in _NO_USER_DIMENSION:
         operation = schema["paths"][path][method]
         assert _param(operation, USER_ID_QUERY) is None, f"{method.upper()} {path}"
-        assert ("403" in operation["responses"]) is (
-            path.rsplit("/", 1)[-1]
-            in {
-                "template-queries",
-                "template-config-for-others",
-                "restart-for-others",
-                "status-for-others",
-            }
-        ), f"{method.upper()} {path}"
+        assert ('403' in operation['responses']) is (path.rsplit('/', 1)[-1] in {'template-queries', 'template-config-for-others', 'restart-for-others', 'status-for-others'}), f'{method.upper()} {path}'
 
 
 def test_authenticated_self_operations_derive_the_user_from_the_principal():
@@ -1069,17 +1059,7 @@ def test_bot_id_is_in_the_path_wherever_it_addresses_a_bot():
 def test_the_403_is_documented_on_exactly_the_user_scoped_operations():
     for path, method, operation in _operations(_schema()):
         documented = "403" in operation["responses"]
-        expected = (
-            _user_scoped(path, method)
-            or (method, path) in _AUTHENTICATED_SELF
-            or path.rsplit("/", 1)[-1]
-            in {
-                "template-queries",
-                "template-config-for-others",
-                "restart-for-others",
-                "status-for-others",
-            }
-        )
+        expected = _user_scoped(path, method) or (method, path) in _AUTHENTICATED_SELF or path.rsplit('/', 1)[-1] in {'template-queries', 'template-config-for-others', 'restart-for-others', 'status-for-others'}
         expected = expected and (method, path) not in _AUTHENTICATED_SELF_WITHOUT_403
         assert documented is expected, f"{method.upper()} {path}"
 

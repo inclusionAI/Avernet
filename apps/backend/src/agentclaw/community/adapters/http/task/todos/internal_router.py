@@ -31,6 +31,9 @@ from agentclaw.community.adapters.http.openapi_v1.task.todos.preview_router impo
 from agentclaw.community.adapters.http.openapi_v1.task.todos.router import (
     router as public_todo_router,
 )
+from agentclaw.community.adapters.http.openapi_v1.task.todos.state_sync_router import (
+    router as public_todo_state_sync_router,
+)
 from agentclaw.community.adapters.http.openapi_v1.task.todos.template_capability_router import (
     router as public_template_capability_router,
 )
@@ -139,6 +142,7 @@ for _public_router in (
     public_auto_import_agent_router,
     public_todo_preview_router,
     public_todo_router,
+    public_todo_state_sync_router,
 ):
     _add_router(router, _public_router)
 

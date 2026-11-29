@@ -352,6 +352,12 @@ TASK_TODO_AUTHORIZATION: dict[tuple[str, str], Authorization] = {
         "Product Progress inherits Todo Space membership and Product runtime authorization"
     ),
     (
+        "POST",
+        "/openapi/v1/collaboration/tasks/todos/{todo_id}/product-state/sync",
+    ): NoCheck(
+        "state synchronization inherits Todo Space membership and runs the same service as the scheduler"
+    ),
+    (
         "GET",
         "/openapi/v1/collaboration/tasks/todos/{todo_id}/product-interactions",
     ): NoCheck("Product interaction history inherits Todo Space membership"),
