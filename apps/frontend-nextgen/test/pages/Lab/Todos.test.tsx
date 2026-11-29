@@ -197,7 +197,7 @@ describe('LabTodosPage（产品待办工作台）', () => {
     expect(screen.getByRole('heading', { name: '待办' })).toBeInTheDocument();
     expect(screen.getByText('在同一空间内，让 Bot 与团队协作，与团队一起完成工作')).toBeInTheDocument();
     const table = await screen.findByRole('table', { name: '待办列表' });
-    expect(within(table).getByText('编写实施方案')).toBeInTheDocument();
+    expect(await within(table).findByText('编写实施方案')).toBeInTheDocument();
     expect(within(table).getByText('整理会议纪要')).toBeInTheDocument();
     expect(within(table).getByRole('columnheader', { name: '执行方' })).toBeInTheDocument();
     expect(within(table).getByRole('columnheader', { name: '负责人' })).toBeInTheDocument();
@@ -226,7 +226,7 @@ describe('LabTodosPage（产品待办工作台）', () => {
     render(<LabTodosPage />);
     const table = await screen.findByRole('table', { name: '待办列表' });
 
-    expect(within(table).getByText('同步 Dima 需求')).toBeInTheDocument();
+    expect(await within(table).findByText('同步 Dima 需求')).toBeInTheDocument();
     expect(within(table).getByText('Dima 导入')).toBeInTheDocument();
     expect(within(table).getByText('测试用户')).toBeInTheDocument();
     expect(within(table).getByText(completedAt)).toBeInTheDocument();
