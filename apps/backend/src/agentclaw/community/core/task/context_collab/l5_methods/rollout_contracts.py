@@ -1,6 +1,6 @@
 """Lower-layer durable execution contracts; no dependency on L6 configuration."""
 
-from .multi_rollout_contracts import MultiRolloutRunRecord
+from .multi_rollout_contracts import MultiRolloutRunRecord, StageAdjustment
 
 from dataclasses import dataclass, field
 from typing import Any, Protocol, runtime_checkable
@@ -91,6 +91,7 @@ class Adjustment:
     message: str
     stages: tuple[str, ...] = ()
     instruction: str = ""
+    stage_adjustments: tuple[StageAdjustment, ...] = ()
 
 
 @dataclass(frozen=True)

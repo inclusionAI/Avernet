@@ -190,6 +190,29 @@ Deploy compatible v2 readers before enabling new composition writes; old readers
 cannot consume the new endpoint keys. Rollback requires stopping new writers and
 retaining a compatible reader, not rewriting immutable configurations.
 
+## Human-feedback replanning
+
+The current five-table path uses the [L5 replanning contract](../../l5_methods/REPLANNING.md)
+for authenticated `interactive(...)` feedback on failed or successfully accepted
+rollouts. It reads the dedicated Bot from `task_config.to_do_task_re_plan_bot`
+(`single_string`), never from a failed Stage's candidate list. Readable requests
+carry rollout content, every Stage's execution/status/evidence, human feedback
+and failure details. Strict `todo-replan@1` parsing distinguishes `DO_NOTHING`,
+`OPTIMIZE`, `RE_DO` and `SHUTDOWN` for the overall plan and every Stage. Failed
+rollouts require `OPTIMIZE` or `RE_DO` for all failed Stages unless the current
+user explicitly requests stopping. Successful rollouts may keep, optimize or
+redo the plan. Overall and per-Stage `SHUTDOWN` both require that explicit current
+stop request, never just failure or the planning Bot's judgment. Mixed
+optimize/redo keeps separate Stage intent; any Stage shutdown requires overall
+shutdown (the DAG cannot skip a node).
+Structured decisions survive in receipts and successor context. Shutdown also
+commits a stop Event so reads/reconstruction cannot silently resume the Todo.
+Previously committed UUIDs still replay their results; new hosted feedback is
+rejected. Active-task comments remain informational. The Bot call stays outside
+transactions and existing receipt/CAS fencing remains in force. This is not an automatic failure retry or
+an automatic post-success optimization. See the linked contract for configuration,
+output fields, validation and the retained legacy MultiRollout admission limits.
+
 ## Runtime and authority
 
 [SwarmStagesPolicy](../../l5_methods/method_policies.py) selects execution/evidence
@@ -287,8 +310,9 @@ The shared Avernet composition root installs the neutral
 [Product Bot delivery module](../../../../../di/modules/task/product_bot_delivery.py)
 on every profile. Both `OpenApiBotDeliveryPort` and `OpenApiRolloutExecution` are
 assembled in Avernet; no enterprise runtime binding or enterprise config DTO is
-required. Infrastructure still supplies `BotRepository`, `NotifyMessagesProvider`
-and, for named credentials, the public `SecretResolver` port.
+required. Infrastructure still supplies `BotRepository`, `TaskConfigRepositoryProtocol`,
+`NotifyMessagesProvider` and, for named credentials, the public `SecretResolver`
+port.
 
 `user_config.openapi_bot` remains the configuration source:
 
@@ -324,15 +348,17 @@ installs the same hosted seam in pre and production:
   the allocated Bot for trusted library calls). Acceptance content is caller-owned,
   not required to cover every frozen condition. HTTP reports retain the user's
   identity and never impersonate the stored owner or allocated Bot.
-- `AdaptiveStageImprovementStrategy` calls the failed stage's configured Bot as
-  `stage-improvement-agent@1`; its JSON response is parsed into a typed
-  `AdjustmentProposal` and rejected if it uses an unknown action or shape.
+- `AdaptiveStageImprovementStrategy` reads the dedicated Bot from
+  `task_config.to_do_task_re_plan_bot` as `stage-improvement-agent@1`; its JSON
+  response is parsed into a typed `AdjustmentProposal` and rejected for an unknown
+  action/shape or any `SHUTDOWN` without an explicit current-user stop request.
 - `AdaptiveProductFeedbackInteraction` maps that governed typed proposal to the
   service interaction contract. RE_DO/OPTIMIZE commit a bounded successor rollout and
-  dispatch its first ready stage; SHUTDOWN/DO_NOTHING cannot edit stages. When no
-  stage has failed, ordinary comments do not dispatch the improvement Agent: they persist as
-  informational `DO_NOTHING` receipts, while the existing trusted shutdown vocabulary still stops
-  the live runtime.
+  dispatch its first ready stage; SHUTDOWN/DO_NOTHING cannot edit stages. Active
+  task comments remain informational `DO_NOTHING` receipts; failure/success
+  feedback invokes the dedicated planner. A standalone explicit user stop command
+  bypasses planning; substituted strategy proposals still cannot authorize their
+  own shutdown. See the bounded stop grammar in the replanning contract.
 - `OpenApiCandidateIsolation` derives the per-candidate namespace used in the
   Bot input, admits one adaptive candidate at a time, and requires a complete
   real route/artifacts before attachment.
@@ -453,12 +479,17 @@ together; do not rewrite immutable configurations to restore an old request body
   emits one idempotent human notification. Repeated worker ticks cannot start
   another rollout or invoke an adaptation Agent while waiting.
 - Only after an authorized human submits feedback using `interactive(...)` does
-  `stage-improvement-agent@1` receive the failed snapshot and feedback. Its typed
-  proposal is adjudicated by the controller: `RE_DO` reruns unchanged, `OPTIMIZE`
-  creates a bounded immutable plan patch, `SHUTDOWN` stops, and `DO_NOTHING`
-  keeps waiting without extending the original deadline. Neither feedback alone
-  nor a failure automatically authorizes a retry. Successful Swarm acceptance
-  completes the controller without calling a planning/adaptation Agent.
+  `stage-improvement-agent@1` receive the failed snapshot and feedback. The
+  hosted adapter reads the dedicated Bot configuration and validates the
+  [replanning schema](../../l5_methods/REPLANNING.md). Both overall and each
+  Stage distinguish `DO_NOTHING`, `OPTIMIZE`, `RE_DO` and `SHUTDOWN`; failed tasks
+  must choose a non-no-op action for every failed Stage. Only optimized Stages
+  become instruction patches; redo retains instructions, and any Stage shutdown
+  must explicitly select overall shutdown, backed by an explicit stop request in
+  the current user feedback. Neither feedback alone nor a failure automatically
+  authorizes a retry. Successful Swarm acceptance completes a legacy snapshot-backed
+  controller without calling a planning/adaptation Agent; the current five-table
+  feedback path above can evaluate a later human request after success.
 - Default limits: four total rollouts, 3,600 seconds overall, 400 stage dispatches,
   eight strategy calls and two no-progress decisions; each human-feedback wait
   is bounded to 600 seconds and the overall absolute deadline. Every successor

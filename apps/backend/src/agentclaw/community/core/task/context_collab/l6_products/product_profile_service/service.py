@@ -73,6 +73,7 @@ from agentclaw.community.core.task.context_collab.l6_products.product_profile_se
 )
 
 
+from ...l5_methods.stage_replanning import validate_stage_adjustments
 from ...l5_methods.multi_rollout_projection import control_metadata
 from ...l5_methods.multi_rollout_controller import MultiRolloutController
 
@@ -562,24 +563,39 @@ class ProductProfileService(ProductProfileServiceProtocol):
             type(adjustment) is not Adjustment
             or type(adjustment.type) is not A
             or type(adjustment.stages) is not tuple
+            or type(adjustment.stage_adjustments) is not tuple
         ):
             raise Invalid("invalid interaction proposal")
+        if snapshot.stopped and adjustment.type in {A.OPTIMIZE, A.RE_DO}:
+            raise Conflict("rollout has been stopped")
         text(adjustment.message)
         text(adjustment.instruction, empty=True)
         if any(type(name) is not str for name in adjustment.stages):
             raise Invalid("adjusted stages must be names")
+        if adjustment.stage_adjustments:
+            validate_stage_adjustments(
+                snapshot, adjustment.type, adjustment.stage_adjustments
+            )
+            if adjustment.type in {A.OPTIMIZE, A.RE_DO} and set(adjustment.stages) != {
+                stage.stage
+                for stage in adjustment.stage_adjustments
+                if stage.type in {A.OPTIMIZE, A.RE_DO}
+            }:
+                raise Invalid("executable adjustment disagrees with per-stage actions")
+        stage_adjustments = [asdict(stage) for stage in adjustment.stage_adjustments]
         intents, successor = [], None
         if adjustment.type in {A.OPTIMIZE, A.RE_DO}:
             affected = affected_stages(snapshot, adjustment.stages)
             # Preserve complete iteration context; the instruction cannot edit
             # the frozen candidate/DAG/acceptance configuration.
-            content = canonical(
-                {
-                    "previous_context": snapshot.current().content,
-                    "feedback": interactive_context,
-                    "instruction": adjustment.instruction,
-                }
-            )
+            iteration = {
+                "previous_context": snapshot.current().content,
+                "feedback": interactive_context,
+                "instruction": adjustment.instruction,
+            }
+            if stage_adjustments:
+                iteration["stage_adjustments"] = stage_adjustments
+            content = canonical(iteration)
             text(content)
             successor = (content, affected)
         elif adjustment.type is A.SHUTDOWN:
@@ -620,6 +636,8 @@ class ProductProfileService(ProductProfileServiceProtocol):
                             }
                         )
         result = {"type": adjustment.type.value, "message": adjustment.message}
+        if stage_adjustments:
+            result["stage_adjustments"] = stage_adjustments
         if successor or (
             adjustment.type is A.DO_NOTHING
             and not snapshot.stopped

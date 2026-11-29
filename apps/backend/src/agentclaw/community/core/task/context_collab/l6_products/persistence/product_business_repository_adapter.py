@@ -211,7 +211,7 @@ class ProductBusinessRepositoryAdapter:
             policy.execution_ref,
             policy.acceptance_ref,
             policy.overall_acceptance,
-            stopped=False,
+            stopped=history.stopped,
             parents=parents,
         )
 

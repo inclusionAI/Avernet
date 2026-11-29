@@ -10,6 +10,10 @@ from injector import Module, inject, provider, singleton
 from injector import Injector
 
 from agentclaw.community.plugin_api.database import DatabasePlugin
+from agentclaw.community.core.task.task_config.repository_protocol import (
+    TaskConfigRepositoryProtocol,
+)
+from agentclaw.community.utils.env_utils import get_current_env
 from agentclaw.community.log import get_logger
 from agentclaw.community.core.repository.protocols.bot import BotRepository
 from agentclaw.community.core.task.context_collab.l1_interoperate_deliver.openapi_bot_delivery import (
@@ -165,8 +169,13 @@ class ProductProfileRuntimeModule(Module):
         bots = self._optional(injector, BotRepository)
         if bot is None or bots is None:
             return UnavailableMultiRolloutStrategy()
+        configs = self._optional(injector, TaskConfigRepositoryProtocol)
+        if configs is None:
+            return UnavailableMultiRolloutStrategy()
         identities = BotRepositoryRolloutIdentity(bots)
-        return AdaptiveStageImprovementStrategy(bot, identities)
+        return AdaptiveStageImprovementStrategy(
+            bot, identities, configs, get_current_env()
+        )
 
     @singleton
     @provider

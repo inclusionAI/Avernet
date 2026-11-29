@@ -22,6 +22,9 @@ from agentclaw.community.api.task.product_profile_service import (
 )
 from agentclaw.community.core.errors import DomainError
 from agentclaw.community.core.repository.protocols.bot import BotRepository
+from agentclaw.community.core.task.task_config.repository_protocol import (
+    TaskConfigRepositoryProtocol,
+)
 from agentclaw.community.core.task.context_collab.g1_secure_govern.actor_context import (
     ActorContext,
     actor_context_scope,
@@ -59,12 +62,12 @@ PATH = "/api/v1/collaboration/task/context_collab/events"
 
 class LiveBots:
     def classify_forum_recipient(self, bot_id):
-        assert bot_id == "worker"
-        return "live", "creator"
+        assert bot_id in {"worker", "todo-planner"}
+        return "live", "planner-owner" if bot_id == "todo-planner" else "creator"
 
 
 @pytest.fixture
-def ingress(business):
+def ingress(business, replanning_configs):
     h = business
 
     async def send(**kwargs):
@@ -91,11 +94,22 @@ def ingress(business):
                 "result": {
                     "content": json.dumps(
                         {
-                            "action": "RE_DO",
-                            "message": "retry after feedback",
-                            "rerun": ["z_design"],
-                            "patches": [],
-                            "request_feedback": False,
+                            "schema_version": "todo-replan@1",
+                            "action": "OPTIMIZE",
+                            "reason": "retry after feedback",
+                            "adjustment": "repair the design before proceeding",
+                            "stages": [
+                                {
+                                    "stage": "z_design",
+                                    "action": "OPTIMIZE",
+                                    "adjustment": "fix the rejected design and check it against feedback",
+                                },
+                                {
+                                    "stage": "a_build",
+                                    "action": "DO_NOTHING",
+                                    "adjustment": "",
+                                },
+                            ],
                         }
                     )
                 }
@@ -106,6 +120,7 @@ def ingress(business):
     injector.binder.bind(DatabasePlugin, to=h.db)
     injector.binder.bind(AuthPlugin, to=LocalAuth())
     injector.binder.bind(BotRepository, to=LiveBots())
+    injector.binder.bind(TaskConfigRepositoryProtocol, to=replanning_configs)
     injector.binder.bind(OpenApiBotDeliveryPort, to=bot)
     injector.binder.bind(
         NotifyMessagesProvider, to=SimpleNamespace(channels={"markdown"})
@@ -290,10 +305,7 @@ def test_internal_report_uses_server_derived_actor_audit_and_replay(ingress, kin
             .filter_by(event_kind="product_runtime.stage.progress")
             .one()
         )
-        assert (
-            json.loads(fact.actor_ref)
-            == PrincipalRef("human", "creator").to_dict()
-        )
+        assert json.loads(fact.actor_ref) == PrincipalRef("human", "creator").to_dict()
         assert json.loads(fact.payload)["event"] == h.body["event"]
         stage = session.get(StageRolloutRow, h.body["event"]["stage_rollout_id"])
         assert stage.status == kind
@@ -346,8 +358,12 @@ def test_nonowner_queries_messages_and_retries_failure_with_real_dispatch(ingres
         headers=headers,
     )
     assert response.status_code == 200, response.text
-    assert response.json()["data"]["type"] == "RE_DO"
+    assert response.json()["data"]["type"] == "OPTIMIZE"
     h.bot.send_and_wait_async.assert_awaited_once()
+    assert (
+        h.bot.send_and_wait_async.await_args.kwargs["bot_id"]
+        == "todo-planner:planner-owner"
+    )
     assert h.bot.send_message.await_count == 2
     assert h.bot.send_message.await_args.kwargs["bot_id"] == "worker:creator"
     with h.business.db.orm_session() as session:
@@ -577,8 +593,12 @@ def test_human_feedback_after_failed_event_dispatches_a_successor(ingress):
         },
     )
     assert response.status_code == 200, response.text
-    assert response.json()["data"]["type"] == "RE_DO"
+    assert response.json()["data"]["type"] == "OPTIMIZE"
     h.bot.send_and_wait_async.assert_awaited_once()
+    assert (
+        h.bot.send_and_wait_async.await_args.kwargs["bot_id"]
+        == "todo-planner:planner-owner"
+    )
     assert h.bot.send_message.await_count == 2
     with h.business.db.orm_session() as session:
         root = session.get(ColletRow, h.snapshot.collet.id)

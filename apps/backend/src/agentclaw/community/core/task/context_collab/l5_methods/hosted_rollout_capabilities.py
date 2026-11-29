@@ -15,6 +15,7 @@ The adapters do not fabricate runtime facts when the required ports are absent.
 from __future__ import annotations
 
 
+import asyncio
 import json
 from hashlib import sha256
 
@@ -22,6 +23,7 @@ from agentclaw.community.core.errors import Forbidden
 from agentclaw.community.core.repository.protocols.bot import BotRepository
 from agentclaw.community.core.task.context_collab.errors import (
     ContextCollabValidationError as Invalid,
+    ContextCollabVersionConflict as Conflict,
 )
 from agentclaw.community.core.task.context_collab.g1_secure_govern.actor_context import (
     ActorContext,
@@ -39,7 +41,6 @@ from agentclaw.community.core.task.context_collab.l4_context_primitives.product_
 )
 from agentclaw.community.core.task.context_collab.l5_methods.multi_rollout_contracts import (
     AdjustmentProposal,
-    StagePatch,
     StrategyDescriptor,
 )
 from agentclaw.community.core.task.context_collab.l5_methods.multi_rollout_policy import (
@@ -51,15 +52,23 @@ from agentclaw.community.core.task.context_collab.l5_methods.rollout_contracts i
     RolloutIdentityPort,
     SessionRoute,
 )
-from agentclaw.community.core.task.domain.json_extract import extract_json
+from agentclaw.community.core.task.task_config.repository_protocol import (
+    TaskConfigRepositoryProtocol,
+)
 from agentclaw.community.core.task.context_collab.l1_interoperate_deliver.openapi_bot_delivery import (
     OpenApiBotDeliveryPort,
 )
 
 from agentclaw.community.log import get_logger
 from .runtime_logging import runtime_logged
-
-_FAILURE_STATUSES = {S.RUN_FAILED, S.ACCEPTANCE_FAILED}
+from .multi_rollout_state import validate_proposal
+from .feedback_shutdown import is_explicit_shutdown_request, require_shutdown_request
+from .stage_replanning import (
+    FAILURE_STATUSES,
+    parse_replanning_result,
+    render_replanning_prompt,
+    requires_adjustment,
+)
 
 
 logger = get_logger()
@@ -135,16 +144,23 @@ class OpenApiProgressEvidence:
 
 
 class AdaptiveStageImprovementStrategy:
-    """Call a failed stage Bot as the human-gated stage improvement agent."""
+    """Call the configured dedicated replanning Bot, never the Stage executor."""
 
     _REFERENCE = "stage-improvement-agent@1"
     _RUBRIC = "human-feedback-stage-improvement@1"
+    _BOT_CONFIG = "to_do_task_re_plan_bot"
 
     def __init__(
-        self, bot: OpenApiBotDeliveryPort, identities: BotRepositoryRolloutIdentity
+        self,
+        bot: OpenApiBotDeliveryPort,
+        identities: BotRepositoryRolloutIdentity,
+        configs: TaskConfigRepositoryProtocol,
+        env: str,
     ) -> None:
         self._bot = bot
         self._identities = identities
+        self._configs = configs
+        self._env = env
 
     def require(self, policy, stages, context) -> StrategyDescriptor:
         del context
@@ -178,163 +194,52 @@ class AdaptiveStageImprovementStrategy:
     ) -> AdjustmentProposal:
         if reference != self._REFERENCE:
             raise Invalid("stage improvement capability reference changed")
-        failed = next(
-            (
-                (stage, next(s for s in snapshot.specs if s.name == stage.name))
-                for stage in snapshot.current().stages
-                if stage.status in _FAILURE_STATUSES
-            ),
-            None,
-        )
-        if failed is None:
-            raise Invalid("stage improvement requires a failed stage")
-        stage, spec = failed
-        candidate = next(
-            (
-                candidate
-                for candidate in spec.candidates
-                if candidate.agent_type == "bot"
-            ),
-            None,
-        )
-        if candidate is None:
-            raise Invalid("failed stage has no Bot improvement executor")
-        identity = self._identities.resolve(candidate, context)
-        prompt = {
-            "schema": "product-stage-improvement@1",
-            "authorized_by": "human_feedback",
-            "allowed_actions": [
-                "DO_NOTHING",
-                "OPTIMIZE",
-                "RE_DO",
-                "SHUTDOWN",
-            ],
-            "response_contract": {
-                "action": "RE_DO|OPTIMIZE|SHUTDOWN|DO_NOTHING",
-                "message": "bounded explanation",
-                "rerun": ["only for RE_DO; existing stage names"],
-                "patches": [],
-                "request_feedback": False,
-            },
-            "feedback": feedback,
-            "failed_stage": {
-                "name": stage.name,
-                "status": stage.status.value,
-                "error": stage.error_msg,
-                "acceptances": [
-                    {
-                        "condition": result.condition,
-                        "passed": result.passed,
-                        "reason": result.reason,
-                    }
-                    for result in stage.acceptances
-                ],
-                "artifact_names": [artifact.name for artifact in stage.artifacts],
-            },
-            "all_stage_names": [stage.name for stage in snapshot.specs],
-        }
+        if (
+            not requires_adjustment(snapshot)
+            and snapshot.current().status is not S.ACCEPTANCE_SUCCEED
+        ):
+            raise Invalid("replanning requires a failed or successfully accepted task")
+        identity = await asyncio.to_thread(self._planning_identity, context)
+        prompt = render_replanning_prompt(snapshot, feedback)
         logger.info(
-            "CONTEXT_COLLAB， multi_rollout.improvement.dispatch collet_id=%d rollout_id=%d stage_id=%d failed_status=%s",
+            "CONTEXT_COLLAB， multi_rollout.improvement.dispatch collet_id=%d rollout_id=%d status=%s",
             snapshot.collet.id,
             snapshot.current_rollout_id,
-            stage.stage_rollout_id,
-            stage.status.value,
+            snapshot.current().status.value,
         )
         run = await self._bot.send_and_wait_async(
             bot_id=f"{identity.bot_id}:{identity.owner_id}",
-            message=json.dumps(prompt, ensure_ascii=False, sort_keys=True),
+            message=prompt,
             metadata={
                 "product_collet_id": snapshot.collet.id,
                 "product_rollout_id": snapshot.current_rollout_id,
-                "product_stage_rollout_id": stage.stage_rollout_id,
                 "product_capability": self._REFERENCE,
                 "lifecycle_stage": identity.lifecycle_stage,
             },
             timeout=180,
         )
-        proposal = self._parse(run)
+        proposal = parse_replanning_result(run, snapshot, feedback=feedback)
         logger.info(
-            "CONTEXT_COLLAB， multi_rollout.improvement.parsed collet_id=%d rollout_id=%d stage_id=%d action=%s patch_count=%d rerun_count=%d",
+            "CONTEXT_COLLAB， multi_rollout.improvement.parsed collet_id=%d rollout_id=%d action=%s patch_count=%d rerun_count=%d",
             snapshot.collet.id,
             snapshot.current_rollout_id,
-            stage.stage_rollout_id,
             proposal.type.value,
             len(proposal.patches),
             len(proposal.rerun),
         )
         return proposal
 
-    @classmethod
-    def _parse(cls, run: dict) -> AdjustmentProposal:
-        result = run.get("result")
-        content = result.get("content") if isinstance(result, dict) else result
+    def _planning_identity(self, context: ActorContext) -> ExecutionIdentity:
+        row = self._configs.get_by_name(env=self._env, config_name=self._BOT_CONFIG)
+        if row is None or row.config_type != "single_string":
+            raise Invalid("to_do_task_re_plan_bot requires a single_string task_config")
         try:
-            parsed = extract_json(content)
-        except (TypeError, ValueError) as exc:
-            raise Invalid("stage improvement Bot did not return JSON") from exc
-        if type(parsed) is not dict or type(parsed.get("action")) is not str:
-            raise Invalid("stage improvement Bot returned an invalid proposal")
-        action = parsed["action"].strip().upper()
-        message = parsed.get("message")
-        if type(message) is not str or not message.strip():
-            raise Invalid("stage improvement proposal requires a message")
-        request_feedback = parsed.get("request_feedback") is True
-        patches = cls._patches(parsed.get("patches"))
-        rerun = cls._rerun(parsed.get("rerun"))
-        mapping = {
-            "DO_NOTHING": A.DO_NOTHING,
-            "OPTIMIZE": A.OPTIMIZE,
-            "RE_DO": A.RE_DO,
-            "SHUTDOWN": A.SHUTDOWN,
-        }
-        if action not in mapping:
-            raise Invalid("stage improvement action is outside the allowed vocabulary")
-        return AdjustmentProposal(
-            mapping[action],
-            message,
-            patches,
-            rerun,
-            request_feedback,
-        )
-
-    @staticmethod
-    def _patches(value) -> tuple[StagePatch, ...]:
-        if value in (None, []):
-            return ()
-        if type(value) is not list:
-            raise Invalid("stage improvement patches must be an array")
-        patches = []
-        for item in value:
-            if type(item) is not dict:
-                raise Invalid("stage improvement patch must be an object")
-            candidates = item.get("candidates", [])
-            if type(candidates) is not list:
-                raise Invalid("stage improvement candidates must be an array")
-            parsed_candidates = []
-            for candidate in candidates:
-                if type(candidate) is not dict:
-                    raise Invalid("stage improvement candidate must be an object")
-                parsed_candidates.append(
-                    AgentRef(
-                        str(candidate.get("type", "")), str(candidate.get("uuid", ""))
-                    )
-                )
-            patches.append(
-                StagePatch(
-                    stage=item.get("stage", ""),
-                    instruction=item.get("instruction", ""),
-                    candidates=tuple(parsed_candidates),
-                )
-            )
-        return tuple(patches)
-
-    @staticmethod
-    def _rerun(value) -> tuple[str, ...]:
-        if value in (None, []):
-            return ()
-        if type(value) is not list or any(type(name) is not str for name in value):
-            raise Invalid("stage improvement rerun must contain stage names")
-        return tuple(value)
+            name = json.loads(row.config_value)
+        except (TypeError, ValueError):
+            raise Invalid("to_do_task_re_plan_bot must contain a JSON string") from None
+        if type(name) is not str or not name.strip():
+            raise Invalid("to_do_task_re_plan_bot must name a replanning Bot")
+        return self._identities.resolve(AgentRef("bot", name.strip()), context)
 
 
 class OpenApiCandidateIsolation:
@@ -429,15 +334,10 @@ class ChannelFeedbackNotifications:
 class FeedbackShutdownInteraction:
     """Recognize only an explicit authenticated shutdown request outside waiting."""
 
-    _SHUTDOWN_WORDS = {"SHUTDOWN", "停止", "关闭", "结束", "停止执行"}
-
     @runtime_logged
     async def propose(self, snapshot, content, context):
         del snapshot, context
-        normalized = content.strip().strip("。.，,")
-        if normalized.upper() in self._SHUTDOWN_WORDS or any(
-            normalized == word for word in self._SHUTDOWN_WORDS
-        ):
+        if is_explicit_shutdown_request(content):
             return Adjustment(
                 A.SHUTDOWN, "Authenticated human explicitly requested shutdown."
             )
@@ -455,33 +355,46 @@ class AdaptiveProductFeedbackInteraction:
 
     @runtime_logged
     async def propose(self, snapshot, content, context):
+        if snapshot.stopped:
+            raise Conflict("rollout has been stopped")
         failed = tuple(
             stage.name
             for stage in snapshot.current().stages
-            if stage.status in _FAILURE_STATUSES
+            if stage.status in FAILURE_STATUSES
         )
-        if not failed:
+        shutdown = await FeedbackShutdownInteraction().propose(
+            snapshot, content, context
+        )
+        if shutdown.type is A.SHUTDOWN:
+            return shutdown
+        if (
+            not requires_adjustment(snapshot)
+            and snapshot.current().status is not S.ACCEPTANCE_SUCCEED
+        ):
             # Product Todo dialogs accept comments while runtime is still live.
             # No failed graph node can be improved yet, so a normal comment only
             # becomes a durable receipt; the explicit trusted shutdown wording is
             # still the one privileged out-of-feedback action.
-            proposal = await FeedbackShutdownInteraction().propose(
-                snapshot, content, context
+            return Adjustment(
+                A.DO_NOTHING,
+                "反馈已记录。当前阶段尚未进入等待人工修复状态，本次反馈不会调整执行计划。",
             )
-            if proposal.type is A.DO_NOTHING:
-                return Adjustment(
-                    A.DO_NOTHING,
-                    "反馈已记录。当前阶段尚未进入等待人工修复状态，本次反馈不会调整执行计划。",
-                )
-            return proposal
         proposal = await self._strategy.propose_adjustment(
             self._strategy._REFERENCE, snapshot, content, context
+        )
+        validate_proposal(snapshot, proposal)
+        require_shutdown_request(
+            proposal.type, proposal.stage_adjustments, feedback=content
         )
         known = {stage.name for stage in snapshot.specs}
         if proposal.type is A.SHUTDOWN or proposal.type is A.DO_NOTHING:
             if proposal.rerun or proposal.patches:
                 raise Invalid("this adjustment cannot edit stages")
-            return Adjustment(proposal.type, proposal.message)
+            return Adjustment(
+                proposal.type,
+                proposal.message,
+                stage_adjustments=proposal.stage_adjustments,
+            )
         if proposal.type not in {A.RE_DO, A.OPTIMIZE}:
             raise Invalid("unsupported adjustment action")
         stages = tuple(proposal.rerun)
@@ -490,13 +403,19 @@ class AdaptiveProductFeedbackInteraction:
             stages = (
                 tuple(
                     dict.fromkeys(
-                        patch.stage for patch in proposal.patches if patch.stage
+                        (*proposal.rerun, *(patch.stage for patch in proposal.patches))
                     )
                 )
                 or failed
             )
-            instruction = "\n".join(
-                patch.instruction for patch in proposal.patches if patch.instruction
+            instruction = (
+                proposal.message
+                + "\n"
+                + "\n".join(
+                    f"Stage {patch.stage}：\n{patch.instruction}"
+                    for patch in proposal.patches
+                    if patch.instruction
+                )
             )
         if not stages:
             stages = failed
@@ -504,4 +423,10 @@ class AdaptiveProductFeedbackInteraction:
             type(name) is not str or name not in known for name in stages
         ):
             raise Invalid("adjustment names no known stage")
-        return Adjustment(proposal.type, proposal.message, stages, instruction)
+        return Adjustment(
+            proposal.type,
+            proposal.message,
+            stages,
+            instruction,
+            proposal.stage_adjustments,
+        )

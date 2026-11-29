@@ -178,12 +178,24 @@ control/route facts merely because the business graph has been inserted.
    but still-running cancellation remains retryable and auditable. Confirmed
    cancellation marks the stage/rollout/Collet run-failed and appends a stage audit
    event.
-3. Human RE_DO/OPTIMIZE feedback creates a bounded successor rollout with fresh
+3. Human/planner SHUTDOWN appends a deterministic `product_runtime.stopped`
+   Event (`product-runtime-stop@1`) in the same transaction as its receipt and
+   cancellation intents. `ProductBusinessHistory.stopped` and the runtime snapshot
+   reconstruct it by exact current-rollout identity and tenant/env, not by
+   scanning feedback text or replacing success/failure status. New interaction
+   UUIDs cannot reopen it; receipt replay remains available and engine advance
+   skips it. Existing shutdown receipts written before this change are not
+   automatically backfilled. Provider cancellation still requires its real
+   terminal observation.
+4. Human RE_DO/OPTIMIZE feedback creates a bounded successor rollout with fresh
    business stage IDs, retains the predecessor relationship, points the Collet at
    the successor and dispatches its first ready stage. A new execution key is
    derived from the new stage ID. The profile's `max_rollouts` remains the persisted
    hard bound; full budget/strategy-control reconstruction is still not performed.
-4. Cross-context feedback UUID arbitration, durable MultiRollout budget/deadline
+   [Hosted replanning](../../l5_methods/REPLANNING.md) also retains structured
+   overall/per-Stage intent: every Stage action/description is in the accepted
+   receipt and successor content; `RE_DO` does not produce instruction patches.
+5. Cross-context feedback UUID arbitration, durable MultiRollout budget/deadline
    control beyond successor count, target MySQL/OceanBase migration and locking
    validation, and live provider integration remain explicit external boundaries.
 

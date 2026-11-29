@@ -25,6 +25,8 @@ class ProductBusinessHistory:
     predecessors: dict[int, int]
     # Existing L4 context_version is the serial runtime CAS revision.
     revision: int = 1
+    # Durable stop fact in the shared Event journal, not a fabricated status.
+    stopped: bool = False
 
 
 @runtime_checkable

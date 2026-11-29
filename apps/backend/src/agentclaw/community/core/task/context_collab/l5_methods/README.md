@@ -42,6 +42,18 @@ owner-only operations. Stored owner/provider identities are not rewritten; audit
 and receipts remain caller-scoped. Actual candidate participation/resource grants
 and trusted Bot library report checks remain separate from operation access.
 
+### Human-feedback replanning
+
+The [replanning contract](REPLANNING.md) owns dedicated planning-Bot configuration
+(`to_do_task_re_plan_bot`, `single_string`), readable full-rollout feedback
+requests and the strict `todo-replan@1` overall/per-Stage decision schema. Failed
+tasks require non-no-op decisions; successfully accepted tasks may remain unchanged.
+Overall and each Stage distinguish `DO_NOTHING`, `OPTIMIZE`, `RE_DO` and
+`SHUTDOWN`; typed intent survives executable projection and durable receipts.
+Overall or per-Stage `SHUTDOWN` requires an explicit stop command in the current
+user feedback; failure or a planning Bot judgment cannot authorize it.
+Planning never implicitly selects the execution Bot.
+
 ### Stage dispatch input
 
 [`stage_task_input.py`](stage_task_input.py) renders the persisted Stage `input`
@@ -113,7 +125,10 @@ consumes:
   - StageExecutionService
   - SwarmInteractionPlanner
   - OpenApiBotDeliveryPort
+  - TaskConfigRepositoryProtocol
 internal_dependencies:
+  - agentclaw.community.core.task.domain
+  - agentclaw.community.core.task.task_config
   - agentclaw.community.core.task.context_collab.errors
   - agentclaw.community.core.task.context_collab.l2_agent_network
   - agentclaw.community.core.task.context_collab.l4_context_primitives

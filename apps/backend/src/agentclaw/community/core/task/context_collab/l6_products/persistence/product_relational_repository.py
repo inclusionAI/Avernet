@@ -85,6 +85,7 @@ from .runtime_event_writer import (
     append_receipt_event,
     append_stage_event,
     receipt_event_id,
+    product_stopped,
 )
 from .runtime_intent_ledger import (
     append_intent_claim,
@@ -449,6 +450,7 @@ class SqlProductBusinessRepository:
             tuple(history),
             parents,
             revision=int(root.context_version),
+            stopped=product_stopped(session, axes, root),
         )
         size = 0
         for chunk in json.JSONEncoder(ensure_ascii=False, allow_nan=False).iterencode(

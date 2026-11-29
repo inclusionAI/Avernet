@@ -386,8 +386,29 @@ def validate_proposal(snapshot, proposal):
     text(proposal.message, maximum=8192)
     if type(proposal.patches) is not tuple or type(proposal.rerun) is not tuple:
         raise Invalid("immutable stage patch/rerun arrays required")
-    if proposal.type is not A.OPTIMIZE and (proposal.patches or proposal.rerun):
+    if proposal.type is not A.OPTIMIZE and proposal.patches:
         raise Invalid("only OPTIMIZE may edit a plan")
+    if proposal.type not in {A.OPTIMIZE, A.RE_DO} and proposal.rerun:
+        raise Invalid("only OPTIMIZE or RE_DO may request reruns")
+    if type(proposal.stage_adjustments) is not tuple:
+        raise Invalid("immutable stage adjustments required")
+    if proposal.stage_adjustments:
+        from .stage_replanning import validate_stage_adjustments
+
+        validate_stage_adjustments(snapshot, proposal.type, proposal.stage_adjustments)
+        active = proposal.type in {A.OPTIMIZE, A.RE_DO}
+        expected_patches = tuple(
+            StagePatch(stage.stage, stage.adjustment)
+            for stage in proposal.stage_adjustments
+            if active and stage.type is A.OPTIMIZE
+        )
+        expected_rerun = tuple(
+            stage.stage
+            for stage in proposal.stage_adjustments
+            if active and stage.type in {A.OPTIMIZE, A.RE_DO}
+        )
+        if proposal.patches != expected_patches or proposal.rerun != expected_rerun:
+            raise Invalid("executable proposal disagrees with per-stage actions")
     if proposal.request_feedback and proposal.type is not A.DO_NOTHING:
         raise Invalid("only no-op may request feedback")
     if any(type(name) is not str for name in proposal.rerun):
