@@ -2,14 +2,11 @@
 //!
 //! Admission documents are addressable by scoped InputId and are repaired by
 //! the caller retrying that identity. Worker takeover discovers Sessions from
-//! the durable `active` index and then reads schedule/checkpoint state. The
-//! old sequence journal repair/discovery lanes are intentionally unsupported in
-//! this MVP.
+//! the durable `active` index and then reads schedule/checkpoint state.
 use super::{StoreInboxProducer, storage::*};
-use async_trait::async_trait;
 use bcs_dist_model::*;
 use bcs_service_api::port::repo::distributed::{
-    admission::*, budget::ScanClass, common::*, inbox::PENDING_SCAN_DEFERRED,
+    budget::ScanClass, common::*, inbox::PENDING_SCAN_DEFERRED,
 };
 use bcs_store_api::zset::{ZSetEntry, ZSetRange};
 use std::ops::Bound;
@@ -71,22 +68,5 @@ impl StoreInboxProducer {
             })
             .transpose()?;
         Ok(Page { items, next })
-    }
-}
-
-#[async_trait]
-impl AdmissionMaintenancePort for StoreInboxProducer {
-    async fn repair(&self, _shard: ShardId) -> Result<AdmissionMaintenance, StoreError> {
-        Ok(AdmissionMaintenance {
-            round_complete: true,
-            ..AdmissionMaintenance::default()
-        })
-    }
-
-    async fn discover(&self, _shard: ShardId) -> Result<AdmissionMaintenance, StoreError> {
-        Ok(AdmissionMaintenance {
-            round_complete: true,
-            ..AdmissionMaintenance::default()
-        })
     }
 }

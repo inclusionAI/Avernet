@@ -3,7 +3,7 @@ mod common;
 mod latency_support;
 use bcs_dist_model::*;
 use bcs_dist_store::{inbox::*, layout::KeyLayout};
-use bcs_service_api::port::repo::distributed::{admission::*, common::*, inbox::*};
+use bcs_service_api::port::repo::distributed::{common::*, inbox::*};
 use common::*;
 use latency_support::DelayedDocuments;
 use std::{
@@ -59,13 +59,11 @@ fn setup(cfg: InboxProducerConfig) -> (Arc<Recorder>, Arc<DelayedDocuments>, Sto
     (store, delay, p)
 }
 #[tokio::test]
-async fn repair_is_complete_when_admission_was_never_created() {
+async fn caller_retries_when_admission_was_never_created() {
     let (store, _, p) = setup(InboxProducerConfig::new(BackendId("model".into())));
     store.fail_write(1);
     assert!(p.admit(request("retry-after-create-failure")).await.is_err());
 
-    let maintenance = p.repair(ShardId(42)).await.unwrap();
-    assert!(maintenance.round_complete);
     assert!(p
         .admission_decision(&scope(), &InputId("retry-after-create-failure".into()))
         .await

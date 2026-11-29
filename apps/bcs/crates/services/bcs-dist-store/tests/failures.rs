@@ -110,6 +110,7 @@ async fn existing_task_control_is_persisted_before_delivery() {
 
 #[tokio::test]
 async fn intermediate_activation_hint_loss_does_not_fail_durable_append() {
+    use bcs_store_api::document::DocumentStorePlugin;
     let store = Arc::new(Recorder::default());
     let p = producer(&store);
     p.admit(new_session("start", "hello")).await.unwrap();
@@ -125,18 +126,17 @@ async fn intermediate_activation_hint_loss_does_not_fail_durable_append() {
             payload: Payload::Inline(serde_json::json!("delta")),
         },
     };
-    store.clear();
-    store.fail_write(3); // Inbox append, schedule activation, then active hint.
-    assert!(p.append_stream(request).await.is_ok());
-    use bcs_service_api::port::repo::distributed::admission::AdmissionMaintenancePort;
-    use bcs_store_api::document::DocumentStorePlugin;
     let schedule_key = KeyLayout::new("c01", "main")
         .unwrap()
         .schedule(&Sid(SID.into()))
         .unwrap();
-    let schedule = store.model.read_document(&schedule_key).await.unwrap().unwrap();
-    assert!(schedule.value["activation"].as_u64().unwrap() > 0);
-    let maintenance = p.discover(ShardId(42)).await.unwrap();
-    assert!(maintenance.round_complete);
-    assert_eq!(maintenance.activated, 0);
+    let before = store.model.read_document(&schedule_key).await.unwrap().unwrap();
+    store.clear();
+    store.fail_write(3); // Inbox append, schedule activation, then active hint.
+    assert!(p.append_stream(request).await.is_ok());
+    let after = store.model.read_document(&schedule_key).await.unwrap().unwrap();
+    assert_eq!(
+        after.value["activation"].as_u64().unwrap(),
+        before.value["activation"].as_u64().unwrap() + 1
+    );
 }

@@ -10,7 +10,7 @@ use bcs_dist_worker::{supervisor::*, *};
 use bcs_service_api::{
     port::{
         dist_runtime::*,
-        repo::distributed::{admission::*, ownership::*},
+        repo::distributed::ownership::*,
     },
     types::dist_runtime::*,
 };
@@ -336,8 +336,6 @@ impl Host {
                     processor_errors.push(error.code);
                 }
             }
-            self.inbox.repair(self.shard).await?;
-            self.inbox.discover(self.shard).await?;
             let report = self.supervisor.tick().await;
             anyhow::ensure!(report.failures == 0, "supervisor failed: {report:?}");
             tokio::time::sleep(Duration::from_millis(2)).await;
