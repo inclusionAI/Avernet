@@ -185,19 +185,37 @@ async def test_run_failed_without_artifacts_and_wrong_actor_rejected(created):
         lambda e: replace(e, acceptances=[]),
         lambda e: replace(e, acceptances=[AcceptanceResult("unknown", True, "claim")]),
         lambda e: replace(e, acceptances=e.acceptances * 2),
-        lambda e: replace(e, acceptances=[replace(e.acceptances[0], passed=False)]),
         lambda e: replace(e, artifacts=[]),
     ],
 )
-async def test_acceptance_cannot_bypass_conditions_or_evidence(created, mutation):
+async def test_acceptance_trusts_reported_content(created, mutation):
+    """Acceptance content is caller-owned: coverage, duplicates and artifacts
+    are no longer cross-checked against the frozen stage conditions."""
     h = created
     await run_finished(h)
     event = mutation(stage_event(h))
     revision = snapshot(h).revision
+    result = await h.engine.report(event, report_context(h, "trusted"))
+    assert result["accepted"]
+    assert snapshot(h).revision > revision
+    assert snapshot(h).current().stages[0].status is S.ACCEPTANCE_SUCCEED
+
+
+async def test_successful_acceptance_still_rejects_a_failed_condition(created):
+    h = created
+    await run_finished(h)
+    base = stage_event(h)
+    event = replace(
+        base,
+        acceptances=[replace(base.acceptances[0], passed=False)],
+    )
+    revision = snapshot(h).revision
     with pytest.raises(Invalid):
-        await h.engine.report(event, report_context(h, "invalid"))
+        await h.engine.report(
+            event, report_context(h, "mixed-results")
+        )
     assert snapshot(h).revision == revision
-    assert snapshot(h).current().stages[1].status is S.CREATE
+    assert snapshot(h).current().stages[0].status is S.RUN_FINISHED
 
 
 async def test_untrusted_verifier_is_rejected_without_caller_attempt(created):

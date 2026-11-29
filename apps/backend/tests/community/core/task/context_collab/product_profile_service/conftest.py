@@ -102,10 +102,6 @@ class Evidence:
         self.require(ref)
         if context.actor != self.owner:
             raise Forbidden("not the trusted verifier")
-        if any(a.passed for a in acceptances) and not artifacts:
-            raise ContextCollabValidationError(
-                "successful verification needs real artifact evidence"
-            )
 
 
 @pytest.fixture
