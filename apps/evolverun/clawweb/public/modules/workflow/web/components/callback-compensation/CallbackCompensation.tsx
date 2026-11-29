@@ -26,6 +26,7 @@ function CapabilityEntry({ context, visible }: { context: CallbackCompensationCo
   const [capabilities, setCapabilities] = useState<CallbackCompensationCapabilities | null>(null)
   const [status, setStatus] = useState<'checking' | 'allowed' | 'denied' | 'unavailable'>('checking')
   const [revision, setRevision] = useState(0)
+  const [revoked, setRevoked] = useState(false)
   const request = useRef<AbortController | null>(null)
   const sequence = useRef(0)
   const deny = useCallback(() => {
@@ -34,6 +35,7 @@ function CapabilityEntry({ context, visible }: { context: CallbackCompensationCo
     request.current?.abort()
     setCapabilities(null)
     setStatus('denied')
+    setRevoked(true)
   }, [])
   useEffect(() => {
     let active = true
@@ -44,7 +46,7 @@ function CapabilityEntry({ context, visible }: { context: CallbackCompensationCo
       try {
         const value = await service.capabilities(context.workflowId, controller.signal)
         if (!active || controller.signal.aborted || serial !== sequence.current) return
-        setCapabilities(value); setStatus('allowed')
+        setCapabilities(value); setStatus('allowed'); setRevoked(false)
       } catch (failure) {
         if (!active || controller.signal.aborted || serial !== sequence.current) return
         setCapabilities(null)
@@ -59,6 +61,10 @@ function CapabilityEntry({ context, visible }: { context: CallbackCompensationCo
   if (status === 'unavailable') return visible ? <div className="flex items-center gap-2 text-xs text-muted-foreground">
     <span>补偿服务不可用</span><Button size="sm" variant="ghost" onClick={() => setRevision(value => value + 1)}>重试补偿权限</Button>
   </div> : null
+  if (status === 'denied' && revoked && visible) return <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+    <p role="alert">补偿权限已失效，已关闭敏感数据视图；请重新检查权限后打开窗口。</p>
+    <Button size="sm" variant="ghost" onClick={() => setRevision(value => value + 1)}>重新检查补偿权限</Button>
+  </div>
   if (status !== 'allowed' || !capabilities) return null
   return <Authorized key={capabilities.environment} context={context} capabilities={capabilities} visible={visible} onDenied={deny} />
 }

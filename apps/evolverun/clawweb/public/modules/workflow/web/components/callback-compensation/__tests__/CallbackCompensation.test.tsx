@@ -63,6 +63,7 @@ async function confirm() {
     target: { value: '人工核实后只补发通知消息' },
   });
   fireEvent.click(screen.getByRole('checkbox', { name: /只补发通知/ }));
+  fireEvent.click(screen.getByRole('checkbox', { name: /我理解结果未知/ }));
 }
 
 it('checks real capabilities before exposing the entry; 403 hides details, 503 is unavailable, no selected workflow makes no request', async () => {
@@ -153,6 +154,7 @@ it('requires a second explicit confirmation of environment/workflow/receiver/cou
   expect(execute).toBeDisabled();
   fireEvent.change(screen.getByRole('textbox', { name: '补偿原因' }), { target: { value: '过短' } });
   fireEvent.click(screen.getByRole('checkbox', { name: /只补发通知/ }));
+  fireEvent.click(screen.getByRole('checkbox', { name: /我理解结果未知/ }));
   expect(execute).toBeDisabled();
   fireEvent.change(screen.getByRole('textbox', { name: '补偿原因' }), { target: { value: 'a'.repeat(501) } });
   expect(execute).toBeDisabled();
@@ -179,7 +181,7 @@ it('preserves unknown create outcome and frozen requestKey/body through close/re
   render(<CallbackCompensation workflowId={context.workflowId} title={context.title} />);
   await confirm();
   fireEvent.click(screen.getByRole('button', { name: '确认创建补偿批次' }));
-  await screen.findByText(/创建结果尚未确认/);
+  await screen.findByRole('heading', { name: '创建结果尚未确认' });
   expect(screen.queryByText(/timeout-sensitive-detail/)).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: '生成预览' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: '新建补偿' })).not.toBeInTheDocument();
@@ -322,6 +324,7 @@ it('expires a preview in confirmation without sending a create', async () => {
   fireEvent.click(screen.getByRole('button', { name: '下一步：确认补偿' }));
   fireEvent.change(screen.getByRole('textbox', { name: '补偿原因' }), { target: { value: '人工核实后只补发通知消息' } });
   fireEvent.click(screen.getByRole('checkbox', { name: /只补发通知/ }));
+  fireEvent.click(screen.getByRole('checkbox', { name: /我理解结果未知/ }));
   expect(screen.getByRole('button', { name: '确认创建补偿批次' })).toBeEnabled();
   await act(async () => {
     vi.advanceTimersByTime(61000);
@@ -509,6 +512,7 @@ it('keeps completed A until an explicit new compensation, then previews and conf
     target: { value: '再次核实新的通知补偿范围' },
   });
   fireEvent.click(screen.getByRole('checkbox', { name: /只补发通知/ }));
+  fireEvent.click(screen.getByRole('checkbox', { name: /我理解结果未知/ }));
   fireEvent.click(screen.getByRole('button', { name: '确认创建补偿批次' }));
   await screen.findByText('batch/b');
   expect(service.preview).toHaveBeenCalledTimes(2);
@@ -584,6 +588,7 @@ it('refuses a new-compensation reset of an unknown create and keeps its frozen b
   act(() => {
     result.current.setReason('人工核实后只补发通知消息');
     result.current.setAcknowledged(true);
+    result.current.setReceiptAcknowledged(true);
   });
   await act(async () => result.current.execute());
   const frozen = service.create.mock.calls[0][1];
@@ -642,6 +647,7 @@ it('denies revoked preview permission without leaving any prior receiver/payload
   fireEvent.click(screen.getByRole('button', { name: '生成预览' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   expect(screen.queryByText(/通知接收者|secret-revocation/)).not.toBeInTheDocument();
+  expect(screen.getByRole('alert')).toHaveTextContent('补偿权限已失效');
 });
 
 it('fences an in-flight capability read when a later mutation revokes permission', async () => {

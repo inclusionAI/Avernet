@@ -3,7 +3,7 @@ import { Button } from './primitives';
 import { callbackCompensationReason } from '../../models/callbackCompensationErrors';
 import type { CallbackCompensationEligibility } from '../../models/callbackCompensationTypes';
 import type { CallbackCompensationState } from '../../hooks/callback-compensation/useCallbackCompensation';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { CallbackCompensationTime } from './CallbackCompensationScope';
 
 const labels: Record<CallbackCompensationEligibility, string> = {
@@ -15,13 +15,18 @@ const labels: Record<CallbackCompensationEligibility, string> = {
 export function CallbackCompensationPreview({ state }: { state: CallbackCompensationState }) {
   const [filter, setFilter] = useState<CallbackCompensationEligibility | 'all'>('all');
   const preview = state.preview!;
+  const eligible = preview.items.filter((item) => item.status === 'eligible');
+  const all = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (all.current) all.current.indeterminate = state.selected.length > 0 && state.selected.length < eligible.length;
+  }, [state.selected.length, eligible.length]);
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h3 className="font-medium">补偿预览</h3>
+          <h3 className="font-medium">对应数据已生成，请选择补偿记录</h3>
           <p className="mt-1 text-xs text-muted-foreground">
-            仅可勾选服务端判定为 eligible 的运行；未确认幂等不会获得投递资格。
+            共 {preview.items.length} 条记录，尚未发送任何回调。仅可勾选服务端判定为可补偿的运行。
           </p>
         </div>
         <Button variant="outline" size="sm" onClick={state.modifyRange}>
@@ -65,9 +70,18 @@ export function CallbackCompensationPreview({ state }: { state: CallbackCompensa
               </Button>
             ))}
           </div>
-          <p className="text-xs text-muted-foreground">已选择 {state.selected.length} 项</p>
+          <div className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
+            <label className="flex items-center gap-2">
+              <input ref={all} type="checkbox" aria-label="全选可补偿记录" className="accent-primary"
+                checked={eligible.length > 0 && state.selected.length === eligible.length}
+                disabled={!eligible.length || !state.executionReady || state.expired || !!state.busy}
+                onChange={(event) => state.selectAll(event.target.checked)} />
+              全选可补偿记录（{eligible.length} 条）
+            </label>
+            <p>已选择 {state.selected.length} 项</p>
+          </div>
         </div>
-        <div className="overflow-x-auto">
+        <div role="region" aria-label="补偿预览明细" tabIndex={0} className="overflow-x-auto focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
           <table className="w-full min-w-[650px] text-left text-xs">
             <thead className="bg-muted text-muted-foreground">
               <tr>
