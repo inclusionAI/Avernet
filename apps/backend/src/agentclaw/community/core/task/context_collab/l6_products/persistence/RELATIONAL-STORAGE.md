@@ -2,12 +2,15 @@
 
 Owner: Backend context_collab L6. The ProductProfileService creation/read seam is
 now wired through [ProductBusinessRepositoryAdapter](product_business_repository_adapter.py)
-to these five business tables. This is phase one, not a completed execution
-cutover: profile/Collet creation and business reads use `ac_context_collab_*`, while
-runtime advances still fail closed until the [change specification](../../../../../../../../specs/2026-11-27-context-collab-relational-product-storage/spec.md)
-resolves the progress/feedback/control contracts. The adapter may project a
-`RuntimeSnapshot` for current reads, but it does not fabricate attempts, leases,
-routes, receipts or MultiRollout controller facts, and refuses to save such state.
+to these five business tables. Profile/Collet creation, authorized reads, synchronous
+Bot dispatch and the first progress→next-stage transition use `ac_context_collab_*`.
+
+The schema still deliberately has no separate runtime control tables or columns.
+`StageRecord.attempt`, lease and dispatch-state fields remain in-memory L5 protocol
+values only: the execution/message key is deterministically derived from the immutable
+stage ID, while the provider route and OpenAPI `sender_options.from` use the committed
+assignee, owner and session facts. Repository saves update only the business columns, their aggregate
+statuses and append product audit/receipt events.
 
 ## Implemented responsibilities
 
@@ -35,36 +38,56 @@ routes, receipts or MultiRollout controller facts, and refuses to save such stat
 - [SqlProductBusinessRepository](product_relational_repository.py) provides
   independent Profile creation/read, atomic Collet + initial rollout + static
   stages + creation audit, and authorized consistent business-history reads.
+- [SqlProductBusinessRepository](product_relational_repository.py) also
+  implements the five-table runtime write path: CAS through the existing Collet
+  `context_version`, stage assignee/input/status/session/acceptance updates, an
+  aggregate rollout/Collet status, deterministic dispatched/late-delivery audit
+  events and replayable operation-result receipt events. It appends product runtime
+  intents, confirms cancellation and creates bounded human-successor rollouts in
+  the same transaction as the business state change. Verified progress additionally
+  appends a private `product_runtime.stage.progress` Event with the complete
+  event, request ID, attempt and claimed revision (`product-runtime-progress@1`),
+  real rollout/stage references, signed Bot provenance and committed revision.
+  This fact, stage/aggregate updates, receipt and intents share one transaction;
+  replay does not duplicate the fact, and storage failure rolls back all of them.
 - [ProductBusinessRepositoryAdapter](product_business_repository_adapter.py) is
   the new `ProductProfileRepository`/`RolloutRepository` binding. Profile and
   Collet creation use the business repository; `get_collet`/`locate` reconstruct
-  only facts represented by the five tables. `replay`, `save`, delivery, late
-  delivery and intent methods are not silently backed by legacy `ac_product_*`
-  storage: the unsupported mutation paths raise explicit validation errors.
-  No worker, receipt, dispatch, acceptance, feedback or cancellation writer is
-  installed by this phase. Database failures propagate and roll back.
+  only facts represented by the five tables plus the deterministic OpenAPI
+  execution key. It marks itself as the synchronous-dispatch column: successful
+  Collet admission dispatches the first ready stage, and a verified successful
+  progress report dispatches the next ready stage. Intent claim/finish is implemented
+  by the Event ledger, and `reconciles_unknown_delivery` enables the explicit worker's
+  deterministic retry path.
 
 - [ProductProfileRecord](../profile_record.py) carries stored description,
   lifecycle and audit metadata separately from the four-field execution
   definition. Legacy snapshot reads do not invent this metadata.
   `encode_profile_response` is a future delivery encoder, not yet HTTP-wired.
-- New Profiles are explicitly `DRAFT`; reads reject unknown lifecycle values.
+- New Profiles are explicitly written as `ONLINE`; reads reject unknown lifecycle
+  values. This creation-path default does not alter the schema-level `DRAFT`
+  fallback or existing records, so no SQL/data migration is required.
   `creator` and `modifer` are trusted `principal_type:principal_id` audit strings;
   `creator` is projected as the Profile owner for the service's update
   authorization. `update_profile` locks the Profile row, validates the transition
   and preserves `creator` while writing `modifer`. DRAFT Profiles may edit
   name/description/stages and transition to ONLINE; ONLINE Profiles may only
   transition to OFFLINE. `DRAFT -> OFFLINE` and `OFFLINE -> ONLINE` are rejected,
-  and ONLINE/OFFLINE content edits fail closed. There is no automatic
-  `DRAFT -> ONLINE` path and no versioned Profile history. Only `ONLINE` admits
-  new business Collets, checked under the same Profile-row lock order.
+  and ONLINE/OFFLINE content edits fail closed. Existing drafts still require an
+  explicit `DRAFT -> ONLINE` transition; there is no versioned Profile history.
+  Only `ONLINE` admits new business Collets, checked under the same Profile-row
+  lock order.
 - Configuration is closed, bounded [YAML](../product_profile_service/profile_config_yaml.py)
   using `product-profile/config@2`. New writes normalize accepted stages into a
   readable structured YAML list; existing `config@1` rows, where `stages` is a
   string, remain readable. Profile `config`
   uses `TEXT`; its complete serialized YAML is limited to 65535 UTF-8 bytes on
   writes and reads, with no truncation. The non-unique scope/name index is
-  `idx_cc_profile_scope_name` over `(avernet_tenant, env, name)`. Pure structural
+  `idx_cc_profile_scope_name` over `(avernet_tenant, env, name)`. Creation treats
+  that scope/name as an application identity: it locks the indexed lookup, and a
+  duplicate returns the existing Profile unchanged instead of inserting another
+  row or overwriting config. Profile updates also reject renaming one Profile to
+  another Profile's existing scope/name. Pure structural
   compilation is separate from external capability validation. Storage creation
   is **not** runtime capability admission; the eventual service must still
   validate installed execution/evidence/strategy/isolation capabilities.
@@ -78,7 +101,8 @@ routes, receipts or MultiRollout controller facts, and refuses to save such stat
   Evidence remains strict JSON; acceptances are limited to 8192 serialized
   characters, error text to 65535 UTF-8 bytes. Aggregate reads/creation reject
   more than 12 MiB instead of truncating history.
-- Product audits have no L4 Task/version facts and do not advance context_version.
+- Product business saves advance the existing L4 `context_version` as their CAS
+  revision. Product audits have no independent L4 Task/version facts.
   L4 row/Task decoders reject product roots, and L4 append reserves the
   `product_runtime.*` namespace. Independent L4 rows retain NULL product columns.
 
@@ -133,25 +157,31 @@ Neither SQL/data migration nor deployment has been executed. Do not enable a
 mixed writer fleet, bulk-import in-flight runtime snapshots, or resume missing
 control/route facts merely because the business graph has been inserted.
 
-## Explicitly not implemented
+## Implemented recovery boundary and explicit gaps
 
-1. Replacement execution/worker/progress protocol without attempts, aggregate
-   revisions, dispatch phases or leases; trustworthy full session-route lookup;
-   late-result, unknown-delivery, cancellation and recovery guarantees.
-2. MultiRollout strategy fences, hard budgets/deadlines, stop/reuse facts,
-   automatic observation/acceptance writes and human-gated successor commits.
-3. Cross-context feedback UUID arbitration. `feedback_event_id` implements the
-   specified deterministic identity only. The existing Event unique index
-   includes context; tests demonstrate that the same ID can exist in two
-   contexts. No accepted-feedback writer is exposed.
-4. Full runtime cutover, including HTTP response/progress semantics,
-   administrative state management, historical data migration, target
-   MySQL/OceanBase locking/DDL and live provider integration. Phase-one service
-   DI writes and reads the five business tables, but that does not replace the
-   missing runtime contract.
+1. The public app does not silently start the explicit worker. Product runtime
+   intents are durable Event rows; `RolloutIntentWorker.run_once` claims them with
+   lease-fenced child Events, retries an unbound CREATE stage after delayed
+   reconcile eligibility using the same deterministic OpenAPI key, and completes
+   only from engine/provider facts. This is a product-scoped outbox encoded in the
+   five tables, not a generic operation queue.
+2. Cancellation is a durable intent. The worker sends the provider cancel request
+   and treats it as confirmed only after a real terminal observation; requested
+   but still-running cancellation remains retryable and auditable. Confirmed
+   cancellation marks the stage/rollout/Collet run-failed and appends a stage audit
+   event.
+3. Human RE_DO/OPTIMIZE feedback creates a bounded successor rollout with fresh
+   business stage IDs, retains the predecessor relationship, points the Collet at
+   the successor and dispatches its first ready stage. A new execution key is
+   derived from the new stage ID. The profile's `max_rollouts` remains the persisted
+   hard bound; full budget/strategy-control reconstruction is still not performed.
+4. Cross-context feedback UUID arbitration, durable MultiRollout budget/deadline
+   control beyond successor count, target MySQL/OceanBase migration and locking
+   validation, and live provider integration remain explicit external boundaries.
 
 The [business-history contract](../../l5_methods/product_business_storage.py)
-intentionally has **no** RuntimeSnapshot/revision/attempt/route/control defaults.
-There is no process-local recovery cache or substitute control/receipt table.
-The remaining decisions must be adopted with consumers and tests before the full
-runtime cutover.
+intentionally has no additional control-column dataclass. Runtime projection of
+execution key, lease and route values happens only in the L6 adapter from committed
+business IDs/facts; none is persisted as a new table or hidden business column. No
+process-local recovery cache or substitute control table replaces a missing durable
+operation fact.

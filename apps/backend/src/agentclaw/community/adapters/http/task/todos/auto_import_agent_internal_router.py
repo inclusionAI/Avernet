@@ -1,0 +1,68 @@
+"""Trusted internal facade for automatic Dima Todo item processing."""
+
+from __future__ import annotations
+
+from typing import Annotated
+
+from fastapi import APIRouter, Path, Request
+from fastapi.concurrency import run_in_threadpool
+
+from agentclaw.community.adapters.http.openapi_v1.contracts import Envelope
+from agentclaw.community.adapters.http.openapi_v1.responses import (
+    envelope,
+    envelope_errors,
+)
+from agentclaw.community.adapters.http.openapi_v1.task.todos.schemas import (
+    ProcessTodoAutoImportItemRequest,
+    TodoAutoImportProcessItemResponse,
+)
+from agentclaw.community.api.task.todo_auto_import_service import (
+    TodoAutoImportServiceProtocol,
+)
+from agentclaw.community.core.task.todos.source_models import TodoSourceInput
+from agentclaw.community.di import Injected
+
+router = APIRouter(
+    prefix="/api/v1/collaboration/tasks/todos",
+    tags=["todo-auto-import-agent-internal"],
+)
+
+
+@router.post(
+    "/sources/dima/auto-import-rules/{rule_id}/items/process",
+    response_model=Envelope[TodoAutoImportProcessItemResponse],
+)
+@envelope_errors
+async def process_dima_auto_import_item(
+    rule_id: Annotated[
+        str,
+        Path(
+            min_length=1,
+            max_length=64,
+            description="Automatic Dima import rule identifier.",
+        ),
+    ],
+    body: ProcessTodoAutoImportItemRequest,
+    request: Request,
+    service: TodoAutoImportServiceProtocol = Injected(TodoAutoImportServiceProtocol),
+) -> Envelope[TodoAutoImportProcessItemResponse]:
+    """Create one rule-bound Todo and persist its source-version checkpoint."""
+    result = await run_in_threadpool(
+        service.process_item,
+        rule_id=rule_id,
+        title=body.title,
+        description=body.description,
+        source=TodoSourceInput(
+            source_type=body.source.type,
+            container_id=body.source.container_id,
+            item_id=body.source.item_id,
+            url=body.source.url,
+            updated_at=body.source.updated_at,
+            metadata=body.source.metadata,
+        ),
+        cursor_updated_at=body.cursor_updated_at,
+    )
+    return envelope(TodoAutoImportProcessItemResponse.from_result(result), request)
+
+
+__all__ = ["router"]

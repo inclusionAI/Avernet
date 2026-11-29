@@ -10,6 +10,7 @@ from agentclaw.community.core.task.todos.auto_import_models import (
     DEFAULT_TODO_AUTO_IMPORT_CRON_EXPRESSION,
     DEFAULT_TODO_AUTO_IMPORT_TRIGGER_INTERVAL_SECONDS,
     TodoAutoImportCheckpoint,
+    TodoAutoImportProcessResult,
     TodoAutoImportProgressRecord,
     TodoAutoImportRuleRecord,
     TodoAutoImportRuleStatus,
@@ -96,3 +97,14 @@ class TodoAutoImportServiceProtocol(Protocol):
         description: str,
         source: TodoSourceInput,
     ) -> TodoRecord: ...
+
+    @abstractmethod
+    def process_item(
+        self,
+        *,
+        rule_id: str,
+        title: str,
+        description: str,
+        source: TodoSourceInput,
+        cursor_updated_at: datetime | None = None,
+    ) -> TodoAutoImportProcessResult: ...

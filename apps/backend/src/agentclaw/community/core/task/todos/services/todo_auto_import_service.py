@@ -21,6 +21,7 @@ from agentclaw.community.core.task.todos.auto_import_models import (
     MAX_TODO_AUTO_IMPORT_TRIGGER_INTERVAL_SECONDS,
     MIN_TODO_AUTO_IMPORT_TRIGGER_INTERVAL_SECONDS,
     TodoAutoImportCheckpoint,
+    TodoAutoImportProcessResult,
     TodoAutoImportProgressRecord,
     TodoAutoImportProgressStatus,
     TodoAutoImportRuleRecord,
@@ -41,6 +42,7 @@ from agentclaw.community.core.task.todos.errors import (
     TodoAutoImportRuleDisabledError,
     TodoBotAmbiguousError,
     TodoBotScopeError,
+    TodoSourceAlreadyImportedError,
     TodoTemplateStateConflictError,
     TodoTemplateValidationError,
 )
@@ -217,9 +219,7 @@ class TodoAutoImportService(TodoAutoImportServiceProtocol):
             else None
         )
         selected_scheduler_bot_id = (
-            _required_text(
-                scheduler_bot_id, "scheduler_bot_id", MAX_BOT_ID_LENGTH
-            )
+            _required_text(scheduler_bot_id, "scheduler_bot_id", MAX_BOT_ID_LENGTH)
             if scheduler_bot_id is not None
             else None
         )
@@ -420,6 +420,49 @@ class TodoAutoImportService(TodoAutoImportServiceProtocol):
             source=source,
         )
 
+    def process_item(
+        self,
+        *,
+        rule_id: str,
+        title: str,
+        description: str,
+        source: TodoSourceInput,
+        cursor_updated_at: datetime | None = None,
+    ) -> TodoAutoImportProcessResult:
+        source_updated_at = _source_updated_at(source)
+        try:
+            todo = self.create_todo_from_rule(
+                rule_id=rule_id,
+                title=title,
+                description=description,
+                source=source,
+            )
+            todo_id = todo.todo_id
+            status = TodoAutoImportProgressStatus.IMPORTED
+            detail = "created"
+        except TodoSourceAlreadyImportedError as exc:
+            todo_id = exc.existing_todo_id
+            status = TodoAutoImportProgressStatus.DUPLICATE
+            detail = "Dima item already imported"
+        except Exception as exc:
+            todo_id = None
+            status = TodoAutoImportProgressStatus.FAILED
+            detail = _process_error_detail(exc)
+
+        progress = self.record_checkpoint(
+            rule_id=rule_id,
+            checkpoint=TodoAutoImportCheckpoint(
+                source_container_id=source.container_id,
+                source_item_id=source.item_id,
+                source_updated_at=source_updated_at,
+                status=status,
+                todo_id=todo_id,
+                detail=detail,
+                cursor_updated_at=cursor_updated_at,
+            ),
+        )
+        return TodoAutoImportProcessResult(todo_id=todo_id, progress=progress)
+
     def _require_active_published_bot_team(
         self,
         *,
@@ -468,7 +511,9 @@ def _require_creator_owned_bot(
     if not matches:
         raise TodoBotScopeError("Scheduler Bot must be owned by the rule creator")
     if len(matches) > 1:
-        raise TodoBotAmbiguousError("Scheduler Bot id is ambiguous for the rule creator")
+        raise TodoBotAmbiguousError(
+            "Scheduler Bot id is ambiguous for the rule creator"
+        )
 
 
 def _trigger_interval_seconds(value: object) -> int:
@@ -536,3 +581,18 @@ def _aware_datetime(value: object, field: str) -> datetime:
     if value.tzinfo is None or value.utcoffset() is None:
         raise ValidationError(f"{field} must include a timezone")
     return value
+
+
+def _source_updated_at(source: TodoSourceInput) -> datetime:
+    if not isinstance(source, TodoSourceInput) or not source.updated_at:
+        raise ValidationError("source updated_at is required")
+    try:
+        value = datetime.fromisoformat(source.updated_at.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise ValidationError("source updated_at is invalid") from exc
+    return _aware_datetime(value, "source_updated_at")
+
+
+def _process_error_detail(exc: Exception) -> str:
+    detail = f"{type(exc).__name__}: {exc}"
+    return detail[:MAX_TODO_AUTO_IMPORT_PROGRESS_DETAIL_LENGTH].rstrip()

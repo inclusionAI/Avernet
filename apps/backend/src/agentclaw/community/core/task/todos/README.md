@@ -11,10 +11,11 @@ they are not additional product states.
 The unfiltered workbench list follows the visible group order
 `not_started`, `in_progress`, `pending_action`, `interrupted`, `completed`, then
 `cancelled`, and remains oldest-first inside each group. A status-filtered list
-is oldest-first within that state. `TodoScheduler` scans `not_started` and
-`in_progress` rows for dispatch/refresh while preserving the product state
-projection. Template Todos with `pending_action` are never sent through the
-legacy acceptance-reconciliation path.
+is oldest-first within that state. `TodoScheduler` scans active rows in
+`not_started`, `in_progress`, and `pending_action`, but its only write action is
+to call `start_product_todo()` and compensate a missing Product Collet. A
+not-started Todo is transitioned to `in_progress` only after that Collet is
+bound. It never calls the legacy Context acceptance/reconciliation paths.
 
 The Bot team product surface is a compatibility facade over the existing Todo
 template model. `TodoBotTeamServiceProtocol` and `TodoBotTeamService` expose
@@ -28,13 +29,16 @@ the existing `template_id` and `template_version_id` fields; those physical name
 are intentionally retained and are not exposed by the BotTeam facade.
 
 `TodoProductCreationServiceProtocol` and `TodoProductCreationService` provide the
-shared Bot/BotTeam creation seam. A single-Bot Todo delegates to the legacy
-creation service. A BotTeam Todo pins the selected published revision, expands its
-stages, and stores the responsible Human as the `todo_owner` participant in the
-existing `participant_bindings_json`. Reads project that binding as
-`owner_id/owner_name`; historical rows without it fall back to `created_by` in
-memory only. There is no owner backfill, naming-driven DDL, or duplicate BotTeam
-storage.
+shared Bot/BotTeam creation and runtime start seam. A BotTeam Todo pins the selected
+published revision, expands its stages, and stores the responsible Human as the
+`todo_owner` participant in the existing `participant_bindings_json`. Publishing a
+BotTeam revision first creates and brings ONLINE the deterministic Profile
+`todo_team:{bot_team_id}:v{revision_no}`; creating a Todo does not synchronously
+create its Collet. A direct-Bot Todo likewise starts as `not_started`; runtime
+preparation creates the name-idempotent one-stage Profile
+`todo_single_bot:{todo_id}` and binds its Collet before the state transition.
+Creation or Dima import never rolls back the persisted Todo because runtime
+preparation failed; the scheduler retries the missing Collet.
 
 `TodoProductProgressServiceProtocol` and `TodoProductProgressService` project the user-facing progress view. The persisted Todo stage snapshot is the product skeleton: it owns stage identity, order, Bot, and acceptance criteria. The Product runtime rollout and its session messages only add runtime facts such as status, retry, blocker, current step, or sub-steps; they do not rename, reorder, or introduce user-visible stages. A runtime stage that cannot be matched to the Todo snapshot or read through the protocol remains explicitly unavailable/unknown rather than being guessed from source text.
 
@@ -94,11 +98,12 @@ Skill behavior, and notification delivery—is runtime/platform behavior rather
 than template configuration. The template only declares stages, purpose,
 participants, responsible owner, and deterministic hard artifact gates.
 
-The legacy non-template Todo API remains compatible for existing clients. Its
-`pending_acceptance` flow is not the template lifecycle: new product flows
-should model human review as an explicit Human stage rather than relying on an
-implicit acceptance step. Legacy acceptance events and routes remain documented
-below only for compatibility.
+The historical non-template Context Todo remains compatible for existing rows with
+`collab_context_id`. Its `pending_acceptance` flow is not the lifecycle used by
+newly created Todos. New direct-Bot Todos use the one-stage Product runtime; a new
+product flow that needs a review models it as an explicit Human stage. Legacy
+acceptance events and routes remain documented below only for reading and
+compensating those historical rows.
 
 A and B run in the same process in the production composition root, so the adapter calls `ContextCollabServiceProtocol` directly rather than making an internal HTTP self-call. The creator remains the Human principal while Bot runtime addressing uses the Bot record owner. The default ContextCollab status projection keeps its existing northbound field set; the Todo in-process adapter obtains payloads through the authorized L4 `get_events` API for its richer interaction projection, not a status-query payload flag. ContextCollab execution is a Task-core executor, not a deployment Plugin. New Todo runs reuse Task's existing `OpenApiBotPort` and owner-granted BaaS `allowed-bots` authorization without modifying `TaskExecutor` or introducing a shared Task/Todo abstraction. Optional BCS ports are retained only to resume and inspect historical group-backed Todo Contexts.
 
@@ -127,22 +132,15 @@ mentioned Bot, create another run, or change orchestration: the existing Human
 interaction transition and scheduler resume continue to target the Todo's
 original executor. No interaction table or schema migration is introduced.
 
-New single-Bot Todo delivery calls the BaaS Open API directly with the exact
-`bot_id:owner_id` identity. It does not create a synthetic one-Bot BCS group and
-does not add the Todo creator as a group observer. Eligibility is determined by
-the live Bot record, selected Space scope, and a usable owner identity. Bot
-catalog `visibility` and `user_visibility` are not Todo eligibility gates;
-delivery authorization comes from the owner's secbaas `allowed-bots` grant.
-
-The direct runtime returns a real `run_id` and `session_id`, both of which are
-persisted in `task.started`. Later Human interaction or rejection reuses the same
-session by sending the BaaS message with `metadata.session_id`; each resumed
-round receives and persists a new `run_id`. The triggering event ID is the
-message idempotency key. Historical Contexts that already store
-`group_id + session_id` continue to use the legacy BCS resume/status path, but
-new Todo execution never creates a group. No new table or Context schema is
-introduced. The public `/run` operation remains a compensation/operator entry
-point; the ordinary frontend neither edits Todos nor exposes manual Run.
+New single-Bot Todo delivery goes through ProductProfileService. Runtime
+preparation creates the one-stage Profile, brings it ONLINE, creates the Collet,
+and binds `product_collet_id`; the hosted Product worker owns actual Bot dispatch,
+session observation, retry, and rollout state. Bot/Space eligibility is still
+checked at Todo creation. Historical Contexts that already store
+`group_id + session_id` continue to use the legacy BCS resume/status path. The
+public `/run` operation and `TodoScheduler` invoke the same
+`start_product_todo()` compensation and state transition; neither creates a legacy
+Context for a new Todo.
 
 While a Todo is `pending_acceptance`, posting a normal Human interaction atomically claims A as `pending_acceptance -> in_progress`, then append-only records `user_interaction.posted` in B. Rejection uses the same resume mechanism after its B-first acceptance event and A-side state projection. Status refresh keeps A `in_progress` while B is still `done` and the latest Human-work event has not yet been followed by `task.started`. The scheduler then resumes B from that event and reuses the previous executor session.
 
@@ -194,6 +192,21 @@ matching Todos, and writes one checkpoint per processed item. It should query Di
 equal timestamps, and advance the rule cursor only after the full multi-container
 scan window is complete. Backend does not call Dima or run a periodic import job
 for these rules.
+
+The Bot's item write is the trusted internal facade
+`/api/v1/collaboration/tasks/todos/sources/dima/auto-import-rules/{rule_id}/items/process`.
+It sequentially calls the same rule-bound Todo creation and checkpoint
+services; it deliberately does not introduce one cross-domain database
+transaction. A successful create followed by a failed checkpoint is recovered
+by retrying the same request: source uniqueness returns the existing Todo, and
+the retry records a duplicate or imported checkpoint. A creation failure
+returns a failed checkpoint when that checkpoint can be persisted.
+
+Each due rule is therefore dispatched as its own one-shot message. The
+instruction names only that rule's configured Dima containers and its
+natural-language filter, and points to the exact rule-bound Backend APIs.
+The message is per-Bot and per-permission scope; it is not a shared Skill or a
+globally reusable prompt.
 
 ## Bot execution and artifact reporting contract
 

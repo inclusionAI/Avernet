@@ -7,6 +7,8 @@ from .multi_rollout_state import candidate_for, resolve_body, stop
 from .multi_rollout_policy import ParallelBestOf
 from .rollout_lifecycle import TERMINAL
 
+from .runtime_logging import runtime_logged
+
 
 def active_rollout(snapshot, rollout_id):
     if snapshot.multi:
@@ -118,14 +120,17 @@ class DurableSwarmMethodRun:
             snapshot.execution_ref, snapshot.acceptance_ref, snapshot.specs
         )
 
+    @runtime_logged
     async def start(self, collet_id, rollout_id, context):
         await self.engine.advance(collet_id, context, rollout_id=rollout_id)
 
+    @runtime_logged
     async def observe(self, collet_id, rollout_id, context):
         # Observation is a governed next-step operation; it never declares an
         # acceptance PASS. The engine may dispatch the next accepted DAG stage.
         await self.engine.advance(collet_id, context, rollout_id=rollout_id)
 
+    @runtime_logged
     async def collect(self, collet_id, rollout_id, context):
         import asyncio
         from copy import deepcopy
@@ -137,6 +142,7 @@ class DurableSwarmMethodRun:
             next(r for r in snapshot.rollouts if r.rollout_id == rollout_id)
         )
 
+    @runtime_logged
     async def advance(self, collet_id, rollout_id, context):
         import asyncio
 
@@ -147,5 +153,6 @@ class DurableSwarmMethodRun:
         else:
             await self.start(collet_id, rollout_id, context)
 
+    @runtime_logged
     async def request_cancel(self, route):
         return await self.engine.execution.cancel(route)

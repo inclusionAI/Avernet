@@ -106,11 +106,13 @@ async def test_public_creation_persists_default_and_does_not_dispatch_or_call_ag
 
 
 @pytest.mark.asyncio
-async def test_public_repeated_creations_remain_independent(multi):
+async def test_public_repeated_profile_name_is_idempotent_and_collets_differ(multi):
     h = multi
     first = await h.service.create_product_profile("coding", STAGES)
     second = await h.service.create_product_profile("coding", STAGES)
-    assert first.id != second.id and first.composition == second.composition
+    assert second == first and first.composition == second.composition
+    distinct = await h.service.create_product_profile("coding-2", STAGES)
+    assert distinct.id != first.id
     one = await h.service.create_product_collet(first.id, "same request")
     two = await h.service.create_product_collet(first.id, "same request")
     assert one.id != two.id

@@ -25,7 +25,6 @@ from agentclaw.community.core.task.context_collab.l2_agent_network.network_refs 
 )
 from agentclaw.community.core.task.context_collab.l6_products.persistence.product_relational_models import (
     BUSINESS_TABLES,
-    ProductProfileRow,
 )
 from agentclaw.community.core.task.context_collab.l6_products.persistence.product_relational_repository import (
     SqlProductBusinessRepository,
@@ -112,9 +111,4 @@ def online(business):
     h.profile = h.repo.create_profile(
         "coding", h.composition, h.stages, h.owner, description="配置描述"
     )
-    # Explicit test administration; no public/implicit draft -> online API.
-    with h.db.orm_session() as session:
-        session.query(ProductProfileRow).filter_by(id=h.profile.id).update(
-            {"status": "ONLINE"}
-        )
     return h

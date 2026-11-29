@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 from datetime import datetime, timezone
 from typing import Any
 
@@ -59,7 +58,7 @@ class _Bot:
         self.calls.append(
             {
                 "bot_id": bot_id,
-                "message": json.loads(message),
+                "message": message,
                 "metadata": metadata,
                 "message_id": message_id,
             }
@@ -91,7 +90,11 @@ class _Repository:
         return self.rules
 
     def mark_trigger_result(
-        self, *, rule_id: str, triggered_at: datetime, status: TodoAutoImportTriggerStatus
+        self,
+        *,
+        rule_id: str,
+        triggered_at: datetime,
+        status: TodoAutoImportTriggerStatus,
     ) -> TodoAutoImportRuleRecord:
         self.results.append((rule_id, triggered_at, status))
         return _rule(rule_id=rule_id)
@@ -124,7 +127,10 @@ def _config() -> TodoAutoImportSchedulerConfig:
 
 def test_dispatch_sends_structured_scan_job_to_owner_scoped_bot() -> None:
     bot = _Bot()
-    service = TodoAutoImportBotDispatchService(bot)
+    service = TodoAutoImportBotDispatchService(
+        bot,
+        backend_base_url="https://backend.example",
+    )
 
     import asyncio
 
@@ -134,15 +140,26 @@ def test_dispatch_sends_structured_scan_job_to_owner_scoped_bot() -> None:
     assert len(bot.calls) == 1
     assert bot.calls[0]["bot_id"] == "scheduler_bot:user_1"
     assert bot.calls[0]["message_id"] is not None
-    payload = bot.calls[0]["message"]
-    assert payload[
-        "action"
-    ] == "todo.auto_import.scan"
+    message = bot.calls[0]["message"]
+    payload = bot.calls[0]["metadata"]["todo_auto_import_dispatch"]
+    assert payload["action"] == "todo.auto_import.scan"
     assert payload["rule_id"] == "rule_1"
     assert payload["space_id"] == 7
     assert payload["source_container_ids"] == ["W1", "P1"]
     assert payload["scheduler_bot_id"] == "scheduler_bot"
-    assert bot.calls[0]["metadata"]["todo_auto_import_dispatch"] == payload
+    assert "[DIMA-TODO-IMPORT]" in message
+    assert "读取范围: W1, P1" in message
+    assert "筛选条件: 高优研发事项" in message
+    assert (
+        "https://backend.example/api/v1/collaboration/tasks/todos/"
+        "sources/dima/auto-import-rules/rule_1/items/process"
+    ) in message
+    assert ("一次完成创建 Todo 和写入 checkpoint") in message
+
+
+def test_dispatch_backend_url_is_required() -> None:
+    with pytest.raises(ValueError, match="backend URL is not configured"):
+        TodoAutoImportBotDispatchService(_Bot(), backend_base_url=" ")
 
 
 def test_unavailable_dispatch_fails_closed() -> None:

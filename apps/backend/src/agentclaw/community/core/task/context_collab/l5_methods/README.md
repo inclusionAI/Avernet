@@ -65,6 +65,7 @@ consumes:
   - SwarmPlanningService
   - StageExecutionService
   - SwarmInteractionPlanner
+  - OpenApiBotDeliveryPort
 internal_dependencies:
   - agentclaw.community.core.task.context_collab.errors
   - agentclaw.community.core.task.context_collab.l2_agent_network
@@ -78,7 +79,7 @@ internal_dependencies:
   - agentclaw.community.core.task.context_collab.persistence.method_store
   - agentclaw.community.core.task.context_collab.swarm_planning
   - agentclaw.community.core.errors
-  - agentclaw.community.core.task.task_runner.client
+  - agentclaw.community.core.task.context_collab.l1_interoperate_deliver
   - agentclaw.community.utils
 ```
 
@@ -98,6 +99,46 @@ Public DI binds `StageExecutionService` to a fail-closed unavailable capability
 until a host explicitly replaces it with its worker adapter. The service graph
 can resolve without a worker, but dispatch raises a domain validation error and
 completion acceptance returns false; this is not simulated successful execution.
+
+## Runtime diagnostics
+
+Method runtime diagnostics use the exact message prefix `CONTEXT_COLLAB， `
+(full-width comma followed by a space) through the shared logger factory.
+[`runtime_logging.py`](runtime_logging.py) records synchronous/asynchronous
+entrypoint entry, return, failure/cancellation and elapsed milliseconds. Covered
+paths include MultiRollout strategy reservation/selection/adaptation, nested
+`DurableSwarmMethodRun`, `RolloutEngine`, the explicit intent worker, hosted Bot
+execution/improvement and the legacy process-local Swarm driver/report service and execution controls.
+Existing ProductProfile/Collet creation diagnostics use the same prefix.
+
+Correlate the available `collet_id`, `rollout_id`, `stage_id` (or
+`stage_rollout_id`), `request_id`, `attempt`, `revision`, `intent_id` and
+`generation`. Entry metadata is a bounded JSON allowlist; it is captured per
+invocation, not retained on singleton services. Runtime errors record their
+exception class and innermost code filename/line, not exception text, because
+provider and validation errors can embed private input. Content, YAML, human
+feedback, proposals, artifact bodies, signed headers and claim fences are not
+serialized. Existing creation failure WARNING/ERROR severity is retained.
+
+Useful progression markers:
+
+| Marker | Evidence and limits |
+| --- | --- |
+| `http.progress.entered` / `http.progress.returned` | Authenticated HTTP report handler and its result; auth/body rejection before handler entry is outside these markers. Both event-report aliases share this handler. |
+| `rollout.report.committed` / `rollout.report.replayed` | Progress transaction committed, or its existing receipt replayed. The commit includes event type, prior stage status, revision and controller phase when reconstructed. |
+| `rollout.stage.ready` / `dispatch_reserved` / `dispatch_committed` | YAML dependencies satisfied, pre-I/O reservation committed, then real route attachment committed. Reservation alone does not prove delivery. |
+| `rollout.stage.observed` | Actual provider observation; this marker precedes its state write and does not itself prove commit. |
+| `worker.intent.claimed` / `retry` / `finished` | Intent lease acquired, contention retry requested, or outcome persisted. `superseded` and `not_claimable` are distinguishable from work done. |
+| `multi_rollout.transition.committed` / `strategy.reserved` / `selection.committed` / `adjustment.committed` | Controller phase changes, charged strategy operation, winner selection and governed adjustments. |
+| `multi_rollout.improvement.dispatch` / `improvement.parsed` | Hosted stage-improvement Bot call and typed response parsing; parsing is not adjustment adoption. |
+| `swarm.control.event_committed` | Legacy execution-control request/decision/result journal committed without printing its payload. |
+| `swarm.planning.*` / `swarm.stage.dispatch.*` / `swarm.report.committed` | Legacy planner, dispatch and accepted worker report; dispatch return alone never completes a Stage. |
+
+`state=returned` means the method returned normally, including legitimate no-ops;
+it does not mean a Stage succeeded. `rollout.report.advance_failed` with
+`progress_committed=true` means the report is durable but immediate advancement
+failed; look for the host worker's intent/reconciliation logs next. Diagnostics do
+not install that worker or close the documented five-table MultiRollout gaps.
 
 ## Base methods and product compositions
 

@@ -1,0 +1,150 @@
+"""Direct L1 BaaS Open-API delivery contract tests."""
+
+import httpx
+import pytest
+
+from agentclaw.community.core.task.context_collab.l1_interoperate_deliver.openapi_bot_delivery import (
+    L1OpenApiBotDelivery,
+    OpenApiBotError,
+)
+
+
+def delivery(handler):
+    return L1OpenApiBotDelivery(
+        base_url="https://baas.example",
+        api_key="secret-key",
+        transport=httpx.MockTransport(handler),
+    )
+
+
+@pytest.mark.asyncio
+async def test_send_message_calls_baas_openapi_and_returns_real_handles():
+    requests = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(
+            200,
+            json={
+                "code": 0,
+                "data": {"message_id": "run-1", "session_id": "session-1"},
+            },
+        )
+
+    result = await delivery(handler).send_message(
+        bot_id="worker:owner",
+        message="build the feature",
+        metadata={"sender_options": {"from": "owner"}},
+        message_id="stage-execution:1",
+    )
+
+    assert result.run_id == "run-1"
+    assert result.session_id == "session-1"
+    assert len(requests) == 1
+    assert requests[0].url.path == "/openapi/v1/messages"
+    assert requests[0].headers["authorization"] == "Bearer secret-key"
+    body = requests[0].read()
+    assert b'"bot_id":"worker:owner"' in body
+    assert b'"message_id":"stage-execution:1"' in body
+
+
+@pytest.mark.asyncio
+async def test_get_session_runtime_status_uses_the_runtime_status_endpoint():
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.method == "GET"
+        assert request.url.path == "/openapi/v1/sessions/runtime/status"
+        assert request.url.params["session_id"] == "session-1"
+        assert request.url.params["bot_id"] == "worker:owner"
+        assert request.url.params["lifecycle_stage"] == "online"
+        return httpx.Response(
+            200,
+            json={
+                "code": 0,
+                "data": {
+                    "session_id": "session-1",
+                    "found": True,
+                    "run_id": "run-1",
+                    "state": "running",
+                    "started_at": 1,
+                    "last_event_seq": 2,
+                },
+            },
+        )
+
+    observation = await delivery(handler).get_session_runtime_status(
+        "session-1", bot_id="worker:owner", lifecycle_stage="online"
+    )
+    assert observation.found is True
+    assert observation.run_id == "run-1"
+    assert observation.state == "running"
+
+
+@pytest.mark.asyncio
+async def test_get_session_messages_quotes_engine_session_ids():
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.raw_path.decode() == (
+            "/openapi/v1/sessions/agent%3Amain%3Asession%3A1/messages?limit=50&bot_id=worker%3Aowner"
+        )
+        assert request.url.params["limit"] == "50"
+        return httpx.Response(
+            200,
+            json={"code": 0, "data": {"messages": [{"role": "assistant"}]}},
+        )
+
+    messages = await delivery(handler).get_session_messages(
+        "agent:main:session:1", limit=50, bot_id="worker:owner"
+    )
+    assert messages == [{"role": "assistant"}]
+
+
+@pytest.mark.asyncio
+async def test_cancel_run_requires_baas_acceptance():
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.method == "POST"
+        assert request.url.path == "/openapi/v1/runs/run-1/abort"
+        return httpx.Response(200, json={"code": 0, "data": {"ok": True}})
+
+    await delivery(handler).cancel_run("run-1")
+
+
+@pytest.mark.asyncio
+async def test_cancel_run_rejects_a_business_rejection():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"code": 1, "message": "not terminal"})
+
+    with pytest.raises(OpenApiBotError, match="cancel_run"):
+        await delivery(handler).cancel_run("run-1")
+
+
+@pytest.mark.asyncio
+async def test_send_and_wait_async_polls_until_a_baas_terminal_status():
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append((request.method, request.url.path))
+        if request.method == "POST":
+            return httpx.Response(
+                200,
+                json={"code": 0, "data": {"message_id": "run-1"}},
+            )
+        status = "RUNNING" if len(calls) < 3 else "COMPLETED"
+        return httpx.Response(
+            200,
+            json={"code": 0, "data": {"status": status, "result": {"content": "done"}}},
+        )
+
+    run = await delivery(handler).send_and_wait_async(
+        bot_id="worker:owner",
+        message="improve the stage",
+        metadata={},
+        timeout=1,
+        poll_interval=0,
+    )
+    assert run["result"]["content"] == "done"
+    assert calls[0] == ("POST", "/openapi/v1/messages")
+    assert calls[-1] == ("GET", "/openapi/v1/messages/run-1")
+
+
+def test_constructor_fails_closed_without_api_credentials():
+    with pytest.raises(OpenApiBotError, match="base_url and api_key"):
+        L1OpenApiBotDelivery(base_url=" ", api_key="")

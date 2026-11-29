@@ -49,6 +49,15 @@ from .helpers import persist_profile
 pytestmark = pytest.mark.asyncio
 
 
+async def test_same_profile_name_returns_existing_without_content_change(created):
+    h = created
+    changed_stages = h.stages.replace("design is complete", "changed condition")
+    duplicate = await h.service.create_product_profile(h.profile.name, changed_stages)
+    exact_retry = await h.service.create_product_profile(h.profile.name, ":")
+    assert duplicate == exact_retry == h.profile
+    assert h.repository.get_profile(h.profile.id)[0].stages == h.profile.stages
+
+
 async def test_existing_profile_reconstructs_and_reads_without_running(created):
     h = created
     assert decode_profile(encode_profile(h.profile)) == h.profile

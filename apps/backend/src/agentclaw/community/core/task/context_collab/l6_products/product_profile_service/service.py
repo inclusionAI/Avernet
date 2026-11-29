@@ -13,6 +13,10 @@ from agentclaw.community.core.errors import Forbidden
 from agentclaw.community.core.task.context_collab.g1_secure_govern.actor_context import (
     current_actor_context,
 )
+from agentclaw.community.core.task.context_collab.l5_methods.runtime_logging import (
+    runtime_error_site,
+    runtime_logged,
+)
 from agentclaw.community.log import get_logger
 from agentclaw.community.core.task.context_collab.l4_context_primitives.collet import (
     Collet,
@@ -34,6 +38,9 @@ from agentclaw.community.core.task.context_collab.l5_methods.rollout_contracts i
     RolloutInteractionPort,
     StageSessionMessagesPort,
     Adjustment,
+)
+from agentclaw.community.core.task.context_collab.l5_methods.rollout_engine import (
+    RolloutEngine,
 )
 from agentclaw.community.core.task.context_collab.l5_methods.rollout_lifecycle import (
     affected_stages,
@@ -95,6 +102,7 @@ class ProductProfileService(ProductProfileServiceProtocol):
         self._interaction = interaction
         self._messages = messages
         self._multi_rollout = multi_rollout
+        self._engine = RolloutEngine(repository, execution, authorization)
 
     async def create_product_profile(
         self,
@@ -104,7 +112,7 @@ class ProductProfileService(ProductProfileServiceProtocol):
         context = current_actor_context()
         operation_id = uuid4().hex
         logger.info(
-            "product_profile.create.start operation_id=%s name=%r stage_bytes=%d actor=%r/%r",
+            "CONTEXT_COLLAB， product_profile.create.start operation_id=%s name=%r stage_bytes=%d actor=%r/%r",
             operation_id,
             name,
             _payload_size(stages),
@@ -114,9 +122,31 @@ class ProductProfileService(ProductProfileServiceProtocol):
         step = "input-validation"
         try:
             text(name, maximum=256)
+            step = "repository-profile-deduplication"
+            logger.info(
+                "CONTEXT_COLLAB， product_profile.create.step.start operation_id=%s step=%s",
+                operation_id,
+                step,
+            )
+            existing_profile = await asyncio.to_thread(
+                self._repository.get_profile_by_name, name
+            )
+            logger.info(
+                "CONTEXT_COLLAB， product_profile.create.step.complete operation_id=%s step=%s found=%s",
+                operation_id,
+                step,
+                existing_profile is not None,
+            )
+            if existing_profile is not None:
+                logger.info(
+                    "CONTEXT_COLLAB， product_profile.create.complete operation_id=%s profile_id=%d existing=true",
+                    operation_id,
+                    existing_profile.id,
+                )
+                return existing_profile
             step = "configuration-validation"
             logger.info(
-                "product_profile.create.step.start operation_id=%s step=%s",
+                "CONTEXT_COLLAB， product_profile.create.step.start operation_id=%s step=%s",
                 operation_id,
                 step,
             )
@@ -125,7 +155,7 @@ class ProductProfileService(ProductProfileServiceProtocol):
                 compile_configuration, composition, stages
             )
             logger.info(
-                "product_profile.create.step.complete operation_id=%s step=%s stage_count=%d execution_ref=%s acceptance_ref=%s",
+                "CONTEXT_COLLAB， product_profile.create.step.complete operation_id=%s step=%s stage_count=%d execution_ref=%s acceptance_ref=%s",
                 operation_id,
                 step,
                 len(specs),
@@ -134,7 +164,7 @@ class ProductProfileService(ProductProfileServiceProtocol):
             )
             step = "repository-persistence"
             logger.info(
-                "product_profile.create.step.start operation_id=%s step=%s",
+                "CONTEXT_COLLAB， product_profile.create.step.start operation_id=%s step=%s",
                 operation_id,
                 step,
             )
@@ -147,7 +177,7 @@ class ProductProfileService(ProductProfileServiceProtocol):
                 operation_id,
             )
             logger.info(
-                "product_profile.create.complete operation_id=%s profile_id=%d stage_count=%d",
+                "CONTEXT_COLLAB， product_profile.create.complete operation_id=%s profile_id=%d stage_count=%d",
                 operation_id,
                 profile.id,
                 len(specs),
@@ -171,7 +201,7 @@ class ProductProfileService(ProductProfileServiceProtocol):
         context = current_actor_context()
         operation_id = uuid4().hex
         logger.info(
-            "product_profile.update.start operation_id=%s profile_id=%d name=%s description=%s stage_bytes=%s status=%s actor=%r/%r",
+            "CONTEXT_COLLAB， product_profile.update.start operation_id=%s profile_id=%d name=%s description=%s stage_bytes=%s status=%s actor=%r/%r",
             operation_id,
             profile_id,
             "change" if name is not None else "unchanged",
@@ -197,7 +227,7 @@ class ProductProfileService(ProductProfileServiceProtocol):
 
             step = "repository-load-profile"
             logger.info(
-                "product_profile.update.step.start operation_id=%s profile_id=%d step=%s",
+                "CONTEXT_COLLAB， product_profile.update.step.start operation_id=%s profile_id=%d step=%s",
                 operation_id,
                 profile_id,
                 step,
@@ -206,7 +236,7 @@ class ProductProfileService(ProductProfileServiceProtocol):
                 self._repository.get_profile, profile_id
             )
             logger.info(
-                "product_profile.update.step.complete operation_id=%s profile_id=%d step=%s owner=%r/%r status=%s",
+                "CONTEXT_COLLAB， product_profile.update.step.complete operation_id=%s profile_id=%d step=%s owner=%r/%r status=%s",
                 operation_id,
                 profile.id,
                 step,
@@ -216,14 +246,14 @@ class ProductProfileService(ProductProfileServiceProtocol):
             )
             step = "profile-authorization"
             logger.info(
-                "product_profile.update.step.start operation_id=%s profile_id=%d step=%s",
+                "CONTEXT_COLLAB， product_profile.update.step.start operation_id=%s profile_id=%d step=%s",
                 operation_id,
                 profile.id,
                 step,
             )
             self._authorization.check("update", context, owner)
             logger.info(
-                "product_profile.update.step.complete operation_id=%s profile_id=%d step=%s",
+                "CONTEXT_COLLAB， product_profile.update.step.complete operation_id=%s profile_id=%d step=%s",
                 operation_id,
                 profile.id,
                 step,
@@ -231,7 +261,7 @@ class ProductProfileService(ProductProfileServiceProtocol):
             if stages is not None:
                 step = "configuration-validation"
                 logger.info(
-                    "product_profile.update.step.start operation_id=%s profile_id=%d step=%s",
+                    "CONTEXT_COLLAB， product_profile.update.step.start operation_id=%s profile_id=%d step=%s",
                     operation_id,
                     profile.id,
                     step,
@@ -240,7 +270,7 @@ class ProductProfileService(ProductProfileServiceProtocol):
                     compile_configuration, default_composition(), stages
                 )
                 logger.info(
-                    "product_profile.update.step.complete operation_id=%s profile_id=%d step=%s stage_count=%d execution_ref=%s acceptance_ref=%s",
+                    "CONTEXT_COLLAB， product_profile.update.step.complete operation_id=%s profile_id=%d step=%s stage_count=%d execution_ref=%s acceptance_ref=%s",
                     operation_id,
                     profile.id,
                     step,
@@ -250,7 +280,7 @@ class ProductProfileService(ProductProfileServiceProtocol):
                 )
             step = "repository-persistence"
             logger.info(
-                "product_profile.update.step.start operation_id=%s profile_id=%d step=%s",
+                "CONTEXT_COLLAB， product_profile.update.step.start operation_id=%s profile_id=%d step=%s",
                 operation_id,
                 profile.id,
                 step,
@@ -266,7 +296,7 @@ class ProductProfileService(ProductProfileServiceProtocol):
                 status=status,
             )
             logger.info(
-                "product_profile.update.complete operation_id=%s profile_id=%d status=%s",
+                "CONTEXT_COLLAB， product_profile.update.complete operation_id=%s profile_id=%d status=%s",
                 operation_id,
                 record.id,
                 record.status.value,
@@ -282,7 +312,7 @@ class ProductProfileService(ProductProfileServiceProtocol):
         context = current_actor_context()
         operation_id = uuid4().hex
         logger.info(
-            "product_collet.create.start operation_id=%s profile_id=%d content_bytes=%d actor=%r/%r",
+            "CONTEXT_COLLAB， product_collet.create.start operation_id=%s profile_id=%d content_bytes=%d actor=%r/%r",
             operation_id,
             profile_id,
             _payload_size(content),
@@ -295,7 +325,7 @@ class ProductProfileService(ProductProfileServiceProtocol):
             text(content)
             step = "repository-load-profile"
             logger.info(
-                "product_collet.create.step.start operation_id=%s profile_id=%d step=%s",
+                "CONTEXT_COLLAB， product_collet.create.step.start operation_id=%s profile_id=%d step=%s",
                 operation_id,
                 profile_id,
                 step,
@@ -304,7 +334,7 @@ class ProductProfileService(ProductProfileServiceProtocol):
                 self._repository.get_profile, profile_id
             )
             logger.info(
-                "product_collet.create.step.complete operation_id=%s profile_id=%d step=%s owner=%r/%r",
+                "CONTEXT_COLLAB， product_collet.create.step.complete operation_id=%s profile_id=%d step=%s owner=%r/%r",
                 operation_id,
                 profile.id,
                 step,
@@ -313,21 +343,21 @@ class ProductProfileService(ProductProfileServiceProtocol):
             )
             step = "runtime-authorization"
             logger.info(
-                "product_collet.create.step.start operation_id=%s profile_id=%d step=%s",
+                "CONTEXT_COLLAB， product_collet.create.step.start operation_id=%s profile_id=%d step=%s",
                 operation_id,
                 profile.id,
                 step,
             )
             self._authorization.check("create", context, owner)
             logger.info(
-                "product_collet.create.step.complete operation_id=%s profile_id=%d step=%s",
+                "CONTEXT_COLLAB， product_collet.create.step.complete operation_id=%s profile_id=%d step=%s",
                 operation_id,
                 profile.id,
                 step,
             )
             step = "configuration-validation"
             logger.info(
-                "product_collet.create.step.start operation_id=%s profile_id=%d step=%s",
+                "CONTEXT_COLLAB， product_collet.create.step.start operation_id=%s profile_id=%d step=%s",
                 operation_id,
                 profile.id,
                 step,
@@ -339,7 +369,7 @@ class ProductProfileService(ProductProfileServiceProtocol):
                 self._execution,
             )
             logger.info(
-                "product_collet.create.step.complete operation_id=%s profile_id=%d step=%s stage_count=%d execution_ref=%s acceptance_ref=%s",
+                "CONTEXT_COLLAB， product_collet.create.step.complete operation_id=%s profile_id=%d step=%s stage_count=%d execution_ref=%s acceptance_ref=%s",
                 operation_id,
                 profile.id,
                 step,
@@ -349,7 +379,7 @@ class ProductProfileService(ProductProfileServiceProtocol):
             )
             step = "multi-rollout-setup"
             logger.info(
-                "product_collet.create.step.start operation_id=%s profile_id=%d step=%s",
+                "CONTEXT_COLLAB， product_collet.create.step.start operation_id=%s profile_id=%d step=%s",
                 operation_id,
                 profile.id,
                 step,
@@ -358,7 +388,7 @@ class ProductProfileService(ProductProfileServiceProtocol):
                 profile.composition, specs, execution_policy, context
             )
             logger.info(
-                "product_collet.create.step.complete operation_id=%s profile_id=%d step=%s",
+                "CONTEXT_COLLAB， product_collet.create.step.complete operation_id=%s profile_id=%d step=%s",
                 operation_id,
                 profile.id,
                 step,
@@ -366,7 +396,7 @@ class ProductProfileService(ProductProfileServiceProtocol):
             kwargs = {"multi_setup": setup} if setup else {}
             step = "repository-persistence"
             logger.info(
-                "product_collet.create.step.start operation_id=%s profile_id=%d step=%s",
+                "CONTEXT_COLLAB， product_collet.create.step.start operation_id=%s profile_id=%d step=%s",
                 operation_id,
                 profile.id,
                 step,
@@ -379,15 +409,39 @@ class ProductProfileService(ProductProfileServiceProtocol):
                 operation_id,
                 **kwargs,
             )
+            dispatched = snapshot
+            if getattr(self._repository, "dispatches_on_create", False):
+                step = "runtime-dispatch"
+                logger.info(
+                    "CONTEXT_COLLAB， product_collet.create.step.start operation_id=%s profile_id=%d collet_id=%d rollout_id=%d step=%s",
+                    operation_id,
+                    profile.id,
+                    snapshot.collet.id,
+                    snapshot.current_rollout_id,
+                    step,
+                )
+                await self._engine.advance(snapshot.collet.id, context)
+                logger.info(
+                    "CONTEXT_COLLAB， product_collet.create.step.complete operation_id=%s profile_id=%d collet_id=%d rollout_id=%d step=%s",
+                    operation_id,
+                    profile.id,
+                    snapshot.collet.id,
+                    snapshot.current_rollout_id,
+                    step,
+                )
+                dispatched = await asyncio.to_thread(
+                    self._repository.get_collet, snapshot.collet.id
+                )
             logger.info(
-                "product_collet.create.complete operation_id=%s profile_id=%d collet_id=%d rollout_id=%d stage_count=%d",
+                "CONTEXT_COLLAB， product_collet.create.complete operation_id=%s profile_id=%d collet_id=%d rollout_id=%d stage_count=%d status=%s",
                 operation_id,
                 profile.id,
                 snapshot.collet.id,
                 snapshot.current_rollout_id,
                 len(snapshot.current().stages),
+                dispatched.collet.status.value,
             )
-            return snapshot.collet
+            return dispatched.collet
         except Exception as exc:
             self._log_operation_failure(
                 "product_collet.create", operation_id, step, exc
@@ -396,26 +450,19 @@ class ProductProfileService(ProductProfileServiceProtocol):
 
     @staticmethod
     def _log_operation_failure(operation_name, operation_id, step, exc):
-        if isinstance(exc, (Invalid, Conflict, Missing, Forbidden)):
-            logger.warning(
-                "%s.error operation_id=%s step=%s error_type=%s error=%s",
-                operation_name,
-                operation_id,
-                step,
-                type(exc).__name__,
-                exc,
-                exc_info=exc,
-            )
-        else:
-            logger.error(
-                "%s.error operation_id=%s step=%s error_type=%s error=%s",
-                operation_name,
-                operation_id,
-                step,
-                type(exc).__name__,
-                exc,
-                exc_info=exc,
-            )
+        log = (
+            logger.warning
+            if isinstance(exc, (Invalid, Conflict, Missing, Forbidden))
+            else logger.error
+        )
+        log(
+            "CONTEXT_COLLAB， %s.error operation_id=%s step=%s error_type=%s error_site=%s",
+            operation_name,
+            operation_id,
+            step,
+            type(exc).__name__,
+            runtime_error_site(exc),
+        )
 
     async def _multi_setup(self, composition, specs, execution_policy, context):
         policy = multi_policy(composition)
@@ -453,6 +500,7 @@ class ProductProfileService(ProductProfileServiceProtocol):
             multi_rollout_control=control_metadata(snapshot),
         )
 
+    @runtime_logged
     async def interactive(
         self,
         collet_rollout_id: int,
@@ -475,6 +523,10 @@ class ProductProfileService(ProductProfileServiceProtocol):
             self._repository.replay, interactive_uuid, "interactive", payload, context
         )
         if replay is not None:
+            logger.info(
+                "CONTEXT_COLLAB， product.interactive.replayed rollout_id=%d",
+                collet_rollout_id,
+            )
             return InteractiveResult(A(replay["type"]), replay["message"])
         if snapshot.current_rollout_id != collet_rollout_id:
             raise Conflict("stale rollout")
@@ -497,6 +549,12 @@ class ProductProfileService(ProductProfileServiceProtocol):
                     raise
             return InteractiveResult(A(result["type"]), result["message"])
         revision = snapshot.revision
+        logger.info(
+            "CONTEXT_COLLAB， product.interactive.proposal.started collet_id=%d rollout_id=%d revision=%d",
+            snapshot.collet.id,
+            collet_rollout_id,
+            revision,
+        )
         adjustment = await self._interaction.propose(
             deepcopy(snapshot), interactive_context, context
         )
@@ -594,6 +652,16 @@ class ProductProfileService(ProductProfileServiceProtocol):
             )
             if committed is None:
                 raise
+        logger.info(
+            "CONTEXT_COLLAB， product.interactive.committed collet_id=%d action=%s successor_created=%s",
+            snapshot.collet.id,
+            committed["type"],
+            successor is not None,
+        )
+        if getattr(
+            self._repository, "dispatches_on_successor", False
+        ) and adjustment.type in {A.OPTIMIZE, A.RE_DO}:
+            await self._engine.advance(snapshot.collet.id, context)
         return InteractiveResult(A(committed["type"]), committed["message"])
 
     async def query_stage_rollout_details(

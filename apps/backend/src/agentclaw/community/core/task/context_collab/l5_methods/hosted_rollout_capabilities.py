@@ -13,6 +13,7 @@ The adapters do not fabricate runtime facts when the required ports are absent.
 
 from __future__ import annotations
 
+
 import json
 from hashlib import sha256
 
@@ -43,14 +44,23 @@ from agentclaw.community.core.task.context_collab.l5_methods.multi_rollout_polic
     AdaptiveUntilAccepted,
 )
 from agentclaw.community.core.task.context_collab.l5_methods.rollout_contracts import (
+    Adjustment,
     ExecutionIdentity,
     RolloutIdentityPort,
     SessionRoute,
 )
 from agentclaw.community.core.task.domain.json_extract import extract_json
-from agentclaw.community.core.task.task_runner.client.ports import OpenApiBotPort
+from agentclaw.community.core.task.context_collab.l1_interoperate_deliver.openapi_bot_delivery import (
+    OpenApiBotDeliveryPort,
+)
+
+from agentclaw.community.log import get_logger
+from .runtime_logging import runtime_logged
 
 _FAILURE_STATUSES = {S.RUN_FAILED, S.ACCEPTANCE_FAILED}
+
+
+logger = get_logger()
 
 
 class BotRepositoryRolloutIdentity(RolloutIdentityPort):
@@ -136,7 +146,7 @@ class AdaptiveStageImprovementStrategy:
     _RUBRIC = "human-feedback-stage-improvement@1"
 
     def __init__(
-        self, bot: OpenApiBotPort, identities: BotRepositoryRolloutIdentity
+        self, bot: OpenApiBotDeliveryPort, identities: BotRepositoryRolloutIdentity
     ) -> None:
         self._bot = bot
         self._identities = identities
@@ -167,6 +177,7 @@ class AdaptiveStageImprovementStrategy:
         del args
         raise Invalid("adaptive strategy does not select parallel candidates")
 
+    @runtime_logged
     async def propose_adjustment(
         self, reference, snapshot, feedback, context
     ) -> AdjustmentProposal:
@@ -227,6 +238,13 @@ class AdaptiveStageImprovementStrategy:
             },
             "all_stage_names": [stage.name for stage in snapshot.specs],
         }
+        logger.info(
+            "CONTEXT_COLLAB， multi_rollout.improvement.dispatch collet_id=%d rollout_id=%d stage_id=%d failed_status=%s",
+            snapshot.collet.id,
+            snapshot.current_rollout_id,
+            stage.stage_rollout_id,
+            stage.status.value,
+        )
         run = await self._bot.send_and_wait_async(
             bot_id=f"{identity.bot_id}:{identity.owner_id}",
             message=json.dumps(prompt, ensure_ascii=False, sort_keys=True),
@@ -239,7 +257,17 @@ class AdaptiveStageImprovementStrategy:
             },
             timeout=180,
         )
-        return self._parse(run)
+        proposal = self._parse(run)
+        logger.info(
+            "CONTEXT_COLLAB， multi_rollout.improvement.parsed collet_id=%d rollout_id=%d stage_id=%d action=%s patch_count=%d rerun_count=%d",
+            snapshot.collet.id,
+            snapshot.current_rollout_id,
+            stage.stage_rollout_id,
+            proposal.type.value,
+            len(proposal.patches),
+            len(proposal.rerun),
+        )
+        return proposal
 
     @classmethod
     def _parse(cls, run: dict) -> AdjustmentProposal:
@@ -378,6 +406,7 @@ class ChannelFeedbackNotifications:
         if not getattr(self._sender, "channels", frozenset()):
             raise Invalid("feedback notification sender is not installed")
 
+    @runtime_logged
     async def notify(self, key, collet_id, rollout_id, deadline, context) -> None:
         del key
         from agentclaw.community.plugin_api.notify_sender import NotifyMessage
@@ -407,11 +436,8 @@ class FeedbackShutdownInteraction:
 
     _SHUTDOWN_WORDS = {"SHUTDOWN", "停止", "关闭", "结束", "停止执行"}
 
+    @runtime_logged
     async def propose(self, snapshot, content, context):
-        from agentclaw.community.core.task.context_collab.l5_methods.rollout_contracts import (
-            Adjustment,
-        )
-
         del snapshot, context
         normalized = content.strip().strip("。.，,")
         if normalized.upper() in self._SHUTDOWN_WORDS or any(
@@ -424,3 +450,49 @@ class FeedbackShutdownInteraction:
             A.DO_NOTHING,
             "Only an explicit shutdown request is accepted outside feedback waiting.",
         )
+
+
+class AdaptiveProductFeedbackInteraction:
+    """Adapt the governed stage-improvement Bot to the five-table interaction port."""
+
+    def __init__(self, strategy) -> None:
+        self._strategy = strategy
+
+    @runtime_logged
+    async def propose(self, snapshot, content, context):
+        proposal = await self._strategy.propose_adjustment(
+            self._strategy._REFERENCE, snapshot, content, context
+        )
+        failed = tuple(
+            stage.name
+            for stage in snapshot.current().stages
+            if stage.status in _FAILURE_STATUSES
+        )
+        known = {stage.name for stage in snapshot.specs}
+        if proposal.type is A.SHUTDOWN or proposal.type is A.DO_NOTHING:
+            if proposal.rerun or proposal.patches:
+                raise Invalid("this adjustment cannot edit stages")
+            return Adjustment(proposal.type, proposal.message)
+        if proposal.type not in {A.RE_DO, A.OPTIMIZE}:
+            raise Invalid("unsupported adjustment action")
+        stages = tuple(proposal.rerun)
+        instruction = ""
+        if proposal.type is A.OPTIMIZE:
+            stages = (
+                tuple(
+                    dict.fromkeys(
+                        patch.stage for patch in proposal.patches if patch.stage
+                    )
+                )
+                or failed
+            )
+            instruction = "\n".join(
+                patch.instruction for patch in proposal.patches if patch.instruction
+            )
+        if not stages:
+            stages = failed
+        if not stages or any(
+            type(name) is not str or name not in known for name in stages
+        ):
+            raise Invalid("adjustment names no known stage")
+        return Adjustment(proposal.type, proposal.message, stages, instruction)

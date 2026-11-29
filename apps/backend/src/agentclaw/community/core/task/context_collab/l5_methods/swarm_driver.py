@@ -73,6 +73,12 @@ from agentclaw.community.core.task.context_collab.swarm_planning import (
 )
 
 
+from agentclaw.community.log import get_logger
+from .runtime_logging import runtime_logged
+
+logger = get_logger()
+
+
 @dataclass(frozen=True)
 class _Computed:
     decision: PlanningDecision
@@ -176,6 +182,7 @@ class SwarmDriver:
             )
         )
 
+    @runtime_logged
     def wake(self) -> None:
         """Start created root Work via L4/G1/G4, then enqueue Swarm planning.
 
@@ -194,6 +201,18 @@ class SwarmDriver:
                 )
             self.queue.append(None)
             self.pending = True
+            logger.info(
+                "CONTEXT_COLLAB， swarm.wake.queued collet_id=%r binding_id=%r queue_size=%d",
+                self.collet_id,
+                self.binding_id,
+                len(self.queue),
+            )
+        else:
+            logger.info(
+                "CONTEXT_COLLAB， swarm.wake.coalesced collet_id=%r binding_id=%r",
+                self.collet_id,
+                self.binding_id,
+            )
 
     def _snapshot(
         self,
@@ -207,31 +226,55 @@ class SwarmDriver:
             )
         )
 
+    @runtime_logged
     def step(self) -> bool:
         with self.store.swarm_guard(self.axes, self.collet_id):
             return self._step()
 
     def _step(self) -> bool:
         if not self.queue:
+            logger.info(
+                "CONTEXT_COLLAB， swarm.step.skipped collet_id=%r reason=empty_queue",
+                self.collet_id,
+            )
             return False
         event = self.queue.popleft()
         if event is None:
             self.pending = False
             plan = self.plan()
             if plan is not None and plan.state is not PlanState.RUNNING:
+                logger.info(
+                    "CONTEXT_COLLAB， swarm.step.skipped collet_id=%r reason=plan_not_running plan_state=%s",
+                    self.collet_id,
+                    plan.state.value,
+                )
                 return True
             if any(
                 s.state in {StageState.RUNNING, StageState.ALLOCATING}
                 for s in self.stages()
             ):
+                logger.info(
+                    "CONTEXT_COLLAB， swarm.step.skipped collet_id=%r reason=stage_in_flight",
+                    self.collet_id,
+                )
                 return True
             record = self._record()
             if pending_interactions(record.events, self.binding_id) or any(
                 pending_clarifications(record.events, self.binding_id, s.stage_id)
                 for s in self.stages()
             ):
+                logger.info(
+                    "CONTEXT_COLLAB， swarm.step.skipped collet_id=%r reason=waiting_interaction",
+                    self.collet_id,
+                )
                 return True
             snapshot = self._snapshot()
+            logger.info(
+                "CONTEXT_COLLAB， swarm.planning.started collet_id=%r binding_id=%r stage_count=%d",
+                self.collet_id,
+                self.binding_id,
+                len(snapshot[2]),
+            )
             decision = self.planner.plan(
                 PlanningRequest(
                     self.collet_id,
@@ -248,6 +291,13 @@ class SwarmDriver:
                     ),
                 )
             )
+            logger.info(
+                "CONTEXT_COLLAB， swarm.planning.returned collet_id=%r binding_id=%r finished=%s has_assignment=%s",
+                self.collet_id,
+                self.binding_id,
+                type(decision) is PlanningDecision and decision.finished is True,
+                type(decision) is PlanningDecision and decision.assignment is not None,
+            )
             self.queue.append(_Computed(decision, snapshot))
             self.pending = True
         else:
@@ -257,6 +307,7 @@ class SwarmDriver:
             self._apply(event.decision)
         return True
 
+    @runtime_logged
     def advance_stage(self) -> None:
         """External step boundary: reconcile/dispatch once, never drain auto-wakes."""
         with self.store.swarm_guard(self.axes, self.collet_id):
@@ -265,6 +316,10 @@ class SwarmDriver:
                 pending_clarifications(record.events, self.binding_id, s.stage_id)
                 for s in self.stages()
             ):
+                logger.info(
+                    "CONTEXT_COLLAB， swarm.advance.skipped collet_id=%r reason=waiting_interaction",
+                    self.collet_id,
+                )
                 return
             # Recover candidate/adoption-only failures, but never re-dispatch an
             # already accepted allocation whose external side effect is uncertain.
@@ -295,6 +350,7 @@ class SwarmDriver:
             self.queue.clear()
             self.pending = False
 
+    @runtime_logged
     def drain(self) -> None:
         for _ in range(self.max_events):
             if not self.step():
@@ -316,6 +372,12 @@ class SwarmDriver:
                     "planner finished; authoritative completion checked"
                 ),
                 self.actor,
+            )
+            logger.info(
+                "CONTEXT_COLLAB， swarm.plan.completed collet_id=%r binding_id=%r plan_id=%r",
+                self.collet_id,
+                self.binding_id,
+                plan.swarm_plan_id,
             )
             return
         plan = self.plan()
@@ -364,6 +426,12 @@ class SwarmDriver:
                 result.object_id,
                 SwarmPlanOpCommand(),
                 self.actor,
+            )
+            logger.info(
+                "CONTEXT_COLLAB， swarm.plan.started collet_id=%r binding_id=%r plan_id=%r",
+                self.collet_id,
+                self.binding_id,
+                result.object_id,
             )
         elif decision.candidate is not None:
             raise ContextCollabValidationError("cannot replace an existing plan")
@@ -437,6 +505,13 @@ class SwarmDriver:
         profile = self.store.get_execution_profile(
             self.axes, declared.object_id, self.binding_id, self.collet_id
         )
+        logger.info(
+            "CONTEXT_COLLAB， swarm.stage.dispatch.started collet_id=%r binding_id=%r stage_id=%r allocation_id=%r",
+            self.collet_id,
+            self.binding_id,
+            stage.stage_id,
+            allocated.object_id,
+        )
         self.executor.execute(
             stage,
             participant,
@@ -444,6 +519,11 @@ class SwarmDriver:
             allocated.object_id,
             self.collet_id,
             self.binding_id,
+        )
+        logger.info(
+            "CONTEXT_COLLAB， swarm.stage.dispatch.returned collet_id=%r stage_id=%r completion_requires_report=true",
+            self.collet_id,
+            stage.stage_id,
         )
         # A synchronous local worker may have reported already. Remote reports
         # require an explicit wake; returning from dispatch never completes Work.

@@ -1,6 +1,7 @@
 import asyncio
 from copy import deepcopy
 import json
+import logging
 import pytest
 
 from agentclaw.community.core.errors import Forbidden
@@ -342,3 +343,35 @@ async def test_delegation_revoked_during_agent_response_cannot_commit_successor(
         await task
     assert len(saved(h).rollouts) == 1 and saved(h).multi.winner == 0
     assert saved(h).multi.strategy_calls == 1
+
+
+async def test_runtime_diagnostics_cover_nested_swarm_feedback_and_adjustment(
+    multi, caplog
+):
+    h = multi
+    caplog.set_level(logging.INFO, logger="start")
+    rid = await waiting(h)
+    await h.worker.run_once()
+    h.strategy.propose_adjustment.return_value = AdjustmentProposal(
+        A.RE_DO, "private proposal"
+    )
+    await h.service.interactive(rid, "diagnostic-feedback", "private human feedback")
+    logs = [entry.getMessage() for entry in caplog.records if entry.name == "start"]
+    for point in (
+        "RolloutIntentWorker.run_once state=entered",
+        "worker.intent.claimed",
+        "DurableSwarmMethodRun.advance state=entered",
+        "rollout.stage.dispatch_reserved",
+        "rollout.report.committed",
+        "multi_rollout.strategy.reserved",
+        "multi_rollout.interactive.proposed",
+        "multi_rollout.adjustment.committed",
+    ):
+        assert any(
+            message.startswith("CONTEXT_COLLAB， " + point) for message in logs
+        ), point
+    assert all(message.startswith("CONTEXT_COLLAB， ") for message in logs)
+    assert all(
+        "private human feedback" not in message and "private proposal" not in message
+        for message in logs
+    )
