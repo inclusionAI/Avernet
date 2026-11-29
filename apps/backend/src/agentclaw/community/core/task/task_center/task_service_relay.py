@@ -223,10 +223,9 @@ class TaskServiceRelayMixin:
 
         This is intentionally one small, removable policy method in the search
         interface rather than a separate pluggable module.  Prod and pre use the
-        same semantic-search result first and append only their own environment
-        duty fallback.  If normal search already returns one duty bot, keep the
-        search result unchanged so the fallback does not overwhelm relevance
-        ranking.
+        same semantic-search result first.  If semantic search already returns
+        duty bots, return only those matched duty bots; if it returns no duty
+        bot, return the environment duty list directly.
         """
         environment = get_current_env()
         if environment == "prod":
@@ -237,13 +236,10 @@ class TaskServiceRelayMixin:
             return candidates, "search", 0
 
         duty_ids = {candidate.bot_id for candidate in duty_candidates}
-        if any(candidate.bot_id in duty_ids for candidate in candidates):
-            return candidates, "search", 0
-        return (
-            [*candidates, *duty_candidates],
-            "search_plus_fallback",
-            len(duty_candidates),
-        )
+        matched = [candidate for candidate in candidates if candidate.bot_id in duty_ids]
+        if matched:
+            return matched, "search", 0
+        return list(duty_candidates), "search_plus_fallback", len(duty_candidates)
 
     async def search_bots(
         self, *, query: str, task_id: str, node_id: str, relay_token: str,
