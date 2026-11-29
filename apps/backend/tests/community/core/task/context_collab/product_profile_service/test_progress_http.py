@@ -13,7 +13,10 @@ from agentclaw.community.core.task.context_collab.g1_secure_govern.actor_context
     actor_context_scope,
     current_actor_context,
 )
-from agentclaw.community.adapters.http.task.context_collab.events import router
+from agentclaw.community.adapters.http.task.context_collab.events import (
+    ProgressReport,
+    router,
+)
 from agentclaw.community.api.task.rollout_progress_service import (
     RolloutProgressServiceProtocol,
 )
@@ -56,7 +59,6 @@ async def running_report(h):
     return {
         "request_id": "owner-report",
         "attempt": record.attempt,
-        "expected_revision": snapshot.revision,
         "event": {
             "type": "RUN_FAILED",
             "stage_rollout_id": stage.stage_rollout_id,
@@ -96,6 +98,7 @@ async def test_user_identity_tenant_and_attempt_are_not_body_authority(
     h = created
     client, headers = progress_client
     body = await running_report(h)
+    revision = h.repository.get_collet(h.collet.id).revision
     for request_headers, expected in (
         (headers("another-user"), 403),
         ({}, 401),
@@ -111,7 +114,7 @@ async def test_user_identity_tenant_and_attempt_are_not_body_authority(
         bad = client.post(PATH, json={**body, "attempt": "forged"}, headers=headers())
         assert current_actor_context() == ambient
     assert bad.status_code == 409
-    assert h.repository.get_collet(h.collet.id).revision == body["expected_revision"]
+    assert h.repository.get_collet(h.collet.id).revision == revision
     assert not h.evidence.verify.called
 
 
@@ -124,7 +127,6 @@ async def test_owner_success_still_needs_trusted_evidence_verifier(
     body = await running_report(h)
     h.state["value"] = "final"
     await h.engine.advance(h.collet.id, h.owner)
-    body["expected_revision"] = h.repository.get_collet(h.collet.id).revision
     body["event"].update(
         type="ACCEPTANCE_SUCCEED",
         error_msg="",
@@ -155,20 +157,22 @@ async def test_owner_success_still_needs_trusted_evidence_verifier(
 
 
 @pytest.mark.asyncio
-async def test_progress_rejects_body_actor_tenant_and_boolean_revision(
+async def test_progress_rejects_body_actor_tenant_and_removed_revision(
     created, progress_client
 ):
     h = created
     client, headers = progress_client
     body = await running_report(h)
+    revision = h.repository.get_collet(h.collet.id).revision
     for changed in (
         {**body, "actor": {"type": "human", "id": "profile-owner"}},
         {**body, "tenant": DEFAULT_AVERNET_TENANT},
+        {**body, "expected_revision": 1},
         {**body, "expected_revision": True},
         {**body, "event": {**body["event"], "actor": "worker-a"}},
     ):
         assert client.post(PATH, json=changed, headers=headers()).status_code == 422
-    assert h.repository.get_collet(h.collet.id).revision == body["expected_revision"]
+    assert h.repository.get_collet(h.collet.id).revision == revision
 
 
 def test_progress_bounds_body_before_json_parsing_or_execution(
@@ -200,3 +204,13 @@ def test_progress_bounds_streamed_body_without_content_length(progress_client, r
     )
     assert response.status_code == 413
     assert not runtime.evidence.verify.called and not runtime.calls
+
+
+def test_progress_schema_has_no_caller_revision(progress_client):
+    client, _ = progress_client
+    schema = client.get("/openapi.json").json()["components"]["schemas"][
+        "ProgressReport"
+    ]
+    assert set(schema["properties"]) == {"event", "request_id", "attempt"}
+    assert set(schema["required"]) == {"event", "request_id", "attempt"}
+    assert set(ProgressReport.model_fields) == {"event", "request_id", "attempt"}

@@ -69,7 +69,6 @@ def seed_running_stage(world):
 REPORT = {
     "request_id": "endpoint-report",
     "attempt": "fixture-attempt",
-    "expected_revision": 2,
     "event": {
         "type": "RUN_FAILED",
         "stage_rollout_id": 3,

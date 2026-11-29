@@ -38,9 +38,7 @@ def report(h, stage, passed=True, request=None):
         ],
         "",
     )
-    return event, ReportContext(
-        h.owner, request or uuid4().hex, rec.attempt, snap.revision
-    )
+    return event, ReportContext(h.owner, request or uuid4().hex, rec.attempt)
 
 
 async def finish(h, rid, passed=True):

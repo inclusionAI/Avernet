@@ -20,7 +20,6 @@ from agentclaw.community.core.task.context_collab.l4_context_primitives.product_
     EventTypeEnum as E,
 )
 from agentclaw.community.core.task.context_collab.l4_context_primitives.product_values import (
-    positive_id,
     text,
 )
 
@@ -438,7 +437,6 @@ class RolloutEngine:
     async def report(self, event: ProgressEvent, context: ReportContext) -> dict:
         # Re-validate detached mutable lists, even for typed in-process callers.
         event = ProgressEvent.from_dict(event.to_dict())
-        positive_id(context.expected_revision)
         text(context.request_id, maximum=128)
         text(context.attempt, maximum=128)
         snapshot = await asyncio.to_thread(
@@ -448,7 +446,6 @@ class RolloutEngine:
         payload = {
             "event": event.to_dict(),
             "attempt": context.attempt,
-            "revision": context.expected_revision,
         }
         replay = await asyncio.to_thread(
             self.repository.replay,
@@ -468,8 +465,16 @@ class RolloutEngine:
             raise Conflict(
                 "controller deadline expired; progress cannot revive execution"
             )
-        if snapshot.revision != context.expected_revision or snapshot.stopped:
-            raise Conflict("stale or stopped execution")
+        if snapshot.stopped:
+            raise Conflict("stopped execution")
+        revision = snapshot.revision
+        logger.info(
+            "CONTEXT_COLLAB， rollout.report.loaded collet_id=%d stage_id=%d request_id=%r revision=%d",
+            snapshot.collet.id,
+            event.stage_rollout_id,
+            context.request_id,
+            revision,
+        )
         rollout = stage_rollout(snapshot, event.stage_rollout_id)
         stage = next(
             (s for s in rollout.stages if s.stage_rollout_id == event.stage_rollout_id),
@@ -529,22 +534,41 @@ class RolloutEngine:
             "accepted": True,
             "stage_rollout_id": event.stage_rollout_id,
             "type": event.type.value,
-            "revision": snapshot.revision + 1,
+            "revision": revision + 1,
         }
-        committed = await asyncio.to_thread(
-            self.repository.save,
-            snapshot,
-            context.expected_revision,
-            receipt=(
+        try:
+            committed = await asyncio.to_thread(
+                self.repository.save,
+                snapshot,
+                revision,
+                receipt=(
+                    context.request_id,
+                    "progress",
+                    payload,
+                    context.actor,
+                    result,
+                ),
+                intents=tuple(intents),
+                release_slots=release_finished(snapshot),
+            )
+        except Conflict:
+            # An identical report may have committed after the receipt read.
+            # Replay only that fact; never overwrite a competing state change.
+            replay = await asyncio.to_thread(
+                self.repository.replay,
                 context.request_id,
                 "progress",
                 payload,
                 context.actor,
-                result,
-            ),
-            intents=tuple(intents),
-            release_slots=release_finished(snapshot),
-        )
+            )
+            if replay is None:
+                raise
+            logger.info(
+                "CONTEXT_COLLAB， rollout.report.replayed request_id=%r stage_id=%d reason=concurrent_commit",
+                context.request_id,
+                event.stage_rollout_id,
+            )
+            return replay
         logger.info(
             "CONTEXT_COLLAB， rollout.report.committed collet_id=%d rollout_id=%d stage_id=%d request_id=%r event_type=%s previous_status=%s revision=%d intent_count=%d controller_phase=%s",
             snapshot.collet.id,

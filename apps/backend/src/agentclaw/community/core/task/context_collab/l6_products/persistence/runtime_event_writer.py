@@ -221,6 +221,9 @@ def _append_progress_event(
                     "schema": "product-runtime-progress@1",
                     "request_id": request_id,
                     **payload,
+                    # Audit the server's CAS base, not a caller claim or
+                    # part of the revision-independent receipt identity.
+                    "revision": revision - 1,
                 }
             ),
             primitive_type=None,

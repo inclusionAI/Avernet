@@ -532,7 +532,6 @@ async def test_verified_progress_dispatches_the_next_stage(business):
                 ),
                 "progress-1",
                 record.attempt,
-                saved.revision,
             ),
         )
         after = adapter.get_collet(collet.id)
@@ -546,7 +545,6 @@ async def test_verified_progress_dispatches_the_next_stage(business):
                 ),
                 "progress-1",
                 record.attempt,
-                saved.revision,
             ),
         )
         assert replay["accepted"] is True
@@ -722,7 +720,6 @@ async def test_progress_survives_independent_next_stage_dispatch_failure(busines
                 ),
                 "progress-dispatch-failure",
                 record.attempt,
-                saved.revision,
             ),
         )
     with actor_context_scope(h.owner):

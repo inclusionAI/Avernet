@@ -124,7 +124,8 @@ Useful progression markers:
 
 | Marker | Evidence and limits |
 | --- | --- |
-| `http.progress.entered` / `http.progress.returned` | Authenticated HTTP report handler and its result; auth/body rejection before handler entry is outside these markers. Both event-report aliases share this handler. |
+| `http.progress.entered` / `http.progress.returned` | Authenticated HTTP report handler and its result; auth/body rejection before handler entry is outside these markers. The sole product event-report route uses this handler. |
+| `rollout.report.loaded` | Server-loaded aggregate CAS revision, correlated by Collet/stage/request ID; no caller revision is required. |
 | `rollout.report.committed` / `rollout.report.replayed` | Progress transaction committed, or its existing receipt replayed. The commit includes event type, prior stage status, revision and controller phase when reconstructed. |
 | `rollout.stage.ready` / `dispatch_reserved` / `dispatch_committed` | YAML dependencies satisfied, pre-I/O reservation committed, then real route attachment committed. Reservation alone does not prove delivery. |
 | `rollout.stage.observed` | Actual provider observation; this marker precedes its state write and does not itself prove commit. |

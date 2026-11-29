@@ -207,11 +207,18 @@ the recorded product owner may report both runtime failures and acceptance facts
 An unrelated user is denied before writes or receipt replay. Tenant comes from the
 shared internal middleware, never from report body/query/header claims.
 `X-Avernet-Principal` and Bot-principal verifier configuration are not required.
-The body still carries `event/request_id/attempt/expected_revision`; allocation,
-revision, observed completion and evidence checks remain enforced. The former
-`POST /api/v1/collaboration/task/product-progress` route is removed (404); clients
-must change route/authentication. Actor-scoped receipts are not migrated from Bot
-to human identities, so a previously committed Bot report must not be blindly
+The body carries only `event/request_id/attempt`; `expected_revision` is removed
+from both HTTP and `ReportContext`. The service captures the loaded aggregate
+revision for CAS rather than asking the reporting Agent to discover it. Allocation,
+observed completion and evidence checks remain enforced. Receipt identity contains
+the event/attempt, not that revision: unchanged requests replay after subsequent
+writes; CAS-conflicted duplicates re-read their receipt without redispatching.
+A competing distinct write still conflicts, and the same unchanged request can be
+retried against freshly validated state. Revision-bearing historical receipts are
+not rewritten; reconcile their committed results rather than blindly resending.
+The former `POST /api/v1/collaboration/task/product-progress` route is removed
+(404); clients must change route/authentication. Actor-scoped receipts are not
+migrated from Bot to human identities, so a previously committed Bot report must not be blindly
 resubmitted as a new owner report. Trusted Bot library callers retain their
 allocated-executor/evidence checks. The old commission A2A report route remains
 v1-only and keeps its own Bot authentication; it cannot write v2 state.
@@ -457,10 +464,11 @@ interaction permits only SHUTDOWN; adaptive adjustments require WAITING_FEEDBACK
 Trusted SHUTDOWN can fence an in-flight selection/adaptation. Ordinary serial
 profiles retain their previous proposal/CAS behavior.
 
-Owner-authenticated progress retains its separate request_id/attempt/**aggregate**
-expected_revision. A valid non-focus candidate may report; concurrent sibling
-reports can CAS-conflict normally. Follow the original-request replay and then
-confirmed-stale/new-technical-ID retry procedure in the L5 guide.
+Owner-authenticated progress retains its separate request_id/attempt, with the
+**aggregate** CAS revision captured inside the service. A valid non-focus candidate
+may report; concurrent sibling reports can CAS-conflict normally. Retry the
+unchanged request ID/body without discovering a revision, following the
+[progress/recovery contract](../../l5_methods/MULTI-ROLLOUT.md#scheduling-progress-and-recovery).
 
 ### Legacy runtime storage and scheduling compatibility
 

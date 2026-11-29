@@ -131,7 +131,6 @@ def ingress(business):
     body = {
         "request_id": "event-1",
         "attempt": f"stage-execution:{stage.stage_rollout_id}",
-        "expected_revision": snapshot.revision,
         "event": {
             "type": "RUN_FAILED",
             "stage_rollout_id": stage.stage_rollout_id,
@@ -172,10 +171,11 @@ def test_owner_failure_without_bot_signature_persists_full_event_once(ingress, c
         )
         assert json.loads(fact.payload)["event"] == h.body["event"]
         assert json.loads(fact.payload)["attempt"] == h.body["attempt"]
+        assert json.loads(fact.payload)["revision"] == h.snapshot.revision
         assert json.loads(fact.actor_ref) == PrincipalRef("human", "creator").to_dict()
         assert fact.collet_stage_rollout_id == h.body["event"]["stage_rollout_id"]
         assert fact.collet_rollout_id == h.snapshot.current_rollout_id
-        assert fact.context_version_after == h.body["expected_revision"] + 1
+        assert fact.context_version_after == h.snapshot.revision + 1
         assert session.get(ColletRow, h.snapshot.collet.id).status == "RUN_FAILED"
         count = session.query(EventRow).count()
     replay = h.client.post(h.path, json=h.body, headers=h.headers())
@@ -206,8 +206,6 @@ def test_verified_pass_persists_evidence_and_dispatches_next_stage(ingress, capl
     h = ingress
     with actor_context_scope(h.business.owner):
         asyncio.run(h.engine.advance(h.snapshot.collet.id, h.business.owner))
-        snapshot = h.engine.repository.get_collet(h.snapshot.collet.id)
-    h.body["expected_revision"] = snapshot.revision
     h.body["event"].update(
         type="ACCEPTANCE_SUCCEED",
         error_msg="",
@@ -224,6 +222,7 @@ def test_verified_pass_persists_evidence_and_dispatches_next_stage(ingress, capl
         assert current_actor_context() == ambient
     assert response.status_code == 200, response.text
     assert response.json()["data"]["advanced_after_progress"] is True
+    assert "expected_revision" not in h.body
     assert h.bot.send_message.await_count == 2
     with h.business.db.orm_session() as session:
         fact = (
@@ -276,7 +275,7 @@ def test_rejected_identity_never_writes_an_event(ingress, who, status):
         assert session.query(EventRow).count() == count
         assert (
             session.get(ColletRow, h.snapshot.collet.id).context_version
-            == h.body["expected_revision"]
+            == h.snapshot.revision
         )
 
 
@@ -298,7 +297,6 @@ def test_user_report_cannot_select_a_foreign_tenant(ingress):
     stage_id = foreign.current().stages[0].stage_rollout_id
     body = {
         **h.body,
-        "expected_revision": foreign.revision,
         "attempt": f"stage-execution:{stage_id}",
         "event": {**h.body["event"], "stage_rollout_id": stage_id},
     }
@@ -324,6 +322,9 @@ def test_removed_product_progress_route_is_not_mounted(ingress):
     paths = h.client.app.openapi()["paths"]
     assert "/api/v1/collaboration/task/product-progress" not in paths
     assert "x-avernet-security" not in paths[h.path]["post"]
+    schema = h.client.app.openapi()["components"]["schemas"]["ProgressReport"]
+    assert set(schema["properties"]) == {"event", "request_id", "attempt"}
+    assert set(schema["required"]) == {"event", "request_id", "attempt"}
 
 
 def test_persistence_failure_rolls_back_event_state_and_receipt(ingress):
@@ -347,7 +348,7 @@ def test_persistence_failure_rolls_back_event_state_and_receipt(ingress):
         assert session.query(EventRow).count() == count
         assert (
             session.get(ColletRow, h.snapshot.collet.id).context_version
-            == h.body["expected_revision"]
+            == h.snapshot.revision
         )
     assert h.bot.send_message.await_count == 1
 
@@ -356,13 +357,15 @@ def test_persistence_failure_rolls_back_event_state_and_receipt(ingress):
     "change,status",
     [
         ({"attempt": "forged"}, 409),
-        ({"expected_revision": 1}, 409),
+        ({"expected_revision": 1}, 422),
         ({"expected_revision": True}, 422),
         ({"actor": "creator"}, 422),
         ({"tenant": "another-tenant"}, 422),
     ],
 )
-def test_invalid_or_stale_report_leaves_database_unchanged(ingress, change, status):
+def test_invalid_report_and_removed_revision_leave_database_unchanged(
+    ingress, change, status
+):
     h = ingress
     with h.business.db.orm_session() as session:
         count = session.query(EventRow).count()
@@ -372,7 +375,7 @@ def test_invalid_or_stale_report_leaves_database_unchanged(ingress, change, stat
         assert session.query(EventRow).count() == count
         assert (
             session.get(ColletRow, h.snapshot.collet.id).context_version
-            == h.body["expected_revision"]
+            == h.snapshot.revision
         )
 
 
@@ -380,8 +383,6 @@ def test_acceptance_failure_does_not_start_an_automatic_successor(ingress):
     h = ingress
     with actor_context_scope(h.business.owner):
         asyncio.run(h.engine.advance(h.snapshot.collet.id, h.business.owner))
-        snapshot = h.engine.repository.get_collet(h.snapshot.collet.id)
-    h.body["expected_revision"] = snapshot.revision
     h.body["event"].update(
         type="ACCEPTANCE_FAILED",
         error_msg="",
@@ -538,7 +539,7 @@ def test_acceptance_cannot_substitute_for_runtime_completion(ingress):
         )
         assert (
             session.get(ColletRow, h.snapshot.collet.id).context_version
-            == h.body["expected_revision"]
+            == h.snapshot.revision
         )
 
 
@@ -546,8 +547,6 @@ def test_dispatch_failure_logs_committed_fact_without_provider_payload(ingress, 
     h = ingress
     with actor_context_scope(h.business.owner):
         asyncio.run(h.engine.advance(h.snapshot.collet.id, h.business.owner))
-        snapshot = h.engine.repository.get_collet(h.snapshot.collet.id)
-    h.body["expected_revision"] = snapshot.revision
     h.body["event"].update(
         type="ACCEPTANCE_SUCCEED",
         error_msg="",
@@ -592,3 +591,81 @@ def test_dispatch_failure_logs_committed_fact_without_provider_payload(ingress, 
         for message in messages
     )
     assert all("private " not in message for message in messages)
+
+
+def test_concurrent_identical_reports_replay_without_duplicate_dispatch(ingress):
+    from agentclaw.community.core.task.context_collab.l4_context_primitives.progress_event import (
+        ProgressEvent,
+    )
+    from agentclaw.community.core.task.context_collab.l5_methods.rollout_contracts import (
+        ReportContext,
+    )
+
+    h = ingress
+    actor = ActorContext(h.business.owner.actor, "product_progress")
+    event = ProgressEvent.from_dict(
+        {
+            **h.body["event"],
+            "type": "ACCEPTANCE_SUCCEED",
+            "error_msg": "",
+            "artifacts": [
+                {"type": "document", "name": "design", "content": {"text": "design"}}
+            ],
+            "acceptances": [
+                {"condition": "design accepted", "passed": True, "reason": "verified"}
+            ],
+        }
+    )
+    context = ReportContext(actor, h.body["request_id"], h.body["attempt"])
+    original_verify = h.engine.execution.evidence.verify
+
+    async def race():
+        with actor_context_scope(actor):
+            await h.engine.advance(h.snapshot.collet.id, actor)
+            revision = h.engine.repository.get_collet(h.snapshot.collet.id).revision
+            entered = [asyncio.Event(), asyncio.Event()]
+            release = [asyncio.Event(), asyncio.Event()]
+            calls = 0
+
+            async def verify(*args):
+                nonlocal calls
+                index = calls
+                calls += 1
+                await original_verify(*args)
+                entered[index].set()
+                await release[index].wait()
+
+            h.engine.execution.evidence.verify = AsyncMock(side_effect=verify)
+            tasks = [asyncio.create_task(h.engine.report(event, context))]
+            try:
+                await asyncio.wait_for(entered[0].wait(), 10)
+                tasks.append(asyncio.create_task(h.engine.report(event, context)))
+                await asyncio.wait_for(entered[1].wait(), 10)
+                release[0].set()
+                committed = await asyncio.wait_for(tasks[0], 10)
+                # The winner has also dispatched the next stage, advancing the
+                # aggregate again. The loser must replay, not use its old CAS.
+                release[1].set()
+                replay = await asyncio.wait_for(tasks[1], 10)
+                for key in ("accepted", "stage_rollout_id", "type", "revision"):
+                    assert replay[key] == committed[key]
+                assert committed["revision"] == revision + 1
+                assert committed["advanced_after_progress"] is True
+                assert calls == 2
+            finally:
+                for gate in release:
+                    gate.set()
+                await asyncio.gather(*tasks, return_exceptions=True)
+
+    asyncio.run(race())
+    assert h.bot.send_message.await_count == 2
+    with h.business.db.orm_session() as session:
+        facts = (
+            session.query(EventRow)
+            .filter_by(event_kind="product_runtime.stage.progress")
+            .all()
+        )
+        assert len(facts) == 1
+        payload = json.loads(facts[0].payload)
+        assert payload["request_id"] == context.request_id
+        assert payload["revision"] == facts[0].context_version_after - 1

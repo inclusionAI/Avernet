@@ -74,7 +74,7 @@ def stage_event(h, kind=E.ACCEPTANCE_SUCCEED, passed=True):
 def report_context(h, event, request_id, actor=None):
     saved = snapshot(h)
     record = next(r for r in saved.records if r.stage_id == event.stage_rollout_id)
-    return ReportContext(actor or h.owner, request_id, record.attempt, saved.revision)
+    return ReportContext(actor or h.owner, request_id, record.attempt)
 
 
 async def run_finished(h):
@@ -124,7 +124,6 @@ async def test_full_journey_failure_successor_old_report_and_real_messages(creat
             replace(
                 failure_context,
                 request_id="late-unseen",
-                expected_revision=current.revision,
             ),
         )
     assert await h.engine.report(failed, failure_context) == accepted
@@ -481,3 +480,74 @@ async def test_whole_product_owner_acceptance_is_not_fabricated(runtime):
         await h.engine.report(event, report_context(h, event, request))
     assert snapshot(h).current().status is S.ACCEPTANCE_SUCCEED
     assert snapshot(h).collet.status is S.RUN_FINISHED
+
+
+async def test_report_captures_current_revision_instead_of_caller_preparation(created):
+    h = created
+    await run_finished(h)
+    event = stage_event(h)
+    context = report_context(h, event, "prepared-before-other-write")
+    before = snapshot(h)
+    h.repository.save(before, before.revision)
+    current_revision = snapshot(h).revision
+
+    result = await h.engine.report(event, context)
+
+    assert result["accepted"] is True
+    assert result["revision"] == current_revision + 1
+    assert snapshot(h).current().stages[0].status is S.ACCEPTANCE_SUCCEED
+    assert await h.engine.report(event, context) == result
+    assert snapshot(h).revision == current_revision + 1
+    h.evidence.verify.assert_awaited_once()
+
+
+async def test_report_cas_conflict_does_not_overwrite_and_same_request_can_retry(
+    created,
+):
+    h = created
+    await run_finished(h)
+    event = stage_event(h)
+    context = report_context(h, event, "retry-without-revision-refresh")
+    before_revision = snapshot(h).revision
+    original_verify = h.evidence.verify.side_effect
+
+    async def competing_write(*args):
+        await original_verify(*args)
+        competing = snapshot(h)
+        h.repository.save(competing, competing.revision)
+
+    h.evidence.verify.side_effect = competing_write
+    with pytest.raises(Conflict):
+        await h.engine.report(event, context)
+    assert snapshot(h).revision == before_revision + 1
+    assert snapshot(h).current().stages[0].status is S.RUN_FINISHED
+    with h.repository.db.orm_session() as session:
+        assert (
+            session.query(ProductReceiptRow)
+            .filter_by(request_id=context.request_id)
+            .count()
+            == 0
+        )
+
+    h.evidence.verify.side_effect = original_verify
+    result = await h.engine.report(event, context)
+    assert result["accepted"] is True
+    assert result["revision"] == before_revision + 2
+    assert await h.engine.report(event, context) == result
+
+
+async def test_revision_free_report_cannot_revive_stopped_execution(created):
+    h = created
+    await run_finished(h)
+    event = stage_event(h)
+    context = report_context(h, event, "prepared-before-shutdown")
+    h.interaction.propose.return_value = Adjustment(A.SHUTDOWN, "stop requested")
+    await h.service.interactive(snapshot(h).current_rollout_id, "shutdown", "stop")
+    revision = snapshot(h).revision
+
+    with pytest.raises(Conflict, match="stopped execution"):
+        await h.engine.report(event, context)
+
+    assert snapshot(h).revision == revision
+    assert snapshot(h).current().stages[0].status is S.RUN_FINISHED
+    h.evidence.verify.assert_not_awaited()

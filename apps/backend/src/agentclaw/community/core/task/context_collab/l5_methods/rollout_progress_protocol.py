@@ -18,7 +18,12 @@ class RolloutProgressServiceProtocol(Protocol):
         Delivery binds the normal authenticated user and the middleware tenant,
         never body identity claims. User reports require the recorded product
         owner; Bot library callers still require executor/evidence authority.
-        ReportContext's attempt/revision are untrusted claims checked
-        against durable allocation facts. A replay returns its original receipt.
+        ReportContext's attempt is checked against durable allocation facts.
+        Callers do not supply an aggregate revision: the service captures the
+        loaded revision for its atomic CAS write. Receipt identity includes the
+        event and attempt, not the server revision; identical retries replay the
+        original result even after other writes. A competing uncommitted write
+        may still conflict; retry the unchanged request, never bypass allocation,
+        terminal/stopped execution, deadline or evidence checks.
         """
         ...
