@@ -52,7 +52,12 @@ Overall and each Stage distinguish `DO_NOTHING`, `OPTIMIZE`, `RE_DO` and
 `SHUTDOWN`; typed intent survives executable projection and durable receipts.
 Overall or per-Stage `SHUTDOWN` requires an explicit stop command in the current
 user feedback; failure or a planning Bot judgment cannot authorize it.
-Planning never implicitly selects the execution Bot.
+Planning never implicitly selects the execution Bot. On the five-table path,
+`OPTIMIZE` continues corresponding original worker sessions with current feedback
+and that Stage's adjustment; explicit per-Stage/overall `RE_DO` starts fresh with
+original Collet content and current feedback. Both are readable text, not stored
+iteration JSON. [Successor execution](REPLANNING.md#successor-execution-and-worker-messages)
+defines inheritance, pending targets and retry invariants.
 
 ### Stage dispatch input
 
@@ -60,8 +65,9 @@ Planning never implicitly selects the execution Bot.
 and the Bot message as the same readable text, rather than a JSON object. The
 sections are `你的任务描述：`, `前序节点产物信息：`, and `你的产物验收标准：`, followed by
 `注意：任务完成之后一定要调用/api/v1/collaboration/task/context_collab/events上报产物信息`.
-The task section retains rollout content and identifies the current Stage name
-and `stage_rollout_id` for reporting. Immediately before the endpoint reminder,
+The task section retains initial rollout content or renders successor content
+according to the replanning action, and identifies the current Stage name and
+`stage_rollout_id` for reporting. Immediately before the endpoint reminder,
 reporting instructions repeat this execution's actual `stage_rollout_id` and tell
 the Bot to remember it and copy it into the request body's `event.stage_rollout_id`,
 never a predecessor's or historical execution's ID. Only declared direct predecessors

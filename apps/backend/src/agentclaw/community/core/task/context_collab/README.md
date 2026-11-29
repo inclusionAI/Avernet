@@ -66,6 +66,20 @@ commission adapters/authorization and G3 telemetry. The existing
 fragments; [`TaskPersistenceModule`](../../../di/modules/task_persistence_module.py)
 remains the persistence entrypoint. Core does not import these assembly modules.
 
+## Event audit clock
+
+The shared L4 [`ContextCollabEventModel`](l4_context_primitives/persistence/models.py)
+stores `ac_context_collab_event.gmt_create` and `gmt_modified` as **Beijing (UTC+8)
+naive DATETIME wall time**. Its Event-only SQL binding converts aware instants to
+UTC+8 once; naive values already mean Beijing time. Application defaults and
+updates use the explicit UTC+8 clock, not the host or database session timezone.
+This covers L4 Event writes and L6 product audits, receipts and intent children
+through the same model. `occurred_at` retains its occurrence-instant convention;
+other tables' GMT fields are unchanged. There is no historical timestamp rewrite
+or DDL migration. Existing server defaults are retained for schema compatibility.
+Direct SQL writers bypassing the model must supply Beijing GMT values themselves;
+server timezone/defaults are not a substitute for this contract.
+
 ## Published ProductProfiles and managed Swarm DAGs
 
 Production configuration is read through the exact-version, current-scope

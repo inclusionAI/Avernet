@@ -74,7 +74,13 @@ class OpenApiBotDeliveryPort(Protocol):
         message: str,
         metadata: dict[str, Any],
         message_id: str | None = None,
-    ) -> BotSendResult: ...
+    ) -> BotSendResult:
+        """Send a new keyed message; metadata.session_id targets an existing session.
+
+        Omitting session_id requests a fresh session. A continuation still uses a
+        new message/run identity; provider idempotency retains the reserved key.
+        """
+        ...
 
     async def get_run(self, run_id: str) -> dict[str, Any]: ...
 

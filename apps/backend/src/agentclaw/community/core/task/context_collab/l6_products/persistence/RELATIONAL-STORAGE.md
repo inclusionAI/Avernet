@@ -114,6 +114,13 @@ statuses and append product audit/receipt events.
   L4 row/Task decoders reject product roots, and L4 append reserves the
   `product_runtime.*` namespace. Independent L4 rows retain NULL product columns.
 
+## Event audit timestamps
+
+All Event writers, including receipt, progress, stop, dispatch, intent claim and
+finish, use the shared L4 model's Event-only Beijing GMT binding and explicit
+UTC+8 defaults. See the [Event audit clock](../../README.md#event-audit-clock).
+The SQL type and `occurred_at` are unchanged; no historical rows are rewritten.
+
 ## Application integrity boundary
 
 The repository creates Profile/Collet/rollout/stage relationships atomically,
@@ -195,6 +202,18 @@ control/route facts merely because the business graph has been inserted.
    [Hosted replanning](../../l5_methods/REPLANNING.md) also retains structured
    overall/per-Stage intent: every Stage action/description is in the accepted
    receipt and successor content; `RE_DO` does not produce instruction patches.
+   Versioned `todo-iteration@1` content preserves the overall action, original
+   Collet text and current feedback separately from history. For `OPTIMIZE`,
+   corresponding predecessor sessions are inherited at Stage creation, except
+   explicit per-Stage `RE_DO` and stages without a prior session. A CREATE Stage's
+   inherited session is a validated pending continuation target, not the new
+   run's route. Empty assignee means pending; a reserved assignee means unknown
+   delivery. Only route attachment changes it to RUNNING and appends a dispatch
+   audit. Reconstruction follows real predecessor Stage identities and verifies
+   original worker ownership; retry keeps the frozen text, same inherited session
+   and new Stage-derived key. `RE_DO` retains fresh sessions. Every workflow Stage
+   still reruns with fresh evidence; this does not introduce selective reuse or
+   new control columns. See [worker message semantics](../../l5_methods/REPLANNING.md#successor-execution-and-worker-messages).
 5. Cross-context feedback UUID arbitration, durable MultiRollout budget/deadline
    control beyond successor count, target MySQL/OceanBase migration and locking
    validation, and live provider integration remain explicit external boundaries.

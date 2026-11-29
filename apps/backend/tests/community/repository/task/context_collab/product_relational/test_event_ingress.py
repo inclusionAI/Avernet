@@ -70,14 +70,20 @@ class LiveBots:
 def ingress(business, replanning_configs):
     h = business
 
+    runs = {}
+
     async def send(**kwargs):
-        return BotSendResult(kwargs["message_id"], f"session-{kwargs['message_id']}")
+        session_id = (
+            kwargs["metadata"].get("session_id") or f"session-{kwargs['message_id']}"
+        )
+        runs[session_id] = kwargs["message_id"]
+        return BotSendResult(kwargs["message_id"], session_id)
 
     async def observe(session_id, **kwargs):
         return BotSessionRuntimeStatus(
             session_id=session_id,
             found=True,
-            run_id=session_id.removeprefix("session-"),
+            run_id=runs[session_id],
             state="final",
             started_at=1,
             last_event_seq=1,

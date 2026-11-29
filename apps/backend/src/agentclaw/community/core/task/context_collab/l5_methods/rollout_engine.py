@@ -52,6 +52,8 @@ from .multi_rollout_execution import (
 from agentclaw.community.log import get_logger
 from .runtime_logging import runtime_logged
 from .stage_task_input import render_stage_task_input
+from .replanning_context import decode_replanning_context
+from .readable_task_text import readable_lines
 
 logger = get_logger()
 
@@ -76,9 +78,7 @@ class RolloutEngine:
 
         self.isolation = isolation
 
-    async def report_internal(
-        self, event: ProgressEvent, request_id: str
-    ) -> dict:
+    async def report_internal(self, event: ProgressEvent, request_id: str) -> dict:
         event = ProgressEvent.from_dict(event.to_dict())
         text(request_id, maximum=128)
         ingress_reader = ActorContext(
@@ -251,8 +251,21 @@ class RolloutEngine:
         instruction = ""
         if snapshot.multi:
             ready, instruction = plan_stage(snapshot, rollout, ready)
+        stage = by_name[ready.name]
+        record = next(
+            r for r in snapshot.records if r.stage_id == stage.stage_rollout_id
+        )
         selected = None
         for candidate in ready.candidates:
+            if record.continuation is not None and (
+                candidate.agent_type != "bot"
+                or candidate.agent_id
+                not in {
+                    record.continuation.bot_id,
+                    f"{record.continuation.bot_id}:{record.continuation.owner_id}",
+                }
+            ):
+                continue
             try:
                 self.authorization.check_candidate(candidate, context, snapshot)
             except Forbidden:
@@ -263,10 +276,6 @@ class RolloutEngine:
             raise Forbidden("no candidate has actual execution authority")
         self.execution.require(
             snapshot.execution_ref, snapshot.acceptance_ref, snapshot.specs
-        )
-        stage = by_name[ready.name]
-        record = next(
-            r for r in snapshot.records if r.stage_id == stage.stage_rollout_id
         )
         execution_context = ""
         acquire_slot = None
@@ -291,11 +300,19 @@ class RolloutEngine:
             )
         # A reconciliation must reuse the originally reserved provider payload,
         # including legacy JSON input, under the same immutable message key.
+        task_content = rollout.content
+        if str(rollout.rollout_id) in snapshot.parents:
+            iteration = decode_replanning_context(rollout.content)
+            task_content = (
+                iteration.render(ready.name, continuing=record.continuation is not None)
+                if iteration is not None
+                else "\n".join(readable_lines(rollout.content))
+            )
         content = (
             stage.input
             if record.dispatch_state == "unknown"
             else render_stage_task_input(
-                rollout.content,
+                task_content,
                 stage,
                 ready,
                 tuple(by_name[d] for d in ready.depends_on),
@@ -310,7 +327,11 @@ class RolloutEngine:
             replace(
                 stage,
                 assignee_type=selected.agent_type,
-                assignee_uuid=selected.agent_id,
+                assignee_uuid=(
+                    record.continuation.bot_id
+                    if record.continuation
+                    else selected.agent_id
+                ),
                 input=content,
             ),
         )
@@ -341,8 +362,18 @@ class RolloutEngine:
             record.attempt,
             allocation_revision,
         )
+        continuation_args = (
+            {"continuation": record.continuation}
+            if record.continuation is not None
+            else {}
+        )
         route = await self.execution.start(
-            snapshot.execution_ref, selected, content, record.attempt, context
+            snapshot.execution_ref,
+            selected,
+            content,
+            record.attempt,
+            context,
+            **continuation_args,
         )
         if type(route) is not SessionRoute or any(
             type(v) is not str or not v.strip() for v in asdict(route).values()
@@ -405,6 +436,7 @@ class RolloutEngine:
                     "dispatch completed after revocation; cancellation reconciliation recorded"
                 )
             live.route, live.dispatch_state = route, "delivered"
+            live.continuation = None
             active_roll = active_rollout(current, rollout.rollout_id)
             active = next(
                 s

@@ -205,7 +205,15 @@ redo the plan. Overall and per-Stage `SHUTDOWN` both require that explicit curre
 stop request, never just failure or the planning Bot's judgment. Mixed
 optimize/redo keeps separate Stage intent; any Stage shutdown requires overall
 shutdown (the DAG cannot skip a node).
-Structured decisions survive in receipts and successor context. Shutdown also
+Structured decisions survive in receipts and successor context. On the five-table
+path, versioned successor context retains overall action and original Collet text.
+`OPTIMIZE` inherits corresponding old worker sessions (unless a Stage explicitly
+chooses `RE_DO`); `RE_DO` starts fresh. Continued messages contain current feedback
+and only the current Stage's adjustment. Fresh redo messages contain original
+Collet text and current feedback. Both are flattened text, not iteration JSON;
+new Stage/run IDs and report reminders remain mandatory. See
+[successor execution](../../l5_methods/REPLANNING.md#successor-execution-and-worker-messages).
+Shutdown also
 commits a stop Event so reads/reconstruction cannot silently resume the Todo.
 Previously committed UUIDs still replay their results; new hosted feedback is
 rejected. Active-task comments remain informational. The Bot call stays outside
