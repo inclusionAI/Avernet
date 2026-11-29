@@ -204,6 +204,8 @@ async def test_failed_stage_15_uses_configured_planner_and_forces_actual_changes
         "遗漏边界场景",
         "请补齐边界场景",
         "必须做出实际调整",
+        "独立可执行的指令",
+        "RE_DO 使用新会话",
         status.value,
     ):
         assert fact in prompt

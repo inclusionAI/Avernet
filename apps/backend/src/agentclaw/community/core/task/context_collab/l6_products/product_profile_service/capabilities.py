@@ -9,7 +9,9 @@ class UnavailableRolloutExecution:
     def require(self, execution_ref, acceptance_ref, stages):
         raise Invalid("product execution and evidence capabilities are not configured")
 
-    async def start(self, execution_ref, candidate, content, attempt, context):
+    async def start(
+        self, execution_ref, candidate, content, attempt, context, *, continuation=None
+    ):
         raise Invalid("product execution is not configured")
 
     async def observe(self, route):

@@ -839,3 +839,83 @@ Bot, deployment configuration write, target database operation, commit, push, PR
 full Backend CI/coverage or enterprise integration was performed. The previously
 recorded baseline Todo failures and endpoint-coverage gaps remain outstanding;
 no deployment or production behavior is inferred from local tests.
+
+## 2026-11-29 — Beijing Event audit clock and action-specific worker sessions
+
+This increment supersedes earlier **fresh worker session for every successor**
+wording for five-table `OPTIMIZE` only. Fresh Stage IDs, new execution/message
+keys, frozen DAG/acceptance, authorization, CAS, receipts and isolated legacy
+MultiRollout behavior remain in force. The existing base commit is
+`d113306c6107335869202407c91298c9535600ee`; this increment is not committed or
+pushed.
+
+### Implemented behavior
+
+- The shared L4 Event model normalizes aware `gmt_create` / `gmt_modified`
+  bindings to Beijing naive wall time and uses an explicit UTC+8 application
+  clock for defaults/updates. All L4 and product Event aliases share the binding,
+  including receipt/audit/progress/stop and intent claim/finish writers. Physical
+  DATETIME types and server defaults are preserved; `occurred_at`, other tables
+  and historical rows are not rewritten. Raw SQL bypassing the model must supply
+  Beijing GMT explicitly.
+- `todo-iteration@1` successor context records overall action, original Collet
+  content, current feedback and typed per-Stage adjustments. Stored structured
+  history is not sent as the worker message.
+- `OPTIMIZE` inherits corresponding predecessor sessions at Stage creation,
+  including waiting downstream Stages. Explicit per-Stage `RE_DO` still starts
+  fresh; a never-executed Stage cannot inherit a nonexistent session. Continued
+  messages contain readable current feedback and only that Stage's adjustment.
+- Overall/per-Stage `RE_DO` sends readable original Collet content and latest
+  feedback in a fresh session, without escaped historical iteration JSON.
+- An inherited CREATE session is a validated pending target, not a delivered old
+  run. Reconstruction validates lineage and original Bot ownership. Reservation
+  persists the immutable text; unknown-delivery reconciliation uses the same
+  target, new deterministic key and identical payload. Attachment writes the new
+  run and dispatch audit. Candidate authorization, worker/runtime pinning,
+  provider-session validation and receipt replay prevent silent retargeting or
+  duplicate feedback sends.
+
+Owning knowledge updated: [Event audit clock](../../src/agentclaw/community/core/task/context_collab/README.md#event-audit-clock),
+[worker/session contracts](../../src/agentclaw/community/core/task/context_collab/l5_methods/REPLANNING.md#successor-execution-and-worker-messages),
+[L5 input navigation](../../src/agentclaw/community/core/task/context_collab/l5_methods/README.md#stage-dispatch-input),
+[product service](../../src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/README.md)
+and [storage/recovery](../../src/agentclaw/community/core/task/context_collab/l6_products/persistence/RELATIONAL-STORAGE.md).
+
+### Verification
+
+No CI script or remote pipeline was run, as requested. Local checks only:
+
+```bash
+cd apps/backend
+DEPLOY_PROFILE=test uv run --no-sync pytest -q \
+  tests/community/architecture/test_context_collab_l1_boundaries.py \
+  tests/community/architecture/test_context_collab_l4_dependencies.py \
+  tests/community/architecture/test_context_collab_l5_dependencies.py \
+  tests/community/architecture/test_context_collab_compatibility_imports.py \
+  tests/community/architecture/test_module_boundaries.py \
+  tests/community/core/task/context_collab \
+  tests/community/repository/task/context_collab
+```
+
+Result: **1899 passed**, 19 warnings. Includes real SQLite storage, public DI,
+worker/session behavior, HTTP ingress, legacy controllers and applicable layer
+boundaries. The final focused run passed **195 tests**, 18 warnings (overlaps with
+the domain run; do not add the counts). It additionally verifies the final planning prompt,
+wire-level `metadata.session_id`, identity/runtime mismatch rejection, fresh redo,
+mixed per-Stage actions, unexecuted-stage fallback, repeated iterations, pending
+reconstruction, timeout reconciliation, receipt replay and Beijing GMT defaults,
+updates, L4 encoding and product intent children.
+
+Ruff check/format pass for all 23 changed/new Python files; all are <=1000 lines.
+The 11 added/updated local Markdown link targets and `git diff --check` pass. Logs are
+local temporary evidence, not repository artifacts:
+`/tmp/avernet-continuation-domains.log` and
+`/tmp/avernet-continuation-final-focused.log`.
+
+### Remaining boundaries
+
+No target MySQL/OceanBase operation, live Bot/provider call, deployed configuration
+write, migration, full Backend CI/coverage, commit, push or PR was performed for
+this increment. Local recording Bot tests do not establish deployed continuation
+behavior. Previously recorded unrelated Todo consumer-test gaps are unchanged;
+those separate Todo adapter tests are not part of the command above.

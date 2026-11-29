@@ -60,6 +60,8 @@ class StageRecord:
     route: SessionRoute | None = None
     reused_from: int | None = None
     dispatch_state: str = "pending"
+    # A target for the next send, not an already-bound run of this Stage.
+    continuation: SessionRoute | None = None
 
 
 @dataclass
@@ -132,11 +134,15 @@ class RolloutExecutionPort(Protocol):
         content: str,
         attempt: str,
         context: ActorContext,
+        *,
+        continuation: SessionRoute | None = None,
     ) -> SessionRoute:
         """Send the frozen Stage task text unchanged, keyed by the stored attempt.
 
         New dispatches use readable task/predecessor/acceptance sections and an
-        event-report reminder. Reconciliation reuses the originally reserved
+        event-report reminder. An optional continuation pins the original Bot,
+        owner, lifecycle and session while using a NEW attempt/message/run key.
+        No continuation means a new session. Reconciliation reuses the originally reserved
         content verbatim, including legacy JSON, under the same provider key.
         """
         ...

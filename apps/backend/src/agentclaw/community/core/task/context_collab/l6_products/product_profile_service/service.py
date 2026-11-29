@@ -73,6 +73,7 @@ from agentclaw.community.core.task.context_collab.l6_products.product_profile_se
 )
 
 
+from ...l5_methods.replanning_context import SCHEMA as ITERATION_SCHEMA
 from ...l5_methods.stage_replanning import validate_stage_adjustments
 from ...l5_methods.multi_rollout_projection import control_metadata
 from ...l5_methods.multi_rollout_controller import MultiRolloutController
@@ -589,12 +590,14 @@ class ProductProfileService(ProductProfileServiceProtocol):
             # Preserve complete iteration context; the instruction cannot edit
             # the frozen candidate/DAG/acceptance configuration.
             iteration = {
+                "schema_version": ITERATION_SCHEMA,
+                "action": adjustment.type.value,
+                "original_content": snapshot.collet.content,
+                "stage_adjustments": stage_adjustments,
                 "previous_context": snapshot.current().content,
                 "feedback": interactive_context,
                 "instruction": adjustment.instruction,
             }
-            if stage_adjustments:
-                iteration["stage_adjustments"] = stage_adjustments
             content = canonical(iteration)
             text(content)
             successor = (content, affected)

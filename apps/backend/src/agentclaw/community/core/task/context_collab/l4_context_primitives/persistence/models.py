@@ -25,6 +25,7 @@ from sqlalchemy import (
     Text,
 )
 from sqlalchemy.dialects import mysql
+from .event_time import EventBeijingDateTime, beijing_now
 from sqlalchemy.sql import func
 from sqlalchemy.sql import text as sql_text
 
@@ -141,9 +142,9 @@ class ContextCollabEventModel(Base):
     partial rows; the P1 append path always writes them. Work subject and
     revision have no physical columns: they are stored in the reserved
     ``payload.__task_subject`` envelope by :mod:`event_payload_codec`.
-    ``gmt_modified`` follows the shared axis pattern: the append path writes it
-    equal to ``gmt_create`` and the DDL keeps the ON UPDATE default for any
-    future out-of-band rewrite.
+    ``gmt_create`` / ``gmt_modified`` store Beijing naive wall time. Aware
+    inputs are normalized at bind time; application defaults and updates use an
+    explicit UTC+8 clock. ``occurred_at`` retains its instant semantics.
     """
 
     __tablename__ = "ac_context_collab_event"
@@ -171,9 +172,20 @@ class ContextCollabEventModel(Base):
     payload = Column(_medium_text(), nullable=True)
     context_version_after = Column(BigInteger, nullable=True)
     occurred_at = Column(TIMESTAMP, nullable=False)
-    # Append-only table, but gmt_modified still mirrors the shared axis
-    # pattern so an out-of-band rewrite keeps the audit trail consistent.
-    env, avernet_tenant, gmt_create, gmt_modified = _base_axes()
+    env, avernet_tenant = _base_axes()[:2]
+    gmt_create = Column(
+        EventBeijingDateTime(),
+        nullable=False,
+        default=beijing_now,
+        server_default=func.now(),
+    )
+    gmt_modified = Column(
+        EventBeijingDateTime(),
+        nullable=False,
+        default=beijing_now,
+        server_default=func.now(),
+        onupdate=beijing_now,
+    )
 
     __table_args__ = (
         Index(

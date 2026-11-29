@@ -11,6 +11,7 @@ from agentclaw.community.core.task.domain.json_extract import extract_json
 from ..errors import ContextCollabValidationError as Invalid
 from ..l4_context_primitives.product_status import AdjustTypeEnum as A, StatusEnum as S
 from ..l4_context_primitives.product_values import text
+from .readable_task_text import readable_lines as _readable
 from .feedback_shutdown import is_explicit_shutdown_request, require_shutdown_request
 from .multi_rollout_contracts import AdjustmentProposal, StageAdjustment, StagePatch
 from .rollout_contracts import RuntimeSnapshot
@@ -44,41 +45,6 @@ def requires_adjustment(snapshot: RuntimeSnapshot) -> bool:
     return current.status in FAILURE_STATUSES or any(
         stage.status in FAILURE_STATUSES for stage in current.stages
     )
-
-
-def _readable(value, indent: str = "") -> list[str]:
-    """Unwrap stored JSON iteration context, without assuming all history is JSON."""
-    if isinstance(value, str):
-        try:
-            decoded = json.loads(value)
-        except (ValueError, TypeError):
-            return [indent + value]
-        if not isinstance(decoded, (dict, list)):
-            return [indent + value]
-        value = decoded
-    if isinstance(value, dict):
-        labels = {
-            "previous_context": "前一轮任务内容",
-            "feedback": "历史用户反馈",
-            "instruction": "已有调整指令",
-            "content": "任务内容",
-            "stage_adjustments": "历史逐阶段规划决策",
-            "stage": "阶段",
-            "type": "动作",
-            "adjustment": "调整说明",
-        }
-        lines = []
-        for key, item in value.items():
-            lines.append(f"{indent}{labels.get(key, key)}：")
-            lines.extend(_readable(item, indent + "  "))
-        return lines
-    if isinstance(value, list):
-        lines = []
-        for index, item in enumerate(value, 1):
-            lines.append(f"{indent}{index}、")
-            lines.extend(_readable(item, indent + "  "))
-        return lines
-    return [indent + str(value)]
 
 
 def render_replanning_prompt(snapshot: RuntimeSnapshot, feedback: str) -> str:
@@ -179,6 +145,10 @@ def render_replanning_prompt(snapshot: RuntimeSnapshot, feedback: str) -> str:
             "系统不支持跳过单个 Stage；任一 Stage 选 SHUTDOWN 时，总体必须 SHUTDOWN，停止整个待办，其他调整不执行。",
             "reason 说明总体判断依据；总体 adjustment 说明总体方案（非 DO_NOTHING 时必须非空）。",
             "未直接调整但依赖被调整阶段的 Stage 可能重新执行；当前存储层以完整工作流重跑，不代表其指令也被修改。",
+            "待办执行路径中，OPTIMIZE 会优先续接对应阶段的原工作会话，只发送本次用户反馈和该 Stage 的 adjustment；"
+            "请为每个优化阶段写出独立可执行的指令，不要依赖总体说明或其他 Stage 的 adjustment。",
+            "RE_DO 使用新会话，向执行者发送 Collet 的原始任务内容和本次用户反馈，不续接旧会话；"
+            "尚无历史会话的优化阶段也必须新建会话。隔离 MultiRollout 仍遵守其独立会话契约。",
             "逐阶段动作是规划意图，不授予修改 DAG、验收条件或候选 Bot 的权限。",
             "",
             "## 输出格式",

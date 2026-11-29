@@ -3,7 +3,7 @@
 import asyncio
 import json
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import Mock
 
 import pytest
 from injector import Injector
@@ -53,7 +53,6 @@ from agentclaw.community.core.task.context_collab.l6_products.product_profile_se
     ProductProfileServiceProtocol,
 )
 from agentclaw.community.core.task.context_collab.l1_interoperate_deliver.openapi_bot_delivery import (
-    BotSendResult,
     OpenApiBotDeliveryPort,
 )
 from agentclaw.community.core.task.task_discovery.notify_messages_provider import (
@@ -64,62 +63,11 @@ from agentclaw.community.di.modules.task.product_profile_runtime import (
 )
 
 
-class LiveBots:
-    def classify_forum_recipient(self, bot_id):
-        assert bot_id in {"worker", "todo-planner"}
-        return ("live", "planner-owner" if bot_id == "todo-planner" else "creator")
-
-
-class FakeBot:
-    def __init__(self, rerun="build", stages=("build",), action="OPTIMIZE"):
-        self._rerun = rerun
-        descriptions = {
-            "DO_NOTHING": "",
-            "OPTIMIZE": "repair the failed step",
-            "RE_DO": "retry under unchanged instructions after the transient failure",
-            "SHUTDOWN": "stop the workflow as explicitly requested by the user",
-        }
-        self.send_message = AsyncMock(side_effect=self._send_message)
-        self.send_and_wait_async = AsyncMock(
-            return_value={
-                "result": {
-                    "content": json.dumps(
-                        {
-                            "schema_version": "todo-replan@1",
-                            "action": action,
-                            "reason": "retry after feedback",
-                            "adjustment": "resolve the reported failure before rerunning"
-                            if action != "DO_NOTHING"
-                            else "",
-                            "stages": [
-                                {
-                                    "stage": name,
-                                    "action": action
-                                    if name == self._rerun
-                                    else "DO_NOTHING",
-                                    "adjustment": descriptions[action]
-                                    if name == self._rerun
-                                    else "",
-                                }
-                                for name in stages
-                            ],
-                        }
-                    )
-                }
-            }
-        )
-
-    async def _send_message(self, *, bot_id, message, metadata, message_id=None):
-        return BotSendResult(message_id, f"session-{message_id}")
-
-    api_key_prefix = "prefix"
-
-
-class FakeSender:
-    channels = frozenset({"markdown"})
-
-    def send(self, message, *, channel="markdown"):
-        return "message-id"
+from tests.community.repository.task.context_collab.product_runtime_fakes import (
+    FakeBot,
+    LiveBots,
+    FakeSender,
+)
 
 
 @pytest.mark.asyncio
@@ -201,7 +149,13 @@ async def test_hosted_replan_feedback_creates_and_dispatches_a_successor(
     assert bot.send_message.await_count == 2
     assert "Stage z_design：" in after[1].stages[0].input
     assert "repair the failed step" in after[1].stages[0].input
-    assert "resolve the reported failure" in after[1].stages[0].input
+    assert "resolve the reported failure" not in after[1].stages[0].input
+    assert "please retry" in after[1].stages[0].input
+    assert after[1].stages[0].session_id == rollouts[0].stages[0].session_id
+    assert (
+        bot.send_message.await_args.kwargs["metadata"]["session_id"]
+        == rollouts[0].stages[0].session_id
+    )
     actions = json.loads(after[1].content)["stage_adjustments"]
     assert [s["type"] for s in actions] == [
         "OPTIMIZE",

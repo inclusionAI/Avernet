@@ -39,12 +39,35 @@ class OpenApiRolloutExecution:
         self.evidence.require(acceptance_ref)
 
     @runtime_logged
-    async def start(self, execution_ref, candidate, content, attempt, context):
+    async def start(
+        self, execution_ref, candidate, content, attempt, context, *, continuation=None
+    ):
         if execution_ref != "openapi-bot/v1":
             raise Invalid("unsupported Bot execution capability")
         identity = await asyncio.to_thread(self.identities.resolve, candidate, context)
         if any(type(v) is not str or not v.strip() for v in asdict(identity).values()):
             raise Invalid("actual Bot/owner/runtime identity is incomplete")
+        metadata = {
+            "sender_options": {"from": identity.owner_id},
+            "lifecycle_stage": identity.lifecycle_stage,
+            "product_stage_attempt": attempt,
+        }
+        if continuation is not None:
+            if (
+                continuation.provider != "openapi_bot"
+                or (identity.bot_id, identity.owner_id, identity.lifecycle_stage)
+                != (
+                    continuation.bot_id,
+                    continuation.owner_id,
+                    continuation.lifecycle_stage,
+                )
+                or not continuation.session_id.strip()
+                or attempt == continuation.run_id
+            ):
+                raise Invalid(
+                    "continuation does not match the original worker identity"
+                )
+            metadata["session_id"] = continuation.session_id
         logger.info(
             "CONTEXT_COLLAB， execution.dispatch.started attempt=%r provider=openapi_bot",
             attempt,
@@ -52,15 +75,13 @@ class OpenApiRolloutExecution:
         result = await self.bot.send_message(
             bot_id=f"{identity.bot_id}:{identity.owner_id}",
             message=content,
-            metadata={
-                "sender_options": {"from": identity.owner_id},
-                "lifecycle_stage": identity.lifecycle_stage,
-                "product_stage_attempt": attempt,
-            },
+            metadata=metadata,
             message_id=attempt,
         )
         if not result.session_id or not result.run_id:
             raise Invalid("Bot dispatch did not return a real session and run")
+        if continuation is not None and result.session_id != continuation.session_id:
+            raise Invalid("Bot continuation returned a different session")
         logger.info(
             "CONTEXT_COLLAB， execution.dispatch.returned attempt=%r route_complete=true",
             attempt,

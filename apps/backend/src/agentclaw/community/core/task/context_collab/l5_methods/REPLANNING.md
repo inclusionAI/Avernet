@@ -82,8 +82,8 @@ Both overall and per-Stage `action` use the same closed four-way vocabulary:
 | Action | Planning intent | `adjustment` |
 | --- | --- | --- |
 | `DO_NOTHING` | Keep the plan; do not request a rerun or edit instructions. | Exactly the empty string. |
-| `OPTIMIZE` | Change execution instructions and rerun. | Nonblank executable replacement/supplemental instructions. |
-| `RE_DO` | Rerun under unchanged execution instructions. | Nonblank rerun scope/reason, not an instruction edit. |
+| `OPTIMIZE` | Improve in the corresponding previous worker session when one exists; use a new Stage/run identity. | Nonblank executable replacement/supplemental instructions. |
+| `RE_DO` | Rerun the original task with current feedback in a fresh worker session. | Nonblank rerun scope/reason, not an instruction edit. |
 | `SHUTDOWN` | Stop further execution **only on an explicit current-user stop request**. | Nonblank explanation referring to the user's stop request. |
 
 Overall action must equal the highest-priority Stage action:
@@ -166,11 +166,49 @@ without plan patches, validates four-way Stage intent against executable
 projections, and retains it in committed controller decisions. Existing strategy
 implementations that do not supply Stage intent retain their earlier contracts.
 
+## Successor execution and worker messages
+
+The five-table path stores `todo-iteration@1` context in successor
+`ColletRollout.content`: overall action, original **Collet.content**, current
+feedback, overall instruction, per-Stage decisions and previous context. This
+internal structured history is **not** the message sent to a worker. Only a real
+successor relationship authorizes interpreting it as iteration instructions;
+an initial task containing similar JSON cannot select a continuation session.
+Historical unversioned successors remain readable and keep fresh-session behavior.
+
+- Overall `OPTIMIZE` copies each corresponding predecessor Stage's `session_id`
+  into its new Stage row, including downstream Stages awaiting dependencies.
+  Explicit per-Stage `RE_DO` takes precedence and starts a fresh session. A Stage
+  that has never had a session also starts fresh; no session is fabricated.
+- A continued send targets the original Bot, owner and lifecycle via
+  `metadata.session_id`. Candidate authorization is still checked. Another worker
+  or runtime cannot receive the old session. The worker message contains **current
+  user feedback and only this Stage's `adjustment`**, flattened into labeled text.
+  A workflow-rerun `DO_NOTHING` Stage keeps its existing instructions rather than
+  receiving a different Stage's optimization. A never-executed Stage also receives
+  the original task text because it has no conversation history.
+- Overall or per-Stage `RE_DO` sends **original Collet.content and current user
+  feedback** as readable text with no old session target. Repeated iterations do
+  not nest escaped history or send historical feedback as the current request.
+- Every send still includes this new Stage's ID, frozen acceptance conditions,
+  predecessor artifacts and reporting reminder. Sessions may be reused, never
+  Stage IDs, run/message keys, progress receipts or old evidence. Legacy isolated
+  MultiRollout candidates keep their existing fresh-session/workspace contract.
+
+An inherited session on a `CREATE` Stage is a **pending continuation**, not a
+bound execution route. Reconstruction validates it against the actual predecessor.
+Reservation fills the assignee and freezes text before IO; its reconciliation
+reuses the same session, new deterministic key and exact reserved payload after a
+timeout. Only a successful new delivery attaches the new run and marks the Stage
+running. The dispatched audit is written even when the session was inherited;
+receipt replay does not send another message.
+
 ## Verification
 
 - [Explicit-stop grammar and false-positive rejection tests](../../../../../../../tests/community/core/task/context_collab/test_feedback_shutdown.py)
 - [Prompt, config selection and parser tests](../../../../../../../tests/community/core/task/context_collab/test_stage_replanning.py)
 - [Legacy controller decision round trips](../../../../../../../tests/community/core/task/context_collab/multi_rollout/test_adaptive.py)
+- [Session continuation, stage-specific text and retry tests](../../../../../../../tests/community/repository/task/context_collab/product_relational/test_replanning_sessions.py)
 - [Real SQLite/DI successor and receipt tests](../../../../../../../tests/community/repository/task/context_collab/product_relational/test_hosted_runtime_di.py)
 - [HTTP progress/feedback integration tests](../../../../../../../tests/community/repository/task/context_collab/product_relational/test_event_ingress.py)
 
