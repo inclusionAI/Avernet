@@ -1,0 +1,378 @@
+from __future__ import annotations
+
+import asyncio
+from datetime import datetime, timezone
+from typing import Any
+
+from agentclaw.community.core.task.context_collab.l4_context_primitives.product_status import (
+    StatusEnum,
+)
+from agentclaw.community.core.task.context_collab.l5_methods.collet_rollout import (
+    ColletRollout,
+)
+from agentclaw.community.core.task.context_collab.l5_methods.stage_rollout import (
+    StageRollout,
+)
+from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.contracts import (
+    RolloutList,
+    StageRolloutDetails,
+)
+from agentclaw.community.core.task.todos.models import TodoRecord, TodoStatus
+from agentclaw.community.core.task.todos.progress_models import TodoProgressStageStatus
+from agentclaw.community.core.task.todos.progress_projection_models import (
+    TodoProgressCursorRecord,
+    TodoProgressProjectionStepRecord,
+)
+from agentclaw.community.core.task.todos.progress_projection_service import (
+    TodoProgressProjectionService,
+)
+from agentclaw.community.core.task.todos.progress_summary import TodoProgressIncrement
+
+NOW = datetime(2026, 11, 27, 12, 0, tzinfo=timezone.utc)
+
+
+def _render(coroutine: Any) -> Any:
+    return asyncio.run(coroutine)
+
+
+def _runtime_stage(
+    *,
+    status: StatusEnum = StatusEnum.RUNNING,
+    session_id: str = "session_1",
+) -> StageRollout:
+    return StageRollout(
+        name="stage_1",
+        stage_rollout_id=101,
+        status=status,
+        assignee_type="bot",
+        assignee_uuid="bot_1",
+        input="work",
+        session_id=session_id,
+        artifacts=[],
+        acceptances=[],
+        error_msg="",
+    )
+
+
+def _rollout(
+    *, status: StatusEnum = StatusEnum.RUNNING,
+    session_id: str = "session_1",
+) -> RolloutList:
+    rollout = ColletRollout(
+        collet_id=22,
+        rollout_id=301,
+        stages=[_runtime_stage(status=status, session_id=session_id)],
+        content="work",
+        status=status,
+    )
+    return RolloutList([rollout], revision=1, current_rollout_id=301, stopped=False)
+
+
+def _todo(status: TodoStatus = TodoStatus.IN_PROGRESS) -> TodoRecord:
+    return TodoRecord(
+        todo_id="todo_1",
+        space_id=7,
+        title="Work",
+        description="Work",
+        bot_id="team_1",
+        bot_name="Team",
+        status=status,
+        collab_context_id=None,
+        created_by="user_1",
+        created_at=NOW,
+        updated_at=NOW,
+        template_id="team_1",
+        template_version_id="rev_1",
+        product_collet_id=22,
+    )
+
+
+class _Todos:
+    def __init__(self, todo: TodoRecord) -> None:
+        self.todo = todo
+
+    def list_product_todos_by_statuses(
+        self, *, statuses: tuple[TodoStatus, ...], limit: int
+    ) -> tuple[TodoRecord, ...]:
+        assert statuses == (
+            TodoStatus.IN_PROGRESS,
+            TodoStatus.PENDING_ACTION,
+            TodoStatus.INTERRUPTED,
+        )
+        assert limit == 10
+        return (self.todo,) if self.todo.status in statuses else ()
+
+
+class _Products:
+    def __init__(
+        self,
+        rollouts: RolloutList,
+        messages: list[dict[str, str]],
+    ) -> None:
+        self.rollouts = rollouts
+        self.messages = messages
+
+    async def query_collet_rollout(
+        self, collet_id: int, all_rollout: bool = True
+    ) -> RolloutList:
+        assert collet_id == 22
+        assert all_rollout is True
+        return self.rollouts
+
+    async def query_stage_rollout_details(
+        self, stage_rollout_id: int, *, limit: int = 50
+    ) -> StageRolloutDetails:
+        assert stage_rollout_id == 101
+        return StageRolloutDetails(
+            stage_rollout_id=stage_rollout_id,
+            session_id=self.rollouts[0].stages[0].session_id,
+            messages=list(self.messages),
+            bound=True,
+            limit=limit,
+            complete=True,
+        )
+
+
+class _Projection:
+    def __init__(self) -> None:
+        self.steps: list[TodoProgressProjectionStepRecord] = []
+        self.cursor: TodoProgressCursorRecord | None = None
+        self.touches = 0
+
+    def get_cursor(
+        self, *, todo_id: str, stage_rollout_id: int
+    ) -> TodoProgressCursorRecord | None:
+        return self.cursor
+
+    def list_steps(
+        self, *, todo_id: str, stage_rollout_id: int
+    ) -> tuple[TodoProgressProjectionStepRecord, ...]:
+        return tuple(self.steps)
+
+    def append_step(
+        self,
+        *,
+        progress_step_id: str,
+        todo_id: str,
+        stage_rollout_id: int,
+        stage_code: str,
+        status: TodoProgressStageStatus,
+        title: str,
+        detail: str,
+        occurred_at: str,
+        model_version: str,
+        last_message_id: str,
+        last_message_digest: str,
+        previous_summary: str,
+        previous_ongoing: str,
+        last_seen_at: datetime,
+    ) -> TodoProgressProjectionStepRecord:
+        record = TodoProgressProjectionStepRecord(
+            progress_step_id=progress_step_id,
+            todo_id=todo_id,
+            stage_rollout_id=stage_rollout_id,
+            stage_code=stage_code,
+            status=status,
+            title=title,
+            detail=detail,
+            occurred_at=occurred_at,
+            model_version=model_version,
+            created_at=NOW,
+            updated_at=NOW,
+        )
+        self.steps.append(record)
+        self.cursor = TodoProgressCursorRecord(
+            todo_id=todo_id,
+            stage_rollout_id=stage_rollout_id,
+            stage_code=stage_code,
+            last_message_id=last_message_id,
+            last_message_digest=last_message_digest,
+            previous_summary=previous_summary,
+            previous_ongoing=previous_ongoing,
+            last_seen_at=last_seen_at,
+            updated_at=NOW,
+        )
+        return record
+
+    def touch_cursor(
+        self,
+        *,
+        todo_id: str,
+        stage_rollout_id: int,
+        stage_code: str,
+        last_message_id: str,
+        last_message_digest: str,
+        previous_summary: str,
+        previous_ongoing: str,
+        last_seen_at: datetime,
+    ) -> TodoProgressCursorRecord:
+        self.touches += 1
+        self.cursor = TodoProgressCursorRecord(
+            todo_id=todo_id,
+            stage_rollout_id=stage_rollout_id,
+            stage_code=stage_code,
+            last_message_id=last_message_id,
+            last_message_digest=last_message_digest,
+            previous_summary=previous_summary,
+            previous_ongoing=previous_ongoing,
+            last_seen_at=last_seen_at,
+            updated_at=NOW,
+        )
+        return self.cursor
+
+
+class _LLM:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    async def summarize_progress(
+        self,
+        *,
+        stage_name: str,
+        stage_status: str,
+        previous_summary: str,
+        previous_ongoing: str,
+        messages: list[Any],
+        now: datetime,
+    ) -> TodoProgressIncrement:
+        self.calls += 1
+        return TodoProgressIncrement(
+            summary=f"完成新增步骤 {len(messages)}",
+            ongoing="正在等待下一批消息",
+            model_version="todo-progress-test",
+        )
+
+
+class _NoopLLM:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    async def summarize_progress(
+        self,
+        *,
+        stage_name: str,
+        stage_status: str,
+        previous_summary: str,
+        previous_ongoing: str,
+        messages: list[Any],
+        now: datetime,
+    ) -> TodoProgressIncrement:
+        self.calls += 1
+        return TodoProgressIncrement(
+            summary="",
+            ongoing=previous_ongoing or "暂无新增信息",
+            model_version="todo-progress-test",
+        )
+
+
+def _service(
+    products: _Products,
+    llm: _LLM | _NoopLLM,
+    todo: TodoRecord = _todo(),
+) -> tuple[TodoProgressProjectionService, _Projection]:
+    projection = _Projection()
+    return (
+        TodoProgressProjectionService(
+            todos=_Todos(todo),
+            product_profiles=products,
+            projection=projection,
+            llm=llm,
+        ),
+        projection,
+    )
+
+
+def test_projection_appends_one_differential_summary_step() -> None:
+    products = _Products(_rollout(), [{"message_id": "m1", "text": "完成 X"}])
+    llm = _LLM()
+    service, projection = _service(products, llm)
+
+    summary, failures = _render(
+        service.execute_once(now=NOW, batch_size=10, message_limit=20)
+    )
+
+    assert summary == {"inspected": 1, "updated": 1, "failed": 0}
+    assert failures == ()
+    assert llm.calls == 1
+    assert len(projection.steps) == 1
+    assert projection.steps[0].status is TodoProgressStageStatus.IN_PROGRESS
+    assert projection.steps[0].title == "完成新增步骤 1"
+
+
+def test_unchanged_message_set_skips_llm_and_touches_cursor_only() -> None:
+    messages = [{"message_id": "m1", "text": "完成 X"}]
+    products = _Products(_rollout(), messages)
+    llm = _NoopLLM()
+    service, projection = _service(products, llm)
+
+    _render(service.execute_once(now=NOW, batch_size=10, message_limit=20))
+    snapshot = projection.cursor
+    assert snapshot is not None
+    summary, _ = _render(
+        service.execute_once(
+            now=datetime(2026, 11, 27, 12, 5, tzinfo=timezone.utc),
+            batch_size=10,
+            message_limit=20,
+        )
+    )
+
+    assert llm.calls == 1
+    assert snapshot.last_seen_at == NOW
+    assert projection.touches == 2
+    assert len(projection.steps) == 0
+    assert summary == {"inspected": 1, "updated": 0, "failed": 0}
+    assert projection.cursor is not None
+    assert projection.cursor.last_seen_at != NOW
+
+
+def test_completed_stage_is_not_scanned() -> None:
+    products = _Products(
+        _rollout(status=StatusEnum.ACCEPTANCE_SUCCEED, session_id=""),
+        [{"message_id": "m1", "text": "完成"}],
+    )
+    llm = _LLM()
+    service, projection = _service(products, llm)
+
+    summary, failures = _render(
+        service.execute_once(now=NOW, batch_size=10, message_limit=20)
+    )
+
+    assert summary == {"inspected": 1, "updated": 0, "failed": 0}
+    assert failures == ()
+    assert llm.calls == 0
+    assert len(projection.steps) == 0
+
+
+def test_todo_without_collet_is_ignored() -> None:
+    products = _Products(_rollout(), [])
+    llm = _LLM()
+    service, projection = _service(
+        products,
+        llm,
+        todo=TodoRecord(
+            todo_id="todo_1",
+            space_id=7,
+            title="Work",
+            description="Work",
+            bot_id="team_1",
+            bot_name="Team",
+            status=TodoStatus.IN_PROGRESS,
+            collab_context_id=None,
+            created_by="user_1",
+            created_at=NOW,
+            updated_at=NOW,
+            template_id="team_1",
+            template_version_id="rev_1",
+            product_collet_id=None,
+        ),
+    )
+
+    summary, failures = _render(
+        service.execute_once(now=NOW, batch_size=10, message_limit=20)
+    )
+
+    assert summary == {"inspected": 1, "updated": 0, "failed": 0}
+    assert failures == ()
+    assert llm.calls == 0
+    assert len(projection.steps) == 0
+

@@ -132,7 +132,6 @@ export interface TodoAutoImportRule {
   botId: string;
   schedulerBotId?: string;
   triggerIntervalSeconds: number;
-  cronExpression: string;
   status: TodoAutoImportRuleStatus;
   cursorUpdatedAt?: string;
   createdAt: string;
@@ -146,7 +145,6 @@ export interface CreateTodoAutoImportRuleInput {
   botId: string;
   schedulerBotId: string;
   triggerIntervalSeconds: number;
-  cronExpression: string;
 }
 
 export interface UpdateTodoAutoImportRuleInput {
@@ -155,7 +153,6 @@ export interface UpdateTodoAutoImportRuleInput {
   botId?: string;
   schedulerBotId?: string;
   triggerIntervalSeconds?: number;
-  cronExpression?: string;
   status?: TodoAutoImportRuleStatus;
 }
 

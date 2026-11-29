@@ -15,6 +15,7 @@ from agentclaw.community.core.task.context_collab.errors import (
 )
 from agentclaw.community.core.task.context_collab.g1_secure_govern.actor_context import (
     ActorContext,
+    actor_context_scope,
 )
 from agentclaw.community.core.task.context_collab.l2_agent_network.network_refs import (
     PrincipalRef,
@@ -202,11 +203,11 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
             source=_PRODUCT_SOURCE,
         )
         try:
-            raw_rollouts = await self._product_profiles.query_collet_rollout(
-                interaction.product_collet_id,
-                True,
-                context=context,
-            )
+            with actor_context_scope(context):
+                raw_rollouts = await self._product_profiles.query_collet_rollout(
+                    interaction.product_collet_id,
+                    True,
+                )
             runtime = parse_product_rollouts(raw_rollouts)
         except Exception:
             return await self._fail(interaction, "product_runtime_unavailable")
@@ -219,13 +220,12 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
         )
 
         try:
-            result = await self._product_profiles.interactive(
-                runtime.current_rollout_id,
-                interaction.request_message,
-                context=context,
-                request_id=interaction.interaction_id,
-                expected_revision=runtime.revision,
-            )
+            with actor_context_scope(context):
+                result = await self._product_profiles.interactive(
+                    runtime.current_rollout_id,
+                    interaction.interaction_id,
+                    interaction.request_message,
+                )
         except ContextCollabVersionConflict:
             return await self._fail(interaction, "stale_rollout_revision")
         except (ConnectionError, TimeoutError, asyncio.TimeoutError):

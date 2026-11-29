@@ -48,7 +48,7 @@ class CreateTodoAutoImportRuleRequest(BaseModel):
     scheduler_bot_id: str = Field(
         min_length=1,
         max_length=MAX_BOT_ID_LENGTH,
-        description="Creator-owned Bot that executes the scheduled automation.",
+        description="Creator-owned Bot that receives the backend dispatch and performs the Dima scan.",
     )
     trigger_interval_seconds: int = Field(
         default=DEFAULT_TODO_AUTO_IMPORT_TRIGGER_INTERVAL_SECONDS,
@@ -60,7 +60,7 @@ class CreateTodoAutoImportRuleRequest(BaseModel):
         default=DEFAULT_TODO_AUTO_IMPORT_CRON_EXPRESSION,
         min_length=1,
         max_length=MAX_TODO_AUTO_IMPORT_CRON_LENGTH,
-        description="Five-field Cron expression used by the external Agent scheduler.",
+        description="Reserved five-field Cron expression. The current backend scheduler only uses trigger_interval_seconds; no cron priority is evaluated.",
     )
 
 
@@ -89,7 +89,7 @@ class UpdateTodoAutoImportRuleRequest(BaseModel):
         default=None,
         min_length=1,
         max_length=MAX_BOT_ID_LENGTH,
-        description="Replacement creator-owned scheduled-task executor Bot.",
+        description="Replacement creator-owned Bot that performs the scheduled Dima scan.",
     )
     trigger_interval_seconds: int | None = Field(
         default=None,
@@ -101,11 +101,11 @@ class UpdateTodoAutoImportRuleRequest(BaseModel):
         default=None,
         min_length=1,
         max_length=MAX_TODO_AUTO_IMPORT_CRON_LENGTH,
-        description="Replacement five-field Cron expression.",
+        description="Replacement reserved cron value. The current backend scheduler only uses trigger_interval_seconds.",
     )
     status: Literal["enabled", "disabled"] | None = Field(
         default=None,
-        description="Whether the external Agent should scan this rule.",
+        description="Whether the backend scheduler should dispatch this rule to its scheduler Bot.",
     )
 
 
@@ -125,12 +125,20 @@ class TodoAutoImportRuleResponse(BaseModel):
         description="Bot that executes this scheduled automation, or null for legacy rules."
     )
     trigger_interval_seconds: int = Field(description="Trigger interval in seconds.")
-    cron_expression: str = Field(description="Five-field external scheduling expression.")
+    cron_expression: str = Field(description="Reserved cron text retained for display and future use; current runtime ignores it.")
     status: Literal["enabled", "disabled"] = Field(
-        description="Whether the external Agent should scan this rule."
+        description="Whether the backend scheduler should dispatch this rule to its scheduler Bot."
     )
     cursor_updated_at: str | None = Field(
         description="Latest fully scanned Dima update time, or null before the first scan."
+    )
+    last_triggered_at: str | None = Field(
+        description="Latest scheduler dispatch time, for diagnostics only."
+    )
+    last_trigger_status: Literal[
+        "dispatching", "dispatched", "failed"
+    ] | None = Field(
+        description="Outcome of the latest scheduler dispatch attempt."
     )
     created_at: str = Field(description="Rule creation time in ISO 8601 format.")
     updated_at: str = Field(description="Last rule update time in ISO 8601 format.")
@@ -152,6 +160,16 @@ class TodoAutoImportRuleResponse(BaseModel):
             cursor_updated_at=(
                 _iso_datetime(record.cursor_updated_at)
                 if record.cursor_updated_at is not None
+                else None
+            ),
+            last_triggered_at=(
+                _iso_datetime(record.last_triggered_at)
+                if record.last_triggered_at is not None
+                else None
+            ),
+            last_trigger_status=(
+                record.last_trigger_status.value
+                if record.last_trigger_status is not None
                 else None
             ),
             created_at=_iso_datetime(record.created_at),

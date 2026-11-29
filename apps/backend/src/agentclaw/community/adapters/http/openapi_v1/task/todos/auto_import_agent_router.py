@@ -5,10 +5,14 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Path, Query, Request, Response
+from fastapi import APIRouter, Depends, Path, Query, Request, Response
 from fastapi.concurrency import run_in_threadpool
 
 from agentclaw.community.adapters.http.openapi_v1.authorization import PublicAPIRoute
+from agentclaw.community.adapters.http.openapi_v1.dependencies import (
+    Principal,
+    require_principal,
+)
 from agentclaw.community.adapters.http.openapi_v1.contracts import Envelope
 from agentclaw.community.adapters.http.openapi_v1.responses import (
     created,
@@ -24,6 +28,8 @@ from agentclaw.community.core.task.todos.auto_import_models import (
 )
 from agentclaw.community.core.task.todos.source_models import TodoSourceInput
 from agentclaw.community.di import Injected
+
+PrincipalDep = Annotated[Principal, Depends(require_principal)]
 
 from .schemas import (
     CreateTodoFromAutoImportRuleRequest,
@@ -47,6 +53,7 @@ router = APIRouter(
 @envelope_errors
 async def list_active_dima_auto_import_rules(
     request: Request,
+    principal: PrincipalDep,
     space_id: int | None = Query(
         default=None,
         gt=0,
@@ -79,6 +86,7 @@ async def get_dima_auto_import_rule(
         ),
     ],
     request: Request,
+    principal: PrincipalDep,
     service: TodoAutoImportServiceProtocol = Injected(TodoAutoImportServiceProtocol),
 ) -> Envelope[TodoAutoImportRuleResponse]:
     """Return one rule visible to the authenticated tenant caller."""
@@ -101,6 +109,7 @@ async def list_dima_auto_import_progress(
         ),
     ],
     request: Request,
+    principal: PrincipalDep,
     source_container_id: str | None = Query(
         default=None,
         min_length=1,
@@ -156,6 +165,7 @@ async def record_dima_auto_import_checkpoint(
     ],
     body: TodoAutoImportCheckpointRequest,
     request: Request,
+    principal: PrincipalDep,
     service: TodoAutoImportServiceProtocol = Injected(TodoAutoImportServiceProtocol),
 ) -> Envelope[TodoAutoImportProgressResponse]:
     """Persist one Agent outcome and optionally advance its monotonic cursor."""
@@ -191,6 +201,7 @@ async def create_todo_from_dima_auto_import_rule(
     ],
     body: CreateTodoFromAutoImportRuleRequest,
     request: Request,
+    principal: PrincipalDep,
     response: Response,
     service: TodoAutoImportServiceProtocol = Injected(TodoAutoImportServiceProtocol),
 ) -> Envelope[TodoResponse]:

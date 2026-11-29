@@ -1,5 +1,8 @@
 """SQLAlchemy persistence for the Todo workbench."""
 
+from agentclaw.community.core.repository.implementations.task.todos.progress_projection_repository import (
+    TodoProgressProjectionRepository,
+)
 from agentclaw.community.core.repository.implementations.task.todos.product_interaction_repository import (
     TodoProductInteractionRepository,
 )
@@ -19,6 +22,7 @@ from agentclaw.community.core.repository.implementations.task.todos.todo_templat
 __all__ = [
     "TodoArtifactRepository",
     "TodoProductInteractionRepository",
+    "TodoProgressProjectionRepository",
     "TodoAutoImportRepository",
     "TodoRepository",
     "TodoTemplateRepository",

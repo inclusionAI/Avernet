@@ -15,4 +15,31 @@ class TodoSchedulerConfig:
     heartbeat: int = 45
 
 
-__all__ = ["TodoSchedulerConfig"]
+@dataclass(frozen=True)
+class TodoAutoImportSchedulerConfig:
+    """Five-minute backend loop that only dispatches due scans to Bots."""
+
+    enabled: bool = True
+    interval: int = 300
+    interval_jitter: int = 3
+    batch_size: int = 50
+    lock_ttl: int = 240
+
+
+@dataclass(frozen=True)
+class TodoProgressProjectionConfig:
+    """Five-minute backend loop that persists incremental Product progress."""
+
+    enabled: bool = True
+    interval: int = 300
+    interval_jitter: int = 3
+    batch_size: int = 50
+    lock_ttl: int = 240
+    message_limit: int = 200
+
+
+__all__ = [
+    "TodoSchedulerConfig",
+    "TodoAutoImportSchedulerConfig",
+    "TodoProgressProjectionConfig",
+]

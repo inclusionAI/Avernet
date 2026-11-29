@@ -8,5 +8,5 @@ ALTER TABLE `ac_todo_source_import_rule`
     COMMENT '自动化触发间隔秒数'
     AFTER `scheduler_bot_id`,
   ADD COLUMN `cron_expression` varchar(128) NOT NULL DEFAULT '*/30 * * * *'
-    COMMENT '外部 Agent 使用的五段 Cron 调度表达式'
+    COMMENT '保留的五段 Cron 表达式，当前运行时不参与调度判断，仅用于展示或未来扩展'
     AFTER `trigger_interval_seconds`;

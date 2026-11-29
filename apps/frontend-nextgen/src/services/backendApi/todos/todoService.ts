@@ -402,7 +402,6 @@ function mapAutoImportRule(dto: TodoAutoImportRuleDto, path: string): TodoAutoIm
         ? dto.scheduler_bot_id
         : undefined,
     triggerIntervalSeconds: positiveInteger(dto.trigger_interval_seconds, path, dto),
-    cronExpression: requiredText(dto.cron_expression, path, dto),
     status: dto.status,
     cursorUpdatedAt:
       typeof dto.cursor_updated_at === 'string' && dto.cursor_updated_at.trim() ? dto.cursor_updated_at : undefined,

@@ -676,8 +676,13 @@ async def list_todo_product_interactions(
     request: Request,
     principal: PrincipalDep,
     user_id: str = Query(min_length=1, description=USER_ID_DESCRIPTION),
-    page: int = Query(default=1, ge=1),
-    page_size: int = Query(default=20, ge=1, le=100),
+    page: int = Query(default=1, ge=1, description="1-based page number."),
+    page_size: int = Query(
+        default=20,
+        ge=1,
+        le=100,
+        description="Items per page (max 100).",
+    ),
     service: TodoProductInteractionServiceProtocol = Injected(
         TodoProductInteractionServiceProtocol
     ),
@@ -846,7 +851,7 @@ async def list_todo_interactions(
 ) -> Envelope[list[TodoInteractionResponse]]:
     """Return the Human and Bot conversation projection for one Todo."""
     actor_id = call_user(user_id=user_id, principal=principal)
-    events = await run_in_threadpool(
+    events = await run_in_threadpool(  # allow-run-in-threadpool: Todo interaction projection is synchronous.
         service.list_interactions,
         todo_id=todo_id,
         actor_id=actor_id,

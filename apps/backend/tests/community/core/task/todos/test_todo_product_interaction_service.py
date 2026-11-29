@@ -264,7 +264,7 @@ class _ProductProfiles:
         self.calls: list[dict[str, Any]] = []
 
     async def query_collet_rollout(
-        self, collet_id: int, all_rollout: bool = True, *, context: ActorContext
+        self, collet_id: int, all_rollout: bool = True
     ):
         self.calls.append({"op": "query", "collet_id": collet_id})
         if self.query_failure is not None:
@@ -274,21 +274,16 @@ class _ProductProfiles:
 
     async def interactive(
         self,
-        rollout_id: int,
-        message: str,
-        *,
-        request_id: str,
-        expected_revision: int,
-        context: ActorContext,
+        collet_rollout_id: int,
+        interactive_uuid: str,
+        interactive_context: str,
     ):
         self.calls.append(
             {
                 "op": "interactive",
-                "rollout_id": rollout_id,
-                "message": message,
-                "request_id": request_id,
-                "expected_revision": expected_revision,
-                "context": context,
+                "collet_rollout_id": collet_rollout_id,
+                "interactive_uuid": interactive_uuid,
+                "interactive_context": interactive_context,
             }
         )
         if self.interactive_failure is not None:
@@ -395,8 +390,10 @@ def test_send_uses_local_request_id_and_current_rollout_metadata() -> None:
     assert result.delivery_state is TodoProductInteractionDeliveryState.SUCCEEDED
     assert result.response is not None
     assert result.response.type == "RE_DO"
-    assert products.calls[-1]["rollout_id"] == 501
-    assert products.calls[-1]["expected_revision"] == 7
+    assert products.calls[-1]["collet_rollout_id"] == 501
+    assert products.calls[-1]["interactive_uuid"] == result.interaction_id
+    assert products.calls[-1]["interactive_context"] == "请重新执行"
+    assert repository.rows[result.interaction_id].expected_revision == 7
     assert repository.rows[result.interaction_id].request_message == "请重新执行"
 
 

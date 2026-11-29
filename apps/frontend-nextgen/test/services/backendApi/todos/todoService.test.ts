@@ -255,7 +255,6 @@ describe('todoService Dima auto import rule normalization', () => {
     botId: 'bot-owned:u-1',
     schedulerBotId: 'scheduler-bot-owned:u-1',
     triggerIntervalSeconds: 1800,
-    cronExpression: '*/30 * * * *',
     status: 'enabled' as const,
     cursorUpdatedAt: '2026-11-25T08:00:00+00:00',
     createdAt: '2026-11-25T07:00:00+00:00',
@@ -274,7 +273,6 @@ describe('todoService Dima auto import rule normalization', () => {
         botId: 'bot-owned:u-1',
         schedulerBotId: 'scheduler-bot-owned:u-1',
         triggerIntervalSeconds: 1800,
-        cronExpression: '*/30 * * * *',
       }),
     ).resolves.toEqual(rule);
     await expect(loadTodoAutoImportRules(10)).resolves.toEqual([rule]);

@@ -98,7 +98,7 @@ async def list_bot_teams(
     service: TodoBotTeamServiceProtocol = Injected(TodoBotTeamServiceProtocol),
 ) -> Envelope[Page[BotTeamRecordResponse]]:
     """List Bot teams visible to a Space member."""
-    result = await run_in_threadpool(
+    result = await run_in_threadpool(  # allow-run-in-threadpool: Todo Bot Team service implementation is synchronous.
         service.list_bot_teams,
         space_id=space_id,
         actor_id=user_id,
@@ -126,7 +126,7 @@ async def get_bot_team(
     service: TodoBotTeamServiceProtocol = Injected(TodoBotTeamServiceProtocol),
 ) -> Envelope[BotTeamDetailResponse]:
     """Read Bot team metadata and its published revision history."""
-    detail = await run_in_threadpool(
+    detail = await run_in_threadpool(  # allow-run-in-threadpool: Todo Bot Team service implementation is synchronous.
         service.get_bot_team,
         bot_team_id=bot_team_id,
         actor_id=user_id,
@@ -169,7 +169,7 @@ async def archive_bot_team(
     service: TodoBotTeamServiceProtocol = Injected(TodoBotTeamServiceProtocol),
 ) -> Envelope[BotTeamRecordResponse]:
     """Prevent a Bot team from being used for new Todo creation."""
-    record = await run_in_threadpool(
+    record = await run_in_threadpool(  # allow-run-in-threadpool: Todo Bot Team service implementation is synchronous.
         service.archive_bot_team,
         bot_team_id=bot_team_id,
         actor_id=user_id,

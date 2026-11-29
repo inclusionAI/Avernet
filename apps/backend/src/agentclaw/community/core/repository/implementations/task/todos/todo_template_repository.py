@@ -160,11 +160,29 @@ class TodoTemplateRepository(TodoTemplateRepositoryProtocol):
         status: TodoTemplateStatus | None,
         page: int,
         page_size: int,
+        published_only: bool = False,
     ) -> TodoTemplatePage:
         with self._db.orm_session() as db:
             query = self._scope(db.query(TodoTemplateModel), TodoTemplateModel).filter(
                 TodoTemplateModel.space_id == space_id
             )
+            if published_only:
+                query = query.join(
+                    TodoTemplateVersionModel,
+                    (
+                        TodoTemplateVersionModel.template_id
+                        == TodoTemplateModel.template_id
+                    )
+                    & (
+                        TodoTemplateVersionModel.template_version_id
+                        == TodoTemplateModel.published_version_id
+                    )
+                    & (
+                        TodoTemplateVersionModel.status
+                        == TodoTemplateVersionStatus.PUBLISHED.value
+                    )
+                    & TodoTemplateVersionModel.product_profile_id.isnot(None),
+                )
             if status is not None:
                 query = query.filter(TodoTemplateModel.status == status.value)
             total = query.count()

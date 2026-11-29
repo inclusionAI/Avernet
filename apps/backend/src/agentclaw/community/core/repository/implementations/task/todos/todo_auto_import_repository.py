@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import json
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from injector import inject
 from sqlalchemy import desc
 
+from agentclaw.community.core.errors import ValidationError
 from agentclaw.community.core.repository.implementations.task.todos.models import (
     TodoAutoImportProgressModel,
     TodoAutoImportRuleModel,
@@ -21,6 +22,7 @@ from agentclaw.community.core.task.todos.auto_import_models import (
     TodoAutoImportProgressRecord,
     TodoAutoImportRuleRecord,
     TodoAutoImportRuleStatus,
+    TodoAutoImportTriggerStatus,
 )
 from agentclaw.community.core.task.todos.errors import (
     TodoAutoImportCursorConflictError,
@@ -183,6 +185,65 @@ class TodoAutoImportRepository(TodoAutoImportRepositoryProtocol):
                 desc(TodoAutoImportRuleModel.id),
             ).all()
             return tuple(row.to_record() for row in rows)
+
+    def list_due_rules(
+        self,
+        *,
+        now: datetime,
+        limit: int,
+    ) -> tuple[TodoAutoImportRuleRecord, ...]:
+        if not isinstance(now, datetime) or now.tzinfo is None:
+            raise TodoAutoImportRuleNotFoundError("now must be an aware datetime")
+        if type(limit) is not int or limit < 1:
+            raise ValidationError(
+                    "limit must be a positive integer"
+                )
+        with self._db.orm_session() as db:
+            rows = (
+                self._scope(
+                    db.query(TodoAutoImportRuleModel), TodoAutoImportRuleModel
+                )
+                .filter(
+                    TodoAutoImportRuleModel.status
+                    == TodoAutoImportRuleStatus.ENABLED.value,
+                    TodoAutoImportRuleModel.scheduler_bot_id.isnot(None),
+                )
+                .order_by(
+                    desc(TodoAutoImportRuleModel.gmt_modified),
+                    desc(TodoAutoImportRuleModel.id),
+                )
+                .all()
+            )
+            due: list[TodoAutoImportRuleModel] = []
+            current_now = _storage_datetime(now)
+            for row in rows:
+                if row.last_triggered_at is None:
+                    due.append(row)
+                else:
+                    last = row.last_triggered_at
+                    if last.tzinfo is not None:
+                        last = last.astimezone(timezone.utc).replace(tzinfo=None)
+                    cutoff = last + timedelta(seconds=row.trigger_interval_seconds)
+                    if current_now >= cutoff:
+                        due.append(row)
+                if len(due) == limit:
+                    break
+            return tuple(row.to_record() for row in due)
+
+    def mark_trigger_result(
+        self,
+        *,
+        rule_id: str,
+        triggered_at: datetime,
+        status: TodoAutoImportTriggerStatus,
+    ) -> TodoAutoImportRuleRecord:
+        with self._transaction() as db:
+            row = self._require_rule(db, rule_id=rule_id, lock=True)
+            row.last_triggered_at = _storage_datetime(triggered_at)
+            row.last_trigger_status = status.value
+            db.flush()
+            db.refresh(row)
+            return row.to_record()
 
     def update_rule(
         self,

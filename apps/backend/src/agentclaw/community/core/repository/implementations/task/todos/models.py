@@ -28,12 +28,20 @@ from agentclaw.community.core.task.todos.auto_import_models import (
     TodoAutoImportProgressStatus,
     TodoAutoImportRuleRecord,
     TodoAutoImportRuleStatus,
+    TodoAutoImportTriggerStatus,
 )
 from agentclaw.community.core.task.todos.models import TodoRecord, TodoStatus
 from agentclaw.community.core.task.todos.stage_models import (
     TodoPendingActionKind,
     TodoStageRecord,
     TodoStageStatus,
+)
+from agentclaw.community.core.task.todos.progress_models import (
+    TodoProgressStageStatus,
+)
+from agentclaw.community.core.task.todos.progress_projection_models import (
+    TodoProgressCursorRecord,
+    TodoProgressProjectionStepRecord,
 )
 from agentclaw.community.core.task.todos.product_interaction_models import (
     TodoProductInteraction,
@@ -407,6 +415,8 @@ class TodoAutoImportRuleModel(Base):
     status = Column(String(32), nullable=False)
     cursor_updated_at = Column(DateTime, nullable=True)
     created_by = Column(String(256), nullable=False)
+    last_triggered_at = Column(DateTime, nullable=True)
+    last_trigger_status = Column(String(32), nullable=True)
     env = Column(String(20), nullable=False, default=get_current_env)
     avernet_tenant = Column(String(64), nullable=False, server_default="teamclaw")
     gmt_create = Column(DateTime, nullable=False, server_default=func.now())
@@ -460,6 +470,12 @@ class TodoAutoImportRuleModel(Base):
             created_by=self.created_by,
             created_at=self.gmt_create,
             updated_at=self.gmt_modified,
+            last_triggered_at=self.last_triggered_at,
+            last_trigger_status=(
+                TodoAutoImportTriggerStatus(self.last_trigger_status)
+                if self.last_trigger_status
+                else None
+            ),
         )
 
 
@@ -709,3 +725,132 @@ class TodoProductInteractionModel(Base):
             created_at=self.gmt_create.isoformat(),
             updated_at=self.gmt_modified.isoformat(),
         )
+
+
+class TodoProgressCursorModel(Base):
+    """Last processed session scan for one active Product stage."""
+
+    __tablename__ = "ac_todo_progress_cursor"
+
+    id = Column(
+        AutoIncrementBigInteger,
+        primary_key=True,
+        autoincrement=True,
+        nullable=False,
+    )
+    todo_id = Column(String(64), nullable=False)
+    stage_rollout_id = Column(AutoIncrementBigInteger, nullable=False)
+    stage_code = Column(String(64), nullable=False)
+    last_message_id = Column(String(128), nullable=False)
+    last_message_digest = Column(String(64), nullable=False)
+    previous_summary = Column(Text, nullable=False, default="")
+    previous_ongoing = Column(Text, nullable=False, default="")
+    last_seen_at = Column(DateTime, nullable=False)
+    env = Column(String(20), nullable=False, default=get_current_env)
+    avernet_tenant = Column(String(64), nullable=False, server_default="teamclaw")
+    gmt_create = Column(DateTime, nullable=False, server_default=func.now())
+    gmt_modified = Column(
+        DateTime,
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "avernet_tenant",
+            "env",
+            "todo_id",
+            "stage_rollout_id",
+            name="uk_todo_progress_cursor_scope",
+        ),
+        Index(
+            "idx_todo_progress_cursor_list",
+            "avernet_tenant",
+            "env",
+            "todo_id",
+            "stage_rollout_id",
+            "id",
+        ),
+    )
+
+    def to_record(self) -> TodoProgressCursorRecord:
+        return TodoProgressCursorRecord(
+            todo_id=self.todo_id,
+            stage_rollout_id=self.stage_rollout_id,
+            stage_code=self.stage_code,
+            last_message_id=self.last_message_id,
+            last_message_digest=self.last_message_digest,
+            previous_summary=self.previous_summary,
+            previous_ongoing=self.previous_ongoing,
+            last_seen_at=self.last_seen_at,
+            updated_at=self.gmt_modified,
+        )
+
+
+class TodoProgressProjectionStepModel(Base):
+    """One append-only incremental summary shown as a stage child step."""
+
+    __tablename__ = "ac_todo_progress_step"
+
+    id = Column(
+        AutoIncrementBigInteger,
+        primary_key=True,
+        autoincrement=True,
+        nullable=False,
+    )
+    progress_step_id = Column(String(128), nullable=False)
+    todo_id = Column(String(64), nullable=False)
+    stage_rollout_id = Column(AutoIncrementBigInteger, nullable=False)
+    stage_code = Column(String(64), nullable=False)
+    status = Column(String(32), nullable=False)
+    title = Column(String(200), nullable=False)
+    detail = Column(Text, nullable=False)
+    occurred_at = Column(String(64), nullable=False)
+    model_version = Column(String(64), nullable=False)
+    env = Column(String(20), nullable=False, default=get_current_env)
+    avernet_tenant = Column(String(64), nullable=False, server_default="teamclaw")
+    gmt_create = Column(DateTime, nullable=False, server_default=func.now())
+    gmt_modified = Column(
+        DateTime,
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "avernet_tenant",
+            "env",
+            "progress_step_id",
+            name="uk_todo_progress_step_id",
+        ),
+        Index(
+            "idx_todo_progress_step_list",
+            "avernet_tenant",
+            "env",
+            "todo_id",
+            "stage_rollout_id",
+            "gmt_create",
+            "id",
+        ),
+    )
+
+    def to_record(self) -> TodoProgressProjectionStepRecord:
+        return TodoProgressProjectionStepRecord(
+            progress_step_id=self.progress_step_id,
+            todo_id=self.todo_id,
+            stage_rollout_id=self.stage_rollout_id,
+            stage_code=self.stage_code,
+            status=TodoProgressStageStatus(self.status),
+            title=self.title,
+            detail=self.detail,
+            occurred_at=self.occurred_at,
+            model_version=self.model_version,
+            created_at=self.gmt_create,
+            updated_at=self.gmt_modified,
+        )
+
+
+for _model in (TodoProgressCursorModel, TodoProgressProjectionStepModel):
+    register_avernet_tenant_guard(_model)

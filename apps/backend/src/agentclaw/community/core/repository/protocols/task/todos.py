@@ -84,6 +84,16 @@ class TodoRepositoryProtocol(Protocol):
         ...
 
     @abstractmethod
+    def list_product_todos_by_statuses(
+        self,
+        *,
+        statuses: tuple[TodoStatus, ...],
+        limit: int,
+    ) -> tuple[TodoRecord, ...]:
+        """Return active Product-bound Todos for read-only projection work."""
+        ...
+
+    @abstractmethod
     def bind_context_if_pending(
         self, *, todo_id: str, collab_context_id: str
     ) -> TodoRecord:

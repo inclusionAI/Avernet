@@ -68,6 +68,7 @@ class TodoTemplateService(TodoTemplateManagementServiceProtocol):
         page: int,
         page_size: int,
         env: str | None = None,
+        published_only: bool = False,
     ) -> TodoTemplatePage:
         normalized_status = self._status(status)
         self._pagination(page, page_size)
@@ -81,6 +82,7 @@ class TodoTemplateService(TodoTemplateManagementServiceProtocol):
             status=normalized_status,
             page=page,
             page_size=page_size,
+            published_only=published_only,
         )
 
     def get_template(
