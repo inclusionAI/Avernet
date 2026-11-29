@@ -209,6 +209,7 @@ class TaskService(TaskServiceControlMixin, TaskServiceIntakeMixin, TaskServiceDe
             self._harness.set_on_harness(self._recovery.recover)
             recover_harness_registration(
                 harness=self._harness,
+                lease_repo=self._delivery_intents,
                 task_info_repo=self._task_info_repo,
             )
             import threading as _t

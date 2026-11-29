@@ -5,6 +5,8 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
+import uuid
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -14,6 +16,7 @@ from agentclaw.community.core.task.domain.identity import (
 )
 from agentclaw.community.core.task.domain.models import Status, TaskInfo
 from agentclaw.community.core.repository.protocols.task import (
+    TaskGraphRepositoryProtocol,
     TaskInfoRepositoryProtocol,
 )
 from agentclaw.community.core.task.domain.requests import TaskInfoRequest
@@ -21,10 +24,17 @@ from agentclaw.community.core.task.task_harness.harness import TaskHarness
 
 logger = logging.getLogger("task.service")
 
+_STARTUP_REGISTRATION_LEASE_SECONDS = 300
+
+
+def _registration_owner_id() -> str:
+    return f"task-harness:{os.getpid()}:{uuid.uuid4().hex}"
+
 
 def recover_harness_registration(
     *,
     harness: TaskHarness,
+    lease_repo: TaskGraphRepositoryProtocol | None,
     task_info_repo: TaskInfoRepositoryProtocol | None,
 ) -> None:
     """Register durable RUNNING Relay tasks so process restart resumes patrol.
@@ -44,11 +54,26 @@ def recover_harness_registration(
             "[task][task-service] harness startup registration recovery query failed"
         )
         return
+    owner_id = _registration_owner_id()
+    registered: list[str] = []
+    skipped = 0
     for record in records:
-        harness.register(record.task_id)
+        if (
+            lease_repo is None
+            or lease_repo.acquire_lease(
+                record.task_id,
+                instance_id=owner_id,
+                lease_seconds=_STARTUP_REGISTRATION_LEASE_SECONDS,
+            )
+        ):
+            harness.register(record.task_id)
+            registered.append(record.task_id)
+        else:
+            skipped += 1
     logger.info(
-        "[task][task-service] harness startup recovered registration count=%d",
-        len(records),
+        "[task][task-service] harness startup recovered registration count=%d "
+        "lease_skipped=%d owner=%s lease_seconds=%d",
+        len(registered), skipped, owner_id, _STARTUP_REGISTRATION_LEASE_SECONDS,
     )
 
 
