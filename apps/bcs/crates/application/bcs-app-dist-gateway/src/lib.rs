@@ -27,25 +27,6 @@ use std::num::NonZeroU32;
 use std::sync::Arc;
 use std::time::Duration;
 
-/// Legacy application clock. Task initialization uses the Worker admission clock.
-pub trait Clock: Send + Sync {
-    fn now(&self) -> TimestampMillis;
-}
-
-/// The system clock.
-#[derive(Debug, Default, Clone, Copy)]
-pub struct SystemClock;
-
-impl Clock for SystemClock {
-    fn now(&self) -> TimestampMillis {
-        let millis = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_millis())
-            .unwrap_or_default();
-        TimestampMillis(i64::try_from(millis).unwrap_or(i64::MAX))
-    }
-}
-
 #[derive(Debug, Clone)]
 pub struct DistGatewayConfig {
     /// Number of shards new sessions are spread over. Must not change while
@@ -82,7 +63,6 @@ impl DistGateway {
     pub fn new(
         core: Arc<dyn DistGatewayCoreService>,
         directory: Arc<dyn DistSessionDirectoryPort>,
-        _clock: Arc<dyn Clock>,
         config: DistGatewayConfig,
     ) -> Result<Self, GatewayError> {
         if config.shard_count == 0 {

@@ -13,7 +13,8 @@ selection and recover its winner after a content conflict. Changed caller body
 or target remains a conflict; later directory revisions do not replace the frozen
 spec. Both Accepted and Duplicate carry the same successful Gateway receipt.
 
-The [admission regressions](tests/admission_replay.rs) force concurrent missing
+The [admission conformance suite](tests/conformance_admission.rs) runs the
+shared contract against `WorkerTaskAdmission` and covers concurrent missing
 lookups and lost durable-write responses. [Gateway chain tests](tests/gateway_chain.rs)
 also exercise real HTTP adapters through Inbox, Worker, TaskFeed and SQLite.
 

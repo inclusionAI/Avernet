@@ -11,7 +11,7 @@ use axum::Router;
 use axum::body::Body;
 use axum::extract::Extension;
 use axum::http::{Request, StatusCode};
-use bcs_app_dist_gateway::{Clock, DistGateway, DistGatewayConfig};
+use bcs_app_dist_gateway::{DistGateway, DistGatewayConfig};
 use bcs_dist_gateway::DistGatewayCore;
 use bcs_dist_gateway_http::{GatewayCaller, GatewayHttpConfig, cursor, router};
 use bcs_dist_model::*;
@@ -57,13 +57,6 @@ impl DistSessionDirectoryPort for Groups {
 
 }
 
-struct TestClock;
-impl Clock for TestClock {
-    fn now(&self) -> TimestampMillis {
-        TimestampMillis(common::NOW)
-    }
-}
-
 fn caller() -> GatewayCaller {
     GatewayCaller {
         tenant: TenantId("t-ant".into()),
@@ -85,7 +78,7 @@ fn app(p: &Ports) -> Router {
     let mut config = DistGatewayConfig::new(64);
     config.snapshot_cover_retry = Duration::from_millis(10);
     config.snapshot_cover_limit = Duration::from_millis(300);
-    let gateway = DistGateway::new(Arc::new(core), Arc::new(Groups), Arc::new(TestClock), config).unwrap();
+    let gateway = DistGateway::new(Arc::new(core), Arc::new(Groups), config).unwrap();
     app_over(Arc::new(gateway))
 }
 
@@ -516,7 +509,7 @@ async fn protocol_errors_are_reported_as_json_rpc_errors() {
 
     // Without a resolved caller the request is refused.
     let core = gateway_core(&p);
-    let gateway = DistGateway::new(Arc::new(core), Arc::new(Groups), Arc::new(TestClock), DistGatewayConfig::new(64)).unwrap();
+    let gateway = DistGateway::new(Arc::new(core), Arc::new(Groups), DistGatewayConfig::new(64)).unwrap();
     let bare = router(Arc::new(gateway), GatewayHttpConfig::new("https://gw.example"));
     let response = bare.oneshot(rpc("GetTask", json!({ "id": 7 }))).await.unwrap();
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
