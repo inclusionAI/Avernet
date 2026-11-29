@@ -416,6 +416,7 @@ impl Fixture {
                 },
             },
             ProcessorConfig::default(),
+            PoolId("pool".into()),
         )
         .unwrap();
         Self {
@@ -548,6 +549,13 @@ impl Fixture {
         &self,
         runner: Arc<dyn DistRunnerCoreService>,
     ) -> (Arc<WorkerRuntime>, WorkerProcessor) {
+        self.replacement_in_pool(runner, PoolId("pool".into())).await
+    }
+    pub async fn replacement_in_pool(
+        &self,
+        runner: Arc<dyn DistRunnerCoreService>,
+        pool: PoolId,
+    ) -> (Arc<WorkerRuntime>, WorkerProcessor) {
         let runtime = WorkerRuntime::start(
             "replacement".into(),
             "http://replacement.example.test".into(),
@@ -589,6 +597,7 @@ impl Fixture {
                 },
             },
             ProcessorConfig::default(),
+            pool,
         )
         .unwrap();
         (runtime, processor)

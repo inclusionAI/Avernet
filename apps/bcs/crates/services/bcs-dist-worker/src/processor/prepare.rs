@@ -587,6 +587,7 @@ impl WorkerProcessor {
                 dispatches: &frozen.dispatches,
                 registered_deadlines: &frozen.base.deadlines,
                 deadline_history: &frozen.base.deadline_history,
+                dispatch_pool: &self.dispatch_pool,
             },
             decision,
             self.ports.projection.as_ref(),
