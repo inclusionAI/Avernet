@@ -3,6 +3,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from agentclaw.community.core.service_bot.baas_service_errors import (
+    BaasBotNotFoundError,
     BaasNoActiveDevicesError,
     BaasTransientServiceError,
 )
@@ -134,6 +135,25 @@ def test_build_preserves_transient_connection_failure_without_calling_it_offline
 
     with pytest.raises(DeviceConnectionUnavailableError):
         builder.build(fake_binding, user_id="user-1")
+
+
+def test_build_maps_bot_not_found_to_device_offline(
+    fake_binding, fake_baas_service, fake_bot_repo, fake_device_repo
+):
+    """BaaS 结构化 BOT_NOT_FOUND(bot 已发布后回收/过期/未发布)与
+    NO_ACTIVE_DEVICES 同属预期的设备可用性状态:映射为 DeviceOfflineError,
+    不落入通用 ConnInfoBuildError,让 cron 列表等调用方按预期业务态降级。
+    """
+    fake_baas_service.get_ws_info.side_effect = BaasBotNotFoundError(
+        "BaaS bot not found: BOT-desktop-xyz"
+    )
+    builder = _make_builder(fake_baas_service, fake_bot_repo, fake_device_repo)
+
+    with pytest.raises(DeviceOfflineError) as raised:
+        builder.build(fake_binding, user_id="user-1")
+
+    assert "Bot not found on BaaS" in str(raised.value)
+    assert "binding=42" in str(raised.value)
 
 
 # ── Step 1 命中:ac_bots.binding_id 直接关联(桌面 bot) ────────────

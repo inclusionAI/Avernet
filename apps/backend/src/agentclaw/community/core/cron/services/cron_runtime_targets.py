@@ -12,9 +12,27 @@ from typing import Any, Optional
 
 from agentclaw.community.core.cron.errors import CronApiTimeoutError
 from agentclaw.community.core.cron.protocols import DeviceBindingStatus
+from agentclaw.community.core.devices.services.device_context import (
+    DeviceConnectionUnavailableError,
+    DeviceOfflineError,
+)
 from agentclaw.community.log import get_logger
 
 logger = get_logger()
+
+
+def classify_cron_fetch_exception(exc: Exception) -> tuple[str, str, str]:
+    """把聚合层收到的单目标抓取异常映射为 (reason, 级别, 日志标签)。
+
+    预期的部分失败形态 (读超时、设备可用性失败 — bot 在 BaaS 侧已下线/
+    回收、连接暂不可用) 走 WARNING + 专用 reason，与 expansion 阶段的
+    ``device_unavailable`` 同类；其余异常保持 ERROR + cron_api_failed。
+    """
+    if isinstance(exc, CronApiTimeoutError):
+        return "cron_api_timeout", "warning", "Adapter request timed out"
+    if isinstance(exc, (DeviceOfflineError, DeviceConnectionUnavailableError)):
+        return "device_unavailable", "warning", "Device unavailable"
+    return "cron_api_failed", "error", "Failed to fetch crons"
 
 
 RUNTIME_STAGE_DRAFT = "draft"

@@ -35,7 +35,7 @@ from agentclaw.community.core.devices.services.device_context_resolver import (
     DeviceContextResolver,
 )
 from agentclaw.community.core.devices.services.device_service import DeviceService
-from agentclaw.community.core.cron.errors import CronApiTimeoutError, CronRelayError
+from agentclaw.community.core.cron.errors import CronRelayError
 from agentclaw.community.core.repository.protocols.publishing import BotPublishRepositoryProtocol
 from agentclaw.community.core.service_bot.repository.models import PublishStatus
 from agentclaw.community.core.cron.services.cron_runtime_targets import (
@@ -46,6 +46,7 @@ from agentclaw.community.core.cron.services.cron_runtime_targets import (
     RUNTIME_STAGE_VERIFY,
     RUNTIME_QUERY_PREPARE_CONCURRENCY,
     VALID_RUNTIME_STAGES,
+    classify_cron_fetch_exception,
 )
 from agentclaw.community.core.cron.services.cron_runtime_operations import (
     CronRuntimeOperationsMixin,
@@ -244,33 +245,21 @@ class CronRelayService(CronTargetedOperationsMixin, CronRuntimeOperationsMixin, 
             bot_id_val = target.bot_id
 
             if isinstance(result, Exception):
-                # 与 _fetch_runtime_target_crons 的读超时分类保持一致：
-                # 超时是预期的部分失败形态，记录为 cron_api_timeout 的
-                # WARNING，而不是通用的 ERROR + cron_api_failed。
-                if isinstance(result, CronApiTimeoutError):
-                    logger.warning(
-                        "[list_all_crons] Adapter request timed out for "
-                        "bot=%s stage=%s: %s",
-                        bot_id_val,
-                        target.runtime_stage,
-                        result,
-                    )
-                    failed_targets.append(
-                        self._failed_target(
-                            target, "cron_api_timeout", str(result)
-                        )
-                    )
-                else:
-                    logger.error(
-                        "[list_all_crons] Failed to fetch crons for "
-                        "bot=%s stage=%s: %s",
-                        bot_id_val,
-                        target.runtime_stage,
-                        result,
-                    )
-                    failed_targets.append(
-                        self._failed_target(target, "cron_api_failed", str(result))
-                    )
+                # 分类见 cron_runtime_targets.classify_cron_fetch_exception:
+                # 超时/设备可用性失败是预期的部分失败形态,WARNING + 专用
+                # reason;其余异常保持 ERROR + cron_api_failed。
+                reason, level, label = classify_cron_fetch_exception(result)
+                log = logger.warning if level == "warning" else logger.error
+                log(
+                    "[list_all_crons] %s for bot=%s stage=%s: %s",
+                    label,
+                    bot_id_val,
+                    target.runtime_stage,
+                    result,
+                )
+                failed_targets.append(
+                    self._failed_target(target, reason, str(result))
+                )
                 continue
 
             if result.get("success"):
@@ -429,8 +418,19 @@ class CronRelayService(CronTargetedOperationsMixin, CronRuntimeOperationsMixin, 
         all_running = []
         for target, result in zip(targets, results):
             if isinstance(result, Exception):
+                # 与 list_all_crons 共用分类:预期设备可用性失败标记为
+                # device_unavailable,其余为 cron_api_failed;保留失败项供前端提示。
+                reason, level, label = classify_cron_fetch_exception(result)
+                if level == "warning":
+                    logger.warning(
+                        "[list_running_crons] %s for bot=%s stage=%s: %s",
+                        label,
+                        target.bot_id,
+                        target.runtime_stage,
+                        result,
+                    )
                 failed_targets.append(
-                    self._failed_target(target, "cron_api_failed", str(result))
+                    self._failed_target(target, reason, str(result))
                 )
                 continue
             if result.get("success") is False:
