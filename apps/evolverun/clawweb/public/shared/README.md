@@ -49,7 +49,12 @@ UPDATE on the observed version, expired/free lease, and elapsed cooldown.
 Reads are advisory; successful atomic writes decide ownership. Renewal requires
 the exact token/version and an unexpired lease, uses the persisted `lease_ms`,
 and advances the version. Release also checks token/version/expiry in SQL.
-Every operation uses the existing database facade; no transaction spans work.
+Lease lifecycle operations use the existing database facade without spanning business work.
+A caller that must protect database writes can additionally call `lease.lockInTransaction(tx)`: it locks
+the lease record, checks its token and database-clock expiry, and retains the row lock through
+that caller's transaction. Renewals may change version but not the ownership token. Keep this
+transaction short; remote I/O remains outside. MySQL supports per-transaction READ COMMITTED
+and a best-effort connection-acquisition timing callback without changing the session default.
 
 Deadline/cooldown decisions use the database clock via `Dialect.nowMsSql`,
 not application wall-clock time. The service uses a conservative local monotonic
@@ -77,10 +82,10 @@ validate and never create/repair schema. Missing/incompatible schema fails close
 SQLite, MySQL and ZDAS use the existing dialect and package boundary; there are
 no new middleware dependencies, runtime credentials, or environment settings.
 
-Only session recovery adopts this service in this change. Its scope is the
-control-plane environment, `session_recovery_maintenance`, `__global__`, `scan`.
-The host timer is 60 seconds, the lease is 120 seconds, renewal is every 20 seconds,
-and the shared minimum start interval is 60 seconds. Original maintenance SQL,
+Session recovery maintenance uses the control-plane environment,
+`session_recovery_maintenance`, `__global__`, `scan`. New task admission uses a separate
+`shared`, `session_recovery_quota`, `__global__`, `admission` scope so pre/prod share task capacity.
+The shared minimum scan interval and lease are 120 seconds; renewal is every 20 seconds. Original maintenance SQL,
 selection, task protections, reporting and execution-monitor timers are retained.
 Workflow planning remains on its existing implementation and journal.
 
@@ -92,3 +97,12 @@ stale-holder fencing, renewal/release races and storage failures. The explicit
 opt-in MySQL suite uses `CLAWWEB_LOCK_TEST_MYSQL_SOCKET` for a disposable local
 server only; it does not load application DB configuration or credentials.
 Run the focused suites from `shared` with the workspace Vitest binary.
+
+## Bot runtime HTTP observation
+
+`withBotRuntimeHttpObserver(observer, run)` scopes optional metadata observation to one caller.
+Actual BaaS and proxy exits emit one started and one finished event per HTTP attempt; consumers
+use the started event for counts. The callback consumes the original response before finishing,
+and observer failures do not alter results, retries or errors. Requests outside the scope emit
+nothing. Sources are extensible strings and operation labels contain normalized routes only.
+The shared package does not depend on a business logger; session recovery supplies its existing logger.

@@ -1,3 +1,4 @@
+import { observeBotRuntimeHttp, runtimeHttpOperation, runtimeHttpSucceeded } from '../http-observation.js';
 import { sendEngineMessage } from "../internal/engine-message.js";
 import { runtimeHttpBody } from "../internal/http-body.js";
 import { runtimeResponse } from "../../http-response.js";
@@ -37,8 +38,15 @@ export class BaasRuntimeProvider implements BotRuntimeProvider {
     } else {
       const query = new URLSearchParams({ tenant: this.config.commandTenant, port: String(input.port ?? 20003), path: input.path, device_affinity: input.target.ownerId });
       if (input.target.deviceUuid) { query.delete("device_affinity"); query.set("device_uuid", input.target.deviceUuid); }
-      const response = await fetch(`${config.baseUrl}/api/v1/bots/${encodeURIComponent(input.target.deviceId)}/http-info?${query}`, { headers, signal, redirect: "error" });
-      const info = await response.json();
+      const { response, info } = await observeBotRuntimeHttp({ source: 'baas', operation: 'GET /api/v1/bots/{bot}/http-info' }, async received => {
+        const response = received(await fetch(`${config.baseUrl}/api/v1/bots/${encodeURIComponent(input.target.deviceId)}/http-info?${query}`, { headers, signal, redirect: 'error' }));
+        return { response, info: await response.json() };
+      }, ({ response, info }) => {
+        if (!response.ok || Number(info?.code) !== 0 || typeof info?.data?.http_url !== 'string'
+          || typeof info?.data?.token !== 'string' || !info.data.token) return false;
+        const parsed = new URL(info.data.http_url);
+        return ['http:', 'https:'].includes(parsed.protocol) && !parsed.username && !parsed.password && !parsed.hash;
+      });
       if (!response.ok || Number(info.code) !== 0 || typeof info.data?.http_url !== "string" || typeof info.data?.token !== "string" || !info.data.token) {
         throw new BotRuntimeError(502, "baas_connection_unavailable", "BaaS did not return a usable HTTP connection");
       }
@@ -55,8 +63,14 @@ export class BaasRuntimeProvider implements BotRuntimeProvider {
       if (headers.Cookie) requestHeaders.Cookie = headers.Cookie;
     }
     const body = runtimeHttpBody(input, requestHeaders);
-    const response = await fetch(url, { method: input.method, headers: requestHeaders, body, signal, redirect: "error" });
-    return runtimeResponse(response);
+    const engineOperation = runtimeHttpOperation(input.method, input.path);
+    const operation = input.target.botType === 'desktop'
+      ? `${input.method} /api/v1/bots/{tenant}/{bot}/invoke-http/{port}${engineOperation.slice(input.method.length + 1)}` : engineOperation;
+    const { result } = await observeBotRuntimeHttp({ source: input.target.botType === 'desktop' ? 'baas' : 'agentproxy', operation }, async received => {
+      const response = received(await fetch(url, { method: input.method, headers: requestHeaders, body, signal, redirect: 'error' }));
+      return { response, result: await runtimeResponse(response) };
+    }, ({ result }) => runtimeHttpSucceeded(result.status, result.body));
+    return result;
   }
   async sendMessage(input: ResolvedMessageInput): Promise<MessageReceipt> {
     const config = resolveBaasCommandTarget(this.config, input.target.environment);
@@ -72,11 +86,15 @@ export class BaasRuntimeProvider implements BotRuntimeProvider {
     }
     const suffix = `:${input.target.ownerId}`, botId = input.target.botId.endsWith(suffix) ? input.target.botId : input.target.botId + suffix;
     try {
-      const response = await fetch(`${config.baseUrl}/openapi/v1/messages`, { method: "POST", headers: baasRequestHeaders(config), redirect: "error",
-        body: JSON.stringify({ bot_id: botId, message: input.message, message_id: input.deliveryKey,
-          metadata: { session_id: input.sessionKey, sender_options: { from: "owner" },
-            ...(input.target.runtimeIdentity ? { bot_options: { lifecycle_stage: input.target.runtimeIdentity.stage } } : {}) } }), signal: AbortSignal.timeout(60000) });
-      const body = await response.json().catch(() => null);
+      const payload = JSON.stringify({ bot_id: botId, message: input.message, message_id: input.deliveryKey,
+        metadata: { session_id: input.sessionKey, sender_options: { from: 'owner' },
+          ...(input.target.runtimeIdentity ? { bot_options: { lifecycle_stage: input.target.runtimeIdentity.stage } } : {}) } });
+      const { response, body } = await observeBotRuntimeHttp({ source: 'baas', operation: 'POST /openapi/v1/messages' }, async received => {
+        const response = received(await fetch(`${config.baseUrl}/openapi/v1/messages`, { method: 'POST', headers: baasRequestHeaders(config),
+          redirect: 'error', body: payload, signal: AbortSignal.timeout(60000) }));
+        return { response, body: await response.json().catch(() => null) };
+      }, ({ response, body }) => runtimeHttpSucceeded(response.status, body)
+        && typeof body?.data?.message_id === 'string' && !!body.data.message_id.trim());
       if (!response.ok || (body?.code != null && ![0, "0"].includes(body.code))
         || (body?.buserviceErrorCode != null && ![0, "0", ""].includes(body.buserviceErrorCode))) {
         return { status: response.status >= 400 && response.status < 500 && response.status !== 408 ? "failed" : "unknown", error: "Message was not confirmed; not retried" };

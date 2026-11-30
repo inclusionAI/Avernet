@@ -1,3 +1,4 @@
+import type { IDatabase } from '../db.js';
 import { DistributedLeaseLostError, DistributedLockRepository, type DistributedLockOptions } from '../repositories/distributed-lock-repository.js';
 export { DistributedLeaseLostError };
 export type { DistributedLockScope } from '../repositories/distributed-lock-repository.js';
@@ -6,6 +7,8 @@ export interface DistributedLease {
   /** Acquisition revision for correlation; renewal revisions remain internal. */
   readonly version: number;
   assertHeld(): void;
+  /** Must run before business reads/writes, on the same transaction connection. */
+  lockInTransaction(db: IDatabase): Promise<void>;
 }
 export interface WithLeaseOptions extends DistributedLockOptions {
   renewEveryMs: number;
@@ -29,6 +32,11 @@ export class DistributedLockService {
     let renewing: Promise<void> | undefined;
     const lease: DistributedLease = {
       version: current.version,
+      lockInTransaction: async db => {
+        lease.assertHeld();
+        await this.repository.lockInTransaction(db, current!);
+        lease.assertHeld();
+      },
       assertHeld() {
         if (!lost && performance.now() >= deadline) lost = new DistributedLeaseLostError();
         if (lost) throw lost;

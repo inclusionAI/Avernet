@@ -84,7 +84,8 @@ export class SessionRecoveryTaskService implements SessionRecoveryTaskApi {
     const level = this.level(raw);
     try { return await this.createTask(request, actor, level); }
     catch (error) {
-      if (!(error instanceof SessionRecoveryError || error instanceof BotRuntimeError) || error.status >= 500) {
+      if (!(error instanceof SessionRecoveryError && error.code === 'recovery_quota_busy')
+        && (!(error instanceof SessionRecoveryError || error instanceof BotRuntimeError) || error.status >= 500)) {
         logRepairEvent("session-recovery", "session_recovery_task", level === "debug" ? "creation_failed" : "CREATE_FAILED", {
           environment: this.deps.controlPlaneEnvironment, eventId: request.event_id, botId: request.target.bot_id,
           targetEnvironment: request.target.env, phase: "create", outcome: "failed", ...(level !== "debug" ? { count: 1 } : {}),
@@ -110,15 +111,15 @@ export class SessionRecoveryTaskService implements SessionRecoveryTaskApi {
     if (actor.userId !== request.target.entity_id && !actor.isAdmin) this.fail(403, "无权发起目标自愈");
     const taskId = `SR-${createHash("sha256").update(JSON.stringify(simulation
       ? ["simulation", simulation.batchId, request.event_id, request.delivery_key] : [request.event_id, request.delivery_key])).digest("hex").slice(0, 48)}`;
-    const existing = await this.deps.tasks.find(taskId);
+    const existing = await this.findDuplicate(taskId);
     if (existing) {
       if (!sameRecoveryRequest(existing.request, request) || existing.simulation?.inputDigest !== simulation?.inputDigest) this.fail(409, "同一投递标识的请求内容不一致");
       return { event_id: request.event_id, delivery_key: request.delivery_key, status: "accepted", task_id: taskId };
     }
     if (level !== 'debug' && !simulation) await this.deps.authorizeCreation?.(request);
-    const { handbook, modelApiKeyRef } = await recoveryExecutionConfiguration(request, this.deps.handbookConfig, this.deps.botConfigurations);
+    const { handbook, modelApiKeyRef, teamKey, quotaPool } = await recoveryExecutionConfiguration(request, this.deps.handbookConfig, this.deps.botConfigurations);
     const runtimeTarget = simulation ? undefined : await this.deps.resolveTarget?.(request);
-    const task: RecoveryStoredTask = { schemaVersion: "session-recovery-task/v1", taskId, request, level, modelApiKeyRef, controlPlaneEnvironment: this.deps.controlPlaneEnvironment,
+    const task: RecoveryStoredTask = { schemaVersion: "session-recovery-task/v1", taskId, request, level, modelApiKeyRef, teamKey, quotaPool, controlPlaneEnvironment: this.deps.controlPlaneEnvironment,
       status: "running", phase: "assess", version: 1, shared: false, observationDeadlineAt: null, ownerDeadlineAt: null,
       ...(simulation ? { simulation, authorizationScopeDigest: createHash("sha256").update(JSON.stringify({ simulation: simulation.inputDigest, taskId })).digest("hex"), current: { stepId: `${taskId}-1` } } : {}),
       ...(runtimeTarget ? { runtimeTarget, authorizationScopeDigest: createHash("sha256").update(JSON.stringify({ target: request.target, level })).digest("hex"), current: { stepId: `${taskId}-1` } } : {}),
@@ -126,7 +127,7 @@ export class SessionRecoveryTaskService implements SessionRecoveryTaskApi {
         ...(level === "debug" && !simulation ? [this.event("message", "service", "Debug：仅记录干预策略，不实际发送", { initial_intervention: "agent" })] : [])] };
     try { await this.deps.tasks.create(task, `${taskId}-1`); }
     catch (error) {
-      const raced = await this.deps.tasks.find(taskId);
+      const raced = await this.findDuplicate(taskId);
       if (!raced) throw error;
       if (!sameRecoveryRequest(raced.request, request) || raced.simulation?.inputDigest !== simulation?.inputDigest) this.fail(409, "同一投递标识的请求内容不一致");
       return { event_id: request.event_id, delivery_key: request.delivery_key, status: "accepted", task_id: taskId };
@@ -141,6 +142,10 @@ export class SessionRecoveryTaskService implements SessionRecoveryTaskApi {
       });
     });
     return { event_id: request.event_id, delivery_key: request.delivery_key, status: "accepted", task_id: taskId };
+  }
+
+  private findDuplicate(taskId: string) {
+    return this.deps.tasks.findForDedup ? this.deps.tasks.findForDedup(taskId) : this.deps.tasks.find(taskId);
   }
 
   private async start(task: RecoveryStoredTask): Promise<void> {

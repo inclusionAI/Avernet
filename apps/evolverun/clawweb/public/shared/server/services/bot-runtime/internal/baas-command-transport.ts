@@ -1,5 +1,7 @@
 import type { ResolvedBaasConfig, ResolvedBaasEnvironmentConfig } from "@avernet/clawweb-shared/server/db";
 
+import { observeBotRuntimeHttp, runtimeHttpSucceeded } from '../http-observation.js';
+
 export type BaasCommandEnvironment = "dev" | "pre" | "prod";
 
 export type BaasCommandTargetConfig = ResolvedBaasEnvironmentConfig
@@ -77,16 +79,16 @@ export async function executeBaasCommand<TBody extends BaasCommandResponse = Baa
     input.config.baseUrl,
   );
   if (!input.providerDeviceId && input.deviceAffinity) endpoint.searchParams.set("device_affinity", input.deviceAffinity);
-  const response = await fetch(endpoint, {
-    method: "POST",
-    headers: baasRequestHeaders(input.config),
-    body: JSON.stringify({
-      cmd: input.cmd,
-      ...(input.env ? { env: input.env } : {}),
-      ...(!input.providerDeviceId ? { timeout_seconds: input.timeoutSeconds } : {}),
-    }),
-    signal: input.signal,
-  });
-  const body = await response.json().catch(() => ({})) as TBody;
-  return { response, body };
+  const payload = JSON.stringify({ cmd: input.cmd, ...(input.env ? { env: input.env } : {}),
+    ...(!input.providerDeviceId ? { timeout_seconds: input.timeoutSeconds } : {}) });
+  return observeBotRuntimeHttp({ source: 'baas', operation: input.providerDeviceId
+    ? 'POST /api/v1/paas/devices/{providerDeviceId}/commands'
+    : 'POST /api/v1/bots/{tenant}/{bot}/execute-command' }, async received => {
+    const response = received(await fetch(endpoint, {
+      method: 'POST', headers: baasRequestHeaders(input.config), body: payload, signal: input.signal,
+    }));
+    const body = await response.json().catch(() => ({})) as TBody;
+    return { response, body };
+  }, ({ response, body }) => runtimeHttpSucceeded(response.status, body) && body.data != null
+    && (body.data.exit_code ?? body.data.result?.exit_code ?? 0) === 0);
 }

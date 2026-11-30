@@ -12,6 +12,7 @@ import { sessionReadCoverage } from "../../services/repair/session-recovery/sess
 import { createAgentExecutionStep } from "../../services/repair/common/agent-execution.js";
 import { parseEffectResumeConfig } from "../../services/repair/session-recovery/effect-resume.js";
 import { trajectoryIndexReads } from "../../services/repair/session-recovery/bootstrap-evidence.js";
+import { SessionRecoveryAdmissionRepository } from './session-recovery-admission-repository.js';
 import { presentRecoveryTask } from "../../services/repair/session-recovery/task-list.js";
 
 export type { RecoveryStoredTask } from "../../services/repair/session-recovery/task-contracts.js";
@@ -24,12 +25,15 @@ const phases = ["assess", "observe", "plan", "apply", "verify"] as const;
 
 /** Same ownership as Repair: Task state, Step reports, object artifacts and tool audit. */
 export class SessionRecoveryTaskRepository implements RecoveryTaskStore {
-  constructor(private readonly db: IDatabase, private readonly tasks: EvolveRepository, private readonly artifacts: RecoveryArtifactStore) {}
+  private readonly admission: SessionRecoveryAdmissionRepository;
+  constructor(private readonly db: IDatabase, private readonly tasks: EvolveRepository, private readonly artifacts: RecoveryArtifactStore) {
+    this.admission = new SessionRecoveryAdmissionRepository(db);
+  }
 
   async create(value: RecoveryStoredTask, stepId: string): Promise<void> {
     const details = await this.put(value.taskId, this.details({ ...value, interventionAuditComplete: true }));
     const report = await this.put(value.taskId, { events: value.timeline, details });
-    await this.db.transaction(async tx => {
+    await this.admission.create(value, async tx => {
       await new EvolveRepository(tx).createTaskWithStep({
         task: { taskId: value.taskId, taskType: "session_recovery", userId: value.request.target.entity_id,
           botId: value.request.target.bot_id, taskName: "会话自愈", remark: this.eventRemark(value.request.event_id), createdBy: "session-recovery-service", configJson: this.config(value, details) },
@@ -123,6 +127,13 @@ export class SessionRecoveryTaskRepository implements RecoveryTaskStore {
       await tx.exec("UPDATE ce_tasks SET config_json = ?, status = ? WHERE task_id = ?", [JSON.stringify(state), state.status, taskId]);
       return true;
     });
+  }
+  async findForDedup(taskId: string) {
+    const [row] = await this.db.query<{ task_type: string; config_json: string }>(
+      'SELECT task_type, config_json FROM ce_tasks WHERE task_id = ?', [taskId]);
+    if (row?.task_type !== 'session_recovery') return null;
+    const state = JSON.parse(row.config_json) as RecoveryStoredTask;
+    return { request: state.request, simulation: state.simulation };
   }
   async find(taskId: string, options: { forBootstrap?: boolean } = {}): Promise<RecoveryStoredTask | null> {
     const row = await this.tasks.findTask(taskId);

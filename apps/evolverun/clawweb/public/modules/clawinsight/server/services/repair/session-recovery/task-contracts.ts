@@ -85,6 +85,9 @@ export type RecoveryTaskState = {
   taskId: string;
   request: RecoveryRequest;
   level: RecoveryLevel;
+  /** Frozen at admission; absent only on tasks created before quota support. */
+  teamKey?: string;
+  quotaPool?: import('./quota.js').RecoveryQuotaPool;
   status: RecoveryTaskStatus;
   /** Why assessment or recovery ended normally. The MCP reason is read-only legacy compatibility. */
   completionReason?: RecoveryCompletionReason;
@@ -158,7 +161,11 @@ export type RecoveryEffectConfigCheck =
   | { environment: import("../common/task-control-plane.js").AgentControlPlaneEnvironment; config: RecoveryEffectResumeConfig | null;
       recheck: { register: boolean; diagnosisVersion: number } };
 
+export type RecoveryTaskDuplicate = Pick<RecoveryStoredTask, 'request' | 'simulation'>;
+
 export interface RecoveryTaskStore {
+  /** Database-only identity read; old external stores can retain their full find implementation. */
+  findForDedup?(taskId: string): Promise<RecoveryTaskDuplicate | null>;
   listTasks?(query: import('./task-list.js').RecoveryTaskListQuery, ownerId: string,
     targets?: readonly import('./task-list.js').RecoveryTaskListTarget[]): Promise<import('./task-list.js').RecoveryTaskListPage>;
   create(value: RecoveryStoredTask, stepId: string): Promise<void>;
