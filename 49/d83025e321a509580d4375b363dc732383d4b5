@@ -1,0 +1,19 @@
+apps/backend/src/agentclaw/community/core/task/todos/services/todo_notification_publisher.py
+  h_7d0b9a8bece088 58-65,102-111,119,136-137,140-142,171,182,199-233
+  h_7d0b9a8bece088 138-139,143-146
+apps/backend/src/agentclaw/community/core/task/todos/README.md
+  h_7d0b9a8bece088 104-115
+apps/backend/tests/community/core/task/todos/test_todo_notification_publisher.py
+  h_7d0b9a8bece088 20,26-29,107-117,129-157
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "49d83025e321a509580d4375b363dc732383d4b5",
+  "prompts": {},
+  "humans": {
+    "h_7d0b9a8bece088": {
+      "author": "guoke.gk <guoke.gk@antgroup.com>"
+    }
+  }
+}
