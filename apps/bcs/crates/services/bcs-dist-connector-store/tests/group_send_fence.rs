@@ -13,12 +13,21 @@ use std::sync::Arc;
 #[tokio::test]
 async fn uncertain_group_start_is_observe_only_even_after_takeover() {
     let store = Arc::new(Recorder::default());
-    let queue = queue(&store);
+    let owners = Arc::new(MemoryOwners::default());
+    let queue = queue_owned(
+        &store,
+        Arc::new(FixedLiveness(
+            bcs_service_api::port::repo::distributed::ownership::Liveness::Unknown,
+        )),
+        owners.clone(),
+        config(1),
+    );
     let worker = WorkerFixture::new(&store);
     let sid = Sid("s0042.g0123456789abcdef".into());
     let tid = Tid(format!("{}.g0123456789abcdef", sid.0));
     let did = Did(format!("{}.fsm:1:n2:1", tid.0));
     let mut spec = dispatch_spec(&did);
+    spec.deadline = TimestampMillis(NOW - 1);
     spec.sid = sid.clone();
     spec.tid = tid.clone();
     spec.node_history = Some(DispatchHistory {
@@ -80,7 +89,7 @@ async fn uncertain_group_start_is_observe_only_even_after_takeover() {
     assert_eq!(view.execution.send_proof.as_ref(), Some(&proof));
     let ClaimOutcome::Acquired(mut next) = queue
         .resume_owned(ResumeOwnedDispatch {
-            did,
+            did: did.clone(),
             previous: held.holder().clone(),
             request_id: RequestId("takeover".into()),
         })
@@ -96,4 +105,66 @@ async fn uncertain_group_start_is_observe_only_even_after_takeover() {
     );
     assert!(next.begin_group_start(proof.clone()).await.is_err());
     assert_eq!(next.view().execution.phase, DispatchPhase::Sending);
+    // No normal hint or resume can take a call out of verification mode.
+    let delay = std::time::Duration::from_secs(1);
+    next.hand_off_verification(delay).await.unwrap();
+    assert_eq!(next.refresh().await, Err(HolderError::Lost));
+    let mut claim = claim_request(&instance("conn"));
+    claim.did = did.clone();
+    assert!(matches!(
+        queue.claim(claim).await.unwrap(),
+        ClaimOutcome::Verification
+    ));
+    assert_eq!(
+        queue
+            .due_verifications(&pool(), 0, std::num::NonZeroU32::MIN)
+            .await
+            .unwrap(),
+        [did.clone()]
+    );
+    let stale = owners.set(0, &instance("old"), 1);
+    let current = owners.set(0, &instance("owner"), 2);
+    assert!(
+        queue
+            .claim_verification(&pool(), &did, &stale, delay)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        queue
+            .claim_verification(&PoolId("other".into()), &did, &current, delay)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let mut verifier = queue
+        .claim_verification(&pool(), &did, &current, delay)
+        .await
+        .unwrap()
+        .unwrap();
+    let v = verifier.refresh().await.unwrap();
+    assert!(v.execution.quarantined.is_some());
+    assert_eq!(v.execution.phase, DispatchPhase::Sending);
+    assert!(v.execution.outcome.is_none());
+    assert_eq!(
+        v.execution.verification.unwrap().method,
+        VerificationMethod::Retain
+    );
+    assert!(verifier.begin_group_start(proof).await.is_err());
+    assert!(
+        verifier
+            .finish(FinalDispatchOutcome::Completed, "no proof".into())
+            .await
+            .is_err()
+    );
+    assert!(
+        queue
+            .due_verifications(&pool(), 0, std::num::NonZeroU32::MIN)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    owners.set(0, &instance("next-owner"), 3);
+    assert_eq!(verifier.refresh().await, Err(HolderError::Lost));
 }

@@ -24,6 +24,8 @@ uuid = { workspace = true }
 tokio = { workspace = true }
 
 [dev-dependencies]
+hmac.workspace = true
+hex.workspace = true
 bcs-dist-runner-fsm.workspace = true
 bcs-dist-connector-store.workspace = true
 tokio = { workspace = true, features = ["test-util"] }

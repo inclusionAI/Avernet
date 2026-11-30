@@ -78,11 +78,18 @@ impl Call {
             {
                 return self.replay_recorded_node_final().await;
             }
-            if view.execution.verification.is_some() || view.execution.quarantined.is_some() {
+            let verifying = view.execution.verification.as_ref();
+            if verifying.is_some_and(|h| {
+                h.attempt != spec.attempt
+                    || h.claim.as_ref().is_none_or(|c| {
+                        c.instance != self.config.me || c.epoch != self.held.holder().epoch
+                    })
+            }) || (verifying.is_none() && view.execution.quarantined.is_some())
+            {
                 return Err(Stop::Invalid);
             }
             match view.execution.phase {
-                DispatchPhase::Claimed => {
+                DispatchPhase::Claimed if verifying.is_none() => {
                     if view.control.cancel.is_some() {
                         return self.end_canceled_unsent().await;
                     }
@@ -234,6 +241,11 @@ impl Call {
                             )
                             .await;
                     }
+                    // A possibly-sent unaccepted start must leave the normal
+                    // actor pool. Never spend a second Start to resolve it.
+                    if verifying.is_none() && view.execution.phase == DispatchPhase::Sending {
+                        return self.handoff_group().await;
+                    }
                     if let (Some(intent), Some(remote)) =
                         (&view.control.cancel, &view.execution.remote)
                     {
@@ -282,6 +294,9 @@ impl Call {
                                     "cancel observation",
                                     self.held.record_cancel(obs.clone())
                                 );
+                                if obs == CancelObservation::OutcomeUnknown && verifying.is_none() {
+                                    return self.handoff_group().await;
+                                }
                                 if obs == CancelObservation::ConfirmedCanceled {
                                     continue;
                                 }
@@ -289,20 +304,43 @@ impl Call {
                             _ => {}
                         }
                     }
-                    let query = match &view.execution.remote {
-                        Some(remote) if authority.binding.query_by_task => {
-                            RemoteQuery::ByTask(remote.clone())
+                    let query = if let Some(handoff) = verifying {
+                        match (&handoff.method, &handoff.key) {
+                            (VerificationMethod::Query, VerificationKey::ByTask { remote })
+                                if authority.binding.query_by_task
+                                    && view.execution.remote.as_ref() == Some(remote) =>
+                            {
+                                RemoteQuery::ByTask(remote.clone())
+                            }
+                            (
+                                VerificationMethod::Query,
+                                VerificationKey::ByRequest { request_id: key },
+                            ) if authority.binding.query_by_request && key == &request_id => {
+                                RemoteQuery::ByRequest(key.clone())
+                            }
+                            (VerificationMethod::CancelOnly | VerificationMethod::Retain, _) => {
+                                return Ok(());
+                            }
+                            _ => return Err(Stop::Invalid),
                         }
-                        _ if authority.binding.query_by_request => {
-                            RemoteQuery::ByRequest(request_id.clone())
-                        }
-                        _ => return Err(Stop::Invalid), // no approved query or dedupe proof
+                    } else if let Some(remote) = &view.execution.remote
+                        && authority.binding.query_by_task
+                    {
+                        RemoteQuery::ByTask(remote.clone())
+                    } else if authority.binding.query_by_request {
+                        RemoteQuery::ByRequest(request_id.clone())
+                    } else {
+                        return self.handoff_group().await;
                     };
+                    let observation = driver.client.query(&authority, query).await;
+                    if verifying.is_none() && !matches!(&observation, QueryOutcome::Found { .. }) {
+                        return self.handoff_group().await;
+                    }
                     if let QueryOutcome::Found {
                         remote,
                         status,
                         snapshot,
-                    } = driver.client.query(&authority, query).await
+                    } = observation
                     {
                         if view.execution.remote.as_ref().is_some_and(|r| r != &remote) {
                             return Err(Stop::Invalid);
@@ -314,6 +352,9 @@ impl Call {
                             TaskStatus::Completed => {
                                 if let Ok(result) = completed_result(&snapshot) {
                                     return self.group_final(result).await;
+                                }
+                                if verifying.is_none() {
+                                    return self.handoff_group().await;
                                 }
                             }
                             TaskStatus::Failed | TaskStatus::Rejected | TaskStatus::Canceled => {
@@ -347,10 +388,22 @@ impl Call {
                 }
                 _ => return Err(Stop::Invalid),
             }
+            if verifying.is_some() {
+                return Ok(());
+            } // one due visit, release its reserved slot
             self.status.pending_effect.store(true, Ordering::SeqCst);
             self.group_wait(wait).await;
             wait = wait.saturating_mul(2).min(self.config.backoff_max);
         }
+    }
+    async fn handoff_group(&mut self) -> Flow {
+        let delay = self.config.backoff_min;
+        held_write!(
+            self,
+            "group verification handoff",
+            self.held.hand_off_verification(delay)
+        );
+        Ok(())
     }
     async fn group_wait(&mut self, delay: std::time::Duration) {
         tokio::select! {_ = self.poke.notified()=>{}, _ = tokio::time::sleep(delay)=>{}}

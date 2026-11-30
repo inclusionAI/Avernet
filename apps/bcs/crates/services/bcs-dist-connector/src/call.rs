@@ -318,10 +318,12 @@ impl Call {
     /// a finished actor never looks unsettled.
     pub async fn run(mut self) {
         let did = self.did().clone();
+        let verifying = self.held.view().execution.verification.is_some();
         match self.drive().await {
             Ok(()) => tracing::debug!(did = %did.0, "call ended"),
             Err(Stop::Lost) => tracing::info!(did = %did.0, "holder lost; actor stopped"),
             Err(Stop::Yielded) => tracing::info!(did = %did.0, "draining; stopped at a safe point"),
+            Err(Stop::Invalid) if verifying => tracing::warn!(did=%did.0,"invalid verification visit; durable obligation retained"),
             Err(Stop::Invalid) => {
                 tracing::error!(did = %did.0, "unexpected dispatch state; the call stays held and visible");
                 self.park().await;

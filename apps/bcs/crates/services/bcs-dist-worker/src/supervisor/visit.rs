@@ -44,6 +44,8 @@ pub(super) async fn visit(
                     let facts = Facts::from_record(&job.did, job.shard, record)?;
                     Ok(if facts.terminal.is_some() {
                         Phase::Spec(facts)
+                    } else if facts.verification_due.is_some() {
+                        Phase::Notify(facts)
                     } else if facts.holder.is_some() {
                         Phase::Holder(facts)
                     } else {
@@ -69,6 +71,11 @@ pub(super) async fn visit(
                 }
             }
             Phase::Notify(facts) => {
+                if let Some(due)=facts.verification_due {
+                    ports.dispatch.index_verification(&facts.pool,&job.did,due).await?;
+                    report.verification_repairs += 1;
+                    return Ok(Phase::Settle{revision:facts.revision,at:next_at(now,config.recheck_interval)});
+                }
                 match ports.dispatch.notify(&facts.pool, &job.did).await {
                     Ok(()) => report.notified += 1,
                     Err(_) => report.failures += 1,

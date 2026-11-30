@@ -69,6 +69,11 @@ pub trait DispatchControlPort: Send + Sync {
     ) -> Result<ControlOutcome, StoreError>;
     async fn notify(&self, pool: &PoolId, did: &Did) -> Result<(), StoreError>;
     async fn get(&self, did: &Did) -> Result<Option<DispatchRecord>, StoreError>;
+    /// Repair a verifier hint from the authoritative outstanding handoff. Pool
+    /// and due come from the dispatch snapshot, not from inbound metadata.
+    async fn index_verification(&self, _pool: &PoolId, _did: &Did, _due: TimestampMillis) -> Result<(), StoreError> {
+        Err(StoreError::NotApplied { code:"verification_index_unsupported".into() })
+    }
     /// Unresolved remote cancellation/unknown sends remain supervised after task end.
     async fn scan_due(
         &self,
@@ -101,6 +106,8 @@ pub enum ClaimOutcome {
     /// The claim carried a partition ownership proof that the current owner
     /// record does not confirm: another instance owns the partition now.
     NotOwner,
+    /// Normal claims cannot grant a handle to a verification-mode dispatch.
+    Verification,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -153,6 +160,15 @@ pub trait DispatchQueuePort: Send + Sync {
         pool: PoolId,
         me: Instance,
     ) -> Result<Box<dyn CommandFeedPort>, StoreError>;
+    /// Bounded due hints in one owned command partition (never a global scan).
+    async fn due_verifications(&self, _pool:&PoolId, _partition:u32, _limit:NonZeroU32) -> Result<Vec<Did>,StoreError> {
+        Err(StoreError::NotApplied {code:"verification_index_unsupported".into()})
+    }
+    /// Exact pool, partition owner and due state are checked before advancing
+    /// the independent verifier epoch. None grants no handle and no IO permit.
+    async fn claim_verification(&self, _pool:&PoolId, _did:&Did, _proof:&super::ownership::ShardClaim, _max_backoff:Duration) -> Result<Option<Box<dyn HeldDispatchPort>>,StoreError> {
+        Err(StoreError::NotApplied {code:"verification_claim_unsupported".into()})
+    }
     /// Unfinished calls listed for one command partition of `pool`, oldest
     /// first, at most `limit`. May list too much (ended calls whose removal
     /// failed), never too little.
@@ -240,6 +256,12 @@ pub trait HeldDispatchPort: Send {
     /// including to the same request after an ambiguous write or takeover.
     async fn begin_group_start(&mut self, _proof: SendProof) -> Result<SendPermit, HolderError> {
         Err(HolderError::InvalidTransition { code: "group_send_unsupported".into() })
+    }
+    /// Relinquish normal execution: handoff key/method and due are derived
+    /// from the held dispatch and persisted together; no start is permitted
+    /// after this CAS. A missing secondary index is repaired by supervision.
+    async fn hand_off_verification(&mut self, _backoff:Duration) -> Result<(),HolderError> {
+        Err(HolderError::InvalidTransition {code:"verification_unsupported".into()})
     }
     /// Record a definitive start observation. A strictly proven `NotSent`
     /// can reopen the same immutable attempt; ambiguous outcomes never do.

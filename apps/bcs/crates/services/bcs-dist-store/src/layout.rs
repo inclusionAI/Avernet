@@ -224,13 +224,9 @@ impl KeyLayout {
         format!("{PREFIX}:{}:{}", self.cluster, self.namespace)
     }
 
-    /// The verification queue index (plan T7): one namespace-wide ordered
-    /// set whose members are dispatch ids scored by their next due time.
-    /// A repairable index over the authoritative dispatch state, never an
-    /// ownership source; every key is identical in every provider that
-    /// shares this layout.
-    pub fn verify_queue(&self) -> String {
-        format!("{}:verify-queue", self.namespace_identity())
+    /// Repairable verifier hint, scoped identically to the pool's command partition.
+    pub fn partition_verification(&self, pool:&PoolId, partition:u32) -> Result<String,StoreError> {
+        Ok(format!("{}:verify",self.partition_prefix(pool,partition)?))
     }
 
     /// Stable task listing, ordered lexicographically by immutable tid.

@@ -73,6 +73,7 @@ pub struct StoreHeldDispatch {
     /// generation's in `begin_send`.
     own_input_intent: Option<InputSeq>,
     first_start: Option<SendPermit>,
+    verifier: Option<(VerificationClaim, super::queue::verification::PartitionFence)>,
 }
 
 /// What a transition decided from one read of the document.
@@ -111,6 +112,7 @@ impl StoreHeldDispatch {
             version,
             own_input_intent: None,
             first_start: None,
+            verifier: None,
         }
     }
 
@@ -124,6 +126,9 @@ impl StoreHeldDispatch {
         self
     }
 
+    pub(crate) fn for_verification(mut self, claim: VerificationClaim, fence: super::queue::verification::PartitionFence) -> Self {
+        self.verifier=Some((claim,fence));self
+    }
     /// The version this handle last read or wrote.
     pub fn version(&self) -> Version {
         self.version
@@ -134,7 +139,12 @@ impl StoreHeldDispatch {
     async fn read_fenced(&mut self) -> Result<DispatchDoc, HolderError> {
         let did = self.view.spec.did.clone();
         let doc = self.shared.read(&did).await?.ok_or(HolderError::Lost)?;
-        if doc.view.execution.holder.as_ref() != Some(&self.holder) {
+        let owns = if let Some((claim,fence))=&self.verifier {
+            doc.view.execution.verification.as_ref().and_then(|h|h.claim.as_ref()) == Some(claim) && fence.current().await?
+        } else {
+            doc.view.execution.verification.is_none() && doc.view.execution.holder.as_ref()==Some(&self.holder)
+        };
+        if !owns {
             return Err(HolderError::Lost);
         }
         self.version = doc.version;
@@ -316,6 +326,7 @@ impl HeldDispatchPort for StoreHeldDispatch {
     }
 
     async fn begin_group_start(&mut self, proof: SendProof) -> Result<SendPermit, HolderError> {
+        if self.verifier.is_some() {return invalid("verification_mode");}
         let ProofOperation::Start { request_id } = &proof.operation else { return invalid("send_proof_mismatch"); };
         let spec = &self.view.spec;
         if CreationSource::of_sid(&spec.sid) != Some(CreationSource::GroupA2a) || spec.node_history.is_none()
@@ -338,11 +349,40 @@ impl HeldDispatchPort for StoreHeldDispatch {
         }).await
     }
 
+    async fn hand_off_verification(&mut self, backoff:std::time::Duration)->Result<(),HolderError> {
+        if self.verifier.is_some(){return invalid("verification_mode");}
+        let delay=u64::try_from(backoff.as_millis()).unwrap_or(u64::MAX).max(1);
+        let clock=self.shared.clock.clone();
+        self.transition(None,|doc|{
+            let v=&doc.view;
+            let pin=v.spec.node_history.as_ref().ok_or_else(|| HolderError::InvalidTransition{code:"verification_not_group".into()})?;
+            if !matches!(v.execution.phase,DispatchPhase::Accepted|DispatchPhase::Sending) || v.execution.send_proof.is_none(){return invalid("verification_phase");}
+            let (key,method)=match &v.execution.remote {
+                Some(remote) if pin.query_by_task=>(VerificationKey::ByTask{remote:remote.clone()},VerificationMethod::Query),
+                _ if pin.query_by_request=>(VerificationKey::ByRequest{request_id:bcs_dist_encoding::connector::start_request_id(&v.spec.did)},VerificationMethod::Query),
+                Some(remote)=>(VerificationKey::ByTask{remote:remote.clone()},VerificationMethod::CancelOnly),
+                None=>(VerificationKey::Retained,VerificationMethod::Retain),
+            };
+            let mut next=v.execution.clone();next.verification=Some(VerificationHandoff{claim:None,attempt:v.spec.attempt,key,method,next_due:clock.now(),backoff_ms:delay});
+            Ok(Step::Write(Box::new(next),doc.connector.clone(),()))
+        }).await?;
+        // If lost here, the supervisor still sees the CAS's top-level `due`.
+        if let Some(h)=&self.view.execution.verification {
+            let spec=&self.view.spec;
+            match super::queue::verification::index(&self.shared,&spec.pool,&spec.did,h.next_due).await {
+                Ok(())=>{let _=held_index::remove(&self.shared,&spec.pool,&spec.did).await;}
+                Err(error)=>tracing::warn!(did=%spec.did.0,?error,"supervisor must repair verifier index"),
+            }
+        }
+        Ok(())
+    }
+
     async fn record_node_start(
         &mut self,
         delivery: DeliveryState,
         retry_not_sent: bool,
     ) -> Result<(), HolderError> {
+        if self.verifier.is_some() {return invalid("verification_mode");}
         if delivery == DeliveryState::Unknown || (retry_not_sent && delivery != DeliveryState::Undelivered) {
             return invalid("node_start_observation");
         }
@@ -390,6 +430,10 @@ impl HeldDispatchPort for StoreHeldDispatch {
         evidence: AcceptanceEvidence,
     ) -> Result<Option<CancelIntent>, HolderError> {
         validate_remote(&evidence.remote)?;
+        if let Some(h) = self.view.execution.verification.as_ref() && self.verifier.is_some()
+            && !matches!((&h.method, &h.key, &evidence.operation), (VerificationMethod::Query, VerificationKey::ByRequest { request_id: key }, SendOperation::Start {request_id}) if key == request_id) {
+            return invalid("verification_request_identity");
+        }
         if !matches!(evidence.operation, SendOperation::Start { .. }) {
             return invalid("acceptance_of_input");
         }
@@ -406,8 +450,7 @@ impl HeldDispatchPort for StoreHeldDispatch {
                     Ok(Step::Write(Box::new(next), doc.connector.clone(), cancel))
                 }
                 DispatchPhase::Accepted
-                    if execution.remote.as_ref().map(|r| &r.task_id)
-                        == Some(&evidence.remote.task_id) =>
+                    if execution.remote.as_ref().is_some_and(|r| r.task_id == evidence.remote.task_id && (doc.view.spec.node_history.is_none() || r == &evidence.remote)) =>
                 {
                     Ok(Step::Keep(cancel))
                 }
@@ -431,6 +474,7 @@ impl HeldDispatchPort for StoreHeldDispatch {
         seq: InputSeq,
         evidence: AcceptanceEvidence,
     ) -> Result<IdempotentWrite, HolderError> {
+        if self.verifier.is_some() {return invalid("verification_mode");}
         validate_remote(&evidence.remote)?;
         if !matches!(&evidence.operation, SendOperation::Input { seq: sent, .. } if *sent == seq) {
             return invalid("confirm_evidence_mismatch");
@@ -511,6 +555,9 @@ impl HeldDispatchPort for StoreHeldDispatch {
     ) -> Result<IdempotentWrite, HolderError> {
         if evidence.is_empty() || serde_json::to_vec(&evidence).map_or(true, |b| b.len() > 4096) {
             return invalid("terminal_evidence");
+        }
+        if self.verifier.is_some() && self.view.execution.remote.is_none() && self.view.execution.node_responses.is_empty() {
+            return invalid("verification_stop_unproven");
         }
         let stored = match outcome {
             FinalDispatchOutcome::Completed => DispatchOutcome::Completed,

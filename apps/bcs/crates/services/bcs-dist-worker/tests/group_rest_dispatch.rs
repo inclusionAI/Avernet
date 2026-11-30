@@ -150,7 +150,7 @@ async fn published_group_runs_over_loopback_and_keeps_node_history_private() {
         binding_version: BindingVersion("v1".into()),
         isolated_memory: true,
         query_by_task: true,
-        query_by_request: false,
+        query_by_request: n == "review",
     });
     let limits = SessionLimits {
         max_queued_tasks: 8,
@@ -177,7 +177,8 @@ async fn published_group_runs_over_loopback_and_keeps_node_history_private() {
                 profile: RoundBudgetProfile::v1(),
             },
         )
-        .unwrap().with_publication_blobs(f.archive.clone()),
+        .unwrap()
+        .with_publication_blobs(f.archive.clone()),
     );
     let history = Arc::new(DbNodeHistoryStore::new(db).unwrap());
     let claim = ShardLeasePort::current(&*f.coordination, ShardId(1))
@@ -371,7 +372,11 @@ async fn published_group_runs_over_loopback_and_keeps_node_history_private() {
         )
     });
     let products = last["artifacts"].as_array().unwrap();
-    assert!(products.iter().any(|a|a["artifactId"]=="answer" && a["parts"]==json!([{"text":group_dispatch_support::product("review")}])),"{last}");
+    assert!(
+        products.iter().any(|a| a["artifactId"] == "answer"
+            && a["parts"] == json!([{"text":group_dispatch_support::product("review")}])),
+        "{last}"
+    );
     assert!(!last.to_string().contains("private diagnostic"));
     use bcs_service_api::port::{
         dist_runtime::DistRuntimeControlPort, repo::distributed::group_round::GroupRoundRepo,
@@ -391,9 +396,79 @@ async fn published_group_runs_over_loopback_and_keeps_node_history_private() {
     assert_eq!(code, StatusCode::OK, "{next}");
     let next_tid = next["task"]["id"].as_str().unwrap();
     assert_ne!(next_tid, tid);
+    let mut repaired = false;
+    let mut load_tid = String::new();
+    let uncertain_did = Did(format!("{next_tid}.fsm:2:review:1"));
+
     tokio::time::timeout(std::time::Duration::from_secs(20), async {
         loop {
             f.step().await.unwrap();
+            if !repaired && nodes.indexed.load(Ordering::SeqCst) {
+                use bcs_dist_worker::supervisor::{
+                    DispatchSupervisor, SupervisorConfig, SupervisorPorts,
+                };
+                use bcs_service_api::port::repo::distributed::dispatch::DispatchQueuePort;
+                use bcs_store_api::zset::ZSetStorePlugin;
+                let state = f.dispatch.get(&uncertain_did).await.unwrap().unwrap();
+                let handoff = state.view.execution.verification.unwrap();
+                assert!(handoff.claim.is_some());
+                assert!(matches!(handoff.key, VerificationKey::ByRequest { .. }));
+                let partition = f.queue.partition_of(&uncertain_did);
+                let pool = PoolId("pool".into());
+                let key = f.layout.partition_verification(&pool, partition).unwrap();
+                assert_eq!(
+                    f.model
+                        .remove(&key, std::slice::from_ref(&uncertain_did.0))
+                        .await
+                        .unwrap(),
+                    1
+                );
+                f.clock.0.store(handoff.next_due.0, Ordering::SeqCst);
+                let clock = f.clock.clone();
+                let mut supervisor = DispatchSupervisor::new(
+                    SupervisorPorts {
+                        dispatch: f.dispatch.clone(),
+                        sessions: f.coordination.clone(),
+                        inbox: f.inbox.clone(),
+                        membership: f.coordination.clone(),
+                        scan_budget: f.scan_budget.clone(),
+                        now: Arc::new(move || clock.now()),
+                    },
+                    SupervisorConfig {
+                        shards: vec![ShardId(1)],
+                        ..Default::default()
+                    },
+                )
+                .unwrap();
+                loop {
+                    let report = supervisor.tick().await;
+                    if report.verification_repairs > 0 {
+                        break;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+                }
+                assert!(
+                    f.queue
+                        .due_verifications(&pool, partition, std::num::NonZeroU32::MIN)
+                        .await
+                        .unwrap()
+                        .contains(&uncertain_did)
+                );
+                let (code, load) =
+                    request(&app, Method::POST, &route, message("capacity", None)).await;
+                assert_eq!(code, StatusCode::OK, "{load}");
+                load_tid = load["task"]["id"].as_str().unwrap().to_owned();
+                *nodes.block_start.lock().unwrap() = Some(load_tid.clone());
+                loop {
+                    f.step().await.unwrap();
+                    if nodes.normal_busy.load(Ordering::SeqCst) {
+                        break;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+                }
+                repaired = true;
+                nodes.allow_index.notify_one();
+            }
             let (code, task) = request(
                 &app,
                 Method::GET,
@@ -411,11 +486,35 @@ async fn published_group_runs_over_loopback_and_keeps_node_history_private() {
     })
     .await
     .expect("next strict round");
+    assert!(
+        repaired,
+        "the supervisor repaired the missing verifier hint"
+    );
     assert_eq!(
         request(&app, Method::GET, &get, Value::Null).await.1,
         last,
         "old archived result changed"
     );
+    assert_eq!(nodes.index_attempts.load(Ordering::SeqCst), 2);
+    nodes.allow_normal.notify_one();
+    tokio::time::timeout(std::time::Duration::from_secs(15), async {
+        loop {
+            f.step().await.unwrap();
+            let (_, t) = request(
+                &app,
+                Method::GET,
+                &format!("{root}/tasks/{load_tid}"),
+                Value::Null,
+            )
+            .await;
+            if t["status"]["state"] == "TASK_STATE_COMPLETED" {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("other session must finish");
     connector
         .drain(std::time::Duration::from_secs(3))
         .await
@@ -427,16 +526,21 @@ async fn published_group_runs_over_loopback_and_keeps_node_history_private() {
             .iter()
             .map(|a| a.binding.source.0.as_str())
             .collect::<Vec<_>>(),
-        ["research", "review", "research", "review"]
+        [
+            "research", "review", "research", "review", "research", "review"
+        ]
     );
     assert_eq!(nodes.reads.lock().unwrap().as_slice(), starts.as_slice());
     let wire = nodes.wire.lock().unwrap();
-    assert_eq!(wire.len(), 4);
+    assert_eq!(wire.len(), 6);
     for (i, (a, m)) in starts.iter().zip(wire.iter()).enumerate() {
         let parts = m["parts"].as_array().unwrap();
         assert_eq!(parts[0], json!({"text":"research this"}));
         let history = &parts.last().unwrap()["data"]["nodeHistory"]["entries"];
-        assert_eq!(history.as_array().unwrap().len(), if i < 2 { 0 } else { 2 });
+        assert_eq!(
+            history.as_array().unwrap().len(),
+            if (2..4).contains(&i) { 2 } else { 0 }
+        );
         let other = if a.binding.source.0 == "review" {
             "research"
         } else {
@@ -447,7 +551,7 @@ async fn published_group_runs_over_loopback_and_keeps_node_history_private() {
                 .to_string()
                 .contains(&format!("{other} private diagnostic"))
         );
-        if i >= 2 {
+        if (2..4).contains(&i) {
             assert!(
                 history
                     .to_string()

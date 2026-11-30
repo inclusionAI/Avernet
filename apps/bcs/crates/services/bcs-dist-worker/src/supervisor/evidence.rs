@@ -73,6 +73,7 @@ impl Facts {
             revision: record.revision,
             holder,
             deadline: spec.deadline,
+            verification_due: record.view.execution.verification.as_ref().map(|h|h.next_due),
             terminal,
         })
     }

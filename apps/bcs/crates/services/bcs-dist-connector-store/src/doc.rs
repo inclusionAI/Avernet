@@ -166,6 +166,10 @@ pub fn connector_write(
     {
         patch.insert("due".into(), Value::from(0));
     }
+    if execution.phase != bcs_dist_model::DispatchPhase::Ended && old.view.execution.verification != execution.verification
+        && let Some(handoff)=&execution.verification {
+        patch.insert("due".into(),Value::from(handoff.next_due.0));
+    }
     for (key, before, after) in [
         (
             "execution",

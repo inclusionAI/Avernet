@@ -23,6 +23,12 @@ pub struct Nodes {
     pub starts: Mutex<Vec<GroupCallAuthority>>,
     pub reads: Mutex<Vec<GroupCallAuthority>>,
     pub wire: Mutex<Vec<Value>>,
+    pub indexed: AtomicBool,
+    pub allow_index: tokio::sync::Notify,
+    pub index_attempts: std::sync::atomic::AtomicUsize,
+    pub block_start: Mutex<Option<String>>,
+    pub normal_busy: AtomicBool,
+    pub allow_normal: tokio::sync::Notify,
 }
 struct Routes {
     url: String,
@@ -40,12 +46,19 @@ impl GroupAgentResolver for Routes {
         assert_eq!(a.binding.agent.0, format!("bot-{}", a.binding.source.0));
         match op {
             GroupOperation::Start => self.nodes.starts.lock().unwrap().push(a.clone()),
+            GroupOperation::Query(RemoteQuery::ByRequest(id)) => {
+                assert_eq!(id.0, format!("{}:start", a.dispatch.0));
+            }
             GroupOperation::Query(RemoteQuery::ByTask(remote)) => {
                 assert_eq!(remote.task_id, a.dispatch.0);
-                assert_eq!(
-                    remote.context_id,
-                    Some(format!("fsm-node:{}:start", a.dispatch.0))
-                );
+                if remote.context_id.is_none() {
+                    assert!(self.nodes.indexed.load(Ordering::SeqCst));
+                } else {
+                    assert_eq!(
+                        remote.context_id,
+                        Some(format!("fsm-node:{}:start", a.dispatch.0))
+                    );
+                }
                 self.nodes.reads.lock().unwrap().push(a.clone());
             }
             other => panic!("unexpected {other:?}"),
@@ -59,12 +72,16 @@ impl GroupAgentResolver for Routes {
                 update_mode: A2aUpdateMode::Poll,
             },
             bearer: None,
-            extensions: vec![],
+            extensions: vec![bcs_a2a_http::dist_agent::QUERY_BY_REQUEST_EXT.into()],
         })
     }
 }
 pub fn product(node: &str) -> String {
-    if node == "review" {"review output".repeat(5200)} else {format!("{node} output")}
+    if node == "review" {
+        "review output".repeat(5200)
+    } else {
+        format!("{node} output")
+    }
 }
 async fn rpc(
     Path(node): Path<String>,
@@ -79,7 +96,44 @@ async fn rpc(
             let mid = msg["messageId"].as_str().unwrap();
             let did = mid.strip_suffix(":start").unwrap();
             assert_eq!(msg["contextId"], format!("fsm-node:{mid}"));
+            let hold = nodes
+                .block_start
+                .lock()
+                .unwrap()
+                .as_ref()
+                .is_some_and(|tid| did.starts_with(tid) && node == "research");
+            if hold {
+                nodes.normal_busy.store(true, Ordering::SeqCst);
+                nodes.allow_normal.notified().await;
+            }
+            // The peer accepted this exact Start but the response is ambiguous.
+            if node == "review" && did.contains(".fsm:2:") {
+                return Json(
+                    json!({"jsonrpc":"2.0","id":r["id"],"error":{"code":-32603,"message":"unconfirmed start"}}),
+                );
+            }
             json!({"task":{"id":did,"contextId":msg["contextId"],"status":{"state":"TASK_STATE_WORKING"}}})
+        }
+        "GetTaskByRequest" => {
+            let did = params["requestId"]
+                .as_str()
+                .unwrap()
+                .strip_suffix(":start")
+                .unwrap();
+            assert!(did.contains(".fsm:2:review:"));
+            nodes.indexed.store(true, Ordering::SeqCst);
+            if nodes.index_attempts.fetch_add(1, Ordering::SeqCst) == 0 {
+                nodes.allow_index.notified().await;
+                // The index is not populated yet: this cannot authorize a resend.
+                return Json(
+                    json!({"jsonrpc":"2.0","id":r["id"],"error":{"code":-32001,"message":"not found yet"}}),
+                );
+            }
+            assert!(
+                nodes.normal_busy.load(Ordering::SeqCst),
+                "verification ran without ordinary saturation"
+            );
+            json!({"id":did})
         }
         "GetTask" => {
             let did = params["id"].as_str().unwrap();
@@ -157,6 +211,7 @@ pub fn connector(
         PoolId("pool".into()),
     );
     config.control_address = "http://connector.example.test".into();
+    config.max_active_calls = 1;
     config.poll_interval = Duration::from_millis(20);
     config.receive_timeout = Duration::from_millis(20);
     ConnectorEngine::with_group_delivery(

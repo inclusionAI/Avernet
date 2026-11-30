@@ -37,6 +37,7 @@
 //! mutexes held only for a map/vector operation, never across an `.await`.
 
 mod lifecycle;
+mod verification;
 mod partitions;
 use lifecycle::{Exit, silence_heartbeat};
 pub use partitions::rank_candidates;
@@ -66,6 +67,7 @@ use tokio::time::Instant;
 
 /// The engine's record of one running (or just finished) actor.
 struct Actor {
+    verification: bool,
     /// The holder `{instance, epoch}` the actor's claim created. Used to
     /// resume the call under a new generation if the actor dies, and to name
     /// the call on drain.
@@ -108,6 +110,7 @@ struct Inner {
     /// `claim_request_id`). `Relaxed` is enough: only uniqueness matters, no
     /// other memory is ordered by it.
     claims: AtomicU64,
+    verifier_partition: AtomicU64,
     /// "Something changed": an actor finished, the main loop exited, or a
     /// drain started. Sent with `notify_waiters`, which wakes only tasks
     /// waiting at that moment and stores no permit, so a wake-up can be
@@ -217,6 +220,7 @@ impl ConnectorEngine {
                 ready: AtomicBool::new(false),
                 looping: AtomicBool::new(false),
                 claims: AtomicU64::new(0),
+                verifier_partition: AtomicU64::new(0),
                 wake: Notify::new(),
                 stop: Notify::new(),
                 shutdown: Mutex::new(None),
@@ -290,6 +294,7 @@ impl ConnectorEngine {
         self.start_heartbeat();
         let mut owned_at: Option<Instant> = None;
         let mut assigned: Option<u64> = None;
+        let mut verifier_at = Instant::now();
         let mut backoff = Backoff::new(&config);
         loop {
             if inner.draining.load(Ordering::SeqCst) {
@@ -310,7 +315,12 @@ impl ConnectorEngine {
                 feed.assign(&owned);
             }
             self.reap().await;
-            let free = config.max_active_calls.saturating_sub(self.live());
+            if inner.group.is_some() && Instant::now() >= verifier_at {
+                self.verify_partition(&owned).await;
+                verifier_at = Instant::now() + config.poll_interval;
+            }
+            let normal = lock(&inner.actors).values().filter(|a| !a.verification && !a.task.is_finished()).count();
+            let free = config.max_active_calls.saturating_sub(normal);
             // `let … else`: when `free` is zero (or does not fit a u32) the
             // `else` block runs and must leave this pass with `continue`.
             let Some(free) = u32::try_from(free).ok().and_then(NonZeroU32::new) else {
@@ -422,7 +432,7 @@ impl ConnectorEngine {
                 }
             }
             ClaimOutcome::NotOwner => lock(&inner.ownership).lose(partition),
-            ClaimOutcome::HeldByOther(_) | ClaimOutcome::Ended | ClaimOutcome::NotFound => {}
+            ClaimOutcome::Verification | ClaimOutcome::HeldByOther(_) | ClaimOutcome::Ended | ClaimOutcome::NotFound => {}
         }
         Ok(())
     }
@@ -521,6 +531,7 @@ impl ConnectorEngine {
         let holder = held.holder().clone();
         let status = Arc::new(CallStatus::default());
         let poke = Arc::new(Notify::new());
+        let verification = held.view().execution.verification.is_some();
         let mut call = Call::new(
             inner.ports.clone(),
             inner.config.clone(),
@@ -548,10 +559,17 @@ impl ConnectorEngine {
         // task that is aborted or panics never reaches it; those waiters time
         // out instead.
         let task = tokio::spawn(async move {
-            call.run().await;
+            if verification {
+                // A slow agent must not pin a verifier slot indefinitely. The
+                // independently scheduled durable visit survives cancellation.
+                let _ = tokio::time::timeout(Duration::from_secs(120), call.run()).await;
+            } else {
+                call.run().await;
+            }
             wake.wake.notify_waiters();
         });
         let actor = Actor {
+            verification,
             holder,
             status,
             poke,
@@ -580,7 +598,7 @@ impl ConnectorEngine {
                 if !actor.task.is_finished() {
                     return true;
                 }
-                if !actor.status.done.load(Ordering::SeqCst) {
+                if !actor.verification && !actor.status.done.load(Ordering::SeqCst) {
                     crashed.push((did.clone(), actor.holder.clone()));
                 }
                 false

@@ -2,7 +2,7 @@
 
 ## 2026-11-30：适配 `dev` 的独立复验
 
-基线 `5f7fac0744`；**本节记录整合分支，以下 11 月 27 日及以前的结果属于旧分支，不是本次 CI。D0 未冻结。**
+BCS 接口基线 `5f7fac0744`，已整合到 `dev` `20f81b48e1`（两者间没有 BCS 改动）；**本节记录整合分支，以下 11 月 27 日及以前的结果属于旧分支，不是本次 CI。D0 未冻结。**
 
 - 入站 Direct 仍按 `AgentId` 请求，群从 `SessionTarget::Group` 冻结 `ModeConfigEnvelope`。没有恢复旧 `SessionSpec` 或让 Runner 选择 pool。
 - [群 HTTP 联测](../../crates/services/bcs-dist-worker/tests/group_rest_dispatch.rs)运行真实入站 router、Worker、分区 Connector、出站 HTTP 客户端与两个 loopback Agent；同一 context 连续两轮，检查前驱产物、节点私有历史和归档后 GET。协调存储为 Model，SQL 为 SQLite。
@@ -10,7 +10,7 @@
 - [分区 holder 测试](../../crates/services/bcs-dist-connector-store/tests/group_send_fence.rs)验证可能已发送时，即使写响应丢失或换代也不能拿到新的发送许可。没有批准的查询能力时保留未决调用，不能把超时当作停止证明。
 - 本地一次性 MySQL 8.4.6 实例跑通 `full_mysql_migration_chain_applies_and_preserves_history`，含 052/054 与历史校验。SDK 三项原场景通过：POST 订阅、完整 SSE/GET、终态证明被阻断时拒绝提前披露产物。
 - 67,600 字节的最终文本超过内联阈值，Worker 与归档分别验证不可变 Blob 后恢复原有分段；不把完整结果重复计入较小的 runner state。最多每个外置最终产物增加一次 Worker Blob 读取和一次归档独立校验读取；内联产物不增加持久化读取。未以此推断吞吐。
-- 继续冻结前需独立证明 verifier 容量、分区接管、持久隔离和 supervisor 修复，复核剩余原 PR 矩阵并运行完整 CI。当前正常服务启动不开放该群路径，不以测试 provider 代替 P。
+- 在第二轮模拟 HTTP Start 已执行但响应不确定，真实 Connector 按分区 claim，通过协商的 `GetTaskByRequest` 找回原任务；删除核实索引项后，Worker Supervisor 从 dispatch 修复。普通槽位设为 1 并由另一会话占满时，索引首次返回未找到，核实通道仍能重试查询并完成，未重复 Start。存储回归覆盖错误 pool、旧分区 epoch、到期写入隔离但不写终态。仍需复核持续满载/多故障、原 PR 其余验收矩阵及完整 CI。当前正常服务启动不开放该群路径，不以测试 provider 代替 P。
 
 状态（2026-11-25 范围调整）：**D0 冻结仍待复核；按用户决定拆分 provider 交付，允许继续后续功能实现，不代表 Stage 2 已完成或真实后端验收已通过。** 当前开发授权以 plan 的“交付范围与执行授权”为准；以下原状态裁决是调整前记录，测试结果不变。 当前修复基线为 `564a2b7e30`；下列第一至第五轮为历史记录，不代表当前工作树已通过。最新证据与状态见“第六轮”。未执行合并、部署或 push。
 
