@@ -253,7 +253,6 @@ class GitSyncStorageIO:
             cache = snapshot / _RETAINED_SKILLS_DIR
             cache.mkdir()
             git_skill_dirs = {Path(path.removeprefix("git://")) for path in discovered_git_paths}
-            has_git_children = False
             for relative, cached, previous, complete in sorted(retained):
                 # Pin the last good package separately from the merged tree.
                 # Otherwise the next sync can restore an outdated Git subskill.
@@ -275,20 +274,18 @@ class GitSyncStorageIO:
                     for path in git_skill_dirs
                     if path != relative and path.is_relative_to(relative)
                 }
-                has_git_children = has_git_children or bool(children)
                 if any(
                     (snapshot / prefix).is_symlink()
                     and any(path.is_relative_to(prefix) for path in git_skill_dirs)
                     for prefix in (relative, *relative.parents)
                 ):
-                    has_git_children = True
                     logger.warning(
                         "[GitSyncService] Retained package kept in snapshot only to preserve Git symlink: %s",
                         relative,
                     )
                     continue
                 self._restore_retained_package(snapshot, relative, original, children)
-            self._sync_publish_snapshot(snapshot, retained=True, checksum=has_git_children)
+            self._sync_publish_snapshot(snapshot, retained=True)
 
     def _restore_retained_package(
         self, snapshot: Path, relative: Path, previous: Path, git_children: set[Path]
@@ -318,7 +315,7 @@ class GitSyncStorageIO:
             previous, destination, strict=True, options=("--force", "--ignore-times", *filters)
         )
 
-    def _sync_publish_snapshot(self, source_dir: Path, *, retained: bool, checksum: bool = False) -> None:
+    def _sync_publish_snapshot(self, source_dir: Path, *, retained: bool) -> None:
         self._sync_upload_skills_repo_to_oss(source_dir)
         self._sync_refresh_meta_to_oss()
 
@@ -329,13 +326,23 @@ class GitSyncStorageIO:
                 continue
             if name == "skills":
                 oss_dir.mkdir(parents=True, exist_ok=True)
-                options = ("--delete",) if retained else (
-                    "--delete", f"--filter=H /{_RETAINED_SKILLS_DIR}"
+                retained_cache = oss_dir / _RETAINED_SKILLS_DIR
+                clearing_retained = (
+                    not retained and retained_cache.is_dir() and not retained_cache.is_symlink()
                 )
-                if checksum:
-                    # The shared copy can have stale child bytes with the same size and mtime.
+                options = ("--delete",)
+                if clearing_retained:
+                    # Keep the cache until the copy succeeds so retries still verify bytes.
+                    options += (f"--exclude=/{_RETAINED_SKILLS_DIR}",)
+                elif not retained:
+                    options += (f"--filter=H /{_RETAINED_SKILLS_DIR}",)
+                # Bytes can change without a size or mtime change when entering,
+                # updating, or leaving a retained snapshot.
+                if retained or clearing_retained:
                     options += ("--checksum",)
                 self._rsync_subtree(source_dir, oss_dir, strict=True, options=options)
+                if clearing_retained:
+                    shutil.rmtree(retained_cache)
                 logger.info("[GitSyncService] OSS sync complete: %s", name)
                 continue
             try:

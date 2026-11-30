@@ -101,7 +101,8 @@ def test_publication_keeps_referenced_package_in_both_formats(tmp_path, monkeypa
     incomplete.mkdir(parents=True)
     (incomplete / "SKILL.md").write_text("partially uploaded manifest")
     retained_paths = ["git://old/retained"]
-    git_paths = {f"git://{path.removesuffix('/SKILL.md')}" for path in current_children}
+    git_paths = {"git://updated"}
+    git_paths.update(f"git://{path.removesuffix('/SKILL.md')}" for path in current_children)
     incoming_skill = f"git://{incoming.removesuffix('/SKILL.md')}"
     if incoming.endswith("/SKILL.md"):
         git_paths.add(incoming_skill)
@@ -140,10 +141,34 @@ def test_publication_keeps_referenced_package_in_both_formats(tmp_path, monkeypa
         assert incoming not in archives[-1]
         assert not (shared / incoming).exists()
 
+        for relative in (*current_children, *current_links):
+            (git_tree / relative).unlink()
+        git_paths = {"git://updated"}
+        service._sync_publish_skills_repo(retained_paths, git_paths)
+
+        # The pinned and previous Git manifests share their size and mtime.
+        restored_child = "old/retained/child[1]/SKILL.md"
+        assert archives[-1][restored_child] == "old child manifest"
+        assert (shared / restored_child).read_text() == archives[-1][restored_child]
+
+        # Reintroduce the Git child as the retained parent loses its references.
+        (git_tree / restored_child).write_text(current_children[restored_child])
+        os.utime(git_tree / restored_child, (100, 100))
+        git_paths.add("git://old/retained/child[1]")
+
+        with patch.object(service, "_rsync_subtree", side_effect=RuntimeError("interrupted")) as rsync:
+            with pytest.raises(RuntimeError, match="interrupted"):
+                service._sync_publish_skills_repo([], git_paths)
+        assert "--exclude=/.retained-skills" in rsync.call_args.kwargs["options"]
+        assert (shared / ".retained-skills").is_dir()
+
     service._sync_publish_skills_repo([], git_paths)
 
     assert "old/retained/SKILL.md" not in archives[-1]
     assert not (shared / "old/retained/SKILL.md").exists()
     assert not (shared / ".retained-skills").exists()
-    if incoming and not incoming.endswith("/SKILL.md"):
+    if incoming.endswith("/SKILL.md"):
+        assert archives[-1][restored_child] == current_children[restored_child]
+        assert (shared / restored_child).read_text() == archives[-1][restored_child]
+    elif incoming:
         assert (shared / incoming).read_text() == "incoming Git file"
