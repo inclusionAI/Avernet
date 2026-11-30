@@ -45,7 +45,7 @@ export function createMonitoringRecoveryTrigger(input: {
   service: SessionRecoveryApi | null;
 }): MonitoringRecoveryTrigger {
   return {
-    async trigger(event) {
+    async trigger(event, signal) {
       const reason = recoverySkipReason(event);
       if (reason) {
         console.info("[monitoring] recovery skipped", { eventId: event.eventId, policy: RECOVERY_POLICY_VERSION, reason });
@@ -84,7 +84,9 @@ export function createMonitoringRecoveryTrigger(input: {
         throw new MonitoringError("NOT_READY", "自愈服务尚未就绪。");
       }
       try {
-        await input.service.create(request, { userId: event.entityId, isAdmin: false });
+        const actor = { userId: event.entityId, isAdmin: false };
+        if (signal) await input.service.create(request, actor, signal);
+        else await input.service.create(request, actor);
       } catch (error) {
         if (error instanceof SessionRecoveryError && error.code === "recovery_disabled") {
           console.info("[monitoring] recovery skipped", { eventId: event.eventId, reason: "recovery_disabled" });

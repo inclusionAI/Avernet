@@ -169,6 +169,8 @@ export interface RecoveryTaskStore {
   listTasks?(query: import('./task-list.js').RecoveryTaskListQuery, ownerId: string,
     targets?: readonly import('./task-list.js').RecoveryTaskListTarget[]): Promise<import('./task-list.js').RecoveryTaskListPage>;
   create(value: RecoveryStoredTask, stepId: string): Promise<void>;
+  /** Admission precedes preparation; returns false only for a matching existing task. */
+  createPrepared?(value: RecoveryStoredTask, stepId: string, prepare: () => Promise<void>, signal?: AbortSignal): Promise<boolean>;
   find(taskId: string, options?: { forBootstrap?: boolean }): Promise<RecoveryStoredTask | null>;
   listForEvent(eventId: string, ownerId: string, isAdmin: boolean): Promise<RecoveryStoredTask[]>;
   update(taskId: string, expectedVersion: number, change: (current: RecoveryStoredTask) => RecoveryTaskChange,

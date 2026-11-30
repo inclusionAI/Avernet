@@ -218,3 +218,12 @@ it.each([
   await expect(trigger.trigger(event)).rejects.toMatchObject({ code: expected });
   expect(service.create).toHaveBeenCalledOnce();
 });
+
+
+it('passes the original request cancellation signal to recovery creation', async () => {
+  const { service, trigger } = setup(), controller = new AbortController();
+  await trigger.trigger(event, controller.signal);
+  expect(service.create.mock.calls[0][2]).toBe(controller.signal);
+  controller.abort();
+  expect(service.create.mock.calls[0][2].aborted).toBe(true);
+});

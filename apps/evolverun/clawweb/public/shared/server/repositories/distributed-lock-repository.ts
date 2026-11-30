@@ -58,16 +58,6 @@ export class DistributedLockRepository {
       + this.db.dialect.nowMsSql + ' AS db_now_ms FROM clawweb_distributed_locks WHERE lock_id = ?', [lockId]);
     return rows[0] ?? null;
   }
-  /** Pin ownership to the caller's transaction; renewals may change version, never ownerToken. */
-  async lockInTransaction(db: IDatabase, lease: Pick<DistributedLockRecord, 'lockId' | 'ownerToken'>): Promise<void> {
-    const [row] = await db.query<LockRow>(
-      'SELECT lock_id, owner_token, version, lease_ms, expires_at_ms, next_acquire_at_ms, '
-      + db.dialect.nowMsSql + ' AS db_now_ms FROM clawweb_distributed_locks WHERE lock_id = ?'
-      + (db.dbType === 'sqlite' ? '' : ' FOR UPDATE'), [lease.lockId]);
-    if (!row || row.owner_token !== lease.ownerToken || Number(row.expires_at_ms) <= Number(row.db_now_ms))
-      throw new DistributedLeaseLostError();
-  }
-
   async claim(options: DistributedLockOptions): Promise<DistributedLockRecord | null> {
     validate(options);
     await this.ready();

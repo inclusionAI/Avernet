@@ -75,7 +75,7 @@ export type DiagnosisAck = MonitoringTarget & { accepted: true; stored: true; ev
 export type CheckAck = MonitoringTarget & { accepted: true; applied: boolean };
 export type MonitoringTarget = { botId: string; entityId: string; env: string };
 export interface MonitoringRecoveryTrigger {
-  trigger(event: DiagnosisEvent): Promise<void>;
+  trigger(event: DiagnosisEvent, signal?: AbortSignal): Promise<void>;
 }
 export interface MonitoringRecoveryConfigStore {
   findByKey(key: string): Promise<{ enabled: number; config_json: string } | null>;
@@ -103,7 +103,7 @@ export interface MonitoringStore {
 }
 export interface MonitoringApi {
   bots(): Promise<{ items: MonitoringTarget[] }>;
-  reportDiagnosis(input: unknown, key: string | undefined): Promise<DiagnosisAck>;
+  reportDiagnosis(input: unknown, key: string | undefined, signal?: AbortSignal): Promise<DiagnosisAck>;
   reportRecoveryResult(input: unknown): Promise<RecoveryResultAck>;
   reportCheck(input: unknown): Promise<CheckAck>;
   status(botId: string): Promise<BotStatus>;

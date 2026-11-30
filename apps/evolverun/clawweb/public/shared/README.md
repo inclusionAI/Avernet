@@ -50,11 +50,7 @@ Reads are advisory; successful atomic writes decide ownership. Renewal requires
 the exact token/version and an unexpired lease, uses the persisted `lease_ms`,
 and advances the version. Release also checks token/version/expiry in SQL.
 Lease lifecycle operations use the existing database facade without spanning business work.
-A caller that must protect database writes can additionally call `lease.lockInTransaction(tx)`: it locks
-the lease record, checks its token and database-clock expiry, and retains the row lock through
-that caller's transaction. Renewals may change version but not the ownership token. Keep this
-transaction short; remote I/O remains outside. MySQL supports per-transaction READ COMMITTED
-and a best-effort connection-acquisition timing callback without changing the session default.
+MySQL transactions support a best-effort connection-acquisition timing callback, without changing isolation or session defaults.
 
 Deadline/cooldown decisions use the database clock via `Dialect.nowMsSql`,
 not application wall-clock time. The service uses a conservative local monotonic
@@ -83,8 +79,7 @@ SQLite, MySQL and ZDAS use the existing dialect and package boundary; there are
 no new middleware dependencies, runtime credentials, or environment settings.
 
 Session recovery maintenance uses the control-plane environment,
-`session_recovery_maintenance`, `__global__`, `scan`. New task admission uses a separate
-`shared`, `session_recovery_quota`, `__global__`, `admission` scope so pre/prod share task capacity.
+`session_recovery_maintenance`, `__global__`, `scan`. New task admission uses a process-local queue; it does not acquire a distributed lease.
 The shared minimum scan interval and lease are 120 seconds; renewal is every 20 seconds. Original maintenance SQL,
 selection, task protections, reporting and execution-monitor timers are retained.
 Workflow planning remains on its existing implementation and journal.
