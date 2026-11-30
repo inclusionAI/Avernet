@@ -3,10 +3,12 @@
 1. GET /api/system/health/engine  — 逐 Bot 探测 OpenClaw 引擎健康（liveness, legacy）
 2. GET /api/system/health/bots    — 逐 Bot 探测沙箱健康（liveness, legacy）
 3. GET /api/system/readiness      — 逐 Bot 运行时 readiness 状态（state enum, 供前端展示）
-4. POST /api/system/disk-usage    — 触发后台分析 NAS 目录磁盘用量
+4. GET /api/system/health/sandbox-instance — probe one explicit sandbox
+5. POST /api/system/disk-usage    — 触发后台分析 NAS 目录磁盘用量
 
 Rule 14: all per-runtime branching lives in ``HealthProbePlugin`` impls
 (``plugins/local/health_probe.py`` and ``plugins/prod/health_probe.py``).
+The explicit instance route uses the separate SandboxInstanceProbe service.
 Routes are pure dispatchers; mode is never read here.
 """
 
@@ -14,18 +16,27 @@ from __future__ import annotations
 
 import os
 from datetime import datetime, timezone
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel
 
 from agentclaw.community.adapters.http.system.schemas import BotReadiness, ReadinessResponse
 from agentclaw.community.adapters.http.auth.models import AuthenticatedUser
 from agentclaw.community.core.access.admin_scopes import disk_usage_admin
-from agentclaw.community.adapters.http.auth.dependencies import get_current_user
+from agentclaw.community.adapters.http.auth.dependencies import (
+    get_current_user,
+    require_super_admin,
+)
 import agentclaw.community.core.nas_usage  # noqa: F401 — register SQLAlchemy models
+from agentclaw.community.api.sandbox_instance_probe import (
+    SandboxEngineObservation,
+    SandboxInstanceProbe,
+)
 from agentclaw.community.di import Injected
 from agentclaw.community.log import get_logger
 from agentclaw.community.plugin_api.health_probe import HealthProbePlugin
+from agentclaw.community.utils.env_utils import get_current_env
 
 
 logger = get_logger()
@@ -134,6 +145,35 @@ async def sandbox_health(
             "checked_at": _now_iso(),
             "instances": [],
         }
+
+
+class SandboxInstanceHealthResponse(BaseModel):
+    sandbox_id: str
+    env: Literal["dev", "pre", "prod"]
+    checked_at: str
+    engine: SandboxEngineObservation
+
+
+@router.get("/sandbox-instance", dependencies=[Depends(require_super_admin)])
+def sandbox_instance_health(
+    response: Response,
+    sandbox_id: Annotated[
+        str, Query(pattern=r"^ARCA-SANDBOX-[a-zA-Z0-9-]+(@[0-9]+)?$", max_length=128)
+    ],
+    env: Annotated[
+        Literal["dev", "pre", "prod"],
+        Query(description="Must match this Backend's data environment."),
+    ],
+    probe: SandboxInstanceProbe = Injected(SandboxInstanceProbe),
+) -> SandboxInstanceHealthResponse:
+    """Observe one exact Arca sandbox's engine, without any recovery action."""
+    if env != get_current_env():
+        raise HTTPException(status_code=400, detail="sandbox_probe_environment_mismatch")
+    engine = probe.probe(sandbox_id=sandbox_id)
+    response.headers["Cache-Control"] = "no-store"
+    return SandboxInstanceHealthResponse(
+        sandbox_id=sandbox_id, env=env, checked_at=_now_iso(), engine=engine
+    )
 
 
 # ═════════════════════════════════════════════════════════════════════════════

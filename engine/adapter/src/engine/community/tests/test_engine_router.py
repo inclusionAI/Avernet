@@ -19,6 +19,7 @@ from fastapi.testclient import TestClient
 
 from engine.community.core.engine.base import BaseEngine
 from engine.community.core.engine.capability import Capability, EngineCapabilities
+from engine.community.core.engine.health import HealthStatus
 from engine.community.core.engine.registry import EngineRegistry
 from engine.community.manager import EngineManager
 from engine.community.api.caps import check_capability
@@ -237,6 +238,52 @@ class TestEngineStatusEndpoint:
         assert body["engine"] == "rich"
         assert "active_connections" in body
         assert "process" in body
+        assert "runtime_ready" not in body
+
+    @pytest.mark.parametrize("ready", [True, False])
+    def test_deepseek_status_uses_active_engine_health(self, client, manager, ready):
+        from engine.community.process import NoOpEngineProcess
+
+        manager._engine = "deepseek_harness"
+        manager._process = NoOpEngineProcess("deepseek_harness")
+        manager._active_engine.health_check = AsyncMock(return_value=HealthStatus(healthy=ready))
+
+        resp = client.get("/api/engine/status")
+        assert resp.status_code == 200
+        assert resp.json()["process"]["running"] is True
+        assert resp.json()["runtime_ready"] is ready
+        manager._active_engine.health_check.assert_awaited_once_with()
+
+    def test_deepseek_status_does_not_probe_during_transition(self, client, manager):
+        manager._engine = "deepseek_harness"
+        manager._transition = {"phase": "restarting_process"}
+        manager._active_engine.health_check = AsyncMock()
+
+        resp = client.get("/api/engine/status")
+        assert resp.status_code == 200
+        assert resp.json()["runtime_ready"] is None
+        manager._active_engine.health_check.assert_not_awaited()
+
+    def test_deepseek_status_when_health_hook_fails(self, client, manager):
+        manager._engine = "deepseek_harness"
+        manager._active_engine.health_check = AsyncMock(side_effect=RuntimeError("unavailable"))
+
+        resp = client.get("/api/engine/status")
+        assert resp.status_code == 200
+        assert resp.json()["runtime_ready"] is None
+
+    def test_deepseek_status_discards_health_during_engine_switch(self, client, manager):
+        manager._engine = "deepseek_harness"
+
+        async def health_check():
+            manager._transition = {"phase": "switching"}
+            return HealthStatus(healthy=True)
+
+        manager._active_engine.health_check = health_check
+
+        resp = client.get("/api/engine/status")
+        assert resp.status_code == 200
+        assert resp.json()["runtime_ready"] is None
 
 
 class TestEngineSwitchEndpoint:

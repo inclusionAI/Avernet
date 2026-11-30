@@ -1,0 +1,23 @@
+# 沙箱实例探活
+
+**Backend 内部定时任务**：注入 `SandboxInstanceProbe`，对去重后的完整 `sandbox_id` 分别调用 `probe(sandbox_id=...)`。这是进程内调用，不需要登录态、超级管理员权限，也不用请求自己的 HTTP 接口。只传当前 Backend 环境的沙箱；`probe` 是同步 I/O，异步任务应在有界线程池中执行，避免阻塞事件循环或无限并发。
+
+**手工联调**：
+
+```http
+GET /api/system/health/sandbox-instance?sandbox_id=ARCA-SANDBOX-11111111-2222-3333-4444-555555555555%402&env=prod
+```
+
+只有这个手工 HTTP 入口需要超级管理员权限。将示例 ID 换成实际 `sandbox_id`，保留 `@2` 等路由后缀；`env` 必须与当前 Backend 的环境一致（`dev`、`pre` 或 `prod`）。企业版 Backend 通过 Arca 代理探测指定沙箱，不走 BaaS，不按 Bot 查找实例，也不会触发重启。
+
+| 引擎 | 探测方式 |
+| --- | --- |
+| 新版 AICoding | 读取 Relay 的 `:20003/api/engine/status`，要求 `relayNew: true` 且明确报告就绪；不查 Adapter `/readiness`。 |
+| OpenClaw | 只查 `:20003/api/engine/status`。`process.running` 为布尔 `true` / `false` 时分别返回 `ready` / `not_ready`；缺失或非布尔返回 `unknown`。该字段反映 Adapter 内部探测（默认 `:18789/readyz`），`false` 不等于进程退出，也不能区分启动中与启动后故障。 |
+| Hermes | 通过 `:20003/api/engine/status` 识别引擎，再查同一沙箱的 `:20003/readiness`。 |
+| Claude Code | 识别引擎后查同一沙箱的 `:18900/health`。HTTP 200 且 `ok: true` 返回 `alive`，只表示 Gateway 存活，不代表引擎就绪。 |
+| DeepSeek Harness | 读取 `:20003/api/engine/status` 的 `runtime_ready`。该字段来自引擎自身的 `health_check()`：`true` 为 `ready`，`false` 为 `not_ready`。旧镜像未返回该字段时为 `unknown`，需更新 Adapter。 |
+
+看结果时，以 `engine.state` 和 `engine.reason` 为准，不要把接口 HTTP 200 当成引擎健康。上游返回非 200、请求超时或回包无法确认时，返回 `unknown`；若收到上游 HTTP 错误，可看 `engine.upstream_http_status`。不支持的探测返回 `unsupported`。这条接口不判断沙箱是否已销毁，也不验证消息能否正常收发。
+
+返回的 `engine.trace_id` 是 Backend 当前链路的 Trace ID；内部定时任务没有链路上下文时为 `null`。每次探测仍会返回单独的 `engine.probe_id`。排查非正常结果时，用这两个字段查 `sandbox_probe.non_ready` 日志；日志不打印签名头或原始回包。
