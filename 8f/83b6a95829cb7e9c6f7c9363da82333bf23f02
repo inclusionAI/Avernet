@@ -32,6 +32,7 @@ apps/backend/tests/community/core/bot_genome/test_evolution_run_integration.py
 apps/frontend-nextgen/src/pages/Workspace/Chat/ConversationInteractiveStage.tsx
   s_0705537f96b990::t_f2e599720f3761 8-10,56-57,160-163,188
   s_0705537f96b990::t_45a06339522187 58-63
+  s_37d9b17345492b::t_2bdc98ab063825 12,164
 apps/backend/src/agentclaw/community/core/evolution_verify/models.py
   s_0705537f96b990::t_355e25270b2e77 1-3,5
 apps/backend/docker/evolution-worker/README.md
@@ -417,6 +418,7 @@ apps/evolution/src/avernet_evolution/core/evolution_strategy/strategies/identity
   s_0705537f96b990::t_8bdc66d20df6c6 89,137
 apps/frontend-nextgen/src/components/Workspace/TaskComposerMenu/ComposerCapabilitiesMenuBody.tsx
   s_0705537f96b990::t_f201ee5ef4e381 1-10,12-15,17-21,22-37,38-138,139-152
+  s_37d9b17345492b::t_2bdc98ab063825 11,16
 apps/evolution/tests/unit/evolution_run/test_budget_operations.py
   s_0705537f96b990::t_38dc3d285f278c 42-43,49,58,102-103
   s_0705537f96b990::t_a3abb7eac147ed 1-41,44-48,50-57,59-101,104
