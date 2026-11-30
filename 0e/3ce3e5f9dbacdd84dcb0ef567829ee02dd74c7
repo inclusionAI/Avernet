@@ -1,0 +1,20 @@
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/task/router.py
+  h_7d0b9a8bece088 186-189
+apps/backend/src/agentclaw/community/adapters/http/task/router.py
+  h_7d0b9a8bece088 831-834
+apps/backend/src/agentclaw/community/adapters/http/task/task_read_routes.py
+  h_7d0b9a8bece088 81-84
+apps/backend/tests/community/endpoints/test_todo_workbench.py
+  h_7d0b9a8bece088 14-16,206-210,293-297
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0e3ce3e5f9dbacdd84dcb0ef567829ee02dd74c7",
+  "prompts": {},
+  "humans": {
+    "h_7d0b9a8bece088": {
+      "author": "guoke.gk <guoke.gk@antgroup.com>"
+    }
+  }
+}
