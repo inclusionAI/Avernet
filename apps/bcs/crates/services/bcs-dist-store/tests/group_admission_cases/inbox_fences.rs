@@ -74,7 +74,7 @@ async fn stranded_generic_record_is_fenced_by_strict_adoption() {
     // session stream, and no undecided generic slot sits in the schedule.
     assert_eq!(rig.inbox_entries(&one).await, 1);
     let (total, strict) = strict_slots(&rig).await;
-    assert_eq!((total, strict), (1, 1));
+    assert_eq!((total, strict), (0, 0));
     // The strict round keeps working after the fence.
     assert!(matches!(
         one.rounds.admit(&winner).await.unwrap(),
@@ -109,8 +109,7 @@ async fn duel_loser_forfeits_its_staged_claim() {
     assert_eq!(loser_task.await.unwrap(), Ok(Admission::Busy));
 
     // The loser's staged record is durably fenced (rejections never resume
-    // into a Start entry), and its schedule slot is freed: only the
-    // winner's sticky claim remains.
+    // into a Start entry), and its schedule slot is freed: the session claim no longer needs a working slot.
     let input_id =
         bcs_dist_store::group_admission::strict_round_input_id(&loser).unwrap();
     assert_eq!(
@@ -121,7 +120,7 @@ async fn duel_loser_forfeits_its_staged_claim() {
         Some(AdmitOutcome::Quarantined)
     );
     let (total, strict) = strict_slots(&rig).await;
-    assert_eq!((total, strict), (1, 1), "no resident loser slot");
+    assert_eq!((total, strict), (0, 0), "no resident loser slot");
 
     // The forfeited round never resurrects at its OLD generation: after the
     // winner's round retires, re-sending the loser's original gen-1 request
@@ -150,7 +149,7 @@ async fn duel_loser_forfeits_its_staged_claim() {
     ));
     assert_eq!(rig.inbox_entries(&one).await, 2, "exactly one new Start");
     let (total, strict) = strict_slots(&rig).await;
-    assert_eq!((total, strict), (2, 2));
+    assert_eq!((total, strict), (0, 0));
 
     // Duel 2 at the next generation: retire so the session is free, duel
     // again, and prove the slot budget only carries winners — a later
@@ -185,8 +184,8 @@ async fn duel_loser_forfeits_its_staged_claim() {
     let (total, strict) = strict_slots(&rig).await;
     assert_eq!(
         (total, strict),
-        (3, 3),
-        "duels accumulate winners' claims only"
+        (0, 0),
+        "completed duels retain no working slots"
     );
     // The session keeps working: the winner replays by original identity.
     assert!(matches!(
@@ -236,4 +235,118 @@ async fn lost_acceptance_reply_recovers_the_original_round() {
         Admission::Replay { accepted: winner },
     );
     assert_eq!(rig.inbox_entries(&one).await, 2);
+}
+
+#[tokio::test]
+async fn successive_rounds_do_not_consume_the_56_start_slots() {
+    let rig = Rig::new().await;
+    let gateway = rig.gateway();
+    for generation in 1..=60 {
+        let r = round(&format!("request-{generation}"), generation);
+        assert!(matches!(gateway.rounds.admit(&r).await.unwrap(), Admission::New { .. }));
+        assert_eq!(strict_slots(&rig).await, (0, 0));
+        rig.retire_round(&gateway).await;
+    }
+}
+
+#[tokio::test]
+async fn takeover_repairs_license_before_first_hint_without_client_replay() {
+    let rig = Rig::new().await;
+    let one = rig.gateway();
+    let winner = round("crashed", 1);
+    let pause = rig.store.pause_after("document.replace", &rig.ckpt_key(), 1);
+    let crashed = tokio::spawn({ let r = winner.clone(); async move { one.rounds.admit(&r).await } });
+    pause.reached().await;
+    crashed.abort();
+    drop(pause);
+    let successor = rig.gateway();
+    let page = successor.producer.enumerate_pending(rig.claim.shard, PageRequest { after: None, limit: NonZeroU32::MIN }).await.unwrap();
+    assert_eq!(page.items, [winner.input.key.sid.clone()]);
+    // After repair, the marker must give way to the ordinary revision-qualified
+    // active member, never a second, unretirable plain Sid.
+    let active = rig.store.range(&rig.layout.active(rig.claim.shard), &ZSetRange {
+        min: std::ops::Bound::Unbounded,
+        max: std::ops::Bound::Unbounded,
+        after: None,
+        limit: NonZeroU32::new(8).unwrap(),
+    }).await.unwrap();
+    assert_eq!(active.len(), 1, "unexpected discovery members: {active:?}");
+    let (sid, activation): (Sid, u64) = serde_json::from_str(&active[0].member).unwrap();
+    assert_eq!(sid, winner.input.key.sid);
+    assert!(activation > 0);
+    assert_eq!(rig.inbox_entries(&successor).await, 1);
+    assert_eq!(strict_slots(&rig).await, (0, 0));
+    assert!(matches!(successor.rounds.lookup(&GroupRequestIdentity::strict(&scope(), &GroupId(GROUP.into()), &winner.request_id)).await.unwrap(), GroupRequestRecord::Accepted(_)));
+}
+
+#[tokio::test]
+async fn takeover_releases_superseded_unlicensed_starts() {
+    crashed_competitors(true).await;
+}
+
+#[tokio::test]
+async fn pressure_can_help_an_unlicensed_start_without_a_scanner() {
+    crashed_competitors(false).await;
+}
+
+async fn crashed_competitors(scan: bool) {
+    let rig = Rig::new().await;
+    let gateway = rig.gateway();
+    // Each would-be winner is interrupted at the last cut before license CAS;
+    // another request commits the generation and retires normally.
+    for generation in 1..=60u64 {
+        let phantom = round(&format!("abandoned-{generation}"), generation);
+        let pause = rig
+            .store
+            .pause_after("before.document.replace", &rig.ckpt_key(), 1);
+        let task = tokio::spawn({
+            let rounds = gateway.rounds.clone();
+            let pending = phantom.clone();
+            async move { rounds.admit(&pending).await }
+        });
+        pause.reached().await;
+        task.abort();
+        let _ = task.await;
+        drop(pause);
+        let win = gateway
+            .rounds
+            .admit(&round(&format!("winner-{generation}"), generation))
+            .await;
+        assert!(
+            matches!(win, Ok(Admission::New { .. })),
+            "generation {generation}: {win:?}"
+        );
+        rig.retire_round(&gateway).await;
+        // Without a takeover scan the next registrations must make progress
+        // by helping old slots in place, including on reaching the cap.
+        if !scan { continue; }
+        let mut after = None;
+        loop {
+            let pg = gateway
+                .producer
+                .enumerate_pending(
+                    rig.claim.shard,
+                    PageRequest {
+                        after,
+                        limit: NonZeroU32::new(8).unwrap(),
+                    },
+                )
+                .await
+                .unwrap();
+            after = pg.next;
+            if after.is_none() {
+                break;
+            }
+        }
+        assert_eq!(strict_slots(&rig).await, (0, 0));
+        let lookup = GroupRequestIdentity::strict(
+            &phantom.input.key.scope,
+            &phantom.input.key.group,
+            &phantom.request_id,
+        );
+        assert_eq!(
+            gateway.rounds.lookup(&lookup).await.unwrap(),
+            GroupRequestRecord::Absent
+        );
+    }
 }

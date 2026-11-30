@@ -250,10 +250,10 @@ pub fn failing(error: GatewayError) -> Fake {
 
 #[async_trait]
 impl GroupGatewayService for Fake {
-    async fn group_send(&self, _: &GatewayCaller, input: SubmitInput) -> Result<AdmissionReceipt, GatewayError> {
+    async fn group_send(&self, _: &GatewayCaller, input: SubmitInput, wait: Duration) -> Result<GroupSendReceipt, GatewayError> {
         self.calls.lock().unwrap().push("send");
         *self.last_input.lock().unwrap() = Some(input);
-        self.send.clone()
+        self.send.clone().map(|receipt| GroupSendReceipt { receipt, wait })
     }
     async fn get_task(&self, _: &GatewayCaller, _: &GroupId, _: &Tid) -> Result<TaskView, GatewayError> {
         self.calls.lock().unwrap().push("get");

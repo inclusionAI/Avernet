@@ -403,3 +403,26 @@ async fn shard_wakes_target_one_inbox_and_do_not_consume_sibling_input() {
     assert_eq!(batch.sessions[0].sid, b);
     assert_eq!(feed.next_for(&Sid(SID.into()), limits()).await.unwrap().sessions[0].entries[0].input_id.0, "wake-a");
 }
+
+// Frozen with the request_digest implementation from base 3e6c90b0c3.
+// The old digest must survive both EQ repair writes and the physical stream.
+#[tokio::test]
+async fn base_start_survives_repair_consume_and_timestamp_only_retry() {
+    let store = Arc::new(Recorder::default());
+    let p = provider(store.clone());
+    let row: serde_json::Value = serde_json::from_str(include_str!("fixtures/inbox-base-start.json")).unwrap();
+    let original: AdmitRequest = serde_json::from_value(row["request"].clone()).unwrap();
+    let key = layout().admission(&original.scope, &original.input.input_id).unwrap();
+    store.create_document(&key, &row).await.unwrap();
+    assert_eq!(p.lookup(&original.scope, &original.input.input_id).await.unwrap(), Some(original.clone()));
+    let mut retry = original.clone();
+    retry.create_task.as_mut().unwrap().created_at = TimestampMillis(34567);
+    retry.create_session.as_mut().unwrap().created_at = TimestampMillis(34560);
+    assert!(matches!(p.admit(retry.clone()).await.unwrap(), AdmitOutcome::Duplicate(receipt)
+        if receipt.business_digest == original.input.business_digest));
+    let mut feed = p.open(ShardId(42)).await.unwrap();
+    feed.watch(original.input.sid.clone(), None).await.unwrap();
+    assert_eq!(feed.next(limits(), Duration::ZERO).await.unwrap().sessions[0].entries, [original.input]);
+    retry.input.body = user_input("base-start", "different").body;
+    assert_eq!(p.admit(retry).await.unwrap(), AdmitOutcome::ContentConflict);
+}

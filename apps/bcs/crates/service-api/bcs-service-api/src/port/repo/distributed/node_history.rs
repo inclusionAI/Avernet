@@ -172,7 +172,7 @@ pub struct PinnedHistory {
 }
 
 #[async_trait]
-pub trait NodeHistoryRepo: Send + Sync {
+pub trait NodeHistoryRepoPort: Send + Sync {
     /// Capture the current committed boundary of one node's history as an
     /// opaque admission cut. One consistency observation: the log is
     /// append-only, so every entry at or before the returned boundary is

@@ -291,7 +291,9 @@ async fn a_synchronous_node_answer_must_be_a_complete_bounded_result() {
     for (case, kind) in cases {
         let group = GroupRig::new(GroupPlan::default()).await;
         group.client.on_start(match kind {
-            Case::Complete => GroupReply::Completed(Payload::Inline(completed_answer())),
+            Case::Complete => GroupReply::Completed(Payload::Inline(json!({
+                "state": "completed", "message": {"parts": [{"text": "a direct message answer"}]}
+            }))),
             Case::ByReference => GroupReply::Completed(Payload::Ref(bcs_dist_encoding::blob_reference(
                 "node/answer",
                 br#"{"state":"completed"}"#,

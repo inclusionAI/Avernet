@@ -1,7 +1,7 @@
 //! Holder-fenced group calls. The Direct client is not reachable from this driver.
 use crate::{
     call::{Call, Flow, Stop, held_write},
-    group_result::completed_result,
+    group_result::{ResultSource, completed_result},
     node_history::pinned_history,
     report::Admitted,
 };
@@ -14,7 +14,7 @@ use bcs_service_api::port::{
     repo::distributed::{
         dispatch::{AcceptanceEvidence, SendOperation},
         group_round::RoundBudgetProfile,
-        node_history::NodeHistoryRepo,
+        node_history::NodeHistoryRepoPort,
     },
 };
 use std::sync::{Arc, atomic::Ordering};
@@ -22,7 +22,7 @@ use std::sync::{Arc, atomic::Ordering};
 #[derive(Clone)]
 pub struct GroupDelivery {
     pub client: Arc<dyn DistGroupAgentClientPort>,
-    pub history: Arc<dyn NodeHistoryRepo>,
+    pub history: Arc<dyn NodeHistoryRepoPort>,
 }
 
 impl Call {
@@ -88,6 +88,10 @@ impl Call {
             {
                 return Err(Stop::Invalid);
             }
+            let recovering = self.held.group_product_deadline_elapsed();
+            if recovering == Some(true) { return self.incomplete_group_result().await; }
+            // Includes a takeover between persisting Completed and handing off.
+            if recovering.is_some() && verifying.is_none() { return self.handoff_group().await; }
             match view.execution.phase {
                 DispatchPhase::Claimed if verifying.is_none() => {
                     if view.control.cancel.is_some() {
@@ -246,7 +250,7 @@ impl Call {
                     if verifying.is_none() && view.execution.phase == DispatchPhase::Sending {
                         return self.handoff_group().await;
                     }
-                    if let (Some(intent), Some(remote)) =
+                    if recovering.is_none() && let (Some(intent), Some(remote)) =
                         (&view.control.cancel, &view.execution.remote)
                     {
                         match view.execution.cancellation {
@@ -346,16 +350,19 @@ impl Call {
                             return Err(Stop::Invalid);
                         }
                         if view.execution.remote.is_none() {
-                            self.group_accept(&request_id, remote).await?;
+                            self.group_accept(&request_id, remote.clone()).await?;
                         }
+                        if recovering.is_some() && status != TaskStatus::Completed { return Ok(()); }
                         match status {
                             TaskStatus::Completed => {
-                                if let Ok(result) = completed_result(&snapshot) {
+                                if let Ok(result) = completed_result(&snapshot, ResultSource::TaskQuery) {
                                     return self.group_final(result).await;
                                 }
-                                if verifying.is_none() {
-                                    return self.handoff_group().await;
+                                if recovering.is_none() {
+                                    held_write!(self, "completed task without product", self.held.record_missing_group_product(&remote));
                                 }
+                                if self.held.group_product_deadline_elapsed() == Some(true) { return self.incomplete_group_result().await; }
+                                if verifying.is_none() { return self.handoff_group().await; }
                             }
                             TaskStatus::Failed | TaskStatus::Rejected | TaskStatus::Canceled => {
                                 self.remember_node_response(&AgentEventKind::Error, snapshot)
@@ -422,8 +429,11 @@ impl Call {
         );
         Ok(())
     }
+    async fn incomplete_group_result(&mut self) -> Flow {
+        self.end_with_error("failed", "node_result_incomplete", FinalDispatchOutcome::Failed, "completed_without_product").await
+    }
     async fn group_sync_result(&mut self, result: &Payload) -> Flow {
-        match completed_result(result) {
+        match completed_result(result, ResultSource::DirectAnswer) {
             Ok(result) => self.group_final(result).await,
             Err(code) => {
                 held_write!(

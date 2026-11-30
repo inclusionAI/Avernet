@@ -35,6 +35,7 @@ bcs-dist-a2a-output.workspace = true
 axum.workspace = true
 tower = { workspace = true, features = ["util"] }
 bcs-domain.workspace = true
+bcs-db-api.workspace = true
 bcs-db-local.workspace = true
 bcs-db-migrations.workspace = true
 bcs-dist-projection.workspace = true

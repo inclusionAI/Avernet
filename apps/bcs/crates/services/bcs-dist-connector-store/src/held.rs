@@ -71,6 +71,7 @@ pub struct StoreHeldDispatch {
     /// Highest input seq this handle itself recorded send intent for. Kept in
     /// memory only: it tells this handle's own intent apart from a former
     /// generation's in `begin_send`.
+    completed_without_product: bool,
     own_input_intent: Option<InputSeq>,
     first_start: Option<SendPermit>,
     verifier: Option<(VerificationClaim, super::queue::verification::PartitionFence)>,
@@ -110,6 +111,7 @@ impl StoreHeldDispatch {
             holder,
             view: holder_view(view),
             version,
+            completed_without_product: false,
             own_input_intent: None,
             first_start: None,
             verifier: None,
@@ -147,6 +149,7 @@ impl StoreHeldDispatch {
         if !owns {
             return Err(HolderError::Lost);
         }
+        self.completed_without_product = doc.connector.completed_without_product;
         self.version = doc.version;
         self.view = holder_view(doc.view.clone());
         Ok(doc)
@@ -374,6 +377,36 @@ impl HeldDispatchPort for StoreHeldDispatch {
                 Err(error)=>tracing::warn!(did=%spec.did.0,?error,"supervisor must repair verifier index"),
             }
         }
+        Ok(())
+    }
+
+    fn group_product_deadline_elapsed(&self) -> Option<bool> {
+        self.completed_without_product
+            .then(|| self.shared.clock.now() >= self.view.spec.deadline)
+    }
+
+    async fn record_missing_group_product(
+        &mut self,
+        remote: &RemoteTaskRef,
+    ) -> Result<(), HolderError> {
+        self.transition(None, |doc| {
+            if doc.view.spec.node_history.is_none()
+                || doc.view.execution.phase != DispatchPhase::Accepted
+                || doc.view.execution.remote.as_ref() != Some(remote)
+            {
+                return invalid("group_completion_binding");
+            }
+            if doc.connector.completed_without_product {
+                return Ok(Step::Keep(()));
+            }
+            let mut state = doc.connector.clone();
+            state.completed_without_product = true;
+            let mut execution = doc.view.execution.clone();
+            execution.quarantined = None;
+            Ok(Step::Write(Box::new(execution), state, ()))
+        })
+        .await?;
+        self.completed_without_product = true;
         Ok(())
     }
 

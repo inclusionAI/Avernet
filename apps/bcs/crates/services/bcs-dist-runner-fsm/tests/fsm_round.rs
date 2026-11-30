@@ -859,3 +859,14 @@ impl Round {
         )])
     }
 }
+
+#[test]
+fn exhausted_product_recovery_does_not_restart_a_stopped_node() {
+    let mut round = Round::open(workflow_with_defaults(vec![("start", &["final"], false), ("final", &[], true)], Some(2)), 1);
+    let input = round_for(&round.spec, "task-1", ROUND_DEADLINE_MS);
+    let opened = round.step(&[group_start(input)]);
+    let (_, did) = dispatch_of(&opened, "start");
+    let decision = round.step(&[agent("task-1", &did, 2, AgentEventKind::Error, serde_json::json!({"code":"node_result_incomplete"}))]);
+    assert!(Round::dispatches(&decision).is_empty());
+    assert_eq!(Round::finished(&decision)[0].0, TerminalStatus::Failed);
+}

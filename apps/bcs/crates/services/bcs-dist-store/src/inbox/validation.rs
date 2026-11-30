@@ -175,6 +175,13 @@ pub(super) fn request_digest(
     r: &AdmitRequest,
     connector: Option<&ConnectorEventIdentity>,
 ) -> Result<Digest, StoreError> {
+    digest_for_version(r, connector, 2)
+}
+
+pub(super) fn digest_for_version(
+    r: &AdmitRequest, connector: Option<&ConnectorEventIdentity>, version: u8,
+) -> Result<Digest, StoreError> {
+    if !matches!(version, 1 | 2) { return Err(invalid("stored_digest_version")); }
     if let Some(id) = connector {
         use bcs_dist_encoding::connector::{self, KeyEvent};
         let InputBody::Agent { event } = &r.input.body else {
@@ -226,6 +233,7 @@ pub(super) fn request_digest(
         event.remove("holder_epoch");
         event.remove("seq");
     }
+    if version == 1 { return Ok(digest_json(&identity)); }
     // System-assigned timestamps are not caller intent. Two constructions
     // of the same admission (the strict round install builds one per
     // aftermath pass) differ only in these clock-derived fields; the

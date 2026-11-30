@@ -1,7 +1,7 @@
 //! Reusable strict-round assertions; providers supply an isolated empty scope.
 use super::ContractResult;
 use bcs_dist_model::{Admission, Digest, RequestId, Tid};
-use bcs_service_api::port::repo::distributed::group_round::{GroupRoundRepo, GroupStartRequest};
+use bcs_service_api::port::repo::distributed::group_round::{GroupRoundRepoPort, GroupStartRequest};
 
 /// Test reference for the bounded-read contract, not a production IO helper.
 /// Async consumers must supply their own nonblocking implementation and pass
@@ -18,8 +18,8 @@ pub fn read_round_payload(reader: &mut impl std::io::Read, budget: usize) -> std
     Ok(bytes)
 }
 
-pub async fn group_round_repo_contract_tests(
-    repo: &dyn GroupRoundRepo,
+pub async fn group_round_repo_port_contract_tests(
+    repo: &dyn GroupRoundRepoPort,
     request: GroupStartRequest,
 ) -> ContractResult {
     let identity = bcs_service_api::port::repo::distributed::group_round::GroupRequestIdentity::strict(

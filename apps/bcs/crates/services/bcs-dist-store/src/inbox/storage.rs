@@ -22,6 +22,9 @@ pub(super) fn unknown(op: &str) -> StoreError {
         operation_id: op.into(),
     }
 }
+pub(super) fn schedule_full() -> StoreError {
+    StoreError::NotApplied { code: "inbox_schedule_full".into() }
+}
 pub(super) fn pressure() -> StoreError {
     StoreError::NotApplied {
         code: "admission_capacity".into(),
@@ -136,8 +139,15 @@ impl StoreInboxProducer {
         encoded_size(&record.request, self.inner.config.max_input_bytes)?;
         if record.schema_version != 1
             || record.generation == 0
-            || record.request.input.business_digest
-                != super::validation::request_digest(&record.request,record.connector.as_ref())?
+            || !{
+                let matches = |version| super::validation::digest_for_version(
+                    &record.request, record.connector.as_ref(), version,
+                ).map(|digest| digest == record.request.input.business_digest);
+                match record.digest_version {
+                    Some(version) => matches(version)?,
+                    None => matches(2)? || matches(1)?,
+                }
+            }
         {
             return Err(invalid("stored_admission_digest"));
         }

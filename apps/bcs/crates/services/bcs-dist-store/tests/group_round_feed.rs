@@ -2,7 +2,7 @@
 #[path = "group_round_support/mod.rs"]
 mod support;
 use support::*;
-use bcs_service_api::port::repo::distributed::group_round::GroupRoundRepo;
+use bcs_service_api::port::repo::distributed::group_round::GroupRoundRepoPort;
 
 #[tokio::test]
 async fn independent_publisher_recovers_append_and_snapshot_after_new_round() {

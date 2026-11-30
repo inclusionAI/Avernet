@@ -315,7 +315,7 @@ fn matching<'a>(state: &'a mut Value, key: &RoundKey) -> Result<&'a mut Value, S
         .ok_or_else(|| error("round_missing"))
 }
 #[async_trait]
-impl GroupRoundRepo for Prototype {
+impl GroupRoundRepoPort for Prototype {
     async fn lookup(&self, identity: &GroupRequestIdentity<'_>) -> Result<GroupRequestRecord, StoreError> {
         let parts=identity.components();
         if parts[1]!="tenant" || parts[2]!="caller" || parts[3]!="group" { return Err(error("scope")); }

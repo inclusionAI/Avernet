@@ -20,14 +20,14 @@ use std::{sync::Arc, time::Duration};
 
 pub struct GroupGateway {
     gateway: Arc<DistGateway>,
-    policy: Arc<dyn GroupGrantPolicy>,
+    policy: Arc<dyn GroupGrantService>,
     listing: Arc<dyn GroupListingPort>,
     shard: ShardId,
 }
 impl GroupGateway {
     pub fn new(
         gateway: Arc<DistGateway>,
-        policy: Arc<dyn GroupGrantPolicy>,
+        policy: Arc<dyn GroupGrantService>,
         listing: Arc<dyn GroupListingPort>,
         shard: ShardId,
     ) -> Self {
@@ -75,8 +75,9 @@ impl GroupGatewayService for GroupGateway {
     async fn group_send(
         &self,
         caller: &GatewayCaller,
-        request: SubmitInput,
-    ) -> Result<AdmissionReceipt, GatewayError> {
+        mut request: SubmitInput,
+        wait: Duration,
+    ) -> Result<GroupSendReceipt, GatewayError> {
         let received_at = (self.gateway.now)();
         let scope = scope_of(caller)?;
         let group = group_of(&request.target)?;
@@ -111,8 +112,9 @@ impl GroupGatewayService for GroupGateway {
             .await
             .map_err(core_error)?;
         let mut create_session = None;
+        let mut first_wait = None;
         match original {
-            GroupStartLookup::Accepted(receipt) => {
+            GroupStartLookup::Accepted(receipt, millis) => {
                 if !grants.read {
                     return Err(GatewayError::AccessDenied);
                 }
@@ -123,9 +125,11 @@ impl GroupGatewayService for GroupGateway {
                 {
                     return Err(GatewayError::Conflict);
                 }
+                let original_wait = millis.map(Duration::from_millis).unwrap_or(wait);
                 if !new {
-                    return Ok(receipt);
+                    return Ok(GroupSendReceipt { receipt, wait: original_wait });
                 }
+                first_wait = Some(original_wait);
             }
             GroupStartLookup::Expired if grants.read => return Err(invalid("group_round_expired")),
             GroupStartLookup::Expired => return Err(GatewayError::AccessDenied),
@@ -152,6 +156,11 @@ impl GroupGatewayService for GroupGateway {
                 }
             }
         }
+        // Only client semantics affect the request fingerprint. Store the
+        // server's resolved default separately in the first bound row.
+        if let Payload::Inline(serde_json::Value::Object(fields)) = &mut request.content {
+            fields.insert("effective_wait_ms".into(), u64::try_from(wait.as_millis()).unwrap_or(u64::MAX).into());
+        }
         let command = AdmitTaskCommand {
             received_at: Some(received_at),
             input: InputEnvelope {
@@ -167,12 +176,22 @@ impl GroupGatewayService for GroupGateway {
             create_session,
             start_task: true,
         };
-        self.gateway
+        let receipt = self.gateway
             .core
             .admit(&scope, command)
             .await
             .map(|r| r.0)
-            .map_err(|e| admit_error(e, &request.message_id))
+            .map_err(|e| admit_error(e, &request.message_id))?;
+        // A concurrent winner can have frozen another default between
+        // lookup and bind. Only the accepted row can answer that race.
+        let wait = match first_wait {
+            Some(original) => original,
+            None => match self.gateway.core.lookup_group_start(&scope, group, &receipt.input_id).await.map_err(core_error)? {
+                GroupStartLookup::Accepted(original, millis) if original == receipt => millis.map(Duration::from_millis).unwrap_or(wait),
+                _ => return Err(GatewayError::OutcomeUnknown { request_id: request.message_id }),
+            },
+        };
+        Ok(GroupSendReceipt { receipt, wait })
     }
     async fn get_task(
         &self,
@@ -285,6 +304,7 @@ impl GroupGatewayService for GroupGateway {
                         &scope,
                         &request.group,
                         token,
+                        &request.statuses,
                         request.include_artifacts,
                     )
                     .await
@@ -302,7 +322,7 @@ impl GroupGatewayService for GroupGateway {
 /// revoked subscription open.
 struct Guarded {
     items: TaskSubscription,
-    policy: Arc<dyn GroupGrantPolicy>,
+    policy: Arc<dyn GroupGrantService>,
     caller: GatewayCaller,
     group: GroupId,
     recheck: Duration,
@@ -312,7 +332,7 @@ struct Guarded {
 /// The fresh grant check of an open group subscription: owns its borrow of
 /// nothing guarded, so a stopped feed can never hold a revoked subscription.
 async fn revoked(
-    policy: Arc<dyn GroupGrantPolicy>,
+    policy: Arc<dyn GroupGrantService>,
     caller: &GatewayCaller,
     group: &GroupId,
 ) -> bool {

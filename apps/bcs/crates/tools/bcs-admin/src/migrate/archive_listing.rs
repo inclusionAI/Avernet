@@ -5,13 +5,13 @@ use super::*;
 const NAME: &str = "fsm_archive_listing_bootstrap";
 const ORIGINAL_052: &str = "3ab591b425038c6179ca46276216fba27e877cf16bec7ec539794f1e6cb78332";
 
+pub(super) fn is_frozen_archive(m: &Migration) -> bool {
+    m.number == 52 && m.name == "fsm_task_artifacts" && sha256_hex(m.sql.as_bytes()) == ORIGINAL_052
+}
+
 pub(super) fn order_prerequisite(dir: &Path, migrations: &mut Vec<Migration>) -> Result<()> {
     // A custom migration set need not share the bundled migration numbers.
-    let Some(index) = migrations.iter().position(|m| {
-        m.number == 52
-            && m.name == "fsm_task_artifacts"
-            && sha256_hex(m.sql.as_bytes()) == ORIGINAL_052
-    }) else {
+    let Some(index) = migrations.iter().position(is_frozen_archive) else {
         return Ok(());
     };
     let prerequisite = if let Some(pos) = migrations.iter().position(|m| m.number == 54) {

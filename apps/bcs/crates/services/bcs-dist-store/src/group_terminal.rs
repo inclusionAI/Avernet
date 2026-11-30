@@ -31,7 +31,7 @@ use bcs_dist_model::*;
 use bcs_service_api::port::repo::distributed::{
     common::{IdempotentWrite, StoreError},
     group_round::{
-        GroupRoundRepo, GroupRoundView, GroupRequestIdentity, GroupRequestRecord,
+        GroupRoundRepoPort, GroupRoundView, GroupRequestIdentity, GroupRequestRecord,
     },
     session::{Checkpoint, CommittedBatch, TaskPhase, TaskRunnerState},
 };
@@ -419,7 +419,7 @@ impl StoreGroupRoundAdmission {
 ///   the next-generation install condenses it into the per-Tid cold proof),
 /// - every unfinished obligation: all `feed_publications` entries (their
 ///   completion is proven by the publication lane, never by this window),
-///   every `dispatch_seq` entry (dispatch supervision watermarks),
+///   dispatch supervision watermarks of other, unclosed tasks,
 /// - every other task, deadline and view draft (work not closed here).
 ///
 /// Dropped, for the closed task alone: its `TaskProgress` (the biggest
@@ -430,12 +430,13 @@ pub fn compact_closed_round(checkpoint: &mut Checkpoint, license: &StrictLicense
     let tid = &license.tid;
     checkpoint.tasks.retain(|task| task.tid != *tid);
     checkpoint.view_drafts.remove(tid);
-    checkpoint
-        .deadlines
-        .retain(|deadline| !matches!(&deadline.kind, DeadlineKind::Task { tid: closed } if closed == tid));
-    checkpoint.deadline_history.retain(|_, deadline| {
-        !matches!(&deadline.kind, DeadlineKind::Task { tid: closed } if closed == tid)
-    });
+    let keep = |deadline: &Deadline| match &deadline.kind {
+        DeadlineKind::Task { tid: owner } | DeadlineKind::Dispatch { tid: owner, .. } | DeadlineKind::Snapshot { tid: owner } => owner != tid,
+        DeadlineKind::CancelGrace { .. } => true,
+    };
+    checkpoint.deadlines.retain(keep);
+    checkpoint.deadline_history.retain(|_, deadline| keep(deadline));
+    checkpoint.dispatch_seq.retain(|_, seq| &seq.tid != tid);
 }
 
 /// Build the terminal proof of an open window purely from sealed facts: the
@@ -583,8 +584,7 @@ impl StoreGroupRoundAdmission {
     }
 }
 
-/// One closed round's cold index entry, retained by the session checkpoint
-/// after the next round installs: `tid` plus the frozen request identity
+/// Immutable, per-Tid identity persisted before the next round installs: `tid` plus the frozen request identity
 /// that maps back to the request registry row. The temporary hot marker
 /// (`group_terminal`) condenses into this entry once the owner-fenced
 /// window closed.
@@ -596,8 +596,60 @@ pub struct ColdIndexEntry {
     pub request_digest: String,
 }
 
-/// The runner-state key of the closed rounds' cold index.
+/// Legacy inline index, drained on successor installation.
 pub(crate) const COLD_INDEX_KEY: &str = "group_cold";
+
+/// Read one immutable predecessor identity. Its existence alone never grants
+/// visibility: the independently confirmed archive proof is still required.
+pub async fn indexed_cold_entry(
+    documents: &dyn DocumentStorePlugin,
+    layout: &KeyLayout,
+    sid: &Sid,
+    tid: &Tid,
+) -> Result<Option<ColdIndexEntry>, StoreError> {
+    if !tid.0.starts_with(&format!("{}.", sid.0)) {
+        return Ok(None);
+    }
+    let Some(stored) = documents
+        .read_document(&layout.group_cold_task(tid)?)
+        .await
+        .map_err(|e| from_read(&e))?
+    else {
+        return Ok(None);
+    };
+    let entry: ColdIndexEntry =
+        serde_json::from_value(stored.value).map_err(|_| invalid("cold_index_encoding"))?;
+    if entry.schema_version != 1 || &entry.tid != tid {
+        return Err(invalid("cold_index_identity"));
+    }
+    Ok(Some(entry))
+}
+
+impl StoreGroupRoundAdmission {
+    pub(crate) async fn index_closed(
+        &self,
+        sid: &Sid,
+        entry: ColdIndexEntry,
+    ) -> Result<(), StoreError> {
+        if !entry.tid.0.starts_with(&format!("{}.", sid.0)) || entry.schema_version != 1 {
+            return Err(invalid("cold_index_identity"));
+        }
+        let key = self.layout.group_cold_task(&entry.tid)?;
+        let value = serde_json::to_value(&entry).map_err(|_| invalid("cold_index_encoding"))?;
+        match self.documents.create_document(&key, &value).await {
+            Ok(bcs_store_api::WriteOutcome::Applied { .. }) => Ok(()),
+            Ok(_) => {
+                match indexed_cold_entry(self.documents.as_ref(), &self.layout, sid, &entry.tid)
+                    .await?
+                {
+                    Some(found) if found == entry => Ok(()),
+                    _ => Err(invalid("cold_index_conflict")),
+                }
+            }
+            Err(e) => Err(crate::error::from_write(&e, &key)),
+        }
+    }
+}
 
 /// Probe a closed round's cold index entry from the session checkpoint
 /// document. One bounded document read; the cold proof must still be
@@ -608,6 +660,8 @@ pub async fn probe_cold_index(
     sid: &Sid,
     tid: &Tid,
 ) -> Result<Option<ColdIndexEntry>, StoreError> {
+    if let Some(entry) = indexed_cold_entry(documents.as_ref(), layout, sid, tid).await? { return Ok(Some(entry)); }
+    // Compatibility for a pre-upgrade checkpoint whose entries are being drained.
     let key = layout.ckpt(sid)?;
     let raw = documents
         .read_document(&key)
@@ -635,7 +689,7 @@ pub async fn probe_cold_index(
 // lookup and public reads all close through the same owner-fenced window
 // this module owns (plan T7).
 #[async_trait]
-impl GroupRoundRepo for StoreGroupRoundAdmission {
+impl GroupRoundRepoPort for StoreGroupRoundAdmission {
     /// The T7 terminal commit spine: closure evidence, the owner-fenced
     /// terminal CAS, then cold confirmation and read-back — in one window.
     async fn commit_terminal(

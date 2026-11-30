@@ -30,7 +30,7 @@ async fn a_blocking_send_waits_and_answers_the_task_it_waits_for() {
     assert_eq!(body["task"]["id"], json!(TID));
     assert_eq!(body["task"]["status"]["state"], "TASK_STATE_COMPLETED");
     assert_eq!(body["task"]["artifacts"][0]["artifactId"], "a-1");
-    assert_eq!(body["task"]["history"].as_array().unwrap().len(), 2);
+    assert_eq!(body["task"]["history"].as_array().unwrap().len(), 0);
     let calls = fake.calls.lock().unwrap();
     assert_eq!(*calls, ["send", "wait"], "blocking is the A2A default");
 }
@@ -86,7 +86,7 @@ async fn an_immediate_send_answers_the_stored_task_and_its_history_shape() {
     let mut fake = happy();
     fake.task = Ok(task_view("s0001.g00112233445566ff", TID, TaskStatus::Completed, 3));
     let app = app(&Arc::new(fake));
-    for (requested, expected) in [(Value::Null, 3), (json!(1), 1), (json!(0), 0), (json!(500), 3)] {
+    for (requested, expected) in [(Value::Null, 0), (json!(1), 1), (json!(0), 0), (json!(500), 3)] {
         let configuration = match requested {
             Value::Null => json!({ "returnImmediately": true }),
             n => json!({ "returnImmediately": true, "historyLength": n }),
@@ -735,6 +735,7 @@ async fn every_gateway_error_is_its_status_and_machine_code_on_every_entrance() 
         (GatewayError::Invalid { code: "projection_frame_budget".into() }, StatusCode::PAYLOAD_TOO_LARGE, "FRAME_BUDGET_EXCEEDED"),
         (GatewayError::Invalid { code: "page_size_budget".into() }, StatusCode::BAD_REQUEST, "INVALID_ARGUMENT"),
         (GatewayError::Invalid { code: "interaction_not_open".into() }, StatusCode::BAD_REQUEST, "INVALID_ARGUMENT"),
+        (GatewayError::Unavailable { code: "inbox_schedule_full".into() }, StatusCode::TOO_MANY_REQUESTS, "ADMISSION_CAPACITY"),
         (GatewayError::Unavailable { code: "group_round_busy".into() }, StatusCode::CONFLICT, "CONTEXT_BUSY"),
         (GatewayError::Unavailable { code: "frame_budget".into() }, StatusCode::PAYLOAD_TOO_LARGE, "FRAME_BUDGET_EXCEEDED"),
         (GatewayError::Unavailable { code: "projection_frame_budget".into() }, StatusCode::PAYLOAD_TOO_LARGE, "FRAME_BUDGET_EXCEEDED"),
@@ -798,5 +799,41 @@ async fn a_refused_subscription_closes_the_stream_with_one_terminal_error_frame(
         assert_eq!(frames[0].data["task"]["id"], json!(TID), "{error:?}");
         assert_eq!(frames[1].data["error"]["code"], json!(code), "{error:?}");
         assert_eq!(frames[1].id, None);
+    }
+}
+
+#[tokio::test]
+async fn every_group_json_route_enforces_its_actual_encoded_boundary() {
+    async fn call(route: &str, padding: usize) -> (StatusCode, Value) {
+        let mut view = task_view("sid", TID, TaskStatus::Completed, 0);
+        let Payload::Inline(snapshot) = &mut view.content.snapshot else { unreachable!() };
+        snapshot["artifacts"][0]["parts"][0]["text"] = json!("x".repeat(padding));
+        let mut f = happy();
+        f.task = Ok(view.clone()); f.wait = Ok((view.clone(), false));
+        let mut row = light_row(TID, "sid", TaskStatus::Completed, 1);
+        row.view = Some(view); f.list = Ok(a_page(vec![row], 1, None));
+        let req = match route {
+            "get" => get(&format!("/{G}/tasks/{TID}")),
+            "send" => post(&format!("/{G}/message:send"), send_body("m", "go", json!({}))),
+            "cancel" => post(&format!("/{G}/tasks/{TID}:cancel"), json!({})),
+            _ => get(&format!("/{G}/tasks?includeArtifacts=true")),
+        };
+        answer_of(&app(&Arc::new(f)), req).await
+    }
+    for route in ["get", "send", "cancel", "list"] {
+        let (status, base) = call(route, 0).await;
+        assert_eq!(status, StatusCode::OK);
+        let b = PHASE_ONE_MAX_INPUT_PAYLOAD_BYTES;
+        let overhead = serde_json::to_vec(&base).unwrap().len();
+        for size in [b - 1, b, b + 1] {
+            let (status, value) = call(route, size - overhead).await;
+            if size <= b {
+                assert_eq!(status, StatusCode::OK, "{route} at {size}");
+                assert_eq!(serde_json::to_vec(&value).unwrap().len(), size);
+            } else {
+                assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE, "{route} at {size}");
+                assert_eq!(value["error"]["code"], "FRAME_BUDGET_EXCEEDED");
+            }
+        }
     }
 }

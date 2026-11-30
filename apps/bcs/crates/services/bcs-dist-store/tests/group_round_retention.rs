@@ -8,7 +8,7 @@ mod support;
 use support::*;
 use bcs_dist_model::*;
 use bcs_service_api::port::repo::distributed::group_round::{
-    GroupRequestIdentity, GroupRequestRecord, GroupRoundRepo as _, GroupStartRequest,
+    GroupRequestIdentity, GroupRequestRecord, GroupRoundRepoPort as _, GroupStartRequest,
 };
 
 async fn record_of(p: &Prototype, request: &GroupStartRequest)

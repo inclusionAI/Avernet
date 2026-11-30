@@ -17,6 +17,7 @@ mod scheduling;
 mod state;
 mod storage;
 mod streaming;
+mod strict_discovery;
 mod validation;
 
 pub use listener::{ListenerState, read_listener};

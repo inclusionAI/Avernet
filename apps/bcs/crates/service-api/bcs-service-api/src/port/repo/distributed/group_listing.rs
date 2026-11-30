@@ -70,6 +70,7 @@ pub trait GroupListingPort: Send + Sync {
         scope: &TaskScope,
         group: &GroupId,
         token: &PageToken,
+        statuses: &[TaskStatus],
         load_rows: bool,
     ) -> Result<GroupIndexPage, StoreError>;
 }

@@ -968,33 +968,6 @@ async fn sqlite_bootstrap_adds_internal_attributes_to_legacy_bots() -> DbResult<
     Ok(())
 }
 
-// 建表要求: every edge-permission table must carry gmt_create / gmt_modified.
-#[tokio::test]
-async fn fresh_migrations_create_edge_tables_with_gmt_audit_columns() -> DbResult<()> {
-    let db = LocalSqliteDbPlugin::new()?;
-    run_sqlite_migrations(&db).await?;
-    for table in [
-        "edge_grants",
-        "permission_profiles",
-        "permission_requests",
-        "capabilities",
-        "authz_decision_logs",
-    ] {
-        let columns = column_names(&db, table).await?;
-        assert!(
-            columns.iter().any(|c| c == "gmt_create"),
-            "{table} missing gmt_create"
-        );
-        assert!(
-            columns.iter().any(|c| c == "gmt_modified"),
-            "{table} missing gmt_modified"
-        );
-    }
-    let request_columns = column_names(&db, "permission_requests").await?;
-    assert!(request_columns.iter().any(|c| c == "request_id"));
-    Ok(())
-}
-
 #[path = "tests/edge_audit.rs"]
 mod edge_audit;
 

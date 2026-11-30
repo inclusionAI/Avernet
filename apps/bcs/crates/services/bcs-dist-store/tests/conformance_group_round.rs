@@ -16,7 +16,7 @@ mod cancel;
 #[path = "group_admission_cases/cold_index.rs"]
 mod cold_index;
 
-use bcs_test_support::contract::distributed::group_round::group_round_repo_contract_tests;
+use bcs_test_support::contract::distributed::group_round::group_round_repo_port_contract_tests;
 
 use bcs_db_local::LocalSqliteDbPlugin;
 use bcs_dist_model::*;
@@ -229,7 +229,7 @@ impl Rig {
 
     /// Same connection, optionally joined with the T4 archive repository the
     /// terminal spine confirms cold proofs against.
-    fn gateway_with_archives(&self, artifacts: Option<Arc<dyn TaskArchiveRepo>>) -> Gateway {
+    fn gateway_with_archives(&self, artifacts: Option<Arc<dyn TaskArchiveRepoPort>>) -> Gateway {
         let coordination = Arc::new(
             CoordinationStore::new(
                 self.store.clone(),
@@ -375,7 +375,7 @@ fn rpc_start() -> AdmitRequest {
 async fn real_store_group_round_repo_conformance() {
     let rig = Rig::new().await;
     let gateway = rig.gateway();
-    group_round_repo_contract_tests(&gateway.rounds, round("msg-a", 1))
+    group_round_repo_port_contract_tests(&gateway.rounds, round("msg-a", 1))
         .await
         .unwrap();
 }
@@ -458,7 +458,7 @@ fn strict_outcome_staging() {
 /// the authoritative cut.
 struct FaultyArchives;
 #[async_trait::async_trait]
-impl TaskArchiveRepo for FaultyArchives {
+impl TaskArchiveRepoPort for FaultyArchives {
     async fn archive_final(&self, _source: EffectSource, _archive: TaskFinalArchive) -> Result<SavedArchive, StoreError> {
         Err(fault())
     }

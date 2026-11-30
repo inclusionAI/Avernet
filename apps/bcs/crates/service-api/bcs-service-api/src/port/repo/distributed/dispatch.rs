@@ -263,6 +263,14 @@ pub trait HeldDispatchPort: Send {
     async fn hand_off_verification(&mut self, _backoff:Duration) -> Result<(),HolderError> {
         Err(HolderError::InvalidTransition {code:"verification_unsupported".into()})
     }
+    /// Bind a matching GetTask Completed observation before retrying a missing
+    /// product. This is stop evidence, not a successful business result.
+    async fn record_missing_group_product(&mut self, _remote: &RemoteTaskRef) -> Result<(), HolderError> {
+        Err(HolderError::InvalidTransition { code: "group_result_recovery_unsupported".into() })
+    }
+    /// After refresh: None = no stop proof; Some = recovering the product,
+    /// with true indicating that the store clock passed the dispatch deadline.
+    fn group_product_deadline_elapsed(&self) -> Option<bool> { None }
     /// Record a definitive start observation. A strictly proven `NotSent`
     /// can reopen the same immutable attempt; ambiguous outcomes never do.
     async fn record_node_start(

@@ -11,7 +11,7 @@ pub(super) struct EffectPorts {
     pub results: Arc<dyn ResultStorePort>,
     pub dispatch: Arc<dyn DispatchControlPort>,
     pub blobs: Arc<dyn BlobStorePort>,
-    pub node_history: Option<Arc<dyn bcs_service_api::port::repo::distributed::node_history::NodeHistoryRepo>>,
+    pub node_history: Option<Arc<dyn bcs_service_api::port::repo::distributed::node_history::NodeHistoryRepoPort>>,
 }
 #[derive(Clone)]
 pub(super) struct CompletedEffects {

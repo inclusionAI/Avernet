@@ -8,7 +8,7 @@
 //! protocol shape ever crosses this boundary.
 
 use crate::{page, group_projection::{self, PendingBlock, ProjectionRef}};
-use bcs_store_api::kv::KvStorePlugin;
+use crate::task_reader::CutProjection;
 use crate::task_reader::{
     Shared, StoreTaskReader, not_applied, read_stored, status_key, status_name, status_of_name,
     stored_view, Stored, LIST_READ_CONCURRENCY, invalid,
@@ -75,7 +75,7 @@ async fn collect_group(
     scope: &TaskScope,
     group: &GroupId,
     statuses: &[TaskStatus],
-    projections: Option<&dyn KvStorePlugin>,
+    projections: Option<&CutProjection>,
 ) -> Result<Vec<CutRow>, StoreError> {
     let key = shared.layout.tasks(scope)?;
     let mut members: Vec<bcs_store_api::zset::ZSetEntry> = Vec::new();
@@ -130,7 +130,7 @@ async fn collect_group(
             Stored::Live(snapshot) => snapshot.updated_at,
             Stored::Archived(record) | Stored::StrictArchived(record, _) => record.finalized_at,
         };
-        let view = stored_view(stored);
+        let mut view = stored_view(stored);
         if view.scope != *scope || !in_group(&view.sid) { continue; }
         if !statuses.is_empty() && !statuses.contains(&view.content.status) { continue; }
         rows.push(CutRow {
@@ -139,10 +139,11 @@ async fn collect_group(
             projection: None,
         });
         if let Some(store) = projections {
-            block.push(shared, store, &mut rows, view).await?;
+            view.content.snapshot = Payload::Inline((store.format)(view.content.snapshot).await?);
+            block.push(shared, store.store.as_ref(), &mut rows, view).await?;
         }
     }
-    if let Some(store) = projections { block.flush(shared, store, &mut rows).await?; }
+    if let Some(store) = projections { block.flush(shared, store.store.as_ref(), &mut rows).await?; }
     // Fixed contract order: status_updated_at DESC, ties broken tid ASC. One
     // Tid appears at most once (index members are unique); a violation of
     // that invariant is an error, never silently deduplicated rows.
@@ -170,12 +171,12 @@ async fn materialize(
     statuses: &[TaskStatus],
     page_size: u32,
     now: TimestampMillis,
-    projections: Option<&dyn KvStorePlugin>,
+    projections: Option<&CutProjection>,
 ) -> Result<(CutSnapshot, String), StoreError> {
     let rows = collect_group(shared, scope, group, statuses, projections).await?;
     let rows_text = serde_json::to_string(&rows).map_err(|_| invalid("cut_encoding"))?;
     let digest = digest_fields(&[
-        if projections.is_some() { b"group_cut:projected:v2" } else { b"group_cut:v1" },
+        if projections.is_some() { b"group_cut:projected:v3" } else { b"group_cut:v1" },
         scope.tenant.0.as_bytes(),
         scope.principal.0.as_bytes(),
         group.0.as_bytes(),
@@ -187,7 +188,7 @@ async fn materialize(
     let cut = hex_of(&digest).to_owned();
     let now = now.0;
     let snapshot = CutSnapshot {
-        schema_version: 1,
+        schema_version: if projections.is_some() { 2 } else { 1 },
         tenant: scope.tenant.0.clone(),
         principal: scope.principal.0.clone(),
         group: group.0.clone(),
@@ -286,21 +287,20 @@ impl GroupListingPort for StoreTaskReader {
         scope: &TaskScope,
         group: &GroupId,
         token: &PageToken,
+        statuses: &[TaskStatus],
         load_rows: bool,
     ) -> Result<GroupIndexPage, StoreError> {
         let shared = &self.shared;
         let now = (shared.config.now)();
         let claims = page::decode(token, &shared.config.cursor_signing_key)?;
-        // The group surface has no caller-derived filter here: the filter
-        // binding is real below, against the materialized snapshot the cursor
-        // pages through (`None` tells `verify` to skip the vacuous check).
+        let expected = (!statuses.is_empty()).then(|| status_key(statuses));
         page::verify(
             &claims,
             "group",
             &scope.tenant.0,
             &scope.principal.0,
             &group.0,
-            None,
+            expected.as_deref(),
             page::GROUP_SORT,
             now.0,
         )?;
@@ -313,6 +313,10 @@ impl GroupListingPort for StoreTaskReader {
             .ok_or_else(|| not_applied("cut_released"))?;
         let snapshot: CutSnapshot =
             serde_json::from_value(doc.value).map_err(|_| invalid("cut_encoding"))?;
+        if load_rows && snapshot.schema_version == 1 && snapshot.rows.iter().any(|r| r.projection.is_some()) {
+            // Pre-upgrade expanded cuts persisted private, unformatted TaskViews.
+            return Err(not_applied("cut_released"));
+        }
         if snapshot.tenant != claims.tenant
             || snapshot.principal != claims.principal
             || snapshot.group != claims.binding
@@ -345,16 +349,16 @@ impl GroupListingPort for StoreTaskReader {
 }
 
 impl StoreTaskReader {
-    fn projections(&self, requested: bool) -> Result<Option<&dyn KvStorePlugin>, StoreError> {
+    fn projections(&self, requested: bool) -> Result<Option<&CutProjection>, StoreError> {
         if !requested { return Ok(None); }
-        self.projection_store.as_deref().map(Some).ok_or_else(|| not_applied("group_projections_unconfigured"))
+        self.projection_store.as_ref().map(Some).ok_or_else(|| not_applied("group_projections_unconfigured"))
     }
 
-    async fn page_rows(&self, scope: &TaskScope, frozen: &[CutRow], projections: Option<&dyn KvStorePlugin>)
+    async fn page_rows(&self, scope: &TaskScope, frozen: &[CutRow], projections: Option<&CutProjection>)
         -> Result<Vec<GroupIndexRow>, StoreError> {
         let mut rows = frozen.iter().map(cut_row).collect::<Result<Vec<_>, _>>()?;
         if let Some(store) = projections {
-            group_projection::restore(&self.shared, store, scope, frozen, &mut rows).await?;
+            group_projection::restore(&self.shared, store.store.as_ref(), scope, frozen, &mut rows).await?;
         }
         Ok(rows)
     }

@@ -5,7 +5,7 @@
 use bcs_db_local::LocalSqliteDbPlugin;
 use bcs_dist_store::node_history::DbNodeHistoryStore;
 use bcs_test_support::contract::distributed::node_history::{
-    node_history_repo_contract_tests, same_bot_two_nodes_remain_private as same_bot_vector,
+    node_history_repo_port_contract_tests, same_bot_two_nodes_remain_private as same_bot_vector,
     trim_during_takeover_replays_exact_input as trim_vector,
 };
 use std::sync::Arc;
@@ -21,7 +21,7 @@ async fn store() -> (tempfile::TempDir, DbNodeHistoryStore) {
 #[tokio::test]
 async fn conformance_node_history_repo() {
     let (_directory, store) = store().await;
-    node_history_repo_contract_tests(&store).await.unwrap();
+    node_history_repo_port_contract_tests(&store).await.unwrap();
 }
 
 #[tokio::test]

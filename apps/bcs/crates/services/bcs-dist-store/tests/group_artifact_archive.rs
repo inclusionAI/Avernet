@@ -9,10 +9,10 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, reason = "contract tests")]
 mod group_artifact_support;
 use bcs_dist_model::*;
-use bcs_dist_store::group_artifact::JsonProjectionValidator;
+use bcs_dist_a2a_output::JsonProjectionValidator;
 use bcs_service_api::port::repo::distributed::common::StoreError;
 use bcs_service_api::port::repo::distributed::common::*;
-use bcs_service_api::port::repo::distributed::result::PublicProjectionValidator as _;
+use bcs_service_api::port::repo::distributed::result::PublicProjectionValidationPort as _;
 use bcs_service_api::port::repo::distributed::result::*;
 use group_artifact_support::*;
 use std::num::{NonZeroU32, NonZeroU64};
@@ -920,3 +920,6 @@ fn x_part() -> RoundPart {
         text: "shared blob text".into(),
     }
 }
+
+#[path = "group_artifact_support/publication_races.rs"]
+mod publication_races;

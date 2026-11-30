@@ -54,3 +54,11 @@ append semantics, explicit message sources and invalid content. Gateway core and
 HTTP tests exercise reference resolution and GetTask/SSE through the injected
 Worker facade. These tests do not establish real-provider throughput or a
 production runtime composition.
+
+The strict group's [public projection validator](src/group_projection.rs) measures
+SDK task snapshots and update frames using the same bounded JSON encoder as
+REST/SSE. Each single response/frame must fit, not the sum of independently
+sent frames. The Worker checks the resolved candidate before committing a
+successful result; storage independently checks the committed publication.
+The internal feed event limit applies to the encoded event (possibly carrying
+an immutable ref), not to the resolved public part.

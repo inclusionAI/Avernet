@@ -139,7 +139,8 @@ impl DispatchControlPort for StoreDispatch {
         self.layout.disp(did)?;
         let key=self.layout.partition_verification(pool,self.config.command_streams.partition_of(did))?;
         let entry=ZSetEntry{member:did.0.clone(),score:due.0 as f64};
-        self.io(async {self.stores.index.add(&key,&[entry],ZAddMode::Upsert).await.map(|_|()).map_err(|e|crate::error::from_write(&e,&key))},true,&key).await
+        self.io(async {self.stores.index.add(&key,&[entry],ZAddMode::Upsert).await.map(|_|()).map_err(|e|crate::error::from_write(&e,&key))},true,&key).await?;
+        self.transfer_verification_slot(pool, did).await
     }
     async fn scan_due(
         &self,

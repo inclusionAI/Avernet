@@ -76,6 +76,16 @@ pub struct ProjectionCheck {
     pub fits: bool,
 }
 
+/// Business content needed to check the public encoding. It deliberately
+/// excludes storage digests and the private result/snapshot representation.
+#[derive(Clone, Copy)]
+pub struct PublicRoundProjection<'a> {
+    pub round: &'a RoundKey,
+    pub status: TerminalStatus,
+    pub history: &'a [OutputEvent],
+    pub artifacts: &'a [ArtifactPart],
+}
+
 /// Pure, IO-free validator of the D0-frozen public-projection encoding/size
 /// contract, shared by this store and the public read adapter (T8). Wire
 /// types stay in the adapter; the host injects this trait so neither side
@@ -84,12 +94,16 @@ pub struct ProjectionCheck {
 /// frames — envelope, escaping, history and every part — and must stop
 /// measuring once the frame budget is provably exceeded instead of paying
 /// for the full encode.
-pub trait PublicProjectionValidator: Send + Sync {
+pub trait PublicProjectionValidationPort: Send + Sync {
     fn measure(
         &self,
         budget: &ArchiveBudget,
         archive: &TaskFinalArchive,
-    ) -> Result<ProjectionCheck, StoreError>;
+    ) -> Result<ProjectionCheck, StoreError> {
+        self.check(budget, PublicRoundProjection { round: &archive.round, status: archive.record.status,
+            history: &archive.public_history, artifacts: &archive.artifacts })
+    }
+    fn check(&self, budget: &ArchiveBudget, projection: PublicRoundProjection<'_>) -> Result<ProjectionCheck, StoreError>;
 }
 
 /// Trusted read authorization supplied by the use case's registered policy,
@@ -163,7 +177,11 @@ pub enum AttachedPublication {
 }
 
 #[async_trait]
-pub trait TaskArchiveRepo: Send + Sync {
+pub trait TaskArchiveRepoPort: Send + Sync {
+    /// Pure preflight of the same public frames that archive attachment will verify.
+    fn measure_projection(&self, _projection: PublicRoundProjection<'_>) -> Result<ProjectionCheck, StoreError> {
+        Err(StoreError::NotApplied { code: "archive_projection_unconfigured".into() })
+    }
     /// Authorization comes from persisted committed evidence, exactly like
     /// `ResultStorePort::save_final`. A pin over every referenced immutable
     /// blob is registered before the first object write; blobs resolve

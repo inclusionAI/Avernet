@@ -41,6 +41,7 @@ async fn conformance_group_gateway_discovery_and_listing() {
         }),
     };
     let group = GroupId(group_story::GROUP.into());
+    group_grant_service_contract_tests(roles.policy.as_ref(), &caller, &group).await;
     let req = |id: &str| SubmitInput {
         session: None,
         task: None,
@@ -54,7 +55,7 @@ async fn conformance_group_gateway_discovery_and_listing() {
     group_gateway_service_contract_tests(&gateway, &caller, req("one"))
         .await
         .unwrap();
-    gateway.group_send(&caller, req("two")).await.unwrap();
+    gateway.group_send(&caller, req("two"), Duration::from_secs(10)).await.unwrap();
     group_listing_port_contract_tests(reader.as_ref(), &scope, &group, async {
         tokio::time::timeout(Duration::from_secs(15), async {
             loop {

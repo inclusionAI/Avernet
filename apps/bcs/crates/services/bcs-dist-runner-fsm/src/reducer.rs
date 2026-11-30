@@ -541,6 +541,13 @@ impl FsmReducerRunner {
                     }
                     _ => return Ok(()),
                 };
+                // A completed remote operation whose product-recovery window
+                // expired must not be re-executed merely to obtain new output.
+                if matches!(&event.payload, Payload::Inline(v) if v.get("code").and_then(|c| c.as_str()) == Some("node_result_incomplete")) {
+                    if let Some(run) = round.nodes.get_mut(&node_id) { run.status = NodeStatus::Failed; }
+                    self.freeze_round(round, TerminalStatus::Failed, "node_result_incomplete", actions);
+                    return Ok(());
+                }
                 let bound = workflow.max_attempts.get(&node_id).copied().unwrap_or(1).max(1);
                 if attempt >= bound {
                     if let Some(run) = round.nodes.get_mut(&node_id) {
@@ -704,7 +711,12 @@ impl FsmReducerRunner {
                 _ => None,
             })
             .collect();
-        for did in &alive {
+        // Canceling attempts still owe stop evidence, but their original
+        // request (including its reason) is already in the dispatch journal.
+        for did in round.nodes.values().filter_map(|run| match &run.status {
+            NodeStatus::InFlight { did, .. } => Some(did),
+            _ => None,
+        }) {
             actions.push(ActionIntent::CancelDispatch {
                 did: Did(did.clone()),
                 intent: CancelIntent {
@@ -753,9 +765,12 @@ impl FsmReducerRunner {
         let budget = bcs_service_api::port::repo::distributed::group_round::RoundBudgetProfile::v1();
         let parts = artifacts.iter()
             .filter_map(|answer| answer.get("parts").unwrap_or(answer).as_array()).flatten();
-        if parts.clone().count() > budget.max_page_rows as usize
-            || parts.into_iter().any(|part| serde_json::to_vec(part)
-                .map_or(true, |encoded| encoded.len() > budget.feed_event_bytes))
+        if parts.count() > budget.max_page_rows as usize
+            || bcs_dist_encoding::bounded_json(&artifacts, budget.public_frame_bytes).is_err()
+            || artifacts.iter().any(|answer| answer.get("artifact_id").and_then(|id| id.as_str()).is_some_and(|id| {
+                let last = answer["parts"].as_array().map_or(0, |p| p.len().saturating_sub(1));
+                format!("final:{}:{id}:{last}", id.len()).len() > 256
+            }))
         {
             self.commit(round, TerminalStatus::Failed,
                 Payload::Inline(serde_json::json!({"code": "PUBLIC_RESULT_TOO_LARGE"})), actions);

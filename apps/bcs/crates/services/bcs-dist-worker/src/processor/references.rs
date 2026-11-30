@@ -41,11 +41,10 @@ impl References {
                     .await
                     .map_err(|_| unavailable("blob_read_timeout"))??
                     .ok_or_else(|| unavailable("blob_missing"))?;
-                if maximum.is_some_and(|maximum| bytes.len() > maximum)
-                    || blob_reference(&reference.key, &bytes).digest != reference.digest
-                {
+                if blob_reference(&reference.key, &bytes).digest != reference.digest {
                     return Err(invalid("blob_digest_or_size"));
                 }
+                if maximum.is_some_and(|maximum| bytes.len() > maximum) { return Err(invalid("encoded_budget")); }
                 let value: serde_json::Value =
                     serde_json::from_slice(&bytes).map_err(|_| invalid("blob_json"))?;
                 if let Some(maximum) = maximum {
@@ -137,15 +136,21 @@ impl References {
         // `seal_candidate` over whatever form remains, exactly like a batch
         // effect's.
         for publication in candidate.feed_publications.iter_mut().filter(|p| p.effect.commit == candidate.commit_seq) {
+            let profile = bcs_service_api::port::repo::distributed::group_round::RoundBudgetProfile::v1();
+            let over_batch = encoded_size(&publication.kind, profile.feed_batch_bytes).is_none();
             match &mut publication.kind {
                 EffectKind::AppendEvents { events, .. } => {
                     for event in events {
+                        let compact = over_batch || encoded_size(event, profile.feed_event_bytes).is_none();
                         if let OutputBody::Artifact { update, .. } = &mut event.body {
                             let value = match update {
                                 ArtifactUpdate::Upsert { content } | ArtifactUpdate::UpsertParts { content } => content,
                                 ArtifactUpdate::AppendText { delta } | ArtifactUpdate::AppendParts { delta } => delta,
                             };
-                            one!(value);
+                            // Several individually inline values can overflow the
+                            // single sealed AppendEvents even when the outbox fits.
+                            let target = if compact { PHASE_ONE_OUTPUT_LIMITS.max_reference_metadata_bytes as usize } else { threshold };
+                            if self.externalize(sid, value, target).await? { return Ok(false); }
                         }
                     }
                 }

@@ -137,7 +137,11 @@ async fn rpc(
         }
         "GetTask" => {
             let did = params["id"].as_str().unwrap();
-            json!({"id":did,"contextId":format!("fsm-node:{did}:start"),"status":{"state":"TASK_STATE_COMPLETED","message":{"messageId":"private","role":"ROLE_AGENT","parts":[{"text":format!("{node} private diagnostic")}]}},"artifacts":[{"artifactId":"answer","parts":[{"text":product(&node)}]}]})
+            let mut artifacts = vec![json!({"artifactId":"answer","parts":[{"text":product(&node)}]})];
+            if node == "review" && did.contains(".fsm:1:") {
+                for i in 0..6 { artifacts.push(json!({"artifactId": format!("batch-{i}"), "parts":[{"text":"x".repeat(50*1024)}]})); }
+            }
+            json!({"id":did,"contextId":format!("fsm-node:{did}:start"),"status":{"state":"TASK_STATE_COMPLETED","message":{"messageId":"private","role":"ROLE_AGENT","parts":[{"text":format!("{node} private diagnostic")}]}},"artifacts":artifacts})
         }
         other => panic!("unexpected {other}"),
     };
@@ -200,7 +204,7 @@ impl DistAgentClientPort for NoDirect {
 }
 pub fn connector(
     f: &Fixture,
-    history: Arc<dyn NodeHistoryRepo>,
+    history: Arc<dyn NodeHistoryRepoPort>,
     client: Arc<dyn DistGroupAgentClientPort>,
 ) -> ConnectorEngine {
     let mut config = ConnectorConfig::new(

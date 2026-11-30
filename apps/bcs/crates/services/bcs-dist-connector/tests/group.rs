@@ -170,7 +170,7 @@ async fn a_group_call_delivers_its_pinned_history_and_completes_the_node() {
     );
     let saved: Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(saved["state"], "completed");
-    assert_eq!(saved["message"], completed_answer()["message"]);
+    assert_eq!(saved["artifacts"], completed_answer()["artifacts"]);
     assert!(saved["result_digest"]
         .as_str()
         .is_some_and(|digest| !digest.is_empty()));

@@ -5,7 +5,7 @@ use bcs_dist_model::*;
 use bcs_service_api::{
     port::repo::distributed::{
         common::{IdempotentWrite, StoreError}, group_round::{RoundBudgetProfile, StrictLicense},
-        node_history::{HistoryManifest, NodeHistoryEntry, NodeHistoryKey, NodeHistoryKind, NodeHistoryRepo},
+        node_history::{HistoryManifest, NodeHistoryEntry, NodeHistoryKey, NodeHistoryKind, NodeHistoryRepoPort},
         result::BlobStorePort,
     },
     types::dist_runtime::RuntimeError,
@@ -14,7 +14,7 @@ use bcs_service_api::{
 pub(super) async fn freeze_for_dispatch(
     spec: &DispatchSpec,
     pin: &DispatchHistory,
-    repo: &dyn NodeHistoryRepo,
+    repo: &dyn NodeHistoryRepoPort,
     blobs: &dyn BlobStorePort,
 ) -> Result<(), StoreError> {
     let invalid = |code: &str| StoreError::Invalid { code: code.into() };

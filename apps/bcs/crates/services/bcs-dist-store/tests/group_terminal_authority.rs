@@ -2,7 +2,7 @@
 #[path = "group_artifact_support/mod.rs"]
 mod support;
 use support::*;
-use bcs_service_api::port::repo::distributed::result::TaskArchiveRepo;
+use bcs_service_api::port::repo::distributed::result::TaskArchiveRepoPort;
 use std::num::NonZeroU64;
 
 #[tokio::test]

@@ -38,7 +38,7 @@ use bcs_service_api::{
         repo::distributed::{
             dispatch::DispatchControlPort,
             group_round::RoundBudgetProfile,
-            node_history::{HistoryManifest, NodeHistoryRepo},
+            node_history::{HistoryManifest, NodeHistoryRepoPort},
             ownership::ShardLeasePort,
             result::{ArchiveBudget, BlobStorePort},
         },
@@ -75,7 +75,7 @@ impl DistSessionAuthorizerPort for Policy {
     }
 }
 #[async_trait]
-impl GroupGrantPolicy for Policy {
+impl GroupGrantService for Policy {
     async fn grants(&self, _: &GatewayCaller, group: &GroupId) -> GroupRoundGrants {
         GroupRoundGrants {
             published: self.published.load(Ordering::SeqCst) && group.0 == "editors",
@@ -116,7 +116,12 @@ fn message(id: &str, sid: Option<&str>) -> Value {
     json!({"message":message,"configuration":{"blocking":false}})
 }
 #[tokio::test]
-async fn published_group_runs_over_loopback_and_keeps_node_history_private() {
+async fn published_group_runs_over_loopback_and_keeps_node_history_private() { public_group_story(false).await; }
+
+#[tokio::test]
+async fn one_public_context_serves_more_than_56_terminal_rounds() { public_group_story(true).await; }
+
+async fn public_group_story(repeat_deadlines: bool) {
     let both = TargetRunners::new(
         Arc::new(RunnerRegistry::new(DirectA2aRunner)),
         Arc::new(RunnerRegistry::new(FsmReducerRunner::d0())),
@@ -171,7 +176,7 @@ async fn published_group_runs_over_loopback_and_keeps_node_history_private() {
             db.clone(),
             f.model.clone(),
             f.layout.clone(),
-            Arc::new(JsonProjectionValidator),
+            Arc::new(bcs_dist_a2a_output::JsonProjectionValidator),
             ArchiveBudget {
                 version: 1,
                 profile: RoundBudgetProfile::v1(),
@@ -227,7 +232,7 @@ async fn published_group_runs_over_loopback_and_keeps_node_history_private() {
             (artifacts, f.feed.clone()),
         )
         .unwrap()
-        .with_group_projections(f.model.clone())
+        .with_group_projections(f.model.clone(), WorkerOutputReader::frozen_snapshot_formatter(f.archive.clone(), Arc::new(bcs_dist_a2a_output::A2aOutputAdapter)))
         .unwrap(),
     );
     let output = WorkerOutputReader::new(
@@ -260,6 +265,30 @@ async fn published_group_runs_over_loopback_and_keeps_node_history_private() {
         }));
     let root = format!("{GROUPS_PREFIX}/editors");
     let route = format!("{root}/message:send");
+    if repeat_deadlines {
+        let mut context = None;
+        for generation in 1..=58 {
+            let (code, answer) = request(&app, Method::POST, &route, message(&format!("repeat-{generation}"), context.as_deref())).await;
+            assert_eq!(code, StatusCode::OK, "round {generation}: {answer}");
+            let sid = answer["task"]["contextId"].as_str().unwrap();
+            if let Some(previous) = &context { assert_eq!(previous, sid); }
+            context = Some(sid.to_owned());
+            let tid = answer["task"]["id"].as_str().unwrap();
+            // Expire before the first Worker dispatch. This walks the real
+            // terminal/archive/next-license path without any remote timers.
+            f.clock.0.fetch_add(60_001, Ordering::SeqCst);
+            tokio::time::timeout(std::time::Duration::from_secs(12), async {
+                loop {
+                    f.step().await.unwrap();
+                    let (status, task) = request(&app, Method::GET, &format!("{root}/tasks/{tid}"), Value::Null).await;
+                    assert_eq!(status, StatusCode::OK, "{task}");
+                    if task["status"]["state"] == "TASK_STATE_FAILED" { break; }
+                    tokio::time::sleep(std::time::Duration::from_millis(3)).await;
+                }
+            }).await.unwrap_or_else(|_| panic!("round {generation} did not settle"));
+        }
+        return;
+    }
     let card = format!("{root}/agent-card.json");
     let (status, result) = request(&app, Method::GET, &card, Value::Null).await;
     assert_eq!(status, StatusCode::OK, "{result}");
@@ -282,6 +311,13 @@ async fn published_group_runs_over_loopback_and_keeps_node_history_private() {
         request(&app, Method::POST, &route, first.clone()).await.1["task"]["id"],
         tid
     );
+    for (field, value) in [("historyLength", json!(1)), ("acceptedOutputModes", json!([])), ("waitTimeoutMillis", json!(10))] {
+        let mut changed = first.clone(); changed["configuration"][field] = value;
+        assert_eq!(request(&app, Method::POST, &route, changed).await.0, StatusCode::CONFLICT, "{field}");
+    }
+    let mut oversized = message("oversized", None);
+    oversized["message"]["parts"][0]["text"] = json!("x".repeat(65_536));
+    assert_eq!(request(&app, Method::POST, &route, oversized).await.0, StatusCode::PAYLOAD_TOO_LARGE);
     let busy = request(&app, Method::POST, &route, message("other", Some(sid))).await;
     assert_eq!(busy.0, StatusCode::CONFLICT, "{busy:?}");
     assert_eq!(busy.1["error"]["code"], "CONTEXT_BUSY");
@@ -371,15 +407,24 @@ async fn published_group_runs_over_loopback_and_keeps_node_history_private() {
             nodes.reads.lock().unwrap()
         )
     });
+    let (code, expanded) = request(&app, Method::GET, &format!("{root}/tasks?includeArtifacts=true"), Value::Null).await;
+    assert_eq!(code, StatusCode::OK);
+    let listed = expanded["tasks"].as_array().unwrap().iter().find(|row| row["id"] == tid).unwrap();
+    assert_eq!(listed["artifacts"], last["artifacts"], "expanded cut must freeze the resolved GET projection");
     let products = last["artifacts"].as_array().unwrap();
     assert!(
         products.iter().any(|a| a["artifactId"] == "answer"
             && a["parts"] == json!([{"text":group_dispatch_support::product("review")}])),
         "{last}"
     );
+    for i in 0..6 {
+        let id = format!("batch-{i}");
+        let part = products.iter().find(|a| a["artifactId"] == id).expect("batch artifact");
+        assert_eq!(part["parts"][0]["text"].as_str().unwrap().len(), 50 * 1024);
+    }
     assert!(!last.to_string().contains("private diagnostic"));
     use bcs_service_api::port::{
-        dist_runtime::DistRuntimeControlPort, repo::distributed::group_round::GroupRoundRepo,
+        dist_runtime::DistRuntimeControlPort, repo::distributed::group_round::GroupRoundRepoPort,
     };
     assert!(
         rounds

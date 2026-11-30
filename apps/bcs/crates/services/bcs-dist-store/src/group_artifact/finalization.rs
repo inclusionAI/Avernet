@@ -38,8 +38,7 @@ impl GroupArtifactStore {
                 return Err(invalid("archive_part_order"));
             }
             previous_order = part.order.get();
-            let bytes = serde_json::to_vec(&part.part).map_err(|_| invalid("archive_part"))?;
-            if bytes.len() > self.budget.profile.feed_event_bytes {
+            if bcs_dist_encoding::bounded_json(&part.part, PHASE_ONE_MAX_INPUT_PAYLOAD_BYTES).is_err() {
                 return Err(invalid("archive_part_budget"));
             }
         }

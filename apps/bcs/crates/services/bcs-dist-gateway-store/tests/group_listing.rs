@@ -135,7 +135,7 @@ async fn first_page_serves_a_versioned_cut_and_continues_through_it() {
 
     let second = f
         .reader
-        .continue_page(&scope(), &group(), &token, false)
+        .continue_page(&scope(), &group(), &token, &[], false)
         .await
         .unwrap();
     assert_eq!(second.total, 3);
@@ -211,14 +211,14 @@ async fn the_same_cut_serves_a_fresh_query_and_renews_only_its_lease() {
     assert_eq!(renewed.cut, cut);
     assert_eq!(
         f.reader
-            .continue_page(&scope(), &group, &old_token, false)
+            .continue_page(&scope(), &group, &old_token, &[], false)
             .await,
         Err(invalid("cursor_expired"))
     );
     let new_token = renewed.next.clone().expect("the renewed cut still pages");
     let page = f
         .reader
-        .continue_page(&scope(), &group, &new_token, false)
+        .continue_page(&scope(), &group, &new_token, &[], false)
         .await
         .unwrap();
     assert_eq!(page.total, 3);
@@ -389,7 +389,7 @@ async fn projected_pages_need_configured_projection_storage() {
     let token = page.next.clone().unwrap();
     assert_eq!(
         bare.reader
-            .continue_page(&scope(), &group, &token, true)
+            .continue_page(&scope(), &group, &token, &[], true)
             .await,
         Err(not_applied("group_projections_unconfigured"))
     );
@@ -552,7 +552,7 @@ async fn continuation_pages_restore_the_views_pinned_by_the_cut() {
     assert!(first.rows.iter().all(|row| row.view.is_some()));
     let second = f
         .reader
-        .continue_page(&scope(), &group, first.next.as_ref().unwrap(), true)
+        .continue_page(&scope(), &group, first.next.as_ref().unwrap(), &[], true)
         .await
         .unwrap();
     assert_eq!(second.rows.len(), 1);
@@ -644,7 +644,7 @@ async fn continued_cuts_refuse_released_or_corrupted_documents() {
     let (f, cut, token) = pinnable_cut().await;
     drop_document(&f.model, &cut_key(&cut)).await;
     assert_eq!(
-        f.reader.continue_page(&scope(), &group(), &token, true).await,
+        f.reader.continue_page(&scope(), &group(), &token, &[], true).await,
         Err(not_applied("cut_released"))
     );
 
@@ -652,7 +652,7 @@ async fn continued_cuts_refuse_released_or_corrupted_documents() {
     rewrite_cut(&f, &cut, serde_json::json!("no longer a cut"))
         .await;
     assert_eq!(
-        f.reader.continue_page(&scope(), &group(), &token, false).await,
+        f.reader.continue_page(&scope(), &group(), &token, &[], false).await,
         Err(invalid("cut_encoding"))
     );
 }
@@ -663,7 +663,7 @@ async fn continued_cuts_refuse_documents_that_no_longer_bind_the_cursor() {
     rewrite_cut(&f, &cut, serde_json::json!({"group": "another-group"}))
         .await;
     assert_eq!(
-        f.reader.continue_page(&scope(), &group(), &token, false).await,
+        f.reader.continue_page(&scope(), &group(), &token, &[], false).await,
         Err(invalid("cursor_binding"))
     );
     // The snapshot's own expiry was moved into the past while the signed
@@ -671,7 +671,7 @@ async fn continued_cuts_refuse_documents_that_no_longer_bind_the_cursor() {
     let (f, cut, token) = pinnable_cut().await;
     rewrite_cut(&f, &cut, serde_json::json!({"expires_at_ms": 1})).await;
     assert_eq!(
-        f.reader.continue_page(&scope(), &group(), &token, false).await,
+        f.reader.continue_page(&scope(), &group(), &token, &[], false).await,
         Err(invalid("cut_expired"))
     );
     // No row of the cut answers the cursor's last key anymore.
@@ -681,7 +681,7 @@ async fn continued_cuts_refuse_documents_that_no_longer_bind_the_cursor() {
     rows[0]["status_updated_at"] = serde_json::json!(99);
     rewrite_cut(&f, &cut, serde_json::json!({"rows": rows})).await;
     assert_eq!(
-        f.reader.continue_page(&scope(), &group(), &token, false).await,
+        f.reader.continue_page(&scope(), &group(), &token, &[], false).await,
         Err(invalid("cursor_last_key"))
     );
 }
@@ -695,7 +695,7 @@ async fn the_pinned_view_of_a_continued_page_survives_only_verifiable_reconstruc
     rows[1]["projection"] = serde_json::Value::Null;
     rewrite_cut(&f, &cut, serde_json::json!({"rows": rows})).await;
     assert_eq!(
-        f.reader.continue_page(&scope(), &group(), &token, true).await,
+        f.reader.continue_page(&scope(), &group(), &token, &[], true).await,
         Err(invalid("cursor_binding"))
     );
 
@@ -705,7 +705,7 @@ async fn the_pinned_view_of_a_continued_page_survives_only_verifiable_reconstruc
     let block = doc.value["rows"][1]["projection"]["block"].as_str().unwrap().to_owned();
     assert!(KvStorePlugin::delete(f.model.as_ref(), &views_key(&block)).await.unwrap());
     assert_eq!(
-        f.reader.continue_page(&scope(), &group(), &token, true).await,
+        f.reader.continue_page(&scope(), &group(), &token, &[], true).await,
         Err(not_applied("cut_released"))
     );
 
@@ -722,7 +722,7 @@ async fn the_pinned_view_of_a_continued_page_survives_only_verifiable_reconstruc
     .await
     .unwrap();
     assert_eq!(
-        f.reader.continue_page(&scope(), &group(), &token, true).await,
+        f.reader.continue_page(&scope(), &group(), &token, &[], true).await,
         Err(invalid("cut_encoding"))
     );
 
@@ -733,7 +733,7 @@ async fn the_pinned_view_of_a_continued_page_survives_only_verifiable_reconstruc
     rows[1]["projection"]["offset"] = serde_json::json!(usize::MAX - 1);
     rewrite_cut(&f, &cut, serde_json::json!({"rows": rows})).await;
     assert_eq!(
-        f.reader.continue_page(&scope(), &group(), &token, true).await,
+        f.reader.continue_page(&scope(), &group(), &token, &[], true).await,
         Err(invalid("cut_encoding"))
     );
 
@@ -745,7 +745,7 @@ async fn the_pinned_view_of_a_continued_page_survives_only_verifiable_reconstruc
     rows[1]["status"] = serde_json::json!("failed");
     rewrite_cut(&f, &cut, serde_json::json!({"rows": rows})).await;
     assert_eq!(
-        f.reader.continue_page(&scope(), &group(), &token, true).await,
+        f.reader.continue_page(&scope(), &group(), &token, &[], true).await,
         Err(invalid("cut_encoding"))
     );
 }
@@ -756,14 +756,14 @@ async fn continuation_cursors_stay_bound_to_their_reading_subject_and_group() {
     // Another subject never continues someone else's pagination.
     assert_eq!(
         f.reader
-            .continue_page(&other_scope(), &group(), &token, false)
+            .continue_page(&other_scope(), &group(), &token, &[], false)
             .await,
         Err(invalid("cursor_subject_mismatch"))
     );
     // Nor does the cursor follow a different group's listing.
     assert_eq!(
         f.reader
-            .continue_page(&scope(), &GroupId("another-group".into()), &token, false)
+            .continue_page(&scope(), &GroupId("another-group".into()), &token, &[], false)
             .await,
         Err(invalid("cursor_binding"))
     );
@@ -771,7 +771,7 @@ async fn continuation_cursors_stay_bound_to_their_reading_subject_and_group() {
     for bad in ["", "1.legacy", "2.zz:zz", "2.00ff:00ff:extra"] {
         assert_eq!(
             f.reader
-                .continue_page(&scope(), &group(), &PageToken(bad.into()), false)
+                .continue_page(&scope(), &group(), &PageToken(bad.into()), &[], false)
                 .await,
             Err(invalid("cursor_format"))
         );
@@ -843,8 +843,18 @@ async fn a_failed_read_of_a_cut_document_is_propagated_never_swallowed() {
     });
     let (cut, token) = two_row_cut_in(&f).await;
     assert_eq!(
-        f.reader.continue_page(&scope(), &group(), &token, false).await,
+        f.reader.continue_page(&scope(), &group(), &token, &[], false).await,
         Err(not_applied("store_read_unknown"))
     );
     let _ = cut;
+}
+
+#[tokio::test]
+async fn repeat_filter_must_match_the_signed_cut() {
+    let f = two_session_group().await;
+    let g = group();
+    let first = f.reader.first_page(&scope(), &g, &query(vec![], 1, false)).await.unwrap();
+    let token = first.next.unwrap();
+    assert!(matches!(f.reader.continue_page(&scope(), &g, &token, &[TaskStatus::Completed], false).await,
+        Err(StoreError::Invalid { code }) if code == "cursor_binding"));
 }

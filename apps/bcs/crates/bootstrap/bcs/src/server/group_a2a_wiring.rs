@@ -12,7 +12,8 @@ use bcs_dist_store::budget::{ScanBudgetConfig, SharedScanBudget};
 use bcs_dist_store::coordination::CoordinationStore;
 use bcs_dist_store::dispatch::{DispatchConfig, DispatchStores, StoreDispatch};
 use bcs_dist_store::group_admission::{GroupAdmissionConfig, StoreGroupRoundAdmission};
-use bcs_dist_store::group_artifact::{GroupArtifactStore, JsonProjectionValidator};
+use bcs_dist_a2a_output::JsonProjectionValidator;
+use bcs_dist_store::group_artifact::GroupArtifactStore;
 use bcs_dist_store::inbox::{Clock, InboxProducerConfig, StoreInboxProducer, SystemClock};
 use bcs_dist_store::layout::KeyLayout;
 use bcs_dist_store::task_feed::{StoreTaskFeed, TaskFeedConfig, TaskFeedStores};
@@ -67,7 +68,7 @@ pub struct GroupA2aProvider {
 /// transport of cross-worker handoff.
 pub struct GroupA2aHost {
     pub directory: Arc<dyn bcs_service_api::port::dist_agent::DistSessionDirectoryPort>,
-    pub policy: Arc<dyn bcs_service_api::application::dist_gateway::GroupGrantPolicy>,
+    pub policy: Arc<dyn bcs_service_api::application::dist_gateway::GroupGrantService>,
     pub downstream: Arc<dyn DistGroupAgentClientPort>,
     pub direct: Arc<dyn DistAgentClientPort>,
     pub connector_peers: Arc<dyn bcs_service_api::port::dist_runtime::DistWorkerPeerPort>,
@@ -94,8 +95,8 @@ pub struct GroupA2aRoles {
     pub artifacts: Arc<GroupArtifactStore>,
     /// The strict licensed admit/get seam, bound to the shard lease and
     /// rebound on rotation (crash takeovers). All call sites use the
-    /// `GroupRoundRepo` surface.
-    pub rounds: Arc<dyn GroupRoundRepo>,
+    /// `GroupRoundRepoPort` surface.
+    pub rounds: Arc<dyn GroupRoundRepoPort>,
     /// The concrete binding behind `rounds` (held for the leaser registry
     /// a host extends when it spawns successor Workers).
     pub rounds_binding: Arc<RebindingRoundAdmission>,
@@ -116,7 +117,7 @@ pub struct GroupA2aRoles {
     pub reader: Arc<bcs_dist_gateway_store::StoreTaskReader>,
     pub gateway: Arc<bcs_app_dist_gateway::DistGateway>,
     pub directory: Arc<dyn bcs_service_api::port::dist_agent::DistSessionDirectoryPort>,
-    pub policy: Arc<dyn bcs_service_api::application::dist_gateway::GroupGrantPolicy>,
+    pub policy: Arc<dyn bcs_service_api::application::dist_gateway::GroupGrantService>,
     pub downstream: Arc<dyn DistGroupAgentClientPort>,
     pub shards: Vec<ShardId>,
     /// The coordination-plane layout: session-spec keys (`layout.spec(sid)`)
@@ -318,7 +319,7 @@ pub async fn assemble_inprocess(
             reader_config,
             (artifacts.clone(), feed.clone()),
         )
-        .and_then(|reader| reader.with_group_projections(provider.kv.clone()))
+        .and_then(|reader| reader.with_group_projections(provider.kv.clone(), bcs_dist_worker::WorkerOutputReader::frozen_snapshot_formatter(archive.clone(), Arc::new(bcs_dist_a2a_output::A2aOutputAdapter))))
         .map_err(assembly_err)?,
     );
     // The Worker: real runtime (heartbeat, lease, peer handoff) plus the
@@ -395,7 +396,7 @@ pub async fn assemble_inprocess(
         state: tokio::sync::RwLock::new(Arc::new(rebinding_first)),
         rebuild: Box::new(rebinding_build),
     });
-    let rounds: Arc<dyn GroupRoundRepo> = rounds_binding.clone();
+    let rounds: Arc<dyn GroupRoundRepoPort> = rounds_binding.clone();
     // The strict seam (plan T9 wiring item b): the Gateway admission and
     // the Worker processor both consume the same licensed round repo.
     let gateway_admission = Arc::new(
@@ -636,7 +637,7 @@ impl RebindingRoundAdmission {
 
 use bcs_dist_model::{Admission, CommitSeq, RoundKey, TerminalProof};
 use bcs_service_api::port::repo::distributed::group_round::{
-    GroupRequestIdentity, GroupRequestRecord, GroupRoundRepo, GroupRoundView, GroupStartRequest,
+    GroupRequestIdentity, GroupRequestRecord, GroupRoundRepoPort, GroupRoundView, GroupStartRequest,
 };
 
 fn is_fenced(error: &StoreError) -> bool {
@@ -647,7 +648,7 @@ fn is_fenced(error: &StoreError) -> bool {
 }
 
 #[async_trait::async_trait]
-impl GroupRoundRepo for RebindingRoundAdmission {
+impl GroupRoundRepoPort for RebindingRoundAdmission {
     async fn lookup(
         &self,
         identity: &GroupRequestIdentity<'_>,

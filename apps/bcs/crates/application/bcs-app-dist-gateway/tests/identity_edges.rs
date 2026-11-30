@@ -57,7 +57,7 @@ fn target() -> SessionTarget {
 
 struct AllGrants;
 #[async_trait]
-impl GroupGrantPolicy for AllGrants {
+impl GroupGrantService for AllGrants {
     async fn grants(&self, _: &GatewayCaller, _: &GroupId) -> GroupRoundGrants {
         GroupRoundGrants { published: true, invoke: true, read: true, cancel: true }
     }
@@ -79,6 +79,7 @@ impl GroupListingPort for NoListings {
         _: &TaskScope,
         _: &GroupId,
         _: &PageToken,
+        _: &[TaskStatus],
         _: bool,
     ) -> Result<GroupIndexPage, StoreError> {
         Err(StoreError::Invalid { code: "listing_script_unsupported".into() })
@@ -345,7 +346,7 @@ async fn a_strict_group_cancel_needs_the_frozen_group_target_and_grants() {
     // A caller without the cancel grant is refused by the same entrance.
     struct ReadOnly;
     #[async_trait]
-    impl GroupGrantPolicy for ReadOnly {
+    impl GroupGrantService for ReadOnly {
         async fn grants(&self, _: &GatewayCaller, _: &GroupId) -> GroupRoundGrants {
             GroupRoundGrants { published: true, invoke: true, read: true, cancel: false }
         }

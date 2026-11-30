@@ -153,6 +153,13 @@ struct Receipt {
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Directory {
+    // Reserve a separate verification slot before allowing the first send.
+    // A handed-off row stays discoverable for repair, but no longer counts
+    // against the ordinary dispatch directory's count or byte budget.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    verification_reserved: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    verification_only: bool,
     did: Did,
     receipts: usize,
     bytes: usize,

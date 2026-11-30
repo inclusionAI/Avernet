@@ -5,7 +5,7 @@ use bcs_dist_model::*;
 use bcs_service_api::port::repo::distributed::{
     common::StoreError,
     group_round::RoundBudgetProfile,
-    node_history::{HistoryManifest, NodeHistoryRepo, PinnedHistory},
+    node_history::{HistoryManifest, NodeHistoryRepoPort, PinnedHistory},
     result::BlobStorePort,
 };
 
@@ -13,7 +13,7 @@ use bcs_service_api::port::repo::distributed::{
 /// against the committed dispatch before permitting data to leave the process.
 pub(super) async fn pinned_history(
     spec: &DispatchSpec,
-    repo: &dyn NodeHistoryRepo,
+    repo: &dyn NodeHistoryRepoPort,
     blobs: &dyn BlobStorePort,
 ) -> Result<PinnedHistory, StoreError> {
     let pin = spec

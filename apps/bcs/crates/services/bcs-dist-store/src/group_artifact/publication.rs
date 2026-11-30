@@ -72,42 +72,10 @@ impl GroupArtifactStore {
         }
         let archive_json =
             serde_json::to_string(&completed).map_err(|_| invalid("archive_encoding"))?;
-        // Part blobs resolve idempotently before the finishing transaction,
-        // exactly like the original archive path.
-        let mut part_rows = Vec::with_capacity(completed.artifacts.len());
-        for part in &completed.artifacts {
-            let bytes =
-                serde_json::to_vec(&part.part).map_err(|_| invalid("archive_part"))?;
-            let reference = part_blob_reference(&bytes);
-            match self
-                .put_object(&reference.key, &reference.digest, &bytes, "")
-                .await?
-            {
-                IdempotentWrite::Applied | IdempotentWrite::AlreadyApplied => {}
-                IdempotentWrite::ContentConflict => {
-                    return Err(invalid("archive_object_conflict"));
-                }
-            }
-            part_rows.push((part, reference.key));
-        }
-        let mut steps = Vec::new();
-        // First book the register of part rows inside the same transaction —
-        // exactly the columns `archive_final` writes — then the guarded
-        // archive-json update; a half-attached archive never observes.
-        for (part, content_key) in &part_rows {
-            steps.push(DbTransactionStep::Execute(DbStatement::with_params(
-                "INSERT INTO bcs_fsm_task_artifacts (tid, artifact_id, archive_hash, \
-                 part_order, content_key) VALUES (?, ?, ?, ?, ?)",
-                vec![
-                    DbValue::String(round.tid.0.clone()),
-                    DbValue::String(part.artifact_id.0.clone()),
-                    DbValue::String(hash.clone()),
-                    numeric(u64::from(part.order.get())),
-                    DbValue::String(content_key.clone()),
-                ],
-            )));
-        }
-        steps.push(DbTransactionStep::Execute(DbStatement::with_params(
+        // Claim the exact committed row FIRST. Object insertion (or reuse)
+        // and reference installation are in the very same transaction: no
+        // unpinned cross-transaction window for a concurrent reclaim.
+        let mut steps = vec![DbTransactionStep::ExecuteChecked { statement: DbStatement::with_params(
             "UPDATE bcs_fsm_task_archives SET archive_json = ?, budget_version = ?, \
              projection_digest = ?, measured_bytes = ?, projection_fits = ?, \
              updated_at = ? WHERE archive_hash = ? AND state = ? AND archive_json = ?",
@@ -122,7 +90,33 @@ impl GroupArtifactStore {
                 DbValue::String(COMMITTED.into()),
                 DbValue::String(sealed.archive_json),
             ],
-        )));
+        ), expected_affected_rows: 1 }];
+        let mut prepared = std::collections::BTreeSet::new();
+        for part in &completed.artifacts {
+            let bytes = serde_json::to_vec(&part.part).map_err(|_| invalid("archive_part"))?;
+            let reference = part_blob_reference(&bytes);
+            let object = object_hash(&reference.key);
+            if prepared.insert(object.clone()) {
+                // Lock an existing content-addressed object against DELETE;
+                // never replace data under an existing immutable identity.
+                steps.push(DbTransactionStep::Execute(DbStatement::with_params(
+                    "UPDATE bcs_dist_immutable_objects SET object_key = object_key WHERE namespace_hash = ? AND object_hash = ?",
+                    vec![self.namespace_hash.clone().into(), object.clone().into()],
+                )));
+                steps.push(DbTransactionStep::Execute(DbStatement::with_params(
+                    "INSERT INTO bcs_dist_immutable_objects (namespace_hash, object_hash, namespace_key, object_key, content_digest, source_json, content_bytes) \
+                     SELECT ?, ?, ?, ?, ?, '', ? WHERE NOT EXISTS (SELECT 1 FROM bcs_dist_immutable_objects WHERE namespace_hash = ? AND object_hash = ?)",
+                    vec![self.namespace_hash.clone().into(), object.clone().into(), self.namespace.clone().into(), reference.key.clone().into(),
+                         reference.digest.0.clone().into(), DbValue::Bytes(bytes), self.namespace_hash.clone().into(), object.clone().into()],
+                )));
+            }
+            steps.push(DbTransactionStep::ExecuteChecked { statement: DbStatement::with_params(
+                "INSERT INTO bcs_fsm_task_artifacts (tid, artifact_id, archive_hash, part_order, content_key) \
+                 SELECT ?, ?, ?, ?, object_key FROM bcs_dist_immutable_objects WHERE namespace_hash = ? AND object_hash = ? AND namespace_key = ? AND object_key = ? AND content_digest = ? AND source_json = ''",
+                vec![round.tid.0.clone().into(), part.artifact_id.0.clone().into(), hash.clone().into(), numeric(u64::from(part.order.get())),
+                     self.namespace_hash.clone().into(), object.into(), self.namespace.clone().into(), reference.key.into(), reference.digest.0.into()],
+            ), expected_affected_rows: 1 });
+        }
         match self.db.transaction(steps).await {
             Ok(_) => Ok(AttachedPublication::Attached),
             Err(_) => {
@@ -138,6 +132,7 @@ impl GroupArtifactStore {
                     {
                         Ok(AttachedPublication::AlreadyAttached)
                     }
+                    Some(existing) if existing.state == EXPIRED => Err(not_applied("archive_expired")),
                     _ => Err(StoreError::OutcomeUnknown {
                         operation_id: hash,
                     }),

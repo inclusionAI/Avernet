@@ -3,10 +3,20 @@
 use super::ContractResult;
 use bcs_dist_model::{GroupId, TaskScope, TaskStatus};
 use bcs_service_api::application::dist_gateway::{
-    GatewayCaller, GatewayError, GroupDiscoveryService,
+    GatewayCaller, GatewayError, GroupDiscoveryService, GroupGrantService,
 };
 use bcs_service_api::port::repo::distributed::group_listing::{GroupIndexQuery, GroupListingPort};
 use std::num::NonZeroU32;
+
+/// The configured group is readable to the authorized subject, never to a
+/// caller with the same local principal but a different tenant.
+pub async fn group_grant_service_contract_tests(policy: &dyn GroupGrantService, caller: &GatewayCaller, group: &GroupId) {
+    assert!(policy.grants(caller, group).await.read);
+    let mut other = caller.clone();
+    other.tenant.0.push_str("-other");
+    let denied = policy.grants(&other, group).await;
+    assert!(!denied.read && !denied.invoke && !denied.cancel);
+}
 
 pub async fn group_discovery_service_contract_tests(
     discovery: &dyn GroupDiscoveryService,
@@ -44,7 +54,7 @@ pub async fn group_listing_port_contract_tests(
     let first_id = first.rows[0].tid.clone();
     let cursor = first.next.ok_or("expected signed continuation")?;
     advance.await;
-    let second = listing.continue_page(scope, group, &cursor, true).await?;
+    let second = listing.continue_page(scope, group, &cursor, &[], true).await?;
     assert_eq!((second.cut, second.total), (first.cut, first.total));
     assert_eq!(second.rows.len(), 1);
     assert_ne!(second.rows[0].tid, first_id);
@@ -72,17 +82,17 @@ pub async fn group_gateway_service_contract_tests(
     let bcs_dist_model::SessionTarget::Group { group } = &request.target else {
         return Err("expected group".into());
     };
-    let receipt = service.group_send(caller, request.clone()).await?;
-    assert_eq!(receipt, service.group_send(caller, request.clone()).await?);
+    let receipt = service.group_send(caller, request.clone(), std::time::Duration::from_secs(10)).await?;
+    assert_eq!(receipt, service.group_send(caller, request.clone(), std::time::Duration::from_secs(20)).await?);
     assert_eq!(
-        service.get_task(caller, group, &receipt.tid).await?.sid,
-        receipt.sid
+        service.get_task(caller, group, &receipt.receipt.tid).await?.sid,
+        receipt.receipt.sid
     );
     let mut changed = request;
     changed.content =
         bcs_dist_model::Payload::Inline(serde_json::json!({"parts":[{"text":"conflict"}]}));
     assert_eq!(
-        service.group_send(caller, changed).await,
+        service.group_send(caller, changed, std::time::Duration::from_secs(10)).await,
         Err(GatewayError::Conflict)
     );
     Ok(())

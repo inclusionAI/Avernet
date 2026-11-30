@@ -31,13 +31,17 @@
 //!
 //! DB cost per method (SQLite/MySQL, one DbPlugin connection; max_page_rows
 //! is the injected budget profile's page bound, parts per archive are
-//! validated to at most that many rows, and each part's blob to at most one
-//! feed-event budget):
+//! validated to at most that many rows; resolved public products are measured
+//! separately from internal Feed frames):
 //! - `archive_final`: 1 read row (≤1), 1 verifying document read, N part
 //!   reads + N object INSERTs (N ≤ max_page_rows, idempotent), 1 result
 //!   object probe, then ONE transaction of 1 guarded UPDATE + N part INSERTs
 //!   + ≤1 result object INSERT. Rows per archive are therefore bounded, and
 //!   a same-content replay resolves on the first read with zero writes.
+//! - `attach_publication`: one guarded archive-row update, up to two object
+//!   statements per distinct content hash and one checked part insert per row
+//!   in one transaction. Both reuse and creation are locked through publication;
+//!   a concurrent expiry or missing/mismatched object cannot yield Attached.
 //! - `get_archived`: 1 indexed read (≤1 row).
 //! - `list_archived_tasks`: 1 indexed bounded scan (`LIMIT/OFFSET`, ≤limit
 //!   rows, tid column only).
@@ -54,14 +58,8 @@
 //!   DELETEs guarded by `NOT EXISTS` over remaining live references.
 //! - `confirm_terminal_proof`: 1 read + 1 guarded UPDATE; replay resolves on
 
-/// The default pure wire-projection validator lives beside the store, in
-/// [`projection`]; the terminal-proof store in [`proof`]; finalization-side
-/// row/object persistence helpers in [`finalization`].
-pub use projection::JsonProjectionValidator;
-
 mod finalization;
 mod proof;
-mod projection;
 mod publication;
 
 use finalization::*;
@@ -92,7 +90,7 @@ pub struct GroupArtifactStore {
     namespace: String,
     namespace_hash: String,
     budget: ArchiveBudget,
-    validator: Arc<dyn PublicProjectionValidator>,
+    validator: Arc<dyn PublicProjectionValidationPort>,
     publication_blobs: Option<Arc<dyn BlobStorePort>>,
 }
 
@@ -111,7 +109,7 @@ impl GroupArtifactStore {
         db: Arc<dyn DbPlugin>,
         documents: Arc<dyn DocumentStorePlugin>,
         layout: KeyLayout,
-        validator: Arc<dyn PublicProjectionValidator>,
+        validator: Arc<dyn PublicProjectionValidationPort>,
         budget: ArchiveBudget,
     ) -> Result<Self, StoreError> {
         if !documents.supports(bcs_store_api::StoreCapability::DocumentCas) {
@@ -149,7 +147,11 @@ const COMMITTED: &str = "committed";
 const EXPIRED: &str = "expired";
 
 #[async_trait]
-impl TaskArchiveRepo for GroupArtifactStore {
+impl TaskArchiveRepoPort for GroupArtifactStore {
+    fn measure_projection(&self, projection: PublicRoundProjection<'_>) -> Result<ProjectionCheck, StoreError> {
+        self.validator.check(&self.budget, projection)
+    }
+
     async fn archive_final(
         &self,
         source: EffectSource,

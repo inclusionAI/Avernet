@@ -1,6 +1,8 @@
 //! Only complete bounded results may become a strict Final.
 use bcs_dist_model::*;
-pub(super) fn completed_result(snapshot: &Payload) -> Result<Payload, &'static str> {
+pub(super) enum ResultSource { DirectAnswer, TaskQuery }
+
+pub(super) fn completed_result(snapshot: &Payload, source: ResultSource) -> Result<Payload, &'static str> {
     let Payload::Inline(value) = snapshot else {
         return Err("result_body_by_reference");
     };
@@ -24,17 +26,15 @@ pub(super) fn completed_result(snapshot: &Payload) -> Result<Payload, &'static s
             if !seen.insert(id.to_owned()) {
                 return Err("result_artifact_duplicated");
             }
-            match artifact.get("parts") {
-                None => {}
-                Some(parts) if parts.is_array() => {}
-                Some(_) => return Err("result_artifact_parts_invalid"),
+            if !artifact.get("parts").and_then(|p| p.as_array()).is_some_and(|p| !p.is_empty()) {
+                return Err("result_artifact_parts_invalid");
             }
         }
         (
             "artifacts",
             serde_json::to_vec(artifacts).map_err(|_| "result_content_invalid")?,
         )
-    } else if let Some(message) = value.get("message") {
+    } else if matches!(source, ResultSource::DirectAnswer) && let Some(message) = value.get("message") {
         let parts = message
             .get("parts")
             .and_then(|parts| parts.as_array())

@@ -159,9 +159,9 @@ pub(super) struct ProcessorState {
 pub struct WorkerProcessor {
     pub(super) runtime: Arc<WorkerRuntime>,
     pub(super) ports: ProcessorPorts,
-    pub(super) rounds: Option<Arc<dyn GroupRoundRepo>>,
-    pub(super) archives: Option<Arc<dyn TaskArchiveRepo>>,
-    pub(super) node_history: Option<Arc<dyn bcs_service_api::port::repo::distributed::node_history::NodeHistoryRepo>>,
+    pub(super) rounds: Option<Arc<dyn GroupRoundRepoPort>>,
+    pub(super) archives: Option<Arc<dyn TaskArchiveRepoPort>>,
+    pub(super) node_history: Option<Arc<dyn bcs_service_api::port::repo::distributed::node_history::NodeHistoryRepoPort>>,
     pub(super) config: ProcessorConfig,
     /// Where every new Dispatch of this Worker runs. Applied before the
     /// `CreateDispatch` effect is committed and never read again afterwards.
@@ -236,8 +236,8 @@ impl WorkerProcessor {
     }
     pub fn with_group_rounds(
         mut self,
-        rounds: Arc<dyn GroupRoundRepo>, archives: Arc<dyn TaskArchiveRepo>,
-        repo: Arc<dyn bcs_service_api::port::repo::distributed::node_history::NodeHistoryRepo>,
+        rounds: Arc<dyn GroupRoundRepoPort>, archives: Arc<dyn TaskArchiveRepoPort>,
+        repo: Arc<dyn bcs_service_api::port::repo::distributed::node_history::NodeHistoryRepoPort>,
     ) -> Self {
         self.rounds = Some(rounds);
         self.archives = Some(archives);

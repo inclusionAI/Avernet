@@ -34,7 +34,7 @@ use bcs_service_api::port::repo::distributed::group_round::RoundBudgetProfile;
 use bcs_service_api::port::repo::distributed::node_history::{
     CODE_HISTORY_CUT_INVALID, CODE_NODE_HISTORY_CORRUPT, CODE_NODE_INPUT_PIN_ABSENT,
     CODE_NODE_INPUT_PIN_CONFLICT, CODE_NODE_INPUT_PIN_RELEASED, CODE_NODE_KEY_INVALID, HistoryCut,
-    HistoryPage, NodeHistoryEntry, NodeHistoryKey, NodeHistoryRepo, NodeHistoryRecord, PinnedHistory,
+    HistoryPage, NodeHistoryEntry, NodeHistoryKey, NodeHistoryRepoPort, NodeHistoryRecord, PinnedHistory,
 };
 use serde::de::DeserializeOwned;
 use std::sync::Arc;
@@ -410,7 +410,7 @@ impl DbNodeHistoryStore {
 }
 
 #[async_trait]
-impl NodeHistoryRepo for DbNodeHistoryStore {
+impl NodeHistoryRepoPort for DbNodeHistoryStore {
     async fn committed_cut(&self, history: &NodeHistoryKey) -> Result<HistoryCut, StoreError> {
         validate_key(history)?;
         let rows = self

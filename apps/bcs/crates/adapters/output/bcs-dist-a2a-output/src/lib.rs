@@ -1,5 +1,8 @@
 //! Pure A2A formatting of the distributed display model.
 
+mod group_projection;
+pub use group_projection::JsonProjectionValidator;
+
 use bcs_dist_model::*;
 use bcs_service_api::port::dist_output::{DistOutputAdapterPort, OutputAdapterError};
 use serde_json::{Value, json};

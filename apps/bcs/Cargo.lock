@@ -1536,6 +1536,7 @@ name = "bcs-dist-a2a-output"
 version = "0.1.4-beta.3"
 dependencies = [
  "a2a-lf",
+ "bcs-dist-encoding",
  "bcs-dist-model",
  "bcs-service-api",
  "bcs-test-support",
@@ -1588,6 +1589,7 @@ version = "0.1.4-beta.3"
 dependencies = [
  "bcs-dist-model",
  "hex",
+ "serde",
  "serde_json",
  "sha2",
 ]
@@ -1621,6 +1623,7 @@ dependencies = [
  "base64 0.22.1",
  "bcs-app-dist-gateway",
  "bcs-dist-a2a-output",
+ "bcs-dist-encoding",
  "bcs-dist-gateway",
  "bcs-dist-gateway-store",
  "bcs-dist-model",
@@ -1712,6 +1715,7 @@ dependencies = [
  "bcs-db-api",
  "bcs-db-local",
  "bcs-db-migrations",
+ "bcs-dist-a2a-output",
  "bcs-dist-connector-store",
  "bcs-dist-encoding",
  "bcs-dist-model",
@@ -1752,6 +1756,7 @@ dependencies = [
  "axum",
  "bcs-a2a-http",
  "bcs-app-dist-gateway",
+ "bcs-db-api",
  "bcs-db-local",
  "bcs-db-migrations",
  "bcs-direct-a2a-runner",

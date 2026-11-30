@@ -102,10 +102,11 @@ not roll it back.
 
 | Item | Default / maximum |
 | --- | --- |
-| Retained dispatches per shard | 1,024 |
+| Normal dispatch directory per shard | 1,024 |
+| Strict verification reservations per shard | 128 (reserved before a strict dispatch can send) |
 | Journal pending intents | 64 and 512 KiB |
 | Ordinary-work pending reserve | leaves 8 slots and 64 KiB for cancellation |
-| Retained directory encoding | 256 KiB |
+| Normal directory encoding | 256 KiB (verification-only rows are accounted separately) |
 | Per-dispatch receipt reservations | 256 and 512 KiB |
 | Ordinary-work receipt reserve | leaves 16 slots and 64 KiB for cancellation |
 | One reservation charge | twice encoded intent bytes plus 16 KiB for bounded execution/evidence metadata |
@@ -116,7 +117,13 @@ not roll it back.
 
 Reservations account for receipts, queued copies and future bounded send evidence
 in the same journal CAS; concurrent admission cannot overdraw a read-then-write
-balance. All receipt and directory evidence is retained, with no TTL or GC.
+balance. After the verifier index write succeeds, the Supervisor transfers
+accounting for the handed-off row under the journal CAS. Its stable sequence
+and dispatch receipts remain discoverable: neither unknown delivery nor a TTL
+is a stop proof. Normal reservations do not consume the verification reserve.
+The first transfer adds a dispatch read and one journal CAS; an already moved
+row only needs the journal read. Definitively ended rows are reclaimed by the
+bounded proof-checked directory scan.
 Remote references and terminal evidence each admit at most 4 KiB of encoded
 JSON. These limits account
 for escape expansion, rather than treating raw string length as stored size.

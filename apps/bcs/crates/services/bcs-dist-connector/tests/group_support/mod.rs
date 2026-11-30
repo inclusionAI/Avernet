@@ -26,7 +26,7 @@ use bcs_service_api::port::repo::distributed::common::{IdempotentWrite, StoreErr
 use bcs_service_api::port::repo::distributed::group_round::RoundBudgetProfile;
 use bcs_service_api::port::repo::distributed::node_history::{
     CODE_NODE_INPUT_PIN_RELEASED, HistoryCut, HistoryManifest, HistoryPage, NodeHistoryEntry,
-    NodeHistoryKind, NodeHistoryKey, NodeHistoryRepo, NodeHistoryRecord, PinnedHistory,
+    NodeHistoryKind, NodeHistoryKey, NodeHistoryRepoPort, NodeHistoryRecord, PinnedHistory,
 };
 use bcs_service_api::port::repo::distributed::result::BlobStorePort;
 use bcs_dist_store::codec::decode_inbox_entry;
@@ -448,7 +448,7 @@ impl ScriptedHistory {
 }
 
 #[async_trait]
-impl NodeHistoryRepo for ScriptedHistory {
+impl NodeHistoryRepoPort for ScriptedHistory {
     async fn committed_cut(&self, history: &NodeHistoryKey) -> Result<HistoryCut, StoreError> {
         let boundary = u64::try_from(self.pinned.lock().unwrap().entries.len()).unwrap_or(1);
         Ok(HistoryCut {
@@ -907,5 +907,5 @@ impl GroupRig {
 
 /// A complete bounded answer of the licensed node.
 pub fn completed_answer() -> Value {
-    json!({"state": "completed", "message": {"parts": [{"text": "review answer"}]}})
+    json!({"state": "completed", "artifacts":[{"artifactId":"answer", "parts": [{"text": "review answer"}]}]})
 }

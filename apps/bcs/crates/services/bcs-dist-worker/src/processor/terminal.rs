@@ -15,7 +15,7 @@
 //!    committed effect that saved it — evidence-verified, idempotent.
 //! 3. **Terminal authority commit** (at the `Done` boundary): the Worker
 //!    builds the round's `TerminalProof` from sealed facts and hands it to
-//!    `GroupRoundRepo::commit_terminal`, which closes the owner-fenced
+//!    `GroupRoundRepoPort::commit_terminal`, which closes the owner-fenced
 //!    window (closure evidence + terminal CAS + cold confirm + read-back)
 //!    before the next round's runner-state install may admit.
 //!
@@ -137,6 +137,23 @@ impl super::WorkerProcessor {
         Ok(StopBarrier::Ready)
     }
 
+    /// Before the first Completed/SaveResult commit, measure the resolved
+    /// product and public envelopes using the very validator used at attach.
+    /// No storage writes, and the speculative publication is discarded on overflow.
+    pub(super) async fn public_result_fits(&self, candidate: &Checkpoint, tid: &Tid, license: &StrictLicense) -> Result<bool, RuntimeError> {
+        let status = frozen_record(candidate, tid)?.status;
+        if status != TerminalStatus::Completed { return Ok(true); }
+        let sealed = match sealed_round_publication(&self.references, &candidate.feed_publications, tid).await {
+            Ok(Some(publication)) => publication,
+            Ok(None) => return Err(err("round_final_publication_missing")),
+            Err(StoreError::Invalid { code }) if code == "encoded_budget" => return Ok(false),
+            Err(other) => return Err(store_error(other)),
+        };
+        let archives = self.archives.as_ref().ok_or_else(|| err("round_archive_unconfigured"))?;
+        Ok(archives.measure_projection(PublicRoundProjection { round: &license.round_key(), status,
+            history: &sealed.history, artifacts: &sealed.artifacts }).map_err(store_error)?.fits)
+    }
+
     /// Write the T4 per-task final archive from the frozen record and the
     /// exact committed SaveResult effect, idempotently. The result digest
     /// comes from the effect completion itself — the same recipe the result
@@ -150,7 +167,6 @@ impl super::WorkerProcessor {
         completed: &CompletedEffects,
         receipt: &CommitReceipt,
     ) -> Result<(), RuntimeError> {
-        let _ = &receipt.sid;
         let Some(archives) = self.archives.clone() else {
             return Err(err("round_archive_unconfigured"));
         };
@@ -381,7 +397,7 @@ pub(super) fn attempt_stopped(execution: &DispatchExecution) -> bool {
 }
 
 /// The frozen final record of a terminal task.
-fn frozen_record(before: &Checkpoint, tid: &Tid) -> Result<FinalTaskRecord, RuntimeError> {
+fn frozen_record<'a>(before: &'a Checkpoint, tid: &Tid) -> Result<&'a FinalTaskRecord, RuntimeError> {
     let task = before
         .tasks
         .iter()
@@ -391,7 +407,7 @@ fn frozen_record(before: &Checkpoint, tid: &Tid) -> Result<FinalTaskRecord, Runt
         .finalization
         .as_ref()
         .ok_or_else(|| err("terminal_finalization_missing"))?;
-    Ok(finalization.record.clone())
+    Ok(&finalization.record)
 }
 
 /// The evidence-verified source of the archive write: the last committed
@@ -411,11 +427,10 @@ fn effect_source(
         .effects
         .iter()
         .find(|effect| {
-            matches!(effect.kind, EffectKind::SaveResult { .. })
+            matches!(&effect.kind, EffectKind::SaveResult { record } if &record.tid == tid)
                 && effect.id.sid == receipt.sid
         })
         .ok_or_else(|| err("terminal_save_effect_missing"))?;
-    let _ = tid;
     Ok(EffectSource {
         commit: receipt.clone(),
         effect_id: effect.id.clone(),

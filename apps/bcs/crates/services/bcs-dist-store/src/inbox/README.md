@@ -223,3 +223,31 @@ per-schedule slot and byte limits, reader/watch/receipt limits, local storage
 I/O permits and timeouts, and shared scan I/O and rate budgets. It maintains no
 shard-wide history or distinct-Session capacity ledger. Output usage limits
 belong to task finalization and remain independent of admission.
+
+## Strict round discovery and stored identities
+
+The strict Start slot fences unlicensed staging. Once the license and accepted
+admission are durable, its release CAS retains one session source bit rather
+than one slot per round. Closed-generation slots still require closure proof.
+Before the license CAS, the writer inserts a recovery marker naming the expected
+head and exact request/round. Ordinary scheduling never treats a marker as a
+wake. A takeover page inspects at most one marker, checks the checkpoint, and
+repairs the registry and Start only for the matching license. For that license,
+Start admission confirms the revision-qualified schedule publication (or a
+subsequent idle settlement) before removing the marker. A changed head fences
+the old CAS, but does not by itself reject a Start.
+When a competing license has won its generation, discovery rejects the exact
+staged admission, releases its slot, and abandons the matching request row by
+version before removing the marker. Full schedules can also help an older
+unindexed staged slot. An unreadable record remains available for retry.
+Strict admission adds two single-member operations around normal schedule
+publication: insert and remove the marker. It never publishes a plain Sid,
+and Direct admission does no marker IO. See the [crash and
+slot regressions](../../tests/group_admission_cases/inbox_fences.rs).
+
+New admission documents carry digest version 2 (server-generated creation and
+update timestamps do not describe client intent). Untagged rows are verified
+against the two historical encodings. Never rewrite the stored digest on
+upgrade: old stream entries and receipts name that exact digest. Retry equality
+uses the normalized request after verification. See the [base-record replay
+test](../../tests/inbox_reader.rs).

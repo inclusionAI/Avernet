@@ -156,7 +156,7 @@ impl RoundBudgetProfile {
 /// caller-created TerminalProof descriptors are not capabilities. All mutations
 /// use the same checkpoint authority; no separate session occupancy lock.
 #[async_trait]
-pub trait GroupRoundRepo: Send + Sync {
+pub trait GroupRoundRepoPort: Send + Sync {
     /// Invoke after current authorization and BEFORE applying current defaults
     /// or capabilities. Use the returned original normalization_ref for replay.
     /// Abandoned, fenced preparations may be Absent; unknown reads are errors.

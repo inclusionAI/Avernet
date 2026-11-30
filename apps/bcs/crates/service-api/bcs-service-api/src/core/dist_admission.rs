@@ -22,7 +22,8 @@ pub struct TaskAdmissionCommand {
 pub enum GroupStartLookup {
     Absent,
     Prepared,
-    Accepted(AdmissionReceipt),
+    /// Older records did not persist a wait budget.
+    Accepted(AdmissionReceipt, Option<u64>),
     Expired,
 }
 

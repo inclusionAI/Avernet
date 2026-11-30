@@ -23,14 +23,14 @@ pub struct GroupDiscoveryConfig {
 
 pub struct GroupDiscovery {
     groups: Arc<dyn DistSessionDirectoryPort>,
-    policy: Arc<dyn GroupGrantPolicy>,
+    policy: Arc<dyn GroupGrantService>,
     config: GroupDiscoveryConfig,
 }
 
 impl GroupDiscovery {
     pub fn new(
         groups: Arc<dyn DistSessionDirectoryPort>,
-        policy: Arc<dyn GroupGrantPolicy>,
+        policy: Arc<dyn GroupGrantService>,
         config: GroupDiscoveryConfig,
     ) -> Self {
         Self {

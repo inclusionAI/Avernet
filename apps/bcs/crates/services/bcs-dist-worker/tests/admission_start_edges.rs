@@ -635,7 +635,7 @@ async fn a_lookup_group_start_reports_the_registry_view_verbatim() {
             tid: original.input.key.tid.clone(),
             input_id: InputId("in-req-1".into()),
             business_digest: original.request_digest.clone(),
-        }))
+        }, None))
     );
     // A registered record bound to another group never answers here.
     let mut foreign = original;

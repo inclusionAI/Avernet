@@ -16,7 +16,7 @@ use bcs_dist_runner_fsm::{FsmReducerRunner, FsmValidator, d0_capabilities};
 use bcs_dist_store::{
     dispatch::StoreDispatch,
     group_admission::{StoreGroupRoundAdmission, open_group_request_namespace},
-    group_artifact::{GroupArtifactStore, JsonProjectionValidator},
+    group_artifact::GroupArtifactStore,
     inbox::Clock,
     node_history::DbNodeHistoryStore,
     workflow_revision::DbWorkflowRevisionStore,
@@ -39,7 +39,7 @@ use bcs_service_api::{
             },
             result::ArchiveBudget,
             group_round::RoundBudgetProfile,
-            group_round::GroupRoundRepo,
+            group_round::GroupRoundRepoPort,
             inbox::{AdmitOutcome, InboxProducerPort},
             session::{Checkpoint, SessionStorePort, TaskPhase},
         },
@@ -126,6 +126,7 @@ impl DispatchControlPort for HidingDispatch {
 }
 
 struct Rig {
+    db: Arc<bcs_db_local::LocalSqliteDbPlugin>,
     f: Fixture,
     rounds: Arc<StoreGroupRoundAdmission>,
     hiding: Option<Arc<HidingDispatch>>,
@@ -148,7 +149,9 @@ fn final_payload(text: &str) -> serde_json::Value {
 /// the FSM reducer running the round's nodes. No connector runs: every
 /// dispatch stays `Created` with no send proof, which is precisely the
 /// stop-barrier input under test.
-async fn rig(hiding: bool) -> Rig {
+async fn rig(hiding: bool) -> Rig { rig_with_budget(hiding, RoundBudgetProfile::v1()).await }
+
+async fn rig_with_budget(hiding: bool, profile: RoundBudgetProfile) -> Rig {
     let both = TargetRunners::new(
         Arc::new(RunnerRegistry::new(DirectA2aRunner)),
         Arc::new(RunnerRegistry::new(FsmReducerRunner::d0())),
@@ -208,16 +211,16 @@ async fn rig(hiding: bool) -> Rig {
             db.clone(),
             f.model.clone(),
             f.layout.clone(),
-            Arc::new(JsonProjectionValidator),
+            Arc::new(bcs_dist_a2a_output::JsonProjectionValidator),
             ArchiveBudget {
                 version: 1,
-                profile: RoundBudgetProfile::v1(),
+                profile,
             },
         )
         .unwrap()
         .with_publication_blobs(f.archive.clone()),
     );
-    let history = Arc::new(DbNodeHistoryStore::new(db).unwrap());
+    let history = Arc::new(DbNodeHistoryStore::new(db.clone()).unwrap());
     let claim = ShardLeasePort::current(&*f.coordination, ShardId(1))
         .await
         .unwrap()
@@ -296,6 +299,7 @@ async fn rig(hiding: bool) -> Rig {
     let outcome = admission.admit(&scope(), command).await.unwrap();
     assert!(matches!(outcome, AdmitOutcome::Accepted(_)), "{outcome:?}");
     Rig {
+        db,
         f,
         rounds,
         hiding: hidden,
@@ -338,9 +342,17 @@ async fn report_final(f: &Fixture, did: &Did, text: &str) {
         None,
         Payload::Inline(final_payload(text)),
     );
-    let bcs_service_api::core::dist_connector::Report::Key(terminal) = report else {
+    let bcs_service_api::core::dist_connector::Report::Key(mut terminal) = report else {
         panic!("a final report is a key admission")
     };
+    if text.len() > 32 * 1024 {
+        use bcs_service_api::port::repo::distributed::result::BlobStorePort;
+        let bytes = serde_json::to_vec(&final_payload(text)).unwrap();
+        let reference = bcs_dist_encoding::blob_reference("test-group-result", &bytes);
+        f.blobs.put_immutable(reference.clone(), bytes).await.unwrap();
+        let InputBody::Agent { event } = &mut terminal.input.body else { panic!("agent input") };
+        event.payload = Payload::Ref(reference);
+    }
     let outcome = InboxProducerPort::admit_connector(f.inbox.as_ref(), terminal).await.unwrap();
     assert!(matches!(outcome, AdmitOutcome::Accepted(_) | AdmitOutcome::Duplicate(_)));
 }
@@ -381,7 +393,9 @@ async fn an_unconfirmed_dispatch_registers_its_cancel_intent_and_waits() {
         f.dispatch.get(&rig.review).await.unwrap().is_some(),
         "the review node never dispatched"
     );
-    report_final(f, &rig.review, "review output").await;
+    use bcs_db_api::{DbPlugin, DbStatement};
+    rig.db.execute(DbStatement::new("CREATE TRIGGER interrupt_archive BEFORE UPDATE OF state ON bcs_fsm_task_archives WHEN NEW.state='committed' BEGIN SELECT RAISE(ABORT, 'simulated interrupted finalization'); END")).await.unwrap();
+    report_final(f, &rig.review, &"x".repeat(140 * 1024)).await;
 
     // The finalized task reaches the AwaitingResult boundary: the stop
     // barrier's window.
@@ -400,13 +414,23 @@ async fn an_unconfirmed_dispatch_registers_its_cancel_intent_and_waits() {
         }
     }
     assert!(awaiting, "the round never reached its Done boundary");
+    let mut pinned = false;
+    for _ in 0..100 {
+        let _ = visit(f).await;
+        if !rig.db.query(DbStatement::new("SELECT 1 FROM bcs_fsm_task_archives WHERE state='preparing'")).await.unwrap().is_empty() {
+            pinned = true; break;
+        }
+    }
+    assert!(pinned, "the failing transaction must leave the pin recoverable");
+    rig.db.execute(DbStatement::new("DROP TRIGGER interrupt_archive")).await.unwrap();
 
     // The Done boundary registers the durable stop intent and waits: the
     // sealed dispatches have no definitive stop proof. Intents before
     // effects, a bounded recheck deadline, then Waiting.
     let mut registered_cancel = false;
     let mut stop_barrier_deadline = false;
-    for _ in 0..60 {
+    for _ in 0..100 {
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         let _ = visit(f).await;
         let checkpoint = checkpoint_of(f, sid).await;
         stop_barrier_deadline |= checkpoint
@@ -430,6 +454,7 @@ async fn an_unconfirmed_dispatch_registers_its_cancel_intent_and_waits() {
         stop_barrier_deadline,
         "the barrier committed its bounded stop-barrier recheck deadline"
     );
+    assert_eq!(rig.db.query(DbStatement::new("SELECT 1 FROM bcs_fsm_task_archives WHERE state='committed'")).await.unwrap().len(), 1);
     assert!(
         registered_cancel,
         "both unconfirmed dispatches carry a durable cancel intent"
@@ -513,4 +538,51 @@ async fn a_dispatch_record_vanished_from_the_registry_is_visible_corruption() {
         !hiding.hidden_gets.lock().unwrap().is_empty(),
         "the barrier consulted the registry for its sealed attempts"
     );
+}
+
+#[tokio::test]
+async fn oversized_intermediate_result_fails_before_dispatching_the_successor() {
+    for (size, reason) in [(65536usize, "OutputQuotaExceeded"), (PHASE_ONE_MAX_INPUT_PAYLOAD_BYTES, "NODE_RESULT_TOO_LARGE")] {
+        let rig = rig(false).await;
+        for _ in 0..300 {
+            let _ = visit(&rig.f).await;
+            if rig.f.dispatch.get(&rig.research).await.unwrap().is_some() { break; }
+        }
+        report_final(&rig.f, &rig.research, &"x".repeat(size)).await;
+        let mut failed = false;
+        for _ in 0..300 {
+            let _ = visit(&rig.f).await;
+            let ckpt = checkpoint_of(&rig.f, &rig.sid).await;
+            if let Some(finalized) = ckpt.tasks.iter().find_map(|t| t.finalization.as_ref()) {
+                assert_eq!(finalized.record.status, TerminalStatus::Failed);
+                assert_eq!(finalized.record.result, Payload::Inline(serde_json::json!({"code": reason})));
+                failed = true; break;
+            }
+        }
+        assert!(failed, "no bounded failure at {size}");
+        assert!(rig.f.dispatch.get(&rig.review).await.unwrap().is_none());
+    }
+}
+
+#[tokio::test]
+async fn public_envelope_overflow_is_failed_before_saving_a_completed_record() {
+    let profile = RoundBudgetProfile { public_frame_bytes: 1100, ..RoundBudgetProfile::v1() };
+    let rig = rig_with_budget(false, profile).await;
+    for (did, text) in [(&rig.research, "research".to_owned()), (&rig.review, "x".repeat(1050))] {
+        for _ in 0..300 {
+            let _ = visit(&rig.f).await;
+            if rig.f.dispatch.get(did).await.unwrap().is_some() { break; }
+        }
+        report_final(&rig.f, did, &text).await;
+    }
+    for _ in 0..300 {
+        let _ = visit(&rig.f).await;
+        let ckpt = checkpoint_of(&rig.f, &rig.sid).await;
+        if let Some(finalized) = ckpt.tasks.iter().find_map(|t| t.finalization.as_ref()) {
+            assert_eq!(finalized.record.status, TerminalStatus::Failed);
+            assert_eq!(finalized.record.result, Payload::Inline(serde_json::json!({"code": "PUBLIC_RESULT_TOO_LARGE"})));
+            return;
+        }
+    }
+    panic!("the oversized projection never reached the failed stop barrier");
 }

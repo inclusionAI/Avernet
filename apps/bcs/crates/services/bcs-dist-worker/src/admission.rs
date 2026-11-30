@@ -6,11 +6,11 @@ use bcs_service_api::{
     port::repo::distributed::{
         common::StoreError,
         group_round::{
-            GroupRequestIdentity, GroupRequestRecord, GroupRoundRepo, GroupStartRequest,
+            GroupRequestIdentity, GroupRequestRecord, GroupRoundRepoPort, GroupStartRequest,
             decode_strict_license,
         },
         inbox::*,
-        node_history::NodeHistoryRepo,
+        node_history::NodeHistoryRepoPort,
         result::BlobStorePort,
         session::SessionStorePort,
     },
@@ -27,9 +27,9 @@ pub struct WorkerTaskAdmission {
 }
 
 struct StrictAdmission {
-    rounds: Arc<dyn GroupRoundRepo>,
+    rounds: Arc<dyn GroupRoundRepoPort>,
     sessions: Arc<dyn SessionStorePort>,
-    history: Option<(Arc<dyn NodeHistoryRepo>, Arc<dyn BlobStorePort>)>,
+    history: Option<(Arc<dyn NodeHistoryRepoPort>, Arc<dyn BlobStorePort>)>,
 }
 
 impl WorkerTaskAdmission {
@@ -49,7 +49,7 @@ impl WorkerTaskAdmission {
     /// here, they never write checkpoints).
     pub fn with_rounds(
         inbox: Arc<dyn InboxProducerPort>,
-        rounds: Arc<dyn GroupRoundRepo>,
+        rounds: Arc<dyn GroupRoundRepoPort>,
         sessions: Arc<dyn SessionStorePort>,
         now: Arc<dyn Fn() -> TimestampMillis + Send + Sync>,
     ) -> Self {
@@ -62,7 +62,7 @@ impl WorkerTaskAdmission {
 
     pub fn with_node_history(
         mut self,
-        history: Arc<dyn NodeHistoryRepo>,
+        history: Arc<dyn NodeHistoryRepoPort>,
         blobs: Arc<dyn BlobStorePort>,
     ) -> Result<Self, StoreError> {
         self.strict.as_mut().ok_or_else(|| invalid("strict_rounds_unconfigured"))?
@@ -163,6 +163,12 @@ impl WorkerTaskAdmission {
         let (history, blobs) = self.strict_admission()?.history.as_ref()
             .ok_or_else(|| invalid("node_history_unconfigured"))?;
         let history_cut = crate::node_history::capture(history.as_ref(), blobs.as_ref(), spec, &key).await?;
+        let mut configuration = value.get("return_configuration").cloned().unwrap_or_else(|| serde_json::json!({
+            "mode": "text", "blocking": true, "history_length": 0, "accept_text": true, "wait_timeout_millis": null,
+        }));
+        if let Some(wait) = value.get("effective_wait_ms").and_then(|v| v.as_u64()) {
+            configuration.as_object_mut().ok_or_else(|| invalid("group_return_configuration"))?.insert("effective_wait_ms".into(), wait.into());
+        }
         Ok(GroupStartRequest {
             input: RoundInput {
                 schema_version: RoundSchemaVersion::V1,
@@ -184,7 +190,7 @@ impl WorkerTaskAdmission {
                     "defaults": {"output_mode": "text"},
                 })),
             },
-            return_configuration: serde_json::json!({"mode": "text"}),
+            return_configuration: configuration,
         })
     }
 
@@ -483,7 +489,7 @@ impl TaskAdmissionCoreService for WorkerTaskAdmission {
                 }
                 GroupStartLookup::Accepted(AdmissionReceipt {
                     sid: key.sid, tid: key.tid, input_id: id.clone(), business_digest: round.request_digest,
-                })
+                }, round.return_configuration.get("effective_wait_ms").and_then(|v| v.as_u64()))
             }
         })
     }

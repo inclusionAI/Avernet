@@ -141,7 +141,7 @@ impl StoreDispatchQueue {
             backoff_ms: delay.saturating_mul(2).min(max),
             ..handoff.clone()
         });
-        if now >= v.spec.deadline && next.quarantined.is_none() {
+        if !doc.connector.completed_without_product && now >= v.spec.deadline && next.quarantined.is_none() {
             next.quarantined = Some(QuarantineRecord {
                 at: now,
                 reason: "stop_verification_deadline".into(),

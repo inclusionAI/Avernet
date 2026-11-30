@@ -129,6 +129,9 @@ impl KeyLayout {
     pub fn task(&self, tid: &Tid) -> Result<String, StoreError> {
         self.by_prefixed_id("task", &tid.0)
     }
+    pub fn group_cold_task(&self, tid: &Tid) -> Result<String, StoreError> {
+        self.by_prefixed_id("group-cold-task", &tid.0)
+    }
     pub fn task_terminal_append(&self, tid: &Tid) -> Result<String, StoreError> {
         self.by_prefixed_id("task-terminal-append", &tid.0)
     }

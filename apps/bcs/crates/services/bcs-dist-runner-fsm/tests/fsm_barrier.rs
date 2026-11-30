@@ -354,3 +354,18 @@ fn final_counts_as_stop_evidence_in_stopping_phase() {
         "the original frozen reason survives: {result}"
     );
 }
+
+#[test]
+fn round_deadline_after_dispatch_timeout_waits_without_reissuing_cancel() {
+    let mut round = Round::open(workflow_of(vec![("final", &[], true)]), 1);
+    let input = round_for(&round.spec, "task-1", ROUND_DEADLINE_MS);
+    let opened = round.step(&[group_start(input)]);
+    let did = dispatch_of(&opened, "final").1;
+    let timeout = dispatch_deadline_of(&opened, &did);
+    assert_eq!(Round::cancels(&round.step(&[RunnerInput::Timeout(timeout)])), [did.clone()]);
+    let deadline = opened.next_deadlines.iter().find(|d| matches!(d.kind, DeadlineKind::Task { .. })).unwrap();
+    let frozen = round.step(&[RunnerInput::Timeout(deadline.clone())]);
+    assert!(frozen.actions.is_empty());
+    let stopped = round.step(&[agent("task-1", &did, 2, AgentEventKind::Error, serde_json::json!({}))]);
+    assert_eq!(Round::finished(&stopped)[0].0, TerminalStatus::Failed);
+}

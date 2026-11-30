@@ -32,7 +32,7 @@ use bcs_service_api::port::dist_agent::{DirectoryError, DistSessionDirectoryPort
 use bcs_service_api::port::repo::distributed::common::{EffectSource, IdempotentWrite, StoreError};
 use bcs_service_api::port::repo::distributed::group_round::StrictLicense;
 use bcs_service_api::port::repo::distributed::result::{
-    ArchiveGrants, ArchivedTaskView, ProjectionCheck, SavedArchive, TaskArchiveRepo, TaskFinalArchive,
+    ArchiveGrants, ArchivedTaskView, ProjectionCheck, SavedArchive, TaskArchiveRepoPort, TaskFinalArchive,
 };
 use bcs_store_api::document::DocumentStorePlugin;
 use bcs_store_api::json::{JsonMutation, JsonStorePlugin};
@@ -111,7 +111,7 @@ fn unused() -> StoreError {
 }
 
 #[async_trait]
-impl TaskArchiveRepo for FakeArchive {
+impl TaskArchiveRepoPort for FakeArchive {
     async fn archive_final(&self, _: EffectSource, _: TaskFinalArchive) -> Result<SavedArchive, StoreError> {
         Err(unused())
     }
@@ -226,7 +226,7 @@ fn strict_fixture(projections: bool) -> Strict {
     )
     .unwrap();
     let reader = if projections {
-        reader.with_group_projections(model.clone()).unwrap()
+        reader.with_group_projections(model.clone(), bcs_dist_worker::WorkerOutputReader::frozen_snapshot_formatter(blobs.clone(), Arc::new(A2aOutputAdapter))).unwrap()
     } else {
         reader
     };
@@ -444,7 +444,7 @@ impl DistSessionDirectoryPort for Directory {
 
 struct Published;
 #[async_trait]
-impl GroupGrantPolicy for Published {
+impl GroupGrantService for Published {
     async fn grants(&self, _: &GatewayCaller, _: &GroupId) -> GroupRoundGrants {
         GroupRoundGrants {
             published: true,
@@ -457,7 +457,7 @@ impl GroupGrantPolicy for Published {
 
 struct Unpublished;
 #[async_trait]
-impl GroupGrantPolicy for Unpublished {
+impl GroupGrantService for Unpublished {
     async fn grants(&self, _: &GatewayCaller, _: &GroupId) -> GroupRoundGrants {
         GroupRoundGrants {
             published: false,
@@ -468,7 +468,7 @@ impl GroupGrantPolicy for Unpublished {
     }
 }
 
-fn stack(f: &Strict, policy: Arc<dyn GroupGrantPolicy>, caller: GatewayCaller) -> Router {
+fn stack(f: &Strict, policy: Arc<dyn GroupGrantService>, caller: GatewayCaller) -> Router {
     let model = f.model.clone();
     let inbox = Arc::new(
         StoreInboxProducer::new(

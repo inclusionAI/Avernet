@@ -186,7 +186,7 @@ pub struct GroupTaskList {
 /// undecided or absent registration is a refusal, never an anonymous
 /// fallback.
 #[async_trait]
-pub trait GroupGrantPolicy: Send + Sync {
+pub trait GroupGrantService: Send + Sync {
     async fn grants(&self, caller: &GatewayCaller, group: &GroupId) -> GroupRoundGrants;
 }
 
@@ -213,10 +213,18 @@ pub trait GroupDiscoveryService: Send + Sync {
     async fn card(&self, caller: &GatewayCaller, group: &GroupId) -> Result<GroupCard, GatewayError>;
 }
 
+/// The first winning admission fixes the effective wait, even on a retry
+/// through a Gateway with a different deployment default.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GroupSendReceipt {
+    pub receipt: AdmissionReceipt,
+    pub wait: std::time::Duration,
+}
+
 /// Dedicated strict public surface. Legacy RPC never calls it, even for a Group target.
 #[async_trait]
 pub trait GroupGatewayService: Send + Sync {
-    async fn group_send(&self, caller: &GatewayCaller, request: SubmitInput) -> Result<AdmissionReceipt, GatewayError>;
+    async fn group_send(&self, caller: &GatewayCaller, request: SubmitInput, wait: std::time::Duration) -> Result<GroupSendReceipt, GatewayError>;
     async fn get_task(&self, caller: &GatewayCaller, group: &GroupId, tid: &Tid) -> Result<TaskView, GatewayError>;
     async fn subscribe(&self, caller: &GatewayCaller, request: SubscribeTask) -> Result<TaskSubscription, GatewayError>;
     async fn cancel(&self, caller: &GatewayCaller, request: CancelTask) -> Result<AdmissionReceipt, GatewayError>;

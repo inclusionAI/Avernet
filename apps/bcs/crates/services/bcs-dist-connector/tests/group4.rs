@@ -380,3 +380,42 @@ async fn a_recorded_final_conflicting_with_an_admitted_event_is_left_unfinished(
     );
     running.task.abort();
 }
+
+#[tokio::test]
+async fn completed_task_with_only_status_text_never_publishes_a_final() {
+    let group = GroupRig::new(GroupPlan::default()).await;
+    let mut spec = group_spec();
+    spec.deadline = TimestampMillis(1);
+    group.client.on_start(GroupReply::Accepted);
+    group.client.on_query(found(TaskStatus::Completed, json!({"state":"completed", "message":{"parts":[{"text":"private diagnostic"}]}})));
+    group.create_spec(spec).await;
+    group.notify().await;
+    let running = group.start();
+    until("confirmed stop without product reaches bounded failure", || async { group.phase().await == "ended" }).await;
+    let doc = group.doc().await;
+    assert_eq!(doc["execution"]["outcome"], "failed");
+    assert!(doc["execution"]["quarantined"].is_null());
+    assert_eq!(doc["connector"]["completed_without_product"], true);
+    let events = group.events().await;
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].1.kind, AgentEventKind::Error);
+    assert_eq!(events[0].1.payload, Payload::Inline(json!({"state":"failed","code":"node_result_incomplete"})));
+    running.task.abort();
+}
+
+#[tokio::test]
+async fn verifier_can_recover_a_later_product_without_another_start() {
+    let group = GroupRig::new(GroupPlan::default()).await;
+    group.client.on_start(GroupReply::Accepted);
+    group.client.on_query(found(TaskStatus::Completed, json!({"state":"completed", "artifacts":[]})));
+    group.client.on_query(found(TaskStatus::Completed, completed_answer()));
+    group.create().await;
+    group.notify().await;
+    let running = group.start();
+    until("verifier recovers the completed task's product", || async { group.phase().await == "ended" }).await;
+    assert_eq!(group.client.count("start"), 1);
+    assert_eq!(group.client.count("query_task"), 2);
+    assert_eq!(group.kinds().await, vec!["final"]);
+    assert_eq!(group.doc().await["execution"]["outcome"], "completed");
+    running.task.abort();
+}

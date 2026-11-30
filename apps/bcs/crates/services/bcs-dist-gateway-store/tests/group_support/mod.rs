@@ -18,7 +18,7 @@ use bcs_dist_store::task_feed::{StoreTaskFeed, TaskFeedConfig, TaskFeedStores};
 use bcs_service_api::port::repo::distributed::common::{EffectSource, IdempotentWrite, StoreError};
 use bcs_service_api::port::repo::distributed::group_round::StrictLicense;
 use bcs_service_api::port::repo::distributed::result::{
-    ArchiveGrants, ArchivedTaskView, ProjectionCheck, SavedArchive, TaskArchiveRepo,
+    ArchiveGrants, ArchivedTaskView, ProjectionCheck, SavedArchive, TaskArchiveRepoPort,
     TaskFinalArchive,
 };
 use bcs_store_api::document::DocumentStorePlugin;
@@ -77,7 +77,7 @@ fn unused() -> StoreError {
 }
 
 #[async_trait]
-impl TaskArchiveRepo for FakeArchive {
+impl TaskArchiveRepoPort for FakeArchive {
     async fn archive_final(
         &self,
         _source: EffectSource,
@@ -264,7 +264,9 @@ fn group_fixture_built(
     )
     .unwrap();
     let reader = if projections {
-        reader.with_group_projections(model.clone()).unwrap()
+        reader.with_group_projections(model.clone(), Arc::new(|payload| Box::pin(async move {
+            match payload { Payload::Inline(v) => Ok(v), Payload::Ref(_) => Err(StoreError::Invalid { code: "fixture_expected_inline".into() }) }
+        }))).unwrap()
     } else {
         reader
     };

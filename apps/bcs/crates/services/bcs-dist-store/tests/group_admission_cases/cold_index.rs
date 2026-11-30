@@ -20,8 +20,9 @@ async fn close_licensed_round(
     rig: &Rig,
     artifacts: &Arc<bcs_dist_store::group_artifact::GroupArtifactStore>,
     request: &GroupStartRequest,
+    legacy: Option<&bcs_dist_store::group_terminal::ColdIndexEntry>,
 ) {
-    use bcs_service_api::port::repo::distributed::result::{TaskArchiveRepo as _};
+    use bcs_service_api::port::repo::distributed::result::{TaskArchiveRepoPort as _};
     let key = request.input.key.clone();
     let sid = key.sid.clone();
     let snapshot = match rig
@@ -69,6 +70,9 @@ async fn close_licensed_round(
     };
     let mut candidate = snapshot.envelope.checkpoint.clone();
     candidate.commit_seq = CommitSeq(head + 1);
+    if let Some(old) = legacy {
+        candidate.runner_state.as_mut().unwrap().state.value["group_cold"] = serde_json::json!([old]);
+    }
     let task = candidate
         .tasks
         .iter_mut()
@@ -156,7 +160,7 @@ async fn close_licensed_round(
 /// terminal CAS this call takes is exactly the writer that must carry the
 /// existing cold index verbatim.
 async fn seal_licensed_window(rig: &Rig, gateway: &Gateway, request: &GroupStartRequest) {
-    use bcs_service_api::port::repo::distributed::group_round::GroupRoundRepo as _;
+    use bcs_service_api::port::repo::distributed::group_round::GroupRoundRepoPort as _;
     let key = request.input.key.clone();
     let sid = key.sid.clone();
     let documents: Arc<dyn DocumentStorePlugin> = rig.store.clone();
@@ -203,7 +207,7 @@ async fn three_rounds_keep_every_closed_predecessor_cold_resolvable() {
             db,
             rig.store.clone(),
             rig.layout.clone(),
-            Arc::new(bcs_dist_store::group_artifact::JsonProjectionValidator),
+            Arc::new(bcs_dist_a2a_output::JsonProjectionValidator),
             ArchiveBudget {
                 version: 1,
                 profile: RoundBudgetProfile::v1(),
@@ -219,7 +223,7 @@ async fn three_rounds_keep_every_closed_predecessor_cold_resolvable() {
         gateway.rounds.admit(&z).await.unwrap(),
         Admission::New { .. }
     ));
-    close_licensed_round(&rig, &artifacts, &z).await;
+    close_licensed_round(&rig, &artifacts, &z, None).await;
     seal_licensed_window(&rig, &gateway, &z).await;
 
     // A installs with Z condensed into the cold index, runs to its own
@@ -229,7 +233,15 @@ async fn three_rounds_keep_every_closed_predecessor_cold_resolvable() {
         gateway.rounds.admit(&a).await.unwrap(),
         Admission::New { .. }
     ));
-    close_licensed_round(&rig, &artifacts, &a).await;
+    // Simulate a pre-upgrade inline lookup. The entry is only an identity;
+    // neither before nor after migration could it substitute for a cold proof.
+    let legacy = bcs_dist_store::group_terminal::ColdIndexEntry {
+        schema_version: 1, tid: Tid(format!("{SID}.legacy")), request_id: "legacy".into(), request_digest: "legacy-digest".into(),
+    };
+    close_licensed_round(&rig, &artifacts, &a, Some(&legacy)).await;
+    let documents: Arc<dyn DocumentStorePlugin> = rig.store.clone();
+    assert_eq!(bcs_dist_store::group_terminal::probe_cold_index(&documents, &rig.layout, &a.input.key.sid, &legacy.tid).await.unwrap(), Some(legacy.clone()));
+    assert_eq!(bcs_dist_store::group_terminal::indexed_cold_entry(documents.as_ref(), &rig.layout, &a.input.key.sid, &legacy.tid).await.unwrap(), None);
     seal_licensed_window(&rig, &gateway, &a).await;
 
     // B installs after A: the third generation of the same session.
@@ -239,8 +251,7 @@ async fn three_rounds_keep_every_closed_predecessor_cold_resolvable() {
         Admission::New { .. }
     ));
 
-    // The session checkpoint's retained cold index holds BOTH closed
-    // predecessors: the terminal CAS of A carried Z verbatim.
+    // Both predecessors are indexed outside the bounded hot checkpoint.
     let sid = Sid(SID.into());
     let raw = rig
         .store
@@ -253,16 +264,12 @@ async fn three_rounds_keep_every_closed_predecessor_cold_resolvable() {
         .pointer("/checkpoint/runner_state/state/value/group_cold")
         .cloned()
         .unwrap_or(serde_json::Value::Array(Vec::new()));
+    assert_eq!(cold, serde_json::json!([]));
+    assert_eq!(bcs_dist_store::group_terminal::indexed_cold_entry(documents.as_ref(), &rig.layout, &sid, &legacy.tid).await.unwrap(), Some(legacy));
     for request in [&z, &a] {
-        let tid = request.input.key.tid.0.as_str();
-        assert!(
-            cold.as_array().is_some_and(|entries| {
-                entries
-                    .iter()
-                    .any(|entry| entry["tid"] == serde_json::json!(tid))
-            }),
-            "the closed round {tid} must keep its cold index entry: {cold}"
-        );
+        let entry = bcs_dist_store::group_terminal::indexed_cold_entry(rig.store.as_ref(), &rig.layout,
+            &sid, &request.input.key.tid).await.unwrap().unwrap();
+        assert_eq!(entry.request_id, request.request_id.0);
     }
 
     // Both closed rounds resolve through the authoritative cut with their

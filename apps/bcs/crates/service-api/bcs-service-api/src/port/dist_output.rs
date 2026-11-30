@@ -12,6 +12,10 @@ use futures::stream::BoxStream;
 use crate::port::repo::distributed::common::{Page, PageRequest, StoreError};
 use crate::port::repo::distributed::task_feed::{RestoredTask, ResumeCheck, TaskFilter};
 
+/// Resolve and format the *given version* of a stored snapshot. Unlike a
+/// Task lookup this cannot substitute a newer live view while building a cut.
+pub type FrozenSnapshotFormatter = std::sync::Arc<dyn Fn(Payload) -> futures::future::BoxFuture<'static, Result<Value, StoreError>> + Send + Sync>;
+
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("output formatting failed: {code}")]
 pub struct OutputAdapterError {

@@ -21,7 +21,7 @@ use bcs_dist_store::task_feed::StoreTaskFeed;
 use bcs_service_api::port::repo::distributed::common::{Page, PageRequest, StoreError};
 use bcs_service_api::port::repo::distributed::group_round::{StrictLicense, decode_strict_license};
 use bcs_service_api::port::repo::distributed::session::{EffectKind, FeedPublication};
-use bcs_service_api::port::repo::distributed::result::{ArchiveGrants, ArchivedTaskView, ResultStorePort, TaskArchiveRepo};
+use bcs_service_api::port::repo::distributed::result::{ArchiveGrants, ArchivedTaskView, ResultStorePort, TaskArchiveRepoPort};
 use bcs_service_api::port::repo::distributed::task_feed::*;
 use bcs_store_api::StoreCapability;
 use bcs_store_api::document::DocumentStorePlugin;
@@ -94,15 +94,20 @@ pub(crate) struct Shared {
     pub(crate) zset: Arc<dyn ZSetStorePlugin>,
     pub(crate) stream: Arc<dyn StreamStorePlugin>,
     pub(crate) results: Arc<dyn ResultStorePort>,
-    pub(crate) group_archives: Option<Arc<dyn TaskArchiveRepo>>,
+    pub(crate) group_archives: Option<Arc<dyn TaskArchiveRepoPort>>,
     group_feed: Option<Arc<StoreTaskFeed>>,
     pub(crate) layout: KeyLayout,
     pub(crate) config: GatewayStoreConfig,
     pub(crate) readers: SessionReaders,
 }
 
+pub(crate) struct CutProjection {
+    pub(crate) store: Arc<dyn bcs_store_api::kv::KvStorePlugin>,
+    pub(crate) format: bcs_service_api::port::dist_output::FrozenSnapshotFormatter,
+}
+
 pub struct StoreTaskReader {
-    pub(crate) projection_store: Option<Arc<dyn bcs_store_api::kv::KvStorePlugin>>,
+    pub(crate) projection_store: Option<CutProjection>,
     pub(crate) shared: Arc<Shared>,
 }
 
@@ -130,15 +135,15 @@ impl StoreTaskReader {
         results: Arc<dyn ResultStorePort>,
         layout: KeyLayout,
         config: GatewayStoreConfig,
-        group: (Arc<dyn TaskArchiveRepo>, Arc<StoreTaskFeed>),
+        group: (Arc<dyn TaskArchiveRepoPort>, Arc<StoreTaskFeed>),
     ) -> Result<Self, StoreError> {
         Self::build(documents, zset, stream, results, layout, config, Some(group))
     }
 
     /// Enables immutable, cursor-lifetime projections for expanded group pages.
-    pub fn with_group_projections(mut self, store: Arc<dyn bcs_store_api::kv::KvStorePlugin>) -> Result<Self, StoreError> {
+    pub fn with_group_projections(mut self, store: Arc<dyn bcs_store_api::kv::KvStorePlugin>, format: bcs_service_api::port::dist_output::FrozenSnapshotFormatter) -> Result<Self, StoreError> {
         capability::require(&[(store.as_ref(), StoreCapability::Kv)])?;
-        self.projection_store = Some(store);
+        self.projection_store = Some(CutProjection { store, format });
         Ok(self)
     }
 
@@ -149,7 +154,7 @@ impl StoreTaskReader {
         results: Arc<dyn ResultStorePort>,
         layout: KeyLayout,
         config: GatewayStoreConfig,
-        group: Option<(Arc<dyn TaskArchiveRepo>, Arc<StoreTaskFeed>)>,
+        group: Option<(Arc<dyn TaskArchiveRepoPort>, Arc<StoreTaskFeed>)>,
     ) -> Result<Self, StoreError> {
         capability::require(&[
             (documents.as_ref(), StoreCapability::DocumentCas),
@@ -230,7 +235,7 @@ impl Shared {
     /// reads use the archive even if the feed is lagging or absent.
     async fn strict_stored(
         &self,
-        archives: &dyn TaskArchiveRepo,
+        archives: &dyn TaskArchiveRepoPort,
         scope: &TaskScope,
         sid: &Sid,
         tid: &Tid,
@@ -253,11 +258,14 @@ impl Shared {
         } else {
             None
         };
-        let cold = !active && runner.get("group_cold").and_then(serde_json::Value::as_array)
+        let legacy_cold = !active && runner.get("group_cold").and_then(serde_json::Value::as_array)
             .is_some_and(|entries| entries.iter().any(|entry| {
                 entry.get("schema_version").and_then(serde_json::Value::as_u64) == Some(1)
                     && entry.get("tid").and_then(serde_json::Value::as_str) == Some(tid.0.as_str())
             }));
+        let cold = !active && (legacy_cold || bcs_dist_store::group_terminal::indexed_cold_entry(
+            self.documents.as_ref(), &self.layout, sid, tid,
+        ).await?.is_some());
         if retained.is_some() || cold {
             let grants = ArchiveGrants { read: true };
             if let Some(proof) = archives.get_terminal_proof(&grants, scope, &license.group, tid).await? {

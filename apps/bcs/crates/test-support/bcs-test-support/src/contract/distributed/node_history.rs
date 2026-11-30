@@ -20,7 +20,7 @@ use bcs_service_api::port::repo::distributed::{
     node_history::{
         CODE_HISTORY_CUT_INVALID, CODE_NODE_INPUT_PIN_ABSENT, CODE_NODE_INPUT_PIN_CONFLICT,
         CODE_NODE_INPUT_PIN_RELEASED, CODE_NODE_KEY_INVALID, DeliveryState, HistoryPage,
-        NodeHistoryEntry, NodeHistoryKind, NodeHistoryKey, NodeHistoryRepo, NodeHistoryRecord,
+        NodeHistoryEntry, NodeHistoryKind, NodeHistoryKey, NodeHistoryRepoPort, NodeHistoryRecord,
         PinnedHistory,
     },
 };
@@ -141,12 +141,12 @@ fn record_ids(records: &[NodeHistoryRecord]) -> Vec<&str> {
 }
 
 // ---------------------------------------------------------------------------
-// central contract suite (R25 entry: node_history_repo_contract_tests)
+// central contract suite (R25 entry: node_history_repo_port_contract_tests)
 // ---------------------------------------------------------------------------
 
 /// Full port contract over one isolated node key. Providers pass an empty,
 /// private scope; every vector below invents its own identifiers.
-pub async fn node_history_repo_contract_tests(repo: &dyn NodeHistoryRepo) -> ContractResult {
+pub async fn node_history_repo_port_contract_tests(repo: &dyn NodeHistoryRepoPort) -> ContractResult {
     let tenant = scope("t-contract");
     let key = history(&tenant, "sid-contract", "node-alpha");
 
@@ -297,7 +297,7 @@ pub async fn node_history_repo_contract_tests(repo: &dyn NodeHistoryRepo) -> Con
 /// into its own node history. Neither history ever contains the other's
 /// marker, and a brand-new Sid starts empty. The node key carries no Bot
 /// dimension on purpose: aggregation by Bot is not an address here.
-pub async fn same_bot_two_nodes_remain_private(repo: &dyn NodeHistoryRepo) -> ContractResult {
+pub async fn same_bot_two_nodes_remain_private(repo: &dyn NodeHistoryRepoPort) -> ContractResult {
     let tenant = scope("t-same-bot");
     // Both nodes address the same frozen workflow, group and Sid; only the
     // logical node differs. In production both are bound to the same Bot X.
@@ -371,7 +371,7 @@ pub async fn same_bot_two_nodes_remain_private(repo: &dyn NodeHistoryRepo) -> Co
 /// the freeze stay invisible to the replay. A later new round DOES see them
 /// (inside its own bounded, honestly-flagged trim). A released pin never
 /// degrades into a bare query at the same cut.
-pub async fn trim_during_takeover_replays_exact_input(repo: &dyn NodeHistoryRepo) -> ContractResult {
+pub async fn trim_during_takeover_replays_exact_input(repo: &dyn NodeHistoryRepoPort) -> ContractResult {
     let tenant = scope("t-takeover");
     let node = history(&tenant, "sid-takeover", "node-driver");
     let previous_round = round(&tenant, "sid-takeover", 1);

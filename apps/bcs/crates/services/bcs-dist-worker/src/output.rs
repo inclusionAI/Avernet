@@ -19,6 +19,16 @@ pub struct WorkerOutputReader {
 }
 
 impl WorkerOutputReader {
+    pub fn frozen_snapshot_formatter(
+        blobs: Arc<dyn BlobStorePort>,
+        output: Arc<dyn DistOutputAdapterPort>,
+    ) -> FrozenSnapshotFormatter {
+        Arc::new(move |payload| {
+            let (blobs, output) = (blobs.clone(), output.clone());
+            Box::pin(async move { format_snapshot(blobs.as_ref(), output.as_ref(), payload).await })
+        })
+    }
+
     pub fn new(
         reader: Arc<dyn TaskReaderPort>,
         blobs: Arc<dyn BlobStorePort>,
@@ -49,14 +59,17 @@ async fn inline(blobs: &dyn BlobStorePort, payload: Payload) -> Result<Value, St
     }
 }
 
+async fn format_snapshot(blobs: &dyn BlobStorePort, output: &dyn DistOutputAdapterPort, payload: Payload) -> Result<Value, StoreError> {
+    output.snapshot(&inline(blobs, payload).await?).map_err(format_error)
+}
+
 async fn format_view(
     blobs: &dyn BlobStorePort,
     output: &dyn DistOutputAdapterPort,
     view: &mut TaskView,
 ) -> Result<(), StoreError> {
     let payload = std::mem::replace(&mut view.content.snapshot, Payload::Inline(Value::Null));
-    let value = inline(blobs, payload).await?;
-    view.content.snapshot = Payload::Inline(output.snapshot(&value).map_err(format_error)?);
+    view.content.snapshot = Payload::Inline(format_snapshot(blobs, output, payload).await?);
     Ok(())
 }
 

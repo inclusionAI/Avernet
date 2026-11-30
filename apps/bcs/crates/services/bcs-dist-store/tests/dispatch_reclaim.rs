@@ -547,3 +547,32 @@ async fn legacy_cursor_arms_a_fresh_idempotent_round_instead_of_guessing_indexes
     sorted.sort();
     assert_eq!(sorted, expected);
 }
+
+#[tokio::test]
+async fn retained_verification_does_not_occupy_the_last_normal_slot() {
+    use bcs_dist_store::dispatch::DispatchConfig;
+    let mut f = Fixture::new().await;
+    f.board = build(&f.base, f.membership.clone(), DispatchConfig { max_dispatches: 1, ..Default::default() });
+    let mut s = numbered_spec(1);
+    s.node_history = Some(DispatchHistory { source: s.source.clone(), agent: s.agent.clone(),
+        round: RoundKey { scope: common::scope(), group: GroupId("g".into()), sid: s.sid.clone(), tid: s.tid.clone(), generation: std::num::NonZeroU64::MIN },
+        binding_version: BindingVersion("v1".into()), isolated_memory: true, query_by_task: true, query_by_request: true,
+        workflow: WorkflowRef { definition_id:"w".into(), revision:"1".into(), digest: Digest("d".into()) },
+        cut_manifest: BlobRef { key: "cut".into(), digest: Digest("d".into()) } });
+    let sources = f.base.commit(1, vec![EffectKind::CreateDispatch { spec: s.clone() }]).await;
+    f.board.create(CreateCommittedDispatch { source:sources[0].clone(), spec:s.clone() }).await.unwrap();
+    assert_eq!(journal(&f).await["directory"][0]["verification_reserved"], true);
+    // Install the durable, already fenced handoff as on Connector takeover.
+    let key = f.base.layout.disp(&s.did).unwrap();
+    let row = f.base.storage.read_document(&key).await.unwrap().unwrap();
+    let mut value = row.value;
+    value["execution"]["verification"] = serde_json::to_value(VerificationHandoff { claim: None, attempt:1,
+        key:VerificationKey::Retained, method:VerificationMethod::Retain, next_due:TimestampMillis(10), backoff_ms:100 }).unwrap();
+    value["execution"]["quarantined"] = serde_json::json!({"at":10, "reason":"stop_verification_deadline"});
+    f.base.storage.replace_document(&key,row.version,&value).await.unwrap();
+    f.board.index_verification(&s.pool,&s.did,TimestampMillis(10)).await.unwrap();
+    assert_eq!(journal(&f).await["directory"][0]["verification_only"], true);
+    create_numbered(&f, 2, &[2]).await;
+    assert_eq!(directory_len(&f).await, 2, "both obligations remain discoverable");
+    assert!(f.board.get(&s.did).await.unwrap().unwrap().view.execution.quarantined.is_some());
+}

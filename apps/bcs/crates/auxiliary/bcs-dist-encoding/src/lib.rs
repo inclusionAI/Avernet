@@ -103,3 +103,21 @@ pub fn group_start_input_id(scope: &bcs_dist_model::TaskScope, group: &bcs_dist_
         group.0.as_bytes(), request.0.as_bytes(), digest.0.as_bytes()]);
     bcs_dist_model::InputId(format!("ga:{}", hex_of(&hash)))
 }
+
+/// Encode the actual representation, stopping before writing byte `limit+1`.
+pub fn bounded_json(value: &impl serde::Serialize, limit: usize) -> serde_json::Result<Vec<u8>> {
+    struct Buffer { bytes: Vec<u8>, limit: usize }
+    impl std::io::Write for Buffer {
+        fn write(&mut self, input: &[u8]) -> std::io::Result<usize> {
+            if input.len() > self.limit - self.bytes.len() {
+                return Err(std::io::Error::other("json_byte_budget"));
+            }
+            self.bytes.extend_from_slice(input);
+            Ok(input.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
+    }
+    let mut writer = Buffer { bytes: Vec::new(), limit };
+    serde_json::to_writer(&mut writer, value)?;
+    Ok(writer.bytes)
+}

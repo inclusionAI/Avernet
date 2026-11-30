@@ -179,6 +179,7 @@ pub struct FaultDb {
     fail_transactions_from: AtomicUsize,
     lose_transactions_from: AtomicUsize,
     log: Mutex<Vec<String>>,
+    pause_tx: Mutex<Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>>,
     pause_read: Mutex<Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>>,
 }
 impl FaultDb {
@@ -196,6 +197,7 @@ impl FaultDb {
             fail_transactions_from: AtomicUsize::new(0),
             lose_transactions_from: AtomicUsize::new(0),
             log: Mutex::new(Vec::new()),
+            pause_tx: Mutex::new(None),
             pause_read: Mutex::new(None),
         }
     }
@@ -245,6 +247,14 @@ impl FaultDb {
             Some(DbValue::I64(value)) => value,
             other => panic!("probe {sql} returned {other:?}"),
         }
+    }
+    pub fn pause_next_tx(&self) -> (Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>) {
+        let pair = (
+            Arc::new(tokio::sync::Notify::new()),
+            Arc::new(tokio::sync::Notify::new()),
+        );
+        *self.pause_tx.lock().unwrap() = Some(pair.clone());
+        pair
     }
     pub fn pause_next_read(&self) -> (Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>) {
         let pair = (
@@ -296,6 +306,9 @@ impl DbPlugin for FaultDb {
         &self,
         steps: Vec<DbTransactionStep>,
     ) -> DbResult<Vec<DbTransactionStepResult>> {
+        let pause = self.pause_tx.lock().unwrap().take();
+        if let Some((entered, release)) = pause { entered.notify_one(); release.notified().await; }
+
         let sequence = self.transactions.fetch_add(1, Ordering::SeqCst) + 1;
         let texts: Vec<String> = steps
             .iter()

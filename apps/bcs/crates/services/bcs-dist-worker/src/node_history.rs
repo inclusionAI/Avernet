@@ -1,12 +1,12 @@
 //! Trusted admission boundaries for the node histories of one round.
 use bcs_dist_model::*;
 use bcs_service_api::port::repo::distributed::{
-    common::{IdempotentWrite, StoreError}, node_history::{NodeHistoryKey, NodeHistoryRepo},
+    common::{IdempotentWrite, StoreError}, node_history::{NodeHistoryKey, NodeHistoryRepoPort},
     result::BlobStorePort,
 };
 
 pub(crate) async fn capture(
-    history: &dyn NodeHistoryRepo,
+    history: &dyn NodeHistoryRepoPort,
     blobs: &dyn BlobStorePort,
     spec: &SessionSpec,
     round: &RoundKey,

@@ -28,7 +28,7 @@ use bcs_service_api::port::repo::distributed::{
     common::StoreError,
     inbox::{AdmitRequest, AdmitOutcome},
     ownership::ShardClaim,
-    result::TaskArchiveRepo,
+    result::TaskArchiveRepoPort,
     session::{
         AcquiredSession, Checkpoint, CommitOutcome, CommitPurpose, CommitRequest, CommittedBatch,
         SessionStorePort, TaskPhase, TaskProgress, TaskRunnerState,
@@ -184,7 +184,7 @@ pub(crate) struct GroupRequestRow {
     owner: ShardOwner,
 }
 
-/// The real `GroupRoundRepo` provider: checkpoint-CAS acceptance, per-request
+/// The real `GroupRoundRepoPort` provider: checkpoint-CAS acceptance, per-request
 /// registry rows, inbox aftermath through the merged producer. The claim is
 /// the Worker's sealed shard identity; Gateways never write checkpoints.
 #[derive(Clone)]
@@ -199,9 +199,9 @@ pub struct StoreGroupRoundAdmission {
     /// The T4 archive repository the terminal spine confirms cold proofs
     /// against; the default constructor leaves the spine unconfigured and
     /// `commit_terminal` refuses rather than faking authority.
-    pub(crate) artifacts: Option<Arc<dyn TaskArchiveRepo>>,
+    pub(crate) artifacts: Option<Arc<dyn TaskArchiveRepoPort>>,
     pub(crate) node_history: Option<(
-        Arc<dyn bcs_service_api::port::repo::distributed::node_history::NodeHistoryRepo>,
+        Arc<dyn bcs_service_api::port::repo::distributed::node_history::NodeHistoryRepoPort>,
         Arc<dyn bcs_service_api::port::repo::distributed::result::BlobStorePort>,
     )>,
 }
@@ -242,7 +242,7 @@ impl StoreGroupRoundAdmission {
         layout: KeyLayout,
         config: GroupAdmissionConfig,
         clock: Arc<dyn Clock>,
-        artifacts: Arc<dyn TaskArchiveRepo>,
+        artifacts: Arc<dyn TaskArchiveRepoPort>,
     ) -> Result<Self, StoreError> {
         Self::assemble(sessions, producer, documents, claim, layout, config, clock, Some(artifacts))
     }
@@ -256,7 +256,7 @@ impl StoreGroupRoundAdmission {
         layout: KeyLayout,
         config: GroupAdmissionConfig,
         clock: Arc<dyn Clock>,
-        artifacts: Option<Arc<dyn TaskArchiveRepo>>,
+        artifacts: Option<Arc<dyn TaskArchiveRepoPort>>,
     ) -> Result<Self, StoreError> {
         config.validate()?;
         if !documents.supports(StoreCapability::DocumentCas) {
@@ -279,7 +279,7 @@ impl StoreGroupRoundAdmission {
 
     pub fn with_node_history(
         mut self,
-        history: Arc<dyn bcs_service_api::port::repo::distributed::node_history::NodeHistoryRepo>,
+        history: Arc<dyn bcs_service_api::port::repo::distributed::node_history::NodeHistoryRepoPort>,
         blobs: Arc<dyn bcs_service_api::port::repo::distributed::result::BlobStorePort>,
     ) -> Self {
         self.node_history = Some((history, blobs));
@@ -287,7 +287,7 @@ impl StoreGroupRoundAdmission {
     }
 
     /// The configured archive repository, when the terminal spine is armed.
-    pub(crate) fn artifacts(&self) -> Option<&Arc<dyn TaskArchiveRepo>> {
+    pub(crate) fn artifacts(&self) -> Option<&Arc<dyn TaskArchiveRepoPort>> {
         self.artifacts.as_ref()
     }
 
@@ -573,20 +573,16 @@ impl StoreGroupRoundAdmission {
             .cloned()
             .and_then(|marker| serde_json::from_value::<TerminalProof>(marker).ok())
         {
-            cold.retain(|entry| {
-                serde_json::from_value::<crate::group_terminal::ColdIndexEntry>(entry.clone())
-                    .is_ok_and(|kept| kept.tid != closed.key.tid)
-            });
             if let Some(prior) = prior
                 && let Some(license) =
                     decode_strict_license(&prior.state.value)
             {
-                cold.push(serde_json::to_value(crate::group_terminal::ColdIndexEntry {
+                self.index_closed(&key.sid, crate::group_terminal::ColdIndexEntry {
                     schema_version: 1,
                     tid: closed.key.tid.clone(),
                     request_id: license.request_id.clone(),
                     request_digest: license.request_digest.clone(),
-                }).map_err(|_| invalid("cold_index_encoding"))?);
+                }).await?;
                 // 关闭轮次后有界压缩 checkpoint (plan T7): the predecessor's
                 // cold proof is now the substitute the successor installs, so
                 // the same acceptance CAS drops the closed round's hot
@@ -597,6 +593,12 @@ impl StoreGroupRoundAdmission {
                 // regardless of the size each archived round carried.
                 crate::group_terminal::compact_closed_round(&mut candidate, &license);
             }
+        }
+        // Drain one legacy entry per successor. New contexts keep none. Both
+        // immutable writes precede the head CAS; an interrupted retry must
+        // confirm the same identity before dropping it from the checkpoint.
+        if let Some(old) = cold.pop() {
+            self.index_closed(&key.sid, serde_json::from_value(old).map_err(|_| invalid("cold_index_encoding"))?).await?;
         }
         value["group_cold"] = serde_json::Value::Array(cold);
         candidate.runner_state = Some(TaskRunnerState {
@@ -716,6 +718,7 @@ impl StoreGroupRoundAdmission {
         if !self.bind_row(request, &row_key, head, &owner).await? {
             return Ok(Admission::Conflict);
         }
+        let marker = self.producer.index_license_cas(request, head).await?;
         // A rejected staged entry cannot grant an execution license.
         match self.aftermath(request).await? {
             StrictOutcome::Staged
@@ -755,8 +758,9 @@ impl StoreGroupRoundAdmission {
                         accepted: request.clone(),
                     });
                 }
-                self.abandon(&row_key).await?;
                 self.abandon_start(request).await?;
+                self.abandon(&row_key, request, head).await?;
+                self.producer.clear_license_marker(KeyLayout::shard_of(&request.input.key.sid)?, &marker).await?;
                 // A request that passed classification can only see the
                 // PREDECESSOR license here (a concurrent head commit won the
                 // acceptance CAS): that is a rejected competition the same
@@ -766,6 +770,8 @@ impl StoreGroupRoundAdmission {
             }
         }
         self.confirm_start(request).await?;
+        // confirm_start already established discovery for the schedule revision.
+        self.producer.clear_license_marker(KeyLayout::shard_of(&request.input.key.sid)?, &marker).await?;
         Ok(Admission::New { accepted: request.clone() })
     }
 
@@ -857,14 +863,12 @@ impl StoreGroupRoundAdmission {
         })
     }
 
-    pub(crate) async fn abandon(&self, key: &str) -> Result<(), StoreError> {
+    pub(crate) async fn abandon(&self, key: &str, request: &AcceptedRound, head: u64) -> Result<(), StoreError> {
         for _ in 0..RETRIES {
             let Some((version, mut row)) = self.load::<GroupRequestRow>(key).await? else {
                 return Ok(());
             };
-            if row.state != "prepared" {
-                return Ok(());
-            }
+            if row.state != "prepared" || row.head != head || &row.request != request { return Ok(()); }
             row.state = "abandoned".into();
             if self.save_row(key, Some(version), &row).await? {
                 return Ok(());

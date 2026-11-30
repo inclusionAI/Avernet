@@ -11,6 +11,10 @@ use std::collections::BTreeMap;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(super) struct AdmissionRecord {
     pub schema_version: u32,
+    // Absent on both the original timestamp-sensitive rows and the first
+    // normalized rows. Never rewrite their digest: stream entries bind it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub digest_version: Option<u8>,
     pub generation: u64,
     pub request: AdmitRequest,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -75,6 +79,8 @@ pub(super) struct Slot {
     /// for sessions holding either a staged strict slot or a strict license.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub strict: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strict_generation: Option<u64>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(super) struct ClosedGate {
@@ -101,6 +107,8 @@ pub(super) struct Schedule {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub settled_head: Option<bcs_service_api::port::repo::distributed::inbox::SettledHead>,
     pub listening: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub strict_claimed: bool,
     pub slots: BTreeMap<String, Slot>,
 }
 impl Default for Schedule {
@@ -117,6 +125,7 @@ impl Default for Schedule {
             next_check: None,
             settled_head: None,
             listening: false,
+            strict_claimed: false,
             slots: BTreeMap::new(),
         }
     }

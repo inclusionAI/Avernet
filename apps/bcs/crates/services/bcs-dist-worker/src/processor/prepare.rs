@@ -3,7 +3,7 @@ use crate::runtime::{err, store_error};
 use bcs_dist_model::*;
 use bcs_service_api::{
     core::dist_runner::*,
-    port::repo::distributed::session::*,
+    port::repo::distributed::{common::StoreError, session::*},
     types::dist_runtime::RuntimeError,
 };
 use futures::FutureExt;
@@ -352,12 +352,14 @@ impl WorkerProcessor {
                         .map(|c| Some((c, false)));
                 }
                 let mut event = event.clone();
-                event.payload = Payload::Inline(
-                    self.references
-                        .resolve(&event.payload, PHASE_ONE_MAX_INPUT_PAYLOAD_BYTES)
-                        .await
-                        .map_err(store_error)?,
-                );
+                event.payload = match self.references.resolve(&event.payload, PHASE_ONE_MAX_INPUT_PAYLOAD_BYTES).await {
+                    Ok(value) => Payload::Inline(value),
+                    Err(StoreError::Invalid { code }) if code == "encoded_budget" && task_license(&base, &input.tid).is_some() => {
+                        return finalize_independently(&base, &metadata, TerminalStatus::Failed, "NODE_RESULT_TOO_LARGE", now, slot.completed.as_ref())
+                            .map(|c| Some((c, true))).map_err(store_error);
+                    }
+                    Err(error) => return Err(store_error(error)),
+                };
                 RunnerInput::Agent {
                     tid: input.tid.clone(),
                     event,
@@ -662,7 +664,16 @@ impl WorkerProcessor {
             decision,
             self.ports.projection.as_ref(),
         );
-        let (candidate, finalizing) = match validation {
+        // A valid group result can grow the speculative FSM state past its
+        // budget. Discard that decision (including any successor dispatch),
+        // and use the ordinary failed-task stop barrier. Stored state and
+        // untrusted/corrupt runner errors retain their isolation semantics.
+        let validation = match validation {
+            Err(DecisionFailure::UnsafeState("runner_state_bound"))
+                if task_license(&frozen.base, &task.tid).is_some() => Err(DecisionFailure::OutputQuota),
+            other => other,
+        };
+        let (mut candidate, finalizing) = match validation {
             Ok(mut decision) => {
                 if let Some(license) = task_license(&frozen.base, &frozen.metadata.tid) {
                     for effect in &mut decision.effects {
@@ -710,6 +721,12 @@ impl WorkerProcessor {
             ),
             Err(DecisionFailure::UnsafeState(code)) => return pause_runner(slot, code),
         };
+        if finalizing && let Some(license) = task_license(&frozen.base, &task.tid)
+            && !self.public_result_fits(&candidate, &task.tid, &license).await?
+        {
+            candidate = finalize_independently(&frozen.base, &frozen.metadata, TerminalStatus::Failed,
+                "PUBLIC_RESULT_TOO_LARGE", frozen.now, slot.completed.as_ref()).map_err(store_error)?;
+        }
         slot.evaluation = None;
         Ok((candidate, finalizing))
     }

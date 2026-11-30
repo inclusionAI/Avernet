@@ -79,6 +79,13 @@ pub(crate) struct GroupSendRequest {
     configuration: Option<GroupSendConfiguration>,
 }
 
+impl GroupSendRequest {
+    fn wait_budget(&self, cap: Duration) -> Duration {
+        self.configuration.as_ref().and_then(|c| c.wait_timeout_millis)
+            .map_or(cap, |ms| Duration::from_millis(u64::from(ms)).min(cap))
+    }
+}
+
 #[derive(Debug, Default, Deserialize)]
 pub(crate) struct TaskQuery {
     #[serde(default, alias = "pageSize")]
@@ -138,18 +145,19 @@ fn rest_error(error: &GatewayError) -> Response {
             "cursor_last_key" => rest_invalid(StatusCode::BAD_REQUEST, "CURSOR_LAST_KEY_INVALID"),
             "cursor_expired" | "cut_expired" => rest_invalid(StatusCode::BAD_REQUEST, "CURSOR_EXPIRED"),
             "page_size_budget" => rest_invalid(StatusCode::BAD_REQUEST, "INVALID_ARGUMENT"),
-            "frame_budget" | "projection_frame_budget" => {
+            "input_byte_budget" | "group_request_budget" | "frame_budget" | "projection_frame_budget" => {
                 error_body(StatusCode::PAYLOAD_TOO_LARGE, FRAME_BUDGET_EXCEEDED, "public frame budget exceeded")
             }
             _ => rest_invalid(StatusCode::BAD_REQUEST, "INVALID_ARGUMENT"),
         },
         GatewayError::Unavailable { code } => match code.as_str() {
+            "inbox_schedule_full" => error_body(StatusCode::TOO_MANY_REQUESTS, "ADMISSION_CAPACITY", "session admission capacity exhausted"),
             "group_round_busy" => error_body(
                 StatusCode::CONFLICT,
                 "CONTEXT_BUSY",
                 "another round is active in this context",
             ),
-            "frame_budget" | "projection_frame_budget" => error_body(
+            "input_byte_budget" | "group_request_budget" | "frame_budget" | "projection_frame_budget" => error_body(
                 StatusCode::PAYLOAD_TOO_LARGE,
                 FRAME_BUDGET_EXCEEDED,
                 "public frame budget exceeded",
@@ -258,6 +266,19 @@ fn submit_input(group: GroupId, request: &GroupSendRequest) -> Result<SubmitInpu
         }
         // Self-reported metadata never rides the normalized request.
         object.remove("metadata");
+        // This field belongs to the normalized strict Start, not user
+        // metadata. Omitting the default preserves historical v2 identities.
+        if let Some(c) = &request.configuration {
+            let blocking = c.blocking.unwrap_or(!c.return_immediately.unwrap_or(false));
+            let history = clamped_history(c.history_length).unwrap_or(0);
+            let modes = c.accepted_output_modes.as_ref().map_or(true, |m| !m.is_empty());
+            if !blocking || history != 0 || !modes || c.wait_timeout_millis.is_some() {
+                object.insert("return_configuration".into(), json!({
+                    "mode": "text", "blocking": blocking, "history_length": history,
+                    "accept_text": modes, "wait_timeout_millis": c.wait_timeout_millis,
+                }));
+            }
+        }
     }
     Ok(SubmitInput {
 
@@ -294,23 +315,19 @@ async fn send(
         },
     };
     // The caller's own budget, never above the deployment's blocking limit.
-    let budget = request
-        .configuration
-        .as_ref()
-        .and_then(|c| c.wait_timeout_millis)
-        .map_or(state.config.blocking_send_wait, |millis| {
-            Duration::from_millis(u64::from(millis)).min(state.config.blocking_send_wait)
-        });
+    let budget = request.wait_budget(state.config.blocking_send_wait);
 
     let input = match submit_input(group.clone(), &request) {
         Ok(input) => input,
         Err(error) => return rest_error(&error),
     };
     let gateway = &state.gateway;
-    let receipt = match gateway.group_send(&caller, input).await {
+    let receipt = match gateway.group_send(&caller, input, budget).await {
         Ok(receipt) => receipt,
         Err(error) => return rest_error(&error),
     };
+    let budget = receipt.wait;
+    let receipt = receipt.receipt;
     if !blocking {
         return match gateway
             .get_task(&caller, &group, &receipt.tid)
@@ -337,13 +354,13 @@ async fn send(
 /// 200 or the 504 budget expiry: the current task rides either answer, and
 /// the task keeps running.
 fn framed_final(view: bcs_dist_model::TaskView, history: Option<i32>, waited_out: bool) -> Response {
-    let task = mapping::task(&view, TaskShape::history(history.map(|n| n.min(MAX_HISTORY as i32))));
+    let task = mapping::task(&view, TaskShape::history(clamped_history(history)));
     let status = if waited_out {
         StatusCode::GATEWAY_TIMEOUT
     } else {
         StatusCode::OK
     };
-    (status, Json(SendMessageResponse::Task(task))).into_response()
+    wire_json(status, &SendMessageResponse::Task(task))
 }
 
 async fn send_streaming(
@@ -361,13 +378,13 @@ async fn send_streaming(
         Err(error) => return rest_error(&error),
     };
     let gateway = &state.gateway;
-    let receipt = match gateway.group_send(&caller, input).await {
+    let receipt = match gateway.group_send(&caller, input, request.wait_budget(state.config.blocking_send_wait)).await {
         Ok(receipt) => receipt,
         Err(error) => return rest_error(&error),
     };
     let subscribe = SubscribeTask {
         target: bcs_dist_model::SessionTarget::Group { group },
-        tid: receipt.tid,
+        tid: receipt.receipt.tid,
         mode: SubscribeMode::Snapshot,
 
     };
@@ -410,26 +427,28 @@ pub(crate) async fn tasks_list(
         Ok(page) => page,
         Err(error) => return rest_error(&error),
     };
-    let shape = TaskShape::history(query.history_length.map(|n| n.clamp(0, i32::try_from(MAX_HISTORY).unwrap_or(100))));
-    let tasks: Vec<Value> = page
-        .rows
-        .iter()
-        .map(|row| {
-            if let Some(view) = &row.view {
-                serde_json::to_value(mapping::task(view, shape)).unwrap_or_else(|_| row_json(row))
-            } else {
-                row_json(row)
+    let shape = TaskShape::history(clamped_history(query.history_length));
+    // Serialize one mapped row at a time. An overflowing List must not
+    // build a second in-memory copy of the entire materialized cut.
+    #[derive(serde::Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Body<'a> { tasks: Rows<'a>, total_size: u64, page_size: usize, next_page_cursor: Option<String>, cut: String }
+    struct Rows<'a>(&'a [bcs_service_api::port::repo::distributed::group_listing::GroupIndexRow], TaskShape);
+    impl serde::Serialize for Rows<'_> {
+        fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+            use serde::ser::SerializeSeq;
+            let mut seq = s.serialize_seq(Some(self.0.len()))?;
+            for row in self.0 {
+                match &row.view {
+                    Some(view) => seq.serialize_element(&mapping::task(view, self.1))?,
+                    None => seq.serialize_element(&row_json(row))?,
+                }
             }
-        })
-        .collect();
-    let body = json!({
-        "tasks": tasks,
-        "totalSize": page.total,
-        "pageSize": page.rows.len(),
-        "nextPageCursor": page.next.map(|token| token.0),
-        "cut": page.cut,
-    });
-    Json(body).into_response()
+            seq.end()
+        }
+    }
+    let body = Body { tasks: Rows(&page.rows, shape), total_size: page.total, page_size: page.rows.len(), next_page_cursor: page.next.map(|token| token.0), cut: page.cut };
+    wire_json(StatusCode::OK, &body)
 }
 
 /// The light row of a cut: identity and the cut's status channel only.
@@ -502,8 +521,7 @@ pub(crate) async fn task_action(
                 .await
             {
                 Ok(view) => {
-                    Json(mapping::task(&view, TaskShape::history(clamped_history(query.history_length))))
-                        .into_response()
+                    wire_json(StatusCode::OK, &mapping::task(&view, TaskShape::history(clamped_history(query.history_length))))
                 }
                 Err(error) => rest_error(&error),
             }
@@ -547,7 +565,7 @@ pub(crate) async fn task_action(
 
                 };
                 return match state.gateway.group_wait_task(&caller, wait).await {
-                    Ok((view, _)) => Json(mapping::task(&view, TaskShape::FULL)).into_response(),
+                    Ok((view, _)) => wire_json(StatusCode::OK, &mapping::task(&view, TaskShape::FULL)),
                     Err(error) => rest_error(&error),
                 };
             }
@@ -576,7 +594,7 @@ pub(crate) async fn task_action(
             match state.gateway.group_wait_task(&caller, wait).await {
                 // The cancel obligation is durable: the current view answers,
                 // whether or not the round reached its final state yet.
-                Ok((view, _)) => Json(mapping::task(&view, TaskShape::FULL)).into_response(),
+                Ok((view, _)) => wire_json(StatusCode::OK, &mapping::task(&view, TaskShape::FULL)),
                 Err(error) => rest_error(&error),
             }
         }
@@ -611,14 +629,22 @@ fn group_stream(
         .into_response()
 }
 
+fn wire_bytes(value: &impl serde::Serialize) -> Option<Vec<u8>> {
+    bcs_dist_encoding::bounded_json(value, PHASE_ONE_MAX_INPUT_PAYLOAD_BYTES).ok()
+}
+
+fn wire_json(status: StatusCode, value: &impl serde::Serialize) -> Response {
+    match wire_bytes(value) {
+        Some(bytes) => (status, [(axum::http::header::CONTENT_TYPE, "application/json")], bytes).into_response(),
+        None => error_body(StatusCode::PAYLOAD_TOO_LARGE, FRAME_BUDGET_EXCEEDED, "public frame budget exceeded"),
+    }
+}
+
 /// One frame of a group stream: `None` when the serialized payload exceeds
 /// the public frame budget (the caller answers one `FRAME_BUDGET_EXCEEDED`
 /// frame and closes).
 fn data_frame(value: &impl serde::Serialize, id: Option<String>) -> Option<Event> {
-    let payload = serde_json::to_string(value).ok()?;
-    if payload.len() > PHASE_ONE_MAX_INPUT_PAYLOAD_BYTES {
-        return None;
-    }
+    let payload = String::from_utf8(wire_bytes(value)?).ok()?;
     Some(match id {
         Some(id) => Event::default().data(payload).id(id),
         None => Event::default().data(payload),
@@ -647,12 +673,13 @@ fn stream_error_code(error: &GatewayError) -> &'static str {
             "cursor_binding" => "CURSOR_BINDING_INVALID",
             "cursor_last_key" => "CURSOR_LAST_KEY_INVALID",
             "cursor_expired" | "cut_expired" => "CURSOR_EXPIRED",
-            "frame_budget" | "projection_frame_budget" => FRAME_BUDGET_EXCEEDED,
+            "input_byte_budget" | "group_request_budget" | "frame_budget" | "projection_frame_budget" => FRAME_BUDGET_EXCEEDED,
             _ => "INVALID_ARGUMENT",
         },
         GatewayError::Unavailable { code } => match code.as_str() {
+            "inbox_schedule_full" => "ADMISSION_CAPACITY",
             "group_round_busy" => "CONTEXT_BUSY",
-            "frame_budget" | "projection_frame_budget" => FRAME_BUDGET_EXCEEDED,
+            "input_byte_budget" | "group_request_budget" | "frame_budget" | "projection_frame_budget" => FRAME_BUDGET_EXCEEDED,
             "cut_released" => "CURSOR_RELEASED",
             _ => "UNAVAILABLE",
         },

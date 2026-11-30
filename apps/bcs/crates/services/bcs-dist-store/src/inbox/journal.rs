@@ -18,6 +18,7 @@ impl StoreInboxProducer {
     ) -> Result<AdmissionRecord, StoreError> {
         let record = AdmissionRecord {
             schema_version: 1,
+            digest_version: Some(2),
             generation,
             connector,
             strict,

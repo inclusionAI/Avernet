@@ -12,7 +12,7 @@ use support::encoding::{
 use support::{request, Prototype};
 use bcs_dist_model::*;
 use bcs_service_api::port::repo::distributed::common::StoreError;
-use bcs_service_api::port::repo::distributed::group_round::{GroupRoundRepo, RoundBudgetProfile};
+use bcs_service_api::port::repo::distributed::group_round::{GroupRoundRepoPort, RoundBudgetProfile};
 use bcs_test_support::contract::distributed::group_round::read_round_payload;
 use serde_json::{json, Value};
 

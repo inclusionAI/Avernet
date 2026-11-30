@@ -71,9 +71,8 @@ fn sign(payload: &[u8], secret: &[u8]) -> Result<Vec<u8>, StoreError> {
 
 /// Deep checks a claim set for the surface it names: subject, binding and
 /// expiry. `statuses` names the real expected filter key the caller derived
-/// (`Some`, the per-session list surface); the group surface pages through a
-/// materialized snapshot, so its filter binding is checked against that
-/// snapshot instead (`None` here). `now` comes from the caller's clock.
+/// (`Some` when supplied); a group continuation may omit the filter and
+/// then inherits the one verified against the retained cut. `now` comes from the caller's clock.
 pub(crate) fn verify(
     claims: &CursorClaims,
     surface: &str,

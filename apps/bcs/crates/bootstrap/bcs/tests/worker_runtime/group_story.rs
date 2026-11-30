@@ -77,7 +77,7 @@ impl DistSessionAuthorizerPort for Policy {
     }
 }
 #[async_trait]
-impl GroupGrantPolicy for Policy {
+impl GroupGrantService for Policy {
     async fn grants(&self, c: &GatewayCaller, g: &GroupId) -> GroupRoundGrants {
         let read = c.tenant == scope().tenant
             && matches!(&c.caller,CallerContext::Bot(b) if b.bot_uuid=="caller")

@@ -7,10 +7,10 @@
 #[path = "group_artifact_support/mod.rs"]
 mod group_artifact_support;
 use group_artifact_support::*;
-use bcs_dist_store::group_artifact::{GroupArtifactStore, JsonProjectionValidator};
-use bcs_service_api::port::repo::distributed::result::PublicProjectionValidator as _;
-use bcs_service_api::port::repo::distributed::result::TaskArchiveRepo as _;
-use bcs_test_support::contract::distributed::task_archive::task_archive_repo_contract_tests;
+use bcs_dist_a2a_output::JsonProjectionValidator;
+use bcs_dist_store::group_artifact::GroupArtifactStore;
+use bcs_service_api::port::repo::distributed::result::TaskArchiveRepoPort as _;
+use bcs_test_support::contract::distributed::task_archive::{public_projection_validation_port_contract_tests, task_archive_repo_port_contract_tests};
 use std::num::NonZeroU64;
 
 #[tokio::test]
@@ -25,13 +25,11 @@ async fn conformance_task_archive_repo() {
         ],
     );
     // The projection check must respect the frame budget beyond doubt.
-    JsonProjectionValidator
-        .measure(&f.budget, &archive)
-        .unwrap();
+    public_projection_validation_port_contract_tests(&JsonProjectionValidator, f.budget, &archive).unwrap();
     let source = f.commit(&archive).await;
     let proof = proof_for(&archive, &source);
     let store: &GroupArtifactStore = &f.group;
-    task_archive_repo_contract_tests(
+    task_archive_repo_port_contract_tests(
         store,
         &source,
         &archive,

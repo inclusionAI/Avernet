@@ -14,9 +14,21 @@ use super::ContractResult;
 use bcs_dist_model::*;
 use bcs_service_api::port::repo::distributed::common::IdempotentWrite;
 use bcs_service_api::port::repo::distributed::result::{
-    ArchiveGrants, ArchivedTaskView, SavedArchive, TaskArchiveRepo, TaskFinalArchive,
+    ArchiveBudget, ArchiveGrants, ArchivedTaskView, PublicProjectionValidationPort, SavedArchive, TaskArchiveRepoPort, TaskFinalArchive,
 };
 use std::num::NonZeroU32;
+
+/// Check equality at the exact measured boundary, not just that a small
+/// fixture fits a generous budget, and that measurement is deterministic.
+pub fn public_projection_validation_port_contract_tests(validator: &dyn PublicProjectionValidationPort, mut budget: ArchiveBudget, archive: &TaskFinalArchive) -> ContractResult {
+    let first = validator.measure(&budget, archive)?;
+    assert!(first.fits && first.measured_bytes > 0);
+    budget.profile.public_frame_bytes = usize::try_from(first.measured_bytes)?;
+    assert_eq!(validator.measure(&budget, archive)?, first);
+    budget.profile.public_frame_bytes -= 1;
+    assert!(!validator.measure(&budget, archive)?.fits);
+    Ok(())
+}
 
 /// One full pass over the contract's lifecycle for one provider-supplied
 /// authorized archive request and its exactly matching terminal proof:
@@ -24,8 +36,8 @@ use std::num::NonZeroU32;
 /// content conflict, ordered part reads, saved projection metadata,
 /// full-field proof confirmation, page listing, and tombstone-first
 /// idempotent reclamation with no re-executable gap.
-pub async fn task_archive_repo_contract_tests(
-    repo: &dyn TaskArchiveRepo,
+pub async fn task_archive_repo_port_contract_tests(
+    repo: &dyn TaskArchiveRepoPort,
     source: &bcs_service_api::port::repo::distributed::common::EffectSource,
     archive: &TaskFinalArchive,
     proof: &TerminalProof,

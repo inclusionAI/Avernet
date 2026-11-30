@@ -6,12 +6,12 @@ mod support;
 use support::*;
 use bcs_dist_model::*;
 use bcs_service_api::port::repo::distributed::group_round::*;
-use bcs_test_support::contract::distributed::group_round::group_round_repo_contract_tests;
+use bcs_test_support::contract::distributed::group_round::group_round_repo_port_contract_tests;
 
 #[tokio::test]
 async fn conformance_group_round_repo() {
     let p = Prototype::new().await;
-    group_round_repo_contract_tests(&p, request("a", "message-a", 1)).await.unwrap();
+    group_round_repo_port_contract_tests(&p, request("a", "message-a", 1)).await.unwrap();
 }
 
 #[tokio::test]

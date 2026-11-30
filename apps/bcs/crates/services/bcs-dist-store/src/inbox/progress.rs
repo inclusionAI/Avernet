@@ -91,12 +91,7 @@ impl StoreInboxProducer {
                 // canceled. Never release the slot/return success on a lost index.
                 self.ensure_publication(c.sid()).await?;
             }
-            // Strict round slots are session claim marks: they stay until
-            // the strict lifecycle (T4/T7) frees them, not until this record
-            // completes, so generic entries keep seeing the claim.
-            if !c.start() || c.strict.is_none() {
-                self.release_slot(key, &c).await?;
-            }
+            self.release_slot(key, &c).await?;
             return Ok(Progress::Done(self.outcome(&c, decision, new)));
         }
         match c.phase {

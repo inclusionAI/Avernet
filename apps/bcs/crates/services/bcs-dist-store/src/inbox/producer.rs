@@ -88,6 +88,7 @@ pub(super) struct Inner {
     pub discovery_candidates: std::sync::Mutex<std::collections::VecDeque<super::discovery::Candidate>>,
     pub receipts: std::sync::Mutex<std::collections::BTreeMap<String, super::consumer::Delivery>>,
     pub receipt_sequence: AtomicU64,
+    pub marker_backoff: std::sync::Mutex<std::collections::BTreeMap<String, std::time::Instant>>,
     pub scan_budget: Arc<dyn bcs_service_api::port::repo::distributed::budget::ScanBudgetPort>,
 }
 impl StoreInboxProducer {
@@ -130,6 +131,7 @@ impl StoreInboxProducer {
                 discovery_candidates: std::sync::Mutex::new(Default::default()),
                 receipts: std::sync::Mutex::new(Default::default()),
                 receipt_sequence: AtomicU64::new(0),
+                marker_backoff: Default::default(),
                 scan_budget,
             }),
         })
@@ -298,6 +300,13 @@ enum StrictEntry {
     Cancel,
 }
 
+fn advance_error(error: StoreError, op: &str) -> StoreError {
+    match error {
+        StoreError::NotApplied { ref code } if code == "inbox_schedule_full" => error,
+        _ => unknown(op),
+    }
+}
+
 fn strict_cancel_not_active() -> StoreError {
     StoreError::NotApplied { code: STRICT_CANCEL_NOT_ACTIVE.into() }
 }
@@ -335,6 +344,7 @@ impl StoreInboxProducer {
             if !supersedeable {
                 return Ok(false);
             }
+            budget.io(&op, self.release_slot(key, &found)).await?;
             let (_, schedule) = budget
                 .io(&op, self.schedule(&request.input.sid))
                 .await?;
@@ -356,7 +366,8 @@ impl StoreInboxProducer {
     /// never resumes a stranded generic admission record. Two bounded reads
     /// in the worst case; decided records never reach this fence.
     async fn fence_strict_claim(&self, sid: &Sid) -> Result<(), StoreError> {
-        let claimed = if self.schedule(sid).await?.1.slots.values().any(|slot| slot.strict) {
+        let (_, schedule) = self.schedule(sid).await?;
+        let claimed = if schedule.strict_claimed || schedule.slots.values().any(|slot| slot.strict) {
             true
         } else {
             crate::group_admission::probe_strict_license(
@@ -385,21 +396,18 @@ impl StoreInboxProducer {
         request: AdmitRequest,
         round: StrictRound,
     ) -> Result<(), StoreError> {
-        let key = self
-            .inner
-            .layout
-            .admission(&request.scope, &request.input.input_id)?;
-        let op = request.input.input_id.0.clone();
+        self.abandon_strict_id(&request.scope, &request.input.input_id, &request.input.sid, &request.input.tid, round).await
+    }
+
+    pub(super) async fn abandon_strict_id(&self, scope: &TaskScope, id: &InputId, sid: &Sid, tid: &Tid, round: StrictRound) -> Result<(), StoreError> {
+        let key = self.inner.layout.admission(scope, id)?;
+        let op = id.0.as_str();
         let mut budget = EqBudget::new();
         loop {
-            budget.attempt(&op).await?;
-            let (v, mut record) = budget
-                .io(&op, self.admission_record(&key))
-                .await?
-                .ok_or_else(|| invalid("admission_missing"))?;
-            if record.decision.is_some() {
-                return Ok(());
-            }
+            budget.attempt(op).await?;
+            let Some((v, mut record)) = budget
+                .io(op, self.admission_record(&key))
+                .await? else { return Ok(()); };
             // Identity is scoped by the admission key (scope + input id);
             // sid/tid/round re-check the stored record against this round.
             // The business digest is deliberately not compared here: `prepare`
@@ -407,14 +415,17 @@ impl StoreInboxProducer {
             // passes the caller's digest-bearing request straight through.
             let same = record.start()
                 && record.strict.as_ref() == Some(&round)
-                && record.request.input.sid == request.input.sid
-                && record.request.input.tid == request.input.tid;
+                && &record.request.input.sid == sid
+                && &record.request.input.tid == tid;
             if !same {
                 return Ok(());
             }
+            if record.decision == Some(Decision::Rejected) {
+                return self.release_slot(&key, &record).await;
+            }
+            if record.decision.is_some() { return Ok(()); }
             record.decision = Some(Decision::Rejected);
-            let op2 = op.clone();
-            match budget.io(&op, self.save_version(&key, Some(v), &record, &op2)).await? {
+            match budget.io(op, self.save_version(&key, Some(v), &record, op)).await? {
                 Some(_) => {
                     // Free the strict slot: decided records release cleanly
                     // through the same schedule CAS path the Done flow uses.
@@ -493,19 +504,18 @@ impl StoreInboxProducer {
                 .supersede_rejected_strict(&key, request.clone(), connector.clone(), round)
                 .await?
         {
-            return self.advance(&key, true).await.map_err(|_| unknown(&op));
+            return self.advance(&key, true).await.map_err(|e| advance_error(e, &op));
         }
         let existing = match self.admission_record(&key).await.map_err(|_| unknown(&op))? {
             Some((_, existing)) => existing,
             None => {
                 let (_, schedule) = self.schedule(&request.input.sid).await.map_err(|_| unknown(&op))?;
-                // Source isolation with zero extra reads: strict round slots
-                // stay in this schedule as session claim marks, so a generic
+                // A staged slot or the single persistent claim fences a generic
                 // (old JSON-RPC) admission is rejected here, before its
                 // record is written and before any physical write.
                 if strict.is_none()
                     && connector.is_none()
-                    && schedule.slots.values().any(|slot| slot.strict)
+                    && (schedule.strict_claimed || schedule.slots.values().any(|slot| slot.strict))
                 {
                     return Err(StoreError::NotApplied {
                         code: "strict_claim_source".into(),
@@ -519,7 +529,7 @@ impl StoreInboxProducer {
                 };
                 let admission = self.new_admission(request, schedule.generation, connector.clone(), round)?;
                 if self.save(&key, None, &admission, &op).await? {
-                    return self.advance(&key, true).await.map_err(|_| unknown(&op));
+                    return self.advance(&key, true).await.map_err(|e| advance_error(e, &op));
                 }
                 // Another writer won create CAS. Use the same outcome as if
                 // the first read had seen its record, so Worker can reconcile
@@ -531,7 +541,9 @@ impl StoreInboxProducer {
                     .1
             }
         };
-        if existing.request.input.business_digest != digest {
+        if existing.request.input.business_digest != digest
+            && super::validation::request_digest(&existing.request, existing.connector.as_ref())? != digest
+        {
             return Ok(AdmissionResult::Outcome(AdmitOutcome::ContentConflict));
         }
         // Each entry can repair only its own record and the first bound
@@ -553,6 +565,6 @@ impl StoreInboxProducer {
         if strict.is_none() && connector.is_none() && existing.decision.is_none() {
             self.fence_strict_claim(&sid).await?;
         }
-        self.advance(&key, false).await.map_err(|_| unknown(&op))
+        self.advance(&key, false).await.map_err(|e| advance_error(e, &op))
     }
 }

@@ -1,5 +1,5 @@
 //! Scripted ports and request fixtures shared by the strict-admission edge
-//! suites: every GroupRoundRepo, SessionStorePort, NodeHistoryRepo, BlobStore
+//! suites: every GroupRoundRepoPort, SessionStorePort, NodeHistoryRepoPort, BlobStore
 //! and InboxProducerPort answer comes from an explicit one-shot script.
 #![allow(
     dead_code,
@@ -26,7 +26,7 @@ use bcs_service_api::port::repo::distributed::{
     common::{IdempotentWrite, SessionOwnership, ShardOwner, StoreError},
     group_round::GroupRequestIdentity,
     node_history::{
-        HistoryCut, HistoryPage, NodeHistoryEntry, NodeHistoryKey, NodeHistoryRepo,
+        HistoryCut, HistoryPage, NodeHistoryEntry, NodeHistoryKey, NodeHistoryRepoPort,
         PinnedHistory,
     },
     result::BlobStorePort,
@@ -380,7 +380,7 @@ impl Default for FakeRounds {
 }
 
 #[async_trait]
-impl GroupRoundRepo for FakeRounds {
+impl GroupRoundRepoPort for FakeRounds {
     async fn lookup(
         &self,
         identity: &GroupRequestIdentity<'_>,
@@ -481,7 +481,7 @@ pub struct FakeHistory {
 }
 
 #[async_trait]
-impl NodeHistoryRepo for FakeHistory {
+impl NodeHistoryRepoPort for FakeHistory {
     async fn committed_cut(&self, history: &NodeHistoryKey) -> Result<HistoryCut, StoreError> {
         self.cuts.lock().unwrap().push(history.clone());
         Ok(HistoryCut {
