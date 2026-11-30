@@ -1,5 +1,4 @@
 import { useEffect, useRef } from 'react';
-import { callbackCompensationBatchResolved } from '../../models/callbackCompensation';
 import { Badge } from './primitives';
 import { Button } from './primitives';
 import { Modal, ModalContent, ModalDescription, ModalHeader, ModalTitle } from './primitives';
@@ -8,7 +7,7 @@ import type { CallbackCompensationCapabilities } from '../../models/callbackComp
 import type { CallbackCompensationContext } from '../../models/callbackCompensationTypes';
 import type { CallbackCompensationState } from '../../hooks/callback-compensation/useCallbackCompensation';
 import { BellRing } from './primitives';
-import { CallbackCompensationBatch } from './CallbackCompensationBatch';
+import { CallbackCompensationBatch, callbackCompensationExecutionResolved } from './CallbackCompensationBatch';
 import { CallbackCompensationResult } from './CallbackCompensationResult';
 import { CallbackCompensationConfirm } from './CallbackCompensationConfirm';
 import { CallbackCompensationPreview } from './CallbackCompensationPreview';
@@ -23,7 +22,7 @@ export function CallbackCompensationDialog({
   context: CallbackCompensationContext;
   capabilities: CallbackCompensationCapabilities;
 }) {
-  const resolved = callbackCompensationBatchResolved(state.batch.batch);
+  const resolved = callbackCompensationExecutionResolved(state.batch.batch);
   const stage = state.batch.batch ? (resolved ? 3 : 2) : state.preview ? 1 : 0;
   const content = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -48,7 +47,7 @@ export function CallbackCompensationDialog({
           </div>
           <ModalDescription className="break-all leading-6">
             {context.title ?? context.workflowId} · {context.workflowId} ·
-            真实服务端只读预览，通知补偿不重跑任务
+            服务端只读预览 · 通知补偿不重跑任务
           </ModalDescription>
           <ol className="!mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4" aria-label="补偿步骤">
             {['选择范围', '数据预览', '补偿进度', '最终结果'].map((label, index) => (

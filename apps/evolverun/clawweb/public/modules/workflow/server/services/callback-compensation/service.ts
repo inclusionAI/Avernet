@@ -69,7 +69,7 @@ export class CallbackCompensationService implements CallbackCompensationServiceA
     const runErrors = runReasons(snapshot, this.options.environment, this.source.completedAt(snapshot));
     if (runErrors.includes('NOT_TERMINAL') || runErrors.includes('TRIAL_RUN'))
       return { status: 'ineligible', reasons: runErrors };
-    const reasons = [...runErrors, ...configReasons(config, terminalCallback(snapshot.run.status)!.notifyEvent)];
+    const reasons = [...runErrors, ...configReasons(config)];
     if (reasons.length) return { status: 'review', reasons };
     if (await this.source.hasTerminalCallbackLog(snapshot.run.workflow_id, snapshot.run.flow_id))
       return { status: 'delivered', reasons: ['CALLBACK_LOG_EXISTS'] };

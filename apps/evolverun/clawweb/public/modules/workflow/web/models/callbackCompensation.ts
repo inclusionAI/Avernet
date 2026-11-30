@@ -81,6 +81,7 @@ export function callbackCompensationCanExecute(input: {
   reason?: string;
   acknowledged: boolean;
   now: number;
+  executionMode?: 'page' | 'range';
 }) {
   const { capabilities, preview, itemIds, reason, acknowledged, now } = input;
   if (
@@ -89,7 +90,7 @@ export function callbackCompensationCanExecute(input: {
     !preview ||
     !acknowledged ||
     !callbackCompensationReasonValid(reason) ||
-    !itemIds.length ||
+    (!itemIds.length && input.executionMode !== 'range') ||
     new Set(itemIds).size !== itemIds.length ||
     preview.workflowId !== capabilities.workflowId ||
     preview.environment !== capabilities.environment ||

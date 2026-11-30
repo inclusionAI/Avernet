@@ -61,6 +61,8 @@ export function callbackCompensationProgress(batch: CallbackCompensationBatch | 
     resolved,
     // A stopped, empty or merely HTTP-finished batch must never look like full success.
     allReceived:
-      resolved && batch?.status === 'completed' && total > 0 && counts.received === total && auditPending === 0,
+      resolved && batch?.status === 'completed' && total > 0 && counts.received === total && auditPending === 0 &&
+      (!batch.execution || batch.execution.mode === 'page' ||
+        (batch.execution.scanComplete && batch.execution.phase === 'completed')),
   };
 }
