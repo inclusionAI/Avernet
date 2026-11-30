@@ -1,0 +1,142 @@
+/** @jest-environment jsdom */
+import type { TodoStageProgress } from '@/domain/todos/models';
+import { TodoProgressStageItem } from '@/pages/Lab/Todos/components/TodoProgressStageItem';
+import '@testing-library/jest-dom';
+import '@testing-library/jest-dom/jest-globals';
+import { fireEvent, render, screen } from '@testing-library/react';
+
+jest.mock('@umijs/max', () => ({ history: { push: jest.fn() } }));
+
+function stage(overrides: Partial<TodoStageProgress> = {}): TodoStageProgress {
+  return {
+    stageInstanceId: 'stage-instance-1',
+    code: 'stage_1',
+    name: '需求分析',
+    order: 1,
+    kind: 'bot',
+    status: 'in_progress',
+    ownerUserId: '',
+    ownerUserName: '',
+    executorSubjectId: 'bot-1',
+    executorSubjectName: '待办助手',
+    summary: '已完成需求范围确认',
+    currentStep: '正在编写核心代码',
+    steps: [
+      {
+        stepId: 'step-1',
+        name: '已完成需求范围确认',
+        status: 'completed',
+        detail: '',
+        occurredAt: '2026-11-30T02:00:00Z',
+      },
+    ],
+    outputs: [],
+    attemptCount: 1,
+    detailsLoaded: true,
+    messagesComplete: undefined,
+    ignoredMessageCount: 0,
+    updatedAt: '2026-11-30T02:50:00Z',
+    reviewRequired: false,
+    ...overrides,
+  };
+}
+
+const onReadArtifact = jest.fn<Promise<Blob>, [string, 'inline' | 'attachment']>();
+const onPreviewFile = jest.fn();
+
+function renderStage(
+  currentStage: TodoStageProgress,
+  { isCurrent = true, onExpandStage = jest.fn() } = {},
+) {
+  const item = (nextStage: TodoStageProgress) => (
+    <TodoProgressStageItem
+      stage={nextStage}
+      canViewSession={false}
+      ownerBotUserIdMap={{}}
+      isCurrent={isCurrent}
+      isLast
+      artifacts={[]}
+      onExpandStage={onExpandStage}
+      onReadArtifact={onReadArtifact}
+      onPreviewFile={onPreviewFile}
+    />
+  );
+  const result = render(item(currentStage));
+  return {
+    onExpandStage,
+    rerenderStage: (nextStage: TodoStageProgress) => result.rerender(item(nextStage)),
+  };
+}
+
+beforeEach(() => {
+  onReadArtifact.mockReset();
+  onPreviewFile.mockReset();
+});
+
+test('轮询返回进度后展示当前版本的全部成果、当前动作和最近探测时间', () => {
+  const { rerenderStage } = renderStage(
+    stage({
+      summary: '',
+      steps: [],
+    }),
+  );
+
+  rerenderStage(
+    stage({
+      summary: '已完成核心代码编写',
+      steps: [
+        {
+          stepId: 'step-1',
+          name: '已完成需求范围确认',
+          status: 'completed',
+          detail: '',
+          occurredAt: '2026-11-30T02:00:00Z',
+        },
+        {
+          stepId: 'step-2',
+          name: '已完成核心代码编写',
+          status: 'completed',
+          detail: '',
+          occurredAt: '2026-11-30T02:40:00Z',
+        },
+      ],
+    }),
+  );
+
+  expect(screen.getByText('已完成需求范围确认')).toBeInTheDocument();
+  expect(screen.getAllByText('已完成核心代码编写')).toHaveLength(1);
+  expect(screen.getByText('当前步骤：正在编写核心代码')).toBeInTheDocument();
+  expect(screen.getByText(/最近探测/)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '加载子步骤' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '查看子步骤' })).not.toBeInTheDocument();
+});
+
+test('当前阶段详情暂不可用时不展示手动加载按钮', () => {
+  renderStage(
+    stage({
+      detailsLoaded: false,
+      currentStep: undefined,
+      steps: [],
+    }),
+  );
+
+  expect(screen.getByText('当前进度详情暂不可用')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '加载子步骤' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '查看子步骤' })).not.toBeInTheDocument();
+});
+
+test('历史阶段详情未加载时可按需查看子步骤', () => {
+  const onExpandStage = jest.fn();
+  renderStage(
+    stage({
+      status: 'completed',
+      detailsLoaded: false,
+      currentStep: undefined,
+      steps: [],
+    }),
+    { isCurrent: false, onExpandStage },
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: '查看子步骤' }));
+  expect(onExpandStage).toHaveBeenCalledWith('stage_1');
+});

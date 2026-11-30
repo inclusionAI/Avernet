@@ -147,7 +147,7 @@ class TodoProgressProjectionService:
         )
         if rows:
             initial_summary = rows[-1].title
-        initial_ongoing = rows[-1].detail if rows else "正在执行当前阶段"
+        initial_ongoing = "正在执行当前阶段"
         cursor = self._projection.get_cursor(
             todo_id=todo.todo_id,
             stage_rollout_id=stage.stage_rollout_id,
@@ -221,7 +221,7 @@ class TodoProgressProjectionService:
             stage_code=stage.name,
             status=status,
             title=increment.summary,
-            detail=f"{increment.summary}\n当前正在进行：{increment.ongoing}",
+            detail="",
             occurred_at=occurred_at,
             model_version=increment.model_version,
             last_message_id=last_message_id,

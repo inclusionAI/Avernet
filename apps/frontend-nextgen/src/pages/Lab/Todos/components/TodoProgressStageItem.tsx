@@ -71,6 +71,9 @@ export function TodoProgressStageItem({
     stage.status === 'interrupted';
   const hasSteps = stage.detailsLoaded && stage.steps.length > 0;
   const [stepsExpanded, setStepsExpanded] = useState(hasSteps && !completed);
+  const showSteps = hasSteps && (isCurrent || stepsExpanded);
+  const formattedUpdatedAt = formatDateTime(stage.updatedAt);
+  const showsProbeFreshness = isCurrent && running && Boolean(stage.currentStep);
   const sessionId = stage.sessionId;
   const botSessionTarget =
     canViewSession && stage.kind === 'bot' && sessionId
@@ -127,7 +130,11 @@ export function TodoProgressStageItem({
           ) : null}
           {isCurrent ? <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[10px] text-primary">当前阶段</span> : null}
           {stage.attemptCount > 1 ? <span className="text-xs text-muted-foreground">第 {stage.attemptCount} 次尝试</span> : null}
-          {stage.updatedAt ? <span className="text-xs text-muted-foreground">{formatDateTime(stage.updatedAt)}</span> : null}
+          {formattedUpdatedAt ? (
+            <span className="text-xs text-muted-foreground">
+              {showsProbeFreshness ? `最近探测 ${formattedUpdatedAt}` : formattedUpdatedAt}
+            </span>
+          ) : null}
           {conversationUrl ? (
             <Button
               type="button"
@@ -140,7 +147,7 @@ export function TodoProgressStageItem({
               查看会话
             </Button>
           ) : null}
-          {completed && hasSteps ? (
+          {completed && hasSteps && !isCurrent ? (
             <Button
               type="button"
               variant="ghost"
@@ -159,8 +166,8 @@ export function TodoProgressStageItem({
           ) : null}
         </div>
 
-        {stage.summary ? <p className="mt-1 m-0 text-xs leading-5 text-muted-foreground">{stage.summary}</p> : null}
-        {running && stage.currentStep && !hasSteps ? (
+        {stage.summary && !showSteps ? <p className="mt-1 m-0 text-xs leading-5 text-muted-foreground">{stage.summary}</p> : null}
+        {running && stage.currentStep ? (
           <p className="mt-1.5 m-0 rounded-lg bg-muted/30 px-2.5 py-1.5 text-xs text-muted-foreground">
             当前步骤：{stage.currentStep}
           </p>
@@ -220,7 +227,7 @@ export function TodoProgressStageItem({
           </div>
         ) : null}
 
-        {hasSteps && stepsExpanded ? (
+        {showSteps ? (
           <div className="mt-2 space-y-1.5 rounded-lg border border-border bg-muted/20 px-3 py-2">
             {stage.steps.map((step) => (
               <div key={step.stepId} className="flex items-start gap-2 text-xs">
@@ -253,7 +260,11 @@ export function TodoProgressStageItem({
           </div>
         ) : null}
 
-        {!stage.detailsLoaded ? (
+        {isCurrent && !stage.detailsLoaded ? (
+          <p className="mt-2 m-0 text-xs text-muted-foreground">当前进度详情暂不可用</p>
+        ) : null}
+
+        {!isCurrent && !stage.detailsLoaded ? (
           <Button
             type="button"
             variant="ghost"
@@ -262,7 +273,7 @@ export function TodoProgressStageItem({
             leftIcon={<RefreshCw className="size-3.5" aria-hidden />}
             onClick={() => onExpandStage(stage.code)}
           >
-            加载子步骤
+            查看子步骤
           </Button>
         ) : null}
 
