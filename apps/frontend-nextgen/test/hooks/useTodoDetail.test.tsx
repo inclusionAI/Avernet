@@ -136,6 +136,10 @@ function event(eventSeq: number, overrides: Partial<TodoEvent> = {}): TodoEvent 
   };
 }
 
+afterEach(() => {
+  jest.useRealTimers();
+});
+
 beforeEach(() => {
   jest.clearAllMocks();
   useTodoStore.setState({
@@ -385,6 +389,68 @@ test('执行中详情打开期间轮询刷新 Todo 和事件', async () => {
   jest.useRealTimers();
 });
 
+test('执行中自动轮询不会叠加未完成的进度请求', async () => {
+  jest.useFakeTimers();
+  const progressDeferred = createDeferred<TodoProgress>();
+  mockedService.loadTodo.mockResolvedValue(runningTodo);
+  mockedService.loadTodoProgress.mockReturnValue(progressDeferred.promise);
+  useTodoStore.setState({ selectedTodo: runningTodo });
+
+  const { unmount } = renderHook(() => useTodoDetail('todo-1'));
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(mockedService.loadTodoProgress).toHaveBeenCalledTimes(1);
+
+  await act(async () => {
+    jest.advanceTimersByTime(10_100);
+    await Promise.resolve();
+  });
+  expect(mockedService.loadTodoProgress).toHaveBeenCalledTimes(1);
+
+  await act(async () => {
+    progressDeferred.resolve(todoProgress);
+    await Promise.resolve();
+  });
+  await act(async () => {
+    jest.advanceTimersByTime(5_100);
+    await Promise.resolve();
+  });
+  expect(mockedService.loadTodoProgress).toHaveBeenCalledTimes(2);
+  unmount();
+});
+
+test('过期进度响应不会触发 Product 互动刷新', async () => {
+  const firstProgress = createDeferred<TodoProgress>();
+  const latestProgress = createDeferred<TodoProgress>();
+  mockedService.loadTodo.mockResolvedValue(runningTodo);
+  mockedService.loadTodoProgress
+    .mockReturnValueOnce(firstProgress.promise)
+    .mockReturnValueOnce(latestProgress.promise);
+  useTodoStore.setState({ selectedTodo: runningTodo });
+
+  const { result } = renderHook(() => useTodoDetail('todo-1'));
+  await waitFor(() => expect(mockedService.loadTodoProgress).toHaveBeenCalledTimes(1));
+
+  let latestRequest!: Promise<void>;
+  act(() => {
+    latestRequest = result.current.refreshProgress('analyze');
+  });
+  expect(mockedService.loadTodoProgress).toHaveBeenCalledTimes(2);
+
+  await act(async () => {
+    firstProgress.resolve(todoProgress);
+    await Promise.resolve();
+  });
+  expect(mockedService.loadTodoProductInteractionPage).not.toHaveBeenCalled();
+
+  await act(async () => {
+    latestProgress.resolve(todoProgress);
+    await latestRequest;
+  });
+  expect(mockedService.loadTodoProductInteractionPage).toHaveBeenCalledTimes(1);
+});
+
 function productInteraction(overrides: Partial<TodoProductInteraction> = {}): TodoProductInteraction {
   return {
     interactionId: 'pi-1',
@@ -403,6 +469,29 @@ function productInteraction(overrides: Partial<TodoProductInteraction> = {}): To
     ...overrides,
   };
 }
+
+test('Product 互动已返回时不等待进度接口即可识别运行时', async () => {
+  const progressDeferred = createDeferred<TodoProgress>();
+  mockedService.loadTodo.mockResolvedValue(runningTodo);
+  mockedService.loadTodoProgress.mockReturnValue(progressDeferred.promise);
+  mockedService.loadTodoProductInteractionPage.mockResolvedValue({
+    items: [productInteraction()],
+    canSend: true,
+    timeline: productTimeline,
+  });
+  useTodoStore.setState({ selectedTodo: runningTodo });
+
+  const { result } = renderHook(() => useTodoDetail('todo-1'));
+  await waitFor(() => expect(mockedService.loadTodoProgress).toHaveBeenCalledTimes(1));
+
+  await act(async () => {
+    await result.current.refreshProductInteractions();
+  });
+
+  expect(result.current.progress).toBeNull();
+  expect(result.current.productInteractionPage?.items).toHaveLength(1);
+  expect(result.current.isProductInteractionRuntime).toBe(true);
+});
 
 test('Product 待办消息发送后立即显示本地发送中消息', async () => {
   mockedService.loadTodoProductInteractionPage.mockResolvedValue({

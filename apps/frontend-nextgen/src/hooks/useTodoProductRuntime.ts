@@ -35,6 +35,7 @@ export function useTodoProductRuntime({
   const setProductInteractionError = useTodoStore((state) => state.setProductInteractionError);
 
   const progressRequestRef = useRef(0);
+  const progressInFlightRef = useRef<Promise<void> | null>(null);
   const interactionRequestRef = useRef(0);
 
   const refreshProductInteractions = useCallback(async () => {
@@ -55,33 +56,47 @@ export function useTodoProductRuntime({
   }, [setPage, setProductInteractionError, setProductInteractionLoading, todoId]);
 
   const refreshProgress = useCallback(
-    async (expandedStageCode?: string) => {
-      if (!todoId) return;
-      const requestId = ++progressRequestRef.current;
-      setProgressLoading(true);
-      setProgressError(null);
-      try {
-        const todoProgress = await loadTodoProgress(todoId, {
-          expandedStageCode,
-          messageLimit: expandedStageCode ? 200 : 50,
-        });
-        if (requestId === progressRequestRef.current) setProgress(todoProgress);
-        if (
-          todoProgress.runtimeKind === 'product_collet' ||
-          todoProgress.runtimeKind === 'product_runtime_pending'
-        ) {
-          await refreshProductInteractions();
-        } else {
-          setPage(null);
-          setProductInteractionError(null);
-        }
-      } catch (cause) {
-        if (requestId !== progressRequestRef.current) return;
-        setProgress(null);
-        setProgressError(cause instanceof Error ? cause.message : '执行进度加载失败');
-      } finally {
-        if (requestId === progressRequestRef.current) setProgressLoading(false);
+    (expandedStageCode?: string): Promise<void> => {
+      if (!todoId) return Promise.resolve();
+      if (!expandedStageCode && progressInFlightRef.current) {
+        return progressInFlightRef.current;
       }
+
+      const requestId = ++progressRequestRef.current;
+      const request = (async () => {
+        setProgressLoading(true);
+        setProgressError(null);
+        try {
+          const todoProgress = await loadTodoProgress(todoId, {
+            expandedStageCode,
+            messageLimit: expandedStageCode ? 200 : 50,
+          });
+          if (requestId !== progressRequestRef.current) return;
+
+          setProgress(todoProgress);
+          if (
+            todoProgress.runtimeKind === 'product_collet' ||
+            todoProgress.runtimeKind === 'product_runtime_pending'
+          ) {
+            await refreshProductInteractions();
+          } else {
+            setPage(null);
+            setProductInteractionError(null);
+          }
+        } catch (cause) {
+          if (requestId !== progressRequestRef.current) return;
+          setProgress(null);
+          setProgressError(cause instanceof Error ? cause.message : '执行进度加载失败');
+        } finally {
+          if (requestId === progressRequestRef.current) setProgressLoading(false);
+        }
+      })();
+
+      progressInFlightRef.current = request;
+      void request.finally(() => {
+        if (progressInFlightRef.current === request) progressInFlightRef.current = null;
+      });
+      return request;
     },
     [
       refreshProductInteractions,
@@ -95,8 +110,9 @@ export function useTodoProductRuntime({
   );
 
   const progress = hasCurrentDetail && storedProgress?.todoId === todoId ? storedProgress : null;
-  const isProductInteractionRuntime = progress?.runtimeKind === 'product_collet';
   const baseProductInteractionPage = hasCurrentDetail ? storedPage : null;
+  const isProductInteractionRuntime =
+    progress?.runtimeKind === 'product_collet' || baseProductInteractionPage !== null;
 
   const actions = useTodoProductRuntimeActions({
     todoId,
@@ -119,6 +135,7 @@ export function useTodoProductRuntime({
   useEffect(
     () => () => {
       progressRequestRef.current += 1;
+      progressInFlightRef.current = null;
       interactionRequestRef.current += 1;
     },
     [todoId],
