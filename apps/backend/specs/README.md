@@ -202,5 +202,8 @@ These entries are task-specific records. Inspect their individual status, eviden
 - [caller-expiry-correction-20261116](caller-expiry-correction-20261116/)
 - [caller-refresh-db-lock-20261116](caller-refresh-db-lock-20261116/)
 - [caller-force-runtime-refresh-20261117](caller-force-runtime-refresh-20261117/)
+- [2026-11-26-engine-config-device-offline-classification](2026-11-26-engine-config-device-offline-classification/spec.md)
+- [2026-11-26-release-audit-call-timing](2026-11-26-release-audit-call-timing/spec.md)
+- [service-bot-release-audit-single-table](service-bot-release-audit-single-table/001-spec-output.md)
 
 - Swarm execution and interactions: [SWARM-EXECUTION.md](../src/agentclaw/community/core/task/context_collab/l5_methods/SWARM-EXECUTION.md)
