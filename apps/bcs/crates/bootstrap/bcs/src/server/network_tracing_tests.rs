@@ -89,12 +89,12 @@ async fn v1_errors_use_the_ingress_trace_and_prefer_the_network_provider() {
         .await
         .unwrap();
     let me = "/openapi/v1/collaboration/me";
-    let token = "/openapi/v1/collaboration/sessions/example/token";
+    let token_path = "/openapi/v1/collaboration/sessions/example/token";
     let deliveries = "/openapi/v1/collaboration/messages/m/deliveries?session_id=s";
 
     let root = bcs_tracing_api::with_provider(None, async {
         assert_eq!(unauthorized(&router, Method::GET, me, Some("01")).await["traceId"], TRACE_ID);
-        assert_eq!(unauthorized(&router, Method::POST, token, Some("01")).await["traceId"], TRACE_ID);
+        assert_eq!(unauthorized(&router, Method::POST, token_path, Some("01")).await["traceId"], TRACE_ID);
         assert_eq!(unauthorized(&router, Method::GET, deliveries, Some("01")).await["traceId"], TRACE_ID);
         assert!(unauthorized(&router, Method::GET, me, Some("00")).await.get("traceId").is_none());
         assert!(unauthorized(&without_tracing, Method::GET, me, Some("01")).await.get("traceId").is_none());
@@ -106,7 +106,7 @@ async fn v1_errors_use_the_ingress_trace_and_prefer_the_network_provider() {
     bcs_tracing_api::with_provider(Some(recorder), async {
         assert_eq!(unauthorized(&router, Method::GET, me, Some("01")).await["traceId"], "network-trace");
         assert_eq!(unauthorized(&router, Method::GET, "/collaboration/user/me", Some("01")).await["traceId"], "network-trace");
-        assert_eq!(unauthorized(&router, Method::POST, token, Some("01")).await["traceId"], "network-trace");
+        assert_eq!(unauthorized(&router, Method::POST, token_path, Some("01")).await["traceId"], "network-trace");
         assert_eq!(unauthorized(&router, Method::GET, deliveries, Some("01")).await["traceId"], "network-trace");
     }).await;
 
