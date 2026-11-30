@@ -167,6 +167,8 @@ async fn file_loaded_config_without_auth_cannot_start_the_server() {
     let dir = tempfile::TempDir::new().expect("config dir");
     std::fs::write(dir.path().join("bcs-config.toml"), DB_ONLY_CONFIG)
         .expect("write db-only config");
+    std::fs::write(dir.path().join("catalog-labels.toml"), "[labels]\n")
+        .expect("write empty catalog labels");
 
     let config = BcsConfig::try_load_with_env(Some(&dir.path().to_path_buf()))
         .expect("the shared parser still accepts a DB-only config");
@@ -244,6 +246,8 @@ fn shared_parser_accepts_db_only_config_without_auth() {
     let dir = tempfile::TempDir::new().expect("config dir");
     let path = dir.path().join("bcs-config.toml");
     std::fs::write(&path, DB_ONLY_CONFIG).expect("write db-only config");
+    std::fs::write(dir.path().join("catalog-labels.toml"), "[labels]\n")
+        .expect("write empty catalog labels");
 
     let config = BcsConfig::from_file(&path).expect("DB-only config parses");
     assert!(
@@ -261,6 +265,8 @@ fn admin_config_dir_loader_accepts_db_only_config_without_auth() {
     let dir = tempfile::TempDir::new().expect("config dir");
     std::fs::write(dir.path().join("bcs-config.toml"), DB_ONLY_CONFIG)
         .expect("write db-only config");
+    std::fs::write(dir.path().join("catalog-labels.toml"), "[labels]\n")
+        .expect("write empty catalog labels");
 
     let config = BcsConfig::try_load_with_env(Some(&dir.path().to_path_buf()))
         .expect("the admin loader accepts a DB-only config");

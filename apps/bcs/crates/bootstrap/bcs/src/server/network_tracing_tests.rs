@@ -25,7 +25,8 @@ impl NetworkTracer for Recorder {
 #[tokio::test]
 async fn diagnostics_and_retired_routes_are_excluded_from_business_tracing() {
     let directory = tempfile::tempdir().unwrap();
-    let config = crate::BcsConfig { bots_base_dir: directory.path().into(), ..Default::default() };
+    let mut config = crate::BcsConfig { bots_base_dir: directory.path().into(), ..Default::default() };
+    config.api.auth = Some(crate::api_auth_wiring::test_gateway_api_auth());
     let server = crate::BcsServer::new_allowing_private_outbound_for_tests(config);
     let router = server.build_router().await.unwrap();
     let recorder = Arc::new(Recorder::default());
