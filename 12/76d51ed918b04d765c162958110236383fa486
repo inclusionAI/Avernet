@@ -1,0 +1,22 @@
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/persistence/RELATIONAL-STORAGE.md
+  h_059e888e5e4e82 62-64,71-74
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/persistence/product_relational_repository.py
+  h_059e888e5e4e82 155,178
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/README.md
+  h_059e888e5e4e82 94-97,275
+apps/backend/tests/community/repository/task/context_collab/product_relational/test_profile_storage.py
+  h_059e888e5e4e82 68,81,137-139
+apps/backend/tests/community/repository/task/context_collab/product_relational/test_service_adapter.py
+  h_059e888e5e4e82 189,576-580,625-628,663-685
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "1276d51ed918b04d765c162958110236383fa486",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}

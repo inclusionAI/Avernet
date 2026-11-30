@@ -1,0 +1,28 @@
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/README.md
+  h_059e888e5e4e82 26-34,42-46
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/rollout_lifecycle.py
+  h_059e888e5e4e82 153,155-156
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/stage_task_input.py
+  h_059e888e5e4e82 69-73
+apps/backend/tests/community/core/task/context_collab/multi_rollout/conftest.py
+  h_059e888e5e4e82 268-271
+apps/backend/tests/community/core/task/context_collab/multi_rollout/test_parallel.py
+  h_059e888e5e4e82 97-127
+apps/backend/tests/community/core/task/context_collab/product_profile_service/test_execution.py
+  h_059e888e5e4e82 61,63,241,243,246-250,267-268,271-293,296-368
+apps/backend/tests/community/core/task/context_collab/product_profile_service/test_stage_input.py
+  h_059e888e5e4e82 43-50,113,133,167-171
+apps/backend/tests/community/repository/task/context_collab/product_relational/test_event_ingress.py
+  h_059e888e5e4e82 518,520-521,533-537,539,542,544-559
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "ef9ec3f00ee6408afcf5bd9bf22c6a802ed38670",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}

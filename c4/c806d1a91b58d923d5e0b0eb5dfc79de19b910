@@ -1,0 +1,40 @@
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/task/todos/schemas.py
+  h_7d0b9a8bece088 836-843,885-888
+apps/backend/src/agentclaw/community/core/task/todos/models.py
+  h_7d0b9a8bece088 8,66-68,115-116
+apps/backend/src/agentclaw/community/core/task/todos/services/todo_service.py
+  h_7d0b9a8bece088 5,53,135,143-146,154,211-233
+apps/backend/tests/community/adapters/http/openapi_v1/task/todos/test_todo_endpoints.py
+  h_7d0b9a8bece088 137-138,154-155,393-394
+apps/backend/tests/community/core/task/todos/test_todo_service.py
+  h_7d0b9a8bece088 29,40-43,133-134,154-161,324-325,330,362,457,559,573-617,627,1289
+apps/frontend-nextgen/src/domain/todos/models.ts
+  h_7d0b9a8bece088 223-224
+apps/frontend-nextgen/src/pages/Lab/Todos/TodoDetailPage.tsx
+  h_7d0b9a8bece088 2,7,9,12,42-74
+apps/frontend-nextgen/src/pages/Lab/Todos/components/TodoBoard.tsx
+  h_7d0b9a8bece088 32-35,99,111
+apps/frontend-nextgen/src/pages/Lab/Todos/components/TodoDetailSidebar.tsx
+  h_7d0b9a8bece088 18-21,43,45
+apps/frontend-nextgen/src/pages/Lab/Todos/index.tsx
+  h_7d0b9a8bece088 131-138,147-161
+apps/frontend-nextgen/src/services/backendApi/todos/todoController.ts
+  h_7d0b9a8bece088 108-109
+apps/frontend-nextgen/src/services/backendApi/todos/todoMapper.ts
+  h_7d0b9a8bece088 79-80
+apps/frontend-nextgen/test/pages/Lab/TodoDetail.test.tsx
+  h_7d0b9a8bece088 38,53-58,289,341-343,351-372
+apps/frontend-nextgen/test/pages/Lab/Todos.test.tsx
+  h_7d0b9a8bece088 94-103,204,213-234
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c4c806d1a91b58d923d5e0b0eb5dfc79de19b910",
+  "prompts": {},
+  "humans": {
+    "h_7d0b9a8bece088": {
+      "author": "guoke.gk <guoke.gk@antgroup.com>"
+    }
+  }
+}

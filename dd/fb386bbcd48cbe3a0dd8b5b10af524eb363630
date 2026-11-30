@@ -1,0 +1,48 @@
+apps/backend/src/agentclaw/community/adapters/http/task/context_collab/README.md
+  h_059e888e5e4e82 136-146
+apps/backend/src/agentclaw/community/adapters/http/task/product_progress.py
+  h_059e888e5e4e82 34,38-39,80-103,105-113
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/README.md
+  h_059e888e5e4e82 103-142
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/hosted_rollout_capabilities.py
+  h_059e888e5e4e82 16,57-59,63-65,180,241-247,260-270,409,439,461
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/multi_rollout_controller.py
+  h_059e888e5e4e82 42-47,63,102,110,123-132,135-137,147,228-236,256,278-283,344-350,364,417-425,442,476,610-620,640,657-659,663,671,688-690,694,707-709
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/multi_rollout_execution.py
+  h_059e888e5e4e82 10-11,123,127,133,145,156
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/openapi_rollout_execution.py
+  h_059e888e5e4e82 19-24,41,48-51,64-67,77,90-94,103,106-109,113
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/operations/swarm/report.py
+  h_059e888e5e4e82 81-86,106,222,393-401
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/operations/swarm/service.py
+  h_059e888e5e4e82 96-101,241,253-261,310,319-324,419
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/rollout_engine.py
+  h_059e888e5e4e82 51-53,77,92-96,106-109,134-140,167-174,218-222,224-230,290,309-316,371-376,393,398-404,437,461-465,516,547-558,571-576,578-579,582
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/rollout_worker.py
+  h_059e888e5e4e82 17-20,30,33-37,49-55,57,66,70-73,75-81,175-180,188-189,206-212,286-291
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/runtime_logging.py
+  h_059e888e5e4e82 1-154
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/swarm_driver.py
+  h_059e888e5e4e82 76-81,185,204-215,229,236-239,246-250,256-259,266-269,272-277,294-300,310,319-322,353,376-381,430-435,508-514,523-527
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/service.py
+  h_059e888e5e4e82 16-19,115,127,135,142,149,158,167,180,204,230,239,249,256,264,273,283,299,315,328,337,346,353,360,372,382,391,399,416,425,436,453-465,503,526-529,552-557,655-660
+apps/backend/tests/community/core/task/context_collab/multi_rollout/test_adaptive.py
+  h_059e888e5e4e82 4,346-377
+apps/backend/tests/community/core/task/context_collab/products/test_task_commission_end_to_end_open_swarm.py
+  h_059e888e5e4e82 14,212-236
+apps/backend/tests/community/core/task/context_collab/test_runtime_logging.py
+  h_059e888e5e4e82 1-175
+apps/backend/tests/community/repository/task/context_collab/product_relational/test_event_ingress.py
+  h_059e888e5e4e82 5,185-186,212-222,225-226,258-271,520-571
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "ddfb386bbcd48cbe3a0dd8b5b10af524eb363630",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}
