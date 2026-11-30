@@ -150,12 +150,23 @@ describe('readPackScriptSnapshot', () => {
     await expect(readPackScriptSnapshot(repo, 'flow', 'pack', 'current')).rejects.toThrow(/file|mode/i);
   });
   it('reports bounded skipped paths without exposing ignored content', async () => {
-    for (let i = 0; i < 105; i++) put(`pack/scripts/ignored-${String(i).padStart(3, '0')}.so`, Buffer.from([0, 255]));
-    ref('wf', commit());
-    const result = await readPackScriptSnapshot(repo, 'flow', 'pack', 'current');
-    expect(result.skippedFiles?.count).toBe(105); expect(result.skippedFiles?.paths).toHaveLength(100);
-    expect(result.skippedFiles?.truncated).toBe(true);
-    expect(JSON.stringify(result)).not.toContain('255');
+    const ignoredMarker = 'ignored-binary-content-must-not-leak';
+    const ignoredContent = Buffer.concat([Buffer.from([0, 255]), Buffer.from(ignoredMarker)]);
+    for (let i = 0; i < 105; i++) put(`pack/scripts/ignored-${String(i).padStart(3, '0')}.so`, ignoredContent);
+    const sha = commit(); ref('wf', sha);
+    // Legal metadata may contain 255; only ignored blob content is forbidden.
+    const result = await readSnapshot(repo, 'flow', 'pack', 'current', { activeTag: 'deploy/flow/#255' });
+    expect(result).toEqual({
+      workflowId: 'flow', packId: 'pack', baseCommit: sha, baseRef: 'refs/tags/deploy/flow/#255',
+      skippedFiles: {
+        count: 105,
+        paths: Array.from({ length: 100 }, (_, i) => `scripts/ignored-${String(i).padStart(3, '0')}.so`),
+        truncated: true,
+      },
+      files: [{ path: 'scripts/a.py', content: 'print(1)\r\n', mode: '100644' }, { path: 'scripts/sub/empty.sh', content: '', mode: '100644' }],
+    });
+    expect(JSON.stringify(result)).not.toContain(ignoredMarker);
+    expect(JSON.stringify(result)).not.toContain(ignoredContent.toString('base64'));
   });
   it('fails closed for ignored extensions when version is omitted', async () => {
     put('pack/scripts/other.so', Buffer.from([0, 255])); ref('wf', commit());

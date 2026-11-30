@@ -193,7 +193,9 @@ Regression coverage lives in `web/components/__tests__/RunArchivePanel*.test.tsx
 
 The main detail keeps the complete run summary, followed by an always-visible
 DAG above intervention, approval records, and evolution analysis. The remaining
-bottom views are **节点** and **运行档案**. Intervention/session content, approval
+bottom views are **节点**, **钉钉通知**, and **运行档案**. The additive
+[notification evidence view](dingtalk-notifications.md) is also shown below
+approval-node details and respects read-only child-run restrictions. Intervention/session content, approval
 cards and their existing detail/actions, analysis progress/results/actions,
 node details, and subworkflow views retain their original data and permission
 conditions. The top approval action does not replace the middle approval cards:
