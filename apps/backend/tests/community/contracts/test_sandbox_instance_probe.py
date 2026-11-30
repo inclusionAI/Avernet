@@ -70,9 +70,15 @@ def test_backend_job_can_probe_without_a_user_or_request(
     admin_check.assert_not_called()
 
 
-def test_aicoding_uses_exact_routing_id_and_one_relay_status_request(probe_client):
+@pytest.mark.parametrize("include_transition", [True, False], ids=["null", "omitted"])
+def test_aicoding_uses_exact_routing_id_and_one_relay_status_request(
+    probe_client, include_transition
+):
     client, http, build = probe_client
-    http.set_response("get", httpx.Response(200, json=RELAY_READY))
+    payload = dict(RELAY_READY)
+    if not include_transition:
+        del payload["transition"]
+    http.set_response("get", httpx.Response(200, json=payload))
     response = _probe(client)
     assert response.status_code == 200, response.text
     body = response.json()
@@ -105,9 +111,14 @@ def test_aicoding_uses_exact_routing_id_and_one_relay_status_request(probe_clien
         ({"process": {"running": 0}}, "unknown", "invalid_openclaw_process_status"),
     ],
 )
-def test_openclaw_uses_only_engine_status(probe_client, process_status, expected, reason):
+@pytest.mark.parametrize("include_transition", [True, False], ids=["null", "omitted"])
+def test_openclaw_uses_only_engine_status(
+    probe_client, process_status, expected, reason, include_transition
+):
     client, http, build = probe_client
-    payload = {"engine": "openclaw", "transition": None, **process_status}
+    payload = {"engine": "openclaw", **process_status}
+    if include_transition:
+        payload["transition"] = None
     http.set_response("get", httpx.Response(200, json=payload))
 
     response = _probe(client)
@@ -133,11 +144,17 @@ def test_openclaw_uses_only_engine_status(probe_client, process_status, expected
         ("ok", "unknown"),
     ],
 )
-def test_hermes_uses_explicit_readiness(probe_client, runtime_state, expected):
+@pytest.mark.parametrize("include_transition", [True, False], ids=["null", "omitted"])
+def test_hermes_uses_explicit_readiness(
+    probe_client, runtime_state, expected, include_transition
+):
     client, http, build = probe_client
+    payload = {"engine": "hermes"}
+    if include_transition:
+        payload["transition"] = None
     responses = iter(
         [
-            httpx.Response(200, json={"engine": "hermes", "transition": None}),
+            httpx.Response(200, json=payload),
             httpx.Response(200, json={"state": runtime_state}),
         ]
     )
@@ -155,17 +172,27 @@ def test_hermes_uses_explicit_readiness(probe_client, runtime_state, expected):
     ("status", "expected"),
     [
         ({"engine": "aicoding", "process": {"running": True}}, "unsupported"),
-        ({**RELAY_READY, "transition": {"phase": "switching"}}, "unknown"),
+        (
+            {**RELAY_READY, "transition": {"operation": "switching", "phase": "validating"}},
+            "unknown",
+        ),
         (
             {**RELAY_READY, "process": {"engine": "aicoding", "running": "true"}},
             "unknown",
         ),
         ({**RELAY_READY, "ready": False}, "unknown"),
         (
-            {"engine": "openclaw", "transition": {"phase": "restarting_process"}},
+            {
+                "engine": "openclaw",
+                "process": {"running": True},
+                "transition": {"operation": "restarting", "phase": "restarting_process"},
+            },
             "unknown",
         ),
-        ({"engine": "claude_code", "process": {"running": True}}, "unknown"),
+        (
+            {"engine": "hermes", "transition": {"operation": "switching", "phase": "finalizing"}},
+            "unknown",
+        ),
         (
             {"engine": "claude_code", "transition": {"phase": "restarting_process"}},
             "unknown",
@@ -356,8 +383,9 @@ def test_httpx_probe_does_not_follow_upstream_redirect(
         (httpx.ReadTimeout("slow"), ("unknown", "timeout", None)),
     ],
 )
+@pytest.mark.parametrize("include_transition", [True, False], ids=["null", "omitted"])
 def test_claude_code_probes_gateway_liveness_on_same_sandbox(
-    probe_client, health, expected
+    probe_client, health, expected, include_transition
 ):
     client, http, build = probe_client
     responses = iter(
@@ -372,7 +400,7 @@ def test_claude_code_probes_gateway_liveness_on_same_sandbox(
                         "managed_process": False,
                         "engine": "claude_code",
                     },
-                    "transition": None,
+                    **({"transition": None} if include_transition else {}),
                 },
             ),
             health,

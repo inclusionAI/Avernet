@@ -86,12 +86,8 @@ class RuntimeSandboxInstanceProbe(SandboxInstanceProbe):
                     )
                 return SandboxEngineObservation("unknown", "engine_identity_missing")
 
-            # Never turn an in-flight switch/restart into a readiness verdict.
-            if "transition" not in status:
-                return SandboxEngineObservation(
-                    "unknown", "invalid_runtime_status", engine
-                )
-            if status["transition"] is not None:
+            # An explicit transition blocks the verdict. Older runtimes may omit it.
+            if status.get("transition") is not None:
                 return SandboxEngineObservation("unknown", "runtime_transition", engine)
 
             if engine == "openclaw":
@@ -193,7 +189,7 @@ def _observe_aicoding(status: dict[str, Any]) -> SandboxEngineObservation:
         return SandboxEngineObservation(
             "unsupported", "aicoding_relay_unconfirmed", "aicoding"
         )
-    if "transition" not in status or status["transition"] is not None:
+    if status.get("transition") is not None:
         return SandboxEngineObservation(
             "unknown", "runtime_transition_or_unknown", "aicoding", "aicoding_relay"
         )

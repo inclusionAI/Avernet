@@ -17,6 +17,8 @@ GET /api/system/health/sandbox-instance?sandbox_id=ARCA-SANDBOX-11111111-2222-33
 | Hermes | 通过 `:20003/api/engine/status` 识别引擎，再查同一沙箱的 `:20003/readiness`。 |
 | Claude Code | 识别引擎后查同一沙箱的 `:18900/health`。HTTP 200 且 `ok: true` 返回 `alive`，只表示 Gateway 存活，不代表引擎就绪。 |
 
+`transition` 是可选的辅助信号。明确返回非 `null` 时，本轮记为 `unknown`，不再发起第二次请求；为 `null` 或缺失时，继续按上表判断。缺失不代表已确认没有切换或重启。
+
 DeepSeek Harness 不纳入本版探活范围；现有 Adapter、镜像及旧接口行为保持不变。新入口遇到该引擎时按未支持的引擎处理，不将 `process.running` 解释为健康信号。
 
 看结果时，以 `engine.state` 和 `engine.reason` 为准，不要把接口 HTTP 200 当成引擎健康。上游返回非 200、请求超时或回包无法确认时，返回 `unknown`；若收到上游 HTTP 错误，可看 `engine.upstream_http_status`。不支持的探测返回 `unsupported`。这条接口不判断沙箱是否已销毁，也不验证消息能否正常收发。
