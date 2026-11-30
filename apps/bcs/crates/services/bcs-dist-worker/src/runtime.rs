@@ -583,6 +583,11 @@ impl WorkerRuntime {
             .collect())
     }
     pub async fn recovery_completed(&self, owner: &SessionOwnership) -> Result<(), RuntimeError> {
+        self.complete_recovery(owner, None).await.map(|_| ())
+    }
+    pub(crate) async fn complete_recovery(
+        &self, owner: &SessionOwnership, proof: Option<&CommitReceipt>,
+    ) -> Result<bool, RuntimeError> {
         let after = {
             let state = self.state()?;
             let session = state
@@ -594,16 +599,22 @@ impl WorkerRuntime {
             }
             session.acquired.envelope.checkpoint.consumed.clone()
         };
-        let feed = self.feed(owner.shard).await?;
-        self.bounded(async {
-            feed.lock()
-                .await
-                .as_mut()
-                .ok_or_else(reader_rebuilding)?
-                .watch(owner.sid.clone(), after)
-                .await
-        })
-        .await?;
+        let resumed = match proof {
+            Some(proof) => self.try_resume_committed(owner, proof, None).await?,
+            None => false,
+        };
+        if !resumed {
+            let feed = self.feed(owner.shard).await?;
+            self.bounded(async {
+                feed.lock()
+                    .await
+                    .as_mut()
+                    .ok_or_else(reader_rebuilding)?
+                    .watch(owner.sid.clone(), after)
+                    .await
+            })
+            .await?;
+        }
         let mut state = self.state()?;
         let s = state
             .sessions
@@ -614,7 +625,7 @@ impl WorkerRuntime {
         }
         s.pending_effects = 0;
         s.phase = Phase::Idle;
-        Ok(())
+        Ok(resumed)
     }
     pub(crate) async fn feed(&self, shard: ShardId) -> Result<SharedFeed, RuntimeError> {
         let shared = self

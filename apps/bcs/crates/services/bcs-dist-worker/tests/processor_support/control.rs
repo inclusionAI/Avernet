@@ -17,7 +17,7 @@ impl SessionControlPort for FaultControl {
         self.inner.acquire_control(sid, claim).await
     }
     async fn load_control(&self, sid: &Sid) -> Result<Option<ControlSnapshot>, StoreError> {
-        self.inner.load_control(sid).await
+        bcs_test_support::store_model::MEASURE_OBLIGATION.scope(".load_control", self.inner.load_control(sid)).await
     }
     async fn get_isolation(
         &self,
@@ -38,10 +38,9 @@ impl SessionControlPort for FaultControl {
         guard: ControlGuard,
         attempt: AttemptIdentity,
     ) -> Result<ControlOutcome, StoreError> {
-        let result = self
+        let result = bcs_test_support::store_model::MEASURE_OBLIGATION.scope(".begin_attempt", self
             .inner
-            .begin_attempt(guard.clone(), attempt.clone())
-            .await?;
+            .begin_attempt(guard.clone(), attempt.clone())).await?;
         if self.isolate_after_begin.swap(false, Ordering::SeqCst) {
             self.race(&result, false).await?;
             return self.inner.begin_attempt(guard, attempt).await;
@@ -55,15 +54,14 @@ impl SessionControlPort for FaultControl {
         effect: EffectId,
         content_digest: Digest,
     ) -> Result<ControlOutcome, StoreError> {
-        let result = self
+        let result = bcs_test_support::store_model::MEASURE_OBLIGATION.scope(".begin_replay_attempt", self
             .inner
             .begin_replay_attempt(
                 guard.clone(),
                 attempt.clone(),
                 effect.clone(),
                 content_digest.clone(),
-            )
-            .await?;
+            )).await?;
         if self.block_after_replay_begin.swap(false, Ordering::SeqCst) {
             self.race(&result, true).await?;
             return self
@@ -79,10 +77,9 @@ impl SessionControlPort for FaultControl {
         attempt: RequestId,
         outcome: AttemptOutcome,
     ) -> Result<ControlOutcome, StoreError> {
-        let result = self
+        let result = bcs_test_support::store_model::MEASURE_OBLIGATION.scope(".finish_attempt", self
             .inner
-            .finish_attempt(guard.clone(), attempt.clone(), outcome.clone())
-            .await?;
+            .finish_attempt(guard.clone(), attempt.clone(), outcome.clone())).await?;
         if self
             .isolate_after_runner_success
             .swap(false, Ordering::SeqCst)

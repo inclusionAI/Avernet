@@ -115,23 +115,20 @@ impl StoreTaskFeed {
                 source_commit: snapshot.source_commit,
             },
         };
+        let terminal = terminal_status(snapshot.content.status).is_some();
+        let verified = source.control_revision.is_some();
+        if verified {
+            self.io(self.verifier.verify(source, &kind)).await?;
+        }
         if let Some(existing) = self.completion(&source.effect_id).await? {
-            return Ok(if existing == completion {
-                PublishOutcome::AlreadyApplied
-            } else {
-                PublishOutcome::ContentConflict
-            });
+            return self.replay_snapshot(source, snapshot, kind, completion, existing).await;
         }
         if source.content_digest != completion.digest {
             return Err(invalid("snapshot_effect_digest"));
         }
-        if let Err(error) = self.io(self.verifier.verify(source, &kind)).await {
+        if !verified && let Err(error) = self.io(self.verifier.verify(source, &kind)).await {
             if let Some(existing) = self.completion(&source.effect_id).await? {
-                return Ok(if existing == completion {
-                    PublishOutcome::AlreadyApplied
-                } else {
-                    PublishOutcome::ContentConflict
-                });
+                return self.replay_snapshot(source, snapshot, kind, completion, existing).await;
             }
             return Err(error);
         }
@@ -189,6 +186,10 @@ impl StoreTaskFeed {
                     return Ok(PublishOutcome::ContentConflict);
                 }
                 self.complete(&source.effect_id, &completion).await?;
+                if terminal {
+                    self.retain_terminal(source, kind, completion, false)
+                        .await.map_err(|e| after_write(e, "terminal_publish_marker"))?;
+                }
                 return Ok(PublishOutcome::AlreadyApplied);
             }
             if snapshot.snapshot_event_id < current.value.snapshot_event_id
@@ -206,10 +207,40 @@ impl StoreTaskFeed {
                 .await?
             {
                 self.complete(&source.effect_id, &completion).await?;
+                if terminal {
+                    self.retain_terminal(source, kind, completion, false)
+                        .await.map_err(|e| after_write(e, "terminal_publish_marker"))?;
+                }
                 return Ok(PublishOutcome::Published);
             }
         }
     }
+
+    async fn replay_snapshot(
+        &self,
+        source: &EffectSource,
+        snapshot: &TaskSnapshot,
+        kind: EffectKind,
+        completion: Completion,
+        existing: Completion,
+    ) -> Result<PublishOutcome, StoreError> {
+        if existing != completion {
+            return Ok(PublishOutcome::ContentConflict);
+        }
+        // Older records could mark a superseded terminal snapshot complete.
+        // Only the exact current terminal Task is evidence of publication.
+        if terminal_status(snapshot.content.status).is_some() {
+            if !self.task(&snapshot.scope, &snapshot.tid).await?
+                .is_some_and(|stored| stored.value == *snapshot)
+            {
+                return Ok(PublishOutcome::ContentConflict);
+            }
+            self.retain_terminal(source, kind, completion, true)
+                .await.map_err(|e| after_write(e, "terminal_publish_marker"))?;
+        }
+        Ok(PublishOutcome::AlreadyApplied)
+    }
+
 }
 
 pub(super) fn terminal_status(status: TaskStatus) -> Option<TerminalStatus> {

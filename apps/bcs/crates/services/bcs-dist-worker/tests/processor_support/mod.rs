@@ -194,6 +194,9 @@ impl SessionStorePort for FaultSessions {
             Ok(result)
         }
     }
+    fn committed_control(&self, proof: &CommitReceipt) -> Option<bcs_service_api::port::repo::distributed::control::ControlSnapshot> {
+        self.inner.committed_control(proof)
+    }
     async fn resolve_commit(
         &self,
         o: &SessionOwnership,
@@ -338,6 +341,7 @@ impl Fixture {
             .unwrap(),
         );
         let publisher = Arc::new(FaultPublisher {
+            combined_control: AtomicBool::new(false),
             inner: feed.clone(),
             lose_append: AtomicBool::new(false),
             append_calls: AtomicUsize::new(0),

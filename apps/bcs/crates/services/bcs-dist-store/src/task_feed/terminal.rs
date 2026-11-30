@@ -15,6 +15,8 @@ impl StoreTaskFeed {
         &self,
         source: &EffectSource,
         kind: EffectKind,
+        completion: Completion,
+        replay: bool,
     ) -> Result<(), StoreError> {
         let tids = match &kind {
             EffectKind::AppendEvents { events, .. } => events
@@ -32,10 +34,6 @@ impl StoreTaskFeed {
         if tids.is_empty() {
             return Ok(());
         }
-        let completion = self
-            .completion(&source.effect_id)
-            .await?
-            .ok_or_else(|| unavailable("terminal_completion_missing"))?;
         if completion.identity != completion_identity(source)?
             || completion.digest != digest_json(&encode_json(&kind)?)
         {
@@ -51,7 +49,9 @@ impl StoreTaskFeed {
                 EffectKind::AppendEvents { .. } => self.layout.task_terminal_append(&tid)?,
                 _ => self.layout.task_terminal_publish(&tid)?,
             };
-            if let Some(existing) = self.read::<TerminalMarker>(&key).await? {
+            if replay
+                && let Some(existing) = self.read::<TerminalMarker>(&key).await?
+            {
                 if existing.value != marker {
                     return Err(invalid("terminal_marker_conflict"));
                 }

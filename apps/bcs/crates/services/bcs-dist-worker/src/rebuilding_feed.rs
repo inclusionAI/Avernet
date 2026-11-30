@@ -28,6 +28,13 @@ impl ShardFeedPort for RebuildingFeed {
         self.pending.retain(|(s, _)| *s != sid);
         Ok(())
     }
+    async fn resume_committed(
+        &mut self, proof: &CommitReceipt, delivery: Option<&DeliveryReceipt>,
+    ) -> Result<bool, StoreError> {
+        let resumed = self.inner.resume_committed(proof, delivery).await?;
+        if resumed { self.pending.retain(|(sid, _)| sid != &proof.sid); }
+        Ok(resumed)
+    }
     async fn unwatch(&mut self, sid: &Sid) -> Result<(), StoreError> {
         self.inner.unwatch(sid).await?;
         self.pending.retain(|(s, _)| s != sid);

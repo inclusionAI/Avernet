@@ -7,6 +7,7 @@ use std::sync::{
     atomic::{AtomicBool, AtomicUsize, Ordering},
 };
 pub struct FaultPublisher {
+    pub combined_control: AtomicBool,
     pub inner: Arc<StoreTaskFeed>,
     pub lose_append: AtomicBool,
     pub append_calls: AtomicUsize,
@@ -19,6 +20,10 @@ pub struct FaultPublisher {
 }
 #[async_trait]
 impl TaskPublisherPort for FaultPublisher {
+    fn verifies_live_control(&self) -> bool {
+        self.combined_control.load(Ordering::SeqCst) && self.inner.verifies_live_control()
+    }
+
     async fn publish_working_v2(&self, r: PublishCommittedWorkingV2) -> Result<IdempotentWrite, StoreError> {
         self.inner.publish_working_v2(r).await
     }

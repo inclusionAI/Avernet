@@ -26,6 +26,14 @@ impl ShardFeedPort for FaultFeed {
         }
         self.inner.watch(s, a).await
     }
+    async fn resume_committed(
+        &mut self, proof: &CommitReceipt, delivery: Option<&DeliveryReceipt>,
+    ) -> Result<bool, StoreError> {
+        if self.failed_watch.lock().unwrap().as_ref() == Some(&proof.sid) {
+            return Err(StoreError::NotApplied { code: "injected_watch_failure".into() });
+        }
+        self.inner.resume_committed(proof, delivery).await
+    }
     async fn unwatch(&mut self, s: &Sid) -> Result<(), StoreError> {
         self.inner.unwatch(s).await
     }

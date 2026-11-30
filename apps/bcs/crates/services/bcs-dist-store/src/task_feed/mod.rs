@@ -187,55 +187,19 @@ struct TrimProgress {
 
 #[async_trait]
 impl TaskPublisherPort for StoreTaskFeed {
+    fn verifies_live_control(&self) -> bool { true }
+
     async fn publish_working_v2(&self, request: PublishCommittedWorkingV2) -> Result<IdempotentWrite, StoreError> {
         self.first_working(request).await
     }
     async fn append(&self, request: AppendCommittedEvents) -> Result<AppendOutcome, StoreError> {
-        let source = request.source.clone();
-        let kind = EffectKind::AppendEvents {
-            previous: request.previous,
-            events: request.events.clone(),
-        };
-        let outcome = self.append_batch(request).await?;
-        if !matches!(
-            outcome,
-            AppendOutcome::ContentConflict | AppendOutcome::OutOfOrder
-        ) {
-            self.retain_terminal(&source, kind)
-                .await
-                .map_err(|e| after_write(e, "terminal_append_marker"))?;
-        }
-        Ok(outcome)
+        self.append_batch(request).await
     }
     async fn publish(
         &self,
         request: PublishCommittedSnapshot,
     ) -> Result<PublishOutcome, StoreError> {
-        let source = request.source.clone();
-        let kind = EffectKind::PublishSnapshot {
-            snapshot: request.snapshot.clone(),
-        };
-        let outcome = self.publish_snapshot(request).await?;
-        // Older providers recorded a completion even for a superseded snapshot.
-        // On terminal replay it cannot certify publication or repair a marker
-        // unless the immutable terminal Task itself agrees.
-        if outcome == PublishOutcome::AlreadyApplied
-            && let EffectKind::PublishSnapshot { snapshot } = &kind
-            && publish::terminal_status(snapshot.content.status).is_some()
-            && !self.task(&snapshot.scope, &snapshot.tid).await?
-                .is_some_and(|stored| stored.value == *snapshot)
-        {
-            return Ok(PublishOutcome::ContentConflict);
-        }
-        if !matches!(
-            outcome,
-            PublishOutcome::ContentConflict | PublishOutcome::Superseded { .. }
-        ) {
-            self.retain_terminal(&source, kind)
-                .await
-                .map_err(|e| after_write(e, "terminal_publish_marker"))?;
-        }
-        Ok(outcome)
+        self.publish_snapshot(request).await
     }
     async fn trim(&self, request: RetentionRequest) -> Result<TrimOutcome, StoreError> {
         self.trim_output(request).await

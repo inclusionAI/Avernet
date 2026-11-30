@@ -36,24 +36,32 @@ impl StoreTaskFeed {
                 last,
             },
         };
+        let verified = request.source.control_revision.is_some();
+        if verified {
+            self.io(self.verifier.verify(&request.source, &kind)).await?;
+        }
         if let Some(existing) = self.completion(&request.source.effect_id).await? {
             if existing != completion {
                 return Ok(AppendOutcome::ContentConflict);
             }
-            self.finish_append(&request.source, &completion).await?;
-            return self.append_replay_outcome(&request.source, last).await;
+            let head = self.finish_append(&request.source, &completion, None).await?;
+            self.retain_terminal(&request.source, kind, completion, true)
+                .await.map_err(|error| after_write(error, "terminal_append_marker"))?;
+            return self.append_replay_outcome(&request.source, last, &head);
         }
         if request.source.content_digest != digest {
             return Err(invalid("output_effect_digest"));
         }
-        if let Err(error) = self.io(self.verifier.verify(&request.source, &kind)).await {
+        if !verified && let Err(error) = self.io(self.verifier.verify(&request.source, &kind)).await {
             // Completion can race the initial absence and current-head lookup.
             if let Some(existing) = self.completion(&request.source.effect_id).await? {
                 if existing != completion {
                     return Ok(AppendOutcome::ContentConflict);
                 }
-                self.finish_append(&request.source, &completion).await?;
-                return self.append_replay_outcome(&request.source, last).await;
+                let head = self.finish_append(&request.source, &completion, None).await?;
+                self.retain_terminal(&request.source, kind, completion, true)
+                    .await.map_err(|error| after_write(error, "terminal_append_marker"))?;
+                return self.append_replay_outcome(&request.source, last, &head);
             }
             return Err(error);
         }
@@ -104,7 +112,7 @@ impl StoreTaskFeed {
         };
         let key = self.layout.output_head(&request.source.commit.sid)?;
         let mut budget = CasBudget::new();
-        loop {
+        let reserved = loop {
             budget.attempt(&key).await?;
             let (version, mut head) = budget
                 .io(&key, self.head(&request.source.commit.sid))
@@ -113,7 +121,7 @@ impl StoreTaskFeed {
                 if pending != &reservation {
                     return Ok(AppendOutcome::OutOfOrder);
                 }
-                break;
+                break (version, head);
             }
             if head.completed_head != request.previous {
                 return Ok(AppendOutcome::OutOfOrder);
@@ -141,13 +149,13 @@ impl StoreTaskFeed {
             }
             head.first_working = None;
             head.pending = Some(reservation.clone());
-            if budget
-                .io(&key, self.write(&key, version, &head, &key))
+            if let Some(written) = budget
+                .io(&key, self.write_version(&key, version, &head, &key))
                 .await?
             {
-                break;
+                break (Some(written), head);
             }
-        }
+        };
         for (event, bytes) in request.events.iter().zip(encoded) {
             self.append_one(
                 &self.layout.ev(&request.source.commit.sid)?,
@@ -171,7 +179,9 @@ impl StoreTaskFeed {
         }
         self.complete(&request.source.effect_id, &completion)
             .await?;
-        self.finish_append(&request.source, &completion).await?;
+        self.finish_append(&request.source, &completion, Some(reserved)).await?;
+        self.retain_terminal(&request.source, kind, completion, false)
+            .await.map_err(|error| after_write(error, "terminal_append_marker"))?;
         Ok(AppendOutcome::Appended)
     }
 
@@ -237,7 +247,8 @@ impl StoreTaskFeed {
         &self,
         source: &EffectSource,
         completion: &Completion,
-    ) -> Result<(), StoreError> {
+        mut reserved: Option<(Option<Version>, OutputHead)>,
+    ) -> Result<OutputHead, StoreError> {
         let CompletedOperation::Append {
             previous,
             first,
@@ -250,9 +261,12 @@ impl StoreTaskFeed {
         let mut budget = CasBudget::new();
         loop {
             budget.attempt(&key).await?;
-            let (version, mut head) = budget.io(&key, self.head(&source.commit.sid)).await?;
+            let (version, mut head) = match reserved.take() {
+                Some(confirmed) => confirmed,
+                None => budget.io(&key, self.head(&source.commit.sid)).await?,
+            };
             if head.completed_head.is_some_and(|id| id >= last) {
-                return Ok(());
+                return Ok(head);
             }
             let expected = AppendReservation {
                 identity: completion.identity.clone(),
@@ -271,19 +285,16 @@ impl StoreTaskFeed {
                 .io(&key, self.write(&key, version, &head, &key))
                 .await?
             {
-                return Ok(());
+                return Ok(head);
             }
         }
     }
-    async fn append_replay_outcome(
+    fn append_replay_outcome(
         &self,
         source: &EffectSource,
         last: EventId,
+        head: &OutputHead,
     ) -> Result<AppendOutcome, StoreError> {
-        let (_, head) = self
-            .head(&source.commit.sid)
-            .await
-            .map_err(|error| after_write(error, &source.commit.commit_id.0))?;
         Ok(
             if head.removed_through.is_some_and(|removed| removed >= last) {
                 AppendOutcome::Compacted(CompletionCertificate {

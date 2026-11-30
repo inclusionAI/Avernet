@@ -45,6 +45,10 @@ pub struct DispatchRecord {
 
 #[async_trait]
 pub trait DispatchControlPort: Send + Sync {
+    /// Provider validates the optional live control revision before applying
+    /// or repairing an effect, using the same read as outbox verification.
+    fn verifies_live_control(&self) -> bool { false }
+
     /// Unknown on legacy adapters; full phase-one assembly requires one shared identity.
     fn scan_budget_profile(&self) -> Option<super::budget::ScanBudgetProfile> {
         None

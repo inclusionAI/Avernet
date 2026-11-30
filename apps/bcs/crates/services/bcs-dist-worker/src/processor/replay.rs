@@ -12,6 +12,7 @@ impl WorkerProcessor {
         slot: &mut Slot,
         batch: &CommittedBatch,
         receipt: &CommitReceipt,
+        combined_control: Option<u64>,
     ) -> Result<Option<CompletedEffects>, RuntimeError> {
         let owner = slot.acquired.ownership.clone();
         let control = slot.control.as_ref().ok_or_else(|| err("control_missing"))?;
@@ -40,6 +41,7 @@ impl WorkerProcessor {
                 self.config.request_timeout,
                 &mut slot.replay,
                 &mut slot.dispatch_specs,
+                combined_control,
                 || self.runtime.may_continue_round(&owner).unwrap_or(false),
             )
             .await;
@@ -57,6 +59,14 @@ impl WorkerProcessor {
                     self.finish_risk(slot).await?;
                 }
                 Ok(completed)
+            }
+            Err(EffectFailure::Store(StoreError::NotApplied { code }))
+                if combined_control.is_some() && code == "effect_control_changed" =>
+            {
+                // Refresh before retrying so isolation or takeover is handled
+                // by the normal Worker path.
+                slot.control = None;
+                Ok(None)
             }
             Err(EffectFailure::Store(
                 error @ (StoreError::OutcomeUnknown { .. } | StoreError::NotApplied { .. }),

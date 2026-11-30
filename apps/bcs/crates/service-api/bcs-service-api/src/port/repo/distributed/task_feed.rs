@@ -55,6 +55,11 @@ pub enum TrimOutcome {
 
 #[async_trait]
 pub trait TaskPublisherPort: Send + Sync {
+    /// The provider checks the optional live control revision in EffectSource
+    /// even for retries, against the same durable read as effect verification.
+    fn verifies_live_control(&self) -> bool { false }
+
+
     /// Reserve only an absent Session head with empty Session and Task streams,
     /// or resume that exact reservation. Success proves both explicit appends,
     /// the visible head, and the matching Task snapshot. No multi-key atomicity.

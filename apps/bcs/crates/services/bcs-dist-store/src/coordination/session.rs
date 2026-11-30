@@ -1,4 +1,5 @@
 use super::*;
+use bcs_service_api::port::repo::distributed::control::ControlSnapshot;
 use async_trait::async_trait;
 
 // Dropping an acquire future during the provider write is also an unknown
@@ -295,6 +296,16 @@ impl SessionStorePort for CoordinationStore {
             from_cache = false;
         }
         Err(not_applied("commit_contention"))
+    }
+    fn committed_control(&self, proof: &CommitReceipt) -> Option<ControlSnapshot> {
+        let stored = self.cached(&proof.sid).ok()??.value;
+        if receipt(&proof.sid, &stored).as_ref() != Some(proof) { return None; }
+        Some(ControlSnapshot {
+            owner: SessionOwnership { sid: proof.sid.clone(), shard: KeyLayout::shard_of(&proof.sid).ok()?, owner: stored.owner.clone() },
+            head: stored.checkpoint.commit_seq,
+            checkpoint_digest: crate::identity::digest_json(&serde_json::to_value(&stored.checkpoint).ok()?),
+            control: stored.control,
+        })
     }
     async fn resolve_commit(
         &self,

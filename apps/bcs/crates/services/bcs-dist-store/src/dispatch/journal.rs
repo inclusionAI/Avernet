@@ -27,6 +27,13 @@ impl StoreDispatch {
         if bytes(&intent)? > 80 * 1024 {
             return Err(invalid("dispatch_effect_size"));
         }
+        let verify = || self.io(
+            self.verifier.verify(source, &intent.kind), false, "dispatch_effect_verify",
+        );
+        if source.control_revision.is_some() {
+            verify().await?;
+            return Ok((intent, None));
+        }
         if !matches!(intent.kind, EffectKind::CreateDispatch { .. })
             && let Some(receipt) = self
                 .document(did)
@@ -37,13 +44,7 @@ impl StoreDispatch {
         }
         // For create, check the outbox first. A completed replay can instead
         // prove itself by the immutable receipt even after the outbox advanced.
-        if let Err(error) = self
-            .io(
-                self.verifier.verify(source, &intent.kind),
-                false,
-                "dispatch_effect_verify",
-            )
-            .await
+        if let Err(error) = verify().await
         {
             if let Some(receipt) = self
                 .document(did)

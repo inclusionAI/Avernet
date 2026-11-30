@@ -14,6 +14,13 @@ of their history. Unknown appends read the exact ID and compare content; an olde
 ID alone never proves success. Retained completion evidence permits exact replay
 after the checkpoint outbox advances. Changed content remains a conflict.
 
+On successful append, the confirmed reservation version is reused for the
+visibility CAS. The provider rereads the document on contention. Terminal
+markers reuse the completion already confirmed by their operation. A normal
+Worker can supply the control revision so the provider verifies both current
+authority and the effect body in one checkpoint read. That authority check
+precedes repairs based on completion records.
+
 For a Session's first `Working` status, [`PublishWorkingV2`](working.rs) uses
 one outbox effect and one completion. A new reservation requires an absent
 output-head and empty Session and Task display streams. Both explicit-ID appends

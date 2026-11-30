@@ -37,6 +37,7 @@ impl StreamStorePlugin for Model {
         id: AppendId,
         fields: &BTreeMap<String, Vec<u8>>,
     ) -> StoreResult<StreamId> {
+        self.probe_call("w","stream.append",key);
         if fields.is_empty() {
             return Err(invalid("empty fields"));
         }
@@ -66,6 +67,10 @@ impl StreamStorePlugin for Model {
                 fields: fields.clone(),
             },
         );
+        if self.measure_io.load(Ordering::Relaxed) && key.contains(":task-display-ev:") && let Some(bytes) = fields.get("event")
+            && let Ok(event) = serde_json::from_slice(bytes) {
+            self.probe_display_events.lock().unwrap().push(event);
+        }
         log.last = Some(next);
         self.finish(next)
     }
@@ -74,6 +79,7 @@ impl StreamStorePlugin for Model {
         reads: &[StreamRead],
         options: ReadOptions,
     ) -> StoreResult<Vec<StreamBatch>> {
+        self.probe_call("r","stream.read",reads.first().map(|r| r.key.as_str()).unwrap_or(""));
         validate_read(options)?;
         let mut seen = std::collections::HashSet::new();
         if reads.is_empty() || reads.iter().any(|x| !seen.insert(&x.key)) {
@@ -133,6 +139,7 @@ impl StreamStorePlugin for Model {
         limit: NonZeroU32,
         reverse: bool,
     ) -> StoreResult<StreamPage> {
+        self.probe_call("r","stream.range",key);
         let s = self.state.lock().unwrap();
         s.kind(key, "stream")?;
         let log = s.streams.get(key);
@@ -149,6 +156,7 @@ impl StreamStorePlugin for Model {
         Ok(page(log, entries, !self.basic_only))
     }
     async fn trim(&self, key: &str, policy: TrimPolicy) -> StoreResult<TrimResult> {
+        self.probe_call("w","stream.trim",key);
         let mut s = self.state.lock().unwrap();
         s.kind(key, "stream")?;
         let Some(log) = s.streams.get_mut(key) else {
@@ -192,6 +200,7 @@ impl StreamStorePlugin for Model {
         group: &str,
         start: GroupStart,
     ) -> StoreResult<GroupCreateOutcome> {
+        self.probe_call("w","stream.create_group",key);
         let mut s = self.state.lock().unwrap();
         s.kind(key, "stream")?;
         let log = s.streams.entry(key.into()).or_default();
@@ -247,12 +256,14 @@ impl StreamStorePlugin for Model {
                 entries
             };
             if !entries.is_empty() || options.block.is_none_or(|d| started.elapsed() >= d) {
+                self.probe_call(if entries.is_empty() { "empty" } else { "w" }, "stream.read_group", key);
                 return self.finish(entries);
             }
             tokio::time::sleep(Duration::from_millis(1)).await;
         }
     }
     async fn ack(&self, key: &str, group: &str, ids: &[StreamId]) -> StoreResult<u64> {
+        self.probe_call("w","stream.ack",key);
         let mut s = self.state.lock().unwrap();
         s.kind(key, "stream")?;
         let Some(g) = s.streams.get_mut(key).and_then(|l| l.groups.get_mut(group)) else {
@@ -272,6 +283,7 @@ impl StreamStorePlugin for Model {
         start: Option<StreamId>,
         limit: NonZeroU32,
     ) -> StoreResult<ClaimPage> {
+        self.probe_call("w","stream.claim_idle",key);
         let mut s = self.state.lock().unwrap();
         s.kind(key, "stream")?;
         let log = s.streams.get_mut(key).ok_or(StoreError::GroupMissing)?;

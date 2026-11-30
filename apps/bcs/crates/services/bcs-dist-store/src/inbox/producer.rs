@@ -270,8 +270,8 @@ impl StoreInboxProducer {
             None => {
                 let (_, schedule) = self.schedule(&request.input.sid).await.map_err(|_| unknown(&op))?;
                 let admission = self.new_admission(request, schedule.generation, connector)?;
-                if self.save(&key, None, &admission, &op).await? {
-                    return self.advance(&key, true).await.map_err(|_| unknown(&op));
+                if let Some(written) = self.save_version(&key, None, &admission, &op).await? {
+                    return self.advance_from(&key, true, Some((written, admission))).await.map_err(|_| unknown(&op));
                 }
                 // Another writer won create CAS. Use the same outcome as if
                 // the first read had seen its record, so Worker can reconcile

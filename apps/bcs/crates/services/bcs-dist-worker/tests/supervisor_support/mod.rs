@@ -279,6 +279,7 @@ impl Harness {
         f.dispatch
             .create(CreateCommittedDispatch {
                 source: EffectSource {
+                    control_revision: None,
                     commit: receipt,
                     effect_id: effect.id,
                     content_digest: effect.content_digest,
@@ -493,6 +494,7 @@ impl Harness {
             .dispatch
             .create(CreateCommittedDispatch {
                 source: EffectSource {
+                    control_revision: None,
                     commit: receipt,
                     effect_id: effect.id,
                     content_digest: effect.content_digest,
@@ -580,6 +582,7 @@ impl Harness {
             .dispatch
             .request_cancel(CommittedCancelIntent {
                 source: EffectSource {
+                    control_revision: None,
                     commit: receipt,
                     effect_id: effect.id,
                     content_digest: effect.content_digest,

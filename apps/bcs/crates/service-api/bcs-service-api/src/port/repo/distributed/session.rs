@@ -313,6 +313,9 @@ pub trait SessionStorePort: Send + Sync {
     /// proof of success. Preserve independently updated recovery metadata, except
     /// for an atomic failure-streak reset when this commit makes business progress.
     async fn commit(&self, request: CommitRequest) -> Result<CommitOutcome, StoreError>;
+    /// Optional local observation of this exact ordinary commit. Suitable for
+    /// speculative computation guarded by commit CAS, never for authorizing effects.
+    fn committed_control(&self, _proof: &CommitReceipt) -> Option<super::control::ControlSnapshot> { None }
     async fn resolve_commit(
         &self,
         owner: &SessionOwnership,

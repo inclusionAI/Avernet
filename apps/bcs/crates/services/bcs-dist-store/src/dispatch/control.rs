@@ -1,6 +1,8 @@
 use super::*;
 #[async_trait]
 impl DispatchControlPort for StoreDispatch {
+    fn verifies_live_control(&self) -> bool { true }
+
     fn scan_budget_profile(
         &self,
     ) -> Option<bcs_service_api::port::repo::distributed::budget::ScanBudgetProfile> {

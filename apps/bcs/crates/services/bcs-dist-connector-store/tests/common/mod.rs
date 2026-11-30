@@ -682,6 +682,7 @@ impl WorkerFixture {
 fn source() -> EffectSource {
     let sid = Sid("s0042.7f3a9c".into());
     EffectSource {
+        control_revision: None,
         commit: CommitReceipt {
             sid: sid.clone(),
             owner: ShardOwner { instance: instance("worker-07"), epoch: WorkerEpoch(13) },

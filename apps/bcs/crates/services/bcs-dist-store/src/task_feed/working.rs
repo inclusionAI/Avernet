@@ -37,11 +37,19 @@ impl StoreTaskFeed {
                 IdempotentWrite::ContentConflict
             }
         };
+        let verified = source.control_revision.is_some();
+        if verified {
+            if !verified {
+                self.io(self.verifier.verify(source, &kind)).await?;
+            }
+        }
         if let Some(stored) = self.completion(&source.effect_id).await? {
             return Ok(classify(stored));
         }
         let result = async {
-            self.io(self.verifier.verify(source, &kind)).await?;
+            if !verified {
+                self.io(self.verifier.verify(source, &kind)).await?;
+            }
             if !matches!(&event.body, OutputBody::Status { status: TaskStatus::Working, interactions }
                 if interactions == &snapshot.content.interactions)
                 || snapshot.content.status != TaskStatus::Working || snapshot.content.result_ref.is_some()

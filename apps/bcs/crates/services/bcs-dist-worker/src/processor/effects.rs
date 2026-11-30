@@ -86,6 +86,16 @@ pub(super) fn validate_batch(
 }
 
 impl EffectPorts {
+    pub(super) fn can_verify_control(&self, effect: &Effect) -> bool {
+        match effect.kind {
+            EffectKind::AppendEvents { .. } | EffectKind::PublishSnapshot { .. }
+            | EffectKind::PublishWorkingV2 { .. } => self.output.verifies_live_control(),
+            EffectKind::CreateDispatch { .. } | EffectKind::RequestCancel { .. }
+            | EffectKind::PushInput { .. } => self.dispatch.verifies_live_control(),
+            EffectKind::SaveResult { .. } => self.results.verifies_live_control(),
+        }
+    }
+
     /// One effect per visit bounds slow-session occupancy. This local cursor is
     /// only an optimization; takeover replays the durable batch with original IDs.
     pub(super) async fn replay(
@@ -95,6 +105,7 @@ impl EffectPorts {
         timeout: Duration,
         progress: &mut Option<ReplayProgress>,
         dispatch_specs: &mut BTreeMap<Did, DispatchSpec>,
+        control_revision: Option<u64>,
         may_continue: impl Fn() -> bool,
     ) -> Result<Option<CompletedEffects>, EffectFailure> {
         validate_batch(batch, receipt)?;
@@ -117,6 +128,7 @@ impl EffectPorts {
                 return Err(EffectFailure::Stopped);
             }
             let source = EffectSource {
+                control_revision,
                 commit: receipt.clone(),
                 effect_id: effect.id.clone(),
                 content_digest: effect.content_digest.clone(),
