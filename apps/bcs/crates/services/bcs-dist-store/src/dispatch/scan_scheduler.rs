@@ -43,6 +43,7 @@ impl StoreDispatch {
             verifier: self.verifier.clone(),
             config: self.config.clone(),
             io_slots: self.io_slots.clone(),
+            command_trims: self.command_trims.clone(),
             scans: ScanHandle::Execution,
         }
     }

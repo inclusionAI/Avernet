@@ -78,7 +78,7 @@ pub struct DispatchDoc {
     /// creates an empty one when it is missing.
     pub has_connector: bool,
     /// The store version of this read. Holder writes go to `version + 1`
-    /// (same epoch band); a claim jumps to the next band.
+    /// (same band); a takeover jumps to the next band.
     pub version: Version,
 }
 
@@ -186,17 +186,17 @@ pub fn connector_write(
 }
 
 /// Builds the merge patch of a claim: `execution.holder` only (plus
-/// `phase: claimed` on the first claim, and an empty `connector` object when
+/// the initial phase (`claimed` or `sending`), and an empty `connector` object when
 /// the document has none yet).
 ///
 /// A higher-generation claim may race intervening writes: never send a snapshot.
-/// The claim is written at `epoch x 10^9`, a version higher than any write of
+/// The takeover is written at `epoch x 10^9`, a version higher than any write of
 /// the former holder, so it does not require the version it read; a full copy
 /// of the read document could overwrite a Worker or former-holder write made
 /// in between. Phase, remote task and watermarks therefore stay as stored.
 pub fn claim_write(
     holder: &bcs_dist_model::Holder,
-    first_claim: bool,
+    initial_phase: Option<bcs_dist_model::DispatchPhase>,
     create_connector: bool,
 ) -> Result<JsonMutation, StoreError> {
     let mut execution = serde_json::Map::new();
@@ -204,8 +204,8 @@ pub fn claim_write(
         "holder".into(),
         serde_json::to_value(holder).map_err(|_| invalid("disp_encode"))?,
     );
-    if first_claim {
-        execution.insert("phase".into(), Value::String("claimed".into()));
+    if let Some(phase) = initial_phase {
+        execution.insert("phase".into(), serde_json::to_value(phase).map_err(|_| invalid("disp_encode"))?);
     }
     let mut patch = serde_json::Map::new();
     patch.insert("execution".into(), Value::Object(execution));

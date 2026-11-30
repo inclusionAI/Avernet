@@ -72,6 +72,7 @@ pub struct StoreHeldDispatch {
     /// memory only: it tells this handle's own intent apart from a former
     /// generation's in `begin_send`.
     own_input_intent: Option<InputSeq>,
+    first_start: Option<SendPermit>,
 }
 
 /// What a transition decided from one read of the document.
@@ -109,7 +110,18 @@ impl StoreHeldDispatch {
             view: holder_view(view),
             version,
             own_input_intent: None,
+            first_start: None,
         }
+    }
+
+    /// Only the successful exact claim can attach this local, non-reconstructible permit.
+    pub(crate) fn with_first_start(mut self, request_id: RequestId) -> Self {
+        self.first_start = Some(SendPermit {
+            did: self.view.spec.did.clone(),
+            holder: self.holder.clone(),
+            operation: SendOperation::Start { request_id },
+        });
+        self
     }
 
     /// The version this handle last read or wrote.
@@ -206,6 +218,10 @@ impl HeldDispatchPort for StoreHeldDispatch {
 
     fn holder(&self) -> &Holder {
         &self.holder
+    }
+
+    fn take_first_start(&mut self) -> Option<SendPermit> {
+        self.first_start.take()
     }
 
     async fn refresh(&mut self) -> Result<DispatchView, HolderError> {

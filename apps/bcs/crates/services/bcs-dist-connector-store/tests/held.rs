@@ -38,7 +38,7 @@ async fn expired_start_does_not_write_a_sending_intent() {
 #[tokio::test]
 async fn one_call_from_send_to_end() {
     let (store, _worker, mut held) = held().await;
-    let base = 1_000_000_000;
+    let base = 2;
 
     let permit = held.begin_send(start_op()).await.unwrap();
     assert_eq!(permit.operation, start_op());
@@ -104,7 +104,7 @@ async fn transitions_out_of_order_are_refused_without_a_write() {
         held.confirm_input(InputSeq(1), accepted(input_op(1))).await,
         Err(invalid("confirm_not_allowed_in_phase"))
     );
-    assert_eq!(stored(&store).await.1, 1_000_000_000);
+    assert_eq!(stored(&store).await.1, 2);
 
     held.begin_send(start_op()).await.unwrap();
     held.record_acceptance(accepted(start_op())).await.unwrap();
@@ -170,11 +170,11 @@ async fn acceptance_returns_a_cancel_written_meanwhile() {
     held.begin_send(start_op()).await.unwrap();
     // The Worker writes the cancel while the call is on the wire.
     assert!(worker.cancel().await);
-    assert_eq!(stored(&store).await.1, 1_000_000_002);
+    assert_eq!(stored(&store).await.1, 4);
     let cancel = held.record_acceptance(accepted(start_op())).await.unwrap();
     assert_eq!(cancel, Some(cancel_intent()));
     let (doc, version) = stored(&store).await;
-    assert_eq!(version, 1_000_000_003, "read + 1 on top of the Worker's write");
+    assert_eq!(version, 5, "read + 1 on top of the Worker's write");
     assert_eq!(doc["control"]["cancel"]["request_id"], "cancel-1", "the Worker's field survives");
     assert_eq!(doc["execution"]["phase"], "accepted");
     assert_eq!(held.view().control.cancel, Some(cancel_intent()));
@@ -240,7 +240,7 @@ async fn a_rejected_write_is_redone_from_a_fresh_read() {
     store.reject_json(2);
     held.begin_send(start_op()).await.unwrap();
     let (doc, version) = stored(&store).await;
-    assert_eq!((doc["execution"]["phase"].as_str(), version), (Some("sending"), 1_000_000_001));
+    assert_eq!((doc["execution"]["phase"].as_str(), version), (Some("sending"), 3));
     let calls = store.calls();
     assert_eq!(calls.iter().filter(|c| c.starts_with("json.get")).count(), 3, "one read per attempt: {calls:?}");
 
@@ -251,7 +251,7 @@ async fn a_rejected_write_is_redone_from_a_fresh_read() {
         error,
         HolderError::Store(StoreError::NotApplied { code: "disp_write_contended".into() })
     );
-    assert_eq!(stored(&store).await.1, 1_000_000_001);
+    assert_eq!(stored(&store).await.1, 3);
 }
 
 #[tokio::test]
@@ -260,16 +260,16 @@ async fn every_write_survives_a_lost_response() {
 
     store.lose_write(1);
     held.begin_send(start_op()).await.unwrap();
-    assert_eq!(stored(&store).await.1, 1_000_000_001, "applied once, not twice");
+    assert_eq!(stored(&store).await.1, 3, "applied once, not twice");
 
     store.lose_write(1);
     held.record_acceptance(accepted(start_op())).await.unwrap();
-    assert_eq!(stored(&store).await.1, 1_000_000_002);
+    assert_eq!(stored(&store).await.1, 4);
 
     worker.push(pending(1)).await; // +1
     store.lose_write(1);
     held.begin_send(input_op(1)).await.unwrap();
-    assert_eq!(stored(&store).await.1, 1_000_000_004);
+    assert_eq!(stored(&store).await.1, 6);
 
     store.lose_write(1);
     assert_eq!(
@@ -277,11 +277,11 @@ async fn every_write_survives_a_lost_response() {
         IdempotentWrite::Applied,
         "the lost write was this call's own"
     );
-    assert_eq!(stored(&store).await.1, 1_000_000_005);
+    assert_eq!(stored(&store).await.1, 7);
 
     store.lose_write(1);
     assert_eq!(held.record_cancel(CancelObservation::Sending).await.unwrap(), IdempotentWrite::Applied);
-    assert_eq!(stored(&store).await.1, 1_000_000_006);
+    assert_eq!(stored(&store).await.1, 8);
 
     store.lose_write(1);
     assert_eq!(
@@ -289,7 +289,7 @@ async fn every_write_survives_a_lost_response() {
         IdempotentWrite::Applied
     );
     let (doc, version) = stored(&store).await;
-    assert_eq!(version, 1_000_000_007);
+    assert_eq!(version, 9);
     assert_eq!(doc["execution"]["phase"], "ended");
 }
 
@@ -305,7 +305,7 @@ async fn every_write_reports_a_definite_failure() {
 
     store.fail_write(1);
     failed(held.begin_send(start_op()).await.map(|_| ()));
-    assert_eq!(stored(&store).await.1, 1_000_000_000);
+    assert_eq!(stored(&store).await.1, 2);
     held.begin_send(start_op()).await.unwrap();
 
     store.fail_write(1);
@@ -393,7 +393,7 @@ async fn a_write_that_did_not_land_is_made_again() {
     store.drop_write(1); // not applied, outcome unknown
     held.begin_send(start_op()).await.unwrap();
     let (doc, version) = stored(&store).await;
-    assert_eq!((doc["execution"]["phase"].as_str(), version), (Some("sending"), 1_000_000_001));
+    assert_eq!((doc["execution"]["phase"].as_str(), version), (Some("sending"), 3));
     assert_eq!(store.count("json.mutate"), 2);
 
     store.drop_write(1);

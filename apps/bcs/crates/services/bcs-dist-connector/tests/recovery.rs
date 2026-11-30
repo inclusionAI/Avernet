@@ -70,23 +70,26 @@ async fn expired_start_after_intent_before_network_discards_the_first_permit() {
     use bcs_store_api::json::JsonStorePlugin;
     use futures::FutureExt;
 
-    let mut rig = Rig::new().await;
-    let spec = dispatch_spec(&did());
-    let deadline = spec.deadline;
-    // Advance the test clock at the durable phase boundary, not after a
-    // wall-clock sleep. The in-memory model's get_json never suspends.
-    let store = rig.store.clone();
-    rig.now = Arc::new(move || {
-        let doc = store.model.get_json(&disp_key()).now_or_never().unwrap().unwrap().unwrap();
-        if doc.value["execution"]["phase"] == "sending" { deadline } else { TimestampMillis(NOW) }
-    });
-    rig.worker.create_spec(spec).await;
-    rig.worker.notify().await;
-    let running = rig.start();
-    until("expired permit is unresolved", || async { running.pending_effects().await == 1 }).await;
-    assert_eq!(rig.phase().await, "sending");
-    assert_eq!(rig.agent.count("start"), 0);
-    assert!(rig.kinds().await.is_empty());
+    for dedup in [false, true] {
+        let mut rig = Rig::new().await;
+        rig.agent.change_capabilities(|c| c.idempotent_start = dedup);
+        let spec = dispatch_spec(&did());
+        let deadline = spec.deadline;
+        // Advance the test clock at the durable phase boundary, not after a
+        // wall-clock sleep. The in-memory model's get_json never suspends.
+        let store = rig.store.clone();
+        rig.now = Arc::new(move || {
+            let doc = store.model.get_json(&disp_key()).now_or_never().unwrap().unwrap().unwrap();
+            if doc.value["execution"]["phase"] == "sending" { deadline } else { TimestampMillis(NOW) }
+        });
+        rig.worker.create_spec(spec).await;
+        rig.worker.notify().await;
+        let running = rig.start();
+        until("expired permit is unresolved", || async { running.pending_effects().await == 1 }).await;
+        assert_eq!(rig.phase().await, "sending");
+        assert_eq!(rig.agent.count("start"), 0);
+        assert!(rig.kinds().await.is_empty());
+    }
 }
 
 #[tokio::test]
@@ -258,20 +261,21 @@ async fn an_unknown_first_send_follows_the_same_policy() {
     assert_eq!(rig.agent.count("start"), 1);
     assert_eq!(rig.phase().await, "sending");
 
-    // Idempotent: sent again, same request id, then accepted.
-    let rig = Rig::new().await;
+    // A modeled durable receiver admitted the first call but lost its reply.
+    let mut rig = Rig::new().await;
+    Arc::get_mut(&mut rig.agent).unwrap().dedup_store = Some(Arc::default());
     rig.agent.change_capabilities(|c| c.idempotent_start = true);
-    rig.worker.create_spec(dispatch_spec(&did())).await;
+    let mut spec = dispatch_spec(&did());
+    spec.downstream_context = Some("keep-this-context".into());
+    rig.worker.create_spec(spec).await;
     rig.worker.notify().await;
-    rig.agent.on_start(Reply::Unknown);
-    let events = rig.agent.start_stream();
     let _running = rig.start();
-    until("accepted", || async { rig.phase().await == "accepted" }).await;
+    until("the original call ends", || async { rig.phase().await == "ended" }).await;
     let calls = rig.agent.calls();
     assert_eq!(rig.agent.count("start"), 2);
-    assert_eq!(calls[0].split(' ').nth(1), calls[1].split(' ').nth(1), "same request id");
-    events.send(final_event()).unwrap();
-    until("the call ends", || async { rig.phase().await == "ended" }).await;
+    assert_eq!(calls[0], calls[1], "same original ID, target, payload and context");
+    assert_eq!(rig.agent.admissions.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert_eq!(rig.doc().await["execution"]["outcome"], "completed");
 }
 
 #[tokio::test]
@@ -520,4 +524,46 @@ async fn report_unresolved_needs_contract_d2() {
         );
     }
     assert_eq!(NEED_CONTRACT, "need_contract_not_implemented");
+}
+
+#[tokio::test]
+async fn first_start_reaches_agent_after_a_single_held_indexed_dispatch_write_only_with_dedup() {
+    for (dedup, expected_writes) in [(true, 1), (false, 2)] {
+        let mut rig = Rig::new().await;
+        rig.config.not_sent_retries = 0; // permission for a first call, not a recovery resend
+        rig.agent.change_capabilities(|caps| caps.idempotent_start = dedup);
+        let mut spec = dispatch_spec(&did());
+        spec.downstream_context = Some("original-context".into());
+        rig.worker.create_spec(spec).await;
+        let _gate = rig.agent.gate_start();
+        rig.worker.notify().await;
+        rig.store.clear();
+        let _running = rig.start();
+        until("first agent call", || async { rig.agent.count("start") == 1 }).await;
+        let calls = rig.store.calls();
+        let writes: Vec<_> = calls.iter().enumerate().filter(|(_, c)| **c == format!("json.mutate {}", disp_key())).collect();
+        assert_eq!(writes.len(), expected_writes, "dedup={dedup}: {calls:?}");
+        let pre_permit = &calls[..=writes.last().unwrap().0];
+        let reads = pre_permit.iter().filter(|c| **c == format!("json.get {}", disp_key())).count();
+        assert_eq!(reads, if dedup { 1 } else { 4 }, "dedup={dedup}: {pre_permit:?}");
+        assert!(calls.iter().position(|c| c.starts_with("zset.add") && c.ends_with(":held")).unwrap() < writes[0].0);
+        let start = &rig.agent.calls()[0];
+        assert!(start.contains(&format!("{DID}:start")) && start.contains("original-context") && start.contains("compare") && start.contains("phase=sending"), "{start}");
+    }
+}
+
+#[tokio::test]
+async fn uncertain_start_outside_the_dedup_id_limit_queries_without_resending() {
+    let rig = Rig::new().await;
+    rig.worker.create().await; // fixed inspection key used by the scripted agent; never notified
+    let mut long = did();
+    long.0.push_str(&"x".repeat(256 - long.0.len())); // legal DID; `<did>:start` exceeds the contract
+    rig.agent.change_capabilities(|c| { c.idempotent_start = true; c.query_by_request = true; });
+    rig.worker.create_spec(dispatch_spec(&long)).await;
+    rig.agent.on_start(Reply::Unknown);
+    rig.worker.notify_did(&long).await;
+    let _running = rig.start();
+    until("uncertain send decision", || async { rig.agent.count("start") > 1 || rig.agent.count("query_request") > 0 }).await;
+    assert_eq!(rig.agent.count("start"), 1, "a capability outside its ID limit is not proof");
+    assert!(rig.agent.calls().iter().any(|c| c.starts_with(&format!("query_request {}:start ", long.0))));
 }

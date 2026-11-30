@@ -82,10 +82,9 @@
 //! - **Holder**: `{instance, epoch}` recorded in `/execution/holder`; the
 //!   Connector process run that currently owns the call.
 //! - **Instance**: `{node, incarnation}`, one run of a Connector process.
-//! - **Holder epoch** (also "generation"): rises by one with every claim. A
-//!   claim writes at version `epoch x 10^9`; every other holder write uses
-//!   `read version + 1` inside that band. Equal versions are rejected, so of two
-//!   claimers one wins, and a former holder's later writes are refused (fenced).
+//! - **Holder epoch** (also "generation"): stored explicitly and increased
+//!   on every claim. Claims on pristine inline dispatches use exact revision;
+//!   takeovers jump to `epoch × 10^9`, fencing earlier holder writes.
 //! - **Claim**: the conditional write that makes an instance the holder.
 //! - **Hint**: a command-stream entry with one field `did`, meaning "go look at
 //!   `disp:<did>`". Never an instruction; the document decides.

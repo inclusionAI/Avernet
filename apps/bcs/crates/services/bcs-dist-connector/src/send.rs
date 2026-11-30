@@ -58,6 +58,14 @@ impl Call {
         let operation = SendOperation::Start {
             request_id: request_id.clone(),
         };
+        let first = self.held.take_first_start();
+        if let Some(permit) = &first
+            && (!possibly_sent || permit.did != did || &permit.holder != self.held.holder() || permit.operation != operation)
+        {
+            return Err(crate::call::Stop::Invalid);
+        }
+        let mut fresh = first.is_some();
+        let possibly_sent = possibly_sent && !fresh;
         let retries = self.config.not_sent_retries;
         let mut capability_retries = 0;
         let (mut uncertain, mut not_sent, mut resends) = (possibly_sent, 0u32, 0u32);
@@ -67,7 +75,9 @@ impl Call {
                 return self.resolve_expired_start(operation, request_id).await;
             }
             if uncertain {
-                let Some(capabilities) = self.capabilities().await else {
+                // A previous capability observation (or the store's Sending phase)
+                // cannot authorize this retry. Check the original target and ID.
+                let Ok(mut capabilities) = self.ports.agent.capabilities(&target).await else {
                     if capability_retries >= retries {
                         self.mark_unresolved(UnresolvedKind::Uncertain, "agent_capabilities_unavailable").await;
                         return Ok(());
@@ -77,6 +87,7 @@ impl Call {
                     self.still_holder().await?;
                     continue;
                 };
+                capabilities.idempotent_start &= crate::identity::dedup_covers(&request_id);
                 match self.ports.rules.uncertain_start(&capabilities) {
                     UncertainSend::Resend if resends < retries => resends += 1,
                     UncertainSend::Resend => {
@@ -95,7 +106,7 @@ impl Call {
                         return Ok(());
                     }
                 }
-            } else {
+            } else if !fresh {
                 // Nothing has left the process yet: a cancel ends the call here.
                 let view = held_write!(self, "dispatch read", self.held.refresh());
                 if view.control.cancel.is_some() {
@@ -118,17 +129,19 @@ impl Call {
             // Send intent is durable before the network call (B3). On a later
             // pass the phase is already `sending`: the permit comes from a
             // fenced read, with no write.
-            let permit = held_write!(self, "send intent", async {
-                if self.start_expired() {
-                    return Ok(None);
+            if !std::mem::take(&mut fresh) {
+                let permit = held_write!(self, "send intent", async {
+                    if self.start_expired() {
+                        return Ok(None);
+                    }
+                    match self.held.begin_send(operation.clone()).await {
+                        Err(HolderError::InvalidTransition { code }) if code == START_DEADLINE_EXPIRED => Ok(None),
+                        result => result.map(Some),
+                    }
+                });
+                if permit.is_none() {
+                    return self.resolve_expired_start(operation, request_id).await;
                 }
-                match self.held.begin_send(operation.clone()).await {
-                    Err(HolderError::InvalidTransition { code }) if code == START_DEADLINE_EXPIRED => Ok(None),
-                    result => result.map(Some),
-                }
-            });
-            if permit.is_none() {
-                return self.resolve_expired_start(operation, request_id).await;
             }
             let send = StableSendRequest {
                 request_id: request_id.clone(),

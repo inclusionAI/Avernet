@@ -72,3 +72,25 @@ impl CommandStreams {
         u32::try_from(partition).unwrap_or_default()
     }
 }
+
+/// Per physical stream, shared by clones of this producer. Trim on the first
+/// append too, so restarts cannot continually postpone retention. Bound local
+/// accounting under stream churn; forgetting a counter only causes an extra trim.
+#[derive(Default)]
+pub(crate) struct TrimCadence(std::sync::Mutex<std::collections::HashMap<String, u8>>);
+
+impl TrimCadence {
+    pub(crate) fn after_append(&self, key: &str) -> bool {
+        let mut counts = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(count) = counts.get_mut(key) {
+            let due = *count == 0;
+            *count = (*count + 1) % 128;
+            return due;
+        }
+        if counts.len() >= 4096 {
+            counts.clear();
+        }
+        counts.insert(key.to_owned(), 1);
+        true
+    }
+}

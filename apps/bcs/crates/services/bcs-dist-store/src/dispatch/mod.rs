@@ -73,6 +73,7 @@ pub struct StoreDispatch {
     config: DispatchConfig,
     io_slots: Arc<tokio::sync::Semaphore>,
     scans: scan_scheduler::ScanHandle,
+    command_trims: Arc<crate::command::TrimCadence>,
 }
 impl StoreDispatch {
     pub fn new(
@@ -112,6 +113,7 @@ impl StoreDispatch {
             layout,
             io_slots: Arc::new(tokio::sync::Semaphore::new(config.local_io)),
             scans: scan_scheduler::ScanHandle::new(),
+            command_trims: Arc::default(),
             config,
         })
     }

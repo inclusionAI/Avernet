@@ -38,7 +38,7 @@ async fn every_create_lost_reply_preserves_the_original_identity() {
     }
 }
 #[tokio::test]
-async fn receipt_recheck_covers_outbox_advance_after_initial_absent_read() {
+async fn concurrent_create_reconciles_receipt_after_outbox_advance() {
     let f = Fixture::new().await;
     let spec = spec();
     let source = f
@@ -48,8 +48,8 @@ async fn receipt_recheck_covers_outbox_advance_after_initial_absent_read() {
         .remove(0);
     let request = CreateCommittedDispatch { source, spec };
     let pause = f.base.storage.pause_after(
-        "json.get",
-        &f.base.layout.disp(&request.spec.did).unwrap(),
+        "document.read",
+        &f.base.layout.ckpt(&request.spec.sid).unwrap(),
         1,
     );
     let board = f.reopen();
@@ -545,6 +545,10 @@ async fn lost_or_trimmed_command_hints_do_not_remove_independent_recovery() {
             .items
             .contains(&spec().did)
     );
+    // Append 129 is the next scheduled trim after the first one.
+    for _ in 0..127 {
+        f.board.notify(&spec().pool, &spec().did).await.unwrap();
+    }
     f.base.storage.fail_write(2);
     assert!(matches!(
         f.board.notify(&spec().pool, &spec().did).await,
@@ -599,7 +603,7 @@ async fn completed_retry_is_not_reported_not_applied_when_hint_read_fails() {
     let pause = f.base.storage.pause_after(
         "document.read",
         &f.base.layout.dispatch_journal(ShardId(42)),
-        1,
+        2, // cleanup: the durable receipt has now been read
     );
     let board = f.reopen();
     let retry = tokio::spawn(async move { board.create(request).await });
