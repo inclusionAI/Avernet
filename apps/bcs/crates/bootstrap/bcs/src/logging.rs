@@ -335,28 +335,18 @@ fn buffered_writer(writer: impl Write + Send + 'static) -> (tracing_appender::no
 
 // ─── Init ───────────────────────────────────────────────────────────────────
 
-fn timer_for_output<F: Clone>(
-    output_name: &str,
-    timer: &LocalTime<F>,
-    millisecond_timer: &LocalTime<F>,
-) -> LocalTime<F> {
-    if output_name == "common-error" {
-        millisecond_timer.clone()
-    } else {
-        timer.clone()
-    }
-}
-
 /// Initialize the tracing subscriber based on `LoggingConfig`.
 ///
 /// Console, file, and BCN OpenTelemetry output use independent layer filters.
 pub fn init(config: &LoggingConfig, tracer: SdkTracer) -> LoggingGuard {
     let mut workers = Vec::new();
-    let timer = LocalTime::new(format_description!(
+    let console_timer = LocalTime::new(format_description!(
         "[year]-[month]-[day] [hour]:[minute]:[second]"
     ));
-    let millisecond_timer = LocalTime::new(format_description!(
-        "[year]-[month]-[day] [hour]:[minute]:[second].[subsecond digits:3]"
+    // Timestamp-prefixed text and JSON file records use the conventional
+    // millisecond separator used by Java-style logging timestamps.
+    let file_timer = LocalTime::new(format_description!(
+        "[year]-[month]-[day] [hour]:[minute]:[second],[subsecond digits:3]"
     ));
 
     let outputs = effective_outputs(config);
@@ -385,7 +375,7 @@ pub fn init(config: &LoggingConfig, tracer: SdkTracer) -> LoggingGuard {
             workers.push(guard);
 
             let filter = build_output_targets_filter(output);
-            let output_timer = timer_for_output(&output.name, &timer, &millisecond_timer);
+            let output_timer = file_timer.clone();
             // Preserve positional CSV contracts even for explicit outputs that omitted format.
             let format = if matches!(output.name.as_str(), DELIVERY_MONITOR_OUTPUT | A2A_HTTP_CLIENT_DIGEST_OUTPUT) {
                 LogOutputFormat::Raw
@@ -428,7 +418,7 @@ pub fn init(config: &LoggingConfig, tracer: SdkTracer) -> LoggingGuard {
     let console_layer = if config.console {
         Some(
             tracing_subscriber::fmt::layer()
-                .event_format(correlation::text(timer.clone()))
+                .event_format(correlation::text(console_timer.clone()))
                 .with_ansi(console_ansi_enabled())
                 .with_filter(build_env_filter(config)),
         )
@@ -766,6 +756,17 @@ mod tests {
         assert!(!digest.contains("ordinary bcs log"));
     }
 
+    fn assert_comma_millisecond_timestamp(line: &str) {
+        let timestamp = line.get(..23).expect("timestamp should include milliseconds");
+        assert!(
+            chrono::NaiveDateTime::parse_from_str(&timestamp[..19], "%Y-%m-%d %H:%M:%S").is_ok(),
+            "timestamp should use YYYY-MM-DD HH:mm:ss: {}",
+            &timestamp[..19]
+        );
+        assert_eq!(&timestamp[19..20], ",", "timestamp should use a comma separator: {timestamp}");
+        assert!(timestamp[20..23].bytes().all(|byte| byte.is_ascii_digit()), "timestamp should include 3 milliseconds: {timestamp}");
+    }
+
     #[test]
     fn error_is_written_to_main_and_common_error_outputs() {
         let dir = tempfile::tempdir().unwrap();
@@ -791,21 +792,14 @@ mod tests {
             max_keep_days: 7,
         };
 
-        let timer = LocalTime::new(format_description!(
-            "[year]-[month]-[day] [hour]:[minute]:[second]"
-        ));
-        let millisecond_timer = LocalTime::new(format_description!(
-            "[year]-[month]-[day] [hour]:[minute]:[second].[subsecond digits:3]"
+        let file_timer = LocalTime::new(format_description!(
+            "[year]-[month]-[day] [hour]:[minute]:[second],[subsecond digits:3]"
         ));
         let subscriber = tracing_subscriber::registry()
             .with(
                 tracing_subscriber::fmt::layer()
                     .with_writer(RotatingFileWriter::new(dir.path(), &main_output.file))
-                    .with_timer(timer_for_output(
-                        &main_output.name,
-                        &timer,
-                        &millisecond_timer,
-                    ))
+                    .with_timer(file_timer.clone())
                     .with_ansi(false)
                     .with_filter(build_output_targets_filter(&main_output)),
             )
@@ -815,11 +809,7 @@ mod tests {
                         dir.path(),
                         &common_error_output.file,
                     ))
-                    .with_timer(timer_for_output(
-                        &common_error_output.name,
-                        &timer,
-                        &millisecond_timer,
-                    ))
+                    .with_timer(file_timer.clone())
                     .with_ansi(false)
                     .with_filter(build_output_targets_filter(&common_error_output)),
             );
@@ -840,31 +830,14 @@ mod tests {
             .lines()
             .find(|line| line.contains("error is duplicated"))
             .expect("main error log line should exist");
-        let main_timestamp = main_error_line
-            .get(..19)
-            .expect("main timestamp should include seconds");
-        assert!(
-            chrono::NaiveDateTime::parse_from_str(main_timestamp, "%Y-%m-%d %H:%M:%S").is_ok(),
-            "main timestamp should use YYYY-MM-DD HH:mm:ss: {main_timestamp}"
-        );
-        assert_eq!(
-            main_error_line.as_bytes().get(19),
-            Some(&b' '),
-            "main timestamp should not include fractional seconds"
-        );
+        assert_comma_millisecond_timestamp(main_error_line);
         assert!(!common_error.contains("warning stays in main only"));
         assert!(common_error.contains("error is duplicated"));
         let common_error_line = common_error
             .lines()
             .find(|line| line.contains("error is duplicated"))
             .expect("common error log line should exist");
-        let timestamp = common_error_line
-            .get(..23)
-            .expect("common error timestamp should include milliseconds");
-        assert!(
-            chrono::NaiveDateTime::parse_from_str(timestamp, "%Y-%m-%d %H:%M:%S%.3f").is_ok(),
-            "common error timestamp should use YYYY-MM-DD HH:mm:ss.SSS: {timestamp}"
-        );
+        assert_comma_millisecond_timestamp(common_error_line);
     }
 
     #[test]
@@ -881,12 +854,16 @@ mod tests {
             max_keep_days: 7,
         };
 
+        let file_timer = LocalTime::new(format_description!(
+            "[year]-[month]-[day] [hour]:[minute]:[second],[subsecond digits:3]"
+        ));
         let subscriber = tracing_subscriber::registry().with(
             tracing_subscriber::fmt::layer()
                 .json()
                 .flatten_event(true)
                 .with_current_span(false)
                 .with_span_list(false)
+                .with_timer(file_timer)
                 .with_writer(RotatingFileWriter::new(dir.path(), &output.file))
                 .with_ansi(false)
                 .with_filter(build_output_targets_filter(&output)),
@@ -911,6 +888,7 @@ mod tests {
         assert_eq!(json["bot_id"], "b1");
         assert_eq!(json["run_id"], "r1");
         assert_eq!(json["event_type"], "bot_accept");
+        assert_comma_millisecond_timestamp(json["timestamp"].as_str().unwrap());
     }
     #[test]
     fn observation_file_duplicates_diagnostics_in_main_text_format() {
@@ -921,15 +899,14 @@ mod tests {
             format: LogOutputFormat::Text, targets: vec!["bcs_observation".into(), "bcs_http_access".into()],
             max_keep_days: 7,
         };
-        let timer = LocalTime::new(format_description!("[year]-[month]-[day] [hour]:[minute]:[second]"));
-        let millis = LocalTime::new(format_description!("[year]-[month]-[day] [hour]:[minute]:[second].[subsecond digits:3]"));
+        let file_timer = LocalTime::new(format_description!("[year]-[month]-[day] [hour]:[minute]:[second],[subsecond digits:3]"));
         let (main_writer, main_guard) = buffered_writer(RotatingFileWriter::new(dir.path(), "bcs.log"));
         let (observation_writer, observation_guard) = buffered_writer(RotatingFileWriter::new(dir.path(), &output.file));
         let subscriber = tracing_subscriber::registry()
             .with(tracing_subscriber::fmt::layer().with_ansi(false).with_writer(main_writer)
-                .with_timer(timer_for_output("main", &timer, &millis)))
+                .with_timer(file_timer.clone()))
             .with(tracing_subscriber::fmt::layer().with_ansi(false)
-                .with_timer(timer_for_output(&output.name, &timer, &millis))
+                .with_timer(file_timer.clone())
                 .with_writer(observation_writer).with_filter(build_output_targets_filter(&output)));
         let dispatch = tracing::Dispatch::new(subscriber);
         tracing::dispatcher::with_default(&dispatch, || {
@@ -949,11 +926,10 @@ mod tests {
         let events: Vec<&str> = diagnostics.lines().collect();
         assert_eq!(events.len(), 2);
         for event in &events {
-            assert!(chrono::NaiveDateTime::parse_from_str(&event[..19], "%Y-%m-%d %H:%M:%S").is_ok());
-            assert_eq!(event.as_bytes().get(19), Some(&b' '), "diagnostic timestamp should match bcs.log");
+            assert_comma_millisecond_timestamp(event);
             assert!(event.contains("request_id=\"diagnostic-42\""));
             assert!(!event.contains("trace_id=") && !event.contains("\u{1b}["));
-            assert!(main.lines().any(|line| line.get(19..) == event.get(19..)), "diagnostic event should use the main log format");
+            assert!(main.lines().any(|line| line.get(24..) == event.get(24..)), "diagnostic event should use the main log format");
         }
         assert!(events[0].contains(" WARN bcs_observation: bcs.operation.finished"));
         assert!(events[0].contains("duration_ms=123.5"));
