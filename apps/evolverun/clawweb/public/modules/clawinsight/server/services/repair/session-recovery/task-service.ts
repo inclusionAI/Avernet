@@ -51,7 +51,7 @@ export interface RecoveryTaskNotifier {
 }
 export interface RecoveryTaskReporter { report(result: RecoveryTaskResult): Promise<void> }
 
-import { parseRecoveryTaskListQuery } from './task-list.js';
+import { parseRecoveryTaskListQuery, type RecoveryTaskListTarget } from './task-list.js';
 
 /** Owns the self-healing workflow; execution and controlled tools are injected. */
 export class SessionRecoveryTaskService implements SessionRecoveryTaskApi {
@@ -72,6 +72,7 @@ export class SessionRecoveryTaskService implements SessionRecoveryTaskApi {
     handbookConfig?: RecoveryHandbookConfigStore;
     botConfigurations?: BotDiagnosisRecoveryConfigStore;
     canReadAsBotCollaborator?: (userId: string, target: RecoveryRequest["target"]) => Promise<boolean>;
+    resolveSpaceTaskTargets?: (userId: string, spaceId: string) => Promise<readonly RecoveryTaskListTarget[]>;
   }) {
     this.now = deps.now ?? Date.now;
     this.resultDelivery = new RecoveryResultDelivery({ reporter: deps.reporter, tasks: deps.tasks,
@@ -414,7 +415,17 @@ export class SessionRecoveryTaskService implements SessionRecoveryTaskApi {
   async listTasks(query: Record<string, unknown>, actor: RecoveryActor) {
     if (!actor.userId) throw new SessionRecoveryError(401, 'recovery_login_required', '需要登录');
     if (!this.deps.tasks.listTasks) throw new SessionRecoveryError(503, 'recovery_not_ready', '自愈任务列表未配置');
-    return this.deps.tasks.listTasks(parseRecoveryTaskListQuery(query), actor.userId);
+    const parsed = parseRecoveryTaskListQuery(query);
+    let targets: readonly RecoveryTaskListTarget[] | undefined;
+    if (parsed.spaceId !== undefined) {
+      if (!this.deps.resolveSpaceTaskTargets) throw new SessionRecoveryError(503, 'recovery_not_ready', '空间任务范围未配置');
+      try { targets = await this.deps.resolveSpaceTaskTargets(actor.userId, parsed.spaceId); }
+      catch (error) {
+        if (error instanceof SessionRecoveryError) throw error;
+        throw new SessionRecoveryError(503, 'recovery_not_ready', '空间任务范围暂不可用');
+      }
+    }
+    return this.deps.tasks.listTasks(parsed, actor.userId, targets);
   }
   async detail(taskId: string, actor: RecoveryActor): Promise<RecoveryTaskView> {
     const task = await this.required(taskId);

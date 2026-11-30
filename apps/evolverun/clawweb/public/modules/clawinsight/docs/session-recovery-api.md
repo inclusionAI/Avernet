@@ -264,6 +264,8 @@ POST /api/insight/v1/monitoring/session-recoveries/:taskId/terminate
 
 任务列表按登录用户分页，支持 `page`、`pageSize`、`botId`、`env` 和 `status`。传 `includePresentation=true` 时，根据已保存的诊断报告和处理事件补充 `overview`、`startAtMs`、`endAtMs` 和 `completionReason`。缺少对应记录时省略该字段。
 
+可选的 `spaceId` 使用当前空间标识。宿主核验用户的实时空间访问权限并读取该空间的完整 Bot 目录，列表在原登录用户范围内按 Bot、归属实体和环境精确过滤，再统计总数和分页。空目录返回空列表；空间不可访问、目录未配置或读取失败时拒绝查询，不退回无空间范围。省略 `spaceId` 的现有 ClawWeb 调用保持原行为。TeamClaw 列表始终传当前空间；切换空间时清除上个空间的 Bot 筛选、页码和任务详情，首次直接打开的详情链接仍保留。
+
 任务详情可传 `includeDiagnosis=true`。任务鉴权通过后，按任务对应的事件、Bot、目标环境和原会话核对诊断上报。匹配时返回 `diagnosis`，包含诊断时间、问题类型、诊断时的任务状态和诊断原文。
 
 分享设置请求：`{ "shared": true }`（关闭为 `false`），返回更新后的任务详情。仅布尔值合法；重复设置同一状态幂等。

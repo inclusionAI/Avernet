@@ -1,7 +1,8 @@
 import { fromMarkdown } from 'mdast-util-from-markdown';
 import { SessionRecoveryError } from './errors.js';
 import type { RecoveryCompletionReason, RecoveryEffect, RecoveryPhase, RecoveryStoredTask, RecoveryTaskStatus, RecoveryTimelineEvent } from './task-contracts.js';
-export type RecoveryTaskListQuery = { page: number; pageSize: number; botId: string; env: string; status: string; includePresentation?: boolean };
+export type RecoveryTaskListQuery = { page: number; pageSize: number; botId: string; env: string; status: string; spaceId?: string; includePresentation?: boolean };
+export type RecoveryTaskListTarget = { bot_id: string; entity_id: string; env: string };
 export type RecoveryTaskListItem = { taskId: string; botId: string; entityId: string; env: string; sessionKey: string;
   status: RecoveryTaskStatus; phase: RecoveryPhase; effect: RecoveryEffect; createdAt: number | string;
   startAtMs?: number; endAtMs?: number; completionReason?: RecoveryCompletionReason; overview?: string };
@@ -10,13 +11,16 @@ export function parseRecoveryTaskListQuery(input: Record<string, unknown>): Reco
   const page = Number(input.page ?? 1), pageSize = Number(input.pageSize ?? 20);
   const botId = String(input.botId ?? '').trim(), env = String(input.env ?? ''), status = String(input.status ?? '');
   const presentation = input.includePresentation;
-  if (Object.keys(input).some(key => !['page', 'pageSize', 'botId', 'env', 'status', 'includePresentation'].includes(key))
+  const spaceId = input.spaceId;
+  if (Object.keys(input).some(key => !['page', 'pageSize', 'botId', 'env', 'status', 'spaceId', 'includePresentation'].includes(key))
+    || (spaceId !== undefined && (typeof spaceId !== 'string' || !/^[1-9][0-9]{0,19}$/.test(spaceId)))
     || (presentation !== undefined && presentation !== 'true' && presentation !== 'false')
     || !Number.isSafeInteger(page) || page < 1 || page > 100000 || !Number.isSafeInteger(pageSize) || pageSize < 1 || pageSize > 50
     || botId.length > 255 || !['', 'pre', 'prod', 'dev', 'gray'].includes(env) || !['', 'running', 'waiting_owner', 'waiting_effect', 'completed', 'failed', 'canceled'].includes(status)) {
     throw new SessionRecoveryError(422, 'invalid_session_recovery', '任务查询条件无效');
   }
-  return { page, pageSize, botId, env, status, ...(presentation === 'true' ? { includePresentation: true } : {}) };
+  return { page, pageSize, botId, env, status, ...(spaceId === undefined ? {} : { spaceId: spaceId as string }),
+    ...(presentation === 'true' ? { includePresentation: true } : {}) };
 }
 
 function originalTaskGoal(report: string): string {

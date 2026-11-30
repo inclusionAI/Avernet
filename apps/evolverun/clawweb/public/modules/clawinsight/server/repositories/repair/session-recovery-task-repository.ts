@@ -128,9 +128,20 @@ export class SessionRecoveryTaskRepository implements RecoveryTaskStore {
     const row = await this.tasks.findTask(taskId);
     return row?.task_type === "session_recovery" ? this.hydrate(this.db, row.config_json, options.forBootstrap) : null;
   }
-  async listTasks(query: import('../../services/repair/session-recovery/task-list.js').RecoveryTaskListQuery, ownerId: string) {
+  async listTasks(query: import('../../services/repair/session-recovery/task-list.js').RecoveryTaskListQuery, ownerId: string,
+    targets?: readonly import('../../services/repair/session-recovery/task-list.js').RecoveryTaskListTarget[]) {
+    if (query.spaceId !== undefined && targets === undefined) throw new Error('Space task targets are required');
     const where = ["task_type = 'session_recovery'", 'user_id = ?'];
     const params: unknown[] = [ownerId];
+    if (targets !== undefined) {
+      const visible = targets.filter(target => target.entity_id === ownerId);
+      if (!visible.length) return { items: [], total: 0, page: query.page, pageSize: query.pageSize };
+      const botIds = [...new Set(visible.map(target => target.bot_id))];
+      where.push(`bot_id IN (${botIds.map(() => '?').join(', ')})`);
+      params.push(...botIds);
+      where.push(`(${visible.map(() => "(bot_id = ? AND JSON_EXTRACT(config_json, '$.request.target.entity_id') = ? AND JSON_EXTRACT(config_json, '$.request.target.env') = ?)").join(' OR ')})`);
+      for (const target of visible) params.push(target.bot_id, target.entity_id, target.env);
+    }
     if (query.botId) { where.push('bot_id = ?'); params.push(query.botId); }
     if (query.env) { where.push("JSON_EXTRACT(config_json, '$.request.target.env') = ?"); params.push(query.env); }
     if (query.status) { where.push("JSON_EXTRACT(config_json, '$.status') = ?"); params.push(query.status); }

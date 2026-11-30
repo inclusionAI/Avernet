@@ -53,6 +53,26 @@ it('optionally projects the recorded goal, start and terminal fact without loadi
   expect(presented.items[0]).toMatchObject({ overview: '查询原文', startAtMs: 10, endAtMs: 20, completionReason: 'user_continued' });
   expect(hydrate).not.toHaveBeenCalled();
 });
+it('filters exact space targets before counting and paging while preserving the owner boundary', async () => {
+  const query = parseRecoveryTaskListQuery({ spaceId: '97', pageSize: 1 });
+  const targets = [
+    { bot_id: 'default', entity_id: 'owner', env: 'prod' },
+    { bot_id: 'default', entity_id: 'other', env: 'prod' },
+  ];
+  expect(await repo.listTasks(query, 'owner', targets)).toMatchObject({ total: 2, page: 1, items: [{ taskId: 'SR-1' }] });
+  expect(await repo.listTasks({ ...query, page: 2 }, 'owner', targets)).toMatchObject({ total: 2, page: 2, items: [{ taskId: 'SR-0' }] });
+  expect(await repo.listTasks({ ...query, env: 'pre' }, 'owner', targets)).toMatchObject({ total: 0, items: [] });
+  expect(await repo.listTasks(query, 'unrelated', targets)).toMatchObject({ total: 0, items: [] });
+  await expect(repo.listTasks(query, 'owner')).rejects.toThrow('Space task targets are required');
+});
+it('returns an empty space without querying the global task list', async () => {
+  const read = vi.spyOn(db, 'query');
+  try {
+    expect(await repo.listTasks(parseRecoveryTaskListQuery({ spaceId: '97' }), 'owner', []))
+      .toMatchObject({ total: 0, page: 1, items: [] });
+    expect(read).not.toHaveBeenCalled();
+  } finally { read.mockRestore(); }
+});
 it('keeps both rows when one task loses its phase report', async () => {
   const query = parseRecoveryTaskListQuery({ env: 'prod', includePresentation: 'true' });
   const [step] = await db.query<{ output_json: string }>('SELECT output_json FROM ce_steps WHERE step_id = ?', ['SR-1-1']);
@@ -73,6 +93,7 @@ it('keeps both rows when one task loses its phase report', async () => {
     objects.set(objectKey, report);
   }
 });
-it.each([{ pageSize: 500 }, { page: -1 }, { status: 'recovered' }, { ownerId: 'other' }, { env: '*' }])('rejects invalid list queries and owner spoofing: %j', query => {
+it.each([{ pageSize: 500 }, { page: -1 }, { status: 'recovered' }, { ownerId: 'other' }, { env: '*' },
+  { spaceId: '' }, { spaceId: '0' }, { spaceId: '97 OR 1=1' }, { spaceId: ['97'] }])('rejects invalid list queries and owner spoofing: %j', query => {
   expect(() => parseRecoveryTaskListQuery(query)).toThrow();
 });
