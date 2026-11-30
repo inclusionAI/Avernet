@@ -1,6 +1,15 @@
 import { notifySuccess } from '@/components/ui/notify';
-import type { CreateTodoProductInteractionInput, TodoRecord } from '@/domain/todos/models';
-import { canInteractWithProductTodo } from '@/domain/todos/status';
+import type {
+  CreateTodoProductInteractionInput,
+  TodoProductInteraction,
+  TodoRecord,
+} from '@/domain/todos/models';
+import {
+  EMPTY_PRODUCT_INTERACTION_PAGE,
+  buildSendingInteraction,
+  replaceFailedDraftWithSending,
+} from "@/domain/todos/productInteractionDrafts";
+import { canInteractWithProductTodo } from "@/domain/todos/status";
 import {
   addTodoProductInteraction,
   loadTodoProductInteractionPage,
@@ -9,7 +18,7 @@ import {
 } from '@/services/todos/todoService';
 import { useTodoStore } from '@/stores/todoStore';
 import { safeReportError } from '@/utils/errorToast';
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 interface TodoProductRuntimeOptions {
   todoId: string | null;
@@ -39,10 +48,24 @@ export function useTodoProductRuntime({
   const setMutationLoading = useTodoStore((state) => state.setMutationLoading);
   const progressRequestRef = useRef(0);
   const interactionRequestRef = useRef(0);
+  const draftInteractionSeqRef = useRef(0);
+  const [draftInteractions, setDraftInteractions] = useState<TodoProductInteraction[]>([]);
 
   const progress = hasCurrentDetail && storedProgress?.todoId === todoId ? storedProgress : null;
-  const productInteractionPage = hasCurrentDetail ? storedPage : null;
+  const baseProductInteractionPage = hasCurrentDetail ? storedPage : null;
+  const productInteractionPage = useMemo(() => {
+    if (draftInteractions.length === 0) return baseProductInteractionPage;
+    const basePage = baseProductInteractionPage ?? EMPTY_PRODUCT_INTERACTION_PAGE;
+    return {
+      ...basePage,
+      items: [...basePage.items, ...draftInteractions],
+    };
+  }, [baseProductInteractionPage, draftInteractions]);
   const isProductInteractionRuntime = progress?.runtimeKind === 'product_collet';
+
+  useEffect(() => {
+    setDraftInteractions([]);
+  }, [todoId]);
 
   const refreshProductInteractions = useCallback(async () => {
     if (!todoId) return;
@@ -117,12 +140,28 @@ export function useTodoProductRuntime({
         safeReportError(new Error('请输入互动内容'), { title: '互动失败' });
         return false;
       }
+
+      draftInteractionSeqRef.current += 1;
+      const draftId = `local-interaction-${draftInteractionSeqRef.current}`;
+      const now = new Date().toISOString();
+      const optimisticInteraction = buildSendingInteraction({
+        draftId,
+        todoId,
+        actorId: selectedTodo.ownerId || "",
+        message: text,
+        replyToInteractionId: input.replyToInteractionId,
+        createdAt: now,
+      });
+      setDraftInteractions((current) => replaceFailedDraftWithSending(current, optimisticInteraction));
+
       setMutationLoading(true);
       try {
         await addTodoProductInteraction(todoId, {
           message: text,
           replyToInteractionId: input.replyToInteractionId,
         });
+        // Persistence succeeded; the authoritative interaction list replaces the local bubble.
+        setDraftInteractions((current) => current.filter((item) => item.interactionId !== draftId));
         notifySuccess('互动已提交');
         await refreshProductInteractions();
         void refreshProgress();
@@ -130,6 +169,13 @@ export function useTodoProductRuntime({
         return true;
       } catch (cause) {
         safeReportError(cause, { title: '提交互动失败' });
+        setDraftInteractions((current) =>
+          current.map((item) =>
+            item.interactionId === draftId
+              ? { ...item, deliveryState: 'failed', failureCode: 'submit_failed' }
+              : item,
+          ),
+        );
         await refreshProductInteractions();
         return false;
       } finally {

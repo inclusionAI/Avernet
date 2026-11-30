@@ -10,6 +10,8 @@ from agentclaw.community.core.task.todos.product_interaction_models import (
     TodoProductInteraction,
     TodoProductInteractionDeliveryState,
     TodoProductInteractionKind,
+    TodoProductInteractionRuntimeSession,
+    TodoProductRuntimeSessionMessage,
 )
 
 TodoProductInteractionKindSchema = Literal["human_message", "stop_request"]
@@ -118,6 +120,72 @@ class TodoProductInteractionResponseSchema(BaseModel):
         )
 
 
+class TodoProductRuntimeSessionMessageSchema(BaseModel):
+    """One runtime-session message shown as a Todo assistant message."""
+
+    message_id: str = Field(description="Stable identity of one session message.")
+    role: str = Field(description="Original runtime role retained for layout only.")
+    content: str = Field(description="Complete runtime message text.")
+    created_at: str | None = Field(
+        default=None,
+        description="Message creation time when the runtime supplies it.",
+    )
+
+    @classmethod
+    def from_record(cls, record: TodoProductRuntimeSessionMessage) -> "TodoProductRuntimeSessionMessageSchema":
+        return cls(
+            message_id=record.message_id,
+            role=record.role,
+            content=record.content,
+            created_at=record.created_at,
+        )
+
+
+class TodoProductInteractionRuntimeSessionSchema(BaseModel):
+    """Runtime-session view visible before and during Human dialogs."""
+
+    stage_rollout_id: int | None = Field(
+        default=None,
+        gt=0,
+        description="Stage rollout that owns the displayed runtime session.",
+    )
+    session_id: str | None = Field(
+        default=None,
+        max_length=512,
+        description="Runtime session identity, never used as a UI speaker name.",
+    )
+    messages: list[TodoProductRuntimeSessionMessageSchema] = Field(
+        default_factory=list,
+        description="Bounded runtime messages in runtime order.",
+    )
+    bound: bool = Field(description="Whether the runtime has a bound session route.")
+    limit: int = Field(ge=1, le=200, description="Message-read limit used by Backend.")
+    messages_complete: bool | None = Field(
+        default=None,
+        description="Whether the runtime confirms the bounded list is complete.",
+    )
+    error_code: str | None = Field(
+        default=None,
+        max_length=128,
+        description="Stable error code when the runtime session cannot be read.",
+    )
+
+    @classmethod
+    def from_record(cls, record: TodoProductInteractionRuntimeSession) -> "TodoProductInteractionRuntimeSessionSchema":
+        return cls(
+            stage_rollout_id=record.stage_rollout_id,
+            session_id=record.session_id,
+            messages=[
+                TodoProductRuntimeSessionMessageSchema.from_record(message)
+                for message in record.messages
+            ],
+            bound=record.bound,
+            limit=record.limit,
+            messages_complete=record.messages_complete,
+            error_code=record.error_code,
+        )
+
+
 class TodoProductInteractionPageResponse(BaseModel):
     """Interaction page plus the product send lock."""
 
@@ -129,6 +197,9 @@ class TodoProductInteractionPageResponse(BaseModel):
         default=None,
         description="Interaction currently blocking new input, if any.",
     )
+    runtime_session: TodoProductInteractionRuntimeSessionSchema = Field(
+        description="Current runtime session projected as the Todo assistant.",
+    )
 
     @classmethod
     def from_record(cls, record) -> "TodoProductInteractionPageResponse":
@@ -136,4 +207,7 @@ class TodoProductInteractionPageResponse(BaseModel):
             items=[TodoProductInteractionResponseSchema.from_record(item) for item in record.items],
             can_send=record.can_send,
             blocking_interaction_id=record.blocking_interaction_id,
+            runtime_session=TodoProductInteractionRuntimeSessionSchema.from_record(
+                record.runtime_session
+            ),
         )

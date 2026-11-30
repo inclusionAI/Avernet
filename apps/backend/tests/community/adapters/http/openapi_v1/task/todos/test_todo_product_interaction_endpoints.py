@@ -116,6 +116,8 @@ async def test_list_route_keeps_actor_from_principal_and_returns_lock():
     assert result.data.can_send is False
     assert result.data.blocking_interaction_id == "int_1"
     assert result.data.items[0].response.type == "RE_DO"
+    assert result.data.runtime_session.bound is False
+    assert result.data.runtime_session.messages == []
 
 
 @pytest.mark.asyncio

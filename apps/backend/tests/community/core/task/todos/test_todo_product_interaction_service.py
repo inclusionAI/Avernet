@@ -22,6 +22,7 @@ from agentclaw.community.core.task.context_collab.l5_methods.stage_rollout impor
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.contracts import (
     InteractiveResult,
     RolloutList,
+    StageRolloutDetails,
 )
 from agentclaw.community.core.task.todos.bot_team_models import (
     BotTeamDetail,
@@ -269,6 +270,32 @@ class _ProductProfiles:
         values = [_rollout()]
         return RolloutList(values, 7, values[-1].rollout_id, False)
 
+    async def query_stage_rollout_details(
+        self, stage_rollout_id: int, *, limit: int = 50
+    ):
+        self.calls.append(
+            {
+                "op": "query_stage_details",
+                "stage_rollout_id": stage_rollout_id,
+                "limit": limit,
+            }
+        )
+        return StageRolloutDetails(
+            stage_rollout_id=stage_rollout_id,
+            session_id="session_1",
+            messages=(
+                {
+                    "id": "m-1",
+                    "role": "assistant",
+                    "content": "runtime message",
+                    "created_at": NOW.isoformat(),
+                },
+            ),
+            bound=True,
+            limit=limit,
+            complete=True,
+        )
+
     async def interactive(
         self,
         collet_rollout_id: int,
@@ -373,6 +400,29 @@ def _service(
         recorder.product,
         stages,
     )
+
+
+def test_list_interactions_returns_runtime_session_before_human_intervention() -> None:
+    service, _repository, products, _stages = _service()
+
+    result = asyncio.run(
+        service.list_interactions(
+            todo_id="todo_1", actor_id="human_1", page=1, page_size=20
+        )
+    )
+
+    assert result.items == ()
+    assert result.runtime_session.stage_rollout_id == 1001
+    assert result.runtime_session.session_id == "session_1"
+    assert result.runtime_session.bound is True
+    assert result.runtime_session.messages_complete is True
+    assert [message.content for message in result.runtime_session.messages] == [
+        "runtime message"
+    ]
+    assert products.calls == [
+        {"op": "query", "collet_id": 22},
+        {"op": "query_stage_details", "stage_rollout_id": 1001, "limit": 200},
+    ]
 
 
 def test_send_uses_local_request_id_and_current_rollout_metadata() -> None:

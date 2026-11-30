@@ -1,6 +1,13 @@
 /** @jest-environment jsdom */
 import type { BotDomain } from '@/domain/botWorkshop';
-import type { TodoArtifact, TodoEvent, TodoProgress, TodoProductInteraction, TodoRecord } from '@/domain/todos/models';
+import type {
+  TodoArtifact,
+  TodoEvent,
+  TodoProgress,
+  TodoProductInteraction,
+  TodoProductInteractionPage,
+  TodoRecord,
+} from '@/domain/todos/models';
 import TodoDetailPage from '@/pages/Lab/Todos/TodoDetailPage';
 import * as todoService from '@/services/todos/todoService';
 import { useTodoStore } from '@/stores/todoStore';
@@ -176,6 +183,22 @@ function productInteraction(overrides: Partial<TodoProductInteraction> = {}): To
   };
 }
 
+const productRuntimeSession: TodoProductInteractionPage['runtimeSession'] = {
+  stageRolloutId: 1001,
+  sessionId: 'session-1',
+  messages: [
+    {
+      messageId: 'runtime-1',
+      role: 'assistant',
+      content: '已完成需求澄清，请补充价格来源。',
+      createdAt: '2026-11-27T09:55:00Z',
+    },
+  ],
+  bound: true,
+  limit: 200,
+  messagesComplete: true,
+};
+
 const artifacts: TodoArtifact[] = [
   {
     artifactId: 'artifact-text',
@@ -318,7 +341,11 @@ beforeEach(() => {
   ]);
   mockedService.loadTodoArtifacts.mockResolvedValue(artifacts);
   mockedService.loadTodoProgress.mockResolvedValue(todoProgress);
-  mockedService.loadTodoProductInteractionPage.mockResolvedValue({ items: [], canSend: true });
+  mockedService.loadTodoProductInteractionPage.mockResolvedValue({
+    items: [],
+    canSend: true,
+    runtimeSession: productRuntimeSession,
+  });
   mockedService.loadTodoMentionBots.mockResolvedValue([
     { botId: 'bot-1', botName: '数据分析助手' },
     { botId: 'bot-review', botName: '复核助手' },
@@ -826,6 +853,7 @@ describe('Todo Product interaction', () => {
     mockedService.loadTodoProductInteractionPage.mockResolvedValue({
       items: [productInteraction()],
       canSend: true,
+      runtimeSession: productRuntimeSession,
     });
     mockedService.addTodoProductInteraction.mockResolvedValue(
       productInteraction({ interactionId: 'pi-2', requestMessage: '补充价格来源' }),
@@ -870,6 +898,27 @@ describe('Todo Product interaction', () => {
     expect(mockedHistory.push).not.toHaveBeenCalled();
   });
 
+  it('Product 未人工介入时也展示待办助手会话且不暴露小队名', async () => {
+    mockedService.loadTodoProductInteractionPage.mockResolvedValue({
+      items: [],
+      canSend: true,
+      runtimeSession: productRuntimeSession,
+    });
+
+    render(<TodoDetailPage />);
+    await screen.findByRole('heading', { name: 'Q3 竞品分析' });
+    fireEvent.click(screen.getByRole('tab', { name: '互动' }));
+
+    const interactionView = await screen.findByRole('region', { name: 'Product 待办互动' });
+    await waitFor(() =>
+      expect(within(interactionView).getByText('已完成需求澄清，请补充价格来源。')).toBeInTheDocument(),
+    );
+    expect(within(interactionView).getByText('暂无人工互动')).toBeInTheDocument();
+    expect(within(interactionView).getAllByText('待办助手').length).toBeGreaterThan(0);
+    expect(within(interactionView).queryByText('数据分析助手')).not.toBeInTheDocument();
+    expect(within(interactionView).queryByText('需求分析')).not.toBeInTheDocument();
+  });
+
   it('Product 待办展示平台互动并提交到 Product 互动接口', async () => {
     render(<TodoDetailPage />);
     await screen.findByRole('heading', { name: 'Q3 竞品分析' });
@@ -883,7 +932,10 @@ describe('Todo Product interaction', () => {
     fireEvent.change(within(interactionView).getByLabelText('继续当前互动'), {
       target: { value: ' 补充价格来源 ' },
     });
+    const replyInput = within(interactionView).getByLabelText('继续当前互动');
     fireEvent.click(within(interactionView).getByRole('button', { name: '发送回复' }));
+    expect(replyInput).toHaveValue('');
+    expect(within(interactionView).getByText('发送中')).toBeInTheDocument();
 
     await waitFor(() =>
       expect(mockedService.addTodoProductInteraction).toHaveBeenCalledWith('todo-1', {
@@ -921,6 +973,7 @@ describe('Todo Product interaction', () => {
       })],
       canSend: false,
       blockingInteractionId: 'pi-blocking',
+      runtimeSession: productRuntimeSession,
     });
     mockedService.stopTodoProductInteraction.mockResolvedValue(
       productInteraction({ interactionId: 'pi-blocking', deliveryState: 'cancel_requested' }),

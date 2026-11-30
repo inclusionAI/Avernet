@@ -48,6 +48,14 @@ blocker, interaction, and notification facts. A runtime stage that cannot be
 matched to the Todo snapshot or read through the protocol remains explicitly
 unavailable/unknown rather than being guessed from source text.
 
+The Product interaction page also includes `runtime_session`: a bounded projection
+of the Product stage session that exists before the first Human interaction. It
+selects the active stage's session and falls back to the latest stage with a
+readable session for terminal or transitional Todo states. The UI speaker for
+both this runtime session and subsequent Human dialogs is the product-level
+“待办助手”; Product Bot, team, template, and runtime route identities are not
+used as the user-facing speaker name.
+
 `ac_todo_product_interaction` is the local authoritative record for Product-Todo
 Human dialogs. Each row is created under the owning Todo row lock and only one
 row in `sending`, `delivery_unknown`, or `cancel_requested` may exist per Todo

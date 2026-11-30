@@ -1,10 +1,16 @@
 import { Button, Card, Empty } from '@/components/ui';
-import type { CreateTodoProductInteractionInput, TodoProductInteraction, TodoStatus } from '@/domain/todos/models';
+import type {
+  CreateTodoProductInteractionInput,
+  TodoProductInteraction,
+  TodoProductInteractionRuntimeSession,
+  TodoStatus,
+} from '@/domain/todos/models';
 import { canInteractWithProductTodo } from '@/domain/todos/status';
 import { ChevronDown, ChevronRight, User } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { ConversationReply } from './product-interaction/ConversationReply';
 import { InteractionMessage } from './product-interaction/InteractionMessage';
+import { TodoProductRuntimeSession } from './product-interaction/TodoProductRuntimeSession';
 import {
   buildInteractionConversations,
   formatInteractionTime,
@@ -20,7 +26,7 @@ interface TodoProductInteractionPanelProps {
   loading: boolean;
   error: string | null;
   humanName: string;
-  botName: string;
+  runtimeSession?: TodoProductInteractionRuntimeSession;
   onCancel: (interactionId: string) => Promise<boolean> | boolean;
   onRetry: () => Promise<void> | void;
   onSubmit: (input: CreateTodoProductInteractionInput) => Promise<boolean> | boolean;
@@ -35,7 +41,7 @@ export function TodoProductInteractionPanel({
   loading,
   error,
   humanName,
-  botName,
+  runtimeSession,
   onCancel,
   onRetry,
   onSubmit,
@@ -55,12 +61,20 @@ export function TodoProductInteractionPanel({
   const submitReply = async () => {
     const text = replyMessage.trim();
     if (!text || !latestInteraction || sendDisabled) return;
-    const accepted = await onSubmit({ message: text, replyToInteractionId: latestInteraction.interactionId });
-    if (accepted) setReplyMessage('');
+    const submission = onSubmit({
+      message: text,
+      replyToInteractionId: latestInteraction.interactionId,
+    });
+    // 乐观提交：输入立即清空，失败后再恢复原文本供用户重试。
+    setReplyMessage('');
+    const accepted = await submission;
+    if (!accepted) setReplyMessage(text);
   };
 
   return (
     <section role="region" aria-label="Product 待办互动" className="flex flex-col gap-3">
+      <TodoProductRuntimeSession runtimeSession={runtimeSession} />
+
       {conversations.length ? (
         <ol className="m-0 list-none space-y-3 p-0">
           {conversations.map((conversation, conversationIndex) => {
@@ -92,13 +106,21 @@ export function TodoProductInteractionPanel({
                         <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-foreground">
                           <User className="size-3.5" aria-hidden />
                         </span>
-                        <span className="shrink-0 text-sm font-medium text-foreground">{firstInteraction.actorName || humanName}</span>
-                        <span className="truncate text-sm text-muted-foreground">{firstInteraction.requestMessage || '互动'}</span>
+                        <span className="shrink-0 text-sm font-medium text-foreground">
+                          {firstInteraction.actorName || humanName}
+                        </span>
+                        <span className="truncate text-sm text-muted-foreground">
+                          {firstInteraction.requestMessage || '互动'}
+                        </span>
                       </>
                     ) : (
-                      <span className="truncate text-xs text-muted-foreground">{formatInteractionTime(firstInteraction.createdAt)} 开始</span>
+                      <span className="truncate text-xs text-muted-foreground">
+                        {formatInteractionTime(firstInteraction.createdAt)} 开始
+                      </span>
                     )}
-                    <span className="ml-auto shrink-0 text-xs text-muted-foreground">{interactionMessageCount(conversation)} 条</span>
+                    <span className="ml-auto shrink-0 text-xs text-muted-foreground">
+                      {interactionMessageCount(conversation)} 条
+                    </span>
                   </Button>
 
                   {!collapsed ? (
@@ -108,10 +130,12 @@ export function TodoProductInteractionPanel({
                           <InteractionMessage
                             key={interaction.interactionId}
                             interaction={interaction}
-                            blocking={interaction.kind === 'human_message' && interaction.interactionId === blockingInteractionId}
+                            blocking={
+                              interaction.kind === 'human_message' &&
+                              interaction.interactionId === blockingInteractionId
+                            }
                             loading={loading}
                             humanName={humanName}
-                            botName={botName}
                             onCancel={onCancel}
                           />
                         ))}
@@ -134,7 +158,7 @@ export function TodoProductInteractionPanel({
         </ol>
       ) : (
         <div className="rounded-xl border border-dashed border-border py-10">
-          <Empty title="暂无互动" description="在下方评论后开始第一块互动。" compact />
+          <Empty title="暂无人工互动" description="可在下方直接与待办助手沟通。" compact />
         </div>
       )}
 
