@@ -38,6 +38,7 @@ from agentclaw.community.adapters.http.task.schemas_task_session import (
     BySessionDTO,
     by_session_refs_to_dto,
 )
+from agentclaw.community.adapters.http.task.task_list_filters import parse_task_ids_filter
 from agentclaw.community.api.task.task_artifact_service import (
     TaskArtifactApiServiceProtocol,
 )
@@ -142,6 +143,10 @@ async def list_tasks_internal(
         str | None,
         Query(description="可选关键字过滤:task_id/owner_bot_id/task_spec.context.title/task_spec.goal.objective"),
     ] = None,
+    task_ids: Annotated[
+        str | None,
+        Query(description="可选 task_id 精确过滤:逗号分隔,最多 50 个去重后的 ID;未知 ID 省略"),
+    ] = None,
     page: Annotated[
         int | None, Query(ge=1, description="分页页码(1-based);不传则不分页,返回全量(列表契约不变)。")
     ] = None,
@@ -154,6 +159,7 @@ async def list_tasks_internal(
     """列持久化 task_info 记录(内部副本;按更新时间降序),按查询参数 user_id 过滤。
 
     user_id 是直接的筛选条件,不要求与认证主体一致,也不执行 owner 作用域校验。
+    task_ids 传参时按 task_id 精确 IN 过滤;不传保持历史全量行为,未知 ID 静默省略。
     keyword 空白时不过滤;非空时服务端按大小写不敏感 substring 匹配
     task_id/owner_bot_id/task_spec.context.title/task_spec.goal.objective,分页前完成过滤。
     分页为可选入参(向后兼容):page/page_size 均不传时 data 为列表(历史契约);
@@ -161,6 +167,7 @@ async def list_tasks_internal(
     仅传其一视为入参错误(400)。非法 status → 400。"""
     del user
     _validate_task_status_filter(status)
+    parsed_task_ids = parse_task_ids_filter(task_ids)
     if (page is None) != (page_size is None):
         raise HTTPException(
             status_code=400,
@@ -172,6 +179,7 @@ async def list_tasks_internal(
             status,
             owner_user_id=user_id,
             keyword=keyword,
+            task_ids=parsed_task_ids,
         )
         return envelope([task_info_record_to_dto(item) for item in items], request)
     items, total = await run_in_threadpool(
@@ -181,6 +189,7 @@ async def list_tasks_internal(
         page=page or 1,
         page_size=page_size,
         keyword=keyword,
+        task_ids=parsed_task_ids,
     )
     return page_envelope(
         total,

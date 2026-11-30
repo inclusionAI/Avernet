@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createTaskClient, responseItems } from '../../src/data/taskClient';
+import { TASK_LIST_IDS_LIMIT, createTaskClient, responseItems } from '../../src/data/taskClient';
 import { createTaskPanelController } from '../../src/controller/createTaskPanelController';
 import type { TaskPanelHost } from '../../src/contracts';
 
@@ -45,8 +45,27 @@ describe('task list response boundary', () => {
     const client = createTaskClient(h); const signal = new AbortController().signal;
     await expect(client.list('owner & 1', signal)).resolves.toEqual([record]);
     await expect(client.bySession('session:1', signal)).resolves.toEqual(['t1']);
-    expect(h.transport.requestJson).toHaveBeenCalledWith('/openapi/v1/collaboration/tasks/list?user_id=owner%20%26%201', signal);
+    expect(h.transport.requestJson).toHaveBeenCalledWith('/openapi/v1/collaboration/tasks/list?user_id=owner+%26+1', signal);
     expect(h.transport.requestJson).toHaveBeenCalledWith('/openapi/v1/collaboration/tasks/by_session?session_id=session%3A1', signal);
+  });
+
+  it('sends an exact deduplicated task id filter with URL-encoding', async () => {
+    const h = host(null);
+    h.transport.requestJson = vi.fn(async () => ({ data: [] }));
+    const client = createTaskClient(h); const signal = new AbortController().signal;
+    await client.list('owner', signal, [' t1 ', 't2', 't1', '']);
+    expect(h.transport.requestJson).toHaveBeenCalledWith(
+      '/openapi/v1/collaboration/tasks/list?user_id=owner&task_ids=t1%2Ct2',
+      signal,
+    );
+    await expect(client.list('owner', signal, ['', ' '])).rejects.toThrow(/at least one non-empty id/);
+    const capped = Array.from({ length: TASK_LIST_IDS_LIMIT + 1 }, (_, index) => `t${index}`);
+    await client.list('owner', signal, capped);
+    expect(vi.mocked(h.transport.requestJson).mock.calls.at(-1)?.[0]).toBe(
+      `/openapi/v1/collaboration/tasks/list?user_id=owner&task_ids=${encodeURIComponent(
+        Array.from({ length: TASK_LIST_IDS_LIMIT }, (_, index) => `t${index}`).join(','),
+      )}`,
+    );
   });
 
   it('accepts nullable backend metadata and preserves unknown fields', async () => {

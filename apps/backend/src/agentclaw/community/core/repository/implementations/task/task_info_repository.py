@@ -155,6 +155,7 @@ class TaskInfoRepository(TaskInfoRepositoryProtocol):
         *,
         owner_user_id: Optional[str] = None,
         keyword: Optional[str] = None,
+        task_ids: Optional[Sequence[str]] = None,
     ) -> list[TaskInfoRecord]:
         with self._db.orm_session() as db:
             keyword_filter = self._keyword_filter(keyword)
@@ -166,6 +167,8 @@ class TaskInfoRepository(TaskInfoRepositoryProtocol):
                 q = q.filter(self._model.status.in_([s.value for s in status]))
             if owner_user_id is not None:
                 q = q.filter(self._model.owner_user_id == owner_user_id)
+            if task_ids:
+                q = q.filter(self._model.task_id.in_(task_ids))
             if keyword_filter is not None:
                 q = q.filter(keyword_filter)
             rows = q.order_by(
@@ -180,6 +183,7 @@ class TaskInfoRepository(TaskInfoRepositoryProtocol):
         *,
         owner_user_id: Optional[str] = None,
         keyword: Optional[str] = None,
+        task_ids: Optional[Sequence[str]] = None,
         page: int = 1,
         page_size: int = 20,
     ) -> tuple[list[TaskInfoRecord], int]:
@@ -193,6 +197,8 @@ class TaskInfoRepository(TaskInfoRepositoryProtocol):
                 q = q.filter(self._model.status.in_([s.value for s in status]))
             if owner_user_id is not None:
                 q = q.filter(self._model.owner_user_id == owner_user_id)
+            if task_ids:
+                q = q.filter(self._model.task_id.in_(task_ids))
             if keyword_filter is not None:
                 q = q.filter(keyword_filter)
             total = q.count()

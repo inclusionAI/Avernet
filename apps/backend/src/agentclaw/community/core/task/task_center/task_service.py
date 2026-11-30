@@ -8,6 +8,7 @@ engine 对调用方不可见(无 engine property)。测试可经 facade/engine �
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 import asyncio
 import logging
 import time
@@ -849,9 +850,10 @@ class TaskService(TaskServiceControlMixin, TaskServiceIntakeMixin, TaskServiceDe
         owner_user_id: str | None = None,
         *,
         keyword: str | None = None,
+        task_ids: Sequence[str] | None = None,
     ) -> list[TaskInfoRecord]:
         return task_service_queries.list_tasks(
-            self, status, owner_user_id, keyword=keyword
+            self, status, owner_user_id, keyword=keyword, task_ids=task_ids
         )
 
     def list_tasks_page(
@@ -862,6 +864,7 @@ class TaskService(TaskServiceControlMixin, TaskServiceIntakeMixin, TaskServiceDe
         page_size: int = 20,
         *,
         keyword: str | None = None,
+        task_ids: Sequence[str] | None = None,
     ) -> tuple[list[TaskInfoRecord], int]:
         return task_service_queries.list_tasks_page(
             self,
@@ -870,6 +873,7 @@ class TaskService(TaskServiceControlMixin, TaskServiceIntakeMixin, TaskServiceDe
             page,
             page_size,
             keyword=keyword,
+            task_ids=task_ids,
         )
 
     def list_bbs_tasks(

@@ -79,6 +79,36 @@ def test_list_records_returns_full_records_and_filters(db):
     assert {record.task_id for record in two} == {"T-1", "T-2"}
 
 
+def test_list_records_filters_exact_task_ids(db):
+    repo = TaskInfoRepository(db)
+    repo.insert(_record("T-1"))
+    repo.insert(_record("T-2"))
+    repo.insert(_record("T-3", status=Status.RUNNING))
+    repo.insert(
+        TaskInfoRecord(
+            id=0,
+            task_id="other-owner-T-2",
+            source_type="bot",
+            owner_user_id="U-2",
+            owner_bot_id="B-1",
+            execution_config={},
+            task_spec={},
+            status=Status.PENDING,
+        )
+    )
+
+    records = repo.list_records(owner_user_id="U-1", task_ids=["T-3", "missing", "T-1"])
+
+    assert [record.task_id for record in records] == ["T-3", "T-1"]
+    assert repo.list_records(owner_user_id="U-1", task_ids=[]) == repo.list_records(owner_user_id="U-1")
+    records, total = repo.list_records_page(
+        owner_user_id="U-1", task_ids=["T-1", "T-2"], page=1, page_size=10
+    )
+
+    assert total == 2
+    assert {record.task_id for record in records} == {"T-1", "T-2"}
+
+
 def test_list_records_keyword_filters_search_fields(db):
     repo = TaskInfoRepository(db)
     repo.insert(
