@@ -7,11 +7,15 @@ use bcs_config_api::api_auth::{
 };
 
 #[test]
-fn explicit_auth_requires_chain_but_absence_preserves_compatibility() {
-    // 此 fixture 只锁定当前 ApiConfig 的 auth 缺省语义；若新增必填字段，
-    // 在 fixture 中显式提供它们，保留“省略 auth”这一断言，不给新字段补默认值。
-    let compatible: ApiConfig = toml::from_str("").unwrap();
-    assert!(compatible.auth.is_none());
+fn raw_parse_represents_absent_auth_but_server_startup_requires_it() {
+    // This leaf crate only fixes the RAW representation: an omitted `[auth]`
+    // stays `None` so offline parsers (DB-only configs, admin tooling) can
+    // read it. It does NOT make the config usable for a V1 server: the
+    // bootstrap composition rejects the absent section with
+    // "api.auth is required for V1 server startup" (see the bootstrap
+    // `api_auth_required` / `api_auth_config` tests).
+    let raw_without_auth: ApiConfig = toml::from_str("").unwrap();
+    assert!(raw_without_auth.auth.is_none());
     assert!(toml::from_str::<ApiConfig>("[auth]").is_err());
 }
 

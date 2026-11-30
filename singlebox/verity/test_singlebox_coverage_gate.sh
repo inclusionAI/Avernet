@@ -193,7 +193,7 @@ cat > "$cov_dir/summary.json" <<'JSON'
 {"data":[{"totals":{"lines":{"covered":45,"count":100},"functions":{"covered":40,"count":100},"regions":{"covered":30,"count":100},"branches":{"covered":0,"count":0}}}]}
 JSON
 cat > "$cov_dir/oauth_e2e.json" <<'JSON'
-{"status":"passed","scenarios":["mixed-sqlite","mixed-memory","compatibility-and-chain-selection","pending-capacity","startup-validation"],"checks":[{"path":"/auth/url","status":200}],"provider_calls":{"authorize":1,"exchange":1,"userinfo":1}}
+{"status":"passed","scenarios":["mixed-sqlite","mixed-memory","explicit-chain-selection","pending-capacity","startup-validation"],"checks":[{"path":"/auth/url","status":200}],"provider_calls":{"authorize":1,"exchange":1,"userinfo":1}}
 JSON
 printf '%s\n' '<coverage line-rate="0.45"></coverage>' > "$cov_dir/cobertura.xml"
 printf '%s\n' 'TOTAL 100 55 45.00%' > "$cov_dir/coverage.txt"

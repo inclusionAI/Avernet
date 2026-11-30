@@ -128,19 +128,21 @@ class Environment:
         config['logging'].update(console=True, default_level='warn')
         config['session_files']['backend'] = {'data_dir': str(root / 'files')}
         config['collaboration']['templates']['base_dir'] = str(root / 'templates')
-        if mode != 'compat':
-            auth = {'chain': chain or (['gateway'] if mode == 'gateway' else
-                ['github', 'google', 'wechat', 'alipay', 'gateway']),
-                'gateway': {'signing_key_secret': 'gateway'}}
-            if mode != 'gateway':
-                auth.update(public_base_url=base + '/openapi/v1/auth',
-                    session_signing_key_secret='session', success_redirect_path='/',
-                    trusted_browser_origins=[base])
-                for name in ('github', 'google', 'wechat'):
-                    auth[name] = {'client_id': 'e2e-client', 'client_secret_secret': 'client'}
-                auth['alipay'] = {'client_id': 'e2e-client', 'private_key_secret': 'private',
-                                  'alipay_public_key_secret': 'public'}
-            config['api'] = {'auth': auth}
+        # Every launch is an explicit `[api.auth]` cutover: there is no
+        # compatibility startup mode. `gateway` closes the V1 login family;
+        # the default and custom chains enable the OAuth sources above.
+        auth = {'chain': chain or (['gateway'] if mode == 'gateway' else
+            ['github', 'google', 'wechat', 'alipay', 'gateway']),
+            'gateway': {'signing_key_secret': 'gateway'}}
+        if mode != 'gateway':
+            auth.update(public_base_url=base + '/openapi/v1/auth',
+                session_signing_key_secret='session', success_redirect_path='/',
+                trusted_browser_origins=[base])
+            for name in ('github', 'google', 'wechat'):
+                auth[name] = {'client_id': 'e2e-client', 'client_secret_secret': 'client'}
+            auth['alipay'] = {'client_id': 'e2e-client', 'private_key_secret': 'private',
+                              'alipay_public_key_secret': 'public'}
+        config['api'] = {'auth': auth}
         return config, root, base
 
     def env(self):
@@ -156,7 +158,10 @@ class Environment:
             OAUTH_E2E_PRIVATE=(self.stub.root / 'server.key').read_text(),
             OAUTH_E2E_PUBLIC=self.stub.public_key,
             OAUTH_E2E_BCN_GROUP_SESSION_WS_JWT=uuid.uuid4().hex,
-            AVERNET_SECRET_PRINCIPAL_SIGNING_KEY_VALUE=self.gateway_key)
+            # Both local-Principal aliases carry the SAME isolated key so an
+            # ambient value can never leak into an OAuth child.
+            AVERNET_SECRET_PRINCIPAL_SIGNING_KEY_VALUE=self.gateway_key,
+            BCS_SECRET_BCS_API_PRINCIPAL_SIGNING_KEY=self.gateway_key)
         return env
 
     def browser(self):
