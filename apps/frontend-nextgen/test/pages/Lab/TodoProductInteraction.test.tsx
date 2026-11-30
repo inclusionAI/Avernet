@@ -386,11 +386,11 @@ describe('Todo Product interaction', () => {
 
     const interactionView = await screen.findByRole('region', { name: 'Product 待办互动' });
     await waitFor(() =>
-      expect(within(interactionView).getAllByText('已完成需求澄清').length).toBeGreaterThan(0),
+      expect(within(interactionView).getByText('进度：已完成需求澄清')).toBeInTheDocument(),
     );
     expect(within(interactionView).getAllByText('待办助手').length).toBeGreaterThan(0);
     expect(within(interactionView).queryByText('数据分析助手')).not.toBeInTheDocument();
-    expect(within(interactionView).getAllByText('需求分析').length).toBeGreaterThan(0);
+    expect(within(interactionView).getByText('开始需求分析')).toBeInTheDocument();
   });
 
   it('Product 互动按 rollout 版本归档历史和人工产出', async () => {
@@ -399,17 +399,17 @@ describe('Todo Product interaction', () => {
     fireEvent.click(screen.getByRole('tab', { name: '互动' }));
 
     const interactionView = await screen.findByRole('region', { name: 'Product 待办互动' });
-    expect(within(interactionView).queryByText('旧版本分析报告')).not.toBeInTheDocument();
-    expect(within(interactionView).getAllByText('新版本分析报告').length).toBeGreaterThan(0);
+    expect(within(interactionView).queryByText('产出产物「旧版本分析报告」')).not.toBeInTheDocument();
+    expect(within(interactionView).getByText('产出产物「新版本分析报告」')).toBeInTheDocument();
 
     fireEvent.click(within(interactionView).getByRole('button', { name: /待办助手/ }));
-    const oldArtifact = within(interactionView).getByText('旧版本分析报告');
+    const oldArtifact = within(interactionView).getByText('产出产物「旧版本分析报告」');
     const assistantCard = oldArtifact.closest('.overflow-hidden') as HTMLElement;
-    expect(within(assistantCard).queryByText('新版本分析报告')).not.toBeInTheDocument();
+    expect(within(assistantCard).queryByText('产出产物「新版本分析报告」')).not.toBeInTheDocument();
 
-    const newArtifact = within(interactionView).getByText('新版本分析报告');
+    const newArtifact = within(interactionView).getByText('产出产物「新版本分析报告」');
     const humanCard = newArtifact.closest('.overflow-hidden') as HTMLElement;
-    expect(within(humanCard).queryByText('旧版本分析报告')).not.toBeInTheDocument();
+    expect(within(humanCard).queryByText('产出产物「旧版本分析报告」')).not.toBeInTheDocument();
   });
 
   it('Product 待办展示平台互动并提交到 Product 互动接口', async () => {

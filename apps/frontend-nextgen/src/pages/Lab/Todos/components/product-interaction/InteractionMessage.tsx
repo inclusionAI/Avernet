@@ -86,6 +86,9 @@ export function InteractionMessage({
               <Badge className="border border-border bg-background px-1.5 py-0.5 text-[10px] text-muted-foreground">
                 {interaction.response.type}
               </Badge>
+              <time dateTime={interaction.updatedAt} className="text-xs text-muted-foreground/70">
+                {formatInteractionTime(interaction.updatedAt)}
+              </time>
             </div>
             <p className="m-0 mt-1 whitespace-pre-wrap text-sm leading-6 text-foreground/85">
               {interaction.response.message || '平台已接收处理。'}

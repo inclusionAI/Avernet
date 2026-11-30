@@ -1,10 +1,10 @@
-import { Badge, Card } from '@/components/ui';
+import { Button, Card } from '@/components/ui';
 import type {
   TodoProductInteraction,
   TodoProductInteractionTimeline,
   TodoProductInteractionTimelineEvent,
 } from '@/domain/todos/models';
-import { Bot, CheckCircle2, ChevronDown, ChevronRight, Circle, FileText, User } from 'lucide-react';
+import { Bot, ChevronDown, ChevronRight, User } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useEffect, useMemo, useState } from 'react';
 import { InteractionMessage } from './InteractionMessage';
@@ -15,12 +15,6 @@ import {
 } from './productInteractionSessions';
 
 const LABELS = {
-  event: {
-    todo_started: '开始',
-    stage_started: '阶段',
-    progress: '进度',
-    artifact: '产物',
-  } as const,
   empty: '该会话还没有可展示的待办进展。',
 };
 
@@ -35,38 +29,50 @@ function sessionMessages(interactions: TodoProductInteraction[]): number {
   );
 }
 
-function eventTimelineEntry(event: TodoProductInteractionTimelineEvent) {
-  return (
-//
+function eventMessage(event: TodoProductInteractionTimelineEvent): string {
+  const title = event.title.trim();
+  const stageName = event.stageName?.trim();
 
+  switch (event.eventType) {
+    case 'todo_started': {
+      const todoTitle = event.description?.trim();
+      if (todoTitle) return `开始处理待办「${todoTitle}」`;
+      return title && title !== '待办开始' ? `开始处理待办「${title}」` : '开始处理待办';
+    }
+    case 'stage_started':
+      if (stageName) return `开始${stageName}`;
+      return title && title !== '阶段开始' ? `开始${title}` : '开始处理阶段';
+    case 'progress':
+      return `进度：${title}`;
+    case 'artifact':
+      return `产出产物「${title}」`;
+  }
+}
+
+function eventTimelineEntry(event: TodoProductInteractionTimelineEvent) {
+  const description =
+    event.eventType === 'progress' || event.eventType === 'artifact'
+      ? event.description
+      : undefined;
+
+  return (
     <li key={`event-${event.eventId}`} className="flex items-start gap-2">
       <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
-        {event.eventType === 'artifact' ? (
-          <FileText className="size-3.5" aria-hidden />
-        ) : event.eventType === 'todo_started' || event.eventType === 'stage_started' ? (
-          <CheckCircle2 className="size-3.5" aria-hidden />
-        ) : (
-          <Circle className="size-3" aria-hidden />
-        )}
+        <Bot className="size-3.5" aria-hidden />
       </span>
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-xs text-muted-foreground/70">
+          <span className="text-sm font-medium text-foreground">{TODO_ASSISTANT_NAME}</span>
+          <time dateTime={event.occurredAt} className="text-xs text-muted-foreground/70">
             {formatInteractionTime(event.occurredAt)}
-          </span>
-          {event.stageName ? (
-            <span className="truncate text-xs font-medium text-foreground/70">
-              {event.stageName}
-            </span>
-          ) : null}
-          <Badge className="border border-border bg-muted/40 px-1.5 py-0.5 text-[10px] text-muted-foreground">
-            {LABELS.event[event.eventType]}
-          </Badge>
+          </time>
         </div>
-        <p className="m-0 mt-1 text-sm font-medium text-foreground">{event.title}</p>
-        {event.description ? (
+        <p className="m-0 mt-1 text-sm leading-6 text-foreground/85">
+          {eventMessage(event)}
+        </p>
+        {description ? (
           <p className="m-0 mt-1 text-xs leading-5 text-muted-foreground">
-            {event.description}
+            {description}
           </p>
         ) : null}
       </div>
@@ -121,11 +127,23 @@ export function TodoProductInteractionTimelineView({
 
   const latestSessionIndex = sessions.length - 1;
   useEffect(() => {
-    setCollapsed(
-      Object.fromEntries(
-        sessions.map((session, index) => [session.sessionId, index !== latestSessionIndex]),
-      ),
-    );
+    setCollapsed((current) => {
+      let changed = Object.keys(current).length !== sessions.length;
+      const next: Record<string, boolean> = {};
+
+      sessions.forEach((session, index) => {
+        const hasExistingState = Object.prototype.hasOwnProperty.call(
+          current,
+          session.sessionId,
+        );
+        next[session.sessionId] = hasExistingState
+          ? current[session.sessionId]
+          : index !== latestSessionIndex;
+        if (!hasExistingState) changed = true;
+      });
+
+      return changed ? next : current;
+    });
   }, [latestSessionIndex, sessions]);
 
   if (!sessions.length) {
@@ -154,8 +172,9 @@ export function TodoProductInteractionTimelineView({
             key={session.sessionId}
             className="overflow-hidden rounded-xl border-border bg-background shadow-none"
           >
-            <button
+            <Button
               type="button"
+              variant="ghost"
               className="flex h-auto w-full items-center gap-2 rounded-none px-3 py-2.5 text-left hover:bg-muted/30"
               aria-expanded={!isCollapsed}
               onClick={() =>
@@ -190,15 +209,13 @@ export function TodoProductInteractionTimelineView({
               <span className="ml-auto shrink-0 text-xs text-muted-foreground">
                 {session.events.length + sessionMessages(session.interactions)} 条
               </span>
-            </button>
+            </Button>
             {!isCollapsed ? (
               <div className="px-3 pb-3">
                 <ol className="m-0 list-none space-y-4">
                   {entries.map((entry) => {
                     if (entry.kind === 'event') {
-                      return (
-                        eventTimelineEntry(entry.event)
-                      );
+                      return eventTimelineEntry(entry.event);
                     }
                     return (
                       <InteractionMessage
