@@ -130,6 +130,10 @@ pub struct TerminalProof {
 /// Provenance for one group dispatch. Generic (Direct A2A) calls never carry a pin.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DispatchHistory {
+    pub agent: crate::AgentId,
+    pub source: crate::CorrelationKey,
+    pub binding_version: crate::BindingVersion,
+    pub isolated_memory: bool,
     pub round: RoundKey,
     pub workflow: WorkflowRef,
     pub cut_manifest: BlobRef,

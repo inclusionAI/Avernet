@@ -176,6 +176,7 @@ impl StoreDispatch {
                                     pending_input: vec![],
                                 },
                                 execution: DispatchExecution {
+                                    send_proof: None, node_input_delivery: None, node_responses: Vec::new(), verification: None, quarantined: None,
                                     holder: None,
                                     phase: DispatchPhase::Created,
                                     remote: None,

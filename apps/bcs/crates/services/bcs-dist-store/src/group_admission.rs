@@ -510,6 +510,7 @@ impl StoreGroupRoundAdmission {
             snapshot_event_id: None,
             source_commit: CommitSeq(0),
             created_at: now,
+            deadline: None,
             updated_at: now,
         })
     }

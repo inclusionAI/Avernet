@@ -466,7 +466,7 @@ impl StoreInboxProducer {
         connector: Option<ConnectorEventIdentity>,
         strict: Option<StrictEntry>,
     ) -> Result<AdmissionResult, StoreError> {
-        if let Err(error) = self.prepare(&mut request, connector.as_ref()).await {
+        if let Err(error) = self.prepare(&mut request, connector.as_ref(), matches!(strict, Some(StrictEntry::Start(_)))).await {
             if matches!(&error, StoreError::Invalid { code } if code == "frozen_spec_conflict" || code == "frozen_task_conflict") {
                 return Ok(AdmissionResult::Outcome(AdmitOutcome::ContentConflict));
             }

@@ -314,3 +314,36 @@ async fn a_conflicting_key_event_is_surfaced_and_does_not_end_the_call() {
         "only the original event remains"
     );
 }
+
+#[tokio::test]
+async fn direct_connector_never_contacts_an_agent_for_a_group_dispatch() {
+    for missing_pin in [false, true] {
+        let rig = Rig::new().await;
+        let mut spec = dispatch_spec(&did());
+        if missing_pin {
+            // A strict SID still fails closed if a damaged record lost the pin.
+            spec.sid = Sid("s0042.g0123456789abcdef".into());
+        } else {
+            // Pin alone also bars the ordinary client, even on a mismatched SID.
+            spec.node_history = Some(DispatchHistory {
+                round: RoundKey { scope: bcs_dist_test_runner::scope(), group: GroupId("editors".into()),
+                    sid: spec.sid.clone(), tid: spec.tid.clone(), generation: std::num::NonZeroU64::MIN },
+                workflow: WorkflowRef { definition_id:"flow".into(), revision:"v1".into(), digest:Digest("frozen".into()) },
+                agent:spec.agent.clone(), source:spec.source.clone(), binding_version:BindingVersion("v1".into()),
+                isolated_memory:true, cut_manifest:BlobRef {key:"cut".into(),digest:Digest("digest".into())},
+            });
+        }
+        rig.worker.create_spec(spec).await;
+        rig.worker.notify().await;
+        let running = rig.start();
+        until("the group call is held without sending", || async { running.pending_effects().await == 1 }).await;
+        rig.worker.cancel().await;
+        rig.worker.notify().await;
+        settle().await;
+        assert_eq!(rig.phase().await, "claimed");
+        assert!(rig.agent.calls().is_empty());
+        assert_eq!(rig.agent.capability_reads.load(std::sync::atomic::Ordering::SeqCst), 0);
+        assert!(rig.inbox_events().await.is_empty());
+        running.task.abort();
+    }
+}

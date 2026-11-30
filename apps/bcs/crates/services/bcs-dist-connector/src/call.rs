@@ -365,6 +365,13 @@ impl Call {
     /// `start` and `reattach` return `Ok` also when they leave the call
     /// unresolved or blind; `follow` then keeps watching for a cancel.
     async fn drive(&mut self) -> Flow {
+        // A pinned Group call must never start, resume or cancel through the
+        // Direct client, even after takeover. A missing pin on a strict SID
+        // is not permission to downgrade. Leave the obligation visible.
+        if self.spec().node_history.is_some() || CreationSource::of_sid(&self.spec().sid) == Some(CreationSource::GroupA2a) {
+            tracing::error!(did = %self.did().0, "group delivery authority not configured");
+            return Err(Stop::Invalid);
+        }
         match self.ports.rules.resume_step(self.held.view()) {
             ResumeStep::Nothing => return Ok(()),
             ResumeStep::EndCanceledUnsent => return self.end_canceled_unsent().await,

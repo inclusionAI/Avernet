@@ -55,6 +55,7 @@ pub struct ScriptedAgent {
     /// Every call, e.g. `start <request id> phase=<stored phase>`.
     pub calls: Mutex<Vec<String>>,
     pub caps: Mutex<Option<DownstreamCapabilities>>,
+    pub capability_reads: std::sync::atomic::AtomicUsize,
     pub starts: Mutex<VecDeque<Reply>>,
     /// Optional downstream admission ledger for testing a lost first response.
     pub dedup_store: Option<Arc<bcs_test_support::store_model::Model>>,
@@ -177,6 +178,7 @@ fn payload_text(payload: &Payload) -> String {
 #[async_trait]
 impl DistAgentClientPort for ScriptedAgent {
     async fn capabilities(&self, _: &AgentId) -> Result<DownstreamCapabilities, AgentReadError> {
+        self.capability_reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         Ok(self.caps.lock().unwrap().clone().unwrap_or_else(Self::default_capabilities))
     }
 

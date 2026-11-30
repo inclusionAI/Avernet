@@ -163,51 +163,64 @@ pub trait DistGatewayService: Send + Sync {
     ) -> Result<TaskPage, GatewayError>;
 }
 
-/// The persistent creation source of a session, task or request: the
-/// entrance that derived its identity. A resource of one source is never
-/// reached through another entrance, whatever caller and group a request
-/// names; the check is part of the durable identity namespace, not a runtime
-/// preference. (Plan T8 source isolation.)
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CreationSource {
-    /// The legacy A2A JSON-RPC binding: session suffix is 16 plain hex
-    /// characters.
-    Rpc,
-    /// The group REST/SSE binding of published FSM groups: session suffix
-    /// carries the `g` namespace marker (`g<16 hex>`; hex can never contain
-    /// `g`, so the two namespaces are disjoint and unambiguous).
-    GroupA2a,
+pub use bcs_dist_model::CreationSource;
+
+/// One page request of the group public listing (plan T8). `limit` is the
+/// caller's own page size request already capped by the adapter.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GroupTaskList {
+    /// The group the request was addressed to.
+    pub group: GroupId,
+    pub statuses: Vec<TaskStatus>,
+    pub limit: std::num::NonZeroU32,
+    /// Signed continuation cursor of a previous page.
+    pub cursor: Option<PageToken>,
+    /// Include full projections frozen at the listing cut; off by default.
+    pub include_artifacts: bool,
 }
 
-impl CreationSource {
-    /// The creation source durably encoded in a session id's namespace, or
-    /// `None` for a shape no entrance accepts. The group namespace suffix is
-    /// exactly `g<16 hex>`; a legacy suffix is anything else a session id
-    /// may be — hex cannot contain `g`, so the namespaces stay disjoint.
-    pub fn of_sid(sid: &Sid) -> Option<Self> {
-        let sid = &sid.0;
-        if sid.is_empty() || sid.len() > 200 {
-            return None;
-        }
-        let (shard, rest) = sid.split_once('.')?;
-        let digits = shard.strip_prefix('s')?;
-        if digits.is_empty()
-            || digits.len() > 9
-            || !digits.bytes().all(|b| b.is_ascii_digit())
-            || rest.is_empty()
-            || rest.len() > 256
-            || rest
-                .bytes()
-                .any(|b| !(b.is_ascii_alphanumeric() || b == b'-' || b == b'_'))
-        {
-            return None;
-        }
-        match rest.strip_prefix('g') {
-            Some(suffix) if suffix.len() == 16 && suffix.bytes().all(|b| b.is_ascii_hexdigit()) => {
-                Some(Self::GroupA2a)
-            }
-            _ => Some(Self::Rpc),
-        }
-    }
+/// The host-registered authorization policy of the group surface: the D0
+/// matrix driver (plan T8). Grants are supplied by trusted registration and
+/// re-evaluated fresh at every operation, on every page turn and while a
+/// subscription is open; they are never read from request metadata and an
+/// undecided or absent registration is a refusal, never an anonymous
+/// fallback.
+#[async_trait]
+pub trait GroupGrantPolicy: Send + Sync {
+    async fn grants(&self, caller: &GatewayCaller, group: &GroupId) -> GroupRoundGrants;
 }
 
+/// The public view of one published group (plan T8): exactly what its frozen
+/// publication declares and what this boundary implements. No unapproved
+/// capability is ever declared, and the card of an unpublished group is not
+/// disclosed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GroupCard {
+    pub group: GroupId,
+    pub streaming: bool,
+    pub push_notifications: bool,
+    /// Enabled by-request extension URIs; empty unless explicitly enabled.
+    pub extensions: Vec<String>,
+    pub input_modes: Vec<String>,
+    pub output_modes: Vec<String>,
+}
+
+/// The independent read-only Card boundary (plan T8): it answers group
+/// discovery for an authenticated caller and never reads or writes task,
+/// admission or session state.
+#[async_trait]
+pub trait GroupDiscoveryService: Send + Sync {
+    async fn card(&self, caller: &GatewayCaller, group: &GroupId) -> Result<GroupCard, GatewayError>;
+}
+
+/// Dedicated strict public surface. Legacy RPC never calls it, even for a Group target.
+#[async_trait]
+pub trait GroupGatewayService: Send + Sync {
+    async fn group_send(&self, caller: &GatewayCaller, request: SubmitInput) -> Result<AdmissionReceipt, GatewayError>;
+    async fn get_task(&self, caller: &GatewayCaller, group: &GroupId, tid: &Tid) -> Result<TaskView, GatewayError>;
+    async fn subscribe(&self, caller: &GatewayCaller, request: SubscribeTask) -> Result<TaskSubscription, GatewayError>;
+    async fn cancel(&self, caller: &GatewayCaller, request: CancelTask) -> Result<AdmissionReceipt, GatewayError>;
+    async fn group_wait_task(&self, caller: &GatewayCaller, request: WaitTask) -> Result<(TaskView, bool), GatewayError>;
+    async fn group_list_tasks(&self, caller: &GatewayCaller, request: GroupTaskList) -> Result<crate::port::repo::distributed::group_listing::GroupIndexPage, GatewayError>;
+}
+pub use crate::port::repo::distributed::group_round::GroupRoundGrants;

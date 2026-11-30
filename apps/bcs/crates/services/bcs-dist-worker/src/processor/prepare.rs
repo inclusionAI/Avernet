@@ -1,4 +1,4 @@
-use super::{decision::*, engine::*, lifecycle::*, transitions::*};
+use super::{decision::*, engine::*, lifecycle::*, terminal::StopBarrier, transitions::*};
 use crate::runtime::{err, store_error};
 use bcs_dist_model::*;
 use bcs_service_api::{
@@ -32,8 +32,22 @@ impl WorkerProcessor {
         if slot.evaluation.is_some() {
             return self.finish_evaluation(slot).await.map(Some);
         }
-        let base = business_base(&slot.acquired.envelope.checkpoint, slot.completed.as_ref())
-            .map_err(store_error)?;
+        let committed = &slot.acquired.envelope.checkpoint;
+        if let Some(task) = committed.tasks.iter().find(|task| {
+            task.phase == TaskPhase::Done && task_license(committed, &task.tid).is_some()
+        }) {
+            // The sealed strict Done task belongs to the terminal authority
+            // until cold confirmation, not to generic lazy retirement.
+            let tid = task.tid.clone();
+            let done = committed.clone();
+            if self.strict_round_closes(&done, &tid, slot).await? {
+                return Ok(None);
+            }
+            return retire_closed_round(&done, &tid, slot.completed.as_ref())
+                .map(|candidate| Some((candidate, false)))
+                .map_err(store_error);
+        }
+        let base = business_base(committed, slot.completed.as_ref()).map_err(store_error)?;
         let before = base.as_ref();
         let spec = slot
             .spec
@@ -50,6 +64,20 @@ impl WorkerProcessor {
                 .completed
                 .as_ref()
                 .ok_or_else(|| err("archive_unconfirmed"))?;
+            // Licensed strict rounds close through the T7 spine: the stop
+            // barrier holds the Done transition until every registered
+            // attempt is provably stopped, and the per-task archive is
+            // evidence-verified before any authority claim.
+            match self.strict_round_prepares_done(
+                before, &task.tid, now, completed, &spec.sid, slot.acquired.last_commit.clone(),
+            ).await? {
+                StopBarrier::Register(candidate) => return Ok(Some((candidate, false))),
+                StopBarrier::Waiting => {
+                    slot.retry_at = tokio::time::Instant::now() + self.config.retry_delay;
+                    return Err(err("processor_preparing"));
+                }
+                StopBarrier::Ready => {}
+            }
             return archive_confirmed(before, &metadata, now, completed)
                 .map(|c| Some((c, true)))
                 .map_err(store_error);
@@ -351,8 +379,41 @@ impl WorkerProcessor {
     async fn start_task(
         &self, slot: &mut Slot, mut base: Checkpoint, metadata: TaskSnapshot, now: TimestampMillis,
     ) -> Result<Option<(Checkpoint, bool)>, RuntimeError> {
+        use CreationSource;
+
         let spec = slot.spec.as_ref().ok_or_else(|| err("session_spec_missing"))?;
-        let deadline = admission_deadline(spec, &metadata)?;
+        let task = base.tasks.iter_mut().find(|t| t.tid == metadata.tid && t.phase == TaskPhase::Queued)
+            .ok_or_else(|| err("queued_task_missing"))?;
+        let strict = if CreationSource::of_sid(&spec.sid) == Some(CreationSource::GroupA2a) {
+            // The queued entry is only a stub. The mounted round authority
+            // supplies the frozen input and its absolute execution deadline.
+            let rounds = self.rounds.as_ref().ok_or_else(|| err("strict_rounds_unconfigured"))?;
+            let Payload::Inline(payload) = &task.input else {
+                return Err(err("strict_round_stub_missing"));
+            };
+            let generation = payload.get("generation").and_then(serde_json::Value::as_u64)
+                .and_then(std::num::NonZeroU64::new)
+                .ok_or_else(|| err("strict_round_stub_missing"))?;
+            let key = RoundKey {
+                scope: spec.scope.clone(),
+                group: crate::admission::group_of(spec).map_err(store_error)?.clone(),
+                sid: spec.sid.clone(),
+                tid: metadata.tid.clone(),
+                generation,
+            };
+            let view = self.io(rounds.get(&key)).await?
+                .ok_or_else(|| err("strict_round_view_missing"))?;
+            if view.accepted.input.key != key || view.terminal.is_some() {
+                return Err(err("strict_round_view_mismatch"));
+            }
+            Some(view.accepted.input)
+        } else {
+            None
+        };
+        let deadline = match &strict {
+            Some(input) => input.execution_deadline,
+            None => admission_deadline(spec, &metadata)?,
+        };
         let timer = task_deadline(&metadata.tid, deadline);
         match base.deadlines.iter().find(|d| d.id == timer.id) {
             Some(queued) if queued != &timer => return Err(err("task_deadline_conflict")),
@@ -362,12 +423,15 @@ impl WorkerProcessor {
         if now >= deadline {
             return self.expire_task(&base, &metadata, now, slot);
         }
-        let task = base.tasks.iter_mut().find(|t| t.tid == metadata.tid && t.phase == TaskPhase::Queued)
-            .ok_or_else(|| err("queued_task_missing"))?;
-        let payload = self.references.resolve(&task.input, PHASE_ONE_MAX_INPUT_PAYLOAD_BYTES)
-            .await.map_err(store_error)?;
+        let input = match strict {
+            Some(input) => RunnerInput::GroupStart { input },
+            None => {
+                let payload = self.references.resolve(&task.input, PHASE_ONE_MAX_INPUT_PAYLOAD_BYTES)
+                    .await.map_err(store_error)?;
+                RunnerInput::Start { tid: metadata.tid.clone(), deadline, payload: Payload::Inline(payload) }
+            }
+        };
         task.phase = TaskPhase::Running;
-        let input = RunnerInput::Start { tid: metadata.tid.clone(), deadline, payload: Payload::Inline(payload) };
         self.evaluate(slot, base, metadata, vec![input], now, true).await?;
         self.finish_evaluation(slot).await.map(Some)
     }
@@ -574,6 +638,8 @@ impl WorkerProcessor {
                 }
             }
         }
+        // The sealed license, not the Runner/body, supplies the history binding.
+        let spec = slot.spec.as_ref().ok_or_else(|| err("session_spec_missing"))?;
         let decision = frozen.decision.clone();
         let task = frozen
             .base
@@ -598,7 +664,19 @@ impl WorkerProcessor {
             self.ports.projection.as_ref(),
         );
         let (candidate, finalizing) = match validation {
-            Ok(decision) => {
+            Ok(mut decision) => {
+                if let Some(license) = task_license(&frozen.base, &frozen.metadata.tid) {
+                    for effect in &mut decision.effects {
+                        if let EffectKind::CreateDispatch { spec: call } = effect {
+                            let mode = crate::admission::config_of(spec).map_err(store_error)?;
+                            let binding = mode.participants.iter().find(|p| p.node == call.source && p.agent == call.agent && p.isolated_memory)
+                                .ok_or_else(|| err("group_dispatch_binding"))?;
+                            call.node_history = Some(DispatchHistory { round:license.round_key(), workflow:mode.workflow,
+                                source:call.source.clone(), agent:call.agent.clone(), binding_version:binding.binding_version.clone(),
+                                isolated_memory:binding.isolated_memory, cut_manifest:license.history_cut.clone().ok_or_else(|| err("group_history_cut_missing"))? });
+                        }
+                    }
+                }
                 let finalizing = decision.finish.is_some();
                 (
                     apply_decision(

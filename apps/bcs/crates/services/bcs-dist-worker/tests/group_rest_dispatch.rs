@@ -1,0 +1,344 @@
+//! Strict REST admission and first Worker dispatch; deliberately no downstream driver.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "integration assertions"
+)]
+mod processor_support;
+mod support;
+use async_trait::async_trait;
+use axum::{
+    Router,
+    body::Body,
+    extract::Extension,
+    http::{Method, Request, StatusCode},
+};
+use bcs_app_dist_gateway::{
+    DistGateway, DistGatewayConfig, GroupDiscovery, GroupGateway, TargetDirectory,
+};
+use bcs_direct_a2a_runner::DirectA2aRunner;
+use bcs_dist_gateway_http::{GROUPS_PREFIX, GatewayHttpConfig};
+use bcs_dist_gateway_store::{GatewayStoreConfig, StoreTaskReader};
+use bcs_dist_model::*;
+use bcs_dist_runner_fsm::{FsmReducerRunner, FsmValidator, d0_capabilities};
+use bcs_dist_store::{
+    group_admission::*, group_artifact::*, inbox::Clock, node_history::DbNodeHistoryStore,
+    workflow_revision::DbWorkflowRevisionStore,
+};
+use bcs_dist_worker::{RunnerRegistry, TargetRunners, WorkerOutputReader, WorkerTaskAdmission};
+use bcs_service_api::{
+    application::{
+        dist_gateway::*,
+        principal::{BotActor, CallerContext},
+    },
+    core::dist_fsm::FsmNodeBinding,
+    port::{
+        dist_agent::*,
+        repo::distributed::{
+            dispatch::DispatchControlPort,
+            group_round::RoundBudgetProfile,
+            node_history::{HistoryManifest, NodeHistoryRepo},
+            ownership::ShardLeasePort,
+            result::{ArchiveBudget, BlobStorePort},
+        },
+    },
+};
+use processor_support::Fixture;
+use serde_json::{Value, json};
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
+use tower::ServiceExt;
+
+struct Policy {
+    published: AtomicBool,
+}
+fn scope() -> TaskScope {
+    TaskScope {
+        tenant: TenantId("tenant".into()),
+        principal: PrincipalId("bot:caller".into()),
+    }
+}
+#[async_trait]
+impl DistSessionAuthorizerPort for Policy {
+    async fn authorize(&self, s: &TaskScope, t: &SessionTarget) -> Result<(), DirectoryError> {
+        if s == &scope()
+            && matches!(t, SessionTarget::Group{group} if group.0=="editors")
+            && self.published.load(Ordering::SeqCst)
+        {
+            Ok(())
+        } else {
+            Err(DirectoryError::AccessDenied)
+        }
+    }
+}
+#[async_trait]
+impl GroupGrantPolicy for Policy {
+    async fn grants(&self, _: &GatewayCaller, group: &GroupId) -> GroupRoundGrants {
+        GroupRoundGrants {
+            published: self.published.load(Ordering::SeqCst) && group.0 == "editors",
+            invoke: true,
+            read: true,
+            cancel: true,
+        }
+    }
+}
+async fn request(app: &Router, method: Method, path: &str, body: Value) -> (StatusCode, Value) {
+    let response = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(method)
+                .uri(path)
+                .header("content-type", "application/json")
+                .body(if body.is_null() {
+                    Body::empty()
+                } else {
+                    Body::from(body.to_string())
+                })
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let status = response.status();
+    let bytes = axum::body::to_bytes(response.into_body(), 1 << 20)
+        .await
+        .unwrap();
+    (status, serde_json::from_slice(&bytes).unwrap())
+}
+fn message(id: &str, sid: Option<&str>) -> Value {
+    let mut message = json!({"messageId":id,"role":"ROLE_USER","parts":[{"text":"research this"}]});
+    if let Some(sid) = sid {
+        message["contextId"] = json!(sid);
+    }
+    json!({"message":message,"configuration":{"blocking":false}})
+}
+#[tokio::test(start_paused = true)]
+async fn published_group_admits_once_and_worker_commits_the_frozen_node_on_its_pool() {
+    let both = TargetRunners::new(
+        Arc::new(RunnerRegistry::new(DirectA2aRunner)),
+        Arc::new(RunnerRegistry::new(FsmReducerRunner::d0())),
+    );
+    let mut f = Fixture::new(Arc::new(both)).await;
+    open_group_request_namespace(f.model.as_ref(), &f.layout, ShardId(1))
+        .await
+        .unwrap();
+    f.warm().await;
+    let db = Arc::new(bcs_db_local::LocalSqliteDbPlugin::new().unwrap());
+    bcs_db_migrations::run_sqlite_migrations(&*db)
+        .await
+        .unwrap();
+    let policy = Arc::new(Policy {
+        published: AtomicBool::new(true),
+    });
+    let catalog = Arc::new(
+        DbWorkflowRevisionStore::new(
+            db.clone(),
+            Arc::new(FsmValidator),
+            d0_capabilities(),
+            policy.clone(),
+        )
+        .unwrap(),
+    );
+    let group = GroupId("editors".into());
+    let graph=serde_json::from_value(json!({"defaults":{"node_timeout_ms":30000},"nodes":{"research":{"kind":"bot_task","display_name":"Research","instruction":"research","transitions":{"complete":{"targets":["review"]}}},"review":{"kind":"bot_task","display_name":"Review","instruction":"review","final_output":true}}})).unwrap();
+    let binds = ["research", "review"].map(|n| FsmNodeBinding {
+        node: CorrelationKey(n.into()),
+        agent: AgentId(format!("bot-{n}")),
+        binding_version: BindingVersion("v1".into()),
+        isolated_memory: true,
+        query_by_task: true,
+        query_by_request: false,
+    });
+    let limits = SessionLimits {
+        max_queued_tasks: 8,
+        max_task_steps: 64,
+        task_timeout_millis: 60_000,
+        max_inline_bytes: 65_536,
+    };
+    let (workflow, _) = catalog
+        .publish(&scope(), &group, "flow", &graph, &binds, &limits)
+        .await
+        .unwrap();
+    let directory = Arc::new(TargetDirectory::new(
+        Arc::new(processor_support::Directory),
+        catalog,
+    ));
+    let artifacts = Arc::new(
+        GroupArtifactStore::new(
+            db.clone(),
+            f.model.clone(),
+            f.layout.clone(),
+            Arc::new(JsonProjectionValidator),
+            ArchiveBudget {
+                version: 1,
+                profile: RoundBudgetProfile::v1(),
+            },
+        )
+        .unwrap(),
+    );
+    let history = Arc::new(DbNodeHistoryStore::new(db).unwrap());
+    let claim = ShardLeasePort::current(&*f.coordination, ShardId(1))
+        .await
+        .unwrap()
+        .unwrap()
+        .claim;
+    let rounds = Arc::new(
+        StoreGroupRoundAdmission::with_artifacts(
+            f.coordination.clone(),
+            f.inbox.clone(),
+            f.model.clone(),
+            claim,
+            f.layout.clone(),
+            Default::default(),
+            f.clock.clone(),
+            artifacts.clone(),
+        )
+        .unwrap()
+        .with_node_history(history.clone(), f.blobs.clone()),
+    );
+    f.processor = f
+        .processor
+        .with_group_rounds(rounds.clone(), artifacts.clone(), history.clone());
+    let clock = f.clock.clone();
+    let now = Arc::new(move || clock.now());
+    let admission = WorkerTaskAdmission::with_rounds(
+        f.inbox.clone(),
+        rounds,
+        f.coordination.clone(),
+        now.clone(),
+    )
+    .with_node_history(history.clone(), f.blobs.clone())
+    .unwrap();
+    let mut config = GatewayStoreConfig::new(BackendId("model".into()));
+    config.cursor_secret = Some(vec![42; 32]);
+    config.now = now;
+    let reader = Arc::new(
+        StoreTaskReader::with_group_archives(
+            f.model.clone(),
+            f.model.clone(),
+            f.model.clone(),
+            f.archive.clone(),
+            f.layout.clone(),
+            config,
+            (artifacts, f.feed.clone()),
+        )
+        .unwrap()
+        .with_group_projections(f.model.clone())
+        .unwrap(),
+    );
+    let output = WorkerOutputReader::new(
+        reader.clone(),
+        f.archive.clone(),
+        Arc::new(bcs_dist_a2a_output::A2aOutputAdapter),
+    );
+    let core = bcs_dist_gateway::DistGatewayCore::new(
+        Arc::new(admission),
+        Arc::new(output),
+        f.coordination.clone(),
+    );
+    let gateway = Arc::new(
+        DistGateway::new(Arc::new(core), directory.clone(), DistGatewayConfig::new(1)).unwrap(),
+    );
+    let strict = GroupGateway::new(gateway.clone(), policy.clone(), reader, ShardId(1));
+    let discovery = GroupDiscovery::new(directory, policy.clone(), Default::default());
+    let http = GatewayHttpConfig::new("http://localhost");
+    let app = bcs_dist_gateway_http::router(gateway, http.clone())
+        .merge(bcs_dist_gateway_http::group_router(
+            Arc::new(strict),
+            Arc::new(discovery),
+            http,
+        ))
+        .layer(Extension(GatewayCaller {
+            tenant: scope().tenant,
+            caller: CallerContext::Bot(BotActor {
+                bot_uuid: "caller".into(),
+            }),
+        }));
+    let root = format!("{GROUPS_PREFIX}/editors");
+    let route = format!("{root}/message:send");
+    let card = format!("{root}/agent-card.json");
+    let (status, result) = request(&app, Method::GET, &card, Value::Null).await;
+    assert_eq!(status, StatusCode::OK, "{result}");
+    assert_eq!(result["capabilities"]["streaming"], true);
+    let first = message("first", None);
+    let (status, result) = request(&app, Method::POST, &route, first.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{result}");
+    let task = &result["task"];
+    let sid = task["contextId"].as_str().unwrap();
+    let tid = task["id"].as_str().unwrap();
+    let get = format!("{root}/tasks/{tid}");
+    assert_eq!(
+        request(&app, Method::GET, &get, Value::Null).await.1["id"],
+        tid
+    );
+    let list = request(&app, Method::GET, &format!("{root}/tasks"), Value::Null).await;
+    assert_eq!(list.1["totalSize"], 1, "{list:?}");
+    assert_eq!(list.1["tasks"][0]["id"], tid);
+    assert_eq!(
+        request(&app, Method::POST, &route, first.clone()).await.1["task"]["id"],
+        tid
+    );
+    let busy = request(&app, Method::POST, &route, message("other", Some(sid))).await;
+    assert_eq!(busy.0, StatusCode::CONFLICT, "{busy:?}");
+    assert_eq!(busy.1["error"]["code"], "CONTEXT_BUSY");
+    let rpc = json!({"jsonrpc":"2.0","id":"rpc","method":"GetTask","params":{"id":tid}});
+    for path in ["/a2a/editors", "/a2a/agents/bot-research"] {
+        let (_, result) = request(&app, Method::POST, path, rpc.clone()).await;
+        assert_eq!(result["error"]["code"], -32001, "{result}");
+    }
+    policy.published.store(false, Ordering::SeqCst);
+    assert_eq!(
+        request(&app, Method::GET, &card, Value::Null).await.0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        request(&app, Method::POST, &route, first).await.1["task"]["id"],
+        tid
+    );
+    assert_eq!(
+        request(&app, Method::POST, &route, message("denied", None))
+            .await
+            .0,
+        StatusCode::FORBIDDEN
+    );
+    let did = Did(format!("{tid}.fsm:1:research:1"));
+    let dispatch = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            f.step().await.unwrap();
+            if let Some(rec) = f.dispatch.get(&did).await.unwrap() {
+                break rec.view.spec;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("first committed dispatch");
+    assert_eq!(dispatch.pool, PoolId("pool".into()));
+    assert_eq!(dispatch.agent, binds[0].agent);
+    assert_eq!(dispatch.source, binds[0].node);
+    assert!(dispatch.downstream_context.is_none());
+    let pin = dispatch.node_history.as_ref().unwrap();
+    assert_eq!(pin.workflow, workflow);
+    assert_eq!(pin.round.scope, scope());
+    assert_eq!(pin.round.group, group);
+    assert_eq!(pin.round.sid.0, sid);
+    assert_eq!(pin.round.tid.0, tid);
+    assert_eq!(pin.binding_version, binds[0].binding_version);
+    let bytes = f.blobs.get(&pin.cut_manifest).await.unwrap().unwrap();
+    assert_eq!(
+        bcs_dist_encoding::blob_reference(&pin.cut_manifest.key, &bytes),
+        pin.cut_manifest
+    );
+    let manifest: HistoryManifest = serde_json::from_slice(&bytes).unwrap();
+    let cut = manifest.dispatch_cut(&dispatch, pin).unwrap();
+    assert!(
+        history
+            .load_node_input(&pin.round, &pin.source, cut, &RoundBudgetProfile::v1())
+            .await
+            .unwrap()
+            .entries
+            .is_empty()
+    );
+}

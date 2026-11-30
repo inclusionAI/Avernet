@@ -137,10 +137,9 @@ impl HistoryManifest {
         &self,
         spec: &bcs_dist_model::DispatchSpec,
         pin: &bcs_dist_model::DispatchHistory,
-        binding: &crate::core::dist_fsm::FsmNodeBinding,
     ) -> Result<&HistoryCut, StoreError> {
         if self.round == pin.round && pin.round.sid == spec.sid && pin.round.tid == spec.tid
-            && binding.isolated_memory && binding.agent == spec.agent && binding.node == spec.source
+            && pin.isolated_memory && pin.agent == spec.agent && pin.source == spec.source
             && let Some(cut) = self.cuts.iter().find(|c| c.history.node_id == spec.source)
             && cut.history.scope == pin.round.scope && cut.history.group == pin.round.group
             && cut.history.sid == spec.sid && cut.history.workflow_ref == pin.workflow

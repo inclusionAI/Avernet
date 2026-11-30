@@ -2,7 +2,6 @@
 use async_trait::async_trait;
 use bcs_dist_model::*;
 use bcs_service_api::{
-    application::dist_gateway::CreationSource,
     core::dist_admission::*,
     port::repo::distributed::{
         common::StoreError,
@@ -136,6 +135,7 @@ impl WorkerTaskAdmission {
         command: &TaskAdmissionCommand,
         spec: &SessionSpec,
         generation: NonZeroU64,
+        received_at: TimestampMillis,
     ) -> Result<GroupStartRequest, StoreError> {
         let InputBody::User { payload } = &command.input.body else {
             return Err(invalid("group_round_body"));
@@ -171,10 +171,9 @@ impl WorkerTaskAdmission {
                 ordered_parts,
                 workflow_ref: config_of(spec)?.workflow,
                 history_cut,
-                execution_deadline: TimestampMillis((self.now)().0.saturating_add(
-                    i64::try_from(spec.limits.task_timeout_millis)
-                        .unwrap_or(i64::MAX / 2),
-                )),
+                execution_deadline: i64::try_from(spec.limits.task_timeout_millis).ok()
+                    .and_then(|ms| received_at.0.checked_add(ms)).map(TimestampMillis)
+                    .ok_or_else(|| invalid("task_deadline_range"))?,
             },
             request_id: RequestId(command.input.input_id.0.clone()),
             request_digest: command.input.business_digest.clone(),
@@ -239,12 +238,13 @@ impl WorkerTaskAdmission {
         &self,
         scope: &TaskScope,
         command: &TaskAdmissionCommand,
+        received_at: TimestampMillis,
     ) -> Result<AdmitOutcome, StoreError> {
         let strict = self.strict_admission()?;
         let sid = &command.input.sid;
         let existing = strict.sessions.get_spec(sid).await?;
         let initial = if existing.is_none() {
-            Some(self.initialize(scope, command)?)
+            Some(self.initialize(scope, command, received_at)?)
         } else {
             None
         };
@@ -286,12 +286,12 @@ impl WorkerTaskAdmission {
                     }
                     let generation = license.generation.checked_add(1)
                         .ok_or_else(|| invalid("group_round_generation"))?;
-                    self.group_round_of(scope, command, spec, generation).await?
+                    self.group_round_of(scope, command, spec, generation, received_at).await?
                 } else {
                     match self.original_group_round(scope, spec, command).await? {
                         Some(original) if same_round_intent(&original, spec, command) => original,
                         Some(_) => return Ok(AdmitOutcome::ContentConflict),
-                        None => self.group_round_of(scope, command, spec, NonZeroU64::MIN).await?,
+                        None => self.group_round_of(scope, command, spec, NonZeroU64::MIN, received_at).await?,
                     }
                 };
                 if let Some(initial) = &initial
@@ -505,7 +505,7 @@ impl TaskAdmissionCoreService for WorkerTaskAdmission {
         if command.start_task
             && CreationSource::of_sid(&command.input.sid) == Some(CreationSource::GroupA2a)
         {
-            return self.admit_strict_start(scope, &command).await;
+            return self.admit_strict_start(scope, &command, received_at).await;
         }
         // The Gateway has checked the request's entrance and grants. Only
         // a GroupA2a Cancel can use the licensed control entry; legacy and
@@ -514,7 +514,7 @@ impl TaskAdmissionCoreService for WorkerTaskAdmission {
             && matches!(command.input.body, InputBody::Cancel { .. })
             && CreationSource::of_sid(&command.input.sid) == Some(CreationSource::GroupA2a)
         {
-            return self.inbox.admit_strict_cancel(self.initialize(scope, &command)?).await;
+            return self.inbox.admit_strict_cancel(self.initialize(scope, &command, received_at)?).await;
         }
         if let Some(original) = self.inbox.lookup(scope, &command.input.input_id).await? {
             return self.recover(scope, &command, original).await;

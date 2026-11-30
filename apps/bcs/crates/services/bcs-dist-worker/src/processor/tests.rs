@@ -636,6 +636,7 @@ fn encoded_interaction_metadata_at_the_limit_fits_and_one_more_byte_fails_the_ta
     let dispatches = BTreeMap::from([(
         did.clone(),
         DispatchSpec {
+            node_history: None,
             schema_version: DISPATCH_SCHEMA_VERSION,
             did,
             sid: spec().sid,
