@@ -39,6 +39,34 @@ function setup(callbackFails = false, now = () => 100) {
 }
 
 describe("self-healing task orchestration", () => {
+  it("resolves an authenticated space scope and keeps unscoped legacy reads unchanged", async () => {
+    const { service, deps } = setup();
+    const page = { items: [], total: 0, page: 1, pageSize: 20 };
+    const list = vi.fn().mockResolvedValue(page);
+    deps.tasks.listTasks = list;
+    const targets = [{ bot_id: 'default', entity_id: 'owner', env: 'prod' }];
+    const resolve = vi.fn().mockResolvedValue(targets);
+    deps.resolveSpaceTaskTargets = resolve;
+    expect(await service.listTasks({ spaceId: '97' }, actor)).toEqual(page);
+    expect(resolve).toHaveBeenCalledWith('owner', '97');
+    expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ spaceId: '97' }), 'owner', targets);
+    resolve.mockClear();
+    await service.listTasks({}, actor);
+    expect(resolve).not.toHaveBeenCalled();
+    expect(list).toHaveBeenLastCalledWith(expect.not.objectContaining({ spaceId: expect.anything() }), 'owner', undefined);
+  });
+  it("never falls back to global tasks when space scope is unavailable or denied", async () => {
+    const { service, deps } = setup();
+    const list = vi.fn();
+    deps.tasks.listTasks = list;
+    await expect(service.listTasks({ spaceId: '97' }, actor)).rejects.toMatchObject({ status: 503 });
+    deps.resolveSpaceTaskTargets = vi.fn().mockRejectedValue(new Error('directory unavailable'));
+    await expect(service.listTasks({ spaceId: '97' }, actor)).rejects.toMatchObject({ status: 503 });
+    deps.resolveSpaceTaskTargets = vi.fn().mockRejectedValue(new SessionRecoveryError(403, 'forbidden', 'not a space member'));
+    await expect(service.listTasks({ spaceId: '97' }, actor)).rejects.toMatchObject({ status: 403 });
+    await expect(service.listTasks({ spaceId: '97' }, { userId: '', isAdmin: false })).rejects.toMatchObject({ status: 401 });
+    expect(list).not.toHaveBeenCalled();
+  });
   it("dispatches TE assessment after persisting the diagnostic trace ID", async () => {
     const { service, records, agent, deps } = setup();
     deps.resolveTarget = async () => recoveryTargetSnapshot({
