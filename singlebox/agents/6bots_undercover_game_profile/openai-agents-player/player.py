@@ -3,10 +3,12 @@
 from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import dataclass
+import json
 import re
+import time
 
 from agents import Agent, ModelSettings, OpenAIResponsesModel, Runner
-from openai import AsyncOpenAI
+from openai import APIConnectionError, AsyncOpenAI, InternalServerError, RateLimitError
 
 NODE = re.compile(r"\[State Machine Task\]\r?\nnode_id:[ \t]*(\w+)\b")
 WORD = re.compile(r"(?:你的)?词是【([^】\r\n]+)】")
@@ -41,6 +43,7 @@ class GameTask:
     max_chars: int = 25
     choices: tuple[int, ...] = ()
     allow_abstain: bool = False
+    deadline: float | None = None
 
 
 def parse_task(text: str) -> GameTask:
@@ -111,6 +114,53 @@ def validate_output(task: GameTask, draft: str, own_word: str) -> str:
     return reply
 
 
+def vote_prompt(task: GameTask) -> str:
+    """Only pass published speeches and the referee's legal choices to the voter."""
+    node = NODE.search(task.text)
+    node_text = task.text[node.end():] if node else ""
+    input_text = node_text.replace("\r\n", "\n").partition("\n[Input]\n")[2].lstrip()
+    try:
+        public, _ = json.JSONDecoder().raw_decode(input_text)
+    except json.JSONDecodeError:
+        public = {}
+    if not isinstance(public, dict):
+        public = {}
+
+    history = public.get("history")
+    rounds = []
+    for entry in history if isinstance(history, list) else []:
+        if not isinstance(entry, dict):
+            continue
+        speeches = entry.get("speeches")
+        if isinstance(speeches, dict):
+            speeches = [
+                {"seat": seat, "text": value.get("display") if isinstance(value, dict) else value}
+                for seat, value in speeches.items()
+            ]
+        utterances = []
+        for speech in speeches if isinstance(speeches, list) else []:
+            if not isinstance(speech, dict) or not isinstance(speech.get("text"), str):
+                continue
+            seat = str(speech.get("seat", ""))
+            if re.fullmatch(r"[1-9][0-9]{0,2}", seat):
+                utterances.append({"seat": int(seat), "text": speech["text"]})
+        if utterances:
+            rounds.append({
+                "round": entry.get("round") if type(entry.get("round")) is int else None,
+                "stage": "PK" if entry.get("stage") == "pk" else "常规",
+                "speeches": utterances,
+            })
+    rule = "没有可用发言时可以只说「我弃权」。" if task.allow_abstain else "本次是 PK 投票，禁止弃权。"
+    return (
+        f"根据公开发言选择一名合法候选，只输出「我投N号」。{rule}\n"
+        + json.dumps({
+            "round": public.get("round") if type(public.get("round")) is int else None,
+            "eligible_seats": task.choices,
+            "published_speeches": rounds,
+        }, ensure_ascii=False)
+    )
+
+
 class AgentsPlayer:
     def __init__(self, client: AsyncOpenAI, model: str) -> None:
         self.agent = Agent(
@@ -136,16 +186,34 @@ class AgentsPlayer:
         if task.kind == "vote" and not task.choices:
             return "我弃权"
 
-        prompt = task.text
+        prompt = vote_prompt(task) if task.kind == "vote" else task.text
         if task.kind == "eulogy" and own_word:
             prompt += f"\n仅供检查禁词，你自己收到的牌词是【{own_word}】。不得在遗言中提到它。"
-        for attempt in range(2):
-            result = await Runner.run(self.agent, input=prompt, max_turns=1)
+        pk_vote = task.kind == "vote" and not task.allow_abstain
+        attempt_limit = 3 if pk_vote else 2
+        longest_request = 0.0
+        for attempt in range(1, attempt_limit + 1):
+            started = time.monotonic()
+            try:
+                result = await Runner.run(self.agent, input=prompt, max_turns=1)
+            except (APIConnectionError, InternalServerError, RateLimitError) as error:
+                if task.kind == "vote" and task.allow_abstain:
+                    audit("fallback_abstain", reason=type(error).__name__, attempt=attempt)
+                    return "我弃权"
+                raise
+            longest_request = max(longest_request, time.monotonic() - started)
             try:
                 return validate_output(task, result.final_output_as(str), own_word)
             except InvalidOutput as error:
-                audit("draft_rejected", reason=str(error), attempt=attempt + 1)
-                if attempt == 1:
+                audit("draft_rejected", reason=str(error), attempt=attempt)
+                if attempt == attempt_limit:
+                    if task.kind == "vote" and task.allow_abstain:
+                        audit("fallback_abstain", reason=str(error), attempt=attempt)
+                        return "我弃权"
+                    raise
+                if attempt == 2 and (task.deadline is None or
+                                     task.deadline - time.monotonic() <= max(1.0, longest_request)):
+                    audit("retry_skipped", reason="insufficient_run_budget", attempt=3)
                     raise
                 prompt += f"\n上一稿未通过规则检查（{error}）。重新只交合规的一句。"
         raise AssertionError("unreachable")

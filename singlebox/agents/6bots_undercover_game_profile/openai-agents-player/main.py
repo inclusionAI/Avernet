@@ -13,10 +13,14 @@ from urllib.parse import urlsplit
 from agents import set_tracing_disabled
 from openai import AsyncOpenAI
 from websockets.asyncio.client import connect
-from websockets.exceptions import ConnectionClosed
+from websockets.exceptions import ConnectionClosed, InvalidHandshake
 
 from bcn import BotConnection, HandshakeError, audit
-from player import AgentsPlayer
+from player import AgentsPlayer, GameTask
+
+
+class CheckFailed(RuntimeError):
+    """A setup check failed before the player joined a game."""
 
 
 @dataclass(frozen=True)
@@ -27,6 +31,7 @@ class Settings:
     model: str
     model_url: str | None
     model_key: str = field(repr=False)
+    check_only: bool = False
 
 
 def settings() -> Settings:
@@ -34,6 +39,7 @@ def settings() -> Settings:
     parser.add_argument("--session-file", required=True, type=Path, help="BCN .bcs/session.json for this player")
     parser.add_argument("--bcn-url", help="Override the WebSocket URL from the session file")
     parser.add_argument("--model", default=os.environ.get("OPENAI_MODEL", "gpt-6-luna"))
+    parser.add_argument("--check", action="store_true", help="Check BCN V3 and Responses, then exit")
     args = parser.parse_args()
     try:
         session = json.loads(args.session_file.read_text(encoding="utf-8"))
@@ -50,13 +56,32 @@ def settings() -> Settings:
     model_key = os.environ.get("OPENAI_API_KEY")
     if not model_key:
         parser.error("OPENAI_API_KEY is required")
-    return Settings(url, bot_id, token, args.model, os.environ.get("OPENAI_BASE_URL"), model_key)
+    return Settings(url, bot_id, token, args.model, os.environ.get("OPENAI_BASE_URL"), model_key, args.check)
+
+
+async def check(config: Settings, player: AgentsPlayer) -> None:
+    try:
+        async with connect(config.bcn_url, open_timeout=15, close_timeout=2) as socket:
+            bot = BotConnection(socket, config.bot_id, player, OrderedDict())
+            await bot.handshake(config.bcn_token)
+    except (OSError, ConnectionClosed, InvalidHandshake, asyncio.TimeoutError, ValueError) as error:
+        raise CheckFailed(f"BCN WebSocket check failed ({type(error).__name__})") from None
+
+    fixture = GameTask("vote", "", "vote_1", choices=(2,))
+    try:
+        await asyncio.wait_for(player(fixture, "setup-check", audit), timeout=45)
+    except Exception as error:
+        raise CheckFailed(f"Responses check failed ({type(error).__name__})") from None
+    audit("check_passed", protocol_version=3, model=config.model)
 
 
 async def run(config: Settings) -> None:
     set_tracing_disabled(True)
     async with AsyncOpenAI(api_key=config.model_key, base_url=config.model_url, max_retries=1) as client:
         player = AgentsPlayer(client, config.model)
+        if config.check_only:
+            await check(config, player)
+            return
         terminal_runs: OrderedDict[str, str] = OrderedDict()
         delay = 1
         while True:
@@ -83,5 +108,5 @@ if __name__ == "__main__":
         asyncio.run(run(settings()))
     except KeyboardInterrupt:
         pass
-    except HandshakeError as error:
+    except (HandshakeError, CheckFailed) as error:
         raise SystemExit(str(error))

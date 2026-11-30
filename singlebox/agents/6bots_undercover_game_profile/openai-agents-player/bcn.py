@@ -3,7 +3,7 @@
 import asyncio
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import json
 import logging
 import time
@@ -175,7 +175,10 @@ class BotConnection:
         if type(timeout_ms) is not int or timeout_ms <= 0:
             raise InvalidTask("invalid_timeout")
         game_task = parse_task(task_text(params))
-        run = Run(run_id, session, game_task, timeout_ms / 1000, time.monotonic())
+        started = time.monotonic()
+        timeout = timeout_ms / 1000
+        game_task = replace(game_task, deadline=started + timeout)
+        run = Run(run_id, session, game_task, timeout, started)
         self.pending[run_id] = run
         await self.response(request_id, {"run_id": run_id})
         audit("accepted", run_id=run_id, session_id=session, node=game_task.node)

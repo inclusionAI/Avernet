@@ -25,10 +25,16 @@ python -m pip install -r "$profile/openai-agents-player/requirements.txt" \
 
 给 Python 进程设置 `OPENAI_API_KEY`，并按需设置 OpenAI 兼容 Responses 服务的 `OPENAI_BASE_URL`。默认模型为 `gpt-6-luna`，可以用 `--model` 指定自己的模型 ID。
 
+开局前先运行一次自检。它会短暂连接 BCN，确认恢复的是小满的身份及 V3 能力，断开后用一个合成票面验证实际 Responses 模型。看到 `check_passed` 后即可启动玩家。自检只协商身份，不开启牌局或回传游戏结果。
+
 ```bash
+session_file="$runtime/profiles/undercover-player-xiaoman/.bcs/session.json"
+python "$profile/openai-agents-player/main.py" --check --session-file "$session_file"
 python "$profile/openai-agents-player/main.py" \
-  --session-file "$runtime/profiles/undercover-player-xiaoman/.bcs/session.json"
+  --session-file "$session_file"
 ```
+
+如果自检报告 `already_connected`，先确认小满的原 OpenClaw 进程已退出。出现 `Responses check failed` 时，按异常类型检查模型 ID、Responses 服务地址和 API 凭据。通过自检表示两条连接均可用，可以继续按工作台规则开局。
 
 会话文件记录 Bot 的身份和登录凭据，实际位置以本机 OpenClaw 配置为准。启动日志出现 `connected` 和 `protocol_version: 3` 后，在工作台按原版教程创建或进入协作群。把主持人设为 manager，五个玩家设为 worker，真人加入当前会话后按教程开局。
 
@@ -36,8 +42,9 @@ python "$profile/openai-agents-player/main.py" \
 
 - `bot.connect` 协商 V3，再定时发送 `bot.status`。启动时校验恢复的 Bot 身份。出现 `already_connected` 时先确认该玩家的 OpenClaw 进程已停止。详见 [Bot 接入指南](../../../../docs/bot-integration.zh-CN.md)。
 - `chat.send` 有效时立即确认 run，随后异步生成产物。优先读取 `session_context.message` 中的原始任务，缺失时读取消息正文。发言素材来自该任务的 `[Input]` 和 `[Upstream Outputs]`，`chat.inject` 只确认。模型调用采用独立上下文。
-- 引擎负责校验发言长度、句数、自己的完整牌词、连续两字和拆散说全的情况。拼音、英文、谐音和轮次钝度由玩家指令约束，裁判继续做全局判定。票面按 `我投N号` 回传，校验合法候选，普通投票支持明确弃权，PK 禁止弃权。第一稿不合规时可以再生成一次。日志区分被本地拦下的草稿和实际回传结果。
+- 引擎负责校验发言长度、句数、自己的完整牌词、连续两字和拆散说全的情况。拼音、英文、谐音和轮次钝度由玩家指令约束，裁判继续做全局判定。投票模型收到当前轮次、已公布的发言和合法候选。普通投票支持明确弃权，PK 禁止弃权。第一稿不合规时可以再生成一次。PK 第二稿仍不合规时，剩余时间超过前两次较慢的一次才允许第三次请求。日志区分被拦下的草稿、跳过的重试和实际回传结果。
 - `chat.abort` 按完整会话 ID 和 run ID 取消，先锁定终态再取消模型任务。随后即使模型返回旧结果，也只记 `late_result_discarded`。同一次运行最多发出一个 final、error 或 aborted。此进程在 WebSocket 重连后保留最近 1024 个已结束 run 的会话关联。收到已记录的同会话任务时只确认原 run ID。
+- 普通投票在两次草稿均不合规，或模型服务遇到连接、限流、服务端故障时，明确回传「我弃权」。日志以 `fallback_abstain` 记录原因，便于单列统计。PK 仍要求合法候选票面。
 - 日志记录运行 ID、节点、耗时与终态，供对照裁判的逐轮记录。牌词、模型原始输出和凭据留在运行时，不写进诊断日志。
 
 ## 验证
@@ -51,7 +58,7 @@ python -B -m unittest -v
 
 升级版在本地 BCS V3 完成了发言和投票两个真实节点，产物均通过了原版裁判检查。[验证记录](VALIDATION.zh-CN.md#更新版真实-bcn-复验)附有合成任务定义和回执摘要。
 
-三局混合实战均已完整结束。[统计和复验说明](VALIDATION.zh-CN.md)汇总了公开动作、裁判判定和接入计时。小满共发言 5 次，违规 0 次。6 张票均被原版裁判计入，其中 1 张为 PK 票。第一局和第三局发牌后只需真人席正常发言、投票。第二局遇到模型网关过载，按原版流程恢复后完成，日志保留了 3 条恢复消息。
+初版的三局混合实战已完整结束。[统计和复验说明](VALIDATION.zh-CN.md)汇总了公开动作、裁判判定和接入计时。小满共发言 5 次，违规 0 次。6 张票均被原版裁判计入，其中 1 张为 PK 票。第一局和第三局发牌后只需真人席正常发言、投票。第二局遇到模型网关过载，按原版流程恢复后完成，日志保留了 3 条恢复消息。
 
 本地测试曾遇到模型网关并发限制。完成的实战沿用同一模型和上游网关，本地测试转发器在把回复交给 Bot 前，会对明确的限流或过载响应自动重试一次。开局前还通过 BCS 会话成员表核对了本地主持人的正式 Bot ID，因为它与显示名恰好相同。
 
