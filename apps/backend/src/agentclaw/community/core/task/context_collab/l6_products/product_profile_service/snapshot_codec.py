@@ -77,6 +77,7 @@ def load(value: str) -> dict:
 
 def encode_snapshot(snapshot: RuntimeSnapshot) -> str:
     data = asdict(snapshot)
+    data["rollouts"] = [rollout.to_dict() for rollout in snapshot.rollouts]
     # Preserve legacy snapshot bytes/shape when no continuation is present.
     for record in data["records"]:
         if record["continuation"] is None:
@@ -90,6 +91,8 @@ def encode_snapshot(snapshot: RuntimeSnapshot) -> str:
             "candidates": [a.to_dict() for a in s.candidates],
             "depends_on": s.depends_on,
             "conditions": s.conditions,
+            "review_required": s.review_required,
+            **({"need_manual_review": True} if s.need_manual_review else {}),
         }
         for s in snapshot.specs
     ]
@@ -179,6 +182,9 @@ def decode_snapshot(value: str) -> RuntimeSnapshot:
         records.append(StageRecord(**item))
     specs = []
     for item in data["specs"]:
+        if type(item) is not dict:
+            raise Invalid("stored stage spec must be an object")
+        item = {"review_required": False, "need_manual_review": False, **item}
         shape(item, {f.name for f in fields(CompiledStage)})
         specs.append(
             CompiledStage(
@@ -186,6 +192,8 @@ def decode_snapshot(value: str) -> RuntimeSnapshot:
                 tuple(AgentRef.from_dict(a) for a in item["candidates"]),
                 tuple(item["depends_on"]),
                 tuple(item["conditions"]),
+                review_required=item["review_required"],
+                need_manual_review=item["need_manual_review"],
             )
         )
     snapshot = RuntimeSnapshot(

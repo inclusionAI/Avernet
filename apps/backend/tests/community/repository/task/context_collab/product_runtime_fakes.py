@@ -2,6 +2,7 @@
 
 import json
 from unittest.mock import AsyncMock
+from uuid import uuid4
 
 from agentclaw.community.core.task.context_collab.l1_interoperate_deliver.openapi_bot_delivery import (
     BotSendResult,
@@ -59,9 +60,11 @@ class FakeBot:
         )
 
     async def _send_message(self, *, bot_id, message, metadata, message_id=None):
-        session_id = metadata.get("session_id") or f"session-{message_id}"
-        self.runs[session_id] = message_id
-        return BotSendResult(message_id, session_id)
+        assert message_id is None
+        run_id = str(uuid4())
+        session_id = metadata.get("session_id") or f"session-{run_id}"
+        self.runs[session_id] = run_id
+        return BotSendResult(run_id, session_id)
 
     async def _observe(self, session_id, **kwargs):
         return BotSessionRuntimeStatus(

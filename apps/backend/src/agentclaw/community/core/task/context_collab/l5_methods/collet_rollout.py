@@ -1,6 +1,6 @@
 """Independent product iteration, not a renamed Method Plan view."""
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from agentclaw.community.core.task.context_collab.l5_methods.stage_rollout import (
     StageRollout,
 )
@@ -16,6 +16,12 @@ class ColletRollout:
     stages: list[StageRollout]
     content: str
     status: StatusEnum
+
+    def to_dict(self) -> dict:
+        result = asdict(self)
+        for raw, stage in zip(result["stages"], self.stages, strict=True):
+            raw["artifacts"] = [artifact.to_dict() for artifact in stage.artifacts]
+        return result
 
     def __post_init__(self) -> None:
         from agentclaw.community.core.task.context_collab.l4_context_primitives.product_values import (

@@ -32,8 +32,14 @@ from agentclaw.community.adapters.http.openapi_v1.responses import (
 from agentclaw.community.adapters.http.openapi_v1.responses import (
     page as page_envelope,
 )
-from agentclaw.community.api.task.todo_artifact_service import (
-    TodoArtifactServiceProtocol,
+from agentclaw.community.api.task.todo_artifact_query_service import (
+    TodoArtifactQueryServiceProtocol,
+)
+from agentclaw.community.api.task.todo_auto_import_service import (
+    TodoAutoImportServiceProtocol,
+)
+from agentclaw.community.api.task.todo_product_creation_service import (
+    TodoProductCreationServiceProtocol,
 )
 from agentclaw.community.api.task.todo_auto_import_service import (
     TodoAutoImportServiceProtocol,
@@ -53,7 +59,6 @@ from agentclaw.community.api.task.todo_stage_service import TodoStageServiceProt
 from agentclaw.community.api.task.todo_template_creation_service import (
     TodoTemplateCreationServiceProtocol,
 )
-from agentclaw.community.core.task.todos.artifact_models import TodoArtifactDownload
 from agentclaw.community.core.task.todos.models import (
     MAX_BOT_ID_LENGTH,
     MAX_TITLE_LENGTH,
@@ -107,21 +112,6 @@ from .schemas import (
 )
 
 OwnersDep = Annotated[str, Query(min_length=1, description=USER_ID_DESCRIPTION)]
-
-
-def _load_todo_artifact_file(
-    service: TodoArtifactServiceProtocol,
-    *,
-    todo_id: str,
-    artifact_id: str,
-    actor_id: str,
-) -> TodoArtifactDownload:
-    """Call the deliberately synchronous Todo artifact read contract."""
-    return service.read_file(
-        todo_id=todo_id,
-        artifact_id=artifact_id,
-        actor_id=actor_id,
-    )
 
 
 def _auth_request(request: Request, principal: Principal) -> AuthRequestContext:
@@ -763,8 +753,7 @@ async def complete_human_todo_stage(
 ) -> Envelope[TodoResponse]:
     """Complete the current Human stage as its owner or a Space admin."""
     actor_id = call_user(user_id=user_id, principal=principal)
-    result = await run_in_threadpool(
-        service.complete_human_stage,
+    result = await service.complete_human_stage(
         todo_id=todo_id,
         stage_instance_id=stage_instance_id,
         actor_id=actor_id,
@@ -927,12 +916,13 @@ async def list_todo_artifacts(
     request: Request,
     principal: PrincipalDep,
     user_id: str = Query(min_length=1, description=USER_ID_DESCRIPTION),
-    service: TodoArtifactServiceProtocol = Injected(TodoArtifactServiceProtocol),
+    service: TodoArtifactQueryServiceProtocol = Injected(
+        TodoArtifactQueryServiceProtocol
+    ),
 ) -> Envelope[list[TodoArtifactRecordResponse]]:
-    """List independently persisted execution artifacts for one visible Todo."""
+    """List runtime-owned artifacts for one visible Todo."""
     actor_id = call_user(user_id=user_id, principal=principal)
-    records = await run_in_threadpool(
-        service.list_artifacts,
+    records = await service.list_artifacts(
         todo_id=todo_id,
         actor_id=actor_id,
     )
@@ -953,13 +943,13 @@ async def read_todo_artifact_content(
         default="attachment",
         description="Browser content disposition for preview or download.",
     ),
-    service: TodoArtifactServiceProtocol = Injected(TodoArtifactServiceProtocol),
+    service: TodoArtifactQueryServiceProtocol = Injected(
+        TodoArtifactQueryServiceProtocol
+    ),
 ) -> Response:
     """Proxy one file artifact for browser preview or download."""
     actor_id = call_user(user_id=user_id, principal=principal)
-    download = await run_in_threadpool(
-        _load_todo_artifact_file,
-        service,
+    download = await service.read_file(
         todo_id=todo_id,
         artifact_id=artifact_id,
         actor_id=actor_id,

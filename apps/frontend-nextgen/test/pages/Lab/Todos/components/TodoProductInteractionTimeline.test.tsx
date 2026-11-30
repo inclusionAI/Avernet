@@ -1,0 +1,256 @@
+/** @jest-environment jsdom */
+import type {
+  TodoProductInteraction,
+  TodoProductInteractionTimeline,
+} from '@/domain/todos/models';
+import { TodoProductInteractionTimelineView } from '@/pages/Lab/Todos/components/product-interaction/TodoProductInteractionTimeline';
+import '@testing-library/jest-dom';
+import '@testing-library/jest-dom/jest-globals';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+
+const interaction: TodoProductInteraction = {
+  interactionId: 'interaction-1',
+  todoId: 'todo-1',
+  kind: 'human_message',
+  actorId: 'human-1',
+  actorName: '风太',
+  requestMessage: '请补充最近一周的数据',
+  deliveryState: 'succeeded',
+  productColletId: 1,
+  response: { type: 'RE_DO', message: '已收到，正在重新分析。' },
+  createdAt: '2026-11-30T06:00:00Z',
+  updatedAt: '2026-11-30T06:00:01Z',
+};
+
+const timeline: TodoProductInteractionTimeline = {
+  events: [
+    {
+      eventId: 'todo-started',
+      todoId: 'todo-1',
+      eventType: 'todo_started',
+      occurredAt: '2026-11-30T05:54:00Z',
+      title: '待办开始',
+      description: '事件分析任务',
+    },
+    {
+      eventId: 'stage-started',
+      todoId: 'todo-1',
+      eventType: 'stage_started',
+      occurredAt: '2026-11-30T05:55:00Z',
+      title: '阶段开始',
+      stageName: '事件分析',
+      description: '阶段内部说明',
+    },
+    {
+      eventId: 'artifact-created',
+      todoId: 'todo-1',
+      eventType: 'artifact',
+      occurredAt: '2026-11-30T06:05:00Z',
+      title: '事件分析报告',
+      stageName: '事件分析',
+      triggerInteractionId: 'interaction-1',
+    },
+  ],
+  sessions: [
+    {
+      sessionId: 'assistant-session',
+      speaker: 'todo_assistant',
+      startedAt: '2026-11-30T05:54:00Z',
+      interactionIds: [],
+      eventIds: ['todo-started', 'stage-started'],
+    },
+    {
+      sessionId: 'human-session',
+      speaker: 'human',
+      startedAt: '2026-11-30T06:00:00Z',
+      actorId: 'human-1',
+      actorName: '风太',
+      interactionIds: ['interaction-1'],
+      eventIds: ['artifact-created'],
+    },
+  ],
+};
+
+function renderTimeline(currentTimeline = timeline) {
+  return (
+    <TodoProductInteractionTimelineView
+      timeline={currentTimeline}
+      interactions={[interaction]}
+      loading={false}
+      humanName="风太"
+      onCancel={jest.fn()}
+    />
+  );
+}
+
+function executionButtons() {
+  return screen.getAllByRole('button', { name: /执行情况/ });
+}
+
+describe('TodoProductInteractionTimelineView', () => {
+  it('对话始终展示，执行情况分版本折叠并在刷新后保留人工展开状态', () => {
+    const view = render(renderTimeline());
+    const [initialExecution, latestExecution] = executionButtons();
+
+    expect(screen.getAllByText('开始处理待办「事件分析任务」')).toHaveLength(1);
+    expect(initialExecution).toHaveAttribute('aria-expanded', 'false');
+    expect(latestExecution).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText('请补充最近一周的数据')).toBeInTheDocument();
+    expect(screen.getByText('已收到，正在重新分析。')).toBeInTheDocument();
+    expect(screen.queryByText('开始事件分析')).not.toBeInTheDocument();
+
+    fireEvent.click(initialExecution);
+    expect(initialExecution).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText('开始事件分析')).toBeInTheDocument();
+    expect(screen.queryByText('阶段内部说明')).not.toBeInTheDocument();
+
+    const refreshedTimeline: TodoProductInteractionTimeline = {
+      ...timeline,
+      events: [
+        ...timeline.events,
+        {
+          eventId: 'progress-updated',
+          todoId: 'todo-1',
+          eventType: 'progress',
+          occurredAt: '2026-11-30T05:58:00Z',
+          title: '已完成信息收集',
+          stageName: '事件分析',
+        },
+      ],
+      sessions: timeline.sessions.map((session) =>
+        session.sessionId === 'assistant-session'
+          ? { ...session, eventIds: [...session.eventIds, 'progress-updated'] }
+          : { ...session },
+      ),
+    };
+
+    view.rerender(renderTimeline(refreshedTimeline));
+
+    expect(executionButtons()[0]).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText('进度：已完成信息收集')).toBeInTheDocument();
+  });
+
+  it('互动保持 Human 与待办助手对话，运行事件只在执行情况内展示', () => {
+    render(renderTimeline());
+
+    expect(screen.getByText('请补充最近一周的数据')).toBeInTheDocument();
+    expect(screen.getAllByText('风太').length).toBeGreaterThan(0);
+    expect(screen.getByText('已收到，正在重新分析。')).toBeInTheDocument();
+
+    const artifactMessage = screen.getByText('产出产物「事件分析报告」').closest('li');
+    expect(artifactMessage).not.toBeNull();
+    expect(
+      within(artifactMessage as HTMLElement).queryByText('待办助手'),
+    ).not.toBeInTheDocument();
+    expect(artifactMessage?.querySelector('time')).toHaveAttribute(
+      'datetime',
+      '2026-11-30T06:05:00Z',
+    );
+  });
+
+  it('同框多轮互动各自跟随执行版本，DO_NOTHING 不创建执行情况', () => {
+    const secondInteraction: TodoProductInteraction = {
+      ...interaction,
+      interactionId: 'interaction-2',
+      requestMessage: '再补充同类产品的价格变化',
+      response: { type: 'RE_DO', message: '已收到，正在补充分析。' },
+      targetInteractionId: interaction.interactionId,
+      createdAt: '2026-11-30T14:10:00+08:00',
+      updatedAt: '2026-11-30T14:10:01+08:00',
+    };
+    const thirdInteraction: TodoProductInteraction = {
+      ...interaction,
+      interactionId: 'interaction-3',
+      requestMessage: '不用回复，我测试下',
+      response: { type: 'DO_NOTHING', message: '不用调整方案' },
+      targetInteractionId: secondInteraction.interactionId,
+      createdAt: '2026-11-30T14:20:00+08:00',
+      updatedAt: '2026-11-30T14:20:01+08:00',
+    };
+    const outerInteraction: TodoProductInteraction = {
+      ...interaction,
+      interactionId: 'interaction-4',
+      requestMessage: '开启另一项分析',
+      response: { type: 'RE_DO', message: '已开始另一项分析。' },
+      createdAt: '2026-11-30T06:30:00Z',
+      updatedAt: '2026-11-30T06:30:01Z',
+    };
+    const groupedTimeline: TodoProductInteractionTimeline = {
+      ...timeline,
+      events: [
+        ...timeline.events,
+        {
+          eventId: 'supplement-progress',
+          todoId: 'todo-1',
+          eventType: 'progress',
+          occurredAt: '2026-11-30T06:25:00Z',
+          title: '已完成补充维度',
+          stageName: '事件分析',
+          triggerInteractionId: secondInteraction.interactionId,
+        },
+      ],
+      sessions: [
+        timeline.sessions[0],
+        {
+          ...timeline.sessions[1],
+          interactionIds: [
+            interaction.interactionId,
+            secondInteraction.interactionId,
+            thirdInteraction.interactionId,
+          ],
+          eventIds: ['artifact-created', 'supplement-progress'],
+        },
+        {
+          sessionId: 'outer-human-session',
+          speaker: 'human',
+          startedAt: outerInteraction.createdAt,
+          actorId: outerInteraction.actorId,
+          actorName: outerInteraction.actorName,
+          interactionIds: [outerInteraction.interactionId],
+          eventIds: [],
+        },
+      ],
+    };
+
+    render(
+      <TodoProductInteractionTimelineView
+        timeline={groupedTimeline}
+        interactions={[
+          interaction,
+          secondInteraction,
+          thirdInteraction,
+          outerInteraction,
+        ]}
+        loading={false}
+        humanName="风太"
+        onCancel={jest.fn()}
+      />,
+    );
+
+    expect(screen.getAllByRole('region', { name: '执行情况' })).toHaveLength(3);
+    expect(screen.getByText('请补充最近一周的数据')).toBeInTheDocument();
+    expect(screen.getByText('再补充同类产品的价格变化')).toBeInTheDocument();
+    expect(screen.getByText('不用回复，我测试下')).toBeInTheDocument();
+    expect(screen.getByText('不用调整方案')).toBeInTheDocument();
+    expect(screen.getByText('开启另一项分析')).toBeInTheDocument();
+
+    const buttons = executionButtons();
+    expect(buttons[1]).toHaveAttribute('aria-expanded', 'false');
+    expect(buttons[2]).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.click(buttons[1]);
+
+    const content = document.body.textContent ?? '';
+    expect(content.indexOf('请补充最近一周的数据')).toBeLessThan(
+      content.indexOf('产出产物「事件分析报告」'),
+    );
+    expect(content.indexOf('产出产物「事件分析报告」')).toBeLessThan(
+      content.indexOf('再补充同类产品的价格变化'),
+    );
+    expect(content.indexOf('再补充同类产品的价格变化')).toBeLessThan(
+      content.indexOf('进度：已完成补充维度'),
+    );
+    expect(content.indexOf('进度：已完成补充维度')).toBeLessThan(
+      content.indexOf('不用回复，我测试下'),
+    );
+  });
+});

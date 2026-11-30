@@ -1,4 +1,4 @@
-"""Five-method product Service API; progress ingress is a separate L5 capability."""
+"""Seven-method product Service API; progress ingress is a separate L5 capability."""
 
 from abc import abstractmethod
 from dataclasses import dataclass
@@ -29,6 +29,12 @@ class InteractiveResult:
 
 
 @dataclass(frozen=True)
+class ReviewApprovalResult:
+    stage_rollout_id: int
+    revision: int
+
+
+@dataclass(frozen=True)
 class StageRolloutDetails:
     stage_rollout_id: int
     session_id: str
@@ -48,13 +54,28 @@ class ProductProfileServiceProtocol(Protocol):
     lifecycle-guarded edit that never accepts a composition or runtime capability
     grant. Authenticated callers need not match the recorded owner for creation,
     update, queries, interaction or dispatch; tenant/environment isolation and
-    actual caller audit/receipt identities remain enforced. Confirmed execution
+    actual caller audit/receipt identities remain enforced. Stage dispatch randomly
+    chooses one of all valid configured Bot candidates, regardless of whether its
+    owner matches the Collet creator/caller. Known identity failures are excluded;
+    infrastructure failures propagate. OPTIMIZE continuation stays with the original
+    Bot/owner/session, and unknown dispatch retries stay with the reserved assignee.
+    Confirmed execution
     or acceptance failure waits for human feedback before the strategy Agent
-    may propose another rollout.
+    may propose another rollout. A stage compiled with `review_required: true`
+    stops in `REVIEWING` after successful acceptance and advances only through
+    the idempotent review approval operation.
 
     Profile creation is name-idempotent within the authoritative tenant/env
     scope: a scoped name that already exists returns that Profile unchanged
-    and never creates, updates, or validates/overwrites its configuration.
+    and never creates a second Profile, updates its configuration, or validates
+    replacement stages supplied by the caller.
+    After persistence, creation sends the environment-scoped task_config
+    to_do_task_pre_install_skill instruction to each distinct resolved Bot in
+    the stored stages. Missing/blank configuration disables this notification;
+    configured instructions require single_string JSON and installed delivery.
+    Delivery errors fail the call without undoing the saved Profile. A same-name
+    retry uses the stored candidates and stable provider message IDs; this sends
+    installation instructions, not proof of installation or task execution.
     Interactive writes replay the result
     for the same actor/scoped interactive_uuid and identical rollout/content;
     changed content or rollout under that UUID conflicts. Revision CAS is internal.
@@ -82,6 +103,12 @@ class ProductProfileServiceProtocol(Protocol):
     async def query_collet_rollout(
         self, collet_id: int, all_rollout: bool = True
     ) -> list[ColletRollout]: ...
+    @abstractmethod
+    async def approve_stage_review(
+        self,
+        stage_rollout_id: int,
+        review_id: str,
+    ) -> ReviewApprovalResult: ...
     @abstractmethod
     async def interactive(
         self,

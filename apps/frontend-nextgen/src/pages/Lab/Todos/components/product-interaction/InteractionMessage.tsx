@@ -2,14 +2,18 @@ import { Badge, Button } from '@/components/ui';
 import type { TodoProductInteraction } from '@/domain/todos/models';
 import { cn } from '@/utils/cn';
 import { Bot, CircleStop, LoaderCircle, User } from 'lucide-react';
-import { formatInteractionTime, INTERACTION_STATE_CLASSES, INTERACTION_STATE_LABELS } from './interactionConversation';
+import {
+  formatInteractionTime,
+  INTERACTION_STATE_CLASSES,
+  INTERACTION_STATE_LABELS,
+  TODO_ASSISTANT_NAME,
+} from './interactionConversation';
 
 interface InteractionMessageProps {
   interaction: TodoProductInteraction;
   blocking: boolean;
   loading: boolean;
   humanName: string;
-  botName: string;
   onCancel: (interactionId: string) => Promise<boolean> | boolean;
 }
 
@@ -18,7 +22,6 @@ export function InteractionMessage({
   blocking,
   loading,
   humanName,
-  botName,
   onCancel,
 }: InteractionMessageProps) {
   const isStopRequest = interaction.kind === 'stop_request';
@@ -32,23 +35,40 @@ export function InteractionMessage({
             isStopRequest ? 'bg-warning/10 text-warning' : 'bg-muted text-foreground',
           )}
         >
-          {isStopRequest ? <CircleStop className="size-3.5" aria-hidden /> : <User className="size-3.5" aria-hidden />}
+          {isStopRequest ? (
+            <CircleStop className="size-3.5" aria-hidden />
+          ) : (
+            <User className="size-3.5" aria-hidden />
+          )}
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-sm font-medium text-foreground">{interaction.actorName || humanName}</span>
+            <span className="text-sm font-medium text-foreground">
+              {interaction.actorName || humanName}
+            </span>
             {isStopRequest ? (
-              <Badge className="border border-warning/30 bg-warning/10 px-1.5 py-0.5 text-[10px] text-warning">停止请求</Badge>
+              <Badge className="border border-warning/30 bg-warning/10 px-1.5 py-0.5 text-[10px] text-warning">
+                停止请求
+              </Badge>
             ) : null}
-            <Badge className={cn('border px-1.5 py-0.5 text-[10px]', INTERACTION_STATE_CLASSES[interaction.deliveryState])}>
+            <Badge
+              className={cn(
+                'border px-1.5 py-0.5 text-[10px]',
+                INTERACTION_STATE_CLASSES[interaction.deliveryState],
+              )}
+            >
               {INTERACTION_STATE_LABELS[interaction.deliveryState]}
             </Badge>
-            <time className="text-xs text-muted-foreground/70">{formatInteractionTime(interaction.createdAt)}</time>
+            <time className="text-xs text-muted-foreground/70">
+              {formatInteractionTime(interaction.createdAt)}
+            </time>
           </div>
           <p className="m-0 mt-1 whitespace-pre-wrap text-sm leading-6 text-foreground/85">
             {interaction.requestMessage || (isStopRequest ? '请求停止当前处理。' : '')}
           </p>
-          {interaction.failureCode ? <p className="m-0 mt-1 text-xs text-destructive">失败码：{interaction.failureCode}</p> : null}
+          {interaction.failureCode ? (
+            <p className="m-0 mt-1 text-xs text-destructive">失败码：{interaction.failureCode}</p>
+          ) : null}
         </div>
       </div>
 
@@ -59,11 +79,16 @@ export function InteractionMessage({
           </span>
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-sm font-medium text-foreground">{botName}</span>
-              <Badge className="border border-primary/20 bg-primary/10 px-1.5 py-0.5 text-[10px] text-primary">助手</Badge>
+              <span className="text-sm font-medium text-foreground">{TODO_ASSISTANT_NAME}</span>
+              <Badge className="border border-primary/20 bg-primary/10 px-1.5 py-0.5 text-[10px] text-primary">
+                助手
+              </Badge>
               <Badge className="border border-border bg-background px-1.5 py-0.5 text-[10px] text-muted-foreground">
                 {interaction.response.type}
               </Badge>
+              <time dateTime={interaction.updatedAt} className="text-xs text-muted-foreground/70">
+                {formatInteractionTime(interaction.updatedAt)}
+              </time>
             </div>
             <p className="m-0 mt-1 whitespace-pre-wrap text-sm leading-6 text-foreground/85">
               {interaction.response.message || '平台已接收处理。'}
@@ -79,7 +104,7 @@ export function InteractionMessage({
           </span>
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-sm font-medium text-foreground">{botName}</span>
+              <span className="text-sm font-medium text-foreground">{TODO_ASSISTANT_NAME}</span>
               <Badge className="inline-flex items-center gap-1 border border-primary/20 bg-primary/10 px-1.5 py-0.5 text-[10px] text-primary">
                 <LoaderCircle className="size-2.5 animate-spin" aria-hidden />
                 执行中
@@ -95,7 +120,9 @@ export function InteractionMessage({
                 终止
               </Button>
             </div>
-            <p className="m-0 mt-1 text-sm leading-6 text-muted-foreground">待办助手正在处理，返回前暂不能继续发送。</p>
+            <p className="m-0 mt-1 text-sm leading-6 text-muted-foreground">
+              待办助手正在处理，返回前暂不能继续发送。
+            </p>
           </div>
         </div>
       ) : null}

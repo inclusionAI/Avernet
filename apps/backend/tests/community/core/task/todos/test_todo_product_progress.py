@@ -31,6 +31,7 @@ from agentclaw.community.core.task.todos.progress_models import (
     TodoProgressStep,
 )
 from agentclaw.community.core.task.todos.progress_projection_models import (
+    TodoProgressCursorRecord,
     TodoProgressProjectionStepRecord,
 )
 from agentclaw.community.core.task.todos.services.todo_product_progress_service import (
@@ -200,13 +201,21 @@ class _BotTeams:
 
 
 class RecordingProjection:
-    def __init__(self, steps: tuple[Any, ...] = ()) -> None:
+    def __init__(
+        self,
+        steps: tuple[Any, ...] = (),
+        cursor: TodoProgressCursorRecord | None = None,
+    ) -> None:
         self.steps = steps
+        self.cursor = cursor
 
-    def list_steps(
-        self, *, todo_id: str, stage_rollout_id: int
-    ) -> tuple[Any, ...]:
+    def list_steps(self, *, todo_id: str, stage_rollout_id: int) -> tuple[Any, ...]:
         return self.steps
+
+    def get_cursor(
+        self, *, todo_id: str, stage_rollout_id: int
+    ) -> TodoProgressCursorRecord | None:
+        return self.cursor
 
 
 class RecordingProductProfiles:
@@ -299,11 +308,14 @@ def test_product_stage_status_mapping_is_exhaustive_and_fail_closed() -> None:
         StatusEnum.CREATE: TodoProgressStageStatus.NOT_STARTED,
         StatusEnum.RUNNING: TodoProgressStageStatus.IN_PROGRESS,
         StatusEnum.RUN_FINISHED: TodoProgressStageStatus.PENDING_ACTION,
+        StatusEnum.REVIEWING: TodoProgressStageStatus.REVIEWING,
         StatusEnum.RUN_FAILED: TodoProgressStageStatus.INTERRUPTED,
         StatusEnum.ACCEPTANCE_SUCCEED: TodoProgressStageStatus.COMPLETED,
         StatusEnum.ACCEPTANCE_FAILED: TodoProgressStageStatus.PENDING_ACTION,
     }
-    assert {status: map_product_stage_status(status) for status in StatusEnum} == expected
+    assert {
+        status: map_product_stage_status(status) for status in StatusEnum
+    } == expected
     with pytest.raises(ValueError, match="unknown Product runtime stage status"):
         map_product_stage_status("UNEXPECTED")  # type: ignore[arg-type]
 
@@ -349,7 +361,7 @@ def test_service_queries_current_rollout_and_only_the_current_stage_details() ->
 
 
 def test_progress_uses_only_persisted_summary_steps() -> None:
-    summarized_step = TodoProgressProjectionStepRecord(
+    first_step = TodoProgressProjectionStepRecord(
         progress_step_id="summary_1",
         todo_id="todo_1",
         stage_rollout_id=1001,
@@ -362,12 +374,33 @@ def test_progress_uses_only_persisted_summary_steps() -> None:
         created_at=NOW,
         updated_at=NOW,
     )
+    latest_step = replace(
+        first_step,
+        progress_step_id="summary_2",
+        title="完成核心代码编写",
+        detail="完成核心代码编写",
+        occurred_at="2026-11-27T10:30:00Z",
+    )
+    cursor = TodoProgressCursorRecord(
+        todo_id="todo_1",
+        stage_rollout_id=1001,
+        stage_code="stage_1",
+        last_message_id="m3",
+        last_message_digest="a" * 64,
+        previous_summary="完成核心代码编写",
+        previous_ongoing="正在运行测试",
+        last_seen_at=NOW,
+        updated_at=NOW,
+    )
     todos = _Todos(_todo())
     service = TodoProductProgressService(
         todos=todos,
         bot_teams=_BotTeams(),
         product_profiles=RecordingProductProfiles(),
-        projection=RecordingProjection(steps=(summarized_step,)),
+        projection=RecordingProjection(
+            steps=(first_step, latest_step),
+            cursor=cursor,
+        ),
     )
 
     progress = asyncio_run(service.get_progress(todo_id="todo_1", actor_id="human_1"))
@@ -377,11 +410,128 @@ def test_progress_uses_only_persisted_summary_steps() -> None:
             step_id="summary_1",
             name="完成环境配置",
             status=TodoProgressStageStatus.IN_PROGRESS,
-            detail="完成环境配置\n当前正在进行：代码实现",
+            detail="",
             occurred_at="2026-11-27T10:00:00Z",
         ),
+        TodoProgressStep(
+            step_id="summary_2",
+            name="完成核心代码编写",
+            status=TodoProgressStageStatus.IN_PROGRESS,
+            detail="",
+            occurred_at="2026-11-27T10:30:00Z",
+        ),
     )
+    assert progress.stages[0].summary == "完成核心代码编写"
+    assert progress.stages[0].current_step == "正在运行测试"
     assert all("执行失败" not in step.detail for step in progress.stages[0].steps)
+
+
+def test_progress_preserves_meaningful_step_detail() -> None:
+    step = TodoProgressProjectionStepRecord(
+        progress_step_id="summary_1",
+        todo_id="todo_1",
+        stage_rollout_id=1001,
+        stage_code="stage_1",
+        status=TodoProgressStageStatus.IN_PROGRESS,
+        title="完成环境配置",
+        detail="完成环境配置：已验证 Python 3.12 与依赖版本兼容",
+        occurred_at="2026-11-27T10:00:00Z",
+        model_version="test-model",
+        created_at=NOW,
+        updated_at=NOW,
+    )
+    service = TodoProductProgressService(
+        todos=_Todos(_todo()),
+        bot_teams=_BotTeams(),
+        product_profiles=RecordingProductProfiles(),
+        projection=RecordingProjection(steps=(step,)),
+    )
+
+    progress = asyncio_run(service.get_progress(todo_id="todo_1", actor_id="human_1"))
+
+    assert (
+        progress.stages[0].steps[0].detail
+        == "完成环境配置：已验证 Python 3.12 与依赖版本兼容"
+    )
+
+
+def test_progress_reads_latest_ongoing_from_cursor_without_new_summary_step() -> None:
+    cursor = TodoProgressCursorRecord(
+        todo_id="todo_1",
+        stage_rollout_id=1001,
+        stage_code="stage_1",
+        last_message_id="m3",
+        last_message_digest="a" * 64,
+        previous_summary="",
+        previous_ongoing="正在运行测试",
+        last_seen_at=NOW,
+        updated_at=NOW,
+    )
+    details = StageRolloutDetails(
+        stage_rollout_id=1001,
+        session_id="session_1",
+        messages=[],
+        bound=True,
+        limit=50,
+        complete=None,
+    )
+    todos = _Todos(_todo())
+    service = TodoProductProgressService(
+        todos=todos,
+        bot_teams=_BotTeams(),
+        product_profiles=RecordingProductProfiles(details=details),
+        projection=RecordingProjection(cursor=cursor),
+    )
+
+    progress = asyncio_run(service.get_progress(todo_id="todo_1", actor_id="human_1"))
+
+    assert progress.stages[0].steps == ()
+    assert progress.stages[0].current_step == "正在运行测试"
+    assert progress.stages[0].updated_at == NOW.isoformat()
+    assert progress.stages[0].details_loaded is True
+    assert progress.stages[0].messages_complete is None
+
+
+def test_progress_hides_stale_ongoing_after_stage_completion() -> None:
+    terminal_rollout = replace(
+        _rollout(),
+        stages=[
+            _runtime_stage(0, status=StatusEnum.ACCEPTANCE_SUCCEED),
+            _runtime_stage(
+                1,
+                status=StatusEnum.ACCEPTANCE_SUCCEED,
+                stage_rollout_id=1001,
+            ),
+        ],
+    )
+    cursor = TodoProgressCursorRecord(
+        todo_id="todo_1",
+        stage_rollout_id=1001,
+        stage_code="stage_1",
+        last_message_id="m3",
+        last_message_digest="a" * 64,
+        previous_summary="已完成核心代码编写",
+        previous_ongoing="正在运行测试",
+        last_seen_at=NOW,
+        updated_at=NOW,
+    )
+    service = TodoProductProgressService(
+        todos=_Todos(_todo()),
+        bot_teams=_BotTeams(),
+        product_profiles=RecordingProductProfiles(rollouts=[terminal_rollout]),
+        projection=RecordingProjection(cursor=cursor),
+    )
+
+    progress = asyncio_run(
+        service.get_progress(
+            todo_id="todo_1",
+            actor_id="human_1",
+            expanded_stage_code="stage_1",
+        )
+    )
+
+    assert progress.stages[0].status is TodoProgressStageStatus.COMPLETED
+    assert progress.stages[0].current_step is None
 
 
 def test_progress_skeleton_matches_only_bot_team_nodes() -> None:
@@ -412,6 +562,7 @@ def test_progress_skeleton_matches_only_bot_team_nodes() -> None:
         executor_subject_id="owner_1",
         executor_subject_name="Owner One",
     )
+
     class _NodeTodos(_Todos):
         def list_stages(self, **kwargs: Any) -> tuple[TodoStageRecord, ...]:
             self.calls.append({"op": "list_stages", **kwargs})
@@ -425,9 +576,7 @@ def test_progress_skeleton_matches_only_bot_team_nodes() -> None:
         projection=RecordingProjection(),
     )
 
-    progress = asyncio_run(
-        service.get_progress(todo_id="todo_1", actor_id="human_1")
-    )
+    progress = asyncio_run(service.get_progress(todo_id="todo_1", actor_id="human_1"))
 
     assert [stage.name for stage in progress.stages] == ["需求分析", "代码开发"]
     assert [stage.code for stage in progress.stages] == ["stage_1", "stage_2"]
@@ -438,14 +587,14 @@ def test_service_keeps_skeleton_when_runtime_is_unavailable() -> None:
     products = RecordingProductProfiles(failure=TimeoutError("timeout"))
     service, _todos, _teams, product_profiles = _service(products=products)
 
-    progress = asyncio_run(
-        service.get_progress(todo_id="todo_1", actor_id="human_1")
-    )
+    progress = asyncio_run(service.get_progress(todo_id="todo_1", actor_id="human_1"))
 
     assert progress.runtime_unavailable is True
     assert progress.runtime_error_code == "product_progress_unavailable"
     assert [stage.code for stage in progress.stages] == ["stage_1", "stage_2"]
-    assert all(stage.status is TodoProgressStageStatus.UNKNOWN for stage in progress.stages)
+    assert all(
+        stage.status is TodoProgressStageStatus.UNKNOWN for stage in progress.stages
+    )
 
 
 def test_legacy_todo_never_calls_product_runtime() -> None:
@@ -488,3 +637,62 @@ def asyncio_run(coroutine: Any):
     import asyncio
 
     return asyncio.run(coroutine)
+
+
+def test_progress_exposes_hidden_review_stage_after_run_finished() -> None:
+    requirement = replace(
+        _stage(1),
+        stage_key="stage_1",
+        stage_name="需求分析",
+        stage_kind="bot",
+        executor_subject_type="bot",
+        executor_subject_id="bot_requirement",
+        executor_subject_name="Requirement Bot",
+    )
+    development = replace(
+        _stage(2, status=TodoStageStatus.NOT_STARTED),
+        stage_key="stage_2",
+        stage_name="代码开发",
+        stage_kind="bot",
+        executor_subject_type="bot",
+        executor_subject_id="bot_developer",
+        executor_subject_name="Developer Bot",
+    )
+    approval = replace(
+        _stage(3, status=TodoStageStatus.NOT_STARTED),
+        stage_key="stage_1__approval",
+        stage_name="需求分析审批",
+        stage_kind="human",
+        executor_subject_type="human",
+        executor_subject_id="owner_1",
+        executor_subject_name="Owner One",
+    )
+
+    class _ReviewTodos(_Todos):
+        def list_stages(self, **kwargs: Any) -> tuple[TodoStageRecord, ...]:
+            self.calls.append({"op": "list_stages", **kwargs})
+            return (requirement, approval, development)
+
+    rollout = _rollout(
+        rollout_id=501,
+    )
+    rollout.stages[1] = _runtime_stage(1, status=StatusEnum.RUN_FINISHED)
+    products = RecordingProductProfiles(rollouts=[rollout])
+    todos = _ReviewTodos(_todo())
+    service = TodoProductProgressService(
+        todos=todos,
+        bot_teams=_BotTeams(),
+        product_profiles=products,
+        projection=RecordingProjection(),
+    )
+
+    progress = asyncio_run(service.get_progress(todo_id="todo_1", actor_id="human_1"))
+
+    assert progress.stages[0].status is TodoProgressStageStatus.PENDING_ACTION
+    assert progress.stages[1].status is TodoProgressStageStatus.UNKNOWN
+    assert progress.stages[0].review_required is True
+    assert progress.stages[0].review_stage_instance_id == approval.stage_instance_id
+    assert all(
+        stage.stage_instance_id != approval.stage_instance_id
+        for stage in progress.stages
+    )

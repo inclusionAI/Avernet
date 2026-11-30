@@ -1,31 +1,23 @@
 import { Button, Empty, Spin } from '@/components/ui';
-import type { TodoArtifact, TodoProgress } from '@/domain/todos/models';
+import type { TodoProgress } from '@/domain/todos/models';
 import { AlertTriangle } from 'lucide-react';
-import { useState } from 'react';
-import { TodoFilePreviewModal } from './TodoFilePreviewModal';
 import { TodoProgressStageItem } from './TodoProgressStageItem';
-import type { TodoFileArtifact } from './useTodoFilePreview';
 
 export function TodoProgressPanel({
   progress,
   ownerBotUserIdMap,
-  artifacts,
   loading,
   error,
   onRetry,
   onExpandStage,
-  onReadArtifact,
 }: {
   progress: TodoProgress | null;
   ownerBotUserIdMap: Record<string, string>;
-  artifacts: TodoArtifact[];
   loading: boolean;
   error: string | null;
   onRetry: () => void;
   onExpandStage: (stageCode: string) => void;
-  onReadArtifact: (artifactId: string, disposition: 'inline' | 'attachment') => Promise<Blob>;
 }) {
-  const [previewArtifactId, setPreviewArtifactId] = useState<string | null>(null);
   if (loading && !progress) {
     return <Spin tip="执行进度加载中…" className="py-8" />;
   }
@@ -45,11 +37,6 @@ export function TodoProgressPanel({
   }
 
   if (!progress) return <Empty title="暂无执行进度" description="请刷新后查看任务进度。" />;
-
-  const previewArtifact =
-    artifacts.find(
-      (artifact): artifact is TodoFileArtifact => artifact.kind === 'file' && artifact.artifactId === previewArtifactId,
-    ) ?? null;
 
   return (
     <section aria-label="执行阶段进度" className="space-y-4">
@@ -72,21 +59,10 @@ export function TodoProgressPanel({
             ownerBotUserIdMap={ownerBotUserIdMap}
             isCurrent={progress.currentStageCode === stage.code}
             isLast={index === progress.stages.length - 1}
-            artifacts={artifacts}
             onExpandStage={onExpandStage}
-            onReadArtifact={onReadArtifact}
-            onPreviewFile={(artifact) => setPreviewArtifactId(artifact.artifactId)}
           />
         ))}
       </ol>
-      <TodoFilePreviewModal
-        artifact={previewArtifact}
-        onOpenChange={() => setPreviewArtifactId(null)}
-        onDownload={(artifact) => {
-          void onReadArtifact(artifact.artifactId, 'attachment');
-        }}
-        readArtifact={onReadArtifact}
-      />
     </section>
   );
 }

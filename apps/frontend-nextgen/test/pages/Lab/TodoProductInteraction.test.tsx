@@ -1,0 +1,572 @@
+/** @jest-environment jsdom */
+import type { BotDomain } from '@/domain/botWorkshop';
+import type {
+  TodoProgress,
+  TodoProductInteraction,
+  TodoProductInteractionPage,
+  TodoRecord,
+} from '@/domain/todos/models';
+import TodoDetailPage from '@/pages/Lab/Todos/TodoDetailPage';
+import * as todoService from '@/services/todos/todoService';
+import { useTodoStore } from '@/stores/todoStore';
+import '@testing-library/jest-dom';
+import '@testing-library/jest-dom/jest-globals';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { history } from '@umijs/max';
+
+jest.mock('@umijs/max', () => ({
+  history: { push: jest.fn(), replace: jest.fn() },
+  useLocation: () => ({
+      pathname: '/lab/todos/todo-1',
+      search: (globalThis as { __todoFocusQuery?: string }).__todoFocusQuery ?? '',
+    }),
+  useParams: () => ({ todoId: 'todo-1' }),
+}));
+
+jest.mock('@/hooks/useSpaceContext', () => ({
+  useSpaceContext: (selector: (value: unknown) => unknown) =>
+    selector({
+      currentSpace: { spaceId: 10, spaceName: '测试空间', spaceType: 'TEAM' },
+      currentSpaceId: 10,
+      initialized: true,
+    }),
+}));
+
+jest.mock('@/hooks/useHumanIdentity', () => ({
+  useHumanIdentity: () => ({
+    identity: { userId: 'user-1', displayName: '风太', avatarUrl: undefined, online: true },
+    status: 'ready',
+  }),
+}));
+
+jest.mock('@/services/todos/todoService', () => ({
+  loadTodo: jest.fn(),
+  loadTodoOwners: jest.fn(),
+  loadTodoBots: jest.fn(),
+  acceptTodo: jest.fn(),
+  loadTodoInteractions: jest.fn(),
+  addTodoInteraction: jest.fn(),
+  addTodoProductInteraction: jest.fn(),
+  loadTodoProductInteractionPage: jest.fn(),
+  stopTodoProductInteraction: jest.fn(),
+  loadTodoEvents: jest.fn(),
+  loadTodoArtifacts: jest.fn(),
+  loadTodoMentionBots: jest.fn(),
+  downloadTodoArtifactContent: jest.fn(),
+  startTodoRun: jest.fn(),
+  loadTodoProgress: jest.fn(),
+  completeTodoStageReview: jest.fn(),
+}));
+
+jest.mock('@/domain/botAvatar', () => ({
+  generateBotAvatar: jest.fn(() => ''),
+  generateBotAvatarBatch: jest.fn(() => []),
+  resolveBotAvatarUrl: jest.fn(() => ''),
+}));
+
+jest.mock('@/components/ui/notify', () => ({ notifySuccess: jest.fn() }));
+jest.mock('@/utils/errorToast', () => ({ safeReportError: jest.fn() }));
+
+const mockedService = jest.mocked(todoService);
+const mockedHistory = jest.mocked(history);
+
+const todo: TodoRecord = {
+  todoId: 'todo-1',
+  spaceId: 10,
+  title: 'Q3 竞品分析',
+  description: '整理三款产品的定价与功能矩阵',
+  botId: 'bot-1',
+  botName: '数据分析助手',
+  status: 'pending_action',
+  collabContextId: 'ctx-1',
+  createdAt: '2026-11-08T01:12:00Z',
+  updatedAt: '2026-11-08T06:48:00Z',
+};
+
+const productProgress: TodoProgress = {
+  todoId: 'todo-1',
+  status: 'pending_action',
+  runtimeKind: 'product_collet',
+  runtimeUnavailable: false,
+  currentStageCode: 'analyze',
+  stages: [
+    {
+      stageInstanceId: 'stage-1',
+      code: 'analyze',
+      name: '需求分析',
+      order: 1,
+      kind: 'bot',
+      status: 'pending_action',
+      ownerUserId: 'human-1',
+      ownerUserName: '风太',
+      executorSubjectId: 'bot-1',
+      executorSubjectName: '数据分析助手',
+      summary: '等待补充信息',
+      steps: [
+        {
+          stepId: 'product-step-1',
+          name: '已完成需求澄清',
+          status: 'completed',
+          detail: '产出需求理解和验收项',
+          occurredAt: '2026-11-27T09:55:00Z',
+        },
+      ],
+      outputs: [],
+      attemptCount: 1,
+      detailsLoaded: true,
+      ignoredMessageCount: 0,
+      reviewRequired: false,
+      sessionId: 'session-1',
+    },
+    {
+      stageInstanceId: 'stage-2',
+      code: 'develop',
+      name: '代码开发',
+      order: 2,
+      kind: 'bot',
+      status: 'not_started',
+      ownerUserId: 'human-1',
+      ownerUserName: '风太',
+      executorSubjectId: 'bot-2',
+      executorSubjectName: '开发助手',
+      summary: '等待前序节点完成',
+      steps: [],
+      outputs: [],
+      attemptCount: 0,
+      detailsLoaded: false,
+      ignoredMessageCount: 0,
+      reviewRequired: false,
+    },
+  ],
+};
+
+function productInteraction(
+  overrides: Partial<TodoProductInteraction> = {},
+): TodoProductInteraction {
+  return {
+    interactionId: 'pi-1',
+    todoId: 'todo-1',
+    kind: 'human_message',
+    actorId: '149844',
+    actorName: '风太',
+    requestMessage: '请补充价格来源',
+    deliveryState: 'succeeded',
+    productColletId: 1,
+    colletRolloutId: 10,
+    expectedRevision: 3,
+    response: { type: 'RE_DO', message: '已接受补充要求，正在重做。' },
+    createdAt: '2026-11-27T10:00:00Z',
+    updatedAt: '2026-11-27T10:00:01Z',
+    ...overrides,
+  };
+}
+
+const productTimeline: TodoProductInteractionPage['timeline'] = {
+  events: [
+    {
+      eventId: 'timeline-todo-1',
+      todoId: 'todo-1',
+      eventType: 'todo_started',
+      occurredAt: '2026-11-27T09:50:00Z',
+      title: '待办开始',
+      description: 'Q3 竞品分析',
+    },
+    {
+      eventId: 'timeline-stage-1',
+      todoId: 'todo-1',
+      eventType: 'stage_started',
+      occurredAt: '2026-11-27T09:55:00Z',
+      title: '阶段开始',
+      stageCode: 'analysis',
+      stageName: '需求分析',
+      description: '已完成需求澄清',
+    },
+    {
+      eventId: 'timeline-progress-1',
+      todoId: 'todo-1',
+      eventType: 'progress',
+      occurredAt: '2026-11-27T09:56:00Z',
+      title: '已完成需求澄清',
+      stageCode: 'analysis',
+      stageName: '需求分析',
+    },
+    {
+      eventId: 'timeline-artifact-old',
+      todoId: 'todo-1',
+      eventType: 'artifact',
+      occurredAt: '2026-11-27T09:57:00Z',
+      title: '旧版本分析报告',
+      stageCode: 'analysis',
+      stageName: '需求分析',
+    },
+    {
+      eventId: 'timeline-artifact-new',
+      todoId: 'todo-1',
+      eventType: 'artifact',
+      occurredAt: '2026-11-27T10:05:00Z',
+      title: '新版本分析报告',
+      stageCode: 'analysis',
+      stageName: '需求分析',
+    },
+  ],
+  sessions: [
+    {
+      sessionId: 'timeline-todo-assistant',
+      speaker: 'todo_assistant',
+      startedAt: '2026-11-27T09:50:00Z',
+      interactionIds: [],
+      eventIds: [
+        'timeline-todo-1',
+        'timeline-stage-1',
+        'timeline-progress-1',
+        'timeline-artifact-old',
+      ],
+    },
+    {
+      sessionId: 'timeline-pi-1',
+      speaker: 'human',
+      startedAt: '2026-11-27T10:00:00Z',
+      actorId: '149844',
+      actorName: '风太',
+      interactionIds: ['pi-1'],
+      eventIds: ['timeline-artifact-new'],
+    },
+  ],
+};
+
+function resetStore() {
+  useTodoStore.setState({
+    todos: [],
+    total: 0,
+    selectedTodo: null,
+    interactions: [],
+    events: [],
+    artifacts: [],
+    progress: null,
+    productInteractionPage: null,
+    productInteractionLoading: false,
+    productInteractionError: null,
+    mutationLoading: false,
+    listLoading: false,
+    detailLoading: false,
+    eventsLoading: false,
+    artifactsLoading: false,
+    progressLoading: false,
+    listError: null,
+    detailError: null,
+    eventsError: null,
+    artifactsError: null,
+    progressError: null,
+  });
+}
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  resetStore();
+  mockedService.loadTodo.mockResolvedValue(todo);
+  mockedService.loadTodoOwners.mockResolvedValue([]);
+  mockedService.loadTodoBots.mockResolvedValue([
+    { id: 'bot-1', ownerId: 'actual-owner-id' } as unknown as BotDomain,
+  ]);
+  mockedService.loadTodoInteractions.mockResolvedValue([]);
+  mockedService.loadTodoEvents.mockResolvedValue([]);
+  mockedService.loadTodoArtifacts.mockResolvedValue([]);
+  mockedService.loadTodoMentionBots.mockResolvedValue([]);
+  mockedService.downloadTodoArtifactContent.mockResolvedValue(new Blob(['file']));
+  mockedService.addTodoProductInteraction.mockResolvedValue(
+    productInteraction({ interactionId: 'pi-2', requestMessage: '补充价格来源' }),
+  );
+  mockedService.loadTodoProgress.mockResolvedValue(productProgress);
+  mockedService.loadTodoProductInteractionPage.mockResolvedValue({
+    items: [productInteraction()],
+    canSend: true,
+    timeline: productTimeline,
+  });
+});
+
+describe('Todo Product interaction', () => {
+  beforeEach(() => {
+    mockedService.loadTodoProgress.mockResolvedValue(productProgress);
+    mockedService.loadTodoProductInteractionPage.mockResolvedValue({
+      items: [productInteraction()],
+      canSend: true,
+      timeline: productTimeline,
+    });
+    mockedService.addTodoProductInteraction.mockResolvedValue(
+      productInteraction({ interactionId: 'pi-2', requestMessage: '补充价格来源' }),
+    );
+  });
+
+  it('Product 审核阶段在互动顶部展示确认卡片并显式通知协议层', async () => {
+    mockedService.loadTodoProgress.mockResolvedValue({
+      ...productProgress,
+      stages: [
+        {
+          ...productProgress.stages[0],
+          status: 'pending_action',
+          reviewRequired: true,
+          reviewStageInstanceId: 'approval-stage',
+        },
+      ],
+    });
+    mockedService.completeTodoStageReview.mockResolvedValue(todo);
+
+    render(<TodoDetailPage />);
+    await screen.findByRole('heading', { name: 'Q3 竞品分析' });
+    fireEvent.click(screen.getByRole('tab', { name: '互动' }));
+
+    const interactionView = await screen.findByRole('region', { name: 'Product 待办互动' });
+    expect(within(interactionView).getByText('需求分析已完成，等待审核')).toBeInTheDocument();
+    expect(
+      within(interactionView).getByText('请查看阶段产物后确认审核结果。'),
+    ).toBeInTheDocument();
+
+    fireEvent.click(within(interactionView).getByRole('button', { name: '确认通过' }));
+
+    await waitFor(() =>
+      expect(mockedService.completeTodoStageReview).toHaveBeenCalledWith(
+        'todo-1',
+        'approval-stage',
+        expect.any(String),
+        { approved: true },
+      ),
+    );
+  });
+
+  it('Product 人工待审支持拒绝并通过 app 包装提交验收结果', async () => {
+    mockedService.loadTodoProgress.mockResolvedValue({
+      ...productProgress,
+      stages: [
+        {
+          ...productProgress.stages[0],
+          status: 'pending_action',
+          reviewRequired: true,
+          reviewStageInstanceId: 'approval-stage',
+        },
+      ],
+    });
+    mockedService.completeTodoStageReview.mockResolvedValue(todo);
+
+    render(<TodoDetailPage />);
+    await screen.findByRole('heading', { name: 'Q3 竞品分析' });
+    fireEvent.click(screen.getByRole('tab', { name: '互动' }));
+
+    const interactionView = await screen.findByRole('region', { name: 'Product 待办互动' });
+    expect(within(interactionView).getByText('需求分析已完成，等待审核')).toBeInTheDocument();
+    fireEvent.click(within(interactionView).getByRole('button', { name: '审核不通过' }));
+
+    await waitFor(() =>
+      expect(mockedService.completeTodoStageReview).toHaveBeenCalledWith(
+        'todo-1',
+        'approval-stage',
+        expect.any(String),
+        { approved: false },
+      ),
+    );
+  });
+
+  it('Product 进度按小队节点名称展示完整节点骨架', async () => {
+    render(<TodoDetailPage />);
+    const progressView = await screen.findByRole('region', { name: '执行阶段进度' });
+
+    expect(within(progressView).getByText('需求分析')).toBeInTheDocument();
+    expect(within(progressView).getByText('已完成需求澄清')).toBeInTheDocument();
+    expect(within(progressView).getByText('代码开发')).toBeInTheDocument();
+    expect(within(progressView).getByText('当前阶段')).toBeInTheDocument();
+  });
+
+  it('Product Bot 阶段可打开对应历史会话', async () => {
+    render(<TodoDetailPage />);
+    const progressView = await screen.findByRole('region', { name: '执行阶段进度' });
+
+    fireEvent.click(within(progressView).getByRole('button', { name: '查看会话' }));
+
+    expect(mockedHistory.push).toHaveBeenCalledWith(
+      '/workspace/chat?bot=bot-1%3Aactual-owner-id&session=session-1',
+    );
+  });
+
+  it('Human 阶段和缺失 owner 的 Bot 阶段不展示会话入口', async () => {
+    mockedService.loadTodoBots.mockResolvedValue([]);
+    mockedService.loadTodoProgress.mockResolvedValue({
+      ...productProgress,
+      stages: [
+        { ...productProgress.stages[0], kind: 'human' },
+        productProgress.stages[1],
+      ],
+    });
+
+    render(<TodoDetailPage />);
+    await screen.findByRole('region', { name: '执行阶段进度' });
+
+    expect(screen.queryByRole('button', { name: '查看会话' })).not.toBeInTheDocument();
+    expect(mockedHistory.push).not.toHaveBeenCalled();
+  });
+
+  it('Product 未人工介入时也展示待办助手历史且不暴露小队名', async () => {
+    mockedService.loadTodoProductInteractionPage.mockResolvedValue({
+      items: [],
+      canSend: true,
+      timeline: {
+        ...productTimeline,
+        sessions: [productTimeline.sessions[0]],
+      },
+    });
+
+    render(<TodoDetailPage />);
+    await screen.findByRole('heading', { name: 'Q3 竞品分析' });
+    fireEvent.click(screen.getByRole('tab', { name: '互动' }));
+
+    const interactionView = await screen.findByRole('region', { name: 'Product 待办互动' });
+    await waitFor(() =>
+      expect(within(interactionView).getByText('进度：已完成需求澄清')).toBeInTheDocument(),
+    );
+    expect(within(interactionView).getAllByText('待办助手').length).toBeGreaterThan(0);
+    expect(within(interactionView).queryByText('数据分析助手')).not.toBeInTheDocument();
+    expect(within(interactionView).getByText('开始需求分析')).toBeInTheDocument();
+  });
+
+  it('Product 互动按 rollout 版本归档历史和人工产出', async () => {
+    render(<TodoDetailPage />);
+    await screen.findByRole('heading', { name: 'Q3 竞品分析' });
+    fireEvent.click(screen.getByRole('tab', { name: '互动' }));
+
+    const interactionView = await screen.findByRole('region', { name: 'Product 待办互动' });
+    expect(within(interactionView).queryByText('产出产物「旧版本分析报告」')).not.toBeInTheDocument();
+    expect(within(interactionView).getByText('产出产物「新版本分析报告」')).toBeInTheDocument();
+
+    const executionButtons = within(interactionView).getAllByRole('button', {
+      name: /执行情况/,
+    });
+    expect(executionButtons).toHaveLength(2);
+    expect(executionButtons[0]).toHaveAttribute('aria-expanded', 'false');
+    expect(executionButtons[1]).toHaveAttribute('aria-expanded', 'true');
+
+    fireEvent.click(executionButtons[0]);
+    const oldArtifact = within(interactionView).getByText('产出产物「旧版本分析报告」');
+    const oldExecution = oldArtifact.closest('section') as HTMLElement;
+    expect(
+      within(oldExecution).queryByText('产出产物「新版本分析报告」'),
+    ).not.toBeInTheDocument();
+
+    const newArtifact = within(interactionView).getByText('产出产物「新版本分析报告」');
+    const newExecution = newArtifact.closest('section') as HTMLElement;
+    expect(
+      within(newExecution).queryByText('产出产物「旧版本分析报告」'),
+    ).not.toBeInTheDocument();
+  });
+
+  it('Product 待办展示平台互动并提交到 Product 互动接口', async () => {
+    render(<TodoDetailPage />);
+    await screen.findByRole('heading', { name: 'Q3 竞品分析' });
+    fireEvent.click(screen.getByRole('tab', { name: '互动' }));
+
+    const interactionView = await screen.findByRole('region', { name: 'Product 待办互动' });
+    expect(within(interactionView).getByText('请补充价格来源')).toBeInTheDocument();
+    expect(within(interactionView).getByText('已接受补充要求，正在重做。')).toBeInTheDocument();
+    expect(within(interactionView).getByText('RE_DO')).toBeInTheDocument();
+
+    fireEvent.change(within(interactionView).getByLabelText('继续当前互动'), {
+      target: { value: ' 补充价格来源 ' },
+    });
+    fireEvent.click(within(interactionView).getByRole('button', { name: '发送回复' }));
+    expect(within(interactionView).getByLabelText('继续当前互动')).toHaveValue('');
+    expect(within(interactionView).getByText('发送中')).toBeInTheDocument();
+
+    await waitFor(() =>
+      expect(mockedService.addTodoProductInteraction).toHaveBeenCalledWith('todo-1', {
+        message: '补充价格来源',
+        replyToInteractionId: 'pi-1',
+      }),
+    );
+    expect(mockedService.addTodoInteraction).not.toHaveBeenCalled();
+  });
+
+  it('最外层评论会发起新的 Product 互动会话', async () => {
+    render(<TodoDetailPage />);
+    await screen.findByRole('heading', { name: 'Q3 竞品分析' });
+    fireEvent.click(screen.getByRole('tab', { name: '互动' }));
+
+    const composer = screen.getByRole('region', { name: '发起 Product 待办互动' });
+    fireEvent.change(within(composer).getByLabelText('评论，与待办助手对话'), {
+      target: { value: ' 新开一个验收问题 ' },
+    });
+    fireEvent.click(within(composer).getByRole('button', { name: '发送评论' }));
+
+    await waitFor(() =>
+      expect(mockedService.addTodoProductInteraction).toHaveBeenCalledWith('todo-1', {
+        message: '新开一个验收问题',
+      }),
+    );
+  });
+
+  it('平台未返回前显示停止入口并禁止继续发送', async () => {
+    mockedService.loadTodoProductInteractionPage.mockResolvedValue({
+      items: [productInteraction({
+        interactionId: 'pi-blocking',
+        deliveryState: 'delivery_unknown',
+        response: undefined,
+      })],
+      canSend: false,
+      blockingInteractionId: 'pi-blocking',
+      timeline: productTimeline,
+    });
+    mockedService.stopTodoProductInteraction.mockResolvedValue(
+      productInteraction({ interactionId: 'pi-blocking', deliveryState: 'cancel_requested' }),
+    );
+
+    render(<TodoDetailPage />);
+    await screen.findByRole('heading', { name: 'Q3 竞品分析' });
+    fireEvent.click(screen.getByRole('tab', { name: '互动' }));
+
+    const interactionView = await screen.findByRole('region', { name: 'Product 待办互动' });
+    expect(within(interactionView).getByText('结果确认中')).toBeInTheDocument();
+    expect(
+      within(interactionView).getByText('待办助手正在处理，返回前暂不能继续发送。'),
+    ).toBeInTheDocument();
+    expect(within(interactionView).getByLabelText('继续当前互动')).toBeDisabled();
+    expect(screen.getByLabelText('评论，与待办助手对话')).toBeDisabled();
+
+    fireEvent.click(within(interactionView).getByRole('button', { name: '终止' }));
+    await waitFor(() =>
+      expect(mockedService.stopTodoProductInteraction).toHaveBeenCalledWith('todo-1', 'pi-blocking'),
+    );
+  });
+
+  it('Product 待办进行中仍允许继续互动', async () => {
+    mockedService.loadTodo.mockResolvedValue({ ...todo, status: 'in_progress' });
+    mockedService.loadTodoProgress.mockResolvedValue({
+      ...productProgress,
+      status: 'in_progress',
+      currentStageCode: 'develop',
+    });
+
+    render(<TodoDetailPage />);
+    await screen.findByRole('heading', { name: 'Q3 竞品分析' });
+    fireEvent.click(screen.getByRole('tab', { name: '互动' }));
+
+    const composer = screen.getByRole('region', { name: '发起 Product 待办互动' });
+    expect(within(composer).getByLabelText('评论，与待办助手对话')).toBeEnabled();
+
+    fireEvent.change(within(composer).getByLabelText('评论，与待办助手对话'), {
+      target: { value: '当前进展如何？' },
+    });
+    fireEvent.click(within(composer).getByRole('button', { name: '发送评论' }));
+
+    await waitFor(() =>
+      expect(mockedService.addTodoProductInteraction).toHaveBeenCalledWith('todo-1', {
+        message: '当前进展如何？',
+      }),
+    );
+  });
+
+  it('通知深链打开时直接进入互动视图', async () => {
+    (globalThis as { __todoFocusQuery?: string }).__todoFocusQuery = '?focus=interaction';
+    try {
+      render(<TodoDetailPage />);
+      expect(await screen.findByRole('region', { name: 'Product 待办互动' })).toBeInTheDocument();
+    } finally {
+      (globalThis as { __todoFocusQuery?: string }).__todoFocusQuery = undefined;
+    }
+  });
+});

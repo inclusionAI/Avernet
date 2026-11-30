@@ -31,7 +31,18 @@ regress the settled Stage. Only success enables successor advancement; failure
 follows its configured failure/feedback policy. Caller/evidence, allocation/lease,
 historical/stopped/terminal,
 MultiRollout isolation/deadline, receipt and aggregate CAS checks remain in force.
-`RUN_FINISHED` remains an observation/state, not a report event type.
+`RUN_FINISHED` is also an execution-completion report: it persists artifacts with
+empty `acceptances` and never queues successor advancement. It uses the same
+allocation/lease, executor-or-human authorization, isolation, receipt and CAS
+fences as other execution facts, without claiming verified acceptance. A Stage
+configured with `need_manual_review=true` waits at `RUN_FINISHED`; worker ticks do
+not re-observe that completed run. A later trusted review reports
+`ACCEPTANCE_SUCCEED` or `ACCEPTANCE_FAILED` with a new request ID. Only the former
+unblocks dependent Stages. Reviewer authentication is not expanded by this flag;
+the existing trusted internal ingress remains the authority boundary.
+Human acceptance of a completed manual-review Stage may outlive its execution
+lease; a valid delivered allocation, evidence, active-generation, deadline and CAS
+checks still apply. Other reports retain the live-lease requirement.
 
 The public Product runtime authorization hook validates trusted caller identity,
 not equality with the stored owner. Reads (including Stage session messages),
@@ -39,15 +50,25 @@ interactions, dispatch and reporting are available to authenticated callers in
 the current tenant/environment scope. The legacy-named
 `OwnerProductRuntimeAuthorization` retains its import path but no longer imposes
 owner-only operations. Stored owner/provider identities are not rewritten; audit
-and receipts remain caller-scoped. Actual candidate participation/resource grants
-and trusted Bot library report checks remain separate from operation access.
+and receipts remain caller-scoped. Stage dispatch validates all Bot identities
+and randomly chooses one valid candidate, including Bots owned by other users;
+it does not compare Bot ownership with the Collet creator or caller. Known
+candidate identity failures are filtered; infrastructure failures propagate.
+Missing identity capabilities fail closed. OPTIMIZE continuations and unknown
+reserved dispatch retries remain pinned to the original worker, not rerandomized.
+The [product candidate-selection contract](../l6_products/product_profile_service/README.md#stage-candidate-selection)
+owns the hosted rules and SQL route-recovery behavior. Trusted Bot library report
+checks remain separate from operation access.
 
 ### Human-feedback replanning
 
 The [replanning contract](REPLANNING.md) owns dedicated planning-Bot configuration
 (`to_do_task_re_plan_bot`, `single_string`), readable full-rollout feedback
-requests and the strict `todo-replan@1` overall/per-Stage decision schema. Failed
-tasks require non-no-op decisions; successfully accepted tasks may remain unchanged.
+requests and the strict `todo-replan@1` overall/per-Stage decision schema. New
+feedback on the current non-stopped rollout invokes the dedicated planner even
+in `CREATE`, `RUNNING` or `RUN_FINISHED`; explicit user stop commands still take
+the direct shutdown path. Failed tasks require non-no-op decisions; active and
+successfully accepted tasks may remain unchanged at the planner's discretion.
 Overall and each Stage distinguish `DO_NOTHING`, `OPTIMIZE`, `RE_DO` and
 `SHUTDOWN`; typed intent survives executable projection and durable receipts.
 Overall or per-Stage `SHUTDOWN` requires an explicit stop command in the current
@@ -64,13 +85,20 @@ defines inheritance, pending targets and retry invariants.
 [`stage_task_input.py`](stage_task_input.py) renders the persisted Stage `input`
 and the Bot message as the same readable text, rather than a JSON object. The
 sections are `你的任务描述：`, `前序节点产物信息：`, and `你的产物验收标准：`, followed by
-`注意：任务完成之后一定要使用 context-collab-report skill 上报产物信息（包含上传文件产物）。`.
+`注意：如果前序节点有文件产物，可以使用 context-collab-report skill 下载文件产物。`
+and `注意：任务完成之后一定要使用 context-collab-report skill 上报产物信息（包含上传文件产物）。`.
 The task section retains initial rollout content or renders successor content
 according to the replanning action, and identifies the current Stage name and
-`stage_rollout_id` for reporting. Immediately before the skill reminder,
+`stage_rollout_id` and the frozen boolean `need_manual_review` for reporting.
+Before the completion reminder,
 reporting instructions repeat this execution's actual `stage_rollout_id` and tell
 the Bot to remember it and copy it into the request body's `event.stage_rollout_id`,
-never a predecessor's or historical execution's ID. Only declared direct predecessors
+never a predecessor's or historical execution's ID. The handoff also repeats the
+review flag and tells the reporting skill to pass `report --need-manual-review
+true|false`. `true` reports normal completion as `RUN_FINISHED` with artifacts and
+empty acceptance results, awaiting human review; `false` retains Bot-owned
+`ACCEPTANCE_SUCCEED`/`ACCEPTANCE_FAILED` reporting. Actual execution failures still
+report `RUN_FAILED` in either mode. Only declared direct predecessors
 are included, in dependency order; their artifact names/types and complete text,
 link/description or file metadata/content are rendered without fetching locators.
 No predecessors is shown as `无。`; a predecessor without artifacts as `无产物。`.
@@ -80,16 +108,33 @@ retains supplemental Stage instructions and all governed run/candidate/plan and
 isolation fields as labeled text within the task section; isolation preparation
 and route verification are unchanged.
 
-The completion reminder directs the Bot to use the `context-collab-report` skill
+The download reminder tells the Bot it can use `context-collab-report` to download
+predecessor file artifacts when present; rendering itself never fetches files.
+When a file carries the upload record's `content.artifact_id`, the handoff also
+includes that exact ID and `download-artifact --artifact-id <ID>`. Historical
+files without an ID retain their existing metadata; no download ID is invented
+from the filename, object key or Stage ID. The
+[Product file-report contract](../l6_products/product_profile_service/README.md#runtime-and-authority)
+owns serialization and compatibility.
+The completion reminder directs the Bot to use the same skill
 for artifact reporting, including file artifact uploads, instead of instructing
 it to call the event endpoint directly. This prompt does not install or activate
 the skill.
 
-This format applies to newly reserved dispatches. Stored history is not migrated;
-explicit unknown-delivery reconciliation sends the original frozen input bytes
-(including legacy JSON) with the same deterministic provider message key. Bot
-consumers must read task text, not require a JSON envelope. Allocation, leases,
-progress validation and the event-report API body are unchanged.
+This format applies to newly reserved dispatches. Stored history is not migrated.
+OpenAPI stage dispatch omits `message_id`, so BaaS generates a fresh UUID for each
+actual send. It omits `metadata.session_id` for fresh execution, but explicitly
+passes the validated predecessor session for an authorized OPTIMIZE continuation.
+`stage-execution:<stage_id>` remains only the internal allocation/report correlation
+key and `product_stage_attempt` metadata; it is not the provider run ID. The
+returned provider run/session handles are authoritative. Unknown delivery is not
+automatically resent: the host must reconcile any possible earlier delivery
+before explicitly retrying the frozen input bytes (including legacy JSON). Such
+a resend creates a new provider run, not an idempotent replay. Bot consumers must
+read task text, not require a JSON envelope. Allocation and progress validation
+follow the report contract above, including completed manual review. Event-report
+body fields are unchanged; the closed event vocabulary additionally accepts
+`RUN_FINISHED`.
 
 Owner: Backend `core/task/context_collab/l5_methods`. L5 composes L4 primitives
 into Methods and owns their profiles, bindings, composition, publication and
@@ -202,6 +247,7 @@ Useful progression markers:
 | `rollout.report.committed` / `rollout.report.replayed` | Progress transaction committed, or its existing receipt replayed. The commit includes event type, prior stage status, revision and controller phase when reconstructed. |
 | `rollout.stage.ready` / `dispatch_reserved` / `dispatch_committed` | YAML dependencies satisfied, pre-I/O reservation committed, then real route attachment committed. Reservation alone does not prove delivery. |
 | `rollout.stage.observed` | Actual provider observation; this marker precedes its state write and does not itself prove commit. |
+| `rollout.candidate.skipped` | A configured Bot was excluded by identity validation; logs only Stage ID and exception type, not provider payloads. |
 | `worker.intent.claimed` / `retry` / `finished` | Intent lease acquired, contention retry requested, or outcome persisted. `superseded` and `not_claimable` are distinguishable from work done. |
 | `multi_rollout.transition.committed` / `strategy.reserved` / `selection.committed` / `adjustment.committed` | Controller phase changes, charged strategy operation, winner selection and governed adjustments. |
 | `multi_rollout.improvement.dispatch` / `improvement.parsed` | Hosted stage-improvement Bot call and typed response parsing; parsing is not adjustment adoption. |

@@ -1,5 +1,7 @@
 import type { TodoProductInteraction, TodoProductInteractionDeliveryState } from '@/domain/todos/models';
 
+export const TODO_ASSISTANT_NAME = '待办助手';
+
 export const INTERACTION_STATE_LABELS: Record<TodoProductInteractionDeliveryState, string> = {
   sending: '发送中',
   delivery_unknown: '结果确认中',

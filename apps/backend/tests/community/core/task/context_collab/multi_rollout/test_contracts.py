@@ -163,6 +163,7 @@ async def test_explicit_relation_order_capabilities_and_opt_in(multi):
         h.execution,
         h.interaction,
         h.service._messages,
+        candidate_skills=h.candidate_skills,
     )
     profile = await service.create_product_profile(
         "capability-admission", h.profile.stages

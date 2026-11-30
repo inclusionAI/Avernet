@@ -98,6 +98,8 @@ def aggregate(snapshot: RuntimeSnapshot, rollout_id: int = 0) -> None:
         status = S.ACCEPTANCE_SUCCEED
     elif states == {S.CREATE}:
         status = S.CREATE
+    elif S.REVIEWING in states:
+        status = S.REVIEWING
     elif states <= {S.RUN_FINISHED, S.ACCEPTANCE_SUCCEED}:
         status = S.RUN_FINISHED
     else:
@@ -135,7 +137,9 @@ def replace_stage(snapshot: RuntimeSnapshot, stage: StageRollout) -> None:
     aggregate(snapshot, rollout.rollout_id)
 
 
-def apply_progress(snapshot: RuntimeSnapshot, event: ProgressEvent) -> None:
+def apply_progress(
+    snapshot: RuntimeSnapshot, event: ProgressEvent, *, review_required: bool = False
+) -> None:
     from .multi_rollout_state import stage_rollout
 
     rollout = stage_rollout(snapshot, event.stage_rollout_id)
@@ -145,7 +149,9 @@ def apply_progress(snapshot: RuntimeSnapshot, event: ProgressEvent) -> None:
     )
     if stage is None or snapshot.stopped or stage.status in TERMINAL:
         raise Conflict("stage is stopped, historical or already terminal")
-    if event.type is E.RUN_FAILED:
+    if event.type is E.RUN_FINISHED:
+        status = S.RUN_FINISHED
+    elif event.type is E.RUN_FAILED:
         if stage.status not in {S.RUNNING, S.RUN_FINISHED}:
             raise Conflict("run failure requires an actual allocation")
         status = S.RUN_FAILED
@@ -157,7 +163,7 @@ def apply_progress(snapshot: RuntimeSnapshot, event: ProgressEvent) -> None:
         if event.type is E.ACCEPTANCE_SUCCEED:
             if not all(r.passed for r in event.acceptances):
                 raise Invalid("successful acceptance contains a failed condition")
-            status = S.ACCEPTANCE_SUCCEED
+            status = S.REVIEWING if review_required else S.ACCEPTANCE_SUCCEED
         else:
             if all(r.passed for r in event.acceptances):
                 raise Invalid("failed acceptance needs a failed condition and reason")

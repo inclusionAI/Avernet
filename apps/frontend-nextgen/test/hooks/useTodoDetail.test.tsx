@@ -1,5 +1,12 @@
 /** @jest-environment jsdom */
-import type { TodoArtifact, TodoEvent, TodoProgress, TodoProductInteraction, TodoRecord } from '@/domain/todos/models';
+import type {
+  TodoArtifact,
+  TodoEvent,
+  TodoProgress,
+  TodoProductInteraction,
+  TodoProductInteractionPage,
+  TodoRecord,
+} from '@/domain/todos/models';
 import { useTodoDetail } from '@/hooks/useTodoDetail';
 import * as todoService from '@/services/todos/todoService';
 import { useTodoStore } from '@/stores/todoStore';
@@ -64,7 +71,41 @@ const todoProgress: TodoProgress = {
       detailsLoaded: true,
       messagesComplete: false,
       ignoredMessageCount: 1,
+      reviewRequired: false,
       updatedAt: '2026-11-10T02:00:00Z',
+    },
+  ],
+};
+
+const productTimeline: TodoProductInteractionPage['timeline'] = {
+  sessions: [],
+  events: [
+    {
+      eventId: 'timeline-todo-1',
+      todoId: 'todo-1',
+      eventType: 'todo_started',
+      occurredAt: '2026-11-27T09:50:00Z',
+      title: '待办开始',
+      description: 'Q3 竞品分析',
+    },
+    {
+      eventId: 'timeline-stage-1',
+      todoId: 'todo-1',
+      eventType: 'stage_started',
+      occurredAt: '2026-11-27T09:55:00Z',
+      title: '阶段开始',
+      stageCode: 'analysis',
+      stageName: '需求分析',
+      description: '已完成需求澄清',
+    },
+    {
+      eventId: 'timeline-progress-1',
+      todoId: 'todo-1',
+      eventType: 'progress',
+      occurredAt: '2026-11-27T09:56:00Z',
+      title: '已完成需求澄清',
+      stageCode: 'analysis',
+      stageName: '需求分析',
     },
   ],
 };
@@ -95,6 +136,10 @@ function event(eventSeq: number, overrides: Partial<TodoEvent> = {}): TodoEvent 
   };
 }
 
+afterEach(() => {
+  jest.useRealTimers();
+});
+
 beforeEach(() => {
   jest.clearAllMocks();
   useTodoStore.setState({
@@ -121,7 +166,11 @@ beforeEach(() => {
   mockedService.loadTodoEvents.mockResolvedValue([]);
   mockedService.loadTodoArtifacts.mockResolvedValue([]);
   mockedService.loadTodoProgress.mockResolvedValue(todoProgress);
-  mockedService.loadTodoProductInteractionPage.mockResolvedValue({ items: [], canSend: true });
+  mockedService.loadTodoProductInteractionPage.mockResolvedValue({
+    items: [],
+    canSend: true,
+    timeline: productTimeline,
+  });
   mockedService.loadTodoMentionBots.mockResolvedValue([]);
 });
 
@@ -340,6 +389,68 @@ test('执行中详情打开期间轮询刷新 Todo 和事件', async () => {
   jest.useRealTimers();
 });
 
+test('执行中自动轮询不会叠加未完成的进度请求', async () => {
+  jest.useFakeTimers();
+  const progressDeferred = createDeferred<TodoProgress>();
+  mockedService.loadTodo.mockResolvedValue(runningTodo);
+  mockedService.loadTodoProgress.mockReturnValue(progressDeferred.promise);
+  useTodoStore.setState({ selectedTodo: runningTodo });
+
+  const { unmount } = renderHook(() => useTodoDetail('todo-1'));
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(mockedService.loadTodoProgress).toHaveBeenCalledTimes(1);
+
+  await act(async () => {
+    jest.advanceTimersByTime(10_100);
+    await Promise.resolve();
+  });
+  expect(mockedService.loadTodoProgress).toHaveBeenCalledTimes(1);
+
+  await act(async () => {
+    progressDeferred.resolve(todoProgress);
+    await Promise.resolve();
+  });
+  await act(async () => {
+    jest.advanceTimersByTime(5_100);
+    await Promise.resolve();
+  });
+  expect(mockedService.loadTodoProgress).toHaveBeenCalledTimes(2);
+  unmount();
+});
+
+test('过期进度响应不会触发 Product 互动刷新', async () => {
+  const firstProgress = createDeferred<TodoProgress>();
+  const latestProgress = createDeferred<TodoProgress>();
+  mockedService.loadTodo.mockResolvedValue(runningTodo);
+  mockedService.loadTodoProgress
+    .mockReturnValueOnce(firstProgress.promise)
+    .mockReturnValueOnce(latestProgress.promise);
+  useTodoStore.setState({ selectedTodo: runningTodo });
+
+  const { result } = renderHook(() => useTodoDetail('todo-1'));
+  await waitFor(() => expect(mockedService.loadTodoProgress).toHaveBeenCalledTimes(1));
+
+  let latestRequest!: Promise<void>;
+  act(() => {
+    latestRequest = result.current.refreshProgress('analyze');
+  });
+  expect(mockedService.loadTodoProgress).toHaveBeenCalledTimes(2);
+
+  await act(async () => {
+    firstProgress.resolve(todoProgress);
+    await Promise.resolve();
+  });
+  expect(mockedService.loadTodoProductInteractionPage).not.toHaveBeenCalled();
+
+  await act(async () => {
+    latestProgress.resolve(todoProgress);
+    await latestRequest;
+  });
+  expect(mockedService.loadTodoProductInteractionPage).toHaveBeenCalledTimes(1);
+});
+
 function productInteraction(overrides: Partial<TodoProductInteraction> = {}): TodoProductInteraction {
   return {
     interactionId: 'pi-1',
@@ -359,10 +470,65 @@ function productInteraction(overrides: Partial<TodoProductInteraction> = {}): To
   };
 }
 
+test('Product 互动已返回时不等待进度接口即可识别运行时', async () => {
+  const progressDeferred = createDeferred<TodoProgress>();
+  mockedService.loadTodo.mockResolvedValue(runningTodo);
+  mockedService.loadTodoProgress.mockReturnValue(progressDeferred.promise);
+  mockedService.loadTodoProductInteractionPage.mockResolvedValue({
+    items: [productInteraction()],
+    canSend: true,
+    timeline: productTimeline,
+  });
+  useTodoStore.setState({ selectedTodo: runningTodo });
+
+  const { result } = renderHook(() => useTodoDetail('todo-1'));
+  await waitFor(() => expect(mockedService.loadTodoProgress).toHaveBeenCalledTimes(1));
+
+  await act(async () => {
+    await result.current.refreshProductInteractions();
+  });
+
+  expect(result.current.progress).toBeNull();
+  expect(result.current.productInteractionPage?.items).toHaveLength(1);
+  expect(result.current.isProductInteractionRuntime).toBe(true);
+});
+
+test('Product 待办消息发送后立即显示本地发送中消息', async () => {
+  mockedService.loadTodoProductInteractionPage.mockResolvedValue({
+    items: [productInteraction()],
+    canSend: true,
+    timeline: productTimeline,
+  });
+  const deferred = createDeferred<TodoProductInteraction>();
+  mockedService.addTodoProductInteraction.mockReturnValueOnce(deferred.promise);
+
+  const { result } = renderHook(() => useTodoDetail('todo-1'));
+  await waitFor(() => expect(result.current.progress?.runtimeKind).toBe('product_collet'));
+
+  let submission: Promise<boolean> | undefined;
+  act(() => {
+    submission = result.current.productInteract({ message: ' 请补充价格来源 ' });
+  });
+  const localItem = result.current.productInteractionPage?.items.at(-1);
+  expect(localItem?.interactionId).toMatch(/^local-interaction-/);
+  expect(localItem?.requestMessage).toBe('请补充价格来源');
+  expect(localItem?.deliveryState).toBe('sending');
+  expect(result.current.productInteractionPage?.canSend).toBe(false);
+  expect(result.current.productInteractionPage?.blockingInteractionId).toBe(
+    localItem?.interactionId,
+  );
+
+  await act(async () => {
+    deferred.resolve(productInteraction({ interactionId: 'pi-2', requestMessage: '请补充价格来源' }));
+    await submission;
+  });
+});
+
 test('Product 待办提交互动后刷新互动页和进度', async () => {
   mockedService.loadTodoProductInteractionPage.mockResolvedValue({
     items: [productInteraction()],
     canSend: true,
+    timeline: productTimeline,
   });
   mockedService.addTodoProductInteraction.mockResolvedValue(productInteraction());
 
@@ -382,11 +548,79 @@ test('Product 待办提交互动后刷新互动页和进度', async () => {
   expect(mockedService.loadTodoProgress).toHaveBeenCalledTimes(2);
 });
 
+test('Product 互动触发重跑后隐藏旧产物并轮询到新 rollout', async () => {
+  jest.useFakeTimers();
+  const oldArtifact: TodoArtifact = {
+    artifactId: 'artifact-old',
+    todoId: 'todo-1',
+    executionId: 'execution-old',
+    artifactName: '旧分析报告',
+    kind: 'text',
+    content: { text: '旧产物', isFinalArtifact: true },
+    createdAt: '2026-11-27T09:00:00Z',
+  };
+  const newArtifact: TodoArtifact = {
+    ...oldArtifact,
+    artifactId: 'artifact-new',
+    executionId: 'execution-new',
+    artifactName: '新分析报告',
+    content: { text: '新产物', isFinalArtifact: true },
+    createdAt: '2026-11-27T10:00:00Z',
+  };
+  const nextProgress: TodoProgress = {
+    ...todoProgress,
+    rolloutRevision: 4,
+    stages: todoProgress.stages.map((stage) => ({
+      ...stage,
+      summary: '已按补充要求重新分析',
+    })),
+  };
+  mockedService.loadTodo
+    .mockResolvedValueOnce(awaitingAcceptanceTodo)
+    .mockResolvedValue(runningTodo);
+  mockedService.loadTodoArtifacts
+    .mockResolvedValueOnce([oldArtifact])
+    .mockResolvedValueOnce([oldArtifact])
+    .mockResolvedValue([newArtifact]);
+  mockedService.loadTodoProgress
+    .mockResolvedValueOnce(todoProgress)
+    .mockResolvedValueOnce(todoProgress)
+    .mockResolvedValue(nextProgress);
+  mockedService.addTodoProductInteraction.mockResolvedValue(productInteraction());
+
+  const { result, unmount } = renderHook(() => useTodoDetail('todo-1'));
+  await waitFor(() => expect(result.current.artifacts).toEqual([oldArtifact]));
+  await waitFor(() => expect(result.current.progress?.rolloutRevision).toBe(3));
+
+  await act(async () => {
+    expect(await result.current.productInteract({ message: '请按补充要求重跑' })).toBe(true);
+  });
+
+  expect(result.current.selectedTodo?.status).toBe('in_progress');
+  expect(result.current.artifacts).toEqual([]);
+  expect(result.current.artifactsLoading).toBe(true);
+
+  await act(async () => {
+    jest.advanceTimersByTime(5_100);
+    await Promise.resolve();
+  });
+
+  await waitFor(() => expect(result.current.progress?.rolloutRevision).toBe(4));
+  await waitFor(() => expect(result.current.artifacts).toEqual([newArtifact]));
+  expect(result.current.artifactsLoading).toBe(false);
+  expect(mockedService.loadTodo.mock.calls.length).toBeGreaterThanOrEqual(3);
+  expect(
+    mockedService.loadTodoProductInteractionPage.mock.calls.length,
+  ).toBeGreaterThanOrEqual(3);
+  unmount();
+});
+
 test('Product 停止互动复用当前运行上下文并刷新互动页', async () => {
   mockedService.loadTodoProductInteractionPage.mockResolvedValue({
     items: [productInteraction({ deliveryState: 'delivery_unknown', response: undefined })],
     canSend: false,
     blockingInteractionId: 'pi-1',
+    timeline: productTimeline,
   });
   mockedService.stopTodoProductInteraction.mockResolvedValue(
     productInteraction({ deliveryState: 'cancel_requested' }),
