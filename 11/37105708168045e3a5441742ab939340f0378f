@@ -1,0 +1,16 @@
+apps/frontend-nextgen/test/pages/Lab/LabLandingPage.test.tsx
+  h_7d0b9a8bece088 3,20,23-24,53-63
+apps/frontend-nextgen/test/pages/Lab/index.test.tsx
+  h_7d0b9a8bece088 26,30,36-37,68-74
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1137105708168045e3a5441742ab939340f0378f",
+  "prompts": {},
+  "humans": {
+    "h_7d0b9a8bece088": {
+      "author": "guoke.gk <guoke.gk@antgroup.com>"
+    }
+  }
+}
