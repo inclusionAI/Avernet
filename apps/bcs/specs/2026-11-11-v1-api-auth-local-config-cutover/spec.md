@@ -2,12 +2,13 @@
 
 ## Record
 
-- 创建日期：2026-11-11；修订日期：2026-11-13。
-- 状态：需求方批准清理目标，待实施；本文不是代码已交付或已发布的证明。
+- 创建日期：2026-11-11；修订日期：2026-11-13、2026-11-30。
+- 状态：需求方批准清理目标；实现与验证已完成于未提交工作树，证据与未验证项见
+  [§7](#7-验证记录)。本文不是代码已提交、已发布或私有环境已核验的证明。
 - Owner：公共 BCS bootstrap、HTTP adapter 及本地启动工具。
 - 审阅基线：`origin/dev` at `916883e251edf8c0ed0d5c630edd180d748f1606`。
-  当前工作树代码仍在 `99ca65a9e244d8378e8236b20db05701af0afdaf`；两者之间
-  本项鉴权接线与启动入口没有变化。实施前重新比较变更，不能把文档更新当作 rebase。
+  实施与验证时的工作树 HEAD 为 `e433b3918d6e2c2a0ccbf71a8d5736e3bf5e84d4`，
+  全部实现为未提交改动；文档更新不等于 rebase，也不能当作已发布证明。
 - [执行计划](plan.md) · [认证契约](../../api-contracts/v1/authentication/contract.md) ·
   [Bootstrap context](../../crates/bootstrap/bcs/CONTEXT.md) ·
   [配置契约 context](../../crates/service-api/bcs-config-api/CONTEXT.md) ·
@@ -185,12 +186,227 @@ Bootstrap 的公开 Rust selection 类型和 HTTP `ApiState` 字段也会变化�
 
 ## 7. 验证记录
 
-2026-11-13 本次修订只改 spec/plan，不修改实现、配置、测试源文件或运行状态。
-已将 plan 的 Shell/Python helper 与测试提取到临时目录验证：缺 helper 时均非零
-（RED）；写入示例 helper 后 Shell 矩阵 PASS，Python 5 个测试 PASS（GREEN）。
-Bash fences 逐段 `bash -n`、Python fences `ast.parse`、Markdown 相对路径/围栏/
-尾随空白检查通过。测试中使用公开测试值，临时目录已清理。
+### 7.1 2026-11-13 文档修订记录（历史）
 
-未执行 BCS Cargo、Singlebox、Gateway live proof、真实 E2E 或部署验证；Rust 示例
-尚未集成编译。实现验证命令、成功/失败及未执行项在执行计划完成后另行记录。
-文档内代码示例的临时运行结果不能替代真实 BCS/Singlebox 验收。
+本次修订只改 spec/plan，不修改实现、配置、测试源文件或运行状态。已将 plan 的
+Shell/Python helper 与测试提取到临时目录验证：缺 helper 时均非零（RED）；写入
+示例 helper 后 Shell 矩阵 PASS，Python 5 个测试 PASS（GREEN）。Bash fences 逐段
+`bash -n`、Python fences `ast.parse`、Markdown 相对路径/围栏/尾随空白检查通过。
+测试中使用公开测试值，临时目录已清理。当时未执行 BCS Cargo、Singlebox、Gateway
+live proof、真实 E2E 或部署验证；Rust 示例尚未集成编译。以下记录替换该未执行状态，
+但不改写上面的历史事实。
+
+### 7.2 2026-11-30 实施验证（当前证据）
+
+验证对象：本 checkout 的未提交工作树，分支
+`feat/bcs-v1-api-auth-config-cutover`，HEAD
+`e433b3918d6e2c2a0ccbf71a8d5736e3bf5e84d4`。未访问私有部署环境，未 commit、
+push 或 deploy。所有 live 验证都使用本 checkout 构建的二进制与独立临时目录/端口；
+未对他人端口上的服务做任何操作。
+
+**总体结论：DONE_WITH_CONCERNS。** Tasks 0–6 的实现与专项回归通过；7.1–7.5 已执行
+并有本记录中的证据；7.4 的完整 `e2e_coverage.sh` 与 7.2 的两个 shell 用例因本机
+环境缺口未完成，明确记为“未验证”，不是通过。任务勾选、文档检查和片段自测均不能
+替代发布验证。
+
+#### 7.2.1 任务摘要（Tasks 0–7）
+
+| 任务 | 实施结果 |
+| --- | --- |
+| 0 基线与机械拆分 | `start_bcs_bots.sh` 1,959 → 852 行，五个 `bcs_bots/*.sh` 全部低于 1,000；函数体逐字保留，仅新增文件头/source 接线。`bash -n` 全通过，`test_bcn_plugin_source.sh`、`test_singlebox_bcs_prereqs.sh`、`test_singlebox_service_guards.sh` 通过。 |
+| 1 Principal 环境策略 | 新增 `local_principal_env.sh/.py` 与两个测试；Shell 矩阵 PASS，Python 矩阵包含在 17 个 stdlib 测试中通过。 |
+| 2 Bash 接线与 Gateway proof | Singlebox、5-bot、coverage 在副作用前解析/校验两别名；Gateway proof 两端读取同一可覆盖 key；隔离 fixture 复制 helper 依赖。相关 shell/orchestration 测试通过，见 7.2.2。 |
+| 3 Story/配置生成迁移 | 五个 local-template story 与三个 printed-config story 显式写入 `[api.auth]` 并成对拥有子进程 key；请求客户端只解析所属实例环境。新增 launcher 测试 17 个全通过。 |
+| 4 必填边界与 Rust 清理 | `required_api_auth` 在 `run_with_config`、`run_with_resolved_config`、`new_with_storage`、`new_with_infrastructure`、test-utils 构造前执行；删除 `ApiAuthSelection`、`CompatAuthPrincipalVerifier`、`ApiState.auth_user_verifier` 与旧 builder；保留 Gateway verifier/resigner。`api_auth_required` 正负例通过，全 workspace 编译通过。 |
+| 5 Fixtures 与 OAuth 分类 | Gateway/OAuth/mixed/legacy-only/负例分类迁移；`compatibility` 成功期待改为启动拒绝，保留显式链与安全回归。专项 suites 69/0，broad `-p bcs --tests` 867/0。 |
+| 6 配置、契约与回退文档 | local 模板激活、example 仅删回退说明；contract/migrations/context/README/facade 文档同步；`bcs-config-api` 92/0，contract 脚本 31 项通过，本地配置测试通过。 |
+| 7 最终验证与记录 | 7.1–7.5 执行结果见下；7.6 卫生、结构审计与本文档写回。 |
+
+#### 7.2.2 命令与结果
+
+**Rust、架构与 API**
+
+| 命令 | 结果 |
+| --- | --- |
+| `cargo test --locked -p bcs -p bcs-api-http -p bcs-config-api -p bcs-http -p bcs-admin` | 1991 passed / 0 failed |
+| `cargo check --locked --workspace --all-targets --all-features` | exit 0 |
+| `bash scripts/ci/check-config-validation.sh` | PASS |
+| `bash scripts/ci/arch-check.sh` | 15 项中 9 PASS、1 SKIP（API-1）、5 FAIL（DEP-1~8、LINT-1、LINT-4、TEST-1、R25）；逐项归因见 7.3 |
+| `bash scripts/ci/check-public-api.sh` | SKIP：`cargo-public-api` 未安装；该脚本也只比较 service-api 三个 crate 的 BASE..HEAD，不覆盖 bootstrap/adapter |
+| `cargo test -p bcs-config-api` | 92 passed / 0 failed |
+| `cargo test -p bcs --lib gateway_principal` | 12 passed / 0 failed（lib 共发现 347 项） |
+| `cargo test -p bcs --test api_auth_compatibility` | 8 passed / 0 failed（N1–N5，含 N4 resigner 契约） |
+| `cargo test -p bcs --tests --no-fail-fast`（Task 5 检查点） | 867 passed / 0 failed |
+| Task 5.4 列出的定向 suites | 69 passed / 0 failed |
+| `cargo test -p bcs --test integration_oauth_routes` | 27 passed / 0 failed |
+
+**Shell / Python**
+
+| 命令 | 结果 |
+| --- | --- |
+| `PYTHONPATH=apps/bcs/scripts python3 -m unittest test_local_principal_env.py test_local_api_auth_config.py test_local_auth_launchers.py` | 17 tests OK |
+| `bash apps/bcs/scripts/test_local_principal_env.sh` | `local Principal environment tests: PASS` |
+| `bash singlebox/verity/test_singlebox_service_guards.sh` | PASS |
+| `bash singlebox/verity/test_singlebox_principal_env_wiring.sh` | PASS |
+| `bash singlebox/verity/test_bcn_plugin_source.sh` | ALL PASS |
+| `bash singlebox/verity/test_singlebox_bcs_prereqs.sh` | PASS |
+| `bash singlebox/verity/test_singlebox_bcs_runtime_config.sh` | 断言均 PASS；末尾调用 `apps/backend/.venv/bin/python` 时 exit 1（环境缺口，见 7.3） |
+| `bash singlebox/verity/test_singlebox_coverage_gate.sh` | exit 1：同一缺失 venv；其中 coverage-gate pytest 用例见下行 |
+| `pytest test_bcs_oauth_e2e.py test_verify_singlebox_coverage_artifacts.py`（`apps/gateway/.venv/bin/python -m pytest`，系统 python 无 pytest） | 9 passed |
+| `pytest test_singlebox_e2e_phases.py test_singlebox_parallel_pipeline.py`（同上解释器） | 13 passed |
+| 所有新增/修改 `.sh` 逐个 `bash -n`；新增/修改 `.py` 逐个编译 | 通过（7.2 执行） |
+
+**实例级 smoke（7.3，独立端口/临时运行时）**
+
+| 轮次 | 场景 | 结果 |
+| --- | --- | --- |
+| A | 两个别名均未设置：Singlebox、5-bot、Gateway live forwarding 使用默认值 | health 200（端口 21000）；5-bot 启动成功；Gateway live 2 passed |
+| B | 只设置旧别名 `AVERNET_SECRET_PRINCIPAL_SIGNING_KEY_VALUE`，两端重启 | 启动成功；Gateway live 2 passed |
+| C | 只设置新别名 `BCS_SECRET_BCS_API_PRINCIPAL_SIGNING_KEY`，两端重启 | 启动成功；Gateway live 2 passed |
+| D | 两别名设置不同值 | Singlebox、5-bot、Gateway 均在启动/停止副作用前报错；无监听、无配置写入、日志无 key 值 |
+| E | non-local 且不依赖默认注入 | E1 在监听前以 `secret_unavailable` 失败；E2 显式-only 环境没有 `AVERNET` 别名，失败点是独立的 group-session key，证明未注入默认 Principal key |
+
+smoke 结束后端口与进程均清理；未杀共享端口进程。
+
+**真实 E2E companions（7.4）**
+
+| 命令 | 结果 |
+| --- | --- |
+| `bash apps/bcs/scripts/caller_e2e_coverage.sh` | exit 0；local 与 pre 两阶段各 32 条 HTTP 断言；31 server/5 client tracing；A2A 228 边界断言、custom binding 228 HTTP 检查；隔离环境独立启动 |
+| `bash apps/bcs/scripts/oauth_e2e_coverage.sh` | exit 0；`oauth_e2e.json` status `passed`；11 个场景组（mixed-sqlite、mixed-memory、friend-connect-surface-memory、explicit-chain-selection、unlisted-provider、invite-code-issuance-authorization、default-environment、explicit-cutover-modes、pending-capacity、standalone-candidate-discovery、startup-validation）；1751 HTTP checks + 85 startup rejection checks |
+| `bash apps/bcs/scripts/e2e_coverage.sh` | **未验证（环境缺口）**：本机无 Qdrant 1.20/headless model 配置，bcsfuse 以 `EMBEDDING_BASE_URL`/`EMBEDDING_AUTH_TOKEN` 缺失及 6334 连接拒绝退出；未声称通过 |
+| 补充 instrumented probe | 父进程导出的 dev key → `GET /openapi/v1/auth/user` 200；不同 key → 401 |
+| companion 复制清单 drift guard | 执行后 diff 为空 |
+
+**Wire 行为与移除边界（7.5）**
+
+live 会话：本 checkout 的 `target/debug/bcs`（无需重建）在临时 config 目录、
+端口 21871 启动 gateway-only local 配置；签名用 HS256 临时 JWT。会话结束后
+`PORT_FREE`，无残留进程。
+
+| 请求/场景 | 期望 | 结果与证据 |
+| --- | --- | --- |
+| 有效 Principal → `GET /openapi/v1/auth/user` | 200 / 正确 Human 投影 | live 200，`user_id=wire-user`、`provider=gateway`；`GET /openapi/v1/collaboration/bots/mine` 200；同 7.4 probe 与 `openapi_v1_mount` |
+| 错签 → 受保护 read | 401，业务未调用 | live `401`、`code=40100`、`error_code=unauthenticated`；无 Principal 同为 401；认证中间件在 handler 前拒绝（`openapi_v1_mount` 覆盖） |
+| `GET /openapi/v1/auth/url` | 404 `auth_not_configured` | live 404/`auth_not_configured`；`explicit_origins::gateway_only_answers_the_v1_login_family_with_auth_not_configured`；oauth `explicit-chain-selection` |
+| `GET /openapi/v1/auth/callback/github?code=x&state=x` | 同上 | live 404/`auth_not_configured`；同 suite 用 `callback/google`，未列 provider 场景亦覆盖 |
+| `POST /openapi/v1/auth/refresh`、`/logout` | 同上 | live 两者均 404/`auth_not_configured`；同 suite |
+| `POST /openapi/v1/auth/url` | 405（方法未注册） | live 405、空 body；此前无自动化覆盖，本次现场补测（不要求 `auth_not_configured`） |
+| 删除临时配置的 `api` 或 `api.auth` 后启动 | required-config 拒绝，不发布路由 | live 两个变体均 `EXIT=1`，`InvalidConfig("api.auth is required for V1 server startup")`，未创建 DB、无监听、日志无 key；同 `config_cases.py::reject` 与 `api_auth_required` |
+| 显式 OAuth/mixed + legacy 共存 | lifecycle/CSRF/共享 session key/CAS 断言保留 | `integration_oauth_routes` 27/0；oauth mixed-sqlite/mixed-memory 场景 passed |
+
+#### 7.2.3 结构审计与正例保留（7.5）
+
+- 旧符号搜索（`apps/bcs/crates` 全部 crate，并扫描 `apps/bcs/scripts`、
+  `singlebox`、`apps/gateway`、`docs`）：
+  `ApiAuthSelection`、`CompatAuthPrincipalVerifier`、`auth_user_verifier`、
+  `build_gateway_principal_verifier_from_process`、
+  `build_gateway_principal_verifier_from_secret_access` 无活动代码引用；仅两处
+  CONTEXT 文本在说明“已删除”，属于历史/负例说明。
+- `compat|rollback_modes|api.auth` 搜索（oauth scripts、migrations README、
+  `crates/*/*/CONTEXT.md`）：负例（`config_cases.py`、`regressions.py`、
+  `harness.py` 注释）、历史回退说明（`migrations/README.md` 明确“删除配置不是回退”
+  与旧构件边界）、保留的 legacy 兼容协议（friend/group/message 等 CONTEXT）；
+  未要求字面清空 `compat`。
+- 正例保留：`cargo test -p bcs --lib gateway_principal` 12/12；
+  `GatewayPrincipalTokenVerifier` 仍由 `api_auth_wiring` 的显式 Gateway source
+  构造，`build_gateway_principal_resigner` 仍由 server infrastructure 使用；
+  `api_auth_compatibility` 8/8（含 N4 resigner 缺 secret 失败/有 secret 成功）。
+
+### 7.3 失败与归因
+
+**（a）基线架构 gate（与本次变更无关）**
+
+`arch-check.sh` 的 5 个失败项均在 HEAD 基线（同一 `e433b39` 归档）复现，失败文件
+不在本工作树的修改列表内：
+
+- DEP-1：`bcs-service-api` 依赖 `bcs-config-api`、`bcs-storage-api`（允许列表
+  `[bcs-protocol bcs-domain]`）；DEP-6：`bcs-protocol` 依赖 `bcs-domain`。
+- LINT-1：`bcs-service-api` 中 `use crate::core::` / `use crate::application::`
+  的既有违规。
+- LINT-4：`bcs-service-api` 的既有 trait 命名（`...Hook`/`...Resolver` 等）违规。
+- TEST-1：conformance entry gate 在既有条目上失败（HEAD 同样失败）。
+- R25：R25.1/R25.2 既有缺失；R25.3 是 gate 自身缺陷——`listed=$(cargo test
+  --workspace -- --list)` 后 `echo "$listed" | rg -q 'conformance_'` 在
+  `set -o pipefail` 下因 `rg -q` 提前关闭管道得到 141（SIGPIPE），即使测试可发现
+  也报 FAIL。该问题与树内容无关，未在本计划中修改 gate。
+- API-1 为 SKIP（工具缺失），不计入失败。
+
+**（b）本机环境缺口（未验证，不是通过）**
+
+- `apps/backend/.venv/bin/python` 缺失：`test_singlebox_bcs_runtime_config.sh`
+  末尾和 `test_singlebox_coverage_gate.sh` 在断言通过后于该解释器调用处 exit 1。
+- 完整 `apps/bcs/scripts/e2e_coverage.sh` 需要 Qdrant 1.20 与 headless model
+  配置；本机无 Docker/Qdrant，bcsfuse 启动即失败，故 coverage 全量流程未验证。
+- `cargo-public-api` 未安装：API-1 SKIP；且该 gate 只比较 service-api crate 的
+  BASE..HEAD，不能替代 bootstrap/adapter 的导出人工审查与全 workspace 编译。
+- 系统 `python3` 缺 PyYAML：`test_api_auth_contract.py` 使用项目 uv 环境运行
+  （31 项通过），不是删除测试绕过。
+
+### 7.4 未执行项
+
+- `apps/bcs/scripts/e2e_coverage.sh` 完整 coverage gate（环境缺口，见 7.3b）。
+- 私有环境的部署/rollout/rollback 验证；本记录不声称私有配置已迁移。
+- 提交后的 HEAD-based `check-public-api.sh` 复跑（当前未提交，且工具缺失）。
+- 远端 CI 的最终执行；本记录只代表本 checkout 的命令结果。
+
+### 7.5 公共 API 迁移与下游要求
+
+- `select_v1_authentication` 返回类型由 `Result<ApiAuthSelection>` 变为
+  `Result<BuiltApiAuth>`；缺 `[api.auth]` 返回 `InvalidConfig`。
+- `ApiAuthSelection` enum 整体删除（含 `Compat` 分支）。
+- `ApiState.auth_user_verifier` 字段删除；V1 current-user 只用统一 verifier。
+- 新增 test-utils `BcsServer::new_with_secret_access_for_tests(config, access)`。
+- 服务启动新增 required preflight：`InvalidConfig("api.auth is required for V1
+  server startup")`，发生在 secret/infrastructure/DB/migration/listener 之前。
+- 这是 breaking 的公开 bootstrap/adapter 变化，下游组合 BCS 的 crate 必须按新
+  API 重新编译；不能描述为“仅内部变化”。版本号未在本未提交树中提升；提交/发布
+  流程需按仓库版本规则处理。
+
+### 7.6 卫生、超限文件与治理观察
+
+**行数审计（修改/新增文件，含未跟踪）**：全部 ≤ 1,000，除了下列已登记例外。
+
+| 文件 | 行数 | 处置 |
+| --- | --- | --- |
+| `apps/bcs/crates/bootstrap/bcs/tests/integration_group_visibility.rs` | 2,076 | 见下方专门说明 |
+| `apps/bcs/crates/bootstrap/bcs/src/server.rs` | 986 | 未超限；本次仅接线，无继续增长 |
+| `apps/bcs/crates/bootstrap/bcs/src/server/server_infrastructure.rs` | 965 | 未超限 |
+| `singlebox/modules/bcs.sh` | 959 | 未超限 |
+| `apps/bcs/crates/bootstrap/bcs/tests/support/e2e_helpers.rs` | 959 | 未超限 |
+| `singlebox/verity/test_singlebox_service_guards.sh` | 930 | 未超限 |
+
+`integration_group_visibility.rs` 的处置：HEAD 基线为 2,064 行，本计划 Task 5
+的 fixture 迁移新增两个 6 行 `api.auth` 块（+12，无删除），达到 2,076 行。未拆分
+的原因：plan Task 0 只授权拆分 `start_bcs_bots.sh` 与
+`integration_oauth_routes.rs`；本文件不在授权范围；仓库内未找到自动扫描 BCS
+测试文件的 1,000 行 gate（`apps/bcs/scripts/ci/` 无行数检查），且
+`BCS-AUTHORITY-SIZE-2026-10-10` 只覆盖 `apps/bcs/crates/services/**` 并于
+2026-11-10 到期，不能作为本文件的豁免。**后续处理建议**：另开机械拆分任务，把
+两处重复的测试配置构造抽到共享 helper（保持断言语义），或按仓库流程申请该路径的
+显式 waiver；在此之前不得把该文件记为“通过豁免”。
+
+**治理观察**：`BCS-AUTHORITY-SIZE-2026-10-10` 已过期，但 `WAIVER-1` 只扫描
+`docs/waivers/*.md` 的 `expiry:` 字段，该记录位于 `docs/arch/waivers/` 且使用表格
+字段，因此不会被过期检查发现；BCS arch-check 也没有文件大小检查。这是既有治理
+缺口，本计划未修改 gate。
+
+**链接、围栏与空白**
+
+- 10 个修改的 Markdown 文件加本 spec 的相对链接与锚点检查：PASS（目标文件与标题
+  锚点均存在）。
+- 围栏配对：所有修改 md 的 ``` 计数为偶数，代码块闭合。
+- `git diff --check`：exit 0。
+- 所有修改/新增文件尾随空白：新增行 0 处；`integration_friendship.rs`（3 行）与
+  `integration_group_visibility.rs`（4 行）存在 HEAD 既有的尾随空白，均不在本次
+  diff 内，按“不做无关格式化”保留。
+- 旧路径引用：仅 plan/spec 的历史任务描述与 CONTEXT 的“已删除”说明；没有把
+  已删除模块当作当前路径的引用。
+
+### 7.7 交付状态
+
+- 代码、配置、测试与文档修改均在未提交工作树；**未 commit、未 push、未 deploy**。
+- 可复现命令与结果见 7.2；失败、环境缺口与未执行项见 7.3/7.4，未用“跳过”冒充通过。
+- 结论：实现完成度与专项/全量 Rust 回归达到可交付审查状态；完整 coverage runner
+  与两个依赖 `apps/backend/.venv` 的 shell 用例仍未验证，发布前需在具备 CI 主机
+  环境处补齐。本记录不构成上线或私有部署证明。

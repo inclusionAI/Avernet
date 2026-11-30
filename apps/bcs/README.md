@@ -218,6 +218,39 @@ cargo run -- -c configs
 
 BCS starts on `http://127.0.0.1:21000` with WebSocket at `ws://127.0.0.1:21000/ws`.
 
+### Local V1 auth secret
+
+The local config activates the required explicit `[api.auth]` gateway-only
+chain (`chain = ["gateway"]`). Two environment aliases name the same effective
+Principal signing key:
+
+- `AVERNET_SECRET_PRINCIPAL_SIGNING_KEY_VALUE` — the `[gateway_principal]`
+  signer input;
+- `BCS_SECRET_BCS_API_PRINCIPAL_SIGNING_KEY` — the `env` secret provider's
+  mapping for the logical `[api.auth.gateway].signing_key_secret`
+  `bcs-api-principal-signing-key`.
+
+Local launchers (`singlebox`, the 5-bot/coverage scripts) source
+`scripts/local_principal_env.sh` and call `bcs_resolve_local_principal_env`.
+It fails before starting any service when both aliases are non-empty and
+different, fills the missing alias from the other, and only for local
+development falls back to the public placeholder
+`avernet-dev-signing-key-NOT-FOR-PROD`. That placeholder is not a server
+default; non-local startup paths must not inject it.
+
+A direct `cargo run` bypasses the launcher, so export both aliases yourself:
+
+```bash
+export AVERNET_SECRET_PRINCIPAL_SIGNING_KEY_VALUE="<local-dev-key>"
+export BCS_SECRET_BCS_API_PRINCIPAL_SIGNING_KEY="$AVERNET_SECRET_PRINCIPAL_SIGNING_KEY_VALUE"
+cargo run -- -c configs
+```
+
+The gateway-only chain provides NO OAuth login: `GET /openapi/v1/auth/user`
+resolves a valid Gateway Human, while the V1 login family (URL discovery,
+callback, refresh, logout) answers 404 `auth_not_configured`. Configure an
+OAuth source (see `configs/bcs-config-example.toml`) to exercise login.
+
 ### Verify It Works
 
 ```bash
