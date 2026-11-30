@@ -142,6 +142,25 @@ def test_repository_sync_conflict_and_failure_do_not_leak_http_exception_detail(
     assert failed.json()["message"] == "Repository synchronization failed"
 
 
+def test_repository_sync_reports_only_the_count_of_retained_skills() -> None:
+    class CatalogWithRetainedSkill(_Catalog):
+        def sync(self):
+            return {
+                "status": "completed",
+                "result": {
+                    "synced": True,
+                    "database": {"blocked": [{"git_path": "git://old/removed"}]},
+                },
+            }
+
+    response = _client(CatalogWithRetainedSkill()).post(
+        "/openapi/v1/bots/skills/repository/sync"
+    )
+
+    assert response.status_code == 200
+    assert response.json()["data"] == {"synced": True, "blocked": 1}
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("handler", "kwargs"),

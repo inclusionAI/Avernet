@@ -42,7 +42,7 @@ def test_sync_http_contract_preserves_structured_blocked_results():
         created=0,
         updated=0,
         deleted=0,
-        failed=1,
+        failed=0,
         skipped=0,
         errors=[],
         blocked=[
@@ -188,7 +188,7 @@ class TestSkillServiceSync:
         result = svc.sync_skills_from_git()
 
         assert result["deleted"] == 0
-        assert result["failed"] == 1
+        assert result["failed"] == 0
         assert result["blocked"] == [
             {
                 "code": "SOURCE_MISSING_IN_USE",

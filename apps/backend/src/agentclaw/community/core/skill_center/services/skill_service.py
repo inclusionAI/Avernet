@@ -1066,7 +1066,11 @@ class SkillService:
             # successful fetch is followed by exactly one DB scan and one
             # atomic cache refresh (owned by sync_skills_from_git).
             if result.get("success"):
-                result["database"] = self.sync_skills_from_git()
+                database = self.sync_skills_from_git()
+                result["database"] = database
+                if database.get("failed", 0) or database.get("errors"):
+                    result.update(success=False, synced=False, error="Database scan failed",
+                                  message="Database scan failed")
             result.setdefault("error", None)
             return result
 
@@ -2609,7 +2613,6 @@ class SkillService:
                     self._skill_repo.delete(skill['id'])
                     results["deleted"] += 1
                 except SkillAssetInUseError as exc:
-                    results["failed"] += 1
                     blocked = {
                         "code": "SOURCE_MISSING_IN_USE",
                         "skill_id": str(skill["id"]),

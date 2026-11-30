@@ -288,25 +288,18 @@ async def test_sync_runs_database_update_when_every_subtree_is_unchanged():
 
 
 @pytest.mark.asyncio
-async def test_sync_schedules_background_oss_sync_when_enabled():
-    """sync() 末尾在 enable_oss_sync=True + success 时 fire-and-forget 提交后台 rsync。"""
+@pytest.mark.parametrize("publish_error", [None, RuntimeError("rsync failed")])
+async def test_sync_publishes_despite_blocked_orphan_and_reports_oss_failure(publish_error):
     svc = _make_sync_service_for_sync()
-    svc.config.enable_oss_sync = True  # 关键：让 sync() 末尾分支命中
-    svc._sync_subtree = AsyncMock(
-        side_effect=[
-            {"success": True, "updated": False, "renames": {}},
-            {"success": True, "updated": False, "renames": {}},
-        ]
-    )
-    # _sync_to_oss_async 是 async 的，不能 mock 成 MagicMock（asyncio.create_task 会拒绝）
-    # 用 AsyncMock 让 create_task 拿到的是 coroutine
-    svc._sync_to_oss_async = AsyncMock()
+    svc.config.enable_oss_sync = True
+    svc._sync_subtree = AsyncMock(return_value={"success": True, "updated": False})
+    blocked = [{"code": "SOURCE_MISSING_IN_USE", "git_path": "git://old/removed"}]
+    svc._update_database.return_value = {"failed": 0, "blocked": blocked}
+    svc._sync_publish_skills_repo = MagicMock(side_effect=publish_error)
 
-    with patch.object(GlobalSyncLock, "acquire", return_value=True), patch.object(
-        GlobalSyncLock, "release"
-    ):
-        result = await svc.sync()
+    result = await svc.sync()
 
-    assert result["success"] is True
-    # 命中 asyncio.create_task(self._sync_to_oss_async()) 这一行
-    svc._sync_to_oss_async.assert_called_once()
+    svc._sync_publish_skills_repo.assert_called_once_with(["git://old/removed"])
+    assert result["database"]["blocked"] == blocked
+    assert result["success"] is (publish_error is None)
+    assert result["error"] == ("Skills publication failed" if publish_error else None)
