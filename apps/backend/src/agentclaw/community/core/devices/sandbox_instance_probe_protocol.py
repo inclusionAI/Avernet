@@ -6,13 +6,15 @@ from typing import Literal, Protocol
 
 @dataclass(frozen=True)
 class SandboxEngineObservation:
-    state: Literal["ready", "alive", "starting", "not_ready", "unknown", "unsupported"]
+    state: Literal["ready", "alive", "not_ready", "unknown", "unsupported"]
     reason: str
-    engine: Literal["aicoding", "openclaw", "hermes", "claude_code"] | None = None
+    engine: (
+        Literal["aicoding", "openclaw", "hermes", "claude_code", "deepseek_harness"]
+        | None
+    ) = None
     source: (
         Literal[
             "aicoding_relay",
-            "adapter_readiness",
             "adapter_engine_status",
             "claude_code_gateway",
         ]

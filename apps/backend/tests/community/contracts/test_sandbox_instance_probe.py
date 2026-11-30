@@ -71,13 +71,16 @@ def test_backend_job_can_probe_without_a_user_or_request(
 
 
 @pytest.mark.parametrize("include_transition", [True, False], ids=["null", "omitted"])
+@pytest.mark.parametrize("include_relay_marker", [True, False], ids=["marker", "no-marker"])
 def test_aicoding_uses_exact_routing_id_and_one_relay_status_request(
-    probe_client, include_transition
+    probe_client, include_transition, include_relay_marker
 ):
     client, http, build = probe_client
     payload = dict(RELAY_READY)
     if not include_transition:
         del payload["transition"]
+    if not include_relay_marker:
+        del payload["relayNew"]
     http.set_response("get", httpx.Response(200, json=payload))
     response = _probe(client)
     assert response.status_code == 200, response.text
@@ -135,43 +138,9 @@ def test_openclaw_uses_only_engine_status(
 
 
 @pytest.mark.parametrize(
-    ("runtime_state", "expected"),
-    [
-        ("ready", "ready"),
-        ("starting", "starting"),
-        ("engine_unavailable", "not_ready"),
-        ("failed", "not_ready"),
-        ("ok", "unknown"),
-    ],
-)
-@pytest.mark.parametrize("include_transition", [True, False], ids=["null", "omitted"])
-def test_hermes_uses_explicit_readiness(
-    probe_client, runtime_state, expected, include_transition
-):
-    client, http, build = probe_client
-    payload = {"engine": "hermes"}
-    if include_transition:
-        payload["transition"] = None
-    responses = iter(
-        [
-            httpx.Response(200, json=payload),
-            httpx.Response(200, json={"state": runtime_state}),
-        ]
-    )
-    http.set_override("get", lambda *_args, **_kwargs: next(responses))
-    response = _probe(client)
-    assert response.status_code == 200, response.text
-    assert response.json()["engine"]["state"] == expected
-    assert build.call_args_list == [
-        call(sandbox_id=SANDBOX, api_path=STATUS, port=20003),
-        call(sandbox_id=SANDBOX, api_path="/readiness", port=20003),
-    ]
-
-
-@pytest.mark.parametrize(
     ("status", "expected"),
     [
-        ({"engine": "aicoding", "process": {"running": True}}, "unsupported"),
+        ({"engine": "aicoding", "process": {"running": True}}, "unknown"),
         (
             {**RELAY_READY, "transition": {"operation": "switching", "phase": "validating"}},
             "unknown",
@@ -298,30 +267,6 @@ def test_refusals_never_request_a_runtime(probe_client, kwargs, code):
     assert not http.calls_to("get")
 
 
-def test_adapter_readiness_http_failure_is_not_an_engine_failure(probe_client):
-    client, http, build = probe_client
-    responses = iter(
-        [
-            httpx.Response(200, json={"engine": "hermes", "transition": None}),
-            httpx.Response(502),
-        ]
-    )
-    http.set_override("get", lambda *_args, **_kwargs: next(responses))
-    response = _probe(client)
-    assert response.status_code == 200, response.text
-    report = response.json()["engine"]
-    assert len(report.pop("probe_id")) == 32
-    assert report.pop("trace_id") is None
-    assert report == {
-        "state": "unknown",
-        "reason": "http_error",
-        "engine": "hermes",
-        "source": "adapter_readiness",
-        "upstream_http_status": 502,
-    }
-    assert build.call_count == 2
-
-
 def test_httpx_probe_does_not_follow_upstream_redirect(
     probe_client, world, monkeypatch
 ):
@@ -430,24 +375,32 @@ def test_claude_code_probes_gateway_liveness_on_same_sandbox(
     ]
 
 
-def test_deepseek_harness_is_outside_probe_scope(probe_client):
+@pytest.mark.parametrize(("engine", "label"), [("hermes", "hermes"), ("deepseek_harness", "deepseek")])
+@pytest.mark.parametrize(
+    ("process", "state", "reason"),
+    [
+        ({"running": True, "managed_process": False}, "alive", "{label}_reports_running"),
+        ({"running": False}, "not_ready", "{label}_reports_not_running"),
+        ({}, "unknown", "invalid_{label}_process_status"),
+        ({"running": "false"}, "unknown", "invalid_{label}_process_status"),
+    ],
+)
+def test_weak_running_report_uses_only_status(
+    probe_client, engine, label, process, state, reason
+):
     client, http, build = probe_client
     http.set_response(
         "get",
-        httpx.Response(
-            200,
-            json={
-                "engine": "deepseek_harness",
-                "process": {"running": True, "managed_process": False},
-                "transition": None,
-            },
-        ),
+        httpx.Response(200, json={"engine": engine, "process": process}),
     )
     response = _probe(client)
     assert response.status_code == 200, response.text
     report = response.json()["engine"]
-    assert (report["state"], report["reason"]) == ("unsupported", "engine_not_supported")
+    assert (report["state"], report["reason"]) == (state, reason.format(label=label))
+    assert report["engine"] == engine
+    assert report["source"] == "adapter_engine_status"
     build.assert_called_once_with(sandbox_id=SANDBOX, api_path=STATUS, port=20003)
+    assert len(http.calls_to("get")) == 1
 
 
 def test_probe_trace_id_matches_abnormal_log(probe_client, world, monkeypatch, caplog):

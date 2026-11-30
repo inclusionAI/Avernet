@@ -12,14 +12,15 @@ GET /api/system/health/sandbox-instance?sandbox_id=ARCA-SANDBOX-11111111-2222-33
 
 | 引擎 | 探测方式 |
 | --- | --- |
-| 新版 AICoding | 读取 Relay 的 `:20003/api/engine/status`，要求 `relayNew: true` 且明确报告就绪；不查 Adapter `/readiness`。 |
+| 新版 AICoding | 读取 Relay 的 `:20003/api/engine/status`，要求 `ready: true`、`status: "ready"` 及匹配的进程信息，不依赖 `relayNew`；不查 Adapter `/readiness`。 |
 | OpenClaw | 只查 `:20003/api/engine/status`。`process.running` 为布尔 `true` / `false` 时分别返回 `ready` / `not_ready`；缺失或非布尔返回 `unknown`。该字段反映 Adapter 内部探测（默认 `:18789/readyz`），`false` 不等于进程退出，也不能区分启动中与启动后故障。 |
-| Hermes | 通过 `:20003/api/engine/status` 识别引擎，再查同一沙箱的 `:20003/readiness`。 |
+| Hermes | 只查 `:20003/api/engine/status`。`process.running` 为布尔 `true` / `false` 时分别返回 `alive` / `not_ready`；缺失或非布尔返回 `unknown`。默认的底层 `:18765/health` 可能只返回 Dashboard HTML，`alive` 不代表引擎就绪。保留 Adapter `/readiness` 供按需排障。 |
 | Claude Code | 识别引擎后查同一沙箱的 `:18900/health`。HTTP 200 且 `ok: true` 返回 `alive`，只表示 Gateway 存活，不代表引擎就绪。 |
+| DeepSeek Harness | 只查 `:20003/api/engine/status`，读取已有的 `process.running`。布尔 `true` / `false` 分别返回 `alive` / `not_ready`；缺失或非布尔返回 `unknown`。`alive` 仅表示 Adapter 报告 `running=true`，不能证明 SDK 子进程存活或已就绪。 |
 
 `transition` 是可选的辅助信号。明确返回非 `null` 时，本轮记为 `unknown`，不再发起第二次请求；为 `null` 或缺失时，继续按上表判断。缺失不代表已确认没有切换或重启。
 
-DeepSeek Harness 不纳入本版探活范围；现有 Adapter、镜像及旧接口行为保持不变。新入口遇到该引擎时按未支持的引擎处理，不将 `process.running` 解释为健康信号。
+现有 Adapter、镜像及旧接口行为保持不变，不要求 DeepSeek Harness 返回新字段。
 
 看结果时，以 `engine.state` 和 `engine.reason` 为准，不要把接口 HTTP 200 当成引擎健康。上游返回非 200、请求超时或回包无法确认时，返回 `unknown`；若收到上游 HTTP 错误，可看 `engine.upstream_http_status`。不支持的探测返回 `unsupported`。这条接口不判断沙箱是否已销毁，也不验证消息能否正常收发。
 

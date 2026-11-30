@@ -1,7 +1,7 @@
 """Probe a fixed runtime endpoint on an exact sandbox; never resolve a Bot."""
 
 from dataclasses import replace
-from typing import Any
+from typing import Any, Literal
 from uuid import uuid4
 
 from agentclaw.community.core.devices.sandbox_instance_probe_protocol import (
@@ -23,7 +23,6 @@ from agentclaw.community.plugin_api.sandbox_runtime import (
 from agentclaw.community.plugin_api.tracer import TracerPlugin
 
 _STATUS_PATH = "/api/engine/status"
-_READINESS_PATH = "/readiness"
 _CLAUDE_CODE_HEALTH_PATH = "/health"
 _TIMEOUT_SECONDS = 5.0
 logger = get_logger()
@@ -53,12 +52,12 @@ class RuntimeSandboxInstanceProbe(SandboxInstanceProbe):
             trace_id = None
         observation = self._observe(sandbox_id)
         if observation.state not in ("ready", "alive"):
-            log = logger.info if observation.state == "starting" else logger.warning
-            port, path = {
-                "adapter_readiness": (BOLT_PORT, _READINESS_PATH),
-                "claude_code_gateway": (RELAY_PORT, _CLAUDE_CODE_HEALTH_PATH),
-            }.get(observation.source, (BOLT_PORT, _STATUS_PATH))
-            log(
+            port, path = (
+                (RELAY_PORT, _CLAUDE_CODE_HEALTH_PATH)
+                if observation.source == "claude_code_gateway"
+                else (BOLT_PORT, _STATUS_PATH)
+            )
+            logger.warning(
                 "sandbox_probe.non_ready sandbox_id=%s port=%s path=%s engine=%s "
                 "state=%s reason=%s http_status=%s trace_id=%s probe_id=%s",
                 sandbox_id,
@@ -79,7 +78,7 @@ class RuntimeSandboxInstanceProbe(SandboxInstanceProbe):
             engine = status.get("engine")
             if engine == "aicoding":
                 return _observe_aicoding(status)
-            if engine not in ("openclaw", "hermes", "claude_code"):
+            if engine not in ("openclaw", "hermes", "claude_code", "deepseek_harness"):
                 if isinstance(engine, str) and engine:
                     return SandboxEngineObservation(
                         "unsupported", "engine_not_supported"
@@ -92,30 +91,9 @@ class RuntimeSandboxInstanceProbe(SandboxInstanceProbe):
 
             if engine == "openclaw":
                 return _observe_openclaw(status.get("process"))
-            if engine == "claude_code":
-                return self._probe_claude_code_gateway(sandbox_id)
-
-            try:
-                readiness = self._read(sandbox_id, _READINESS_PATH).get("state")
-            except _ProbeFailure as exc:
-                return SandboxEngineObservation(
-                    "unknown", exc.reason, engine, "adapter_readiness", exc.http_status
-                )
-            if readiness == "ready":
-                return SandboxEngineObservation(
-                    "ready", "adapter_reports_ready", engine, "adapter_readiness"
-                )
-            if readiness == "starting":
-                return SandboxEngineObservation(
-                    "starting", "adapter_reports_starting", engine, "adapter_readiness"
-                )
-            if readiness in ("engine_unavailable", "failed"):
-                return SandboxEngineObservation(
-                    "not_ready", readiness, engine, "adapter_readiness"
-                )
-            return SandboxEngineObservation(
-                "unknown", "invalid_readiness", engine, "adapter_readiness"
-            )
+            if engine in ("hermes", "deepseek_harness"):
+                return _observe_reported_running(engine, status.get("process"))
+            return self._probe_claude_code_gateway(sandbox_id)
         except _ProbeFailure as exc:
             if exc.reason == "runtime_not_supported":
                 return SandboxEngineObservation("unsupported", exc.reason)
@@ -184,14 +162,9 @@ class RuntimeSandboxInstanceProbe(SandboxInstanceProbe):
 
 
 def _observe_aicoding(status: dict[str, Any]) -> SandboxEngineObservation:
-    # Port and path alone cannot distinguish new Relay from legacy Adapter.
-    if status.get("relayNew") is not True:
-        return SandboxEngineObservation(
-            "unsupported", "aicoding_relay_unconfirmed", "aicoding"
-        )
     if status.get("transition") is not None:
         return SandboxEngineObservation(
-            "unknown", "runtime_transition_or_unknown", "aicoding", "aicoding_relay"
+            "unknown", "runtime_transition", "aicoding", "aicoding_relay"
         )
     process = status.get("process")
     if (
@@ -221,3 +194,19 @@ def _observe_openclaw(process: object) -> SandboxEngineObservation:
     else:
         state, reason = "unknown", "invalid_openclaw_process_status"
     return SandboxEngineObservation(state, reason, "openclaw", "adapter_engine_status")
+
+
+def _observe_reported_running(
+    engine: Literal["hermes", "deepseek_harness"], process: object
+) -> SandboxEngineObservation:
+    # Hermes may be reporting only Dashboard reachability; DeepSeek may use NoOp.
+    # Neither report proves engine readiness.
+    running = process.get("running") if isinstance(process, dict) else None
+    label = "hermes" if engine == "hermes" else "deepseek"
+    if running is True:
+        state, reason = "alive", f"{label}_reports_running"
+    elif running is False:
+        state, reason = "not_ready", f"{label}_reports_not_running"
+    else:
+        state, reason = "unknown", f"invalid_{label}_process_status"
+    return SandboxEngineObservation(state, reason, engine, "adapter_engine_status")
