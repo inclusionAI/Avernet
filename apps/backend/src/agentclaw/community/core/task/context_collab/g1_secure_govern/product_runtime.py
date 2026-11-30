@@ -1,4 +1,4 @@
-"""Default product runtime G1 hook. Eligibility is never an execution grant."""
+"""Default product runtime G1 hook; Bot identity validation needs a host port."""
 
 from agentclaw.community.core.errors import Forbidden
 from agentclaw.community.core.task.context_collab.l2_agent_network.network_refs import (
@@ -7,11 +7,11 @@ from agentclaw.community.core.task.context_collab.l2_agent_network.network_refs 
 
 
 class OwnerProductRuntimeAuthorization:
-    """Legacy-named G1 hook: validate callers without requiring product ownership.
+    """Validate trusted callers independently of product or candidate ownership.
 
     Delivery/library entrypoints bind trusted actors; repositories retain tenant
-    and environment isolation. Candidate participation/resource grants are a
-    separate concern and are still checked at dispatch.
+    and environment isolation. The hosted implementation validates candidate Bot
+    identities, including Bots owned by someone other than the Collet creator.
     """
 
     def check(self, action, context, owner):
@@ -20,5 +20,5 @@ class OwnerProductRuntimeAuthorization:
 
     def check_candidate(self, candidate, context, snapshot):
         raise Forbidden(
-            "actual candidate participation/resource authority is not configured"
+            "candidate Bot identity validation is not configured"
         )

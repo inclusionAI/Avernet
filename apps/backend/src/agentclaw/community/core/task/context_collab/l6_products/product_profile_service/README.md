@@ -1,6 +1,6 @@
 # Product configuration and durable rollouts
 
-Owner: Backend `context_collab` L6. The [Service API](contracts.py) has six async
+Owner: Backend `context_collab` L6. The [Service API](contracts.py) has seven async
 methods, implemented by [ProductProfileService](service.py). Canonical
 [ProductProfile](../product_profile.py) contains only `id/name/composition/stages`.
 `composition` records exact L5 Method contracts/policies; public creation takes
@@ -18,6 +18,7 @@ provides:
   - ProductProfileService
   - ProductProfileRecord
   - InteractiveResult
+  - ReviewApprovalResult
   - StageRolloutDetails
   - ProductProfileRepository
   - default_composition
@@ -27,11 +28,16 @@ consumes:
   - RolloutInteractionPort
   - StageSessionMessagesPort
   - MultiRolloutController
+  - TaskConfigRepositoryProtocol
+  - OpenApiBotDeliveryPort
+  - RolloutIdentityPort
 internal_dependencies:
   - agentclaw.community.core.errors
   - agentclaw.community.log
   - agentclaw.community.core.task.context_collab
   - agentclaw.community.core.task.task_runner.client
+  - agentclaw.community.core.task.task_config
+  - agentclaw.community.utils.avernet_tenant
 ```
 
 ### Change impact
@@ -41,11 +47,13 @@ SQL persistence and fail-closed external capabilities. L5 owns allocation,
 run observation, progress acceptance and rollout transitions; it never imports
 L6. L4 values do not import L5/L6. Changes affect the product HTTP schemas,
 worker/report consumers, runtime/message adapters, receipts and SQL snapshots.
+Profile creation also consumes environment-scoped Task configuration and the
+Bot identity/delivery ports for prerequisite-skill instructions.
 Legacy v1 shapes have explicit names and cannot mutate v2 runtime tables.
 
 ### Caller scope and invocation identity
 
-The six methods do not accept `context` or `request_id`. HTTP delivery uses a
+The seven methods do not accept `context` or `request_id`. HTTP delivery uses a
 shared authenticated dependency to bind the task-local G1
 [`actor_context_scope`](../../g1_secure_govern/actor_context.py); library callers
 must establish the same trusted scope around calls. An unbound caller is denied,
@@ -55,11 +63,13 @@ Tenant/environment keep their existing trusted scope and cannot be supplied in
 the request body. The actor carrier is transport-free and does not authenticate
 unverified claims itself. The default Product runtime authorization validates the
 trusted caller, not ownership equality: authenticated callers in the current
-tenant/environment can create/update, query rollouts and Stage messages, interact,
+tenant/environment can create/update, query rollouts and Stage messages, review gated stages, interact,
 dispatch and report. Stored ownership remains execution/audit metadata and is
 never substituted for the actual caller in receipts or report audit. Candidate
-participation/resource grants and runtime/evidence capability checks remain
-independent. This does not change legacy L4 Task/Method governance.
+Bot identity validation and runtime/evidence capability checks remain independent.
+A Stage may execute on another user's configured Bot; no equality between the Bot
+owner, Collet creator or current caller is required. This does not change legacy
+L4 Task/Method governance or grant unrelated resource access.
 
 Creates generate internal receipt identifiers. Repeating a Profile create with the
 same name in the same trusted tenant/environment returns the existing Profile. The
@@ -95,6 +105,46 @@ and `interactive_context` (unknown body fields are rejected). No SQL migration
 is required for that signature change; existing receipts and independent Bot progress replay semantics are
 unchanged.
 
+## Candidate prerequisite-skill instructions
+
+After a new Profile is committed, or a same-name creation returns its existing
+Profile, [candidate skill preparation](candidate_skills.py) reads
+`task_config(config_name="to_do_task_pre_install_skill", env=<current deployment environment>)`.
+The configuration must use `config_type="single_string"`; `config_value` is a
+JSON-encoded message string, as written by the Task Config API. The decoded
+message is sent verbatim, not treated as a skill list or wrapped in another
+prompt. Missing or whitespace-only values disable these messages. Malformed
+configuration and database read failures remain errors; no message contents or
+provider exception payloads are logged.
+
+Only `type: bot` candidates from the **persisted** YAML stages are notified.
+Repeated candidates across stages, including bare/owner-qualified aliases that
+resolve to the same Bot/owner/runtime identity, receive one message per call.
+Identity resolution uses the existing Bot repository adapter; delivery uses the
+existing OpenAPI Bot port with the actual owner and lifecycle metadata. The
+instruction starts an independent Bot message: it does not create a Collet,
+reuse a Stage session, report an Event, wait for installation or prove that any
+skill is installed or active. Runtime participation/Skill Center grants are not
+created or bypassed.
+
+A configured message requires installed identity/delivery capabilities. Known
+Bot delivery failures are recorded without private details, the remaining
+recipients are attempted, and the call fails explicitly. The already saved
+Profile is not rolled back. Retry creation with the same name: caller-supplied
+replacement YAML is still ignored, while the saved candidates are retried with
+stable provider message IDs scoped by tenant, environment, Profile, resolved
+recipient and message content. The OpenAPI provider deduplicates those IDs;
+there is no local success cache or new background scheduler. Changing the
+configured instruction creates new IDs on a subsequent create call. This is
+message-submission idempotency, not exactly-once installation. Profile updates
+and Collet creation do not send these instructions.
+
+DI binds this collaborator explicitly. Without a configured instruction, Profile
+creation still works without Bot runtime capabilities; with one, notification
+failure is visible even though Profile persistence has already succeeded. No
+DDL, HTTP body or response-field change is required. See the
+[creation/notification tests](../../../../../../../../tests/community/core/task/context_collab/product_profile_service/test_candidate_skills.py).
+
 ## Creation, queries and revision metadata
 
 - `create_product_profile(name, stages)` creates the [default
@@ -102,7 +152,9 @@ unchanged.
   Method/YAML configuration. New Profiles are persisted as `ONLINE`; no separate
   publish transition is needed before Collet creation. Existing same-name Profiles
   retain their stored lifecycle status. Runtime execution, evidence, adaptation,
-  isolation and notification capabilities are not required until a Collet is created.
+  isolation and MultiRollout notification capabilities are not required until a
+  Collet is created. Configured prerequisite-skill messages separately require
+  Bot identity/delivery during Profile creation, as described above.
   Callers cannot supply or override a composition; the stored/returned
   ProductProfile still includes it. Creation is name-idempotent within the
   authoritative tenant/env scope: when the exact name already exists, the service
@@ -140,6 +192,16 @@ unchanged.
   targets and successors and create fresh IDs. Accepted unaffected evidence can
   be reused explicitly, but not its session ID. SHUTDOWN persists a stop fact
   and cancellation intents; it does not manufacture another business status.
+- `approve_stage_review(stage_rollout_id, review_id)` is the only explicit
+  transition out of a review-gated stage. It validates that the frozen Stage
+  spec has `review_required: true`, the Stage is currently `REVIEWING`, and the
+  Collet is not stopped or beyond its MultiRollout deadline. A successful call
+  changes the Stage to `ACCEPTANCE_SUCCEED` and commits a durable advance intent,
+  but does not dispatch it inline. `review_id` is an opaque caller-generated
+  UTF-8 string bounded to 128 bytes; the same ID, payload and actor replays the
+  committed `ReviewApprovalResult`, while a different payload conflicts. This is
+  a protocol operation for the Todo product orchestration, not a new browser-facing
+  Product HTTP route.
 - `query_stage_rollout_details` loads and authorizes the stage before reading its
   stored real session/provider/Bot/owner/runtime route. An unbound session is
   explicit; provider errors never become empty messages or SQL Event fallback.
@@ -165,6 +227,53 @@ They reuse the same creation/query handlers, authenticated actor scope, creation
 body limits and bounded message `limit`. The original `/products` routes remain
 supported; these aliases do not change service bindings, storage or worker
 scheduling.
+
+### Stage-level manual review
+
+Each Stage in the `stages` YAML accepts optional `need_manual_review: true|false`,
+defaulting to `false`. This is a strict boolean, not a quoted string, number or
+null. It controls executor completion reporting and is independent of the
+Product-level `review_required` gate: the latter turns successful acceptance into
+`REVIEWING` until `approve_stage_review(...)`. Neither field aliases or overrides
+the other; both policies can be enabled on the same Stage. Unknown fields remain
+rejected. For example:
+
+```yaml
+stages:
+  - name: player-one
+    candidates: [{type: bot, uuid: worker-one}]
+    depends_on: []
+    need_manual_review: true
+    acceptance: {condition: continue the idiom chain}
+  - name: player-two
+    candidates: [{type: bot, uuid: worker-two}]
+    depends_on: [player-one]
+    acceptance: {condition: continue from player-one}
+```
+
+The normalized Profile config stores enabled review flags, and runtime
+reconstruction, snapshots and successor dispatch preserve them. Default/explicit
+`false` is omitted from serialized config/snapshots to retain the old shape;
+missing flags read as `false`. No SQL column/DDL migration is needed. New task text
+supplies the actual flag alongside `stage_rollout_id`, including OPTIMIZE
+continuations. Previously frozen dispatch text is not rewritten.
+
+With `true`, the executor uses `context-collab-report report
+--need-manual-review true` and reports normal completion as `RUN_FINISHED`, real
+artifacts and empty `acceptances`. It does not decide approval. The engine saves
+that completion without scheduling the next Stage; queued worker ticks leave the
+review wait intact. A trusted human review then reports `ACCEPTANCE_SUCCEED` or
+`ACCEPTANCE_FAILED` using the same Stage ID and a **new** `request_id`. Only
+successful acceptance enables dependents. The existing trusted ingress and
+reporter authorization are unchanged; the flag is not a new identity boundary or
+an additional review endpoint. With `false`, the Bot retains self-acceptance
+reporting. Actual execution failures remain `RUN_FAILED` in both modes.
+Human acceptance of a completed manual-review Stage is not limited by the old
+execution lease; active-generation, delivered/non-revoked allocation, evidence,
+CAS and any configured controller deadline still apply. Other reports still
+require a live execution lease.
+Deploy the backend event support and updated reporting skill together before
+using manual-review Profiles; older backends reject `RUN_FINISHED` reports.
 
 ### Directed Method relation endpoints
 
@@ -193,16 +302,17 @@ retaining a compatible reader, not rewriting immutable configurations.
 ## Human-feedback replanning
 
 The current five-table path uses the [L5 replanning contract](../../l5_methods/REPLANNING.md)
-for authenticated `interactive(...)` feedback on failed or successfully accepted
-rollouts. It reads the dedicated Bot from `task_config.to_do_task_re_plan_bot`
+for new authenticated `interactive(...)` feedback on the current non-stopped
+rollout in any execution/acceptance status, including `CREATE`, `RUNNING` and
+`RUN_FINISHED`. It reads the dedicated Bot from `task_config.to_do_task_re_plan_bot`
 (`single_string`), never from a failed Stage's candidate list. Readable requests
 carry rollout content, every Stage's execution/status/evidence, human feedback
 and failure details. Strict `todo-replan@1` parsing distinguishes `DO_NOTHING`,
 `OPTIMIZE`, `RE_DO` and `SHUTDOWN` for the overall plan and every Stage. Failed
 rollouts require `OPTIMIZE` or `RE_DO` for all failed Stages unless the current
-user explicitly requests stopping. Successful rollouts may keep, optimize or
-redo the plan. Overall and per-Stage `SHUTDOWN` both require that explicit current
-stop request, never just failure or the planning Bot's judgment. Mixed
+user explicitly requests stopping. Active and successful rollouts may keep,
+optimize or redo the plan according to the planner's decision. Overall and
+per-Stage `SHUTDOWN` both require that explicit current stop request, never just failure or the planning Bot's judgment. Mixed
 optimize/redo keeps separate Stage intent; any Stage shutdown requires overall
 shutdown (the DAG cannot skip a node).
 Structured decisions survive in receipts and successor context. On the five-table
@@ -215,10 +325,12 @@ new Stage/run IDs and report reminders remain mandatory. See
 [successor execution](../../l5_methods/REPLANNING.md#successor-execution-and-worker-messages).
 Shutdown also
 commits a stop Event so reads/reconstruction cannot silently resume the Todo.
-Previously committed UUIDs still replay their results; new hosted feedback is
-rejected. Active-task comments remain informational. The Bot call stays outside
-transactions and existing receipt/CAS fencing remains in force. This is not an automatic failure retry or
-an automatic post-success optimization. See the linked contract for configuration,
+Previously committed UUIDs still replay their results; new hosted feedback after
+shutdown is rejected. Active-task feedback invokes the planner rather than a
+status-based informational no-op. Historical no-op receipts remain replayable;
+a new evaluation requires a new `interactive_uuid`. The Bot call stays outside
+transactions and existing receipt/CAS fencing remains in force. This is not an
+automatic failure retry or an automatic post-success optimization. See the linked contract for configuration,
 output fields, validation and the retained legacy MultiRollout admission limits.
 
 ## Runtime and authority
@@ -248,11 +360,12 @@ removed from both HTTP and `ReportContext`. Use `ReportContext(actor, request_id
 for library calls. The service resolves the persisted attempt by stage ID and
 captures the loaded aggregate revision for CAS, rather than asking the reporting
 Agent to discover either value. Successors get new stage IDs. Allocation, lease
-and evidence checks remain enforced. `ACCEPTANCE_SUCCEED` and `ACCEPTANCE_FAILED`
+and evidence checks remain enforced, with the completed manual-review exception
+[described above](#stage-level-manual-review). `ACCEPTANCE_SUCCEED` and `ACCEPTANCE_FAILED`
 directly settle a validly dispatched Stage in `CREATE`, `RUNNING` or `RUN_FINISHED`,
-without waiting for runtime completion. `RUN_FINISHED` remains a provider
-observation/state, not a report
-event type. Receipt identity retains the event/stored-attempt, not that revision:
+without waiting for runtime completion. `RUN_FINISHED` is additionally accepted
+as an execution-completion event with artifacts and empty `acceptances`, without
+advancement or an approval claim. Receipt identity retains the event/stored-attempt, not that revision:
 unchanged requests replay after subsequent writes; CAS-conflicted duplicates
 re-read their receipt without redispatching.
 A competing distinct write still conflicts, and the same unchanged request can be
@@ -270,15 +383,55 @@ Stage dispatch uses the [L5 readable task-input contract](../../l5_methods/READM
 `input` and the actual Bot message share task description, direct-predecessor
 artifact information and the current Stage's YAML acceptance conditions, plus the
 mandatory `/api/v1/collaboration/task/context_collab/events` reporting reminder.
-The current `stage_rollout_id` is included for reporting. MultiRollout instructions
+The current `stage_rollout_id` and `need_manual_review` are included for reporting. MultiRollout instructions
 and isolation context remain available as labeled text, not a nested JSON blob.
 Only new dispatch reservations adopt this format; existing frozen inputs are not
 rewritten, including unknown-delivery retries using the same provider key.
 
-Candidate authorization receives persisted Method/owner facts: configured
-eligibility alone grants nothing. The driver commits the actual allocation,
-attempt/lease and unknown-delivery fence before dispatch. A dispatch return only
-binds a real session; real runtime observation is needed for RUNNING/RUN_FINISHED.
+File artifact content may additionally carry `artifact_id`, the opaque ID returned
+by the [internal file upload](../../../../../adapters/http/task/context_collab/README.md#object-file-upload-and-download).
+New file reports from `context-collab-report` retain the same upload's
+`data.artifact_id` in `content.artifact_id` and `data.content.storage_id` in
+`content.storage_path`. The optional ID is at most 128 bytes and contains only
+ASCII letters, digits, `_` or `-`. It identifies the `task_artifact` upload record,
+not the Stage, session or object key; it does not itself grant access or prove
+that the report's locator matches an uploaded object. The existing download
+service retains its namespace/key checks. New predecessor handoffs include the
+ID and the skill's `download-artifact --artifact-id` command when present.
+Historical file content without an ID remains readable/reportable; its missing
+ID is not guessed or backfilled. An absent/empty ID is omitted by canonical
+artifact, progress, rollout-query and snapshot serialization, preserving old
+progress receipt digests. No DDL or historical-row migration is required.
+Deploy the backend support before enabling the skill's new required-ID check;
+older backends reject the extended closed file shape.
+
+### Stage candidate selection
+
+The driver validates **all** configured Bot candidates, then uniformly randomly
+selects one valid candidate, rather than taking the first or dispatching every
+candidate. Hosted validation resolves a unique live Bot/current owner in the
+current tenant/environment. Both bare IDs and `bot_id:owner_id` are supported;
+an explicit owner must match a unique live repository record, but need not equal
+the Collet creator or caller. Missing, deleted, ambiguous or invalid identities
+are excluded. If none remain, dispatch fails explicitly without sending a message.
+Database/infrastructure failures propagate instead of silently excluding a Bot.
+This does not check runtime readiness, load or prerequisite-skill installation.
+
+`OPTIMIZE` continuation is restricted to the original Bot/owner/session. An
+explicitly reconciled unknown dispatch is restricted to its reserved assignee;
+neither can randomly switch to another worker. A fresh execution or `RE_DO`
+selects again and may choose the same Bot. The actual provider owner is persisted
+in a version-2 dispatch audit and restored independently of the Collet owner for
+session reads, observation, reporting, cancellation and continuation. Historical audits
+in version 1 without a route retain their original same-owner interpretation;
+they are not rewritten. New version-2 audits require a complete actual route;
+missing or malformed metadata fails instead of substituting the Collet owner.
+See the [SQL/DI dispatch regression tests](../../../../../../../../tests/community/repository/task/context_collab/product_relational/test_candidate_dispatch.py).
+
+The driver commits the actual allocation, attempt/lease and unknown-delivery fence before dispatch. A dispatch return only
+binds a real session; RUNNING comes from runtime observation (or the five-table
+delivery attachment), while RUN_FINISHED can come from observation or an explicit
+validated completion report.
 Unknown delivery is not blindly retried. Late dispatch after stop/replan is
 recorded as a cancellation reconciliation intent. Pending/claimed/unknown and
 requested-but-unconfirmed cancellation remain distinguishable durable facts.
@@ -287,8 +440,12 @@ Progress checks the current rollout, persisted allocation, lease, revision and
 trusted validator. Both successful and failed acceptance persist the caller's
 reported artifacts and acceptance results before provider completion is observed.
 Success may advance a dispatched Stage; failure follows the configured failure
-or feedback policy. Neither synthesizes provider completion; later worker ticks
-skip settled Stages and cannot overwrite them with stale runtime observations.
+or feedback policy. A stage with `review_required: true` instead enters
+`REVIEWING` after successful acceptance and produces no automatic advance intent.
+Runtime polling cannot regress that stage to `RUNNING` or `RUN_FINISHED`; only
+`approve_stage_review(...)` moves it forward. Neither path synthesizes provider
+completion; later worker ticks skip settled Stages and cannot overwrite them with
+stale runtime observations.
 Acceptance content need not exactly cover the frozen conditions; successful
 acceptance cannot contain a failed result. Failure facts can have no artifacts.
 Confirmed runtime failures stop the failed candidate; interactive MultiRollout
@@ -302,16 +459,19 @@ rollout's Collet RUN_FINISHED; it does not fabricate a root Work transition.
 
 The [OpenAPI runtime adapter](../../l5_methods/openapi_rollout_execution.py) and
 [OpenAPI/BCS message adapters](session_messages.py) use existing Bot/session ports.
-Identity resolution, participation/resource grants and evidence validation remain
-injected governed capabilities. Public defaults deny execution/verification and
+Identity resolution and evidence validation remain injected governed capabilities. Public defaults deny execution/verification and
 use a conservative no-op proposal; missing capabilities cannot produce a runnable
 profile with installed seams. The five-table path synchronously dispatches the first
 ready stage during Collet admission and the next ready stage after a verified
 successful progress report. `RolloutIntentWorker` provides the explicit host pump for
 its durable Event intent ledger: claims are lease-fenced child Events, unknown delivery
-is retried after a delayed eligibility time with the same deterministic provider key,
-and cancellation closes only after a real terminal observation. The public app still
-does not silently start this scheduler.
+requires explicit reconciliation and is not automatically resent, and cancellation
+closes only after a real terminal observation. OpenAPI stage sends omit `message_id`
+and let BaaS generate a fresh UUID. Sessions are fresh unless an authorized
+OPTIMIZE explicitly targets the validated predecessor session. The business execution key stays in
+correlation metadata, while the actual returned run ID is saved in the dispatch
+audit and restored for observation/cancellation. The public app still does not
+silently start this scheduler.
 
 The shared Avernet composition root installs the neutral
 [OpenAPI config reader](../../../../../di/modules/openapi_bot_config_module.py) and
@@ -349,7 +509,10 @@ With those dependencies, the shared
 installs the same hosted seam in pre and production:
 
 - `BotRepositoryRolloutIdentity` resolves a unique live Bot/current owner and
-  uses the BaaS `online` lifecycle stage.
+  uses the BaaS `online` lifecycle stage. Explicit owner-qualified IDs are checked
+  against the scoped repository rather than trusted as ownership claims.
+- `BotProductRuntimeAuthorization` validates candidate identity without requiring
+  the Bot owner to equal the Collet creator or caller.
 - `OpenApiRolloutExecution` dispatches the actual Bot and observes/cancels the
   real provider run.
 - `OpenApiProgressEvidence` accepts any authenticated user on the report path (or
@@ -363,9 +526,9 @@ installs the same hosted seam in pre and production:
 - `AdaptiveProductFeedbackInteraction` maps that governed typed proposal to the
   service interaction contract. RE_DO/OPTIMIZE commit a bounded successor rollout and
   dispatch its first ready stage; SHUTDOWN/DO_NOTHING cannot edit stages. Active
-  task comments remain informational `DO_NOTHING` receipts; failure/success
-  feedback invokes the dedicated planner. A standalone explicit user stop command
-  bypasses planning; substituted strategy proposals still cannot authorize their
+  task feedback invokes the dedicated planner in every execution/acceptance
+  status; only its validated decision can return `DO_NOTHING`. A standalone
+  explicit user stop command bypasses planning; substituted strategy proposals still cannot authorize their
   own shutdown. See the bounded stop grammar in the replanning contract.
 - `OpenApiCandidateIsolation` derives the per-candidate namespace used in the
   Bot input, admits one adaptive candidate at a time, and requires a complete
@@ -401,8 +564,9 @@ five-table business graph; it does not bypass the later storage boundary below.
 > tables and the removed runtime control columns. The L5 execution key is derived from
 > the immutable stage ID; operation results replay from deterministic receipt audit
 > events. Product runtime intents are also Event rows: the worker's claim/lease and
-> finish outcomes are auditable child Events, so the delayed form of the same static
-> dispatch path, reconcile and cancellation can recover after process death. Human
+> finish outcomes are auditable child Events. Delivered routes and cancellation
+> can recover after process death; an unknown dispatch is not automatically resent
+> because each actual OpenAPI send creates a fresh provider run. Human
 > RE_DO/OPTIMIZE feedback creates a bounded successor rollout and dispatches its
 > first stage. Full MultiRollout budget/deadline control remains an explicit remaining
 > boundary; no automatic host scheduler is installed by profile creation.
@@ -413,7 +577,13 @@ creation and business history. The adapter reconstructs frozen method declaratio
 and the static stage graph from immutable configuration for current query views.
 It does not store a second complete snapshot or extra runtime control columns: repository
 saves update stage/rollout/Collet business fields, use the existing Collet CAS revision,
-and append dispatch/late-delivery/receipt audit events.
+and append dispatch/late-delivery/receipt audit events. Dispatch audits carry the
+actual provider `run_id`, separate from the business stage key; reads validate it
+against the stored session and restore it without parsing engine-specific session
+formats. Historical dispatches without a stored provider ID retain their original
+`stage-execution:<stage_id>` run identity. No SQL migration is required. Deploy
+compatible readers before new writers and retain them on rollback: old readers
+would incorrectly reconstruct a business key for a provider-generated run.
 The older [v2 runtime DDL](../../sql/2026_11_26_product_runtime_v2.sql) and
 [MultiRollout upgrade](../../sql/2026_11_27_multi_rollout.sql) are retained only for
 historical deployments and unit fixtures; the new service DI does not call
@@ -443,8 +613,8 @@ v2 writes and validating readers, not overwriting newer facts with a v1 snapshot
 The focused SQLite/DI suites use real isolated transactions and real
 execution/message adapter code with recording external Protocol doubles. They cover
 models/YAML, governance, atomic rollback, receipts, CAS, late delivery, shutdown,
-next-stage dispatch, Event intent claims, lease recovery, deterministic unknown-delivery
-reconcile, cancellation terminal observation and human successor rollouts. They are
+next-stage dispatch, Event intent claims, lease recovery, explicitly authorized
+unknown-delivery resend, cancellation terminal observation and human successor rollouts. They are
 **not** evidence of a live Bot/provider, target MySQL/OceanBase migration or locking
 behavior, enterprise deployment, or remote cancellation.
 The change's actual commands/results and remaining migration work belong in its
@@ -462,8 +632,8 @@ lifecycle/persistence semantics and no runtime execution contract. existing pers
 rewritten or silently reconfigured.
 
 ```python
-# Profile creation only needs an authenticated actor; governed host capabilities
-# are required when a Collet is created:
+# Profile creation needs an authenticated actor and, when configured, skill-message
+# delivery. Governed execution capabilities are required when a Collet is created:
 profile = await service.create_product_profile("coding", stages_yaml)
 collet = await service.create_product_collet(profile.id, "Implement the feature")
 ```

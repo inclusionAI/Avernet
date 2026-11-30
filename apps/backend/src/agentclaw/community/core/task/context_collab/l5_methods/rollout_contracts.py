@@ -1,6 +1,7 @@
 """Lower-layer durable execution contracts; no dependency on L6 configuration."""
 
 from .multi_rollout_contracts import MultiRolloutRunRecord, StageAdjustment
+from ..errors import ContextCollabValidationError as Invalid
 
 from dataclasses import dataclass, field
 from typing import Any, Protocol, runtime_checkable
@@ -40,6 +41,12 @@ class CompiledStage:
     candidates: tuple[AgentRef, ...]
     depends_on: tuple[str, ...]
     conditions: tuple[str, ...]
+    review_required: bool = False
+    need_manual_review: bool = False
+
+    def __post_init__(self) -> None:
+        if type(self.need_manual_review) is not bool:
+            raise Invalid("need_manual_review must be a boolean")
 
 
 @dataclass(frozen=True)
@@ -111,14 +118,20 @@ class ProductRuntimeAuthorization(Protocol):
 
         The public runtime policy accepts authenticated actors in the repository's
         tenant/environment scope. Stored ownership is execution/audit metadata,
-        not an operation allowlist. Candidate resource authority is separate.
+        not an operation allowlist. Candidate Bot identity validation is separate.
         """
         ...
 
     def check_candidate(
         self, candidate: AgentRef, context: ActorContext, snapshot: RuntimeSnapshot
     ) -> None:
-        """Check actual participation/resource authority, not YAML eligibility."""
+        """Validate a configured Bot identity in the current tenant/environment.
+
+        No caller/Collet-owner equality is required. Invalid or unavailable Bot
+        identities raise ContextCollabValidationError; candidate-local denial
+        raises Forbidden. The driver filters these outcomes before random choice;
+        database/infrastructure failures must propagate, not become exclusions.
+        """
         ...
 
 
@@ -140,7 +153,8 @@ class RolloutExecutionPort(Protocol):
         """Send the frozen Stage task text unchanged, keyed by the stored attempt.
 
         New dispatches use readable task/predecessor/acceptance sections and an
-        event-report reminder. An optional continuation pins the original Bot,
+        event-report reminder, including the frozen need_manual_review flag
+        (default false). An optional continuation pins the original Bot,
         owner, lifecycle and session while using a NEW attempt/message/run key.
         No continuation means a new session. Reconciliation reuses the originally reserved
         content verbatim, including legacy JSON, under the same provider key.

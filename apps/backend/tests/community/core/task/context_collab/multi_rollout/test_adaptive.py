@@ -156,6 +156,7 @@ async def test_feedback_new_plan_real_stage_input_pass_and_durable_uuid(multi):
         h.interaction,
         OpenApiStageSessionMessages(h.bot),
         controller,
+        candidate_skills=h.candidate_skills,
     )
     assert (
         await service.interactive(rid, "fix-1", "the concurrency case is missing")

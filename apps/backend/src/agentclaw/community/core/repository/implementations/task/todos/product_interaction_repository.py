@@ -199,6 +199,18 @@ class TodoProductInteractionRepository(TodoProductInteractionRepositoryProtocol)
             )
             return tuple(row.to_record() for row in rows)
 
+    def list_all_interactions(self, *, todo_id: str) -> tuple[TodoProductInteraction, ...]:
+        with self._db.orm_session() as db:
+            rows = (
+                self._interaction_query(db, todo_id=todo_id)
+                .order_by(
+                    asc(TodoProductInteractionModel.gmt_create),
+                    asc(TodoProductInteractionModel.id),
+                )
+                .all()
+            )
+            return tuple(row.to_record() for row in rows)
+
     def get_blocking_interaction(self, *, todo_id: str) -> TodoProductInteraction | None:
         with self._db.orm_session() as db:
             row = (

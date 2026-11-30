@@ -46,11 +46,19 @@ class ProgressEvent:
                 or any(type(v) is not cls for v in values)
             ):
                 raise Invalid("invalid progress evidence")
-        if len(json.dumps(asdict(self)).encode()) > MAX_CONTENT_BYTES:
+        if self.type is EventTypeEnum.RUN_FINISHED and self.acceptances:
+            raise Invalid("RUN_FINISHED must not contain acceptance results")
+        if len(json.dumps(self.to_dict()).encode()) > MAX_CONTENT_BYTES:
             raise Invalid("progress evidence exceeds byte limit")
 
     def to_dict(self) -> dict:
-        return asdict(self)
+        return {
+            "type": self.type.value,
+            "stage_rollout_id": self.stage_rollout_id,
+            "artifacts": [artifact.to_dict() for artifact in self.artifacts],
+            "acceptances": [asdict(result) for result in self.acceptances],
+            "error_msg": self.error_msg,
+        }
 
     @classmethod
     def from_dict(cls, data: dict) -> ProgressEvent:

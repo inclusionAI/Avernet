@@ -7,10 +7,15 @@ Bot dispatch and the first progress→next-stage transition use `ac_context_coll
 
 The schema still deliberately has no separate runtime control tables or columns.
 `StageRecord.attempt`, lease and dispatch-state fields remain in-memory L5 protocol
-values only: the execution/message key is deterministically derived from the immutable
-stage ID, while the provider route and OpenAPI `sender_options.from` use the committed
-assignee, owner and session facts. Repository saves update only the business columns, their aggregate
-statuses and append product audit/receipt events.
+values only: the business execution key is deterministically derived from the immutable
+stage ID and remains correlation metadata, not the provider message ID. OpenAPI sends
+omit `message_id`, letting BaaS generate a fresh UUID for each actual send. A
+new session is the default; authorized OPTIMIZE continuations explicitly target
+the validated predecessor session.
+The provider route and OpenAPI `sender_options.from` use the actual Bot owner,
+not the Collet creator. New dispatched Events retain the complete provider route
+(Bot/owner/lifecycle/session/run), independently of business ownership. Repository saves update only
+the business columns, their aggregate statuses and append product audit/receipt events.
 
 ## Implemented responsibilities
 
@@ -61,12 +66,24 @@ statuses and append product audit/receipt events.
 - [ProductBusinessRepositoryAdapter](product_business_repository_adapter.py) is
   the new `ProductProfileRepository`/`RolloutRepository` binding. Profile and
   Collet creation use the business repository; `get_collet`/`locate` reconstruct
-  only facts represented by the five tables plus the deterministic OpenAPI
-  execution key. It marks itself as the synchronous-dispatch column: successful
+  only facts represented by the five tables plus the deterministic business
+  execution key. Dispatch audits store the actual provider `run_id` and complete
+  `route` alongside the session in `product-runtime-stage-audit@2`. Missing or
+  malformed new-format routes fail closed, rather than falling back to the Collet
+  owner. The [route reader](runtime_provider_routes.py)
+  restores and validates all fields for observation/cancellation, messages and
+  OPTIMIZE continuation, without parsing engine session formats or substituting
+  the Collet creator for another user's Bot owner. Existing bound routes cannot
+  change owner/session/run on save. Historical audits without `route` retain
+  their original same-owner interpretation; dispatches without a provider ID
+  retain the original stage-derived run identity.
+  Invalid/conflicting stored identities fail closed and reads do not rewrite audits.
+  No DDL migration is needed; new writers require compatible readers, including
+  during rollback. It marks itself as the synchronous-dispatch column: successful
   Collet admission dispatches the first ready stage, and a verified successful
   progress report dispatches the next ready stage. Intent claim/finish is implemented
-  by the Event ledger, and `reconciles_unknown_delivery` enables the explicit worker's
-  deterministic retry path.
+  by the Event ledger. `reconciles_unknown_delivery` is false: a fresh random provider
+  ID cannot make an unknown-delivery resend idempotent.
 
 - [ProductProfileRecord](../profile_record.py) carries stored description,
   lifecycle and audit metadata separately from the four-field execution
@@ -176,10 +193,12 @@ control/route facts merely because the business graph has been inserted.
 
 1. The public app does not silently start the explicit worker. Product runtime
    intents are durable Event rows; `RolloutIntentWorker.run_once` claims them with
-   lease-fenced child Events, retries an unbound CREATE stage after delayed
-   reconcile eligibility using the same deterministic OpenAPI key, and completes
-   only from engine/provider facts. This is a product-scoped outbox encoded in the
-   five tables, not a generic operation queue.
+   lease-fenced child Events and completes only from engine/provider facts. An
+   unbound CREATE stage with an unknown delivery outcome is not automatically
+   resent, even after delayed reconcile eligibility. The host must reconcile any
+   possible prior delivery before an explicit resend, which creates a new run.
+   This is a product-scoped outbox encoded in the five tables, not a generic
+   operation queue.
 2. Cancellation is a durable intent. The worker sends the provider cancel request
    and treats it as confirmed only after a real terminal observation; requested
    but still-running cancellation remains retryable and auditable. Confirmed
@@ -211,7 +230,8 @@ control/route facts merely because the business graph has been inserted.
    delivery. Only route attachment changes it to RUNNING and appends a dispatch
    audit. Reconstruction follows real predecessor Stage identities and verifies
    original worker ownership; retry keeps the frozen text, same inherited session
-   and new Stage-derived key. `RE_DO` retains fresh sessions. Every workflow Stage
+   and new Stage-derived business correlation key. Explicit resends still get
+   new provider run IDs and require prior-delivery reconciliation. `RE_DO` retains fresh sessions. Every workflow Stage
    still reruns with fresh evidence; this does not introduce selective reuse or
    new control columns. See [worker message semantics](../../l5_methods/REPLANNING.md#successor-execution-and-worker-messages).
 5. Cross-context feedback UUID arbitration, durable MultiRollout budget/deadline
@@ -221,6 +241,6 @@ control/route facts merely because the business graph has been inserted.
 The [business-history contract](../../l5_methods/product_business_storage.py)
 intentionally has no additional control-column dataclass. Runtime projection of
 execution key, lease and route values happens only in the L6 adapter from committed
-business IDs/facts; none is persisted as a new table or hidden business column. No
-process-local recovery cache or substitute control table replaces a missing durable
+business IDs/facts and dispatch audits; none is persisted as a new table or hidden
+business column. No process-local recovery cache or substitute control table replaces a missing durable
 operation fact.

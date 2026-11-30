@@ -40,13 +40,42 @@ preparation creates the name-idempotent one-stage Profile
 Creation or Dima import never rolls back the persisted Todo because runtime
 preparation failed; the scheduler retries the missing Collet.
 
-`TodoProductProgressServiceProtocol` and `TodoProductProgressService` project the user-facing progress view. The persisted Todo stage snapshot is the product skeleton: it owns stage identity, order, Bot, and acceptance criteria. The Product runtime rollout adds authoritative node status, retry and blocker facts; session messages are evidence for persisted model-generated sub-step summaries. Raw session messages are not returned to clients, and runtime facts do not rename, reorder, or introduce user-visible stages.
+`TodoProductProgressServiceProtocol` and `TodoProductProgressService` project the user-facing progress view. The persisted Todo stage snapshot is the product skeleton: it owns stage identity, order, Bot, and acceptance criteria. The Product runtime rollout adds authoritative node status, retry and blocker facts; session messages are evidence for persisted model-generated sub-step summaries. Each summary records one user-relevant verified result or state change rather than timestamped execution logs; the separate ongoing text owns the current action. Material summaries are sparse: an unchanged scan appends no empty step. New summary rows keep `detail` empty because the result is already stored in `title`; projection suppresses only the known duplicated title/ongoing format from historical rows without rewriting them. All persisted summary rows for the current `stage_rollout_id` form the displayed history of that latest stage version, while `ac_todo_progress_cursor.previous_ongoing` describes the current activity and `last_seen_at` reports probe freshness even when no new material row is added. A successful details projection is independent from the runtime's nullable `complete` flag, which only controls `messages_complete`. Raw session messages are not returned to clients, and runtime facts do not rename, reorder, or introduce user-visible stages.
 For a BotTeam, the visible skeleton is only the user-configured nodes. The
-compatibility approval stage is hidden from Progress and is not a top-level node;
-its approval outcome is surfaced through the owning node's runtime status,
-blocker, interaction, and notification facts. A runtime stage that cannot be
-matched to the Todo snapshot or read through the protocol remains explicitly
-unavailable/unknown rather than being guessed from source text.
+compatibility approval stage is hidden from Progress and is not a top-level node.
+When an owning Product runtime stage is `RUN_FINISHED` because the node requires
+manual review, Progress reports that visible node as `pending_action` and returns
+the hidden approval stage's `stage_instance_id` as `review_stage_instance_id`;
+the hidden stage itself is never displayed. The runtime stage, retry/blocker, interaction, and notification
+facts remain authoritative. A runtime stage that cannot be matched to the Todo
+snapshot or read through the protocol remains explicitly unavailable/unknown
+rather than being guessed from source text.
+
+The Product interaction page includes a concise product `timeline` instead of a
+raw runtime session. The timeline is a Backend projection from Todo-local facts
+(Todo start and visible stage starts), persisted incremental progress steps, and
+Product stage artifact names. It also returns display `sessions`: an initial
+`待办助手` card covers the first Product rollout, and each outer Human dialog
+card covers that Human request, its protocol response, and the Product rollout
+versions triggered within that dialog until the next outer dialog begins. Events
+carry the owning `rollout_id`; grouping uses the rollout version captured before
+each request as the previous card boundary, so an artifact from an earlier
+rollout is never displayed in the later Human card. A reply in the current dialog
+stays in that card together with any rollout facts it triggers; a Human message
+from the outer composer opens the next card. A later `DO_NOTHING` reply does not
+hide rollout facts already produced within the same dialog. Timeline events from
+a successor rollout expose the `trigger_interaction_id` of the latest preceding
+`RE_DO` or `OPTIMIZE` interaction. `DO_NOTHING` and `SHUTDOWN` never replace that
+execution attribution, so delayed progress and artifacts remain rendered under
+the interaction that caused the rollout. Product Bot, team, template, and runtime
+route identities are never used as user-facing speaker names, and this display
+session is not a runtime session identity.
+Runtime-derived timeline facts are best effort; if they are unavailable, the
+interaction page still returns local Historical values and local interactions
+rather than becoming empty. Raw runtime session messages are not part of the
+interaction contract. Progress remains the latest-state view and may continue to
+link directly to a real Product runtime session; the interaction view owns
+historical summaries and Human dialogs.
 
 `ac_todo_product_interaction` is the local authoritative record for Product-Todo
 Human dialogs. Each row is created under the owning Todo row lock and only one
@@ -68,23 +97,28 @@ single-Todo synchronous reconciliation seam behind the target-sync API. It loads
 the same bounded runtime facts as the distributed scheduler, persists a state
 transition when needed, and then publishes one idempotent notification event.
 A running stage maps to `in_progress` but is not a notifiable Human-facing fact;
-no notification is published for it on every scheduler tick. It is a trigger for
-reconciliation, not a direct notification-send API: inactive or unbound Todos
-return a no-op result.
+no notification is published for it on every scheduler tick. A runtime
+`REVIEWING` stage projects the Todo as `pending_action` and is not reset by a
+later runtime observation. It is a trigger for reconciliation, not a direct
+notification-send API: inactive or unbound Todos return a no-op result.
 
 `TodoNotificationPublisherProtocol` is the Todo-owned notification boundary. Its
 adapter first maps bounded Todo events to the existing WorkOrder/Inbox infrastructure,
 which is the authoritative notification record, and uses `delivery_key` (hashed as
 the inbox group ID) for idempotency. The recipient is the Todo owner, with the
 creator retained as the fallback for rows that predate owner bindings; a missing
-recipient is recorded as skipped. After the Inbox record succeeds, the adapter makes
-one best-effort external attempt through the BBS-owned DingTalk sender
-(`QUALIFIER_BBS_DIGEST`), not the task-discovery sender. An unavailable or
-unconfigured external channel does not change the Inbox publish result. Inbox
-failures do not roll back a persisted Todo fact. Product runtime state is
-synchronized by the distributed `TodoProductStateSyncScheduler`: it scans active
-Product Todos, persists terminal runtime facts to the six Todo states with
-compare-and-set semantics, and then publishes the bounded notification facts.
+recipient is recorded as skipped. Inbox content and the external card render the
+bounded event facts: Todo title, notification type, current stage, state message,
+requested action, Todo ID, Space ID, rollout revision, and stage rollout ID. After
+the Inbox record succeeds, the adapter makes a best-effort external attempt through
+the BBS-owned DingTalk sender (`QUALIFIER_BBS_DIGEST`), not the task-discovery
+sender, only when the Inbox aggregate is new, its content changed, or a previously
+read aggregate was reopened; an identical still-open aggregate does not repeat the
+external card. An unavailable or unconfigured external channel does not change the
+Inbox publish result. Inbox failures do not roll back a persisted Todo fact. Product
+runtime state is synchronized by the distributed `TodoProductStateSyncScheduler`: it
+scans active Product Todos, persists terminal runtime facts to the six Todo states
+with compare-and-set semantics, and then publishes the bounded notification facts.
 Stable delivery keys make repeated Inbox notification retries idempotent. A failed
 Inbox write does not roll back the persisted Todo fact and the next synchronization
 tick retries the same delivery key.
@@ -110,6 +144,14 @@ ordered stage instances are the product workflow:
   explicitly resumable.
 - A Human stage is completed only by its bound Human or a Space administrator.
   A planned Human stage cannot be bypassed by the generic resume operation.
+  A hidden BotTeam approval stage is completed through the same
+  `/stages/{stage_instance_id}/complete` Todo route; Backend derives the visible
+  Product node, verifies its runtime stage is `RUN_FINISHED`, and reports the
+  human verdict to the protocol. `result.approved` selects
+  `ACCEPTANCE_SUCCEED`/`ACCEPTANCE_FAILED` after the same Todo owner/Space-admin
+  checks; supporting artifacts and the stable request ID are carried by the event
+  wrapper. The route never applies a local Todo stage outcome for hidden approval
+  stages.
 - Explicit cancel enters `cancelled`; completed and cancelled Todos cannot be
   resumed.
 
@@ -141,7 +183,7 @@ round that Human feedback may resume; Todo acceptance remains product-owned.
 
 The Todo Events endpoint stays compact and event-centric: it returns normalized event metadata and concise primary content, but not the complete event payload. Every successfully persisted product artifact appends one durable `artifact.reported` event, so this view can say what was produced in chronological order. Text uses a whitespace-normalized 20-character preview; file, link, and code events use `artifact_name` as the concise display title. File rows fall back to the sanitized file name when a legacy caller omits `artifact_name`. `task.completed` remains a separate run-completion notice and never substitutes for the artifact events.
 
-The Interactions endpoint is actor/content-centric and richer: it includes the Human objective in `task.created`, Human messages and rejection instructions, selected rejection floors from the full payload, and `artifact.reported` payloads. The client resolves each artifact event by its stable `artifact_id`, displays complete text and complete file/link/code details at the event's exact position, and uses the reporting Bot as the actor. The Artifacts endpoint remains the complete persisted inventory and content source.
+The Interactions endpoint is actor/content-centric and richer: it includes the Human objective in `task.created`, Human messages and rejection instructions, selected rejection floors from the full payload, and `artifact.reported` payloads. The client resolves each artifact event by its stable `artifact_id`, displays complete text and complete file/link/code details at the event's exact position, and uses the reporting Bot as the actor. The Artifacts endpoint remains the complete runtime-owned inventory and content source. Legacy Context Todos read their separately persisted rows; Product Collet Todos flatten the focused latest rollout returned by `ProductProfileServiceProtocol.query_collet_rollout(collet_id, all_rollout=False)` into the same public artifact rows. The content route also dispatches to the runtime that owns the Todo: Context Todos read their persisted Todo artifact row, while Product Collet Todos validate the latest rollout's stage membership before delegating to the stage-only Object-file Protocol. The public list projection now includes text, link, and file artifacts. Product file rows use their uploaded `artifact_id` when the Protocol reports it; file bytes still go through the same content route rather than being flattened into list payloads.
 
 An interaction may persist `reply_to_event_id` and structured `mentions` in the
 same `user_interaction.posted` event payload. The reply ID must identify a
@@ -336,6 +378,8 @@ provides:
   - TodoProductCreationService
   - TodoProductProgressServiceProtocol
   - TodoProductProgressService
+  - TodoArtifactQueryServiceProtocol
+  - TodoArtifactQueryService
   - TodoProductStateSyncServiceProtocol
   - TodoProductStateSyncService
   - TodoProductStateSyncScheduler
@@ -355,6 +399,7 @@ consumes:
   - TodoAutoImportRepositoryProtocol
   - TodoProductInteractionRepositoryProtocol
   - ProductProfileServiceProtocol
+  - RolloutProgressServiceProtocol
   - WorkOrderRepositoryProtocol
   - NotifySenderPlugin
   - ConfigFrontendUrlProvider

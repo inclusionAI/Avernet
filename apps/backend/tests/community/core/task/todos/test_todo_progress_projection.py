@@ -306,6 +306,10 @@ def test_projection_appends_one_differential_summary_step() -> None:
     assert len(projection.steps) == 1
     assert projection.steps[0].status is TodoProgressStageStatus.IN_PROGRESS
     assert projection.steps[0].title == "完成新增步骤 1"
+    assert projection.steps[0].detail == ""
+    assert projection.cursor is not None
+    assert projection.cursor.previous_summary == "完成新增步骤 1"
+    assert projection.cursor.previous_ongoing == "正在等待下一批消息"
 
 
 def test_unchanged_message_set_skips_llm_and_touches_cursor_only() -> None:

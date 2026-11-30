@@ -1,21 +1,25 @@
-import { notifySuccess } from '@/components/ui/notify';
-import type { CreateTodoProductInteractionInput, TodoRecord } from '@/domain/todos/models';
-import { canInteractWithProductTodo } from '@/domain/todos/status';
+import type {
+  TodoProductInteractionResponseType,
+  TodoRecord,
+} from '@/domain/todos/models';
+import { EMPTY_PRODUCT_INTERACTION_PAGE } from '@/domain/todos/productInteractionDrafts';
 import {
-  addTodoProductInteraction,
   loadTodoProductInteractionPage,
   loadTodoProgress,
-  stopTodoProductInteraction,
 } from '@/services/todos/todoService';
 import { useTodoStore } from '@/stores/todoStore';
-import { safeReportError } from '@/utils/errorToast';
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useTodoProductRuntimeActions } from './useTodoProductRuntimeActions';
 
 interface TodoProductRuntimeOptions {
   todoId: string | null;
   selectedTodo: TodoRecord | null;
   hasCurrentDetail: boolean;
   onListRefresh?: () => Promise<void> | void;
+  onExecutionRefreshRequested?: (input: {
+    previousRolloutRevision?: number;
+    responseType: TodoProductInteractionResponseType;
+  }) => Promise<void> | void;
 }
 
 export function useTodoProductRuntime({
@@ -23,26 +27,24 @@ export function useTodoProductRuntime({
   selectedTodo,
   hasCurrentDetail,
   onListRefresh,
+  onExecutionRefreshRequested,
 }: TodoProductRuntimeOptions) {
   const storedProgress = useTodoStore((state) => state.progress);
   const storedPage = useTodoStore((state) => state.productInteractionPage);
   const progressLoading = useTodoStore((state) => state.progressLoading);
   const productInteractionLoading = useTodoStore((state) => state.productInteractionLoading);
   const progressError = useTodoStore((state) => state.progressError);
+  const setProgressError = useTodoStore((state) => state.setProgressError);
   const productInteractionError = useTodoStore((state) => state.productInteractionError);
   const setProgress = useTodoStore((state) => state.setProgress);
   const setPage = useTodoStore((state) => state.setProductInteractionPage);
   const setProgressLoading = useTodoStore((state) => state.setProgressLoading);
   const setProductInteractionLoading = useTodoStore((state) => state.setProductInteractionLoading);
-  const setProgressError = useTodoStore((state) => state.setProgressError);
   const setProductInteractionError = useTodoStore((state) => state.setProductInteractionError);
-  const setMutationLoading = useTodoStore((state) => state.setMutationLoading);
-  const progressRequestRef = useRef(0);
-  const interactionRequestRef = useRef(0);
 
-  const progress = hasCurrentDetail && storedProgress?.todoId === todoId ? storedProgress : null;
-  const productInteractionPage = hasCurrentDetail ? storedPage : null;
-  const isProductInteractionRuntime = progress?.runtimeKind === 'product_collet';
+  const progressRequestRef = useRef(0);
+  const progressInFlightRef = useRef<Promise<void> | null>(null);
+  const interactionRequestRef = useRef(0);
 
   const refreshProductInteractions = useCallback(async () => {
     if (!todoId) return;
@@ -62,33 +64,47 @@ export function useTodoProductRuntime({
   }, [setPage, setProductInteractionError, setProductInteractionLoading, todoId]);
 
   const refreshProgress = useCallback(
-    async (expandedStageCode?: string) => {
-      if (!todoId) return;
-      const requestId = ++progressRequestRef.current;
-      setProgressLoading(true);
-      setProgressError(null);
-      try {
-        const todoProgress = await loadTodoProgress(todoId, {
-          expandedStageCode,
-          messageLimit: expandedStageCode ? 200 : 50,
-        });
-        if (requestId === progressRequestRef.current) setProgress(todoProgress);
-        if (
-          todoProgress.runtimeKind === 'product_collet' ||
-          todoProgress.runtimeKind === 'product_runtime_pending'
-        ) {
-          await refreshProductInteractions();
-        } else {
-          setPage(null);
-          setProductInteractionError(null);
-        }
-      } catch (cause) {
-        if (requestId !== progressRequestRef.current) return;
-        setProgress(null);
-        setProgressError(cause instanceof Error ? cause.message : '执行进度加载失败');
-      } finally {
-        if (requestId === progressRequestRef.current) setProgressLoading(false);
+    (expandedStageCode?: string): Promise<void> => {
+      if (!todoId) return Promise.resolve();
+      if (!expandedStageCode && progressInFlightRef.current) {
+        return progressInFlightRef.current;
       }
+
+      const requestId = ++progressRequestRef.current;
+      const request = (async () => {
+        setProgressLoading(true);
+        setProgressError(null);
+        try {
+          const todoProgress = await loadTodoProgress(todoId, {
+            expandedStageCode,
+            messageLimit: expandedStageCode ? 200 : 50,
+          });
+          if (requestId !== progressRequestRef.current) return;
+
+          setProgress(todoProgress);
+          if (
+            todoProgress.runtimeKind === 'product_collet' ||
+            todoProgress.runtimeKind === 'product_runtime_pending'
+          ) {
+            await refreshProductInteractions();
+          } else {
+            setPage(null);
+            setProductInteractionError(null);
+          }
+        } catch (cause) {
+          if (requestId !== progressRequestRef.current) return;
+          setProgress(null);
+          setProgressError(cause instanceof Error ? cause.message : '执行进度加载失败');
+        } finally {
+          if (requestId === progressRequestRef.current) setProgressLoading(false);
+        }
+      })();
+
+      progressInFlightRef.current = request;
+      void request.finally(() => {
+        if (progressInFlightRef.current === request) progressInFlightRef.current = null;
+      });
+      return request;
     },
     [
       refreshProductInteractions,
@@ -101,85 +117,45 @@ export function useTodoProductRuntime({
     ],
   );
 
-  const productInteract = useCallback(
-    async (input: CreateTodoProductInteractionInput) => {
-      if (
-        !todoId ||
-        !selectedTodo ||
-        !isProductInteractionRuntime ||
-        !canInteractWithProductTodo(selectedTodo.status)
-      ) {
-        safeReportError(new Error('当前待办不支持 Product 互动'), { title: '互动失败' });
-        return false;
-      }
-      const text = input.message.trim();
-      if (!text) {
-        safeReportError(new Error('请输入互动内容'), { title: '互动失败' });
-        return false;
-      }
-      setMutationLoading(true);
-      try {
-        await addTodoProductInteraction(todoId, {
-          message: text,
-          replyToInteractionId: input.replyToInteractionId,
-        });
-        notifySuccess('互动已提交');
-        await refreshProductInteractions();
-        void refreshProgress();
-        await onListRefresh?.();
-        return true;
-      } catch (cause) {
-        safeReportError(cause, { title: '提交互动失败' });
-        await refreshProductInteractions();
-        return false;
-      } finally {
-        setMutationLoading(false);
-      }
-    },
-    [
-      isProductInteractionRuntime,
-      onListRefresh,
-      refreshProductInteractions,
-      refreshProgress,
-      selectedTodo,
-      setMutationLoading,
-      todoId,
-    ],
-  );
+  const progress = hasCurrentDetail && storedProgress?.todoId === todoId ? storedProgress : null;
+  const baseProductInteractionPage = hasCurrentDetail ? storedPage : null;
+  const isProductInteractionRuntime =
+    progress?.runtimeKind === 'product_collet' || baseProductInteractionPage !== null;
 
-  const productStopInteraction = useCallback(
-    async (interactionId: string) => {
-      if (!todoId || !isProductInteractionRuntime) {
-        safeReportError(new Error('当前待办不支持停止'), { title: '停止失败' });
-        return false;
-      }
-      setMutationLoading(true);
-      try {
-        await stopTodoProductInteraction(todoId, interactionId);
-        notifySuccess('停止请求已提交');
-        await refreshProductInteractions();
-        await onListRefresh?.();
-        return true;
-      } catch (cause) {
-        safeReportError(cause, { title: '停止失败' });
-        await refreshProductInteractions();
-        return false;
-      } finally {
-        setMutationLoading(false);
-      }
-    },
-    [
-      isProductInteractionRuntime,
-      onListRefresh,
-      refreshProductInteractions,
-      setMutationLoading,
-      todoId,
-    ],
-  );
+  const actions = useTodoProductRuntimeActions({
+    todoId,
+    selectedTodo,
+    isProductInteractionRuntime,
+    onListRefresh,
+    rolloutRevision: progress?.rolloutRevision,
+    onExecutionRefreshRequested,
+    refreshProgress,
+    refreshProductInteractions,
+  });
+
+  const productInteractionPage = useMemo(() => {
+    if (actions.draftInteractions.length === 0) return baseProductInteractionPage;
+    const basePage = baseProductInteractionPage ?? EMPTY_PRODUCT_INTERACTION_PAGE;
+    const blockingDraft = [...actions.draftInteractions]
+      .reverse()
+      .find((interaction) =>
+        ['sending', 'delivery_unknown', 'cancel_requested'].includes(
+          interaction.deliveryState,
+        ),
+      );
+    return {
+      ...basePage,
+      items: [...basePage.items, ...actions.draftInteractions],
+      canSend: blockingDraft ? false : basePage.canSend,
+      blockingInteractionId:
+        blockingDraft?.interactionId ?? basePage.blockingInteractionId,
+    };
+  }, [actions.draftInteractions, baseProductInteractionPage]);
 
   useEffect(
     () => () => {
       progressRequestRef.current += 1;
+      progressInFlightRef.current = null;
       interactionRequestRef.current += 1;
     },
     [todoId],
@@ -195,7 +171,9 @@ export function useTodoProductRuntime({
     isProductInteractionRuntime,
     refreshProgress,
     refreshProductInteractions,
-    productInteract,
-    productStopInteraction,
+    productInteract: actions.productInteract,
+    productStopInteraction: actions.productStopInteraction,
+    approveStageReview: actions.approveStageReview,
+    rejectStageReview: actions.rejectStageReview,
   };
 }

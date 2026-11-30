@@ -22,12 +22,14 @@ tracked follow-up):
   bare word (not a hostname/secret) — the domain patterns below still catch any
   real corp *endpoint*.
 """
+
 from __future__ import annotations
 
 import json
 import re
 from pathlib import Path
 
+import pytest
 import yaml
 
 _BACKEND = Path(__file__).resolve().parents[3]
@@ -58,7 +60,13 @@ _CORP_PATTERNS: tuple[tuple[str, str], ...] = (
     (r"\bantgroup\.com\b", "antgroup.com company domain"),
     (r"\bantfin(?:-inc)?\.com\b", "antfin company domain"),
     (r"\.aliyuncs\.com\b", "aliyun OSS domain"),
-    (r"[a-z][a-z0-9]*_manual_[a-z0-9_]+", "secret-registry key reference"),
+    # Registry references use the agentclaw namespace (e.g. m_manual_agentclaw_*
+    # and other_manual_agentclaw_*). A generic *_manual_* match incorrectly
+    # classifies neutral domain fields such as need_manual_review as secrets.
+    (
+        r"\b[a-z][a-z0-9]*_manual_agentclaw_[a-z0-9_]+\b",
+        "secret-registry key reference",
+    ),
     (r"\btheta_bcsfuse\w*", "corp secret name"),
     (r"ARCA-TEMPLATE-", "ARCA container-template uuid"),
     (r"\bTEMPLATE-[0-9a-fA-F]{16,}", "container-template uuid"),
@@ -146,3 +154,34 @@ def test_shipped_yaml_has_no_corp_identifiers():
         "Corp identifier(s) found in community-shipped yaml:\n  "
         + "\n  ".join(offenders)
     )
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "need_manual_review: bool = False",
+        "spec.need_manual_review",
+        '{"need_manual_review": true}',
+        "allow_manual_retry = True",
+    ],
+)
+def test_neutral_manual_fields_are_not_corp_identifiers(text):
+    assert _scan_text(text, "neutral.py") == []
+
+
+@pytest.mark.parametrize(
+    ("text", "description"),
+    [
+        ("other_manual_agentclaw_example_secret", "secret-registry key reference"),
+        ("m_manual_agentclaw_example_config", "secret-registry key reference"),
+        ("https://example.alipay.com/api", "alipay company domain"),
+        ("https://example.antgroup-inc.cn/api", "antgroup-inc.cn company domain"),
+        ("https://example.aliyuncs.com/bucket", "aliyun OSS domain"),
+        ("ARCA-TEMPLATE-example", "ARCA container-template uuid"),
+        ("team_claw_example", "corp tenant identifier"),
+    ],
+)
+def test_corp_identifier_detection_retains_high_signal_values(text, description):
+    hits = _scan_text(text, "shipped.py")
+    assert len(hits) == 1
+    assert hits[0].startswith(f"shipped.py:1: {description}:")

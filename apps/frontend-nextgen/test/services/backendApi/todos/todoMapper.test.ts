@@ -157,11 +157,82 @@ describe('mapTodoProductInteractionDto contract', () => {
     );
   });
 
-  it('映射页面写入锁并保持空列表稳定', () => {
-    expect(mapTodoProductInteractionPageDto({ items: [], can_send: false, blocking_interaction_id: null })).toEqual({
+  it('映射页面写入锁和待办助手历史', () => {
+    expect(
+      mapTodoProductInteractionPageDto({
+        items: [],
+        can_send: false,
+        blocking_interaction_id: null,
+        timeline: {
+          events: [
+            {
+              event_id: 'timeline-1',
+              todo_id: 'todo-1',
+              event_type: 'stage_started',
+              occurred_at: '2026-11-27T09:55:00Z',
+              title: '阶段开始',
+              stage_code: 'analysis',
+              stage_name: '需求分析',
+              description: '已完成需求澄清。',
+              artifact_id: null,
+              rollout_id: 10,
+              trigger_interaction_id: 'interaction-1',
+            },
+          ],
+          sessions: [
+            {
+              session_id: 'session-assistant',
+              speaker: 'todo_assistant',
+              started_at: '2026-11-27T09:50:00Z',
+              actor_id: null,
+              actor_name: null,
+              interaction_ids: [],
+              event_ids: ['timeline-1'],
+            },
+          ],
+          error_code: null,
+        },
+      }),
+    ).toEqual({
       items: [],
       canSend: false,
       blockingInteractionId: undefined,
+      timeline: {
+        events: [
+          {
+            eventId: 'timeline-1',
+            todoId: 'todo-1',
+            eventType: 'stage_started',
+            occurredAt: '2026-11-27T09:55:00Z',
+            title: '阶段开始',
+            stageCode: 'analysis',
+            stageName: '需求分析',
+            description: '已完成需求澄清。',
+            artifactId: undefined,
+            rolloutId: 10,
+            triggerInteractionId: 'interaction-1',
+          },
+        ],
+        sessions: [
+          {
+            sessionId: 'session-assistant',
+            speaker: 'todo_assistant',
+            startedAt: '2026-11-27T09:50:00Z',
+            actorId: undefined,
+            actorName: undefined,
+            interactionIds: [],
+            eventIds: ['timeline-1'],
+          },
+        ],
+        errorCode: undefined,
+      },
     });
   });
+
+  it('缺失 timeline 时严格失败', () => {
+    expect(() =>
+      mapTodoProductInteractionPageDto({ items: [], can_send: false, blocking_interaction_id: null }),
+    ).toThrow('Todo Product timeline identity fields are missing');
+  });
+
 });

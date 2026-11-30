@@ -19,6 +19,14 @@ def _artifact_lines(artifact: Artifact) -> list[str]:
     elif isinstance(content, ArtifactContentLink):
         lines.extend([f"产物链接：{content.link}", f"链接说明：{content.desc}"])
     elif isinstance(content, ArtifactContentFile):
+        if content.artifact_id:
+            lines.extend(
+                [
+                    f"artifact_id：{content.artifact_id}",
+                    "下载文件：使用 context-collab-report skill 的 "
+                    f"download-artifact --artifact-id {content.artifact_id}",
+                ]
+            )
         lines.extend(
             [
                 f"文件名：{content.file_name}",
@@ -47,6 +55,7 @@ def render_stage_task_input(
         content,
         f"当前节点：{stage.name}",
         f"stage_rollout_id：{stage.stage_rollout_id}",
+        f"need_manual_review={str(spec.need_manual_review).lower()}",
     ]
     if execution_context:
         lines.extend(["执行上下文：", execution_context])
@@ -66,11 +75,24 @@ def render_stage_task_input(
     lines.extend(
         [
             "",
+            "注意：如果前序节点有文件产物，可以使用 context-collab-report skill 下载文件产物。",
             (
                 f"请记住本次任务的 stage_rollout_id={stage.stage_rollout_id}，"
                 "上报结果时必须将该值填入请求体的 event.stage_rollout_id 字段，"
                 "不要使用其他节点或历史执行的 ID。"
             ),
+            (
+                "重要：need_manual_review=true，需要人工审批。请将此参数传给 "
+                "context-collab-report skill（report --need-manual-review true）；"
+                "正常执行完成后上报 event.type=RUN_FINISHED、产物和空的 acceptances=[]，"
+                "等待人工审批，不要自行上报验收通过或验收失败。"
+                if spec.need_manual_review
+                else "重要：need_manual_review=false，无需人工审批。请将此参数传给 "
+                "context-collab-report skill（report --need-manual-review false）；"
+                "正常完成后自行按验收标准检查，上报 event.type=ACCEPTANCE_SUCCEED "
+                "或 ACCEPTANCE_FAILED 以及真实验收结果。"
+            ),
+            "实际执行失败时仍上报 event.type=RUN_FAILED，并说明具体错误。",
             "注意：任务完成之后一定要使用 context-collab-report skill 上报产物信息（包含上传文件产物）。",
         ]
     )

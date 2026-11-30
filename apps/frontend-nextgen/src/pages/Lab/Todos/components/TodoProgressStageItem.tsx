@@ -1,18 +1,17 @@
 import { Badge, Button } from '@/components/ui';
-import type { TodoArtifact, TodoProgress, TodoProgressStageStatus, TodoStageProgress } from '@/domain/todos/models';
+import type { TodoProgressStageStatus, TodoStageProgress } from '@/domain/todos/models';
 import { resolveSingleConversationBotTarget } from '@/pages/internal/taskTodoSessionNavigation';
-import { getPreviewKind } from '@/services/workspace/sessionFileUtils';
 import { getCollaborationBotConversationUrl } from '@/utils/collaborationSquare';
 import { cn } from '@/utils/cn';
 import { history } from '@umijs/max';
-import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Circle, Download, Loader2, MessageCircle, RefreshCw, UserRound } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Circle, Loader2, MessageCircle, RefreshCw, UserRound } from 'lucide-react';
 import { useState } from 'react';
-import type { TodoFileArtifact } from './useTodoFilePreview';
 
 const STATUS_LABEL: Record<TodoProgressStageStatus, string> = {
   not_started: '未开始',
   in_progress: '进行中',
   pending_action: '等待处理',
+  reviewing: '完成待审核',
   interrupted: '已中断',
   completed: '已完成',
   cancelled: '已取消',
@@ -23,16 +22,12 @@ const STATUS_CLASS: Record<TodoProgressStageStatus, string> = {
   not_started: 'bg-muted text-muted-foreground',
   in_progress: 'bg-primary/10 text-primary',
   pending_action: 'bg-warning/10 text-warning',
+  reviewing: 'bg-warning/10 text-warning',
   interrupted: 'bg-destructive/10 text-destructive',
   completed: 'bg-success/10 text-success',
   cancelled: 'bg-muted text-muted-foreground',
   unknown: 'bg-muted text-muted-foreground',
 };
-
-function findArtifact(output: TodoProgress['stages'][number]['outputs'][number], artifacts: TodoArtifact[]): TodoArtifact | undefined {
-  if (output.artifactId) return artifacts.find((artifact) => artifact.artifactId === output.artifactId);
-  return artifacts.find((artifact) => artifact.artifactName === output.name);
-}
 
 function formatDateTime(value?: string): string | undefined {
   if (!value) return undefined;
@@ -46,26 +41,26 @@ export function TodoProgressStageItem({
   ownerBotUserIdMap,
   isCurrent,
   isLast,
-  artifacts,
   onExpandStage,
-  onReadArtifact,
-  onPreviewFile,
 }: {
   stage: TodoStageProgress;
   canViewSession: boolean;
   ownerBotUserIdMap: Record<string, string>;
   isCurrent: boolean;
   isLast: boolean;
-  artifacts: TodoArtifact[];
   onExpandStage: (stageCode: string) => void;
-  onReadArtifact: (artifactId: string, disposition: 'inline' | 'attachment') => Promise<Blob>;
-  onPreviewFile: (artifact: TodoFileArtifact) => void;
 }) {
   const running = stage.status === 'in_progress';
   const completed = stage.status === 'completed';
-  const attention = stage.status === 'pending_action' || stage.status === 'interrupted';
+  const attention =
+    stage.status === 'pending_action' ||
+    stage.status === 'reviewing' ||
+    stage.status === 'interrupted';
   const hasSteps = stage.detailsLoaded && stage.steps.length > 0;
   const [stepsExpanded, setStepsExpanded] = useState(hasSteps && !completed);
+  const showSteps = hasSteps && (isCurrent || stepsExpanded);
+  const formattedUpdatedAt = formatDateTime(stage.updatedAt);
+  const showsProbeFreshness = isCurrent && running && Boolean(stage.currentStep);
   const sessionId = stage.sessionId;
   const botSessionTarget =
     canViewSession && stage.kind === 'bot' && sessionId
@@ -86,7 +81,7 @@ export function TodoProgressStageItem({
           className={cn(
             'relative z-10 flex size-7 shrink-0 items-center justify-center rounded-full',
             completed && 'bg-success/15 text-success',
-            running && 'bg-primary/10 text-primary',
+            running && 'animate-pulse bg-primary/10 text-primary',
             attention && 'bg-warning/10 text-warning',
             !completed && !running && !attention && 'bg-muted/60 text-muted-foreground/50',
           )}
@@ -122,7 +117,11 @@ export function TodoProgressStageItem({
           ) : null}
           {isCurrent ? <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[10px] text-primary">当前阶段</span> : null}
           {stage.attemptCount > 1 ? <span className="text-xs text-muted-foreground">第 {stage.attemptCount} 次尝试</span> : null}
-          {stage.updatedAt ? <span className="text-xs text-muted-foreground">{formatDateTime(stage.updatedAt)}</span> : null}
+          {formattedUpdatedAt ? (
+            <span className="text-xs text-muted-foreground">
+              {showsProbeFreshness ? `最近探测 ${formattedUpdatedAt}` : formattedUpdatedAt}
+            </span>
+          ) : null}
           {conversationUrl ? (
             <Button
               type="button"
@@ -135,7 +134,7 @@ export function TodoProgressStageItem({
               查看会话
             </Button>
           ) : null}
-          {completed && hasSteps ? (
+          {completed && hasSteps && !isCurrent ? (
             <Button
               type="button"
               variant="ghost"
@@ -154,8 +153,8 @@ export function TodoProgressStageItem({
           ) : null}
         </div>
 
-        {stage.summary ? <p className="mt-1 m-0 text-xs leading-5 text-muted-foreground">{stage.summary}</p> : null}
-        {running && stage.currentStep && !hasSteps ? (
+        {stage.summary && !showSteps ? <p className="mt-1 m-0 text-xs leading-5 text-muted-foreground">{stage.summary}</p> : null}
+        {running && stage.currentStep ? (
           <p className="mt-1.5 m-0 rounded-lg bg-muted/30 px-2.5 py-1.5 text-xs text-muted-foreground">
             当前步骤：{stage.currentStep}
           </p>
@@ -173,49 +172,21 @@ export function TodoProgressStageItem({
 
         {stage.outputs.length ? (
           <div className="mt-2 space-y-1.5 rounded-lg border border-border bg-muted/20 px-3 py-2">
-            {stage.outputs.map((output) => {
-              const artifact = findArtifact(output, artifacts);
-              return (
-                <div
-                  key={`${output.kind}-${output.name}`}
-                  className="flex items-center justify-between gap-3 text-xs"
-                >
-                  <div className="min-w-0">
-                    <p className="m-0 truncate font-medium text-foreground">{output.name}</p>
-                    <p className="m-0 truncate text-[11px] text-muted-foreground">{output.summary || output.kind}</p>
-                  </div>
-                  {artifact ? (
-                    <div className="flex shrink-0 gap-1">
-                      {artifact.kind === 'file' &&
-                      getPreviewKind(artifact.content.fileName, artifact.content.fileType) !== 'other' ? (
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          size="sm"
-                          onClick={() => onPreviewFile(artifact)}
-                        >
-                          预览
-                        </Button>
-                      ) : null}
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => {
-                          void onReadArtifact(artifact.artifactId, 'attachment');
-                        }}
-                      >
-                        <Download className="size-3.5" aria-hidden />
-                      </Button>
-                    </div>
-                  ) : null}
+            {stage.outputs.map((output) => (
+              <div
+                key={`${output.kind}-${output.name}`}
+                className="flex items-center justify-between gap-3 text-xs"
+              >
+                <div className="min-w-0">
+                  <p className="m-0 truncate font-medium text-foreground">{output.name}</p>
+                  <p className="m-0 truncate text-[11px] text-muted-foreground">{output.summary || output.kind}</p>
                 </div>
-              );
-            })}
+              </div>
+            ))}
           </div>
         ) : null}
 
-        {hasSteps && stepsExpanded ? (
+        {showSteps ? (
           <div className="mt-2 space-y-1.5 rounded-lg border border-border bg-muted/20 px-3 py-2">
             {stage.steps.map((step) => (
               <div key={step.stepId} className="flex items-start gap-2 text-xs">
@@ -248,7 +219,11 @@ export function TodoProgressStageItem({
           </div>
         ) : null}
 
-        {!stage.detailsLoaded ? (
+        {isCurrent && !stage.detailsLoaded ? (
+          <p className="mt-2 m-0 text-xs text-muted-foreground">当前进度详情暂不可用</p>
+        ) : null}
+
+        {!isCurrent && !stage.detailsLoaded ? (
           <Button
             type="button"
             variant="ghost"
@@ -257,7 +232,7 @@ export function TodoProgressStageItem({
             leftIcon={<RefreshCw className="size-3.5" aria-hidden />}
             onClick={() => onExpandStage(stage.code)}
           >
-            加载子步骤
+            查看子步骤
           </Button>
         ) : null}
 

@@ -117,6 +117,8 @@ def map_product_stage_status(status: Any) -> TodoProgressStageStatus:
         return TodoProgressStageStatus.IN_PROGRESS
     if status is StatusEnum.RUN_FINISHED:
         return TodoProgressStageStatus.PENDING_ACTION
+    if status is StatusEnum.REVIEWING:
+        return TodoProgressStageStatus.REVIEWING
     if status is StatusEnum.RUN_FAILED:
         return TodoProgressStageStatus.INTERRUPTED
     if status is StatusEnum.ACCEPTANCE_SUCCEED:
@@ -145,7 +147,10 @@ def _safe_text(value: Any) -> str:
 
 
 def _ignored_message_count(messages: list[Any]) -> int:
-    return sum(not (isinstance(message, dict) and _message_has_text(message)) for message in messages)
+    return sum(
+        not (isinstance(message, dict) and _message_has_text(message))
+        for message in messages
+    )
 
 
 def _message_has_text(message: dict[str, Any]) -> bool:
@@ -212,9 +217,7 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
         expanded_stage_code: str | None = None,
         limit: int = _DEFAULT_MESSAGE_LIMIT,
     ) -> TodoProgress:
-        normalized_todo_id = self._required_text(
-            todo_id, "todo_id", MAX_TODO_ID_LENGTH
-        )
+        normalized_todo_id = self._required_text(todo_id, "todo_id", MAX_TODO_ID_LENGTH)
         normalized_actor_id = self._required_text(
             actor_id, "actor_id", MAX_ACTOR_ID_LENGTH
         )
@@ -229,12 +232,14 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
             todo_id=normalized_todo_id,
             actor_id=normalized_actor_id,
         )
-        stages = _visible_product_stages(
-            await asyncio.to_thread(
-                self._todos.list_stages,
-                todo_id=normalized_todo_id,
-                actor_id=normalized_actor_id,
-            )
+        all_stages = await asyncio.to_thread(
+            self._todos.list_stages,
+            todo_id=normalized_todo_id,
+            actor_id=normalized_actor_id,
+        )
+        stages = _visible_product_stages(all_stages)
+        review_stages = tuple(
+            stage for stage in all_stages if stage.stage_key.endswith("__approval")
         )
         if not stages and not todo.template_id and todo.bot_id:
             stages = (build_single_bot_stage(todo),)
@@ -286,7 +291,7 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
                     True,
                 )
             runtime = parse_product_rollouts(raw_rollouts)
-            projected = self._project_stages(stages, runtime)
+            projected = self._project_stages(stages, runtime, review_stages)
         except Exception:
             return self._skeleton(
                 todo,
@@ -313,7 +318,8 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
                 None,
             )
         details_failure: str | None = None
-        details_loaded: str | None = None
+        details_fetched = False
+        messages_complete: bool | None = None
         if selected is not None and selected.session_id:
             try:
                 with actor_context_scope(context):
@@ -321,12 +327,14 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
                         selected.stage_rollout_id,
                         limit=limit,
                     )
-                details_loaded, projected = await self._apply_details(
+                messages_complete = details_complete(details.complete)
+                projected = await self._apply_details(
                     details,
                     projected,
                     selected_stage_code or "",
                     todo.todo_id,
                 )
+                details_fetched = True
             except Exception:
                 details_failure = "product_stage_details_unavailable"
         projected = tuple(
@@ -335,8 +343,8 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
             else TodoStageProgress(
                 **{
                     **stage.__dict__,
-                    "details_loaded": details_loaded is not None,
-                    "messages_complete": details_complete(details_loaded),
+                    "details_loaded": details_fetched,
+                    "messages_complete": messages_complete,
                 }
             )
             for stage in projected
@@ -353,9 +361,7 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
             stages=projected,
         )
 
-    def _runtime_kind(
-        self, todo: TodoRecord, actor_id: str
-    ) -> TodoRuntimeKind:
+    def _runtime_kind(self, todo: TodoRecord, actor_id: str) -> TodoRuntimeKind:
         if not todo.template_id or not todo.template_version_id:
             return resolve_todo_runtime_kind(todo, product_profile_id=None)
         detail = self._bot_teams.get_bot_team(
@@ -461,7 +467,9 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
 
     @staticmethod
     def _project_stages(
-        stages: tuple[TodoStageRecord, ...], runtime: ProductRolloutSnapshot
+        stages: tuple[TodoStageRecord, ...],
+        runtime: ProductRolloutSnapshot,
+        review_stages: tuple[TodoStageRecord, ...] = (),
     ) -> tuple[TodoStageProgress, ...]:
         current_by_code: dict[str, StageRollout] = {
             stage.name: stage for stage in runtime.current.stages
@@ -471,6 +479,10 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
             for stage in rollout.stages:
                 attempt_counts[stage.name] = attempt_counts.get(stage.name, 0) + 1
 
+        review_stage_instances = {
+            stage.stage_key.removesuffix("__approval"): stage.stage_instance_id
+            for stage in review_stages
+        }
         projected: list[TodoStageProgress] = []
         for stage in stages:
             runtime_stage = current_by_code.get(stage.stage_key)
@@ -486,6 +498,11 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
                     _safe_text(runtime_stage.error_msg)
                     or f"阶段状态：{runtime_stage.status.value}"
                 )
+            review_ready = (
+                runtime_stage is not None
+                and stage.stage_key in review_stage_instances
+                and runtime_stage.status is StatusEnum.RUN_FINISHED
+            )
             projected.append(
                 TodoStageProgress(
                     stage_instance_id=stage.stage_instance_id,
@@ -501,7 +518,9 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
                     summary=summary,
                     current_step=None,
                     outputs=(
-                        _stage_outputs(runtime_stage) if runtime_stage is not None else ()
+                        _stage_outputs(runtime_stage)
+                        if runtime_stage is not None
+                        else ()
                     ),
                     blocker=(
                         TodoProgressBlocker(
@@ -518,6 +537,7 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
                         in {
                             TodoProgressStageStatus.INTERRUPTED,
                             TodoProgressStageStatus.PENDING_ACTION,
+                            TodoProgressStageStatus.REVIEWING,
                         }
                         else None
                     ),
@@ -533,6 +553,12 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
                         if runtime_stage is not None
                         else None
                     ),
+                    review_required=stage.stage_key in review_stage_instances,
+                    review_stage_instance_id=(
+                        review_stage_instances[stage.stage_key]
+                        if review_ready
+                        else None
+                    ),
                 )
             )
         return tuple(projected)
@@ -543,46 +569,65 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
         stages: tuple[TodoStageProgress, ...],
         stage_code: str,
         todo_id: str,
-    ) -> tuple[str | None, tuple[TodoStageProgress, ...]]:
+    ) -> tuple[TodoStageProgress, ...]:
         ignored = _ignored_message_count(details.messages)
         projected_stage = next(
             (stage for stage in stages if stage.code == stage_code),
             None,
         )
         persisted_steps: tuple[TodoProgressStep, ...] = ()
+        cursor = None
         if projected_stage is not None:
             stage_rollout_id = projected_stage.stage_rollout_id
             if stage_rollout_id is not None:
-                rows = await asyncio.to_thread(
-                    self._projection.list_steps,
-                    todo_id=todo_id,
-                    stage_rollout_id=stage_rollout_id,
+                rows, cursor = await asyncio.gather(
+                    asyncio.to_thread(
+                        self._projection.list_steps,
+                        todo_id=todo_id,
+                        stage_rollout_id=stage_rollout_id,
+                    ),
+                    asyncio.to_thread(
+                        self._projection.get_cursor,
+                        todo_id=todo_id,
+                        stage_rollout_id=stage_rollout_id,
+                    ),
                 )
                 persisted_steps = tuple(
                     _projected_step(record)
                     for record in rows
                     if record.stage_code == stage_code
                 )
-        steps = persisted_steps
+                if cursor is not None and cursor.stage_code != stage_code:
+                    cursor = None
         projected = []
         for stage in stages:
             if stage.code == stage_code:
-                current_step = steps[-1].name if steps else None
-                summary = current_step or stage.summary
+                current_step = (
+                    _safe_text(cursor.previous_ongoing) or None
+                    if cursor is not None
+                    and stage.status is TodoProgressStageStatus.IN_PROGRESS
+                    else None
+                )
+                summary = persisted_steps[-1].name if persisted_steps else stage.summary
                 projected.append(
                     TodoStageProgress(
                         **{
                             **stage.__dict__,
                             "summary": summary,
                             "current_step": current_step,
-                            "steps": steps,
+                            "steps": persisted_steps,
                             "ignored_message_count": ignored,
+                            "updated_at": (
+                                cursor.last_seen_at.isoformat()
+                                if cursor is not None
+                                else stage.updated_at
+                            ),
                         }
                     )
                 )
             else:
                 projected.append(stage)
-        return details.complete, tuple(projected)
+        return tuple(projected)
 
     @staticmethod
     def _required_text(value: object, field: str, max_length: int) -> str:
@@ -616,9 +661,21 @@ def _projected_step(
         step_id=record.progress_step_id,
         name=record.title,
         status=record.status,
-        detail=record.detail,
+        detail=_projected_step_detail(record),
         occurred_at=record.occurred_at,
     )
+
+
+def _projected_step_detail(record: TodoProgressProjectionStepRecord) -> str:
+    """Hide only the known legacy title/ongoing duplication from v1 rows."""
+    title = record.title.strip()
+    detail = record.detail.strip()
+    if not title or not detail.startswith(title):
+        return record.detail
+    remainder = detail[len(title) :].lstrip("\r\n")
+    if not remainder or remainder.startswith("当前正在进行："):
+        return ""
+    return record.detail
 
 
 def details_complete(value: bool | None) -> bool | None:
@@ -635,9 +692,7 @@ def _visible_product_stages(
     # stage. Product Runtime and the progress contract expose only the user's
     # configured nodes (for example, requirement analysis and code development).
     return tuple(
-        stage
-        for stage in stages
-        if not stage.stage_key.endswith("__approval")
+        stage for stage in stages if not stage.stage_key.endswith("__approval")
     )
 
 

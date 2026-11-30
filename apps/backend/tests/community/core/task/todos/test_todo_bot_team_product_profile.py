@@ -122,6 +122,10 @@ def test_product_profile_spec_is_deterministic_and_uses_only_original_bot_nodes(
         "bot-reviewer",
     ]
     assert compiled[1].conditions == ("代码已提交并通过验证",)
+    assert compiled[0].need_manual_review is False
+    assert compiled[1].need_manual_review is True
+    assert compiled[0].review_required is False
+    assert compiled[1].review_required is False
     assert "__approval" not in first.stages
 
 

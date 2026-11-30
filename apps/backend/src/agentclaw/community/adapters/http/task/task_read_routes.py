@@ -78,7 +78,10 @@ async def get_task_dashboard_internal(
             service.get_task_dashboard, task_id, node_id
         )
     # 产物清单纯读库(2026-10-27):不再先去 BCS 查 session_file 回填,直接收 DB 行。
-    artifact_rows = await run_in_threadpool(artifact_service.list_artifacts, graph.task_id)
+    artifact_rows = await run_in_threadpool(  # allow-run-in-threadpool: TaskArtifactApiServiceProtocol method is synchronous.
+        artifact_service.list_artifacts,
+        graph.task_id,
+    )
     return envelope(
         graph_to_dto(
             graph,

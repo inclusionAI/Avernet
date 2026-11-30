@@ -2,8 +2,8 @@
 
 Creation, reads and synchronous first-stage dispatch are backed by the five
 `ac_context_collab_*` tables. Runtime control columns and separate outbox
-control tables remain excluded; provider identity is reconstructed from the
-immutable business IDs and committed assignee/session/owner fields.
+control tables remain excluded; provider identity is reconstructed from committed
+dispatch audit facts and assignee/session/owner fields.
 """
 
 import time
@@ -56,7 +56,9 @@ class ProductBusinessRepositoryAdapter:
     dispatches_on_create = True
     dispatches_on_progress = True
     dispatches_on_successor = True
-    reconciles_unknown_delivery = True
+    # BaaS generates a fresh message ID for every send; unknown delivery must
+    # not be automatically resent without provider-side reconciliation.
+    reconciles_unknown_delivery = False
 
     def __init__(self, business: SqlProductBusinessRepository) -> None:
         self.business = business
@@ -120,7 +122,7 @@ class ProductBusinessRepositoryAdapter:
 
     @staticmethod
     def _stage_record(
-        stage, owner, continuation: SessionRoute | None = None
+        stage, provider_routes, continuation: SessionRoute | None = None
     ) -> StageRecord:
         stage_id = stage.stage_rollout_id
         execution_key = f"stage-execution:{stage_id}"
@@ -151,14 +153,7 @@ class ProductBusinessRepositoryAdapter:
                 stage_id,
                 execution_key,
                 int(time.time()) + 900,
-                SessionRoute(
-                    "openapi_bot",
-                    stage.session_id,
-                    stage.assignee_uuid,
-                    owner.principal_id,
-                    "online",
-                    execution_key,
-                ),
+                provider_routes[stage_id],
                 dispatch_state="delivered",
             )
         return StageRecord(
@@ -240,7 +235,9 @@ class ProductBusinessRepositoryAdapter:
                         raise Invalid(
                             "stored session has no corresponding predecessor route"
                         )
-                record = self._stage_record(stage, history.owner, continuation)
+                record = self._stage_record(
+                    stage, history.provider_routes, continuation
+                )
                 records.append(record)
                 records_by_stage[stage.stage_rollout_id] = record
         return RuntimeSnapshot(

@@ -17,6 +17,7 @@ class TodoProgressStageStatus(StrEnum):
     NOT_STARTED = "not_started"
     IN_PROGRESS = "in_progress"
     PENDING_ACTION = "pending_action"
+    REVIEWING = "reviewing"
     INTERRUPTED = "interrupted"
     COMPLETED = "completed"
     CANCELLED = "cancelled"
@@ -79,6 +80,8 @@ class TodoStageProgress:
     updated_at: str | None = None
     stage_rollout_id: int | None = None
     session_id: str | None = None
+    review_required: bool = False
+    review_stage_instance_id: str | None = None
 
 
 @dataclass(frozen=True)

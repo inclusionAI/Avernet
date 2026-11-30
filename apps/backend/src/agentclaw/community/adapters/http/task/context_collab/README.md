@@ -68,6 +68,16 @@ existing login/relay and graph/attempt contracts. No public `/openapi/v1` alias
 is added. Uploading a file does not submit a context-collab Event, report Stage
 acceptance or advance a rollout.
 
+File progress reports can retain the upload's `data.artifact_id` as
+`event.artifacts[].content.artifact_id`, alongside `storage_path` copied from
+`data.content.storage_id`. The Product runtime persists that ID and includes it
+in subsequent Stage handoffs, so the downstream Bot can call this download route
+without recovering an earlier upload response. See the
+[Product file-report contract](../../../../core/task/context_collab/l6_products/product_profile_service/README.md#runtime-and-authority)
+for historical-shape compatibility. Upload response fields and download lookup
+semantics are unchanged; downloading still resolves `artifact_id` through
+`task_artifact`, not the reported `storage_path`.
+
 Existing storage errors retain their mapping: 404 for unknown/out-of-namespace
 artifacts or missing objects, 422 for invalid IDs/content/key scope, 413 for the
 configured upload limit, 502 for object-store failures and 503 for unconfigured
@@ -104,6 +114,16 @@ generated composition. Use the returned Profile `id` to create a Collet:
   "content": "Implement the feature and run its tests"
 }
 ```
+
+Profile creation also submits the configured prerequisite-skill instruction to
+its distinct candidate Bots. The message comes from the environment-scoped
+`task_config` key `to_do_task_pre_install_skill` (`single_string`, JSON-encoded
+text). Missing/blank values disable notification. A delivery/configuration error
+can fail the request **after the Profile has been saved**; retry with the same
+name to resume delivery using stable provider message IDs and the stored
+candidate list. This neither starts a Collet nor waits for skill installation.
+The [owning contract](../../../../core/task/context_collab/l6_products/product_profile_service/README.md#candidate-prerequisite-skill-instructions)
+describes retry, identity and failure semantics.
 
 Successful responses use the existing HTTP 200 Envelope. Profile data contains
 `id`, `name`, `composition`, `stages`; Collet data contains `id`, `profile_id`,
@@ -189,6 +209,27 @@ and reuses receipts: retrying the same `interactive_uuid` with identical content
 replays without a second intervention, while a competing in-flight operation
 returns a retryable conflict.
 
+The interaction response keeps the standard envelope and the two-field
+`data: {type, message}` payload. New hosted replanning messages are concise
+user-facing summaries, not a dump of the worker plan:
+
+```text
+我已经收到你的互动反馈，针对当前任务，作出如下决策:
+结论：需要调整，将优化现有方案。
+方案：补充新增分析维度，并整合进最终文档。
+原因：现有内容尚未覆盖你新增的要求。
+```
+
+`type` retains the machine-readable four-way action. `message` starts with the
+fixed acknowledgement above, followed by Chinese conclusion/plan/reason labels;
+no-op and explicit stop use the same presentation.
+The [replanning contract](../../../../core/task/context_collab/l5_methods/REPLANNING.md)
+keeps full per-Stage instructions internal and guides the planning Bot to avoid
+runtime IDs, status enums and report APIs in the summary. This is a presentation
+change, not a new execution result or rollout-query field. Existing idempotent
+receipts retain their original messages; a new feedback UUID is needed for a new
+evaluation, not merely to retry the old request.
+
 ## Product event reporting and task advancement
 
 `POST /api/v1/collaboration/task/context_collab/events` is the sole product-runtime
@@ -212,8 +253,8 @@ do not discover execution keys or query a revision before reporting.
 
 The former `POST /api/v1/collaboration/task/product-progress` route is removed,
 not redirected or retained as an alias (404). Clients must use this internal
-route. The request fields are only `event` and `request_id`; event types
-are unchanged. The former `attempt` and `expected_revision` fields are removed,
+route. The request fields remain only `event` and `request_id`; the event vocabulary
+now additionally supports `RUN_FINISHED`. The former `attempt` and `expected_revision` fields are removed,
 not optional, and are rejected as extra fields (422). Receipts remain actor-scoped:
 an old Bot report receipt is not relabeled or replayed as a human receipt; do not
 blindly resend a previously committed fact under a new identity.
@@ -238,8 +279,8 @@ reported; the service resolves its persisted attempt, not a caller claim):
 }
 ```
 
-Only `RUN_FAILED`, `ACCEPTANCE_SUCCEED` and `ACCEPTANCE_FAILED` are valid event
-types. Acceptance content is trusted caller input: it does not have to exactly
+Only `RUN_FAILED`, `RUN_FINISHED`, `ACCEPTANCE_SUCCEED` and `ACCEPTANCE_FAILED`
+are valid event types. Acceptance content is trusted caller input: it does not have to exactly
 cover the frozen stage conditions, and artifacts are not mandatory for a
 successful acceptance. Both `ACCEPTANCE_SUCCEED` and `ACCEPTANCE_FAILED` can be
 reported directly for a valid, delivered allocation while its Stage is `CREATE`,
@@ -247,8 +288,22 @@ reported directly for a valid, delivered allocation while its Stage is `CREATE`,
 Success enables successor advancement; failure follows the configured failure or
 feedback path, not the success path. Success still rejects a failed condition;
 failed acceptance needs at least one failed condition with a reason. Neither
-invents a provider completion fact. `RUN_FINISHED` itself is a provider
-observation/state, not a caller-controlled event type; reporting it returns 422.
+invents a provider completion fact. An explicit `RUN_FINISHED` event is a separate
+execution-completion report: it saves actual artifacts and requires empty
+`acceptances`, claims no approval and never triggers successor dispatch. After
+manual review, use a new `request_id` for the acceptance event on the same Stage.
+Trusted human acceptance of a completed manual-review Stage may outlive its
+execution lease; revoked/historical/stopped allocations, controller deadlines,
+evidence and CAS checks remain enforced.
+
+Each Stage's YAML accepts optional `need_manual_review` (strict boolean, default
+`false`). The actual value accompanies `stage_rollout_id` in the Bot task text.
+With `true`, normal completion is reported as `RUN_FINISHED` and waits for human
+review; with `false`, the Bot reports its own acceptance result as before.
+Execution failure remains `RUN_FAILED`. Only `ACCEPTANCE_SUCCEED` unblocks
+dependents. This flag does not add an HTTP body field or change the existing
+trusted-ingress authorization. See the
+[Stage policy and YAML example](../../../../core/task/context_collab/l6_products/product_profile_service/README.md#stage-level-manual-review).
 
 For the current five-table binding, the report commits a
 `product_runtime.stage.progress` row to `ac_context_collab_event`, containing the

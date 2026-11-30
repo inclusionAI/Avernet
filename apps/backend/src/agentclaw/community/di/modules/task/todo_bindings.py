@@ -39,6 +39,9 @@ from agentclaw.community.core.task.context_collab.executor import (
     ContextCollabExecutor,
     UnavailableContextCollabExecutor,
 )
+from agentclaw.community.core.task.context_collab.l6_products.artifact_object_file_service import (
+    ContextCollabArtifactObjectFileServiceProtocol,
+)
 from agentclaw.community.core.task.context_collab.l6_products.persistence.repository import (
     ContextCollabRepositoryProtocol,
 )
@@ -69,6 +72,9 @@ from agentclaw.community.core.task.task_context.task_artifact.artifact_object_st
 )
 from agentclaw.community.core.task.todos.artifact_service_protocol import (
     TodoArtifactServiceProtocol,
+)
+from agentclaw.community.core.task.todos.artifact_query_protocol import (
+    TodoArtifactQueryServiceProtocol,
 )
 from agentclaw.community.core.task.todos.auto_import_bot_dispatch import (
     TodoAutoImportBotDispatchProtocol,
@@ -149,6 +155,9 @@ from agentclaw.community.core.task.todos.services.dima_source_client import (
 )
 from agentclaw.community.core.task.todos.services.todo_artifact_service import (
     TodoArtifactService,
+)
+from agentclaw.community.core.task.todos.services.todo_artifact_query_service import (
+    TodoArtifactQueryService,
 )
 from agentclaw.community.core.task.todos.services.todo_auto_import_service import (
     TodoAutoImportService,
@@ -692,6 +701,22 @@ class TaskTodoBindings(Module):
             collaboration=collaboration,
             storage=storage,
             storage_config=storage_config,
+        )
+
+    @singleton
+    @provider
+    def todo_artifact_query_service(
+        self,
+        todos: TodoServiceProtocol,
+        artifacts: TodoArtifactServiceProtocol,
+        product_profiles: ProductProfileServiceProtocol,
+        context_artifacts: ContextCollabArtifactObjectFileServiceProtocol,
+    ) -> TodoArtifactQueryServiceProtocol:
+        return TodoArtifactQueryService(
+            todos=todos,
+            artifacts=artifacts,
+            product_profiles=product_profiles,
+            context_artifacts=context_artifacts,
         )
 
     @singleton

@@ -26,7 +26,6 @@ describe('LabLandingPage', () => {
   test('渲染实验室落地页：hero 标题 + 社区/待办/任务/计算任务四张功能卡', () => {
     render(<LabLandingPage />);
     expect(screen.getByRole('heading', { name: '实验室' })).toBeInTheDocument();
-    // 待办卡来自 dev，计算任务卡来自本分支，两者都在。
     const cards = screen.getAllByRole('article');
     expect(cards).toHaveLength(4);
     expect(within(cards[0]).getByRole('heading', { name: '社区' })).toBeInTheDocument();
@@ -64,6 +63,13 @@ describe('LabLandingPage', () => {
     const todos = within(screen.getByRole('article', { name: '待办' }));
     fireEvent.click(todos.getByRole('button', { name: '开始体验' }));
     expect(push).toHaveBeenLastCalledWith('/lab/todos');
+  });
+
+  test('点计算任务卡「开始体验」跳计算任务页', () => {
+    render(<LabLandingPage />);
+    const agentCompute = within(screen.getByRole('article', { name: '计算任务' }));
+    fireEvent.click(agentCompute.getByRole('button', { name: '开始体验' }));
+    expect(push).toHaveBeenLastCalledWith('/agent-compute');
   });
 
   test('点任务卡「开始体验」跳任务列表页（任务类别）', () => {

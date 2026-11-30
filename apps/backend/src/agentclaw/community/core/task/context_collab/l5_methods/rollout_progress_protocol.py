@@ -12,17 +12,17 @@ from agentclaw.community.core.task.context_collab.l5_methods.rollout_contracts i
 
 @runtime_checkable
 class RolloutProgressServiceProtocol(Protocol):
-    async def report_internal(
-        self, event: ProgressEvent, request_id: str
-    ) -> dict:
+    async def report_internal(self, event: ProgressEvent, request_id: str) -> dict:
         """Accept trusted internal ingress and derive the actor from persisted state.
 
         The HTTP boundary is deployment-network trusted and does not resolve a
         user login. Delivery delegates to this method instead of accepting an
         actor claim. The implementation resolves the stage, binds the stored
         product owner as the ``product_progress`` actor, then retains all
-        allocation, lease, evidence and CAS checks. Replays are keyed by the
-        server-derived actor and the unchanged request/event pair.
+        allocation, evidence and CAS checks. Execution facts need a live lease;
+        trusted human review of an already completed manual-review Stage does
+        not. Replays are keyed by the server-derived actor and the unchanged
+        request/event pair.
         """
         ...
 
@@ -41,6 +41,16 @@ class RolloutProgressServiceProtocol(Protocol):
         its successor. Receipt identity still includes the event and stored
         attempt, not the server revision; existing revision-free receipts and
         identical retries replay the original result even after other writes.
+        RUN_FINISHED records execution completion and artifacts with empty
+        acceptances. It requires a trusted human or the allocated executor,
+        persists no approval and never queues successor advancement. A Stage
+        with need_manual_review=true then waits for a separate review event;
+        worker observation cannot regress its committed completion. Reviewer
+        identity is still governed by the existing trusted ingress/caller policy,
+        not by the YAML flag itself. A trusted human's acceptance of that
+        completed Stage may outlive its execution lease, but still requires a
+        delivered, non-revoked allocation and all deadline/evidence/CAS checks;
+        executor reports and other Stages retain the live-lease requirement.
         After a valid delivered allocation, ACCEPTANCE_SUCCEED and
         ACCEPTANCE_FAILED may transition a stage directly from CREATE, RUNNING or
         RUN_FINISHED. Both persist the verified business result without waiting
