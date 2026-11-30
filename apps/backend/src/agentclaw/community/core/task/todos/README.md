@@ -51,13 +51,17 @@ facts remain authoritative. A runtime stage that cannot be matched to the Todo
 snapshot or read through the protocol remains explicitly unavailable/unknown
 rather than being guessed from source text.
 
-The Product interaction page also includes `runtime_session`: a bounded projection
-of the Product stage session that exists before the first Human interaction. It
-selects the active stage's session and falls back to the latest stage with a
-readable session for terminal or transitional Todo states. The UI speaker for
-both this runtime session and subsequent Human dialogs is the product-level
-“待办助手”; Product Bot, team, template, and runtime route identities are not
-used as the user-facing speaker name.
+The Product interaction page includes a concise product `timeline` instead of a
+raw runtime session. The timeline is a Backend projection from Todo-local facts
+(Todo start and visible stage starts), persisted incremental progress steps, and
+Product stage artifact names. It is grouped around the product-level
+“待办助手”: Product Bot, team, template, and runtime route identities are never
+used as user-facing speaker names. Runtime-derived timeline facts are best
+effort; if they are unavailable, the interaction page still returns local
+Historical values and local interactions rather than becoming empty. Raw runtime
+session messages are not part of the interaction contract. Progress remains the
+latest-state view and may continue to link directly to a real Product runtime
+session; the interaction view owns historical summaries and Human dialogs.
 
 `ac_todo_product_interaction` is the local authoritative record for Product-Todo
 Human dialogs. Each row is created under the owning Todo row lock and only one

@@ -14,6 +14,7 @@ class StatusEnum(str, Enum):
 
 
 class EventTypeEnum(str, Enum):
+    RUN_FINISHED = "RUN_FINISHED"
     RUN_FAILED = "RUN_FAILED"
     ACCEPTANCE_SUCCEED = "ACCEPTANCE_SUCCEED"
     ACCEPTANCE_FAILED = "ACCEPTANCE_FAILED"

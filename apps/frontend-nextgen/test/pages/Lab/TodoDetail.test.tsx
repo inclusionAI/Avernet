@@ -318,7 +318,11 @@ beforeEach(() => {
   ]);
   mockedService.loadTodoArtifacts.mockResolvedValue(artifacts);
   mockedService.loadTodoProgress.mockResolvedValue(todoProgress);
-  mockedService.loadTodoProductInteractionPage.mockResolvedValue({ items: [], canSend: true });
+  mockedService.loadTodoProductInteractionPage.mockResolvedValue({
+    items: [],
+    canSend: true,
+    timeline: { events: [] },
+  });
   mockedService.loadTodoMentionBots.mockResolvedValue([
     { botId: 'bot-1', botName: '数据分析助手' },
     { botId: 'bot-review', botName: '复核助手' },

@@ -55,14 +55,21 @@ def compile_stages(value: str) -> tuple[CompiledStage, ...]:
         raise Invalid("stages must contain 1..100 nodes")
     result = []
     for node in nodes:
-        required = {"name", "candidates", "depends_on", "acceptance"}
-        if (
-            type(node) is not dict
-            or not required <= set(node)
-            or not set(node) <= required | {"review_required"}
-        ):
-            raise Invalid("unknown or missing value fields")
-        if "review_required" in node and type(node["review_required"]) is not bool:
+        if type(node) is not dict:
+            raise Invalid("stage must be a mapping")
+        node = {"review_required": False, "need_manual_review": False, **node}
+        shape(
+            node,
+            {
+                "name",
+                "candidates",
+                "depends_on",
+                "acceptance",
+                "review_required",
+                "need_manual_review",
+            },
+        )
+        if type(node["review_required"]) is not bool:
             raise Invalid("review_required must be a boolean")
         text(node["name"], maximum=256)
         candidates, dependencies, acceptance = (
@@ -105,7 +112,8 @@ def compile_stages(value: str) -> tuple[CompiledStage, ...]:
                 tuple(agents),
                 tuple(dependencies),
                 tuple(conditions),
-                node.get("review_required", False),
+                review_required=node["review_required"],
+                need_manual_review=node["need_manual_review"],
             )
         )
     names = {s.name for s in result}

@@ -163,6 +163,10 @@ class RolloutEngine:
         if rollout.status in TERMINAL:
             return
         for stage in rollout.stages:
+            spec = next(s for s in snapshot.specs if s.name == stage.name)
+            if stage.status is S.RUN_FINISHED and spec.need_manual_review:
+                # Completion is committed; only a review report may settle it.
+                continue
             record = next(
                 r for r in snapshot.records if r.stage_id == stage.stage_rollout_id
             )
@@ -635,17 +639,30 @@ class RolloutEngine:
             (s for s in rollout.stages if s.stage_rollout_id == event.stage_rollout_id),
             None,
         )
+        reviewing_completed_stage = (
+            stage is not None
+            and stage.status is S.RUN_FINISHED
+            and any(
+                spec.name == stage.name and spec.need_manual_review
+                for spec in snapshot.specs
+            )
+            and context.actor.actor.principal_type == "human"
+            and event.type in {E.ACCEPTANCE_SUCCEED, E.ACCEPTANCE_FAILED}
+        )
         if (
             stage is None
             or not record.attempt
-            or record.lease_until < int(time())
+            or record.lease_until <= 0
+            # Review settles an already committed completion, not a running
+            # executor; its old execution lease need not still be live.
+            or (record.lease_until < int(time()) and not reviewing_completed_stage)
             or record.dispatch_state != "delivered"
             or record.route is None
         ):
             raise Conflict("historical, revoked, unbound or expired allocation")
         text(record.attempt, maximum=128)
         spec = next(s for s in snapshot.specs if s.name == stage.name)
-        if event.type is E.RUN_FAILED:
+        if event.type in {E.RUN_FAILED, E.RUN_FINISHED}:
             actor = context.actor.actor
             if actor.principal_type != "human" and (
                 actor.principal_type,
@@ -655,7 +672,7 @@ class RolloutEngine:
                 stage.assignee_uuid,
             ):
                 raise Forbidden(
-                    "failure fact must come from an authenticated user or allocated executor"
+                    "execution fact must come from an authenticated user or allocated executor"
                 )
         else:
             await self.execution.verify(

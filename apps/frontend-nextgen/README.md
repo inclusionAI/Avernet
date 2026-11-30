@@ -589,13 +589,14 @@ identity and existing management/lock requirements are unchanged.
 Product interaction comments are submitted optimistically: valid input is
 cleared immediately and the local bubble shows `发送中`; failed sends keep the
 bubble in `发送失败` and restore the text for retry. The interaction view always
-renders the runtime session as the Todo assistant conversation before and after
-Human intervention, labels it “待办助手”, and never uses the Product Bot team or
-template name as the conversation partner.
+renders the Backend-owned product timeline as the Todo assistant history before
+and after Human intervention, labels it “待办助手”, collapses older stage groups,
+and never uses the Product Bot team or template name as the conversation partner.
+Human dialogs remain the same Todo assistant conversation.
 
 When Progress reports a visible Product stage as `reviewing` and provides
 `reviewStageInstanceId`, the interaction view places a warning-styled review
-card above the runtime conversation. The card shows “{阶段名}已完成，等待审核”
+card above the timeline. The card shows “{阶段名}已完成，等待审核”
 and a “确认通过” button. The button calls the existing Todo stage-complete API
 with the hidden approval stage instance ID and a stable retry idempotency key;
 Backend notifies the Product protocol explicitly, then the UI refreshes progress

@@ -6,10 +6,8 @@ import type {
 export const EMPTY_PRODUCT_INTERACTION_PAGE: TodoProductInteractionPage = {
   items: [],
   canSend: true,
-  runtimeSession: {
-    messages: [],
-    bound: false,
-    limit: 200,
+  timeline: {
+    events: [],
   },
 };
 

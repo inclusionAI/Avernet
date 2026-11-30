@@ -429,20 +429,26 @@ export interface TodoProductInteraction {
   updatedAt: string;
 }
 
-export interface TodoProductRuntimeSessionMessage {
-  messageId: string;
-  role: string;
-  content: string;
-  createdAt?: string;
+export type TodoProductInteractionTimelineEventType =
+  | 'todo_started'
+  | 'stage_started'
+  | 'progress'
+  | 'artifact';
+
+export interface TodoProductInteractionTimelineEvent {
+  eventId: string;
+  todoId: string;
+  eventType: TodoProductInteractionTimelineEventType;
+  occurredAt: string;
+  title: string;
+  stageCode?: string;
+  stageName?: string;
+  description?: string;
+  artifactId?: string;
 }
 
-export interface TodoProductInteractionRuntimeSession {
-  stageRolloutId?: number;
-  sessionId?: string;
-  messages: TodoProductRuntimeSessionMessage[];
-  bound: boolean;
-  limit: number;
-  messagesComplete?: boolean;
+export interface TodoProductInteractionTimeline {
+  events: TodoProductInteractionTimelineEvent[];
   errorCode?: string;
 }
 
@@ -450,7 +456,7 @@ export interface TodoProductInteractionPage {
   items: TodoProductInteraction[];
   canSend: boolean;
   blockingInteractionId?: string;
-  runtimeSession: TodoProductInteractionRuntimeSession;
+  timeline: TodoProductInteractionTimeline;
 }
 
 export interface CreateTodoProductInteractionInput {

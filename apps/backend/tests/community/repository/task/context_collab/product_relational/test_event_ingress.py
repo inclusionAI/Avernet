@@ -68,8 +68,12 @@ class LiveBots:
 
 
 @pytest.fixture
-def ingress(business, replanning_configs):
+def ingress(business, replanning_configs, request):
     h = business
+    if getattr(request, "param", False):
+        h.stages = h.stages.replace(
+            "depends_on: []", "need_manual_review: true\n    depends_on: []"
+        )
 
     runs = {}
 
@@ -540,7 +544,7 @@ def test_acceptance_failure_does_not_start_an_automatic_successor(ingress):
     assert h.bot.send_message.await_count == 1
 
 
-def test_owner_report_has_body_limit_and_no_fake_runtime_completion(ingress):
+def test_owner_report_has_body_limit_and_rejects_unknown_event_type(ingress):
     from agentclaw.community.adapters.http.task.product_body_limits import (
         MAX_PRODUCT_BODY_BYTES,
     )
@@ -552,10 +556,10 @@ def test_owner_report_has_body_limit_and_no_fake_runtime_completion(ingress):
         headers={**h.headers(), "Content-Type": "application/json"},
     )
     assert response.status_code == 413
-    # A report cannot manufacture RUN_FINISHED with an arbitrary event kind.
+    # Even completion reporting uses the closed event vocabulary.
     response = h.client.post(
         h.path,
-        json={**h.body, "event": {**h.body["event"], "type": "RUN_FINISHED"}},
+        json={**h.body, "event": {**h.body["event"], "type": "RUN_COMPLETED"}},
         headers=h.headers(),
     )
     assert response.status_code == 422
@@ -811,3 +815,80 @@ def test_attempt_free_report_cannot_invent_a_session_binding(ingress):
             == h.snapshot.revision
         )
     assert h.bot.send_message.await_count == 1
+
+
+@pytest.mark.parametrize("ingress", [True], indirect=True)
+@pytest.mark.parametrize("passed", [True, False])
+def test_manual_review_reports_completion_without_automatic_dispatch(ingress, passed):
+    h = ingress
+    first_id = h.body["event"]["stage_rollout_id"]
+    task_message = h.bot.send_message.await_args.kwargs["message"]
+    assert "need_manual_review=true" in task_message
+    assert "--need-manual-review true" in task_message
+    h.body["event"].update(
+        type="RUN_FINISHED",
+        error_msg="",
+        artifacts=[
+            {
+                "type": "doc",
+                "name": "design",
+                "content": {"text": "ready for human review"},
+            }
+        ],
+        acceptances=[],
+    )
+    finished = h.client.post(h.path, json=h.body)
+    assert finished.status_code == 200, finished.text
+    assert finished.json()["data"]["type"] == "RUN_FINISHED"
+    assert "advanced_after_progress" not in finished.json()["data"]
+    h.bot.get_session_runtime_status.assert_not_awaited()
+    assert h.bot.send_message.await_count == 1
+    with h.business.db.orm_session() as session:
+        first = session.get(StageRolloutRow, first_id)
+        assert first.status == "RUN_FINISHED"
+        assert json.loads(first.artifacts) == h.body["event"]["artifacts"]
+        assert json.loads(first.acceptances) == []
+        assert session.query(StageRolloutRow).filter_by(status="CREATE").count() == 1
+        event_count = session.query(EventRow).count()
+    replay = h.client.post(h.path, json=h.body)
+    assert replay.json() == finished.json()
+    assert h.bot.send_message.await_count == 1
+    with h.business.db.orm_session() as session:
+        assert session.query(EventRow).count() == event_count
+
+    # A queued worker tick cannot re-observe the finished run or bypass review.
+    with actor_context_scope(h.business.owner):
+        asyncio.run(h.engine.advance(h.snapshot.collet.id, h.business.owner))
+    h.bot.get_session_runtime_status.assert_not_awaited()
+    assert h.bot.send_message.await_count == 1
+
+    review = {
+        "request_id": "human-review",
+        "event": {
+            **h.body["event"],
+            "type": "ACCEPTANCE_SUCCEED" if passed else "ACCEPTANCE_FAILED",
+            "acceptances": [
+                {
+                    "condition": "design accepted",
+                    "passed": passed,
+                    "reason": "human reviewed",
+                }
+            ],
+        },
+    }
+    accepted = h.client.post(h.path, json=review)
+    assert accepted.status_code == 200, accepted.text
+    assert h.bot.send_message.await_count == (2 if passed else 1)
+    if passed:
+        assert accepted.json()["data"]["advanced_after_progress"] is True
+        assert (
+            "need_manual_review=false"
+            in h.bot.send_message.await_args.kwargs["message"]
+        )
+    with h.business.db.orm_session() as session:
+        assert session.get(StageRolloutRow, first_id).status == review["event"]["type"]
+        states = [
+            s.status
+            for s in session.query(StageRolloutRow).order_by(StageRolloutRow.id)
+        ]
+        assert states == [review["event"]["type"], "RUNNING" if passed else "CREATE"]

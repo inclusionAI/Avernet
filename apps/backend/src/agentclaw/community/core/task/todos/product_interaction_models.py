@@ -66,38 +66,47 @@ class TodoProductInteraction:
     failure_code: str | None = None
 
 
+class TodoProductInteractionTimelineEventType(StrEnum):
+    """Product facts displayed in the interaction history view."""
+
+    TODO_STARTED = "todo_started"
+    STAGE_STARTED = "stage_started"
+    PROGRESS = "progress"
+    ARTIFACT = "artifact"
+
+
 @dataclass(frozen=True)
-class TodoProductRuntimeSessionMessage:
-    """One runtime-session message projected for the Human Todo view."""
+class TodoProductInteractionTimelineEvent:
+    """One concise Product fact outside the raw runtime session."""
 
-    message_id: str
-    role: str
-    content: str
-    created_at: str | None = None
+    event_id: str
+    todo_id: str
+    event_type: TodoProductInteractionTimelineEventType
+    occurred_at: str
+    title: str
+    stage_code: str | None = None
+    stage_name: str | None = None
+    description: str | None = None
+    artifact_id: str | None = None
 
 
 @dataclass(frozen=True)
-class TodoProductInteractionRuntimeSession:
-    """The pre-interactive runtime session exposed as the Todo assistant."""
+class TodoProductInteractionTimeline:
+    """Concise history from Todo-local and Product-progress facts."""
 
-    stage_rollout_id: int | None = None
-    session_id: str | None = None
-    messages: tuple[TodoProductRuntimeSessionMessage, ...] = ()
-    bound: bool = False
-    limit: int = 50
-    messages_complete: bool | None = None
+    events: tuple[TodoProductInteractionTimelineEvent, ...] = ()
     error_code: str | None = None
 
 
 @dataclass(frozen=True)
 class TodoProductInteractionPage:
-    """A stable page plus the current send lock projection."""
+    """A stable interaction page plus system history and send projection."""
 
     items: tuple[TodoProductInteraction, ...]
     can_send: bool
     blocking_interaction_id: str | None
-    runtime_session: TodoProductInteractionRuntimeSession = (
-        TodoProductInteractionRuntimeSession()
+    timeline: TodoProductInteractionTimeline = (
+        TodoProductInteractionTimeline()
     )
 
 

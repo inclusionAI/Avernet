@@ -10,8 +10,8 @@ from agentclaw.community.core.task.todos.product_interaction_models import (
     TodoProductInteraction,
     TodoProductInteractionDeliveryState,
     TodoProductInteractionKind,
-    TodoProductInteractionRuntimeSession,
-    TodoProductRuntimeSessionMessage,
+    TodoProductInteractionTimeline,
+    TodoProductInteractionTimelineEvent,
 )
 
 TodoProductInteractionKindSchema = Literal["human_message", "stop_request"]
@@ -22,6 +22,12 @@ TodoProductInteractionDeliveryStateSchema = Literal[
     "failed",
     "cancel_requested",
     "cancelled",
+]
+TodoProductInteractionTimelineEventTypeSchema = Literal[
+    "todo_started",
+    "stage_started",
+    "progress",
+    "artifact",
 ]
 
 
@@ -120,68 +126,71 @@ class TodoProductInteractionResponseSchema(BaseModel):
         )
 
 
-class TodoProductRuntimeSessionMessageSchema(BaseModel):
-    """One runtime-session message shown as a Todo assistant message."""
+class TodoProductInteractionTimelineEventSchema(BaseModel):
+    """One concise system fact shown in the interaction history."""
 
-    message_id: str = Field(description="Stable identity of one session message.")
-    role: str = Field(description="Original runtime role retained for layout only.")
-    content: str = Field(description="Complete runtime message text.")
-    created_at: str | None = Field(
+    event_id: str = Field(description="Stable projection identity.")
+    todo_id: str = Field(description="Owning Todo identity.")
+    event_type: TodoProductInteractionTimelineEventTypeSchema = Field(
+        description="System history event kind.",
+    )
+    occurred_at: str = Field(description="Best-known UTC event timestamp.")
+    title: str = Field(description="Concise user-facing event label.")
+    stage_code: str | None = Field(
         default=None,
-        description="Message creation time when the runtime supplies it.",
+        description="User-visible stage identity when the event belongs to one stage.",
+    )
+    stage_name: str | None = Field(
+        default=None,
+        description="User-visible stage name when the event belongs to one stage.",
+    )
+    description: str | None = Field(
+        default=None,
+        description="Bounded secondary description; omitted when unhelpful.",
+    )
+    artifact_id: str | None = Field(
+        default=None,
+        description="Stable content-bearing artifact identity when one exists.",
     )
 
     @classmethod
-    def from_record(cls, record: TodoProductRuntimeSessionMessage) -> "TodoProductRuntimeSessionMessageSchema":
+    def from_record(
+        cls, record: TodoProductInteractionTimelineEvent
+    ) -> "TodoProductInteractionTimelineEventSchema":
         return cls(
-            message_id=record.message_id,
-            role=record.role,
-            content=record.content,
-            created_at=record.created_at,
+            event_id=record.event_id,
+            todo_id=record.todo_id,
+            event_type=record.event_type.value,
+            occurred_at=record.occurred_at,
+            title=record.title,
+            stage_code=record.stage_code,
+            stage_name=record.stage_name,
+            description=record.description,
+            artifact_id=record.artifact_id,
         )
 
 
-class TodoProductInteractionRuntimeSessionSchema(BaseModel):
-    """Runtime-session view visible before and during Human dialogs."""
+class TodoProductInteractionTimelineSchema(BaseModel):
+    """Product history without exposing the raw runtime session."""
 
-    stage_rollout_id: int | None = Field(
-        default=None,
-        gt=0,
-        description="Stage rollout that owns the displayed runtime session.",
-    )
-    session_id: str | None = Field(
-        default=None,
-        max_length=512,
-        description="Runtime session identity, never used as a UI speaker name.",
-    )
-    messages: list[TodoProductRuntimeSessionMessageSchema] = Field(
-        default_factory=list,
-        description="Bounded runtime messages in runtime order.",
-    )
-    bound: bool = Field(description="Whether the runtime has a bound session route.")
-    limit: int = Field(ge=1, le=200, description="Message-read limit used by Backend.")
-    messages_complete: bool | None = Field(
-        default=None,
-        description="Whether the runtime confirms the bounded list is complete.",
+    events: list[TodoProductInteractionTimelineEventSchema] = Field(
+        description="System timeline in chronological order.",
     )
     error_code: str | None = Field(
         default=None,
         max_length=128,
-        description="Stable error code when the runtime session cannot be read.",
+        description="Stable error code when runtime-derived history is unavailable.",
     )
 
     @classmethod
-    def from_record(cls, record: TodoProductInteractionRuntimeSession) -> "TodoProductInteractionRuntimeSessionSchema":
+    def from_record(
+        cls, record: TodoProductInteractionTimeline
+    ) -> "TodoProductInteractionTimelineSchema":
         return cls(
-            stage_rollout_id=record.stage_rollout_id,
-            session_id=record.session_id,
-            messages=[
-                TodoProductRuntimeSessionMessageSchema.from_record(message)
-                for message in record.messages
+            events=[
+                TodoProductInteractionTimelineEventSchema.from_record(event)
+                for event in record.events
             ],
-            bound=record.bound,
-            limit=record.limit,
-            messages_complete=record.messages_complete,
             error_code=record.error_code,
         )
 
@@ -197,8 +206,8 @@ class TodoProductInteractionPageResponse(BaseModel):
         default=None,
         description="Interaction currently blocking new input, if any.",
     )
-    runtime_session: TodoProductInteractionRuntimeSessionSchema = Field(
-        description="Current runtime session projected as the Todo assistant.",
+    timeline: TodoProductInteractionTimelineSchema = Field(
+        description="Concise Product history projected for the interaction view.",
     )
 
     @classmethod
@@ -207,7 +216,5 @@ class TodoProductInteractionPageResponse(BaseModel):
             items=[TodoProductInteractionResponseSchema.from_record(item) for item in record.items],
             can_send=record.can_send,
             blocking_interaction_id=record.blocking_interaction_id,
-            runtime_session=TodoProductInteractionRuntimeSessionSchema.from_record(
-                record.runtime_session
-            ),
+            timeline=TodoProductInteractionTimelineSchema.from_record(record.timeline),
         )

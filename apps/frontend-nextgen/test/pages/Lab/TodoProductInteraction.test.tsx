@@ -161,20 +161,36 @@ function productInteraction(
   };
 }
 
-const productRuntimeSession: TodoProductInteractionPage['runtimeSession'] = {
-  stageRolloutId: 1001,
-  sessionId: 'session-1',
-  messages: [
+const productTimeline: TodoProductInteractionPage['timeline'] = {
+  events: [
     {
-      messageId: 'runtime-1',
-      role: 'assistant',
-      content: '已完成需求澄清，请补充价格来源。',
-      createdAt: '2026-11-27T09:55:00Z',
+      eventId: 'timeline-todo-1',
+      todoId: 'todo-1',
+      eventType: 'todo_started',
+      occurredAt: '2026-11-27T09:50:00Z',
+      title: '待办开始',
+      description: 'Q3 竞品分析',
+    },
+    {
+      eventId: 'timeline-stage-1',
+      todoId: 'todo-1',
+      eventType: 'stage_started',
+      occurredAt: '2026-11-27T09:55:00Z',
+      title: '阶段开始',
+      stageCode: 'analysis',
+      stageName: '需求分析',
+      description: '已完成需求澄清',
+    },
+    {
+      eventId: 'timeline-progress-1',
+      todoId: 'todo-1',
+      eventType: 'progress',
+      occurredAt: '2026-11-27T09:56:00Z',
+      title: '已完成需求澄清',
+      stageCode: 'analysis',
+      stageName: '需求分析',
     },
   ],
-  bound: true,
-  limit: 200,
-  messagesComplete: true,
 };
 
 function resetStore() {
@@ -223,7 +239,7 @@ beforeEach(() => {
   mockedService.loadTodoProductInteractionPage.mockResolvedValue({
     items: [productInteraction()],
     canSend: true,
-    runtimeSession: productRuntimeSession,
+    timeline: productTimeline,
   });
 });
 
@@ -233,7 +249,7 @@ describe('Todo Product interaction', () => {
     mockedService.loadTodoProductInteractionPage.mockResolvedValue({
       items: [productInteraction()],
       canSend: true,
-      runtimeSession: productRuntimeSession,
+      timeline: productTimeline,
     });
     mockedService.addTodoProductInteraction.mockResolvedValue(
       productInteraction({ interactionId: 'pi-2', requestMessage: '补充价格来源' }),
@@ -313,11 +329,11 @@ describe('Todo Product interaction', () => {
     expect(mockedHistory.push).not.toHaveBeenCalled();
   });
 
-  it('Product 未人工介入时也展示待办助手会话且不暴露小队名', async () => {
+  it('Product 未人工介入时也展示待办助手历史且不暴露小队名', async () => {
     mockedService.loadTodoProductInteractionPage.mockResolvedValue({
       items: [],
       canSend: true,
-      runtimeSession: productRuntimeSession,
+      timeline: productTimeline,
     });
 
     render(<TodoDetailPage />);
@@ -326,12 +342,12 @@ describe('Todo Product interaction', () => {
 
     const interactionView = await screen.findByRole('region', { name: 'Product 待办互动' });
     await waitFor(() =>
-      expect(within(interactionView).getByText('已完成需求澄清，请补充价格来源。')).toBeInTheDocument(),
+      expect(within(interactionView).getAllByText('已完成需求澄清').length).toBeGreaterThan(0),
     );
     expect(within(interactionView).getByText('暂无人工互动')).toBeInTheDocument();
     expect(within(interactionView).getAllByText('待办助手').length).toBeGreaterThan(0);
     expect(within(interactionView).queryByText('数据分析助手')).not.toBeInTheDocument();
-    expect(within(interactionView).queryByText('需求分析')).not.toBeInTheDocument();
+    expect(within(interactionView).getByText('需求分析')).toBeInTheDocument();
   });
 
   it('Product 待办展示平台互动并提交到 Product 互动接口', async () => {
@@ -388,7 +404,7 @@ describe('Todo Product interaction', () => {
       })],
       canSend: false,
       blockingInteractionId: 'pi-blocking',
-      runtimeSession: productRuntimeSession,
+      timeline: productTimeline,
     });
     mockedService.stopTodoProductInteraction.mockResolvedValue(
       productInteraction({ interactionId: 'pi-blocking', deliveryState: 'cancel_requested' }),
