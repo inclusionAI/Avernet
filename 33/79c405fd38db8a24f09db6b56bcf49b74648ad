@@ -1,6 +1,7 @@
 apps/bcs/crates/services/bcs-dist-store/src/inbox/maintenance.rs
   s_e721af861a1ecd::t_4a0bbd5796e02e 58
   s_e721af861a1ecd::t_e6f1fe56facb16 40-42,44
+  s_fdd0c09786bcc4::t_254fb37a38e5e8 20,68-81
 apps/bcs/crates/services/bcs-dist-store/src/inbox/producer.rs
   s_e721af861a1ecd::t_892d993d8ea7e7 3-4
   s_e721af861a1ecd::t_42e0a3859d245e 87,128
@@ -12,6 +13,8 @@ apps/bcs/crates/services/bcs-dist-store/tests/inbox_gates.rs
   s_e721af861a1ecd::t_4dac819721dea1 257-292
   s_e721af861a1ecd::t_1ffd6dac04e614 293-320
   s_e721af861a1ecd::t_78d0a46fdd3fd7 387-398,403-404,406-409
+  s_fdd0c09786bcc4::t_f4a56b5c29abbe 410-435
+  s_fdd0c09786bcc4::t_254fb37a38e5e8 354,369,380,399-402,405
 apps/bcs/crates/services/bcs-dist-store/src/inbox/mod.rs
   s_e721af861a1ecd::t_892d993d8ea7e7 2-3
   s_e721af861a1ecd::t_42e0a3859d245e 7
@@ -24,11 +27,13 @@ apps/bcs/crates/services/bcs-dist-worker/tests/processor_idle_reacquire.rs
   s_e721af861a1ecd::t_e03c52256afe5b 4
   s_e721af861a1ecd::t_4801eaf95a0b2e 32-34
   s_e721af861a1ecd::t_db45f09cde98d0 29,35,69,71,73-74,76-80,82-84,87-91,98-99
+  s_fdd0c09786bcc4::t_254fb37a38e5e8 5,30-31
 apps/bcs/crates/services/bcs-dist-worker/tests/processor_diagnostics.rs
   s_05e170128f2170::t_74cbf75c542ed8 1-67
 apps/bcs/crates/services/bcs-dist-store/src/inbox/discovery.rs
   s_e721af861a1ecd::t_42e0a3859d245e 1-23,27-35,37-57,59-103,105-110,114-124
   s_e721af861a1ecd::t_14ec295359305c 24-26,36,58,104,111,113
+  s_fdd0c09786bcc4::t_254fb37a38e5e8 112
 apps/bcs/crates/services/bcs-dist-store/src/inbox/state.rs
   s_e721af861a1ecd::t_42e0a3859d245e 79,81-83,98
 apps/bcs/crates/services/bcs-dist-store/tests/inbox_discovery_latency.rs
@@ -40,6 +45,8 @@ apps/bcs/crates/services/bcs-dist-store/src/inbox/README.md
   s_e721af861a1ecd::t_892d993d8ea7e7 27-29,31,82-95,101-103,105-109,111-112
   s_e721af861a1ecd::t_b87c8c0de22165 30,38-39,69-71,77-80
   s_e721af861a1ecd::t_8b8e63ba71fd57 32-37,97
+  s_fdd0c09786bcc4::t_254fb37a38e5e8 96,98-100
+  s_fdd0c09786bcc4::t_f4a56b5c29abbe 131-135
 apps/bcs/README.md
   s_e721af861a1ecd::t_adfddf01424480 22
 apps/bcs/crates/services/bcs-dist-worker/src/processor/README.md
@@ -60,6 +67,7 @@ apps/bcs/crates/services/bcs-dist-store/tests/latency_support/zset.rs
 apps/bcs/crates/services/bcs-dist-store/tests/inbox_maintenance.rs
   s_e721af861a1ecd::t_00bf44278d3857 343-353,366,368-373
   s_e721af861a1ecd::t_8cc6c5b14fe3b3 153
+  s_fdd0c09786bcc4::t_254fb37a38e5e8 354-365,367
 apps/bcs/crates/services/bcs-dist-worker/tests/processor_latency.rs
   s_e721af861a1ecd::t_8aeb7906268c83 1-13,15-25,28-31,34-37,40-50,53-57,60-75,77,85-90,93,96-108,111-117
   s_e721af861a1ecd::t_dc37ee4196dd8d 14,26-27,32-33,38-39,52,58-59,84
@@ -67,6 +75,7 @@ apps/bcs/crates/services/bcs-dist-worker/tests/processor_latency.rs
 apps/bcs/crates/services/bcs-dist-store/tests/common/mod.rs
   s_e721af861a1ecd::t_e9092523912c91 291-294
   s_e721af861a1ecd::t_78d0a46fdd3fd7 39,43-45,298-301
+  s_fdd0c09786bcc4::t_f4a56b5c29abbe 297
 apps/bcs/crates/service-api/bcs-service-api/src/port/repo/distributed/inbox.rs
   s_e721af861a1ecd::t_e3fea7e22374be 67-68
 apps/bcs/crates/services/bcs-dist-connector/Cargo.toml
@@ -77,6 +86,7 @@ apps/bcs/crates/services/bcs-dist-connector/src/engine.rs
   s_e721af861a1ecd::t_4f6572aaeee5ec 174,319,322
 apps/bcs/crates/services/bcs-dist-connector/tests/membership_latency.rs
   s_e721af861a1ecd::t_54c5c3a5fae1c2 1-45,47-55,59-99,101-119,123-185,191-230,234-237
+  s_fdd0c09786bcc4::t_254fb37a38e5e8 46,56-58,100,120-122,186-190,231-233
 apps/bcs/crates/services/bcs-dist-store/src/inbox/admission.rs
   s_e721af861a1ecd::t_b1d988a06c9d00 32-40,46,57,148-151,153-154,163-168,172
 apps/bcs/crates/services/bcs-dist-store/src/inbox/progress.rs
@@ -107,6 +117,7 @@ apps/bcs/crates/services/bcs-dist-worker/tests/discovery_scan_latency.rs
   s_e721af861a1ecd::t_08634068d93613 1-320
 apps/bcs/crates/services/bcs-dist-worker/tests/dispatch_notification.rs
   s_e721af861a1ecd::t_733b54231bfca4 1-89,91-108
+  s_fdd0c09786bcc4::t_fe81c2512f2460 90
 apps/bcs/crates/services/bcs-dist-worker/tests/dispatch_supervisor.rs
   s_fdd0c09786bcc4::t_2ebb16f1d1b82f 414-482,489-490,502,513
 apps/bcs/crates/services/bcs-dist-worker/tests/notification_support/mod.rs
