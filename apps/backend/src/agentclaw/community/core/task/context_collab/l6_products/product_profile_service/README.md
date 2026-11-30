@@ -53,10 +53,16 @@ Legacy v1 shapes have explicit names and cannot mutate v2 runtime tables.
 
 ### Caller scope and invocation identity
 
-The seven methods do not accept `context` or `request_id`. HTTP delivery uses a
-shared authenticated dependency to bind the task-local G1
-[`actor_context_scope`](../../g1_secure_govern/actor_context.py); library callers
-must establish the same trusted scope around calls. An unbound caller is denied,
+The seven methods do not accept `context` or `request_id`. HTTP delivery binds the
+task-local G1 [`actor_context_scope`](../../g1_secure_govern/actor_context.py).
+Login-protected routes use the shared authenticated human dependency; only the
+internal context-collab rollout GET uses a fixed deployment-network system reader
+(`system:product-runtime-ingress`, source `product_query`), without a browser
+Cookie. This is not owner impersonation or a global anonymous fallback. Its
+[delivery contract](../../../../../adapters/http/task/context_collab/README.md#collet-rollout-queries-and-interactive-feedback)
+requires restricted deployment ingress and retains G1 read authorization and
+trusted tenant/environment scope. Library callers must establish a trusted scope
+around calls. An unbound caller is denied,
 never treated as the stored owner. The scope is restored on success and error,
 including nested/concurrent callers; singleton services do not retain an actor.
 Tenant/environment keep their existing trusted scope and cannot be supplied in
@@ -187,7 +193,9 @@ DDL, HTTP body or response-field change is required. See the
   HTTP returns those alongside `rollouts` in its Envelope data. The default
   `all_rollout=true` returns history; `all_rollout=false` returns only the persisted
   current pointer, not the last/largest ID. Replanning skills explicitly use the
-  current-only view; history consumers retain the existing default.
+  current-only view; history consumers retain the existing default. Both views
+  retain G1 read checks, including for the fixed internal read principal; a denied
+  query remains forbidden and cannot trigger dispatch or persistence writes.
 - `interactive` authorizes and checks the UUID receipt before rejecting a new
   intervention on a superseded rollout. It invokes a trusted proposal capability
   on a detached copy and commits against the internally loaded revision.
@@ -226,10 +234,12 @@ The [internal context-collab adapter](../../../../../adapters/http/task/context_
 also exposes `POST /api/v1/collaboration/task/context_collab/product_profiles`,
 `POST /api/v1/collaboration/task/context_collab/collets` and
 `GET /api/v1/collaboration/task/context_collab/stages/{stage_rollout_id}/messages`.
-They reuse the same creation/query handlers, authenticated actor scope, creation
-body limits and bounded message `limit`. The original `/products` routes remain
-supported; these aliases do not change service bindings, storage or worker
-scheduling.
+These aliases retain the authenticated actor scope, creation body limits and
+bounded message `limit`. The same adapter also exposes the rollout query and
+interactive feedback. Only its rollout GET binds the fixed internal reader rather
+than resolving login; feedback remains login-protected. The original `/products`
+routes retain login authentication. These aliases do not change service bindings,
+storage or worker scheduling.
 
 ### Stage-level manual review
 
@@ -313,7 +323,8 @@ session is retained per Collet across interventions, callers, successor rollouts
 and process reconstruction; it is not a worker session. The backend sends only
 `collet_id`, original `collet_content` and current `feedback` to the installed
 `context-collab-replan` skill. The skill retrieves current task context and complete
-Stage names through the authenticated rollout-query API with `all_rollout=false`
+Stage names through the deployment-network trusted context-collab rollout-query
+API (no browser login required) with `all_rollout=false`
 and distinguishes plan changes from
 consultation/chat. Consultations answer in `reason` with overall/all-Stage
 `DO_NOTHING`, even after failure, and cannot schedule a rerun. Read failures cannot
