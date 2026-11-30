@@ -1,0 +1,79 @@
+apps/backend/tests/corp/core/default_env_bot/test_managed_eval_device_connection_wiring.py
+  s_ce0e59bb2fa3b5::t_c8ff24b0b6cee1 36-165
+  s_ce0e59bb2fa3b5::t_7e2ac6202a6fa8 33-35
+  s_8e4dd360baeae1::t_e1a1216b5c0a0e 1-32
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/eval_device_connection.py
+  s_ce0e59bb2fa3b5::t_1ec8cbf9b13931 1-38
+docs/singlebox-eval/tier-diff-S4.md
+  s_97cf69bd50700b::t_e2bfb8fdcedd66 39,78
+apps/backend/docs/flows/managed-eval-sandbox-readiness.md
+  s_8e4dd360baeae1::t_13ddadd8a948ce 1-20
+apps/backend/specs/2026-11-24-default-eval-sandbox-cr/review-and-test-plan.md
+  s_8e4dd360baeae1::t_fce947e68686cc 1-151
+apps/backend/src/agentclaw/corp/adapters/http/default_env_bot/router.py
+  s_8e4dd360baeae1::t_fab2684035e549 52-55,80,120-122,141
+apps/backend/src/agentclaw/corp/core/default_env_bot/default_env_bot_service.py
+  s_8e4dd360baeae1::t_8c5aeee6f6ae65 14,28,30-32,65,68,114,166,189-190,207-210,283-291,293-304,306-311,313-315,317-326,328-330,332-336,339-397,400-404,407,409-415,417,419-425,427-440,442-460,619,679-681,964,982-1017,1070-1079,1081,1088,1092,1097-1106,1108-1111,1113-1128,1130-1134,1137-1152,1157-1158,1161-1163,1165-1166,1168-1171,1174-1176,1338,1406-1408,1451-1454,1456-1473,1475,1478-1482,1484-1488,1542,1615-1617,1619-1624,1626-1628,1662-1663,1678-1679,1924
+apps/backend/src/agentclaw/corp/core/default_env_bot/eval_device_connection.py
+  s_8e4dd360baeae1::t_98f94dc696b878 1-70
+apps/backend/src/agentclaw/corp/core/default_env_bot/eval_draft_build_task.py
+  s_8e4dd360baeae1::t_f257a8d2b80a54 78,109-112,203-212,215,234-236
+apps/backend/src/agentclaw/corp/core/default_env_bot/eval_publish_poll_task.py
+  s_8e4dd360baeae1::t_9de80e173b9a4d 1-5,29-34,76,80-81,92,132-133,155,166,189-204,207-229,231,233-236,238-261
+apps/backend/src/agentclaw/corp/core/default_env_bot/eval_version_sync_service.py
+  s_8e4dd360baeae1::t_596e42e821739e 10-11,24-26,35,43,50,52,56,61-71,146,170,195-201,205-206,209,226,234,253-256,270,275-277,280,349,382-385,387-390,392-395,397-398,402
+apps/backend/src/agentclaw/corp/core/default_env_bot/repository/protocol.py
+  s_8e4dd360baeae1::t_384771241089a2 14-15,21-54,120-151,224
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/corp/default_env_bot.py
+  s_8e4dd360baeae1::t_b39515cfda886a 52,68
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/singlebox/default_env_bot.py
+  s_8e4dd360baeae1::t_faa15992989c17 34-35,51,61,80,141,167,172-183
+apps/backend/src/agentclaw/corp/plugins/eval_bot_version_repository.py
+  s_8e4dd360baeae1::t_777f49cd4014dc 9-10,13-15,17,21-23,152-297,457
+apps/backend/tests/corp/adapters/http/default_env_bot/test_router.py
+  s_8e4dd360baeae1::t_f23acb5668eb75 24,31,46-58,78-80,120-124
+apps/backend/tests/corp/core/default_env_bot/test_default_env_bot_di.py
+  s_8e4dd360baeae1::t_5495052d99d482 131-132,144,148-183
+apps/backend/tests/corp/core/default_env_bot/test_default_env_bot_service.py
+  s_8e4dd360baeae1::t_df6dadea75913d 94,379,395-414,419,430,445,461,583,611,646,697,724-725,728,747,954,991,993-995,1002,1026-1028,1032,1070-1071,1131-1133,1145,1174,1192-1194,1201,1208-1214,1252,1266,1280-1282,1290-1291,1319-1321,1325,1356-1357,1687-1688,1699,1719-1726,1729,1732-1733,1744,1758-1760,1766-1767,1785,1805-1808,1814-1815,1829,1849-1852,1961,1976,1987-1988,2009,2021,2025,2030,2040,2048-2050,2053,2066,2074-2076,2080,2096,2107-2109,2273,2291-2292,2295,2306,2320-2322,2379-2381,2444-2446,2754,2788,2820,2852,3199,3248,3292,3336,3380,3419,3770,3795-3797,3867,3893-3895
+apps/backend/tests/corp/core/default_env_bot/test_eval_bot_version_repository.py
+  s_8e4dd360baeae1::t_8a1b34dcf532e3 4,6-7,10-11,16,44-50,53-55,57,278-546
+apps/backend/tests/corp/core/default_env_bot/test_eval_draft_build.py
+  s_8e4dd360baeae1::t_01b222019e76b0 381,406,422,464,487,499,593,690-702,708,731-732,740,905,933,994,996,1042,1058,1107,1136,1159,1193,1215,1241,1249-1250,1265,1268-1270,1273-1277,1297,1323,1364,1402,1424,1445,1465-1466,1479
+apps/backend/tests/corp/core/default_env_bot/test_eval_publish_poll_task.py
+  s_8e4dd360baeae1::t_62030684a0d181 1,17,41-43,46-48,50-53,55-104,106-117,119-124,127-130,133-138,140,143-148,151-157,160-165,168-172,176-177,201,210
+apps/backend/tests/corp/core/default_env_bot/test_eval_version_sync_service.py
+  s_8e4dd360baeae1::t_abf771c6c1fc51 14-16,18-27,93-97,99,101,105,107-111,154-155,158,171-174,509-514,518-519,524-535,772-950,952,954
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "60d0bc063bfcd30580ca64195a47349429ead1dd",
+  "prompts": {},
+  "sessions": {
+    "s_8e4dd360baeae1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_8e4dd360baeae1",
+        "model": "unknown"
+      },
+      "human_author": "david.zj <david.zj@antgroup.com>"
+    },
+    "s_97cf69bd50700b": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "aac7c18c-157c-412e-9f3e-b3d9f9b8362d",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "david.zj <david.zj@antgroup.com>"
+    },
+    "s_ce0e59bb2fa3b5": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "107d2418-456f-46e2-9561-0521cbf43b6d",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "david.zj <david.zj@antgroup.com>"
+    }
+  }
+}
