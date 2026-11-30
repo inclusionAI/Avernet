@@ -51,6 +51,9 @@ const collabCapabilities: AppCapabilities = {
   // BCN-only 不接入组织目录（继承默认 false），也不查询引擎资产目录补充标签。
   getCollaborationBotEngineLabelEnabled: () => ({ status: 'available', value: false }),
   getSpaceContextInitializationEnabled: () => ({ status: 'available', value: false }),
+  // bot-grants 补偿属 TeamClaw Backend（task secbaas；/openapi/v1/collaboration 仅前缀共名，非 BCS 提供），
+  // collab 无该路由——静默补偿请求一律不发。
+  getBotGrantReconciliationEnabled: () => ({ status: 'available', value: false }),
   getPrimaryNavigationItems: (): CapabilityResult<NavigationItem[] | null> => ({
     status: 'available',
     value: collabNavigationItems,

@@ -379,6 +379,8 @@ export const defaultCapabilities: AppCapabilities = {
   // 默认开启（现状行为零变化）；collab 装配（src/extensions/collab.ts）覆盖为 false，
   // 两条链路在请求发起前整体短路。与 spaceSwitcher 可见性开关正交（见 AppShell 消费用例）。
   getSpaceContextInitializationEnabled: () => ({ status: 'available', value: true }),
+  // Open Core bot 授权补偿照常（现状行为零变化）；collab 装配（src/extensions/collab.ts）覆盖为 false。
+  getBotGrantReconciliationEnabled: () => ({ status: 'available', value: true }),
   // Open Core（阿里云部署）管理后台页内分区：隐藏【空间管理】Tab、仅保留【通知中心】
   // （管理后台入口已开放，空间管理收敛在页内完成；空间数据链路不受影响）。
   // internal overlay 覆盖为 { spaces:true, workOrders:true }（extensions/internal.ts），内部形态两 Tab 均在。

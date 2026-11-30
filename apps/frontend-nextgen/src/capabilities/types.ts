@@ -963,6 +963,14 @@ export interface AppCapabilities {
    */
   getSpaceContextInitializationEnabled: () => CapabilityResult<boolean>;
   /**
+   * Bot 授权底账补偿（bot-grants reconcile）总开关：POST /openapi/v1/collaboration/tasks/bot-grants/reconcile
+   * 由 TeamClaw Backend（task secbaas 家族）提供，与 BCS 仅共享 /openapi/v1/collaboration 前缀。
+   * Open Core 默认 true（现状行为零变化）；collab 装配（src/extensions/collab.ts）覆盖为 false——
+   * 极简形态无任务后端路由，AppLayout 的静默补偿（best-effort 吞错仅为 OpenCore 降级约定，
+   * 不构成在不可达上游发请求的许可）必须在发请求前整体短路。同步签名，不发请求。
+   */
+  getBotGrantReconciliationEnabled: () => CapabilityResult<boolean>;
+  /**
    * 管理后台页内分区（Tab）可见性（空间管理 / 通知中心，见 `AdminSections`）。
    * Open Core（阿里云部署）默认 `{ spaces:false, workOrders:true }`——管理后台入口开放后仅暴露通知中心，
    * 空间管理 Tab 收敛；internal overlay 经 `src/extensions/internal.ts` 覆盖为 `{ spaces:true, workOrders:true }`，
