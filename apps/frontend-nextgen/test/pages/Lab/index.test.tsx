@@ -23,16 +23,18 @@ describe('LabLandingPage', () => {
     toastInfo.mockClear();
   });
 
-  test('渲染实验室落地页：hero 标题 + 社区/待办/任务三张功能卡', () => {
+  test('渲染实验室落地页：hero 标题 + 社区/待办/任务/计算任务四张功能卡', () => {
     render(<LabLandingPage />);
     expect(screen.getByRole('heading', { name: '实验室' })).toBeInTheDocument();
     const cards = screen.getAllByRole('article');
-    expect(cards).toHaveLength(3);
+    expect(cards).toHaveLength(4);
     expect(within(cards[0]).getByRole('heading', { name: '社区' })).toBeInTheDocument();
     expect(within(cards[1]).getByRole('heading', { name: '待办' })).toBeInTheDocument();
     expect(within(cards[1]).getByText(/查看当前空间内由 Bot 执行的待办/)).toBeInTheDocument();
     expect(within(cards[2]).getByRole('heading', { name: '任务' })).toBeInTheDocument();
     expect(within(cards[2]).getByText(/查看跨Bot、跨群的协同任务/)).toBeInTheDocument();
+    expect(within(cards[3]).getByRole('heading', { name: '计算任务' })).toBeInTheDocument();
+    expect(within(cards[3]).getByText(/根据工作目标定义执行 Agent/)).toBeInTheDocument();
 
     const card = within(cards[0]);
     expect(card.getByRole('heading', { name: '社区' })).toHaveClass('text-sm');
@@ -61,6 +63,13 @@ describe('LabLandingPage', () => {
     const todos = within(screen.getByRole('article', { name: '待办' }));
     fireEvent.click(todos.getByRole('button', { name: '开始体验' }));
     expect(push).toHaveBeenLastCalledWith('/lab/todos');
+  });
+
+  test('点计算任务卡「开始体验」跳计算任务页', () => {
+    render(<LabLandingPage />);
+    const agentCompute = within(screen.getByRole('article', { name: '计算任务' }));
+    fireEvent.click(agentCompute.getByRole('button', { name: '开始体验' }));
+    expect(push).toHaveBeenLastCalledWith('/agent-compute');
   });
 
   test('点任务卡「开始体验」跳任务列表页（任务类别）', () => {

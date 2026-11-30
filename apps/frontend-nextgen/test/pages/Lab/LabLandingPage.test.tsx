@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 jest.mock('@/pages/Lab/assets/community.svg', () => 'community.svg');
-// 实验室展示社区、待办和任务入口。
+// 实验室展示社区、待办、任务和计算任务入口。
 import LabLandingPage from '@/pages/Lab';
 import { beforeEach, describe, expect, it } from '@jest/globals';
 import { fireEvent, render, screen, within } from '@testing-library/react';
@@ -17,11 +17,11 @@ describe('LabLandingPage(实验室落地页)', () => {
     pushMock.mockClear();
   });
 
-  it('展示社区、待办和任务，并为描述保留两行高度', () => {
+  it('展示社区、待办、任务和计算任务，并为描述保留两行高度', () => {
     render(<LabLandingPage />);
     const cards = screen.getAllByRole('article');
-    expect(cards).toHaveLength(3);
-    expect(cards.map((card) => within(card).getByRole('heading').textContent)).toEqual(['社区', '待办', '任务']);
+    expect(cards).toHaveLength(4);
+    expect(cards.map((card) => within(card).getByRole('heading').textContent)).toEqual(['社区', '待办', '任务', '计算任务']);
     for (const card of cards) {
       const descriptions = within(card).getAllByText(/./, { selector: 'p' });
       expect(descriptions).toHaveLength(1);
@@ -48,6 +48,17 @@ describe('LabLandingPage(实验室落地页)', () => {
 
     fireEvent.click(card.getByRole('button', { name: /开始体验/ }));
     expect(pushMock).toHaveBeenCalledWith('/lab/tasks');
+  });
+
+  it('计算任务卡描述对齐产品文案;开始体验跳计算任务页', () => {
+    render(<LabLandingPage />);
+    const agentComputeCard = screen.getByRole('article', { name: '计算任务' });
+    const computeCard = within(agentComputeCard);
+    expect(computeCard.getByText(/根据工作目标定义执行 Agent/)).toBeTruthy();
+    expect(computeCard.getByText(/启动多个容器协同完成批量计算/)).toBeTruthy();
+
+    fireEvent.click(computeCard.getByRole('button', { name: /开始体验/ }));
+    expect(pushMock).toHaveBeenCalledWith('/agent-compute');
   });
 
   it('社区卡:开始体验仍跳 /lab/community(回归)', () => {
