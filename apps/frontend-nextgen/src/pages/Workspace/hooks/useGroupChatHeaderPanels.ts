@@ -1,5 +1,4 @@
 import { useWorkspaceStore } from '@/stores/workspaceStore';
-import { createGroupTaskHistoryReader } from '@/services/tasks/panel/taskPanelHistoryAdapter';
 /**
  * useGroupChatHeaderPanels —— 协作群头部六图标域（收藏/历史消息/副屏）的开合编排（群侧孪生）。
  *
@@ -18,18 +17,30 @@ import { createGroupTaskHistoryReader } from '@/services/tasks/panel/taskPanelHi
  * 历史搜索状态收口本 Hook（useMemo 前端过滤，Service 双源）。
  */
 import type { SessionView } from '@/domain/collaboration';
-import type { UseSessionHistorySearchModel } from '@/pages/Workspace/Chat/hooks/useChatHeaderPanels';
-import { reopenSidePaneTabsFromMessages, sessionHasSidePaneContent } from '@/pages/Workspace/Chat/hooks/useChatHeaderPanels';
-import { useSidePanePanelMutex } from '@/pages/Workspace/Chat/hooks/sidePanePanelMutex';
+import { getExtensionSlots } from '@/extensions/slots';
+import type { AppExtensionSlots } from '@/extensions/contract';
+import { reopenSidePaneTabsFromMessages, sessionHasSidePaneContent } from '@/pages/Workspace/Chat/hooks/sidePaneContent';
+// 历史搜索模型改经 conversationSearchService 的纯模型 re-export 供给（collab-form Task 17 源切片类型完备）：
+// chat 侧 header hook 属 pages/Workspace/Chat 裁剪面，本保留链（collab）不得 type-only 依赖它。
+import type { UseSessionHistorySearchModel } from '@/services/workspace/conversationSearchService';
+import { useSidePanePanelMutex } from '@/pages/Workspace/hooks/useSidePanePanelMutex';
 import {
   markTaskNavigationRouteHydrated,
   shouldPreserveTaskPanelForSession,
 } from '@/services/tasks/taskConversationNavigation';
 import { searchConversationMessages } from '@/services/workspace/conversationSearchService';
-import { useSessionTaskPanelBootstrap } from '@/hooks/useSessionTaskPanelBootstrap';
-import { useSessionTaskPanelTab } from '@/hooks/useSessionTaskPanelTab';
 import type { ChatMessage, PanelHandle } from '@tc-chat/core';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+
+// 任务副屏 bootstrap / TaskPanel 快照经槽位装配（collab 形态注册 null；chat 孪生仍直接 import 真实实现，
+// 本 hook 的静态闭包因此不含任务引擎链）。null 回退产出 idle 恢复视图，禁用/继续恢复逻辑退化为消息标记判定。
+const useNullTaskPanelBootstrap: NonNullable<AppExtensionSlots['taskPanelBootstrap']> = () => ({
+  status: 'idle',
+  continueRecovery: async () => {},
+});
+const useResolvedTaskPanelBootstrap = getExtensionSlots().taskPanelBootstrap ?? useNullTaskPanelBootstrap;
+const useNullSessionTaskPanelTab: NonNullable<AppExtensionSlots['sessionTaskPanelTab']> = () => null;
+const useResolvedSessionTaskPanelTab = getExtensionSlots().sessionTaskPanelTab ?? useNullSessionTaskPanelTab;
 
 export interface GroupChatFavoritesModel {
   favorite: boolean;
@@ -111,12 +122,13 @@ export function useGroupChatHeaderPanels(options: UseGroupChatHeaderPanelsOption
   const sessionId = session?.sessionId ?? null;
 
   const viewIdentity = useWorkspaceStore((state) => state.activeIdentityId);
-  const taskHistory = useMemo(() => viewIdentity ? createGroupTaskHistoryReader(viewIdentity) : null, [sessionId, viewIdentity]);
-  const taskRecovery = useSessionTaskPanelBootstrap({ sessionId: options.taskRecoveryReady === false ? null : sessionId, kind: 'group', userId: options.userId, panelRef, history: taskHistory, historyScope: viewIdentity });
+  // 历史 reader 由 Open 装配实现按 historyScope 构建（useGroupTaskPanelBootstrap）；
+  // 本 hook 只传视角不传 reader，保持槽位契约不暴露任务资产类型。
+  const taskRecovery = useResolvedTaskPanelBootstrap({ sessionId: options.taskRecoveryReady === false ? null : sessionId, kind: 'group', userId: options.userId, panelRef, historyScope: viewIdentity });
 
   // 副屏开合态：默认 false，经 ChatLayoutPanelSlot 承接 SDK onIsOpenChange 的真实态事件同步
   // （含渲染器「挂载即 openTab」的默认展开），toggle 仅乐观翻转、随后由真实态事件纠偏。
-  const taskTab = useSessionTaskPanelTab(sessionId);
+  const taskTab = useResolvedSessionTaskPanelTab(sessionId);
 
   const [sidePaneOpen, setSidePaneOpen] = useState(false);
   // 右缘域面板 × 副屏互斥：群侧面板与 chat 同为右缘 aside，副屏（AppShell 悬浮层）展开后

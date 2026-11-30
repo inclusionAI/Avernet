@@ -13,16 +13,28 @@ const selectionChanges: (string | null)[] = [];
 const mockStarted = jest.fn();
 const mockCancelled = jest.fn();
 // Observe bootstrap lifetimes at the real group selection / header integration seam.
-jest.mock('@/hooks/useSessionTaskPanelBootstrap', () => ({
-  useSessionTaskPanelBootstrap: (options: { sessionId: string | null }) => {
+// 槽位级生命周期观察：useGroupChatHeaderPanels 在模块作用域解析 taskPanelBootstrap/sessionTaskPanelTab
+// 槽位（求值一次性绑定），jest.mock '@/hooks/useSessionTaskPanelBootstrap' 不再生效；
+// 此处替代拦截 @/extensions/slots，以录制实现覆盖解析结果（hoist 时被助手模块求值前注册即命中）。
+jest.mock('@/extensions/slots', () => {
+  const real = jest.requireActual('@/extensions/slots') as typeof import('@/extensions/slots');
+  const recordingBootstrap = (options: { sessionId: string | null }) => {
     require('react').useEffect(() => {
       if (!options.sessionId) return;
       mockStarted(options.sessionId);
       return () => mockCancelled(options.sessionId);
     }, [options.sessionId]);
-    return { status: 'idle' };
-  },
-}));
+    return { status: 'idle' as const, continueRecovery: async () => {} };
+  };
+  return {
+    ...real,
+    getExtensionSlots: () => ({
+      ...real.getExtensionSlots(),
+      taskPanelBootstrap: recordingBootstrap,
+      sessionTaskPanelTab: () => null,
+    }),
+  };
+});
 jest.mock('@/services/workspace/groupService');
 jest.mock('@/services/workspace/sessionService');
 jest.mock('@/hooks/useSessionTaskPanelTab', () => ({ useSessionTaskPanelTab: () => null }));
