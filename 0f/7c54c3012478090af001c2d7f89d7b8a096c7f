@@ -1,0 +1,111 @@
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/task/todos/product_interaction_schemas.py
+  s_4beb429b0d3b58::t_d6c36fa088e54b 13-14,26-31,129-130,132-143,145-153,157-159,161-169,173-174,176-177,182,186-188,190-192,209-210,219
+apps/backend/src/agentclaw/community/adapters/http/task/context_collab/README.md
+  s_4beb429b0d3b58::t_b5ea1f22b2ffd3 71-80,246-247,272-273,281-296
+apps/backend/src/agentclaw/community/adapters/http/task/product_profiles.py
+  s_4beb429b0d3b58::t_77ad59f22f47fc 222
+apps/backend/src/agentclaw/community/core/task/context_collab/l4_context_primitives/artifact.py
+  s_4beb429b0d3b58::t_98debe523b57c4 5,30-31,38-40,87-90,106,110-114
+apps/backend/src/agentclaw/community/core/task/context_collab/l4_context_primitives/product_status.py
+  s_4beb429b0d3b58::t_a4baaa1dab7507 17
+apps/backend/src/agentclaw/community/core/task/context_collab/l4_context_primitives/progress_event.py
+  s_4beb429b0d3b58::t_dfea7ce5866532 49-51,55-61
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/README.md
+  s_4beb429b0d3b58::t_da48effaf2dc6c 34-45,85-86,89-94,106-111,127-130
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/collet_rollout.py
+  s_4beb429b0d3b58::t_b7190d683059e3 3,20-25
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/multi_rollout_controller.py
+  s_4beb429b0d3b58::t_ce67e6505d3e82 270
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/rollout_contracts.py
+  s_4beb429b0d3b58::t_bef03822744ba8 4,45-49,150-151
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/rollout_engine.py
+  s_4beb429b0d3b58::t_5f2a5b3207e49d 166-169,642-651,655-658,665,675
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/rollout_lifecycle.py
+  s_4beb429b0d3b58::t_d543151b83b837 152-154
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/rollout_progress_protocol.py
+  s_4beb429b0d3b58::t_09dff576d908fc 15,22-25,44-53
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/stage_replanning.py
+  s_4beb429b0d3b58::t_3caf681d45a498 59,80
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/stage_task_input.py
+  s_4beb429b0d3b58::t_3078e8619b36c0 22-29,58,84-95
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/README.md
+  s_4beb429b0d3b58::t_7539c107e9893e 180-226,312-313,315-317,335,340-356,360-362
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/profile_config_yaml.py
+  s_4beb429b0d3b58::t_e060f1e1ba8054 39
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/snapshot_codec.py
+  s_4beb429b0d3b58::t_d1979a3c29b630 80,95,185-187,195-196
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/stages_yaml.py
+  s_4beb429b0d3b58::t_9082f45b20c3b2 58-72,115-116
+apps/backend/src/agentclaw/community/core/task/forum/shared/llm.py
+  s_4beb429b0d3b58::t_ad3d6079c11da8 15,19-20,22,88-102,105,107-123,127-218
+apps/backend/src/agentclaw/community/core/task/todos/README.md
+  s_4beb429b0d3b58::t_48ff8ced64655c 54-64
+apps/backend/src/agentclaw/community/core/task/todos/product_interaction_models.py
+  s_4beb429b0d3b58::t_35f0a47d15d5ae 69-77,79-80,82-90,94-97,103,108-109
+apps/backend/src/agentclaw/community/core/task/todos/services/todo_bot_team_service.py
+  s_4beb429b0d3b58::t_be2609d0c5b27e 139
+apps/backend/src/agentclaw/community/core/task/todos/services/todo_product_interaction_service.py
+  s_4beb429b0d3b58::t_aa6ae8aab40929 13-15,55-57,68-71,78-83,98,105,124-128,139,144,283-290,292-295,302,304,306-309,312-355,469-537,539-573
+apps/backend/tests/community/adapters/http/openapi_v1/task/todos/test_todo_product_interaction_endpoints.py
+  s_4beb429b0d3b58::t_b5ba58b975f9cf 22-24,80-93,135-136
+apps/backend/tests/community/architecture/test_shipped_config_no_corp_identifiers.py
+  s_4beb429b0d3b58::t_ed75fcf39bf845 25,32,63-69,157-187
+apps/backend/tests/community/core/task/context_collab/multi_rollout/test_default_profile.py
+  s_4beb429b0d3b58::t_835dfded3d12bd 282-331
+apps/backend/tests/community/core/task/context_collab/product_profile_service/test_manual_review.py
+  s_4beb429b0d3b58::t_9874993a79a362 1-326
+apps/backend/tests/community/core/task/context_collab/product_profile_service/test_models_yaml.py
+  s_4beb429b0d3b58::t_8dd1aa56502084 72,101,126-129,137-192
+apps/backend/tests/community/core/task/context_collab/product_profile_service/test_stage_input.py
+  s_4beb429b0d3b58::t_5df0d6c928f24d 173,197-198
+apps/backend/tests/community/core/task/forum/shared/test_bbs_llm.py
+  s_4beb429b0d3b58::t_ebadf6be8fa43d 5,30-32,37,41,43-45,63,67-69,76,112-148
+apps/backend/tests/community/core/task/todos/test_todo_bot_team_product_profile.py
+  s_4beb429b0d3b58::t_05839be1aeb8ba 125-126,128
+apps/backend/tests/community/core/task/todos/test_todo_product_interaction_service.py
+  s_4beb429b0d3b58::t_d23b30263eb51e 16-19,38-47,59,233-235,336-358,396-425,435-441,464,469,477,482,486-487,496-500,502-506,508-530,534,553,571,591,618,629,644
+apps/backend/tests/community/repository/task/context_collab/product_relational/test_event_ingress.py
+  s_4beb429b0d3b58::t_a7291c93b6dee6 71,73-76,547,559,562,818-894
+apps/backend/tests/community/repository/task/context_collab/product_relational/test_file_artifact_handoff.py
+  s_4beb429b0d3b58::t_821552963ee19b 1-304
+apps/frontend-nextgen/README.md
+  s_4beb429b0d3b58::t_def1a387ff7fe9 592-595,599
+apps/frontend-nextgen/src/domain/todos/models.ts
+  s_4beb429b0d3b58::t_ee5bdbdc8f2846 432-447,450-451,459
+apps/frontend-nextgen/src/domain/todos/productInteractionDrafts.ts
+  s_4beb429b0d3b58::t_a930388a08d32b 9-10
+apps/frontend-nextgen/src/pages/Lab/Todos/TodoDetailPage.tsx
+  s_4beb429b0d3b58::t_7d281493054260 205
+apps/frontend-nextgen/src/pages/Lab/Todos/components/TodoProductInteractionPanel.tsx
+  s_4beb429b0d3b58::t_d415962d2403f7 5,14,30,47,81
+apps/frontend-nextgen/src/pages/Lab/Todos/components/product-interaction/TodoProductInteractionTimeline.tsx
+  s_4beb429b0d3b58::t_64cfc8e5cf0315 1-7,10-13,16-84,89,96-103,105-176
+apps/frontend-nextgen/src/services/backendApi/todos/todoController.ts
+  s_4beb429b0d3b58::t_1b0f8092ea479e 169-178,181-182,190
+apps/frontend-nextgen/src/services/backendApi/todos/todoMapper.ts
+  s_4beb429b0d3b58::t_1205ebb4c681af 13-15,34-35,497-520,522-530,534-536,538,546-548,554
+apps/frontend-nextgen/test/hooks/useTodoDetail.test.tsx
+  s_4beb429b0d3b58::t_9bf82c2eb74b49 80-81,83-107,167,410,437,462
+apps/frontend-nextgen/test/pages/Lab/TodoDetail.test.tsx
+  s_4beb429b0d3b58::t_ed4413b1d3fa04 321-325
+apps/frontend-nextgen/test/pages/Lab/TodoProductInteraction.test.tsx
+  s_4beb429b0d3b58::t_2ee47c6696bb1a 164-165,167-191,242,252,332,336,345,350,407
+apps/frontend-nextgen/test/services/backendApi/todos/todoMapper.test.ts
+  s_4beb429b0d3b58::t_d1c78eb283e499 160,166-167,169-177,187-188,190-198,206,209,211
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0f7c54c3012478090af001c2d7f89d7b8a096c7f",
+  "prompts": {},
+  "sessions": {
+    "s_4beb429b0d3b58": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "911b607f-25d2-41ca-90fd-66e265d55fa3",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}
