@@ -282,7 +282,7 @@ reported; the service resolves its persisted attempt, not a caller claim):
     "type": "ACCEPTANCE_SUCCEED",
     "stage_rollout_id": 3,
     "artifacts": [
-      {"type": "document", "name": "design", "content": {"text": "Reviewed design"}}
+      {"type": "text", "name": "design", "content": {"text": "Reviewed design"}}
     ],
     "acceptances": [
       {"condition": "design accepted", "passed": true, "reason": "Verified"}
@@ -291,6 +291,15 @@ reported; the service resolves its persisted attempt, not a caller claim):
   }
 }
 ```
+
+New reports accept only artifact `type` values `text`, `link` and `file`,
+matching their exact content shape. `document`, other arbitrary labels and
+mismatches return HTTP 422 before evidence verification, persistence or successor
+dispatch, including `RUN_FINISHED` in manual-review mode. The reporting skill
+must validate the same constraints before sending, not silently relabel content.
+File content must also include the uploaded `artifact_id` as described above.
+Historical labels remain readable and exact committed receipts replay unchanged;
+a new request ID does not exempt a legacy payload from the new-report rules.
 
 Only `RUN_FAILED`, `RUN_FINISHED`, `ACCEPTANCE_SUCCEED` and `ACCEPTANCE_FAILED`
 are valid event types. Acceptance content is trusted caller input: it does not have to exactly

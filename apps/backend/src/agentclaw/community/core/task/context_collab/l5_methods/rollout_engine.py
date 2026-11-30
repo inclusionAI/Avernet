@@ -19,6 +19,8 @@ from agentclaw.community.core.task.context_collab.l2_agent_network.network_refs 
 )
 from agentclaw.community.core.task.context_collab.l4_context_primitives.artifact import (
     ArtifactContentFile,
+    ArtifactContentLink,
+    ArtifactContentText,
 )
 from agentclaw.community.core.task.context_collab.l4_context_primitives.progress_event import (
     ProgressEvent,
@@ -477,7 +479,9 @@ class RolloutEngine:
             )
             replace_stage(
                 current,
-                replace(active, assignee_uuid=route.bot_id, session_id=route.session_id),
+                replace(
+                    active, assignee_uuid=route.bot_id, session_id=route.session_id
+                ),
             )
             intent = (
                 {"kind": "advance-cand", "rollout_id": rollout.rollout_id}
@@ -645,8 +649,8 @@ class RolloutEngine:
                 event.stage_rollout_id,
             )
             return replay
-        # Historical files/receipts remain decodable, but no new progress fact
-        # may introduce a file that downstream workers cannot download by ID.
+        # Preserve historical labels/files and exact receipt replays, but reject
+        # noncanonical new facts before evidence verification or any writes.
         for artifact in event.artifacts:
             if (
                 isinstance(artifact.content, ArtifactContentFile)
@@ -654,6 +658,16 @@ class RolloutEngine:
             ):
                 raise Invalid(
                     "file artifact content.artifact_id is required; upload the file first"
+                )
+            expected_type = {
+                ArtifactContentText: "text",
+                ArtifactContentLink: "link",
+                ArtifactContentFile: "file",
+            }[type(artifact.content)]
+            if artifact.type != expected_type:
+                raise Invalid(
+                    "artifact.type must match content shape: "
+                    f"expected {expected_type!r}; allowed types are text, link, file"
                 )
         if snapshot.multi and int(time()) >= snapshot.multi.deadline:
             raise Conflict(

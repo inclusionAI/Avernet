@@ -392,11 +392,21 @@ v1-only and keeps its own Bot authentication; it cannot write v2 state.
 Stage dispatch uses the [L5 readable task-input contract](../../l5_methods/README.md#stage-dispatch-input):
 `input` and the actual Bot message share task description, direct-predecessor
 artifact information and the current Stage's YAML acceptance conditions, plus the
-mandatory `/api/v1/collaboration/task/context_collab/events` reporting reminder.
+reporting-skill reminders defined by that contract. Handoff artifact types are
+content-derived `text`, `link` or `file`, not historical display labels such as
+`document`; a text artifact named `result.md` remains text, not an uploaded file.
 The current `stage_rollout_id` and `need_manual_review` are included for reporting. MultiRollout instructions
 and isolation context remain available as labeled text, not a nested JSON blob.
 Only new dispatch reservations adopt this format; existing frozen inputs are not
 rewritten, including unknown-delivery retries using the same provider key.
+
+Every artifact in a **new progress report** must use `type=text`, `type=link`
+or `type=file`, matching its exact text, link or file content shape. Arbitrary
+labels such as `document` and canonical types paired with the wrong content are
+validation errors before evidence verification, state/receipt writes or dispatch.
+This applies to all event types, manual-review modes and HTTP/library callers.
+The `context-collab-report` skill must enforce the same rule before sending HTTP;
+normalizing only the dispatch message does not prevent invalid reporting.
 
 Every file-content artifact in a **new progress report** must carry
 `content.artifact_id`, the opaque ID returned by the
@@ -411,18 +421,22 @@ New file reports from `context-collab-report` retain the same upload's
 digits, `_` or `-`. They identify the `task_artifact` upload record, not the Stage,
 session or object key. Presence/shape validation does not itself grant access or
 prove that the report's locator matches an uploaded object; the download service
-retains its namespace/key checks. New predecessor handoffs include the ID and
-`download-artifact --artifact-id` command.
+retains its namespace/key checks. Every file in a new predecessor handoff
+includes the ID and `download-artifact --artifact-id` command. A historical file
+missing its upload ID blocks a new successor dispatch before reservation or
+send, even when inline file content exists; it does not yield an undownloadable
+file message. Existing frozen unknown-delivery inputs are still reused verbatim.
 
-Historical file content without an ID remains readable, but is **not accepted as
-a new progress fact**. Exact already-committed progress receipts replay before
-this requirement, without rewriting their evidence or dispatching again. An
+Historical labels (including `document` or type/content mismatches) and file
+content without an ID remain readable, but are **not accepted as a new progress
+fact**. Exact already-committed progress receipts replay before these
+requirements, without rewriting their evidence or dispatching again. An
 absent/empty historical ID is still omitted by canonical artifact, progress,
 rollout-query and snapshot serialization, preserving old receipt digests. Thus
 read compatibility is separate from new-write validation; no DDL or automatic
 historical-row migration is required. Update deployed reporters with the required
-upload-ID propagation before enabling the new server validation; old reporters
-fail explicitly rather than creating another incomplete file report.
+canonical type/content pairs and upload-ID propagation before enabling the new
+server validation; old reporters fail explicitly rather than creating another incomplete file report.
 
 Historical missing IDs are not generated from filenames, Stage IDs or object keys.
 Recovery requires a verified upload record in the same scope, matching its Stage

@@ -4,6 +4,9 @@ from dataclasses import replace
 
 import pytest
 
+from agentclaw.community.core.task.context_collab.errors import (
+    ContextCollabValidationError as Invalid,
+)
 from agentclaw.community.core.task.context_collab.l4_context_primitives.artifact import (
     Artifact,
     ArtifactContentFile,
@@ -29,6 +32,13 @@ from agentclaw.community.core.task.context_collab.l5_methods.stage_rollout impor
 )
 from agentclaw.community.core.task.context_collab.l5_methods.stage_task_input import (
     render_stage_task_input,
+)
+
+from agentclaw.community.core.task.context_collab.l5_methods.rollout_lifecycle import (
+    apply_progress,
+)
+from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.snapshot_codec import (
+    encode_snapshot,
 )
 
 from .helpers import persist_profile
@@ -75,13 +85,19 @@ def test_predecessors_keep_all_artifact_content_shapes_and_dependency_order():
                     "code.py",
                     "python",
                     "print('你好')\n",
+                    artifact_id="task-art-code",
                 ),
             ),
             Artifact(
                 "file",
                 "报告",
                 ArtifactContentFile(
-                    "object", "obj://bucket/report.txt", "report.txt", "text", ""
+                    "object",
+                    "obj://bucket/report.txt",
+                    "report.txt",
+                    "text",
+                    "",
+                    artifact_id="task-art-report",
                 ),
             ),
         ],
@@ -98,9 +114,11 @@ def test_predecessors_keep_all_artifact_content_shapes_and_dependency_order():
         "你的任务描述：\n介绍一下各自的能力\n当前节点：实现\nstage_rollout_id：14\n"
     )
     assert result.index("前序节点：设计") < result.index("前序节点：讨论")
-    for artifact in predecessor.artifacts:
-        assert f"产物名称：{artifact.name}" in result
-        assert f"产物类型：{artifact.type}" in result
+    for artifact, kind in zip(
+        predecessor.artifacts, ("text", "link", "file", "file"), strict=True
+    ):
+        assert f"产物名称：{artifact.name}\n产物类型：{kind}" in result
+    assert "产物类型：document" not in result
     assert "产物内容：\n# 设计方案\n\n完整内容" in result
     assert "产物链接：https://example.com/design\n链接说明：说明" in result
     assert (
@@ -120,6 +138,74 @@ def test_predecessors_keep_all_artifact_content_shapes_and_dependency_order():
     )
     assert result.endswith(REMINDER)
     assert "/api/v1/collaboration/task/context_collab/events" not in result
+
+
+@pytest.mark.parametrize("reported_type", ["document", "text", "link", "file"])
+@pytest.mark.parametrize(
+    ("content", "expected_type"),
+    [
+        (ArtifactContentText("# 成语接龙产物"), "text"),
+        (ArtifactContentLink("https://example.com/result", "成语接龙结果"), "link"),
+        (
+            ArtifactContentFile(
+                "object",
+                "obj://bucket/result.md",
+                "result.md",
+                "text/markdown",
+                "",
+                artifact_id="task-art-result",
+            ),
+            "file",
+        ),
+    ],
+)
+def test_handoff_type_follows_content_shape_without_rewriting_evidence(
+    reported_type, content, expected_type
+):
+    stage = StageRollout("游戏玩家2", 127, S.CREATE, "", "", "", "", [], [], "")
+    artifact = Artifact(reported_type, "idiom_result.md", content)
+    original = artifact.to_dict()
+    predecessor = replace(
+        stage, name="游戏玩家1", stage_rollout_id=126, artifacts=[artifact]
+    )
+    spec = CompiledStage("游戏玩家2", (), ("游戏玩家1",), ("接龙成功",))
+
+    message = render_stage_task_input("五湖四海", stage, spec, (predecessor,))
+
+    assert f"产物名称：idiom_result.md\n产物类型：{expected_type}\n" in message
+    assert "产物类型：document" not in message
+    if expected_type == "file":
+        assert "artifact_id：task-art-result" in message
+        assert "download-artifact --artifact-id task-art-result" in message
+    else:
+        assert "artifact_id：" not in message
+    assert artifact.to_dict() == original
+
+
+@pytest.mark.parametrize("reported_type", ["file", "document"])
+@pytest.mark.parametrize(
+    ("storage_path", "file_content"),
+    [("obj://bucket/result.md", ""), ("", "# 成语接龙产物")],
+)
+def test_handoff_rejects_predecessor_file_without_upload_id(
+    reported_type, storage_path, file_content
+):
+    stage = StageRollout("游戏玩家2", 127, S.CREATE, "", "", "", "", [], [], "")
+    artifact = Artifact(
+        reported_type,
+        "idiom_result.md",
+        ArtifactContentFile(
+            "object", storage_path, "idiom_result.md", "text/markdown", file_content
+        ),
+    )
+    predecessor = replace(
+        stage, name="游戏玩家1", stage_rollout_id=126, artifacts=[artifact]
+    )
+    spec = CompiledStage("游戏玩家2", (), ("游戏玩家1",), ("接龙成功",))
+
+    with pytest.raises(Invalid, match="predecessor file.*artifact_id"):
+        render_stage_task_input("五湖四海", stage, spec, (predecessor,))
+    assert "artifact_id" not in artifact.to_dict()["content"]
 
 
 @pytest.mark.asyncio
@@ -159,7 +245,7 @@ async def test_successor_dispatch_has_accepted_predecessor_and_own_conditions(cr
             first.stage_rollout_id,
             [
                 Artifact(
-                    "document", "设计.md", ArtifactContentText("# 设计\n接口与实现思路")
+                    "text", "设计.md", ArtifactContentText("# 设计\n接口与实现思路")
                 ),
                 Artifact(
                     "file",
@@ -191,6 +277,9 @@ async def test_successor_dispatch_has_accepted_predecessor_and_own_conditions(cr
         f"请记住本次任务的 stage_rollout_id={first.stage_rollout_id}，" not in message
     )
     assert "前序节点产物信息：\n前序节点：analysis\n产物名称：设计.md" in message
+    assert "产物名称：设计.md\n产物类型：text" in message
+    assert "产物类型：document" not in message
+    assert "产物名称：设计附件\n产物类型：file" in message
     assert "产物内容：\n# 设计\n接口与实现思路" in message
     assert "文件名：design.zip" in message
     assert "存储路径：obj://bucket/design.zip" in message
@@ -200,6 +289,44 @@ async def test_successor_dispatch_has_accepted_predecessor_and_own_conditions(cr
     assert "design is complete" not in message
     assert DOWNLOAD_REMINDER in message
     assert message.endswith(REMINDER)
+
+
+@pytest.mark.asyncio
+async def test_historical_file_without_id_blocks_new_successor_before_reservation(
+    created,
+):
+    h = created
+    await h.engine.advance(h.collet.id, h.owner)
+    saved = h.repository.get_collet(h.collet.id)
+    first = saved.current().stages[0]
+    # Model a previously accepted historical report, without bypassing the SQL codec.
+    apply_progress(
+        saved,
+        ProgressEvent(
+            E.ACCEPTANCE_SUCCEED,
+            first.stage_rollout_id,
+            [
+                Artifact(
+                    "document",
+                    "legacy.md",
+                    ArtifactContentFile(
+                        "object", "obj://bucket/legacy.md", "legacy.md", "text", ""
+                    ),
+                )
+            ],
+            [AcceptanceResult("design is complete", True, "checked")],
+            "",
+        ),
+    )
+    h.repository.save(saved, saved.revision)
+    before = encode_snapshot(h.repository.get_collet(h.collet.id))
+    sends_before = len(h.calls)
+
+    with pytest.raises(Invalid, match="predecessor file.*artifact_id"):
+        await h.engine.advance(h.collet.id, h.owner)
+
+    assert encode_snapshot(h.repository.get_collet(h.collet.id)) == before
+    assert len(h.calls) == sends_before
 
 
 @pytest.mark.asyncio

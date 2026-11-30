@@ -41,6 +41,12 @@ class RolloutProgressServiceProtocol(Protocol):
         its successor. Receipt identity still includes the event and stored
         attempt, not the server revision; existing revision-free receipts and
         identical retries replay the original result even after other writes.
+        New facts accept only artifact.type = text, link or file, matching the
+        exact ArtifactContentText, ArtifactContentLink or ArtifactContentFile
+        shape respectively. Unknown labels (including document) and mismatches
+        fail before evidence verification or state/receipt writes; no display-only
+        normalization substitutes for ingress validation. Historical labels remain
+        readable and exact already-committed receipts replay unchanged.
         Every file-content artifact in a new fact must carry the upload's nonempty
         content.artifact_id, regardless of its display type or event type. This
         is enforced before evidence verification or state/receipt writes, including
