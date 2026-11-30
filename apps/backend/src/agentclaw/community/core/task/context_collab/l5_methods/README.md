@@ -115,7 +115,9 @@ predecessor file artifacts when present; rendering itself never fetches files.
 When a file carries the upload record's `content.artifact_id`, the handoff also
 includes that exact ID and `download-artifact --artifact-id <ID>`. Historical
 files without an ID retain their existing metadata; no download ID is invented
-from the filename, object key or Stage ID. The
+from the filename, object key or Stage ID. New progress facts require a nonempty
+file `content.artifact_id` before verification or writes; only exact previously
+committed receipts replay with the old shape. The
 [Product file-report contract](../l6_products/product_profile_service/README.md#runtime-and-authority)
 owns serialization and compatibility.
 The completion reminder directs the Bot to use the same skill
