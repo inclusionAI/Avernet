@@ -23,8 +23,8 @@ pub struct GroupA2aConfig {
     /// Multi-replica / shared-read deployments must configure the same
     /// value. UNSET STAYS FAIL-CLOSED: the listing surface issues and
     /// accepts no continuation cursor (store-level gate, unchanged).
-    #[serde(default, skip_serializing_if = "Option::is_none", serialize_with = "bcs_config_api::serialize_optional_secret", deserialize_with = "bcs_config_api::deserialize_optional_secret")]
-    pub cursor_secret: Option<secrecy::Secret<String>>,
+    #[serde(rename = "cursor_secret", default, skip_serializing_if = "Option::is_none", serialize_with = "bcs_config_api::serialize_optional_secret", deserialize_with = "bcs_config_api::deserialize_optional_secret")]
+    pub cursor_signing_key: Option<secrecy::Secret<String>>,
 
     /// Run the real Dispatch Supervisor in the explicitly assembled host.
     #[serde(default = "default_supervisor_enabled")]
@@ -82,7 +82,7 @@ impl Default for GroupA2aConfig {
     fn default() -> Self {
         Self {
             enabled: false,
-            cursor_secret: None,
+            cursor_signing_key: None,
             supervisor_enabled: default_supervisor_enabled(),
             verification_backoff_max_ms: default_verification_backoff_max_ms(),
             shards: default_shards(),
@@ -106,8 +106,13 @@ mod tests {
     #[test]
     fn closed_by_default_and_never_substitutes_a_test_provider() {
         assert!(GroupA2aConfig::default().validate_production().is_ok());
-        let config = GroupA2aConfig { enabled: true, cursor_secret: Some(secrecy::Secret::new("example-debug-sentinel".into())), ..Default::default() };
+        let value = uuid::Uuid::new_v4().to_string();
+        let config: GroupA2aConfig = serde_json::from_value(serde_json::json!({
+            "enabled": true,
+            "cursor_secret": value,
+        })).expect("existing config key");
         assert!(config.validate_production().is_err());
-        assert!(!format!("{config:?}").contains("example-debug-sentinel"));
+        assert_eq!(serde_json::to_value(&config).unwrap()["cursor_secret"], value);
+        assert!(!format!("{config:?}").contains(&value));
     }
 }

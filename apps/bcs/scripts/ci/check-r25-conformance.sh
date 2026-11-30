@@ -120,7 +120,8 @@ check_r25_3_conformance_discoverable() {
     return 1
   fi
   rm -f "$log"
-  if echo "$listed" | rg -q 'conformance_'; then
+  # A large inventory must not turn an early match into echo SIGPIPE under pipefail.
+  if rg -q 'conformance_' <<< "$listed"; then
     echo "PASS [R25.3]: cargo test discovers conformance_ tests"
     return 0
   fi

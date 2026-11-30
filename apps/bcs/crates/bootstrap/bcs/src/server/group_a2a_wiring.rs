@@ -304,8 +304,8 @@ pub async fn assemble_inprocess(
     // GroupListingPort over one store, with the production cursor-secret
     // plumbing (fail-closed while unset — the store's own gate).
     let mut reader_config = bcs_dist_gateway_store::GatewayStoreConfig::new(backend);
-    reader_config.cursor_secret = config
-        .cursor_secret
+    reader_config.cursor_signing_key = config
+        .cursor_signing_key
         .as_ref()
         .map(|secret| secret.expose_secret().as_bytes().to_vec());
     let reader = Arc::new(

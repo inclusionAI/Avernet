@@ -266,7 +266,7 @@ impl GroupListingPort for StoreTaskReader {
         // single page that then cannot continue.
         if shared
             .config
-            .cursor_secret
+            .cursor_signing_key
             .as_ref()
             .is_none_or(|key| key.is_empty())
         {
@@ -290,7 +290,7 @@ impl GroupListingPort for StoreTaskReader {
     ) -> Result<GroupIndexPage, StoreError> {
         let shared = &self.shared;
         let now = (shared.config.now)();
-        let claims = page::decode(token, &shared.config.cursor_secret)?;
+        let claims = page::decode(token, &shared.config.cursor_signing_key)?;
         // The group surface has no caller-derived filter here: the filter
         // binding is real below, against the materialized snapshot the cursor
         // pages through (`None` tells `verify` to skip the vacuous check).
@@ -384,7 +384,7 @@ fn next_cursor(
             last_member: last.tid.0.clone(),
             expires_at_ms: snapshot.expires_at_ms,
         },
-        &shared.config.cursor_secret,
+        &shared.config.cursor_signing_key,
     )
     .map(Some)
     .map_err(|_| not_applied("cursor_secret_unconfigured"))

@@ -6,7 +6,12 @@ trap 'rm -rf "$fixture"' EXIT
 mkdir -p "$fixture/crates/test-support/bcs-test-support/src/contract"
 mkdir -p "$fixture/crates/service-api" "$fixture/crates/plugin-api"
 mkdir -p "$fixture/crates/services/example/tests/cases" "$fixture/bin"
-printf '#!/bin/sh\nprintf "conformance_fixture: test\\n"\n' > "$fixture/bin/cargo"
+cat > "$fixture/bin/cargo" <<'MOCK'
+#!/bin/sh
+printf 'conformance_fixture: test\n'
+# Match before the pipe buffer fills, like cargo's full workspace inventory.
+awk 'BEGIN { for (i=0; i<30000; i++) print "ordinary_case_" i ": test" }'
+MOCK
 chmod +x "$fixture/bin/cargo"
 export PATH="$fixture/bin:$PATH"
 casefile="$fixture/crates/services/example/tests/cases/conformance_fixture.rs"

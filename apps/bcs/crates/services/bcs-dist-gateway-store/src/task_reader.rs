@@ -63,7 +63,7 @@ pub struct GatewayStoreConfig {
     /// HMAC signing key of the list cursors. Deployment configuration:
     /// replicas that share reads share the key; absent fails closed (no
     /// cursor is issued or accepted).
-    pub cursor_secret: Option<Vec<u8>>,
+    pub cursor_signing_key: Option<Vec<u8>>,
     /// The clock cursor expiry and snapshot deadlines read. Deployment
     /// configuration; tests pin it.
     pub now: Arc<dyn Fn() -> TimestampMillis + Send + Sync>,
@@ -77,7 +77,7 @@ impl GatewayStoreConfig {
             read_batch: NonZeroU32::new(100).unwrap_or(NonZeroU32::MIN),
             subscriber_buffer: 256,
             read_grace: ReaderConfig::DEFAULT_GRACE,
-            cursor_secret: None,
+            cursor_signing_key: None,
             now: Arc::new(|| {
                 let millis = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
@@ -620,7 +620,7 @@ impl TaskReaderPort for StoreTaskReader {
         };
         let after = match &page.after {
             None => None,
-            Some(token) => match page::decode(token, &shared.config.cursor_secret) {
+            Some(token) => match page::decode(token, &shared.config.cursor_signing_key) {
                 Ok(claims) => {
                     let statuses = status_key(&filter.statuses);
                     page::verify(
@@ -670,7 +670,7 @@ impl TaskReaderPort for StoreTaskReader {
                     last_member: last.member.clone(),
                     expires_at_ms: (shared.config.now)().0 + (page::CURSOR_LIFETIME_MILLIS as i64),
                 };
-                match page::encode(&claims, &shared.config.cursor_secret) {
+                match page::encode(&claims, &shared.config.cursor_signing_key) {
                     Ok(token) => Some(token),
                     // No cursor is ever issued unsigned; a reader without a
                     // key stops the pagination instead of degrading it.

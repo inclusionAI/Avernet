@@ -337,7 +337,11 @@ pub struct Fixture {
 }
 
 pub fn fixture() -> Fixture {
-    fixture_with(|_| {})
+    // Pagination signs its cursors and an unconfigured key fails closed, so
+    // the shared fixture runs with an explicit test key, exactly like the
+    // production wiring requires; refusal coverage tunes it off again
+    // through fixture_with.
+    fixture_with(|config| config.cursor_signing_key = Some(vec![42; 32]))
 }
 
 pub fn fixture_with(tune: impl FnOnce(&mut GatewayStoreConfig)) -> Fixture {

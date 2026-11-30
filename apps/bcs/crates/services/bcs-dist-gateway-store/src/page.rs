@@ -1,6 +1,6 @@
 //! Signed page cursors of the Gateway's list surfaces (plan T8).
 //!
-//! Every cursor is a server-signed (HMAC-SHA256) token: `2.<hex(payload)>.<hex(mac)>`.
+//! Each cursor has the form `2.<hex(payload)>:<hex(mac)>` and uses HMAC-SHA256.
 //! The MAC covers a canonical JSON claim set that binds the reading subject
 //! (tenant + principal), the surface scope (session id, or group + filter +
 //! sort + the materialized cut identity), the last key of the previous page
@@ -110,8 +110,8 @@ pub(crate) fn verify(
 }
 
 /// Encodes signed claims. An unconfigured or empty secret fails closed.
-pub(crate) fn encode(claims: &CursorClaims, secret: &Option<Vec<u8>>) -> Result<PageToken, StoreError> {
-    let Some(secret) = secret.as_ref().filter(|key| !key.is_empty()) else {
+pub(crate) fn encode(claims: &CursorClaims, signing_key: &Option<Vec<u8>>) -> Result<PageToken, StoreError> {
+    let Some(secret) = signing_key.as_ref().filter(|key| !key.is_empty()) else {
         return Err(StoreError::NotApplied {
             code: "cursor_secret_unconfigured".to_owned(),
         });
@@ -128,7 +128,7 @@ pub(crate) fn encode(claims: &CursorClaims, secret: &Option<Vec<u8>>) -> Result<
 /// Verifies the signature and returns the claims. Refused: bad format, a
 /// forged MAC, an unconfigured secret (in that order of checks the format
 /// forbids probing the configuration).
-pub(crate) fn decode(token: &PageToken, secret: &Option<Vec<u8>>) -> Result<CursorClaims, StoreError> {
+pub(crate) fn decode(token: &PageToken, signing_key: &Option<Vec<u8>>) -> Result<CursorClaims, StoreError> {
     let Some(body) = token.0.strip_prefix(FORMAT) else {
         return Err(invalid("cursor_format"));
     };
@@ -137,7 +137,7 @@ pub(crate) fn decode(token: &PageToken, secret: &Option<Vec<u8>>) -> Result<Curs
     };
     let payload = hex::decode(payload).map_err(|_| invalid("cursor_format"))?;
     let mac = hex::decode(mac).map_err(|_| invalid("cursor_format"))?;
-    let Some(secret) = secret.as_ref().filter(|key| !key.is_empty()) else {
+    let Some(secret) = signing_key.as_ref().filter(|key| !key.is_empty()) else {
         return Err(StoreError::NotApplied {
             code: "cursor_secret_unconfigured".to_owned(),
         });
@@ -201,7 +201,8 @@ mod tests {
     #[test]
     fn tampered_tokens_never_verify() {
         let secret = Some(vec![7u8; 32]);
-        let token = encode(&claims("group", "s0042.7f3a9c.abc"), &secret).unwrap();
+        let original = claims("group", "s0042.7f3a9c.abc");
+        let token = encode(&original, &secret).unwrap();
         let flipped = format!("{}x", token.0);
         assert!(decode(&PageToken(flipped), &secret).is_err());
         assert!(decode(&PageToken(String::new()), &secret).is_err());

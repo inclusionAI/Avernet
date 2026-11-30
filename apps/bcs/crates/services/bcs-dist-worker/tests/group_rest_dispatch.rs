@@ -214,7 +214,7 @@ async fn published_group_runs_over_loopback_and_keeps_node_history_private() {
     .with_node_history(history.clone(), f.blobs.clone())
     .unwrap();
     let mut config = GatewayStoreConfig::new(BackendId("model".into()));
-    config.cursor_secret = Some(vec![42; 32]);
+    config.cursor_signing_key = Some(vec![42; 32]);
     config.now = now.clone();
     let reader = Arc::new(
         StoreTaskReader::with_group_archives(

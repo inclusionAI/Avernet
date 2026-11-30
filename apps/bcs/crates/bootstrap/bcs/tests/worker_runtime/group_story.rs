@@ -224,7 +224,7 @@ impl GroupHost {
         let base = format!("http://{}", listener.local_addr()?);
         let config = bcs::GroupA2aConfig {
             enabled: true,
-            cursor_secret: Some(secrecy::Secret::new(uuid::Uuid::new_v4().to_string())),
+            cursor_signing_key: Some(uuid::Uuid::new_v4().to_string().into()),
             public_url: base.clone(),
             ..Default::default()
         };
