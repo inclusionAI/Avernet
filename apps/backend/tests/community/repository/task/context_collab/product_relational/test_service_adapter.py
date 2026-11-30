@@ -854,6 +854,8 @@ async def test_legacy_dispatch_without_run_id_keeps_its_original_identity(busine
         )
         payload = json.loads(fact.payload)
         del payload["run_id"]
+        del payload["route"]
+        payload["schema"] = "product-runtime-stage-audit@1"
         fact.payload = json.dumps(payload)
         legacy_payload = fact.payload
     with actor_context_scope(h.owner):

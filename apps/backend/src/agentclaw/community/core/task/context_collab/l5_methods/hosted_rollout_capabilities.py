@@ -2,7 +2,7 @@
 
 These adapters are composition-root seams over installed infrastructure:
 
-* Bot identity and authority come from the scoped Bot repository.
+* Bot identity and current ownership come from the scoped Bot repository.
 * Progress verification accepts authenticated users without an owner check; Bot
   library callers retain their allocated executor/owner checks.
 * The stage-improvement decision is an actual Bot call that must return a typed
@@ -86,7 +86,11 @@ class BotRepositoryRolloutIdentity(RolloutIdentityPort):
         if not raw_bot_id.strip():
             raise Invalid("configured Bot candidate has no Bot identity")
         owner = explicit_owner if explicit_owner.strip() else ""
-        if not owner:
+        if owner:
+            matches = self._bots.list_matches_by_current_owner(raw_bot_id, owner)
+            if len(matches) != 1:
+                raise Invalid("configured Bot candidate has no unique live owner match")
+        else:
             state, repository_owner = self._bots.classify_forum_recipient(raw_bot_id)
             if state != "live":
                 raise Invalid(f"configured Bot candidate is {state}")
@@ -96,16 +100,14 @@ class BotRepositoryRolloutIdentity(RolloutIdentityPort):
         return ExecutionIdentity(raw_bot_id, owner, "online")
 
 
-class OwnedBotProductRuntimeAuthorization(OwnerProductRuntimeAuthorization):
-    """Trusted callers plus a persisted, owner-scoped candidate participation grant."""
+class BotProductRuntimeAuthorization(OwnerProductRuntimeAuthorization):
+    """Validate candidate identities without a caller/Collet ownership restriction."""
 
     def __init__(self, identity: BotRepositoryRolloutIdentity) -> None:
         self._identity = identity
 
     def check_candidate(self, candidate, context, snapshot) -> None:
-        identity = self._identity.resolve(candidate, context)
-        if identity.owner_id != snapshot.owner.principal_id:
-            raise Forbidden("Bot candidate is not owned by the recorded product owner")
+        self._identity.resolve(candidate, context)
 
 
 class OpenApiProgressEvidence:

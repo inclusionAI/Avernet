@@ -50,8 +50,15 @@ interactions, dispatch and reporting are available to authenticated callers in
 the current tenant/environment scope. The legacy-named
 `OwnerProductRuntimeAuthorization` retains its import path but no longer imposes
 owner-only operations. Stored owner/provider identities are not rewritten; audit
-and receipts remain caller-scoped. Actual candidate participation/resource grants
-and trusted Bot library report checks remain separate from operation access.
+and receipts remain caller-scoped. Stage dispatch validates all Bot identities
+and randomly chooses one valid candidate, including Bots owned by other users;
+it does not compare Bot ownership with the Collet creator or caller. Known
+candidate identity failures are filtered; infrastructure failures propagate.
+Missing identity capabilities fail closed. OPTIMIZE continuations and unknown
+reserved dispatch retries remain pinned to the original worker, not rerandomized.
+The [product candidate-selection contract](../l6_products/product_profile_service/README.md#stage-candidate-selection)
+owns the hosted rules and SQL route-recovery behavior. Trusted Bot library report
+checks remain separate from operation access.
 
 ### Human-feedback replanning
 
@@ -240,6 +247,7 @@ Useful progression markers:
 | `rollout.report.committed` / `rollout.report.replayed` | Progress transaction committed, or its existing receipt replayed. The commit includes event type, prior stage status, revision and controller phase when reconstructed. |
 | `rollout.stage.ready` / `dispatch_reserved` / `dispatch_committed` | YAML dependencies satisfied, pre-I/O reservation committed, then real route attachment committed. Reservation alone does not prove delivery. |
 | `rollout.stage.observed` | Actual provider observation; this marker precedes its state write and does not itself prove commit. |
+| `rollout.candidate.skipped` | A configured Bot was excluded by identity validation; logs only Stage ID and exception type, not provider payloads. |
 | `worker.intent.claimed` / `retry` / `finished` | Intent lease acquired, contention retry requested, or outcome persisted. `superseded` and `not_claimable` are distinguishable from work done. |
 | `multi_rollout.transition.committed` / `strategy.reserved` / `selection.committed` / `adjustment.committed` | Controller phase changes, charged strategy operation, winner selection and governed adjustments. |
 | `multi_rollout.improvement.dispatch` / `improvement.parsed` | Hosted stage-improvement Bot call and typed response parsing; parsing is not adjustment adoption. |

@@ -3,6 +3,7 @@
 import asyncio
 from dataclasses import asdict, replace
 from time import time
+from secrets import choice
 from agentclaw.community.core.errors import Forbidden
 from agentclaw.community.core.task.context_collab.errors import (
     ContextCollabValidationError as Invalid,
@@ -265,8 +266,19 @@ class RolloutEngine:
         record = next(
             r for r in snapshot.records if r.stage_id == stage.stage_rollout_id
         )
-        selected = None
+        eligible = []
         for candidate in ready.candidates:
+            if candidate.agent_type != "bot":
+                continue
+            if (
+                record.dispatch_state == "unknown"
+                and record.continuation is None
+                and (
+                    candidate.agent_type != stage.assignee_type
+                    or candidate.agent_id != stage.assignee_uuid
+                )
+            ):
+                continue
             if record.continuation is not None and (
                 candidate.agent_type != "bot"
                 or candidate.agent_id
@@ -277,13 +289,20 @@ class RolloutEngine:
             ):
                 continue
             try:
-                self.authorization.check_candidate(candidate, context, snapshot)
-            except Forbidden:
+                await asyncio.to_thread(
+                    self.authorization.check_candidate, candidate, context, snapshot
+                )
+            except (Forbidden, Invalid) as exc:
+                logger.info(
+                    "CONTEXT_COLLAB， rollout.candidate.skipped stage_id=%d error_type=%s",
+                    stage.stage_rollout_id,
+                    type(exc).__name__,
+                )
                 continue
-            selected = candidate
-            break
-        if selected is None:
-            raise Forbidden("no candidate has actual execution authority")
+            eligible.append(candidate)
+        if not eligible:
+            raise Invalid("no valid Bot execution candidate")
+        selected = choice(eligible)
         self.execution.require(
             snapshot.execution_ref, snapshot.acceptance_ref, snapshot.specs
         )
@@ -453,7 +472,10 @@ class RolloutEngine:
                 for s in active_roll.stages
                 if s.stage_rollout_id == stage.stage_rollout_id
             )
-            replace_stage(current, replace(active, session_id=route.session_id))
+            replace_stage(
+                current,
+                replace(active, assignee_uuid=route.bot_id, session_id=route.session_id),
+            )
             intent = (
                 {"kind": "advance-cand", "rollout_id": rollout.rollout_id}
                 if current.multi

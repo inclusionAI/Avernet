@@ -80,7 +80,7 @@ from agentclaw.community.core.task.context_collab.l5_methods.rollout_contracts i
     ProductRuntimeAuthorization,
 )
 from .product_successor_writer import append_successor
-from .runtime_provider_routes import read_provider_run_ids, validate_provider_route
+from .runtime_provider_routes import read_provider_routes, validate_provider_route
 from .runtime_event_writer import (
     append_creation_event,
     append_receipt_event,
@@ -444,6 +444,7 @@ class SqlProductBusinessRepository:
         raw_owner = load(root.actor_ref)
         shape(raw_owner, {"principal_type", "principal_id"})
         owner = PrincipalRef.from_dict(raw_owner)
+        provider_routes = read_provider_routes(session, axes, root, stages)
         result = ProductBusinessHistory(
             Collet(root.id, profile.id, root.content, status(root.status)),
             owner,
@@ -452,7 +453,8 @@ class SqlProductBusinessRepository:
             parents,
             revision=int(root.context_version),
             stopped=product_stopped(session, axes, root),
-            provider_run_ids=read_provider_run_ids(session, axes, root, stages),
+            provider_run_ids={key: route.run_id for key, route in provider_routes.items()},
+            provider_routes=provider_routes,
         )
         size = 0
         for chunk in json.JSONEncoder(ensure_ascii=False, allow_nan=False).iterencode(
@@ -637,13 +639,13 @@ class SqlProductBusinessRepository:
                 raise Invalid("runtime stages disagree with this rollout")
             records = {record.stage_id: record for record in snapshot.records}
             new_revision = revision + 1
-            provider_run_ids = read_provider_run_ids(
+            provider_routes = read_provider_routes(
                 session, axes, root, stage_rows.values()
             )
             for stage in current.stages:
                 row = stage_rows[stage.stage_rollout_id]
                 record = records[stage.stage_rollout_id]
-                route = validate_provider_route(stage, owner, record, provider_run_ids)
+                route = validate_provider_route(stage, record, provider_routes)
                 encoded_acceptances, encoded_artifacts, error_msg = encode_evidence(
                     list(stage.acceptances), list(stage.artifacts), stage.error_msg
                 )
@@ -682,6 +684,8 @@ class SqlProductBusinessRepository:
                             "assignee_uuid": stage.assignee_uuid,
                             "session_id": route.session_id,
                             "run_id": route.run_id,
+                            "route": asdict(route),
+                            "schema": "product-runtime-stage-audit@2",
                         },
                     )
             aggregate = self._aggregate_status(
