@@ -125,10 +125,10 @@ describe('DefinitionLibrary write path', () => {
     // The card is the only place a saved agent is described; all three of these
     // have to be readable without opening the edit form, and each carries its
     // own label so the reader knows which field they are looking at.
-    expect(await screen.findByTitle('reviewer')).toBeInTheDocument();
+    expect(await screen.findByText('reviewer')).toBeInTheDocument();
     // The name is the card's header, so it carries no field label of its own.
     expect(screen.queryByText('名称')).not.toBeInTheDocument();
-    expect(screen.getByTitle('检查竞品更新')).toBeInTheDocument();
+    expect(screen.getByText('检查竞品更新')).toBeInTheDocument();
     expect(screen.getByText('职责')).toBeInTheDocument();
     expect(screen.getByText('只输出结构化要点，不要寒暄，不要臆造来源。')).toBeInTheDocument();
     expect(screen.getByText('指令')).toBeInTheDocument();
@@ -227,7 +227,7 @@ describe('DefinitionLibrary write path', () => {
     await waitFor(() =>
       expect(listMock.mock.calls.some((call) => call[1]?.name === 'reviewer')).toBe(true),
     );
-    expect(await screen.findByTitle('reviewer')).toBeInTheDocument();
+    expect(await screen.findByText('reviewer')).toBeInTheDocument();
     // ...and no dialog.
     expect(screen.queryByText('编辑 Agent 定义')).not.toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();

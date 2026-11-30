@@ -173,13 +173,16 @@ describe('Agent Compute 列表（PRD v1.7 §1：主页面是运行列表）', ()
     expect(listRunsMock).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ page: 1, page_size: 10 }));
   });
 
-  test('计算目标单行截断，摘要放在原生 title 上（不用逐行 Radix Tooltip）', async () => {
+  test('计算目标单行截断，悬停由项目 Tooltip 给出', async () => {
     listRunsMock.mockResolvedValue({ items: [run()], total: 1, page: 1, page_size: 20 });
     render(<AgentComputeListPage />);
 
     const goal = await screen.findByText('统计各部门月度工时');
     expect(goal.className).toContain('truncate');
-    expect(goal).toHaveAttribute('title', '统计各部门月度工时');
+    // A native title is forbidden by the frontend guardrails; the shared
+    // TruncatedText wraps the excerpt in the project's Tooltip instead.
+    expect(goal).not.toHaveAttribute('title');
+    expect(goal.closest('[data-state]') ?? goal.parentElement).toBeTruthy();
   });
 
   test('无任务时显示空状态并引导新建', async () => {

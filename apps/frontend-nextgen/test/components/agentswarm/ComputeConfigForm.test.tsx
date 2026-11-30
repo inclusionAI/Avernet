@@ -59,10 +59,11 @@ const renderForm = (draft: ComputeDraft, overrides: Partial<React.ComponentProps
 
 test('the form follows PRD §7: config on the left, 运行设置 in its own column', () => {
   const { container } = renderForm(botDraft());
-  // 提交前检查 repeats 计算目标 as a status row, so scope the field assertions.
-  const form = container.querySelector('fieldset') as HTMLElement;
-  expect(within(form).getByText(/计算目标/)).toBeInTheDocument();
-  expect(within(form).getByText(/Agent 定义 · 1/)).toBeInTheDocument();
+  // 运行设置 lives in its own aside, so the form refused to be queried whole.
+  // The roster is its own section — a file of its own — so it is found by its
+  // heading rather than by wrapping every section in one fieldset.
+  expect(within(container).getByLabelText(/计算目标/)).toBeInTheDocument();
+  expect(within(container).getByText(/Agent 定义 · 1/)).toBeInTheDocument();
 
   // 运行设置 is a labelled aside — the right column — not a stacked section.
   const runSettings = container.querySelector('aside[aria-label="运行设置"]');
@@ -76,7 +77,7 @@ test('the form follows PRD §7: config on the left, 运行设置 in its own colu
   ).toBeInTheDocument();
   // The roster heading belongs to the config column, not the aside.
   expect(within(runSettings as HTMLElement).queryByRole('heading', { name: /Agent 定义/ })).toBeNull();
-  expect(within(form).getByRole('heading', { name: /Agent 定义/ })).toBeInTheDocument();
+  expect(within(container).getByRole('heading', { name: /Agent 定义/ })).toBeInTheDocument();
 });
 
 test('each roster entry is a row in the left nav, labelled with its origin', () => {
