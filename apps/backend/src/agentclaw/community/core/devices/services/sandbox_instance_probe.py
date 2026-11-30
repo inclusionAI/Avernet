@@ -51,7 +51,7 @@ class RuntimeSandboxInstanceProbe(SandboxInstanceProbe):
             logger.warning("sandbox_probe.trace_unavailable probe_id=%s", probe_id)
             trace_id = None
         observation = self._observe(sandbox_id)
-        if observation.state not in ("ready", "alive"):
+        if observation.state != "ready":
             port, path = (
                 (RELAY_PORT, _CLAUDE_CODE_HEALTH_PATH)
                 if observation.source == "claude_code_gateway"
@@ -116,7 +116,7 @@ class RuntimeSandboxInstanceProbe(SandboxInstanceProbe):
             )
         if health.get("ok") is True:
             return SandboxEngineObservation(
-                "alive",
+                "ready",
                 "claude_code_gateway_alive",
                 "claude_code",
                 "claude_code_gateway",
@@ -202,7 +202,7 @@ def _observe_reported_running(
     running = process.get("running") if isinstance(process, dict) else None
     label = "hermes" if engine == "hermes" else "deepseek"
     if running is True:
-        state, reason = "alive", f"{label}_reports_running"
+        state, reason = "ready", f"{label}_reports_running"
     elif running is False:
         state, reason = "not_ready", f"{label}_reports_not_running"
     else:

@@ -328,7 +328,7 @@ def test_claude_code_skips_gateway_unless_status_reports_running(probe_client, s
     [
         (
             httpx.Response(200, json={"ok": True}),
-            ("alive", "claude_code_gateway_alive", None),
+            ("ready", "claude_code_gateway_alive", None),
         ),
         (
             httpx.Response(200, json={"ok": "true"}),
@@ -394,7 +394,7 @@ def test_claude_code_probes_gateway_liveness_on_same_sandbox(
 @pytest.mark.parametrize(
     ("process", "state", "reason"),
     [
-        ({"running": True, "managed_process": False}, "alive", "{label}_reports_running"),
+        ({"running": True, "managed_process": False}, "ready", "{label}_reports_running"),
         ({"running": False}, "not_ready", "{label}_reports_not_running"),
         ({}, "unknown", "invalid_{label}_process_status"),
         ({"running": "false"}, "unknown", "invalid_{label}_process_status"),

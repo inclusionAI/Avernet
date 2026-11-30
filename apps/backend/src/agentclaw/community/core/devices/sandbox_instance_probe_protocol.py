@@ -6,7 +6,7 @@ from typing import Literal, Protocol
 
 @dataclass(frozen=True)
 class SandboxEngineObservation:
-    state: Literal["ready", "alive", "not_ready", "unknown", "unsupported"]
+    state: Literal["ready", "not_ready", "unknown", "unsupported"]
     reason: str
     engine: (
         Literal["aicoding", "openclaw", "hermes", "claude_code", "deepseek_harness"]
