@@ -36,7 +36,7 @@ const EvaluationPage: React.FC = () => {
   const certState = detail?.cert_state as Record<string, unknown> | undefined;
   const initialTab = resolveEvalTab(searchParams.get('tab'));
   const [activeTab, setActiveTab] = useState<EvalTab>(initialTab);
-  const [sampleFile, setSampleFile] = useState<File>();
+  const [sampleFiles, setSampleFiles] = useState<File[]>();
   const [reportFile, setReportFile] = useState<File>();
 
   const options = useMemo(() => {
@@ -56,12 +56,12 @@ const EvaluationPage: React.FC = () => {
     ? activeTab
     : options[0]?.value ?? 'eval_history';
 
-  const hasSimpleFiles = Boolean(sampleFile && reportFile);
+  const hasSimpleFiles = Boolean(sampleFiles?.length && reportFile);
   const ownerPermission = detail?.owner_permission as { operable?: boolean } | undefined;
 
   const submitSimple = async () => {
-    if (!sampleFile || !reportFile) return;
-    await evaluation.submit([sampleFile], [reportFile], 'manual_simple_cert');
+    if (!sampleFiles?.length || !reportFile) return;
+    await evaluation.submit(sampleFiles, [reportFile], 'manual_simple_cert');
   };
 
   const certStatus = String(certState?.cert_status ?? '');
@@ -169,8 +169,10 @@ const EvaluationPage: React.FC = () => {
                           label="评测样本集"
                           accept=".jsonl,.csv,.xls,.xlsx"
                           supportedFileTypes="JSONL、CSV、Excel"
-                          file={sampleFile}
-                          onSelect={setSampleFile}
+                          hint="支持一次选择多个文件"
+                          files={sampleFiles}
+                          multiple
+                          onFilesSelect={setSampleFiles}
                         />
                         <EvalFileInput
                           label="评测结果报告"
