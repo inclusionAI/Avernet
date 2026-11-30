@@ -76,7 +76,7 @@ neither login nor Relay/execution credentials; deployment ingress must restrict
 them. No application-level network protection is implied.
 
 This service reuses the Task object-store capability/configuration and artifact
-repository, not the legacy graph engine. It fixes `task_id` to `todo_task`, stores
+repository, not the legacy graph engine. It fixes `task_id` to `000000_todo_task`, stores
 the positive `stage_rollout_id` in `node_id`, leaves `attempt` NULL and records
 `creator=system`. There is no graph/attempt lookup and no fabricated user identity.
 Download is restricted to this fixed namespace and the exact Stage key prefix,

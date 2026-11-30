@@ -1,6 +1,6 @@
 """Internal stage object-file storage without login, Relay or legacy graphs.
 
-The shared Task artifact repository stores these rows under ``todo_task``;
+The shared Task artifact repository stores these rows under ``000000_todo_task``;
 ``node_id`` contains the stage rollout ID and ``attempt`` stays NULL. These
 files do not themselves report an Event, accept a Stage or advance execution.
 """
@@ -41,7 +41,7 @@ from agentclaw.community.core.task.task_context.task_artifact.models import (
 
 logger = logging.getLogger("task.context_collab.artifact")
 
-ARTIFACT_TASK_ID = "todo_task"
+ARTIFACT_TASK_ID = "000000_todo_task"
 _DEFAULT_FILE_TYPE = "application/octet-stream"
 _DEFAULT_FILE_NAME = "artifact.bin"
 _EXT_FILE_TYPES = {
@@ -72,7 +72,7 @@ class ContextCollabArtifactObjectFileServiceProtocol(Protocol):
 
     Upload scopes a file by a positive stage rollout ID, without looking up a
     legacy Task graph, checking a retry counter or claiming a caller identity.
-    Download serves only this service's ``todo_task`` namespace, not protected
+    Download serves only this service's ``000000_todo_task`` namespace, not protected
     artifacts from the original Task upload API. Both use the deployment's
     shared object-store configuration and preserve its size/failure semantics.
     """

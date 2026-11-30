@@ -34,7 +34,7 @@ class ContextCollabArtifactDescriptor(BaseModel):
 
     artifact_id: str
     artifact_name: str | None
-    task_id: Literal["todo_task"] = "todo_task"
+    task_id: Literal["000000_todo_task"] = "000000_todo_task"
     stage_rollout_id: int
     kind: Literal["file"] = "file"
     content: dict
@@ -57,7 +57,7 @@ async def upload_context_collab_artifact_object_file(
         ContextCollabArtifactObjectFileServiceProtocol
     ),
 ) -> Envelope[ContextCollabArtifactDescriptor]:
-    """Upload into the fixed todo_task namespace without caller credentials."""
+    """Upload into the fixed 000000_todo_task namespace without caller credentials."""
     payload = await file.read()
     record = await run_in_threadpool(
         service.upload_object_file,

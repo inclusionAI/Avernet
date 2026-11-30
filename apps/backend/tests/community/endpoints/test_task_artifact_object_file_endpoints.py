@@ -379,9 +379,9 @@ def upload_object_file_relay_unclaimed():
     pass
 
 
-# Credential-free stage file copies use a fixed todo_task namespace and no graph.
+# Credential-free stage file copies use a fixed 000000_todo_task namespace and no graph.
 _CONTEXT_BASE = "/api/v1/collaboration/task/context_collab/artifacts"
-_CONTEXT_KEY = "task-artifacts/todo_task/15/analysis-report.pdf"
+_CONTEXT_KEY = "task-artifacts/000000_todo_task/15/analysis-report.pdf"
 
 
 def _seed_context_download_row(world):
@@ -394,7 +394,7 @@ def _seed_context_download_row(world):
         replace(
             original,
             artifact_id="task-art-stage-file",
-            task_id="todo_task",
+            task_id="000000_todo_task",
             node_id="15",
             attempt=None,
             creator="system",
@@ -407,7 +407,7 @@ def _seed_context_download_row(world):
 def _assert_stage_scope_persisted(response, world):
     artifact_id = response.json()["data"]["artifact_id"]
     record = world.get(TaskArtifactRepositoryProtocol).get_by_artifact_id(artifact_id)
-    assert record.task_id == "todo_task"
+    assert record.task_id == "000000_todo_task"
     assert record.node_id == "15"
     assert record.attempt is None
     assert record.creator == "system"
@@ -430,7 +430,7 @@ def _assert_stage_scope_persisted(response, world):
             "code": 200000,
             "data": {
                 "artifact_name": "analysis-report.pdf",
-                "task_id": "todo_task",
+                "task_id": "000000_todo_task",
                 "stage_rollout_id": 15,
                 "kind": "file",
                 "content": {

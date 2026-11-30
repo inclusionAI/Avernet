@@ -32,7 +32,7 @@ Upload fields are:
 | `is_final_artifact` | No | String enum `true` / `false`, default `false` |
 
 There is no `task_id`, `node_id` or `attempt` request field. The response includes
-`artifact_id`, `artifact_name`, fixed `task_id="todo_task"`, `stage_rollout_id`,
+`artifact_id`, `artifact_name`, fixed `task_id="000000_todo_task"`, `stage_rollout_id`,
 `kind="file"`, `content` and `created_at`; it contains no `node_id`, `attempt` or
 credential. Removed/unknown multipart fields cannot override the service's scope.
 
@@ -40,18 +40,22 @@ The injected `ContextCollabArtifactObjectFileServiceProtocol` is owned by
 [L6 stage file storage](../../../../core/task/context_collab/l6_products/artifact_object_file_service.py).
 It shares `task_artifact_storage`, the object-storage plugin and the existing
 `task_artifact` table, but does not call the old graph/relay service. Stored
-`task_id` is always `todo_task`, `node_id` stores the decimal `stage_rollout_id`,
+`task_id` is always `000000_todo_task`, `node_id` stores the decimal `stage_rollout_id`,
 `attempt` stays SQL NULL and `creator` is `system` (not an authenticated person).
 No legacy Task graph, node lookup or retry snapshot is required. The Stage ID is
 an object scope, not evidence that a Stage exists or has completed.
 
-The server derives `{key_prefix}/todo_task/{stage_rollout_id}/{basename(file_name)}`
+The server derives `{key_prefix}/000000_todo_task/{stage_rollout_id}/{basename(file_name)}`
 and validates file metadata and the configured byte limit before writing. Bytes
 are stored before the artifact row; object-store failure leaves no new row and
 database failure propagates. Reuploading the same filename in the same Stage
 retains the named object key and appends a new artifact row with no invented
 attempt; previously issued IDs for that key see its latest bytes, as with the
 original named-key storage. Blocking storage calls run outside the HTTP loop.
+
+The fixed namespace is now `000000_todo_task`. No historical rows or object keys
+are migrated automatically; rows still scoped to the former `todo_task` namespace
+do not pass the new download namespace check.
 
 Download checks the fixed namespace, stage-only row scope, file kind and exact
 deployment/Stage key prefix on every call. **It cannot expose protected legacy

@@ -51,7 +51,7 @@ def delivery():
     record = TaskArtifactRecord(
         artifact_id="task-art-stage-file",
         artifact_name="reviewed report",
-        task_id="todo_task",
+        task_id="000000_todo_task",
         node_id="15",
         attempt=None,
         scope_session_id=None,
@@ -59,7 +59,7 @@ def delivery():
         storage="object_file",
         content=FileContent(
             storage_type=StorageType.OBJECT_FILE,
-            storage_id="task-artifacts/todo_task/15/report.pdf",
+            storage_id="task-artifacts/000000_todo_task/15/report.pdf",
             file_type="application/pdf",
             file_name=FILE_NAME,
             file_id=None,
@@ -114,7 +114,7 @@ def test_upload_requires_no_login_and_forwards_only_stage_scope(delivery, header
     assert response.status_code == 200, response.text
     data = response.json()["data"]
     assert data["artifact_id"] == delivery.record.artifact_id
-    assert data["task_id"] == "todo_task"
+    assert data["task_id"] == "000000_todo_task"
     assert data["stage_rollout_id"] == 15
     assert "node_id" not in data
     assert "attempt" not in data
@@ -226,5 +226,7 @@ def test_openapi_has_only_stage_id_and_no_credentials_or_attempt(delivery):
         "is_final_artifact",
     }
     descriptor = schema["components"]["schemas"]["ContextCollabArtifactDescriptor"]
+    assert descriptor["properties"]["task_id"]["const"] == "000000_todo_task"
+    assert descriptor["properties"]["task_id"]["default"] == "000000_todo_task"
     assert "attempt" not in descriptor["properties"]
     assert "node_id" not in descriptor["properties"]
