@@ -134,13 +134,26 @@ export class SessionRecoveryTaskRepository implements RecoveryTaskStore {
     const where = ["task_type = 'session_recovery'", 'user_id = ?'];
     const params: unknown[] = [ownerId];
     if (targets !== undefined) {
-      const visible = targets.filter(target => target.entity_id === ownerId);
+      const visible = targets.filter(target => target.entity_id === ownerId && ['dev', 'pre', 'prod', 'gray'].includes(target.env)
+        && (!query.botId || target.bot_id === query.botId) && (!query.env || target.env === query.env));
       if (!visible.length) return { items: [], total: 0, page: query.page, pageSize: query.pageSize };
+      const byEnv = new Map<string, Set<string>>();
+      for (const target of visible) {
+        if (!byEnv.has(target.env)) byEnv.set(target.env, new Set());
+        byEnv.get(target.env)!.add(target.bot_id);
+      }
       const botIds = [...new Set(visible.map(target => target.bot_id))];
       where.push(`bot_id IN (${botIds.map(() => '?').join(', ')})`);
       params.push(...botIds);
-      where.push(`(${visible.map(() => "(bot_id = ? AND JSON_EXTRACT(config_json, '$.request.target.entity_id') = ? AND JSON_EXTRACT(config_json, '$.request.target.env') = ?)").join(' OR ')})`);
-      for (const target of visible) params.push(target.bot_id, target.entity_id, target.env);
+      where.push("JSON_EXTRACT(config_json, '$.request.target.entity_id') = ?");
+      params.push(ownerId);
+      const environments = [...byEnv].map(([env, bots]) => {
+        params.push(env);
+        if (byEnv.size === 1) return "JSON_EXTRACT(config_json, '$.request.target.env') = ?";
+        params.push(...bots);
+        return `(JSON_EXTRACT(config_json, '$.request.target.env') = ? AND bot_id IN (${[...bots].map(() => '?').join(', ')}))`;
+      });
+      where.push(`(${environments.join(' OR ')})`);
     }
     if (query.botId) { where.push('bot_id = ?'); params.push(query.botId); }
     if (query.env) { where.push("JSON_EXTRACT(config_json, '$.request.target.env') = ?"); params.push(query.env); }
