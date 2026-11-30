@@ -1,13 +1,15 @@
 /** @jest-environment jsdom */
 // Load Jest before the Umi-dependent module graph.
-import { expect, it, jest } from '@jest/globals';
+import { beforeEach, expect, it, jest } from '@jest/globals';
 
+import EvolutionFactory from '@/pages/EvolutionFactory';
 import RecoveryWorkspace from '@/pages/EvolutionFactory/Recovery';
 import { EvolutionModeSwitch, EvolutionTabs } from '@/pages/EvolutionFactory/shared';
+import { useEvolutionContext } from '@/pages/EvolutionFactory/useEvolutionContext';
 import { recoveryApi } from '@/services/backendApi/clawinsight/recoveryController';
 import '@testing-library/jest-dom/jest-globals';
-import { fireEvent, render, screen } from '@testing-library/react';
-import { history } from '@umijs/max';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { history, useLocation } from '@umijs/max';
 
 jest.mock('@/capabilities', () => ({
   ...jest.requireActual<typeof import('@/capabilities')>('@/capabilities'),
@@ -17,12 +19,27 @@ jest.mock('@/capabilities', () => ({
   }),
 }));
 jest.mock('@umijs/max', () => ({
-  history: { push: jest.fn() },
-  useLocation: () => ({ pathname: '/evolution-factory', search: '?tab=recovery' }),
+  history: { push: jest.fn(), replace: jest.fn() },
+  useLocation: jest.fn(() => ({ pathname: '/evolution-factory', search: '?tab=recovery', hash: '' })),
 }));
+jest.mock('@/pages/EvolutionFactory/useEvolutionContext', () => ({ useEvolutionContext: jest.fn() }));
+jest.mock('@/pages/EvolutionFactory/DomainList', () => ({ __esModule: true, default: () => null }));
+jest.mock('@/pages/EvolutionFactory/TaskList', () => ({ __esModule: true, default: () => null }));
+jest.mock('@/pages/EvolutionFactory/VersionList', () => ({ __esModule: true, default: () => null }));
+jest.mock('@/pages/EvolutionFactory/TaskTypePicker', () => ({ TaskTypePicker: () => null }));
 jest.mock('@/services/backendApi/clawinsight/recoveryController', () => ({
   recoveryApi: { list: jest.fn(), detail: jest.fn(), bots: jest.fn() },
 }));
+
+function context(spaceId?: string) {
+  return { spaceId, key: `owner:${spaceId || ''}`, ready: Boolean(spaceId), loading: !spaceId, error: '' } as ReturnType<typeof useEvolutionContext>;
+}
+beforeEach(() => {
+  jest.clearAllMocks();
+  jest.mocked(useLocation).mockReturnValue({ pathname: '/evolution-factory', search: '?tab=recovery', hash: '' } as ReturnType<typeof useLocation>);
+  jest.mocked(useEvolutionContext).mockReturnValue(context('42'));
+  jest.mocked(recoveryApi.list).mockResolvedValue({ items: [], page: 1, pageSize: 20, total: 0 });
+});
 
 it('opens recovery under intelligent evolution and does not load settings or task data before space readiness', () => {
   render(
@@ -54,7 +71,52 @@ it('loads the list at the recovery entry and defers bot settings reads until ope
   );
   expect(await screen.findByText('暂无自愈任务')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: '自愈设置' })).toBeInTheDocument();
+  expect(mock.list).toHaveBeenCalledWith(expect.objectContaining({ spaceId: '42' }), undefined);
   expect(recoveryApi.bots).not.toHaveBeenCalled();
+});
+
+it('preserves the initial detail link but clears old-space filters and detail before the next request', async () => {
+  const mock = jest.mocked(recoveryApi);
+  mock.detail.mockImplementation(() => new Promise(() => {}));
+  const search = '?tab=recovery&recoveryBot=old-bot&recoveryEnv=prod&recoveryBotName=Old&recoveryPage=7'
+    + '&recoveryTaskId=SR-original&recoveryStatus=failed&recoveryPageSize=50&keep=1';
+  jest.mocked(useLocation).mockReturnValue({ pathname: '/evolution-factory', search, hash: '#anchor' } as ReturnType<typeof useLocation>);
+  jest.mocked(useEvolutionContext).mockReturnValue(context());
+  const view = render(<EvolutionFactory />);
+  expect(mock.detail).not.toHaveBeenCalled();
+  jest.mocked(useEvolutionContext).mockReturnValue(context('42'));
+  view.rerender(<EvolutionFactory />);
+  expect(mock.detail).toHaveBeenCalledWith('SR-original', { includeDiagnosis: 'true' }, expect.any(AbortSignal));
+  expect(history.replace).not.toHaveBeenCalled();
+  mock.detail.mockClear();
+  jest.mocked(useEvolutionContext).mockReturnValue(context());
+  view.rerender(<EvolutionFactory />);
+  jest.mocked(useEvolutionContext).mockReturnValue(context('97'));
+  view.rerender(<EvolutionFactory />);
+  expect(history.replace).toHaveBeenCalledWith('/evolution-factory?tab=recovery&recoveryStatus=failed&recoveryPageSize=50&keep=1#anchor');
+  expect(mock.detail).not.toHaveBeenCalled();
+  expect(mock.list).not.toHaveBeenCalled();
+  jest.mocked(useLocation).mockReturnValue({ pathname: '/evolution-factory',
+    search: '?tab=recovery&recoveryStatus=failed&recoveryPageSize=50&keep=1', hash: '#anchor' } as ReturnType<typeof useLocation>);
+  view.rerender(<EvolutionFactory />);
+  expect(await screen.findByText('暂无自愈任务')).toBeInTheDocument();
+  expect(mock.list).toHaveBeenCalledWith(expect.objectContaining({ spaceId: '97', page: 1, pageSize: 50,
+    botId: undefined, env: undefined, status: 'failed' }), undefined);
+});
+
+it('reloads an unfiltered list for the new space and ignores an old-space response arriving later', async () => {
+  const mock = jest.mocked(recoveryApi);
+  let resolveOld!: (page: Awaited<ReturnType<typeof recoveryApi.list>>) => void;
+  mock.list.mockImplementationOnce(() => new Promise(resolve => { resolveOld = resolve; }));
+  const view = render(<EvolutionFactory />);
+  expect(mock.list).toHaveBeenCalledWith(expect.objectContaining({ spaceId: '42' }), undefined);
+  jest.mocked(useEvolutionContext).mockReturnValue(context('97'));
+  view.rerender(<EvolutionFactory />);
+  expect(await screen.findByText('暂无自愈任务')).toBeInTheDocument();
+  await act(async () => { resolveOld({ items: [], page: 1, pageSize: 20, total: 210 }); });
+  expect(mock.list).toHaveBeenLastCalledWith(expect.objectContaining({ spaceId: '97', page: 1 }), undefined);
+  expect(history.replace).not.toHaveBeenCalled();
+  expect(screen.queryByText(/210/)).not.toBeInTheDocument();
 });
 
 it('keeps the three Bot evolution tabs together and underlined in TeamClaw', () => {
