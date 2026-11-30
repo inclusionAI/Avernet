@@ -33,6 +33,12 @@ impl ShardFeedPort for RebuildingFeed {
         self.pending.retain(|(s, _)| s != sid);
         Ok(())
     }
+    async fn next_for(&mut self, sid: &Sid, limits: ReadLimits) -> Result<FeedBatch, StoreError> {
+        if let Some((_, after)) = self.pending.iter().find(|(s, _)| s == sid).cloned() {
+            self.watch(sid.clone(), after).await?;
+        }
+        self.inner.next_for(sid, limits).await
+    }
     async fn next(&mut self, limits: ReadLimits, wait: Duration) -> Result<FeedBatch, StoreError> {
         let mut failure = None;
         if let Some((sid, after)) = self.pending.pop_front() {

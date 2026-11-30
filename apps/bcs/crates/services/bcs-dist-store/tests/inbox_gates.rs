@@ -433,3 +433,27 @@ async fn slow_retirement_cannot_revoke_the_takeover_page() {
     }).await.unwrap();
     assert_eq!(active_members(&store).await.len(), 1, "retry removes only the retired member");
 }
+
+#[tokio::test]
+async fn settlement_witness_is_read_only_and_cannot_certify_a_newer_checkpoint() {
+    let store = Arc::new(Recorder::default());
+    let p = provider(store.clone());
+    let owner = owner(&store, &p).await;
+    let key = layout().ckpt(&owner.sid).unwrap();
+    let ScheduleObservation::Observed(old) = p.observe(&owner).await.unwrap() else { panic!("owner") };
+    let mut row = store.read_document(&key).await.unwrap().unwrap();
+    let batch = CommittedBatch { source_commit: CommitSeq(1), commit_id: CommitId("batch".into()), content_digest: Digest("digest".into()), created_at: None, effects: vec![] };
+    row.value["checkpoint"]["commit_seq"] = serde_json::json!(1);
+    row.value["checkpoint"]["outbox"] = serde_json::to_value(&batch).unwrap();
+    store.replace_document(&key, row.version, &row.value).await.unwrap();
+    let request = |observed| SettleSession { owner: owner.clone(), observed, next_check: None };
+    assert_eq!(p.settle(request(old)).await.unwrap(), SettleOutcome::NeedsRecheck);
+    assert_eq!(p.settled_head(&owner.sid).await.unwrap(), None);
+    let ScheduleObservation::Observed(current) = p.observe(&owner).await.unwrap() else { panic!("owner") };
+    assert_eq!(p.settle(request(current)).await.unwrap(), SettleOutcome::Applied);
+    store.clear();
+    assert_eq!(p.settled_head(&owner.sid).await.unwrap(), Some(SettledHead { source_commit: batch.source_commit, commit_id: batch.commit_id, content_digest: batch.content_digest }));
+    let calls = store.calls();
+    assert_eq!(calls.len(), 1, "{calls:?}");
+    assert!(calls[0].contains("document.read"));
+}

@@ -91,17 +91,14 @@ impl StoreTaskFeed {
                     };
                     completions.insert(proof_key.clone(), proof);
                 }
-                let Some(Completion {
-                    operation: CompletedOperation::Append { first, last, .. },
-                    ..
-                }) = completions.get(&proof_key)
-                else {
-                    return Err(invalid("trim_append_proof"));
+                let covered = match completions.get(&proof_key).map(|proof| &proof.operation) {
+                    Some(CompletedOperation::Append { first, last, .. }) =>
+                        (*first..=*last).contains(&stored.event.id),
+                    Some(CompletedOperation::WorkingV2 { event, tid }) =>
+                        *event == stored.event.id && *tid == stored.event.tid,
+                    _ => false,
                 };
-                if stored.effect.sid != request.sid
-                    || stored.event.id < *first
-                    || stored.event.id > *last
-                {
+                if stored.effect.sid != request.sid || !covered {
                     return Err(invalid("trim_append_proof"));
                 }
                 let event = stored.event;

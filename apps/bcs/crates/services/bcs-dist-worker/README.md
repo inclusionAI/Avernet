@@ -79,12 +79,19 @@ initial checkpoint construction and uses `WorkerProcessor::run(stop)` for the
 complete execution loop. Worker recovery scans and separately scheduled Dispatch
 supervision share the same scan budget instance.
 
-1. Recovery scans enumerate pending sessions, including future deadlines, acquire
-   the checkpoint, and install the scheduling fence before exposing it through
-   `acquired_sessions`.
+1. One supervised single-key blocking wake read per owned shard provides SID
+   signals. Providers advertising the wake/targeted-read capability use this
+   path; legacy adapters retain the previous polling interface. Bounded recovery
+   pages prefilter checkpoint obligations and unread Inbox entries before
+   acquiring a Session, including missed notifications for resident Sessions.
+   An actionable cold Session acquires the checkpoint and installs the scheduling
+   fence before appearing through `acquired_sessions`.
 2. The processor reconciles/replays the saved outbox. Only then does it call
    `recovery_completed`, which watches from the saved consumed position.
-3. `read_inputs` reads a shard feed; `begin_round` admits a single session round.
+3. A signal queues only its SID. The processor reads that SID from the committed
+   position, coalescing duplicate scheduling hints but not Inbox entries.
+   `begin_round` admits a single Session round. A waiting Slot with future
+   deadlines remains resident without an execution permit or per-SID BLOCK.
 4. The processor checks `may_continue_round` before issuing further writes or
    effects. A confirmed checkpoint and its matching receipt are passed together
    to `checkpoint_confirmed`. Uncertain results remain `round_unknown` until the
@@ -142,6 +149,16 @@ visited; it is not replaced by a mutable offset. The Store may return smaller
 pages using the remaining scan quota. If it defers the page before reading, the
 Worker keeps the cursor and retries on a later tick. Startup validates the configured
 session limit against the store's advertised local capacity (if supplied).
+
+The [recovery prefilter](src/recovery/prefilter.rs) checks at most one physical
+Inbox entry after `consumed`, including from the beginning on a missing checkpoint.
+Quiet historical names neither acquire a Slot nor write a Session. A cold wake
+uses `try_lock`: a busy scan records a bounded retry instead of blocking hot
+turns or authorizing eviction. Pages advance even at capacity. Future cold
+deadlines share one [timer loop](src/recovery/timers.rs); it only signals the SID
+for rechecking. Timer/retry overflow falls back to the existing paginated index.
+A legacy outbox without a matching settlement witness may need one conservative
+replay before the Session can be classified as quiet.
 
 Recovery prepares a frozen initial checkpoint before issuing an acquisition.
 Definite preparation/first-attempt failures enter bounded backoff without becoming

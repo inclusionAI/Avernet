@@ -106,3 +106,21 @@ async fn notification_timeout_does_not_retry_committed_creation_or_block_followi
     drive(&f, &processor, 10).await;
     assert_eq!(dispatch.creates.load(Ordering::SeqCst), 1, "hint failure replayed confirmed creation");
 }
+
+#[tokio::test(start_paused = true)]
+async fn durable_creation_seeds_the_slot_without_a_followup_runner_input() {
+    let f = Fixture::new(Runner::new(Mode::Wait)).await;
+    let tid = f.admit_for(session(), "seed-cache").await;
+    f.warm().await;
+    for _ in 0..80 {
+        f.step().await.unwrap();
+        let created = f.dispatch.get(&dispatch_id(&tid)).await.unwrap().is_some();
+        let cached = f.processor.observations().await.unwrap().cached_dispatch_specs;
+        if created {
+            assert_eq!(cached, 1, "seed from confirmed creation, not the first later input");
+            return;
+        }
+        assert_eq!(cached, 0, "speculative create must not seed the cache");
+    }
+    panic!("dispatch not created");
+}

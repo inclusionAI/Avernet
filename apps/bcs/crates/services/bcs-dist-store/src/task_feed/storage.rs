@@ -43,6 +43,15 @@ impl StoreTaskFeed {
         value: &T,
         operation: &str,
     ) -> Result<bool, StoreError> {
+        Ok(self.write_version(key, expected, value, operation).await?.is_some())
+    }
+    pub(super) async fn write_version<T: Serialize>(
+        &self,
+        key: &str,
+        expected: Option<Version>,
+        value: &T,
+        operation: &str,
+    ) -> Result<Option<Version>, StoreError> {
         bounded_bytes(value, 1024 * 1024)?;
         let value = encode_json(value)?;
         let outcome = tokio::time::timeout(self.config.io_timeout, async {
@@ -59,7 +68,10 @@ impl StoreTaskFeed {
         .await
         .map_err(|_| unknown(operation))?
         .map_err(|e| crate::error::from_write(&e, operation))?;
-        Ok(matches!(outcome, WriteOutcome::Applied { .. }))
+        Ok(match outcome {
+            WriteOutcome::Applied { version } => Some(version),
+            WriteOutcome::ConditionNotMet => None,
+        })
     }
     pub(super) async fn head(
         &self,

@@ -95,6 +95,7 @@ pub(super) struct Slot {
     pub round_started: bool,
     pub retry_at: tokio::time::Instant,
     pub ack_pending: bool,
+    pub waiting: bool,
 }
 impl Slot {
     fn new(acquired: AcquiredSession) -> Self {
@@ -125,6 +126,7 @@ impl Slot {
             round_started: false,
             retry_at: tokio::time::Instant::now(),
             ack_pending,
+            waiting: false,
         }
     }
     pub fn idle(&self) -> bool {
@@ -141,7 +143,8 @@ impl Slot {
 #[derive(Default)]
 pub(super) struct ProcessorState {
     pub(super) slots: BTreeMap<Sid, Slot>,
-    cursor: Option<Sid>,
+    pub(super) cursor: Option<Sid>,
+    pub(super) deferred: BTreeMap<Sid, (ShardId, tokio::time::Instant)>,
     shard_cursor: usize,
 }
 pub struct WorkerProcessor {
@@ -191,6 +194,7 @@ impl WorkerProcessor {
             return Err(err("processor_scan_budget_mismatch"));
         }
         runtime.install_scan_budget(ports.scan_budget.clone())?;
+        runtime.install_recovery_clock(ports.now.clone())?;
         let references = References {
             blobs: ports.blobs.clone(),
             timeout: config.request_timeout,
@@ -215,6 +219,13 @@ impl WorkerProcessor {
         })
     }
     pub async fn run(&self, stop: tokio::sync::watch::Receiver<bool>) -> Result<(), RuntimeError> {
+        if self.runtime.inbox.supports_sid_wakes() {
+            return tokio::select! {
+                result = self.runtime.run(stop.clone()) => result,
+                result = self.runtime.listen_shards(stop.clone()) => result,
+                result = self.run_events(stop) => result,
+            };
+        }
         let mut processor_stop = stop.clone();
         let processing = async {
             let mut interval = tokio::time::interval(self.config.poll_interval);
@@ -235,32 +246,10 @@ impl WorkerProcessor {
     /// At most one round per Session, bounded concurrent Sessions, rotating every
     /// visit (including failures). Unknown requests remain in their original slot.
     pub async fn tick(&self) -> Result<(), RuntimeError> {
+        if self.runtime.inbox.supports_sid_wakes() { return self.tick_events().await; }
         let started = tokio::time::Instant::now();
         let mut state = self.state.lock().await;
-        let active = {
-            self.runtime
-                .state()?
-                .sessions
-                .iter()
-                .map(|(sid, s)| (sid.clone(), s.acquired.ownership.clone()))
-                .collect::<BTreeMap<_, _>>()
-        };
-        state
-            .slots
-            .retain(|sid, slot| active.get(sid) == Some(&slot.acquired.ownership));
-        for acquired in self.runtime.acquired_sessions()? {
-            if let Some(slot) = state.slots.get_mut(&acquired.ownership.sid) {
-                // Reacquisition can use the same shard owner/epoch after a local
-                // idle release. Runtime Recovering is the new lifecycle signal.
-                if !slot.recovering {
-                    *slot = Slot::new(acquired);
-                }
-            } else if state.slots.len() < self.config.max_sessions {
-                state
-                    .slots
-                    .insert(acquired.ownership.sid.clone(), Slot::new(acquired));
-            }
-        }
+        self.refresh_slots(&mut state)?;
         let acquisition_started = tokio::time::Instant::now();
         let mut failure = self.diagnose_acquisition().await.err();
         let acquisition_ms = acquisition_started.elapsed().as_millis() as u64;
@@ -311,7 +300,34 @@ impl WorkerProcessor {
             slots=state.slots.len(), selected=selected.len(), "Worker processor timing");
         failure.map_or(Ok(()), Err)
     }
-    async fn visit(&self, sid: Sid, slot: &mut Slot) -> Result<(), RuntimeError> {
+    pub(super) fn refresh_slots(&self, state: &mut ProcessorState) -> Result<(), RuntimeError> {
+        let active = {
+            self.runtime
+                .state()?
+                .sessions
+                .iter()
+                .map(|(sid, s)| (sid.clone(), s.acquired.ownership.clone()))
+                .collect::<BTreeMap<_, _>>()
+        };
+        state
+            .slots
+            .retain(|sid, slot| active.get(sid) == Some(&slot.acquired.ownership));
+        for acquired in self.runtime.acquired_sessions()? {
+            if let Some(slot) = state.slots.get_mut(&acquired.ownership.sid) {
+                // Reacquisition can use the same shard owner/epoch after a local
+                // idle release. Runtime Recovering is the new lifecycle signal.
+                if !slot.recovering {
+                    *slot = Slot::new(acquired);
+                }
+            } else if state.slots.len() < self.config.max_sessions {
+                state
+                    .slots
+                    .insert(acquired.ownership.sid.clone(), Slot::new(acquired));
+            }
+        }
+        Ok(())
+    }
+    pub(super) async fn visit(&self, sid: Sid, slot: &mut Slot) -> Result<(), RuntimeError> {
         let started = tokio::time::Instant::now();
         let head_before = slot.acquired.envelope.checkpoint.commit_seq.0;
         let pending_commit = slot.pending.is_some();

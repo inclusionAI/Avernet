@@ -2,6 +2,7 @@
 mod processor_support;
 mod support;
 use bcs_dist_model::TaskStatus;
+use bcs_service_api::port::repo::distributed::session::TaskPhase;
 use bcs_service_api::port::repo::distributed::{common::PageRequest, inbox::InboxConsumerPort};
 use processor_support::{Fixture, FinishingRunner};
 use std::{sync::{Arc, atomic::Ordering}, time::Duration};
@@ -15,14 +16,14 @@ async fn settled_session_without_obligations_does_not_cycle_through_local_reacqu
     for _ in 0..100 {
         f.step().await.unwrap();
         if f.snapshot(&tid).await.content.status == TaskStatus::Completed
-            && f.checkpoint().await.tasks.is_empty()
+            && f.checkpoint().await.tasks.front().is_some_and(|t| t.phase == TaskPhase::Done)
             && f.sessions.release_calls.load(Ordering::SeqCst) > 0
         {
             break;
         }
     }
     assert_eq!(f.snapshot(&tid).await.content.status, TaskStatus::Completed);
-    assert!(f.checkpoint().await.tasks.is_empty());
+    assert!(f.checkpoint().await.tasks.front().is_some_and(|t| t.phase == TaskPhase::Done));
     assert!(f.checkpoint().await.deadlines.is_empty());
     let releases = f.sessions.release_calls.load(Ordering::SeqCst);
     assert!(releases > 0, "session must have reached quiescent local release");
@@ -50,12 +51,12 @@ async fn new_input_after_idle_release_is_discovered_without_a_local_retry() {
     for _ in 0..100 {
         f.step().await.unwrap();
         if f.snapshot(&first).await.content.status == TaskStatus::Completed
-            && f.checkpoint().await.tasks.is_empty()
+            && f.checkpoint().await.tasks.front().is_some_and(|t| t.phase == TaskPhase::Done)
             && f.sessions.release_calls.load(Ordering::SeqCst) > 0
         { break; }
     }
     assert_eq!(f.snapshot(&first).await.content.status, TaskStatus::Completed);
-    assert!(f.checkpoint().await.tasks.is_empty());
+    assert!(f.checkpoint().await.tasks.front().is_some_and(|t| t.phase == TaskPhase::Done));
     assert!(f.sessions.release_calls.load(Ordering::SeqCst) > 0);
     let second = f.admit("new-input").await;
     for _ in 0..100 {
@@ -64,6 +65,7 @@ async fn new_input_after_idle_release_is_discovered_without_a_local_retry() {
         if f.snapshot(&second).await.content.status == TaskStatus::Completed { break; }
     }
     assert_eq!(f.snapshot(&second).await.content.status, TaskStatus::Completed);
+    assert!(!f.checkpoint().await.tasks.iter().any(|t| t.tid == first), "retire on the next business commit");
     assert_eq!(runner.calls.load(Ordering::SeqCst), 2);
 }
 
@@ -83,7 +85,7 @@ async fn input_during_canceled_idle_release_survives_cleanup_retry() {
     tokio::time::timeout(Duration::from_secs(2), f.sessions.release_entered.notified())
         .await.unwrap();
     assert_eq!(f.snapshot(&first).await.content.status, TaskStatus::Completed);
-    assert!(f.checkpoint().await.tasks.is_empty());
+    assert!(f.checkpoint().await.tasks.front().is_some_and(|t| t.phase == TaskPhase::Done));
     // The native local cache has been released, but Worker cleanup has not
     // returned. New input must survive without depending on the old idle hint.
     let second = f.admit("during-release").await;
@@ -98,5 +100,6 @@ async fn input_during_canceled_idle_release_survives_cleanup_retry() {
     assert!(f.sessions.release_calls.load(Ordering::SeqCst) > releases,
         "canceled cleanup must be retried before reacquiring");
     assert_eq!(f.snapshot(&second).await.content.status, TaskStatus::Completed);
+    assert!(!f.checkpoint().await.tasks.iter().any(|t| t.tid == first), "retire on the next business commit");
     assert_eq!(runner.calls.load(Ordering::SeqCst), 2);
 }

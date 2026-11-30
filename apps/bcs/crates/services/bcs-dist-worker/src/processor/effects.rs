@@ -19,6 +19,13 @@ pub(super) struct CompletedEffects {
     pub saved: BTreeMap<Tid, BlobRef>,
 }
 
+impl CompletedEffects {
+    pub(super) fn matches(&self, batch: &CommittedBatch) -> bool {
+        self.commit_id == batch.commit_id && self.sequence == batch.source_commit
+            && self.digest == batch.content_digest
+    }
+}
+
 pub(super) struct ReplayProgress {
     pub(super) next: usize,
     completion: CompletedEffects,
@@ -51,6 +58,7 @@ pub(super) fn validate_batch(
         return Err(EffectFailure::Blocked("outbox_commit_identity"));
     }
     let mut published = false;
+    let mut appended = false;
     for (index, effect) in batch.effects.iter().enumerate() {
         if effect.id.sid != receipt.sid
             || effect.id.commit != receipt.sequence
@@ -63,10 +71,14 @@ pub(super) fn validate_batch(
             return Err(EffectFailure::Blocked("outbox_effect_identity"));
         }
         match &effect.kind {
-            EffectKind::PublishSnapshot { .. } => published = true,
+            EffectKind::PublishWorkingV2 { .. } if appended || published => {
+                return Err(EffectFailure::Blocked("outbox_output_order"));
+            }
+            EffectKind::PublishWorkingV2 { .. } | EffectKind::PublishSnapshot { .. } => published = true,
             EffectKind::AppendEvents { .. } if published => {
                 return Err(EffectFailure::Blocked("outbox_output_order"));
             }
+            EffectKind::AppendEvents { .. } => appended = true,
             _ => {}
         }
     }
@@ -82,6 +94,7 @@ impl EffectPorts {
         receipt: &CommitReceipt,
         timeout: Duration,
         progress: &mut Option<ReplayProgress>,
+        dispatch_specs: &mut BTreeMap<Did, DispatchSpec>,
         may_continue: impl Fn() -> bool,
     ) -> Result<Option<CompletedEffects>, EffectFailure> {
         validate_batch(batch, receipt)?;
@@ -121,6 +134,7 @@ impl EffectPorts {
             }
             progress.next += 1;
             if let EffectKind::CreateDispatch { spec } = &effect.kind {
+                dispatch_specs.insert(spec.did.clone(), spec.clone());
                 // Durable creation is already confirmed. Dropping this bounded
                 // hint cannot revoke success; independent supervision retries it.
                 // Use the remaining operation budget: a fixed 50ms cap can
@@ -141,6 +155,13 @@ impl EffectPorts {
         kind: &EffectKind,
     ) -> Result<Option<(Tid, BlobRef)>, EffectFailure> {
         match kind {
+            EffectKind::PublishWorkingV2 { event, snapshot } => {
+                if self.output.publish_working_v2(PublishCommittedWorkingV2 {
+                    source, event: event.clone(), snapshot: snapshot.clone(),
+                }).await? == IdempotentWrite::ContentConflict {
+                    return Err(EffectFailure::Blocked("output_publication_conflict"));
+                }
+            }
             EffectKind::AppendEvents { previous, events } => {
                 match self
                     .output
@@ -159,15 +180,13 @@ impl EffectPorts {
                 }
             }
             EffectKind::PublishSnapshot { snapshot } => {
-                if matches!(
-                    self.output
-                        .publish(PublishCommittedSnapshot {
-                            source,
-                            snapshot: snapshot.clone()
-                        })
-                        .await?,
-                    PublishOutcome::ContentConflict
-                ) {
+                let outcome = self.output.publish(PublishCommittedSnapshot {
+                    source,
+                    snapshot: snapshot.clone(),
+                }).await?;
+                if matches!(outcome, PublishOutcome::ContentConflict)
+                    || (snapshot.content.result_ref.is_some() && matches!(outcome, PublishOutcome::Superseded { .. }))
+                {
                     return Err(EffectFailure::Blocked("output_publication_conflict"));
                 }
             }

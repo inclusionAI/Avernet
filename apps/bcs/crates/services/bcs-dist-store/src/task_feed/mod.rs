@@ -6,6 +6,7 @@ mod reader;
 mod retention;
 mod storage;
 mod terminal;
+mod working;
 
 use crate::{
     codec::{decode_json, encode_json},
@@ -130,6 +131,10 @@ struct OutputHead {
     keep_from: Option<EventId>,
     removed_through: Option<EventId>,
     pending: Option<AppendReservation>,
+    // Append-side provenance only, not a completion. Needed if snapshot CAS or
+    // completion creation is interrupted after advancing the first visible head.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    first_working: Option<Digest>,
 }
 impl Default for OutputHead {
     fn default() -> Self {
@@ -139,11 +144,13 @@ impl Default for OutputHead {
             keep_from: None,
             removed_through: None,
             pending: None,
+            first_working: None,
         }
     }
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 enum CompletedOperation {
+    WorkingV2 { event: EventId, tid: Tid },
     Append {
         previous: Option<EventId>,
         first: EventId,
@@ -180,6 +187,9 @@ struct TrimProgress {
 
 #[async_trait]
 impl TaskPublisherPort for StoreTaskFeed {
+    async fn publish_working_v2(&self, request: PublishCommittedWorkingV2) -> Result<IdempotentWrite, StoreError> {
+        self.first_working(request).await
+    }
     async fn append(&self, request: AppendCommittedEvents) -> Result<AppendOutcome, StoreError> {
         let source = request.source.clone();
         let kind = EffectKind::AppendEvents {
@@ -206,6 +216,17 @@ impl TaskPublisherPort for StoreTaskFeed {
             snapshot: request.snapshot.clone(),
         };
         let outcome = self.publish_snapshot(request).await?;
+        // Older providers recorded a completion even for a superseded snapshot.
+        // On terminal replay it cannot certify publication or repair a marker
+        // unless the immutable terminal Task itself agrees.
+        if outcome == PublishOutcome::AlreadyApplied
+            && let EffectKind::PublishSnapshot { snapshot } = &kind
+            && publish::terminal_status(snapshot.content.status).is_some()
+            && !self.task(&snapshot.scope, &snapshot.tid).await?
+                .is_some_and(|stored| stored.value == *snapshot)
+        {
+            return Ok(PublishOutcome::ContentConflict);
+        }
         if !matches!(
             outcome,
             PublishOutcome::ContentConflict | PublishOutcome::Superseded { .. }

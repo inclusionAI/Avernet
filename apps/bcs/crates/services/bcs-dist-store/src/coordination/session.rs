@@ -184,6 +184,9 @@ impl SessionStorePort for CoordinationStore {
     async fn load(&self, sid: &Sid) -> Result<Option<CheckpointEnvelope>, StoreError> {
         Ok(self.checkpoint(sid).await?.map(|x| x.value.envelope))
     }
+    async fn load_for_recovery(&self, sid: &Sid) -> Result<Option<RecoveryRead>, StoreError> {
+        Ok(self.checkpoint(sid).await?.map(|row| RecoveryRead { envelope: row.value.envelope, control_mode: Some(row.value.control.mode) }))
+    }
     async fn commit(&self, request: CommitRequest) -> Result<CommitOutcome, StoreError> {
         owner_valid(&request.owner)?;
         if request.expected_commit_seq.0.checked_add(1) != Some(request.candidate.commit_seq.0)

@@ -4,6 +4,13 @@ use bcs_dist_model::*;
 use futures::stream::BoxStream;
 
 #[derive(Debug, Clone, PartialEq)]
+pub struct PublishCommittedWorkingV2 {
+    pub source: EffectSource,
+    pub event: OutputEvent,
+    pub snapshot: TaskSnapshot,
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct AppendCommittedEvents {
     pub source: EffectSource,
     pub previous: Option<EventId>,
@@ -48,6 +55,11 @@ pub enum TrimOutcome {
 
 #[async_trait]
 pub trait TaskPublisherPort: Send + Sync {
+    /// Reserve only an absent Session head with empty Session and Task streams,
+    /// or resume that exact reservation. Success proves both explicit appends,
+    /// the visible head, and the matching Task snapshot. No multi-key atomicity.
+    async fn publish_working_v2(&self, request: PublishCommittedWorkingV2)
+        -> Result<IdempotentWrite, StoreError>;
     /// Older ID alone is NOT AlreadyApplied. Partial batches resume in order;
     /// compacted success needs evidence of a previously completed batch.
     async fn append(&self, request: AppendCommittedEvents) -> Result<AppendOutcome, StoreError>;

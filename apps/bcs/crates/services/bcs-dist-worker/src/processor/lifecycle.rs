@@ -87,29 +87,44 @@ pub(super) fn finalize_independently(
     Ok(candidate)
 }
 
-/// A Done checkpoint alone is insufficient. The exact batch's completion is
-/// required before dropping terminal local data or initializing the next task.
-pub(super) fn retire_published(
-    before: &Checkpoint,
+/// Same-sequence, local-only view. A quiescent visit may discard this view;
+/// only a subsequent business transition advances the sequence and persists it.
+/// Isolation keeps its explicit retirement step under its original protocol.
+pub(super) fn business_base<'a>(
+    before: &'a Checkpoint,
     completed: Option<&CompletedEffects>,
-) -> Result<Checkpoint, StoreError> {
-    let mut candidate = next_checkpoint(before, completed)?;
-    let done: Vec<Tid> = candidate
-        .tasks
-        .iter()
-        .filter(|task| task.phase == TaskPhase::Done)
-        .map(|task| {
-            if task
-                .finalization
-                .as_ref()
-                .is_none_or(|f| f.terminal_event_id.is_none())
-                || task.result_ref.is_none()
-            {
-                return Err(invalid("terminal_proof_missing"));
-            }
-            Ok(task.tid.clone())
-        })
-        .collect::<Result<_, _>>()?;
+) -> Result<std::borrow::Cow<'a, Checkpoint>, StoreError> {
+    if !before.tasks.iter().any(|task| task.phase == TaskPhase::Done) {
+        return Ok(std::borrow::Cow::Borrowed(before));
+    }
+    let batch = before.outbox.as_ref().filter(|batch| completed.is_some_and(|proof|
+        proof.matches(batch) && batch.source_commit == before.commit_seq
+    )).ok_or_else(|| invalid("terminal_proof_missing"))?;
+    let mut done = Vec::new();
+    for task in before.tasks.iter().filter(|task| task.phase == TaskPhase::Done) {
+        let finalization = task.finalization.as_ref().ok_or_else(|| invalid("terminal_proof_missing"))?;
+        let id = finalization.terminal_event_id.ok_or_else(|| invalid("terminal_proof_missing"))?;
+        let reference = task.result_ref.as_ref().ok_or_else(|| invalid("terminal_proof_missing"))?;
+        let record = &finalization.record;
+        // A matching *empty* or unrelated completed batch does not prove this
+        // task's terminal publication. Archive identity was frozen by the prior
+        // AwaitingResult -> Done CAS; both terminal writes reverify that archive.
+        let appended = batch.effects.iter().any(|effect| matches!(&effect.kind,
+            EffectKind::AppendEvents { events, .. } if events.iter().any(|e| e.id == id
+                && e.tid == task.tid && matches!(&e.body, OutputBody::Terminal {status, result_ref}
+                    if *status == record.status && result_ref == reference))));
+        let published = batch.effects.iter().any(|effect| matches!(&effect.kind,
+            EffectKind::PublishSnapshot { snapshot } if snapshot.tid == task.tid
+                && snapshot.sid == record.sid && snapshot.scope == record.scope
+                && snapshot.source_commit == id.commit && snapshot.snapshot_event_id == Some(id)
+                && snapshot.content.status == super::transitions::terminal_status(record.status)
+                && snapshot.content.result_ref.as_ref() == Some(reference)));
+        if record.tid != task.tid || id.commit != batch.source_commit || !appended || !published {
+            return Err(invalid("terminal_proof_missing"));
+        }
+        done.push(task.tid.clone());
+    }
+    let mut candidate = before.clone();
     candidate.tasks.retain(|task| !done.contains(&task.tid));
     candidate
         .deadline_history
@@ -123,7 +138,13 @@ pub(super) fn retire_published(
     candidate
         .dispatch_seq
         .retain(|_, sequence| !done.contains(&sequence.tid));
-    Ok(candidate)
+    Ok(std::borrow::Cow::Owned(candidate))
+}
+
+pub(super) fn retire_published(
+    before: &Checkpoint, completed: Option<&CompletedEffects>,
+) -> Result<Checkpoint, StoreError> {
+    next_checkpoint(business_base(before, completed)?.as_ref(), completed)
 }
 fn invalid(code: &str) -> StoreError {
     StoreError::Invalid { code: code.into() }
