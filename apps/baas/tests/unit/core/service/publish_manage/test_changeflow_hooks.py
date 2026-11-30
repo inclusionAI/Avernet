@@ -29,9 +29,9 @@ import pytest
 from secbaas.community.api.publish_manage import (
     BatchStatus,
     PublishConfig,
+    PublishRecordResult,
     PublishStatus,
     PublishType,
-    PublishRecordResult,
 )
 from secbaas.community.core.service.publish_manage import DefaultPublishService
 from secbaas.community.core.service.publish_manage._publish_service import (
@@ -140,9 +140,7 @@ class TestCfBuildStages:
             _list_records
         )
 
-        stages = svc._cf_build_stages(
-            tenant=TENANT, env=ENV, publish_id=PUBLISH_ID
-        )
+        stages = svc._cf_build_stages(tenant=TENANT, env=ENV, publish_id=PUBLISH_ID)
 
         assert stages == [
             {"name": "第1批", "batches": [{"index": 1, "targets": ["dev-1"]}]},
@@ -330,9 +328,7 @@ class TestCfNonBlocking:
         observer = MagicMock()
         observer.on_batch_result = AsyncMock(side_effect=RuntimeError("cf down"))
         svc = _make_service(cf_observer=observer)
-        pub_rec = _publish_record(
-            extra_config={"cf": {"change_id": "extp-b"}}
-        )
+        pub_rec = _publish_record(extra_config={"cf": {"change_id": "extp-b"}})
         svc._publish_repo.get_by_id.return_value = pub_rec
         batch = SimpleNamespace(id=5, batch_index=1, gmt_complete=None)
         svc._publish_record_repo.list_by_publish_id_and_batch_id.return_value = []
@@ -462,9 +458,7 @@ class TestCfReportTerminal:
         observer.on_publish_terminal = AsyncMock()
         svc = _make_service(cf_observer=observer)
         pub_rec = _publish_record(
-            extra_config={
-                "cf": {"change_id": "extp-t", "terminal_reported": False}
-            }
+            extra_config={"cf": {"change_id": "extp-t", "terminal_reported": False}}
         )
 
         await svc._cf_report_terminal(
@@ -496,9 +490,7 @@ class TestCfReportTerminal:
         observer = MagicMock()
         observer.on_publish_terminal = AsyncMock()
         svc = _make_service(cf_observer=observer)
-        pub_rec = _publish_record(
-            extra_config={"cf": {"change_id": "extp-t"}}
-        )
+        pub_rec = _publish_record(extra_config={"cf": {"change_id": "extp-t"}})
         svc._publish_repo.get_by_id.return_value = pub_rec
 
         await svc._cf_report_terminal(
@@ -650,9 +642,7 @@ class TestCfFirePreCheck:
         observer = MagicMock()
         observer.on_pre_check = AsyncMock()
         svc = _make_service(cf_observer=observer)
-        pub_rec = _publish_record(
-            extra_config={"cf": {"change_id": "extp-p"}}
-        )
+        pub_rec = _publish_record(extra_config={"cf": {"change_id": "extp-p"}})
         batch = SimpleNamespace(id=5, batch_index=1)
         svc._publish_record_repo.list_by_publish_id_and_batch_id.return_value = [
             _make_batch_record(
@@ -782,11 +772,12 @@ class TestRegisterTriggerCondition:
         on_register_mock = AsyncMock()
         # Patch the helper so we only assert the trigger condition, not the
         # full register flow (which is covered by TestCfOnRegisterPersist).
-        with patch.object(
-            svc, "_cf_on_register", on_register_mock
-        ) as patched_register, patch.object(
-            svc, "_cf_build_stages", MagicMock(return_value=[])
-        ) as _stages:
+        with (
+            patch.object(svc, "_cf_on_register", on_register_mock) as patched_register,
+            patch.object(
+                svc, "_cf_build_stages", MagicMock(return_value=[])
+            ) as _stages,
+        ):
             pub = _publish_stub(extra_config={"publish_stage": "online"})
             _wire_create_publish_min(
                 svc, bot=_bot_stub(), publish=pub, publish_type=PublishType.CREATE
@@ -806,10 +797,9 @@ class TestRegisterTriggerCondition:
     async def test_online_update_calls_on_register(self):
         svc = _make_service()
         on_register_mock = AsyncMock()
-        with patch.object(
-            svc, "_cf_on_register", on_register_mock
-        ) as patched_register, patch.object(
-            svc, "_cf_build_stages", MagicMock(return_value=[])
+        with (
+            patch.object(svc, "_cf_on_register", on_register_mock) as patched_register,
+            patch.object(svc, "_cf_build_stages", MagicMock(return_value=[])),
         ):
             bot = _bot_stub(replica_desired=1)
             # UPDATE needs a config with deploy_config for the clone step.
@@ -840,10 +830,9 @@ class TestRegisterTriggerCondition:
     async def test_online_restart_does_not_call_on_register(self):
         svc = _make_service()
         on_register_mock = AsyncMock()
-        with patch.object(
-            svc, "_cf_on_register", on_register_mock
-        ) as patched_register, patch.object(
-            svc, "_cf_build_stages", MagicMock(return_value=[])
+        with (
+            patch.object(svc, "_cf_on_register", on_register_mock) as patched_register,
+            patch.object(svc, "_cf_build_stages", MagicMock(return_value=[])),
         ):
             pub = _publish_stub(extra_config={"publish_stage": "online"})
             _wire_create_publish_min(
@@ -864,10 +853,9 @@ class TestRegisterTriggerCondition:
     async def test_verify_create_does_not_call_on_register(self):
         svc = _make_service()
         on_register_mock = AsyncMock()
-        with patch.object(
-            svc, "_cf_on_register", on_register_mock
-        ) as patched_register, patch.object(
-            svc, "_cf_build_stages", MagicMock(return_value=[])
+        with (
+            patch.object(svc, "_cf_on_register", on_register_mock) as patched_register,
+            patch.object(svc, "_cf_build_stages", MagicMock(return_value=[])),
         ):
             pub = _publish_stub(extra_config={"publish_stage": "verify"})
             _wire_create_publish_min(
@@ -889,10 +877,9 @@ class TestRegisterTriggerCondition:
         """publish_stage absent (None) → register hook does not fire."""
         svc = _make_service()
         on_register_mock = AsyncMock()
-        with patch.object(
-            svc, "_cf_on_register", on_register_mock
-        ) as patched_register, patch.object(
-            svc, "_cf_build_stages", MagicMock(return_value=[])
+        with (
+            patch.object(svc, "_cf_on_register", on_register_mock) as patched_register,
+            patch.object(svc, "_cf_build_stages", MagicMock(return_value=[])),
         ):
             # extra_config missing publish_stage key entirely
             pub = _publish_stub(extra_config={"replica_desired": 1})
@@ -1044,9 +1031,7 @@ class TestCfReportTerminalCfNonDictSkip:
         observer = MagicMock()
         observer.on_publish_terminal = AsyncMock()
         svc = _make_service(cf_observer=observer)
-        pub_rec = _publish_record(
-            extra_config={"cf": "not-a-dict", "other": 1}
-        )
+        pub_rec = _publish_record(extra_config={"cf": "not-a-dict", "other": 1})
         await svc._cf_report_terminal(
             tenant=TENANT,
             env=ENV,
@@ -1099,9 +1084,7 @@ class TestCfReportTerminalCfNonDictReset:
         svc = _make_service(cf_observer=observer)
         pub_rec = _publish_record(extra_config={"cf": "not-a-dict"})
 
-        with patch.object(
-            svc, "_cf_read_change_id", return_value="extp-t"
-        ):
+        with patch.object(svc, "_cf_read_change_id", return_value="extp-t"):
             await svc._cf_report_terminal(
                 tenant=TENANT,
                 env=ENV,
@@ -1145,9 +1128,7 @@ class TestCfFirePreCheckTaskLifecycle:
         observer = MagicMock()
         observer.on_pre_check = AsyncMock()
         svc = _make_service(cf_observer=observer)
-        pub_rec = _publish_record(
-            extra_config={"cf": {"change_id": "extp-p"}}
-        )
+        pub_rec = _publish_record(extra_config={"cf": {"change_id": "extp-p"}})
         batch = SimpleNamespace(id=5, batch_index=1)
         svc._publish_record_repo.list_by_publish_id_and_batch_id.return_value = []
 
@@ -1172,6 +1153,7 @@ class TestCfFirePreCheckTaskLifecycle:
         from secbaas.community.core.service.publish_manage._publish_service import (
             _CF_PRE_CHECK_TASKS,
         )
+
         assert _CF_PRE_CHECK_TASKS == set()
 
 
@@ -1185,9 +1167,7 @@ class TestCfFirePreCheckFailure:
         observer = MagicMock()
         observer.on_pre_check = AsyncMock()
         svc = _make_service(cf_observer=observer)
-        pub_rec = _publish_record(
-            extra_config={"cf": {"change_id": "extp-p"}}
-        )
+        pub_rec = _publish_record(extra_config={"cf": {"change_id": "extp-p"}})
         batch = SimpleNamespace(id=5, batch_index=1)
         svc._publish_record_repo.list_by_publish_id_and_batch_id.side_effect = (
             RuntimeError("db down")
@@ -1219,9 +1199,12 @@ class TestRegisterHookNonBlocking:
     @pytest.mark.asyncio
     async def test_cf_build_stages_raise_does_not_block_publish(self):
         svc = _make_service()
-        with patch.object(
-            svc, "_cf_build_stages", side_effect=RuntimeError("stages boom")
-        ), patch.object(svc, "_cf_on_register", AsyncMock()):
+        with (
+            patch.object(
+                svc, "_cf_build_stages", side_effect=RuntimeError("stages boom")
+            ),
+            patch.object(svc, "_cf_on_register", AsyncMock()),
+        ):
             pub = _publish_stub(extra_config={"publish_stage": "online"})
             _wire_create_publish_min(
                 svc, bot=_bot_stub(), publish=pub, publish_type=PublishType.CREATE
@@ -1245,12 +1228,13 @@ class TestRegisterHookNonBlocking:
         is caught by the create_publish try/except at L1372-1396.
         """
         svc = _make_service()
-        with patch.object(
-            svc, "_cf_build_stages", MagicMock(return_value=[])
-        ), patch.object(
-            svc,
-            "_cf_on_register",
-            AsyncMock(side_effect=RuntimeError("register boom")),
+        with (
+            patch.object(svc, "_cf_build_stages", MagicMock(return_value=[])),
+            patch.object(
+                svc,
+                "_cf_on_register",
+                AsyncMock(side_effect=RuntimeError("register boom")),
+            ),
         ):
             pub = _publish_stub(extra_config={"publish_stage": "online"})
             _wire_create_publish_min(
