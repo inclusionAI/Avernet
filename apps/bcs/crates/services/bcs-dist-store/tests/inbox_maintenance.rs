@@ -2,7 +2,7 @@
 mod common;
 use bcs_dist_model::*;
 use bcs_dist_store::{budget::SharedScanBudget, inbox::*, layout::KeyLayout};
-use bcs_service_api::port::repo::distributed::{admission::*, budget::*, common::*, inbox::*};
+use bcs_service_api::port::repo::distributed::{budget::*, common::*, inbox::*};
 use common::*;
 use bcs_store_api::{
     document::DocumentStorePlugin,
@@ -28,7 +28,6 @@ fn provider_with_budget(
         Arc::new(bcs_dist_projection::OutputProjectionService),
         store.clone(),
         store.clone(),
-        store.clone(),
         store,
         layout(),
         Arc::new(FixedClock(100)),
@@ -48,29 +47,6 @@ fn request(id: &str) -> AdmitRequest {
         create_session: Some(spec("g")),
         create_task: Some(task()),
     }
-}
-
-#[tokio::test]
-async fn maintenance_hooks_complete_without_a_shard_wide_admission_journal() {
-    let store = Arc::new(Recorder::default());
-    let p = provider(store, config());
-    p.admit(request("durable-admission")).await.unwrap();
-
-    let repair = p.repair(ShardId(42)).await.unwrap();
-    assert!(repair.round_complete);
-    assert_eq!(repair.examined, 0);
-    assert_eq!(repair.pending, 0);
-    assert_eq!(repair.completed_through, 0);
-
-    let discovery = p.discover(ShardId(42)).await.unwrap();
-    assert!(discovery.round_complete);
-    assert_eq!(discovery.examined, 0);
-    assert_eq!(discovery.pending, 0);
-
-    let observation = p.maintenance_observation(ShardId(42)).await.unwrap();
-    assert!(observation.capacity.is_none());
-    assert!(observation.repair_backlog.is_none());
-    assert!(observation.discovery_confirmed_age.is_none());
 }
 
 #[tokio::test]
@@ -127,7 +103,7 @@ async fn takeover_enumeration_uses_the_durable_active_index() {
 }
 
 #[tokio::test]
-async fn valid_single_io_profile_can_advance_maintenance() {
+async fn valid_single_io_profile_can_enumerate_pending_sessions() {
     let store = Arc::new(Recorder::default());
     let budget = Arc::new(
         SharedScanBudget::new(
@@ -146,15 +122,22 @@ async fn valid_single_io_profile_can_advance_maintenance() {
         Arc::new(bcs_dist_projection::OutputProjectionService),
         store.clone(),
         store.clone(),
-        store.clone(),
         store,
         layout(),
         Arc::new(FixedClock(100)),
         config,
     )
     .unwrap();
-    assert!(p.repair(ShardId(42)).await.unwrap().round_complete);
-    assert!(p.discover(ShardId(42)).await.unwrap().round_complete);
+    assert!(matches!(p.admit(request("pending")).await.unwrap(), AdmitOutcome::Accepted(_)));
+    let page = p
+        .enumerate_pending(
+            ShardId(42),
+            PageRequest { after: None, limit: NonZeroU32::new(2).unwrap() },
+        )
+        .await
+        .unwrap();
+    assert_eq!(page.items, vec![Sid(SID.into())]);
+    assert!(page.next.is_none());
 }
 
 #[tokio::test(start_paused = true)]

@@ -15,10 +15,15 @@ export interface CallbackCompensationCapabilities extends CallbackCompensationSc
   blockedReasons: string[];
   configs: CallbackCompensationReceiver[];
 }
+export type CallbackCompensationNotifyEvent = 'workflow_succeeded' | 'workflow_failed' | 'workflow_cancelled';
+/** Preview `delivered` means any terminal-event log exists for the workflow/run, regardless of status/config_id/URL; not confirmed HTTP receipt. */
 export type CallbackCompensationEligibility = 'eligible' | 'delivered' | 'review' | 'ineligible';
 export interface CallbackCompensationPreviewItem {
   itemId: string;
   flowId: string;
+  /** Server-provided workflow metadata; older snapshots may omit it. Never infer from delivery state. */
+  runStatus?: string;
+  notifyEvent?: CallbackCompensationNotifyEvent;
   status: CallbackCompensationEligibility;
   reasons: string[];
   payload: unknown | null;
@@ -46,6 +51,9 @@ export type CallbackCompensationItemState = 'queued' | 'sending' | 'received' | 
 export interface CallbackCompensationBatchItem {
   itemId: string;
   flowId: string;
+  /** Server-provided workflow metadata; older snapshots may omit it. Never infer from delivery state. */
+  runStatus?: string;
+  notifyEvent?: CallbackCompensationNotifyEvent;
   state: CallbackCompensationItemState;
   reason?: string;
   httpStatus?: number;

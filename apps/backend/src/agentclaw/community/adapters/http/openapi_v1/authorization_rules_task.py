@@ -369,9 +369,6 @@ TASK_TODO_AUTHORIZATION: dict[tuple[str, str], Authorization] = {
         "POST",
         "/openapi/v1/collaboration/tasks/todos/{todo_id}/product-interactions/{interaction_id}/cancel",
     ): NoCheck("Product stop inherits Todo Space membership"),
-    ("POST", "/openapi/v1/collaboration/tasks/todos/{todo_id}/simulate-status"): NoCheck(
-        "Non-production status preview inherits Todo Space membership; production is refused"
-    ),
     ("POST", "/openapi/v1/collaboration/tasks/todos/{todo_id}/run"): NoCheck(
         "Todo start inherits Todo Space membership; B collaboration state is service-enforced"
     ),

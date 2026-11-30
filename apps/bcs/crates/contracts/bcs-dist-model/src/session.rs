@@ -36,7 +36,6 @@ pub struct ModeConfigEnvelope {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AuthorizedAgent {
     pub agent: AgentId,
-    pub pool: PoolId,
 }
 
 /// Capabilities are explicit; a transport method's presence is not a guarantee.

@@ -75,6 +75,7 @@ from agentclaw.community.di.todo_config import (
 )
 from agentclaw.community.plugin_api.database import DatabasePlugin
 from agentclaw.community.plugin_api.http_client import HttpClient, QUALIFIER_GENERAL
+from agentclaw.community.plugin_api.mcp_auth import MCPAuthPlugin
 from agentclaw.community.plugin_api.mcp_center import MCPCenterPlugin
 
 
@@ -370,12 +371,13 @@ def test_todo_notification_publisher_uses_bbs_dingtalk_sender():
 
 def test_task_todo_bindings_resolve_source_client_and_service():
     """Source import bindings survive alongside the Todo collaboration runtime."""
-    center, http = object(), object()
+    auth, center, http = object(), object(), object()
     injector = Injector(
         [
             TaskTodoBindings(),
             _InstanceModule(
                 {
+                    MCPAuthPlugin: auth,
                     MCPCenterPlugin: center,
                     Annotated[HttpClient, QUALIFIER_GENERAL]: http,
                 }
@@ -390,6 +392,7 @@ def test_task_todo_bindings_resolve_source_client_and_service():
     assert isinstance(service, TodoSourceService)
     assert client is injector.get(TodoSourceClientProtocol)
     assert service is injector.get(TodoSourceServiceProtocol)
+    assert client._auth is auth
     assert client._center is center
     assert client._http is http
     assert service._client is client

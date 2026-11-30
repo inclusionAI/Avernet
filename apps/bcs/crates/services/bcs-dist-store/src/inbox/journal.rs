@@ -3,7 +3,6 @@
 //! The provider uses one scoped admission document. It does not reserve a
 //! shard-wide journal sequence or materialize separate intent/canonical keys.
 use super::{StoreInboxProducer, state::*};
-use bcs_dist_model::*;
 use bcs_service_api::port::repo::distributed::{common::StoreError, inbox::AdmitRequest};
 
 impl StoreInboxProducer {
@@ -26,23 +25,10 @@ impl StoreInboxProducer {
             decision: None,
             registered: false,
             append_attempts: 0,
-            append_credits: 1,
+            legacy_append_credits: 0,
             phase: Phase::Created,
         };
         self.validate_admission(&record)?;
         Ok(record)
-    }
-
-    /// Intermediate events use the same per-record size validation but no
-    /// namespace-wide admission budget or root reservation.
-    pub(super) async fn reserve_append(
-        &self,
-        _sid: &Sid,
-        _bytes: u64,
-        _normal: bool,
-        _repair: bool,
-        _op: &str,
-    ) -> Result<(), StoreError> {
-        Ok(())
     }
 }

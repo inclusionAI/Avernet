@@ -148,6 +148,9 @@ pub struct WorkerProcessor {
     pub(super) runtime: Arc<WorkerRuntime>,
     pub(super) ports: ProcessorPorts,
     pub(super) config: ProcessorConfig,
+    /// Where every new Dispatch of this Worker runs. Applied before the
+    /// `CreateDispatch` effect is committed and never read again afterwards.
+    pub(super) dispatch_pool: PoolId,
     pub(super) references: References,
     pub(super) effects: EffectPorts,
     pub(super) thinking_budget: std::sync::Mutex<super::thinking::ThinkingBudget>,
@@ -158,7 +161,11 @@ impl WorkerProcessor {
         runtime: Arc<WorkerRuntime>,
         ports: ProcessorPorts,
         config: ProcessorConfig,
+        dispatch_pool: PoolId,
     ) -> Result<Self, RuntimeError> {
+        if dispatch_pool.validate().is_err() {
+            return Err(err("processor_dispatch_pool"));
+        }
         if config.cancel_grace.is_zero() || config.concurrency == 0
             || config.concurrency > 32
             || config.max_sessions == 0
@@ -201,6 +208,7 @@ impl WorkerProcessor {
             runtime,
             ports,
             config,
+            dispatch_pool,
             references,
             effects,
             state: Mutex::new(ProcessorState::default()),

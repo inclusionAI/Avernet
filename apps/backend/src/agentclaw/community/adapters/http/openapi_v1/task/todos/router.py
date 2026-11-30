@@ -41,6 +41,12 @@ from agentclaw.community.api.task.todo_auto_import_service import (
 from agentclaw.community.api.task.todo_product_creation_service import (
     TodoProductCreationServiceProtocol,
 )
+from agentclaw.community.api.task.todo_auto_import_service import (
+    TodoAutoImportServiceProtocol,
+)
+from agentclaw.community.api.task.todo_product_creation_service import (
+    TodoProductCreationServiceProtocol,
+)
 from agentclaw.community.api.task.todo_service import TodoServiceProtocol
 from agentclaw.community.api.task.todo_product_progress_service import (
     TodoProductProgressServiceProtocol,

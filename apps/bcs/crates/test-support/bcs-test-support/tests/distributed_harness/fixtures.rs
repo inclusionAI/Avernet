@@ -216,7 +216,6 @@ pub fn spec() -> SessionSpec {
         },
         authorized_agents: vec![AuthorizedAgent {
             agent: target(),
-            pool: PoolId("pool-a".into()),
         }],
         limits: SessionLimits {
             max_queued_tasks: 10,

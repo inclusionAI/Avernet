@@ -40,7 +40,7 @@ This spec builds on `github/dev` commit `ad8f91fd57`, referencing [distributed c
 | **D2** | **Gateway ↔ Worker alignment & `sid`-scoped config caching** | 1. Define `CollaborationMode { DirectA2a, Chat, ManagerWorker, StateMachine }` + `mode_version: u32`, aligned 1:1 with single-process `DirectA2a` and `GroupStrategy`.<br>2. **Gateway core/adapters stay mode-agnostic**: `bcs-dist-gateway-http`, `bcs-app-dist-gateway`, and `bcs-dist-gateway` validate only `SessionTarget { DirectAgent { agent }, Group { group } }` and forward the opaque `FrozenSessionProposal` produced by `DistSessionDirectoryPort`; adding new modes requires zero changes to Gateway HTTP/application/core crates.<br>3. **Worker routes with strong typing & per-`sid` `Slot` caching**: an internal `RunnerRegistry` in `bcs-dist-worker` dispatches on `(CollaborationMode, mode_version)` to `CollaborationModeRunner` plugins via a private object-safe adapter. Validated mode config is cached per held `sid` on Worker's `Slot` (bound to that session's immutable `SessionSpec`, `authorized_agents`, and `limits`, and dropped on lease release) rather than shared across sessions by template digest. |
 | **D3** | **LLM Judge boundary & error isolation (MVP)** | Make `DistRunnerCoreService::reduce` and `CollaborationModeRunner::reduce_task` `async` (updating the phase-one `"no IO"` doc comment on `dist_runner.rs` accordingly). In the MVP, `GroupFsmRunner` invokes an injected `Arc<dyn JudgeEvaluatorPort>` (`LlmJudgeService`, an intentional, documented exception to `apps/bcs/CLAUDE.md`'s generic `core::*CoreService` port rule matching existing `services/bcs-collaboration-runtime` precedent without importing transport frameworks) inside `reduce_task` under a bounded per-call timeout (`min(judge_timeout, remaining_task_budget)`), keeping `StartDispatch`, `DispatchBoard`, and `Connector` 100% dedicated to external Agent calls.<br>**Error & replay contract**: `Err(RunnerError)` triggers Session isolation in [risk.rs](../../crates/services/bcs-dist-worker/src/processor/risk.rs) and is reserved strictly for corrupt state, unsupported format/version, or invalid config. Any `JudgeEvaluatorPort` timeout, 5xx, transport error, or invalid/undeclared `outcome` **must** be caught inside `GroupFsmRunner` and returned as `Ok(Decision)` (retrying the `bot_task` attempt when `attempt < max_attempts` or emitting `FinishTask(Failed)`). Crashes before `Checkpoint` commit may re-evaluate the uncommitted turn (matching single-process `CollaborationRuntime`); once committed, `outcome` is persisted in `RunnerState` and outbox replay never re-runs `reduce_task`. |
 | **D4** | **Human interaction contract** | All contract edits are scoped strictly to `bcs-dist-*` crates; single-process `bcs-collaboration-runtime` behavior is untouched. `Interaction` replaces required `did: Did` with `origin: ModeLocal \| Dispatch { did }` (`#[serde(tag = "kind")]`) and adds `prompt: Option<String>` (to populate A2A `TaskStatus.message`). Both `InputBody::HumanReply` and `RunnerInput::HumanReply` add Gateway-authenticated `responder: PrincipalId` so `GroupFsmRunner` can verify `assignee` constraints on `kind: human_input` nodes. |
-| **D5** | **Downstream protocol decoupling (zero `DispatchExecution` schema change)** | Phase 1 distributed Connector supports A2A Agents (standard HTTP/gRPC and registered custom bindings via `bcs-a2a-binding-api`); future phases add stateless HTTP Provider Bots inside Connector; stateful WebSocket plugin Bots are excluded.<br>Gateway ↔ Worker `SessionSpec` and `DispatchSpec` carry only logical `AgentId` and wake `PoolId` (removing `AgentBinding` and `DownstreamCapabilities`). `DispatchExecution` and `RemoteTaskRef` stay unchanged: remote task identity across Connector failovers is anchored by `RemoteTaskRef`, while Connector forwards `DispatchSpec.downstream_context` on initial `start` and resolves the current registered endpoint, capabilities, and active credentials by `AgentId` from the Agent registry. The MVP assumes a logical `AgentId`'s registered entry points to one logical Agent service (supporting credential rotation and ingress domain updates backed by the same task store); mid-flight cutover to a disjoint stateful backend or mid-flight mutation of an Agent's protocol `DownstreamCapabilities` is unsupported in the MVP. |
+| **D5** | **Downstream protocol decoupling (zero `DispatchExecution` schema change)** | Phase 1 distributed Connector supports A2A Agents (standard HTTP/gRPC and registered custom bindings via `bcs-a2a-binding-api`); future phases add stateless HTTP Provider Bots inside Connector; stateful WebSocket plugin Bots are excluded.<br>Gateway ↔ Worker `SessionSpec` carries only the logical `AgentId`, and `DispatchSpec` carries it plus the `PoolId` the Worker chose (removing `AgentBinding` and `DownstreamCapabilities`). `DispatchExecution` and `RemoteTaskRef` stay unchanged: remote task identity across Connector failovers is anchored by `RemoteTaskRef`, while Connector forwards `DispatchSpec.downstream_context` on initial `start` and resolves the current registered endpoint, capabilities, and active credentials by `AgentId` from the Agent registry. The MVP assumes a logical `AgentId`'s registered entry points to one logical Agent service (supporting credential rotation and ingress domain updates backed by the same task store); mid-flight cutover to a disjoint stateful backend or mid-flight mutation of an Agent's protocol `DownstreamCapabilities` is unsupported in the MVP. |
 | **D6** | **Minimal input set & zero-change `task.steps` safety cap** | Keep the 4 external `InputBody` / `RunnerInput` variants (`User`/`Start`, `HumanReply`, `Cancel`, `Agent`) plus internal `Timeout`.<br>Keep existing `TaskProgress.steps` and `SessionLimits.max_task_steps` **unchanged** in the MVP (no dual `logical_steps_delta` / `max_task_evaluations` counters): `DirectA2a` executes 1 call and `StateMachine` DAG + `fixed_loop` plans are already finite at compile time (bounded by per-node `max_attempts` and `task_timeout_millis`), while Worker's existing pre-`reduce` `task.steps < max_task_steps` check (sized generously in config, e.g., `10_000`) continues to bound runaway streaming CAS commits with zero changes to `prepare.rs` step accounting. |
 
 ## 3. Layered Architecture & Crate Ownership
@@ -95,7 +95,7 @@ flowchart TB
     ROUTER -.-> R_FUTURE
     R_FSM --> PLAN
     R_FSM -->|"MVP caught inside reduce_task"| JUDGE
-    PROC -->|"AgentId + PoolId"| DBOARD
+    PROC -->|"AgentId + Worker-chosen PoolId"| DBOARD
     DBOARD --> CONN
     CONN --> A2A_CLIENT
     CONN -.-> PROV_CLIENT
@@ -152,7 +152,6 @@ pub struct ModeConfigEnvelope {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AuthorizedAgent {
     pub agent: AgentId,
-    pub pool: PoolId,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -190,7 +189,7 @@ pub struct DispatchSpec {
     pub source: CorrelationKey,
     pub attempt: NonZeroU32,       // 1-based attempt number
     pub agent: AgentId,            // Connector resolves endpoint, capabilities & active credentials by AgentId
-    pub pool: PoolId,
+    pub pool: PoolId,              // Chosen by the Worker when it commits CreateDispatch; Runners never set it
     pub downstream_context: Option<String>,
     pub request: Payload,
     pub deadline: TimestampMillis,
@@ -368,7 +367,7 @@ pub enum ActionIntent {
         status: TaskStatus,
         interactions: Vec<Interaction>,
     },
-    StartDispatch(DispatchSpec),
+    StartDispatch(DispatchRequest), // DispatchSpec without `pool`; the Worker adds the pool (see 2026-11-29-worker-owned-dispatch-pool)
     CancelDispatch {
         did: Did,
         intent: CancelIntent,
@@ -514,7 +513,7 @@ pub trait DistSessionDirectoryPort: Send + Sync {
 
 ### 6.1 Direct A2A (`CollaborationMode::DirectA2a`, `mode_version = 1`)
 
-- **Admission, Freeze & Cancel Fence**: `DistSessionDirectoryPort::resolve(scope, SessionTarget::DirectAgent { agent })` reuses existing Bot visibility/friendship/organization checks and freezes `ModeConfigEnvelope { mode: DirectA2a, mode_version: 1, payload: Inline(DirectA2aConfig) }` with `authorized_agents = [AuthorizedAgent { agent, pool }]`; `DirectA2aRunner` declares `shares_session_downstream_context() = true`. Normal turns and confirmed aborts (cleared via Connector's terminal `AgentEvent` in `SessionInbox`) keep `downstream_generation` unchanged so prior conversation history is preserved; only unconfirmed hung cancels expiring `DeadlineKind::CancelGrace` increment `downstream_generation`.
+- **Admission, Freeze & Cancel Fence**: `DistSessionDirectoryPort::resolve(scope, SessionTarget::DirectAgent { agent })` reuses existing Bot visibility/friendship/organization checks and freezes `ModeConfigEnvelope { mode: DirectA2a, mode_version: 1, payload: Inline(DirectA2aConfig) }` with `authorized_agents = [AuthorizedAgent { agent }]`; `DirectA2aRunner` declares `shares_session_downstream_context() = true`. Normal turns and confirmed aborts (cleared via Connector's terminal `AgentEvent` in `SessionInbox`) keep `downstream_generation` unchanged so prior conversation history is preserved; only unconfirmed hung cancels expiring `DeadlineKind::CancelGrace` increment `downstream_generation`.
 - **Execution Semantics**:
   - `Start`: creates `did = "{tid}.agent.1"`, emits `StartDispatch { agent, source: CorrelationKey("agent"), downstream_context: Some(format!("{}:{}", sid.0, downstream_generation)), request }`, and registers dispatch deadline.
   - Streaming (`Delta` / `Tool` / `Snapshot` / `Thinking`): per [events.rs](../../crates/external-clients/bcs-a2a-http/src/dist_agent/events.rs), `Delta` events with `append == true` on an already-created artifact emit `Show(AppendText)`; initial or replacement `Delta` events (`append == false`) and recovery `Snapshot` reconciliations emit `Show(Upsert)` so non-incremental updates never duplicate text; `Thinking` uses Worker's rate-limited ephemeral path.

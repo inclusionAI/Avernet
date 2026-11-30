@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { fixture, type Fixture } from './fixture.js';
 let f: Fixture;
-beforeEach(async () => { f=fixture(); f.run(); f.config(); await f.authorize(); });
+beforeEach(() => { f=fixture(); f.run(); f.config(); });
 afterEach(async () => { await f.close(); });
 const input = { configId:'callback-string-id',flowIds:['flow-1'] };
 const createInput = (p: any) => ({ previewId:p.previewId,itemIds:[p.items[0].itemId],reason:'Reviewed notification recovery',requestKey:'request-key-12345' });
@@ -18,12 +18,18 @@ describe('durable ownership, freezing, request idempotency', () => {
     f.advance(16*60_000);
     expect((await s.create('wf','admin',body)).batchId).toBe(results[0].batchId);
   });
-  it('distinct requests/operators cannot reserve same logical delivery', async () => {
-    const s=f.service(), p1=await s.preview('wf','admin',input),p2=await s.preview('wf','admin2',input);
-    const results=await Promise.allSettled([s.create('wf','admin',createInput(p1)),s.create('wf','admin2',createInput(p2))]);
-    expect(results.filter(r=>r.status==='fulfilled')).toHaveLength(1);
-    expect(results.filter(r=>r.status==='rejected')).toHaveLength(1);
-    expect(f.raw.prepare('SELECT COUNT(*) n FROM workflow_callback_compensation_items').get()).toEqual({n:1});
+  it('distinct previews/operators can create separate items until a success-event log exists', async () => {
+    const s=f.service(),p1=await s.preview('wf','admin',input),p2=await s.preview('wf','admin2',input);
+    const results=await Promise.all([s.create('wf','admin',createInput(p1)),s.create('wf','admin2',createInput(p2))]);
+    expect(new Set(results.map(result=>result.batchId)).size).toBe(2);
+    const tokens=f.raw.prepare('SELECT delivery_key FROM workflow_callback_compensation_items').all() as {delivery_key:string}[];
+    expect(tokens).toHaveLength(2);expect(new Set(tokens.map(row=>row.delivery_key)).size).toBe(2);
+    // Local item ownership does not establish receiver delivery idempotency.
+    f.log({status:'failed',config_id:'other',callback_url:'https://different.example.test'});
+    await s.tick();
+    expect(f.calls).toHaveLength(0);
+    for(const [index,actor] of ['admin','admin2'].entries())
+      expect((await s.get('wf',actor,results[index].batchId)).items[0]).toMatchObject({state:'skipped',reason:'CALLBACK_LOG_EXISTS'});
   });
   it.each([
     ["CREATE TRIGGER fail_batch BEFORE INSERT ON workflow_callback_compensation_batches BEGIN SELECT RAISE(ABORT, 'storage policy failure'); END",'SQLITE_CONSTRAINT_TRIGGER'],
@@ -60,7 +66,7 @@ describe('durable ownership, freezing, request idempotency', () => {
     const s=f.service(),p=await s.preview('wf','admin',input);
     await expect(s.create('wf','admin',{...createInput(p),reason})).rejects.toMatchObject({code:'REASON_REQUIRED_10_500'});
   });
-  it('cannot select unknown, review or delivered items',async()=>{
+  it('cannot select unknown or already-recorded items',async()=>{
     const s=f.service(),p=await s.preview('wf','admin',input);
     await expect(s.create('wf','admin',{...createInput(p),itemIds:['outside-preview']})).rejects.toMatchObject({code:'SELECTION_NOT_ELIGIBLE'});
     f.log(); const delivered=await s.preview('wf','admin',input);
@@ -70,7 +76,7 @@ describe('durable ownership, freezing, request idempotency', () => {
     "UPDATE flow_runs SET status='running'", "UPDATE flow_runs SET retry_epoch=retry_epoch+1",
     "UPDATE flow_runs SET result_json='\"changed\"'", "UPDATE node_executions SET output_json='\"changed\"'",
     "UPDATE flow_runs SET current_phase='P7'",
-  ])('rejects run/node/generation drift on create: %s',async sql=>{
+  ])('rejects run/node/retry-fence drift on create: %s',async sql=>{
     const s=f.service(),p=await s.preview('wf','admin',input); f.raw.exec(sql);
     await expect(s.create('wf','admin',createInput(p))).rejects.toMatchObject({code:'RUN_SNAPSHOT_DRIFT'});
     expect(f.calls).toHaveLength(0);
@@ -81,24 +87,58 @@ describe('durable ownership, freezing, request idempotency', () => {
     const s=f.service(),p=await s.preview('wf','admin',input); f.raw.exec(sql);
     await expect(s.create('wf','admin',createInput(p))).rejects.toMatchObject({code:'CONFIG_DRIFT'});
   });
-  it('receiver config version is not delivery identity; rotated/new config cannot unlock reserved delivery',async()=>{
-    await f.queued();
+  it('pending compensation state is not delivery history; a log suppresses even a new callback config',async()=>{
+    const {service:s}=await f.queued();
     f.config('new-config',{url:'https://cortex.example.test/new-version'});
-    const e=f.proofs.get('flow-1')!;e.configIds.push('new-config');e.urls.push('https://cortex.example.test/new-version');e.url='https://cortex.example.test/new-version';
-    const p=await f.service().preview('wf','admin',{configId:'new-config',flowIds:['flow-1']});
-    expect(p.items[0]).toMatchObject({status:'review',reasons:['DELIVERY_ALREADY_RESERVED']});
+    const nextInput={configId:'new-config',flowIds:['flow-1']};
+    expect((await s.preview('wf','admin',nextInput)).items[0])
+      .toMatchObject({status:'eligible',reasons:['NO_TERMINAL_CALLBACK_LOG']});
+    f.log({status:'unknown',config_id:'deleted-config',callback_url:'https://different.example.test'});
+    expect((await s.preview('wf','admin',nextInput)).items[0])
+      .toMatchObject({status:'delivered',reasons:['CALLBACK_LOG_EXISTS']});
+  });
+  it('a success-event log appearing between preview and create rejects the selection',async()=>{
+    const s=f.service(),p=await s.preview('wf','admin',input);
+    f.log({status:'failed',config_id:'other',callback_url:'https://different.example.test'});
+    await expect(s.create('wf','admin',createInput(p))).rejects.toMatchObject({code:'CALLBACK_LOG_EXISTS'});
+    expect(f.raw.prepare('SELECT COUNT(*) n FROM workflow_callback_compensation_batches').get()).toEqual({n:0});
+    expect(f.calls).toHaveLength(0);
+  });
+  it('callback-log read failure on create propagates without creating a batch',async()=>{
+    const s=f.service(),p=await s.preview('wf','admin',input);f.raw.exec('DROP TABLE http_callback_logs');
+    await expect(s.create('wf','admin',createInput(p))).rejects.toThrow(/no such table/);
+    expect(f.raw.prepare('SELECT COUNT(*) n FROM workflow_callback_compensation_batches').get()).toEqual({n:0});
+    expect(f.raw.prepare('SELECT COUNT(*) n FROM workflow_callback_compensation_items').get()).toEqual({n:0});
+    expect(f.calls).toHaveLength(0);
   });
   it('all plaintext storage and DTOs exclude body values and signing secrets',async()=>{
     const {batch,preview}=await f.queued();
     const tables=['workflow_callback_compensation_previews','workflow_callback_compensation_batches','workflow_callback_compensation_items'];
     const stored=tables.flatMap(t=>f.raw.prepare(`SELECT * FROM ${t}`).all());
     expect(JSON.stringify([batch,preview,stored])).not.toMatch(/SENSITIVE|TEST-TOKEN|fake|secret_param/);
-    expect(JSON.stringify(stored)).toContain('v1.');
+    const row=f.raw.prepare('SELECT frozen_cipher FROM workflow_callback_compensation_items').get() as {frozen_cipher:string};
+    const frozen=JSON.parse(row.frozen_cipher);
+    expect(frozen).toMatchObject({workflowId:'wf',flowId:'flow-1',configId:'callback-string-id',
+      snapshotHash:expect.stringMatching(/^[a-f0-9]{64}$/),configHash:expect.stringMatching(/^[a-f0-9]{64}$/)});
+    for(const field of ['rawBody','rawBodyHash','secret','evidence','protectionKey'])expect(frozen).not.toHaveProperty(field);
   });
-  it('tampered frozen ciphertext cannot execute',async()=>{
+  it('metadata cannot widen node-output inclusion beyond the checked callback config',async()=>{
     const {batch,service:s}=await f.queued();
-    f.raw.exec("UPDATE workflow_callback_compensation_items SET frozen_cipher='v1.invalid.invalid.invalid'");
-    await expect(s.tick()).rejects.toMatchObject({code:'PROTECTED_SNAPSHOT_INVALID'});expect(f.calls).toHaveLength(0);
-    expect((await s.get('wf','admin',batch.batchId)).counts.queued).toBe(1);
+    const row=f.raw.prepare('SELECT frozen_cipher FROM workflow_callback_compensation_items').get() as {frozen_cipher:string};
+    const frozen=JSON.parse(row.frozen_cipher);frozen.includeNodeOutput=true;
+    f.raw.prepare('UPDATE workflow_callback_compensation_items SET frozen_cipher=?').run(JSON.stringify(frozen));
+    await s.tick();
+    expect((await s.get('wf','admin',batch.batchId)).items[0])
+      .toMatchObject({state:'skipped',reason:'FROZEN_SNAPSHOT_INVALID',auditPending:false});
+    expect(f.calls).toHaveLength(0);
+  });
+  it.each(['v1.invalid.invalid.invalid','not-json','null','[]'])('invalid or legacy frozen record %s cannot execute',async value=>{
+    const {batch,service:s}=await f.queued();
+    f.raw.prepare('UPDATE workflow_callback_compensation_items SET frozen_cipher=?').run(value);
+    await s.tick();await s.tick();expect(f.calls).toHaveLength(0);
+    const result=await s.get('wf','admin',batch.batchId);
+    expect(result.items[0]).toMatchObject({state:'skipped',reason:'FROZEN_SNAPSHOT_INVALID',auditPending:false});
+    expect(result.counts).toMatchObject({queued:0,skipped:1});
+    expect(f.raw.prepare('SELECT COUNT(*) n FROM http_callback_logs').get()).toEqual({n:0});
   });
 });

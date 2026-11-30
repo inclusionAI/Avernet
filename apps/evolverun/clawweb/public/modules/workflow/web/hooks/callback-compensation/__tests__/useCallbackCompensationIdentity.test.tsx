@@ -19,7 +19,7 @@ it('observes the native server actor, not spoofable display headers or a client 
   expect(result.current?.generation).toBe(1)
 })
 
-it('suspends on focus and ignores an earlier late identity response', async () => {
+it('rechecks on focus and ignores an earlier late identity response', async () => {
   let resolve!: (value: unknown) => void
   const fetchMock = vi.fn().mockImplementationOnce(() => new Promise(done => { resolve = done }))
     .mockResolvedValueOnce(auth('new-actor'))
@@ -67,4 +67,38 @@ it('aborts identity reads when the view unmounts', () => {
   const view = renderHook(() => useCallbackCompensationIdentity())
   view.unmount()
   expect(fetchMock.mock.calls[0][1].signal.aborted).toBe(true)
+})
+
+it('keeps the same verified identity/generation through an ordinary focus recheck', async () => {
+  const fetchMock = vi.fn().mockResolvedValue(auth('actor-a'))
+  vi.stubGlobal('fetch', fetchMock)
+  const { result } = renderHook(() => useCallbackCompensationIdentity())
+  await waitFor(() => expect(result.current?.actorId).toBe('actor-a'))
+  const before = result.current
+  act(() => window.dispatchEvent(new Event('focus')))
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+  await act(async () => { await Promise.resolve() })
+  expect(result.current).toBe(before)
+})
+
+it('does not extend the original fail-closed deadline when focus/storage repeatedly replace hanging reads', async () => {
+  vi.useFakeTimers()
+  let resolve!: (value: unknown) => void
+  const fetchMock = vi.fn().mockResolvedValueOnce(auth('actor-a'))
+    .mockImplementation(() => new Promise(done => { resolve = done }))
+  vi.stubGlobal('fetch', fetchMock)
+  const { result } = renderHook(() => useCallbackCompensationIdentity())
+  await act(async () => { await Promise.resolve(); await Promise.resolve() })
+  expect(result.current?.actorId).toBe('actor-a')
+  act(() => window.dispatchEvent(new Event('focus')))
+  await act(async () => { await vi.advanceTimersByTimeAsync(2000) })
+  act(() => window.dispatchEvent(new Event('storage')))
+  expect(result.current?.actorId).toBe('actor-a')
+  await act(async () => { await vi.advanceTimersByTimeAsync(999) })
+  expect(result.current?.actorId).toBe('actor-a')
+  await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+  expect(result.current).toBeNull()
+  expect(fetchMock.mock.calls.at(-1)![1].signal.aborted).toBe(true)
+  await act(async () => resolve(auth('late')))
+  expect(result.current).toBeNull()
 })

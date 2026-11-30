@@ -51,7 +51,6 @@ impl Host {
         let gateway = bcs_app_dist_gateway::DistGateway::new(
             Arc::new(core),
             Arc::new(Groups),
-            Arc::new(bcs_app_dist_gateway::SystemClock),
             bcs_app_dist_gateway::DistGatewayConfig::new(2),
         )?;
         let caller = GatewayCaller {

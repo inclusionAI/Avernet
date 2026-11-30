@@ -12,9 +12,29 @@ from typing import Any, Optional
 
 from agentclaw.community.core.cron.errors import CronApiTimeoutError
 from agentclaw.community.core.cron.protocols import DeviceBindingStatus
+from agentclaw.community.core.devices.services.device_context import (
+    DeviceOfflineError,
+)
 from agentclaw.community.log import get_logger
 
 logger = get_logger()
+
+
+def classify_cron_fetch_exception(exc: Exception) -> tuple[str, str, str]:
+    """把聚合层收到的单目标抓取异常映射为 (reason, 级别, 日志标签)。
+
+    预期的部分失败形态 (读超时、bot 在 BaaS 侧已下线/回收/未发布的
+    DeviceOfflineError) 走 WARNING + 专用 reason，与 expansion 阶段的
+    ``device_unavailable`` 同类。DeviceConnectionUnavailableError 是
+    timeout/5xx 等无法确认设备状态的暂时连接故障 (见 devices/services/
+    README.md)，与 DeviceOfflineError 语义不同，保持 ERROR +
+    cron_api_failed 的既有可见性，不并入预期降级。
+    """
+    if isinstance(exc, CronApiTimeoutError):
+        return "cron_api_timeout", "warning", "Adapter request timed out"
+    if isinstance(exc, DeviceOfflineError):
+        return "device_unavailable", "warning", "Device unavailable"
+    return "cron_api_failed", "error", "Failed to fetch crons"
 
 
 RUNTIME_STAGE_DRAFT = "draft"
@@ -298,6 +318,15 @@ class CronRuntimeTargetMixin:
                 ), None
 
             return self._resolve_runtime_context(target), None
+        except DeviceOfflineError as e:
+            # resolver 阶段已是设备下线 (如 builder 把 BaaS BOT_NOT_FOUND
+            # 映射出的 DeviceOfflineError):归入 device_unavailable,
+            # 不落通用 resolver_failed,与聚合层分类口径一致。
+            return None, {
+                "success": False,
+                "reason": "device_unavailable",
+                "error": str(e),
+            }
         except Exception as e:
             return None, {
                 "success": False,
@@ -343,6 +372,18 @@ class CronRuntimeTargetMixin:
                 e,
             )
             return {"success": False, "reason": "cron_api_timeout", "error": str(e)}
+        except DeviceOfflineError as e:
+            # bot 在 BaaS 侧已下线/回收/未发布属预期业务态,与聚合层
+            # classify_cron_fetch_exception 同口径:WARNING + device_unavailable,
+            # 不落 ERROR + cron_api_failed 或与暂时连接故障混同。
+            logger.warning(
+                "[_fetch_runtime_target_crons] Device unavailable for "
+                "bot=%s stage=%s: %s",
+                target.bot_id,
+                target.runtime_stage,
+                e,
+            )
+            return {"success": False, "reason": "device_unavailable", "error": str(e)}
         except Exception as e:
             logger.error(
                 "[_fetch_runtime_target_crons] Adapter request failed for "

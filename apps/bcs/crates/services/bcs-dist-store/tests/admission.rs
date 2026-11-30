@@ -38,7 +38,6 @@ fn producer(store: &Arc<Recorder>) -> StoreInboxProducer {
         store.clone(),
         store.clone(),
         store.clone(),
-        store.clone(),
         KeyLayout::new("c01", "main").unwrap(),
         Arc::new(FixedClock(NOW)),
         InboxProducerConfig::new(BackendId("tbase".into())),
@@ -292,7 +291,6 @@ fn admission_requires_document_cas() {
         store.clone(),
         store.clone(),
         store.clone(),
-        store.clone(),
         KeyLayout::new("c01", "main").unwrap(),
         Arc::new(FixedClock(NOW)),
         InboxProducerConfig::new(BackendId("tbase".into())),
@@ -336,27 +334,12 @@ async fn ids_that_disagree_are_rejected_before_any_read() {
 }
 
 #[tokio::test]
-async fn a_missing_capability_stops_construction() {
-    let mut model = Model::default();
-    model.ordinary_disabled = true;
-    let store = Arc::new(Recorder::with_model(model));
-    let built = StoreInboxProducer::new(
-        Arc::new(
-            bcs_dist_store::budget::SharedScanBudget::new(
-                bcs_dist_store::budget::ScanBudgetConfig::default(),
-            )
-            .unwrap(),
-        ),
-        Arc::new(bcs_dist_projection::OutputProjectionService),
-        store.clone(),
-        store.clone(),
-        store.clone(),
-        store.clone(),
-        KeyLayout::new("c01", "main").unwrap(),
-        Arc::new(FixedClock(NOW)),
-        InboxProducerConfig::new(BackendId("tbase".into())),
-    );
-    assert!(matches!(built, Err(StoreError::NotApplied { ref code }) if code.contains("Kv")));
+async fn oversized_input_is_rejected_before_provider_io() {
+    let store = Arc::new(Recorder::default());
+    let request = new_task_request("large-input", &"x".repeat(64 * 1024));
+    let outcome = producer(&store).admit(request).await;
+    assert!(matches!(outcome, Err(StoreError::Invalid { ref code }) if code == "input_byte_budget"));
+    assert!(store.calls().is_empty());
 }
 
 #[tokio::test]

@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use bcs_dist_model::*;
 use bcs_service_api::port::repo::distributed::{common::StoreError, inbox::*};
 use bcs_store_api::{
-    StoreCapability, document::DocumentStorePlugin, kv::KvStorePlugin, stream::*, zset::*,
+    StoreCapability, document::DocumentStorePlugin, stream::*, zset::*,
 };
 use std::{
     sync::{
@@ -24,32 +24,13 @@ pub struct InboxProducerConfig {
     pub wake_max_len: u64,
     pub max_input_bytes: usize,
     pub max_document_bytes: usize,
-    /// Deprecated compatibility fields. The MVP no longer charges admission
-    /// against namespace-wide history or Session ledgers.
-    #[deprecated(note = "admission no longer maintains shard-wide max history entries budgets")]
-    pub max_history_entries: u64,
-    #[deprecated(note = "admission no longer maintains shard-wide max history bytes budgets")]
-    pub max_history_bytes: u64,
-    #[deprecated(note = "admission no longer maintains shard-wide reserved entries budgets")]
-    pub reserved_entries: u64,
-    #[deprecated(note = "admission no longer maintains shard-wide reserved bytes budgets")]
-    pub reserved_bytes: u64,
-    #[deprecated(note = "admission no longer maintains shard-wide max sessions budgets")]
-    pub max_sessions: u64,
-    pub max_inbox_entries: u64,
-    pub max_inbox_bytes: u64,
     pub max_watches: usize,
     pub max_readers: usize,
-    /// Local monotonic progress window; may be tightened below the 60s profile.
-    pub maintenance_stale_after: Duration,
     pub max_receipts: usize,
     /// Shared store connection-pool capacity; scan IO is at most one quarter.
     pub connection_pool_size: usize,
-    /// New Starts yield after this duration of continuous shared-pool congestion.
-    pub pool_pressure_after: Duration,
 }
 impl InboxProducerConfig {
-    #[allow(deprecated)]
     pub fn new(backend: BackendId) -> Self {
         Self {
             backend,
@@ -57,19 +38,10 @@ impl InboxProducerConfig {
             wake_max_len: 4096,
             max_input_bytes: 64 * 1024,
             max_document_bytes: 960 * 1024,
-            max_history_entries: 4096,
-            max_history_bytes: 64 * 1024 * 1024,
-            reserved_entries: 512,
-            reserved_bytes: 8 * 1024 * 1024,
-            max_sessions: 1024,
-            max_inbox_entries: 4096,
-            max_inbox_bytes: 16 * 1024 * 1024,
             max_watches: 128,
             max_readers: 64,
-            maintenance_stale_after: Duration::from_secs(60),
             max_receipts: 256,
             connection_pool_size: 32,
-            pool_pressure_after: Duration::from_millis(200),
         }
     }
     fn validate(&self) -> Result<(), StoreError> {
@@ -84,14 +56,9 @@ impl InboxProducerConfig {
             || self.max_watches > 128
             || self.max_readers == 0
             || self.max_readers > 128
-            || self.maintenance_stale_after.is_zero()
-            || self.maintenance_stale_after > Duration::from_secs(60)
             || self.max_receipts == 0
             || self.max_receipts > 1024
             || self.connection_pool_size < 4
-            || !(Duration::from_millis(5)..=Duration::from_secs(5)).contains(&self.pool_pressure_after)
-            || self.max_inbox_entries <= 128
-            || self.max_inbox_bytes <= 256 * 1024
         {
             return Err(invalid("admission_configuration"));
         }
@@ -128,7 +95,6 @@ impl StoreInboxProducer {
     pub fn new(
         scan_budget: Arc<dyn bcs_service_api::port::repo::distributed::budget::ScanBudgetPort>,
         projection: Arc<dyn bcs_service_api::core::dist_projection::OutputProjectionCoreService>,
-        kv: Arc<dyn KvStorePlugin>,
         documents: Arc<dyn DocumentStorePlugin>,
         zset: Arc<dyn ZSetStorePlugin>,
         stream: Arc<dyn StreamStorePlugin>,
@@ -137,14 +103,12 @@ impl StoreInboxProducer {
         config: InboxProducerConfig,
     ) -> Result<Self, StoreError> {
         capability::require(&[
-            (kv.as_ref(), StoreCapability::Kv),
             (documents.as_ref(), StoreCapability::DocumentCas),
             (zset.as_ref(), StoreCapability::ZSet),
             (stream.as_ref(), StoreCapability::Stream),
         ])?;
         config.validate()?;
         crate::budget::validate_profile(&scan_budget.profile(), config.connection_pool_size)?;
-        super::pressure::validate_observation(documents.pool_observation(), config.connection_pool_size)?;
         Ok(Self {
             inner: Arc::new(Inner {
                 projection,

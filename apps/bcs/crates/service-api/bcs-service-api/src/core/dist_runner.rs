@@ -49,7 +49,7 @@ pub enum ActionIntent {
         status: TaskStatus,
         interactions: Vec<Interaction>,
     },
-    StartDispatch(DispatchSpec),
+    StartDispatch(DispatchRequest),
     CancelDispatch {
         did: Did,
         intent: CancelIntent,

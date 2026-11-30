@@ -83,6 +83,7 @@ fn check(decision: Decision) -> Result<ValidatedDecision, DecisionFailure> {
             dispatches: &BTreeMap::new(),
             registered_deadlines: &[],
             deadline_history: &BTreeMap::new(),
+            dispatch_pool: &PoolId("pool".into()),
         },
         decision,
         &OutputProjectionService,
@@ -401,6 +402,7 @@ fn a_persisted_snapshot_deadline_flushes_the_last_small_delta_without_new_output
             dispatches: &BTreeMap::new(),
             registered_deadlines: &[],
             deadline_history: &BTreeMap::new(),
+            dispatch_pool: &PoolId("pool".into()),
         },
         decision(vec![]),
         &OutputProjectionService,
@@ -642,6 +644,7 @@ fn encoded_interaction_metadata_at_the_limit_fits_and_one_more_byte_fails_the_ta
                 dispatches: &dispatches,
                 registered_deadlines: &[],
                 deadline_history: &BTreeMap::new(),
+                dispatch_pool: &PoolId("pool".into()),
             },
             decision(vec![ActionIntent::SetStatus {
                 tid: task().tid,
@@ -657,4 +660,64 @@ fn encoded_interaction_metadata_at_the_limit_fits_and_one_more_byte_fails_the_ta
         ask(interactions),
         Err(DecisionFailure::OutputQuota)
     ));
+}
+
+fn start_request(agent: &str) -> ActionIntent {
+    ActionIntent::StartDispatch(DispatchRequest {
+        schema_version: DISPATCH_SCHEMA_VERSION,
+        sid: spec().sid,
+        tid: task().tid,
+        did: Did(format!("{}.dispatch", task().tid.0)),
+        source: CorrelationKey("answer".into()),
+        attempt: 1,
+        agent: AgentId(agent.into()),
+        downstream_context: None,
+        request: Payload::Inline(serde_json::json!("request")),
+        deadline: TimestampMillis(1000),
+    })
+}
+fn check_dispatch(agent: &str, pool: &str) -> Result<ValidatedDecision, DecisionFailure> {
+    let mut session = spec();
+    session.authorized_agents = vec![AuthorizedAgent { agent: AgentId("agent-a".into()) }];
+    validate_decision(
+        DecisionContext {
+            spec: &session,
+            task: &task(),
+            display: &DisplaySnapshot { format_version: 1, units: vec![] },
+            dispatches: &BTreeMap::new(),
+            registered_deadlines: &[],
+            deadline_history: &BTreeMap::new(),
+            dispatch_pool: &PoolId(pool.into()),
+        },
+        decision(vec![start_request(agent)]),
+        &OutputProjectionService,
+    )
+}
+
+#[test]
+fn a_dispatch_to_an_unauthorized_agent_is_rejected() {
+    assert_eq!(
+        check_dispatch("agent-b", "pool-x").err(),
+        Some(DecisionFailure::Invalid("dispatch_binding"))
+    );
+}
+
+#[test]
+fn the_worker_fixes_the_pool_of_each_new_dispatch_from_its_own_configuration() {
+    for pool in ["pool-x", "pool-y"] {
+        let validated = check_dispatch("agent-a", pool).unwrap();
+        let [EffectKind::CreateDispatch { spec }] = &validated.effects[..] else {
+            panic!("expected one CreateDispatch effect")
+        };
+        assert_eq!(spec.pool, PoolId(pool.into()));
+        assert_eq!(spec.agent, AgentId("agent-a".into()));
+    }
+}
+
+#[test]
+fn an_unusable_worker_pool_fails_the_decision_instead_of_committing_a_dispatch() {
+    assert_eq!(
+        check_dispatch("agent-a", "").err(),
+        Some(DecisionFailure::Invalid("action_identity"))
+    );
 }

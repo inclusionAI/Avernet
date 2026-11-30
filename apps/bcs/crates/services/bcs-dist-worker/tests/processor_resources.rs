@@ -533,7 +533,6 @@ async fn invalid_session_or_output_limits_never_create_a_task() {
     bad_timeout.limits.task_timeout_millis = u64::MAX;
     let mut large_binding = spec();
     large_binding.authorized_agents.push(AuthorizedAgent {
-        pool: PoolId("pool".into()),
         agent: AgentId("x".repeat(30_000)),
     });
     for (case, definition, initial) in [

@@ -1,3 +1,5 @@
+import { useEffect, useRef } from 'react';
+import { callbackCompensationBatchResolved } from '../../models/callbackCompensation';
 import { Badge } from './primitives';
 import { Button } from './primitives';
 import { Modal, ModalContent, ModalDescription, ModalHeader, ModalTitle } from './primitives';
@@ -7,6 +9,7 @@ import type { CallbackCompensationContext } from '../../models/callbackCompensat
 import type { CallbackCompensationState } from '../../hooks/callback-compensation/useCallbackCompensation';
 import { BellRing } from './primitives';
 import { CallbackCompensationBatch } from './CallbackCompensationBatch';
+import { CallbackCompensationResult } from './CallbackCompensationResult';
 import { CallbackCompensationConfirm } from './CallbackCompensationConfirm';
 import { CallbackCompensationPreview } from './CallbackCompensationPreview';
 import { CallbackCompensationScope } from './CallbackCompensationScope';
@@ -20,26 +23,35 @@ export function CallbackCompensationDialog({
   context: CallbackCompensationContext;
   capabilities: CallbackCompensationCapabilities;
 }) {
-  const stage = state.batch.batchId || state.pending ? 2 : state.preview ? 1 : 0;
+  const resolved = callbackCompensationBatchResolved(state.batch.batch);
+  const stage = state.batch.batchId ? (resolved ? 3 : 2) : state.pending ? 2 : state.preview ? 1 : 0;
+  const content = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // Move keyboard/screen-reader focus to the new view, not back to the page behind the dialog.
+    if (state.open && content.current) {
+      content.current.scrollTop = 0;
+      content.current.focus({ preventScroll: true });
+    }
+  }, [stage, state.confirming]);
   return (
     <Modal open={state.open} onOpenChange={state.setOpen}>
       <ModalContent
         size="full"
         closeLabel="关闭补偿窗口"
-        className="flex max-h-[calc(100dvh-2rem)] max-w-[1120px] flex-col gap-0 overflow-hidden rounded-2xl p-0"
+        className="flex max-h-[calc(100dvh-2rem)] max-w-[1180px] flex-col gap-0 overflow-hidden rounded-2xl p-0"
       >
         <ModalHeader className="shrink-0 border-b border-border px-5 pb-5 pt-6 sm:px-7">
           <div className="flex flex-wrap items-center gap-2">
             <BellRing aria-hidden className="size-5 text-primary" />
-            <ModalTitle className="text-lg">成功回调补偿</ModalTitle>
+            <ModalTitle className="text-lg">终态回调补偿</ModalTitle>
             <Badge tone="primary">{capabilities.environment}</Badge>
           </div>
           <ModalDescription className="break-all leading-6">
             {context.title ?? context.workflowId} · {context.workflowId} ·
             真实服务端预览与审计，通知补偿不重跑任务
           </ModalDescription>
-          <ol className="!mt-5 flex gap-3" aria-label="补偿步骤">
-            {['选择范围', '预览与确认', '执行结果'].map((label, index) => (
+          <ol className="!mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4" aria-label="补偿步骤">
+            {['选择范围', '数据预览', '补偿进度', '最终结果'].map((label, index) => (
               <li
                 key={label}
                 aria-current={stage === index ? 'step' : undefined}
@@ -58,8 +70,11 @@ export function CallbackCompensationDialog({
               </li>
             ))}
           </ol>
+          <p className="mt-3 text-xs leading-6 text-muted-foreground">
+            缺少回调日志不代表接收方未收到，补偿可能重复通知。
+          </p>
         </ModalHeader>
-        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto bg-muted/20 p-4 sm:p-6">
+        <div ref={content} tabIndex={-1} className="min-h-0 flex-1 space-y-4 overflow-y-auto bg-muted/20 p-4 outline-none sm:p-6">
           {!state.executionReady && (
             <div
               role="status"
@@ -80,10 +95,10 @@ export function CallbackCompensationDialog({
             </p>
           )}
           {state.batch.batchId ? (
-            <CallbackCompensationBatch state={state} />
+            resolved ? <CallbackCompensationResult state={state} /> : <CallbackCompensationBatch state={state} />
           ) : state.pending ? (
             <section className="mx-auto max-w-2xl space-y-4 rounded-xl border border-warning/20 bg-card p-5">
-              <h3 className="font-medium">创建结果尚未确认</h3>
+              <h3 className="font-medium">{state.busy === 'create' ? '正在创建补偿批次…' : '创建结果尚未确认'}</h3>
               <p className="text-xs leading-6 text-muted-foreground">
                 请求可能已被服务端受理。关闭窗口不会清除此请求；只能重试相同 previewId、itemIds、原因和
                 requestKey。不会重新预览或自动重发。
@@ -110,8 +125,8 @@ export function CallbackCompensationDialog({
         </div>
         <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-border bg-card px-5 py-4 sm:px-7">
           <p className="text-[11px] text-muted-foreground">只保存当前批次 ID，不在浏览器持久化 payload、原因或凭据。</p>
-          <Button variant="outline" size="sm" onClick={() => state.setOpen(false)}>
-            关闭窗口，保留进度
+          <Button variant={resolved ? 'default' : 'outline'} size="sm" onClick={() => state.setOpen(false)}>
+            {resolved ? '完成，返回运行概览' : '关闭窗口，保留进度'}
           </Button>
         </footer>
       </ModalContent>

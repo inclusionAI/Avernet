@@ -18,7 +18,6 @@ afterEach(async () => { await f.close(); });
 
 async function addRun(flowId: string) {
   f.run(flowId);
-  await f.authorize(flowId);
 }
 
 async function queue(service: CallbackCompensationService, flowIds: string[]) {
@@ -41,7 +40,7 @@ function blockAudit(backlog = false) {
 }
 
 function item(flowId: string) {
-  return f.raw.prepare(`SELECT state, http_status, audit_pending, audit_id
+  return f.raw.prepare(`SELECT state, reason, http_status, audit_pending, audit_id
     FROM workflow_callback_compensation_items WHERE flow_id = ?`).get(flowId);
 }
 
@@ -119,6 +118,125 @@ describe('per-item audit failure isolation', () => {
     await service.tick();
     expect(auditCounts()).toEqual([{ flow_id: 'flow-1', n: 1 }, { flow_id: 'flow-2', n: 1 }]);
     expect(postedFlows()).toEqual(['flow-1', 'flow-2']);
+  });
+
+  it.each(['v1.invalid.invalid.invalid', 'not-json'])('invalid queued snapshot %s is skipped without blocking a later batch', async frozen => {
+    await addRun('flow-1');
+    await addRun('flow-2');
+    const service = f.service();
+    const invalid = await queue(service, ['flow-1']);
+    const healthy = await queue(service, ['flow-2']);
+    f.raw.prepare('UPDATE workflow_callback_compensation_items SET frozen_cipher = ? WHERE flow_id = ?').run(frozen, 'flow-1');
+
+    await service.tick();
+    expect((await service.get('wf', 'admin', invalid.batchId)).items[0])
+      .toMatchObject({ state: 'skipped', reason: 'FROZEN_SNAPSHOT_INVALID', auditPending: false });
+    expect(item('flow-1')).toMatchObject({ state: 'skipped', audit_pending: 0, audit_id: null });
+    expect((await service.get('wf', 'admin', healthy.batchId)).items[0])
+      .toMatchObject({ state: 'received', auditPending: false });
+    expect(postedFlows()).toEqual(['flow-2']);
+    expect(auditCounts()).toEqual([{ flow_id: 'flow-2', n: 1 }]);
+    await service.close();
+    await f.service().tick();
+    expect(postedFlows()).toEqual(['flow-2']);
+  });
+
+  it.each([
+    { status: 204, state: 'received' }, { status: 503, state: 'unknown' },
+  ])('legacy v1 pending audit retains $state without resend or blocking new dispatch', async ({ status, state }) => {
+    await addRun('flow-1');
+    const service = f.service();
+    const legacy = await queue(service, ['flow-1']);
+    blockAudit(); f.outcome(status);
+    await expect(service.tick()).rejects.toThrow('isolated audit failure');
+    expect(item('flow-1')).toMatchObject({ state, http_status: status, audit_pending: 1, audit_id: null });
+    f.raw.exec('DROP TRIGGER fail_audit');
+    f.raw.prepare('UPDATE workflow_callback_compensation_items SET frozen_cipher = ? WHERE flow_id = ?')
+      .run('v1.invalid.invalid.invalid', 'flow-1');
+    f.outcome(204);
+
+    // A durable old outcome is never retired as unsent work or converted into another POST.
+    let current = service;
+    for (let index = 0; index < 2; index++) {
+      if (index > 0) { await current.close(); current = f.service(); }
+      const flowId = `flow-later-${index}`;
+      await addRun(flowId);
+      const healthy = await queue(current, [flowId]);
+      if (index === 0) await expect(current.tick()).rejects.toMatchObject({ code: 'FROZEN_SNAPSHOT_INVALID' });
+      else await expect(current.tick()).resolves.toBeUndefined();
+      expect((await current.get('wf', 'admin', healthy.batchId)).items[0])
+        .toMatchObject({ state: 'received', auditPending: false });
+      expect((await current.get('wf', 'admin', legacy.batchId)).items[0])
+        .toMatchObject({ state, reason: 'FROZEN_SNAPSHOT_INVALID', httpStatus: status, auditPending: true });
+      expect(item('flow-1')).toMatchObject({ state, reason: 'FROZEN_SNAPSHOT_INVALID', http_status: status, audit_pending: 1, audit_id: null });
+    }
+    expect(postedFlows()).toEqual(['flow-1', 'flow-later-0', 'flow-later-1']);
+    expect(auditCounts()).toEqual([{ flow_id: 'flow-later-0', n: 1 }, { flow_id: 'flow-later-1', n: 1 }]);
+    await expect(current.tick()).resolves.toBeUndefined();
+    expect(await new CallbackCompensationRepository(f.db).work(hash('pre'))).toEqual([]);
+    expect(postedFlows()).toEqual(['flow-1', 'flow-later-0', 'flow-later-1']);
+  });
+
+  it('quarantines more than 100 legacy audits without starving a later repair or resending HTTP', async () => {
+    const legacyFlows = Array.from({ length: 101 }, (_, index) => `legacy-audit-${index}`);
+    for (const flowId of legacyFlows) await addRun(flowId);
+    const service = f.service();
+    await queue(service, legacyFlows.slice(0, 100));
+    await queue(service, legacyFlows.slice(100));
+    const repairFlow = 'audit-repairable';
+    await addRun(repairFlow);
+    await queue(service, [repairFlow]);
+
+    // Model already-settled historical rows; none is eligible for another POST.
+    const settleLegacy = f.raw.prepare(`UPDATE workflow_callback_compensation_items
+      SET state = ?, http_status = ?, reason = ?, audit_pending = 1, frozen_cipher = ? WHERE flow_id = ?`);
+    const outcomes = legacyFlows.map((flow_id, index) => ({ flow_id,
+      state: index % 2 === 0 ? 'received' : 'unknown', http_status: index % 2 === 0 ? 204 : 503,
+      reason: index % 2 === 0 ? 'HTTP_RECEIVED_NOT_BUSINESS_CONFIRMATION' : 'HTTP_OUTCOME_UNKNOWN',
+      audit_pending: 1, audit_id: null }));
+    for (const row of outcomes) settleLegacy.run(row.state, row.http_status, row.reason, 'v1.invalid.invalid.invalid', row.flow_id);
+    f.raw.prepare(`UPDATE workflow_callback_compensation_items
+      SET state = 'unknown', http_status = 503, reason = 'HTTP_OUTCOME_UNKNOWN', audit_pending = 1 WHERE flow_id = ?`).run(repairFlow);
+    const legacyRows = () => f.raw.prepare(`SELECT flow_id, state, http_status, reason, audit_pending, audit_id
+      FROM workflow_callback_compensation_items WHERE flow_id LIKE 'legacy-audit-%' ORDER BY id`).all();
+    const repo = new CallbackCompensationRepository(f.db);
+
+    await addRun('flow-new-0');
+    await queue(service, ['flow-new-0']);
+    const failure = await service.tick().catch(error => error);
+    expect(failure).toBeInstanceOf(AggregateError);
+    expect(failure.errors).toHaveLength(100);
+    expect(failure.errors.every((error: { code: string }) => error.code === 'FROZEN_SNAPSHOT_INVALID')).toBe(true);
+    expect(legacyRows()).toEqual(outcomes.map((row, index) => ({ ...row,
+      reason: index < 100 ? 'FROZEN_SNAPSHOT_INVALID' : row.reason })));
+    expect(item(repairFlow)).toMatchObject({ state: 'unknown', http_status: 503, audit_pending: 1, audit_id: null });
+    expect((await repo.work(hash('pre'))).map(row => row.flow_id)).toEqual([legacyFlows[100], repairFlow]);
+    expect(postedFlows()).toEqual(['flow-new-0']);
+    expect(auditCounts()).toEqual([{ flow_id: 'flow-new-0', n: 1 }]);
+
+    await addRun('flow-new-1');
+    await queue(service, ['flow-new-1']);
+    await expect(service.tick()).rejects.toMatchObject({ code: 'FROZEN_SNAPSHOT_INVALID' });
+    // The remaining legacy row reports once; the valid audit behind it is repaired in this tick.
+    const quarantined = outcomes.map(row => ({ ...row, reason: 'FROZEN_SNAPSHOT_INVALID' }));
+    expect(legacyRows()).toEqual(quarantined);
+    expect(item(repairFlow)).toMatchObject({ state: 'unknown', reason: 'HTTP_OUTCOME_UNKNOWN',
+      http_status: 503, audit_pending: 0, audit_id: expect.any(Number) });
+    expect(await repo.work(hash('pre'))).toEqual([]);
+    expect(postedFlows()).toEqual(['flow-new-0', 'flow-new-1']);
+    expect(auditCounts()).toEqual([{ flow_id: repairFlow, n: 1 }, { flow_id: 'flow-new-0', n: 1 }, { flow_id: 'flow-new-1', n: 1 }]);
+
+    await service.close();
+    const restarted = f.service();
+    await addRun('flow-new-2');
+    await queue(restarted, ['flow-new-2']);
+    await expect(restarted.tick()).resolves.toBeUndefined();
+    await expect(restarted.tick()).resolves.toBeUndefined();
+    expect(legacyRows()).toEqual(quarantined);
+    expect(await repo.work(hash('pre'))).toEqual([]);
+    expect(postedFlows()).toEqual(['flow-new-0', 'flow-new-1', 'flow-new-2']);
+    expect(auditCounts()).toEqual([{ flow_id: repairFlow, n: 1 },
+      ...['flow-new-0', 'flow-new-1', 'flow-new-2'].map(flow_id => ({ flow_id, n: 1 }))]);
   });
 
   it.each([

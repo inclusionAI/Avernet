@@ -73,6 +73,7 @@ from secbaas.community.core.repository.publish_record import (
 )
 from secbaas.community.core.service.paas import is_paas_mock_mode
 from secbaas.community.core.utils.env_utils import get_current_env
+from secbaas.community.core.utils.provision_retry import attempt_started_at
 from secbaas.community.logger import get_logger
 
 from ._publish_retry_orchestrator import (
@@ -2294,6 +2295,291 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
             "max_manual_retries": max_manual_retries,
         }
 
+    async def skip_device(
+        self,
+        *,
+        tenant: str,
+        publish_id: int,
+        device_uuid: str,
+        operator: str,
+        reason: str,
+    ) -> dict:
+        """Accept a device's failure so its publish can continue.
+
+        Only the publish record changes (FAILED -> SKIPPED). The device row is
+        left FAILED and no PaaS call is made: this records a decision, it does
+        not provision anything.
+
+        Raises ValueError with a stable code prefix for each refusal.
+        """
+        env = get_current_env()
+        logger.info(
+            f"[skip_device] publish_id={publish_id}, device_uuid={device_uuid}, "
+            f"operator={operator}"
+        )
+
+        publish = self._publish_repo.get_by_id(publish_id, tenant, env)
+        if publish is None:
+            raise ValueError(f"PUBLISH_NOT_FOUND: publish_id={publish_id}")
+        if publish.status in (
+            PublishStatus.SUCCESS.value,
+            PublishStatus.REVOKED.value,
+            PublishStatus.REJECTED.value,
+        ):
+            raise ValueError(
+                f"PUBLISH_TERMINAL: publish_id={publish_id} is {publish.status}"
+            )
+
+        device = self._device_repo.get_by_device_uuid(
+            device_uuid=device_uuid, tenant=tenant, env=env, status=None
+        )
+        if device is None:
+            raise ValueError(f"DEVICE_NOT_IN_PUBLISH: device_uuid={device_uuid}")
+
+        record = self._publish_record_repo.get_by_device_id_and_publish_id(
+            device.id, publish_id, tenant, env
+        )
+        if record is None:
+            raise ValueError(
+                f"DEVICE_NOT_IN_PUBLISH: device_uuid={device_uuid} "
+                f"has no record in publish_id={publish_id}"
+            )
+
+        # Idempotent: an already-skipped record is a success, not an error.
+        if record.result_status == PublishRecordResult.SKIPPED.value:
+            return {
+                "publish_id": publish_id,
+                "device_uuid": device_uuid,
+                "record_id": record.id,
+                "already_skipped": True,
+            }
+
+        if record.result_status != PublishRecordResult.FAILED.value:
+            raise ValueError(
+                f"RECORD_NOT_FAILED: record_id={record.id} is {record.result_status}"
+            )
+        # A record that never ran will re-execute with its stage; skipping it
+        # would silently drop a device the publish still owes.
+        if is_cleanup_record(record):
+            raise ValueError(f"RECORD_NOT_FAILED: record_id={record.id} never executed")
+
+        failure_text = (record.result_message or "").strip()
+        message = f"Skipped by {operator}: {reason}"
+        if failure_text:
+            message = f"{message} (original failure: {failure_text})"
+
+        skipped = self._publish_record_repo.try_mark_skipped(
+            record_id=record.id,
+            tenant=tenant,
+            env=env,
+            result_message=message[:4000],
+            skip_reason=reason,
+            skip_operator=operator,
+            skip_at=attempt_started_at(),
+            modifier=operator,
+        )
+        if not skipped:
+            # Lost the CAS to a concurrent caller: treat as already done.
+            logger.info(
+                f"[skip_device] record={record.id} already skipped by another caller"
+            )
+            return {
+                "publish_id": publish_id,
+                "device_uuid": device_uuid,
+                "record_id": record.id,
+                "already_skipped": True,
+            }
+
+        logger.warning(
+            f"[skip_device] publish_id={publish_id} record={record.id} "
+            f"device_uuid={device_uuid} skipped by {operator}: {reason}"
+        )
+        await self._resume_after_skip(
+            tenant=tenant, publish_id=publish_id, operator=operator
+        )
+        return {
+            "publish_id": publish_id,
+            "device_uuid": device_uuid,
+            "record_id": record.id,
+            "already_skipped": False,
+            "reason": reason,
+        }
+
+    async def skip_failed_devices(
+        self,
+        *,
+        tenant: str,
+        publish_id: int,
+        operator: str,
+        reason: str,
+    ) -> dict:
+        """Skip every genuine failure of a publish.
+
+        Mirrors ``retry_failed_devices``: per-device outcomes, and one refusal
+        never aborts the rest.
+        """
+        env = get_current_env()
+        publish = self._publish_repo.get_by_id(publish_id, tenant, env)
+        if publish is None:
+            raise ValueError(f"PUBLISH_NOT_FOUND: publish_id={publish_id}")
+        if publish.status in (
+            PublishStatus.SUCCESS.value,
+            PublishStatus.REVOKED.value,
+            PublishStatus.REJECTED.value,
+        ):
+            raise ValueError(
+                f"PUBLISH_TERMINAL: publish_id={publish_id} is {publish.status}"
+            )
+
+        failed_records = [
+            r
+            for r in self._publish_record_repo.list_by_publish_id(
+                publish_id, tenant, env
+            )
+            if r.result_status == PublishRecordResult.FAILED.value
+            and not is_cleanup_record(r)
+        ]
+
+        skipped: list[dict] = []
+        failed: list[dict] = []
+        for record in failed_records:
+            if not record.device_uuid:
+                failed.append(
+                    {
+                        "record_id": record.id,
+                        "device_uuid": None,
+                        "error_code": "DEVICE_NOT_IN_PUBLISH",
+                        "message": "record carries no device_uuid",
+                    }
+                )
+                continue
+            try:
+                result = await self.skip_device(
+                    tenant=tenant,
+                    publish_id=publish_id,
+                    device_uuid=record.device_uuid,
+                    operator=operator,
+                    reason=reason,
+                )
+            except ValueError as exc:
+                code, _, detail = str(exc).partition(": ")
+                failed.append(
+                    {
+                        "record_id": record.id,
+                        "device_uuid": record.device_uuid,
+                        "error_code": code,
+                        "message": detail or code,
+                    }
+                )
+                if code == "PUBLISH_TERMINAL":
+                    break
+                continue
+            skipped.append(
+                {
+                    "record_id": result["record_id"],
+                    "device_uuid": result["device_uuid"],
+                    "reason": reason,
+                }
+            )
+
+        logger.warning(
+            f"[skip_failed_devices] publish_id={publish_id} operator={operator} "
+            f"skipped={len(skipped)} failed={len(failed)}"
+        )
+        return {
+            "publish_id": publish_id,
+            "requested": len(failed_records),
+            "skipped_count": len(skipped),
+            "failed_count": len(failed),
+            "skipped": skipped,
+            "failed": failed,
+        }
+
+    async def _resume_after_skip(
+        self, *, tenant: str, publish_id: int, operator: str
+    ) -> None:
+        """Make a FAILED publish able to continue after a device was skipped.
+
+        Skipping one record is not enough. When a stage fails,
+        ``_check_stage_advancement`` rewrites every still-PENDING record of
+        *all* batches to FAILED. Those records never ran, so:
+          * they keep the batch looking failed, and
+          * they are no longer PENDING, so a later batch would execute zero
+            devices while reporting success.
+        This rolls those records back, re-opens the failed batches, and lets the
+        normal completion path advance the publish.
+        """
+        env = get_current_env()
+
+        publish = self._publish_repo.get_by_id(publish_id, tenant, env)
+        if publish is None or publish.status != PublishStatus.FAILED.value:
+            return
+
+        # 1. Roll back records that only failed because their stage failed.
+        for rec in self._publish_record_repo.list_by_publish_id(
+            publish_id, tenant, env
+        ):
+            if rec.result_status != PublishRecordResult.FAILED.value:
+                continue
+            if not is_cleanup_record(rec):
+                continue
+            config = dict(rec.extra_config or {})
+            config.pop("cleanup_reason", None)
+            self._publish_record_repo.update_result(
+                record_id=rec.id,
+                tenant=tenant,
+                env=env,
+                result_status=PublishRecordResult.PENDING.value,
+                result_message=None,
+                modifier=operator,
+            )
+            self._publish_record_repo.update_extra_config(
+                record_id=rec.id,
+                tenant=tenant,
+                env=env,
+                extra_config=config,
+                modifier=operator,
+            )
+
+        # 2. Re-open batches that were failed; completed ones stay untouched.
+        batches = self._publish_batch_repo.list_by_publish_id(publish_id, tenant, env)
+        for batch in batches:
+            if batch.status == BatchStatus.FAILED.value:
+                self._publish_batch_repo.update_status(
+                    batch_id=batch.id,
+                    tenant=tenant,
+                    env=env,
+                    status=BatchStatus.PENDING.value,
+                    modifier=operator,
+                )
+
+        # 3. Move the publish back to ACTIVE (compare-and-set: one winner).
+        won = self._publish_repo.update_status(
+            publish_id=publish_id,
+            tenant=tenant,
+            env=env,
+            status=PublishStatus.ACTIVE.value,
+            modifier=operator,
+            expected_status=PublishStatus.FAILED.value,
+        )
+        if not won:
+            logger.info(
+                f"[skip] publish_id={publish_id} already resumed by another caller"
+            )
+            return
+        logger.warning(
+            f"[skip] publish_id={publish_id} FAILED -> ACTIVE after skip by "
+            f"{operator}; re-driving stage"
+        )
+
+        # 4. Re-evaluate the batches: completed batches now advance the stage.
+        for batch in batches:
+            await self._check_batch_completion(
+                tenant=tenant,
+                batch_id=batch.id,
+                publish_id=publish_id,
+            )
+
     async def retry_publish(
         self,
         tenant: str,
@@ -4501,8 +4787,12 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
             # Batch not yet complete — still waiting for callbacks
             return
 
-        # Determine batch result
-        failed_count = counts.get("FAILED", 0)
+        # Determine batch result.
+        #
+        # Only FAILED blocks a batch: a SKIPPED record means an operator has
+        # explicitly accepted that device's failure, so the batch may complete
+        # and let the publish continue. The device itself stays FAILED.
+        failed_count = counts.get(PublishRecordResult.FAILED.value, 0)
         batch_status = (
             BatchStatus.FAILED.value
             if failed_count > 0
@@ -5351,11 +5641,19 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
         # Build device details if requested
         device_details: list[BatchDeviceProgress] = []
         failed_devices: list[DeviceOperationResult] = []
+        skipped_devices: list[DeviceOperationResult] = []
 
         if include_devices:
-            device_details, failed_devices = self._get_device_details(
+            device_details, failed_devices, skipped_devices = self._get_device_details(
                 batches, tenant, record_repo
             )
+
+        # Devices that actually provisioned successfully. SKIPPED records are
+        # deliberately excluded: their device never came up, so a publish that
+        # swallowed a failure must not look like it reached full capacity.
+        succeeded = status_counts.get(PublishRecordResult.SUCCESS.value, 0)
+        expected = sum(status_counts.values())
+        replica_shortfall = max(0, expected - succeeded)
 
         return PublishProgressResponse(
             publish_id=publish_record.id,
@@ -5366,6 +5664,8 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
             timeline=timeline,
             device_details=device_details,
             failed_devices=failed_devices,
+            skipped_devices=skipped_devices,
+            replica_shortfall=replica_shortfall,
         )
 
     def _aggregate_stage_progress(
@@ -5466,11 +5766,16 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
         batches: list[PublishBatchRecord],
         tenant: str,
         record_repo: Any,
-    ) -> tuple[list[BatchDeviceProgress], list[DeviceOperationResult]]:
+    ) -> tuple[
+        list[BatchDeviceProgress],
+        list[DeviceOperationResult],
+        list[DeviceOperationResult],
+    ]:
         """Fetch device-level operation details for all batches.
 
         Returns:
-            Tuple of (batch_device_progress_list, failed_devices_list)
+            Tuple of (batch_device_progress_list, failed_devices_list,
+            skipped_devices_list)
         """
 
         env = get_current_env()
@@ -5478,6 +5783,7 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
         device_repo = self._device_repo
         device_details: list[BatchDeviceProgress] = []
         failed_devices: list[DeviceOperationResult] = []
+        skipped_devices: list[DeviceOperationResult] = []
 
         # Collect all device_ids across batches for a single batch query
         all_device_ids: set[int] = set()
@@ -5526,6 +5832,8 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                 # Track failed devices for easy retry access
                 if rec.result_status == PublishRecordResult.FAILED.value:
                     failed_devices.append(device_result)
+                elif rec.result_status == PublishRecordResult.SKIPPED.value:
+                    skipped_devices.append(device_result)
 
             device_details.append(
                 BatchDeviceProgress(
@@ -5537,4 +5845,4 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                 )
             )
 
-        return device_details, failed_devices
+        return device_details, failed_devices, skipped_devices

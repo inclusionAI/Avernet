@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const f = vi.hoisted(() => ({ tick: vi.fn(), close: vi.fn(), security: vi.fn(), router: vi.fn(), construct: vi.fn() }));
 vi.mock('@avernet/workflow/server/services/callback-compensation/service', () => ({ CallbackCompensationService: class {
   constructor(...args: unknown[]) { f.construct(...args); }
@@ -9,13 +9,17 @@ vi.mock('@avernet/workflow/server/routes/callback-compensations', () => ({
 }));
 import { createCallbackCompensationRuntime } from '../callback-compensation-runtime.js';
 import { fetchTransport } from '@avernet/workflow/server/services/callback-compensation/transport';
+beforeEach(() => { f.tick.mockResolvedValue(undefined); f.close.mockResolvedValue(undefined); });
 afterEach(() => { vi.useRealTimers(); vi.resetAllMocks(); });
 describe('callback compensation worker lifecycle', () => {
-  it('does not poll or deliver without both reviewed evidence and key', async () => {
+  it('starts polling with no evidence provider or extra key', async () => {
     vi.useFakeTimers(); const runtime = createCallbackCompensationRuntime({} as never, 'pre');
-    expect(f.construct).toHaveBeenCalledWith({}, expect.objectContaining({ environment: 'pre', transport: fetchTransport }));
+    expect(f.construct).toHaveBeenCalledWith({}, { environment: 'pre', transport: fetchTransport });
     runtime.start(); await vi.advanceTimersByTimeAsync(30000);
-    expect(f.tick).not.toHaveBeenCalled(); await runtime.stop();
+    expect(f.tick).toHaveBeenCalledTimes(7); await runtime.stop();
+    expect(f.close).toHaveBeenCalledOnce();
+    runtime.start(); await vi.advanceTimersByTimeAsync(10000);
+    expect(f.tick).toHaveBeenCalledTimes(7);
   });
   it('does not overlap ticks and stops claiming queued work before draining an in-flight send', async () => {
     vi.useFakeTimers(); let release!: () => void;
@@ -23,7 +27,6 @@ describe('callback compensation worker lifecycle', () => {
     f.close.mockImplementation(() => { release(); return inFlight; });
     const runtime = createCallbackCompensationRuntime({} as never, 'pre', {
       principal: async () => ({ actorId: 'admin', isAdmin: true }), trustedOrigins: [],
-      evidence: { resolve: async () => null }, protectionKey: Buffer.alloc(32),
     });
     runtime.start(); runtime.start(); await vi.advanceTimersByTimeAsync(20000);
     expect(f.tick).toHaveBeenCalledTimes(1);

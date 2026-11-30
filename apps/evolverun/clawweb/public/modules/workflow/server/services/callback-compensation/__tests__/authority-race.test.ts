@@ -6,7 +6,7 @@ import { CallbackCompensationSource, nodeFields } from '../../../repositories/ca
 import { fixture, type Fixture, NOW } from './fixture.js';
 
 let f: Fixture;
-beforeEach(async () => { f = fixture(); f.run(); f.config(); await f.authorize(); });
+beforeEach(() => { f = fixture(); f.run(); f.config(); });
 afterEach(async () => { vi.restoreAllMocks(); await f.close(); });
 
 /** Pause at the actual exec boundary, after service preflight but before the
@@ -69,6 +69,69 @@ describe('atomic authority at the final pre-POST SQL boundary', () => {
     expect.soft((await service.get('wf', 'admin', batch.batchId)).counts.received).toBe(0);
   });
 
+  it.each(['delivered', 'failed', 'sent', 'skipped', 'suppressed', 'unknown'])
+    ('a new workflow_succeeded log (%s) at final authorization prevents POST regardless of config/URL', async status => {
+    const { batch, service } = await f.queued();
+    const hits = beforeAuthorization(`INSERT INTO http_callback_logs
+      (workflow_id,flow_id,config_id,callback_url,notify_event,status)
+      VALUES ('wf','flow-1','unrelated-config','https://different.example.test','workflow_succeeded','${status}')`);
+    await service.tick();
+    expect(hits()).toBe(1);
+    expect(f.calls).toHaveLength(0);
+    expect((await service.get('wf', 'admin', batch.batchId)).items[0])
+      .toMatchObject({ state: 'skipped', reason: 'AUTHORITY_CHANGED_BEFORE_POST' });
+    await service.tick();
+    expect(f.calls).toHaveLength(0);
+    expect(f.raw.prepare('SELECT COUNT(*) n FROM http_callback_logs').get()).toEqual({ n: 1 });
+  });
+
+  it.each(['failed', 'cancelled'].flatMap(runStatus =>
+    ['workflow_succeeded', 'workflow_failed', 'workflow_cancelled'].map(notifyEvent => ({ runStatus, notifyEvent }))))
+    ('any terminal $notifyEvent appearing at final SQL blocks $runStatus', async ({ runStatus, notifyEvent }) => {
+    f.raw.prepare('UPDATE flow_runs SET status = ?, result_json = NULL').run(runStatus);
+    f.raw.prepare('UPDATE http_callback_configs SET notify_on = ?')
+      .run(JSON.stringify(['workflow_succeeded', 'workflow_failed', 'workflow_cancelled']));
+    const { batch, service } = await f.queued();
+    const hits = beforeAuthorization(`INSERT INTO http_callback_logs
+      (workflow_id,flow_id,config_id,callback_url,notify_event,status)
+      VALUES ('wf','flow-1','different-config','https://other.example.test','${notifyEvent}','failed')`);
+    await service.tick();
+    expect(hits()).toBe(1);
+    expect(f.calls).toHaveLength(0);
+    expect((await service.get('wf', 'admin', batch.batchId)).items[0])
+      .toMatchObject({ runStatus, state: 'skipped', reason: 'AUTHORITY_CHANGED_BEFORE_POST' });
+    await service.tick();
+    expect(f.calls).toHaveLength(0);
+    expect(f.raw.prepare('SELECT COUNT(*) n FROM http_callback_logs').get()).toEqual({ n: 1 });
+  });
+
+  it.each([
+    ["'other-workflow','flow-1'", 'workflow_succeeded'],
+    ["'wf','other-flow'", 'workflow_succeeded'],
+    ["'wf','flow-1'", 'workflow_started'],
+    ["'wf','flow-1'", 'node_succeeded'],
+  ])('unrelated log at final authorization does not suppress POST (%s, %s)', async (scope, event) => {
+    const { batch, service } = await f.queued();
+    const hits = beforeAuthorization(`INSERT INTO http_callback_logs
+      (workflow_id,flow_id,config_id,callback_url,notify_event,status)
+      VALUES (${scope},'unrelated-config','https://different.example.test','${event}','delivered')`);
+    await service.tick();
+    expect(hits()).toBe(1);
+    expect(f.calls).toHaveLength(1);
+    expect((await service.get('wf', 'admin', batch.batchId)).items[0].state).toBe('received');
+  });
+
+  it('callback-log SQL read failure at final authorization propagates instead of authorizing POST', async () => {
+    const { batch, service } = await f.queued();
+    const hits = beforeAuthorization('DROP TABLE http_callback_logs');
+    await expect(service.tick()).rejects.toThrow(/no such table/);
+    expect(hits()).toBe(1);
+    expect(f.calls).toHaveLength(0);
+    expect((await service.get('wf', 'admin', batch.batchId)).items[0].state).toBe('sending');
+    await service.tick();
+    expect(f.calls).toHaveLength(0);
+  });
+
   it('control: unchanged frozen authority passes the same barrier and sends once', async () => {
     const { batch, service } = await f.queued();
     const hits = beforeAuthorization();
@@ -86,7 +149,6 @@ describe.each([mysqlDialect, zdasDialect])('$name atomic authority query contrac
     const source = new CallbackCompensationSource(f.db);
     const snapshot = (await source.snapshot('wf', 'flow-1'))!;
     const config = (await source.config('wf', 'callback-string-id'))!;
-    const evidence = f.proofs.get('flow-1')!;
     const statements: { sql: string; params: unknown[] }[] = [];
     const database: IDatabase = {
       dbType: dialect.name === 'zdas' ? 'zdas' : 'mysql', dialect,
@@ -94,7 +156,7 @@ describe.each([mysqlDialect, zdasDialect])('$name atomic authority query contrac
       async exec(sql, params) { statements.push({ sql, params: params ?? [] }); return { affectedRows: 1 }; },
     };
     expect(await new CallbackCompensationRepository(database).authorizePost('item-1', NOW + 60_000,
-      NOW, NOW + 60_001, { snapshot, config, evidence })).toBe(true);
+      NOW, NOW + 60_001, { snapshot, config })).toBe(true);
     expect(statements).toHaveLength(1);
     const { sql, params } = statements[0];
     expect(sql).toMatch(/^UPDATE workflow_callback_compensation_items SET sending_until_ms = \?/);
@@ -125,8 +187,11 @@ describe.each([mysqlDialect, zdasDialect])('$name atomic authority query contrac
     expect(sql).toContain('NOT EXISTS (SELECT 1 FROM workflow_repair_release_records');
     expect(sql).toContain('NOT EXISTS (SELECT 1 FROM http_callback_logs');
     expect(params).toContain(snapshot.nodes[0].id); // Existing row identity, not just equal node count.
-    expect(params).toContain(evidence.configIds[0]);
-    expect(params).toContain(evidence.urls[0]);
+    const history = sql.slice(sql.indexOf('NOT EXISTS (SELECT 1 FROM http_callback_logs'));
+    expect(history).toContain("h.workflow_id = ? AND h.flow_id = ?");
+    expect(history).toContain("h.notify_event IN ('workflow_succeeded', 'workflow_failed', 'workflow_cancelled')");
+    expect(history).not.toMatch(/h\.(?:status|config_id|callback_url)/);
+    expect(params.slice(-2)).toEqual(['wf', 'flow-1']);
   });
 });
 
@@ -138,7 +203,6 @@ async function seedNodes(count: number) {
     for (let i = 2; i <= count; i++) insert.run(...fields.map(field => field === 'node_id' ? `node-${i}` : first[field]));
     f.raw.prepare("UPDATE flow_runs SET node_count=?,succeeded_count=? WHERE flow_id='flow-1'").run(count, count);
   })();
-  await f.authorize(); // Normal snapshot hash and trusted fixture evidence, no frozen data overrides.
 }
 
 function expectEveryNodeInAuthorization() {

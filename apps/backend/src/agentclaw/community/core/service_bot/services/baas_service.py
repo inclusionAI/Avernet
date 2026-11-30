@@ -241,6 +241,30 @@ def _is_no_devices_response(response: httpx.Response) -> bool:
     return isinstance(detail, dict) and detail.get("error") == "NO_DEVICES_FOUND"
 
 
+def _is_bot_not_found_response(response: httpx.Response) -> bool:
+    """Recognize the BaaS structured "bot record is gone" 404 contract.
+
+    The wss router answers with ``detail.error == "BOT_NOT_FOUND"``; the
+    management/destroy endpoints report the same state as
+    ``detail.error_code == "BOT_NOT_FOUND"`` (see ``destroy_bot``). A bot whose
+    only records are non-ACTIVE (released/expired/unpublished) is an expected
+    self-healing business state, not a service fault.
+    """
+    if response.status_code != 404:
+        return False
+    try:
+        payload = response.json()
+    except (ValueError, TypeError):
+        return False
+    detail = payload.get("detail") if isinstance(payload, dict) else None
+    if not isinstance(detail, dict):
+        return False
+    return (
+        detail.get("error") == "BOT_NOT_FOUND"
+        or detail.get("error_code") == "BOT_NOT_FOUND"
+    )
+
+
 @dataclass
 class BotWsConnectionInfoResponse:
     """BAAS WebSocket connection info.
@@ -2072,7 +2096,8 @@ class BaasService:  # pragma: no cover
             BotWsConnectionInfoResponse: WebSocket 连接信息
 
         Raises:
-            BaasServiceError: 获取失败
+            BaasServiceError: 获取失败；结构化 404 BOT_NOT_FOUND（bot 已
+                回收/过期/未发布）抛子类 BaasBotNotFoundError
         """
         effective_tenant = tenant or self._tenant
         logger.info(
@@ -2133,11 +2158,13 @@ class BaasService:  # pragma: no cover
             return result
 
         except httpx.HTTPStatusError as e:
-            # WARNING, not ERROR: every HTTP error here is re-raised as
-            # BaasServiceError and the callers (connection handler, device
+            # WARNING, not ERROR (structured contract hits log at INFO): every
+            # HTTP error here is re-raised inside the BaasServiceError
+            # hierarchy and the callers (connection handler, device
             # plugin, identity) all catch and degrade gracefully. The common
-            # cases — 404 BOT_NOT_FOUND (bot released/expired) and 503
-            # NO_ACTIVE_DEVICES (device still coming up) — are expected,
+            # cases — 404 BOT_NOT_FOUND (bot released/expired, →
+            # BaasBotNotFoundError) and 404/503 NO_ACTIVE_DEVICES (device still
+            # coming up) — are expected,
             # self-healing business states, not faults; logging them as ERROR
             # only floods the alarm/ticket pipeline. Whether a failure is truly
             # alarm-worthy is the caller's call, made where the business context
@@ -2166,6 +2193,20 @@ class BaasService:  # pragma: no cover
 
             if _is_no_devices_response(e.response):
                 raise BaasNoDevicesFoundError("BaaS API error: no devices found") from e
+
+            if _is_bot_not_found_response(e.response):
+                logger.info(
+                    "[BaasService.get_ws_info_by_bot_uuid] bot not found "
+                    "(released/expired/unpublished): status=%s bot_uuid=%s "
+                    "tenant=%s device_affinity=%s",
+                    e.response.status_code,
+                    bot_uuid,
+                    effective_tenant,
+                    device_affinity,
+                )
+                raise BaasBotNotFoundError(
+                    f"BaaS bot not found: {bot_uuid}"
+                ) from e
 
             location = e.response.headers.get("location")
             logger.warning(

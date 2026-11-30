@@ -12,6 +12,7 @@ _PROMPT_VERSION = "todo-progress-diff-v1"
 _DISABLED_SENTINEL = "[bbs llm disabled]"
 _MAX_PROMPT_MESSAGES = 200
 _MAX_PROMPT_TEXT = 500
+_MAX_COMPLETION_TOKENS = 8192
 
 
 @dataclass(frozen=True)
@@ -77,7 +78,7 @@ class TodoProgressLLMService(TodoProgressLLMProtocol):
                 '只输出 JSON，例如：{"summary":"","ongoing":"上一状态"}',
             )
         )
-        response = await self._summarize(prompt, max_tokens=300)
+        response = await self._summarize(prompt, max_tokens=_MAX_COMPLETION_TOKENS)
         if not isinstance(response, str) or response.strip() == _DISABLED_SENTINEL:
             raise ValueError("progress summarizer is unavailable")
         summary, ongoing = _parse_response(response)

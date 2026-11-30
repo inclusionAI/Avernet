@@ -1,32 +1,45 @@
+import type { ReactNode } from 'react';
 import { useState } from 'react';
-import { Plus } from 'lucide-react';
-import { AgentFieldCard } from './AgentFieldCard';
-import { IdentityBotPicker } from './IdentityBotPicker';
-import { RunOptionsPanel } from './RunOptionsPanel';
 import { Button } from '@/components/ui/Button';
-import { Label } from '@/components/ui/Label';
-import { Textarea } from '@/components/ui/Textarea';
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/Tooltip';
+import { useDefinitions } from '@/hooks/useDefinitions';
+import { RosterSection } from './RosterSection';
+import { GoalSection } from './GoalSection';
+import { RunSettingsColumn } from './RunSettingsColumn';
 import {
-  createAgentDraft,
-  hasBotAgent,
+  spawnName,
   validateDraft,
-  type AgentDraft,
   type ComputeDraft,
   type DraftIssue,
 } from '@/domain/agentswarm/draft';
-import { AGENT_EXAMPLES } from '@/domain/agentswarm/examples';
 import type { IdentityOption } from '@/domain/agentswarm/identityOptions';
+
 
 export interface ComputeConfigFormProps {
   draft: ComputeDraft;
   onChange: (draft: ComputeDraft) => void;
   identityOptions: IdentityOption[];
+  /** The execution Bot's model catalogue; absent falls back to the static list. */
+  models?: readonly string[];
+  modelsHint?: string;
   identityLoading?: boolean;
   identityError?: string | null;
   submitting?: boolean;
   /** Issues from a refused submit, shown alongside local validation. */
   submitIssues?: DraftIssue[];
+  /** Scopes the definition library; absent leaves the picker unusable. */
+  tenant?: string;
+  /** Navigate to the definition library page; owned by the page, not the form. */
+  onManageDefinitions?: () => void;
+  /**
+   * Called when an agent's name field loses focus: the moment a name is
+   * finished, and the right time to ask whether the library already has it.
+   */
+  onNameBlur?: () => void;
+  /**
+   * A refusal that belongs beside the submit action — currently a definition
+   * name that already exists — rendered by the caller where the user is looking.
+   */
+  collisionNotice?: ReactNode;
   onSubmit: () => void;
 }
 
@@ -42,47 +55,42 @@ export function ComputeConfigForm({
   draft,
   onChange,
   identityOptions,
+  models,
+  modelsHint,
   identityLoading = false,
   identityError = null,
   submitting = false,
   submitIssues = [],
+  tenant,
+  onManageDefinitions,
+  onNameBlur,
+  collisionNotice,
   onSubmit,
 }: ComputeConfigFormProps) {
   const [touched, setTouched] = useState(false);
+  // Set when a refused submit points at a specific entry; the roster owns which
+  // agent is open, so the page hands it the index instead of driving its state.
+  const [focusAgent, setFocusAgent] = useState<number | null>(null);
+  // The library is read here as well as in the picker: a typed name has to be
+  // matchable the moment it is entered, not only when the modal opens.
+  const { definitions } = useDefinitions(tenant);
   const issues = [...validateDraft(draft), ...submitIssues];
   const issueFor = (field: DraftIssue['field']) => issues.find((issue) => issue.field === field);
-  const botRelevant = hasBotAgent(draft.agents);
+  // Only a roster that provisions Bots needs an execution-permission Bot; an
+// llm-only run has none, so the control would be a dead affordance.
+  const botRelevant = draft.refs.some((ref) => ref.body.kind === 'bot');
   // Field errors appear once the user has tried to submit, so an untouched form
   // is not a wall of red.
   const showFieldErrors = touched || submitIssues.length > 0;
 
-  const updateAgent = (key: string, patch: Partial<AgentDraft>) =>
-    onChange({ ...draft, agents: draft.agents.map((agent) => (agent.key === key ? { ...agent, ...patch } : agent)) });
-
-  const uniqueAgentName = () => {
-    const taken = new Set(draft.agents.map((agent) => agent.name.trim()));
-    let n = draft.agents.length + 1;
-    while (taken.has(`agent_${n}`)) n += 1;
-    return `agent_${n}`;
-  };
-
-  const addAgent = (source?: AgentDraft) =>
-    onChange({
-      ...draft,
-      agents: [
-        ...draft.agents,
-        {
-          ...(source ?? createAgentDraft({ kind: 'bot' })),
-          key: `agent-${Math.random().toString(36).slice(2, 10)}`,
-          name: uniqueAgentName(),
-        },
-      ],
-    });
-
+  const spawnNames = draft.refs.map((ref) => spawnName(ref));
   const duplicateNames = new Set(
-    draft.agents.map((agent) => agent.name.trim()).filter((name, index, all) => name && all.indexOf(name) !== index),
+    spawnNames.filter((name, index, all) => name && all.indexOf(name) !== index),
   );
   const manifestIssue = issueFor('agents')?.message;
+  // 提交前检查 counts entries that can actually be submitted: a name and a role.
+  const rosterSize = draft.refs.length;
+  const readyCount = draft.refs.filter((ref) => ref.body.name.trim() && ref.body.role.trim()).length;
 
   return (
     <form
@@ -90,128 +98,94 @@ export function ComputeConfigForm({
       onSubmit={(event) => {
         event.preventDefault();
         setTouched(true);
-        if (issues.length > 0) return;
+        if (issues.length > 0) {
+          // PRD §7: locate the first entry whose name/role is missing or whose
+          // spawn name repeats, select it, and switch to 基本信息.
+          const offender = draft.refs.findIndex(
+            (ref, index) =>
+              !ref.body.name.trim() ||
+              !ref.body.role.trim() ||
+              draft.refs.some(
+                (other, otherIndex) => otherIndex < index && spawnName(other) === spawnName(ref),
+              ),
+          );
+          if (offender >= 0) setFocusAgent(offender);
+          return;
+        }
         onSubmit();
       }}
     >
-      <fieldset disabled={submitting} className="min-h-0 flex-1 space-y-6 overflow-y-auto px-5 py-4">
-        <section className="space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <Label htmlFor="compute-goal">
-              计算目标 <span className="text-destructive">*</span>
-            </Label>
-            <TooltipProvider>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    className="h-6 shrink-0 px-2 text-[11px]"
-                    onClick={() => {
-                      const example = AGENT_EXAMPLES[0];
-                      if (!example) return;
-                      onChange({
-                        ...draft,
-                        goal: example.goal,
-                        agents: example.agents.map((agent) => createAgentDraft({ kind: 'bot', ...agent })),
-                      });
-                    }}
-                  >
-                    填入示例任务
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent>{AGENT_EXAMPLES[0]?.summary ?? '载入一个可直接运行的示例'}</TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
-          </div>
-          <Textarea
-            id="compute-goal"
-            rows={4}
-            value={draft.goal}
-            placeholder="描述批量计算任务、处理范围，以及最终希望得到的结果。"
-            aria-invalid={(showFieldErrors && Boolean(issueFor('goal'))) || undefined}
-            onChange={(event) => onChange({ ...draft, goal: event.target.value })}
-          />
-          {showFieldErrors && issueFor('goal') ? (
-            <p role="alert" className="text-xs text-destructive">
-              {issueFor('goal')?.message}
+      {/* PRD §7: full-width config. The form is the main column; 运行设置 sits
+          beside it and stays reachable while the form scrolls. */}
+      {/* The roster column needs room for a card's name, role and three
+          selects on one line; at a flat 320px the settings column took a third
+          of a 1024px viewport and the form's own controls wrapped. It now grows
+          with the viewport and only holds at 320 from xl up. */}
+      <div className="grid min-h-0 flex-1 grid-cols-1 gap-6 overflow-y-auto px-5 py-4 xl:grid-cols-[minmax(0,1fr)_minmax(280px,360px)]">
+      <fieldset disabled={submitting} className="min-h-0 space-y-6">
+        <GoalSection
+          draft={draft}
+          onChange={onChange}
+          tenant={tenant}
+          definitions={definitions}
+          showFieldErrors={showFieldErrors}
+          issueFor={issueFor}
+        />
+
+
+
+
+        </fieldset>
+
+        <RosterSection
+          draft={draft}
+          onChange={onChange}
+          showFieldErrors={showFieldErrors}
+          duplicateNames={duplicateNames}
+          manifestIssue={manifestIssue}
+          issueFor={issueFor}
+          onManageDefinitions={onManageDefinitions}
+          onNameBlur={onNameBlur}
+          tenant={tenant}
+          definitions={definitions}
+          focusAgent={focusAgent}
+          onFocusHandled={() => setFocusAgent(null)}
+        />
+
+        <RunSettingsColumn
+          draft={draft}
+          onChange={onChange}
+          identityOptions={identityOptions}
+          identityLoading={identityLoading}
+          identityError={identityError}
+          models={models}
+          modelsHint={modelsHint}
+          showFieldErrors={showFieldErrors}
+          issueFor={issueFor}
+          botRelevant={botRelevant}
+          rosterSize={rosterSize}
+          readyCount={readyCount}
+        />
+      </div>
+
+      <footer className="flex shrink-0 flex-wrap items-end justify-between gap-4 border-t border-border bg-card px-5 py-4">
+        <div className="min-w-0 flex-1 space-y-2">
+          {showFieldErrors && issues.length > 0 ? (
+            <p role="alert" className="m-0 text-sm text-destructive">
+              {issues[0].message}
             </p>
-          ) : (
-            <p className="text-xs leading-5 text-muted-foreground">
-              仅使用这里明确填写的目标和 Agent 定义，不自动继承当前聊天、附件，也不默认授予 Bot 自身能力。
-            </p>
-          )}
-        </section>
-
-        <section className="space-y-3 border-t border-border pt-4">
-          <div className="flex items-center justify-between">
-            <h3 className="text-sm font-semibold">Agent 定义 · {draft.agents.length}</h3>
-            <Button type="button" size="sm" variant="outline" onClick={() => addAgent()}>
-              <Plus className="mr-1 h-3.5 w-3.5" />
-              添加 Agent
-            </Button>
-          </div>
-          <p className="text-xs leading-5 text-muted-foreground">
-            定义可用的 Agent 池。平台按需拉起容器，并非每个定义都必定执行或只执行一次。
-          </p>
-
-          {draft.agents.map((agent, index) => (
-            <AgentFieldCard
-              key={agent.key}
-              agent={agent}
-              index={index}
-              showErrors={showFieldErrors}
-              duplicate={showFieldErrors && duplicateNames.has(agent.name.trim())}
-              manifestError={
-                showFieldErrors && manifestIssue?.includes(agent.name.trim() || '未命名') ? manifestIssue : undefined
-              }
-              canRemove={draft.agents.length > 1}
-              onChange={(patch) => updateAgent(agent.key, patch)}
-              onDuplicate={() => addAgent(agent)}
-              onRemove={() =>
-                onChange({ ...draft, agents: draft.agents.filter((item) => item.key !== agent.key) })
-              }
-            />
-          ))}
-        </section>
-
-        <section className="space-y-3 border-t border-border pt-4">
-          <RunOptionsPanel options={draft.options} onChange={(options) => onChange({ ...draft, options })} />
-        </section>
-
-        {/* Only rendered when the run provisions Bots — an llm-only draft has no
-            source to choose, so the control would be a dead affordance. */}
-        {botRelevant ? (
-          <section className="space-y-2 border-t border-border pt-4">
-            <IdentityBotPicker
-              options={identityOptions}
-              value={draft.identityBotId}
-              onChange={(identityBotId) => onChange({ ...draft, identityBotId })}
-              loading={identityLoading}
-              error={identityError}
-            />
-            {showFieldErrors && issueFor('identity') ? (
-              <p role="alert" className="text-xs text-destructive">
-                {issueFor('identity')?.message}
-              </p>
-            ) : null}
-          </section>
-        ) : null}
-      </fieldset>
-
-      <footer className="shrink-0 space-y-3 border-t border-border bg-card px-5 py-4">
-        {showFieldErrors && issues.length > 0 ? (
-          <p role="alert" className="text-sm text-destructive">
-            {issues[0].message}
-          </p>
-        ) : null}
+          ) : null}
+          {/* A collision belongs next to the action it blocks, not at the top of
+              a long form the user has already scrolled past. */}
+          {collisionNotice}
+        </div>
         {/* Never disable on validation failure: the user has to be able to retry
             after fixing a field, and after a gateway refusal. */}
-        <Button className="w-full" type="submit" disabled={submitting}>
+        <Button type="submit" disabled={submitting}>
           {submitting ? '正在提交…' : '提交计算任务'}
         </Button>
       </footer>
+
     </form>
   );
 }

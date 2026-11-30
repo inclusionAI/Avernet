@@ -37,9 +37,6 @@ export class CallbackCompensationRepository {
   async items(batchId: string): Promise<ItemRow[]> {
     return this.db.query<ItemRow>(`SELECT * FROM ${itemTable} WHERE batch_id = ? ORDER BY id`, [batchId]);
   }
-  async existingDelivery(deliveryKey: string): Promise<ItemRow | null> {
-    return (await this.db.query<ItemRow>(`SELECT * FROM ${itemTable} WHERE delivery_key = ?`, [deliveryKey]))[0] ?? null;
-  }
   async insertBatch(row: BatchRow): Promise<void> {
     await this.db.exec(`INSERT INTO ${batchTable} (batch_id, environment_key, scope_key, request_key, request_hash,
       metadata_json, stopped, gmt_create, gmt_modified) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)`,
@@ -51,6 +48,19 @@ export class CallbackCompensationRepository {
       state, frozen_cipher, audit_pending, gmt_create, gmt_modified) VALUES (?, ?, ?, ?, ?, 'queued', ?, 0, ?, ?)`,
     [row.item_id, row.batch_id, row.environment_key, row.delivery_key, row.flow_id, row.frozen_cipher,
       this.db.dialect.now(), this.db.dialect.now()]);
+  }
+  async skipInvalidQueued(itemId: string): Promise<void> {
+    // A legacy/corrupt snapshot cannot be reconstructed without silently changing
+    // its approved data. Retire only unsent work; never erase a pending audit.
+    await this.db.exec(`UPDATE ${itemTable} SET state = 'skipped', reason = 'FROZEN_SNAPSHOT_INVALID', gmt_modified = ?
+      WHERE item_id = ? AND state = 'queued' AND audit_pending = 0`, [this.db.dialect.now(), itemId]);
+  }
+  async quarantineInvalidAudit(itemId: string): Promise<void> {
+    // Keep the outcome and pending fact visible, but don't let an unreadable old
+    // snapshot permanently consume the healthy audit-repair window.
+    await this.db.exec(`UPDATE ${itemTable} SET reason = 'FROZEN_SNAPSHOT_INVALID', gmt_modified = ?
+      WHERE item_id = ? AND audit_pending = 1 AND state NOT IN ('queued', 'sending')`,
+    [this.db.dialect.now(), itemId]);
   }
   async stop(batchId: string): Promise<void> {
     await this.db.exec(`UPDATE ${batchTable} SET stopped = 1, gmt_modified = ? WHERE batch_id = ?`, [this.db.dialect.now(), batchId]);
@@ -69,6 +79,7 @@ export class CallbackCompensationRepository {
       ORDER BY i.id LIMIT 100`, [environmentKey]);
     const audits = await this.db.query<ItemRow>(`SELECT i.* FROM ${itemTable} i JOIN ${batchTable} b ON b.batch_id = i.batch_id
       WHERE i.environment_key = ? AND i.audit_pending = 1
+      AND (i.reason IS NULL OR i.reason <> 'FROZEN_SNAPSHOT_INVALID')
       ORDER BY i.id LIMIT 100`, [environmentKey]);
     // Dispatch first; stopped batches still retain audit-only repair, never another POST.
     return [...queued, ...audits];

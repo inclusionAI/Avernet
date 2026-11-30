@@ -1,12 +1,13 @@
 import type { IDatabase } from '@avernet/clawweb-shared/server/db';
 import { itemTable } from '../../repositories/callback-compensation-repository.js';
+import type { TerminalNotifyEvent } from './types.js';
 import type { ItemRow } from '../../repositories/callback-compensation-repository.js';
 
 /** An outcome is durably committed BEFORE this is called. Transaction + row lock makes
  * audit-only repair idempotent even across processes. No HTTP dependency exists here.
  */
 export async function repairAudit(db: IDatabase, itemId: string, metadata: {
-  workflowId: string; flowId: string; configId: string; configName: string; url: string;
+  workflowId: string; flowId: string; configId: string; configName: string; url: string; notifyEvent: TerminalNotifyEvent;
 }): Promise<void> {
   await db.transaction(async tx => {
     const lock = tx.dbType === 'sqlite' ? '' : ' FOR UPDATE';
@@ -22,9 +23,9 @@ export async function repairAudit(db: IDatabase, itemId: string, metadata: {
       (flow_id, workflow_id, config_id, config_name, callback_url, notify_event, node_id, attempt, max_attempts,
         request_body, request_headers, response_status_code, response_body, duration_ms, status, error_message,
         callback_source, gmt_create, gmt_modified)
-      VALUES (?, ?, ?, ?, ?, 'workflow_succeeded', NULL, 1, 1, NULL, NULL, ?, NULL, NULL, ?, ?, 'workflow-level', ?, ?)`,
+      VALUES (?, ?, ?, ?, ?, ?, NULL, 1, 1, NULL, NULL, ?, NULL, NULL, ?, ?, 'workflow-level', ?, ?)`,
     [metadata.flowId, metadata.workflowId, metadata.configId, metadata.configName,
-      target.origin, item.http_status,
+      target.origin, metadata.notifyEvent, item.http_status,
       item.state === 'received' ? 'delivered' : 'unknown', item.reason,
       tx.dialect.now(), tx.dialect.now()]);
     if (!inserted.insertId) throw new Error('Compensation audit insert did not return an ID');

@@ -1,7 +1,8 @@
 import type { IDatabase } from '@avernet/clawweb-shared/server/db';
 import type { HttpCallbackConfigRow } from './http-callback-config-repository.js';
-import type { CompensationEvidence, PreviewInput } from '../services/callback-compensation/types.js';
+import type { PreviewInput } from '../services/callback-compensation/types.js';
 import { CompensationError } from '../services/callback-compensation/types.js';
+import { terminalCallbackEventsSql } from '../services/callback-compensation/terminal.js';
 import { hash } from '../services/callback-compensation/protection.js';
 
 type Row = Record<string, any>;
@@ -24,7 +25,7 @@ function unsignedInteger(value: unknown): number | null {
   return typeof numeric === 'number' && Number.isSafeInteger(numeric) && numeric >= 0 ? numeric : null;
 }
 
-/** No catch-to-empty, default epoch, or row caps on evidence. DB errors are fatal. */
+/** No catch-to-empty or default retry fence. Database read errors are fatal. */
 export class CallbackCompensationSource {
   constructor(private readonly db: IDatabase) {}
   async configs(workflowId: string): Promise<HttpCallbackConfigRow[]> {
@@ -69,15 +70,9 @@ export class CallbackCompensationSource {
     const seconds = unsignedInteger(snapshot.run.completed_at);
     return seconds !== null && Number.isFinite(new Date(seconds * 1000).getTime()) ? seconds : null;
   }
-  async attempts(workflowId: string, flowId: string, evidence: CompensationEvidence): Promise<'delivered' | 'review' | null> {
-    // All attempts, all ages, all historical versions/URLs of this logical receiver.
-    // Independent config-ID OR URL matching intentionally errs toward review/skip.
-    const rows = await this.db.query<{ status: string }>(`SELECT status FROM http_callback_logs
-      WHERE workflow_id = ? AND flow_id = ? AND notify_event = 'workflow_succeeded'
-      AND (config_id IN (${evidence.configIds.map(() => '?').join(',')})
-        OR callback_url IN (${evidence.urls.map(() => '?').join(',')}))`,
-    [workflowId, flowId, ...evidence.configIds, ...evidence.urls]);
-    if (rows.some(r => r.status === 'delivered')) return 'delivered';
-    return rows.length ? 'review' : null;
+  async hasTerminalCallbackLog(workflowId: string, flowId: string): Promise<boolean> {
+    const rows = await this.db.query<{ found: number }>(`SELECT 1 AS found FROM http_callback_logs
+      WHERE workflow_id = ? AND flow_id = ? AND notify_event IN (${terminalCallbackEventsSql}) LIMIT 1`, [workflowId, flowId]);
+    return rows.length > 0;
   }
 }

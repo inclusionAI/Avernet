@@ -13,7 +13,8 @@ selection and recover its winner after a content conflict. Changed caller body
 or target remains a conflict; later directory revisions do not replace the frozen
 spec. Both Accepted and Duplicate carry the same successful Gateway receipt.
 
-The [admission regressions](tests/admission_replay.rs) force concurrent missing
+The [admission conformance suite](tests/conformance_admission.rs) runs the
+shared contract against `WorkerTaskAdmission` and covers concurrent missing
 lookups and lost durable-write responses. [Gateway chain tests](tests/gateway_chain.rs)
 also exercise real HTTP adapters through Inbox, Worker, TaskFeed and SQLite.
 
@@ -69,8 +70,8 @@ to this crate. See the [processor contract](src/processor/README.md),
 
 `WorkerRuntime` remains the coordination/lifecycle component. The host injects
 initial checkpoint construction and uses `WorkerProcessor::run(stop)` for the
-complete execution loop. Dispatch supervision and admission repair/discovery
-are separately scheduled, sharing the same scan budget instance.
+complete execution loop. Worker recovery scans and separately scheduled Dispatch
+supervision share the same scan budget instance.
 
 1. Recovery scans enumerate pending sessions, including future deadlines, acquire
    the checkpoint, and install the scheduling fence before exposing it through

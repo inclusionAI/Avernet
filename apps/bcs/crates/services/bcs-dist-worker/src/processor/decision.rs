@@ -19,6 +19,7 @@ pub(super) struct DecisionContext<'a> {
     pub dispatches: &'a BTreeMap<Did, DispatchSpec>,
     pub deadline_history: &'a BTreeMap<DeadlineId, Deadline>,
     pub registered_deadlines: &'a [Deadline],
+    pub dispatch_pool: &'a PoolId,
 }
 pub(super) struct ValidatedDecision {
     pub next_state: RunnerState,
@@ -119,32 +120,33 @@ pub(super) fn validate_decision(
                 });
                 status_change = Some((status, interactions));
             }
-            ActionIntent::StartDispatch(spec) => {
-                task_identity(&context, &spec.tid)?;
-                identity(&spec.did.0, limits)?;
-                if spec.schema_version != DISPATCH_SCHEMA_VERSION
-                    || spec.sid != context.spec.sid
-                    || !spec.did.0.starts_with(&format!("{}.", context.task.tid.0))
-                    || spec.attempt == 0
-                    || !created.insert(spec.did.clone())
-                    || context.dispatches.contains_key(&spec.did)
+            ActionIntent::StartDispatch(request) => {
+                task_identity(&context, &request.tid)?;
+                identity(&request.did.0, limits)?;
+                if request.schema_version != DISPATCH_SCHEMA_VERSION
+                    || request.sid != context.spec.sid
+                    || !request.did.0.starts_with(&format!("{}.", context.task.tid.0))
+                    || request.attempt == 0
+                    || !created.insert(request.did.clone())
+                    || context.dispatches.contains_key(&request.did)
                 {
                     return Err(DecisionFailure::Invalid("dispatch_identity"));
                 }
                 if context.dispatches.len() + created.len() > limits.max_dispatches as usize {
                     return Err(DecisionFailure::Invalid("dispatch_count"));
                 }
-                identity(&spec.source.0, limits)?;
-                if let Some(context) = &spec.downstream_context {
-                    identity(context, limits)?;
+                identity(&request.source.0, limits)?;
+                if let Some(downstream) = &request.downstream_context {
+                    identity(downstream, limits)?;
                 }
-                if !context.spec.authorized_agents.iter().any(|binding| {
-                    binding.agent == spec.agent && binding.pool == spec.pool
-                }) {
+                if !context.spec.authorized_agents.iter().any(|binding| binding.agent == request.agent) {
                     return Err(DecisionFailure::Invalid("dispatch_binding"));
                 }
-                payload(&spec.request, limits)?;
-                effects.push(EffectKind::CreateDispatch { spec });
+                identity(&context.dispatch_pool.0, limits)?;
+                payload(&request.request, limits)?;
+                effects.push(EffectKind::CreateDispatch {
+                    spec: request.route(context.dispatch_pool.clone()),
+                });
             }
             ActionIntent::CancelDispatch { did, intent } => {
                 dispatch(&context, &did, &created)?;

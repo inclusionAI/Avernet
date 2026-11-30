@@ -49,7 +49,6 @@ impl Fixture {
             storage.clone(),
             storage.clone(),
             storage.clone(),
-            storage.clone(),
             layout.clone(),
             Arc::new(FixedClock(100)),
             InboxProducerConfig::new(BackendId("model".into())),

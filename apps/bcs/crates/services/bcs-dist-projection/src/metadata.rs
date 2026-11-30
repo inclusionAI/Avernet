@@ -39,9 +39,7 @@ pub(super) fn session(spec: &SessionSpec, limits: &OutputLimits) -> Result<(), P
         });
     }
     for binding in &spec.authorized_agents {
-        for value in [&binding.agent.0, &binding.pool.0] {
-            identity(value, limits)?;
-        }
+        identity(&binding.agent.0, limits)?;
     }
     Ok(())
 }

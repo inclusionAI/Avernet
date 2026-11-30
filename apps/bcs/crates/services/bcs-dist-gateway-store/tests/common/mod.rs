@@ -394,7 +394,6 @@ pub fn ports() -> Ports {
         Arc::new(bcs_dist_projection::OutputProjectionService),
         f.model.clone(),
         f.model.clone(),
-        f.model.clone(),
         f.stream.clone(),
         layout(),
         Arc::new(FixedClock(NOW)),

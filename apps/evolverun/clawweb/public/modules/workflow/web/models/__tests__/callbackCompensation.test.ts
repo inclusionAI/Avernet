@@ -4,6 +4,7 @@ import {
   callbackCompensationCanExecute,
   callbackCompensationDefaultRange,
   callbackCompensationRange,
+  callbackCompensationRunStatusLabel,
   callbackCompensationStorageKey,
 } from '../callbackCompensation';
 import {
@@ -34,7 +35,7 @@ it('binds execution to current server eligibility, capability, preview TTL and r
   expect(callbackCompensationCanExecute(valid)).toBe(true);
   for (const patch of [
     { capabilities: { ...capabilities, executionEnabled: false } },
-    { capabilities: { ...capabilities, blockedReasons: ['幂等未验证'] } },
+    { capabilities: { ...capabilities, blockedReasons: ['EXECUTION_DISABLED'] } },
     { itemIds: ['delivered'] },
     { itemIds: ['review'] },
     { itemIds: ['ineligible'] },
@@ -50,6 +51,22 @@ it('binds execution to current server eligibility, capability, preview TTL and r
   ])
     expect(callbackCompensationCanExecute({ ...valid, ...patch })).toBe(false);
 });
+
+it('uses server log eligibility without requiring receiver identity or idempotency evidence', () => {
+  const { receiverId: _receiverId, ...receiver } = preview.receiver;
+  const valid = {
+    capabilities: { ...capabilities, configs: [receiver] },
+    preview: { ...preview, receiver },
+    itemIds: ['eligible'],
+    reason: '成功运行缺失日志后补发通知',
+    acknowledged: true,
+    now: Date.parse('2026-11-30T00:00:00Z'),
+  };
+  expect(callbackCompensationCanExecute(valid)).toBe(true);
+  expect(callbackCompensationCanExecute({ ...valid, itemIds: ['delivered'] })).toBe(false);
+  expect(callbackCompensationCanExecute({ ...valid, itemIds: ['eligible', 'delivered'] })).toBe(false);
+});
+
 it('partitions the batch-only storage key by environment/scope/user/workflow without separator collisions', () => {
   const scope = { environment: 'PRE', scopeKey: 'space:a', userId: 'alice', workflowId: 'wf/a' };
   const key = callbackCompensationStorageKey(scope);
@@ -111,4 +128,34 @@ it('defaults to the previous 24 hours at minute precision with local absolute da
   expect(callbackCompensationRange('cfg', range.from, range.to, '')).toEqual({
     configId: 'cfg', from: '2026-11-27T08:10:00.000Z', to: '2026-11-28T08:10:00.000Z',
   });
+});
+
+
+it.each([
+  ['succeeded', '运行成功（succeeded）'],
+  ['completed', '运行已完成（completed）'],
+  ['failed', '运行失败（failed）'],
+  ['cancelled', '运行已取消（cancelled）'],
+  ['canceled', '运行已取消（canceled）'],
+  ['aborted', '运行已中止（aborted）'],
+  ['running', '运行中（running）'],
+  [undefined, '服务端未提供'],
+  ['private-unknown-status', '未知运行状态'],
+  ['toString', '未知运行状态'],
+])('safely labels workflow status %s independently of notification delivery', (status, label) => {
+  expect(callbackCompensationRunStatusLabel(status)).toBe(label);
+});
+
+it('executes a mixed terminal selection solely on server eligibility, not workflow success or optional metadata', () => {
+  const items = ['succeeded', 'completed', 'failed', 'cancelled', 'canceled', 'aborted'].map((runStatus) => ({
+    ...preview.items[0], itemId: runStatus, runStatus,
+  }));
+  const valid = {
+    capabilities, preview: { ...preview, items }, itemIds: items.map((item) => item.itemId),
+    reason: '核实终态运行缺失回调日志后补发通知', acknowledged: true, now: Date.now(),
+  };
+  expect(callbackCompensationCanExecute(valid)).toBe(true);
+  expect(callbackCompensationCanExecute({
+    ...valid, preview: { ...valid.preview, items: items.map((item) => item.runStatus === 'failed' ? { ...item, status: 'delivered' as const } : item) },
+  })).toBe(false);
 });

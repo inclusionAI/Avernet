@@ -36,6 +36,7 @@ export function useCallbackCompensation(
   const [confirming, setConfirming] = useState(false);
   const [reason, setReason] = useState(''),
     [acknowledged, setAcknowledged] = useState(false);
+  const [receiptAcknowledged, setReceiptAcknowledged] = useState(false);
   const { pending, pendingRef, freezePending, resolvePending } =
     useCallbackCompensationPending(context, capabilities.environment);
   const [busy, setBusy] = useState<'preview' | 'create' | null>(null),
@@ -73,7 +74,7 @@ export function useCallbackCompensation(
     preview,
     itemIds: selected,
     reason,
-    acknowledged,
+    acknowledged: acknowledged && receiptAcknowledged,
     now,
   });
   const clearPreview = () => {
@@ -83,6 +84,7 @@ export function useCallbackCompensation(
     setConfirming(false);
     setReason('');
     setAcknowledged(false);
+    setReceiptAcknowledged(false);
     setError('');
   };
   const startNew = () => {
@@ -149,7 +151,7 @@ export function useCallbackCompensation(
           preview,
           itemIds: selected,
           reason,
-          acknowledged,
+          acknowledged: acknowledged && receiptAcknowledged,
           now: Date.now(),
         })
       )
@@ -208,6 +210,8 @@ export function useCallbackCompensation(
     acknowledged,
     setReason,
     setAcknowledged,
+    receiptAcknowledged,
+    setReceiptAcknowledged,
     pending,
     busy,
     error,
@@ -228,6 +232,10 @@ export function useCallbackCompensation(
       )
         return;
       setSelected((items) => (checked ? [...new Set([...items, id])] : items.filter((item) => item !== id)));
+    },
+    selectAll: (checked: boolean) => {
+      if (!editable() || !executionReady || expired || !preview) return;
+      setSelected(checked ? preview.items.filter((item) => item.status === 'eligible').map((item) => item.itemId) : []);
     },
     modifyRange: () => {
       if (editable()) clearPreview();

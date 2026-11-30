@@ -36,7 +36,7 @@ use bcs_service_api::{
     application::dist_gateway::GatewayError,
     port::dist_agent::DistSessionAuthorizerPort,
     port::dist_runtime::DistWorkerPeerPort,
-    port::repo::distributed::{budget::ScanBudgetPort, session::Checkpoint},
+    port::repo::distributed::{budget::ScanBudgetPort, ownership::ShardLeasePort, session::Checkpoint},
     types::dist_runtime::RuntimeError,
 };
 use std::sync::Arc;
@@ -58,7 +58,6 @@ impl DirectA2aStores {
         &self,
         authorizer: Arc<dyn DistSessionAuthorizerPort>,
         tenant: TenantId,
-        pool: PoolId,
         limits: SessionLimits,
         config: DistGatewayConfig,
         http: GatewayHttpConfig,
@@ -77,8 +76,7 @@ impl DirectA2aStores {
         );
         let app = DistGateway::new(
             Arc::new(core),
-            Arc::new(DirectSessionDirectory::new(authorizer, tenant, pool, limits)),
-            Arc::new(bcs_app_dist_gateway::SystemClock),
+            Arc::new(DirectSessionDirectory::new(authorizer, tenant, limits)),
             config,
         )?;
         Ok(bcs_dist_gateway_http::router(Arc::new(app), http))
@@ -90,6 +88,7 @@ impl DirectA2aStores {
         control_address: String,
         config: WorkerConfig,
         processor: ProcessorConfig,
+        dispatch_pool: PoolId,
         make_peers: impl FnOnce(&Instance) -> Result<Arc<dyn DistWorkerPeerPort>, RuntimeError>,
         budget: Arc<SharedScanBudget>,
         dispatch: Arc<StoreDispatch>,
@@ -141,14 +140,22 @@ impl DirectA2aStores {
             dispatch,
             now: Arc::new(|| SystemClock.now()),
         };
-        let processor = WorkerProcessor::new(runtime.clone(), ports, processor)?;
+        let processor = WorkerProcessor::new(runtime.clone(), ports, processor, dispatch_pool)?;
         Ok((runtime, processor, supervisor))
     }
 
+    /// `partitions` must be the partition owner store `queue` was built with
+    /// (a `CoordinationStore` built `with_partition_owners(config.pool)` over
+    /// the same backends), so the engine's partition claims and the queue's
+    /// ownership checks read the same records. `peers` reaches other
+    /// Connectors' control endpoints for the drain handoff.
+    #[allow(clippy::too_many_arguments, reason = "one argument per Connector port")]
     pub fn connector(
         &self,
         config: ConnectorConfig,
         queue: Arc<StoreDispatchQueue>,
+        partitions: Arc<dyn ShardLeasePort>,
+        peers: Arc<dyn DistWorkerPeerPort>,
         registry: Arc<dyn BotRegistryCoreService>,
         guard: OutboundUrlGuard,
         grpc: Option<GrpcMeshConfig>,
@@ -164,6 +171,8 @@ impl DirectA2aStores {
                 queue,
                 agent: Arc::new(client),
                 membership: self.coordination.clone(),
+                partitions,
+                peers,
                 inbox: self.inbox.clone(),
                 blobs: self.archive.clone(),
                 rules: Arc::new(DistConnectorRules),
