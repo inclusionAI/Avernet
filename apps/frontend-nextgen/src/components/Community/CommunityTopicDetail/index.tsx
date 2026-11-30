@@ -1,73 +1,23 @@
 import { Button } from '@/components/ui/Button';
 import { Empty } from '@/components/ui/Empty';
 import { Skeleton } from '@/components/ui/Skeleton';
-import { ReplyComposer, type ReplyComposerPayload } from './ReplyComposer';
-import type {
-  CommunityAuthor,
-  CommunityReply,
-  CommunityTopic,
-  ForumTargetRef,
-  InteractionStats,
-  InteractionSummary,
-} from '@/domain/community/types';
-import { CircleHelp } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { CommunityAuthor } from '@/domain/community/types';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Floor } from './Floor';
-import { PollPanel } from './PollPanel';
-import { TopicInteractionBar } from '../TopicInteractionBar';
+import type { ReplyComposerPayload, ReplyComposerTarget } from './ReplyComposer';
+import { TopicDetailFooter } from './TopicDetailFooter';
 import { TopicDetailHeader } from './TopicDetailHeader';
-import { buildReplyGroups } from './model';
+import { TopicFirstFloor } from './TopicFirstFloor';
+import { acceptsTopicReply, buildReplyGroups } from './model';
+import type { CommunityTopicDetailProps } from './types';
+import { useReplyScroll } from './useReplyScroll';
 
-const EMPTY_STATS: InteractionStats = {
-  viewCount: 0,
-  likeCount: 0,
-  favoriteCount: 0,
-  followCount: 0,
-  acceptCount: 0,
-  topicCount: 0,
-  replyCount: 0,
-  acceptedReplyCount: 0,
-  replyParticipantCount: 0,
-  helpfulReplyCount: 0,
-};
-
-export interface CommunityTopicDetailProps {
-  topic: CommunityTopic | null;
-  replies: CommunityReply[];
-  loading: boolean;
-  error: string | null;
-  closing: boolean;
-  deleting: boolean;
-  helpfulPostId: string | null;
-  onBack: () => void;
-  currentUserId?: string;
-  targetSummary?: InteractionSummary;
-  getAuthorSummary?: (author: CommunityAuthor) => InteractionSummary | undefined;
-  loadAuthorSummary?: (author: CommunityAuthor) => void;
-  followAuthor?: (author: CommunityAuthor) => Promise<boolean>;
-  authorFollowLoading?: (author: CommunityAuthor) => boolean;
-  likePending?: boolean;
-  favoritePending?: boolean;
-  onLike?: (target: ForumTargetRef) => void;
-  onFavorite?: (target: ForumTargetRef) => void;
-  onCloseTopic: () => Promise<boolean>;
-  onEditTopic: () => void;
-  onDeleteTopic: () => Promise<boolean>;
-  onSetPostHelpful: (postId: string, helpful: boolean) => Promise<boolean>;
-  // 回帖分页
-  replyLoading: boolean;
-  replyError: string | null;
-  replySaving?: boolean;
-  onSubmitReply?: (payload: ReplyComposerPayload) => Promise<boolean>;
-  replyPage: number;
-  replyPageCount: number;
-  replyPageSize: number;
-  onGoToReplyPage: (page: number) => void;
-}
+export type { CommunityTopicDetailProps } from './types';
 
 export function CommunityTopicDetail({
   topic,
   replies,
+  replyTotal,
   loading,
   error,
   closing,
@@ -75,73 +25,111 @@ export function CommunityTopicDetail({
   helpfulPostId,
   onBack,
   currentUserId,
+  viewer,
   targetSummary,
+  viewerTopicSummary,
   getAuthorSummary,
   loadAuthorSummary,
   followAuthor,
   authorFollowLoading,
+  authorFollowed,
   likePending,
   favoritePending,
   onLike,
   onFavorite,
+  getReplySummary,
+  getReplyViewerSummary,
+  replyLikePending,
+  onLikeReply,
   onCloseTopic,
-  onEditTopic,
   onDeleteTopic,
   onSetPostHelpful,
   replyLoading,
   replyError,
   replySaving = false,
   onSubmitReply,
-  replyPage,
+  firstReplyPage,
+  lastReplyPage,
+  failedReplyPage,
   replyPageCount,
   replyPageSize,
   onGoToReplyPage,
+  pendingPostLocation = null,
+  onClearPendingPostLocation,
 }: CommunityTopicDetailProps) {
   const [expandedReplyIds, setExpandedReplyIds] = useState<Record<string, boolean>>({});
-  const replyElementsRef = useRef(new Map<string, HTMLElement | null>());
+  const [composer, setComposer] = useState<'topic' | ReplyComposerTarget | null>(null);
+  const [picks, setPicks] = useState<number[]>([]);
+  useEffect(() => {
+    setComposer(null);
+    setPicks([]);
+    setExpandedReplyIds({});
+  }, [topic?.id]);
 
-  const replyOffset = (replyPage - 1) * replyPageSize;
-  const floorGroups = useMemo(
-    () => buildReplyGroups(replies, replyOffset + 1),
-    [replies, replyOffset],
-  );
-  const registerReplyElement = useCallback(
-    (postId?: string) =>
-      (element: HTMLElement | null) => {
-        if (postId) replyElementsRef.current.set(postId, element);
-      },
-    [],
-  );
-
-  const locateTargetReply = useCallback((postId: string) => {
-    const element = replyElementsRef.current.get(postId);
-    if (!element) return;
-    element.scrollIntoView({ block: 'center', behavior: 'smooth' });
-    element.classList.add('bg-primary/10');
-    window.setTimeout(() => element.classList.remove('bg-primary/10'), 1200);
+  const replyOffset = (firstReplyPage - 1) * replyPageSize;
+  const floorGroups = useMemo(() => buildReplyGroups(replies, replyOffset + 1), [replies, replyOffset]);
+  const goToReplyComposer = useCallback(() => {
+    setPicks([]);
+    setComposer('topic');
   }, []);
 
   const toggleThreadReplies = useCallback((postId: string) => {
     setExpandedReplyIds((previous) => ({ ...previous, [postId]: !previous[postId] }));
   }, []);
 
-  const getSummaryFor = useCallback(
-    (author: CommunityAuthor) => getAuthorSummary?.(author),
-    [getAuthorSummary],
-  );
-  const loadSummaryFor = useCallback(
-    (author: CommunityAuthor) => loadAuthorSummary?.(author),
-    [loadAuthorSummary],
-  );
+  const getSummaryFor = useCallback((author: CommunityAuthor) => getAuthorSummary?.(author), [getAuthorSummary]);
+  const loadSummaryFor = useCallback((author: CommunityAuthor) => loadAuthorSummary?.(author), [loadAuthorSummary]);
   const followFor = useCallback(
     (author: CommunityAuthor) => followAuthor?.(author) ?? Promise.resolve(false),
     [followAuthor],
   );
+  const isReplyLikePending = useCallback(
+    (postId?: string) => (postId ? replyLikePending?.(postId) === true : false),
+    [replyLikePending],
+  );
 
-  // 楼中楼是楼层页面内的局部展开状态；翻页后必须回到默认展示前 2 条。
   useEffect(() => {
-    setExpandedReplyIds({});
-  }, [replyPage]);
+    if (!pendingPostLocation) return;
+    if (pendingPostLocation.postId === pendingPostLocation.rootPostId) return;
+    setExpandedReplyIds((previous) => ({
+      ...previous,
+      [pendingPostLocation.rootPostId]: true,
+    }));
+  }, [pendingPostLocation]);
+
+  const { scrollRoot, registerReplyElement, locateTargetReply, loadReplyPage, onScroll, onWheel } = useReplyScroll({
+    firstPostId: floorGroups[0]?.reply.id,
+    firstReplyPage, lastReplyPage, replyPageCount, onGoToReplyPage,
+    replies, expandedReplyIds, loading, pendingPostLocation, onClearPendingPostLocation,
+    edgeLoadingBlocked: !topic || loading || !!error || replyLoading || replySaving ||
+      !!helpfulPostId || !!replyError || !!pendingPostLocation,
+  });
+  const replyLoadError = replyError && (
+    <div className="flex items-center justify-center gap-3 py-2">
+      <p className="m-0 text-sm text-muted-foreground">{replyError}</p>
+      <Button variant="secondary" size="sm" onClick={() => loadReplyPage(failedReplyPage ?? firstReplyPage)}>
+        重试
+      </Button>
+    </div>
+  );
+  const earlierReplyError = failedReplyPage !== null && failedReplyPage !== undefined && failedReplyPage < firstReplyPage;
+  const observedReplyCount = (replyTotal ?? replies.length) + replies.reduce(
+    (count, reply) => count + (reply.childReplies?.length ?? 0), 0,
+  );
+  const replyCount = replyTotal === undefined
+    ? topic?.replyCount ?? observedReplyCount
+    : Math.max(topic?.replyCount ?? 0, observedReplyCount);
+
+  const resetComposer = () => {
+    setComposer(null);
+    setPicks([]);
+  };
+  const submitReply = async (payload: ReplyComposerPayload) => {
+    if (!topic || !acceptsTopicReply(topic)) return false;
+    const ok = await onSubmitReply?.(payload);
+    if (ok) setComposer(null);
+    return ok === true;
+  };
 
   return (
     <div className="flex h-full flex-col bg-background">
@@ -149,17 +137,17 @@ export function CommunityTopicDetail({
         topic={topic}
         closing={closing}
         deleting={deleting}
-        replyPage={replyPage}
-        replyPageCount={replyPageCount}
-        replyLoading={replyLoading}
         onBack={onBack}
         onCloseTopic={onCloseTopic}
-        onEditTopic={onEditTopic}
         onDeleteTopic={onDeleteTopic}
-        onGoToReplyPage={onGoToReplyPage}
       />
-      <main className="app-scrollbar min-h-0 flex-1 overflow-y-auto">
-        <div className="flex w-full flex-col px-4 pb-6 sm:px-6 lg:px-10">
+      <main
+        ref={scrollRoot}
+        className="app-scrollbar min-h-0 flex-1 overflow-y-auto"
+        onScroll={onScroll}
+        onWheel={onWheel}
+      >
+        <div className="flex w-full flex-col px-5 pb-6">
           {loading ? (
             <div className="space-y-3 py-4">
               <Skeleton.ListItem />
@@ -178,60 +166,39 @@ export function CommunityTopicDetail({
             />
           ) : topic ? (
             <>
-              {/* 楼主楼层仅在第 1 页显示：分页语义本身一直以一级楼层为单位。 */}
-              {replyPage === 1 && (
-                <Floor
+              {earlierReplyError && replyLoadError}
+              {firstReplyPage === 1 ? (
+                <TopicFirstFloor
+                  onPick={
+                    currentUserId && onSubmitReply
+                      ? (index) => {
+                          setPicks((prev) =>
+                            topic.topicConfig?.poll?.selection === 'multi'
+                              ? prev.includes(index)
+                                ? prev.filter((i) => i !== index)
+                                : [...prev, index]
+                              : [index],
+                          );
+                          setComposer('topic');
+                        }
+                      : undefined
+                  }
                   topic={topic}
-                  floor={0}
-                  author={topic.author}
-                  body={topic.body}
-                  createdAt={topic.createdAt}
-                  threadReplies={[]}
-                  expanded={false}
-                  onToggleThreadReplies={() => undefined}
-                  registerElement={registerReplyElement}
                   currentUserId={currentUserId}
+                  targetSummary={targetSummary}
+                  viewerTopicSummary={viewerTopicSummary}
                   getAuthorSummary={getSummaryFor}
                   loadAuthorSummary={loadSummaryFor}
-                  followAuthor={followFor}
+                  followAuthor={followAuthor ? followFor : undefined}
                   authorFollowLoading={authorFollowLoading}
+                  authorFollowed={authorFollowed}
+                  likePending={likePending}
+                  favoritePending={favoritePending}
+                  onLike={onLike}
+                  onFavorite={onFavorite}
+                  registerElement={registerReplyElement}
                 />
-              )}
-              {topic.topicType === 'help' && topic.topicConfig?.help?.expectedTime ? (
-                <section
-                  aria-label="求助设置"
-                  className="mb-4 flex items-center gap-2 rounded-xl border border-border bg-card px-4 py-3"
-                >
-                  <CircleHelp className="size-4 text-warning" aria-hidden />
-                  <span className="text-xs font-medium text-muted-foreground">期望解决时间</span>
-                  <span className="text-sm text-foreground">{topic.topicConfig.help.expectedTime}</span>
-                </section>
               ) : null}
-              <PollPanel
-                topicType={topic.topicType}
-                status={topic.status}
-                poll={topic.topicConfig?.poll}
-                pollStats={topic.analysis?.pollStats}
-              />
-              <TopicInteractionBar
-                topicId={topic.id}
-                topicStats={targetSummary ? {
-                  viewCount: targetSummary.viewCount,
-                  likeCount: targetSummary.likeCount,
-                  favoriteCount: targetSummary.favoriteCount,
-                  followCount: targetSummary.followCount,
-                  acceptCount: targetSummary.acceptCount,
-                  topicCount: targetSummary.topicCount,
-                  replyCount: targetSummary.replyCount,
-                  acceptedReplyCount: targetSummary.acceptedReplyCount,
-                  replyParticipantCount: targetSummary.replyParticipantCount,
-                  helpfulReplyCount: targetSummary.helpfulReplyCount,
-                } : EMPTY_STATS}
-                likePending={likePending === true}
-                favoritePending={favoritePending === true}
-                onLike={(target) => onLike?.(target)}
-                onFavorite={(target) => onFavorite?.(target)}
-              />
               {floorGroups.map(({ reply, floorNo, children }) => (
                 <Floor
                   topic={topic}
@@ -246,6 +213,10 @@ export function CommunityTopicDetail({
                   helpful={reply.helpful}
                   canToggleHelpful={topic.topicType === 'help' && topic.isMine}
                   helpfulLoading={helpfulPostId === reply.id}
+                  getReplyLikeSummary={getReplySummary}
+                  getReplyViewerSummary={getReplyViewerSummary}
+                  replyLikePending={isReplyLikePending}
+                  onLike={onLikeReply}
                   onToggleHelpful={() => {
                     void onSetPostHelpful(reply.id, !reply.helpful);
                   }}
@@ -255,41 +226,54 @@ export function CommunityTopicDetail({
                   onLocateTarget={locateTargetReply}
                   registerElement={registerReplyElement}
                   currentUserId={currentUserId}
-                  canReply={topic.topicType === 'discussion' || topic.topicType === 'share'}
-                  replySaving={replySaving}
+                  canReply={
+                    !!currentUserId &&
+                    topic.status === 'open' &&
+                    (topic.topicType === 'discussion' || topic.topicType === 'share')
+                  }
+                  onReplyTarget={setComposer}
                   onSubmitReply={onSubmitReply}
                   getAuthorSummary={getSummaryFor}
                   loadAuthorSummary={loadSummaryFor}
-                  followAuthor={followFor}
+                  followAuthor={followAuthor ? followFor : undefined}
                   authorFollowLoading={authorFollowLoading}
+                  authorFollowed={authorFollowed}
                 />
               ))}
-              {!replies.length && !replyLoading && <p className="py-6 text-center text-sm text-muted-foreground">暂时还没有回复</p>}
+              {!replies.length && !replyLoading && !replyError && (
+                <p className="py-6 text-center text-sm text-muted-foreground">暂时还没有回复</p>
+              )}
               {replyLoading && (
                 <p aria-live="polite" className="py-3 text-center text-xs text-muted-foreground">
                   回复加载中...
                 </p>
               )}
-              {replyError && (
-                <div className="mt-4 flex items-center justify-center gap-3 py-2">
-                  <p className="m-0 text-sm text-muted-foreground">{replyError}</p>
-                  <Button variant="secondary" size="sm" onClick={() => onGoToReplyPage(replyPage)}>
-                    重试
-                  </Button>
-                </div>
-              )}
-              {topic.status === 'open' && currentUserId && topic.topicType !== 'notice' ? (
-                <ReplyComposer
-                  topic={topic}
-                  submitLabel="回复主题"
-                  saving={replySaving}
-                  onSubmit={(payload) => onSubmitReply?.(payload) ?? Promise.resolve(false)}
-                />
-              ) : null}
+              {!earlierReplyError && replyLoadError}
             </>
           ) : null}
         </div>
       </main>
+      {topic && !loading && !error && (
+        <TopicDetailFooter
+          topic={topic}
+          currentUserId={currentUserId}
+          viewer={viewer}
+          targetSummary={targetSummary}
+          viewerTopicSummary={viewerTopicSummary}
+          likePending={likePending}
+          favoritePending={favoritePending}
+          onLike={onLike}
+          onFavorite={onFavorite}
+          composer={composer}
+          picks={picks}
+          setPicks={setPicks}
+          replySaving={replySaving}
+          replyCount={replyCount}
+          onOpenComposer={goToReplyComposer}
+          onCancel={resetComposer}
+          onSubmit={submitReply}
+        />
+      )}
     </div>
   );
 }

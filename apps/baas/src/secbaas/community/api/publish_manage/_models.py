@@ -34,6 +34,8 @@ class UpdateDeviceStatusResult:
     device_uuid: str
     previous_status: str
     new_status: str
+    previous_provider_device_id: str | None = None
+    new_provider_device_id: str | None = None
 
 
 @dataclass
@@ -84,10 +86,7 @@ auto-resolved (marked FAILED) to unblock subsequent publish operations.
 class StageConfig(BaseModel):
     """Configuration for a single pipeline stage per D-01 extra_config spec."""
 
-    device_count: int = Field(
-        default=0, ge=0, description="Number of devices for this stage"
-    )
-    batch_capacity: int = Field(default=5, ge=1, description="Devices per batch")
+    batch_capacity: int = Field(default=100, ge=1, description="Devices per batch")
     cooldown_seconds: int = Field(
         default=0, ge=0, description="Seconds between batches"
     )
@@ -114,7 +113,7 @@ class PublishConfig(BaseModel):
         default=0, ge=0, le=3600, description="Max wait for session drain"
     )
     batch_capacity_default: int = Field(
-        default=5, ge=1, le=100, description="Default devices per batch"
+        default=100, ge=1, le=100, description="Default devices per batch"
     )
     auto_complete: bool = Field(
         default=True, description="Auto-complete publish when all batches succeed"
@@ -162,6 +161,11 @@ class PublishConfig(BaseModel):
     # auto_approve: when True, manual /approve calls are rejected; only internal loop drives gates
     auto_approve: bool = False
 
+    # Publish stage semantic forwarded by backend (e.g. 'online'); BaaS reads
+    # publish_stage == 'online' to decide ChangeFlow registration. Absent for
+    # verify/draft publishes (no CF change created for those).
+    publish_stage: str | None = None
+
     @classmethod
     def get_defaults_for_type(cls, publish_type: PublishType) -> dict[str, Any]:
         """Get default stage configuration for publish type per D-01a.
@@ -203,24 +207,22 @@ class PublishConfig(BaseModel):
             return {
                 "stages": {
                     "PREPUB": {
-                        "device_count": 2,
-                        "batch_capacity": 2,
+                        "batch_capacity": 100,
                         "cooldown_seconds": 0,
                         "pause_for_approval": True,
                     },
                     "GRAY": {
-                        "device_count": 4,
-                        "batch_capacity": 2,
+                        "batch_capacity": 100,
                         "cooldown_seconds": 0,
                         "pause_for_approval": True,
                     },
                     "PROD_FIRST_BATCH": {
-                        "batch_capacity": 5,
+                        "batch_capacity": 100,
                         "cooldown_seconds": 0,
                         "pause_for_approval": True,
                     },
                     "PROD_OTHER_BATCH": {
-                        "batch_capacity": 5,
+                        "batch_capacity": 100,
                         "cooldown_seconds": 0,
                         "pause_for_approval": False,
                     },
@@ -231,12 +233,12 @@ class PublishConfig(BaseModel):
             return {
                 "stages": {
                     "PROD_FIRST_BATCH": {
-                        "batch_capacity": 5,
+                        "batch_capacity": 100,
                         "cooldown_seconds": 0,
                         "pause_for_approval": True,
                     },
                     "PROD_OTHER_BATCH": {
-                        "batch_capacity": 5,
+                        "batch_capacity": 100,
                         "cooldown_seconds": 0,
                         "pause_for_approval": False,
                     },
@@ -480,6 +482,13 @@ class DeviceOperationResult(BaseModel):
     publish_retry_count: int = Field(
         default=0, description="Retry attempts consumed so far for this device"
     )
+    publish_manual_retry_count: int = Field(
+        default=0,
+        description=(
+            "Operator-authorized retry attempts consumed so far for this device "
+            "(independent of the automatic publish_max_retry_times budget)"
+        ),
+    )
     gmt_create: datetime = Field(..., description="Operation timestamp")
 
     model_config = ConfigDict(from_attributes=True)
@@ -532,6 +541,21 @@ class PublishProgressResponse(BaseModel):
     failed_devices: list[DeviceOperationResult] = Field(
         default_factory=list,
         description="List of failed device operations for retry",
+    )
+    skipped_devices: list[DeviceOperationResult] = Field(
+        default_factory=list,
+        description=(
+            "Devices whose failure an operator accepted so the publish could "
+            "continue. They are not running: the device row stays FAILED."
+        ),
+    )
+    replica_shortfall: int = Field(
+        default=0,
+        ge=0,
+        description=(
+            "Expected devices minus devices that actually succeeded. Non-zero "
+            "when failures were skipped, so SUCCESS does not imply full capacity."
+        ),
     )
 
     model_config = ConfigDict(from_attributes=True)

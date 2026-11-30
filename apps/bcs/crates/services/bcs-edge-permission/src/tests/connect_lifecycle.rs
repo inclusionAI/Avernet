@@ -193,7 +193,7 @@ use super::*;
 
         // The bot's inbox (to_id=x:nodupe) should contain exactly 1 request
         // for this connect (the original, now approved) — not 2.
-        let inbox = rq.list_inbox("x:nodupe", "dev", None).await;
+        let inbox = rq.list_inbox("x:nodupe", "dev", None).await.expect("request listing");
         let ours: Vec<&PermissionRequest> = inbox
             .iter()
             .filter(|r| r.from_id == "human_1")
@@ -419,6 +419,190 @@ use super::*;
         assert_eq!(active.len(), 1, "writer edge survives");
         assert_eq!(active[0].grant_ref_id, 4002);
     }
+    #[tokio::test]
+    async fn unfriend_then_refriend_reactivates_the_friend_edge() {
+        // Regression: a re-add after an unfriend must be visible again —
+        // the re-insert revives the revoked row in place (same edge id), so
+        // `has_friend_edge` / `list_friends` agree with the Approved result.
+        let (eg, pp, rq, bc, db) = assemble().await;
+        seed_bot(&db, "x:refriend", "protected", "protected", "OPEN", "online", Some("85020")).await;
+        let svc = service(&eg, &pp, &rq, &bc);
+        let first = svc
+            .create_connect("human_1", "x:refriend", None, None)
+            .await
+            .expect("initial auto connect");
+        assert_eq!(first.status, ConnectStatus::Approved);
+        assert_eq!(first.edge_ids.len(), 1);
+
+        let revoked = svc
+            .revoke_friend("human_1", "x:refriend", None)
+            .await
+            .expect("unfriend");
+        assert_eq!(revoked, first.edge_ids, "the friend edge is revoked");
+        assert!(!eg.has_friend_edge("human_1", "x:refriend", "dev").await);
+
+        let renewed = svc
+            .create_connect("human_1", "x:refriend", None, None)
+            .await
+            .expect("reconnect after unfriend");
+        assert_eq!(renewed.status, ConnectStatus::Approved);
+        assert_eq!(
+            renewed.edge_ids, first.edge_ids,
+            "the revoked row is reactivated in place instead of returning a stale id"
+        );
+        assert!(
+            eg.has_friend_edge("human_1", "x:refriend", "dev").await,
+            "refriend must be visible to has_friend_edge"
+        );
+        let friends = svc.list_friends("human_1").await.expect("human friends");
+        assert_eq!(friends.len(), 1);
+        assert_eq!(friends[0].actor_id, "x:refriend");
+    }
+    #[tokio::test]
+    async fn unfriend_then_refriend_reactivates_bot_to_bot_edges() {
+        // Bot↔Bot: both directional friend edges revive on the re-add.
+        let (eg, pp, rq, bc, db) = assemble().await;
+        seed_bot(&db, "x:rA", "protected", "protected", "OPEN", "online", Some("85020")).await;
+        seed_bot(&db, "x:rB", "protected", "protected", "OPEN", "online", Some("85020")).await;
+        let svc = service(&eg, &pp, &rq, &bc);
+        let first = svc
+            .create_connect("x:rA", "x:rB", None, None)
+            .await
+            .expect("initial auto connect");
+        assert_eq!(first.edge_ids.len(), 2);
+
+        let revoked = svc
+            .revoke_friend("x:rA", "x:rB", None)
+            .await
+            .expect("unfriend");
+        assert_eq!(revoked, first.edge_ids, "both friend edges are revoked");
+        assert!(!eg.has_friend_edge("x:rA", "x:rB", "dev").await);
+
+        let renewed = svc
+            .create_connect("x:rA", "x:rB", None, None)
+            .await
+            .expect("reconnect after unfriend");
+        assert_eq!(renewed.status, ConnectStatus::Approved);
+        assert_eq!(renewed.edge_ids, first.edge_ids, "both rows reactivate in place");
+        assert!(eg.has_friend_edge("x:rA", "x:rB", "dev").await);
+        assert_eq!(svc.list_friends("x:rA").await.expect("friends").len(), 1);
+        assert_eq!(svc.list_friends("x:rB").await.expect("friends").len(), 1);
+    }
+    #[tokio::test]
+    async fn removed_by_owner_second_call_is_a_silent_noop() {
+        // Review Focus #3: removing an already-removed friend reports no
+        // transitioned edges and emits no notice (idempotent re-remove).
+        let (eg, pp, rq, bc, db) = assemble().await;
+        seed_bot(&db, "x:twice", "protected", "protected", "OPEN", "online", Some("85020")).await;
+        let recorder = RecordingFriendConnectNotificationPort::default();
+        let events = recorder.events.clone();
+        let svc = service_with_notification(&eg, &pp, &rq, &bc, Arc::new(recorder));
+        svc.create_connect("human_1", "x:twice", None, None)
+            .await
+            .expect("auto-approved friendship");
+
+        let first = svc
+            .revoke_friend_as_owner("human_1", "x:twice", None)
+            .await
+            .expect("first removal");
+        assert_eq!(first.len(), 1);
+        let second = svc
+            .revoke_friend_as_owner("human_1", "x:twice", None)
+            .await
+            .expect("second removal is an Ok no-op");
+        assert!(
+            second.is_empty(),
+            "nothing left to transition → empty revoke set"
+        );
+        assert_eq!(
+            events.lock().await.len(),
+            1,
+            "a removal without transitions emits no notice"
+        );
+    }
+
+    #[tokio::test]
+    async fn removed_by_owner_concurrent_removals_transition_and_notify_once() {
+        // Review Focus #10: two genuinely concurrent removals of the same
+        // friendship must transition exactly one edge set (the atomic
+        // conditional revoke performs each transition at most once) and
+        // therefore emit exactly one notice.
+        let (eg, pp, rq, bc, db) = assemble().await;
+        seed_bot(&db, "x:race", "protected", "protected", "OPEN", "online", Some("85020")).await;
+        let recorder = RecordingFriendConnectNotificationPort::default();
+        let events = recorder.events.clone();
+        let svc = service_with_notification(&eg, &pp, &rq, &bc, Arc::new(recorder));
+        let created = svc
+            .create_connect("human_1", "x:race", None, None)
+            .await
+            .expect("auto-approved friendship");
+        assert_eq!(created.edge_ids.len(), 1);
+
+        let (left, right) = tokio::join!(
+            svc.revoke_friend_as_owner("human_1", "x:race", None),
+            svc.revoke_friend_as_owner("human_1", "x:race", None),
+        );
+        let mut transition_counts = [
+            left.expect("first concurrent removal").len(),
+            right.expect("second concurrent removal").len(),
+        ];
+        transition_counts.sort();
+        assert_eq!(
+            transition_counts,
+            [0, 1],
+            "exactly one concurrent call performs the transition {transition_counts:?}"
+        );
+        assert!(!eg.has_friend_edge("human_1", "x:race", "dev").await);
+        assert_eq!(
+            events.lock().await.len(),
+            1,
+            "at most one notice per successful state transition"
+        );
+    }
+
+    #[tokio::test]
+    async fn removed_by_owner_bot_to_bot_concurrent_removals_are_relation_atomic() {
+        // Review 4693070938: bot↔bot has two directed edges. Two interleaved
+        // owner removals must not each revoke one direction and both notify;
+        // the relation-level transaction means exactly one caller transitions
+        // both edges and emits one notice. Repeated rounds make a non-atomic
+        // per-edge implementation fail with high probability.
+        for round in 0..10 {
+            let (eg, pp, rq, bc, db) = assemble().await;
+            seed_bot(&db, "x:managedA", "protected", "protected", "OPEN", "online", Some("85020")).await;
+            seed_bot(&db, "x:friendB", "protected", "protected", "OPEN", "online", Some("85020")).await;
+            let recorder = RecordingFriendConnectNotificationPort::default();
+            let events = recorder.events.clone();
+            let svc = service_with_notification(&eg, &pp, &rq, &bc, Arc::new(recorder));
+            let created = svc
+                .create_connect("x:managedA", "x:friendB", None, None)
+                .await
+                .expect("auto-approved bot friendship");
+            assert_eq!(created.edge_ids.len(), 2, "bot↔bot friendship has two directed edges");
+
+            let (left, right) = tokio::join!(
+                svc.revoke_friend_as_owner("x:managedA", "x:friendB", None),
+                svc.revoke_friend_as_owner("x:managedA", "x:friendB", None),
+            );
+            let mut counts = [left.expect("first removal").len(), right.expect("second removal").len()];
+            counts.sort();
+            assert_eq!(
+                counts,
+                [0, 2],
+                "round {round}: exactly one relation winner transitions both edges {counts:?}"
+            );
+            assert!(
+                !eg.has_friend_edge("x:managedA", "x:friendB", "dev").await,
+                "round {round}: both directions are revoked"
+            );
+            assert_eq!(
+                events.lock().await.len(),
+                1,
+                "round {round}: exactly one notice for the relation"
+            );
+        }
+    }
+
     #[tokio::test]
     async fn list_friends_after_connect() {
         let (eg, pp, rq, bc, db) = assemble().await;

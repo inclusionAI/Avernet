@@ -1,6 +1,7 @@
 /** @jest-environment jsdom */
 import type { ParticipantView } from '@/domain/collaboration';
 import { MemberList } from '@/pages/Workspace/components/ManagePanel/MemberList';
+import { generateBotAvatar } from '@/services/botWorkshop/botAvatarGenerator';
 import { describe, expect, it, jest } from '@jest/globals';
 import '@testing-library/jest-dom';
 import '@testing-library/jest-dom/jest-globals';
@@ -68,8 +69,10 @@ describe('MemberList', () => {
     // 标签分类型着色：成员类型默认蓝（primary），群主/主节点紫（purple），管理面板内字号统一为 10px。
     expect(screen.getByText('Bot')).toHaveClass('text-[11px]', 'bg-primary/10', 'text-primary');
     expect(screen.getByText('群主')).toHaveClass('text-[11px]', 'bg-purple/10', 'text-purple');
-    // bot 图标对齐 Bot 工坊信息列：主色软底圆形首字母（不再黑底 bg-foreground）。
-    expect(screen.getByText('驱')).toHaveClass('bg-primary/10', 'text-primary', 'font-medium');
+    // Bot 头像走统一头像链（无 avatarUrl 时按 actorId 生成默认图），不再渲染圆形首字母。
+    expect(
+      within(memberRow('bot-driver')).getByRole('img', { name: '驱动 Bot' }),
+    ).toBeInTheDocument();
     expect(memberRow('bot-driver').textContent).not.toContain('禁言');
     expect(memberRow('human-member').textContent).toContain('用户');
     // 自由聊天群：非 driver 一律展示「成员」（默认蓝）。
@@ -137,7 +140,7 @@ describe('MemberList', () => {
     expect(memberRow('consultant').textContent).toContain('成员');
   });
 
-  it('会话精简档：bot 展示类型与自动/禁言状态，人类不展示参与/旁观状态', () => {
+  it('会话精简档：Bot 展示自动/禁言，Human 展示在线/勿扰', () => {
     renderMembers(
       [
         { ...baseParticipant, actorId: 'bot-auto', name: '自由 Bot', mode: 'auto' },
@@ -165,10 +168,8 @@ describe('MemberList', () => {
     expect(memberRow('bot-auto').textContent).toContain('自动');
     expect(memberRow('bot-muted').textContent).toContain('禁言');
     expect(memberRow('bot-auto').textContent).toContain('Bot');
-    // 会话精简档：人类参与状态不在列表重复展示（会话输入区上方已标识）。
-    // 用 queryByText 精确匹配徽标元素，避免成员名（参与用户/旁观用户）包含同词导致误伤。
-    expect(screen.queryByText('参与')).not.toBeInTheDocument();
-    expect(screen.queryByText('旁观')).not.toBeInTheDocument();
+    expect(within(memberRow('human-present')).getByText('在线')).toHaveClass('bg-success/10', 'text-success');
+    expect(within(memberRow('human-absent')).getByText('勿扰')).toHaveClass('bg-muted', 'text-muted-foreground');
     expect(memberRow('human-present').textContent).toContain('用户');
     // 状态色：自动绿（success），禁言灰（neutral）。
     expect(screen.getByText('自动')).toHaveClass('bg-success/10', 'text-success');
@@ -327,7 +328,7 @@ describe('MemberList', () => {
     expect(moreButtons[0]).toHaveClass('hidden', '@max-w-[400px]:inline-flex');
   });
 
-  it('会话精简档：bot 状态标签一级收起；无可收起标签的普通用户行不渲染 ... 入口', () => {
+  it('会话状态在窄面板不折叠，普通成员无其他可折叠标签时不出现 ... 入口', () => {
     renderMembers(
       [
         { ...baseParticipant, actorId: 'bot-auto', role: 'member', mode: 'auto' },
@@ -343,10 +344,9 @@ describe('MemberList', () => {
       { groupKind: 'free_chat', showMode: true, badgePolicy: 'session' },
     );
 
-    expect(screen.getByText('自动')).toHaveClass('@max-w-[400px]:hidden');
-    expect(screen.getByText('Bot')).not.toHaveClass('@max-w-[400px]:hidden');
-    // bot 行有可收起的状态标签 → 有 ... 入口；human 行仅类型标签 → 不渲染。
-    expect(screen.getAllByRole('button', { name: '更多成员标签' })).toHaveLength(1);
+    expect(screen.getByText('自动')).not.toHaveClass('@max-w-[400px]:hidden');
+    expect(screen.getByText('在线')).not.toHaveClass('@max-w-[400px]:hidden');
+    expect(screen.queryByRole('button', { name: '更多成员标签' })).not.toBeInTheDocument();
   });
 
   it('... 入口 hover/聚焦后展开显示被收起的标签', async () => {
@@ -363,6 +363,78 @@ describe('MemberList', () => {
     await waitFor(() => {
       expect(screen.getAllByText('群主')).toHaveLength(2);
       expect(screen.getAllByText('自动')).toHaveLength(2);
+    });
+  });
+
+  describe('成员头像', () => {
+    it('Bot 成员按其 avatarUrl 渲染图片', () => {
+      renderMembers([{ ...baseParticipant, avatarUrl: '/avatars/driver.png' }]);
+
+      expect(within(memberRow('bot-driver')).getByRole('img', { name: '驱动 Bot' })).toHaveAttribute(
+        'src',
+        '/avatars/driver.png',
+      );
+    });
+
+    it('Bot 成员无 avatarUrl 时按 actorId 回退稳定默认图', () => {
+      renderMembers([baseParticipant]);
+
+      expect(within(memberRow('bot-driver')).getByRole('img', { name: '驱动 Bot' })).toHaveAttribute(
+        'src',
+        generateBotAvatar('bot-driver'),
+      );
+    });
+
+    it('Bot 成员头像加载失败后回退同 ID 默认图，换 URL 后重试', () => {
+      const { rerender } = renderMembers([{ ...baseParticipant, avatarUrl: '/bad.png' }]);
+      fireEvent.error(within(memberRow('bot-driver')).getByRole('img', { name: '驱动 Bot' }));
+      expect(within(memberRow('bot-driver')).getByRole('img', { name: '驱动 Bot' })).toHaveAttribute(
+        'src',
+        generateBotAvatar('bot-driver'),
+      );
+
+      rerender(
+        <MemberList
+          participants={[{ ...baseParticipant, avatarUrl: '/good.png' }]}
+          canManage={false}
+          onAddMany={jest.fn()}
+          onRemove={jest.fn()}
+          groupKind="free_chat"
+        />,
+      );
+      expect(within(memberRow('bot-driver')).getByRole('img', { name: '驱动 Bot' })).toHaveAttribute(
+        'src',
+        '/good.png',
+      );
+    });
+
+    it('Human 成员无头像沿用首字占位，不使用 Bot 默认图', () => {
+      renderMembers([
+        { ...baseParticipant, actorId: 'human-1', kind: 'human', name: '普通用户', role: 'member', mode: 'present' },
+      ]);
+
+      const row = memberRow('human-1');
+      expect(within(row).queryByRole('img')).toBeNull();
+      expect(row.textContent).toContain('普');
+    });
+
+    it('Human 成员有 URL 时渲染其头像图片', () => {
+      renderMembers([
+        {
+          ...baseParticipant,
+          actorId: 'human-1',
+          kind: 'human',
+          name: '普通用户',
+          role: 'member',
+          mode: 'present',
+          avatarUrl: 'https://example.test/u.png',
+        },
+      ]);
+
+      expect(within(memberRow('human-1')).getByRole('img', { name: '普通用户' })).toHaveAttribute(
+        'src',
+        'https://example.test/u.png',
+      );
     });
   });
 });

@@ -12,6 +12,10 @@ from enum import Enum
 from typing import Any
 
 from agentclaw.community.core.task.domain.errors import TaskStateError
+from agentclaw.community.core.task.domain.identity import (
+    is_dispatchable_single_bot_assignee,
+    parse_scoped_bot_identity,
+)
 from agentclaw.community.core.task.domain.models import (
     NodeAction,
     NodeActionEvent,
@@ -19,15 +23,18 @@ from agentclaw.community.core.task.domain.models import (
     RelationType,
     RuntimeInfo,
     Status,
+    TaskExecutionGraph,
     TaskNode,
     TaskNodePatch,
     TaskReportCommand,
     TaskReportEventType,
     TaskReportResult,
     TaskReportStatus,
+    TaskRuntimeProfile,
 )
 from agentclaw.community.core.task.task_context.task_graph_support import (
     _relay_graph_output,
+    _used_executor_ids,
 )
 from agentclaw.community.core.task.task_context.task_artifact.artifact_publish import (
     default_publish_service,
@@ -81,6 +88,148 @@ def _planned_relay_group_formation(value: Any) -> dict[str, Any]:
     return formation.to_dict()
 
 
+def _search_receipt_for_generation(node: TaskNode, relay_token: str) -> list[dict]:
+    """Return candidate records from the current generation's successful search.
+
+    The search endpoint records the authoritative candidate list in the node's
+    action log before Bot-side selection. Keeping the receipt keyed by a token
+    fingerprint prevents a failed search or a previous generation from becoming
+    the source of a successor assignee.
+    """
+
+    fingerprint = hashlib.sha256(relay_token.encode()).hexdigest()
+    for event in reversed(node.run_info.action_log):
+        payload = event.payload
+        if event.action != NodeAction.DISPATCH:
+            continue
+        if payload.get("phase") != "search":
+            continue
+        if payload.get("relay_token_fingerprint") != fingerprint:
+            continue
+        if payload.get("action_result") != "search":
+            raise TaskStateError(
+                "successor PLAN_RESULT requires a successful candidate search"
+            )
+        candidates: list[dict] = []
+        for item in payload.get("candidates") or []:
+            if not isinstance(item, dict):
+                continue
+            bot_id = str(item.get("bot_id") or "").strip()
+            if bot_id:
+                candidates.append(item)
+        return candidates
+    raise TaskStateError(
+        "successor PLAN_RESULT requires a current-generation candidate search"
+    )
+
+
+def _searched_runtime_identity(bot_id: str) -> tuple[str, str | None]:
+    """Project a searched external identity to the node's split runtime form.
+
+    Search candidates currently carry the external authoritative identity
+    (``bot_id:owner_id``); Relay runtime state stores ``run_info.assignee`` as the
+    product Bot ID and ``assignee_owner_id`` separately. Compare both parts so
+    the owner scope still cannot be changed by a successor plan.
+    """
+    normalized = str(bot_id or "").strip()
+    scoped = parse_scoped_bot_identity(normalized)
+    if scoped is not None:
+        return scoped
+    return normalized, None
+
+
+def _validate_successor_candidate_origin(
+    node: TaskNode, relay_token: str, successor: TaskNode
+) -> None:
+    candidates = _search_receipt_for_generation(node, relay_token)
+    mode = successor.run_info.run_mode
+    if mode == "bbs":
+        return
+    runtime_identities = {
+        _searched_runtime_identity(str(candidate.get("bot_id") or ""))
+        for candidate in candidates
+        if str(candidate.get("bot_id") or "").strip()
+    }
+    if not runtime_identities:
+        raise TaskStateError(
+            "successor PLAN_RESULT requires at least one searched candidate"
+        )
+    if mode == "single_bot":
+        assignee = str(successor.run_info.assignee or "").strip()
+        owner = str(
+            successor.run_info.extend_props.get("assignee_owner_id") or ""
+        ).strip() or None
+        if (assignee, owner) not in runtime_identities:
+            raise TaskStateError(
+                "successor PLAN_RESULT assignee must come from searched candidates"
+            )
+        return
+    if mode == "coop_group":
+        candidate_ids = {
+            str(candidate.get("bot_id") or "").strip()
+            for candidate in candidates
+            if str(candidate.get("bot_id") or "").strip()
+        }
+        formation = successor.run_info.extend_props.get("pending_group_formation")
+        if not isinstance(formation, dict) or not isinstance(formation.get("bot_ids"), list):
+            return
+        for bot_id in formation["bot_ids"]:
+            if str(bot_id).strip() not in candidate_ids:
+                raise TaskStateError(
+                    "successor PLAN_RESULT group members must come from searched candidates"
+                )
+
+
+def _searched_assignee_name(
+    node: TaskNode, relay_token: str, successor: TaskNode
+) -> str | None:
+    """Return the searched Bot name for the selected single-bot successor."""
+    selected = (
+        str(successor.run_info.assignee or "").strip(),
+        str(successor.run_info.extend_props.get("assignee_owner_id") or "").strip()
+        or None,
+    )
+    for candidate in _search_receipt_for_generation(node, relay_token):
+        bot_id = str(candidate.get("bot_id") or "").strip()
+        if _searched_runtime_identity(bot_id) == selected:
+            name = str(candidate.get("name") or "").strip()
+            return name or bot_id
+    return None
+
+
+def _validate_successor_executor_reuse(
+    graph: TaskExecutionGraph, successor: TaskNode,
+) -> None:
+    """Enforce S5D exclusion from graph facts, independent of optional trace."""
+    runtime = successor.run_info
+    if runtime.run_mode == "single_bot":
+        selected = {
+            (
+                str(runtime.assignee or "").strip(),
+                str(runtime.extend_props.get("assignee_owner_id") or "").strip() or None,
+            )
+        }
+    elif runtime.run_mode == "coop_group":
+        formation = runtime.extend_props["pending_group_formation"]
+        selected = {
+            _searched_runtime_identity(bot_id) for bot_id in formation["bot_ids"]
+        }
+    else:
+        # BBS has no executor until a claim is accepted.
+        return
+    used = {_searched_runtime_identity(bot_id) for bot_id in _used_executor_ids(graph)}
+    # Legacy bare identities cannot prove a different owner. Explicit, distinct
+    # owner scopes remain distinct Bots; missing scope must not bypass exclusion.
+    if any(
+        bot_id == used_bot and (owner is None or used_owner is None or owner == used_owner)
+        for bot_id, owner in selected
+        for used_bot, used_owner in used
+    ):
+        raise TaskStateError(
+            "successor PLAN_RESULT cannot reuse a current or historical executor"
+        )
+
+
 def _json_value(value: Any) -> Any:
     if isinstance(value, Enum):
         return value.value
@@ -113,6 +262,10 @@ def _fingerprint(command: TaskReportCommand) -> str:
         ),
         "trace": asdict(command.trace) if command.trace is not None else None,
     }
+    # 终态最终产物参与 event fingerprint。仅在携带时加入键,保持旧无产物报文
+    # 的 fingerprint 兼容,避免发布后历史 event_id 重放被误判冲突。
+    if command.artifact_patch is not None:
+        canonical["artifacts"] = [asdict(item) for item in command.artifact_patch]
     raw = json.dumps(
         _json_value(canonical),
         sort_keys=True,
@@ -257,6 +410,7 @@ def apply_relay_report(
                     node,
                     artifact_patch=getattr(patch, "artifact_patch", None),
                     now_ms=now,
+                    derive_text_from_output=False,
                 )
             elif (
                 patch.actual_goal is not None
@@ -300,6 +454,13 @@ def apply_relay_report(
         else:
             if f"{command.node_id}:EXECUTION_RESULT:{attempt}" not in receipts:
                 raise TaskStateError("PLAN_RESULT requires accepted execution first")
+            if (
+                command.event is not None
+                and command.artifact_patch is not None
+            ):
+                raise TaskStateError(
+                    "successor PLAN_RESULT events must not carry artifacts"
+                )
             next_node = command.event
             acceptance = command.task_acceptance_result
             failure = str(command.failure_reason or "").strip()
@@ -322,6 +483,8 @@ def apply_relay_report(
                 graph.status = Status.DONE
                 graph.extend_props.pop("hung_reason", None)
                 graph.output = _relay_graph_output(graph)
+                if command.final_conclusion is not None:
+                    graph.output["final_conclusion"] = command.final_conclusion
                 graph.extend_props["gaps"] = []
                 graph.extend_props["task_acceptance_result"] = _json_value(
                     asdict(acceptance)
@@ -329,12 +492,17 @@ def apply_relay_report(
                 # 产物发布点 ②(spec §5.1):completion 写点同闭包 capture,重复内容
                 # 由 select-first 查重吸收。
                 default_publish_service().capture_node(
-                    graph, node, artifact_patch=None, now_ms=now
+                    graph,
+                    node,
+                    artifact_patch=command.artifact_patch,
+                    now_ms=now,
+                    derive_text_from_output=False,
                 )
                 record_action(
                     NodeAction.PLAN,
                     {
                         "completed": True,
+                        "final_conclusion": command.final_conclusion,
                         "task_acceptance_result": asdict(acceptance),
                         "progress_reason": command.progress_reason,
                     },
@@ -357,10 +525,21 @@ def apply_relay_report(
                 node.run_info.failure_reason = failure
                 graph.status = Status.HUNG
                 graph.extend_props["hung_reason"] = failure
+                graph.output = _relay_graph_output(graph)
+                if command.final_conclusion is not None:
+                    graph.output["final_conclusion"] = command.final_conclusion
+                default_publish_service().capture_node(
+                    graph,
+                    node,
+                    artifact_patch=command.artifact_patch,
+                    now_ms=now,
+                    derive_text_from_output=False,
+                )
                 record_action(
                     NodeAction.PLAN,
                     {
                         "completed": False,
+                        "final_conclusion": command.final_conclusion,
                         "failure_reason": failure,
                         "progress_reason": command.progress_reason,
                     },
@@ -390,19 +569,25 @@ def apply_relay_report(
                 mode = next_node.run_info.run_mode
                 assignee = next_node.run_info.assignee
                 config = graph.extend_props.get("execution_config") or {}
-                allowed = (graph.extend_props.get("runtime_profile") or {}).get(
-                    "allowed_run_modes"
-                ) or ["single_bot", "coop_group", "bbs"]
+                allowed = TaskRuntimeProfile.run_modes_from_graph(graph)
                 if mode not in allowed:
-                    raise TaskStateError("planned run mode is not allowed")
+                    raise TaskStateError(f"planned run mode is not allowed: {mode}")
                 if mode == "coop_group" and config.get("intake_session_id"):
                     raise TaskStateError(
                         "Group relay handoff is not supported in the first release"
                     )
                 planned_group_formation: dict[str, Any] | None = None
                 if mode == "single_bot":
-                    if not assignee:
-                        raise TaskStateError("single_bot plan requires a bot assignee")
+                    if not is_dispatchable_single_bot_assignee(assignee):
+                        raise TaskStateError("single_bot plan requires a real bot assignee")
+                    assignee = str(assignee or "").strip()
+                    scoped_assignee = parse_scoped_bot_identity(assignee)
+                    if scoped_assignee is not None:
+                        assignee = scoped_assignee[0]
+                        next_node.run_info.extend_props["assignee_owner_id"] = (
+                            scoped_assignee[1]
+                        )
+                    next_node.run_info.assignee = assignee
                     if (
                         next_node.run_info.extend_props.get("pending_group_formation")
                         is not None
@@ -426,6 +611,15 @@ def apply_relay_report(
                         is not None
                     ):
                         raise TaskStateError("BBS plan cannot carry a group formation")
+                _validate_successor_candidate_origin(
+                    node, command.relay_token, next_node
+                )
+                _validate_successor_executor_reuse(graph, next_node)
+                searched_assignee_name = (
+                    _searched_assignee_name(node, command.relay_token, next_node)
+                    if mode == "single_bot"
+                    else None
+                )
                 max_rounds = int(config.get("MAX_LOOP", 3))
                 node.run_info.progress_reason = command.progress_reason or None
                 node.run_info.end_time = now
@@ -471,6 +665,11 @@ def apply_relay_report(
                             failure_reason=next_node.run_info.failure_reason,
                             extend_props={
                                 **next_node.run_info.extend_props,
+                                **(
+                                    {"assignee_name": searched_assignee_name}
+                                    if searched_assignee_name is not None
+                                    else {}
+                                ),
                                 **(
                                     {"pending_group_formation": planned_group_formation}
                                     if planned_group_formation is not None

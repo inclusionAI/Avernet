@@ -8,6 +8,7 @@ from agentclaw.community.core.task.domain.models import (
     BotCandidate,
     NodeOpResult,
     TaskExecutionGraph,
+    TaskStopResult,
     TaskContext,
     TaskNode,
     TaskOpResult,
@@ -15,6 +16,7 @@ from agentclaw.community.core.task.domain.models import (
     TaskReportResult,
     TaskSpec,
 )
+from agentclaw.community.core.task.domain.search_viewer import SearchViewerType
 from agentclaw.community.core.task.domain.requests import TaskInfoRequest
 from agentclaw.community.core.task.domain.intake import (
     TaskIntakeCommand,
@@ -24,6 +26,7 @@ from agentclaw.community.core.task.domain.intake import (
 from agentclaw.community.core.task.repository.types import (
     BbsTaskOverviewRecord,
     TaskInfoRecord,
+    TaskNodeSessionRef,
 )
 
 
@@ -69,8 +72,10 @@ class TaskServiceProtocol(Protocol):
         self,
         status: "str | None" = None,
         owner_user_id: "str | None" = None,
+        *,
+        keyword: "str | None" = None,
     ) -> list[TaskInfoRecord]:
-        """列持久化任务记录,可选按状态(单值或逗号分隔多值)和 owner 过滤。"""
+        """列持久化任务记录,可选按状态、owner 和关键字过滤。"""
         ...
 
     def list_tasks_page(
@@ -79,8 +84,10 @@ class TaskServiceProtocol(Protocol):
         owner_user_id: "str | None" = None,
         page: int = 1,
         page_size: int = 20,
+        *,
+        keyword: "str | None" = None,
     ) -> tuple[list[TaskInfoRecord], int]:
-        """列持久化任务记录的一页(1-based),可选按状态(单值或逗号分隔多值)和 owner 过滤,返回 (items, total)。"""
+        """列持久化任务记录的一页(1-based),可选按状态、owner 和关键字过滤,返回 (items, total)。"""
         ...
 
     def list_bbs_tasks(
@@ -104,7 +111,10 @@ class TaskServiceProtocol(Protocol):
     async def report(self, command: TaskReportCommand) -> TaskReportResult: ...
 
     async def search_bots(
-        self, *, query: str, task_id: str, node_id: str,
+        self, *, query: str, task_id: str, node_id: str, relay_token: str,
+        viewer_actor_type: SearchViewerType | None = None,
+        viewer_actor_id: str | None = None,
+        visibility: str | None = None,
     ) -> list[BotCandidate]: ...
 
     def attach_bbs_node(
@@ -143,6 +153,20 @@ class TaskServiceProtocol(Protocol):
         failure_reason: str | None = None,
         extend_props_patch: dict | None = None,
     ) -> NodeOpResult: ...
+
+    async def stop_task(
+        self,
+        task_id: str,
+        *,
+        reason: str = "manual_stop",
+        operator: str = "",
+    ) -> TaskStopResult:
+        """Manual stop one task graph into CANCELLED; never retry or resume it."""
+        ...
+
+    def get_task_nodes_by_session(self, session_id: str) -> list[TaskNodeSessionRef]:
+        """Return every visible task node linked to a chat session, newest first."""
+        ...
 
     async def converge_by_session(
         self, session_id: str, *, success: bool, output: object = None,

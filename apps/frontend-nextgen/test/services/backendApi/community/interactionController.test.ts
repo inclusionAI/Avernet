@@ -11,11 +11,12 @@ const mockedRequest = (http as unknown as { backendRequest: jest.Mock }).backend
 describe('interactionController', () => {
   beforeEach(() => mockedRequest.mockReset().mockResolvedValue({ code: 200000, data: null }));
 
-  it('create interaction posts the actor/action/target tuple to the add-only endpoint', async () => {
+  it('create interaction posts the actor/action/target state with active', async () => {
     await createCommunityInteraction({
       actor: { actorType: 'HUMAN', id: '149844' },
       actionType: 'LIKE',
       target: { targetType: 'TOPIC', id: 'topic-1' },
+      active: 1,
     });
 
     expect(mockedRequest).toHaveBeenCalledWith(
@@ -28,6 +29,7 @@ describe('interactionController', () => {
           action_type: 'LIKE',
           target_type: 'TOPIC',
           target_id: 'topic-1',
+          active: 1,
         },
         signal: undefined,
       },
@@ -36,7 +38,7 @@ describe('interactionController', () => {
 
   it('single summary reads only the four summary dimensions without legacy viewer parameters', async () => {
     await getCommunityInteractionSummary({
-      actor: { actorType: 'BOT', id: 'bot-1' },
+      actor: { actorType: 'BOT', id: 'bot-1:149844', idAlias: 'bot-1' },
       target: { targetType: 'POST', id: 'post-1' },
     });
 
@@ -46,7 +48,8 @@ describe('interactionController', () => {
         method: 'GET',
         params: {
           actor_type: 'BOT',
-          actor_id: 'bot-1',
+          actor_id: 'bot-1:149844',
+          actor_id_alias: 'bot-1',
           target_type: 'POST',
           target_id: 'post-1',
         },

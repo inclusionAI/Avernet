@@ -7,7 +7,6 @@ with approval gates and rolling updates. Per D-01, D-01a, D-07.
 from __future__ import annotations
 
 import asyncio
-import dataclasses
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -69,22 +68,42 @@ from secbaas.community.core.repository.publish_batch import (
     PublishBatchRepository,
 )
 from secbaas.community.core.repository.publish_record import (
-    PublishRecordExtraConfig,
     PublishRecordRecord,
     PublishRecordRepository,
 )
 from secbaas.community.core.service.paas import is_paas_mock_mode
 from secbaas.community.core.utils.env_utils import get_current_env
+from secbaas.community.core.utils.provision_retry import attempt_started_at
 from secbaas.community.logger import get_logger
 
 from ._publish_retry_orchestrator import (
+    DEFAULT_MAX_MANUAL_RETRIES,
     PublishAttemptOrchestrator,
     _retry_field,
+    is_cleanup_record,
 )
 
 logger = get_logger("core-service")
 
 _BOT_PUBLISH_LOCK_EXPIRE_SECONDS = 300
+
+# Detached ChangeFlow pre-check tasks: kept alive until completion so the
+# event loop does not garbage-collect them mid-flight. The set is best-effort
+# and not awaited at shutdown — on_pre_check is advisory and observe-only.
+_CF_PRE_CHECK_TASKS: set[Any] = set()
+
+
+def stage_display_name(batch: Any) -> str:
+    """Simplified ChangeFlow stage name for a batch (第N批, N=batch_index).
+
+    ChangeFlow observes batches by index; the internal stage key (PREPUB,
+    GRAY, PROD_FIRST_BATCH, …) is irrelevant to the change review.
+    """
+    try:
+        idx = int(getattr(batch, "batch_index", 0)) or 0
+    except Exception:
+        idx = 0
+    return f"第{idx}批"
 
 
 @runtime_checkable
@@ -121,6 +140,29 @@ class _NoOpLockService:
         yield _NoOpLock()
 
 
+class _NoopChangeFlowObserver:
+    """ChangeFlow observer stand-in used when no observer is wired.
+
+    Mirrors ``_NoOpLockService``: core must not import plugins, so a local
+    no-op keeps DefaultPublishService constructible without a DI-provided
+    observer. The DI container always injects the configured Selector impl
+    (community NoopChangeFlowObserver / enterprise ProdChangeFlowObserver),
+    so this default only guards direct test construction.
+    """
+
+    async def on_register(self, ctx: Any) -> str | None:  # noqa: ARG002
+        return None
+
+    async def on_pre_check(self, ctx: Any) -> None:  # noqa: ARG002
+        return None
+
+    async def on_batch_result(self, ctx: Any) -> None:  # noqa: ARG002
+        return None
+
+    async def on_publish_terminal(self, ctx: Any) -> None:  # noqa: ARG002
+        return None
+
+
 def _extra_config_to_publish_config(
     extra_config: dict[str, Any] | None,
 ) -> PublishConfig | None:
@@ -128,6 +170,32 @@ def _extra_config_to_publish_config(
     if extra_config:
         return PublishConfig.model_validate(extra_config)
     return None
+
+
+def terminal_eligible_devices(devices: list[Any]) -> list[Any]:
+    """Select the devices a terminal publish (DESTROY/STOP) must tear down.
+
+    ``RELEASED`` is the only status whose provider resource is already gone
+    (ADR-0004: "container destroyed, PaaS DESTROYED"), so it is the only
+    status excluded. Every other status - ``ACTIVE``, ``PENDING``, ``FAILED``,
+    ``STOPPED``, ``OFFLINE``, ``UPDATING`` - may still hold a sandbox, a
+    half-provisioned container, or a provider record, and is therefore a
+    legitimate teardown target.
+
+    This is deliberately broader than the ``ACTIVE``-only rule used by
+    CREATE/UPDATE/SCALE publishes: residue left behind by an earlier failed
+    publish must not block a later DESTROY of the same bot. Both
+    ``create_publish`` (Step 2.5 batch sizing) and
+    ``_create_device_records_for_publish`` (record creation) call this so the
+    batch plan and the device-record selection can never disagree.
+    """
+    from secbaas.community.api.device_manage import DeviceStatus
+
+    excluded = DeviceStatus.RELEASED.value
+    return sorted(
+        [d for d in devices if d.status != excluded],
+        key=lambda d: d.id,
+    )
 
 
 @dataclass
@@ -174,9 +242,11 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
         bot_service: BotManageService,
         device_service: DeviceService,
         lock_service: PublishLockService | None = None,
+        cf_observer: Any | None = None,
     ) -> None:
         """Initialize with injected dependencies."""
         self._lock_service: PublishLockService = lock_service or _NoOpLockService()
+        self._cf_observer: Any = cf_observer or _NoopChangeFlowObserver()
         self._bot_repo = bot_repo
         self._device_repo = device_repo
         self._rel_repo = rel_repo
@@ -269,6 +339,370 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
             f"[cleanup_pending] Soft-deleted still-PENDING clone bot {target_bot_id} "
             f"abandoned by UPDATE publish {publish_id} terminal resolution"
         )
+
+    # ====================================================================
+    # ChangeFlow observe-only hooks (P1)
+    #
+    # ChangeFlow records publish facts and returns risk judgements; it never
+    # drives the publish. Every call is wrapped so any failure (observer raise,
+    # 4xx/5xx, risk verdict) is logged and swallowed — the publish state
+    # machine is never altered or blocked. ``register`` persists the returned
+    # change_id into ``extra_config["cf"]``; the later batch/terminal hooks
+    # read it back and skip themselves when registration did not happen.
+    # ====================================================================
+
+    def _cf_read_change_id(self, extra_config: dict[str, Any] | None) -> str | None:
+        """Return the ChangeFlow change_id persisted for this publish, or None."""
+        if not extra_config:
+            return None
+        cf = extra_config.get("cf")
+        if not isinstance(cf, dict):
+            return None
+        change_id = cf.get("change_id")
+        return str(change_id) if change_id else None
+
+    def _cf_persist(
+        self,
+        *,
+        tenant: str,
+        env: str,
+        publish_id: int,
+        extra_config: dict[str, Any],
+        modifier: str,
+    ) -> None:
+        """Persist ``extra_config`` (with cf sub-dict) back to the publish row."""
+        try:
+            self._publish_repo.update_publish(
+                publish_id=publish_id,
+                tenant=tenant,
+                env=env,
+                extra_config=extra_config,
+                modifier=modifier,
+            )
+        except Exception:
+            logger.warning(
+                f"[cf] Failed to persist extra_config for publish {publish_id}",
+                exc_info=True,
+            )
+
+    async def _cf_report_terminal(
+        self,
+        *,
+        tenant: str,
+        env: str,
+        publish_id: int,
+        status: str,
+        reason: str | None = None,
+        operator: str | None = None,
+        publish_record: Any | None = None,
+    ) -> None:
+        """Fire the ChangeFlow terminal hook for a publish, non-blocking.
+
+        Called after every terminal status write (SUCCESS / FAILED / REJECTED /
+        REVOKED). Reads the persisted ``cf.change_id``; if absent (register did
+        not happen or failed) the hook is skipped — CF would have no change to
+        close. Marks ``cf.terminal_reported=True`` on success.
+
+        ``publish_record`` lets the caller pass the record it already has so no
+        extra ``get_by_id`` round-trip is made (which would disturb mock
+        ``side_effect`` sequences in tests); when None the record is fetched.
+        """
+        try:
+            if publish_record is None:
+                publish_record = self._publish_repo.get_by_id(publish_id, tenant, env)
+            if publish_record is None:
+                return
+            change_id = self._cf_read_change_id(publish_record.extra_config)
+            if not change_id:
+                return
+            outcome_map = {
+                PublishStatus.SUCCESS.value: "success",
+                PublishStatus.FAILED.value: "failed",
+                PublishStatus.REJECTED.value: "cancelled",
+                PublishStatus.REVOKED.value: "cancelled",
+            }
+            outcome = outcome_map.get(status, "failed")
+            occurred_at = datetime.now()
+            from secbaas.community.spi.changeflow import TerminalCtx
+
+            ctx = TerminalCtx(
+                publish_id=publish_id,
+                change_id=change_id,
+                outcome=outcome,
+                reason=reason,
+                occurred_at=occurred_at,
+            )
+            await self._cf_observer.on_publish_terminal(ctx)
+            # Mark reported so a later duplicate transition does not double-report.
+            extra_config = dict(publish_record.extra_config or {})
+            cf = extra_config.setdefault("cf", {})
+            if not isinstance(cf, dict):
+                cf = {}
+                extra_config["cf"] = cf
+            cf["terminal_reported"] = True
+            self._cf_persist(
+                tenant=tenant,
+                env=env,
+                publish_id=publish_id,
+                extra_config=extra_config,
+                modifier=operator or "cf-callback",
+            )
+        except Exception:
+            logger.warning(
+                f"[cf] on_publish_terminal failed for publish {publish_id}",
+                exc_info=True,
+            )
+
+    def _cf_build_stages(
+        self,
+        *,
+        tenant: str,
+        env: str,
+        publish_id: int,
+    ) -> list[dict[str, Any]]:
+        """Build the ChangeFlow release plan from persisted batch + record rows.
+
+        Returns a list of ``{"name": "第N批", "batches": [{"index": N,
+        "targets": [device_uuid, ...]}]}`` entries, one per batch, ordered by
+        ``batch_index``. Best-effort: any read failure yields an empty list so
+        register never blocks the publish.
+        """
+        stages: list[dict[str, Any]] = []
+        try:
+            batch_rows = self._publish_batch_repo.list_by_publish_id(
+                publish_id, tenant, env
+            )
+            batch_rows.sort(key=lambda b: b.batch_index)
+            record_repo = self._publish_record_repo
+            for b in batch_rows:
+                records = record_repo.list_by_publish_id_and_batch_id(
+                    publish_id, b.id, tenant, env
+                )
+                targets = [
+                    (r.extra_config or {}).get("device_uuid")
+                    for r in records
+                    if (r.extra_config or {}).get("device_uuid")
+                ]
+                stages.append(
+                    {
+                        "name": f"第{b.batch_index}批",
+                        "batches": [
+                            {
+                                "index": b.batch_index,
+                                "targets": targets,
+                            }
+                        ],
+                    }
+                )
+        except Exception:
+            logger.warning(
+                f"[cf] Failed to build ChangeFlow stages for publish {publish_id}",
+                exc_info=True,
+            )
+            return []
+        return stages
+
+    async def _cf_on_register(
+        self,
+        *,
+        tenant: str,
+        env: str,
+        publish_record: Any,
+        publish_type_str: str,
+        stages: list[dict[str, Any]],
+        operator: str,
+    ) -> None:
+        """Call ``on_register`` and persist the returned change_id (non-blocking).
+
+        On success writes ``extra_config["cf"]["change_id"]`` /
+        ``registered_at`` / ``terminal_reported=False`` / ``batches={}``.
+        On failure (observer returns None or raises) the publish proceeds; no
+        cf.change_id is persisted, so batch/terminal hooks skip themselves.
+        """
+        from secbaas.community.spi.changeflow import PublishCtx
+
+        last_pub_id = publish_record.last_publish_id
+        previous_version = f"v{last_pub_id}" if last_pub_id else ""
+        ctx = PublishCtx(
+            publish_id=publish_record.id,
+            tenant="alipay",
+            env=publish_record.env,
+            publish_type=publish_type_str,
+            bot_id=publish_record.bot_id,
+            bot_name=publish_record.name,
+            instance_count=publish_record.replica_desired or 0,
+            operator=publish_record.creator,
+            candidate_version=f"v{publish_record.id}",
+            previous_version=previous_version,
+            revision=f"pub-{publish_record.id}",
+            stages=stages,
+        )
+        change_id: str | None
+        try:
+            change_id = await self._cf_observer.on_register(ctx)
+        except Exception:
+            logger.warning(
+                f"[cf] on_register raised for publish {publish_record.id}",
+                exc_info=True,
+            )
+            return
+        if not change_id:
+            logger.warning(
+                f"[cf] on_register returned no change_id for publish "
+                f"{publish_record.id}; subsequent hooks will be skipped"
+            )
+            return
+        # Persist cf sub-dict into extra_config (nested, not flattened).
+        extra_config = dict(publish_record.extra_config or {})
+        cf = extra_config.setdefault("cf", {})
+        if not isinstance(cf, dict):
+            cf = {}
+            extra_config["cf"] = cf
+        cf["change_id"] = change_id
+        cf["registered_at"] = datetime.now().isoformat()
+        cf["terminal_reported"] = False
+        cf["batches"] = {}
+        self._cf_persist(
+            tenant=tenant,
+            env=env,
+            publish_id=publish_record.id,
+            extra_config=extra_config,
+            modifier=operator,
+        )
+
+    def _cf_fire_pre_check(
+        self,
+        *,
+        tenant: str,
+        env: str,
+        publish_id: int,
+        publish_record: Any,
+        batch: Any,
+    ) -> None:
+        """Fire the ChangeFlow pre-check hook as a detached task (non-blocking).
+
+        Reads ``cf.change_id``; if absent the call is skipped (register never
+        happened). The task is created with ``asyncio.create_task`` so its
+        outcome never blocks the batch. Construction errors are logged.
+        """
+        change_id = self._cf_read_change_id(publish_record.extra_config)
+        if not change_id:
+            return
+        try:
+            record_repo = self._publish_record_repo
+            records = record_repo.list_by_publish_id_and_batch_id(
+                publish_id, batch.id, tenant, env
+            )
+            targets = [
+                (r.extra_config or {}).get("device_uuid")
+                for r in records
+                if (r.extra_config or {}).get("device_uuid")
+            ]
+            from secbaas.community.spi.changeflow import BatchCtx
+
+            ctx = BatchCtx(
+                publish_id=publish_id,
+                change_id=change_id,
+                stage=stage_display_name(batch),
+                batch_index=batch.batch_index,
+                targets=targets,
+                candidate_version=f"v{publish_id}",
+                bot_name=publish_record.name,
+            )
+            task = asyncio.create_task(self._cf_pre_check_safe(ctx))
+            _CF_PRE_CHECK_TASKS.add(task)
+            task.add_done_callback(_CF_PRE_CHECK_TASKS.discard)
+        except Exception:
+            logger.warning(
+                f"[cf] on_pre_check dispatch failed for publish {publish_id} "
+                f"batch {batch.id}",
+                exc_info=True,
+            )
+
+    async def _cf_pre_check_safe(self, ctx: Any) -> None:
+        """Run on_pre_check and swallow any observer failure."""
+        try:
+            await self._cf_observer.on_pre_check(ctx)
+        except Exception:
+            logger.warning(
+                f"[cf] on_pre_check raised for publish {ctx.publish_id} "
+                f"batch {ctx.batch_index}",
+                exc_info=True,
+            )
+
+    async def _cf_report_batch_result(
+        self,
+        *,
+        tenant: str,
+        env: str,
+        publish_id: int,
+        batch: Any,
+        batch_status: str,
+        counts: dict[str, int],
+    ) -> None:
+        """Fire the ChangeFlow batch-result hook (observe-only, non-blocking).
+
+        Reads ``cf.change_id``; if absent the call is skipped. Constructs
+        BatchCtx with the per-device result states and the batch outcome, then
+        awaits the observer inside a try/except so a failure never reaches the
+        publish state machine.
+        """
+        try:
+            publish_record = self._publish_repo.get_by_id(publish_id, tenant, env)
+            if publish_record is None:
+                return
+            change_id = self._cf_read_change_id(publish_record.extra_config)
+            if not change_id:
+                return
+            record_repo = self._publish_record_repo
+            records = record_repo.list_by_publish_id_and_batch_id(
+                publish_id, batch.id, tenant, env
+            )
+            device_states: list[dict[str, Any]] = []
+            error_text: str | None = None
+            for r in records:
+                rs = r.result_status
+                if rs == PublishRecordResult.SUCCESS.value:
+                    state = "succeeded"
+                elif rs == PublishRecordResult.FAILED.value:
+                    state = "failed"
+                    if error_text is None and r.result_message:
+                        error_text = r.result_message
+                else:
+                    state = "unknown"
+                device_states.append(
+                    {
+                        "device_uuid": (r.extra_config or {}).get("device_uuid"),
+                        "state": state,
+                    }
+                )
+            outcome = (
+                "succeeded" if batch_status == BatchStatus.COMPLETED.value else "failed"
+            )
+            if error_text:
+                error_text = error_text[:500]
+            from secbaas.community.spi.changeflow import BatchCtx
+
+            ctx = BatchCtx(
+                publish_id=publish_id,
+                change_id=change_id,
+                stage=stage_display_name(batch),
+                batch_index=batch.batch_index,
+                targets=[d["device_uuid"] for d in device_states if d["device_uuid"]],
+                candidate_version=f"v{publish_id}",
+                bot_name=publish_record.name,
+                outcome=outcome,
+                device_states=device_states,
+                error=error_text,
+                occurred_at=batch.gmt_complete,
+            )
+            await self._cf_observer.on_batch_result(ctx)
+        except Exception:
+            logger.warning(
+                f"[cf] on_batch_result failed for publish {publish_id} "
+                f"batch {batch.id}",
+                exc_info=True,
+            )
 
     def _owns_live_device_binding(self, bot_id: int, tenant: str, env: str) -> bool:
         """True when the generation still holds device ownership nothing else does.
@@ -491,6 +925,15 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                         f"Orphan publish {active_publish.id} cleaned up — "
                         f"marked as FAILED"
                     )
+                    await self._cf_report_terminal(
+                        tenant=tenant,
+                        env=env,
+                        publish_id=active_publish.id,
+                        status=PublishStatus.FAILED.value,
+                        reason="orphan publish auto-cleaned",
+                        operator=operator,
+                        publish_record=active_publish,
+                    )
                 except Exception as cleanup_error:
                     logger.error(
                         f"Failed to auto-clean orphan publish {active_publish.id}: "
@@ -545,6 +988,15 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                         f"Stale publish {active_publish.id} auto-resolved to "
                         f"FAILED — timed-out records processed and publish marked "
                         f"as FAILED"
+                    )
+                    await self._cf_report_terminal(
+                        tenant=tenant,
+                        env=env,
+                        publish_id=active_publish.id,
+                        status=PublishStatus.FAILED.value,
+                        reason="stale publish auto-resolved",
+                        operator=operator,
+                        publish_record=active_publish,
                     )
                 elif active_publish.publish_type != publish_type.value:
                     # Case A: Different publish type, not stale — conflict
@@ -621,9 +1073,25 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
         # Step 2.5: Infer device count and derive scale_amount
         # For non-CREATE types, we need the current device count:
         # - SCALE types: to derive scale_amount = |current - target|
+        # - DESTROY/STOP: to size batches across ALL eligible devices
         # - Other types: to infer replica_desired for auto-compact
         is_scale_type = publish_type in (PublishType.SCALE_UP, PublishType.SCALE_DOWN)
+        is_terminal_type = publish_type in (PublishType.DESTROY, PublishType.STOP)
         scale_amount: int | None = None
+        target_device_count: int | None = None
+        if is_terminal_type:
+            # DESTROY/STOP carry no replica_desired and must cover every ACTIVE
+            # device. Use the same eligibility rule as
+            # _create_device_records_for_publish so the batch plan and the
+            # device-record selection can never disagree on the target set.
+            existing_devices = self._device_repo.list_by_bot_id(
+                bot_id=bot.id, tenant=tenant, env=env
+            )
+            target_device_count = len(terminal_eligible_devices(existing_devices))
+            logger.info(
+                f"Resolved target_device_count={target_device_count} for "
+                f"{publish_type.value}: bot_id={bot.id}"
+            )
         needs_device_count = publish_type != PublishType.CREATE and (
             config is None or not config.replica_desired
         )
@@ -761,7 +1229,10 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
 
         # Step 3: Generate batch configuration
         batch_configs = self._generate_batches(
-            publish_type, config, scale_amount=scale_amount
+            publish_type,
+            config,
+            scale_amount=scale_amount,
+            target_device_count=target_device_count,
         )
         logger.info(f"Generated {len(batch_configs)} batches for {publish_type.value}")
 
@@ -892,6 +1363,39 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
         publish_record = publish_repo.get_by_id(publish_id, tenant=tenant, env=env)
         if publish_record is None:
             raise PublishNotFoundError(publish_id)
+
+        # ChangeFlow observe-only register hook (P1 W2).
+        # Register an online Create/Update publish so ChangeFlow opens a change
+        # to observe it. Fire-and-await (change_id is needed by later batch/
+        # terminal hooks), but never block the publish on a failure: an observer
+        # error leaves extra_config without a cf.change_id and the later hooks
+        # skip themselves.
+        try:
+            publish_stage = (publish_record.extra_config or {}).get("publish_stage")
+            if publish_stage == "online" and publish_type.value in (
+                "CREATE",
+                "UPDATE",
+            ):
+                # Build the frozen release plan (stages/batches/targets) from
+                # the just-persisted batch + record rows so ChangeFlow sees the
+                # real device mapping, not an empty placeholder.
+                cf_stages = self._cf_build_stages(
+                    tenant=tenant, env=env, publish_id=publish_id
+                )
+                await self._cf_on_register(
+                    tenant=tenant,
+                    env=env,
+                    publish_record=publish_record,
+                    publish_type_str=publish_type.value,
+                    stages=cf_stages,
+                    operator=operator,
+                )
+        except Exception:
+            logger.warning(
+                f"[cf] on_register failed for publish {publish_id}",
+                exc_info=True,
+            )
+
         current_stage = self._get_current_stage(tenant, publish_id)
         return PublishResponse(
             id=publish_record.id,
@@ -911,6 +1415,7 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
         publish_type: PublishType,
         config: PublishConfig | None = None,
         scale_amount: int | None = None,
+        target_device_count: int | None = None,
     ) -> list[BatchConfig]:
         """Generate batch configurations for publish type.
 
@@ -949,7 +1454,7 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
 
         Batch Splitting:
         - Each stage can have multiple batches if device_count > batch_capacity
-        - Example: 12 devices with batch_capacity=5 → 3 batches (5, 5, 2)
+        - Example: 250 devices with batch_capacity=100 → 3 batches (100, 100, 50)
 
         Args:
             publish_type: Type of publish operation
@@ -1006,7 +1511,10 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
 
         # Calculate total device count for auto-compact
         total_device_count = self._calculate_total_devices(
-            config, stages, scale_amount=scale_amount
+            config,
+            stages,
+            scale_amount=scale_amount,
+            target_device_count=target_device_count,
         )
 
         # Auto-compact: progressive stages based on device count
@@ -1059,14 +1567,15 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                 # SCALE types use total_device_count directly from scale_amount
                 device_count = total_device_count or 0
             else:
-                device_count = stage_cfg.device_count or 1
+                # No replica count and not a scale op: act on a single device.
+                device_count = 1
 
             # Skip batches with zero devices
             if device_count <= 0:
                 continue
 
             # Prioritize config.batch_capacity (caller override) over stage defaults
-            batch_capacity = config.batch_capacity or stage_cfg.batch_capacity or 5
+            batch_capacity = config.batch_capacity or stage_cfg.batch_capacity or 100
             cooldown = stage_cfg.cooldown_seconds
 
             # All types support multiple batches per stage based on batch_capacity
@@ -1092,20 +1601,33 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
         config: PublishConfig,
         stages: list[tuple[str, str]],
         scale_amount: int | None = None,
+        target_device_count: int | None = None,
     ) -> int | None:
         """Calculate total device count for auto-compact decision.
 
         Priority:
+        0. target_device_count parameter (terminal ops DESTROY/STOP) - the live
+           eligible device count, which these ops must cover in full
         1. scale_amount parameter (for SCALE_UP/DOWN) - the delta to add/remove
         2. config.replica_desired (for CREATE/UPDATE)
-        3. Default: 1 (stage device_count defaults are production-scale configs,
-           not actual device counts; summing them would over-generate batches)
+        3. Default: 1 device
 
-        IMPORTANT: Stage default device_counts (e.g., PREPUB=2, GRAY=4) are
-        production-scale batch sizes, NOT target device counts. Summing them
-        would cause auto-compact to malfunction for small bots. When
-        replica_desired is not set, default to 1 to ensure proper auto-compact.
+        Stage configs no longer carry a ``device_count``: it never influenced
+        the pipeline (even distribution from ``replica_desired`` always won), so
+        it was removed rather than left as misleading config. When
+        ``replica_desired`` is unset the publish acts on a single device, which
+        keeps auto-compact working for small bots.
+
+        DESTROY and STOP carry no replica_desired: they must act on every
+        ACTIVE device, so the caller passes the live count as
+        target_device_count. Without it these ops would collapse to a single
+        device and silently leave the rest running (see the DESTROY leak fixed
+        alongside this parameter).
         """
+        # Terminal ops (DESTROY/STOP) carry an explicit live device count
+        if target_device_count is not None:
+            return target_device_count
+
         # Check scale_amount first (used by SCALE_UP/DOWN) - the actual delta
         if scale_amount:
             return scale_amount
@@ -1142,7 +1664,7 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
         - RESTART: devices per scope (all/unhealthy)
         - SCALE_UP: new devices via DeviceService.create_device()
         - SCALE_DOWN: oldest ACTIVE devices
-        - DESTROY: ACTIVE devices
+        - DESTROY: every non-RELEASED device (see terminal_eligible_devices)
         """
         from secbaas.community.api.device_manage import (
             DeviceConfig,
@@ -1345,28 +1867,24 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
             all_devices = device_repo.list_by_bot_id(
                 bot_id=bot_id, tenant=tenant, env=env
             )
-            eligible_devices = sorted(
-                [d for d in all_devices if d.status == DeviceStatus.ACTIVE.value],
-                key=lambda d: d.id,
-            )
+            eligible_devices = terminal_eligible_devices(all_devices)
             event_type = PublishEventType.DESTROY.value
             logger.info(
                 f"[create_device_records] DESTROY publish_id={publish_id} "
-                f"found {len(eligible_devices)} ACTIVE devices"
+                f"found {len(eligible_devices)} non-RELEASED devices"
+                f" out of {len(all_devices)}"
             )
 
         elif publish_type == PublishType.STOP:
             all_devices = device_repo.list_by_bot_id(
                 bot_id=bot_id, tenant=tenant, env=env
             )
-            eligible_devices = sorted(
-                [d for d in all_devices if d.status == DeviceStatus.ACTIVE.value],
-                key=lambda d: d.id,
-            )
+            eligible_devices = terminal_eligible_devices(all_devices)
             event_type = PublishEventType.STOP.value
             logger.info(
                 f"[create_device_records] STOP publish_id={publish_id} "
-                f"found {len(eligible_devices)} ACTIVE devices"
+                f"found {len(eligible_devices)} non-RELEASED devices"
+                f" out of {len(all_devices)}"
             )
 
         elif publish_type == PublishType.UPDATE_DEVICE:
@@ -1406,6 +1924,27 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
             )
 
         if not eligible_devices:
+            # DESTROY tolerates an empty teardown set when every device is
+            # RELEASED: the bot has nothing left to tear down, so the publish
+            # proceeds as an idempotent no-op instead of being rejected. This
+            # is the only way DESTROY reaches an empty set under the broadened
+            # terminal_eligible_devices rule, and keeping the check explicit
+            # means a future widening of the eligible set cannot silently turn
+            # into an unconditional no-op.
+            #
+            # STOP is deliberately excluded: a STOP with no teardown target
+            # must keep surfacing as an error so a bot is never silently
+            # "stopped" while residue has not actually been dealt with.
+            if publish_type == PublishType.DESTROY and all(
+                device.status == DeviceStatus.RELEASED.value for device in all_devices
+            ):
+                logger.info(
+                    f"[create_device_records] DESTROY publish_id={publish_id} "
+                    f"has {len(all_devices)} devices, all RELEASED; "
+                    "allowing an idempotent no-op"
+                )
+                return
+
             logger.warning(
                 f"[create_device_records] No eligible devices for "
                 f"publish_id={publish_id} type={publish_type.value}"
@@ -1419,23 +1958,27 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
         sorted_devices = sorted(eligible_devices, key=lambda d: d.id)
 
         device_idx = 0
+        covered_device_count = 0
         for batch in sorted_batches:
             batch_cap = batch.batch_capacity
             batch_devices = sorted_devices[device_idx : device_idx + batch_cap]
             device_idx += batch_cap
+            covered_device_count += len(batch_devices)
 
             for device in batch_devices:
-                extra_config_dict = dataclasses.asdict(
-                    PublishRecordExtraConfig(
-                        device_uuid=device.device_uuid,
-                        provider_device_id=device.provider_device_id,
-                        publish_max_retry_times=(
-                            publish_config.publish_max_retry_times
-                            if publish_config is not None
-                            else 0
-                        ),
-                    )
-                )
+                # Creation-time document keeps its original shape: the manual
+                # retry / cleanup markers are added later, only when used.
+                extra_config_dict = {
+                    "device_uuid": device.device_uuid,
+                    "provider_device_id": device.provider_device_id,
+                    "publish_max_retry_times": (
+                        publish_config.publish_max_retry_times
+                        if publish_config is not None
+                        else 0
+                    ),
+                    "publish_retry_count": 0,
+                    "attempt_started_at": None,
+                }
                 extra_config = (
                     extra_config_dict
                     if extra_config_dict.get("device_uuid") is not None
@@ -1460,9 +2003,32 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
 
         logger.info(
             f"[create_device_records] publish_id={publish_id} type={publish_type.value} "
-            f"created {len(sorted_devices[:device_idx])} PENDING records "
+            f"created {covered_device_count} PENDING records "
             f"across {len(batch_records)} batches"
         )
+
+        # The batch plan must cover the whole eligible set. A short plan used to
+        # go unnoticed: DESTROY/STOP collapsed to one device and the remaining
+        # devices were sliced away here, leaving ACTIVE sandboxes behind a
+        # soft-deleted bot. Fail loudly instead of silently dropping devices.
+        #
+        # Only under-coverage is an error. Over-capacity is legitimate: a
+        # provision batch may be sized larger than the devices it will create
+        # or restart (e.g. CREATE with batch_capacity=5 and one pending device).
+        # SCALE_DOWN is also exempt: it is *supposed* to cover a subset, keeping
+        # the remainder running.
+        covers_all_devices = publish_type not in (
+            PublishType.SCALE_DOWN,
+            PublishType.UPDATE_DEVICE,
+            PublishType.RESTART,
+        )
+        if covers_all_devices and covered_device_count < len(sorted_devices):
+            raise ValueError(
+                f"Batch plan for {publish_type.value} publish "
+                f"(publish_id={publish_id}) covers {covered_device_count} of "
+                f"{len(sorted_devices)} eligible devices: refusing to drop "
+                f"{len(sorted_devices) - covered_device_count} device(s)"
+            )
 
     def _get_current_stage(self, tenant: str, publish_id: int) -> str | None:
         """Get current pipeline stage from the first non-completed batch.
@@ -1910,6 +2476,16 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
 
         logger.info(f"Publish {publish_id} rejected by {operator}: {reason}")
 
+        await self._cf_report_terminal(
+            tenant=tenant,
+            env=env,
+            publish_id=publish_id,
+            status=PublishStatus.REJECTED.value,
+            reason=reason,
+            operator=operator,
+            publish_record=publish_record,
+        )
+
         return await self._refresh_publish_response(tenant, publish_id)
 
     async def revoke_publish(
@@ -1968,7 +2544,519 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
 
         logger.info(f"Publish {publish_id} revoked by {operator}: {reason}")
 
+        await self._cf_report_terminal(
+            tenant=tenant,
+            env=env,
+            publish_id=publish_id,
+            status=PublishStatus.REVOKED.value,
+            reason=reason,
+            operator=operator,
+            publish_record=publish_record,
+        )
+
         return await self._refresh_publish_response(tenant, publish_id)
+
+    def _assert_device_retryable(
+        self,
+        *,
+        tenant: str,
+        env: str,
+        publish_id: int,
+        device_uuid: str,
+        max_manual_retries: int,
+    ) -> object:
+        """Validate every precondition for an operator-authorized device retry.
+
+        Returns the target publish record. Raises ValueError prefixed with a
+        stable error code that the HTTP layer maps to a status.
+        """
+        publish = self._publish_repo.get_by_id(publish_id, tenant, env)
+        if publish is None:
+            raise ValueError(f"PUBLISH_NOT_FOUND: publish_id={publish_id}")
+        if publish.status in (
+            PublishStatus.SUCCESS.value,
+            PublishStatus.REVOKED.value,
+            PublishStatus.REJECTED.value,
+        ):
+            raise ValueError(
+                f"PUBLISH_TERMINAL: publish_id={publish_id} is {publish.status}"
+            )
+
+        device = self._device_repo.get_by_device_uuid(
+            device_uuid=device_uuid, tenant=tenant, env=env, status=None
+        )
+        if device is None:
+            raise ValueError(f"DEVICE_NOT_IN_PUBLISH: device_uuid={device_uuid}")
+
+        record = self._publish_record_repo.get_by_device_id_and_publish_id(
+            device.id, publish_id, tenant, env
+        )
+        if record is None:
+            raise ValueError(
+                f"DEVICE_NOT_IN_PUBLISH: device_uuid={device_uuid} "
+                f"has no record in publish_id={publish_id}"
+            )
+        if record.result_status != PublishRecordResult.FAILED.value:
+            raise ValueError(
+                f"RECORD_NOT_FAILED: record_id={record.id} is {record.result_status}"
+            )
+
+        state = self._publish_record_repo.get_retry_state(record.id, tenant, env)
+        if state is not None and not self._provider_supports_retry(record, tenant, env):
+            raise ValueError(
+                f"PROVIDER_RETRY_UNSUPPORTED: device_uuid={device_uuid} "
+                f"provider is not retryable"
+            )
+        if state is not None and state.publish_manual_retry_count >= max_manual_retries:
+            raise ValueError(
+                f"MANUAL_RETRY_EXHAUSTED: record_id={record.id} already retried "
+                f"{state.publish_manual_retry_count} times "
+                f"(limit={max_manual_retries})"
+            )
+        return record
+
+    async def retry_device(
+        self,
+        *,
+        tenant: str,
+        publish_id: int,
+        device_uuid: str,
+        operator: str,
+        max_manual_retries: int = 3,
+    ) -> dict:
+        """Retry one failed device inside an existing publish.
+
+        Unlike :meth:`retry_publish`, which rebuilds the whole publish, this
+        re-provisions a single device through the same per-device orchestrator
+        the automatic retry path uses. Once the device reports success, the
+        publish may be reconciled back to its pre-failure status (see
+        ``_reconcile_failed_stage``).
+
+        Raises ValueError for every precondition violation; the HTTP layer maps
+        the message prefix to a status code.
+        """
+        env = get_current_env()
+        if max_manual_retries is None or max_manual_retries < 1:
+            max_manual_retries = DEFAULT_MAX_MANUAL_RETRIES
+
+        logger.info(
+            f"[retry_device] publish_id={publish_id}, device_uuid={device_uuid}, "
+            f"operator={operator}, max_manual_retries={max_manual_retries}"
+        )
+
+        record = self._assert_device_retryable(
+            tenant=tenant,
+            env=env,
+            publish_id=publish_id,
+            device_uuid=device_uuid,
+            max_manual_retries=max_manual_retries,
+        )
+
+        started = await self._drive_record_attempt(
+            record=record,
+            tenant=tenant,
+            operator=operator,
+            publish_id=publish_id,
+            failure_reason="Operator-authorized device retry",
+            manual=True,
+            max_manual_retries=max_manual_retries,
+        )
+        if not started:
+            raise ValueError(
+                f"MANUAL_RETRY_EXHAUSTED: record_id={record.id} could not be "
+                f"retried (budget exhausted, claim lost, or publish expired)"
+            )
+
+        refreshed = self._publish_record_repo.get_retry_state(record.id, tenant, env)
+        return {
+            "publish_id": publish_id,
+            "device_uuid": device_uuid,
+            "record_id": record.id,
+            "result_status": PublishRecordResult.PROCESSING.value,
+            "publish_manual_retry_count": getattr(
+                refreshed, "publish_manual_retry_count", 0
+            ),
+            "max_manual_retries": max_manual_retries,
+        }
+
+    async def retry_failed_devices(
+        self,
+        *,
+        tenant: str,
+        publish_id: int,
+        operator: str,
+        max_manual_retries: int = 3,
+    ) -> dict:
+        """Retry every failed device of a publish in one call.
+
+        Delegates to :meth:`retry_device` per device so the single-device and
+        bulk paths cannot diverge. A failure on one device never aborts the
+        rest: each outcome is reported individually so the operator can see
+        exactly which devices were accepted and why the others were refused.
+        """
+        env = get_current_env()
+        publish = self._publish_repo.get_by_id(publish_id, tenant, env)
+        if publish is None:
+            raise ValueError(f"PUBLISH_NOT_FOUND: publish_id={publish_id}")
+        if publish.status in (
+            PublishStatus.SUCCESS.value,
+            PublishStatus.REVOKED.value,
+            PublishStatus.REJECTED.value,
+        ):
+            raise ValueError(
+                f"PUBLISH_TERMINAL: publish_id={publish_id} is {publish.status}"
+            )
+
+        failed_records = [
+            r
+            for r in self._publish_record_repo.list_by_publish_id(
+                publish_id, tenant, env
+            )
+            if r.result_status == PublishRecordResult.FAILED.value
+            and not is_cleanup_record(r)
+        ]
+
+        accepted: list[dict] = []
+        skipped: list[dict] = []
+        for record in failed_records:
+            if not record.device_uuid:
+                skipped.append(
+                    {
+                        "record_id": record.id,
+                        "device_uuid": None,
+                        "error_code": "DEVICE_NOT_IN_PUBLISH",
+                        "message": "record carries no device_uuid",
+                    }
+                )
+                continue
+            try:
+                result = await self.retry_device(
+                    tenant=tenant,
+                    publish_id=publish_id,
+                    device_uuid=record.device_uuid,
+                    operator=operator,
+                    max_manual_retries=max_manual_retries,
+                )
+            except ValueError as exc:
+                code, _, detail = str(exc).partition(": ")
+                skipped.append(
+                    {
+                        "record_id": record.id,
+                        "device_uuid": record.device_uuid,
+                        "error_code": code,
+                        "message": detail or code,
+                    }
+                )
+                # A terminal publish cannot take any more retries.
+                if code == "PUBLISH_TERMINAL":
+                    break
+                continue
+            accepted.append(
+                {
+                    "record_id": result["record_id"],
+                    "device_uuid": result["device_uuid"],
+                    "publish_manual_retry_count": result["publish_manual_retry_count"],
+                }
+            )
+
+        logger.info(
+            f"[retry_failed_devices] publish_id={publish_id} operator={operator} "
+            f"accepted={len(accepted)} skipped={len(skipped)}"
+        )
+        return {
+            "publish_id": publish_id,
+            "requested": len(failed_records),
+            "accepted_count": len(accepted),
+            "skipped_count": len(skipped),
+            "accepted": accepted,
+            "skipped": skipped,
+            "max_manual_retries": max_manual_retries,
+        }
+
+    async def skip_device(
+        self,
+        *,
+        tenant: str,
+        publish_id: int,
+        device_uuid: str,
+        operator: str,
+        reason: str,
+    ) -> dict:
+        """Accept a device's failure so its publish can continue.
+
+        Only the publish record changes (FAILED -> SKIPPED). The device row is
+        left FAILED and no PaaS call is made: this records a decision, it does
+        not provision anything.
+
+        Raises ValueError with a stable code prefix for each refusal.
+        """
+        env = get_current_env()
+        logger.info(
+            f"[skip_device] publish_id={publish_id}, device_uuid={device_uuid}, "
+            f"operator={operator}"
+        )
+
+        publish = self._publish_repo.get_by_id(publish_id, tenant, env)
+        if publish is None:
+            raise ValueError(f"PUBLISH_NOT_FOUND: publish_id={publish_id}")
+        if publish.status in (
+            PublishStatus.SUCCESS.value,
+            PublishStatus.REVOKED.value,
+            PublishStatus.REJECTED.value,
+        ):
+            raise ValueError(
+                f"PUBLISH_TERMINAL: publish_id={publish_id} is {publish.status}"
+            )
+
+        device = self._device_repo.get_by_device_uuid(
+            device_uuid=device_uuid, tenant=tenant, env=env, status=None
+        )
+        if device is None:
+            raise ValueError(f"DEVICE_NOT_IN_PUBLISH: device_uuid={device_uuid}")
+
+        record = self._publish_record_repo.get_by_device_id_and_publish_id(
+            device.id, publish_id, tenant, env
+        )
+        if record is None:
+            raise ValueError(
+                f"DEVICE_NOT_IN_PUBLISH: device_uuid={device_uuid} "
+                f"has no record in publish_id={publish_id}"
+            )
+
+        # Idempotent: an already-skipped record is a success, not an error.
+        if record.result_status == PublishRecordResult.SKIPPED.value:
+            return {
+                "publish_id": publish_id,
+                "device_uuid": device_uuid,
+                "record_id": record.id,
+                "already_skipped": True,
+            }
+
+        if record.result_status != PublishRecordResult.FAILED.value:
+            raise ValueError(
+                f"RECORD_NOT_FAILED: record_id={record.id} is {record.result_status}"
+            )
+        # A record that never ran will re-execute with its stage; skipping it
+        # would silently drop a device the publish still owes.
+        if is_cleanup_record(record):
+            raise ValueError(f"RECORD_NOT_FAILED: record_id={record.id} never executed")
+
+        failure_text = (record.result_message or "").strip()
+        message = f"Skipped by {operator}: {reason}"
+        if failure_text:
+            message = f"{message} (original failure: {failure_text})"
+
+        skipped = self._publish_record_repo.try_mark_skipped(
+            record_id=record.id,
+            tenant=tenant,
+            env=env,
+            result_message=message[:4000],
+            skip_reason=reason,
+            skip_operator=operator,
+            skip_at=attempt_started_at(),
+            modifier=operator,
+        )
+        if not skipped:
+            # Lost the CAS to a concurrent caller: treat as already done.
+            logger.info(
+                f"[skip_device] record={record.id} already skipped by another caller"
+            )
+            return {
+                "publish_id": publish_id,
+                "device_uuid": device_uuid,
+                "record_id": record.id,
+                "already_skipped": True,
+            }
+
+        logger.warning(
+            f"[skip_device] publish_id={publish_id} record={record.id} "
+            f"device_uuid={device_uuid} skipped by {operator}: {reason}"
+        )
+        await self._resume_after_skip(
+            tenant=tenant, publish_id=publish_id, operator=operator
+        )
+        return {
+            "publish_id": publish_id,
+            "device_uuid": device_uuid,
+            "record_id": record.id,
+            "already_skipped": False,
+            "reason": reason,
+        }
+
+    async def skip_failed_devices(
+        self,
+        *,
+        tenant: str,
+        publish_id: int,
+        operator: str,
+        reason: str,
+    ) -> dict:
+        """Skip every genuine failure of a publish.
+
+        Mirrors ``retry_failed_devices``: per-device outcomes, and one refusal
+        never aborts the rest.
+        """
+        env = get_current_env()
+        publish = self._publish_repo.get_by_id(publish_id, tenant, env)
+        if publish is None:
+            raise ValueError(f"PUBLISH_NOT_FOUND: publish_id={publish_id}")
+        if publish.status in (
+            PublishStatus.SUCCESS.value,
+            PublishStatus.REVOKED.value,
+            PublishStatus.REJECTED.value,
+        ):
+            raise ValueError(
+                f"PUBLISH_TERMINAL: publish_id={publish_id} is {publish.status}"
+            )
+
+        failed_records = [
+            r
+            for r in self._publish_record_repo.list_by_publish_id(
+                publish_id, tenant, env
+            )
+            if r.result_status == PublishRecordResult.FAILED.value
+            and not is_cleanup_record(r)
+        ]
+
+        skipped: list[dict] = []
+        failed: list[dict] = []
+        for record in failed_records:
+            if not record.device_uuid:
+                failed.append(
+                    {
+                        "record_id": record.id,
+                        "device_uuid": None,
+                        "error_code": "DEVICE_NOT_IN_PUBLISH",
+                        "message": "record carries no device_uuid",
+                    }
+                )
+                continue
+            try:
+                result = await self.skip_device(
+                    tenant=tenant,
+                    publish_id=publish_id,
+                    device_uuid=record.device_uuid,
+                    operator=operator,
+                    reason=reason,
+                )
+            except ValueError as exc:
+                code, _, detail = str(exc).partition(": ")
+                failed.append(
+                    {
+                        "record_id": record.id,
+                        "device_uuid": record.device_uuid,
+                        "error_code": code,
+                        "message": detail or code,
+                    }
+                )
+                if code == "PUBLISH_TERMINAL":
+                    break
+                continue
+            skipped.append(
+                {
+                    "record_id": result["record_id"],
+                    "device_uuid": result["device_uuid"],
+                    "reason": reason,
+                }
+            )
+
+        logger.warning(
+            f"[skip_failed_devices] publish_id={publish_id} operator={operator} "
+            f"skipped={len(skipped)} failed={len(failed)}"
+        )
+        return {
+            "publish_id": publish_id,
+            "requested": len(failed_records),
+            "skipped_count": len(skipped),
+            "failed_count": len(failed),
+            "skipped": skipped,
+            "failed": failed,
+        }
+
+    async def _resume_after_skip(
+        self, *, tenant: str, publish_id: int, operator: str
+    ) -> None:
+        """Make a FAILED publish able to continue after a device was skipped.
+
+        Skipping one record is not enough. When a stage fails,
+        ``_check_stage_advancement`` rewrites every still-PENDING record of
+        *all* batches to FAILED. Those records never ran, so:
+          * they keep the batch looking failed, and
+          * they are no longer PENDING, so a later batch would execute zero
+            devices while reporting success.
+        This rolls those records back, re-opens the failed batches, and lets the
+        normal completion path advance the publish.
+        """
+        env = get_current_env()
+
+        publish = self._publish_repo.get_by_id(publish_id, tenant, env)
+        if publish is None or publish.status != PublishStatus.FAILED.value:
+            return
+
+        # 1. Roll back records that only failed because their stage failed.
+        for rec in self._publish_record_repo.list_by_publish_id(
+            publish_id, tenant, env
+        ):
+            if rec.result_status != PublishRecordResult.FAILED.value:
+                continue
+            if not is_cleanup_record(rec):
+                continue
+            config = dict(rec.extra_config or {})
+            config.pop("cleanup_reason", None)
+            self._publish_record_repo.update_result(
+                record_id=rec.id,
+                tenant=tenant,
+                env=env,
+                result_status=PublishRecordResult.PENDING.value,
+                result_message=None,
+                modifier=operator,
+            )
+            self._publish_record_repo.update_extra_config(
+                record_id=rec.id,
+                tenant=tenant,
+                env=env,
+                extra_config=config,
+                modifier=operator,
+            )
+
+        # 2. Re-open batches that were failed; completed ones stay untouched.
+        batches = self._publish_batch_repo.list_by_publish_id(publish_id, tenant, env)
+        for batch in batches:
+            if batch.status == BatchStatus.FAILED.value:
+                self._publish_batch_repo.update_status(
+                    batch_id=batch.id,
+                    tenant=tenant,
+                    env=env,
+                    status=BatchStatus.PENDING.value,
+                    modifier=operator,
+                )
+
+        # 3. Move the publish back to ACTIVE (compare-and-set: one winner).
+        won = self._publish_repo.update_status(
+            publish_id=publish_id,
+            tenant=tenant,
+            env=env,
+            status=PublishStatus.ACTIVE.value,
+            modifier=operator,
+            expected_status=PublishStatus.FAILED.value,
+        )
+        if not won:
+            logger.info(
+                f"[skip] publish_id={publish_id} already resumed by another caller"
+            )
+            return
+        logger.warning(
+            f"[skip] publish_id={publish_id} FAILED -> ACTIVE after skip by "
+            f"{operator}; re-driving stage"
+        )
+
+        # 4. Re-evaluate the batches: completed batches now advance the stage.
+        for batch in batches:
+            await self._check_batch_completion(
+                tenant=tenant,
+                batch_id=batch.id,
+                publish_id=publish_id,
+            )
 
     async def retry_publish(
         self,
@@ -2235,6 +3323,17 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                 modifier=operator,
             )
 
+            # ChangeFlow pre-check hook (observe-only, fire-and-forget).
+            # Advisory only — must never gate the batch. Skips itself when no
+            # cf.change_id was persisted by register.
+            self._cf_fire_pre_check(
+                tenant=tenant,
+                env=env,
+                publish_id=publish_id,
+                publish_record=publish_record,
+                batch=batch,
+            )
+
             batch_result = await self._execute_batch(
                 tenant=tenant,
                 publish_id=publish_id,
@@ -2455,6 +3554,16 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                     f"[execute_stage] Failed to cleanup PENDING records "
                     f"for publish_id={publish_id}: {cleanup_err}"
                 )
+
+            await self._cf_report_terminal(
+                tenant=tenant,
+                env=env,
+                publish_id=publish_id,
+                status=PublishStatus.FAILED.value,
+                reason="stage execution failed",
+                operator=operator,
+                publish_record=publish_record,
+            )
 
             return DrainResult(
                 success=False,
@@ -2951,10 +4060,14 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                     modifier=operator,
                 )
                 if updated_rows == 0:
-                    raise RuntimeError("Device configuration update affected no rows")
+                    logger.warning(
+                        f"Device configuration update affected no rows "
+                        f"(device_id={device_record.id}, publish_id={publish_record.id}, "
+                        f"tenant={tenant}, env={env})"
+                    )
                 image_config_ready = True
-                # Only expose PROCESSING to callback/timeout retries after
-                # the operation's configuration is durable.
+                # Only expose PROCESSING after the configuration write returns
+                # without raising; a zero-row result is warning-only.
                 record_repo.update_result(
                     record_id=record.id,
                     tenant=tenant,
@@ -3627,6 +4740,7 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                     tenant=tenant,
                     device_uuid=device_record.device_uuid,
                     modifier=operator,
+                    allow_residue_success=True,
                 )
 
                 if not destroy_response.success:
@@ -4138,6 +5252,14 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
             batch_id=batch_id,
             publish_id=callback.publish_id,
         )
+        # A retried device reports success here, not through the orchestrator's
+        # inline path, so the inbound path must reconcile too — otherwise the
+        # device ends up SUCCESS while the publish stays FAILED.
+        await self._reconcile_failed_stage(
+            tenant=tenant,
+            publish_id=callback.publish_id,
+            operator="callback",
+        )
 
         return {"status": "processed"}
 
@@ -4164,8 +5286,12 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
             # Batch not yet complete — still waiting for callbacks
             return
 
-        # Determine batch result
-        failed_count = counts.get("FAILED", 0)
+        # Determine batch result.
+        #
+        # Only FAILED blocks a batch: a SKIPPED record means an operator has
+        # explicitly accepted that device's failure, so the batch may complete
+        # and let the publish continue. The device itself stays FAILED.
+        failed_count = counts.get(PublishRecordResult.FAILED.value, 0)
         batch_status = (
             BatchStatus.FAILED.value
             if failed_count > 0
@@ -4183,6 +5309,19 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                 modifier="callback",
             )
             logger.info(f"Batch {batch_id} → {batch_status}")
+
+        # ChangeFlow batch-result hook (observe-only, non-blocking).
+        # Reports the per-batch outcome + per-device states once the batch
+        # reaches a terminal status. Skips itself when no cf.change_id exists.
+        if batch:
+            await self._cf_report_batch_result(
+                tenant=tenant,
+                env=env,
+                publish_id=publish_id,
+                batch=batch,
+                batch_status=batch_status,
+                counts=counts,
+            )
 
         # Check stage advancement
         if batch:
@@ -4223,7 +5362,10 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
         )
 
         if stage_failed:
-            # Publish failed
+            # Publish failed. Remember the pre-failure status so a later
+            # reconcile (after the real failure is recovered) knows where to
+            # return the publish to.
+            self._record_failed_from_status(tenant=tenant, publish_id=publish_id)
             publish_repo.update_status(
                 publish_id=publish_id,
                 tenant=tenant,
@@ -4259,6 +5401,9 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                             ),
                             modifier="callback",
                         )
+                        # Durable marker so reconcile can tell "never ran" apart
+                        # from "ran and failed" without parsing the message.
+                        self._mark_stage_cleanup_record(rec, tenant=tenant)
             except Exception as cleanup_err:
                 logger.warning(
                     f"[check_stage_advancement] Failed to cleanup PENDING records "
@@ -4332,6 +5477,15 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                     operator="callback",
                 )
             logger.info(f"Publish {publish_id} → FAILED")
+            await self._cf_report_terminal(
+                tenant=tenant,
+                env=env,
+                publish_id=publish_id,
+                status=PublishStatus.FAILED.value,
+                reason="stage callback reported failure",
+                operator="callback",
+                publish_record=publish_record,
+            )
             return
 
         # Check if all batches in the current stage are complete
@@ -4346,6 +5500,31 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
             return
 
         # All batches in stage completed successfully — check for next stage
+        await self._advance_after_stage(
+            tenant=tenant,
+            publish_id=publish_id,
+            modifier="callback",
+        )
+
+    async def _advance_after_stage(
+        self,
+        *,
+        tenant: str,
+        publish_id: int,
+        modifier: str,
+    ) -> None:
+        """Move a publish past a fully-completed stage.
+
+        Shared by the normal callback-driven path and the reconcile path so both
+        honour approval gates, cooldowns, auto-compaction and auto-completion
+        identically.
+        """
+        env = get_current_env()
+        publish_repo = self._publish_repo
+        batch_repo = self._publish_batch_repo
+        publish_record = publish_repo.get_by_id(publish_id, tenant, env)
+        if publish_record is None:
+            return
         extra_config = _extra_config_to_publish_config(publish_record.extra_config)
 
         # Use DB-backed batch query instead of static stage_order to handle
@@ -4367,7 +5546,7 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                     tenant=tenant,
                     env=env,
                     status=PublishStatus.APPROVING.value,
-                    modifier="callback",
+                    modifier=modifier,
                 )
                 logger.info(
                     f"Publish {publish_id} → APPROVING (next stage: {next_pending_stage})"
@@ -4386,7 +5565,7 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                     tenant=tenant,
                     env=env,
                     status=PublishStatus.ACTIVE.value,
-                    modifier="callback",
+                    modifier=modifier,
                 )
                 if cooldown > 0:
                     if is_paas_mock_mode():
@@ -4433,6 +5612,152 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                 logger.info(
                     f"Publish {publish_id}: all stages complete, auto_complete=False"
                 )
+
+    def _record_failed_from_status(self, *, tenant: str, publish_id: int) -> None:
+        """Persist the publish status that preceded a stage failure.
+
+        Reconcile needs to know where to return the publish to once the real
+        failure is recovered. Best effort: a missing marker only downgrades the
+        restore target to ACTIVE.
+        """
+        env = get_current_env()
+        try:
+            publish = self._publish_repo.get_by_id(publish_id, tenant, env)
+            if publish is None:
+                return
+            raw = getattr(publish, "extra_config", None)
+            config = dict(raw) if isinstance(raw, dict) else {}
+            if config.get("failed_from_status"):
+                return
+            config["failed_from_status"] = publish.status
+            self._publish_repo.update_publish(
+                publish_id=publish_id,
+                tenant=tenant,
+                env=env,
+                extra_config=config,
+                modifier="callback",
+            )
+        except Exception as exc:  # pragma: no cover - defensive
+            logger.warning(
+                f"[reconcile] failed to record pre-failure status for "
+                f"publish_id={publish_id}: {exc}"
+            )
+
+    def _mark_stage_cleanup_record(self, record: object, *, tenant: str) -> None:
+        """Tag a never-executed record with ``cleanup_reason`` in extra_config."""
+        env = get_current_env()
+        record_id = getattr(record, "id", None)
+        if record_id is None:
+            return
+        try:
+            raw = getattr(record, "extra_config", None)
+            config = dict(raw) if isinstance(raw, dict) else {}
+            config["cleanup_reason"] = "stage_failed"
+            self._publish_record_repo.update_extra_config(
+                record_id=record_id,
+                tenant=tenant,
+                env=env,
+                extra_config=config,
+                modifier="callback",
+            )
+        except Exception as exc:  # pragma: no cover - defensive
+            logger.warning(
+                f"[reconcile] failed to tag cleanup record {record_id}: {exc}"
+            )
+
+    def _stage_failures_recovered(self, *, tenant: str, publish_id: int) -> bool:
+        """Whether every real failure of a publish's stages has been recovered.
+
+        True only when every batch is COMPLETED and no record holds a real
+        failure. Records that merely inherited their stage's failure never ran,
+        so they must not keep the publish failed.
+        """
+        env = get_current_env()
+        batches = self._publish_batch_repo.list_by_publish_id(publish_id, tenant, env)
+        if not batches:
+            return False
+        if any(b.status != BatchStatus.COMPLETED.value for b in batches):
+            return False
+
+        records = self._publish_record_repo.list_by_publish_id(publish_id, tenant, env)
+        return not any(
+            r.result_status == PublishRecordResult.FAILED.value
+            and not is_cleanup_record(r)
+            for r in records
+        )
+
+    @staticmethod
+    def _resolve_reconcile_target(config: dict) -> str:
+        """Status to restore after a failure was recovered.
+
+        Falls back to ACTIVE when the recorded pre-failure status is missing or
+        is itself terminal.
+        """
+        restore_to = config.get("failed_from_status") or PublishStatus.ACTIVE.value
+        terminal = (
+            PublishStatus.FAILED.value,
+            PublishStatus.SUCCESS.value,
+            PublishStatus.REVOKED.value,
+            PublishStatus.REJECTED.value,
+        )
+        return PublishStatus.ACTIVE.value if restore_to in terminal else restore_to
+
+    async def _reconcile_failed_stage(
+        self, *, tenant: str, publish_id: int, operator: str
+    ) -> None:
+        """Revive a FAILED publish once its real failures have all been recovered.
+
+        See :meth:`_stage_failures_recovered` for the recoverability rule and
+        :meth:`_resolve_reconcile_target` for where the publish returns to.
+        """
+        env = get_current_env()
+        try:
+            publish = self._publish_repo.get_by_id(publish_id, tenant, env)
+            if publish is None or publish.status != PublishStatus.FAILED.value:
+                return
+            if not self._stage_failures_recovered(tenant=tenant, publish_id=publish_id):
+                return
+
+            raw = getattr(publish, "extra_config", None)
+            config = raw if isinstance(raw, dict) else {}
+            restore_to = self._resolve_reconcile_target(config)
+
+            # Remove the marker so a future failure records a fresh value.
+            updated_config = {
+                k: v for k, v in config.items() if k != "failed_from_status"
+            }
+            self._publish_repo.update_publish(
+                publish_id=publish_id,
+                tenant=tenant,
+                env=env,
+                extra_config=updated_config,
+                modifier=operator,
+            )
+            won = self._publish_repo.update_status(
+                publish_id=publish_id,
+                tenant=tenant,
+                env=env,
+                status=restore_to,
+                modifier=operator,
+                expected_status=PublishStatus.FAILED.value,
+            )
+            if not won:
+                logger.info(
+                    f"[reconcile] publish_id={publish_id} already reconciled by "
+                    f"another caller"
+                )
+                return
+            logger.warning(
+                f"[reconcile] publish_id={publish_id} FAILED -> {restore_to}: "
+                f"all stage failures recovered"
+            )
+            await self._advance_after_stage(
+                tenant=tenant,
+                publish_id=publish_id,
+                modifier=operator,
+            )
+        except Exception as exc:
+            logger.exception(f"[reconcile] failed for publish_id={publish_id}: {exc}")
 
     async def complete_publish(
         self,
@@ -4659,6 +5984,15 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                                 f"for bot {publish_record.bot_id}"
                             )
 
+        await self._cf_report_terminal(
+            tenant=tenant,
+            env=env,
+            publish_id=publish_id,
+            status=PublishStatus.SUCCESS.value,
+            operator=operator,
+            publish_record=publish_record,
+        )
+
         return PublishResponse(
             id=publish_record.id,
             bot_id=publish_record.bot_id,
@@ -4837,11 +6171,19 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
         # Build device details if requested
         device_details: list[BatchDeviceProgress] = []
         failed_devices: list[DeviceOperationResult] = []
+        skipped_devices: list[DeviceOperationResult] = []
 
         if include_devices:
-            device_details, failed_devices = self._get_device_details(
+            device_details, failed_devices, skipped_devices = self._get_device_details(
                 batches, tenant, record_repo
             )
+
+        # Devices that actually provisioned successfully. SKIPPED records are
+        # deliberately excluded: their device never came up, so a publish that
+        # swallowed a failure must not look like it reached full capacity.
+        succeeded = status_counts.get(PublishRecordResult.SUCCESS.value, 0)
+        expected = sum(status_counts.values())
+        replica_shortfall = max(0, expected - succeeded)
 
         return PublishProgressResponse(
             publish_id=publish_record.id,
@@ -4852,6 +6194,8 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
             timeline=timeline,
             device_details=device_details,
             failed_devices=failed_devices,
+            skipped_devices=skipped_devices,
+            replica_shortfall=replica_shortfall,
         )
 
     def _aggregate_stage_progress(
@@ -4952,11 +6296,16 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
         batches: list[PublishBatchRecord],
         tenant: str,
         record_repo: Any,
-    ) -> tuple[list[BatchDeviceProgress], list[DeviceOperationResult]]:
+    ) -> tuple[
+        list[BatchDeviceProgress],
+        list[DeviceOperationResult],
+        list[DeviceOperationResult],
+    ]:
         """Fetch device-level operation details for all batches.
 
         Returns:
-            Tuple of (batch_device_progress_list, failed_devices_list)
+            Tuple of (batch_device_progress_list, failed_devices_list,
+            skipped_devices_list)
         """
 
         env = get_current_env()
@@ -4964,6 +6313,7 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
         device_repo = self._device_repo
         device_details: list[BatchDeviceProgress] = []
         failed_devices: list[DeviceOperationResult] = []
+        skipped_devices: list[DeviceOperationResult] = []
 
         # Collect all device_ids across batches for a single batch query
         all_device_ids: set[int] = set()
@@ -5002,6 +6352,9 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                         rec, "publish_max_retry_times"
                     ),
                     publish_retry_count=_retry_field(rec, "publish_retry_count"),
+                    publish_manual_retry_count=_retry_field(
+                        rec, "publish_manual_retry_count"
+                    ),
                     gmt_create=rec.gmt_create,
                 )
                 batch_devices.append(device_result)
@@ -5009,6 +6362,8 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                 # Track failed devices for easy retry access
                 if rec.result_status == PublishRecordResult.FAILED.value:
                     failed_devices.append(device_result)
+                elif rec.result_status == PublishRecordResult.SKIPPED.value:
+                    skipped_devices.append(device_result)
 
             device_details.append(
                 BatchDeviceProgress(
@@ -5020,4 +6375,4 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                 )
             )
 
-        return device_details, failed_devices
+        return device_details, failed_devices, skipped_devices

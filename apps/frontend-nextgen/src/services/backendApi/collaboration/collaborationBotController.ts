@@ -15,7 +15,7 @@ export interface CollaborationBotDto {
 
   bot_id: string;
   name?: string;
-  avatar_url?: string;
+  avatar_url?: string | null;
   status?: 'online' | 'hidden' | 'offline';
   reachability?: 'reachable' | 'unreachable';
   visibility?: 'public' | 'protected' | 'private';
@@ -23,6 +23,8 @@ export interface CollaborationBotDto {
   agent_code?: string;
   created_at?: number;
   created_by?: string;
+  /** 仅 mine 返回，表示当前 Human 的关系，不是写操作的授权结果。 */
+  access_relation?: 'owner' | 'manager' | 'self';
   env?: string;
   /** Bot 类型原始枚举值，与通用 /openapi/v1/bots 目录接口保持一致。 */
   bot_type?: string;
@@ -38,6 +40,8 @@ export interface CollaborationBotDto {
   task_claim_mode?: boolean;
   /** 任务发现(Dream)开关：任务发现模块专用，与任务执行阶段无关。 */
   task_dream_mode?: boolean;
+  /** Caller 模式标记('caller'),遗留目录字段:新版目录接口不再下发,前端不再消费;保留仅为类型兼容。 */
+  call_type?: string;
 }
 
 export interface CollaborationFriendshipDto {

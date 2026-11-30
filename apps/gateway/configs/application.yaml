@@ -54,6 +54,41 @@ user_config:
       app_token: "stub"
       tenant: "stub"
     database: "sqlite"
+    # Per-application distributed rate-limiter provider. Default ``noop`` wires
+    # no limiter (rate limiting stays off). Set ``rate_limiter: "redis"`` for the
+    # community token-bucket provider and configure ``rate_limit`` +
+    # ``rate_limit_redis`` below. Enterprise overlays register further options
+    # (e.g. ``tbase``) via the plugin registry. Enabling rate limiting with this
+    # left at ``noop`` is a startup error — there is no silent fallback.
+    rate_limiter: "noop"
+
+  # Per-application rate limiting (token bucket). Disabled by default so
+  # existing deployments are unchanged. When enabled, a ``default`` budget is
+  # required; ``overrides`` replaces it for specific apps, keyed by
+  # ``"<tenant>:<app_id>"``. ``rate`` is sustained QPS, ``burst`` is bucket
+  # capacity in requests (>= 1) — these are NOT the historical RPM/RPD fields.
+  # The example numbers below are illustrative only; pick real values per
+  # deployment.
+  rate_limit:
+    enabled: false
+    namespace: "default" # isolates buckets between deployments sharing a backend
+    # default:
+    #   rate: 50.0
+    #   burst: 100
+    # overrides:
+    #   "tenant-a:12345":
+    #     rate: 10.0
+    #     burst: 20
+
+  # Redis connection params for ``plugins.rate_limiter: "redis"``. Prefer a
+  # dedicated DB/instance so rate-limit keys are not evicted by cache pressure.
+  # Timeouts are small on purpose: the limiter fails open, so a slow backend
+  # gives up quickly and forwards rather than adding latency.
+  rate_limit_redis:
+    url: "redis://localhost:6379/0"
+    socket_timeout: 0.25
+    socket_connect_timeout: 0.25
+    key_prefix: "ratelimit"
 
   # Database plugin connection params for the plugin selected by
   # ``plugins.database`` (mirrors BaaS: a sibling top-level section).
@@ -239,6 +274,9 @@ user_config:
       app: optional
       bot: optional
 
+    "/openapi/v1/collaboration/tasks/todos/**":
+      user: required
+
     "/openapi/v1/bots/**":
       user: optional
       app: optional
@@ -319,6 +357,9 @@ user_config:
       app: optional
       bot: optional
 
+    "POST /openapi/v1/collaboration/groupcontext/**":
+      user: required
+
     # Bot registration. The token-issuance GET is Human-Principal only: the
     # caller IS the person receiving the token (bcs additionally 403s
     # non-Human principals). The anonymous POST's only credential is the
@@ -343,6 +384,9 @@ user_config:
       user: optional
       app: optional
       bot: optional
+    # A2A routes validate Provider-admin / Bot Bearer credentials in BCS.
+    # Do not interpret those credentials as Gateway User, App or Bot identities.
+    "/api/v1/collaboration/a2a/**": {}
     # BCS verifies Agent identity here, including agents with no Bot registration.
     "GET /api/v1/collaboration/bots/me": {}
     "/api/v1/collaboration/sessions/{session_id}/files/**":
@@ -471,6 +515,9 @@ user_config:
           source: file
           path: schemas/bots.openapi.json
           refresh_seconds: 300
+      # Human Todo workbench: rides collaboration-tasks under
+      # /openapi/v1/collaboration/tasks/todos and forwards verbatim to the
+      # backend's public OpenAPI artifact.
       # The backend's agent-swarm surface: submit/poll/cancel SSE runs under
       # /openapi/v1/agentswarm (additive-only within v1; a breaking change
       # ships as /openapi/v2/agentswarm). Forwards verbatim — the gateway only
@@ -521,6 +568,22 @@ user_config:
         protocols: [http]
       collaboration-tasks-internal:
         match: /api/v1/collaboration/tasks/**
+        server: backend
+        protocols: [http]
+      # BBS context collaboration protocol P1 (spec §6.1/§14.1): the Collet
+      # three-API surface — under /openapi/v1/collaboration/task/context_collab
+      # (singular "task") — is implemented in the backend, both faces carved out
+      # of the broad collaboration→bcs and collaboration-internal→bcs rules the
+      # same way collaboration-tasks above is. No `schema:` — the backend
+      # publishes its public artifact; route_security is inherited from
+      # /openapi/v1/collaboration/** and /api/v1/collaboration/** (the backend
+      # enforces the gateway-signed principal itself).
+      collaboration-task-context-collab:
+        match: /openapi/v1/collaboration/task/context_collab/**
+        server: backend
+        protocols: [http]
+      collaboration-task-context-collab-internal:
+        match: /api/v1/collaboration/task/context_collab/**
         server: backend
         protocols: [http]
 

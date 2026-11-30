@@ -29,6 +29,7 @@ from secbaas.community.adapters.web.routers.open_api.model import (
     MessageResultResponseData,
     StreamMessageRequest,
 )
+from secbaas.community.adapters.web.session_id import extract_response_session_id
 from secbaas.community.api.api_gateway import ResourceKeyRepository
 from secbaas.community.api.bot_runtime import (
     BotChatContext,
@@ -64,8 +65,10 @@ router = APIRouter(prefix="/openapi/v1/chat", tags=["Chat / Messages"])
         401: {"description": "Authentication failed"},
         403: {"description": "Bot access denied"},
         404: {"description": "Bot not found"},
-        503: {"description": "Bot or authentication service unavailable"},
-        500: {"description": "Internal server error"},
+        409: {"description": "Bot unavailable"},
+        500: {
+            "description": "Internal server error / authentication service misconfigured"
+        },
     },
 )
 @inject
@@ -140,7 +143,7 @@ async def deliver_message(
     except BotNotAvailableError as e:
         logger.warning(f"deliver_message bot not available: bot_id={bot_id}, error={e}")
         raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            status_code=status.HTTP_409_CONFLICT,
             detail={"code": 60001, "message": str(e)},
         )
     except BotServiceError as e:
@@ -172,8 +175,10 @@ async def deliver_message(
         403: {"description": "Bot access denied"},
         404: {"description": "Bot not found"},
         429: {"description": "Too many requests"},
-        503: {"description": "Bot or authentication service unavailable"},
-        500: {"description": "Internal server error"},
+        409: {"description": "Bot unavailable"},
+        500: {
+            "description": "Internal server error / authentication service misconfigured"
+        },
     },
 )
 @inject
@@ -222,7 +227,7 @@ async def deliver_message_stream(
         )
     except BotNotAvailableError as e:
         raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            status_code=status.HTTP_409_CONFLICT,
             detail={"code": 60001, "message": str(e)},
         )
     except BotServiceError as e:
@@ -291,7 +296,7 @@ async def deliver_message_stream(
         401: {"description": "Authentication failed"},
         403: {"description": "Bot access denied"},
         404: {"description": "Message not found"},
-        503: {"description": "Authentication service unavailable"},
+        500: {"description": "Authentication service misconfigured"},
     },
 )
 @inject
@@ -330,12 +335,9 @@ async def get_message_result(
             extra=extra,
         )
 
-    if message_info.metadata and "session_id" in message_info.metadata:
-        session_id = message_info.metadata.get("session_id")
-    elif message_info.result_extra and "session_id" in message_info.result_extra:
-        session_id = message_info.result_extra.get("session_id")
-    else:
-        session_id = ""
+    session_id = extract_response_session_id(
+        message_info.metadata, message_info.result_extra
+    )
 
     logger.info(
         f"get_message_result success: message_id={message_id}, status={message_info.status}"

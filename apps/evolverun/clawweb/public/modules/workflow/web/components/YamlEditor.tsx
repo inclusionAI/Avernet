@@ -2,9 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { stringify } from 'yaml'
 import { api } from '@avernet/clawweb-shared/web/api/client'
 import type { WorkflowSpec, WorkflowValidationIssue } from '@avernet/clawweb-shared/web/types'
-import { useEditorStore } from '../editor/store'
+import { editorIsReadOnly, useEditorStore } from '../editor/store'
 import { clearDraft, readDraft, writeDraft } from '../editor/draftCache'
 import { normalizationChanges, parseWorkflowYaml } from '../editor/yamlDraft'
+import PackFileCodeEditor from './PackFileCodeEditor'
 
 interface YamlEditorProps {
   spec: WorkflowSpec | null
@@ -19,7 +20,8 @@ interface NormalizationReview {
 const serialize = (spec: WorkflowSpec | null) => spec ? stringify(spec, { lineWidth: 0 }) : ''
 
 export default function YamlEditor({ spec, onImport }: YamlEditorProps) {
-  const { setPendingEdit, sessionId } = useEditorStore()
+  const readOnly = useEditorStore(editorIsReadOnly)
+  const { setPendingEdit, sessionId, spec: liveSpec, _databaseSpec } = useEditorStore()
   const [restored] = useState(() => {
     const draft = readDraft(sessionId, 'yaml')
     let error: string | null = null
@@ -36,7 +38,7 @@ export default function YamlEditor({ spec, onImport }: YamlEditorProps) {
   const [localInvalid, setLocalInvalid] = useState(!!restored.error)
   const [validating, setValidating] = useState(false)
   const [issues, setIssues] = useState<WorkflowValidationIssue[]>([])
-  const [notice, setNotice] = useState<string | null>(null)
+  const [appliedCount, setAppliedCount] = useState<number | null>(null)
   const [review, setReview] = useState<NormalizationReview | null>(null)
   const dirtyRef = useRef(!!restored.draft)
   const revision = useRef(0)
@@ -47,6 +49,10 @@ export default function YamlEditor({ spec, onImport }: YamlEditorProps) {
   const previousSpec = useRef(spec)
   const currentSpec = useRef(spec)
   currentSpec.current = spec
+
+  useEffect(() => {
+    if (readOnly) { revision.current++; setValidating(false); setReview(null) }
+  }, [readOnly])
 
   useEffect(() => {
     mounted.current = true
@@ -67,7 +73,7 @@ export default function YamlEditor({ spec, onImport }: YamlEditorProps) {
       setLocalInvalid(false)
       setValidating(false)
       setIssues([])
-      setNotice(null)
+      setAppliedCount(null)
     } else if (dirtyRef.current) {
       setConflict(true)
       revision.current++
@@ -83,14 +89,21 @@ export default function YamlEditor({ spec, onImport }: YamlEditorProps) {
     setReview(null)
   }, [spec, sessionId])
 
+  // The immediate Apply acknowledgement is retained, but its save suffix follows
+  // the confirmed DB draft rather than inferring persistence from the Apply call.
+  const savedToDatabase = !!liveSpec && !!_databaseSpec && normalizationChanges(liveSpec, _databaseSpec).length === 0
+  const notice = appliedCount === null || !liveSpec ? null
+    : `已应用 ${appliedCount} 个节点的配置。${savedToDatabase ? '已保存到数据库。' : '尚未保存到服务器。'}`
+
   const changeText = useCallback((value: string) => {
+    if (editorIsReadOnly(useEditorStore.getState())) return
     if (session.current !== useEditorStore.getState().sessionId) return
     revision.current++
     dirtyRef.current = true
     writeDraft(session.current, 'yaml', { text: value, baseline: baseline.current, owner: owner.current })
     setText(value)
     setDirty(true)
-    setNotice(null)
+    setAppliedCount(null)
     setIssues([])
     setReview(null)
     setValidating(false)
@@ -100,6 +113,7 @@ export default function YamlEditor({ spec, onImport }: YamlEditorProps) {
   }, [setPendingEdit])
 
   const applySpec = useCallback((value: WorkflowSpec) => {
+    if (editorIsReadOnly(useEditorStore.getState())) return
     if (session.current !== useEditorStore.getState().sessionId) return
     const otherDrafts = Object.keys(useEditorStore.getState().pendingEdits ?? {}).filter(key => key !== 'yaml')
     if (otherDrafts.length) { setError('请先应用或放弃其他配置草稿，再应用 YAML'); return }
@@ -122,10 +136,11 @@ export default function YamlEditor({ spec, onImport }: YamlEditorProps) {
     owner.current = value.id
     baseline.current = serialize(value)
     setText(baseline.current)
-    setNotice(`已应用 ${value.nodes.length} 个节点的配置。尚未保存到服务器。`)
+    setAppliedCount(value.nodes.length)
   }, [onImport, setPendingEdit])
 
   const apply = useCallback(async () => {
+    if (editorIsReadOnly(useEditorStore.getState())) return
     if (!dirtyRef.current || validating || session.current !== useEditorStore.getState().sessionId) return
     if (owner.current !== currentSpec.current?.id) {
       setError('工作流已切换，请先放弃旧工作流的 YAML 草稿，避免覆盖其他工作流')
@@ -139,11 +154,11 @@ export default function YamlEditor({ spec, onImport }: YamlEditorProps) {
     const requestSession = session.current
     // Read the live store, not only a render/effect ref: reset + same-ID reload
     // can happen in one batch before React observes the new props/session.
-    const isCurrentRequest = () => mounted.current && requestRevision === revision.current
+    const isCurrentRequest = () => !editorIsReadOnly(useEditorStore.getState()) && mounted.current && requestRevision === revision.current
       && requestSession === useEditorStore.getState().sessionId && currentSpec.current?.id === requestOwner
     setValidating(true)
     setIssues([])
-    setNotice(null)
+    setAppliedCount(null)
     setReview(null)
     try {
       const result = await api.workflows.validate(parsed)
@@ -180,7 +195,7 @@ export default function YamlEditor({ spec, onImport }: YamlEditorProps) {
     setConflict(false)
     setError(null)
     setIssues([])
-    setNotice(null)
+    setAppliedCount(null)
     setReview(null)
     owner.current = spec?.id ?? null
     baseline.current = serialize(spec)
@@ -193,7 +208,7 @@ export default function YamlEditor({ spec, onImport }: YamlEditorProps) {
       <div className="text-xs text-muted-foreground">YAML 配置 {dirty && <span className="ml-2 text-warning">未应用草稿</span>}</div>
       <div className="flex gap-2">
         {dirty && <button type="button" onClick={discard} className="rounded-md border border-input px-2 py-1 text-xs text-muted-foreground">放弃 YAML 草稿</button>}
-        <button type="button" onClick={() => void apply()} disabled={!spec || !dirty || localInvalid || validating}
+        <button type="button" onClick={() => void apply()} disabled={readOnly || !spec || !dirty || localInvalid || validating}
           className="rounded-md bg-primary px-3 py-1 text-xs text-primary-foreground disabled:opacity-40">
           {validating ? '校验中…' : '校验并应用'}
         </button>
@@ -213,11 +228,11 @@ export default function YamlEditor({ spec, onImport }: YamlEditorProps) {
         if (revision.current === review.revision) applySpec(review.spec)
       }} className="rounded-md border border-input bg-card px-2 py-1">确认采用规范化结果</button>
     </div>}
-    <textarea aria-label="工作流 YAML" value={text} onChange={event => changeText(event.target.value)} spellCheck={false}
-      disabled={!spec}
+    <PackFileCodeEditor path="workflow.yaml" ariaLabel="工作流 YAML" layout="fill" value={readOnly && !dirty ? serialize(spec) : text} onChange={changeText}
+      disabled={!spec} readOnly={readOnly}
       onKeyDown={event => {
         if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') { event.preventDefault(); void apply() }
-        if (event.key === 'Tab') {
+        if (event.key === 'Tab' && !readOnly) {
           event.preventDefault()
           const input = event.currentTarget
           const start = input.selectionStart
@@ -225,7 +240,7 @@ export default function YamlEditor({ spec, onImport }: YamlEditorProps) {
           requestAnimationFrame(() => { if (input.isConnected) input.setSelectionRange(start + 2, start + 2) })
         }
       }}
-      className="min-h-0 flex-1 resize-none bg-muted/30 p-4 font-mono text-xs leading-6 text-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring" />
+    />
     <footer className="border-t border-border px-4 py-2 text-[10px] text-muted-foreground">先应用到编辑器，再保存到服务器。数据库 JSON 无法恢复原始 YAML 注释和排版。</footer>
   </section>
 }

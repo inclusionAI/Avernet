@@ -18,6 +18,7 @@ from agentclaw.community.core.skill_center.runtime_layout_probe_service_protocol
     RuntimeLayoutProbeStatus,
 )
 from agentclaw.community.core.skill_center.services.runtime_layout_probe import (
+    CurrentRuntimeLayoutProbeService,
     MAPPING_CONTRACT_VERSION,
     MAPPING_V3_CONTRACT_VERSION,
 )
@@ -160,7 +161,9 @@ def test_legacy_center_uses_fresh_v3_evidence_and_center_delivery_only() -> None
         bot=_bot(),
         layout_observation=_observation(center_mount_status="NOT_READY"),
     )
-    manifest = builder.finalize(captured=captured, bot=_bot())
+    manifest = builder.finalize(
+        captured=captured, delivered_center_skills=captured.center_skills, bot=_bot(),
+    )
 
     assert captured.active_runtime_path.endswith("/workspace/skills")
     assert [item.corpus for item in captured.shared_corpora] == ["center"]
@@ -175,7 +178,9 @@ def test_pool_ignores_stale_persisted_probe_and_freezes_repo_then_center() -> No
     builder = _builder(_pool_state(), _Reader((), ()))
 
     captured = builder.capture(bot=_bot(), layout_observation=_observation())
-    manifest = builder.finalize(captured=captured, bot=_bot())
+    manifest = builder.finalize(
+        captured=captured, delivered_center_skills=captured.center_skills, bot=_bot(),
+    )
 
     assert [item.corpus for item in captured.shared_corpora] == ["repo", "center"]
     assert [item["corpus"] for item in manifest["shared_corpora"]] == [
@@ -187,14 +192,15 @@ def test_pool_ignores_stale_persisted_probe_and_freezes_repo_then_center() -> No
 @pytest.mark.unit
 def test_center_requires_mapping_v3() -> None:
     asset = _center_asset()
-    builder = _builder(_legacy_state(), _Reader((asset,)))
+    builder = _builder(_legacy_state(), _Reader((asset,), (asset,)))
 
+    captured = builder.capture(
+        bot=_bot(),
+        layout_observation=_observation(mappings=frozenset({MAPPING_CONTRACT_VERSION})),
+    )
     with pytest.raises(ServiceSkillsManifestError) as raised:
-        builder.capture(
-            bot=_bot(),
-            layout_observation=_observation(
-                mappings=frozenset({MAPPING_CONTRACT_VERSION})
-            ),
+        builder.finalize(
+            captured=captured, delivered_center_skills=captured.center_skills, bot=_bot(),
         )
 
     assert raised.value.code is (
@@ -233,7 +239,9 @@ def test_center_capability_drift_fails_finalize() -> None:
     captured = builder.capture(bot=_bot(), layout_observation=_observation())
 
     with pytest.raises(ServiceSkillsManifestError) as raised:
-        builder.finalize(captured=captured, bot=_bot())
+        builder.finalize(
+            captured=captured, delivered_center_skills=captured.center_skills, bot=_bot(),
+        )
 
     assert raised.value.code is ServiceArtifactBuildErrorCode.CAPABILITY_CHANGED
 
@@ -285,3 +293,109 @@ def test_legacy_manifest_requires_center_delivery_iff_center_skills_exist() -> N
     ):
         with pytest.raises(ServiceSkillsManifestError):
             validate_service_skills_manifest_for_release(invalid, _bot())
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("engine", ["openclaw", "aicoding"])
+@pytest.mark.parametrize(
+    ("v3_supported", "store_ready", "expected_error"),
+    [
+        (True, True, None),
+        (False, True, ServiceArtifactBuildErrorCode.LAYOUT_EVIDENCE_UNAVAILABLE),
+        (True, False, ServiceArtifactBuildErrorCode.CENTER_STORE_NOT_READY),
+    ],
+)
+def test_legacy_center_build_without_pool_preparation(
+    engine, v3_supported, store_ready, expected_error
+) -> None:
+    active = "/home/admin/.openclaw/workspace/skills"
+    local = f"{active}/skills-local"
+    repo = f"{active}/skills-repo"
+    center = _CENTER_ROOT
+    if engine == "aicoding":
+        active = "/home/admin/.claude/skills"
+        local = "/home/admin/.aicoding/workspace/skills/skills-local"
+        repo = "/home/admin/.aicoding/skills-repo"
+        center = "/home/admin/.aicoding/workspace/skills-pool/skill-center"
+    bot = {**_bot(), "active_engine": "claude_code" if engine == "aicoding" else engine}
+    mappings = [MAPPING_CONTRACT_VERSION]
+    if v3_supported:
+        mappings.append(MAPPING_V3_CONTRACT_VERSION)
+    wire_response = {
+        "success": True,
+        "data": {
+            "status": "READY",
+            "engine": engine,
+            "layout_contract_version": "skills-pool-p3-v1",
+            "preparation_id": None,
+            "evidence": {
+                "source_layout": "legacy",
+                "supported_mapping_contract_versions": mappings,
+                "resolved_layout": {
+                    "engine": engine,
+                    "layout_contract_version": "skills-pool-p3-v1",
+                    "active_root": active,
+                    "local_root": local,
+                    "repo_root": repo,
+                    "pool_center": center,
+                },
+            },
+        },
+    }
+    normal_probe = CurrentRuntimeLayoutProbeService._parse_response(
+        wire_response, engine=engine
+    )
+    assert normal_probe.status is RuntimeLayoutProbeStatus.INVALID
+    service_probe = CurrentRuntimeLayoutProbeService._parse_response(
+        wire_response, engine=engine, for_service_build=True
+    )
+    observed = ServiceArtifactLayoutObservation.from_probe(
+        service_probe, expected_engine=engine
+    )
+
+    assert observed.status is RuntimeLayoutProbeStatus.READY
+    if engine == "aicoding":
+        wrong_roots = wire_response["data"]["evidence"]["resolved_layout"]
+        for key in ("active_root", "local_root", "repo_root", "pool_center"):
+            invalid_probe = CurrentRuntimeLayoutProbeService._parse_response(
+                {
+                    **wire_response,
+                    "data": {
+                        **wire_response["data"],
+                        "evidence": {
+                            **wire_response["data"]["evidence"],
+                            "resolved_layout": {**wrong_roots, key: "/tmp/other-root"},
+                        },
+                    },
+                },
+                engine=engine,
+                for_service_build=True,
+            )
+            assert ServiceArtifactLayoutObservation.from_probe(
+                invalid_probe, expected_engine=engine
+            ).status is RuntimeLayoutProbeStatus.INVALID
+
+    asset = _center_asset()
+    builder = _builder(
+        _legacy_state(), _Reader((asset,), (asset,)), _Store(ready=store_ready)
+    )
+    captured = builder.capture(bot=bot, layout_observation=observed)
+    if expected_error is not None:
+        with pytest.raises(ServiceSkillsManifestError) as raised:
+            builder.finalize(
+                captured=captured, delivered_center_skills=captured.center_skills, bot=bot,
+            )
+        assert raised.value.code is expected_error
+        return
+
+    manifest = builder.finalize(
+        captured=captured, delivered_center_skills=captured.center_skills, bot=bot,
+    )
+    assert manifest["active_layout"] == "legacy"
+    assert manifest["center_skills"][0]["sc_version_number"] == "1.0.0"
+    assert [item["corpus"] for item in manifest["shared_corpora"]] == ["center"]
+
+    pool_builder = _builder(_pool_state(), _Reader((asset,)))
+    with pytest.raises(ServiceSkillsManifestError) as raised:
+        pool_builder.capture(bot=bot, layout_observation=observed)
+    assert raised.value.code is ServiceArtifactBuildErrorCode.LAYOUT_EVIDENCE_INVALID

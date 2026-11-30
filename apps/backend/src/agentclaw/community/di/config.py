@@ -25,6 +25,7 @@ from agentclaw.community.di.acli_market_config import (
 from agentclaw.community.di.openapi_user_id_bypass_config import (
     OpenApiUserIdBypassConfig as OpenApiUserIdBypassConfig,
 )
+from agentclaw.community.di.clawweb_config import ClawwebConfig as ClawwebConfig
 
 from agentclaw.community.core.apply_engine.delivery_mode import (
     TeclawDeliveryMode,
@@ -109,21 +110,20 @@ class BcnConfig:
 
 @dataclass(frozen=True)
 class OpenApiBotConfig:
-    """``openapi_bot`` block — BaaS Open API single-bot dispatch (task ``single_bot``).
-    Drives the community ``OpenApiBotAdapter`` (Bearer ``api_key`` against
-    ``/openapi/v1/messages`` + ``/api/v1/api-keys/<prefix>/allowed-bots``).
-    ``base_url`` / ``base_url_pre`` are env-aware hosts (non-secret), selected
-    per ``get_current_env()`` — mirrors the ``bcn`` block convention
-    (``base_url``=prod, ``base_url_pre``=pre). ``api_key_secret`` is the LITERAL
-    Bearer ``api_key`` (env-injected, no Mist in the community build); empty
-    -> the OpenApiBotPort stays None (fail-closed; ``single_bot`` dispatch
-    degrades). ``api_key_prefix`` is the optional allowed-bots grant path
-    segment; empty -> the adapter falls back to ``api_key[:10]``.
+    """Neutral ``openapi_bot`` config; the shared Avernet root reads every profile.
+
+    Legacy community task dispatch and public Product delivery consume literal
+    env-injected keys: non-prod ``api_key_secret``, prod ``api_key_secret_prod``.
+    Product delivery on corp/corp_test/local-k8s instead resolves secret names
+    lazily through SecretResolver; those hosts may provide overlay-selected
+    ``base_url`` without a pre pair. No enterprise DTO alias is required.
+    Empty selected host/key disables delivery; ``api_key_prefix`` is optional.
     """
 
-    base_url: str = ""  # env-aware resolved prod host
-    base_url_pre: str = ""  # env-aware pre host
-    api_key_secret: str = ""  # LITERAL Bearer api_key (no Mist in community)
+    base_url: str = ""  # default host, or the host selected by an environment overlay
+    base_url_pre: str = ""  # pre host for deployments with an explicit host pair
+    api_key_secret: str = ""  # non-prod literal key / named secret, per delivery assembly
+    api_key_secret_prod: str = ""  # prod/gray literal key / named secret, per delivery assembly
     api_key_prefix: str = ""
 
 
@@ -979,8 +979,8 @@ class BotConfigManifestConfig:
             endpoint resolving to an internal address stays registrable
             (exact-host matches, sorted for a stable order). The name is the
             fetch road's; the value now serves the endpoint guard alone.
-        content_store_dir: The content store's blob root — relative paths
-            resolve against the process working directory, ``~`` expands.
+        content_store_dir: The local blob store's root (test / singlebox) — relative
+            paths resolve against the process working directory, ``~`` expands.
         teclaw_delivery_mode: The W8 delivery shape (see the field comment).
     """
 

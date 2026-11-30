@@ -25,6 +25,9 @@ from agentclaw.community.core.task.domain.models import AcceptanceResult, Accept
 from agentclaw.community.core.task.task_context.task_graph_service import TaskGraphService
 from agentclaw.community.core.task.task_harness.harness import TaskHarness
 from agentclaw.community.core.task.task_harness.relay_runtime_policy import resolve_relay_resume_step
+from agentclaw.community.core.task.task_harness.relay_session_recovery import (
+    RelaySessionPreconditionError,
+)
 from agentclaw.community.core.task.task_harness.runtime_probe import (
     RuntimeProbeResult,
 )
@@ -109,12 +112,14 @@ class _FakeRelayRecovery:
         self.error = error
         self.nodes = []
         self.resume_steps = []
+        self.abort_before_resume_run_ids = []
 
-    async def resume(self, node, *, resume_step=None):
+    async def resume(self, node, *, resume_step=None, abort_before_resume_run_id=None):
         if self.error is not None:
             raise self.error
         self.nodes.append(node)
         self.resume_steps.append(resume_step)
+        self.abort_before_resume_run_ids.append(abort_before_resume_run_id)
         from agentclaw.community.core.task.task_harness.relay_session_recovery import (
             RelayResumeResult,
         )
@@ -203,6 +208,9 @@ class TestHarnessOnlyPollsExecutionLeaves:
         h.register("t1")
         h._poll_once()
         clock.advance(10.0)
+        assert h._poll_once() == []
+        assert not recovery.nodes
+        clock.advance(5.0)
         resets = h._poll_once()
 
         assert resets == []
@@ -214,7 +222,7 @@ class TestHarnessOnlyPollsExecutionLeaves:
         assert rec.patches == []
         assert len(recovery.nodes) == 1
 
-    def test_relay_resume_send_failure_does_not_consume_same_session_attempt(
+    def test_relay_resume_send_failures_are_bounded(
         self, svc, graph
     ):
         graph.extend_props["execution_config"]["orchestration_mode"] = "relay"
@@ -224,31 +232,74 @@ class TestHarnessOnlyPollsExecutionLeaves:
         probe = _ScriptedProbe(_runtime_result("terminal_failed"))
         recovery = _FakeRelayRecovery(error=RuntimeError("service unavailable"))
         clock = _Clock(0.0)
-        rec = Recorder()
         h = TaskHarness(
-            svc, rec, clock=clock, default_sla_timeout=1,
+            svc, Recorder(), clock=clock, default_sla_timeout=1,
+            runtime_probe=probe, runtime_probe_threshold=1,
+            relay_recovery=recovery,
+            relay_resume_max_send_failures=5,
+        )
+        h.register("t1")
+        h._poll_once()
+        clock.advance(1.0)
+        assert h._poll_once() == []
+        assert not recovery.nodes
+
+        for i in range(1, 5):
+            clock.advance(10.0)
+            assert h._poll_once() == []
+            seen = h._runtime_seen[("t1", "c1")]
+            assert seen["resume_send_failures"] == i
+            assert seen["resume_attempts"] == 0
+            assert node.status == Status.RUNNING
+
+        clock.advance(10.0)
+        patches = h._poll_once()
+        assert len(patches) == 1
+        assert patches[0].status == Status.HUNG
+        assert "relay_harness_transport_exhausted" in patches[0].failure_reason
+        assert node.status == Status.HUNG
+
+    def test_relay_precondition_failures_do_not_fill_transport_failures(
+        self, svc, graph
+    ):
+        graph.extend_props["execution_config"]["orchestration_mode"] = "relay"
+        _dispatch_running(svc, graph, "c1")
+        node = svc._get_node(graph, "c1")
+        probe = _ScriptedProbe(_runtime_result("terminal_failed"))
+        recovery = _FakeRelayRecovery(
+            error=RelaySessionPreconditionError(
+                "relay node has no existing session_id to resume"
+            )
+        )
+        clock = _Clock(0.0)
+        h = TaskHarness(
+            svc, Recorder(), clock=clock, default_sla_timeout=1,
             runtime_probe=probe, runtime_probe_threshold=1,
             relay_recovery=recovery,
         )
         h.register("t1")
         h._poll_once()
+        clock.advance(1.0)
+        assert h._poll_once() == []
+        assert not recovery.nodes
+
         clock.advance(10.0)
         assert h._poll_once() == []
-
         seen = h._runtime_seen[("t1", "c1")]
-        assert node.status == Status.RUNNING
-        assert recovery.nodes == []
-        assert "relay_harness_resume_attempts" not in node.run_info.extend_props
-        assert seen["resume_attempts"] == 0
-        assert seen["resume_send_failures"] == 1
-
-        recovery.error = None
-        clock.advance(10.0)
-        assert h._poll_once() == []
-        assert recovery.nodes == [node]
-        assert node.run_info.extend_props["relay_harness_resume_attempts"] == 1
-        assert seen["resume_attempts"] == 1
+        assert seen["resume_precondition_failures"] == 1
         assert seen["resume_send_failures"] == 0
+        assert seen["resume_attempts"] == 0
+        assert node.status == Status.RUNNING
+
+        clock.advance(10.0)
+        patches = h._poll_once()
+        assert len(patches) == 1
+        assert patches[0].status == Status.HUNG
+        assert "relay_harness_precondition_exhausted" in patches[0].failure_reason
+        props = patches[0].extend_props_patch or {}
+        assert props["relay_harness_precondition_failures"] == 2
+        assert props["harness_probe"]["resume_send_failures"] == 0
+        assert node.status == Status.HUNG
 
     def test_relay_resume_exhaustion_counts_only_delivered_resumes(
         self, svc, graph
@@ -267,13 +318,19 @@ class TestHarnessOnlyPollsExecutionLeaves:
         )
         h.register("t1")
         h._poll_once()
+        clock.advance(1.0)
+        assert h._poll_once() == []
 
         clock.advance(10.0)
         assert h._poll_once() == []
         assert node.run_info.extend_props["relay_harness_resume_attempts"] == 1
+        clock.advance(1.0)
+        assert h._poll_once() == []
         clock.advance(10.0)
         assert h._poll_once() == []
         assert node.run_info.extend_props["relay_harness_resume_attempts"] == 2
+        clock.advance(1.0)
+        assert h._poll_once() == []
 
         clock.advance(10.0)
         patches = h._poll_once()
@@ -353,14 +410,38 @@ class TestHarnessOnlyPollsExecutionLeaves:
         assert "relay_harness_resume_attempts" not in node.run_info.extend_props
         assert rec.patches == []
 
-    def test_relay_active_no_progress_resumes_same_session(
+    def test_relay_probe_unavailable_has_a_finite_backstop(
         self, svc, graph
     ):
+        graph.extend_props["execution_config"]["orchestration_mode"] = "relay"
+        _dispatch_running(svc, graph, "c1")
+        probe = _ScriptedProbe(_runtime_result("probe_unavailable"))
+        clock = _Clock(0.0)
+        h = TaskHarness(
+            svc, Recorder(), clock=clock, default_sla_timeout=1,
+            runtime_probe=probe, runtime_probe_threshold=1,
+            probe_unavailable_max_cycles=2,
+        )
+        h.register("t1")
+        h._poll_once()
+
+        clock.advance(10.0)
+        assert h._poll_once() == []
+        assert h._runtime_seen[("t1", "c1")]["probe_unavailable"] == 1
+
+        clock.advance(10.0)
+        patches = h._poll_once()
+        assert len(patches) == 1
+        assert patches[0].status == Status.HUNG
+        assert patches[0].failure_reason == "relay_harness_probe_unavailable_exhausted"
+
+    def test_relay_active_no_progress_resumes_same_session(self, svc, graph):
         graph.extend_props["execution_config"]["orchestration_mode"] = "relay"
         _dispatch_running(svc, graph, "c1")
         node = svc._get_node(graph, "c1")
         node.run_info.extend_props["session_id"] = "s1"
         node.run_info.extend_props["relay_token"] = "token-1"
+        node.run_info.extend_props["run_id"] = "old-run"
         probe = _ScriptedProbe(_runtime_result("active"))
         recovery = _FakeRelayRecovery()
         clock = _Clock(0.0)
@@ -369,24 +450,41 @@ class TestHarnessOnlyPollsExecutionLeaves:
             svc, rec, clock=clock, default_sla_timeout=1,
             runtime_probe=probe, runtime_probe_threshold=1,
             runtime_retry_threshold=3, relay_recovery=recovery,
+            active_no_progress_max_cycles=3,
         )
         h.register("t1")
         h._poll_once()
 
         for _ in range(3):
-            clock.advance(10.0)
+            clock.advance(1.0)
             assert h._poll_once() == []
-        assert recovery.nodes == []
+            assert recovery.nodes == []
+            assert node.status == Status.RUNNING
+            assert "relay_harness_resume_attempts" not in node.run_info.extend_props
 
-        clock.advance(10.0)
+        clock.advance(1.0)
         resets = h._poll_once()
         assert resets == []
         assert node.status == Status.RUNNING
         assert node.run_info.extend_props["relay_token"] == "token-1"
         assert len(recovery.nodes) == 1
         assert recovery.resume_steps == ["S1-S4a"]
+        assert recovery.abort_before_resume_run_ids == ["old-run"]
         assert node.run_info.extend_props["relay_harness_resume_attempts"] == 1
+        assert h._runtime_seen[("t1", "c1")]["no_progress"] == 0
         assert rec.patches == []
+
+    def test_relay_resume_ignores_unpublished_projection_when_graph_has_no_accepted_phase(
+        self, svc, graph
+    ):
+        graph.extend_props["execution_config"]["orchestration_mode"] = "relay"
+        _dispatch_running(svc, graph, "c1")
+        node = svc._get_node(graph, "c1")
+        node.run_info.extend_props["relay_recovery_projection"] = {
+            "schema_version": 1, "recovery_anchor": "S4A_RECONCILE"
+        }
+
+        assert resolve_relay_resume_step("t1", node, svc) == "S1-S4a"
 
     def test_relay_resume_is_step_aware_after_accepted_execution(
         self, svc, graph
@@ -401,6 +499,45 @@ class TestHarnessOnlyPollsExecutionLeaves:
         node = svc._get_node(graph, "c1")
 
         assert resolve_relay_resume_step("t1", node, svc) == "S5"
+
+    def test_relay_terminal_success_window_starts_after_observation(
+        self, svc, graph
+    ):
+        graph.extend_props["execution_config"]["orchestration_mode"] = "relay"
+        _dispatch_running(svc, graph, "c1")
+        node = svc._get_node(graph, "c1")
+        node.run_info.extend_props["session_id"] = "s1"
+        probe = _ScriptedProbe(_runtime_result("terminal_success"))
+        recovery = _FakeRelayRecovery()
+        clock = _Clock(0.0)
+        rec = Recorder()
+        h = TaskHarness(
+            svc, rec, clock=clock, default_sla_timeout=1,
+            runtime_probe=probe, runtime_probe_threshold=1,
+            runtime_retry_threshold=3, relay_recovery=recovery,
+        )
+        h.register("t1")
+        h._poll_once()
+
+        clock.advance(400.0)
+        assert h._poll_once() == []
+        assert recovery.nodes == []
+        seen = h._runtime_seen[("t1", "c1")]
+        assert seen["terminal_success_observed_at"] == 400.0
+        assert seen["success_unreported"] == 1
+
+        clock.advance(359.0)
+        assert h._poll_once() == []
+        assert recovery.nodes == []
+        assert seen["terminal_success_observed_at"] == 400.0
+        assert seen["success_unreported"] == 2
+
+        clock.advance(1.0)
+        assert h._poll_once() == []
+        assert node.status == Status.RUNNING
+        assert len(recovery.nodes) == 1
+        assert node.run_info.extend_props["relay_harness_resume_attempts"] == 1
+        assert rec.patches == []
 
     def test_relay_terminal_success_unreported_resumes_same_session(
         self, svc, graph
@@ -686,3 +823,279 @@ class TestRunPollLoop:
         h.run_poll_loop(stop)
         assert stop.is_set()
         assert calls["n"] >= 3
+
+
+def test_relay_recovery_is_serialized_per_node_and_releases_on_error(svc, graph):
+    import asyncio
+    from unittest.mock import patch
+    from agentclaw.community.core.task.task_harness import relay_runtime_monitor
+    _dispatch_running(svc, graph, "c1")
+    node = svc._get_node(graph, "c1")
+    h = TaskHarness(svc, Recorder())
+
+    async def scenario():
+        started, release = asyncio.Event(), asyncio.Event()
+        calls = []
+
+        async def monitor(*args, **kwargs):
+            calls.append(1)
+            started.set()
+            await release.wait()
+            raise RuntimeError("probe failure")
+
+        with patch.object(relay_runtime_monitor, "monitor_relay_runtime", side_effect=monitor):
+            first = asyncio.create_task(h._relay_runtime_harness("t1", node, elapsed=1, sla=1))
+            await started.wait()
+            assert await h._relay_runtime_harness("t1", node, elapsed=1, sla=1) is None
+            release.set()
+            with pytest.raises(RuntimeError):
+                await first
+        assert calls == [1]
+        assert not h._relay_recovering
+
+    asyncio.run(scenario())
+
+
+def test_relay_stagnation_uses_elapsed_time_and_survives_probe_outage(svc, graph):
+    graph.extend_props["execution_config"]["orchestration_mode"] = "relay"
+    _dispatch_running(svc, graph, "c1")
+    node = svc._get_node(graph, "c1")
+    node.run_info.extend_props["run_id"] = "old-run"
+    node.run_info.extend_props["session_id"] = "s1"
+    clock = _Clock(0.0)
+    probe = _ScriptedProbe(_runtime_result("active"))
+    recovery = _FakeRelayRecovery()
+    h = TaskHarness(svc, Recorder(), clock=clock, runtime_probe=probe,
+                    runtime_probe_threshold=120, relay_recovery=recovery)
+    h.register("t1")
+    h._poll_once()
+    clock.advance(120)
+    h._poll_once()
+    probe.observations = [_runtime_result("probe_unavailable")]
+    clock.advance(120)
+    h._poll_once()
+    assert not recovery.nodes
+    probe.observations = [_runtime_result("active")]
+    clock.advance(479)
+    h._poll_once()
+    assert not recovery.nodes  # 599 seconds of silence is below the default window.
+    clock.advance(1)
+    h._poll_once()
+    assert len(recovery.nodes) == 1
+
+
+def test_delivered_resume_has_observation_window_before_second_recovery(svc, graph):
+    import asyncio
+    graph.extend_props["execution_config"]["orchestration_mode"] = "relay"
+    _dispatch_running(svc, graph, "c1")
+    node = svc._get_node(graph, "c1")
+    node.run_info.extend_props["session_id"] = "s1"
+    clock = _Clock(100)
+    recovery = _FakeRelayRecovery()
+    h = TaskHarness(svc, Recorder(), clock=clock,
+                    runtime_probe=_ScriptedProbe(_runtime_result("terminal_failed")),
+                    runtime_probe_threshold=120, relay_recovery=recovery)
+
+    def poll():
+        return asyncio.run(h._relay_runtime_harness("t1", node, elapsed=3600, sla=900))
+
+    poll()
+    clock.advance(599)
+    poll()
+    assert not recovery.nodes
+    assert "relay_harness_resume_attempts" not in node.run_info.extend_props
+    clock.advance(1)
+    poll()
+    assert len(recovery.nodes) == 1
+    clock.advance(1)
+    poll()
+    clock.advance(599)
+    poll()
+    assert len(recovery.nodes) == 1
+    clock.advance(1)
+    poll()
+    assert len(recovery.nodes) == 2
+    clock.advance(1)
+    poll()
+    clock.advance(599)
+    assert poll() is None
+    clock.advance(1)
+    assert poll().status == Status.HUNG
+
+
+@pytest.mark.parametrize("reset_state", ["active", "terminal_success", "unknown", "probe_unavailable"])
+def test_engine_failure_wait_restarts_after_state_changes(svc, graph, reset_state):
+    import asyncio
+    graph.extend_props["execution_config"]["orchestration_mode"] = "relay"
+    _dispatch_running(svc, graph, "c1")
+    node = svc._get_node(graph, "c1")
+    clock = _Clock(100)
+    recovery = _FakeRelayRecovery()
+    probe = _ScriptedProbe(_runtime_result("terminal_failed"))
+    h = TaskHarness(svc, Recorder(), clock=clock, runtime_probe=probe,
+                    runtime_probe_threshold=120, active_no_progress_max_cycles=3,
+                    relay_recovery=recovery)
+
+    def poll():
+        return asyncio.run(h._relay_runtime_harness("t1", node, elapsed=3600, sla=900))
+
+    poll()
+    clock.advance(359)
+    probe.observations = [_runtime_result(reset_state)]
+    poll()
+    probe.observations = [_runtime_result("terminal_failed")]
+    poll()
+    clock.advance(359)
+    poll()
+    assert not recovery.nodes
+    clock.advance(1)
+    poll()
+    assert len(recovery.nodes) == 1
+
+
+def test_engine_failure_wait_restarts_for_resume_from_another_worker(svc, graph):
+    import asyncio
+    graph.extend_props["execution_config"]["orchestration_mode"] = "relay"
+    _dispatch_running(svc, graph, "c1")
+    node = svc._get_node(graph, "c1")
+    clock = _Clock(100)
+    recovery = _FakeRelayRecovery()
+    h = TaskHarness(svc, Recorder(), clock=clock,
+                    runtime_probe=_ScriptedProbe(_runtime_result("terminal_failed")),
+                    runtime_probe_threshold=120, relay_recovery=recovery)
+
+    def poll():
+        return asyncio.run(h._relay_runtime_harness("t1", node, elapsed=3600, sla=900))
+
+    poll()
+    clock.advance(600)
+    node.run_info.extend_props.update({
+        "relay_harness_resume_run_id": "resume-from-another-worker",
+        "relay_harness_resume_attempts": 1,
+    })
+    poll()
+    clock.advance(599)
+    poll()
+    assert not recovery.nodes
+    clock.advance(1)
+    poll()
+    assert len(recovery.nodes) == 1
+    assert node.run_info.extend_props["relay_harness_resume_attempts"] == 2
+
+
+def test_active_silence_exhaustion_does_not_fail_long_running_call(svc, graph):
+    import asyncio
+    graph.extend_props["execution_config"]["orchestration_mode"] = "relay"
+    _dispatch_running(svc, graph, "c1")
+    node = svc._get_node(graph, "c1")
+    node.run_info.extend_props["relay_harness_resume_attempts"] = 2
+    clock = _Clock(100)
+    h = TaskHarness(svc, Recorder(), clock=clock,
+                    runtime_probe=_ScriptedProbe(_runtime_result("active")),
+                    runtime_probe_threshold=120)
+    asyncio.run(h._relay_runtime_harness("t1", node, elapsed=100, sla=900))
+    clock.advance(600)
+    patch = asyncio.run(h._relay_runtime_harness("t1", node, elapsed=700, sla=900))
+    assert patch is None
+    assert node.status == Status.RUNNING
+
+
+def test_activity_query_outage_never_resumes_or_fails_task_and_restarts_window(svc, graph):
+    graph.extend_props["execution_config"]["orchestration_mode"] = "relay"
+    _dispatch_running(svc, graph, "c1")
+    node = svc._get_node(graph, "c1")
+    node.run_info.extend_props["run_id"] = "old-run"
+    node.run_info.extend_props["session_id"] = "s1"
+    clock = _Clock(0.0)
+    probe = _ScriptedProbe(_runtime_result("active", heartbeat_cursor="runtime:one"))
+    recovery = _FakeRelayRecovery()
+    recorder = Recorder()
+    harness = TaskHarness(svc, recorder, clock=clock, runtime_probe=probe,
+                          runtime_probe_threshold=120, relay_recovery=recovery)
+    harness.register("t1")
+    harness._poll_once()
+    probe.observations = [_runtime_result("activity_unknown")]
+    for _ in range(20):
+        clock.advance(600)
+        harness._poll_once()
+    assert not recovery.nodes
+    assert not recorder.patches
+    assert node.status == Status.RUNNING
+    probe.observations = [_runtime_result("active", heartbeat_cursor="runtime:one")]
+    clock.advance(1200)
+    harness._poll_once()
+    assert not recovery.nodes  # Unobserved time never consumes the quiet window.
+    clock.advance(599)
+    harness._poll_once()
+    assert not recovery.nodes
+    clock.advance(1)
+    harness._poll_once()
+    assert len(recovery.nodes) == 1
+
+
+def test_activity_generation_reset_restarts_silence_window(svc, graph):
+    graph.extend_props["execution_config"]["orchestration_mode"] = "relay"
+    _dispatch_running(svc, graph, "c1")
+    node = svc._get_node(graph, "c1")
+    node.run_info.extend_props["run_id"] = "old-run"
+    clock = _Clock(0.0)
+    probe = _ScriptedProbe(_runtime_result("active", baseline_reset=True))
+    recovery = _FakeRelayRecovery()
+    harness = TaskHarness(svc, Recorder(), clock=clock, runtime_probe=probe,
+                          runtime_probe_threshold=120, relay_recovery=recovery)
+    harness.register("t1")
+    harness._poll_once()
+    clock.advance(700)
+    harness._poll_once()
+    assert not recovery.nodes
+    probe.observations = [_runtime_result("active")]
+    clock.advance(599)
+    harness._poll_once()
+    assert not recovery.nodes
+    clock.advance(1)
+    harness._poll_once()
+    assert len(recovery.nodes) == 1
+
+
+@pytest.mark.parametrize("mode", ["runtime", "fallback", "unavailable"])
+def test_real_bot_probe_drives_harness_without_resuming_on_probe_failure(svc, graph, mode):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+    from agentclaw.community.core.task.task_harness.runtime_probe import TaskRuntimeLivenessProbe
+    from agentclaw.community.core.task.task_runner.client.ports import BotSessionRuntimeStatus
+
+    graph.extend_props["execution_config"]["orchestration_mode"] = "relay"
+    _dispatch_running(svc, graph, "c1")
+    node = svc._get_node(graph, "c1")
+    node.run_info.extend_props["run_id"] = "old-run"
+    node.run_info.extend_props["session_id"] = "s1"
+    bot = SimpleNamespace(
+        get_session_runtime_status=AsyncMock(side_effect=TimeoutError("status unavailable")),
+        get_session_messages=AsyncMock(return_value=[{"id": "m1", "content": "working"}]),
+    )
+    if mode == "unavailable":
+        bot.get_session_messages.side_effect = TimeoutError("messages unavailable")
+    recovery = _FakeRelayRecovery()
+    clock = _Clock(0.0)
+    recorder = Recorder()
+    harness = TaskHarness(svc, recorder, clock=clock, runtime_probe=TaskRuntimeLivenessProbe(bot=bot),
+                          runtime_probe_threshold=120, relay_recovery=recovery)
+    harness.register("t1")
+    harness._poll_once()
+    for seq in range(7):
+        if mode == "runtime":
+            bot.get_session_runtime_status.side_effect = None
+            bot.get_session_runtime_status.return_value = BotSessionRuntimeStatus(
+                session_id="s1", found=True, run_id="engine-run", state="running",
+                started_at=1000, last_event_seq=seq,
+            )
+        clock.advance(120)
+        harness._poll_once()
+    assert node.status == Status.RUNNING
+    assert not recorder.patches
+    assert len(recovery.nodes) == (1 if mode == "fallback" else 0)
+    if mode == "runtime":
+        bot.get_session_messages.assert_not_awaited()
+    elif mode == "unavailable":
+        assert harness._runtime_seen[("t1", "c1")]["no_progress"] == 0
+        assert "relay_harness_resume_attempts" not in node.run_info.extend_props

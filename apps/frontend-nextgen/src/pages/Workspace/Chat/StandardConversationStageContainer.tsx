@@ -11,8 +11,7 @@ import { useEffect, useMemo, useRef, type RefObject } from 'react';
 import { chatBridge } from '@/services/workspace/chatBridge';
 import type { BotChatSessionView, ChatBotView } from '@/services/workspace/botSessionService';
 import { ChatHeaderActions } from './components/ChatHeaderActions';
-import { ChatHeaderRightPanel, SessionDetailPanel } from './components/ChatHeaderRightPanel';
-import { SessionHistorySearchPanel } from './components/SessionHistorySearchPanel';
+import { ConversationHeaderPanels } from './components/ConversationHeaderPanels';
 import { ConversationInteractiveStage } from './ConversationInteractiveStage';
 import { useChatEngineVersionNotice } from './hooks/useChatEngineVersionNotice';
 import { useChatHeaderPanels } from './hooks/useChatHeaderPanels';
@@ -20,6 +19,7 @@ import { useConversationInteractiveChat } from './hooks/useConversationInteracti
 import { useConversationSessionEdits } from './hooks/useConversationSessionEdits';
 import type { ConversationSessionsModel } from './hooks/useConversationSessions.types';
 import { useSessionSwitchReset } from './hooks/useSessionSwitchReset';
+import { resolveConversationPresentation } from './conversationPresentation';
 
 interface StandardConversationStageContainerProps {
   bot: ChatBotView | null;
@@ -36,10 +36,10 @@ interface StandardConversationStageContainerProps {
 }
 
 /**
- * 普通 OpenClaw Bot 的 Chat Runtime 容器。
+ * 标准 Chat Runtime 容器；好友 Coding Bot 临时通过展示能力配置复用该容器。
  *
- * 必须和 CodingBotStageBoundary 互斥挂载，保证选中 Coding Bot 时
- * useBotChat / useConversationInteractiveChat / useChatBridge 不会初始化。
+ * 自有 Coding Bot 仍必须和 CodingBotStageBoundary 互斥挂载，避免普通 Runtime 与
+ * AIXCoding 子应用同时初始化。
  */
 export function StandardConversationStageContainer({
   bot,
@@ -54,16 +54,20 @@ export function StandardConversationStageContainer({
   const userId = human?.userId ?? null;
   const panelRef = useRef<PanelHandle | null>(null);
   const inputRef = useRef<SenderRef | null>(null);
+  const botChat = useBotChat(bot, session, panelRef, undefined, userId);
 
   const engineVersionNotice = useChatEngineVersionNotice({
     bot,
     section,
     origin: 'mine',
-    sessionId: session?.sessionId ?? null,
+    sessionId: botChat.historyReady === false ? null : session?.sessionId ?? null,
     userId,
   });
   const target = useMemo(() => (bot ? buildBotChatTarget(bot, session) : null), [bot, session]);
-  const botChat = useBotChat(bot, session, panelRef, undefined, userId);
+  const presentation = useMemo(
+    () => resolveConversationPresentation(bot, botChat.connectionRuntime),
+    [bot, botChat.connectionRuntime],
+  );
 
   useEffect(() => {
     onChatRequestingChange?.(botChat.chat.isRequesting);
@@ -85,6 +89,7 @@ export function StandardConversationStageContainer({
     panelRef,
     inputRef,
     sessions: sessionEdits,
+    presentation,
   });
 
   // 副屏桥注册:对齐旧 useWorkspace(bridge.submit → bot 单聊 chat.onRequest)。
@@ -99,8 +104,10 @@ export function StandardConversationStageContainer({
   // /file 等面板唤起后切会话:输入清空/失效 chip/Escape 收起子面板。
   useSessionSwitchReset(session?.sessionId ?? null, interactiveModel.fileFeature.senderRef);
 
-  // 头部五图标域编排（chat-header-panels）：收藏会话/会话管理/历史消息/资源管理/副屏。
+  // 头部六图标域编排：收藏会话/会话管理/历史消息/资源管理/任务护航 DEMO/副屏。
   const headerPanels = useChatHeaderPanels({
+    bot,
+    historyReady: botChat.historyReady,
     session: interactiveModel.selectedSession,
     userId,
     messages: botChat.chat.messages,
@@ -112,11 +119,15 @@ export function StandardConversationStageContainer({
     openFileDrawer: interactiveModel.fileFeature.openFileDrawer,
     closeFileDrawer: interactiveModel.fileFeature.closeFileDrawer,
     fileDrawerOpen: interactiveModel.fileFeature.fileDrawerOpen,
+    sidePaneEnabled: presentation.sidePane,
   });
   const toggleFileDrawer = () => {
+    if (!presentation.resourceManager) return;
     if (interactiveModel.fileFeature.fileDrawerOpen) interactiveModel.fileFeature.closeFileDrawer();
     else {
       headerPanels.closePanel();
+      // 副屏让位：副屏为 AppShell 悬浮层，展开时整条覆盖右缘面板让位区（chat-header-panels 互斥）。
+      headerPanels.dismissSidePaneForPanels();
       interactiveModel.fileFeature.openFileDrawer();
     }
   };
@@ -127,22 +138,21 @@ export function StandardConversationStageContainer({
       onTogglePanel={headerPanels.togglePanel}
       fileDrawerOpen={interactiveModel.fileFeature.fileDrawerOpen}
       onToggleFileDrawer={toggleFileDrawer}
+      showResourceManager={presentation.resourceManager}
       sidePaneOpen={headerPanels.sidePaneOpen}
+      showSidePane={presentation.sidePane}
       sidePaneDisabled={headerPanels.sidePaneDisabled}
       onToggleSidePane={headerPanels.toggleSidePane}
       notice={engineVersionNotice.notice}
     />
   );
-  const headerRightPanels =
-    headerPanels.openPanel === 'detail' ? (
-      <ChatHeaderRightPanel title="会话详情" onClose={headerPanels.closePanel}>
-        <SessionDetailPanel session={interactiveModel.selectedSession} />
-      </ChatHeaderRightPanel>
-    ) : headerPanels.openPanel === 'history' ? (
-      <ChatHeaderRightPanel title="历史消息" onClose={headerPanels.closePanel}>
-        <SessionHistorySearchPanel search={headerPanels.historySearch} onLocate={headerPanels.locateMessage} />
-      </ChatHeaderRightPanel>
-    ) : null;
+  const headerRightPanel = (
+    <ConversationHeaderPanels
+      headerPanels={headerPanels}
+      session={interactiveModel.selectedSession}
+      botName={bot?.displayName}
+    />
+  );
 
   return (
     <>
@@ -150,7 +160,7 @@ export function StandardConversationStageContainer({
         model={interactiveModel}
         onOpenSessionList={onOpenSessionList}
         headerActions={headerActions}
-        headerRightPanels={headerRightPanels}
+        headerRightPanels={headerRightPanel}
         highlightMessageId={headerPanels.highlightMessageId}
         sidePaneOpen={headerPanels.sidePaneOpen}
         onToggleSidePane={headerPanels.toggleSidePane}

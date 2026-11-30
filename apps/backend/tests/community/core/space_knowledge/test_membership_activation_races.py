@@ -9,6 +9,7 @@ from unittest.mock import Mock
 
 import pytest
 from sqlalchemy import event
+from sqlalchemy.engine import make_url
 
 from agentclaw.community.core.repository.implementations.spaces import knowledge_sync
 from agentclaw.community.core.repository.implementations.spaces.management import (
@@ -23,7 +24,7 @@ from agentclaw.community.core.repository.implementations.work_orders.work_order 
 from agentclaw.community.core.spaces.models import SpaceRole
 from agentclaw.community.core.work_orders.repository.models import WorkOrderModel
 from agentclaw.community.plugin_api.space_knowledge import SpaceKnowledgeError
-from agentclaw.community.plugins.community.database import CommunityDatabase
+from agentclaw.community.plugins.community.sqlite_database import CommunitySqliteDatabase
 from tests.community.core.space_knowledge.test_membership_real_database import (
     BoundedSink,
     create_space,
@@ -34,9 +35,19 @@ from tests.community.core.space_knowledge.test_membership_real_database import (
 
 
 @pytest.mark.parametrize("mutation", ["remove", "add", "delete", "auto"])
+@pytest.mark.parametrize("driver_timeout", [0.05, 5.0])
 def test_activation_roster_and_source_mutation_are_one_serial_order(
-    database, monkeypatch, mutation
+    database, monkeypatch, mutation, driver_timeout
 ):
+    # The race must not depend on an implicit sqlite3 connection default.
+    dbapi = database._engine.dialect.dbapi
+    connect = dbapi.connect
+
+    def connect_with_driver_default(*args, **kwargs):
+        kwargs.setdefault("timeout", driver_timeout)
+        return connect(*args, **kwargs)
+
+    monkeypatch.setattr(dbapi, "connect", connect_with_driver_default)
     space_id, _ = create_space(database)
     SpaceRepository(database, KnowledgeSpacePersistenceEffects()).add_member(
         space_id=space_id,
@@ -59,7 +70,11 @@ def test_activation_roster_and_source_mutation_are_one_serial_order(
             session.add(order)
             session.flush()
             order_id = order.id
-    other = CommunityDatabase(database._url)
+    # This test deliberately pauses the holder. Allow contention to outlive
+    # its 60-second coordination watchdog, including slow coverage/CI work.
+    # Keep the production default and the bounded-failure test below unchanged.
+    race_url = make_url(database._url).update_query_dict({"timeout": "90"})
+    other = CommunitySqliteDatabase(str(race_url))
     sink = BoundedSink()
     sync = synchronizer(database, sink)
     roster_read, release, write_attempted, committed = (Event() for _ in range(4))
@@ -68,14 +83,15 @@ def test_activation_roster_and_source_mutation_are_one_serial_order(
     def pause_first_snapshot(db, **kwargs):
         if kwargs["body"]["revision"] == 1:
             roster_read.set()
-            assert release.wait(timeout=10)
+            assert release.wait(timeout=60), "activation was not released after reading the roster"
         return save(db, **kwargs)
 
     monkeypatch.setattr(knowledge_sync, "_save_snapshot", pause_first_snapshot)
 
     @event.listens_for(other._engine, "before_cursor_execute")
     def observe_write(conn, cursor, statement, parameters, context, executemany):
-        if statement.lstrip().upper().startswith(("UPDATE ", "DELETE ", "INSERT ")):
+        # The SQLite UoW now reserves the writer before its first DML.
+        if statement.lstrip().upper().startswith(("BEGIN IMMEDIATE", "UPDATE ", "DELETE ", "INSERT ")):
             write_attempted.set()
 
     def mutate():
@@ -103,26 +119,34 @@ def test_activation_roster_and_source_mutation_are_one_serial_order(
             )
         committed.set()
 
+    def await_checkpoint(checkpoint, task, phase):
+        # These are scheduling watchdogs, not database correctness deadlines.
+        # Surface a failed worker instead of hiding it behind an unset Event.
+        if not checkpoint.wait(timeout=30):
+            if task.done():
+                task.result()
+            pytest.fail(f"timed out waiting for {phase}; worker_done={task.done()}")
+
     try:
         with ThreadPoolExecutor(max_workers=2) as pool:
             activation = pool.submit(
                 sync.ensure_synced, space_id=space_id, environment="pre"
             )
             try:
-                assert roster_read.wait(timeout=5)
+                await_checkpoint(roster_read, activation, "activation roster read")
                 change = pool.submit(mutate)
-                assert write_attempted.wait(timeout=5)
+                await_checkpoint(write_attempted, change, "source mutation write attempt")
                 # Old implementation commits here without recording an event.
                 # The repair holds a DB write guard, so this wait expires.
-                committed.wait(timeout=0.5)
+                assert not committed.wait(timeout=0.5)
             finally:
                 release.set()
             try:
-                activation.result(timeout=10)
+                activation.result(timeout=60)
             except SpaceKnowledgeError as exc:
                 # Deletion may win immediately after the first snapshot commits.
                 assert mutation == "delete" and exc.code == "RESOURCE_NOT_FOUND"
-            change.result(timeout=10)
+            change.result(timeout=60)
     finally:
         release.set()
         other._engine.dispose()
@@ -146,38 +170,39 @@ def test_activation_roster_and_source_mutation_are_one_serial_order(
 
 
 def test_source_deleted_before_activation_guard_is_not_resurrected(
-    database, monkeypatch
+    database,
 ):
     space_id, _ = create_space(database)
     before_guard, release = Event(), Event()
-    lock_space = knowledge_sync.lock_space
-
-    def pause_before_guard(*args, **kwargs):
-        before_guard.set()
-        assert release.wait(timeout=5)
-        return lock_space(*args, **kwargs)
-
-    monkeypatch.setattr(knowledge_sync, "lock_space", pause_before_guard)
+    # Pause before the actual write reservation, not after the UoW acquired it.
+    @event.listens_for(database._engine, "before_cursor_execute")
+    def pause_before_guard(_conn, _cursor, statement, _parameters, _context, _many):
+        if statement.lstrip().upper().startswith("BEGIN IMMEDIATE"):
+            before_guard.set()
+            # Full-suite CI can starve thread scheduling. These waits coordinate
+            # one tiny local SQLite transaction; they are not production timeouts.
+            assert release.wait(timeout=60)
     sink = BoundedSink()
     sync = synchronizer(database, sink)
-    other = CommunityDatabase(database._url)
+    other = CommunitySqliteDatabase(database._url)
     try:
         with ThreadPoolExecutor(max_workers=1) as pool:
             activation = pool.submit(
                 sync.ensure_synced, space_id=space_id, environment="pre"
             )
             try:
-                assert before_guard.wait(timeout=5)
+                assert before_guard.wait(timeout=30)
                 SpaceManagementRepository(other, effects=KnowledgeSpacePersistenceEffects()).delete_team(
                     space_id=space_id, with_members=True, env="pre"
                 )
             finally:
                 release.set()
             with pytest.raises(SpaceKnowledgeError, match="RESOURCE_NOT_FOUND"):
-                activation.result(timeout=5)
+                activation.result(timeout=60)
     finally:
         release.set()
         other._engine.dispose()
+        event.remove(database._engine, "before_cursor_execute", pause_before_guard)
     assert history(database, space_id) == []
     assert sink.calls == []
 
@@ -201,7 +226,7 @@ def test_sqlite_guard_contention_propagates_bounded_failure(database):
     from sqlalchemy.exc import OperationalError
 
     space_id, _ = create_space(database)
-    other = CommunityDatabase(database._url)
+    other = CommunitySqliteDatabase(database._url)
 
     @event.listens_for(other._engine, "connect")
     def short_busy_timeout(connection, record):

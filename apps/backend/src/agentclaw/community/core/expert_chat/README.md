@@ -50,6 +50,10 @@ before device work. Caller instances remain subject-owned. Personal friends keep
 draft-only addressing. Read-only files and explicit friend IAM use the same
 stage/owned-session boundary. This does not add friend upload/delete privileges.
 
+The legacy expert-chat get and connect session HTTP endpoints translate an
+unavailable online publication to the existing unpublished error (4001).
+OpenAPI stage addressing retains its own not-live response contract.
+
 The OpenAPI friend-session read routes (list/favorites/detail/messages and file
 reads) separate the session subject (`f_user_id`) from the authenticated actor
 (`user_id`). The subject continues to select the Backend-owned session index;
@@ -77,3 +81,110 @@ collaborator membership. The Bot must exist in the tenant, and the Caller must
 already have an instance with a nonempty bot UUID. No administrator privilege or
 first-time provisioning is granted. User-authenticated endpoints retain their
 existing access policies.
+
+### Teclaw service chat runtime
+
+Teclaw service Bots, including Caller-identity Bots, create and use sessions on
+an existing successful online publication binding. Engine strategy capability
+`requires_caller_chat_instance` disables independent Caller runtime provisioning
+for Teclaw; other engines retain their existing allocation and polling behavior.
+Authorization precedes runtime selection. Backend-owned session indexes remain
+scoped to the session user, while adapter session creation and subsequent
+connection preparation use the same published runtime. No draft fallback or new
+container is introduced by creating a session.
+
+
+### Caller credential expiry ledger
+
+`AcExpertChatInstance.caller_token_expires_at` is nullable UTC time for the token
+successfully installed on the current dedicated Caller runtime. It is independent
+of ASC authorization expiry and session expiry. A new/replaced runtime starts with
+NULL, and progress-only writes preserve it. The repository's `caller_token_update`
+scope serializes the decision, outbound install and expiry write for one addressed
+instance; ordinary chat skips installation for an equal/later installed expiry.
+After provisioning reaches SUCCESS with an IAM credential, initialization explicitly
+forces reinstallation under that same lock and records the actual installed expiry,
+including a shorter/equal value. Already-ready connection reuse does not force it;
+missing IAM retains the existing skip behavior. Teclaw retains its shared-runtime
+bypass. External installation and SQL commit are not atomic; see the
+[Caller installation policy](../caller_identity/README.md) for failed-recovery handling.
+Initial schema creation includes the field; existing MySQL/OceanBase deployments apply
+[the additive migration](sql/2026_11_13_caller_token_expiry.sql) first.
+
+### Read-only independent Caller status
+
+`GET /openapi/v1/bots/{bot_id}/caller-instance/status` requires `user_id`
+(the authenticated user, or the application-granted acting user) and accepts
+`entity_id` addressing, with `owner_id` as its deprecated alias. Existing
+owner/public/collaborator chat access applies; application-only credentials
+also require an addressed-Bot grant. The standard public envelope's `data`
+contains exactly two required booleans: `exists` and `alive`.
+
+`exists` means a nonempty Caller UUID is registered in the scoped instance
+ledger; a recycled or released Caller remains registered. `alive` requires a
+fresh provider observation of an ACTIVE device with `health="true"`; a released
+Bot or an empty device list is not alive. No row/UUID returns both false without
+a provider call. Upstream failure is an error, not a false health observation.
+The query resolves the actual owner, reads only the acting user's independent
+Caller and never substitutes the source Bot's shared runtime. It never creates,
+revives, upgrades, polls publishing, exchanges identity or updates ledger/binding
+rows. Provider health observation may refresh the provider's own health cache.
+Provider payload logging is disabled for this query because details can carry
+credentials; diagnostic events project only status and health fields.
+
+
+### BaaS read-only Caller status
+
+`GET /api/v1/expert-chats/app-caller-instance/status` accepts the required,
+nonempty query values `bot_id`, `owner_id` and `user_id`. BaaS authenticates with
+its HS256 service JWT in `X-Avernet-Principal`, using the same signing-key and
+`iss=baas`, `iat`, `exp` and optional `nbf` verification as the application Caller
+connection endpoint above. Missing or invalid credentials return HTTP 401.
+The verified BaaS service may query another user's private Bot Caller without
+an application grant or current chat membership. Tenant and environment remain
+server-controlled; token identity, tenant and audience claims do not select them.
+
+The ordinary `ApiResponse` envelope's successful `data` contains only `exists`
+and `alive`, with the read-only allocation/live-health meanings above. No Caller
+record or missing UUID returns false/false without provider access. The query
+never provisions, restarts, upgrades, publishes, exchanges identity or writes
+instance/binding state. Source-Bot access failure returns the ordinary error
+code 403; upstream failures return a sanitized non-success 5999 envelope rather
+than reporting false health. Public
+`GET /openapi/v1/bots/{bot_id}/caller-instance/status` retains its existing user,
+application-grant and chat-access policy; a BaaS service JWT is not a public
+identity exception. Diagnostics identify `app_caller_instance_status` and never
+include the service JWT, signing key or full provider response.
+
+### Independent Caller runtime sessions
+
+Independent Caller sessions are authorized by the authenticated subject's existing
+successful instance binding, selected only after Bot access and online publication
+checks. Lists, details, history, connection, favorites, rename, deletion and history
+clearing do not read or write the Backend-owned session index. Reads never create,
+restart or upgrade an instance. Missing instances yield an empty list. Reads of
+already allocated `init` instances query their registered publication and reuse
+the lifecycle's binding/instance writeback; no new allocation is started. Pending
+connections return `need_poll`, while failed instances retain their unavailable
+behavior. An inspecting owner's IAM is never installed as the friend's Caller.
+Caller health-status APIs remain read-only and do not reconcile publishing.
+Exact operations confirm the session exists in
+that fixed runtime; supplied keys cannot select another user's container.
+
+OpenAPI conversation routes use `f_user_id` as the session subject. When it
+equals the authenticated `user_id`, the owner/collaborator gate runs first. A
+Caller-mode service Bot then delegates sessions, connection, IAM/session-file
+authorization and session mutations to that Human's ExpertChat runtime; an
+owner-mode Bot stays on the existing shared runtime and applies the established
+engine-side current-user session filter for both owners and collaborators. If the operator gate does
+not admit the Human, the established BCN friend authorization remains the only
+fallback. Omitting `f_user_id` preserves the legacy operator path, and a
+different subject remains limited to the existing owner-inspection policy.
+
+Runtime lists accept all nonempty session IDs, including ordinary, cron and
+subagent sessions, without a user filter. Results are deduplicated, sorted by
+runtime timestamps with an ID tie break, then paginated. Favorites intersect that
+runtime result. Default-session get/create retain their original lifecycle, current-session pointer
+and ownership registration; independent Caller queries and operations do not
+consume that index. Shared runtimes,
+including Teclaw, retain existing ownership and lifecycle rules.

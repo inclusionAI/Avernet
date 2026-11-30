@@ -5,7 +5,7 @@ use async_trait::async_trait;
 use axum::body::{Body, to_bytes};
 use axum::http::{HeaderMap, Request, StatusCode};
 use bcs_api_http::v1::openapi::SessionFileUrlProjector;
-use bcs_api_http::{ApiState, PrincipalVerificationError, PrincipalVerifier, router};
+use bcs_api_http::{ApiState, CredentialKind, PrincipalVerificationError, PrincipalVerifier, VerifiedRequestIdentity, router};
 use bcs_service_api::application::v1::{
     AcceptFriendRequest, AcceptInvitation, BotRegistration, CreateBotFriendRequest,
     CreateGroupInvitation, CreateSessionInvitation, DeleteBotFriendship, FriendRequest,
@@ -20,7 +20,8 @@ use bcs_service_api::application::v1::{
     DeleteGroupParticipant, DeleteResult, DeleteSession, DeleteSessionParticipant, GetGroup,
     GetSession, GroupDetail, GroupService, GroupSummary, ListGroups, ListSessionMessages,
     ListSessions, Page, SessionCollectionResult, SessionCompletionResult, SessionDetail,
-    SessionMessageService, SessionParticipant, SessionService, SessionStatus, SessionSummary,
+    SessionListSort, SessionMessageService, SessionParticipant, SessionService, SessionStatus,
+    SessionSummary,
     UncollectSession, UpdateGroup, UpdateGroupParticipant, UpdateSession, UpdateSessionParticipant,
 };
 use bcs_service_api::types::{AttachmentType, MessageAttachment};
@@ -191,13 +192,13 @@ impl PrincipalVerifier for HeaderVerifier {
     async fn verify(
         &self,
         headers: &HeaderMap,
-    ) -> Result<AuthenticatedCaller, PrincipalVerificationError> {
+    ) -> Result<VerifiedRequestIdentity, PrincipalVerificationError> {
         if headers
             .get("x-test-auth")
             .and_then(|value| value.to_str().ok())
             == Some("yes")
         {
-            Ok(self.caller.clone())
+            Ok(VerifiedRequestIdentity::pin(self.caller.clone(), "test-double", CredentialKind::GatewayPrincipalHeader))
         } else {
             Err(PrincipalVerificationError::Missing)
         }
@@ -298,6 +299,13 @@ struct NoopInvitationService;
 
 #[async_trait]
 impl InvitationService for NoopInvitationService {
+    async fn preview_invitation(
+        &self,
+        _query: bcs_service_api::application::v1::PreviewInvitation,
+    ) -> Result<bcs_service_api::application::v1::InvitationPreview, ApplicationError> {
+        Err(ApplicationError::internal("invitation preview not configured"))
+    }
+
     async fn create_group_invitation(
         &self,
         _command: CreateGroupInvitation,
@@ -511,6 +519,7 @@ impl SessionService for FakeSessionService {
             actor_id: command.bot_uuid,
             actor_kind: ActorKind::Bot,
             name: None,
+            avatar_url: None,
             role: ParticipantRole::Consultant,
             tags: Vec::new(),
             mode: ParticipantMode::Auto,
@@ -536,6 +545,7 @@ impl SessionService for FakeSessionService {
             actor_kind,
             actor_id: command.bot_uuid,
             name: None,
+            avatar_url: None,
             role: ParticipantRole::Consultant,
             tags: Vec::new(),
             mode: command
@@ -648,6 +658,8 @@ fn session_summary() -> SessionSummary {
         created_at: 1,
         updated_at: 2,
         collected: None,
+        participants: Vec::new(),
+        last_activity_at: Some(1_700_000_000_300),
     }
 }
 
@@ -656,6 +668,7 @@ fn session_participant() -> SessionParticipant {
         actor_id: "bot-1".into(),
         actor_kind: ActorKind::Bot,
         name: Some("Bot 1".into()),
+        avatar_url: None,
         role: ParticipantRole::Driver,
         tags: Vec::new(),
         mode: ParticipantMode::Auto,
@@ -706,3 +719,6 @@ mod lifecycle;
 
 #[path = "session_routes/messages_and_participants.rs"]
 mod messages_and_participants;
+
+#[path = "session_routes/activity_sort.rs"]
+mod activity_sort;

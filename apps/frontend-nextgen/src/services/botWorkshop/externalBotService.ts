@@ -1,5 +1,6 @@
 import { listMyBots, type CollaborationBotDto } from '@/services/backendApi/collaboration/collaborationBotController';
 import { isEnvelopeSuccessAnyDialect } from '@/services/backendApi/types';
+import { normalizeAvatarUrl } from '@/utils/avatarSource';
 import { mapBotDto } from './botMapper';
 import type { BotDomain } from './types';
 
@@ -8,6 +9,7 @@ export interface ExternalBotDomain {
   name: string;
   description?: string;
   avatarUrl?: string;
+  accessRelation?: 'owner' | 'manager';
   status?: string;
   reachability?: string;
   engine?: string;
@@ -40,7 +42,10 @@ function mapExternalBot(dto: CollaborationBotDto): ExternalBotDomain {
     id: dto.bot_id,
     name: dto.name?.trim() || dto.bot_id,
     description: dto.descriptor?.summary,
-    avatarUrl: dto.avatar_url,
+    avatarUrl: normalizeAvatarUrl(dto.avatar_url),
+    accessRelation: dto.access_relation === 'owner' || dto.access_relation === 'manager'
+      ? dto.access_relation
+      : undefined,
     status: dto.status,
     reachability: dto.reachability,
     engine: dto.engine,

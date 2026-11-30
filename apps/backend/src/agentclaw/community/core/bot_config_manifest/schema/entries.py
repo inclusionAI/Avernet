@@ -15,6 +15,7 @@ two copies of one grammar drift, and the document is the one users read.
 from __future__ import annotations
 
 from typing import Any
+from uuid import UUID
 from urllib.parse import urlsplit
 
 from agentclaw.community.core.workspace.protected_entries import protected_entry_refusal
@@ -43,6 +44,10 @@ from agentclaw.community.core.apply_engine.support_matrix import (
     archive_field_refusal,
     digest_required,
     refusal_for,
+)
+from agentclaw.community.kernel.build_ignore import (
+    BuildIgnoreError,
+    normalize_build_ignore_path,
 )
 
 #: ``skip`` is gone. Under per-entry diffing it meant "leave this one alone";
@@ -74,8 +79,8 @@ _COMMON_SOURCE_KEYS: frozenset[str] = frozenset(
 #: configured something.
 CATEGORY_ENTRY_KEYS: dict[Category, frozenset[str]] = {
     Category.RESOURCES: _COMMON_SOURCE_KEYS
-    | {"path", "unpack", "strip_components"},
-    Category.SKILLS: _COMMON_SOURCE_KEYS | {"name", "unpack"},
+    | {"path", "unpack", "strip_components", "excludes"},
+    Category.SKILLS: _COMMON_SOURCE_KEYS | {"name", "unpack", "origin"},
     Category.IDENTITY: _COMMON_SOURCE_KEYS | {"type"},
     Category.CLI_TOOLS: _COMMON_SOURCE_KEYS | {"name", "version", "unpack"},
     # A registry reference with an optional Bot-scoped connection override.
@@ -698,13 +703,94 @@ def validate_resource_entry(
             "over 'protocol: git' the tree arrives as a tree and no 'unpack' "
             "is needed",
         )
+    _check_resource_excludes(ctx, location, entry, source=source, is_directory=is_directory)
     return path if usable and isinstance(path, str) else None
 
 
+def _check_resource_excludes(
+    ctx: Context,
+    location: str,
+    entry: dict[str, Any],
+    *,
+    source: SourceDecl | None,
+    is_directory: bool,
+) -> None:
+    """``excludes`` — literal relative paths, valid only on a bot-source tree.
+
+    ``excludes`` is bot copy's file-sync filter: the manifest's single source
+    of truth for which workspace entries the sync skips. It rides the
+    ``protocol: bot`` source because that is the only protocol that moves a
+    workspace tree wholesale; a git/oss/content source addresses one object
+    or tree exactly, so an excludes list there would configure nothing — and a
+    field that looks like it configures something and does nothing is what
+    this whole module exists to remove, so it is refused elsewhere rather than
+    ignored.
+
+    Each rule is a literal relative path (the same vocabulary
+    ``normalize_build_ignore_path`` governs for builds: not a glob, not
+    gitignore syntax, no trailing ``/``) and is reported under the same code
+    the build ignore path uses, so a caller hits one vocabulary across both.
+    """
+    if "excludes" not in entry:
+        return
+    if source is None or source.protocol is not SourceKind.BOT:
+        ctx.add(
+            f"{location}.excludes",
+            "excludes_not_valid_for_source",
+            "'excludes' filters a workspace sync and is valid only on a "
+            "'protocol: bot' resource entry; a git/oss/content source addresses "
+            "its content exactly, so there is nothing to exclude",
+        )
+        return
+    if not is_directory:
+        ctx.add(
+            f"{location}.excludes",
+            "excludes_on_file_entry",
+            "'excludes' applies to a directory entry; a single-file 'protocol: "
+            "bot' entry is its own object and has no members to exclude — declare "
+            "the file's path exactly instead",
+        )
+        return
+    excludes = entry["excludes"]
+    if not isinstance(excludes, list) or not excludes:
+        ctx.add(
+            f"{location}.excludes",
+            "invalid_excludes",
+            "'excludes' must be a non-empty list of relative paths",
+        )
+        return
+    for index, rule in enumerate(excludes):
+        if not isinstance(rule, str):
+            ctx.add(
+                f"{location}.excludes[{index}]",
+                "invalid_excludes",
+                "an excludes rule must be a relative path string",
+            )
+            continue
+        try:
+            normalize_build_ignore_path(rule)
+        except BuildIgnoreError:
+            # Reuse the build-ignore code so a caller sees one vocabulary;
+            # the message names the field as an excludes rule rather than a
+            # build-ignore path, since the user-facing noun is different.
+            ctx.add(
+                f"{location}.excludes[{index}]",
+                "invalid_ignore_path",
+                f"excludes rule {rule!r} is not a literal relative path — no "
+                "globs, no gitignore syntax, no leading '/' or './', no trailing '/'",
+            )
+
+
 def validate_skill_entry(ctx: Context, location: str, entry: dict[str, Any]) -> str | None:
-    """A local skill. Returns its ``name`` when the name is usable."""
-    check_entry_keys(ctx, location, entry, Category.SKILLS)
+    """A Local package or stable shared reference; return the usable runtime name."""
+    origin = entry.get("origin", "local")
     name = entry.get("name")
+    if origin != "local":
+        return _validate_shared_skill(ctx, location, entry, origin)
+    verdict = ctx.capabilities.skill_reference("package")
+    if not verdict.supported:
+        ctx.add(location, "unsupported_skill_reference", verdict.reason)
+    check_entry_keys(ctx, location, entry, Category.SKILLS)
     usable = check_name(ctx, f"{location}.name", name, what="a skill name")
     source = resolve_source(ctx, location, entry, Category.SKILLS)
     check_unpack(ctx, location, entry, source=source, archive_expected=True)
@@ -791,3 +877,40 @@ def validate_cli_tool_entry(
     # protocol, reaching a git source by name and writing one inline are the
     # same thing, because they are.
     return name if name_ok and isinstance(name, str) else None
+
+
+def _validate_shared_skill(ctx: Context, location: str, entry: dict[str, Any], origin: Any) -> str | None:
+    name = entry.get("name")
+    usable = check_name(ctx, f"{location}.name", name, what="a skill name")
+    if origin == "repo":
+        reference = "repo_path"
+    elif origin == "center":
+        choices = [key for key in ("skill_uuid", "skill_code") if key in entry]
+        if len(choices) != 1:
+            ctx.add(location, "invalid_skill_reference", "center requires exactly one of skill_uuid or skill_code")
+        reference = choices[0] if choices else "skill_uuid"
+    else:
+        ctx.add(f"{location}.origin", "invalid_origin", "origin must be local, repo or center")
+        return name if usable else None
+    allowed = {"name", "origin", reference}
+    for key in entry.keys() - allowed:
+        if key != "apply_once":
+            ctx.add(f"{location}.{key}", "unknown_field", f"unknown field {key!r} for {origin} skill")
+    verdict = ctx.capabilities.skill_reference(reference)
+    if not verdict.supported:
+        ctx.add(location, "unsupported_skill_reference", verdict.reason)
+    value = entry.get(reference)
+    if reference == "repo_path":
+        refusal = resource_path_refusal(value, what="repo_path")
+        if refusal:
+            ctx.add(f"{location}.{reference}", refusal[0], refusal[1])
+    elif reference == "skill_uuid":
+        try:
+            if not isinstance(value, str):
+                raise ValueError("not a string")
+            UUID(value)
+        except ValueError:
+            ctx.add(f"{location}.{reference}", "invalid_skill_reference", "skill_uuid must be a UUID")
+    elif not isinstance(value, str) or not value.strip() or value != value.strip():
+        ctx.add(f"{location}.{reference}", "invalid_skill_reference", "skill_code must be a non-empty identifier")
+    return name if usable and isinstance(name, str) else None

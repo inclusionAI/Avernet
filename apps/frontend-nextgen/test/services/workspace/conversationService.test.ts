@@ -1,6 +1,7 @@
+import { defaultCapabilities, extendCapabilities } from '@/capabilities';
 import type { ChatBotView } from '@/services/workspace/botSessionService';
 import { conversationService } from '@/services/workspace/conversationService';
-import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 
 jest.mock('@/services/backendApi/bots/botController');
 jest.mock('@/services/backendApi/bots/privateBotSessionController');
@@ -43,16 +44,21 @@ const sessionItem = {
   gmt_modified: '2026-09-16T10:00:00Z',
 };
 
-const sessionsEnvelope = (items: unknown[], total = items.length) => ({
+const sessionsEnvelope = (items: unknown[], total = items.length, source: 'mine' | 'others' = 'mine') => ({
   code: 20000,
   message: 'OK',
-  data: { items, total },
+  data: { items, total, source, has_more: false, next_cursor: null, scan_limited: false },
   request_id: 'sessions',
 });
 
 beforeEach(() => {
   jest.clearAllMocks();
+  extendCapabilities(defaultCapabilities);
   mocked.listFavoriteSessions.mockResolvedValue(sessionsEnvelope([]));
+});
+
+afterEach(() => {
+  extendCapabilities(defaultCapabilities);
 });
 
 describe('conversationService.listDirectory', () => {
@@ -236,9 +242,11 @@ describe('conversationService.listManagedSessions', () => {
 
     expect(mocked.listBotSessions).toHaveBeenCalledWith(
       'bot-a',
-      expect.objectContaining({ user_id: '900003', owner_id: '2088', page: 2, page_size: 20 }),
+      expect.objectContaining({
+        user_id: '900003', owner_id: '2088', f_user_id: '900003', page: 2, page_size: 20,
+      }),
     );
-    expect(mocked.listFavoriteSessions).toHaveBeenCalled();
+    expect(mocked.listFavoriteSessions).not.toHaveBeenCalled();
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.data.items[0]).toMatchObject({
@@ -261,6 +269,188 @@ describe('conversationService.listManagedSessions', () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.data.items[0]).toMatchObject({ sessionId: 'session-1', favorite: true });
+  });
+
+  describe('Coding Bot session ownership', () => {
+    const codingBot: ChatBotView = {
+      ...managedBot,
+      engine: 'claude_code',
+      isAgentCodingBot: true,
+    };
+    const sessionDto = (sessionId: string) => ({
+      ...sessionItem,
+      session_id: sessionId,
+      title: `历史会话_${sessionId}`,
+    });
+    const rawSessionsEnvelope = (items: unknown[], total = items.length) => ({
+      code: 20000,
+      message: 'OK',
+      data: { items, total },
+      request_id: 'sessions',
+    });
+
+    it('requests unfiltered raw pages and filters mine sessions in the frontend', async () => {
+      const mineSession = sessionDto('user:100:session:mine:agent:bot-a');
+      const otherSession = sessionDto('user:200:session:other:agent:bot-a');
+      mocked.listBotSessions.mockResolvedValue(rawSessionsEnvelope([mineSession, otherSession]));
+
+      const result = await conversationService.listManagedSessions(codingBot, '100', 'all', 1, 10);
+
+      expect(mocked.listBotSessions).toHaveBeenNthCalledWith(
+        1,
+        'bot-a',
+        expect.objectContaining({ page: 1, page_size: 100, user_id: '100' }),
+      );
+      expect(mocked.listBotSessions.mock.calls[0][1]).not.toHaveProperty('source');
+      expect(mocked.listBotSessions.mock.calls[0][1]).not.toHaveProperty('f_user_id');
+      expect(mocked.listBotSessions).toHaveBeenCalledTimes(1);
+      expect(result).toMatchObject({
+        ok: true,
+        data: { items: [{ sessionId: 'user:100:session:mine:agent:bot-a' }], total: 1 },
+      });
+    });
+
+    it('keeps service Coding Bot scans on the online runtime stage', async () => {
+      const serviceCodingBot: ChatBotView = {
+        ...codingBot,
+        botType: 'service',
+        runtimeStage: 'online',
+      };
+      mocked.listBotSessions.mockResolvedValue(rawSessionsEnvelope([sessionDto('user:100:session:mine:agent:bot-a')]));
+
+      const result = await conversationService.listManagedSessions(serviceCodingBot, '100', 'all', 1, 10);
+
+      expect(mocked.listBotSessions).toHaveBeenCalledWith(
+        'bot-a',
+        expect.objectContaining({ user_id: '100', page: 1, page_size: 100, stage: 'online' }),
+      );
+      expect(mocked.listBotSessions.mock.calls[0][1]).not.toHaveProperty('source');
+      expect(mocked.listBotSessions.mock.calls[0][1]).not.toHaveProperty('f_user_id');
+      expect(result).toMatchObject({
+        ok: true,
+        data: { items: [{ sessionId: 'user:100:session:mine:agent:bot-a' }], total: 1 },
+      });
+    });
+
+    it('returns only AgentCoding-defined other sessions for origin=others', async () => {
+      mocked.listBotSessions.mockResolvedValue(
+        rawSessionsEnvelope([
+          sessionDto('user:100:session:mine:agent:bot-a'),
+          sessionDto('user:200:session:other:agent:bot-a'),
+          sessionDto('bcs-cli:default:2088:abc'),
+          sessionDto('user:100:session:task:agent:member-task'),
+        ]),
+      );
+
+      const result = await conversationService.listManagedSessions(
+        codingBot,
+        '100',
+        'all',
+        1,
+        10,
+        '',
+        undefined,
+        'others',
+      );
+
+      expect(mocked.listBotSessions.mock.calls[0][1]).not.toHaveProperty('source');
+      expect(result).toMatchObject({
+        ok: true,
+        data: {
+          items: [
+            { sessionId: 'user:200:session:other:agent:bot-a' },
+            { sessionId: 'bcs-cli:default:2088:abc' },
+          ],
+          total: 2,
+        },
+      });
+    });
+
+    it('treats numeric user ids with leading zeroes as the same creator', async () => {
+      mocked.listBotSessions.mockResolvedValue(rawSessionsEnvelope([sessionDto('user:000100:session:mine:agent:bot-a')]));
+
+      const result = await conversationService.listManagedSessions(codingBot, '100', 'all');
+
+      expect(result).toMatchObject({
+        ok: true,
+        data: { items: [{ sessionId: 'user:000100:session:mine:agent:bot-a' }] },
+      });
+    });
+
+    it('filters internal sessions injected through the Coding Bot visibility policy', async () => {
+      extendCapabilities({
+        getCodingBotConversationHost: () => ({
+          status: 'available',
+          value: {
+            Stage: () => null,
+            isSessionHidden: (session: { title?: unknown }) => session.title === 'cron: MemoryOS任务',
+          },
+        }),
+      });
+      const normal = sessionDto('user:100:session:normal:agent:bot-a');
+      const hidden = {
+        ...sessionDto('user:100:session:hidden:agent:bot-a'),
+        title: 'cron: MemoryOS任务_user:100:session:hidden:agent:bot-a',
+      };
+      mocked.listBotSessions.mockResolvedValue(rawSessionsEnvelope([hidden, normal]));
+
+      const result = await conversationService.listManagedSessions(codingBot, '100', 'all', 1, 10);
+
+      expect(result).toMatchObject({
+        ok: true,
+        data: { items: [{ sessionId: 'user:100:session:normal:agent:bot-a' }] },
+      });
+    });
+
+    it('keeps ordinary Bot sessions unaffected by the Coding Bot visibility policy', async () => {
+      extendCapabilities({
+        getCodingBotConversationHost: () => ({
+          status: 'available',
+          value: {
+            Stage: () => null,
+            isSessionHidden: () => true,
+          },
+        }),
+      });
+      mocked.listBotSessions.mockResolvedValue(
+        sessionsEnvelope([sessionItem], 1, 'mine'),
+      );
+
+      const result = await conversationService.listManagedSessions(managedBot, 'human_900003', 'all');
+
+      expect(result).toMatchObject({
+        ok: true,
+        data: { items: [{ sessionId: 'session-1', title: '历史会话' }] },
+      });
+    });
+
+    it('addresses normal CC Bots through the current conversation subject', async () => {
+      mocked.listBotSessions.mockResolvedValue(sessionsEnvelope([sessionItem]));
+
+      const result = await conversationService.listManagedSessions(
+        { ...managedBot, engine: 'claude_code', templateType: 'normalCC', isAgentCodingBot: false },
+        '100',
+        'all',
+      );
+
+      expect(mocked.listBotSessions).toHaveBeenCalledWith(
+        'bot-a',
+        expect.objectContaining({ page: 1, page_size: 10, user_id: '100', f_user_id: '100' }),
+      );
+      expect(mocked.listBotSessions.mock.calls[0][1]).not.toHaveProperty('source');
+      expect(result).toMatchObject({ ok: true, data: { items: [{ sessionId: 'session-1' }] } });
+    });
+
+    it('keeps unrecognized legacy session ids in mine for backward compatibility', async () => {
+      mocked.listBotSessions.mockResolvedValue(rawSessionsEnvelope([sessionDto('legacy-session-id')]));
+
+      const result = await conversationService.listManagedSessions(codingBot, '100', 'all');
+
+      expect(result).toMatchObject({
+        ok: true,
+        data: { items: [{ sessionId: 'legacy-session-id' }] },
+      });
+    });
   });
 });
 
@@ -310,6 +500,8 @@ it('normalizes a stale TEClaw favorite scope to ordinary sessions', async () => 
     10,
   );
   expect(result.ok).toBe(true);
-  expect(mocked.listBotSessions).toHaveBeenCalledWith('bot-a', expect.objectContaining({ page: 2, page_size: 10 }));
+  expect(mocked.listBotSessions).toHaveBeenCalledWith(
+    'bot-a', expect.objectContaining({ page: 2, page_size: 10, f_user_id: 'user' }),
+  );
   expect(mocked.listFavoriteSessions).not.toHaveBeenCalled();
 });

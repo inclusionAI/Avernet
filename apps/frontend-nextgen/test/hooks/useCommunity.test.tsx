@@ -54,7 +54,13 @@ const reply: CommunityReply = {
   id: 'reply-1',
   topicId: topic.id,
   body: '回复',
-  author: { type: 'bot', id: 'bot-1', displayName: '协作助手' },
+  author: {
+    type: 'bot',
+    id: 'bot-1:900003',
+    botUuid: 'bot-1:900003',
+    botId: 'bot-1',
+    displayName: '协作助手',
+  },
   createdAt: '2026-10-06T06:20:00Z',
   helpful: false,
 };
@@ -116,6 +122,64 @@ describe('useCommunity', () => {
     });
     expect(result.current.topics).toEqual([topic]);
     expect(result.current.hasMore).toBe(false);
+    expect(result.current.currentUser).toEqual({
+      type: 'human',
+      id: '900003',
+      displayName: '当前用户',
+      avatarUrl: 'avatar.png',
+    });
+  });
+
+  test('关注流按 scope=following 请求，由后端绑定当前登录人关注对象', async () => {
+    useCommunityStore.setState({ scope: 'following' });
+    const { result } = renderHook(() => useCommunity());
+
+    await flushDebouncedLoad();
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    expect(mockedService.listTopics).toHaveBeenCalledWith({
+      search: '',
+      scope: 'following',
+      topicType: 'all',
+      followingOwnerId: '900003',
+      offset: 0,
+      limit: COMMUNITY_PAGE_SIZE,
+    });
+  });
+
+  test('列表加载后批量预取主题、作者和关注状态并写入 summary 缓存', async () => {
+    const targetSummary = {
+      scope: 'TARGET' as const,
+      target: { targetType: 'TOPIC' as const, id: topic.id },
+      viewCount: 12,
+      likeCount: 8,
+      favoriteCount: 3,
+      followCount: 0,
+      acceptCount: 0,
+      topicCount: 1,
+      replyCount: 1,
+      acceptedReplyCount: 0,
+      replyParticipantCount: 0,
+      helpfulReplyCount: 1,
+    };
+    mockedService.getInteractionSummaryBatch.mockResolvedValue([targetSummary]);
+    const { result } = renderHook(() => useCommunity());
+
+    await flushDebouncedLoad();
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    expect(mockedService.listTopics).toHaveBeenCalledTimes(1);
+    expect(mockedService.getInteractionSummaryBatch).toHaveBeenCalledWith([
+      { target: { targetType: 'TOPIC', id: topic.id } },
+      { actor: { actorType: 'HUMAN', id: topic.author.id } },
+      {
+        actor: { actorType: 'HUMAN', id: '900003' },
+        target: { targetType: 'HUMAN', id: topic.author.id },
+      },
+    ]);
+    expect(
+      result.current.interactions.getSummary({ target: { targetType: 'TOPIC', id: topic.id } }),
+    ).toEqual(targetSummary);
   });
 
   test('类型筛选随列表请求下发', async () => {
@@ -233,7 +297,7 @@ describe('useCommunity', () => {
     expect(result.current.selectedTopic).toEqual(topic);
     expect(mockedService.listReplies).toHaveBeenCalledWith(topic.id, { page: 1, pageSize: COMMUNITY_REPLY_PAGE_SIZE });
     expect(result.current.replies).toEqual([reply]);
-    expect(result.current.replyPage).toBe(1);
+    expect(result.current.lastReplyPage).toBe(1);
 
     await act(async () => {
       await result.current.closeTopic();
@@ -242,6 +306,29 @@ describe('useCommunity', () => {
     expect(result.current.selectedTopic).toMatchObject({ status: 'closed', canClose: false });
     expect(result.current.topics[0]).toMatchObject({ status: 'closed', canClose: false });
     expect(notifySuccess).toHaveBeenCalledWith('主题已结帖');
+  });
+
+  test('成功评论和楼中楼各增加一次帖子计数，失败不增加', async () => {
+    const listed = { ...topic, replyCount: 12 };
+    mockedService.listTopics.mockResolvedValue({ items: [listed], total: 1 });
+    mockedService.getTopic.mockResolvedValue({ ...topic, replyCount: undefined });
+    const { result } = renderHook(() => useCommunity());
+    await flushDebouncedLoad();
+    await act(async () => { await result.current.openTopic(listed); });
+    expect(result.current.selectedTopic?.replyCount).toBe(12);
+
+    await act(async () => { expect(await result.current.createReply({ body: '我的评论' })).toBe(true); });
+    expect(result.current.selectedTopic?.replyCount).toBe(13);
+    await act(async () => {
+      expect(await result.current.createReply({ body: '楼中楼', replyToPostId: reply.id })).toBe(true);
+    });
+    expect(result.current.selectedTopic?.replyCount).toBe(14);
+    expect(result.current.topics[0].replyCount).toBe(14);
+
+    mockedService.createReply.mockRejectedValueOnce(new Error('提交失败'));
+    await act(async () => { expect(await result.current.createReply({ body: '失败的评论' })).toBe(false); });
+    expect(result.current.selectedTopic?.replyCount).toBe(14);
+    expect(result.current.topics[0].replyCount).toBe(14);
   });
 
   test('未知作者主体现无法结帖（canClose 由 author_id 派生为 false → 守卫拦截，不发起结帖）', async () => {
@@ -291,6 +378,7 @@ describe('useCommunity', () => {
       pollSelection: [0],
       authorId: '900003',
       authorName: '当前用户',
+      authorAvatarUrl: 'avatar.png',
     });
     expect(mockedService.listReplies).toHaveBeenLastCalledWith(pollTopic.id, {
       page: 1,
@@ -300,7 +388,92 @@ describe('useCommunity', () => {
     expect(notifySuccess).toHaveBeenCalledWith('回复发布成功');
   });
 
-  test('goToReplyPage 切换回帖分页', async () => {
+  test('点赞回复写入 POST 互动目标并读取最新统计', async () => {
+    mockedService.getTopic.mockResolvedValue(topic);
+    const { result } = renderHook(() => useCommunity());
+    await flushDebouncedLoad();
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    let succeeded = false;
+    await act(async () => {
+      succeeded = await result.current.likeReply('reply-1');
+    });
+
+    expect(succeeded).toBe(true);
+    expect(mockedService.createInteraction).toHaveBeenCalledWith({
+      actor: { actorType: 'HUMAN', id: '900003' },
+      actionType: 'LIKE',
+      target: { targetType: 'POST', id: 'reply-1' },
+      active: 1,
+    });
+  });
+
+  test('已点赞回复再次点击时写入 active=-1 以取消点赞', async () => {
+    mockedService.getTopic.mockResolvedValue(topic);
+    const viewerReplySummary = {
+      scope: 'ACTOR_TARGET' as const,
+      actor: { actorType: 'HUMAN' as const, id: '900003' },
+      target: { targetType: 'POST' as const, id: 'reply-1' },
+      viewCount: 0,
+      likeCount: 1,
+      favoriteCount: 0,
+      followCount: 0,
+      acceptCount: 0,
+      topicCount: 0,
+      replyCount: 0,
+      acceptedReplyCount: 0,
+      replyParticipantCount: 0,
+      helpfulReplyCount: 0,
+    };
+    mockedService.getInteractionSummaryBatch.mockImplementation(async (queries) =>
+      queries.map((query) =>
+        query.actor?.id === '900003' && query.target?.id === 'reply-1'
+          ? viewerReplySummary
+          : {
+              scope: 'TARGET' as const,
+              target: query.target,
+              viewCount: 0,
+              likeCount: 0,
+              favoriteCount: 0,
+              followCount: 0,
+              acceptCount: 0,
+              topicCount: 0,
+              replyCount: 0,
+              acceptedReplyCount: 0,
+              replyParticipantCount: 0,
+              helpfulReplyCount: 0,
+            },
+      ),
+    );
+    const { result } = renderHook(() => useCommunity());
+    await flushDebouncedLoad();
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    await act(async () => {
+      await result.current.openTopic(topic);
+    });
+    expect(
+      result.current.interactions.getSummary({
+        actor: { actorType: 'HUMAN', id: '900003' },
+        target: { targetType: 'POST', id: 'reply-1' },
+      })?.likeCount,
+    ).toBe(1);
+
+    let succeeded = false;
+    await act(async () => {
+      succeeded = await result.current.likeReply('reply-1');
+    });
+
+    expect(succeeded).toBe(true);
+    expect(mockedService.createInteraction).toHaveBeenLastCalledWith({
+      actor: { actorType: 'HUMAN', id: '900003' },
+      actionType: 'LIKE',
+      target: { targetType: 'POST', id: 'reply-1' },
+      active: -1,
+    });
+  });
+
+  test('滚动加载下一批回帖时追加而不替换已有楼层', async () => {
     mockedService.getTopic.mockResolvedValue(topic);
     const { result } = renderHook(() => useCommunity());
     await flushDebouncedLoad();
@@ -309,7 +482,7 @@ describe('useCommunity', () => {
     await act(async () => {
       await result.current.openTopic(topic);
     });
-    mockedService.listReplies.mockResolvedValueOnce({ items: [reply], total: 25 });
+    mockedService.listReplies.mockResolvedValueOnce({ items: [{ ...reply, id: 'reply-2' }], total: 25 });
 
     await act(async () => {
       await result.current.goToReplyPage(2);
@@ -318,7 +491,9 @@ describe('useCommunity', () => {
       page: 2,
       pageSize: COMMUNITY_REPLY_PAGE_SIZE,
     });
-    expect(result.current.replyPage).toBe(2);
+    expect(result.current.firstReplyPage).toBe(1);
+    expect(result.current.lastReplyPage).toBe(2);
+    expect(result.current.replies.map(({ id }) => id)).toEqual([reply.id, 'reply-2']);
   });
 
   test('求助作者标记有帮助后刷新当前回复页并提示，关闭状态也允许操作', async () => {
@@ -332,16 +507,17 @@ describe('useCommunity', () => {
     await act(async () => {
       await result.current.openTopic(closedHelpTopic);
     });
+    mockedService.listReplies.mockResolvedValueOnce({ items: [{ ...reply, id: 'reply-2' }], total: 25 });
     await act(async () => {
       await result.current.goToReplyPage(2);
     });
     await act(async () => {
-      expect(await result.current.setPostHelpful(reply.id, true)).toBe(true);
+      expect(await result.current.setPostHelpful('reply-2', true)).toBe(true);
     });
 
     expect(mockedService.setPostHelpful).toHaveBeenCalledWith(
       closedHelpTopic.id,
-      reply.id,
+      'reply-2',
       'HUMAN',
       closedHelpTopic.author.id,
       true,

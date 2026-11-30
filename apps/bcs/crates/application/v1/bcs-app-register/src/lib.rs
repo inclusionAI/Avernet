@@ -38,22 +38,33 @@ pub const REGISTER_TOKEN_TTL_SECONDS: u64 = 21600; // 6 hours
 const REGISTER_TOKEN_NOTE: &str = "Use this token for bot registration within 6 hours";
 
 pub struct RegisterServiceImpl {
+    catalog_label_policy:Arc<bcs_service_api::types::catalog_labels::CatalogLabelPolicy>,
     /// Registry core of the trusted (ownership-initialized)
     /// registration chain. Its Bot Store performs the atomic
     /// lifecycle transaction; the application never touches
     /// a repo.
     registry: Option<Arc<dyn BotRegistryCoreService>>,
     token_secret: Vec<u8>,
+    a2a_cards: Option<Arc<dyn bcs_service_api::port::a2a_card::A2aCardPort>>,
     provider_registration: Option<Arc<dyn ProviderRegistrationCoreService>>,
 }
 
 impl RegisterServiceImpl {
     pub fn new(token_secret: Vec<u8>) -> Self {
         Self {
+            catalog_label_policy:Arc::default(),
             registry: None,
             token_secret,
+            a2a_cards: None,
             provider_registration: None,
         }
+    }
+
+    pub fn with_catalog_label_policy(mut self,policy:Arc<bcs_service_api::types::catalog_labels::CatalogLabelPolicy>)->Self {
+        self.catalog_label_policy=policy;self
+    }
+    pub fn with_a2a_cards(mut self, cards: Arc<dyn bcs_service_api::port::a2a_card::A2aCardPort>) -> Self {
+        self.a2a_cards = Some(cards); self
     }
 
     /// Wire the trusted registration chain (required for
@@ -74,6 +85,7 @@ impl RegisterServiceImpl {
     /// idempotence key, never client data.
     fn ownership_initialization(staff_no: &str) -> OwnershipInitialization {
         OwnershipInitialization {
+            initial_manager_user_ids: Vec::new(),
             owner_user_id: staff_no.to_string(),
             mutation: AuthorityMutation {
                 mutation_id: uuid::Uuid::new_v4().to_string(),
@@ -104,7 +116,10 @@ impl RegisterServiceImpl {
         command: &RegisterBot,
         bot_name: &str,
         payload: ProviderRegisterTokenPayload,
+        source: Option<bcs_service_api::types::a2a_bot::A2aCardSource>,
     ) -> Result<BotRegistration, ApplicationError> {
+        let catalog_labels=self.catalog_label_policy.normalize(command.catalog_labels.clone().unwrap_or_default()).map_err(|error|ApplicationError::invalid("invalid_request",error.to_string()))?;
+        if source.is_none() && !catalog_labels.is_empty() {return Err(ApplicationError::invalid("invalid_request","catalog_labels requires an AgentCard"));}
         let mode = command.mode.unwrap_or(ProviderRegistrationMode::Plugin);
         if !payload.allowed_modes.contains(&mode) {
             return Err(ApplicationError::forbidden("registration mode is not authorized"));
@@ -117,18 +132,40 @@ impl RegisterServiceImpl {
         let owner = payload.id.strip_prefix("human_")
             .ok_or(ApplicationError::Unauthenticated)?;
         let initialization = Self::ownership_initialization(owner);
-        let result = self.provider_registration()?.register_with_ownership(
-            RegisterProviderBot {
-                token_auth_mode: payload.auth_mode,
-                provider_id: payload.provider_id,
-                provider_bot_ref: provider_bot_ref.to_string(),
-                owner: owner.to_string(),
-                mode,
-                bot_name: bot_name.to_string(),
-                webhook_url: command.webhook_url.clone(),
-            },
-            initialization,
-        ).await.map_err(provider_registration_error)?;
+        let core = self.provider_registration()?;
+        let mut registration = RegisterProviderBot {
+            token_auth_mode:payload.auth_mode,provider_id:payload.provider_id,
+            provider_bot_ref:provider_bot_ref.to_string(),owner:owner.to_string(),
+            mode,bot_name:bot_name.to_string(),webhook_url:command.webhook_url.clone(),
+        };
+        let result = if let Some(source) = source {
+            if mode != ProviderRegistrationMode::Gateway || command.webhook_url.is_some() {
+                return Err(ApplicationError::invalid("invalid_request", "A2A requires gateway mode without webhook_url"));
+            }
+            // Reauthorize before any outbound access. Core repeats admission
+            // before the transaction; no database lock covers this fetch.
+            core.authorize_a2a_registration(&registration.provider_id, owner).await.map_err(provider_registration_error)?;
+            let cards = self.a2a_cards.as_ref().ok_or_else(||ApplicationError::internal("A2A registration is not configured"))?;
+            use bcs_service_api::types::a2a_bot::A2aCardSource;
+            let (url,fetched)=match source {
+                A2aCardSource::Url(url)=>{let fetched=cards.fetch(&url,true).await.map_err(provider_registration_error)?;(Some(url),fetched)},
+                A2aCardSource::Inline(raw)=>(None,cards.validate(raw,true).await.map_err(provider_registration_error)?),
+            };
+            registration.bot_name=bcs_service_api::types::a2a_names::card_bot_name(&fetched.raw)
+                .map_err(|message|ApplicationError::invalid("invalid_request",message))?.into();
+            let now_ms = i64::try_from(SystemTime::now().duration_since(UNIX_EPOCH)
+                .map_err(|_|ApplicationError::internal("registration clock unavailable"))?.as_millis())
+                .map_err(|_|ApplicationError::internal("registration clock overflow"))?;
+            let card = bcs_service_api::types::a2a_bot::A2aRegistrationCard {
+                catalog_labels,
+                visibility: Default::default(),
+                agent_id: Default::default(),
+                agent_card_url:url,
+                agent_card:fetched.raw,interface:fetched.interface,
+                registered_at_ms:now_ms,};
+            core.register_a2a_with_ownership(registration,initialization,card).await
+        } else { core.register_with_ownership(registration,initialization).await }
+            .map_err(provider_registration_error)?;
         let record = result.record;
         Ok(BotRegistration {
             bot_name: record.bot_name,
@@ -169,6 +206,15 @@ fn core_registration_error(error: ServiceError) -> ApplicationError {
 
 fn provider_registration_error(error: ServiceError) -> ApplicationError {
     match error {
+        ServiceError::A2aManagement(error) => {
+            use bcs_service_api::types::a2a_bot::a2a_management::ManagementCode as Code;
+            match error.code {
+                Code::ProviderBotRefConflict|Code::BotNameConflict|Code::SourceAgentConflict|Code::SourceAgentChangeNotAllowed =>
+                    ApplicationError::conflict("registration_conflict", "A2A registration conflicts with an existing registration"),
+                Code::InternalError|Code::ServiceUnavailable => ApplicationError::internal("A2A registration unavailable"),
+                _ => ApplicationError::invalid("invalid_request", "A2A Card or source is not supported"),
+            }
+        },
         ServiceError::Forbidden(_) => ApplicationError::forbidden("provider registration is forbidden"),
         ServiceError::ProviderNotFound(_) => ApplicationError::not_found(
             "provider_not_found", "provider not found",
@@ -247,9 +293,25 @@ impl RegisterService for RegisterServiceImpl {
         &self,
         command: RegisterBot,
     ) -> Result<BotRegistration, ApplicationError> {
+        self.register_impl(command, None).await
+    }
+
+    async fn register_a2a_card(&self, command:RegisterBot, source:bcs_service_api::types::a2a_bot::A2aCardSource)->Result<BotRegistration,ApplicationError> {
+        self.register_impl(command,Some(source)).await
+    }
+
+    async fn register_a2a_bot(&self, command: RegisterBot, card_url: String) -> Result<BotRegistration, ApplicationError> {
+        self.register_impl(command, Some(bcs_service_api::types::a2a_bot::A2aCardSource::Url(card_url))).await
+    }
+}
+
+impl RegisterServiceImpl {
+    async fn register_impl(&self, command: RegisterBot, source: Option<bcs_service_api::types::a2a_bot::A2aCardSource>) -> Result<BotRegistration, ApplicationError> {
+        let labels=self.catalog_label_policy.normalize(command.catalog_labels.clone().unwrap_or_default()).map_err(|error|ApplicationError::invalid("invalid_request",error.to_string()))?;
+        if source.is_none() && !labels.is_empty() {return Err(ApplicationError::invalid("invalid_request","catalog_labels requires an AgentCard"));}
         let bot_name = command.bot_name.trim();
         let name_len = bot_name.chars().count();
-        if name_len < 2 || name_len > 64 {
+        if (source.is_none() || !command.bot_name.is_empty()) && (name_len < 2 || name_len > 64) {
             return Err(ApplicationError::invalid(
                 "invalid_request",
                 format!("bot-name must be 2-64 characters, got {name_len}"),
@@ -260,7 +322,7 @@ impl RegisterService for RegisterServiceImpl {
             Err(RegisterTokenError::UnsupportedVersion) => {
                 let payload = provider_registration_token::decode_and_verify(&command.token, &self.token_secret)
                     .map_err(|_| ApplicationError::Unauthenticated)?;
-                return self.register_provider_bot(&command, bot_name, payload).await;
+                return self.register_provider_bot(&command, bot_name, payload, source).await;
             }
             Err(_) => return Err(ApplicationError::Unauthenticated),
         };
@@ -269,6 +331,7 @@ impl RegisterService for RegisterServiceImpl {
         if command.mode.unwrap_or(ProviderRegistrationMode::Plugin) != ProviderRegistrationMode::Plugin
             || command.provider_bot_ref.is_some()
             || command.webhook_url.is_some()
+            || source.is_some()
         {
             return Err(ApplicationError::invalid(
                 "invalid_request", "legacy register tokens only support ordinary upstream registration",
@@ -565,7 +628,7 @@ mod tests {
             .await
             .expect("issue");
         let registration = svc
-            .register_bot(RegisterBot {
+            .register_bot(RegisterBot { catalog_labels:Default::default(),
                 mode: None,
                 provider_bot_ref: None,
                 webhook_url: None,
@@ -605,7 +668,7 @@ mod tests {
             SECRET,
         );
         let error = svc
-            .register_bot(RegisterBot {
+            .register_bot(RegisterBot { catalog_labels:Default::default(),
                 mode: None,
                 provider_bot_ref: None,
                 webhook_url: None,
@@ -636,7 +699,7 @@ mod tests {
             .await
             .expect("issue");
         let registration = svc
-            .register_bot(RegisterBot {
+            .register_bot(RegisterBot { catalog_labels:Default::default(),
                 mode: None,
                 provider_bot_ref: None,
                 webhook_url: None,
@@ -666,7 +729,7 @@ mod tests {
             .expect("issue");
         for bad in ["not-a-token"] {
             let error = svc
-                .register_bot(RegisterBot {
+                .register_bot(RegisterBot { catalog_labels:Default::default(),
                     mode: None,
                     provider_bot_ref: None,
                     webhook_url: None,
@@ -687,7 +750,7 @@ mod tests {
             b"other-secret",
         );
         let error = svc
-            .register_bot(RegisterBot {
+            .register_bot(RegisterBot { catalog_labels:Default::default(),
                 mode: None,
                 provider_bot_ref: None,
                 webhook_url: None,
@@ -705,7 +768,7 @@ mod tests {
         let too_long = "x".repeat(65);
         for bad in ["a", too_long.as_str()] {
             let error = svc
-                .register_bot(RegisterBot {
+                .register_bot(RegisterBot { catalog_labels:Default::default(),
                     mode: None,
                     provider_bot_ref: None,
                     webhook_url: None,

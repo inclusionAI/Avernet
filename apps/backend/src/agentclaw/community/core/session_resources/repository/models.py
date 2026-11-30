@@ -24,6 +24,7 @@ class SessionResourceModel(Base):
     owner_id = Column(String(128), nullable=False)
     bot_id = Column(String(128), nullable=False)
     binding_id = Column(BigInteger, nullable=True)
+    device_uuid = Column(String(128), nullable=True)
     scope_type = Column(String(64), nullable=False)
     scope_key_hash = Column(String(128), nullable=False)
     session_key_hash = Column(String(128), nullable=False)
@@ -31,6 +32,7 @@ class SessionResourceModel(Base):
     tenant = Column(String(128), nullable=False)
     bot_uuid = Column(String(128), nullable=False)
     display_name = Column(String(255), nullable=False)
+    creator_name = Column(String(255), nullable=True)
     filename = Column(String(255), nullable=False)
     device_path = Column(String(2048), nullable=False)
     workspace_relative_path = Column(String(2048), nullable=False)
@@ -69,6 +71,7 @@ class SessionResourceModel(Base):
             owner_id=self.owner_id,
             bot_id=self.bot_id,
             binding_id=self.binding_id,
+            device_uuid=self.device_uuid,
             scope_type=self.scope_type,
             scope_key_hash=self.scope_key_hash,
             session_key_hash=self.session_key_hash,
@@ -76,6 +79,7 @@ class SessionResourceModel(Base):
             tenant=self.tenant,
             bot_uuid=self.bot_uuid,
             display_name=self.display_name,
+            creator_name=self.creator_name,
             filename=self.filename,
             device_path=self.device_path,
             workspace_relative_path=self.workspace_relative_path,

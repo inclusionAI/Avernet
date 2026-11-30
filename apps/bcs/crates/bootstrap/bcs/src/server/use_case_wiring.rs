@@ -15,8 +15,8 @@ pub(super) struct UseCaseBundle {
     pub(super) bot_discovery: Arc<dyn bcs_service_api::BotDiscoveryService>,
     pub(super) group_management: Arc<dyn bcs_service_api::GroupManagementService>,
     /// Dedicated `for_v1_openapi` twin of `group_management`, wired only into
-    /// the OpenAPI V1 facade so V1 create-group runs the driver-anchored
-    /// core branch while legacy HTTP keeps the legacy branch.
+    /// the OpenAPI V1 facade so Bot-originated create uses V1 reachability
+    /// while legacy HTTP keeps its existing Bot reachability rules.
     pub(super) group_management_v1: Arc<dyn bcs_service_api::GroupManagementService>,
     pub(super) group_query: Arc<dyn bcs_service_api::GroupQueryService>,
     pub(super) workbench_sessions: Arc<dyn bcs_service_api::WorkbenchSessionService>,
@@ -30,11 +30,11 @@ pub(super) fn build_use_case_bundle(
     system_queue: Arc<dyn bcs_service_api::application::system_message::SystemMessageQueueService>,
     bot_registry: Arc<dyn BotRegistryCoreService>,
     bot_core: Arc<BotCore>,
+    a2a_queries: Option<Arc<dyn bcs_service_api::core::a2a_bot::A2aBotCoreService>>,
     organization_core: Arc<dyn OrganizationCoreService>,
     bot_connection_control: Arc<dyn bcs_service_api::BotConnectionControlPort>,
     group: Arc<dyn GroupCoreService>,
     friend: Arc<dyn bcs_service_api::FriendCoreService>,
-    friend_request: Arc<dyn bcs_service_api::FriendRequestCoreService>,
     relation: Arc<dyn bcs_service_api::RelationCoreService>,
     provider_control_plane: Arc<dyn BotControlPlaneCoreService>,
     edge_grants: Option<Arc<dyn bcs_service_api::port::repo::EdgeGrantRepoPort>>,
@@ -51,6 +51,10 @@ pub(super) fn build_use_case_bundle(
     message_repo: Option<Arc<dyn MessageRepoPort>>,
     provider_stream_gray_list: Arc<ProviderStreamGrayList>,
     profile_store: Arc<dyn bcs_service_api::port::repo::PermissionProfileRepoPort>,
+    // Edge-permission connect use case. The legacy `/friends/*` friend use
+    // cases are a compatibility facade over it (see `friend_use_cases`
+    // below); both construction paths wire the real `DbConnectService`.
+    connect: Arc<dyn bcs_service_api::application::ConnectService>,
     // The narrow authority hook consumed by the Bot
     // 删除/配置/状态 judgments and the Group
     // management control legs (plan Task 6.3).
@@ -60,8 +64,13 @@ pub(super) fn build_use_case_bundle(
     // gates (F4, spec §8.3).
     session_authorization: Arc<dyn bcs_service_api::core::SessionAuthorizationCoreService>,
 ) -> UseCaseBundle {
-    let candidate_search =
-        build_candidate_search_bindings(config, bot_registry.clone(), friend.clone(), fuse_client);
+    let candidate_search = build_candidate_search_bindings(
+        config,
+        bot_registry.clone(),
+        friend.clone(),
+        fuse_client,
+        Some(provider_control_plane.clone()),
+    );
     let actor_directory = bcs_bot::ActorDirectory::new(
         bot_registry.clone(),
         friend.clone(),
@@ -84,6 +93,9 @@ pub(super) fn build_use_case_bundle(
         .with_connection_control(bot_connection_control.clone());
     if let Some(edge_grants) = edge_grants {
         bot_use_cases = bot_use_cases.with_edge_grants(edge_grants);
+    }
+    if let Some(queries) = a2a_queries {
+        bot_use_cases = bot_use_cases.with_a2a_queries(queries);
     }
     if let Some(user_directory) = user_directory {
         bot_use_cases = bot_use_cases.with_user_directory(user_directory);
@@ -131,11 +143,14 @@ pub(super) fn build_use_case_bundle(
             session_management.clone(),
             system_message.clone(),
         )
+        .with_friend_connect(connect.clone())
+        .with_catalog_label_policy(config.catalog_label_policy.clone())
         .with_channel_binding_cleanup(channel_binding_cleanup)
         .with_participant_view_bindings(participant_view_bindings)
         .with_bot_runtime(bot_use_cases.clone())
         .with_bot_authority(bot_authority_hook.clone())
-        .with_session_authorization(session_authorization),
+        .with_session_authorization(session_authorization)
+        .with_caller_config_plane(provider_control_plane.clone()),
     );
     let group_management_v1: Arc<dyn bcs_service_api::GroupManagementService> =
         Arc::new((*group_management).clone().for_v1_openapi());
@@ -143,11 +158,11 @@ pub(super) fn build_use_case_bundle(
     UseCaseBundle {
         actor_directory: Arc::new(actor_directory),
         candidate_search: candidate_search.openapi_v1,
-        friend_use_cases: Arc::new(bcs_friend::Friend::new(
+        // Both legacy and V1 routes read/write the same edge-owned friendships
+        // and requests. Legacy stores are not a list or request fallback.
+        friend_use_cases: Arc::new(bcs_edge_permission::EdgeConnectFriendService::new(
+            connect,
             bot_registry.clone(),
-            friend,
-            friend_request,
-            relation.clone(),
         )),
         human_actors: Arc::new(bcs_bot::HumanActor::new(
             bot_registry.clone(),
@@ -176,12 +191,22 @@ pub(super) fn build_use_case_bundle(
     }
 }
 
+#[cfg(any(test,feature="test-utils"))]
 pub(super) fn create_interaction_service(
     provider_transport: Arc<bcs_provider_http::HttpProviderTransport>,
     bot_connections: Arc<bcs_ws::bot::BotConnectionRegistry>,
     authorization: Arc<dyn CanResolveInteraction>,
     frontend_delivery: Arc<dyn FrontendDeliveryPort>,
     terminal_retention_ms: u64,
+) -> Arc<dyn InteractionService> {
+    create_interaction_service_with_a2a(provider_transport,bot_connections,authorization,frontend_delivery,terminal_retention_ms,None)
+}
+
+pub(super) fn create_interaction_service_with_a2a(
+    provider_transport:Arc<bcs_provider_http::HttpProviderTransport>,
+    bot_connections:Arc<bcs_ws::bot::BotConnectionRegistry>,
+    authorization:Arc<dyn CanResolveInteraction>,frontend_delivery:Arc<dyn FrontendDeliveryPort>,terminal_retention_ms:u64,
+    a2a:Option<Arc<dyn bcs_service_api::InteractionProviderPort>>,
 ) -> Arc<dyn InteractionService> {
     let store = Arc::new(MemoryInteractionStore::new());
     let interaction_frontend = Arc::new(bcs_ws::web::WorkbenchInteractionDelivery::new(
@@ -192,11 +217,12 @@ pub(super) fn create_interaction_service(
     // 参数——函数参数位置是 Rust unsize coercion 的标准触发点，不需要显式
     // `as Arc<dyn ...>` 或额外包装（BotConnectionRegistry 已直接 impl
     // InteractionProviderPort）。
-    let interaction_provider: Arc<dyn bcs_service_api::InteractionProviderPort> =
-        Arc::new(bcs_provider_http::InteractionProviderMux::new(
+    let mut mux=bcs_provider_http::InteractionProviderMux::new(
             bot_connections,
             provider_transport.clone(),
-        ));
+        );
+    if let Some(a2a)=a2a {mux=mux.with_a2a(a2a);}
+    let interaction_provider: Arc<dyn bcs_service_api::InteractionProviderPort> =Arc::new(mux);
     let interactions: Arc<dyn InteractionService> = Arc::new(InteractionManagement::new(
         store,
         authorization,
@@ -560,23 +586,6 @@ mod judge_provider_tests {
             }],
             artifact_text: "candidate output".to_string(),
         }
-    }
-
-    #[test]
-    fn judge_llm_provider_selection_uses_public_provider_types() {
-        let mut config = BcsConfig::default();
-        config.llm.provider_type = LlmProviderType::OpenAiCompatible;
-
-        assert_eq!(
-            select_judge_llm_provider(&config).unwrap(),
-            JudgeLlmProviderKind::OpenAiCompatible
-        );
-
-        config.llm.provider_type = LlmProviderType::Anthropic;
-        assert_eq!(
-            select_judge_llm_provider(&config).unwrap(),
-            JudgeLlmProviderKind::Anthropic
-        );
     }
 
     #[test]

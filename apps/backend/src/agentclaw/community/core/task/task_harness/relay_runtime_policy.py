@@ -1,13 +1,11 @@
 """Pure policy helpers for Relay runtime recovery.
 
-These helpers turn the authoritative Bot/Relay state graph into three recovery
+These helpers turn the authoritative Bot/Relay state graph into two recovery
 rules:
 
-1.  how many ``active`` observations without progress are allowed before a
-    same-session resume,
-2.  how long a silently successful runtime may remain unreported before a
-    recovery is scheduled, and
-3.  which task-loop step a same-session resume should anchor to.
+1.  how long a silently successful runtime may remain unreported after the
+    service first observes terminal success before a recovery is scheduled, and
+2.  which task-loop step a same-session resume should anchor to.
 
 The module deliberately contains pure helpers only.  Transport, probing, and the
 state-machine RecoveryLoop remain in their own modules.
@@ -19,18 +17,7 @@ from typing import Any
 
 from agentclaw.community.core.task.domain.models import TaskNode
 
-_RELAY_ACTIVE_NO_PROGRESS_CYCLES = (4, 6, 8)
 _RELAY_TERMINAL_SUCCESS_UNREPORTED_SECONDS = (360.0, 600.0, 900.0)
-
-
-def active_no_progress_cycle(attempts: int) -> int:
-    """Return the current ``active`` no-progress threshold in cycles."""
-    attempts = max(int(attempts), 0)
-    index = min(
-        attempts,
-        len(_RELAY_ACTIVE_NO_PROGRESS_CYCLES) - 1,
-    )
-    return _RELAY_ACTIVE_NO_PROGRESS_CYCLES[index]
 
 
 def terminal_success_unreported_seconds(attempts: int) -> float:
@@ -51,17 +38,21 @@ def resolve_relay_resume_step(
     """Anchor a same-session resume to the authoritative current Relay stage.
 
     The returned caller-local label is not persisted and is not a task-loop
-    protocol step.  A graph read failure falls back to ``None`` so recovery can
-    still send the unchanged generic prompt.
+    protocol step. A graph read failure uses a broad scope hint; task-loop must
+    re-read S1 successfully before interpreting its local ledger.
     """
+    # Backend accepted state is authoritative and must win over a stale local
+    # projection. Local state is read by task-loop inside the resumed runtime,
+    # not copied into backend node properties or inferred here.
     try:
         context = graph.get_node_context(task_id, node.node_id)
     except Exception:  # noqa: BLE001 - graph history is optional at this boundary
-        return None
-    if context.accepted_plan_report is not None:
-        return "S6"
-    if context.accepted_execution_patch is not None:
-        return "S5"
+        context = None
+    if context is not None:
+        if context.accepted_plan_report is not None:
+            return "S6"
+        if context.accepted_execution_patch is not None:
+            return "S5"
     return "S1-S4a"
 
 

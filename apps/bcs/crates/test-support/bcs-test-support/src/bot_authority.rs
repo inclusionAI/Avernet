@@ -5,6 +5,10 @@
 //! real composites when authority behavior
 //! matters (bot-authority plan Task 5).
 
+#[path = "bot_authority/failing.rs"]
+mod failing;
+pub use failing::{FailingAuthorityHook, failing_authority_hook};
+
 use async_trait::async_trait;
 
 use bcs_service_api::application::v1::bot_authority::BotAuthorityService;
@@ -15,8 +19,8 @@ use bcs_service_api::port::bot_authority::BotAuthorityPort;
 use bcs_service_api::types::bot_authority::{
     BotAccessRelation, BotOwnershipView, BotRoleQuery,
     ManagerEdit, ManagerListQuery, ManagerPage, ManagerSetChange,
-    ManagerSync, TransferCommand, TransferKey, TransferListQuery,
-    TransferPage, TransferOutcome,
+    ManagerSync, OwnershipChange, OwnershipSync, TransferCommand, TransferKey,
+    TransferListQuery, TransferOutcome, TransferPage,
 };
 
 /// A failing `BotAuthorityService` stub.
@@ -108,6 +112,16 @@ impl BotAuthorityService for NoopBotAuthorityService {
         ))
     }
 
+    async fn sync_ownership(
+        &self,
+        _caller: &AuthenticatedCaller,
+        _command: OwnershipSync,
+    ) -> Result<OwnershipChange, ApplicationError> {
+        Err(ApplicationError::internal(
+            "bot authority service is not configured",
+        ))
+    }
+
     async fn change_transfer(
         &self,
         _caller: &AuthenticatedCaller,
@@ -169,6 +183,17 @@ impl BotAuthorityPort for NoopBotAuthorityPort {
         _user_id: &str,
         _bot_id: &str,
     ) -> bcs_service_api::ServiceResult<()> {
+        Err(bcs_service_api::ServiceError::InternalError(
+            "bot authority hook is not configured".to_string(),
+        ))
+    }
+
+    async fn ownerships_for(
+        &self,
+        _bot_ids: &[String],
+    ) -> bcs_service_api::ServiceResult<
+        Vec<Option<BotOwnershipView>>,
+    > {
         Err(bcs_service_api::ServiceError::InternalError(
             "bot authority hook is not configured".to_string(),
         ))
@@ -291,6 +316,7 @@ pub async fn authority_service_fixture(
             "ownership:read".to_string(),
             "ownership:accept".to_string(),
             "ownership:reject".to_string(),
+            "ownership:sync".to_string(),
         ],
     )
     .expect("valid fixture scope rule");
@@ -841,6 +867,16 @@ impl BotAuthorityPort for LazySeedAuthorityHook {
         self.flush().await;
         BotAuthorityCoreService::require_manage(&*self.core, user_id, bot_id).await
     }
+
+    async fn ownerships_for(
+        &self,
+        bot_ids: &[String],
+    ) -> bcs_service_api::ServiceResult<
+        Vec<Option<BotOwnershipView>>,
+    > {
+        self.flush().await;
+        BotAuthorityCoreService::ownerships_for(&*self.core, bot_ids).await
+    }
 }
 
 /// One lazy-seed authority chain: the hook and the
@@ -890,71 +926,5 @@ pub fn lazy_authority_chain_with_repo(
             ),
             flush_lock: tokio::sync::Mutex::new(()),
         }),
-    }
-}
-
-/// The failing hook as a `Arc<dyn BotAuthorityPort>`.
-pub fn failing_authority_hook() -> std::sync::Arc<dyn BotAuthorityPort> {
-    std::sync::Arc::new(FailingAuthorityHook)
-}
-
-/// A failing authority hook (Important#3 pin):
-/// every read returns a non-Forbidden storage
-/// failure, so consumers can be pinned to
-/// surface the failure as an internal error —
-/// never a deny-as-false masquerade.
-pub struct FailingAuthorityHook;
-
-#[async_trait]
-impl BotAuthorityPort for FailingAuthorityHook {
-    async fn role(
-        &self,
-        _user_id: &str,
-        _bot_id: &str,
-    ) -> bcs_service_api::ServiceResult<Option<BotAccessRelation>> {
-        Err(bcs_service_api::ServiceError::InternalError(
-            "authority storage unavailable".to_string(),
-        ))
-    }
-
-    async fn roles_for(
-        &self,
-        _queries: &[BotRoleQuery],
-    ) -> bcs_service_api::ServiceResult<
-        Vec<Option<BotAccessRelation>>,
-    > {
-        Err(bcs_service_api::ServiceError::InternalError(
-            "authority storage unavailable".to_string(),
-        ))
-    }
-
-    async fn can_manage(
-        &self,
-        _user_id: &str,
-        _bot_id: &str,
-    ) -> bcs_service_api::ServiceResult<bool> {
-        Err(bcs_service_api::ServiceError::InternalError(
-            "authority storage unavailable".to_string(),
-        ))
-    }
-
-    async fn require_owner(
-        &self,
-        _user_id: &str,
-        _bot_id: &str,
-    ) -> bcs_service_api::ServiceResult<()> {
-        Err(bcs_service_api::ServiceError::InternalError(
-            "authority storage unavailable".to_string(),
-        ))
-    }
-
-    async fn require_manage(
-        &self,
-        _user_id: &str,
-        _bot_id: &str,
-    ) -> bcs_service_api::ServiceResult<()> {
-        Err(bcs_service_api::ServiceError::InternalError(
-            "authority storage unavailable".to_string(),
-        ))
     }
 }

@@ -92,6 +92,9 @@ def _segments(path: str) -> list[str]:
 #: remove the ability to query across bots.
 _BOT_FREE = frozenset(
     {
+        # The Agent Coding work-items snapshot aggregates the named fleet and
+        # addresses no single Bot.
+        "aicoding",
         "all",
         "authorized",
         # The user-level delegation: the same resource name as the bot-scoped
@@ -108,12 +111,16 @@ _BOT_FREE = frozenset(
         "logs",
         "market",
         "metadata",
+        'template-queries', 'template-config-for-others', 'restart-for-others', 'status-for-others',
         "mcp",
         # `routines/all` is the owner-level aggregate: it lists the named
         # user's fleet across every bot, so the first segment names the
         # component namespace, not one bot — the same literal the retiring
         # routines shim already keeps there.
         "routines",
+        # Service-env progress / teardown are self-addressing: progress is
+        # BaaS-workflow-keyed and teardown carries the eval bot UUID in its path.
+        "service-envs",
         "spaces",
         # Repo catalog is tenant-wide but follows the Skill namespace as
         # requested by its public contract: /bots/skills/repository/... .
@@ -128,6 +135,13 @@ _BOT_FREE = frozenset(
         # which needs no entry here only because it adds no segment at all. Its
         # status poll *is* `{bot_id}`-first and needs nothing here.
         "with-manifest",
+        # Copying a bot (v1): `POST /openapi/v1/bots/copy` is a creation — the
+        # dst bot is what this call mints, so there is no bot to address yet,
+        # like `with-manifest`. Its retry sub-resource `/copy/{bot_id}/retry`
+        # does address the dst bot, but piggybacks on the `copy` first-segment
+        # literal the creation reserves; the reserved-name list below keeps a
+        # bot called `copy` unreachable at the creation address.
+        "copy",
         "work-order-notifications",
         "work-orders",
     }

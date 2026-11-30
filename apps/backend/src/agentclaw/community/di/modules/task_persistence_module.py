@@ -81,16 +81,40 @@ from agentclaw.community.core.task.task_context.task_artifact.artifact_api_servi
     TaskArtifactApiService,
     TaskArtifactApiServiceProtocol,
 )
+from agentclaw.community.core.task.context_collab.l6_products.artifact_object_file_service import (
+    ContextCollabArtifactObjectFileService,
+    ContextCollabArtifactObjectFileServiceProtocol,
+)
 from agentclaw.community.core.task.task_context.task_artifact.artifact_object_file_service import (
     TaskArtifactObjectFileService,
     TaskArtifactObjectFileServiceProtocol,
 )
-from agentclaw.community.core.task.task_context.task_context_service import TaskContextService
+from agentclaw.community.core.task.task_context.task_context_service import (
+    TaskContextService,
+)
 from agentclaw.community.core.task.task_context.task_graph_service import (
     TaskGraphService,
 )
 from agentclaw.community.core.task.repository.task_intake_repository import (
-    TaskIntakeRepository, TaskIntakeRepositoryProtocol,
+    TaskIntakeRepository,
+    TaskIntakeRepositoryProtocol,
+)
+from agentclaw.community.core.task.context_collab.l4_context_primitives.persistence.records import (
+    ContextCollabRepositoryProtocol as L4ContextCollabRepositoryProtocol,
+)
+from agentclaw.community.core.task.context_collab.l4_context_primitives.persistence.repository import (
+    ContextCollabRepository as L4ContextCollabRepository,
+)
+from agentclaw.community.core.task.context_collab.l6_products.profile_reader import (
+    ProductProfileReader,
+)
+from agentclaw.community.core.task.context_collab.l6_products.persistence.records import (
+    ContextStatusRecord,
+    ProductRecordDecoder,
+)
+from agentclaw.community.core.task.context_collab.l6_products.persistence.repository import (
+    ContextCollabRepository,
+    ContextCollabRepositoryProtocol,
 )
 from agentclaw.community.core.task.task_runner.client.bcs_bot_token_provider import (
     BcsBotTokenProvider,
@@ -110,6 +134,7 @@ from agentclaw.community.core.task.task_context.task_artifact.artifact_object_st
     TaskArtifactStorageConfig,
 )
 from agentclaw.community.di.task_trajectory_config import TrajectoryAnalysisConfig
+from agentclaw.community.plugin_api.database import DatabasePlugin
 from agentclaw.community.core.task.task_context.task_artifact.artifact_object_storage import (
     TaskArtifactObjectStoragePlugin,
 )
@@ -120,8 +145,28 @@ logger = logging.getLogger("task.persistence")
 class TaskPersistenceModule(Module):
     """Bind the 5 task repository contracts to their unified ORM implementations."""
 
+    @singleton
+    @provider
+    def l4_context_collab_repository(
+        self,
+        db: DatabasePlugin,
+        catalog: ProductProfileReader,
+    ) -> L4ContextCollabRepositoryProtocol[ContextStatusRecord]:
+        # L4 owns SQL and only sees a lower read contract. L6 decodes optional
+        # product metadata from that same read; creation never invokes it.
+        return L4ContextCollabRepository(db, ProductRecordDecoder(catalog))
+
     def configure(self, binder: Binder) -> None:
-        binder.bind(TaskIntakeRepositoryProtocol, to=TaskIntakeRepository, scope=singleton)
+        binder.bind(
+            TaskIntakeRepositoryProtocol, to=TaskIntakeRepository, scope=singleton
+        )
+        # L6 product storage is separate from the L4 primitive provider above.
+        # Both delegate Collet/Task/Event SQL to the same canonical L4 models.
+        binder.bind(
+            ContextCollabRepositoryProtocol,
+            to=ContextCollabRepository,
+            scope=singleton,
+        )
         binder.bind(
             TaskActionLogRepositoryProtocol, to=TaskActionLogRepository, scope=singleton
         )
@@ -154,7 +199,9 @@ class TaskPersistenceModule(Module):
         # repo (TaskTrajectoryRepositoryProtocol → TaskTrajectoryRepository
         # above); light DI-constructable service-layer object. Bound alongside
         # the trajectory repo so P5's analysis service can Injected(...) it.
-        binder.bind(TaskTrajectoryAssembler, to=TaskTrajectoryAssembler, scope=singleton)
+        binder.bind(
+            TaskTrajectoryAssembler, to=TaskTrajectoryAssembler, scope=singleton
+        )
         binder.bind(
             TaskCallbackCorrelationRepositoryProtocol,
             to=TaskCallbackCorrelationRepository,
@@ -264,9 +311,29 @@ class TaskPersistenceModule(Module):
 
     @singleton
     @provider
-    def task_trajectory_analyzer(
+    def context_collab_artifact_object_file_service(
         self, injector: Injector
-    ) -> TaskTrajectoryAnalyzer:
+    ) -> ContextCollabArtifactObjectFileServiceProtocol:
+        """Stage-scoped storage shares the object store, not legacy graph auth."""
+        artifact_repo = injector.get(TaskArtifactRepositoryProtocol)
+        config = injector.get(TaskArtifactStorageConfig)
+        object_storage: TaskArtifactObjectStoragePlugin | None = None
+        try:
+            object_storage = injector.get(TaskArtifactObjectStoragePlugin)
+        except Exception as exc:  # noqa: BLE001 optional storage is unbound
+            logger.info(
+                "[context-collab-artifact] object storage unavailable: %s",
+                type(exc).__name__,
+            )
+        return ContextCollabArtifactObjectFileService(
+            artifact_repo=artifact_repo,
+            object_storage=object_storage,
+            config=config,
+        )
+
+    @singleton
+    @provider
+    def task_trajectory_analyzer(self, injector: Injector) -> TaskTrajectoryAnalyzer:
         """Construct the trajectory analysis multi-executor (REQ-9, P5a).
 
         Resolves its two optional dependencies the way ``TaskModule`` resolves
@@ -289,7 +356,8 @@ class TaskPersistenceModule(Module):
         except Exception as exc:  # noqa: BLE001  unbound in lightweight DI injectors
             logger.info(
                 "[task-persistence] OpenApiBotPort 未绑定 → 轨迹分析 tc_bot 执行者不可用:%s: %s",
-                type(exc).__name__, exc,
+                type(exc).__name__,
+                exc,
             )
             bot = None
         try:
@@ -297,7 +365,8 @@ class TaskPersistenceModule(Module):
         except Exception as exc:  # noqa: BLE001  ConfigModule 未装配时降级默认
             logger.info(
                 "[task-persistence] TrajectoryAnalysisConfig 未绑定 → 使用默认配置:%s: %s",
-                type(exc).__name__, exc,
+                type(exc).__name__,
+                exc,
             )
             config = None
         return TaskTrajectoryAnalyzer(bot=bot, config=config)
@@ -329,7 +398,8 @@ class TaskPersistenceModule(Module):
         except Exception as exc:  # noqa: BLE001  ConfigModule 未装配时降级 None
             logger.info(
                 "[task-persistence] TrajectoryAnalysisConfig 未绑定 → 轨迹服务分析 bot 未配置:%s: %s",
-                type(exc).__name__, exc,
+                type(exc).__name__,
+                exc,
             )
             config = None
         # RUNNING 节点会话明细探测的两个可选协作方(决策 #14 精神:未接线 → 探测
@@ -343,7 +413,8 @@ class TaskPersistenceModule(Module):
         except Exception as exc:  # noqa: BLE001  轻量 DI 未装配 TaskModule
             logger.info(
                 "[task-persistence] TaskGraphService 未绑定 → RUNNING 会话探测关闭:%s: %s",
-                type(exc).__name__, exc,
+                type(exc).__name__,
+                exc,
             )
             graph = None
         try:
@@ -351,7 +422,8 @@ class TaskPersistenceModule(Module):
         except Exception as exc:  # noqa: BLE001  轻量 DI 未装配 runner profile
             logger.info(
                 "[task-persistence] BcsClientPort 未绑定 → RUNNING 会话探测关闭:%s: %s",
-                type(exc).__name__, exc,
+                type(exc).__name__,
+                exc,
             )
             bcs = None
         # 持有者 bot session_token 解析(方案一:会话历史读口带参与者 Bearer,否则
@@ -363,7 +435,8 @@ class TaskPersistenceModule(Module):
         except Exception as exc:  # noqa: BLE001  未装配 provider
             logger.info(
                 "[task-persistence] BcsBotTokenProvider 未绑定 → 会话历史匿名读取(401 降级):%s: %s",
-                type(exc).__name__, exc,
+                type(exc).__name__,
+                exc,
             )
             bcs_bot_tokens = None
         # 引擎侧会话(``agent:main:session:*`` 等)读通道:BaaS Open API
@@ -376,7 +449,8 @@ class TaskPersistenceModule(Module):
         except Exception as exc:  # noqa: BLE001  未装配 runner profile
             logger.info(
                 "[task-persistence] OpenApiBotPort 未绑定 → 引擎会话明细读取降级:%s: %s",
-                type(exc).__name__, exc,
+                type(exc).__name__,
+                exc,
             )
             openapi_bot = None
         return TaskTrajectoryService(
@@ -392,9 +466,7 @@ class TaskPersistenceModule(Module):
 
     @singleton
     @provider
-    def task_context_service(
-        self, injector: Injector
-    ) -> TaskContextServiceProtocol:
+    def task_context_service(self, injector: Injector) -> TaskContextServiceProtocol:
         """Construct the ``task_context`` facade (spec 2026-09-18): the single对外
         entry for trajectory read + write, relaying to the internal
         ``TaskTrajectoryService`` (bound just above as

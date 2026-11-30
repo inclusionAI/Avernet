@@ -1,11 +1,13 @@
 import { backendRequest } from '../httpClient';
 import type { BackendApiEnvelope } from '../types';
 
-/** 团队 Bot 摘要；entity_id 为实体，owner_id 为拥有者用户，不可混用。 */
+/** 团队空间 Bot 摘要；entity_id 为实体，owner_id 为拥有者用户，不可混用。 */
 export interface CollaboratingBotDto {
+  avatar_url?: string | null;
   bot_id: string;
   bot_name: string;
   bot_desc: string;
+  bcn_bot_id?: string;
   entity_id: string;
   owner_id: string;
   engine: string;
@@ -18,6 +20,8 @@ export interface CollaboratingBotDto {
   bot_template_config?: Record<string, unknown> | null;
   engine_properties?: Record<string, unknown> | null;
   space?: { space_id: string; name: string; kind: string } | null;
+  /** Caller 模式标记('caller'),遗留目录字段:新版目录接口不再下发,前端不再消费;保留仅为类型兼容。 */
+  call_type?: string;
   collaboration: { id: number; role: 'admin' | 'member'; joined_at: string };
 }
 

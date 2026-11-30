@@ -167,7 +167,7 @@ async fn unbound_legacy_delete_retries_catalog_cleanup_after_transient_failure()
 async fn register_provider(ctx: &TestContext) -> (String, String) {
     let registered = ctx
         .management
-        .register_provider(RegisterProviderCommand {
+        .register_provider(RegisterProviderCommand { a2a: None,
                 collaboration_scope: None,
             slug: None,
             name: "Provider".to_string(),
@@ -177,6 +177,7 @@ async fn register_provider(ctx: &TestContext) -> (String, String) {
             created_by: "11111111".to_string(),
             protocol_version: None,
             coordination: None,
+            caller_capabilities: None,
         })
         .await
         .expect("register provider");
@@ -205,6 +206,7 @@ async fn register_provider_bot(
             bot_uuid: None,
             reject_existing_bot_uuid: false,
             connection_mode: bcs_service_api::ProviderBotConnectionMode::Gateway,
+            avatar: bcs_service_api::types::bot_profile::AvatarChange::Keep,
         })
         .await
         .expect("register provider bot");

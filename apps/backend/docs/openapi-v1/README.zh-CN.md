@@ -1,5 +1,11 @@
 # `/openapi/v1` 公共 API + 租户隔离 —— 团队交接文档
 
+Bot 公开风险接口以完整的 `bot_id:entity_id` 路径身份寻址，复用声明式的显式 ADMIN
+权限检查和现有 Bot 应用授权。应用单独调用时指定被委托的 `user_id`，请求同时校验
+应用的有效 Bot 授权和该用户当前的协作权限。风险申请的操作者及审批申请人仍为被委托
+用户。鉴权与 handler 复用同一份请求级 Bot 上下文；发布前和审批回调时仍重新核对输入
+与用户权限。
+
 [English](README.md) | **简体中文**
 
 _这是一份"活文档"，用于协调跨多个会话交付公共 `/openapi/v1` API 的工作。它是我们
@@ -26,6 +32,10 @@ _这是一份"活文档"，用于协调跨多个会话交付公共 `/openapi/v1`
 
 前端接入会话收藏能力时，请参考
 **[`session-favorites.zh-CN.md`](session-favorites.zh-CN.md)**。
+
+AICoding 专属公共产品接口请参考
+**[`aicoding-openapi-guidelines.zh-CN.md`](aicoding-openapi-guidelines.zh-CN.md)**。
+它们是 OCB 自己定义的产品契约，不是 Track C 的 Engine 透传。
 
 ---
 
@@ -577,6 +587,12 @@ Agent，也就是 `specs/2026-08-02-public-api-user-only-principal/` 记录的�
 56 个、不带它的 4 个、`user_id` 从不作为 body 字段或路径段出现、以及 `bot_id` 的位置
 没有变化 —— 所以破坏该规则的路由会在那里失败，而不是等到 review。
 
+**AICoding work-items 是另一类例外。** 它有用户维度，但该维度是签名 human 本人：
+它没有调用方可选的 `user_id`，app-only 调用方会被 `401` 拒绝，也永远返回不了本规则中的
+owner-mismatch `403`。因此生成契约使用基础错误表，而不是
+`USER_SCOPED_ERROR_RESPONSES`；`test_explicit_user_id.py` 把它登记在
+`_AUTHENTICATED_SELF`，同时从 403 断言中排除。
+
 ---
 
 ## 操作共享 Bot 与已发布阶段（`?entity_id=`、`?stage=`）
@@ -1024,6 +1040,10 @@ _注：本组**不再有记录 id**。#1001 让 engine 成为文件的唯一真�
 调用方在失败之前无法把它与真实地址区分开。`GET /stat` 同时取代了 id 寻址的单条查询
 与 `check-name`：它向工作区回答存在性，与列表读取同一个真源，两者不可能互相矛盾。_
 
+`GET /resources` 列表接口接收目录路径，空路径表示工作区根目录。设备拒绝列表请求且父目录条目确认目标为文件时，接口返回 400，提示 `path must refer to a directory`。查询单个条目的元数据使用 `GET /resources/stat`。
+
+`DELETE` 通过父目录列表确认目标存在且类型明确，再清理资源记录和文件内容。目标不存在时返回 404；父目录列表结果无法区分缺失与故障，或目标类型无效时，返回 502。列表报错会继续向上返回，资源记录不会被删除。
+
 _注：这里的 `Page` 是后端在整个目录列表上做的切片——engine 的 `ListDirRequest`
 没有 page/limit/cursor。`page_size` 约束的是响应体，而不是设备往返；翻到后面的页
 与第一页开销相同。这只有在列表非递归时才成比例；若将来加 `recursive=true`，必须
@@ -1053,8 +1073,19 @@ filter 是 Active-list 机制。所有操作均要求 verified principal、按 o
 | DELETE | `/openapi/v1/bots/{bot_id}/skills/{skill_id}` | 可恢复地删除一个 Inactive Local Skill | `Envelope[Deleted]` |
 | GET | `/openapi/v1/bots/skills/{skill_id}/readme` | 不选择 Bot，读取可见的共享或 Local 文档 | `Envelope[SkillContent]` |
 
-`413101` 只在原始 ZIP upload 上公开。稳定 Local Skill subcode 为 `400101`、`404000`、
+原始 ZIP 和目录上传的大小超限均返回 `413101`。稳定 Local Skill subcode 为 `400101`、`404000`、
 `409101`–`409104`、`413101`、`502101`、`502102`；既有公共类别保持原有 `xxx000` code。
+上传包无效保持 HTTP 400 / `400101`，超限保持 HTTP 413 / `413101`。
+错误 `data.reason` 为可选的稳定原因，调用方应容忍旧服务端无此字段及未知值，
+不得根据英文 `message` 分支。包结构原因：`invalid_package`、`invalid_zip`、
+`unreadable_archive`、`unsafe_file_path`、`duplicate_file_path`、`missing_skill_file`、
+`multiple_skill_files`、`invalid_wrapper`、`wrapper_name_mismatch`、`invalid_encoding`、
+`invalid_metadata`。元数据细分原因：`MISSING_FRONTMATTER`、`INVALID_FRONTMATTER`、
+`INVALID_ENCODING`、`MISSING_NAME`、`MISSING_DESCRIPTION`、`INVALID_NAME_TYPE`、
+`INVALID_DESCRIPTION_TYPE`、`EMPTY_NAME`、`EMPTY_DESCRIPTION`、`NAME_TOO_LONG`、
+`DESCRIPTION_TOO_LONG`、`INVALID_NAME`、`RESERVED_NAME`。超限原因：`too_large`、
+`file_too_large`、`too_many_files`、`expanded_too_large`、`compressed_too_large`。
+响应不包含原始文件内容或解析器异常。
 Generated OpenAPI 继续由 Backend Router 与 DTO 派生。
 
 **发布闸口：现在不得标记 Track B complete。** #725 的 cleanup-work DDL 必须先部署并验证，
@@ -1065,13 +1096,15 @@ Generated OpenAPI 继续由 Backend Router 与 DTO 派生。
 定时/触发的 Agent 任务（原来的 "cron"）；触发器是嵌套对象。
 | 方法 | 路径 | 用途 | 成功响应 |
 |---|---|---|---|
-| GET | `/openapi/v1/bots/{bot_id}/routines` | 列表（`bot_id`、`status`、分页） | `Envelope[Page[Routine]]` |
+| GET | `/openapi/v1/bots/{bot_id}/routines` | 列表（`bot_id`、`status`、分页） | `Envelope[RoutinePage]` |
 | POST | `/openapi/v1/bots/{bot_id}/routines` | 创建 | `201 Envelope[Routine]` |
 | GET | `/openapi/v1/bots/{bot_id}/routines/{routine_id}` | 获取 | `Envelope[Routine]` |
-| PATCH | `/openapi/v1/bots/{bot_id}/routines/{routine_id}` | 局部更新 | `Envelope[Routine]` |
+| PATCH | `/openapi/v1/bots/{bot_id}/routines/{routine_id}` | 局部更新 | `Envelope[Routine or RoutineOperationBatch]` |
 | DELETE | `/openapi/v1/bots/{bot_id}/routines/{routine_id}` | 删除 | `Envelope[Deleted]` |
-| POST | `/openapi/v1/bots/{bot_id}/routines/{routine_id}/run` | 立即执行一次 | `Envelope[RoutineRun]` |
-| GET | `/openapi/v1/bots/{bot_id}/routines/{routine_id}/runs` | 执行历史（分页） | `Envelope[Page[RoutineRun]]` |
+| POST | `/openapi/v1/bots/{bot_id}/routines/{routine_id}/run` | 立即执行一次 | `Envelope[RoutineRun or RoutineOperationBatch]` |
+| GET | `/openapi/v1/bots/{bot_id}/routines/{routine_id}/runs` | 执行历史（分页） | `Envelope[RoutineRunPage]` |
+
+目标字段的位置、各方法默认值、Caller 权限与部分失败说明见[运行目标契约](engine-surface.zh-CN.md#routines-运行目标)。
 
 ### 🟩 lucas-xzp · P2 —— identity（3 个端点）· `openapi_v1/identity/router.py`
 读写某个 Agent 的身份 markdown 文件（RULES、SOUL 等），`file_type` 是枚举白名单。没有自己的

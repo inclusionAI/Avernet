@@ -23,10 +23,12 @@ from urllib.parse import quote, urlsplit
 from agentclaw.community.core.bot_collaborator.protocols import (
     CollaboratorServiceProtocol,
 )
-from agentclaw.community.core.bot_management.services.bot_service import BotService
+from agentclaw.community.core.engine_runtime.bot_lookup import RuntimeBotLookup
+from agentclaw.community.utils.runtime_list_timing import mark
 from agentclaw.community.core.devices.errors import (
     DeviceDomainError,
     DeviceServiceError,
+    DeviceUnavailableError,
 )
 from agentclaw.community.core.devices.models import OperatorContext
 from agentclaw.community.core.devices.services.device_service import DeviceService
@@ -176,7 +178,7 @@ class EngineConnectionService(EngineConnectionServiceProtocol):
     @inject
     def __init__(
         self,
-        bot_service: BotService,
+        bot_service: RuntimeBotLookup,
         binding_repository: DeviceBindingRepository,
         device_service: DeviceService,
         gateway: GatewayEndpoint,
@@ -201,15 +203,15 @@ class EngineConnectionService(EngineConnectionServiceProtocol):
         """Return the addressed bot's usable sockets for one stage.
 
         ``caller_id`` must be the authenticated principal; ``owner_id`` is the
-        owner the request addresses and may name someone else. The bot is
-        resolved ``(bot_id, owner_id)``-scoped, then the shared operator
+        legacy locator (permanent entity or current Owner). The scoped Bot is
+        resolved first, then the shared operator
         adjudication decides whether the caller may hold the channel.
         ``DeviceService.get_device_connection`` applies a permission model of
         its own — one that also admits any caller to a *public* bot — and
         adjudicating first with the stricter rule means that model can never
         widen this surface.
         """
-        bot = self._bot_service.get_bot(bot_id, owner_id)
+        bot = self._bot_service.get_bot_by_address(bot_id, owner_id)
         facts = BotFacts.from_record(bot, bot_id=bot_id, owner_id=owner_id)
         resolved_id = facts.bot_id
         resolved_owner = facts.owner_id
@@ -234,11 +236,13 @@ class EngineConnectionService(EngineConnectionServiceProtocol):
             owner_id=resolved_owner,
         )
         require_operable_bot(facts.bot_type, stage=stage, surface="connections")
+        mark("connection.authorized")
         engine = facts.active_engine
 
         binding_id = self._stage_binding_id(
-            bot_pk=bot_pk, bot_id=resolved_id, owner_id=owner_id, stage=stage
+            bot_pk=bot_pk, bot_id=resolved_id, owner_id=resolved_owner, stage=stage
         )
+        mark("connection.binding_resolved")
         if device_uuid is not None:
             binding = self._binding_repository.get_by_id(binding_id)
             if facts.bot_type == "desktop" or getattr(binding, "device_provider", None) not in {"baas", "teclaw"}:
@@ -315,6 +319,10 @@ class EngineConnectionService(EngineConnectionServiceProtocol):
             raise EngineDeviceNotReadyError(
                 f"device unavailable for bot={bot_id}"
             ) from exc
+        except DeviceUnavailableError as exc:
+            raise EngineDeviceNotReadyError(
+                f"device unavailable for bot={bot_id}"
+            ) from exc
         except (DeviceServiceError, BaasServiceError) as exc:
             # The provider itself failed — a BaaS ws-info call that timed out or
             # answered an error. The bot's device may be perfectly healthy, so
@@ -354,10 +362,12 @@ class EngineConnectionService(EngineConnectionServiceProtocol):
         # the A2A bootstrap on the floor.
         a2a_base_url = str(getattr(info, "a2a_base_url", "") or "")
         if a2a_base_url:
-            sockets.append(SocketInfo(kind="a2a", url=a2a_base_url))
-        # No expiry of its own: the A2A face is uncredentialed HTTP, so the
-        # ``expires_at`` on the result describes the chat socket's credential
-        # and bounds this socket's *availability* the same way.
+            proxy_token = getattr(info, "a2a_proxy_token", "")
+            sockets.append(SocketInfo(
+                kind="a2a", url=a2a_base_url,
+                headers={"X-PROXYPASS-TOKEN": proxy_token} if proxy_token else {},
+            ))
+        # A credentialed A2A face reuses the provider's WS token and expiry.
         return ConnectionResult(
             engine=engine,
             expires_at=self._expires_at(info),

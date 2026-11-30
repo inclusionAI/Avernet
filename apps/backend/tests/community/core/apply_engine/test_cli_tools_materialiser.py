@@ -13,6 +13,9 @@ reads the stored bytes. ``compiling_cli_tools`` is that road over fakes.
 """
 from __future__ import annotations
 
+from tests.community.core.apply_engine._capability_facts import build_test_materialisers as build_materialisers
+
+
 from types import SimpleNamespace
 
 import hashlib
@@ -124,7 +127,9 @@ def _entry(**kwargs) -> dict:
 async def _apply(mat, ctx, entries):
     resolved = await mat.resolve(ctx, entries)
     plan = await mat.plan(ctx, resolved.intents)
-    results = await mat.write(ctx, plan)
+    written = await mat.write(ctx, plan)
+    assert written.removals == plan.removals
+    results = written.entries
     return resolved, plan, results
 
 
@@ -362,9 +367,6 @@ async def test_a_failed_entry_carries_a_reason_and_a_successful_one_a_note() -> 
 
 
 def test_the_materialiser_is_registered_under_its_own_construct() -> None:
-    from agentclaw.community.core.apply_engine.registry import (
-        build_materialisers,
-    )
 
     registry = build_materialisers(
         script_service=object(), activation_service=object(),
@@ -372,7 +374,7 @@ def test_the_materialiser_is_registered_under_its_own_construct() -> None:
         mcp_config_service=object(),
         upload_service=object(), capability_reader=object(),
         package_validator=object(), content=object(),
-        resource_service=object(), resource_rows=object(), cli_tool_service=object(),
+        resource_service=object(), resource_rows=object(), cli_tool_service=object(), shared_skills=object(),
     )
     assert isinstance(registry[Category.CLI_TOOLS], CliToolsMaterialiser)
 

@@ -1,6 +1,29 @@
 use super::*;
 
     #[tokio::test]
+    async fn emit_skips_with_warn_when_recipients_empty() {
+        let (eg, pp, rq, bc, db) = assemble().await;
+        // No owner (`created_by = NULL`) → no resolvable notification recipients.
+        seed_bot(&db, "x:ownerless", "protected", "protected", "APPROVAL", "online", None).await;
+        let recorder = RecordingFriendConnectNotificationPort::default();
+        let events = recorder.events.clone();
+        let svc = service_with_notification(&eg, &pp, &rq, &bc, Arc::new(recorder));
+        let res = svc
+            .create_connect("human_1", "x:ownerless", Some("hi".into()), None)
+            .await
+            .expect("a pending connect without owner recipients still succeeds");
+        assert_eq!(res.status, ConnectStatus::Pending);
+        // The notification port must not be called when nobody owns the target.
+        // `emit_friend_connect_notification` logs a `warn!` (request ids +
+        // target bot id) instead of returning silently; that warning is for
+        // human log observation and is not asserted here.
+        assert!(
+            events.lock().await.is_empty(),
+            "no recipients → no notification is sent"
+        );
+    }
+
+    #[tokio::test]
     async fn pending_friend_request_emits_notification_to_target_owner() {
 
         let (eg, pp, rq, bc, db) = assemble().await;
@@ -113,6 +136,55 @@ use super::*;
         // Approver/recipient = the target bot's owner.
         assert_eq!(events[0].recipient_user_ids, vec!["85020".to_string()]);
     }
+    /// Notification transport that always fails, standing in for a backend
+    /// work-order API rejection (for example a 401 from the intake endpoint).
+    struct FailingFriendConnectNotificationPort;
+
+    #[async_trait]
+    impl FriendConnectNotificationPort for FailingFriendConnectNotificationPort {
+        async fn notify(&self, _command: FriendConnectNotificationCommand) -> ServiceResult<()> {
+            Err(ServiceError::InternalError(
+                "work-order notification rejected".to_string(),
+            ))
+        }
+    }
+
+    /// Spec §12.3: the adapter may degrade to a no-op on backend rejection —
+    /// the friend request itself must stay runnable. A notification failure
+    /// after the pending rows are written must not turn the create into a 500.
+    #[tokio::test]
+    async fn notification_port_failure_does_not_fail_create_connect() {
+        let (eg, pp, rq, bc, db) = assemble().await;
+        seed_bot(&db, "x:notify_fail", "protected", "protected", "APPROVAL", "online", Some("85020")).await;
+        let svc = service_with_notification(
+            &eg,
+            &pp,
+            &rq,
+            &bc,
+            Arc::new(FailingFriendConnectNotificationPort),
+        );
+        let res = svc
+            .create_connect("human_1", "x:notify_fail", Some("hi".into()), None)
+            .await
+            .expect("a notification failure must not fail the pending connect");
+        assert_eq!(res.status, ConnectStatus::Pending);
+        assert!(
+            !res.request_ids.is_empty(),
+            "the pending request ids are still returned"
+        );
+        // The pending rows were written before the notification attempt and
+        // must survive its failure.
+        let pending = rq
+            .list_inbox("x:notify_fail", "dev", Some(RequestStatus::Pending))
+            .await.expect("request listing");
+        assert!(
+            pending
+                .iter()
+                .any(|request| request.request_id == res.request_ids[0]),
+            "pending row must survive the notification failure: {pending:?}"
+        );
+    }
+
     #[tokio::test]
     async fn pending_notification_is_not_duplicated_on_idempotent_create() {
         let (eg, pp, rq, bc, db) = assemble().await;
@@ -130,4 +202,225 @@ use super::*;
             .expect("idempotent pending");
         assert_eq!(first.request_ids, second.request_ids);
         assert_eq!(events.lock().await.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn pending_friend_request_notifies_current_authority_owner_after_transfer() {
+        // The approval notification must reach the CURRENT authority owner —
+        // not the historical `created_by` fact. Here the legacy creator is
+        // 85020 while the post-transfer authority state (ownership_version 2
+        // + the approved owner edge) names bob.
+        let (eg, pp, rq, bc, db) = assemble().await;
+        seed_bot(&db, "x:moved", "protected", "protected", "APPROVAL", "online", Some("85020")).await;
+        db.execute(DbStatement::with_params(
+            "UPDATE bcs_bots SET ownership_version = 2 WHERE bot_uuid = ?",
+            vec![DbValue::from("x:moved")],
+        ))
+        .await
+        .expect("bump ownership_version");
+        eg.insert_grant(EdgeGrant {
+            edge_id: 0,
+            env: "dev".to_string(),
+            from_id: "human_bob".to_string(),
+            to_id: "x:moved".to_string(),
+            grant_kind: GrantKind::Owner,
+            grant_ref_id: 0,
+            rules: None,
+            status: EdgeStatus::Approved,
+            originator_policy_type: OriginatorPolicyType::SameAsFrom,
+            originator_policy_data: None,
+        })
+        .await
+        .expect("seed current owner edge");
+        let authority: Arc<dyn BotAuthorityRepoPort> =
+            Arc::new(bcs_edge_permission_store::DbBotAuthorityStore::sqlite(
+                db.clone(),
+                "dev".to_string(),
+            ));
+        let recorder = RecordingFriendConnectNotificationPort::default();
+        let events = recorder.events.clone();
+        let svc = service_with_notification(&eg, &pp, &rq, &bc, Arc::new(recorder))
+            .with_bot_authority_port(Some(authority));
+        let res = svc
+            .create_connect("human_1", "x:moved", Some("hi".into()), None)
+            .await
+            .expect("manual pending");
+        assert_eq!(res.status, ConnectStatus::Pending);
+        let events = events.lock().await;
+        assert_eq!(events.len(), 1);
+        assert_eq!(
+            events[0].recipient_user_ids,
+            vec!["bob".to_string()],
+            "the current authority owner receives the notification, \
+             not the historical creator 85020"
+        );
+    }
+
+    // ── RemovedByOwner (owner-initiated friend removal) ────────────────────
+    //
+    // `ConnectService::revoke_friend_as_owner` transitions every friend edge
+    // through the atomic conditional revoke and emits exactly one
+    // `RemovedByOwner` notice for a non-empty transition set. The notice's
+    // `applicant_actor_id` is the REMOVED party (human → the bootstrap
+    // adapter emits HUMAN2BOT_FRIEND_REMOVED, bot → BOT2BOT_FRIEND_REMOVED;
+    // that adapter mapping is pinned by the bcs crate's payload tests, so
+    // these tests assert the port command that drives it end to end).
+
+    #[tokio::test]
+    async fn removed_by_owner_human_friend_notifies_the_removed_human() {
+        let (eg, pp, rq, bc, db) = assemble().await;
+        seed_bot(&db, "x:managed", "protected", "protected", "OPEN", "online", Some("85020")).await;
+        let recorder = RecordingFriendConnectNotificationPort::default();
+        let events = recorder.events.clone();
+        let svc = service_with_notification(&eg, &pp, &rq, &bc, Arc::new(recorder));
+        let created = svc
+            .create_connect("human_1001", "x:managed", None, None)
+            .await
+            .expect("auto-approved friendship");
+        assert_eq!(created.edge_ids.len(), 1);
+
+        let revoked = svc
+            .revoke_friend_as_owner("human_1001", "x:managed", None)
+            .await
+            .expect("owner removal succeeds");
+        assert_eq!(revoked, created.edge_ids, "the friend edge transitioned");
+        assert!(!eg.has_friend_edge("human_1001", "x:managed", "dev").await);
+
+        let events = events.lock().await;
+        assert_eq!(events.len(), 1, "exactly one RemovedByOwner notice");
+        let event = &events[0];
+        assert_eq!(event.kind, FriendConnectNotificationKind::RemovedByOwner);
+        assert_eq!(event.env, "dev");
+        assert_eq!(event.applicant_actor_id, "human_1001");
+        assert_eq!(event.target_bot_id, "x:managed");
+        assert_eq!(
+            event.recipient_user_ids,
+            vec!["1001".to_string()],
+            "a removed human is notified at their staff_no"
+        );
+        assert_eq!(
+            event.request_ids,
+            created.edge_ids.iter().map(u64::to_string).collect::<Vec<_>>(),
+            "request_ids carry the transitioned edge ids"
+        );
+    }
+
+    #[tokio::test]
+    async fn removed_by_owner_bot_friend_notifies_the_friend_bot_owner() {
+        let (eg, pp, rq, bc, db) = assemble().await;
+        seed_bot(&db, "x:managed", "protected", "protected", "OPEN", "online", Some("85020")).await;
+        seed_bot(&db, "x:friend", "protected", "protected", "OPEN", "online", Some("86300")).await;
+        let recorder = RecordingFriendConnectNotificationPort::default();
+        let events = recorder.events.clone();
+        let svc = service_with_notification(&eg, &pp, &rq, &bc, Arc::new(recorder));
+        let created = svc
+            .create_connect("x:managed", "x:friend", None, None)
+            .await
+            .expect("bot↔bot friendship");
+        assert_eq!(created.edge_ids.len(), 2);
+
+        let revoked = svc
+            .revoke_friend_as_owner("x:managed", "x:friend", None)
+            .await
+            .expect("owner removal succeeds");
+        assert_eq!(revoked.len(), 2, "both friend edges transitioned");
+        assert!(!eg.has_friend_edge("x:managed", "x:friend", "dev").await);
+
+        let events = events.lock().await;
+        assert_eq!(events.len(), 1, "exactly one RemovedByOwner notice");
+        let event = &events[0];
+        assert_eq!(event.kind, FriendConnectNotificationKind::RemovedByOwner);
+        assert_eq!(event.applicant_actor_id, "x:friend");
+        assert_eq!(event.target_bot_id, "x:managed");
+        assert_eq!(
+            event.recipient_user_ids,
+            vec!["86300".to_string()],
+            "a removed Bot's notice goes to that Bot's owner, not the remover"
+        );
+    }
+
+    #[tokio::test]
+    async fn removed_by_owner_without_friend_bot_config_skips_the_notice() {
+        // Review Focus #6: the friend Bot's config cannot be loaded (bot
+        // deleted/unregistered) → WARN and skip the notice; the removal
+        // itself still succeeds.
+        let (eg, pp, rq, bc, db) = assemble().await;
+        seed_bot(&db, "x:managed", "protected", "protected", "OPEN", "online", Some("85020")).await;
+        seed_bot(&db, "x:ghost", "protected", "protected", "OPEN", "online", Some("86300")).await;
+        let recorder = RecordingFriendConnectNotificationPort::default();
+        let events = recorder.events.clone();
+        let svc = service_with_notification(&eg, &pp, &rq, &bc, Arc::new(recorder));
+        svc.create_connect("x:managed", "x:ghost", None, None)
+            .await
+            .expect("bot↔bot friendship");
+        db.execute(DbStatement::with_params(
+            "DELETE FROM bcs_bots WHERE bot_uuid = ?",
+            vec![DbValue::from("x:ghost")],
+        ))
+        .await
+        .expect("drop the friend Bot config row");
+
+        let revoked = svc
+            .revoke_friend_as_owner("x:managed", "x:ghost", None)
+            .await
+            .expect("removal succeeds even when the notice cannot be addressed");
+        assert_eq!(revoked.len(), 2, "both friend edges still transition");
+        assert!(!eg.has_friend_edge("x:managed", "x:ghost", "dev").await);
+        assert!(
+            events.lock().await.is_empty(),
+            "no resolvable friend-Bot config → the notice is skipped (WARN)"
+        );
+    }
+
+    #[tokio::test]
+    async fn removed_by_owner_notification_failure_keeps_the_removal() {
+        // Review Focus #4: the work-order intake down → WARN + the removal
+        // still returns the transitioned edges.
+        let (eg, pp, rq, bc, db) = assemble().await;
+        seed_bot(&db, "x:managed", "protected", "protected", "OPEN", "online", Some("85020")).await;
+        let svc = service_with_notification(
+            &eg,
+            &pp,
+            &rq,
+            &bc,
+            Arc::new(FailingFriendConnectNotificationPort),
+        );
+        let created = svc
+            .create_connect("human_1001", "x:managed", None, None)
+            .await
+            .expect("auto-approved friendship");
+
+        let revoked = svc
+            .revoke_friend_as_owner("human_1001", "x:managed", None)
+            .await
+            .expect("a notification failure must not fail the removal");
+        assert_eq!(revoked, created.edge_ids);
+        assert!(!eg.has_friend_edge("human_1001", "x:managed", "dev").await);
+    }
+
+    #[tokio::test]
+    async fn pending_friend_request_falls_back_to_created_by_when_ownership_uninitialized() {
+        // Legacy bots (ownership_version = 0) have no authority owner edge:
+        // the strict ownership read errors and the recipients degrade to the
+        // historical `created_by` so unmigrated bots keep their existing
+        // notification behavior.
+        let (eg, pp, rq, bc, db) = assemble().await;
+        seed_bot(&db, "x:legacy", "protected", "protected", "APPROVAL", "online", Some("85020")).await;
+        let authority: Arc<dyn BotAuthorityRepoPort> =
+            Arc::new(bcs_edge_permission_store::DbBotAuthorityStore::sqlite(
+                db.clone(),
+                "dev".to_string(),
+            ));
+        let recorder = RecordingFriendConnectNotificationPort::default();
+        let events = recorder.events.clone();
+        let svc = service_with_notification(&eg, &pp, &rq, &bc, Arc::new(recorder))
+            .with_bot_authority_port(Some(authority));
+        let res = svc
+            .create_connect("human_1", "x:legacy", None, None)
+            .await
+            .expect("manual pending");
+        assert_eq!(res.status, ConnectStatus::Pending);
+        let events = events.lock().await;
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].recipient_user_ids, vec!["85020".to_string()]);
     }

@@ -11,10 +11,11 @@ from agentclaw.community.core.apply_engine.compiler import (
 )
 from agentclaw.community.core.apply_engine.constructs import Category, Section
 from agentclaw.community.core.apply_engine.desired_state import (
-    CenterSkillVersion,
+    CenterSkillByName,
     Declaration,
     DesiredCliTool,
     DesiredEngineConfig,
+    DesiredBotConfig,
     DesiredIdentityFile,
     DesiredMcpServer,
     DesiredResourceFile,
@@ -80,8 +81,6 @@ def test_entries_need_their_identity() -> None:
         DesiredSkill("", LocalSkillPackage(ContentRef(DIGEST)))
     with pytest.raises(ValueError, match="needs a name"):
         DesiredCliTool("", ContentRef(DIGEST))
-    with pytest.raises(ValueError, match="needs a version"):
-        CenterSkillVersion("")
     with pytest.raises(ValueError, match="needs a path"):
         RepoSkillPath("")
     with pytest.raises(ValueError, match="not a content digest"):
@@ -99,7 +98,7 @@ def test_a_declaration_refuses_duplicate_identities() -> None:
 
 def test_skill_origin_is_read_off_the_source() -> None:
     assert DesiredSkill("a", LocalSkillPackage(ContentRef(DIGEST))).origin is SkillOrigin.LOCAL
-    assert DesiredSkill("b", CenterSkillVersion("v7")).origin is SkillOrigin.CENTER
+    assert DesiredSkill("b", CenterSkillByName()).origin is SkillOrigin.CENTER
     assert DesiredSkill("c", RepoSkillPath("team/weather")).origin is SkillOrigin.REPO
 
 
@@ -130,9 +129,9 @@ def test_state_declares_per_construct_and_none_means_untouched() -> None:
         resources=Declaration((DesiredResourceFile("data/a.txt", ContentRef(DIGEST)),)),
     )
     assert state.declaration(Section.SCRIPT).entries[0].body == "echo hi"
-    assert state.declaration(Category.MCP).entries == ()
-    assert state.declaration(Category.SKILLS) is None
-    assert state.declared == (Section.SCRIPT, Category.RESOURCES, Category.MCP)
+    assert state.capabilities.entries[0].mcp.entries == ()
+    assert state.capabilities.entries[0].skills is None
+    assert state.declared == (Section.SCRIPT, Category.RESOURCES, Category.CAPABILITIES)
     assert DesiredState.EMPTY.declared == ()
     # A section has one fixed identity, so a second entry is a duplicate by construction.
     with pytest.raises(ValueError, match="duplicate entry 'script'"):
@@ -207,6 +206,45 @@ def test_engine_config_is_a_read_only_copy() -> None:
         entry.config["model"] = "z"  # type: ignore[index]
 
 
+def test_bot_config_is_a_read_only_kind_to_entries_mapping() -> None:
+    """A mapping-valued Category like ``engine_config``, but the values are per-kind
+    entry lists. The frozen promise holds for the outer mapping (a MappingProxyType
+    that refuses key reassignment) and each inner list is converted to a tuple —
+    the same shape ``DesiredEngineConfig``'s post-init copy takes, carried over
+    to the per-kind lists so the materialiser holds a stable dispatch surface."""
+    raw = {"render_screen": [{"name": "a", "cdn_url": "u"}], "task_nav": [{"k": "v"}]}
+    entry = DesiredBotConfig(raw)
+    raw["render_screen"].append({"name": "b", "cdn_url": "u2"})
+    # The outer mapping is read-only: the caller's later append does not add a key,
+    # and assigning a value under a key raises (everything a MappingProxyType forbids).
+    assert set(entry.config) == {"render_screen", "task_nav"}
+    assert len(entry.config["render_screen"]) == 1  # the post-init tuple copy, not raw
+    with pytest.raises(TypeError):
+        entry.config["render_screen"] = ()  # type: ignore[index]
+    # The kind set is the keys the copy captured — the dispatch surface the
+    # materialiser iterates; identity is the construct's own name like every entry.
+    assert entry.identity == "bot_config"
+
+
+def test_a_bot_config_declaration_is_declared_or_untouched_like_every_construct() -> None:
+    """``None`` means not declared (untouched), a ``Declaration`` means declared — the
+    same load-bearing distinction every construct rests on. The construct field is
+    wired so ``declaration``/``declared``/``only`` read it off by ``Category.BOT_CONFIG``."""
+    assert DesiredState.EMPTY.bot_config is None
+    assert Category.BOT_CONFIG not in DesiredState.EMPTY.declared
+
+    declared = DesiredState(
+        bot_config=Declaration((DesiredBotConfig({"render_screen": []}),)),
+    )
+    assert declared.declaration(Category.BOT_CONFIG).entries[0].identity == "bot_config"
+    assert Category.BOT_CONFIG in declared.declared
+
+    # ``only`` narrows to BOT_CONFIG and undeclares the rest, symmetric with every
+    # other construct — so a pre_container half keeps BOT_CONFIG and drops engine_config.
+    half = declared.only({Category.BOT_CONFIG})
+    assert half.bot_config == declared.bot_config and half.engine_config is None
+
+
 def test_only_keeps_the_named_constructs_declared_and_undeclares_the_rest() -> None:
     """A creation phase applies half the constructs; ``only`` is how a compiled
     state is narrowed to that half without recompiling."""
@@ -215,8 +253,8 @@ def test_only_keeps_the_named_constructs_declared_and_undeclares_the_rest() -> N
         identity=Declaration((DesiredIdentityFile("SOUL.md", ContentRef(DIGEST)),)),
         mcp=Declaration(()),
     )
-    half = state.only({Section.SCRIPT, Category.MCP})
-    assert half.declared == (Section.SCRIPT, Category.MCP)
-    assert half.script == state.script and half.mcp == state.mcp and half.identity is None
+    half = state.only({Section.SCRIPT, Category.CAPABILITIES})
+    assert half.declared == (Section.SCRIPT, Category.CAPABILITIES)
+    assert half.script == state.script and half.capabilities is state.capabilities and half.identity is None
     assert state.only(()) == DesiredState.EMPTY
     assert state.only(state.declared) == state

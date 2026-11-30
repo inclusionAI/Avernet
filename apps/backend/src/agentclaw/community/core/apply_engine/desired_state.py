@@ -25,16 +25,26 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from types import MappingProxyType
-from typing import Any, ClassVar, Collection, Generic, Mapping, Protocol, TypeVar
+from typing import Any, ClassVar, Collection, Generic, Mapping, Protocol, Sequence, TypeVar
 
 from agentclaw.community.core.workspace.protected_entries import protected_entry_refusal
 from agentclaw.community.core.apply_engine.constructs import Construct, Category, Section
 from agentclaw.community.core.apply_engine.paths import resource_path_refusal
 from agentclaw.community.core.content_store import DIGEST_RE
+from agentclaw.community.core.ports.mcp_config import McpConfigWriteIntent
 
 __all__ = [
-    "CenterSkillVersion",
+    "CenterSkill",
+    "CenterSkillByName",
+    "CenterSkillRef",
+    "CenterSkillByCode",
+    "DesiredSkillSet",
+    "DefaultSkillSetRef",
+    "DesiredCapabilities",
+    "CapabilityDeclaration",
     "Declaration",
+    "DesiredBotConfig",
+    "DesiredBotFileSync",
     "DesiredCliTool",
     "DesiredEngineConfig",
     "DesiredIdentityFile",
@@ -47,6 +57,7 @@ __all__ = [
     "DesiredState",
     "EntryFailure",
     "LocalSkillPackage",
+    "BotSyncedLocalSkill",
     "McpEndpointEnv",
     "McpHeader",
     "McpOverride",
@@ -184,13 +195,55 @@ class LocalSkillPackage:
 
 
 @dataclass(frozen=True)
-class CenterSkillVersion:
-    """A Skill Center skill at a pinned published version."""
+class BotSyncedLocalSkill:
+    """A local skill whose package arrives via bot file-sync (``from: from_bot``).
 
-    version: str
+    A ``protocol: bot`` source's package is not fetched through the content
+    store — a separate ``BOT_FILE_SYNC`` declaration converges the source
+    bot's workspace onto this one, and that sync writes the package into the
+    dst ``skills-local`` directory the way a manual upload would. The
+    materialiser therefore does not fetch, does not upload, and does not read
+    the package bytes: it reverse-looks-up the source bot's ``ac_skill`` row
+    for ``name``/``description``/``digest`` and recomputes the dst workspace
+    path through the same ``SkillServiceFactory`` call the upload road takes,
+    then registers the dst ``ac_skill`` row referencing the already-written
+    package.
+    """
 
-    def __post_init__(self) -> None:
-        _require(bool(self.version), "a Skill Center skill needs a version")
+    #: The source bot whose own local skill row supplies the description and
+    #: names the package the file-sync layer is converging onto this bot.
+    source_bot_id: str
+    #: The source bot's owner. A ``bot_id`` is not globally unique (the reserved
+    #: ``default`` bot has a row per account), so the reverse-lookup reads the
+    #: source row by ``(bot_id, owner_id)`` and not by ``bot_id`` alone.
+    source_owner_id: str
+
+
+@dataclass(frozen=True)
+class CenterSkillByName:
+    """Deprecated compatibility form for Genome mutation's name-based references.
+
+    Retained until Genome adopts explicit UUID/code references; remove this
+    form as part of that migration. The bot tracks the published Center version
+    (ADR 0002).
+    """
+
+
+@dataclass(frozen=True)
+class CenterSkillRef:
+    """An existing Center asset, selected by its stable UUID."""
+
+    skill_uuid: str
+
+
+@dataclass(frozen=True)
+class CenterSkillByCode:
+    """A public Center asset, prepared only during an actual Apply write."""
+
+    skill_code: str
+
+
+CenterSkill = CenterSkillRef | CenterSkillByCode
 
 
 @dataclass(frozen=True)
@@ -206,7 +259,7 @@ class RepoSkillPath:
 @dataclass(frozen=True)
 class DesiredSkill:
     name: str
-    source: LocalSkillPackage | CenterSkillVersion | RepoSkillPath
+    source: LocalSkillPackage | CenterSkillByName | CenterSkill | RepoSkillPath | BotSyncedLocalSkill
     note: str | None = None
 
     def __post_init__(self) -> None:
@@ -218,9 +271,9 @@ class DesiredSkill:
 
     @property
     def origin(self) -> SkillOrigin:
-        if isinstance(self.source, LocalSkillPackage):
+        if isinstance(self.source, (LocalSkillPackage, BotSyncedLocalSkill)):
             return SkillOrigin.LOCAL
-        if isinstance(self.source, CenterSkillVersion):
+        if isinstance(self.source, (CenterSkillByName, CenterSkillRef, CenterSkillByCode)):
             return SkillOrigin.CENTER
         return SkillOrigin.REPO
 
@@ -282,6 +335,49 @@ class DesiredResourceTree:
 
 
 DesiredResource = DesiredResourceFile | DesiredResourceTree
+
+
+@dataclass(frozen=True)
+class DesiredBotFileSync:
+    """A bot-to-bot workspace sync: one source bot's tree onto this bot's root.
+
+    Lives on the ``BOT_FILE_SYNC`` section, never on ``resources``: a
+    ``protocol: bot`` entry written under ``manifest.resources`` is
+    reclassified here by the compiler, because it converges through a per-engine
+    sync strategy rather than the content-store fetch→write chain every
+    ``DesiredResource`` rides. There is no ``ContentRef`` here — the sync builds
+    source/target workspace paths and moves bytes directly, never filing them in
+    the store, so this entry carries the addressing the sync needs and nothing
+    else.
+
+    ``path`` is the literal constant the copy serializer writes (``workspace/``);
+    a per-engine ``BotFileSyncPort`` resolves that to real host paths at sync
+    time. ``excludes`` is the same literal-relative-path list the operation
+    ledger carries, copied here so the materialiser reads one source of truth.
+    """
+
+    #: The source bot whose workspace is synced onto this one.
+    source_bot_id: str
+    #: The source bot's owner. A ``bot_id`` is not globally unique (the reserved
+    #: ``default`` bot has a row per account, and a shared / template id can
+    #: collide across owners), so the sync reads the source row by
+    #: ``(bot_id, owner_id)`` rather than by ``bot_id`` alone — a wrong owner
+    #: would converge the wrong account's workspace. Carried off the manifest's
+    #: ``protocol: bot`` source ``owner_id`` field.
+    source_owner_id: str
+    #: Workspace-relative root, trailing slash (a directory tree). A literal
+    #: constant the copy serializer writes; the sync resolves the host paths.
+    path: str
+    #: Literal relative paths the sync excludes (``normalize_build_ignore_path``
+    #: governance). Empty when the caller declared none.
+    excludes: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        _check_resource_path(self.path, tree=True)
+
+    @property
+    def identity(self) -> str:
+        return self.path
 
 
 class McpTransport(StrEnum):
@@ -356,7 +452,9 @@ class McpOverride:
 @dataclass(frozen=True)
 class DesiredMcpServer:
     server_code: str
-    override: McpOverride | None = None
+    # None is a complete-state declaration of no override (Genome); a
+    # Manifest may instead leave this independent configuration untouched.
+    override: McpConfigWriteIntent[McpOverride] = None
 
     def __post_init__(self) -> None:
         _require(bool(self.server_code), "an MCP server needs a server_code")
@@ -414,6 +512,95 @@ class DesiredEngineConfig:
 
 
 @dataclass(frozen=True)
+class DesiredSkillSet:
+    name: str
+    is_active: bool
+    skills: tuple[DesiredSkill, ...]
+    mcp: tuple[str, ...]
+    description: str | None = None
+
+    def __post_init__(self) -> None:
+        _require(bool(self.name) and self.name != "default", "a regular SkillSet needs a non-reserved name")
+        Declaration(self.skills)
+        _require(len(set(self.mcp)) == len(self.mcp), "duplicate MCP member in one SkillSet")
+
+    @property
+    def identity(self) -> str:
+        return self.name
+
+
+@dataclass(frozen=True)
+class DefaultSkillSetRef:
+    identity: ClassVar[str] = "default"
+
+
+@dataclass(frozen=True)
+class DesiredCapabilities:
+    skills: Declaration[DesiredSkill] | None = None
+    skill_sets: Declaration[DesiredSkillSet | DefaultSkillSetRef] | None = None
+    mcp: Declaration[DesiredMcpServer] | None = None
+    identity: ClassVar[str] = "capabilities"
+
+    def children(self) -> tuple[tuple[str, Declaration[Any] | None], ...]:
+        return (("skills", self.skills), ("skill_sets", self.skill_sets), ("mcp", self.mcp))
+
+
+@dataclass(frozen=True)
+class CapabilityDeclaration(Declaration[DesiredCapabilities]):
+    """One execution entry with the existing per-child report view."""
+
+    @classmethod
+    def from_target(cls, target: DesiredCapabilities) -> CapabilityDeclaration | None:
+        if all(child is None for _, child in target.children()):
+            return None
+        return cls((target,), cls._failures(target))
+
+    @staticmethod
+    def _failures(target: DesiredCapabilities) -> tuple[EntryFailure, ...]:
+        return tuple(
+            EntryFailure(f"{prefix}/{failure.identity}", failure.reason)
+            for prefix, child in target.children() if child is not None
+            for failure in child.failures
+        )
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        _require(len(self.entries) == 1, "capabilities needs exactly one aggregate entry")
+        target = self.entries[0]
+        _require(isinstance(target, DesiredCapabilities), "capabilities needs a DesiredCapabilities target")
+        _require(any(child is not None for _, child in target.children()), "capabilities has no participating scope")
+        _require(self.failures == self._failures(target), "capability failures must match child declarations")
+
+    @property
+    def identities(self) -> tuple[str, ...]:
+        return tuple(
+            f"{prefix}/{identity}"
+            for prefix, child in self.entries[0].children() if child is not None
+            for identity in child.identities
+        )
+
+
+@dataclass(frozen=True)
+class DesiredBotConfig:
+    """The ``bot_config`` mapping: per-kind configuration the bot carries.
+
+    A mapping-valued Category like ``DesiredEngineConfig`` — one entry holds the
+    whole ``bot_config`` mapping, keyed by sync kind (``render_screen``,
+    a future ``task_nav``, …) with each value that kind's entry list. The
+    ``BotConfigMaterialiser`` resolves the whole mapping, dispatching each kind
+    to a registered handler; the entry itself is untyped here (``Any``) because
+    each kind's entry shape is the handler's own, not the engine's — the same
+    reason the orchestration never inspects ``value``.
+    """
+
+    config: Mapping[str, Sequence[Any]]
+    identity: ClassVar[str] = Category.BOT_CONFIG.value
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "config", MappingProxyType({k: tuple(v) for k, v in self.config.items()}))
+
+
+@dataclass(frozen=True)
 class DesiredState:
     """What a bot should hold, per construct; ``None`` = not declared."""
 
@@ -424,10 +611,22 @@ class DesiredState:
     mcp: Declaration[DesiredMcpServer] | None = None
     engine_config: Declaration[DesiredEngineConfig] | None = None
     cli_tools: Declaration[DesiredCliTool] | None = None
+    capabilities: Declaration[DesiredCapabilities] | None = None
+    bot_file_sync: Declaration[DesiredBotFileSync] | None = None
+    bot_config: Declaration[DesiredBotConfig] | None = None
 
     EMPTY: ClassVar[DesiredState]
 
     def __post_init__(self) -> None:
+        if self.skills is not None or self.mcp is not None:
+            _require(self.capabilities is None, "cannot mix capabilities with legacy skills/mcp input")
+            object.__setattr__(self, "capabilities", CapabilityDeclaration.from_target(
+                DesiredCapabilities(skills=self.skills, mcp=self.mcp)
+            ))
+            object.__setattr__(self, "skills", None)
+            object.__setattr__(self, "mcp", None)
+        if self.capabilities is not None:
+            _require(isinstance(self.capabilities, CapabilityDeclaration), "capabilities needs CapabilityDeclaration")
         if self.resources is not None:
             _check_resource_layout(self.resources.entries)
 
@@ -459,10 +658,11 @@ _FIELD_BY_CONSTRUCT: dict[Construct, str] = {
     Section.SCRIPT: "script",
     Category.IDENTITY: "identity",
     Category.RESOURCES: "resources",
-    Category.SKILLS: "skills",
-    Category.MCP: "mcp",
+    Category.CAPABILITIES: "capabilities",
     Category.ENGINE_CONFIG: "engine_config",
     Category.CLI_TOOLS: "cli_tools",
+    Section.BOT_FILE_SYNC: "bot_file_sync",
+    Category.BOT_CONFIG: "bot_config",
 }
 
 DesiredState.EMPTY = DesiredState()

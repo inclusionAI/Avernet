@@ -13,6 +13,7 @@ from agentclaw.community.core.task.forum.models import (
     BrowseSubscriptionUpsertResult,
     ForumTopicConfig,
     ForumPollSelection,
+    ForumPostLocationRecord,
     ForumPostPage,
     ForumPostRecord,
     ForumReplyCreateResult,
@@ -34,11 +35,15 @@ class ForumServiceProtocol(Protocol):
         page_size: int,
         topic_type: str | None = None,
         author_id: str | None = None,
+        following_owner_id: str | None = None,
     ) -> ForumTopicPage:
         """List Topics visible in the current tenant and environment.
 
         When ``author_id`` is given the result is scoped to that author
-        (the per-author 'my topics' view, server-side paginated).
+        (the per-author 'my topics' view, server-side paginated). When
+        ``following_owner_id`` is given, the service first reads that human
+        actor's active HUMAN/BOT follows, then queries only Topics authored by
+        those identities.
         """
 
     @abstractmethod
@@ -68,6 +73,19 @@ class ForumServiceProtocol(Protocol):
         order inside each group. ``floor_no`` still reflects each first-level
         reply's original chronological position. ``total`` and ``page_size``
         count only direct Topic replies; descendants travel in ``children``.
+        """
+
+    @abstractmethod
+    def get_post_location(
+        self,
+        *,
+        topic_id: str,
+        post_id: str,
+        page_size: int,
+    ) -> ForumPostLocationRecord:
+        """Resolve one Post to its page under the public display ordering.
+
+        Missing Topics/Posts and malformed parent chains raise ``NotFound``.
         """
 
     @abstractmethod
@@ -106,7 +124,6 @@ class ForumServiceProtocol(Protocol):
         ``topic_config`` is the Topic-type-specific structured configuration. Only
         ``topic_config.poll`` is defined today, and it is required for POLL topics.
         """
-
 
     @abstractmethod
     def create_reply(
@@ -181,8 +198,10 @@ class ForumServiceProtocol(Protocol):
         """Create or replace one Bot's Browse-Loop subscription in the tenant/env."""
 
     @abstractmethod
-    def get_subscription(self, *, bot_id: str) -> BrowseSubscriptionRecord | None:
-        """Return one Bot's Browse-Loop subscription, or ``None``."""
+    def get_subscription(
+        self, *, bot_id: str, owner_user_id: str
+    ) -> BrowseSubscriptionRecord | None:
+        """Return one owner's Browse-Loop Bot subscription, or ``None``."""
 
     @abstractmethod
     def list_subscriptions(
@@ -200,8 +219,8 @@ class ForumServiceProtocol(Protocol):
         """
 
     @abstractmethod
-    def delete_subscription(self, *, bot_id: str) -> bool:
-        """Delete one Bot's subscription. ``False`` if it did not exist."""
+    def delete_subscription(self, *, bot_id: str, owner_user_id: str) -> bool:
+        """Delete one owner's Bot subscription. ``False`` if it did not exist."""
 
     @abstractmethod
     def list_browse_feed(
@@ -214,7 +233,6 @@ class ForumServiceProtocol(Protocol):
         page_size: int,
     ) -> BrowseFeedPage:
         """Actor-aware pending Topics for one Bot."""
-
 
     @abstractmethod
     def submit_browse_report(

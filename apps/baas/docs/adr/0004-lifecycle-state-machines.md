@@ -35,12 +35,18 @@ Manage every core entity lifecycle through a documented state machine:
 - **DeviceStatus** (`api/device_manage/_device.py`): container-mapped states —
   `PENDING` (provisioning), `ACTIVE` (running), `UPDATING` (drained,
   excluded from load balancing), `STOPPED` (provider destroyed, record kept),
-  `FAILED`, `OFFLINE` (reachable machine, daemon not running), `RELEASED`.
+  `FAILED`, `OFFLINE` (written when the host mng daemon disconnects or a
+  container heartbeat reports a status other than "ok"; does not imply the
+  device is reachable or that commands/restarts can be delivered, and a later
+  "ok" heartbeat can return it to `ACTIVE`), `RELEASED`.
 - **PublishStatus** (`api/publish_manage/_enums.py`): the gated pipeline
   machine `PENDING → ACTIVE → APPROVING → …` with terminals
   `REJECTED / FAILED / SUCCESS / REVOKED` (see ADR-0005); plus per-batch
   `BatchStatus` (`PENDING → RUNNING → COMPLETED | FAILED | ROLLED_BACK`) and
-  per-record `PublishRecordResult`.
+  per-record `PublishRecordResult` (`PENDING → PROCESSING → SUCCESS | FAILED`,
+  with an operator-only `FAILED → SKIPPED` described in ADR-0019: a skipped
+  record no longer blocks its batch, while the underlying device stays
+  `FAILED`).
 - The enum docstrings — including the ASCII transition tables — are the
   authority for legal transitions; services implement exactly those tables
   (`PublishService.TRANSITIONS` maps `(status, action) → new_status`).

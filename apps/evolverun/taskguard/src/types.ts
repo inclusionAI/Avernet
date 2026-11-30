@@ -1,3 +1,5 @@
+import type { FanoutConfig, FanoutState, FanoutChildRequest } from "./executors/subworkflow-fanout-types.js";
+
 // ── YAML Workflow Spec Types ──
 
 export type WorkflowActor = {
@@ -463,6 +465,8 @@ export type LoopGroupExecutor = {
 
 export type SubworkflowExecutor = {
   type: "subworkflow";
+  version?: "pinned";
+  fanout?: FanoutConfig;
   workflowId: string;
   packId?: string;
   params?: Record<string, string>;
@@ -1171,7 +1175,17 @@ export type WorkflowNotifications = {
 
 // ── Workflow Spec ──
 
+/** Immutable published content; version belongs to the release record, not saved YAML. */
+export type PinnedWorkflowDependency = {
+  workflowId: string;
+  publishedVersion: number;
+  releaseId: string;
+  digest: string;
+  spec: WorkflowSpec;
+};
+
 export type WorkflowSpec = {
+  subworkflowDependencies?: Record<string, PinnedWorkflowDependency>;
   id: string;
   version?: number;
   title: string;
@@ -1541,6 +1555,7 @@ export type DynamicTemplateRuntimeState = {
 };
 
 export type SubworkflowFlowMeta = {
+  fanout?: Pick<FanoutChildRequest, "groupExecutionId" | "itemId" | "itemIndex" | "attemptNumber" | "childFlowId">;
   parentFlowId: string;
   parentNodeId: string;
   depth: number;
@@ -1549,6 +1564,14 @@ export type SubworkflowFlowMeta = {
 export const MAX_SUBWORKFLOW_DEPTH = 3;
 
 export type FlowState = {
+  /** Frozen at new/child startup; 0 disables this run's timeout. Absent only on historical runs. */
+  effectiveFlowTimeoutMinutes?: number;
+  /** Attempt captured before execution; never replace it with a later row's epoch at closeout. */
+  retryEpoch?: number;
+  /** Wall-clock anchor frozen in the admitted manual-retry checkpoint; shared started_at is unchanged. */
+  retryStartedAtMs?: number;
+  /** Imported Mind execution alias; not the local clock epoch. Both fields must agree. */
+  recoveryEpoch?: number;
   workflowId: string;
   workflowVersion: number;
   params: Record<string, string>;
@@ -1571,6 +1594,10 @@ export type FlowState = {
   dynamicTemplates?: Record<string, DynamicTemplateRuntimeState>;
   runtimeNodeMeta?: Record<string, LoopRuntimeNodeMeta>;
   subworkflowMeta?: SubworkflowFlowMeta;
+  subworkflowFanouts?: Record<string, FanoutState>;
+  subworkflowDependencies?: Record<string, PinnedWorkflowDependency>;
+  runInitiator?: WorkflowRuntimeUser;
+  fanoutRuntimeContext?: { stateDir: string; launchIdempotencyKey: string; sessionKey: string };
   auditLog: AuditLogEntry[];
   flowEvents?: FlowEvent[];
   usage?: WorkflowUsage;

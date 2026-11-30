@@ -3,6 +3,7 @@
 ensure_grant:GET allowed-bots → 缺则 POST grant(Cookie+Referer 登录态,非 Bearer)。
 send_message:POST /openapi/v1/messages(Bearer)→ message_id(=run_id);顺带回包 session_id(BaaS 当前未返时前向兼容为 None,将来补字段自动落库)。
 get_run:GET /openapi/v1/messages/{id}→ {status,result,error}(status 大小写不敏感)。
+cancel_run:POST /openapi/v1/runs/{id}/abort → 同会话内按需终止旧 run。
 get_session_messages:GET /openapi/v1/sessions/{sid}/messages(Bearer)→ 引擎侧会话明细
 (轨迹纯读/分析实拉用,鉴权面=派发面——同一 api_key 同一 policy gate)。
 """
@@ -21,6 +22,8 @@ import httpx
 from agentclaw.community.core.task.task_runner.client.ports import (
     ApiKeyProvider,
     BotSendResult,
+    BotSessionRuntimeStatus,
+    OpenApiBotError,
     OpenApiBotPort,
 )
 
@@ -41,7 +44,7 @@ def _resp_summary(resp) -> str:
         return "<unreadable>"
 
 
-class OpenApiError(Exception):
+class OpenApiError(OpenApiBotError):
     pass
 
 
@@ -205,7 +208,7 @@ class OpenApiBotAdapter(
     def api_key_prefix(self) -> str:
         """secbaas allowed-bots URL 路径段:显式 api_key_prefix 优先,否则回退 api_key 前 8 位。
 
-        grant/revoke 与派发 claim_on JOIN 用同一前缀口径(单一公共 api-key,服务端持有)。"""
+        grant/revoke 使用同一公共 api-key 前缀口径(api-key 由服务端持有)。"""
         return self._k.api_key_prefix or self._k.api_key[:_DEFAULT_KEY_PREFIX_LEN]
 
     async def grant(self, *, bcs_bot_id: str, cookie: str, referer: str) -> None:
@@ -275,23 +278,39 @@ class OpenApiBotAdapter(
             self._k.base_url,
             len(message or ""),
         )
-        async with self._client_for_current_loop() as client:
-            r = await client.post(
-                "/openapi/v1/messages",
-                json={
-                    "bot_id": bot_id, "message": message, "metadata": metadata,
-                    **({"message_id": message_id} if message_id else {}),
-                },
-                headers=self._headers(),
-            )
+        try:
+            async with self._client_for_current_loop() as client:
+                r = await client.post(
+                    "/openapi/v1/messages",
+                    json={
+                        "bot_id": bot_id,
+                        "message": message,
+                        "metadata": metadata,
+                        **({"message_id": message_id} if message_id else {}),
+                    },
+                    headers=self._headers(),
+                )
+        except httpx.HTTPError as exc:
+            raise OpenApiError("send_message transport failed") from exc
         logger.info(
             "[task][openapi_bot] <<< send_message status=%s body=%s",
             r.status_code,
             _resp_summary(r),
         )
         _map_status(r)
-        payload = r.json()
-        data = payload.get("data") or {}
+        try:
+            payload = r.json()
+        except ValueError as exc:
+            raise OpenApiError("send_message response is not valid JSON") from exc
+        if not isinstance(payload, dict):
+            raise OpenApiError("send_message response must be a JSON object")
+        raw_data = payload.get("data")
+        if raw_data is None:
+            data: dict[str, Any] = {}
+        elif isinstance(raw_data, dict):
+            data = raw_data
+        else:
+            raise OpenApiError("send_message response data must be a JSON object")
         message_id = data.get("message_id")
         code = payload.get("code")
         # 业务信封校验:HTTP 200 但 code!=0 或无 message_id(如 ACE 登录门/未授权),若不拦截会 run_id=None,
@@ -328,6 +347,52 @@ class OpenApiBotAdapter(
         if code is not None and code != 0:
             raise OpenApiError(f"get_run 业务失败 code={code} payload={payload}")
         return payload.get("data") or {}
+
+    async def get_session_runtime_status(
+        self, session_id: str, *, bot_id: str | None = None,
+        lifecycle_stage: str | None = None,
+    ) -> BotSessionRuntimeStatus:
+        params: dict[str, str] = {"session_id": session_id}
+        if bot_id:
+            params["bot_id"] = bot_id
+        if lifecycle_stage:
+            params["lifecycle_stage"] = lifecycle_stage
+        path = "/openapi/v1/sessions/runtime/status"
+        logger.info(
+            "[task][openapi_bot] >>> runtime_status GET %s session=%s bot=%s stage=%s",
+            path, session_id, bot_id, lifecycle_stage,
+        )
+        try:
+            async with self._client_for_current_loop() as client:
+                response = await client.get(path, params=params, headers=self._headers())
+            logger.info(
+                "[task][openapi_bot] <<< runtime_status session=%s http_status=%s",
+                session_id, response.status_code,
+            )
+            _map_status(response)
+            payload = response.json()
+            logger.info(
+                "[task][openapi_bot] runtime_status envelope session=%s code=%s",
+                session_id, payload.get("code"),
+            )
+            if payload.get("code") != 0:
+                raise OpenApiError("Runtime observation query rejected")
+            observation = BotSessionRuntimeStatus.model_validate(payload.get("data"))
+            if observation.session_id != session_id:
+                raise OpenApiError("Runtime observation session mismatch")
+        except Exception as exc:  # Log metadata only, never response bodies or credentials.
+            logger.warning(
+                "[task][openapi_bot] runtime_status failed session=%s bot=%s stage=%s error=%s",
+                session_id, bot_id, lifecycle_stage, type(exc).__name__,
+            )
+            raise
+        logger.info(
+            "[task][openapi_bot] runtime_status observed session=%s found=%s reason=%s "
+            "state=%s run=%s last_event_seq=%s",
+            session_id, observation.found, observation.reason, observation.state,
+            observation.run_id, observation.last_event_seq,
+        )
+        return observation
 
     async def get_session_messages(
         self, session_id: str, *, limit: int = 50, bot_id: str | None = None,
@@ -382,12 +447,39 @@ class OpenApiBotAdapter(
         return data.get("messages") or []
 
     async def cancel_run(self, run_id: str) -> None:
-        """Best-effort stop tracking hook.
+        """Best-effort abort an in-flight BaaS run.
 
-        当前 BaaS Open API 未暴露任务模块可用的 cancel endpoint；Poller 注销 handle 后不再消费晚到结果。
-        当前生产 OpenAPI 未提供任务模块可用的取消端点。
+        与 `/openapi/v1/runs/{run_id}/abort` 对齐；本方法只表达同 session 内的
+        可控终止，不改写任务节点状态、不轮换 relay 身份。中断成功不等于业务
+        完成，也不用于把有意 abort 误判为 terminal_failed。
         """
-        return None
+        path = f"/openapi/v1/runs/{quote(run_id, safe='')}/abort"
+        logger.info(
+            "[task][openapi_bot] >>> cancel_run POST %s base_url=%s",
+            path,
+            self._k.base_url,
+        )
+        async with self._client_for_current_loop() as client:
+            r = await client.post(path, headers=self._headers())
+        logger.info(
+            "[task][openapi_bot] <<< cancel_run status=%s body=%s",
+            r.status_code,
+            _resp_summary(r),
+        )
+        _map_status(r)
+        try:
+            payload = r.json()
+        except ValueError as exc:
+            raise OpenApiError("cancel_run response is not valid JSON") from exc
+        if not isinstance(payload, dict):
+            raise OpenApiError("cancel_run response must be a JSON object")
+        code = payload.get("code")
+        if code is not None and code != 0:
+            raise OpenApiError(f"cancel_run 业务失败 code={code} payload={payload}")
+        data = payload.get("data")
+        data = {} if data is None else data
+        if not isinstance(data, dict) or not data.get("ok"):
+            raise OpenApiError(f"cancel_run 未被引擎接受 payload={payload}")
 
     def send_and_wait(
         self,

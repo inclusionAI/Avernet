@@ -29,8 +29,10 @@ from typing import Any
 
 from agentclaw.community.log import get_logger
 from agentclaw.community.core.agentswarm.domain.models import BotState
+from agentclaw.community.core.agentswarm.identity_rule import resolve_agent_code
 from agentclaw.community.core.agentswarm.service.protocols import (
-    BotAuthorizationDescriptor,
+    BotAuthorizationDescriptor, IdentitySourceRefusal,
+    IDENTITY_SOURCE_NOT_OWNED, IDENTITY_SOURCE_UNVERIFIED,
 )
 from agentclaw.community.core.bot_config_manifest.create_job import (
     DEFAULT_CREATE_DEADLINE_SECONDS,
@@ -38,6 +40,7 @@ from agentclaw.community.core.bot_config_manifest.create_job import (
 from agentclaw.community.core.bot_management.manifest_seam import (
     ManifestCreationSeam,
 )
+from agentclaw.community.core.repository.protocols.bot import BotRepository
 from agentclaw.community.plugin_api.passport import PassportPlugin
 
 logger = get_logger()
@@ -61,9 +64,53 @@ class ManifestBotAuthorizationSource:
     def __init__(
         self, *, manifest_seam: ManifestCreationSeam,
         passport_plugin: PassportPlugin,
+        bot_repo: BotRepository | None = None,
     ) -> None:
         self._manifest_seam = manifest_seam
         self._passport = passport_plugin
+        self._bot_repo = bot_repo
+
+    def identity_source(
+        self, *, owner_id: str, bot_id: str,
+    ) -> str | IdentitySourceRefusal:
+        """The agent code of a Bot the run's owner may inherit from.
+
+        Same rule create-with-manifest enforces. Ownership is settled from the
+        Bot row first; the passport decision itself is
+        :func:`core.agentswarm.identity_rule.resolve_agent_code`, shared with the
+        creation boundary and authorization completion so the three cannot
+        disagree: the Bot row's cached ``ext.passport`` answers where it can (a
+        ``PENDING`` status refuses without asking anyone), and the passport
+        provider is the fallback for older Bots that predate that copy. Every
+        miss names which case it was, so the caller's refusal can say what to do
+        rather than blame the Bot for a lookup that never ran.
+        """
+        if self._bot_repo is None:
+            logger.warning("[agentswarm] identity_source: no bot repository bound")
+            return IdentitySourceRefusal(
+                IDENTITY_SOURCE_UNVERIFIED,
+                "the identity source could not be verified because this "
+                "deployment has no Bot repository bound",
+            )
+        bot = self._bot_repo.get_by_id_and_owner(
+            (bot_id or "").strip(), (owner_id or "").strip()
+        )
+        if bot is None:
+            logger.warning(
+                "[agentswarm] identity_source: no Bot %r for owner %r",
+                bot_id, owner_id,
+            )
+            return IdentitySourceRefusal(
+                IDENTITY_SOURCE_NOT_OWNED,
+                f"identity source {bot_id!r} is not a Bot owned by the caller",
+            )
+        passport = (bot.get("ext") or {}).get("passport") or {}
+        return resolve_agent_code(
+            passport=passport,
+            passport_plugin=self._passport,
+            bot_id=(bot_id or "").strip(),
+            owner_id=(owner_id or "").strip(),
+        )
 
     def authorization(
         self, *, owner_id: str, bot_id: str,

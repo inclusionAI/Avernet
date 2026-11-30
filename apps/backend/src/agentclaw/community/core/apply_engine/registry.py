@@ -25,10 +25,13 @@ installed plus an ``old`` server the document no longer declares::
         removals=("old",),
     )
 
-    # 3. write(ctx, plan) -> Sequence[EntryResult]
+    # 3. write(ctx, plan) -> CategoryWriteResult
     #    Executes it. "unchanged" calls nothing; removals are deactivated.
-    (EntryResult(Category.MCP, "gh", EntryOutcome.UNCHANGED),
-     EntryResult(Category.MCP, "slack", EntryOutcome.CREATED))
+    CategoryWriteResult(
+        entries=(EntryResult(Category.MCP, "gh", EntryOutcome.UNCHANGED),
+                 EntryResult(Category.MCP, "slack", EntryOutcome.CREATED)),
+        removals=("old",),
+    )
 
 Had ``slack`` been unpermitted, ``resolve`` would have answered
 ``ResolveResult(intents=(...gh...), failures=(ResolveFailure("slack", "this
@@ -56,6 +59,10 @@ if TYPE_CHECKING:  # pragma: no cover — the registry stays import-light; see b
     from agentclaw.community.core.ports.activation_port import (
         ActivationPort,
     )
+    from agentclaw.community.core.ports.bot_file_sync_port import BotFileSyncPort
+    from agentclaw.community.core.apply_engine.materialisers.bot_config_kind_registry import (
+        BotConfigKindRegistry,
+    )
     from agentclaw.community.core.ports.identity_file_port import (
         IdentityFilePort,
     )
@@ -63,6 +70,7 @@ if TYPE_CHECKING:  # pragma: no cover — the registry stays import-light; see b
         ResourceFilePort,
     )
     from agentclaw.community.core.ports.resource_rows_port import ResourceRowsPort
+    from agentclaw.community.core.ports.shared_skill_port import SharedSkillPort
     from agentclaw.community.core.ports.skill_package_upload_port import (
         SkillPackageUploadPort,
     )
@@ -78,9 +86,8 @@ if TYPE_CHECKING:  # pragma: no cover — the registry stays import-light; see b
     from agentclaw.community.core.mcp.mcp_config_service_protocol import (
         MCPConfigServiceProtocol,
     )
-    from agentclaw.community.core.skill_center.capability_state_contract import (
-        BotCapabilityStateReaderProtocol,
-    )
+    from agentclaw.community.core.skill_center.skill_reference_contract import SkillReferenceServiceProtocol
+    from agentclaw.community.core.apply_engine.skill_set_apply_port import SkillSetApplyPort
     from agentclaw.community.core.skill_center.skill_package import SkillPackageValidator
 from agentclaw.community.core.apply_engine.outcomes import (
     ApplyConstruct,
@@ -88,8 +95,39 @@ from agentclaw.community.core.apply_engine.outcomes import (
 )
 
 
+from agentclaw.community.core.ports.skill_package_upload_port import LocalSkillPackageReceipt
+
+
 class ConfirmedPartialWriteError(RuntimeError):
     """A materialiser knows an earlier durable step committed before failure."""
+
+
+class CapabilityWriteError(RuntimeError):
+    """A capability write stopped after observing independently committed facts."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        confirmed_partial: bool,
+        local_skill_packages: tuple[LocalSkillPackageReceipt, ...] = (),
+        entries: tuple[EntryResult, ...] = (),
+        removals: tuple[str, ...] = (),
+    ) -> None:
+        super().__init__(message)
+        self.local_skill_packages = local_skill_packages
+        self.confirmed_partial = confirmed_partial
+        self.entries = entries
+        self.removals = removals
+
+
+@dataclass(frozen=True)
+class CategoryWriteResult:
+    """Entry results and removals confirmed by a successful category write."""
+
+    entries: tuple[EntryResult, ...]
+    removals: tuple[str, ...]
+    local_skill_packages: tuple[LocalSkillPackageReceipt, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -292,7 +330,7 @@ class Materialiser(Protocol[E]):
 
     The currencies, in order: the construct's typed desired entries in
     (``core/apply_engine/desired_state``), :class:`ResolveResult`,
-    :class:`CategoryPlan`, ``Sequence[EntryResult]`` out. This module's own
+    :class:`CategoryPlan`, ``CategoryWriteResult`` out. This module's own
     docstring works one category through all three.
 
     Six ship: ``script``, ``mcp``, ``identity``, ``skills``, ``resources`` and
@@ -345,14 +383,14 @@ class Materialiser(Protocol[E]):
     @abstractmethod
     async def write(
         self, ctx: ApplyContext, plan: CategoryPlan
-    ) -> Sequence[EntryResult]:
+    ) -> CategoryWriteResult:
         """Execute the plan, and answer one :class:`~...outcomes.EntryResult`
         per planned entry.
 
-        Removals are performed but produce **no** result rows: they are carried
-        on :attr:`CategoryPlan.removals` and reported through
-        ``CategoryResult.removals`` instead, because a removal has no declared
-        entry to attach an outcome to.
+        Return entry outcomes and confirmed removals together. Writers that
+        execute the planned removals return :attr:`CategoryPlan.removals`
+        after success. Writers that re-observe their area return the removals
+        confirmed during the write. A removal has no declared entry row.
 
         Reached only when ``resolve`` produced no failures. A plan that is
         ``is_noop`` must perform no write at all — that absence is what the
@@ -369,25 +407,30 @@ def build_materialisers(
     mcp_config_service: MCPConfigServiceProtocol,
     identity_service: IdentityFilePort,
     upload_service: SkillPackageUploadPort,
-    capability_reader: BotCapabilityStateReaderProtocol,
+    skill_references: SkillReferenceServiceProtocol,
+    skill_sets: SkillSetApplyPort,
     package_validator: SkillPackageValidator,
     content: ContentReader,
     resource_service: ResourceFilePort,
     resource_rows: Callable[[str], ResourceRowsPort],
     cli_tool_service: CliToolService,
+    shared_skills: SharedSkillPort,
+    file_sync: BotFileSyncPort | None = None,
+    bot_config: "BotConfigKindRegistry | None" = None,
 ) -> dict[ApplyConstruct, Materialiser]:
     """The registry, built from injected services::
 
         {
             Section.SCRIPT:          ScriptMaterialiser(...),
-            Category.MCP:            McpMaterialiser(...),
+            Category.CAPABILITIES:   CapabilitiesMaterialiser(...),
             Category.IDENTITY:       IdentityMaterialiser(...),
-            Category.SKILLS:         SkillsMaterialiser(...),
             Category.RESOURCES:      ResourcesMaterialiser(...),
+            Section.BOT_FILE_SYNC:   BotFileSyncMaterialiser(...),
             Category.CLI_TOOLS:      CliToolsMaterialiser(...),
         }
 
-    Six keys, and ``Category.ENGINE_CONFIG`` deliberately absent: a
+    Five mandatory keys, optional file-sync and bot-config keys, and
+    ``Category.ENGINE_CONFIG`` deliberately absent: a
     document declaring it takes the orchestrator's no-materialiser path, which
     is an expected state rather than a gap.
 
@@ -411,11 +454,14 @@ def build_materialisers(
     from agentclaw.community.core.apply_engine.materialisers.cli_tools import (
         CliToolsMaterialiser,
     )
+    from agentclaw.community.core.apply_engine.materialisers.bot_file_sync import (
+        BotFileSyncMaterialiser,
+    )
     from agentclaw.community.core.apply_engine.materialisers.identity import (
         IdentityMaterialiser,
     )
-    from agentclaw.community.core.apply_engine.materialisers.mcp import (
-        McpMaterialiser,
+    from agentclaw.community.core.apply_engine.materialisers.capabilities import (
+        CapabilitiesMaterialiser,
     )
     from agentclaw.community.core.apply_engine.materialisers.resources import (
         ResourcesMaterialiser,
@@ -423,34 +469,43 @@ def build_materialisers(
     from agentclaw.community.core.apply_engine.materialisers.script import (
         ScriptMaterialiser,
     )
-    from agentclaw.community.core.apply_engine.materialisers.skills import (
-        SkillsMaterialiser,
-    )
 
-    materialisers: tuple[Materialiser, ...] = (
+    materialisers: list[Materialiser] = [
         ScriptMaterialiser(script_service),
-        McpMaterialiser(
-            activation_service,
-            mcp_auth_service,
-            mcp_config_service,
-            capability_reader,
-        ),
         IdentityMaterialiser(identity_service, content),
-        SkillsMaterialiser(
-            upload_service,
-            activation_service,
-            capability_reader,
-            package_validator,
-            content,
+        CapabilitiesMaterialiser(
+            upload_service, activation_service, package_validator, content,
+            shared_skills, skill_references, skill_sets,
+            mcp_auth_service, mcp_config_service,
         ),
         ResourcesMaterialiser(resource_service, content, resource_rows),
         CliToolsMaterialiser(cli_tool_service),
-    )
+    ]
+    # BOT_FILE_SYNC is registered only when a real (or noop) port is wired.
+    # ``None`` — what an older deployment or test rig passes when it has no
+    # bot-copy concern at all — leaves the construct unregistered, the same
+    # expected-no-materialiser state ``ENGINE_CONFIG`` keeps: a bot that
+    # declares no ``bot_file_sync`` never reaches it.
+    if file_sync is not None:
+        materialisers.append(BotFileSyncMaterialiser(file_sync))
+    # BOT_CONFIG is registered only when the composition root bound a kind
+    # registry — ``None`` (an older deployment or a test rig that exercises no
+    # bot copy) leaves the construct unregistered, the same
+    # expected-no-materialiser state ``ENGINE_CONFIG`` keeps: a bot that
+    # declares no ``bot_config`` never reaches it, and one that does gets the
+    # orchestrator's readable no-materialiser refusal rather than an
+    # ``ImportError`` at apply time.
+    if bot_config is not None:
+        from agentclaw.community.core.apply_engine.materialisers.bot_config import (
+            BotConfigMaterialiser,
+        )
+        materialisers.append(BotConfigMaterialiser(bot_config))
     return {m.construct: m for m in materialisers}
 
 
 __all__ = [
     "CategoryPlan",
+    "CategoryWriteResult",
     "ConfirmedPartialWriteError",
     "Intent",
     "Materialiser",

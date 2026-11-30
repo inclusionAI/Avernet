@@ -112,13 +112,36 @@ _REQUIRED_OWNER_OPERATIONS = {
 }
 
 _OWNER_ADDRESSED_ELSEWHERE = {
+    # Caller status names the source owner and has no stage-selection input.
+    ("get", "/openapi/v1/bots/{bot_id}/caller-instance/status"),
+    # Service-Bot evaluation addresses a bot by (owner, bot_id), but takes no
+    # runtime stage: its records, tasks, and Eval-zone environments are
+    # bot/version scoped, not runtime scoped. Every evaluation route
+    # intentionally uses the same owner-addressing seam as the
+    # collaborator-scoped Workshop groups above.
+    ("get", "/openapi/v1/bots/{bot_id}/eval/versions/{bot_version}"),
+    ("post", "/openapi/v1/bots/{bot_id}/eval/versions/{bot_version}/simple-cert/precheck"),
+    ("post", "/openapi/v1/bots/{bot_id}/eval/versions/{bot_version}/simple-cert/submissions"),
+    ("get", "/openapi/v1/bots/{bot_id}/eval/submissions/{submission_id}"),
+    ("get", "/openapi/v1/bots/{bot_id}/eval/versions/{bot_version}/history"),
+    ("post", "/openapi/v1/bots/{bot_id}/eval/versions/{bot_version}/simple-cert/sync"),
+    ("get", "/openapi/v1/bots/{bot_id}/eval/versions/{bot_version}/sample-sets"),
+    ("post", "/openapi/v1/bots/{bot_id}/eval/versions/{bot_version}/tasks"),
+    ("get", "/openapi/v1/bots/{bot_id}/eval/versions/{bot_version}/tasks/current"),
+    ("post", "/openapi/v1/bots/{bot_id}/eval/versions/{bot_version}/environments"),
+    ("get", "/openapi/v1/bots/{bot_id}/eval/versions/{bot_version}/environments/current"),
+    ("delete", "/openapi/v1/bots/{bot_id}/eval/versions/{bot_version}/environments/current"),
+    ("post", "/openapi/v1/bots/{bot_id}/eval/versions/{bot_version}/standard-eval/results"),
     ("post", "/openapi/v1/bots/{bot_id}/iam-token"),
     ("get", "/openapi/v1/bots/{bot_id}/engine-version"),
     ("get", "/openapi/v1/bots/{bot_id}/status"),
     ("post", "/openapi/v1/bots/{bot_id}/activate"),
     ("post", "/openapi/v1/bots/{bot_id}/recycle"),
+    ("get", "/openapi/v1/bots/{bot_id}/recycle-operations/{operation_id}"),
     ("get", "/openapi/v1/bots/{bot_id}/caller-context"),
     ("patch", "/openapi/v1/bots/{bot_id}/mcps/{server_code}/call-type"),
+    ("get", "/openapi/v1/bots/{bot_id}/mcps/{server_code}/config"),
+    ("put", "/openapi/v1/bots/{bot_id}/mcps/{server_code}/config"),
     ("patch", "/openapi/v1/bots/{bot_id}/clis/{cli_code}/call-type"),
     ("get", "/openapi/v1/bots/{bot_id}/clis"),
     ("post", "/openapi/v1/bots/{bot_id}/clis"),
@@ -388,6 +411,9 @@ def test_the_connection_build_receives_the_named_stage(relay):
     from agentclaw.community.api.engine_connection_service import (
         EngineConnectionServiceProtocol,
     )
+    from agentclaw.community.api.engine_runtime_service import (
+        EngineRuntimeRelayProtocol,
+    )
     from agentclaw.community.api.expert_chat_service import ExpertChatServiceProtocol
     from agentclaw.community.api.human_bot_friendship_service import (
         HumanBotFriendshipServiceProtocol,
@@ -403,6 +429,7 @@ def test_the_connection_build_receives_the_named_stage(relay):
     class _M(Module):
         def configure(self, binder):
             binder.bind(EngineConnectionServiceProtocol, to=connections)
+            binder.bind(EngineRuntimeRelayProtocol, to=relay)
             binder.bind(HumanBotFriendshipServiceProtocol, to=FakeFriendships())
             binder.bind(ExpertChatServiceProtocol, to=FakeExpertChat())
 
@@ -557,10 +584,13 @@ def test_friend_user_id_is_optional_and_only_on_human_chat_capable_operations():
         ("patch", "/openapi/v1/bots/{bot_id}/sessions/{session_id}"),
         ("delete", "/openapi/v1/bots/{bot_id}/sessions/{session_id}"),
         ("get", "/openapi/v1/bots/{bot_id}/sessions/{session_id}/messages"),
-        # Read-only file operations use the same owned friend-session guard.
+        # Session file operations use the same owned friend-session guard.
         ("get", "/openapi/v1/bots/{bot_id}/sessions/{session_id}/files"),
+        ("post", "/openapi/v1/bots/{bot_id}/sessions/{session_id}/files/upload-intents"),
+        ("post", "/openapi/v1/bots/{bot_id}/sessions/{session_id}/files/upload-complete"),
         ("get", "/openapi/v1/bots/{bot_id}/sessions/{session_id}/files/{resource_id}/content"),
         ("get", "/openapi/v1/bots/{bot_id}/sessions/{session_id}/files/{resource_id}/materialize-status"),
+        ("delete", "/openapi/v1/bots/{bot_id}/sessions/{session_id}/files/{resource_id}"),
         ("delete", "/openapi/v1/bots/{bot_id}/sessions/{session_id}/messages"),
         ("put", "/openapi/v1/bots/{bot_id}/sessions/{session_id}/favorite"),
         ("delete", "/openapi/v1/bots/{bot_id}/sessions/{session_id}/favorite"),

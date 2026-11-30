@@ -13,6 +13,9 @@ from __future__ import annotations
 import copy
 from typing import Dict, Literal
 
+from agentclaw.community.core.bot_management.engines.registry import (
+    resolve_published_status_ext, resolve_published_restart_result, observe_published_restart_status,
+)
 from agentclaw.community.core.service_bot.repository.models import (
     BotPublishRecord,
     PublishOperationKind,
@@ -109,13 +112,62 @@ class ProgressSyncMixin:
         restart_ext = ext.get("restart")
         if isinstance(restart_ext, dict):
             restart_ext.pop("restarting", None)
-        self._update_publish_status(
-            publish_id=publish_id,
-            target_status=target_status,
-            source_status=source_status,
-            ext=ext,
-            expected_ext=expected_ext,
-        )
+        try:
+            self._update_publish_status(
+                publish_id=publish_id,
+                target_status=target_status,
+                source_status=source_status,
+                ext=ext,
+                expected_ext=expected_ext,
+            )
+        except PublishNotFoundError:
+            # The durable poll task and a client-driven /restart_status (or /sync)
+            # poll can observe the same terminal BaaS workflow concurrently and
+            # both run this handler. The loser's conditional update hits zero rows
+            # and used to surface as an ERROR "Order not found" (a 404 for the
+            # caller). Re-read and decide by the record's current status; only a
+            # genuinely missing record still raises.
+            reconciled = self.get_publish_record(publish_id)
+            if reconciled is None:
+                raise
+            current_status = PublishStatus(reconciled.status)
+            if current_status == source_status:
+                # An ext-only concurrent writer fenced the whole-ext snapshot
+                # without advancing the status, so the transition this handler
+                # owes is still pending. Do not report the terminal progress
+                # payload — pollers key on it and would complete without
+                # reconciling; report a retryable conflict instead so they
+                # reschedule against a fresh snapshot.
+                logger.warning(
+                    f"[PublishFlowService._handle_sync_success] CAS conflict "
+                    f"with an ext-only write, transition still pending: "
+                    f"publish_id={publish_id}, status={current_status}"
+                )
+                return PublishFlowResult(
+                    publish_id=publish_id,
+                    status=current_status,
+                    message=(
+                        "Publish progress sync hit a concurrent ext write: "
+                        f"publish_id={publish_id} still at {current_status.value}, retry pending"
+                    ),
+                )
+            # A concurrent reconciler already advanced the record. Report it;
+            # the winner ran the post-advance side effects, so skip them here.
+            logger.warning(
+                f"[PublishFlowService._handle_sync_success] Concurrent writer "
+                f"already advanced publish_id={publish_id}: expected "
+                f"{source_status} -> {target_status}, now {current_status}; "
+                f"skipping post-advance side effects"
+            )
+            return PublishFlowResult(
+                publish_id=publish_id,
+                status=current_status,
+                message=(
+                    "Publish progress already reconciled by a concurrent writer: "
+                    f"publish_id={publish_id}, current status: {current_status.value}"
+                ),
+                data=progress,
+            )
         logger.info(
             f"[PublishFlowService._handle_sync_success] "
             f"Publish status updated: {source_status} -> {target_status}"
@@ -171,7 +223,8 @@ class ProgressSyncMixin:
             return
         owner_id = self._get_owner_id(publish_record)
         bot = self._bot_service.get_bot_by_address(
-            bot_id=publish_record.source_bot_id, user_id=owner_id
+            bot_id=publish_record.source_bot_id, user_id=owner_id,
+            source_bot_pk=publish_record.source_bot_pk,
         )
         if not bot:
             return
@@ -257,6 +310,7 @@ class ProgressSyncMixin:
         bot = self._bot_service.get_bot_by_address(
             bot_id=publish_record.source_bot_id,
             user_id=owner_id,
+            source_bot_pk=publish_record.source_bot_pk,
         )
         if not bot:
             raise PublishFlowServiceError(
@@ -331,13 +385,62 @@ class ProgressSyncMixin:
             restart_ext.pop("restarting", None)
         ext["error_message"] = error_message
         ext["source_status"] = current_status.value
-        self._update_publish_status(
-            publish_id=publish_id,
-            target_status=PublishStatus.FAILED,
-            source_status=current_status,
-            ext=ext,
-            expected_ext=expected_ext,
-        )
+        try:
+            self._update_publish_status(
+                publish_id=publish_id,
+                target_status=PublishStatus.FAILED,
+                source_status=current_status,
+                ext=ext,
+                expected_ext=expected_ext,
+            )
+        except PublishNotFoundError:
+            # Same concurrent-reconcile race as the success handler: the durable
+            # poll task and a client-driven /restart_status poll can both observe
+            # the terminal BaaS FAILED outcome, and the loser's conditional
+            # update hits zero rows. The ledger outcome correction above is
+            # idempotent, so re-running it was harmless. Decide by the record's
+            # current status; only a genuinely missing record still raises.
+            reconciled = self.get_publish_record(publish_id)
+            if reconciled is None:
+                raise
+            reconciled_status = PublishStatus(reconciled.status)
+            if reconciled_status == current_status:
+                # An ext-only concurrent writer fenced the whole-ext snapshot
+                # without advancing the status, so the FAILED marking this
+                # handler owes is still pending. Do not report the terminal
+                # progress payload — pollers key on it and would give up
+                # without reconciling; report a retryable conflict instead so
+                # they reschedule against a fresh snapshot.
+                logger.warning(
+                    f"[PublishFlowService._handle_sync_failure] CAS conflict "
+                    f"with an ext-only write, failure marking still pending: "
+                    f"publish_id={publish_id}, status={reconciled_status}"
+                )
+                return PublishFlowResult(
+                    publish_id=publish_id,
+                    status=reconciled_status,
+                    message=(
+                        "BaaS failure sync hit a concurrent ext write: "
+                        f"publish_id={publish_id} still at {reconciled_status.value}, retry pending"
+                    ),
+                )
+            # A concurrent reconciler already marked the record FAILED (or moved
+            # it on). Report the reconciled record instead of raising a noisy
+            # "Order not found".
+            logger.warning(
+                f"[PublishFlowService._handle_sync_failure] Concurrent writer "
+                f"already reconciled publish_id={publish_id}: expected "
+                f"{current_status} -> {PublishStatus.FAILED}, now {reconciled_status}"
+            )
+            return PublishFlowResult(
+                publish_id=publish_id,
+                status=reconciled_status,
+                message=(
+                    "BaaS failure already reconciled by a concurrent writer: "
+                    f"publish_id={publish_id}, current status: {reconciled_status.value}"
+                ),
+                data=progress,
+            )
 
         logger.error(f"[PublishFlowService._handle_sync_failure] {error_message}")
 
@@ -561,6 +664,9 @@ class ProgressSyncMixin:
             raise PublishNotFoundError(f"Publish order not found: {publish_id}")
 
         current_status = PublishStatus(publish_record.status)
+        engine_result = resolve_published_restart_result(publish_record)
+        if engine_result is not None:
+            return engine_result
 
         # Step 2: Determine the restart stage based on the status
         stage = self._determine_restart_stage(current_status)
@@ -573,6 +679,7 @@ class ProgressSyncMixin:
                 publish_id=publish_id,
                 status=current_status,
                 message=f"Current status {current_status} does not support querying restart progress",
+                ext=resolve_published_status_ext(publish_record),
             )
 
         # Step 3: Get the BaaS-layer restart publish record ID.
@@ -630,7 +737,7 @@ class ProgressSyncMixin:
 
             # If it failed, update the current publish record status to failed
             if baas_status == "FAILED":
-                return self._handle_sync_failure(
+                result = self._handle_sync_failure(
                     publish_id=publish_id,
                     current_status=current_status,
                     ext=ext,
@@ -638,6 +745,11 @@ class ProgressSyncMixin:
                     baas_publish_id=restart_publish_id,
                     error_message=f"Restart publish status: {baas_status}",
                 )
+                observe_published_restart_status(
+                    publish_record, progress=progress, mutate_ext=self._mutate_and_update_ext,
+                )
+                result.ext = resolve_published_status_ext(publish_record, progress=progress)
+                return result
 
             # A restart that RECREATED the target minted a NEW binding as PENDING
             # (the normal in-place upgrade reuses the already-ACTIVE one, and
@@ -677,12 +789,22 @@ class ProgressSyncMixin:
                 # so we must clear it here to prevent the marker from persisting.
                 # Use _mutate_and_update_ext to persist the ext change separately from
                 # status updates (the stable record must not change status).
+                observed_change_id = ext.get("_release_audit_wait_restart")
+
                 def _clear_restarting_flag(latest_ext: dict) -> None:
                     restart_ext = latest_ext.get("restart")
                     if isinstance(restart_ext, dict):
                         restart_ext.pop("restarting", None)
+                        if (observed_change_id
+                                and latest_ext.get("_release_audit_wait_restart") == observed_change_id
+                                and restart_ext.get(stage.value) == restart_publish_id):
+                            latest_ext["_release_audit_restart_completed"] = observed_change_id
 
                 self._mutate_and_update_ext(publish_id=publish_id, mutator=_clear_restarting_flag)
+
+            observe_published_restart_status(
+                publish_record, progress=progress, mutate_ext=self._mutate_and_update_ext,
+            )
 
             return PublishFlowResult(
                 publish_id=publish_id,
@@ -690,10 +812,11 @@ class ProgressSyncMixin:
                 message=f"Restart publish status: {baas_status}",
                 action="sync_restart",
                 data=progress,
+                ext=resolve_published_status_ext(publish_record, progress=progress),
             )
 
         if baas_status == "SUCCESS":
-            return self._handle_sync_success(
+            result = self._handle_sync_success(
                 publish_id=publish_id,
                 publish_record=publish_record,
                 stage=stage,
@@ -703,7 +826,7 @@ class ProgressSyncMixin:
             )
 
         elif baas_status == "FAILED":
-            return self._handle_sync_failure(
+            result = self._handle_sync_failure(
                 publish_id=publish_id,
                 current_status=current_status,
                 ext=ext,
@@ -720,3 +843,9 @@ class ProgressSyncMixin:
                 action="sync_restart",
                 data=progress,
             )
+
+        observe_published_restart_status(
+            publish_record, progress=progress, mutate_ext=self._mutate_and_update_ext,
+        )
+        result.ext = resolve_published_status_ext(publish_record, progress=progress)
+        return result

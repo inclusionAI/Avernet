@@ -194,8 +194,8 @@ class TestRunChat:
         assert exc.value.detail["code"] == 60001
 
     @pytest.mark.asyncio
-    async def test_bot_not_available_returns_503(self):
-        """BotNotAvailableError → 503."""
+    async def test_bot_not_available_returns_4xx(self):
+        """BotNotAvailableError → 409."""
         api_key = _make_api_key_record()
         ctx = _make_context()
         req = _make_run_request()
@@ -213,7 +213,7 @@ class TestRunChat:
                 bot_runner=mock_runner,
             )
 
-        assert exc.value.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
+        assert exc.value.status_code == status.HTTP_409_CONFLICT
         assert exc.value.detail["code"] == 60001
 
     @pytest.mark.asyncio
@@ -367,6 +367,29 @@ class TestGetRunResult:
         )
         assert result.code == 0
         assert result.data.session_id == "sess-from-meta"
+
+    @pytest.mark.asyncio
+    async def test_session_id_from_result_extra_when_metadata_session_id_is_invalid(
+        self,
+    ):
+        """A non-string metadata session ID falls back to result_extra."""
+        api_key = _make_api_key_record()
+        record = _make_run_record(
+            metadata={"session_id": {"invalid": True}},
+            result_extra={
+                "session_id": "sess-from-extra",
+                "usage": {"prompt_tokens": 5},
+            },
+        )
+        mock_runner = MagicMock()
+        mock_runner.get_result = MagicMock(return_value=record)
+
+        result = await get_run_result(
+            run_id="run-001",
+            api_key_record=api_key,
+            bot_runner=mock_runner,
+        )
+        assert result.data.session_id == "sess-from-extra"
 
     @pytest.mark.asyncio
     async def test_session_id_empty_when_neither_has_it(self):

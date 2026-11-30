@@ -1,0 +1,363 @@
+"""Public DI + real SQLite: continuing sessions is not reusing an old run."""
+
+from datetime import datetime, timedelta
+from dataclasses import replace
+
+import pytest
+import pytest_asyncio
+from injector import Injector
+from sqlalchemy import text
+
+from agentclaw.community.core.repository.protocols.bot import BotRepository
+from agentclaw.community.core.task.task_config.repository_protocol import (
+    TaskConfigRepositoryProtocol,
+)
+from agentclaw.community.plugin_api.database import DatabasePlugin
+from agentclaw.community.core.task.context_collab.errors import (
+    ContextCollabValidationError as Invalid,
+    ContextCollabVersionConflict as Conflict,
+)
+from agentclaw.community.core.task.context_collab.g1_secure_govern.actor_context import (
+    actor_context_scope,
+)
+from agentclaw.community.core.task.context_collab.l1_interoperate_deliver.openapi_bot_delivery import (
+    OpenApiBotDeliveryPort,
+)
+from agentclaw.community.core.task.context_collab.l4_context_primitives.product_status import (
+    StatusEnum as S,
+    EventTypeEnum as E,
+)
+from agentclaw.community.core.task.context_collab.l4_context_primitives.progress_event import (
+    ProgressEvent,
+)
+from agentclaw.community.core.task.context_collab.l5_methods.rollout_contracts import (
+    ReportContext,
+    RolloutRepository,
+)
+from agentclaw.community.core.task.context_collab.l5_methods.rollout_engine import (
+    RolloutEngine,
+)
+from agentclaw.community.core.task.context_collab.l6_products.persistence.product_relational_models import (
+    ColletRow,
+    ColletRolloutRow,
+    StageRolloutRow,
+    EventRow,
+)
+from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.contracts import (
+    ProductProfileServiceProtocol,
+)
+from agentclaw.community.core.task.task_discovery.notify_messages_provider import (
+    NotifyMessagesProvider,
+)
+from agentclaw.community.di.modules.task.product_profile_runtime import (
+    ProductProfileRuntimeModule,
+)
+
+from tests.community.repository.task.context_collab.product_runtime_fakes import (
+    FakeBot,
+    LiveBots,
+    FakeSender,
+)
+
+
+def assemble(h, configs):
+    injector = Injector([ProductProfileRuntimeModule()], auto_bind=False)
+    for contract, instance in (
+        (BotRepository, LiveBots()),
+        (TaskConfigRepositoryProtocol, configs),
+        (OpenApiBotDeliveryPort, h.bot),
+        (NotifyMessagesProvider, FakeSender()),
+        (DatabasePlugin, h.db),
+    ):
+        injector.binder.bind(contract, to=instance)
+    h.service = injector.get(ProductProfileServiceProtocol)
+    h.driver = injector.get(RolloutEngine)
+    h.adapter = injector.get(RolloutRepository)
+
+
+@pytest_asyncio.fixture
+async def runtime(business, replanning_configs):
+    h = business
+    h.bot = FakeBot("z_design", ("z_design", "a_build"))
+    assemble(h, replanning_configs)
+    with actor_context_scope(h.owner):
+        profile = await h.service.create_product_profile("session-plans", h.stages)
+        h.collet = await h.service.create_product_collet(
+            profile.id, "最初的任务\n保留原始要求"
+        )
+    return h
+
+
+def plan(h, action="OPTIMIZE", second="OPTIMIZE"):
+    h.bot.send_and_wait_async.return_value = {
+        "result": {
+            "content": {
+                "schema_version": "todo-replan@1",
+                "action": action,
+                "reason": "用户反馈需要处理",
+                "adjustment": "总体计划不应泄露给每个阶段",
+                "stages": [
+                    {"stage": name, "action": decision, "adjustment": adjustment}
+                    for name, decision, adjustment in (
+                        ("z_design", action, "只修改设计部分"),
+                        (
+                            "a_build",
+                            second,
+                            "只修改构建部分" if second != "DO_NOTHING" else "",
+                        ),
+                    )
+                ],
+            }
+        }
+    }
+
+
+def terminal(h, rollout, status=S.ACCEPTANCE_SUCCEED):
+    with h.db.orm_session() as session:
+        for stage in rollout.stages:
+            row = session.get(StageRolloutRow, stage.stage_rollout_id)
+            # Tests never fabricate sessions: previously sent runs only.
+            row.status = status.value
+        session.get(ColletRolloutRow, rollout.rollout_id).status = status.value
+        session.get(ColletRow, h.collet.id).status = status.value
+
+
+async def accept(h, stage):
+    await h.driver.advance(
+        h.collet.id, h.owner
+    )  # real provider observation -> RUN_FINISHED
+    await h.driver.report(
+        ProgressEvent(E.ACCEPTANCE_SUCCEED, stage.stage_rollout_id, [], [], ""),
+        ReportContext(
+            replace(h.owner, source="product_progress"),
+            f"accept-{stage.stage_rollout_id}",
+        ),
+    )
+
+
+def assert_text(message):
+    for wrapper in (
+        '"previous_context"',
+        '"stage_adjustments"',
+        '"schema_version"',
+        '"feedback"',
+    ):
+        assert wrapper not in message
+    assert "总体计划不应泄露" not in message
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("second", ["OPTIMIZE", "RE_DO", "DO_NOTHING"])
+async def test_successor_inherits_corresponding_sessions_and_dispatches_stage_only_text(
+    runtime, replanning_configs, second
+):
+    h = runtime
+    with actor_context_scope(h.owner):
+        old = h.adapter.get_collet(h.collet.id).current()
+        await accept(h, old.stages[0])  # dispatches original build
+        old = h.adapter.get_collet(h.collet.id).current()
+        terminal(h, old)
+        plan(h, second=second)
+        result = await h.service.interactive(
+            old.rollout_id, "optimize", "用户反馈：补齐遗漏场景"
+        )
+        current = h.adapter.get_collet(h.collet.id).current()
+        assert current.stages[0].session_id == old.stages[0].session_id
+        assert current.stages[1].session_id == (
+            "" if second == "RE_DO" else old.stages[1].session_id
+        )
+        call = h.bot.send_message.await_args.kwargs
+        assert call["metadata"]["session_id"] == old.stages[0].session_id
+        assert call["message_id"] != f"stage-execution:{old.stages[0].stage_rollout_id}"
+        assert call["bot_id"] == "worker:creator"
+        assert "补齐遗漏场景" in call["message"] and "只修改设计部分" in call["message"]
+        assert "只修改构建部分" not in call["message"]
+        assert (
+            "最初的任务" not in call["message"]
+        )  # already present in the continued conversation
+        assert_text(call["message"])
+        # A fresh service must treat inherited build as a pending send, not observe its old run.
+        assemble(h, replanning_configs)
+        saved = h.adapter.get_collet(h.collet.id)
+        pending = next(
+            r for r in saved.records if r.stage_id == current.stages[1].stage_rollout_id
+        )
+        assert pending.route is None
+        assert bool(pending.continuation) is (second != "RE_DO")
+        await accept(h, current.stages[0])
+        latest = h.adapter.get_collet(h.collet.id).current()
+        call = h.bot.send_message.await_args.kwargs
+        assert latest.stages[1].status is S.RUNNING
+        assert (call["metadata"].get("session_id") == old.stages[1].session_id) is (
+            second != "RE_DO"
+        )
+        assert "只修改设计部分" not in call["message"]
+        if second == "OPTIMIZE":
+            assert "只修改构建部分" in call["message"]
+        if second == "RE_DO":
+            assert "最初的任务" in call["message"]
+        assert "补齐遗漏场景" in call["message"]
+        assert_text(call["message"])
+        count = h.bot.send_message.await_count
+        assert (
+            await h.service.interactive(
+                old.rollout_id, "optimize", "用户反馈：补齐遗漏场景"
+            )
+            == result
+        )
+        assert h.bot.send_message.await_count == count
+    with h.db.orm_session() as session:
+        for stage in latest.stages:
+            assert (
+                session.query(EventRow)
+                .filter_by(
+                    collet_stage_rollout_id=stage.stage_rollout_id,
+                    event_kind="product_runtime.stage.dispatched",
+                )
+                .count()
+                == 1
+            )
+
+
+@pytest.mark.asyncio
+async def test_redo_after_multiple_iterations_uses_original_collet_and_latest_feedback_only(
+    runtime,
+):
+    h = runtime
+    with actor_context_scope(h.owner):
+        original = h.adapter.get_collet(h.collet.id).current()
+        terminal(h, original, S.RUN_FAILED)
+        plan(h)
+        await h.service.interactive(original.rollout_id, "first", "先修复设计")
+        optimized = h.adapter.get_collet(h.collet.id).current()
+        # Build never ran, so OPTIMIZE cannot invent its session.
+        assert optimized.stages[1].session_id == ""
+        terminal(h, optimized, S.RUN_FAILED)
+        plan(h, action="RE_DO", second="RE_DO")
+        await h.service.interactive(
+            optimized.rollout_id, "second", "这次从原始要求重做"
+        )
+        redo = h.adapter.get_collet(h.collet.id).current()
+        call = h.bot.send_message.await_args.kwargs
+        assert "session_id" not in call["metadata"]
+        assert redo.stages[0].session_id not in {
+            original.stages[0].session_id,
+            optimized.stages[0].session_id,
+        }
+        assert "最初的任务\n保留原始要求" in call["message"]
+        assert "这次从原始要求重做" in call["message"]
+        assert "先修复设计" not in call["message"]
+        assert "只修改设计部分" not in call["message"]
+        assert_text(call["message"])
+
+
+@pytest.mark.asyncio
+async def test_unknown_continuation_reconstructs_and_reconciles_same_session_key_and_payload(
+    runtime, replanning_configs
+):
+    h = runtime
+    with actor_context_scope(h.owner):
+        old = h.adapter.get_collet(h.collet.id).current()
+        terminal(h, old, S.RUN_FAILED)
+        plan(h)
+        h.bot.send_message.side_effect = TimeoutError("response lost")
+        with pytest.raises(TimeoutError):
+            await h.service.interactive(old.rollout_id, "lost-reply", "继续改进")
+        first = h.bot.send_message.await_args.kwargs.copy()
+        assemble(h, replanning_configs)
+        snapshot = h.adapter.get_collet(h.collet.id)
+        stage = snapshot.current().stages[0]
+        record = next(
+            r for r in snapshot.records if r.stage_id == stage.stage_rollout_id
+        )
+        assert stage.status is S.CREATE and stage.session_id == old.stages[0].session_id
+        assert record.dispatch_state == "unknown" and record.route is None
+        assert record.continuation.session_id == old.stages[0].session_id
+        with pytest.raises(Conflict, match="outcome unknown"):
+            await h.driver.advance(h.collet.id, h.owner)
+        h.bot.send_message.side_effect = h.bot._send_message
+        await h.driver.advance(h.collet.id, h.owner, retry_unknown_delivery=True)
+        assert h.bot.send_message.await_args.kwargs == first
+        new = h.adapter.get_collet(h.collet.id)
+        live = next(r for r in new.records if r.stage_id == stage.stage_rollout_id)
+        assert live.route.run_id == first["message_id"]
+        assert live.route.run_id != record.continuation.run_id
+        assert live.dispatch_state == "delivered" and live.continuation is None
+
+
+@pytest.mark.asyncio
+async def test_inherited_session_is_validated_against_real_predecessor(runtime):
+    h = runtime
+    with actor_context_scope(h.owner):
+        old = h.adapter.get_collet(h.collet.id).current()
+        terminal(h, old, S.RUN_FAILED)
+        plan(h)
+        h.bot.send_message.side_effect = TimeoutError()
+        with pytest.raises(TimeoutError):
+            await h.service.interactive(old.rollout_id, "reserve", "继续改进")
+        with h.db.orm_session() as session:
+            current_id = session.get(ColletRow, h.collet.id).current_rollout_id
+            row = (
+                session.query(StageRolloutRow)
+                .filter_by(collet_rollout_id=current_id, name="z_design")
+                .one()
+            )
+            row.session_id = "unrelated-session"
+        with pytest.raises(Invalid, match="predecessor"):
+            h.adapter.get_collet(h.collet.id)
+
+
+@pytest.mark.asyncio
+async def test_event_writers_and_intent_children_store_beijing_gmt(runtime):
+    h = runtime
+    with actor_context_scope(h.owner):
+        old = h.adapter.get_collet(h.collet.id).current()
+        terminal(h, old, S.RUN_FAILED)
+        plan(h)
+        await h.service.interactive(old.rollout_id, "beijing-events", "继续改进")
+        pending = h.adapter.pending_intents()
+        assert pending
+        fence = h.adapter.claim_intent(pending[0]["id"])
+        h.adapter.finish_intent(pending[0]["id"], "done", fence)
+    with h.db.orm_session() as session:
+        rows = session.execute(
+            text(
+                "SELECT event_kind, occurred_at, gmt_create, gmt_modified FROM ac_context_collab_event"
+            )
+        ).all()
+    kinds = {row[0] for row in rows}
+    assert {
+        "product_runtime.receipt",
+        "product_runtime.stage.dispatched",
+        "product_runtime.stage.successor_created",
+    } <= kinds
+    assert any("claim" in kind for kind in kinds) and any(
+        "finish" in kind for kind in kinds
+    )
+    for _, occurred, created, modified in rows:
+        assert datetime.fromisoformat(created) - datetime.fromisoformat(
+            occurred
+        ) == timedelta(hours=8)
+        assert created == modified
+
+
+@pytest.mark.asyncio
+async def test_optimize_dispatches_never_executed_stage_fresh_with_readable_context(
+    runtime,
+):
+    h = runtime
+    with actor_context_scope(h.owner):
+        old = h.adapter.get_collet(h.collet.id).current()
+        terminal(h, old, S.RUN_FAILED)
+        plan(h)
+        await h.service.interactive(old.rollout_id, "never-executed", "补齐用户需求")
+        current = h.adapter.get_collet(h.collet.id).current()
+        assert current.stages[1].session_id == ""
+        await accept(h, current.stages[0])
+        call = h.bot.send_message.await_args.kwargs
+        assert "session_id" not in call["metadata"]
+        assert "最初的任务\n保留原始要求" in call["message"]
+        assert "补齐用户需求" in call["message"]
+        assert "只修改构建部分" in call["message"]
+        assert "只修改设计部分" not in call["message"]
+        assert_text(call["message"])

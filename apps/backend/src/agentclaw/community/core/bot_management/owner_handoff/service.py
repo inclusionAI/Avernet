@@ -7,6 +7,14 @@ from uuid import uuid4
 
 from injector import inject
 
+from agentclaw.community.api.bot_manager_sync import BotManagerSyncProtocol
+from agentclaw.community.api.bot_ownership_sync import BotOwnershipSyncProtocol
+from agentclaw.community.core.bot_management.ownership_sync.notifications import (
+    notify_bot_ownership_sync,
+)
+from agentclaw.community.core.bot_collaborator.manager_sync.notifications import (
+    notify_bot_manager_sync,
+)
 from agentclaw.community.core.execution_identity.protocols import (
     RuntimePassportTokenUpdaterProtocol,
 )
@@ -15,10 +23,22 @@ from agentclaw.community.core.bot_management.owner_handoff.contracts import (
     OwnerHandoffPolicy,
     OwnerHandoffRepositoryProtocol,
 )
+from agentclaw.community.core.bot_management.owner_handoff.preflight import OwnerHandoffPreflight
+from agentclaw.community.core.bot_management.owner_handoff.owner_identity import (
+    directory_work_no,
+    owner_user_id,
+)
 from agentclaw.community.core.repository.protocols.bot import BotRepository
+from agentclaw.community.core.spaces.errors import SpaceNotFoundError
+from agentclaw.community.core.spaces.models import SpaceType
+from agentclaw.community.core.spaces.space_service_protocol import (
+    SpaceAccessServiceProtocol,
+    SpaceServiceProtocol,
+)
 from agentclaw.community.core.task_queue.services.task_queue_service import (
     TaskQueueService,
 )
+from agentclaw.community.kernel.bot_manager_sync import SyncReason
 from agentclaw.community.plugin_api.passport import PassportPlugin
 from agentclaw.community.plugin_api.staff_dept import StaffDeptPlugin
 
@@ -50,10 +70,19 @@ class OwnerHandoffService:
         bots: BotRepository,
         queue: TaskQueueService,
         policy: OwnerHandoffPolicy,
+        manager_sync: BotManagerSyncProtocol,
+        spaces: SpaceServiceProtocol,
+        space_access: SpaceAccessServiceProtocol,
+        ownership_sync: BotOwnershipSyncProtocol,
+        preflight: OwnerHandoffPreflight,
     ):
         self._repo, self._passport, self._runtime = repository, passport, runtime
         self._staff, self._queue, self._policy = staff, queue, policy
         self._bots = bots
+        self._manager_sync = manager_sync
+        self._ownership_sync = ownership_sync
+        self._spaces, self._space_access = spaces, space_access
+        self._preflight = preflight
 
     @staticmethod
     def _public(row):
@@ -85,22 +114,32 @@ class OwnerHandoffService:
             or request_key != request_key.strip()
         ):
             raise HandoffError("INVALID_REQUEST_KEY")
+        new_owner_id = owner_user_id(new_owner_id)
+        prior = self._repo.find_by_request(
+            bot_pk=bot_pk, actor_id=actor_id, new_owner_id=new_owner_id,
+            request_key=request_key,
+        )
+        if prior is not None:
+            if prior["phase"] not in {"SUCCEEDED", "CANCELLED"}:
+                self._enqueue(prior)
+            return self._public(prior)
         bot = self._bots.get_by_pk(bot_pk)
         if bot is None:
             raise HandoffError("BOT_NOT_FOUND")
+        if actor_id != bot["owner_id"] and actor_id not in self._policy.administrators:
+            raise HandoffError("OWNER_REQUIRED")
+        if bot.get("bot_type") != "service" or bot["bot_id"] == "default":
+            raise HandoffError("SERVICE_BOT_REQUIRED")
+        if not bot.get("entity_id") or new_owner_id == owner_user_id(bot["owner_id"]):
+            raise HandoffError("INVALID_OWNER_HANDOFF")
         # A directory record is identity validation, NOT proof of employment status.
-        profile = self._staff.get_user_by_work_no(work_no=new_owner_id)
+        lookup_work_no = directory_work_no(new_owner_id)
+        profile = self._staff.get_user_by_work_no(work_no=lookup_work_no)
         name = profile.display_name or profile.full_name or profile.username
-        if profile.work_no != new_owner_id or not name:
+        if profile.work_no != lookup_work_no or not name:
             raise HandoffError("NEW_OWNER_NOT_FOUND")
-        # Capability negotiation precedes freezing. Old deployments must not
-        # silently ignore the correlation ID or selected-generation fence.
-        if not self._passport.owner_handoff_supported(
-            bot_id=bot["bot_id"],
-            owner_workno=bot["owner_id"],
-            entity_id=bot["entity_id"],
-        ):
-            raise HandoffError("PASSPORT_HANDOFF_UNSUPPORTED")
+        self._preflight.check(bot)
+        self._prepare_personal_space(bot, actor_id, new_owner_id)
         row = self._repo.begin(
             bot_pk=bot_pk,
             actor_id=actor_id,
@@ -112,6 +151,28 @@ class OwnerHandoffService:
         if row["phase"] not in {"SUCCEEDED", "CANCELLED"}:
             self._enqueue(row)
         return self._public(row)
+
+    def _prepare_personal_space(self, bot, actor_id, new_owner_id):
+        # Do not provision on unauthorized requests or terminal idempotent
+        # replays. The repository remains authoritative and rechecks under lock.
+        if (
+            bot.get("space_id") is None
+            or bot.get("bot_type") != "service"
+            or bot["bot_id"] == "default"
+            or new_owner_id == bot["owner_id"]
+            or actor_id != bot["owner_id"] and actor_id not in self._policy.administrators
+        ):
+            return
+        try:
+            source = self._space_access.require_space(space_id=bot["space_id"])
+        except SpaceNotFoundError:
+            raise HandoffError("HANDOFF_SPACE_NOT_FOUND") from None
+        if source.space_type is SpaceType.PERSONAL:
+            if source.personal_owner_id != bot["owner_id"]:
+                raise HandoffError("HANDOFF_PERSONAL_SPACE_CONFLICT")
+            # Local identity/membership only. SC binding can be initialized by
+            # its normal entrypoint; no remote API runs in the handoff commit.
+            self._spaces.initialize_personal(user_id=new_owner_id, create_sc_team=False)
 
     def get(self, *, operation_id, actor_id):
         if not self._policy.enabled and not self._policy.recovery_enabled:
@@ -186,6 +247,34 @@ class OwnerHandoffService:
             raise HandoffError("PASSPORT_GENERATION_CONFLICT")
         return metadata
 
+    def _adopt_verified_renewal(self, row, worker):
+        """Only the trusted Passport provider may attest renewal ancestry."""
+        current = self._metadata(row)
+        if current.get("credential_id") == row["credential_id"]:
+            return False
+        ancestors = current.get("handoff_ancestor_credential_ids")
+        if (
+            not self._matches(row, current)
+            or not row["agent_id"]
+            or current.get("agent_id") != row["agent_id"]
+            or current.get("entity_id") != row["entity_id"]
+            or not isinstance(ancestors, list)
+            or not ancestors
+            or len(ancestors) > 64
+            or any(not isinstance(value, str) or not value for value in ancestors)
+            or row["credential_id"] not in ancestors
+        ):
+            raise HandoffError("PASSPORT_GENERATION_CONFLICT")
+        # Re-authorize and update every runtime again. An earlier ACK belongs
+        # to the previous credential, including in retirement/commit phases.
+        self._repo.advance(
+            row["operation_id"], worker, "WAITING_AUTHORIZATION",
+            credential_id=str(current["credential_id"]),
+            authorization_id=current.get("authorization_id"),
+            error_code=None,
+        )
+        return True
+
     def step(self, operation_id):
         if not self._policy.recovery_enabled:
             return False
@@ -195,9 +284,20 @@ class OwnerHandoffService:
             return self._repo.get(operation_id)["phase"] in {"SUCCEEDED", "CANCELLED"}
         phase = row["phase"]
         try:
+            if phase in {
+                "WAITING_AUTHORIZATION", "UPDATING_RUNTIME",
+                "RETIRING_OLD_CREDENTIALS", "COMMITTING_OWNER",
+            } and self._adopt_verified_renewal(row, worker):
+                return False
             if phase == "QUEUED":
                 old = self._metadata(row)
                 old_id = old.get("credential_id")
+                if not old_id:
+                    snapshot = self._passport.query_handoff_passport(
+                        bot_id=row["bot_id"], owner_workno=row["old_owner_id"],
+                        entity_id=row["entity_id"],
+                    ) or {}
+                    old_id = snapshot.get("credential_id")
                 if not old_id:
                     raise HandoffError("CURRENT_PASSPORT_REQUIRED")
                 # The durable intent is committed BEFORE the remote call. A
@@ -209,6 +309,7 @@ class OwnerHandoffService:
                     old_credential_id=str(old_id),
                     release=False,
                 )
+                bot = self._bots.get_by_pk(row["bot_pk"])
                 self._passport.reissue_agent_credentials(
                     bot_id=row["bot_id"],
                     owner_workno=row["new_owner_id"],
@@ -216,6 +317,11 @@ class OwnerHandoffService:
                     execution_workno=row["execution_workno"],
                     handoff_operation_id=operation_id,
                     expected_credential_id=str(old_id),
+                    bot_type=(
+                        str(bot.get("bot_type") or "personal")
+                        if bot is not None
+                        else None
+                    ),
                 )
                 self._repo.advance(operation_id, worker, "REISSUING", error_code=None)
             elif phase == "REISSUING":
@@ -282,6 +388,7 @@ class OwnerHandoffService:
                     )
                 ):
                     raise HandoffError("RUNTIME_ACK_REQUIRED")
+                self._selected(row)  # Never carry an ACK across a concurrent renewal.
                 self._repo.advance(
                     operation_id, worker, "RETIRING_OLD_CREDENTIALS", error_code=None
                 )
@@ -300,6 +407,24 @@ class OwnerHandoffService:
             elif phase == "COMMITTING_OWNER":
                 self._selected(row)
                 self._repo.finish(operation_id, worker)
+                # The owner change is durable. Independently isolated hints
+                # refresh managers and authoritative ownership, not the human
+                # transfer protocol. Notification failures cannot re-enter
+                # credential work or change the committed business result.
+                notify_bot_manager_sync(
+                    self._manager_sync,
+                    bot_pk=row["bot_pk"],
+                    env=row["env"],
+                    avernet_tenant=row["avernet_tenant"],
+                    reason=SyncReason.OWNER_HANDOFF,
+                )
+                notify_bot_ownership_sync(
+                    self._ownership_sync,
+                    bot_pk=row["bot_pk"],
+                    env=row["env"],
+                    avernet_tenant=row["avernet_tenant"],
+                    reason=SyncReason.OWNER_HANDOFF,
+                )
                 return True
             else:
                 raise HandoffError("INVALID_HANDOFF_PHASE")

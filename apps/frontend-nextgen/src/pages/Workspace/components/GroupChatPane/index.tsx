@@ -1,4 +1,5 @@
 import { ChatLayoutPanelSlot } from '@/components/Workspace/ChatLayoutPanelSlot';
+import '@/components/Workspace/ChatPanel/ChatPanel.css';
 import { usePersistentChatLayoutPanelHost } from '@/components/Workspace/PersistentChatLayoutPanelHost';
 import { SidePanelCollapseButton } from '@/components/Workspace/SidePanelCollapseButton';
 import { TaskLinkedSession } from '@/components/Workspace/TaskLinkedSession';
@@ -9,7 +10,6 @@ import { useMessageAreaSkeleton } from '@/pages/Workspace/hooks/useMessageAreaSk
 import { useMessageEdit } from '@/pages/Workspace/hooks/useMessageEdit';
 import { useMessageInteractions } from '@/pages/Workspace/hooks/useMessageInteractions';
 import { useTaskSidePanelStore } from '@/stores/taskSidePanelStore';
-import type { MentionConfig } from '@tc-chat/ui';
 import { ChatLayout } from '@tc-chat/ui/es/ChatLayout';
 import { useEffect, useMemo, useState } from 'react';
 import { GroupHeader } from '../GroupHeader';
@@ -22,10 +22,10 @@ import type { GroupChatPaneProps } from './GroupChatPane.types';
 import { GroupChatPlaceholder } from './GroupChatPlaceholder';
 import { GroupExecApprovalPanel } from './GroupExecApprovalPanel';
 import { GroupQuestionPanel } from './GroupQuestionPanel';
+import { SpeakingLeaseStrip } from './SpeakingLeaseControl';
 import { buildGroupMentionConfig, isHumanOnlyMention } from './mentionHelpers';
-import { resolveSender } from './messageHelpers';
 import { useGroupChatPaneActions } from './useGroupChatPaneActions';
-export { resolveSender };
+export { resolveSender } from './messageHelpers';
 export function GroupChatPane(props: GroupChatPaneProps) {
   const {
     group,
@@ -39,7 +39,7 @@ export function GroupChatPane(props: GroupChatPaneProps) {
     updateMemberScope,
     chat,
     questions,
-    execApprovals,
+    execApprovals, speakingLease,
     supportState,
     connectionStatus,
     historyOnly = false,
@@ -89,7 +89,6 @@ export function GroupChatPane(props: GroupChatPaneProps) {
     updateMemberScope,
     props.identityLocked,
   );
-
   const messages = filterVisibleGroupMessages(chat.messages ?? []);
   const isRequesting = !!chat.isRequesting;
   // 消息区两态强制（Spec AC-2，预览反馈第五轮）：空消息一律骨架屏，确认后的真空会话才显示空态。
@@ -101,14 +100,15 @@ export function GroupChatPane(props: GroupChatPaneProps) {
     messages,
     isRequesting,
   });
-  const mentionConfig: MentionConfig | undefined = useMemo(
+  const mentionConfig = useMemo(
     () =>
       activeIdentity?.kind === 'user'
         ? buildGroupMentionConfig(session?.participants ?? [], {
+            groupKind: group?.kind,
             excludedActorIds: activeIdentity.id ? [activeIdentity.id] : [],
           })
         : undefined,
-    [activeIdentity?.id, activeIdentity?.kind, session?.participants],
+    [activeIdentity?.id, activeIdentity?.kind, group?.kind, session?.participants],
   );
 
   const taskExecution = useGroupTaskExecution({
@@ -121,7 +121,6 @@ export function GroupChatPane(props: GroupChatPaneProps) {
     appendAssistantMessage,
     streamAssistantMessage,
   });
-
   const [draft, setDraft] = useState('');
   const [lastSentMentions, setLastSentMentions] = useState<string[]>([]);
   const { editingMessageId, editMessage, cancelEdit, finishEdit } = useMessageEdit({
@@ -135,7 +134,6 @@ export function GroupChatPane(props: GroupChatPaneProps) {
     setLastSentMentions([]);
     panelRef.current?.closePanelForce();
   }, [session?.sessionId, panelRef]);
-  // 引用/解释/发送/空态点名写入/副屏面板动作：同目录 useGroupChatPaneActions 下沉装配。
   const { insertDraft, handlePanelAction, quoteSelectedMessage, explainSelectedMessage, handleGroupSend } =
     useGroupChatPaneActions({
       group,
@@ -151,22 +149,19 @@ export function GroupChatPane(props: GroupChatPaneProps) {
       userIdentityId,
       userIdentityName,
     });
-  if (!group) {
-    return <GroupChatPlaceholder onOpenSessionList={onOpenSessionList} />;
-  }
+  if (!group) return <GroupChatPlaceholder onOpenSessionList={onOpenSessionList} />;
 
   const showError = supportState.phase === 'error';
   const isWaitingForBot = !isHumanOnlyMention(lastSentMentions, session?.participants ?? []);
 
   // 输入框可见性（与下方 GroupChatComposer 渲染条件同源）：空态行动区仅在可发送视角提供。
   const composerVisible = !!session && !historyOnly && activeIdentity?.kind !== 'bot' && !collabPanel.humanAbsentOnly;
-  // 帽条可见性与 composer 分离：「退出会话」仅在 human 视角已加入（present）时有意义（同原 LeaveBar）。
   const statusBarVisible = composerVisible && collabPanel.humanJoined && !collabPanel.botActorId;
 
   return (
     // relative 供副屏右上「收起」悬浮钮绝对定位（SidePanelCollapseButton）。
     <section className="relative flex min-w-0 flex-1 flex-col bg-background">
-      <ChatLayout className="min-h-0 flex-1">
+      <ChatLayout className="workspace-chat-panel-layout min-h-0 flex-1">
         {linkedSession ? (
           <TaskLinkedSession target={linkedSession} userId={userIdentityId ?? undefined} onClose={closeLinkedSession} />
         ) : (
@@ -177,6 +172,7 @@ export function GroupChatPane(props: GroupChatPaneProps) {
           connectionStatus={connectionStatus}
           historyOnly={historyOnly}
           onOpenSessionList={onOpenSessionList}
+          onLocateSession={props.onLocateSession}
           canManageGroup={canManageGroup}
           activePanel={activePanel}
           onTogglePanel={onTogglePanel}
@@ -215,6 +211,8 @@ export function GroupChatPane(props: GroupChatPaneProps) {
           onInsertDraft={composerVisible ? insertDraft : undefined}
         />
         <GroupChatCollabPanel
+          connected={connectionStatus === 'connected'}
+          group={group}
           panel={collabPanel}
           session={session}
           messages={messages}
@@ -249,16 +247,18 @@ export function GroupChatPane(props: GroupChatPaneProps) {
                 switchingViewScope={collabPanel.switchingViewScope}
                 onViewScopeChange={(scope) => void collabPanel.setViewScope(scope)}
                 onLeave={() => collabPanel.leaveSession()}
-                onReconnect={() => {
-                  void reconnect();
-                }}
+                onReconnect={() => { void reconnect(); }}
               />
             ) : null}
+            {/* caller 帽条：上方还有发言模式帽条时收掉顶圆角，方角密接——堆叠态下接缝处
+                不应出现圆角缺口（与 ComposerStatusBar 的「仅最上条顶圆角」帽条几何保持一致）。 */}
+            <SpeakingLeaseStrip model={speakingLease} topRounded={!statusBarVisible} />
             <GroupChatComposer
               session={session}
+              groupKind={group.kind}
               connectionStatus={connectionStatus}
               mentionConfig={mentionConfig}
-              onSend={handleGroupSend}
+              onSend={speakingLease?.composeSender(handleGroupSend) ?? handleGroupSend}
               draft={draft}
               onDraftChange={setDraft}
               inputRef={inputRef}

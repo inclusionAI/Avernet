@@ -26,10 +26,15 @@ export function useBotSessionFileUpload(
   sessionId: string | null,
   userId: string | null,
   ownerId?: string,
+  /** 好友会话身份(2026-11-19 需求追加:好友 Bot 文件全链携带 f_user_id),缺省不携带 */
+  friendUserId?: string,
   stage?: BotRuntimeStage,
+  /** 多实例选中实例(openspec add-session-files-device-uuid),缺省不携带 */
+  deviceUuid?: string,
 ): UseBotSessionFileUploadResult {
   const store = useBotSessionFileStore();
   const uploadingRef = useRef(false);
+  const generationRef = useRef(0);
 
   const stageFiles = useCallback(
     (files: File[]): string[] => {
@@ -65,6 +70,7 @@ export function useBotSessionFileUpload(
   const submit = useCallback(
     async (onFileReady?: (file: BotSessionFileView) => void) => {
       if (uploadingRef.current || !botId || !sessionId || !userId) return;
+      const generation = generationRef.current;
       uploadingRef.current = true;
       store.setIsUploading(true);
       try {
@@ -81,9 +87,21 @@ export function useBotSessionFileUpload(
           const res = await botSessionFileService.uploadOne(botId, sessionId, userId, currentTask.file, {
             ownerId,
             ...(stage ? { stage } : {}),
+            // 多实例选中实例定位(openspec add-session-files-device-uuid),缺省不携带
+            ...(deviceUuid ? { deviceUuid } : {}),
+            // 好友会话身份(2026-11-19 需求追加:上传链三接口携带 f_user_id)
+            ...(friendUserId ? { friendUserId } : {}),
             signal: abortController.signal,
             onProgress: updateProgress(currentTask.localId),
+            // 字节直传后的编排阶段回写任务态:组装中/物化中(转圈),避免 100% 进度条停滞无反馈。
+            onPhase: (phase) =>
+              store.updateTask(
+                currentTask.localId,
+                phase === 'completing' ? { phase, progress: 100 } : { phase },
+              ),
           });
+          // Aborting transport alone does not prevent an already completed response.
+          if (generation !== generationRef.current) return;
           if (res.ok) {
             store.updateTask(currentTask.localId, {
               phase: 'ready',
@@ -103,17 +121,23 @@ export function useBotSessionFileUpload(
           task = useBotSessionFileStore.getState().uploadTasks.find((item) => item.phase === 'staged');
         }
       } finally {
-        uploadingRef.current = false;
-        store.setIsUploading(false);
+        if (generation === generationRef.current) {
+          uploadingRef.current = false;
+          store.setIsUploading(false);
+        }
       }
     },
-    [botId, sessionId, userId, ownerId, stage, store],
+    [botId, sessionId, userId, ownerId, friendUserId, stage, deviceUuid, store],
   );
 
   const cancelAll = useCallback(() => {
-    store.uploadTasks.forEach((t) => t.abortController?.abort());
-    store.clearTasks();
-  }, [store]);
+    generationRef.current++;
+    const current = useBotSessionFileStore.getState();
+    current.uploadTasks.forEach((t) => t.abortController?.abort());
+    current.clearTasks();
+    current.setIsUploading(false);
+    uploadingRef.current = false;
+  }, []);
 
   return {
     tasks: store.uploadTasks,

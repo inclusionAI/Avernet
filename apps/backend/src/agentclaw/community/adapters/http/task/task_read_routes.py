@@ -1,4 +1,4 @@
-"""内部面读侧镜像路由:GET /dashboard 与 /list。
+"""内部面读侧镜像路由:GET /dashboard、/list 与 /by_session。
 
 ``adapters/http/task/router.py``(/api/v1/collaboration/tasks)经 ``include_router``
 挂载;与 ``adapters/http/openapi_v1/task/router.py`` 公开面同一 ``TaskServiceProtocol``
@@ -6,12 +6,16 @@
 ``get_current_user``,公开面经 gateway spanner 走 ``require_principal``。
 独立小模块的原因:task/router.py 已在 Rule 9 体积帽沿(1000 行),读侧属
 新的内聚关注点,按 relay/bbs/intake 子路由的既有先例拆出。
+
+Read services are synchronous and may call database or staff-directory plugins;
+offload them so a slow dependency cannot block this worker's event loop.
 """
 from __future__ import annotations
 
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from starlette.concurrency import run_in_threadpool
 
 from agentclaw.community.adapters.http.auth.dependencies import get_current_user
 from agentclaw.community.adapters.http.auth.models import AuthenticatedUser
@@ -29,6 +33,10 @@ from agentclaw.community.adapters.http.task.schemas import (
 )
 from agentclaw.community.adapters.http.task.schemas_artifact import (
     group_artifacts_by_node,
+)
+from agentclaw.community.adapters.http.task.schemas_task_session import (
+    BySessionDTO,
+    by_session_refs_to_dto,
 )
 from agentclaw.community.api.task.task_artifact_service import (
     TaskArtifactApiServiceProtocol,
@@ -62,11 +70,15 @@ async def get_task_dashboard_internal(
     任务/节点不存在 → TaskNotFoundError/NodeNotFoundError → 404。"""
     del user
     if include_action_log:
-        graph = service.get_task_dashboard(task_id, node_id, include_action_log=True)
+        graph = await run_in_threadpool(  # allow-run-in-threadpool: TaskServiceProtocol method is synchronous.
+            service.get_task_dashboard, task_id, node_id, include_action_log=True
+        )
     else:
-        graph = service.get_task_dashboard(task_id, node_id)
+        graph = await run_in_threadpool(  # allow-run-in-threadpool: TaskServiceProtocol method is synchronous.
+            service.get_task_dashboard, task_id, node_id
+        )
     # 产物清单纯读库(2026-10-27):不再先去 BCS 查 session_file 回填,直接收 DB 行。
-    artifact_rows = artifact_service.list_artifacts(graph.task_id)
+    artifact_rows = await run_in_threadpool(artifact_service.list_artifacts, graph.task_id)
     return envelope(
         graph_to_dto(
             graph,
@@ -75,6 +87,26 @@ async def get_task_dashboard_internal(
         ),
         request,
     )
+
+
+@router.get("/by_session", response_model=Envelope[BySessionDTO])
+@envelope_errors
+async def get_task_by_session_internal(
+    session_id: Annotated[
+        str,
+        Query(description="The chat session id to resolve; sessions without visible tasks return an empty list"),
+    ],
+    request: Request,
+    user: AuthenticatedUser = Depends(get_current_user),
+    service: TaskServiceProtocol = Injected(TaskServiceProtocol),  # noqa: B008
+) -> Envelope[BySessionDTO]:
+    """Resolve a chat session to its relay task nodes (internal mirror).
+
+    Empty result semantics deliberately match the public ``by_session`` route.
+    """
+    del user
+    refs = await run_in_threadpool(service.get_task_nodes_by_session, session_id)
+    return envelope(by_session_refs_to_dto(session_id, refs), request)
 
 
 def _validate_task_status_filter(status: str | None) -> None:
@@ -103,6 +135,10 @@ async def list_tasks_internal(
         str | None,
         Query(description="可选 status 过滤:运行时态枚举,逗号分隔多值(如 PLANNING,RUNNING);非法值 → 400"),
     ] = None,
+    keyword: Annotated[
+        str | None,
+        Query(description="可选关键字过滤:task_id/owner_bot_id/task_spec.context.title/task_spec.goal.objective"),
+    ] = None,
     page: Annotated[
         int | None, Query(ge=1, description="分页页码(1-based);不传则不分页,返回全量(列表契约不变)。")
     ] = None,
@@ -115,6 +151,8 @@ async def list_tasks_internal(
     """列持久化 task_info 记录(内部副本;按更新时间降序),按查询参数 user_id 过滤。
 
     user_id 是直接的筛选条件,不要求与认证主体一致,也不执行 owner 作用域校验。
+    keyword 空白时不过滤;非空时服务端按大小写不敏感 substring 匹配
+    task_id/owner_bot_id/task_spec.context.title/task_spec.goal.objective,分页前完成过滤。
     分页为可选入参(向后兼容):page/page_size 均不传时 data 为列表(历史契约);
     两者同时传入时 data 为 Page(total, items)(1-based,page_size 最大 100);
     仅传其一视为入参错误(400)。非法 status → 400。"""
@@ -126,10 +164,20 @@ async def list_tasks_internal(
             detail="page and page_size must be both provided or both omitted",
         )
     if page_size is None:
-        items = service.list_tasks(status, owner_user_id=user_id)
+        items = await run_in_threadpool(  # allow-run-in-threadpool: TaskServiceProtocol method is synchronous.
+            service.list_tasks,
+            status,
+            owner_user_id=user_id,
+            keyword=keyword,
+        )
         return envelope([task_info_record_to_dto(item) for item in items], request)
-    items, total = service.list_tasks_page(
-        status, owner_user_id=user_id, page=page or 1, page_size=page_size
+    items, total = await run_in_threadpool(
+        service.list_tasks_page,
+        status,
+        owner_user_id=user_id,
+        page=page or 1,
+        page_size=page_size,
+        keyword=keyword,
     )
     return page_envelope(
         total,

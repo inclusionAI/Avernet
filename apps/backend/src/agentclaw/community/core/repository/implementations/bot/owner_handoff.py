@@ -23,9 +23,16 @@ from agentclaw.community.core.bot_management.owner_handoff.contracts import (
 from agentclaw.community.core.bot_management.owner_handoff.models import (
     OwnerHandoffModel,
 )
+from agentclaw.community.core.bot_management.owner_handoff.owner_identity import owner_user_id
 from agentclaw.community.core.work_orders.repository.models import (
     WorkOrderModel,
     WorkOrderApproverModel,
+)
+from agentclaw.community.core.repository.implementations.bot.owner_handoff_space import (
+    handoff_space_id,
+)
+from agentclaw.community.core.repository.implementations.skill_center.capability_desired_state import (
+    CapabilityDesiredStateRepository,
 )
 from agentclaw.community.plugin_api.database import DatabasePlugin
 from agentclaw.community.plugin_api.models import BotModel
@@ -117,6 +124,21 @@ class OwnerHandoffRepository(OwnerHandoffRepositoryProtocol):
         if pending is not None:
             raise HandoffError("BOT_APPROVAL_PENDING")
 
+    def find_by_request(self, *, bot_pk, actor_id, new_owner_id, request_key):
+        with self._db.orm_session() as db:
+            prior = self._query(db).filter(
+                OwnerHandoffModel.bot_pk == bot_pk,
+                OwnerHandoffModel.request_key == request_key,
+            ).one_or_none()
+            if prior is None:
+                return None
+            if (
+                prior.actor_id != actor_id
+                or owner_user_id(prior.new_owner_id) != owner_user_id(new_owner_id)
+            ):
+                raise HandoffError("IDEMPOTENCY_CONFLICT")
+            return _dict(prior)
+
     def begin(
         self,
         *,
@@ -138,7 +160,10 @@ class OwnerHandoffRepository(OwnerHandoffRepositoryProtocol):
                 .one_or_none()
             )
             if prior is not None:
-                if prior.actor_id != actor_id or prior.new_owner_id != new_owner_id:
+                if (
+                    prior.actor_id != actor_id
+                    or owner_user_id(prior.new_owner_id) != owner_user_id(new_owner_id)
+                ):
                     raise HandoffError("IDEMPOTENCY_CONFLICT")
                 return _dict(prior)
             if actor_id != bot.owner_id and actor_id not in administrators:
@@ -151,6 +176,7 @@ class OwnerHandoffRepository(OwnerHandoffRepositoryProtocol):
             if ext.get("owner_handoff"):
                 raise HandoffError("BOT_OWNER_HANDOFF_IN_PROGRESS")
             self._assert_orders(db, bot)
+            handoff_space_id(db, bot, new_owner_id)
             bindings = self._bindings(db, bot_pk)
             if len(bindings) > 1 or any(b.status == "PENDING" for b in bindings):
                 raise HandoffError("EXECUTION_IDENTITY_CONFLICT")
@@ -278,7 +304,7 @@ class OwnerHandoffRepository(OwnerHandoffRepositoryProtocol):
             raise HandoffError("HANDOFF_LOCK_CONFLICT")
 
     def finish(self, operation_id, worker):
-        with self._db.orm_session() as db:
+        with self._db.transactional_orm_session() as db:
             row = (
                 self._query(db)
                 .filter(OwnerHandoffModel.operation_id == operation_id)
@@ -295,6 +321,7 @@ class OwnerHandoffRepository(OwnerHandoffRepositoryProtocol):
             ):
                 raise HandoffError("BOT_IDENTITY_CONFLICT")
             self._assert_orders(db, bot)
+            target_space_id = handoff_space_id(db, bot, row.new_owner_id)
             bindings = self._bindings(db, row.bot_pk)
             if row.binding_id is None:
                 if bindings:
@@ -312,8 +339,15 @@ class OwnerHandoffRepository(OwnerHandoffRepositoryProtocol):
                 binding.authorization_id = row.authorization_id
                 binding.agent_id = row.agent_id
                 binding.credential_status = "ISSUED"
+            # Preserve unvisited legacy owner-key overrides before responsibility
+            # changes; immutable entity identity and canonical values stay put.
+            CapabilityDesiredStateRepository.normalize_mcp_config_address(
+                db, bot_id=bot.bot_id, owner_id=bot.entity_id, env=bot.env,
+            )
+            db.flush()
             self._unfreeze(db, row, bot)
             bot.owner_id = row.new_owner_id
+            bot.space_id = target_space_id
             bot.owner_name = row.new_owner_name
             bot.modifier_id = row.actor_id
             db.query(BotCollaboratorModel).filter(

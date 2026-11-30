@@ -39,6 +39,11 @@ pub(crate) fn group_application_error_response(error: ApplicationError) -> Respo
         ApplicationError::BadGateway { code, message } => {
             legacy_group_error_response(StatusCode::BAD_GATEWAY, &code, message)
         }
+        // Auth-flow dependency outage: same stable code family as the V1
+        // envelope, on the legacy response shape.
+        ApplicationError::Unavailable { code, message } => {
+            legacy_group_error_response(StatusCode::SERVICE_UNAVAILABLE, &code, message)
+        }
         // COSEC: keep persistence and infrastructure details out of the legacy response.
         ApplicationError::Internal(error) => {
             tracing::error!(request_id = %bcs_observability::CurrentRequestId, error = %error, "legacy Group application request failed");
@@ -99,6 +104,19 @@ pub(crate) fn group_use_case_error_to_http(error: GroupUseCaseError) -> HttpAdap
                 "mode '{:?}' is not valid for actor_kind '{:?}'",
                 mode, actor_kind
             ))
+        }
+        GroupUseCaseError::Service(ServiceError::A2aManagement(error))
+            if error.code == bcs_service_api::types::a2a_bot::a2a_management::ManagementCode::InvalidRequest
+                && (error.field == "catalog_labels" || error.field.starts_with("catalog_labels.")) =>
+        {
+            HttpAdapterError::BadRequestStructured {
+                message: format!("invalid catalog_labels: {}", error.reason),
+                params: serde_json::json!({
+                    "code": "invalid_request",
+                    "field": error.field,
+                    "reason": error.reason,
+                }),
+            }
         }
         GroupUseCaseError::Service(ServiceError::ExistNonPublicBots { bots }) => {
             let bot_list: Vec<Value> = bots
@@ -418,3 +436,7 @@ pub(crate) fn group_kind_filter(filter: GroupKindFilter) -> Option<GroupKind> {
 // ---------------------------------------------------------------
 // PATCH /groups/{id}/settings
 // ---------------------------------------------------------------
+
+#[cfg(test)]
+#[path = "translation_tests.rs"]
+mod regression_tests;

@@ -59,7 +59,14 @@ export function CreateGroupSessionModal({ open, group, loading, onClose, onSubmi
 
   return (
     <Modal open={open} onOpenChange={(next) => !next && onClose()}>
-      <ModalContent size="sm" aria-describedby={undefined} className="p-4">
+      <ModalContent
+        size="sm"
+        aria-describedby={undefined}
+        className="p-4"
+        // 同分享弹窗：关闭弹窗不把焦点还给卡上的「创建新会话」图标钮，
+        // 阻断归还 focus 引发的 tooltip 未 hover 凭空展开。保留关闭按钮等正常行为。
+        onCloseAutoFocus={(event) => event.preventDefault()}
+      >
         <ModalHeader className="flex-row items-center gap-2.5 space-y-0">
           <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
             <MessagesSquare aria-hidden className="size-5" />
@@ -84,7 +91,6 @@ export function CreateGroupSessionModal({ open, group, loading, onClose, onSubmi
               maxLength={100}
               placeholder="请输入会话名称"
               disabled={loading}
-              className="focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring/30 focus-visible:ring-offset-0"
               onChange={(event) => setTitle(event.target.value)}
             />
           </label>
@@ -101,7 +107,7 @@ export function CreateGroupSessionModal({ open, group, loading, onClose, onSubmi
               maxLength={2000}
               placeholder="请描述本会话希望达成的协作目标"
               disabled={loading}
-              className="focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring/30 focus-visible:ring-offset-0"
+              className="focus-visible:border-brand focus-visible:ring-1 focus-visible:ring-brand/20 focus-visible:ring-offset-0"
               onChange={(event) => setQuery(event.target.value)}
             />
           </label>

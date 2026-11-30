@@ -31,3 +31,36 @@ class ServiceContainerConflictError(ServicePublicationError):
 
 class ServiceContainerUpstreamError(ServicePublicationError):
     """The runtime provider failed while serving a container operation."""
+
+
+class ServicePublishWorkflowNotFoundError(ServicePublicationError):
+    """The addressed BaaS publish workflow is absent or hidden from the caller.
+
+    Distinct from :class:`ServicePublicationNotFoundError`: that type reports
+    a local Bot/publication pair that does not exist, while this one relays the
+    upstream BaaS provider's own "publish workflow not found" answer.
+    """
+
+
+class ServicePublishUpstreamError(ServicePublicationError):
+    """The BaaS provider failed while serving a publish-progress query."""
+
+
+class ServicePublicationGateBlockedError(ServicePublicationError):
+    """The release is blocked by the unified service-Bot evaluation gate."""
+
+    def __init__(self, gate_result: dict[str, object]):
+        self.gate_result = dict(gate_result)
+        super().__init__(
+            str(self.gate_result.get("display_message") or "评测未通过，无法推进发布")
+        )
+
+
+class ServicePublicationGatePendingError(ServicePublicationError):
+    """The unified evaluation gate has a decision still in progress."""
+
+    def __init__(self, gate_result: dict[str, object]):
+        self.gate_result = dict(gate_result)
+        super().__init__(
+            str(self.gate_result.get("display_message") or "评测认证处理中，请稍后再试")
+        )

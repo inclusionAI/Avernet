@@ -23,6 +23,7 @@ from secbaas.community.adapters.web.routers.open_api.model import (
     RunResultResponse,
     RunResultResponseData,
 )
+from secbaas.community.adapters.web.session_id import extract_response_session_id
 from secbaas.community.api.api_gateway import APIKeyRecord
 from secbaas.community.api.bot_runtime import (
     BotBindingNotFoundError,
@@ -52,7 +53,7 @@ router = APIRouter(prefix="/openapi/v1", tags=["runs"])
         400: {"description": "Invalid parameters"},
         401: {"description": "Authentication failed"},
         404: {"description": "Bot not found"},
-        503: {"description": "Bot unavailable"},
+        409: {"description": "Bot unavailable"},
         500: {"description": "Internal server error"},
     },
 )
@@ -130,7 +131,7 @@ async def run_chat(
             f"run_chat bot not available: bot_id={api_key_record.app_id}, error={e}"
         )
         raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            status_code=status.HTTP_409_CONFLICT,
             detail={"code": 60001, "message": str(e)},
         )
     except BotServiceError as e:
@@ -213,12 +214,9 @@ async def get_run_result(
                 extra=extra,
             )
 
-        if run_info.metadata and "session_id" in run_info.metadata:
-            session_id = run_info.metadata.get("session_id")
-        elif run_info.result_extra and "session_id" in run_info.result_extra:
-            session_id = run_info.result_extra.get("session_id")
-        else:
-            session_id = ""
+        session_id = extract_response_session_id(
+            run_info.metadata, run_info.result_extra
+        )
 
         logger.info(
             f"get_run_result success: run_id={run_id}, status={run_info.status}"

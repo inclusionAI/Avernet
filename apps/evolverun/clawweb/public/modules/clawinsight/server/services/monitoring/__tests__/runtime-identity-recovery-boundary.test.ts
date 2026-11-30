@@ -12,15 +12,16 @@ import { SessionRecoveryError } from "../../repair/session-recovery/errors.js";
 import { runtimeIdentity } from "./runtime-identity-fixture.js";
 
 const boundary = vi.hoisted(() => ({ parse: vi.fn((input: unknown) => input) }));
-vi.mock("../../repair/session-recovery/validation.js", () => ({ parseRequest: boundary.parse }));
+vi.mock("../../repair/session-recovery/validation.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../../repair/session-recovery/validation.js")>(),
+  parseRequest: boundary.parse,
+}));
 const original = JSON.parse(readFileSync(join(process.cwd(), "server/fixtures/monitoring/alert.json"), "utf8"));
 const event = parseDiagnosis({ ...original, botId: "default", engine: "OC", env: "prod", handlerName: "NOT_COMPLETED", humanIntervention: false,
   schemaVersion: DIAGNOSIS_V4_VERSION, runtimeIdentity }, original.eventId);
 function setup() {
   const service = { create: vi.fn().mockResolvedValue({ status: "accepted" }) };
-  const config = { findByKey: vi.fn().mockResolvedValue({ enabled: 1, config_json: JSON.stringify({
-    allowed_bots: [{ bot_id: event.botId, entity_id: event.entityId, env: event.env }],
-  }) }) };
+  const config = { find: vi.fn().mockResolvedValue({ botId: event.botId, entityId: event.entityId, env: event.env, diagnosisEnabled: true, recoveryEnabled: true, configJson: '{}', version: 1 }) };
   return { service, trigger: createMonitoringRecoveryTrigger({ service, config }) };
 }
 beforeEach(() => { vi.restoreAllMocks(); boundary.parse.mockClear(); });

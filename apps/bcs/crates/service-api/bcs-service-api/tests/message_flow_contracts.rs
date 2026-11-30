@@ -71,6 +71,7 @@ async fn delivery_ports_are_transport_free_contracts() {
 
     let result = bot_port
         .deliver(BotDeliveryCommand {
+            a2a_test_user: None,
             target: BotDeliveryTarget::WebSocket {
                 bot_id: "bot-1".to_string(),
             },
@@ -160,6 +161,7 @@ async fn added_message_flow_methods_fail_closed_for_noop_and_legacy_implementati
 
 fn group_chat_command() -> GroupChatCommand {
     GroupChatCommand {
+        caller_ingress: None,
         caller: CallerContext::Public,
         group_id: "group-1".to_string(),
         requested_sender_id: None,

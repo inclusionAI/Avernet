@@ -13,6 +13,7 @@ Covers:
 
 import uuid
 from datetime import UTC, datetime
+from unittest.mock import ANY as _MOCK_ANY
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -36,6 +37,7 @@ from secbaas.community.core.service.bot_run._async_chat_client_pool import (
     AsyncChatClientPool,
 )
 from secbaas.community.core.service.bot_run._bot_run_utils import plan_session_id
+from secbaas.community.core.service.bot_run._chat_errors import RequestNotSentError
 from secbaas.community.plugins.bot.engine_adapter.aicoding.real import (
     AICodingAdapter,
 )
@@ -1748,6 +1750,107 @@ class TestCreateSessionAdapterErrors:
 # ==================== TestSendMessageExtended ====================
 
 
+class TestSendMessageNotSentRetry:
+    """池化连接在写帧前已关闭：丢弃死连接并有界重试一次。"""
+
+    @pytest.mark.asyncio
+    async def test_retries_once_on_request_not_sent(
+        self, service, wss_resolver, mock_pool
+    ):
+        """首次 RequestNotSentError → discard 旧连接、重新取连接并成功。"""
+        binding = _make_binding_info(baas_session_id="SESSION-xyz")
+        stale = AsyncMock()
+        stale.send_message = AsyncMock(side_effect=RequestNotSentError("not sent"))
+        fresh = AsyncMock()
+        fresh.send_message = AsyncMock(return_value=("ok", "done"))
+        mock_pool.get = AsyncMock(side_effect=[stale, fresh])
+
+        with (
+            patch.object(
+                service,
+                "_resolve_ws_connection_for_binding",
+                return_value=_make_conn_info(),
+            ),
+            patch.object(service, "_mark_session_completed") as mock_completed,
+            patch.object(service, "_mark_session_failed") as mock_failed,
+        ):
+            response = await service.send_message(
+                session_id=SESSION_ID,
+                message="hello",
+                binding_info=binding,
+                timeout=30.0,
+            )
+
+        assert response.content == "ok"
+        mock_pool.discard.assert_called_once_with(stale)
+        assert mock_pool.get.await_count == 2
+        mock_completed.assert_called_once_with("SESSION-xyz", result={"content": "ok"})
+        mock_failed.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_second_not_sent_still_marks_failed(
+        self, service, wss_resolver, mock_pool
+    ):
+        """重试仍 RequestNotSentError → 仍按既有失败分支处理，不逃逸裸异常。"""
+        binding = _make_binding_info(baas_session_id="SESSION-xyz")
+        stale = AsyncMock()
+        stale.send_message = AsyncMock(side_effect=RequestNotSentError("first"))
+        fresh = AsyncMock()
+        fresh.send_message = AsyncMock(side_effect=RequestNotSentError("second"))
+        mock_pool.get = AsyncMock(side_effect=[stale, fresh])
+
+        with (
+            patch.object(
+                service,
+                "_resolve_ws_connection_for_binding",
+                return_value=_make_conn_info(),
+            ),
+            patch.object(service, "_mark_session_failed") as mock_failed,
+        ):
+            with pytest.raises(BotServiceError, match="Failed to send message"):
+                await service.send_message(
+                    session_id=SESSION_ID,
+                    message="hello",
+                    binding_info=binding,
+                    timeout=30.0,
+                )
+
+        mock_pool.discard.assert_called_once_with(stale)
+        assert mock_pool.get.await_count == 2
+        mock_failed.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_other_errors_are_not_retried(
+        self, service, wss_resolver, mock_pool
+    ):
+        """非 RequestNotSentError（如等待响应期间断链）不重试、不 discard。"""
+        binding = _make_binding_info(baas_session_id="SESSION-xyz")
+        mock_client = AsyncMock()
+        mock_client.send_message = AsyncMock(
+            side_effect=RuntimeError("connection lost")
+        )
+        mock_pool.get = AsyncMock(return_value=mock_client)
+
+        with (
+            patch.object(
+                service,
+                "_resolve_ws_connection_for_binding",
+                return_value=_make_conn_info(),
+            ),
+            patch.object(service, "_mark_session_failed"),
+        ):
+            with pytest.raises(BotServiceError, match="Failed to send message"):
+                await service.send_message(
+                    session_id=SESSION_ID,
+                    message="hello",
+                    binding_info=binding,
+                    timeout=30.0,
+                )
+
+        mock_pool.discard.assert_not_called()
+        assert mock_pool.get.await_count == 1
+
+
 class TestSendMessageExtended:
     """Extended send_message tests covering timeout, auth_token, app_id, and WS failure."""
 
@@ -1949,6 +2052,7 @@ class TestSendMessageExtended:
                 conn_info.target,
                 conn_info.ws_url,
                 {"x-proxypass-token": conn_info.token},
+                token_minter=_MOCK_ANY,
             )
 
 
@@ -3315,6 +3419,51 @@ class TestCreateSessionClientEvalIdHeader:
         assert "X-Eval-Id" not in client.headers
 
 
+class TestGetSessionContextBinding:
+    """Regression coverage for get_session context argument binding."""
+
+    @pytest.mark.asyncio
+    async def test_get_session_passes_context_as_keyword(self, service):
+        session_client = AsyncMock()
+        session_client.__aenter__ = AsyncMock(return_value=session_client)
+        session_client.__aexit__ = AsyncMock(return_value=False)
+        session_client.get_session = AsyncMock(
+            return_value=MagicMock(
+                id=SESSION_ID,
+                title="session",
+                created_at="2026-11-03T00:00:00+00:00",
+                updated_at=None,
+            )
+        )
+        context = _make_context(tenant=TENANT)
+        binding = _make_binding_info()
+
+        with (
+            patch.object(
+                service,
+                "_resolve_ws_connection_for_binding",
+                AsyncMock(return_value=_make_conn_info()),
+            ) as resolve_connection,
+            patch.object(
+                service, "_create_session_client", return_value=session_client
+            ),
+        ):
+            result = await service.get_session(
+                session_id=SESSION_ID,
+                binding_info=binding,
+                context=context,
+            )
+
+        resolve_connection.assert_awaited_once_with(
+            binding, session_id=SESSION_ID, context=context
+        )
+        session_client.get_session.assert_awaited_once_with(
+            SESSION_ID, engine=binding.engine_type
+        )
+        assert result.session_id == SESSION_ID
+        assert result.bot_id == BOT_UUID
+
+
 # ==================== TestMaterializeSession ====================
 
 
@@ -3609,3 +3758,51 @@ class TestSessionPendingDispatch:
                     session_pending=True,
                 )
         mat.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "session_id", ["agent:main:session:a:user:u", "session:a:user:u"]
+)
+async def test_runtime_status_uses_same_normalized_affinity_and_proxy(
+    service, wss_resolver, session_id
+):
+    from secbaas.community.api.bot_runtime import SessionRuntimeStatus
+
+    observation = SessionRuntimeStatus(
+        session_id=session_id,
+        found=True,
+        run_id="r",
+        state="running",
+        started_at=1,
+        last_event_seq=2,
+    )
+    client = AsyncMock()
+    client.__aenter__.return_value = client
+    client.get_session_runtime_status.return_value = observation
+    binding = _make_binding_info(engine_type="openclaw")
+    with patch.object(service, "_create_session_client", return_value=client) as create:
+        result = await service.get_session_runtime_status(
+            session_id=session_id,
+            binding_info=binding,
+            context=_make_context(tenant=TENANT),
+        )
+    assert result == observation
+    args = wss_resolver.dispatch_bot_ws_conn_info.await_args.kwargs
+    assert args["device_affinity"] == "session:a:user:u"
+    assert args["path"] == "/api/openclaw/ws"
+    assert create.call_args.args[0].target == TARGET
+    client.get_session_runtime_status.assert_awaited_once_with(session_id)
+    client.create_session.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_runtime_status_unsupported_engine_does_not_connect(
+    service, wss_resolver
+):
+    result = await service.get_session_runtime_status(
+        session_id="s",
+        binding_info=_make_binding_info(engine_type="claude_code"),
+    )
+    assert result.reason == "UNSUPPORTED_ENGINE"
+    wss_resolver.dispatch_bot_ws_conn_info.assert_not_called()

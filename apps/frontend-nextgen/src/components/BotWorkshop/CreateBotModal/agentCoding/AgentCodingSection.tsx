@@ -13,7 +13,10 @@ import type { CodeRepositoryTenant } from '@/services/botWorkshop/agentCodingLeg
 import { AgentCodingTemplateGrid } from './AgentCodingTemplateGrid';
 import { ApplicationCodingConfigForm } from './ApplicationCodingConfigForm';
 import { DynamicTemplateFields } from './DynamicTemplateFields';
-import { validateDynamicTemplateFieldBindingsDetailed } from './DynamicTemplateFieldLogic';
+import {
+  validateDynamicTemplateFieldBindingsDetailed,
+  validateDynamicTemplateFields,
+} from './DynamicTemplateFieldLogic';
 import type { AppCodingConfigFormRef } from './legacy/appcoding/AppCodingConfigForm';
 
 interface Props {
@@ -107,6 +110,8 @@ export function AgentCodingSection({
     if (value.kind === 'applicationCoding') {
       return (await applicationFormRef.current?.validate?.()) ?? undefined;
     }
+    const dynamicFieldError = validateDynamicTemplateFields(selected.fields as BotTemplateField[], value.values);
+    if (dynamicFieldError) return dynamicFieldError;
     const result = await validateDynamicTemplateFieldBindingsDetailed(
       selected.fields as BotTemplateField[],
       value.values,
@@ -162,8 +167,9 @@ export function AgentCodingSection({
         </div>
       </div>
       {selected && value ? (
-        <div className="relative mt-4 overflow-visible border-t border-border pt-3">
-          <div className="mb-2.5 flex items-center gap-2 text-xs font-semibold text-foreground">
+        <div className="relative mt-4 overflow-visible border-t border-divider pt-3">
+          {/* figma 稿 node 2041:48753:「Bot 配置」组标题 13/500 + 分割线。 */}
+          <div className="mb-2.5 flex items-center gap-2 text-[13px] font-medium text-foreground">
             <span className="size-1.5 rounded-full bg-primary" />
             Bot 配置
           </div>

@@ -15,9 +15,10 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Path, Query, Request, Response
+from fastapi import APIRouter, Depends, Path, Query, Request, Response
 
 from agentclaw.community.adapters.http.openapi_v1.authorization import PublicAPIRoute
+from agentclaw.community.adapters.http.openapi_v1.dependencies import Principal, require_principal
 from agentclaw.community.adapters.http.openapi_v1.contracts import (
     USER_SCOPED_403,
     BotIdPath,
@@ -27,6 +28,7 @@ from agentclaw.community.adapters.http.openapi_v1.engine_runtime.params import (
     OwnerIdDep,
 )
 from agentclaw.community.adapters.http.openapi_v1.principal import (
+    manifest_existing_bot_subject,
     ActingCallerDep,
     UserIdDep,
 )
@@ -98,21 +100,20 @@ async def apply_bot_config_manifest(
     actor_id: UserIdDep,
     owner_id: OwnerIdDep,
     caller: ActingCallerDep,
+    principal: Annotated[Principal, Depends(require_principal)],
     dry_run: Annotated[
         bool,
         Query(
             description="Return the plan without performing it. Synchronous; it "
             "applies no part of your manifest and writes no apply record, so it "
-            "mints no `apply_id` and appears in no history. Two caveats, both "
-            "by design: a declared source MAY really be fetched (a preview "
+            "mints no `apply_id` and appears in no history. A declared source "
+            "may be fetched (a preview "
             "that cannot tell you whether your sources are reachable and your "
             "digests match is a weak preview), bounded by the same per-apply "
             "fetch ledger a real apply uses — and the bytes acquired are kept "
             "as the platform's own copy, because that audit trail records "
-            "acquisition, not delivery; and reading a bot's installed MCP set "
-            "reconciles platform-managed installation rows against SkillSet "
-            "membership, which any read of that state does. Nothing your "
-            "manifest declares is applied to the bot."
+            "acquisition. The Apply snapshot reads MCP installations and SkillSet "
+            "membership without reconciliation."
         ),
     ] = False,
     bot_service: BotServiceProtocol = Injected(BotServiceProtocol),
@@ -133,24 +134,16 @@ async def apply_bot_config_manifest(
     if the stored document no longer validates for it. You never hold an id for
     an apply that did not start.
 
-    **A declared category is overwritten to equal the declaration.** Anything in
-    that category's area that the manifest does not declare is **removed** —
-    including MCP servers enabled by hand through the console. A category the
-    manifest does not mention is not touched at all, and deleting a manifest
-    therefore deletes nothing.
+    **A valid manifest describes the complete target of each supported category.**
+    Omitted categories are treated as empty. Entries outside the target are
+    removed within each category's managed area, including non-protected
+    workspace entries for resources and eligible Direct MCP installations.
 
-    **A category is written all-or-nothing.** Permission and platform-default
-    ownership are checked before the first write, so if a declared entry fails
-    either, that whole category is left exactly as it was and its other entries
-    report `skipped` — a momentary failure never deletes something that was
-    working. Categories do not affect each other.
-
-    A write can still fail for a reason not checked up front — the underlying
-    service is down, a concurrent change lands, or the server is owned by one of
-    the bot's SkillSets, which is refused at write time and not yet preflighted.
-    There is no transaction spanning those calls to roll back, so such a
-    category reports `partially_written` and re-applying converges it. That flag
-    is the one case where `aborted` does not mean "nothing changed".
+    Set supply conflicts refuse the entire apply before any category writes.
+    After that check, categories execute independently. An entry that fails
+    preparation prevents its category from writing. A write-stage failure can
+    leave changes behind and is reported with `partially_written`. A successful
+    cleanup alongside another category's failure yields `PARTIAL`.
 
     A bot with no stored manifest applies nothing and reports nothing applied.
     That is not an error.
@@ -194,6 +187,7 @@ async def apply_bot_config_manifest(
         bot=bot,
         owner_id=owner_id,
         actor_id=actor_id,
+        permission_subject=manifest_existing_bot_subject(caller, principal, bot=bot, bot_id=bot_id),
         audit_actor=audit,
         # This API applies the bot's stored document; a promotion's revision
         # starts from the genome routes.

@@ -380,10 +380,31 @@ class ConfigComposerInputCollector(ComposeInputCollector):
             server_code = md.get("server_code") or md.get("serverCode") or ""
             bot_override = self._mcp_config_service.get_bot_override(
                 bot_id=req.bot_id,
-                owner_id=req.user_id,
+                owner_id=req.entity_id,
                 server_code=server_code,
             )
-            if bot_override:
+            user_config = self._mcp_config_service.get_user_unified_config(
+                req.user_id, server_code
+            )
+            url_override = effective_mcp_url_override(user_config, bot_override)
+            if url_override and (
+                detail_failure is None or isinstance(detail_failure, McpDetailUnavailableError)
+            ):
+                verdict = self._mcp_config_service.validate_effective_scoped_config(
+                    server_code=server_code,
+                    detail=md,
+                    bot_config=bot_override or {},
+                    user_config=user_config or {},
+                    engine_type=req.engine_type,
+                    allow_custom_url=True,
+                )
+                if not verdict.get("valid"):
+                    raise McporterComposeError(
+                        f"MCP {server_code}: persisted remote override is no longer valid"
+                    )
+                if isinstance(detail_failure, McpDetailUnavailableError):
+                    detail_failure = None
+            elif bot_override:
                 verdict = self._mcp_config_service.validate_bot_override(
                     user_id=req.user_id,
                     server_code=server_code,
@@ -413,9 +434,6 @@ class ConfigComposerInputCollector(ComposeInputCollector):
                     "local-MCP registry has no entry for it). MCP Center is "
                     "unreachable or holds no record for this code."
                 ) from detail_failure
-            user_config = self._mcp_config_service.get_user_unified_config(
-                req.user_id, server_code
-            )
             api_key, headers, endpoint_env, transport = (
                 self._mcp_config_service.build_mcp_sync_payload(
                     user_id=req.user_id,
@@ -433,7 +451,7 @@ class ConfigComposerInputCollector(ComposeInputCollector):
                     headers=headers,
                     endpoint_env=endpoint_env,
                     transport_protocol=transport,
-                    url_override=effective_mcp_url_override(user_config, bot_override),
+                    url_override=url_override,
                     strict_transport_protocol=bool(
                         bot_override
                         and transport
@@ -817,9 +835,18 @@ class ConfigComposerInputCollector(ComposeInputCollector):
         publish flow. The result is copied verbatim into
         ``BotConfigArtifact.engine_overrides`` by the composer. A bot with no active
         draft channels yields ``{}``, so the artifact keeps its default.
+
+        Match ChannelService's storage rule: only non-default service Bots use
+        their entity as the channel identity. Personal/default Bots retain the
+        legacy user identity, even when their entity differs from their Owner.
         """
+        channel_identity = req.user_id
+        if req.bot_id != "default":
+            bot = self._bot_repo.get_by_id_and_entity(req.bot_id, req.entity_id)
+            if bot is not None and bot.get("bot_type") == "service":
+                channel_identity = req.entity_id
         return self._overrides_reader.overrides_for_stage(
-            user_id=req.user_id,
+            user_id=channel_identity,
             bot_id=req.bot_id,
             accept_stages={None, "", "draft"},
         )

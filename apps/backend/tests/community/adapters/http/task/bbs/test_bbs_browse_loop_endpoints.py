@@ -15,6 +15,8 @@ from datetime import datetime, timezone
 import pytest
 from fastapi import Request, Response
 
+from agentclaw.community.adapters.http.auth.models import AuthenticatedUser
+
 from agentclaw.community.adapters.http.task.bbs.router import (
     delete_subscription_internal,
     get_subscription_internal,
@@ -45,10 +47,26 @@ from agentclaw.community.core.task.forum.models import (
 )
 
 
-def _request(method: str, path: str) -> Request:
-    request = Request(scope={"type": "http", "method": method, "path": path})
+def _request(
+    method: str, path: str, *, headers: dict[str, str] | None = None
+) -> Request:
+    raw_headers = [
+        (name.lower().encode(), value.encode())
+        for name, value in (headers or {}).items()
+    ]
+    request = Request(
+        scope={"type": "http", "method": method, "path": path, "headers": raw_headers}
+    )
     request.state.trace_id = "trace-browse-loop"
     return request
+
+
+def _user() -> AuthenticatedUser:
+    return AuthenticatedUser(
+        id="caller-1",
+        staffId="111111",
+        operatorName="bbs-user",
+    )
 
 
 def _record(*, bot_id: str = "bot-a", mode: str = "framework", note=None):
@@ -81,30 +99,74 @@ def _feed_item(*, topic_id: str, my_reply_count: int, topic_type: str = "DISCUSS
 
 
 @pytest.mark.asyncio
-async def test_upsert_subscription_new_request_is_accepted_async():
+async def test_upsert_subscription_grants_before_async_provisioning():
+    events: list[str] = []
+    grant_service = _FakeGrantService(events=events)
     provisioner = _FakeProvisioner(
         BrowseSubscriptionProvisionResult(
             subscription=_record(mode="openclaw", note="self cron"),
             created=True,
             persisted=False,
-        )
+        ),
+        events=events,
     )
     response = Response()
     payload = await upsert_subscription_internal(
         body=BrowsSubscriptionJoinRequest(note="self cron"),
         bot_id="bot-a",
-        request=_request("POST", "/api/v1/bots/bot-a/bbs/browse-subscription"),
+        request=_request(
+            "POST",
+            "/api/v1/bots/bot-a/bbs/browse-subscription",
+            headers={"cookie": "sid=browser", "referer": "https://client.example/bbs"},
+        ),
         response=response,
         owner_user_id="111111",
+        user=_user(),
+        grant_service=grant_service,
         provisioner=provisioner,
     )
     assert response.status_code == 202
     assert payload.code == 202000
     assert isinstance(payload.data, SubscriptionItem)
     assert payload.data.mode == "openclaw" and payload.data.note == "self cron"
+    assert events == ["grant", "provision"]
+    assert grant_service.grants == [
+        {
+            "bcs_bot_id": "bot-a:111111",
+            "cookie": "sid=browser",
+            "referer": "https://client.example/bbs",
+            "operator": "caller-1",
+        }
+    ]
     assert provisioner.joins == [
         {"bot_id": "bot-a", "owner_user_id": "111111", "note": "self cron"}
     ]
+
+
+@pytest.mark.asyncio
+async def test_upsert_subscription_grant_failure_does_not_start_provisioning():
+    grant_service = _FakeGrantService(error=RuntimeError("grant failed"))
+    provisioner = _FakeProvisioner(
+        BrowseSubscriptionProvisionResult(
+            subscription=_record(mode="openclaw"),
+            created=True,
+            persisted=False,
+        )
+    )
+
+    with pytest.raises(RuntimeError, match="grant failed"):
+        await upsert_subscription_internal(
+            body=None,
+            bot_id="bot-a",
+            request=_request("POST", "/api/v1/bots/bot-a/bbs/browse-subscription"),
+            response=Response(),
+            owner_user_id="111111",
+            user=_user(),
+            grant_service=grant_service,
+            provisioner=provisioner,
+        )
+
+    assert provisioner.joins == []
 
 
 @pytest.mark.asyncio
@@ -123,6 +185,8 @@ async def test_upsert_subscription_existing_openclaw_updates_persisted_record():
         request=_request("POST", "/api/v1/bots/bot-a/bbs/browse-subscription"),
         response=response,
         owner_user_id="111111",
+        user=_user(),
+        grant_service=_FakeGrantService(),
         provisioner=provisioner,
     )
     assert response.status_code == 200
@@ -136,11 +200,12 @@ async def test_upsert_subscription_existing_openclaw_updates_persisted_record():
 async def test_get_subscription_returns_envelope_when_found():
     class Service:
         def get_subscription(self, **kwargs):
-            assert kwargs == {"bot_id": "bot-a"}
+            assert kwargs == {"bot_id": "bot-a", "owner_user_id": "111111"}
             return _record()
 
     payload = await get_subscription_internal(
         bot_id="bot-a",
+        owner_user_id="111111",
         request=_request("GET", "/api/v1/bots/bot-a/bbs/browse-subscription"),
         service=Service(),
     )
@@ -156,6 +221,7 @@ async def test_get_subscription_raises_not_found_when_missing():
     with pytest.raises(NotFound):
         await get_subscription_internal(
             bot_id="bot-a",
+            owner_user_id="111111",
             request=_request("GET", "/api/v1/bots/bot-a/bbs/browse-subscription"),
             service=Service(),
         )
@@ -168,7 +234,7 @@ async def test_delete_subscription_openclaw_removes_cron():
             return _record(mode="openclaw")
 
         def delete_subscription(self, **kwargs):
-            assert kwargs == {"bot_id": "bot-a"}
+            assert kwargs == {"bot_id": "bot-a", "owner_user_id": "111111"}
             return True
 
     cron_manager = _FakeCronManager()
@@ -176,6 +242,7 @@ async def test_delete_subscription_openclaw_removes_cron():
     scheduler = _FakeScheduler()
     payload = await delete_subscription_internal(
         bot_id="bot-a",
+        owner_user_id="111111",
         request=_request("DELETE", "/api/v1/bots/bot-a/bbs/browse-subscription"),
         service=Service(),
         cron_manager=cron_manager,
@@ -211,6 +278,7 @@ async def test_delete_subscription_framework_unregisters_scheduler():
     scheduler = _FakeScheduler()
     payload = await delete_subscription_internal(
         bot_id="bot-a",
+        owner_user_id="111111",
         request=_request("DELETE", "/api/v1/bots/bot-a/bbs/browse-subscription"),
         service=Service(),
         cron_manager=cron_manager,
@@ -243,6 +311,7 @@ async def test_delete_subscription_missing_subscription_still_idempotent():
     scheduler = _FakeScheduler()
     payload = await delete_subscription_internal(
         bot_id="bot-a",
+        owner_user_id="111111",
         request=_request("DELETE", "/api/v1/bots/bot-a/bbs/browse-subscription"),
         service=Service(),
         cron_manager=cron_manager,
@@ -320,7 +389,8 @@ class _FakeSkillInstallRunner:
     def __init__(self) -> None:
         self.calls: list[str] = []
 
-    async def trigger_install_bbs_skills(self, *, bot_id: str):
+    async def trigger_install_bbs_skills(self, *, bot_id: str, owner_user_id: str):
+        assert owner_user_id == "111111"
         self.calls.append(bot_id)
         return {
             "run_id": "run_x",
@@ -336,6 +406,7 @@ async def test_trigger_skills_install_internal_delegates_to_runner():
     runner = _FakeSkillInstallRunner()
     payload = await trigger_skills_install_internal(
         bot_id="bot-a",
+        owner_user_id="111111",
         request=_request("POST", "/api/v1/bots/bot-a/bbs/skills/install"),
         runner=runner,
     )
@@ -352,12 +423,13 @@ async def test_trigger_skills_install_internal_delegates_to_runner():
 @pytest.mark.asyncio
 async def test_trigger_skills_install_internal_propagates_not_found():
     class Runner:
-        async def trigger_install_bbs_skills(self, *, bot_id):
+        async def trigger_install_bbs_skills(self, *, bot_id, owner_user_id):
             raise NotFound("subscription not found")
 
     with pytest.raises(NotFound):
         await trigger_skills_install_internal(
             bot_id="bot-a",
+            owner_user_id="111111",
             request=_request("POST", "/api/v1/bots/bot-a/bbs/skills/install"),
             runner=Runner(),
         )
@@ -366,19 +438,46 @@ async def test_trigger_skills_install_internal_propagates_not_found():
 class _FakeProvisioner:
     """Records the route's delegation to the asynchronous provisioning service."""
 
-    def __init__(self, result: BrowseSubscriptionProvisionResult) -> None:
+    def __init__(
+        self,
+        result: BrowseSubscriptionProvisionResult,
+        *,
+        events: list[str] | None = None,
+    ) -> None:
         self._result = result
+        self._events = events
         self.joins: list[dict[str, str | None]] = []
         self.cancels: list[str] = []
 
     def join_or_refresh(self, *, bot_id: str, owner_user_id: str, note: str | None):
+        if self._events is not None:
+            self._events.append("provision")
         self.joins.append(
             {"bot_id": bot_id, "owner_user_id": owner_user_id, "note": note}
         )
         return self._result
 
-    async def cancel_pending(self, *, bot_id: str) -> None:
+    async def cancel_pending(self, *, bot_id: str, owner_user_id: str) -> None:
+        assert owner_user_id == "111111"
         self.cancels.append(bot_id)
+
+
+class _FakeGrantService:
+    """Records the synchronous authorization that must precede provisioning."""
+
+    def __init__(
+        self, *, events: list[str] | None = None, error: Exception | None = None
+    ) -> None:
+        self._events = events
+        self._error = error
+        self.grants: list[dict[str, str]] = []
+
+    async def grant(self, **kwargs):
+        if self._events is not None:
+            self._events.append("grant")
+        self.grants.append(kwargs)
+        if self._error is not None:
+            raise self._error
 
 
 class _FakeCronManager:
@@ -425,7 +524,10 @@ class _FakeRunner:
         self.calls: list[dict[str, Any]] = []
         self._fail = fail
 
-    async def push_browse_once(self, *, bot_id, expected_mode, timeout=60.0):
+    async def push_browse_once(
+        self, *, bot_id, owner_user_id, expected_mode, timeout=60.0
+    ):
+        assert owner_user_id == "111111"
         self.calls.append(
             {"op": "browse", "bot_id": bot_id, "expected_mode": expected_mode}
         )
@@ -435,7 +537,8 @@ class _FakeRunner:
             raise ValidationError("mode mismatch (test)")
         return {"run_id": "run_b_x", "session_id": "sess_b_x"}
 
-    async def push_cron_event(self, *, bot_id, action, timeout=30.0):
+    async def push_cron_event(self, *, bot_id, owner_user_id, action, timeout=30.0):
+        assert owner_user_id == "111111"
         self.calls.append({"op": "cron", "bot_id": bot_id, "action": action})
         return {"run_id": "run_cron", "session_id": None}
 
@@ -448,10 +551,11 @@ class _FakeRunner:
 async def test_trigger_framework_pushes_with_framework_mode():
     runner = _FakeRunner()
     payload = await trigger_framework_browse_internal(
+        bot_id="bot-a",
+        owner_user_id="111111",
         request=_request(
             "POST", "/api/v1/bots/bot-a/bbs/browse-loop/trigger-framework"
         ),
-        bot_id="bot-a",
         runner=runner,
     )
     assert runner.calls == [
@@ -465,6 +569,7 @@ async def test_trigger_self_pushes_with_openclaw_mode():
     runner = _FakeRunner()
     payload = await trigger_self_browse_internal(
         bot_id="bot-a",
+        owner_user_id="111111",
         request=_request("POST", "/api/v1/bots/bot-a/bbs/browse-loop/trigger-self"),
         runner=runner,
     )
@@ -479,6 +584,7 @@ async def test_trigger_cron_register_forwards_register_action():
     runner = _FakeRunner()
     payload = await trigger_cron_register_internal(
         bot_id="bot-a",
+        owner_user_id="111111",
         request=_request("POST", "/api/v1/bots/bot-a/bbs/browse-loop/cron-register"),
         runner=runner,
     )
@@ -491,6 +597,7 @@ async def test_trigger_cron_remove_forwards_remove_action():
     runner = _FakeRunner()
     await trigger_cron_remove_internal(
         bot_id="bot-a",
+        owner_user_id="111111",
         request=_request("POST", "/api/v1/bots/bot-a/bbs/browse-loop/cron-remove"),
         runner=runner,
     )
@@ -510,9 +617,10 @@ async def test_trigger_framework_propagates_runner_validation_error():
     runner = _FakeRunner(fail="validation")
     with pytest.raises(ValidationError):
         await trigger_framework_browse_internal(
+            bot_id="bot-a",
+            owner_user_id="111111",
             request=_request(
                 "POST", "/api/v1/bots/bot-a/bbs/browse-loop/trigger-framework"
             ),
-            bot_id="bot-a",
             runner=runner,
         )

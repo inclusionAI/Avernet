@@ -60,6 +60,7 @@ from agentclaw.community.core.skill_center.runtime_projection_contract import (
     ProjectionScope,
 )
 from agentclaw.community.core.workspace.skill_layout import (
+    LEGACY_SERVICE_BUILD_ENGINES,
     runtime_layout_engine_for_bot,
 )
 from agentclaw.community.log import get_logger
@@ -138,7 +139,7 @@ class BuildStageRunner:
             owner_id,
         )
 
-        bot = self._bot_service.get_bot_by_address(bot_id=bot_id, user_id=owner_id)
+        bot = self._bot_service.get_bot_by_address(bot_id=bot_id, user_id=owner_id, source_bot_pk=publish_record.source_bot_pk)
         if not bot:
             raise PublishFlowServiceError(f"Bot not found: {bot_id}")
 
@@ -168,6 +169,7 @@ class BuildStageRunner:
                 bot_id=str(bot["bot_id"]),
                 user_id=str(bot["owner_id"]),
                 engine=runtime_engine,
+                for_service_build=runtime_engine in LEGACY_SERVICE_BUILD_ENGINES,
             )
             layout_observation = ServiceArtifactLayoutObservation.from_probe(
                 probe,
@@ -282,6 +284,7 @@ class BuildStageRunner:
                 owner_id = self._ext_state.owner_id(publish_record)
                 bot = self._bot_service.get_bot_by_address(
                     bot_id=publish_record.source_bot_id, user_id=owner_id,
+                    source_bot_pk=publish_record.source_bot_pk,
                 )
                 employee_service = self._employee_publication_provider()
                 current = await asyncio.to_thread(employee_service.capture, bot)

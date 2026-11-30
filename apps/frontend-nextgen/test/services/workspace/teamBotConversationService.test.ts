@@ -228,7 +228,7 @@ test('按 total 分页且按完整 bot_id/entity_id 去重，保留后端顺序'
   ]);
 });
 
-test('团队 Bot 直接消费接口返回的 Coding 模板', async () => {
+test('团队空间 Bot 直接消费接口返回的 Coding 模板', async () => {
   list.mockResolvedValue({
     code: 200000,
     data: {
@@ -244,7 +244,7 @@ test('团队 Bot 直接消费接口返回的 Coding 模板', async () => {
   });
 });
 
-test('历史 aicoding 团队 Bot 缺 template_type 时归一为个人 Coding Bot', async () => {
+test('历史 aicoding 团队空间 Bot 缺 template_type 时归一为个人 Coding Bot', async () => {
   list.mockResolvedValue({
     code: 200000,
     data: {
@@ -308,5 +308,16 @@ test.each(['service', 'personal'])('团队 %s 目录映射给出正确会话阶�
   expect(await teamBotConversationService.listBots('viewer')).toMatchObject({
     ok: true,
     data: [{ botType, isTeamBot: true, runtimeStage: botType === 'service' ? 'online' : 'draft' }],
+  });
+});
+
+test('uses established BCN address separately from resource locator and current Owner', async () => {
+  list.mockResolvedValue({ code: 200000, data: { items: [dto({
+    bot_type: 'service', bcn_bot_id: 'shared:original-personal-owner',
+    entity_id: 'staff_original', owner_id: 'new-owner',
+  })], total: 1 } });
+  expect(await teamBotConversationService.listBots('new-owner')).toMatchObject({
+    ok: true, data: [{ botId: 'shared:original-personal-owner',
+      ownerId: 'staff_original', engineOwnerId: 'new-owner' }],
   });
 });

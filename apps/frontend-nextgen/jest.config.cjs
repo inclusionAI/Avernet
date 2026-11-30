@@ -7,6 +7,10 @@ const transform = {
 };
 
 const moduleNameMapper = {
+  '^react$': '<rootDir>/node_modules/react',
+  '^react-dom$': '<rootDir>/node_modules/react-dom',
+  '^react-dom/(.*)$': '<rootDir>/node_modules/react-dom/$1',
+  '^@task-panel-test/(.*)$': '<rootDir>/assets/task-panel/src/$1',
   // 位图资源（品牌 logo 等）jest 桩：必须放在 `^@/` 之前，让 .png import 在路径改写前先行命中，
   // 否则先经 `@/` 解析到真实 png 文件后不会再二次映射，导致 PNG 被当 JS 解析。src/typings.d.ts 只管类型。
   '\\.(png|jpe?g|gif|webp|avif)$': '<rootDir>/test/mocks/fileMock.js',
@@ -37,8 +41,12 @@ const moduleNameMapper = {
 // avatar generator. Transform these package namespaces; the rest of
 // node_modules stays ignored. tnpm resolves scoped packages through physical
 // `_@scope_name@` directories, so include both normal and physical layouts.
+// @ant-design/x-markdown 携嵌套 marked@16（main 直指 lib/marked.esm.js，ESM-only）：CJS
+// 引用链 Parser.js require('marked') 落到该 ESM 文件，须转译才能在 node 环境加载。regex 按
+// 每个 /node_modules/ 段重试，嵌套路径上 x-markdown 段与 marked 段都要豁免，缺一仍不会转译。
+// 当前树根 marked@15 是 CJS（main=marked.cjs）故豁免暂不生效，升级后自动接住。
 const transformIgnorePatterns = [
-  '/node_modules/(?!@tc-chat/|_@tc-chat_|@ant-design/colors/|_@ant-design_colors@|@dicebear/|_@dicebear_|@babel/runtime/|_@babel_runtime@)',
+  '/node_modules/(?!@tc-chat/|_@tc-chat_|@ant-design/colors/|_@ant-design_colors@|@ant-design/x-markdown|_@ant-design_x-markdown@|marked/|_marked@|@dicebear/|_@dicebear_|@babel/runtime/|_@babel_runtime@)',
   '\\.pnp\\.[^\\\\/]+$',
 ];
 
@@ -63,6 +71,7 @@ module.exports = {
       transform,
       moduleNameMapper,
       transformIgnorePatterns,
+      setupFiles: ['<rootDir>/test/mocks/resizeObserverMock.js'],
       testTimeout: 30000,
     },
   ],

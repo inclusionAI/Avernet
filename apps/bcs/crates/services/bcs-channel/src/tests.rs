@@ -674,6 +674,7 @@ fn inbound(
     msg_id: &str,
 ) -> InboundMessage {
     InboundMessage {
+        caller_ingress: None,
         execution_token: None,
         channel_type: channel_type(),
         account_ref: "robot_1".to_string(),
@@ -696,6 +697,7 @@ fn group_inbound(
     is_at_bot: bool,
 ) -> InboundMessage {
     InboundMessage {
+        caller_ingress: None,
         execution_token: None,
         channel_type: channel_type(),
         account_ref: "robot_1".to_string(),
@@ -728,6 +730,7 @@ fn outbound(
         raw_payload: serde_json::json!({"type": "chat.final"}),
         render_hint: ChannelRenderHint::Render,
         source_im_message_id: None,
+        caller_dispatch: false,
         source_is_channel,
     }
 }

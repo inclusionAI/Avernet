@@ -2,7 +2,7 @@ import { FileIcon } from 'lucide-react';
 
 import { MessageEditBar, MessageQuoteBar } from '@/components/Workspace/MessageInteractionToolbar';
 import { ComposerCapabilitiesMenu } from '@/components/Workspace/TaskComposerMenu';
-import type { SessionView } from '@/domain/collaboration';
+import type { GroupKind, SessionView } from '@/domain/collaboration';
 import type { UseTaskExecutionResult } from '@/hooks/useTaskExecution';
 import { useGroupChatImageUpload } from '@/pages/Workspace/hooks/useGroupChatImageUpload';
 import { buildQuotePrompt, type MessageQuote } from '@/pages/Workspace/hooks/useMessageInteractions';
@@ -20,6 +20,7 @@ import { UploadFilesModal } from './UploadFilesModal';
 
 interface GroupChatComposerProps {
   session: SessionView | null;
+  groupKind: GroupKind;
   /** 连接状态：断连四态输入卡灰底不可输入（附录 B；视觉依赖 Sender disabled 形态=灰底）。 */
   connectionStatus: ProviderConnectionStatus;
   mentionConfig: MentionConfig | undefined;
@@ -70,6 +71,7 @@ function ChatFileUploadModal({
 
 export function GroupChatComposer({
   session,
+  groupKind,
   connectionStatus,
   mentionConfig,
   onSend,
@@ -129,7 +131,7 @@ export function GroupChatComposer({
       // 输出中不阻塞发送：消息进入后端投递队列依次消费（拥塞控制归属后端）。
       if ((!hasText && !hasImages) || images.isProcessing || images.isUploading) return;
       const quotedContent = quote ? `${buildQuotePrompt(quote.senderName, quote.text)}\n\n${content}` : content;
-      // 任务胶囊选中态：逐胶囊构造 /task 指令消息发到群聊，由 bot/skill 解析触发（每胶囊各发起一个任务）。
+      // 任务胶囊选中态：逐胶囊构造任务指令消息发到群聊，由 bot/skill 解析触发（每胶囊各发起一个任务）。
       if (execution && execution.selections.length > 0) {
         for (const instruction of buildTaskInstructions(quotedContent, execution.selections)) {
           onSend(instruction, [], undefined);
@@ -138,7 +140,7 @@ export function GroupChatComposer({
         onDraftChange('');
         return;
       }
-      const mentions = expandMentionIds(context?.mentions ?? [], session?.participants ?? []);
+      const mentions = expandMentionIds(context?.mentions ?? [], session?.participants ?? [], groupKind);
       let attachments: SessionMessageAttachment[] | undefined;
       if (images.images.length > 0 && session?.sessionId) {
         attachments = await images.uploadAll();
@@ -146,7 +148,7 @@ export function GroupChatComposer({
       }
       onSend(quotedContent, mentions, attachments && attachments.length > 0 ? attachments : undefined);
     },
-    [images, onSend, session?.participants, session?.sessionId, execution, onDraftChange, quote],
+    [images, onSend, groupKind, session?.participants, session?.sessionId, execution, onDraftChange, quote],
   );
 
   const submitImageOnlyOnEnter = useCallback(

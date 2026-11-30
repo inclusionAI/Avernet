@@ -1,3 +1,4 @@
+import { createBotA2aFetch, type A2aProxyConnection } from './botA2aFetch';
 import {
   isSendBannedForSession,
   revertA2AChoice,
@@ -11,12 +12,13 @@ import { getBotIamToken } from '@/services/backendApi/privateChat/iamTokenContro
 import { OpenClawProvider, type ConnectionStatusEvent, type OpenClawProviderConfig } from '@tc-chat/adapters';
 import type { ChatMessage, ChatProvider, PromptFileRef, ResourceReference } from '@tc-chat/core';
 import { installCompleteFallback } from './botChatCompleteFallback';
+import type { ConversationSessionRequestRange } from '@/domain/conversation/types';
 import {
   BOT_MESSAGE_PAGE_SIZE,
   botSessionService,
   resolveChatRuntimeStage,
   resolveUserId,
-  withFriendBotRequestParams,
+  withBotSessionScope,
   type ChatBotView,
 } from './botSessionService';
 
@@ -26,15 +28,58 @@ export interface BotChatRequest {
   resourceReferences?: ResourceReference[];
   promptFileRefs?: PromptFileRef[];
 }
+/**
+ * 好友 Coding Bot 的 AICoding 兼容连接路径。
+ *
+ * connection 是实际运行时的权威结果。好友分组的 AICoding socket 临时复用
+ * Claude Code 兼容入口，同时保留原网关前缀、routing target 与连接 token。
+ */
+const FRIEND_AICODING_CHAT_PATH = '/api/aicoding/ws';
+const FRIEND_CLAUDE_CODE_CHAT_PATH = '/api/claude_code/ws';
+
+export function isAicodingConnectionEngine(engine: string | null | undefined): boolean {
+  const normalized = engine?.trim().toLowerCase().replace(/[\s_-]/g, '') || '';
+  return normalized === 'aicoding' || normalized === 'applicationcoding';
+}
+
+export function resolveFriendCodingBotChatSocketUrl(
+  bot: ChatBotView,
+  connectionEngine: string | undefined,
+  url: string,
+): string {
+  if (!bot.isFriendBot) return url;
+  if (!isAicodingConnectionEngine(connectionEngine)) return url;
+
+  let socket: URL;
+  try {
+    socket = new URL(url);
+  } catch {
+    return url;
+  }
+  if (!socket.pathname.endsWith(FRIEND_AICODING_CHAT_PATH)) return url;
+  socket.pathname = `${socket.pathname.slice(0, -FRIEND_AICODING_CHAT_PATH.length)}${FRIEND_CLAUDE_CODE_CHAT_PATH}`;
+  return socket.toString();
+}
+
 export interface BotChatState {
   phase: 'idle' | 'preparing' | 'loading-history' | 'ready' | 'error';
   error: string | null;
+}
+
+/** /connection 返回的会话运行时；好友 Bot 展示能力以该结果为最终依据。 */
+export interface BotConnectionRuntime {
+  resolved: boolean;
+  engine: string | null;
 }
 
 interface BotChatProviderOptions {
   bot: ChatBotView;
   userId: string;
   sessionId: string;
+  /** 多实例服务 Bot 的实例范围;缺省按后端默认实例解析。 */
+  range?: ConversationSessionRequestRange;
+  /** Bot 工坊调试关闭；“对话”栏目缺省开启本人会话主体寻址。 */
+  subjectScoped?: boolean;
   /** 注入 SDK Provider 构造(测试 stub);缺省真实 SDK。 */
   createSdkProvider?: (config: OpenClawProviderConfig) => OpenClawProvider;
   /** 注入 IAM token 拉取(测试 stub);缺省走 /openapi/v1/bots/{bot_id}/iam-token。 */
@@ -92,6 +137,8 @@ export class BotChatProvider implements ChatProvider<BotChatRequest> {
   private manuallyDisconnected = false;
   private connectionListeners = new Set<(event: ConnectionStatusEvent) => void>();
   private stateListeners = new Set<(state: BotChatState) => void>();
+  private connectionRuntimeListeners = new Set<(runtime: BotConnectionRuntime) => void>();
+  private connectionRuntimeState: BotConnectionRuntime = { resolved: false, engine: null };
   /** A2A M2 bootstrap seam：最近一次连接信息里的 ws url——§3.1 发送禁令门按它派生 A2A endpointBase */
   private wsUrl: string | null = null;
   /** B17 服务端签发面：连接响应 sockets kind='a2a' 的 base（无则 null——旧后端
@@ -100,6 +147,7 @@ export class BotChatProvider implements ChatProvider<BotChatRequest> {
   private a2aBaseUrl: string | null = null;
   /** 用户灰度负结果（服务端 a2a_withheld）——bootstrap 拦截推导/探测/构造 */
   private a2aWithheld = false;
+  private a2aFetchImpl: typeof fetch | undefined;
   /** R6 禁令作用域：bot+owner+stage 键前缀——registry 是 app 级单例而
    * sessionKey 跨 bot 不唯一（不同 OpenClaw 实例的同名会话），scope 把
    * 挂禁/查询/核销限定在本 bot/runtime 域内，杜绝跨 bot 串联误封。 */
@@ -130,6 +178,9 @@ export class BotChatProvider implements ChatProvider<BotChatRequest> {
   get supportState(): BotChatState {
     return this.state;
   }
+  get connectionRuntime(): BotConnectionRuntime {
+    return this.connectionRuntimeState;
+  }
   get hasMoreHistory(): boolean {
     return this.loadedHistoryRawCount < this.historyTotal;
   }
@@ -148,6 +199,13 @@ export class BotChatProvider implements ChatProvider<BotChatRequest> {
     this.connectionListeners.add(listener);
     return () => {
       this.connectionListeners.delete(listener);
+    };
+  }
+  subscribeToConnectionRuntime(listener: (runtime: BotConnectionRuntime) => void): () => void {
+    this.connectionRuntimeListeners.add(listener);
+    listener(this.connectionRuntimeState);
+    return () => {
+      this.connectionRuntimeListeners.delete(listener);
     };
   }
 
@@ -189,37 +247,67 @@ export class BotChatProvider implements ChatProvider<BotChatRequest> {
     }
   }
 
-private fetchIamToken(): Promise<string> {
-    const params = withFriendBotRequestParams(this.options.bot, this.options.userId, {
+  private async fetchIamToken(): Promise<string> {
+    const params = withBotSessionScope(this.options.bot, this.options.userId, {
       user_id: resolveUserId(this.options.userId),
-    });
-    return this.getIamTokenFn(this.options.bot.realBotId, params.user_id, this.options.bot.ownerId, params.stage);
+    }, this.options.subjectScoped !== false);
+    return this.getIamTokenFn(
+      this.options.bot.realBotId,
+      params.user_id,
+      this.options.bot.ownerId,
+      params.stage,
+      {
+        sessionKey: this.options.sessionId,
+        friendUserId: params.f_user_id,
+        ownerId: this.options.bot.ownerId,
+        // 多实例服务 Bot:IAM 换签带选中实例 device_uuid(与 getChatUrl 的实例选址同源
+        // options.range,避免 Token 与实际实例不一致)。range 产出已由 useBotSessionRange /
+        // supportsConversationInstanceScope 收口(服务 Bot+非好友+非 teclaw+已选实例)。
+        // 2026-11-19 口径勘误:不再门控 stage=online——选定实例即定位目标,任意运行态
+        // (含草稿/验证)多实例 Token 都须与建连同实例(openspec add-servicebot-iam-device-uuid)。
+        ...(this.options.range?.deviceUuid
+          ? { deviceUuid: this.options.range.deviceUuid }
+          : {}),
+      },
+    );
   }
 
-  private async getChatUrl(): Promise<{
-    url: string; a2aBaseUrl: string | null; a2aWithheld: boolean;
-  }> {
+  private async getChatUrl(): Promise<A2aProxyConnection & { url: string }> {
     const resp = await getBotConnection(
       this.options.bot.realBotId,
-      withFriendBotRequestParams(this.options.bot, this.options.userId, {
+      withBotSessionScope(this.options.bot, this.options.userId, {
         user_id: resolveUserId(this.options.userId),
         owner_id: this.options.bot.ownerId,
-        ...(this.options.bot.isFriendBot ? { session_id: this.options.sessionId } : {}),
-      }),
+        session_id: this.options.sessionId,
+        ...(this.options.range ? { device_uuid: this.options.range.deviceUuid } : {}),
+      }, this.options.subjectScoped !== false),
     );
+    const connectionEngine = resp.data?.engine?.trim().toLowerCase() || null;
+    this.setConnectionRuntime({
+      resolved: connectionEngine !== null,
+      engine: connectionEngine,
+    });
     const socket = resp.data?.sockets?.find((s) => s.kind === 'chat');
     if (!socket?.url) throw new Error('Bot 连接信息为空,请稍后重试');
+    const socketUrl = resolveFriendCodingBotChatSocketUrl(
+      this.options.bot,
+      resp.data?.engine,
+      socket.url,
+    );
     this.directDesktop = resp.data?.transport_mode === 'direct';
     // B17：服务端签发的 A2A base 原样收下（签发方承诺浏览器可达）；
     // 缺席 = null = 既有 ws 推导兜底，不做任何本地代填。
-    const a2aBase = resp.data?.sockets?.find((s) => s.kind === 'a2a')?.url;
+    const a2aSocket = resp.data?.sockets?.find((s) => s.kind === 'a2a');
+    const a2aBase = a2aSocket?.url;
     // 用户灰度负结果（服务端治理后明确拒绝）：与"没有地址"是两个语义——
     // 明确拒绝禁止推导/探测/缓存命中构造，见 A2aBootstrapConfig.a2aWithheld。
     const a2aWithheld = resp.data?.a2a_withheld === true;
     return {
-      url: socket.url,
+      url: socketUrl,
       a2aBaseUrl: a2aBase ? String(a2aBase) : null,
       a2aWithheld,
+      a2aHeaders: a2aSocket?.headers,
+      expiresAt: resp.data?.expires_at ?? '',
     };
   }
 
@@ -235,10 +323,13 @@ private fetchIamToken(): Promise<string> {
 
   private async initialize(): Promise<OpenClawProvider> {
     this.setState({ phase: 'preparing', error: null });
-    const { url, a2aBaseUrl, a2aWithheld } = await this.getChatUrl();
+    this.setConnectionRuntime({ resolved: false, engine: null });
+    const connection = await this.getChatUrl();
+    const { url, a2aBaseUrl, a2aWithheld } = connection;
     this.wsUrl = url;
     this.a2aBaseUrl = a2aBaseUrl;
     this.a2aWithheld = a2aWithheld;
+    this.a2aFetchImpl = createBotA2aFetch(connection, () => this.getChatUrl());
     // 连接凭证(URL query token,管 WS 握手)与请求身份凭证(x-iam-token,管 chat.send 帧)是两套:
     // URL 已内含握手凭证;此处须单独拉取 IAM token 并注入 SDK,否则发送会被服务端拒(身份不明)。
     this.iamToken = this.directDesktop
@@ -250,7 +341,9 @@ private fetchIamToken(): Promise<string> {
     // v3 构造行 `new OpenClawProvider(cfg)` 保持逐字不变（零改动红线，钉板
     // test/services/workspace/botChatProvider.a2a.seam.test.ts）。
     const factory = this.options.createSdkProvider ?? ((cfg) => {
-      const a2aProvider = takeCachedA2AProvider(cfg as A2aBootstrapConfig);
+      const a2aProvider = takeCachedA2AProvider(
+        cfg as A2aBootstrapConfig, this.a2aFetchImpl ? { fetchImpl: this.a2aFetchImpl } : undefined,
+      );
       if (a2aProvider) {
         // B12 取消四态播报转发（宿主 toast 消费面在 useBotChat；文案单源 CANCEL_UI_TEXT）。
         // IAM 凭证刷新沿用本类既有通道：request() 的 updateProviderIamToken 直写
@@ -456,7 +549,9 @@ private fetchIamToken(): Promise<string> {
       ...(this.sendBanScopeId ? { sendBanScopeId: this.sendBanScopeId } : {}),
       sessionKey: this.options.sessionId,
     } as A2aBootstrapConfig;
-    if (takeCachedA2AProvider(probeCfg)) return;    // 当下选择仍 A2A——复用
+    if (takeCachedA2AProvider(
+      probeCfg, this.a2aFetchImpl ? { fetchImpl: this.a2aFetchImpl } : undefined,
+    )) return;    // 当下选择仍 A2A——复用
     const retired = this.inner as OpenClawProvider;
     this.parkOrDisposeRetiredA2a(retired);
     this.inner = null;
@@ -546,13 +641,15 @@ private fetchIamToken(): Promise<string> {
   async loadHistory(): Promise<ChatMessage[]> {
     this.setState({ phase: 'loading-history', error: null });
     try {
-      const page = await botSessionService.listMessagesPage(
-        this.options.bot,
-        this.options.userId,
-        this.options.sessionId,
-        1,
-        BOT_MESSAGE_PAGE_SIZE,
-      );
+      const page = this.options.subjectScoped === false
+        ? await botSessionService.listMessagesPage(
+            this.options.bot, this.options.userId, this.options.sessionId,
+            1, BOT_MESSAGE_PAGE_SIZE, this.options.range, false,
+          )
+        : await botSessionService.listMessagesPage(
+            this.options.bot, this.options.userId, this.options.sessionId,
+            1, BOT_MESSAGE_PAGE_SIZE, this.options.range,
+          );
       this.historyPage = 1;
       this.loadedHistoryRawCount = page.rawCount;
       this.historyTotal = page.total;
@@ -573,13 +670,15 @@ private fetchIamToken(): Promise<string> {
     this.loadingMoreHistory = true;
     try {
       const nextPage = this.historyPage + 1;
-      const page = await botSessionService.listMessagesPage(
-        this.options.bot,
-        this.options.userId,
-        this.options.sessionId,
-        nextPage,
-        BOT_MESSAGE_PAGE_SIZE,
-      );
+      const page = this.options.subjectScoped === false
+        ? await botSessionService.listMessagesPage(
+            this.options.bot, this.options.userId, this.options.sessionId,
+            nextPage, BOT_MESSAGE_PAGE_SIZE, this.options.range, false,
+          )
+        : await botSessionService.listMessagesPage(
+            this.options.bot, this.options.userId, this.options.sessionId,
+            nextPage, BOT_MESSAGE_PAGE_SIZE, this.options.range,
+          );
       this.historyPage = nextPage;
       this.loadedHistoryRawCount += page.rawCount;
       this.historyTotal = page.total;
@@ -615,6 +714,14 @@ private fetchIamToken(): Promise<string> {
   private setState(patch: Partial<BotChatState>): void {
     this.state = { ...this.state, ...patch };
     this.stateListeners.forEach((l) => l(this.state));
+  }
+  private setConnectionRuntime(runtime: BotConnectionRuntime): void {
+    if (
+      this.connectionRuntimeState.resolved === runtime.resolved
+      && this.connectionRuntimeState.engine === runtime.engine
+    ) return;
+    this.connectionRuntimeState = runtime;
+    this.connectionRuntimeListeners.forEach((listener) => listener(runtime));
   }
   private emitConnection(event: ConnectionStatusEvent): void {
     this.connectionListeners.forEach((l) => l(event));

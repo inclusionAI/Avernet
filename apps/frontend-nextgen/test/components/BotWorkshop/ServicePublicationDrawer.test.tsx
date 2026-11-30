@@ -52,9 +52,11 @@ test('在发布与阶段推进中展示并确认升级服务 Bot 版本', async 
     kind: 'service',
     engine: 'openclaw',
     display_state: 'service_online',
+    owner_entity_id: 'owner-1',
   }).item;
 
   render(<ServicePublicationDrawer bot={bot} onClose={jest.fn()} />);
+  expect(mockedPublications).toHaveBeenCalledWith('bot-1', 'owner-1');
   fireEvent.click(screen.getByRole('button', { name: '升级' }));
   fireEvent.click(screen.getByRole('button', { name: '确认升级' }));
 
@@ -87,7 +89,7 @@ test('发布与阶段推进不混入重启发布和删除', () => {
   });
   const bot = mapBotDto({ bot_id: 'bot-2', bot_name: 'Service Bot', engine: 'openclaw', bot_type: 'service' }).item;
   render(<ServicePublicationDrawer bot={bot} onClose={jest.fn()} />);
-  expect(screen.getByRole('button', { name: '发布上线' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '提交正式运行' })).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: '重启发布' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: '删除草稿' })).not.toBeInTheDocument();
 });

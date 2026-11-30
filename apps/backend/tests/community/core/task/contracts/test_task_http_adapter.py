@@ -11,6 +11,7 @@
 """
 from __future__ import annotations
 
+import logging
 from collections.abc import Sequence
 from dataclasses import replace
 from datetime import datetime
@@ -60,11 +61,28 @@ class _MemoryTaskInfoRepository:
         self._records[task_id] = replace(record, status=status)
         return True
 
+    @staticmethod
+    def _keyword_matches(record: TaskInfoRecord, keyword: str | None) -> bool:
+        normalized = (keyword or "").strip().lower()
+        if not normalized:
+            return True
+        task_spec = record.task_spec or {}
+        context_title = task_spec.get("context", {}).get("title", "")
+        metadata_title = task_spec.get("metadata", {}).get("title", "")
+        return normalized in (
+            record.task_id.lower(),
+            record.source_type.lower(),
+            record.owner_bot_id.lower(),
+            context_title.lower(),
+            metadata_title.lower(),
+        )
+
     def list_records(
         self,
         status: Sequence[Status] | None = None,
         *,
         owner_user_id: str | None = None,
+        keyword: str | None = None,
     ) -> list[TaskInfoRecord]:
         records = list(self._records.values())
         if status:
@@ -74,6 +92,7 @@ class _MemoryTaskInfoRepository:
                 record for record in records
                 if record.owner_user_id == owner_user_id
             ]
+        records = [record for record in records if self._keyword_matches(record, keyword)]
         return sorted(records, key=lambda record: record.id, reverse=True)
 
     def list_records_page(
@@ -81,10 +100,11 @@ class _MemoryTaskInfoRepository:
         status: Sequence[Status] | None = None,
         *,
         owner_user_id: str | None = None,
+        keyword: str | None = None,
         page: int = 1,
         page_size: int = 20,
     ) -> tuple[list[TaskInfoRecord], int]:
-        records = self.list_records(status, owner_user_id=owner_user_id)
+        records = self.list_records(status, owner_user_id=owner_user_id, keyword=keyword)
         total = len(records)
         start = (page - 1) * page_size
         return records[start : start + page_size], total
@@ -287,6 +307,28 @@ def _execute_and_get_id(c) -> str:
 
 
 class TestTaskExecute:
+    def test_execute_logs_full_request_at_entry(self, client, caplog):
+        c, _ = client
+        request_body = _task_info_dict()
+
+        with caplog.at_level(logging.INFO, logger="start"):
+            response = c.post(
+                "/openapi/v1/collaboration/tasks/execute", json=request_body
+            )
+
+        assert response.status_code == 200, response.text
+        entry_log = next(
+            record.getMessage()
+            for record in caplog.records
+            if "task_execute_openapi" in record.getMessage()
+        )
+        assert "'source_type': 'bot'" in entry_log
+        assert "'metadata': {'title': '存储尽调'" in entry_log
+        assert "'owner_user_id': 'owner_user'" in entry_log
+        assert "'objective': ''" not in entry_log
+        assert "'objective': '产出尽调报告'" in entry_log
+        assert "'MAX_DEPTH': 3" in entry_log
+
     def test_internal_router_does_not_expose_static_template_run_endpoint(self):
         # 单一对外 API:静态模板经 execute + task_type=static_plan 提交,无独立 run-template route。
         routes = {
@@ -535,6 +577,47 @@ class TestTaskList:
         )
         assert r.status_code == 200, r.text
         assert isinstance(r.json()["data"], list)
+
+    def test_list_keyword_searches_before_pagination(self, client):
+        c, inj = client
+        inj.get(TaskInfoRepositoryProtocol).insert(
+            TaskInfoRecord(
+                id=0,
+                task_id="keyword-task",
+                source_type="bot",
+                owner_user_id="owner_user",
+                owner_bot_id="owner_bot",
+                execution_config={},
+                task_spec={"context": {"title": "storage due diligence"}},
+                status=Status.PENDING,
+            )
+        )
+
+        matched = c.get(
+            "/openapi/v1/collaboration/tasks/list",
+            params={
+                "user_id": "owner_user",
+                "keyword": "keyword-task",
+                "page": 1,
+                "page_size": 2,
+            },
+        )
+        missed = c.get(
+            "/openapi/v1/collaboration/tasks/list",
+            params={
+                "user_id": "owner_user",
+                "keyword": "missing-keyword",
+                "page": 1,
+                "page_size": 2,
+            },
+        )
+
+        assert matched.status_code == 200, matched.text
+        assert matched.json()["data"]["total"] == 1
+        assert [item["task_id"] for item in matched.json()["data"]["items"]] == ["keyword-task"]
+        assert missed.status_code == 200, missed.text
+        assert missed.json()["data"]["total"] == 0
+        assert missed.json()["data"]["items"] == []
 
     def test_list_with_page_params_returns_page(self, client):
         c, _ = client

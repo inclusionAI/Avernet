@@ -19,7 +19,10 @@ from agentclaw.community.adapters.http.task.schemas import (
     task_info_request_from_dto,
 )
 from agentclaw.community.api.task.task_service import TaskServiceProtocol
-from agentclaw.community.core.task.domain.identity import compose_bot_identity
+from agentclaw.community.core.task.domain.identity import (
+    compose_bot_identity,
+    resolve_scoped_entry_bot_identity as resolve_entry_bot_identity,
+)
 from agentclaw.community.core.task.domain.models import TaskOpResult
 from agentclaw.community.core.task.task_runner.client.bcs_bot_token_provider import (
     BcsBotTokenProvider,
@@ -59,7 +62,11 @@ async def benchmark_execute_task_internal(
     """
     task_request = task_info_request_from_dto(body)
     prompt = format_benchmark_prompt(body.task_spec.model_dump())
-    bot_identity = compose_bot_identity(body.owner_bot_id, body.owner_user_id)
+    entry_bot_id, entry_bot_owner_id = resolve_entry_bot_identity(
+        body.owner_bot_id,
+        body.owner_user_id,
+    )
+    bot_identity = compose_bot_identity(entry_bot_id, entry_bot_owner_id)
 
     a2a_target_bot = str(body.execution_config.target_bot_id or "").strip() or None
     a2a_target_user = str(body.execution_config.target_user_id or "").strip() or None
@@ -137,7 +144,7 @@ async def benchmark_execute_task_internal(
                 metadata={
                     "benchmark": True,
                     "sender_options": {"from": body.owner_user_id},
-                    "bot_options": {"lifecycle_stage": "draft"},
+                    "bot_options": {"lifecycle_stage": "online"},
                 },
             )
         except Exception as exc:  # noqa: BLE001
@@ -165,12 +172,22 @@ async def benchmark_execute_task_internal(
         extend_props["benchmark_send"] = "ok"
 
     execution_config = dict(task_request.execution_config)
+    runtime_profile = execution_config.get("runtime_profile")
+    profile = runtime_profile if isinstance(runtime_profile, dict) else {}
+    if not profile.get("allowed_run_modes") and not execution_config.get(
+        "allowed_run_modes"
+    ):
+        profile = {
+            **profile,
+            "allowed_run_modes": ["single_bot", "coop_group"],
+        }
+        execution_config["runtime_profile"] = profile
     execution_config["main_session_id"] = session_id
     if not a2a:
-        # Both benchmark messages target the draft runtime binding. Persist that
+        # Both benchmark messages target the online runtime binding. Persist that
         # fact with the root node so liveness probing and harness resume use the
         # same runtime history that the user is inspecting.
-        execution_config["lifecycle_stage"] = "draft"
+        execution_config["lifecycle_stage"] = "online"
     task_request = replace(task_request, execution_config=execution_config)
 
     result = await service.execute(task_request)
@@ -212,7 +229,7 @@ async def benchmark_execute_task_internal(
                     "benchmark": True,
                     "session_id": session_id,
                     "sender_options": {"from": task_request.owner_user_id},
-                    "bot_options": {"lifecycle_stage": "draft"},
+                    "bot_options": {"lifecycle_stage": "online"},
                 },
             )
     except Exception as exc:  # noqa: BLE001

@@ -1,6 +1,7 @@
 """Bot Publish Service - Bot发布服务业务逻辑层。"""
 import copy
 import threading
+import time
 from typing import Any, Callable, Dict, Optional, TYPE_CHECKING
 
 from agentclaw.community.core.service_bot.repository.models import BotPublishRecord, PublishStatus
@@ -27,6 +28,7 @@ from agentclaw.community.core.service_bot.services.publish_exceptions import (
     PublishAlreadyExistsError,
     PublishNotFoundError,
     PublishStatusInvalidError,
+    UpgradeDraftRestartError,
 )
 from agentclaw.community.core.service_bot.services.publish_rollback_mixin import PublishRollbackMixin
 from agentclaw.community.core.service_bot.services.arca_image_pin import (
@@ -46,6 +48,7 @@ from agentclaw.community.core.service_bot.services.deploy.provider_resolver impo
     TECLAW_DEVICE_PROVIDER,
 )
 from agentclaw.community.core.service_bot.types import PublishStage
+from agentclaw.community.plugin_api.passport import PassportPlugin
 from agentclaw.community.utils.avernet_tenant import bind_current_avernet_tenant
 from agentclaw.community.utils.env_utils import get_current_env
 from agentclaw.community.log import get_logger
@@ -75,6 +78,7 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
         task_queue_service: TaskQueueService,
         bot_process_registry: BotProcessRegistry,
         common_config_service: CommonConfigService,
+        passport_plugin: PassportPlugin,
     ):
         self._repo = bot_publish_repo
         self._bot_repo = bot_repo
@@ -89,6 +93,7 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
         self._task_queue_service = task_queue_service
         self._bot_process_registry = bot_process_registry
         self._common_config_service = common_config_service
+        self._passport_plugin = passport_plugin
         self._image_policy_resolver = PublishImagePolicyResolver(
             publish_repository=bot_publish_repo,
             common_config_service=common_config_service,
@@ -205,6 +210,8 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
         version: Optional[int] = 1,
         last_pub_id: int = 0,
         ext: Optional[Dict[str, Any]] = None,
+        *,
+        operator_id: str | None = None,
     ) -> BotPublishRecord:
         """创建发布记录。
 
@@ -214,6 +221,7 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
             publish_bot_id: 发布后的 bot_id
             name: bot名称
             owner_id: 兼容入参；持久化时使用源 Bot 的 entity_id
+            operator_id: 已认证的变更发起人；内部历史调用可缺失，不从 Owner 推断
             permission_owner: 权限归属
             description: Optional[str] = None,
             owner_name: Optional[str] = None,
@@ -306,8 +314,9 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
             "env": self._env,
             "ext": ext,
             "permission_owner": permission_owner,
+            **({"audit_operator_id": operator_id} if operator_id is not None else {}),
         })
-        logger.info(f"[create_publish] id={record.id}, publish_bot_id={publish_bot_id}, owner={owner_id}")
+        logger.info(f"[create_publish] id={record.id}, publish_bot_id={publish_bot_id}, owner={owner_id}, audit_operator_id={operator_id}")
         return record
 
     def get_publish_by_bot_version(
@@ -345,6 +354,8 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
         publish_id: int,
         target_status: str,
         source_status: str,
+        *,
+        audit_operator_id: str | None = None,
     ) -> BotPublishRecord:
         """更新发布记录状态（乐观锁）。
 
@@ -359,7 +370,10 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
         Raises:
             PublishNotFoundError: 发布记录不存在或源状态不匹配
         """
-        record = self._repo.update_status(publish_id, target_status, source_status)
+        record = self._repo.update_status(
+            publish_id, target_status, source_status,
+            **({"audit_operator_id": audit_operator_id} if audit_operator_id is not None else {}),
+        )
         if not record:
             raise PublishNotFoundError(
                 f"Publish record not found or source status mismatch: "
@@ -375,6 +389,8 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
         ext: Dict[str, Any],
         source_status: str,
         expected_ext: Optional[Dict[str, Any]],
+        *,
+        audit_operator_id: str | None = None,
     ) -> BotPublishRecord:
         """更新发布记录状态和扩展字段（乐观锁）。
 
@@ -396,6 +412,7 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
             target_status=target_status,
             expected_ext=expected_ext,
             ext=ext,
+            **({"audit_operator_id": audit_operator_id} if audit_operator_id is not None else {}),
         )
         if not record:
             raise PublishNotFoundError(
@@ -899,6 +916,7 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
             permission_owner=permission_owner,
             description=description,
             owner_name=owner_name,
+            operator_id=owner_id,
         )
 
     def upgrade_publish(
@@ -910,7 +928,7 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
 
         Args:
             publish_id: 原发布单 ID
-            owner_id: 操作者 ID（用于权限校验）
+            owner_id: 已由 adapter/facade 完成权限及编辑锁校验的操作者 ID
 
         Returns:
             新创建的 BotPublishRecord（状态为 draft）
@@ -939,7 +957,13 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
             # 查询已创建的新发布单并返回
             existing_new = self._repo.get_by_last_pub_id(publish_id)
             if existing_new:
-                logger.info(f"[upgrade_publish] idempotent return: original_id={publish_id} already upgraded to new_id={existing_new.id}")
+                logger.info(
+                    "service_bot.upgrade.draft_restart.skipped reason=existing_successor "
+                    "original_publish_id=%s draft_publish_id=%s source_bot_pk=%s "
+                    "source_bot_id=%s operator_id=%s",
+                    publish_id, existing_new.id, existing_new.source_bot_pk,
+                    existing_new.source_bot_id, owner_id,
+                )
                 return existing_new
             # 异常情况：状态是 upgraded 但找不到新发布单
             raise BotPublishServiceError(
@@ -958,7 +982,13 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
             # 步骤 5 已完成，步骤 6 未完成
             # 补偿更新原发布单状态
             # self._repo.update_status(publish_id, PublishStatus.UPGRADED)
-            logger.info(f"[upgrade_publish] idempotent return + status fix: original_id={publish_id} -> new_id={existing_new.id}")
+            logger.info(
+                "service_bot.upgrade.draft_restart.skipped reason=existing_successor "
+                "original_publish_id=%s draft_publish_id=%s source_bot_pk=%s "
+                "source_bot_id=%s operator_id=%s",
+                publish_id, existing_new.id, existing_new.source_bot_pk,
+                existing_new.source_bot_id, owner_id,
+            )
             return existing_new
 
         # 5. 正常流程：创建新发布单
@@ -982,10 +1012,63 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
             version=new_version,
             last_pub_id=publish_id,  # 关联原发布单（幂等 key）
             ext=new_ext,  # 仅携带 config_artifact 起点，不整体继承
+            operator_id=owner_id,
         )
 
         logger.info(f"[upgrade_publish] original_id={publish_id} -> new_id={new_record.id}, version={new_version}")
+        self._restart_upgraded_draft(new_record, operator_id=owner_id)
         return new_record
+
+    def _restart_upgraded_draft(
+        self, draft: BotPublishRecord, *, operator_id: str,
+    ) -> None:
+        """Submit a normal draft restart after a successor has been persisted.
+
+        Existing successors never reach this method. A submission failure keeps
+        the draft; callers recover through the existing manual restart endpoint.
+        """
+        started = time.monotonic()
+        context = {
+            "system": "backend", "direction": "internal",
+            "operation": "upgrade_draft_restart", "method": "restart_bot",
+            "original_publish_id": draft.last_pub_id, "draft_publish_id": draft.id,
+            "source_bot_pk": draft.source_bot_pk, "source_bot_id": draft.source_bot_id,
+            "operator_id": operator_id, "stage": "draft",
+        }
+        logger.info("service_bot.upgrade.draft_restart.request %s", context)
+        try:
+            bot = self._bot_repo.get_by_pk(draft.source_bot_pk)
+            # COSEC: never replace an immutable source identity with a caller's
+            # owner-shaped locator, especially for historical default Bots.
+            if bot is None or str(bot["bot_id"]) != draft.source_bot_id:
+                raise BotNotFoundError("Source Bot no longer matches the draft")
+            context.update(current_owner_id=bot["owner_id"], engine=bot.get("active_engine"))
+            if self._bot_service.is_teclaw_bot(bot.get("active_engine")):
+                logger.info(
+                    "service_bot.upgrade.draft_restart.skipped %s reason=teclaw_unsupported",
+                    context,
+                )
+                return
+            result = self._bot_service.restart_bot(
+                bot_id=draft.source_bot_id, user_id=bot["owner_id"],
+            )
+            if result.get("success") is False or str(result.get("status", "")).upper() == "FAILED":
+                raise BotPublishServiceError("Draft restart submission was rejected")
+        except Exception as exc:
+            # COSEC: provider exceptions may contain reusable credentials. Keep
+            # the stable failure and exception type, never their raw payload.
+            logger.error(
+                "service_bot.upgrade.draft_restart.failure %s exception_type=%s "
+                "reason=restart_submission_failed draft_retained=true duration_ms=%.1f",
+                context, type(exc).__name__, (time.monotonic() - started) * 1000,
+            )
+            raise UpgradeDraftRestartError(draft) from None
+        logger.info(
+            "service_bot.upgrade.draft_restart.response %s status=%s binding_id=%s "
+            "duration_ms=%.1f",
+            context, result.get("status"), result.get("binding_id"),
+            (time.monotonic() - started) * 1000,
+        )
 
     def can_upgrade_publish(self, publish_id: int) -> bool:
         """检查发布单是否可以升级。
@@ -1093,6 +1176,7 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
         bot_id = publish_record.source_bot_id
         bot = self._bot_service.get_bot_by_address(
             bot_id=bot_id, user_id=publish_record.owner_id,
+            source_bot_pk=publish_record.source_bot_pk,
         )
         owner_id = str(bot["owner_id"])
         # Resolve and validate before destroying any published version resources.
@@ -1174,6 +1258,8 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
     async def offline_publish(
         self,
         publish_id: int,
+        *,
+        operator_id: str | None = None,
     ) -> Dict[str, Any]:
         """下线发布单。
 
@@ -1246,7 +1332,9 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
 
         # Step 3: 如果是 SUCCESS 状态，检查是否有非终态发布单，有则不创建新发布单，没有则创建新草稿发布单
         if current_status == PublishStatus.SUCCESS:
-            self._release_or_redraft_on_offline(publish_record, publish_id, result)
+            self._release_or_redraft_on_offline(
+                publish_record, publish_id, result, operator_id=operator_id
+            )
 
         # Step 4: 如果是 VALIDATING 状态，将发布单置为草稿 (#197 CAS-guarded)
         if current_status == PublishStatus.VALIDATING:
@@ -1303,6 +1391,8 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
         publish_record: BotPublishRecord,
         publish_id: int,
         result: Dict[str, Any],
+        *,
+        operator_id: str | None = None,
     ) -> None:
         """SUCCESS-branch offline transition: mark the record RELEASED and, when no
         other non-terminal record exists for the bot, open a fresh draft for the
@@ -1363,6 +1453,7 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
             version=new_version,
             last_pub_id=publish_id,
             ext=None,
+            operator_id=operator_id,
         )
 
         result["new_publish_id"] = new_record.id
@@ -1400,13 +1491,39 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
             return current_ext
         return apply_default_image_to_ext(current_ext)
 
+    def _sync_passport_bot_type(self, bot: Dict[str, Any], bot_type: str) -> None:
+        """Synchronize one real type transition before local side effects begin."""
+        try:
+            self._passport_plugin.update_passport(
+                bot_id=str(bot["bot_id"]),
+                user_id=str(bot["owner_id"]),
+                bot_type=bot_type,
+            )
+        except Exception as exc:
+            raise BotPublishServiceError(
+                f"Failed to synchronize Passport bot_type: bot_id={bot['bot_id']}"
+            ) from exc
+
+    def _restore_passport_bot_type(self, bot: Dict[str, Any], bot_type: str) -> None:
+        """Best-effort compensation when a later local transition step fails."""
+        try:
+            self._sync_passport_bot_type(bot, bot_type)
+        except Exception:
+            logger.exception(
+                "[bot_type_sync] Failed to restore Passport metadata: bot_id=%s, bot_type=%s",
+                bot.get("bot_id"),
+                bot_type,
+            )
+
     def upgrade_bot_to_service(
         self,
         bot_id: str,
         owner_id: str,
+        *,
+        audit_operator_id: str | None = None,
     ) -> Dict[str, Any]:
         """将个人 Bot 升级为服务 Bot。
-        Args: bot_id: Bot ID, owner_id: Owner ID
+        Args: bot_id: Bot ID, owner_id: Owner ID; audit_operator_id: real authenticated actor
         Returns: Dict[bot, publish_record] - publish_record 已有则为 None
         Raises: BotNotFoundError, BotAlreadyServiceTypeError, BotTypeNotSupportedError
         """
@@ -1429,6 +1546,11 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
                 f"aicoding type bot cannot be upgraded to service: bot_id={bot_id}"
             )
 
+        # The authorization service updates ownership metadata and passport data before
+        # BCN, database, restart or publication side effects begin. A failed
+        # remote sync therefore leaves the existing personal Bot untouched.
+        self._sync_passport_bot_type(bot, "service")
+
         # Resolve the policy before side effects. Restart is asynchronous,
         # whereas create_publish() runs immediately after the Bot update.
         is_teclaw = self._bot_service.is_teclaw_bot(active_engine)
@@ -1437,8 +1559,18 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
         )
 
         # 5. 调用 BCN switch_bot 接口切换绑定
-        switch_result = self._bcn_service.switch_bot(teamclaw_bot_uuid=bot_id, owner_workno=current_owner_id, name=bot.get("bot_name") or bot_id, summary=bot.get("bot_desc") or "")
+        try:
+            switch_result = self._bcn_service.switch_bot(teamclaw_bot_uuid=bot_id, owner_workno=current_owner_id, name=bot.get("bot_name") or bot_id, summary=bot.get("bot_desc") or "")
+        except Exception:
+            self._restore_passport_bot_type(bot, str(bot_type or "personal"))
+            raise
         logger.info(f"[upgrade_bot_to_service] BCN switch_bot succeeded: bot_id={bot_id}, owner_id={current_owner_id}, websocket_kicked={switch_result.get('websocket_kicked')}, idempotent_replay={switch_result.get('idempotent_replay')}")
+
+        # switch_bot addressed the existing personal binding, not a new entity
+        # reference. Preserve it atomically with the type change before restart.
+        if current_owner_id != resource_owner_id:
+            service_ext = dict(service_ext or {})
+            service_ext["bcn_provider_bot_ref"] = f"{bot_id}:{current_owner_id}"
 
         # 6. 更新 bot_type 为 "service"
         update_fields = {"bot_type": "service"}
@@ -1448,6 +1580,7 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
             bot_id, current_owner_id, update_fields
         )
         if not updated_bot:
+            self._restore_passport_bot_type(bot, str(bot_type or "personal"))
             raise BotNotFoundError(f"Failed to update bot: bot_id={bot_id}")
 
         # 7. 异步重启 Bot（不阻塞主流程，无论后续是否有发布记录都要重启）。
@@ -1494,6 +1627,7 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
             permission_owner="owner",
             description=bot.get("bot_desc"),
             owner_name=bot.get("owner_name"),
+            operator_id=owner_id if audit_operator_id is None else audit_operator_id,
         )
 
         logger.info(f"[upgrade_bot_to_service] Bot upgraded: bot_id={bot_id}, publish_id={publish_record.id}")
@@ -1534,10 +1668,16 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
         # 2. 更新 bot_type
         bot = self._resolve_bot(bot_id=bot_id, owner_id=owner_id)
         current_owner_id = str(bot["owner_id"])
+        if bot.get("bot_type") != bot_type:
+            self._sync_passport_bot_type(bot, bot_type)
         updated_bot = self._bot_repo.update_by_owner(
             bot_id, current_owner_id, {"bot_type": bot_type}
         )
         if not updated_bot:
+            if bot.get("bot_type") != bot_type:
+                self._restore_passport_bot_type(
+                    bot, str(bot.get("bot_type") or "personal")
+                )
             raise BotNotFoundError(f"Bot not found: bot_id={bot_id}, owner_id={owner_id}")
 
         logger.info(

@@ -5,20 +5,50 @@
 use std::collections::HashSet;
 
 use async_trait::async_trait;
-use tokio::fs;
 use tracing::debug;
 
 use bcs_config::resolve_env_str as resolve_env;
 use bcs_service_api::{
-    BotCandidateReadQuery, BotCandidateReadRecord, BotCandidateVisibility,
+    ActorKind, BotCandidateReadQuery, BotCandidateReadRecord, BotCandidateVisibility,
     BotSearchCandidateQuery, BotSearchFriendshipFilter, BotControlPlaneDescriptor, BotControlPlaneOwnedQuery, BotControlPlanePatch,
     BotTaskModesQuery, TaskModeMatch,
-    BotControlPlaneRecord, BotControlPlaneRepoPort, ServiceError,
-    ServiceResult, UserVisibility,
+    BotControlPlaneRecord, BotControlPlaneRepoPort,
+    ServiceResult, UserVisibility, FriendCheckInStrategy,
+};
+use bcs_service_api::port::repo::bot_control_plane::{
+    BotCallerConfiguration, CallerConfigRevisionDecision, CallerConfigurationSync,
+    CallerIdentitySnapshot,
 };
 
 use super::MemoryBotRepo;
 use super::{PersistedCapabilities, unix_millis};
+
+/// Candidate visibility for one viewer perspective. A Human viewer uses the
+/// target's `user_visibility`; a Bot viewer uses the Bot-facing `visibility`.
+/// Collaboration adds the approved friend set to that same dimension.
+fn candidate_visible(
+    viewer_kind: ActorKind,
+    purpose: BotCandidateVisibility,
+    bot_visibility: &str,
+    user_visibility: UserVisibility,
+    is_friend: bool,
+) -> bool {
+    match (viewer_kind, purpose) {
+        (ActorKind::Human, BotCandidateVisibility::Discovery) => {
+            matches!(
+                user_visibility,
+                UserVisibility::Public | UserVisibility::Protected
+            )
+        }
+        (ActorKind::Human, BotCandidateVisibility::Collaboration) => {
+            user_visibility == UserVisibility::Public || is_friend
+        }
+        (_, BotCandidateVisibility::Discovery) => {
+            matches!(bot_visibility, "public" | "protected")
+        }
+        (_, BotCandidateVisibility::Collaboration) => bot_visibility == "public" || is_friend,
+    }
+}
 
 #[async_trait]
 impl BotControlPlaneRepoPort for MemoryBotRepo {
@@ -114,7 +144,7 @@ impl BotControlPlaneRepoPort for MemoryBotRepo {
             let Some(bot) = self.get_control_plane(&bot_id, &query.env).await? else {
                 continue;
             };
-            if bot.bot_id == query.acting_bot_id || bot.kind != bcs_service_api::ActorKind::Bot {
+            if bot.bot_id == query.acting_bot_id || bot.kind != ActorKind::Bot {
                 continue;
             }
             if name
@@ -124,13 +154,13 @@ impl BotControlPlaneRepoPort for MemoryBotRepo {
                 continue;
             }
             let is_friend = query.friend_ids.contains(&bot.bot_id);
-            let visible = match query.visibility {
-                BotCandidateVisibility::Discovery => {
-                    matches!(bot.visibility.as_str(), "public" | "protected")
-                }
-                BotCandidateVisibility::Collaboration => bot.visibility == "public" || is_friend,
-            };
-            if visible {
+            if candidate_visible(
+                query.viewer_kind,
+                query.visibility,
+                &bot.visibility,
+                bot.user_visibility,
+                is_friend,
+            ) {
                 records.push(BotCandidateReadRecord { bot, is_friend });
             }
         }
@@ -197,7 +227,7 @@ impl BotControlPlaneRepoPort for MemoryBotRepo {
             let Some(bot) = self.get_control_plane(&bot_id, &query.env).await? else {
                 continue;
             };
-            if bot.bot_id == query.acting_bot_id || bot.kind != bcs_service_api::ActorKind::Bot {
+            if bot.bot_id == query.acting_bot_id || bot.kind != ActorKind::Bot {
                 continue;
             }
             if bot_uuid_filter
@@ -207,9 +237,14 @@ impl BotControlPlaneRepoPort for MemoryBotRepo {
                 continue;
             }
             if search_text.as_ref().is_some_and(|needle| {
-                !bot.name.to_lowercase().contains(needle)
-                    && !bot.descriptor.summary.to_lowercase().contains(needle)
-                    && !bot.bot_id.to_lowercase().contains(needle)
+                let name_matches = bot.name.to_lowercase().contains(needle);
+                if query.name_only {
+                    !name_matches
+                } else {
+                    !name_matches
+                        && !bot.descriptor.summary.to_lowercase().contains(needle)
+                        && !bot.bot_id.to_lowercase().contains(needle)
+                }
             }) {
                 continue;
             }
@@ -218,18 +253,16 @@ impl BotControlPlaneRepoPort for MemoryBotRepo {
                     continue;
                 }
             } else {
-                match query.visibility {
-                    BotCandidateVisibility::Discovery => {
-                        if !matches!(bot.visibility.as_str(), "public" | "protected") {
-                            continue;
-                        }
-                    }
-                    BotCandidateVisibility::Collaboration => {
-                        let is_friend = query.friend_ids.contains(&bot.bot_id);
-                        if bot.visibility != "public" && !is_friend {
-                            continue;
-                        }
-                    }
+                let is_friend = query.friend_ids.contains(&bot.bot_id);
+                let visible = candidate_visible(
+                    query.viewer_kind.unwrap_or(ActorKind::Bot),
+                    query.visibility,
+                    &bot.visibility,
+                    bot.user_visibility,
+                    is_friend,
+                );
+                if !visible {
+                    continue;
                 }
             }
             if let Some(values) = user_visibility_filter.as_ref() {
@@ -330,7 +363,7 @@ impl BotControlPlaneRepoPort for MemoryBotRepo {
             let Some(bot) = self.get_control_plane(&bot_id, &query.env).await? else {
                 continue;
             };
-            if bot.kind != bcs_service_api::ActorKind::Bot {
+            if bot.kind != ActorKind::Bot {
                 continue;
             }
             let passes = match (query.task_claim_mode, query.task_dream_mode, query.match_mode) {
@@ -374,7 +407,7 @@ impl BotControlPlaneRepoPort for MemoryBotRepo {
         env: &str,
         patch: BotControlPlanePatch,
     ) -> ServiceResult<Option<BotControlPlaneRecord>> {
-        let _patch_guard = self.control_plane_patch_lock.lock().await;
+        let _patch_guard = self.record_write_lock.lock().await;
         if patch.user_visibility.is_some()
             || patch.friend_ext.is_some()
             || patch.friend_check_in_strategy.is_some()
@@ -417,6 +450,10 @@ impl BotControlPlaneRepoPort for MemoryBotRepo {
                 bot.friend_check_in_strategy,
             )
         };
+        let normalize_visibility =
+            crate::control_plane_visibility::should_normalize_scope_transition(
+                &patch, &friend_ext,
+            );
 
         if let Some(name) = patch.name.as_ref() {
             capabilities.name = Some(name.clone());
@@ -443,9 +480,24 @@ impl BotControlPlaneRepoPort for MemoryBotRepo {
         }
         if let Some(value) = patch.friend_ext.as_ref() {
             friend_ext = value.clone();
+        } else if crate::control_plane_visibility::clears_agent_scope(&patch) {
+            friend_ext.insert(
+                crate::control_plane_visibility::AGENT_SCOPE_KEY.to_string(),
+                serde_json::Value::Array(Vec::new()),
+            );
         }
         if let Some(value) = patch.friend_check_in_strategy {
             friend_check_in_strategy = value;
+        } else if crate::control_plane_visibility::opens_check_in_for_legacy_all_visible(&patch) {
+            friend_check_in_strategy = FriendCheckInStrategy::Open;
+        }
+
+        // Normalize the merged target state while the record-write guard is
+        // held. Both upgrades and restrictions commit with the other fields.
+        if normalize_visibility {
+            capabilities.visibility = crate::control_plane_visibility::normalize(
+                &capabilities.visibility, friend_check_in_strategy, &friend_ext,
+            );
         }
 
         let now = unix_millis();
@@ -476,11 +528,13 @@ impl BotControlPlaneRepoPort for MemoryBotRepo {
             friend_check_in_strategy,
         };
         let path = self.bot_info_path(bot_id);
-        let directory = path.parent().ok_or_else(|| {
-            ServiceError::InternalError(format!("Invalid path for bot: {bot_id}"))
-        })?;
-        fs::create_dir_all(directory).await?;
-        fs::write(&path, serde_json::to_string_pretty(&persisted)?).await?;
+        // 普通存储写入保留头像字段 (bot-avatar Task 3): the control-plane
+        // attribute rewrite keeps the record's stored avatar unchanged.
+        let stored = super::profile::StoredBotProfile {
+            record: persisted,
+            avatar_url: super::profile::stored_avatar_at(&path).await,
+        };
+        self.write_stored_profile(bot_id, &stored).await?;
 
         {
             let mut bots = self.bots.write().await;
@@ -512,5 +566,139 @@ impl BotControlPlaneRepoPort for MemoryBotRepo {
             .await
             .insert(bot_id.to_string(), (created_at, now));
         self.get_control_plane(bot_id, env).await
+    }
+
+    // ── Per-Bot caller configuration (spec §10.7.2) ─────────────────────
+    // The memory repository keeps snapshots in a dedicated map keyed by
+    // (bot_id, env) — the in-process mirror of the `$.caller` sub-object
+    // the SQL repository stores inside `bcs_bots.bot_info`. No read cache:
+    // process-local map hits are already cheaper than any cache miss.
+
+    async fn get_caller_configuration(
+        &self,
+        bot_id: &str,
+        env: &str,
+    ) -> ServiceResult<Option<BotCallerConfiguration>> {
+        if !self.caller_target_exists(bot_id, env).await {
+            return Ok(None);
+        }
+        Ok(Some(BotCallerConfiguration {
+            snapshot: self
+                .caller_configurations
+                .read()
+                .await
+                .get(&(bot_id.to_string(), env.to_string()))
+                .cloned(),
+        }))
+    }
+
+    async fn get_caller_configurations(
+        &self,
+        bot_ids: &[String],
+        env: &str,
+    ) -> ServiceResult<Vec<(String, BotCallerConfiguration)>> {
+        // Dedup preserving first occurrence (port contract); process-local
+        // map reads make a single-pass loop the whole "batch".
+        let mut seen = HashSet::new();
+        let mut results = Vec::new();
+        for bot_id in bot_ids {
+            if !seen.insert(bot_id.as_str()) {
+                continue;
+            }
+            if !self.caller_target_exists(bot_id, env).await {
+                continue;
+            }
+            let snapshot = self
+                .caller_configurations
+                .read()
+                .await
+                .get(&(bot_id.clone(), env.to_string()))
+                .cloned();
+            if snapshot.is_some() {
+                results.push((bot_id.clone(), BotCallerConfiguration { snapshot }));
+            }
+        }
+        Ok(results)
+    }
+
+    async fn sync_caller_configuration(
+        &self,
+        bot_id: &str,
+        env: &str,
+        incoming: CallerIdentitySnapshot,
+    ) -> ServiceResult<Option<CallerConfigurationSync>> {
+        self.apply_caller_snapshot(bot_id, env, incoming).await
+    }
+
+    async fn get_provider_caller_configuration(
+        &self,
+        bot_id: &str,
+        env: &str,
+        _provider_id: &str,
+    ) -> ServiceResult<Option<BotCallerConfiguration>> {
+        // Memory repository: canonical provider ownership lives in the SQL
+        // binding store; the in-memory dev path keeps the plain read.
+        self.get_caller_configuration(bot_id, env).await
+    }
+
+    async fn sync_provider_caller_configuration(
+        &self,
+        bot_id: &str,
+        env: &str,
+        _provider_id: &str,
+        incoming: CallerIdentitySnapshot,
+    ) -> ServiceResult<Option<CallerConfigurationSync>> {
+        self.apply_caller_snapshot(bot_id, env, incoming).await
+    }
+}
+
+impl MemoryBotRepo {
+    /// Existence gate for caller-configuration targets: same semantics as
+    /// the SQL repository's non-deleted (bot_uuid, env) row.
+    async fn caller_target_exists(&self, bot_id: &str, env: &str) -> bool {
+        if self.deleted_bot_ids.read().await.contains(bot_id) {
+            return false;
+        }
+        let bots = self.bots.read().await;
+        let Some(bot) = bots.get(bot_id) else {
+            return false;
+        };
+        let record_env = bot.env.clone().unwrap_or_else(resolve_env);
+        record_env == env
+    }
+
+    /// Read-decide-write against the in-process snapshot map using the
+    /// same §10.7.2 revision matrix as the SQL CAS path.
+    async fn apply_caller_snapshot(
+        &self,
+        bot_id: &str,
+        env: &str,
+        incoming: CallerIdentitySnapshot,
+    ) -> ServiceResult<Option<CallerConfigurationSync>> {
+        if !self.caller_target_exists(bot_id, env).await {
+            return Ok(None);
+        }
+        let key = (bot_id.to_string(), env.to_string());
+        let mut configurations = self.caller_configurations.write().await;
+        let current = configurations.get(&key);
+        match incoming.compare_revision(current) {
+            Ok(CallerConfigRevisionDecision::Apply) => {
+                configurations.insert(key, incoming.clone());
+                Ok(Some(CallerConfigurationSync::Applied { snapshot: incoming }))
+            }
+            Ok(CallerConfigRevisionDecision::Unchanged) => Ok(Some(
+                CallerConfigurationSync::Unchanged {
+                    snapshot: current.expect("unchanged requires a stored snapshot").clone(),
+                },
+            )),
+            Ok(CallerConfigRevisionDecision::Stale) => Ok(Some(
+                CallerConfigurationSync::Stale {
+                    snapshot: current.expect("stale requires a stored snapshot").clone(),
+                },
+            )),
+            Err(conflict) => Ok(Some(CallerConfigurationSync::Conflict {
+                source_revision: conflict.source_revision,
+            })),
+        }
     }
 }

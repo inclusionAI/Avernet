@@ -1,27 +1,24 @@
 import type { SessionView } from '@/domain/collaboration';
 import { useTaskPreflightAssistant } from '@/hooks/useTaskPreflightAssistant';
 import { chatBridge } from '@/services/workspace/chatBridge';
-import type { SessionMessageAttachment } from '@/services/workspace/groupChatAttachmentService';
 import type { GroupChatState } from '@/services/workspace/groupChatProvider';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { useChat, useChatBridge, type ProviderConnectionStatus } from '@tc-chat/adapters';
 import type { BridgeInputRef, ChatMessage, PanelHandle } from '@tc-chat/core';
 import type { SenderRef } from '@tc-chat/ui/es/Sender/types';
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import { useRef, useState, type RefObject } from 'react';
 import { toast } from 'sonner';
 import { prependUniqueMessages } from './groupChatHistoryUtils';
-import {
-  buildActorEcho,
-  buildEchoAttachments,
-  buildGroupChatBridgeRequest,
-  buildGroupUserMessageExtra,
-} from './groupChatRequestBuilder';
+import { buildActorEcho, buildGroupChatBridgeRequest } from './groupChatRequestBuilder';
 import { useGroupBootstrapProcessing } from './useGroupBootstrapProcessing';
 import { useGroupChatDisplayStatus } from './useGroupChatDisplayStatus';
 import { useGroupChatHistorySync } from './useGroupChatHistorySync';
 import { useGroupChatInteractions } from './useGroupChatInteractions';
+import { useGroupChatPanelCleanup } from './useGroupChatPanelCleanup';
 import { useGroupChatProvider } from './useGroupChatProvider';
 import { useGroupChatRunControl } from './useGroupChatRunControl';
+import { useGroupChatSendActions } from './useGroupChatSendActions';
+import { useCancelledGroupChatMessages } from './useCancelledGroupChatMessages';
 import { useProviderStateSubscriptions } from './useProviderStateSubscriptions';
 import { useViewScopeChangedNotice } from './useViewScopeChangedNotice';
 import { useWsReconnectNonce } from './useWsReconnectNonce';
@@ -46,7 +43,6 @@ export function useGroupChat(session: SessionView | null, authenticatedUserId?: 
   const historyRefreshNonce = useWorkspaceStore((s) => s.historyRefreshNonce);
   const sessionId = session?.sessionId ?? null;
   const groupId = session?.groupId ?? null;
-
   const panelRef = useRef<PanelHandle>(null);
   // 主屏输入框 ref（SenderRef）：经 useChatBridge.setInputRef 注册到全局桥,卡片填输入框时
   // bridge.getInputRef().insert(text) 生效。SenderRef ⊇ BridgeInputRef,见下方 useChatBridge 调用 as 转换。
@@ -60,8 +56,6 @@ export function useGroupChat(session: SessionView | null, authenticatedUserId?: 
   const [connectionStatus, setConnectionStatus] = useState<ProviderConnectionStatus>('disconnected');
 
   const provider = useGroupChatProvider(session, identityId, authenticatedUserId);
-  // 终止（abort）+ 投递队列（deliveries）组合为运行控制，控制本文件体积（门禁 250 行）。
-  const runControl = useGroupChatRunControl(provider, sessionId);
 
   const chat = useChat({
     // provider 为 null 时 Hook 仍需调用 useChat 以保持 Hook 数量稳定；这里以 never 兜底，
@@ -73,6 +67,8 @@ export function useGroupChat(session: SessionView | null, authenticatedUserId?: 
     placeholderMessage: '',
     panelRef,
   });
+  const removeCancelledMessages = useCancelledGroupChatMessages(chat.setMessages);
+  const runControl = useGroupChatRunControl(provider, sessionId, removeCancelledMessages);
   // 显示状态合成（Spec AC-1/AC-2，就绪绑定消息可见性；进入信号/自动重连由合成 hook 自治管理）。
   const displayStatus = useGroupChatDisplayStatus({
     sessionId,
@@ -109,12 +105,8 @@ export function useGroupChat(session: SessionView | null, authenticatedUserId?: 
   // 问答及执行审批编排，随 Provider 重建自动隔离旧会话状态。
   const interactions = useGroupChatInteractions(provider);
 
-  // 切换会话时清理旧会话副屏；连接、history hydration 与 WS 暂存由
-  // useManifestHistoryLoader 作为同一个可取消初始化流程统一管理。
-  useEffect(() => {
-    if (!provider || !sessionId) return;
-    panelRef.current?.closePanelForce();
-  }, [provider, sessionId]);
+  // 连接、history hydration 与 WS 暂存由 useManifestHistoryLoader 统一管理。
+  useGroupChatPanelCleanup(sessionId, panelRef);
 
   // 历史装载同步（分页状态 + loader 串行流程，拆至 useGroupChatHistorySync 控制体积）。
   const { hasMoreHistory, isLoadingMoreHistory, setHasMoreHistory, setIsLoadingMoreHistory } = useGroupChatHistorySync({
@@ -132,27 +124,14 @@ export function useGroupChat(session: SessionView | null, authenticatedUserId?: 
     mergePersistedHistory: true,
   });
 
-  const send = (text: string, mentions?: string[], attachments?: SessionMessageAttachment[]) => {
-    const hasText = text.trim().length > 0;
-    const hasAttachments = !!attachments && attachments.length > 0;
-    // 输出中不阻塞发送：SDK 经 supportsConcurrentRequests 直发 provider.request，
-    // 消息进入后端投递队列依次消费（拥塞控制归属后端）。
-    if (!provider?.liveEnabled || !sessionId || (!hasText && !hasAttachments)) return;
-    const trimmed = text.trim();
-    // 本地回显附件：share_url 用于跨端/免鉴权分发，`<img>` 本地回显改走会话内容地址避免分享域名/CORS 加载失败。
-    // 与桥路径 buildGroupChatBridgeRequest 共用 buildEchoAttachments/buildGroupUserMessageExtra（O3 回显一致）。
-    const echoAttachments = buildEchoAttachments(sessionId, attachments);
-    chat.onRequest({
-      content: trimmed,
-      sessionId,
-      ...(mentions && mentions.length > 0 ? { mentions } : {}),
-      ...(attachments && attachments.length > 0 ? { attachments } : {}),
-      userMessage: {
-        content: trimmed,
-        extra: buildGroupUserMessageExtra(echoAttachments, buildActorEcho(activeIdentity)),
-      },
-    });
-  };
+  // 发送/副屏提交动作（send / submitPanelMessage / submitTaskExecutionMessage，
+  // 拆至 useGroupChatSendActions 控制 hook ≤250 行门禁，回显映射经同一构造器保持一致）。
+  const { send, submitPanelMessage, submitTaskExecutionMessage } = useGroupChatSendActions({
+    chat,
+    provider,
+    sessionId,
+    activeIdentity,
+  });
 
   const reconnect = async () => {
     if (!provider?.liveEnabled) return;
@@ -192,7 +171,7 @@ export function useGroupChat(session: SessionView | null, authenticatedUserId?: 
     setIsLoadingMoreHistory(true);
     try {
       const older: ChatMessage[] = await provider.loadMoreHistory();
-      if (older.length > 0) chat.setMessages((prev) => prependUniqueMessages(prev, older));
+      if (older.length > 0) chat.setMessages((prev: ChatMessage[]) => prependUniqueMessages(prev, older));
       setHasMoreHistory(provider.hasMoreHistory);
     } catch (error: unknown) {
       setHasMoreHistory(provider.hasMoreHistory);
@@ -201,29 +180,6 @@ export function useGroupChat(session: SessionView | null, authenticatedUserId?: 
       setIsLoadingMoreHistory(false);
     }
   };
-  const submitPanelMessage = useCallback(
-    (content: string) => {
-      if (sessionId && provider?.liveEnabled)
-        chat.onRequest(
-          buildGroupChatBridgeRequest(sessionId, content, { isInject: true }, buildActorEcho(activeIdentity)),
-        );
-    },
-    [activeIdentity, chat, sessionId, provider],
-  );
-  const submitTaskExecutionMessage = useCallback(
-    (content: string, holderId: string) => {
-      if (sessionId && provider?.liveEnabled)
-        chat.onRequest(
-          buildGroupChatBridgeRequest(
-            sessionId,
-            content,
-            { isInject: false, botUuid: holderId },
-            buildActorEcho(activeIdentity),
-          ),
-        );
-    },
-    [activeIdentity, chat, sessionId, provider],
-  );
   return {
     chat,
     panelRef,

@@ -72,5 +72,5 @@ async def test_real_coding_backup_transport_failure_still_issues_published_resta
 
     build.upgrade_async = AsyncMock(side_effect=upgrade)
     await svc.execute_restart(1, 'online', 'operator')
-    baas.post_bots_api.assert_called_once()
+    baas.post_bots_api.assert_called_once()  # Detection fails: skip helper and restart normally.
     build.upgrade_async.assert_awaited_once()

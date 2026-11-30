@@ -60,24 +60,8 @@ fn initialization_invalid(detail: String) -> ServiceError {
 pub(crate) fn verified_initialization(
     initialization: &OwnershipInitialization,
 ) -> ServiceResult<(String, String)> {
-    let owner = initialization.owner_user_id.trim();
-    if owner.is_empty() {
-        return Err(initialization_invalid(
-            "owner_user_id must not be blank".to_string(),
-        ));
-    }
-    if owner != initialization.owner_user_id {
-        return Err(initialization_invalid(
-            "owner_user_id must not carry surrounding whitespace".to_string(),
-        ));
-    }
-    if owner.starts_with("human_") {
-        return Err(initialization_invalid(
-            "owner_user_id must be the raw User ID, not a persisted \
-             Human actor id"
-                .to_string(),
-        ));
-    }
+    bcs_service_api::types::bot_authority::validate_initial_managers(initialization)?;
+    let owner = verified_owner(initialization)?;
     match &initialization.mutation.actor {
         AuthorityActor::Human { user_id } => {
             if user_id != owner {
@@ -97,6 +81,28 @@ pub(crate) fn verified_initialization(
     }
     validate_mutation(&initialization.mutation)?;
     Ok((owner.to_string(), format!("human_{owner}")))
+}
+
+fn verified_owner(initialization: &OwnershipInitialization) -> ServiceResult<&str> {
+    let owner = initialization.owner_user_id.trim();
+    if owner.is_empty() {
+        return Err(initialization_invalid(
+            "owner_user_id must not be blank".to_string(),
+        ));
+    }
+    if owner != initialization.owner_user_id {
+        return Err(initialization_invalid(
+            "owner_user_id must not carry surrounding whitespace".to_string(),
+        ));
+    }
+    if owner.starts_with("human_") {
+        return Err(initialization_invalid(
+            "owner_user_id must be the raw User ID, not a persisted \
+             Human actor id"
+                .to_string(),
+        ));
+    }
+    Ok(owner)
 }
 
 /// Mutation ids are server-generated idempotence keys, never
@@ -199,12 +205,34 @@ pub(crate) fn ownership_authorization_steps(
     steps_base: usize,
 ) -> ServiceResult<OwnershipSteps> {
     let (owner, owner_actor) = verified_initialization(initialization)?;
-    let actor_id = owner_actor.clone();
-    // Audit identity is the real initiator — the verified
-    // Human of the registration token (spec §3.1 mutation
-    // rules). No token or credential enters audit rows.
-    let actor_kind = "human";
+    build_ownership_steps(flavor, env, bot_id, initialization, human_session_token,
+        steps_base, (owner, owner_actor))
+}
 
+/// Separate Provider-admin admission; the Human-token operation stays strict.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn provider_ownership_authorization_steps(
+    flavor: DbSqlFlavor, env: &str, bot_id: &str, provider_id: &str,
+    initialization: &OwnershipInitialization, human_session_token: &str, steps_base: usize,
+) -> ServiceResult<OwnershipSteps> {
+    crate::ownership_managers::validate_provider_initialization(initialization)?;
+    let owner = verified_owner(initialization)?.to_string();
+    if provider_id.trim().is_empty() || !matches!(&initialization.mutation.actor,
+        AuthorityActor::Provider {provider_id:actor} if actor == provider_id) {
+        return Err(initialization_invalid("Provider registration actor does not match the verified Provider".into()));
+    }
+    validate_mutation(&initialization.mutation)?;
+    let owner_actor = owner_actor_id(&owner);
+    build_ownership_steps(flavor, env, bot_id, initialization, human_session_token,
+        steps_base, (owner, owner_actor))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_ownership_steps(
+    flavor: DbSqlFlavor, env: &str, bot_id: &str, initialization: &OwnershipInitialization,
+    human_session_token: &str, steps_base: usize,
+    (owner, owner_actor): (String, String),
+) -> ServiceResult<OwnershipSteps> {
     let mut steps: Vec<DbTransactionStep> = Vec::new();
     // (absolute-ish step index, result column) pairs the
     // final guard statement must bind.
@@ -316,14 +344,9 @@ pub(crate) fn ownership_authorization_steps(
     // (env, mutation, sequence) would violate the audit key
     // and fail the transaction deterministically.
     steps.push(DbTransactionStep::ExecuteChecked {
-        statement: lifecycle::initialize_audit_statement(
-            env,
-            bot_id,
-            &initialization.mutation.mutation_id,
-            actor_kind,
-            &actor_id,
-            &owner_actor,
-            1,
+        statement: crate::ownership_managers::audit_statement(
+            env, bot_id, &initialization.mutation, &owner_actor,
+            &initialization.initial_manager_user_ids,
         ),
         expected_affected_rows: 1,
     });
@@ -340,6 +363,9 @@ pub(crate) fn ownership_authorization_steps(
         guard_indexes
             .push((steps.len() - 1, "sequence"));
     }
+
+    crate::ownership_managers::append_steps(&mut steps, flavor, env, bot_id,
+        &initialization.initial_manager_user_ids, steps_base);
 
     // Final guard-consumption statement binding every guard
     // row: a failed guard has no row to bind and the whole

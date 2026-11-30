@@ -24,6 +24,7 @@ from tests.community.core.skill_center._skill_set_management_bot_doubles import 
 
 
 import re
+from contextlib import nullcontext
 
 from dataclasses import replace
 
@@ -81,6 +82,12 @@ class _Repository:
         self.set_active_calls = []
         self.update_calls = []
         self.add_mcp_calls = []
+
+    def commit_capability_mutation(self, *, mutation, **_kwargs):
+        return mutation()
+
+    def skill_batch(self, **_kwargs):
+        return nullcontext()
 
     def update_set(self, **kwargs):
         self.update_calls.append(kwargs)
@@ -413,10 +420,13 @@ class _McpAuth:
         return {"success": True, "process_url": None, "error": None}
 
 class _McpConfig:
+    def get_bot_override(self, **_kwargs) -> None:
+        return None
+
     def build_mcp_sync_payload(self, **_kwargs) -> tuple[None, dict[str, str], str, None]:
         return None, {}, "PROD", None
 
-class _OwnerSensitiveMcpConfig:
+class _OwnerSensitiveMcpConfig(_McpConfig):
     def __init__(self) -> None:
         self.user_ids: list[str] = []
 
@@ -769,14 +779,14 @@ class _RuntimePassport:
 
     def query_passport_clis(self, bot_id: str, owner_id: str) -> list[dict]:
         self.query_calls.append((bot_id, owner_id))
-        assert (bot_id, owner_id) == ("bot-1", "true-owner")
+        assert (bot_id, owner_id) == ("bot-1", "entity-1")
         # This is the effective Default CLI scope after a user removed a
         # static default. A reconcile must preserve it exactly, not revive the
         # engine's static list.
         return [{"cli_code": "kept-cli", "cli_name": "Kept"}]
 
     def query_agent_passport(self, bot_id: str, owner_id: str) -> dict:
-        assert (bot_id, owner_id) == ("bot-1", "true-owner")
+        assert (bot_id, owner_id) == ("bot-1", "entity-1")
         return {
             "mcps": [],
             "clis": [{"cli_code": "kept-cli", "cli_name": "Kept", "identity_mode": "owner"}],
@@ -943,7 +953,10 @@ class _DefaultTargetRepository(_Repository):
         self.exclusion_calls.append(("exclude_default_mcp", kwargs))
         return replace(self._mutation(), mcp_codes=frozenset({kwargs["server_code"]}))
 
-    def unexclude_default_mcp(self, **kwargs) -> DesiredStateMutation:
+    def unexclude_default_mcp(
+        self, *, platform_default_codes: frozenset[str], **kwargs
+    ) -> DesiredStateMutation:
+        kwargs["platform_default_codes"] = platform_default_codes
         self.exclusion_calls.append(("unexclude_default_mcp", kwargs))
         return replace(self._mutation(), mcp_codes=frozenset({kwargs["server_code"]}))
 

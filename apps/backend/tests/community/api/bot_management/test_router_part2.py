@@ -478,11 +478,12 @@ class TestCreateBot:
         assert passport_kwargs["engine_type"] == "claude_code"  # folded alias
         # The aicoding form (marker in the template snapshot) keeps the CLI set.
         cli_codes = [c["cli_code"] for c in passport_kwargs["cli_items"]]
-        assert len(cli_codes) == 9
+        assert len(cli_codes) == 10
         assert "antcode-cli" in cli_codes
         assert "adev-cli" in cli_codes
         assert "derisk-cli" in cli_codes
         assert "yuque-cli" in cli_codes
+        assert "aixdev-cli" in cli_codes
 
     def test_create_passport_carries_default_cli_items_for_claude_code_coding_templates(
         self, mock_bot_service, mock_passport
@@ -537,8 +538,8 @@ class TestCreateBot:
         kwargs = mock_passport.apply_first_agent_passport.call_args.kwargs
         assert kwargs["engine_type"] == "claude_code"
         cli_codes = [c["cli_code"] for c in kwargs["cli_items"]]
-        assert len(cli_codes) == 9
-        assert {"antcode-cli", "adev-cli", "derisk-cli", "yuque-cli"} <= set(cli_codes)
+        assert len(cli_codes) == 10
+        assert {"antcode-cli", "adev-cli", "derisk-cli", "yuque-cli", "aixdev-cli"} <= set(cli_codes)
 
         # applicationCoding → 同样走 aicoding CLI 链路。
         mock_passport.apply_first_agent_passport.reset_mock()
@@ -557,7 +558,7 @@ class TestCreateBot:
             )
         kwargs = mock_passport.apply_first_agent_passport.call_args.kwargs
         assert kwargs["engine_type"] == "claude_code"
-        assert len(kwargs["cli_items"]) == 9
+        assert len(kwargs["cli_items"]) == 10
 
         # claude_code 不带 template_type / 带 service 等非研发模板 → fail-closed 空。
         mock_passport.apply_first_agent_passport.reset_mock()
@@ -843,6 +844,34 @@ class TestGetAuthStatus:
         data = resp.json()
         assert data["success"] is False
         assert data["error_code"] == 429
+
+    def test_issued_bot_name_exists_returns_409(self, client, caplog):
+        # 服务层 create_bot 在授权 ISSUED 后才拒绝重名（Race：首次校验通过，
+        # 排程期间他人占用了该 bot_name）→ 必须映射 409 且仅记 WARNING，
+        # 而不是落进通用 500 以 ERROR 级别记日志（CDO 线上噪音来源）。
+        import logging
+
+        tc, svc, passport = client
+        passport.query_auth_status.return_value = {"status": "ISSUED", "token": "tok"}
+        svc.create_bot.side_effect = BotNameExistsError(
+            "Bot name 'NewBot' already exists"
+        )
+        with caplog.at_level(logging.INFO, logger="start"):
+            resp = tc.post(
+                "/api/bots/auth-status",
+                json={"bot_id": "bot1", "bot_name": "NewBot"},
+            )
+        data = resp.json()
+        assert data["success"] is False
+        assert data["error_code"] == 409
+        assert data["message"] == "Bot name 'NewBot' already exists"
+        records = [
+            record
+            for record in caplog.records
+            if "bot_router.get_auth_status" in record.message
+        ]
+        assert records
+        assert all(record.levelno == logging.WARNING for record in records)
 
     def test_issued_retained_creation_returns_retry_handle(self, client):
         tc, svc, passport = client

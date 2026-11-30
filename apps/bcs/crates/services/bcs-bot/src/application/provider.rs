@@ -1,7 +1,9 @@
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 
 use async_trait::async_trait;
+use bcs_service_api::application::ProviderBotListItem;
 use bcs_service_api::core::provider::BotWebhookChange;
+use bcs_service_api::types::{ProviderBotDetail, ProviderBotLookup};
 use bcs_service_api::{
     ActorKind, BotCatalogCleanupPort, BotControlPlaneCoreService, BotRegistryCoreService,
     BotTaskModesQuery,
@@ -14,8 +16,10 @@ use bcs_service_api::{
     RegisterProviderBotOutcome, RegisterProviderBotParams, RegisterProviderCommand,
     RegisterProviderOutcome, RelationCoreService, RetireProviderBotParams,
     ServiceError, ServiceResult,
+    SyncProviderBotCallerConfigurationCommand,
     UpdateProviderBotCommand, UpdateProviderBotOutcome, UpdateProviderCommand,
 };
+use bcs_service_api::types::bot_profile::{AvatarChange, ProfileWrite};
 use bcs_user_directory_api::UserDirectoryPlugin;
 
 #[derive(Clone)]
@@ -74,9 +78,7 @@ impl ProviderManagement {
         self
     }
 
-    /// Inject the bot control-plane core required by the task-mode roster
-    /// (`list_provider_bots_by_task_modes`). The composition root wires this for
-    /// the production/memory server paths; without it the roster method errors.
+    /// Inject control-plane reads for the task-mode roster and Provider Bot detail.
     pub fn with_control_plane(
         mut self,
         control_plane: Arc<dyn BotControlPlaneCoreService>,
@@ -99,8 +101,8 @@ impl ProviderManagement {
 
     /// Authority ownership initialization for a freshly created admin Bot
     /// (spec §10.3 trusted delegation): the Provider-admin credential
-    /// authenticates the identity authority, so its declared single owner
-    /// initializes the owner edge the same way the trusted register chain
+    /// authenticates the identity authority, so its declared first owner and initial managers
+    /// initialize the authority edges the same way the trusted register chain
     /// does — but the audit actor records `Provider { provider_id }`
     /// (the Provider credential is its own principal), never the claimed
     /// Human. The Provider-registration legacy guard already refuses
@@ -112,6 +114,7 @@ impl ProviderManagement {
         bot_uuid: &str,
         owner: &str,
         provider_id: &str,
+        initial_managers: Vec<String>,
     ) -> ServiceResult<()> {
         let mutation = bcs_service_api::types::bot_authority::AuthorityMutation {
             mutation_id: uuid::Uuid::new_v4().to_string(),
@@ -120,7 +123,9 @@ impl ProviderManagement {
             },
         };
         self.registry
-            .initialize_ownership(bot_uuid, owner, mutation)
+            .initialize_provider_authority(bot_uuid, bcs_service_api::types::bot_authority::OwnershipInitialization {
+                owner_user_id: owner.to_string(), initial_manager_user_ids: initial_managers, mutation,
+            })
             .await?;
         Ok(())
     }
@@ -201,6 +206,19 @@ impl ProviderManagement {
         }
         Ok(provider)
     }
+
+    /// The requested environment must equal the BCS environment of this
+    /// instance; trusted material is never environment-agnostic.
+    fn ensure_env_matches(requested: &str) -> ServiceResult<()> {
+        if requested == bcs_config::resolve_env_str() {
+            Ok(())
+        } else {
+            Err(ServiceError::InvalidOperation {
+                message: "caller configuration environment mismatch".to_string(),
+                request_id: None,
+            })
+        }
+    }
 }
 
 #[async_trait]
@@ -211,13 +229,105 @@ impl ProviderManagementService for ProviderManagement {
         self.provider_core.get_provider_by_slug(slug).await
     }
 
+    async fn resolve_provider_bot_uuid_for_caller_config(
+        &self,
+        provider_id: &str,
+        provider_bot_ref: &str,
+        provider_admin_token: &str,
+    ) -> ServiceResult<String> {
+        self.ensure_provider_admin_active(provider_id, provider_admin_token)
+            .await?;
+        let binding = self
+            .provider_bot_core
+            .get_provider_bot_binding_by_ref(provider_id, provider_bot_ref)
+            .await?
+            .ok_or_else(|| {
+                ServiceError::BotNotFound(provider_bot_ref.to_string())
+            })?;
+        if binding.disabled {
+            return Err(ServiceError::BotNotFound(provider_bot_ref.to_string()));
+        }
+        Ok(binding.bot_uuid)
+    }
+
+    async fn get_provider_caller_capabilities(
+        &self,
+        provider_id: &str,
+        provider_admin_token: &str,
+    ) -> ServiceResult<Option<bcs_service_api::port::repo::ProviderCallerCapabilities>> {
+        // Authenticate first: capability bytes never flow to callers that
+        // cannot prove provider admin identity against this provider.
+        self.ensure_provider_admin_active(provider_id, provider_admin_token)
+            .await?;
+        self.provider_core.get_caller_capabilities(provider_id).await
+    }
+
+    async fn get_provider_bot_caller_configuration(
+        &self,
+        provider_id: &str,
+        bot_id: &str,
+        env: &str,
+        provider_admin_token: &str,
+    ) -> ServiceResult<bcs_service_api::port::repo::BotCallerConfiguration> {
+        self.ensure_provider_admin_active(provider_id, provider_admin_token)
+            .await?;
+        Self::ensure_env_matches(env)?;
+        // Authoritative capability check before the scoped read: a broken or
+        // disabled declaration rejects; an undeclared one may still read.
+        self.provider_core.get_caller_capabilities(provider_id).await?;
+        let core = self.control_plane.clone().ok_or_else(|| {
+            ServiceError::InvalidOperation {
+                message: "caller configuration management is not configured".to_string(),
+                request_id: None,
+            }
+        })?;
+        core.get_provider_caller_configuration(bot_id, env, provider_id)
+            .await?
+            .ok_or_else(|| ServiceError::InvalidOperation {
+                message: "caller_configuration_target_out_of_scope".to_string(),
+                request_id: None,
+            })
+    }
+
+    async fn sync_provider_bot_caller_configuration(
+        &self,
+        command: SyncProviderBotCallerConfigurationCommand,
+        provider_admin_token: &str,
+    ) -> ServiceResult<bcs_service_api::port::repo::CallerConfigurationSync> {
+        self.ensure_provider_admin_active(&command.provider_id, provider_admin_token)
+            .await?;
+        Self::ensure_env_matches(&command.env)?;
+        // A broken or disabled provider declaration rejects the sync; an
+        // undeclared provider may still persist configuration intent.
+        self.provider_core
+            .get_caller_capabilities(&command.provider_id)
+            .await?;
+        let core = self.control_plane.clone().ok_or_else(|| {
+            ServiceError::InvalidOperation {
+                message: "caller configuration management is not configured".to_string(),
+                request_id: None,
+            }
+        })?;
+        core.sync_provider_caller_configuration(
+            &command.bot_id,
+            &command.env,
+            &command.provider_id,
+            command.snapshot,
+        )
+        .await?
+        .ok_or_else(|| ServiceError::InvalidOperation {
+            message: "caller_configuration_target_out_of_scope".to_string(),
+            request_id: None,
+        })
+    }
+
     async fn register_provider(
         &self,
         command: RegisterProviderCommand,
     ) -> ServiceResult<RegisterProviderOutcome> {
         let registered = self
             .provider_core
-            .register_provider_with_policy(
+            .register_provider_with_a2a(
                 command.name,
                 command.webhook_url,
                 command.auth_mode,
@@ -227,6 +337,8 @@ impl ProviderManagementService for ProviderManagement {
                 command.slug,
                 command.admin_callback_url,
                 command.collaboration_scope,
+                command.caller_capabilities,
+                command.a2a,
             )
             .await?;
         Ok(RegisterProviderOutcome {
@@ -261,7 +373,7 @@ impl ProviderManagementService for ProviderManagement {
     ) -> ServiceResult<ProviderRecord> {
         self
             .provider_core
-            .update_provider_with_policy(
+            .update_provider_with_a2a(
                 &command.provider_id,
                 &command.provider_admin_token,
                 &command.authenticated_staff_id,
@@ -273,6 +385,8 @@ impl ProviderManagementService for ProviderManagement {
                 command.slug,
                 command.admin_callback_url,
                 command.collaboration_scope,
+                command.caller_capabilities,
+                command.a2a,
             )
             .await
     }
@@ -294,61 +408,66 @@ impl ProviderManagementService for ProviderManagement {
             )
             .await?;
         }
-        let owner = command
-            .owners
-            .first()
-            .map(|owner| owner.trim().to_string())
-            .unwrap_or_default();
+        let (owner, initial_managers) =
+            bcs_service_api::types::bot_authority::normalize_provider_owners(&command.owners)?;
         let duplicate_registration = self
             .provider_bot_core
             .get_provider_bot_binding_by_ref(&command.provider_id, &identity.provider_bot_ref)
             .await?
-            .is_some();
+            .is_some_and(|binding| !binding.disabled);
         let (binding, bot_runtime_token) = self
             .provider_bot_core
-            .register_provider_bot_with_bot_uuid(
+            .register_provider_bot_with_initial_managers(
                 &command.provider_id,
                 &command.provider_admin_token,
                 RegisterProviderBotParams {
                     webhook_url: command.webhook_url,
                     bot_name: command.name,
                     summary: command.summary,
-                    owners: command.owners,
+                    owners: vec![owner.clone()],
                     provider_bot_ref: command.provider_bot_ref,
                     domains: command.domains,
                     skills: command.skills,
                     scopes: command.scopes,
                     bot_uuid: command.bot_uuid,
                     connection_mode: command.connection_mode,
+                    initial_caller: None,
                 },
+                initial_managers.clone(),
             )
             .await?;
-        // A duplicate binding only proves the Bot and binding rows
-        // committed — never that the authority composite survived its
-        // post-commit steps. A first attempt that failed between
-        // commit and the ensures leaves an uninitialized Bot behind,
-        // and the replay's `duplicate_registration = true` would then
-        // record success around ownership_version = 0. Retries must
-        // complete what the first attempt missed; `initialize_ownership`
-        // is idempotent with a creator-match guard and a plain owner
-        // echo for the agreeing state, so completing ONLY at
-        // ownership_version = 0 never pushes a completed (possibly
-        // transferred) Bot back at the original owner.
-        let complete_ownership = if !duplicate_registration {
-            true
-        } else {
-            self.registry
-                .ownership_governance_state(&binding.bot_uuid)
-                .await?
-                .map(|state| state.ownership_version == 0)
-                // No governance row is typed the same as unknown: the
-                // composite decides (it classifies never-creates).
-                .unwrap_or(true)
-        };
+        // A binding is not an authority-completion marker (Plugin Bots have no
+        // Gateway binding). Only version 0 can accept the creation snapshot;
+        // retries of initialized Bots preserve transfers and manager revocations.
+        let complete_ownership = self.registry
+            .ownership_governance_state(&binding.bot_uuid)
+            .await?
+            .map(|state| state.ownership_version == 0)
+            .unwrap_or(true);
+        // Atomic multi-user admission already committed the Human/authority
+        // lifecycle, like A2A. Do not append retired creator-relation writes.
         if complete_ownership {
             self.ensure_owner_binding(&binding.bot_uuid, &owner).await?;
-            self.ensure_authority_ownership(&binding.bot_uuid, &owner, &command.provider_id)
+            self.ensure_authority_ownership(&binding.bot_uuid, &owner, &command.provider_id, initial_managers)
                 .await?;
+        }
+        // Explicit avatar after the registration and ownership composite
+        // (bot-avatar plan Task 5): the avatar applies through the same
+        // existing-only write contract as every other avatar source, so a
+        // fresh registration and a duplicate replay both take it. `Keep`
+        // adds no write. The write riding behind the committed registration
+        // is the pre-existing non-atomic boundary: a missing live row or a
+        // persistence failure returns an error and leaves the already
+        // registered Bot in place — no rollback, no retry, and never a
+        // silent success without the requested avatar.
+        if !matches!(command.avatar, AvatarChange::Keep) {
+            let avatar_write = self
+                .registry
+                .update_avatar_existing(&binding.bot_uuid, command.avatar)
+                .await?;
+            if avatar_write == ProfileWrite::Missing {
+                return Err(ServiceError::BotNotFound(binding.bot_uuid.clone()));
+            }
         }
         let created = !duplicate_registration;
         let capabilities = if created {
@@ -391,6 +510,38 @@ impl ProviderManagementService for ProviderManagement {
         self.provider_bot_core
             .list_provider_bots(provider_id, provider_admin_token)
             .await
+    }
+
+    async fn list_provider_bots_with_creators(
+        &self,
+        provider_id: &str,
+        provider_admin_token: &str,
+    ) -> ServiceResult<Vec<ProviderBotListItem>> {
+        let bindings = self.list_provider_bots(provider_id, provider_admin_token).await?;
+        let mut items: Vec<_> = bindings.into_iter().map(ProviderBotListItem::from).collect();
+
+        // Bound the number of full registration records held while projecting creators.
+        for batch in items.chunks_mut(100) {
+            let ids: Vec<_> = batch.iter().map(|item| item.binding.bot_uuid.clone()).collect();
+            let mut creators: HashMap<_, _> = self.registry.try_get_many(&ids).await?
+                .into_iter()
+                .filter_map(|bot| bot.created_by.map(|creator| (bot.bot_uuid, creator)))
+                .collect();
+            for item in batch {
+                item.created_by = creators.remove(&item.binding.bot_uuid);
+            }
+        }
+        Ok(items)
+    }
+
+    async fn get_provider_bot(
+        &self, provider_id: &str, provider_admin_token: &str, lookup: &ProviderBotLookup,
+    ) -> ServiceResult<Option<ProviderBotDetail>> {
+        self.get_active_provider(provider_id, provider_admin_token).await?;
+        let control_plane = self.control_plane.as_ref().ok_or_else(|| {
+            ServiceError::InternalError("control-plane core not configured".into())
+        })?;
+        control_plane.find_provider_bot(provider_id, lookup, &bcs_config::resolve_env_str()).await
     }
 
     async fn list_provider_bots_by_task_modes(

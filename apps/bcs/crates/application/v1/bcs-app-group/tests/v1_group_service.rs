@@ -19,8 +19,8 @@ use bcs_service_api::application::v1::{
     CreateDirectMessageGroup, CreateGroup, CreateGroupSpec, CreateParticipant, DeleteGroup,
     EventSinkInput, GetGroup, GroupDeliveryPolicy, GroupDetail, GroupEventSubscriptionProvisioner,
     GroupKindFilter, GroupPatch, GroupService, GroupStrategy as V1GroupStrategy, GroupSummary,
-    GroupVisibility, InlineGroupEventSubscriptionRequest, ListGroups, ListPublicGroups,
-    Membership, MembershipFilter,
+    GroupListSort, GroupVisibility, InlineGroupEventSubscriptionRequest, ListGroups, ListPublicGroups,
+    Membership, MembershipFilter, Page,
     PendingGroupEventSubscriptions, PreparedGroupEventSubscriptions, UpdateGroup,
 };
 use bcs_service_api::types::{EventActor, EventActorType, EventPayload, OpeningMessage};
@@ -28,11 +28,14 @@ use bcs_service_api::{
     BotCapabilities, BotRegistryCoreService, CancelStateMachineRunCommand,
     ChannelBindingCleanupPort, CollaborationDefinition, CollaborationDefinitionRef,
     CollaborationRuntimeError, CollaborationRuntimeService, ConfigureGroupRuntimeCommand,
-    ConfigureGroupRuntimeOutcome, CreateOrReactivateCommand, DefaultDelivery, DefinitionYamlSource,
-    FriendCoreService, FriendRepoPort, Group, GroupCollaborationDefinitionView, GroupCoreService,
-    GroupStrategy, HandleBotTerminalEventCommand, HandleBotTerminalEventOutcome, NewSessionParams,
-    Participant, ParticipantRole, RelationCoreService, RoutingMode, RoutingPolicy, ServiceError,
-    ServiceResult, SessionHistoryResult, SessionManagementService, StartStateMachineRunCommand,
+    ConfigureGroupRuntimeOutcome, CreateOrReactivateCommand, CreateOrReactivateOutcome,
+    DefaultDelivery, DefinitionYamlSource, FriendCoreService, FriendRepoPort, Group,
+    GroupCollaborationDefinitionView, GroupCoreService, GroupHistoryCommand, GroupHistoryResult,
+    GroupMessageHistoryService, GroupStrategy, GroupUseCaseError, HandleBotTerminalEventCommand,
+    HandleBotTerminalEventOutcome, NewSessionParams, Participant, ParticipantMode, ParticipantRole,
+    RelationCoreService, RoutingMode, RoutingPolicy, ServiceError, ServiceResult,
+    SessionHistoryCommand, SessionHistoryResult, SessionManagementService, SessionStatus,
+    SessionUseCaseError, StartStateMachineRunCommand,
     StartStateMachineRunOutcome, StateMachineDeliveryCorrelation, StateMachineRun,
     StateMachineRunStatus, StateMachineRunView, SystemMessageService,
 };
@@ -210,7 +213,15 @@ impl Fixture {
         friends: Option<Arc<FriendCore>>,
         bots: Option<Arc<BotCore>>,
     ) -> Self {
-        let group_repo = Arc::new(MemoryGroupRepo::new());
+        Self::build_with_group_repo(runtime, friends, bots, Arc::new(MemoryGroupRepo::new())).await
+    }
+
+    async fn build_with_group_repo(
+        runtime: Option<Arc<dyn CollaborationRuntimeService>>,
+        friends: Option<Arc<FriendCore>>,
+        bots: Option<Arc<BotCore>>,
+        group_repo: Arc<dyn bcs_service_api::port::repo::GroupRepoPort>,
+    ) -> Self {
         let groups = Arc::new(GroupCore::with_repo(group_repo.clone()));
         let bots = bots.unwrap_or_else(|| Arc::new(BotCore::memory()));
         let relation = Arc::new(RelationCore::memory());
@@ -258,6 +269,64 @@ impl Fixture {
             friends,
             relation,
             sessions,
+        }
+    }
+
+    /// Activity-sort fixture: the facade reads its group activity keys from
+    /// the supplied history/session doubles instead of the in-memory stores.
+    /// `history: None` builds a facade WITHOUT
+    /// `with_group_message_history` (the unwired degradation case).
+    async fn new_with_activity_services(
+        history: Option<Arc<dyn GroupMessageHistoryService>>,
+        sessions: Arc<dyn SessionManagementService>,
+    ) -> Self {
+        let group_repo = Arc::new(MemoryGroupRepo::new());
+        let groups = Arc::new(GroupCore::with_repo(group_repo.clone()));
+        let bots = Arc::new(BotCore::memory());
+        let relation = Arc::new(RelationCore::memory());
+        let friends = Arc::new(FriendCore::memory().with_relation(relation.clone()));
+        let concrete_sessions = Arc::new(SessionManagementServiceImpl::new(
+            Arc::new(MemorySessionRepo::new()),
+            group_repo,
+        ));
+        let system_message: Arc<dyn SystemMessageService> = Arc::new(NoopSystemMessageService);
+        let authority_repo = Arc::new(MemoryBotRepo::new());
+        let management = Arc::new(
+            GroupManagement::new(
+                groups.clone(),
+                bots.clone(),
+                friends.clone(),
+                relation.clone(),
+                GroupConfig::default(),
+                concrete_sessions.clone(),
+                system_message,
+            )
+            .with_bot_authority(bcs_test_support::authority_hook_for(
+                authority_repo.clone(),
+            ))
+            .for_v1_openapi(),
+        );
+        let mut service = GroupServiceImpl::new(
+            groups.clone(),
+            bots.clone(),
+            friends.clone(),
+            sessions,
+            management,
+        )
+        .with_bot_authority_hook(bcs_test_support::authority_hook_for(
+            authority_repo.clone(),
+        ));
+        if let Some(history) = history {
+            service = service.with_group_message_history(history);
+        }
+        Self {
+            service,
+            groups,
+            bots,
+            friends,
+            relation,
+            sessions: concrete_sessions,
+            authority_repo,
         }
     }
 
@@ -806,112 +875,9 @@ fn inline_group_subscription() -> InlineGroupEventSubscriptionRequest {
     }
 }
 
-fn collaboration_create_command() -> CreateGroup {
-    CreateGroup {
-        caller: bot_principal("alice"),
-        group: CreateGroupSpec::Collaboration(CreateCollaborationGroup {
-            human_mention_notify_mode: Default::default(),
-            originator: None,
-            name: Some("Provisioned Group".to_string()),
-            context: None,
-            opening_message: None,
-            visibility: GroupVisibility::Private,
-            driver_bot_uuid: "driver".to_string(),
-            participants: Vec::new(),
-            collaboration: CollaborationConfiguration::Chat(ChatConfiguration {
-                delivery_policy: GroupDeliveryPolicy {
-                    bot_final_delivery: BotFinalDelivery::SendToDriver,
-                },
-            }),
-        }),
-    }
-}
-
-fn dm_create_command() -> CreateGroup {
-    CreateGroup {
-        caller: bot_principal("alice"),
-        group: CreateGroupSpec::DirectMessage(CreateDirectMessageGroup {
-            name: Some("Alice and Assistant".to_string()),
-            context: None,
-            target_actor_id: "assistant".to_string(),
-        }),
-    }
-}
-
-fn bot_principal_in_tenant(bot_uuid: &str, tenant: &str) -> AuthenticatedCaller {
-    AuthenticatedCaller {
-        tenant: Some(tenant.to_string()),
-        user: Some(AuthenticatedUserIdentity {
-            id: bot_uuid.to_string(),
-            username: bot_uuid.to_string(),
-            display_name: None,
-            full_name: None,
-        }),
-        bot: None,
-        app: None,
-        access_key: None,
-    }
-}
-
-fn human_principal_with_profile(
-    subject_id: &str,
-    username: &str,
-    display_name: Option<&str>,
-    full_name: Option<&str>,
-) -> AuthenticatedCaller {
-    AuthenticatedCaller {
-        tenant: Some("tenant-a".into()),
-        user: Some(AuthenticatedUserIdentity {
-            id: subject_id.into(),
-            username: username.into(),
-            display_name: display_name.map(str::to_string),
-            full_name: full_name.map(str::to_string),
-        }),
-        bot: None,
-        app: None,
-        access_key: None,
-    }
-}
-
-fn normal_group(
-    group_id: &str,
-    driver: &str,
-    participants: Vec<Participant>,
-    strategy: GroupStrategy,
-    updated_at: u64,
-) -> Group {
-    let mut group = Group::new(group_id, driver, participants);
-    group.originator = Some(format!("human_{driver}"));
-    group.label = Some(group_id.to_string());
-    group.group_strategy = strategy;
-    group.updated_at = updated_at;
-    // V1 list_groups sorts by `created_at DESC, group_id ASC`; pin both
-    // timestamps to the same value so existing ordering assertions remain
-    // deterministic under the new comparator.
-    group.created_at = updated_at;
-    group
-}
-
-fn detail_group_id(detail: &GroupDetail) -> &str {
-    match detail {
-        GroupDetail::Collaboration(detail) => &detail.group_id,
-        GroupDetail::DirectMessage(detail) => &detail.group_id,
-    }
-}
-
-fn detail_notify_mode(detail: &GroupDetail) -> bcs_service_api::HumanMentionNotifyMode {
-    match detail {
-        GroupDetail::Collaboration(detail) => detail.human_mention_notify_mode,
-        GroupDetail::DirectMessage(detail) => detail.human_mention_notify_mode,
-    }
-}
-
-fn summary_notify_mode(summary: &GroupSummary) -> bcs_service_api::HumanMentionNotifyMode {
-    match summary {
-        GroupSummary::Normal(summary) => summary.human_mention_notify_mode,
-        GroupSummary::DirectMessage(summary) => summary.human_mention_notify_mode,
-    }
-}
+#[path="v1_group_service/commands.rs"]
+mod commands;
+use commands::*;
 
 #[path = "v1_group_service/visibility.rs"]
 mod visibility;
@@ -939,3 +905,18 @@ mod notify_mode;
 
 #[path = "v1_group_service/originator_v1_policy.rs"]
 mod originator_v1_policy;
+
+#[path = "v1_group_service/avatars.rs"]
+mod avatars;
+
+#[path = "v1_group_service/avatar_budget.rs"]
+mod avatar_budget;
+
+#[path = "v1_group_service/activity_sort.rs"]
+mod activity_sort;
+
+#[path="v1_group_service/catalog_labels.rs"]
+mod catalog_labels;
+
+#[path = "v1_group_service/catalog_snapshot.rs"]
+mod catalog_snapshot;

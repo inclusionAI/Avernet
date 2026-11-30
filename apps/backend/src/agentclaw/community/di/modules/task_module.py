@@ -13,7 +13,6 @@ import logging
 import os
 from typing import Annotated
 
-from injector import Binder, Injector, Module, inject, provider, singleton
 
 from agentclaw.community.adapters.http.task.auth import (
     CallbackAuthenticator,
@@ -24,20 +23,13 @@ from agentclaw.community.api.bot_public_service import BotPublicServiceProtocol
 from agentclaw.community.api.bot_service import BotServiceProtocol
 from agentclaw.community.api.cron_relay_service import CronRelayServiceProtocol
 from agentclaw.community.api.system_config_service import SystemConfigServiceProtocol
-from agentclaw.community.core.task.task_dispatch.claim_join_gate import (
-    HARNESS_POLLER,
-    SEARCH_SKILL,
-    SKILL_REPORT,
-    TaskClaimJoinGate,
-    TaskClaimJoinGateProtocol,
-    TaskSettingsService,
-    TaskSettingsServiceProtocol,
+from agentclaw.community.api.task.bot_grant_reconciliation_service import (
+    BotGrantReconciliationServiceProtocol,
 )
 from agentclaw.community.api.task.feedback_service import FeedbackServiceProtocol
 from agentclaw.community.api.task.forum_digest_service import (
     ForumDigestReportServiceProtocol,
 )
-from agentclaw.community.api.task.forum_service import ForumServiceProtocol
 from agentclaw.community.api.task.forum_interaction_service import (
     ForumAuthorStatsServiceProtocol,
     ForumInteractionServiceProtocol,
@@ -45,6 +37,7 @@ from agentclaw.community.api.task.forum_interaction_service import (
 from agentclaw.community.api.task.forum_personal_center_activity_service import (
     ForumPersonalCenterActivityServiceProtocol,
 )
+from agentclaw.community.api.task.forum_service import ForumServiceProtocol
 from agentclaw.community.api.task.task_grant_service import (
     TaskClaimGrantService,
     TaskClaimGrantServiceProtocol,
@@ -58,8 +51,11 @@ from agentclaw.community.core.repository.implementations.task.forum import (
     ForumAuthorStatsRepository,
     ForumDigestReportRepository,
     ForumInteractionRepository,
-    ForumPersonalCenterActivityRepository as ForumPersonalCenterActivityRepositoryImpl,
     ForumRepository,
+)
+from agentclaw.community.core.repository.protocols.bot import BotRepository
+from agentclaw.community.core.repository.implementations.task.forum import (
+    ForumPersonalCenterActivityRepository as ForumPersonalCenterActivityRepositoryImpl,
 )
 from agentclaw.community.core.repository.protocols.task import (
     TaskCallbackCorrelationRepositoryProtocol,
@@ -88,23 +84,74 @@ from agentclaw.community.core.repository.protocols.task.forum_digest import (
     ForumDigestReportRepositoryProtocol,
 )
 from agentclaw.community.api.task.task_context_service import TaskContextServiceProtocol
-from agentclaw.community.core.task.task_center.task_service import TaskService
-from agentclaw.community.core.task.task_center.task_intake import TaskIntakeHandler
-from agentclaw.community.core.task.task_center.bot_intake_skill import (
-    BotTaskIntakeSkill,
+from agentclaw.community.core.task.services.bot_grant_reconciliation_service import (
+    BotGrantReconciliationService,
 )
-from agentclaw.community.core.task.task_center.intake_target_resolver import (
-    DefaultIntakeTargetResolver,
+from agentclaw.community.core.task.context_collab.g1_secure_govern.method_authorization import (
+    MethodOpsAuthorizerProtocol,
 )
-from agentclaw.community.core.task.repository.task_intake_repository import (
-    TaskIntakeRepositoryProtocol,
+from agentclaw.community.core.task.context_collab.l4_context_primitives.operations.collet_lifecycle import (
+    ColletLifecycleService,
 )
-from agentclaw.community.core.task.task_dispatch.search import TaskSearch
-from agentclaw.community.core.task.task_center.recovery_lifecycle import (
-    TaskRecoveryLifecycle,
+from agentclaw.community.core.task.context_collab.l4_context_primitives.operations.contracts import (
+    CollaborationReader,
 )
-from agentclaw.community.core.task.task_center.delivery_lifecycle import (
-    TaskDeliveryLifecycle,
+from agentclaw.community.core.task.context_collab.l5_methods.operations.initialization import (
+    TopLevelBindingRecovery,
+)
+from agentclaw.community.core.task.context_collab.l5_methods.operations.lifecycle import (
+    MethodLifecycleService,
+)
+from agentclaw.community.core.task.context_collab.l5_methods.operations.open.service import (
+    OpenMethodService,
+)
+from agentclaw.community.core.task.context_collab.l5_methods.operations.single_group import (
+    SingleGroupMethodService,
+)
+from agentclaw.community.core.task.context_collab.l5_methods.operations.swarm.service import (
+    SwarmMethodService,
+)
+from agentclaw.community.core.task.context_collab.l6_products.operations.collaboration_creation import (
+    ContextCollabService,
+)
+from agentclaw.community.core.task.context_collab.l6_products.operations.method_bootstrap import (
+    ProductMethodBindingRecovery,
+)
+from agentclaw.community.core.task.context_collab.l6_products.service_api import (
+    ContextCollabServiceProtocol,
+)
+from agentclaw.community.core.task.context_collab.method_service_api import (
+    GroupMethodOpsServiceProtocol,
+    MethodLifecycleServiceProtocol,
+    OpenMethodOpsServiceProtocol,
+    SwarmMethodOpsServiceProtocol,
+)
+from agentclaw.community.core.task.context_collab.persistence.collet_lifecycle_store import (
+    ColletLifecycleStore,
+    InMemoryColletLifecycleStore,
+)
+from agentclaw.community.core.task.context_collab.persistence.method_store import (
+    InMemoryMethodStore,
+    MethodStoreProtocol,
+)
+from agentclaw.community.core.task.context_collab.l4_context_primitives.persistence.records import (
+    ContextCollabRepositoryProtocol as L4ContextCollabRepositoryProtocol,
+)
+from agentclaw.community.core.task.context_collab.l6_products.persistence.records import (
+    ContextStatusRecord,
+)
+from agentclaw.community.core.task.context_collab.products.bbs_public_discussion.service import (
+    BbsPublicDiscussionService,
+)
+from agentclaw.community.di.modules.task.context_collab_runtime import (
+    ContextCollabRuntimeModule,
+)
+from agentclaw.community.di.modules.task.swarm_runtime import SwarmRuntimeModule
+from agentclaw.community.di.modules.task.task_commission_authorization import (
+    TaskMethodOpsAuthorizer,
+)
+from agentclaw.community.core.task.context_collab.products.service_api import (
+    BbsPublicDiscussionServiceProtocol,
 )
 from agentclaw.community.core.task.feedback.services.feedback_service import (
     FeedbackService,
@@ -123,18 +170,60 @@ from agentclaw.community.core.task.forum.browsing.subscription_provisioner impor
 from agentclaw.community.core.task.forum.digest.report_service import (
     BbsDigestReportService,
 )
-from agentclaw.community.core.task.forum.services.forum_service import ForumService
 from agentclaw.community.core.task.forum.interaction.forum_author_stats_service import (
     ForumAuthorStatsService,
 )
-from agentclaw.community.core.task.forum.interaction.forum_interaction_service import (
-    ForumInteractionService,
+from agentclaw.community.core.task.forum.interaction.notifying_forum_interaction_service import (
+    NotifyingForumInteractionService,
 )
 from agentclaw.community.core.task.forum.interaction.personal_center_activity_service import (
     ForumPersonalCenterActivityService,
 )
 from agentclaw.community.core.task.forum.interaction.target_verifier import (
     DatabaseForumInteractionTargetVerifier,
+)
+from agentclaw.community.core.task.forum.notifications.forum_notification_publisher import (
+    ForumNotificationPublisher,
+)
+from agentclaw.community.core.task.forum.notifications.publisher_protocol import (
+    ForumNotificationPublisherProtocol,
+)
+from agentclaw.community.core.task.forum.services.notifying_forum_service import (
+    NotifyingForumService,
+)
+from agentclaw.community.core.task.repository.task_intake_repository import (
+    TaskIntakeRepositoryProtocol,
+)
+from agentclaw.community.core.task.task_center.bot_intake_skill import (
+    BotTaskIntakeSkill,
+)
+from agentclaw.community.core.task.task_center.delivery_lifecycle import (
+    TaskDeliveryLifecycle,
+)
+from agentclaw.community.core.task.task_center.intake_target_resolver import (
+    DefaultIntakeTargetResolver,
+)
+from agentclaw.community.core.task.task_center.recovery_lifecycle import (
+    TaskRecoveryLifecycle,
+)
+from agentclaw.community.core.task.task_center.task_intake import TaskIntakeHandler
+from agentclaw.community.core.task.task_center.task_service import TaskService
+from agentclaw.community.core.task.task_context.task_artifact.artifact_publish import (
+    TaskArtifactPublishService,
+)
+from agentclaw.community.core.task.task_context.task_graph_service import (
+    TaskGraphService,
+)
+from agentclaw.community.core.task.task_discovery.frontend_url import (
+    ConfigFrontendUrlProvider,
+)
+from agentclaw.community.core.task.task_dispatch.search import TaskSearch
+from agentclaw.community.core.task.task_dispatch.task_settings import (
+    HARNESS_POLLER,
+    SEARCH_SKILL,
+    SKILL_REPORT,
+    TaskSettingsService,
+    TaskSettingsServiceProtocol,
 )
 from agentclaw.community.core.task.task_harness.harness import TaskHarness
 from agentclaw.community.core.task.task_harness.relay_session_recovery import (
@@ -143,14 +232,16 @@ from agentclaw.community.core.task.task_harness.relay_session_recovery import (
 from agentclaw.community.core.task.task_harness.runtime_probe import (
     TaskRuntimeLivenessProbe,
 )
-from agentclaw.community.core.task.task_context.task_graph_service import (
-    TaskGraphService,
-)
-from agentclaw.community.core.task.task_context.task_artifact.artifact_publish import (
-    TaskArtifactPublishService,
+from agentclaw.community.core.task.task_panel.manifest import TaskPanelManifestService
+from agentclaw.community.core.task.task_panel.manifest_contract import (
+    TaskPanelManifestServiceProtocol,
 )
 from agentclaw.community.core.task.task_runner.client.bcs_token_provider import (
     BcsTokenProvider,
+)
+from agentclaw.community.core.task.task_runner.client.bcs_bot_token_provider import (
+    BcsBotTokenProvider,
+    NullBcsBotTokenProvider,
 )
 from agentclaw.community.core.task.task_runner.client.callback_data_enricher import (
     CallbackDataEnricher,
@@ -164,9 +255,9 @@ from agentclaw.community.core.task.task_runner.client.ports import (
     BcsClientPort,
     OpenApiBotPort,
 )
-from agentclaw.community.core.task.task_discovery.frontend_url import (
-    ConfigFrontendUrlProvider,
-)
+from agentclaw.community.di.config import TaskDispatchConfig
+from agentclaw.community.di.modules.task.task_commission_module import TaskCommissionModule
+from agentclaw.community.di.modules.task.telemetry_module import TelemetryModule
 from agentclaw.community.plugin_api.notify_sender import (
     QUALIFIER_BBS_DIGEST,
     NotifySenderPlugin,
@@ -175,7 +266,8 @@ from agentclaw.community.plugin_api.staff_dept import StaffDeptPlugin
 from agentclaw.community.core.task.forum.interaction.target_verifier_protocol import (
     ForumInteractionTargetVerifierProtocol,
 )
-from agentclaw.community.di.config import TaskDispatchConfig
+from agentclaw.community.di.modules.task.todo_bindings import TaskTodoBindings
+from injector import Binder, Injector, Module, inject, provider, singleton
 
 logger = logging.getLogger("task.module")
 
@@ -220,6 +312,11 @@ class TaskModule(Module):
     """Production bindings for the task module(社区核心,所有 profile 装配)。"""
 
     def configure(self, binder: Binder) -> None:
+        # Todo is a Task subdomain, like BBS/forum. Keep its bindings behind
+        # the Task composition boundary instead of installing a peer module.
+        binder.install(TaskTodoBindings())
+        binder.install(SwarmRuntimeModule())
+        binder.install(ContextCollabRuntimeModule())
         # TaskGraphService remains directly constructible for lightweight test
         # injectors. The full composition root attaches the graph repository in
         # the task_service provider below.
@@ -232,7 +329,12 @@ class TaskModule(Module):
             TaskArtifactPublishService, to=TaskArtifactPublishService, scope=singleton
         )
         binder.bind(ForumRepositoryProtocol, to=ForumRepository, scope=singleton)
-        binder.bind(ForumServiceProtocol, to=ForumService, scope=singleton)
+        binder.bind(
+            ForumNotificationPublisherProtocol,
+            to=ForumNotificationPublisher,
+            scope=singleton,
+        )
+        binder.bind(ForumServiceProtocol, to=NotifyingForumService, scope=singleton)
         binder.bind(
             ForumInteractionRepositoryProtocol,
             to=ForumInteractionRepository,
@@ -253,8 +355,14 @@ class TaskModule(Module):
             to=DatabaseForumInteractionTargetVerifier,
             scope=singleton,
         )
-        binder.bind(ForumAuthorStatsServiceProtocol, to=ForumAuthorStatsService, scope=singleton)
-        binder.bind(ForumInteractionServiceProtocol, to=ForumInteractionService, scope=singleton)
+        binder.bind(
+            ForumAuthorStatsServiceProtocol, to=ForumAuthorStatsService, scope=singleton
+        )
+        binder.bind(
+            ForumInteractionServiceProtocol,
+            to=NotifyingForumInteractionService,
+            scope=singleton,
+        )
         binder.bind(
             ForumPersonalCenterActivityServiceProtocol,
             to=ForumPersonalCenterActivityService,
@@ -267,6 +375,70 @@ class TaskModule(Module):
         )
         binder.bind(FeedbackRepositoryProtocol, to=FeedbackRepository, scope=singleton)
         binder.bind(FeedbackServiceProtocol, to=FeedbackService, scope=singleton)
+        # Commission installs the shared G1 admission guard and its product seams.
+        # Explicit singleton bindings remain replaceable by profile modules.
+        binder.install(TaskCommissionModule())
+        binder.install(TelemetryModule())
+        # L5 method 内存存储(2026-11-12 L5 method objects spec §6):进程内
+        # singleton,``ContextCollabService`` 构造路径新增 method_store 依赖
+        # 后必须绑定;P2 持久化经同一 MethodStoreProtocol 键整体替换,服务层
+        # (method_lifecycle_service 等)零改动。
+        binder.bind(MethodStoreProtocol, to=InMemoryMethodStore, scope=singleton)
+        binder.bind(
+            TopLevelBindingRecovery, to=ProductMethodBindingRecovery, scope=singleton
+        )
+        # L4 Collet 生命周期接线:进程内 store singleton(重启归零,P2 持久化经同一 ColletLifecycleStore
+        # 协议键整体替换);生命周期服务 singleton 但 P1 纯内部 API,不上
+        # HTTP wire,collab_repo 同上由 TaskPersistenceModule 绑定。
+        binder.bind(
+            ColletLifecycleStore,
+            to=InMemoryColletLifecycleStore,
+            scope=singleton,
+        )
+        binder.bind(ColletLifecycleService, to=ColletLifecycleService, scope=singleton)
+        # BBS 公开讨论产品层(2026-11-12 bbs-public-discussion-product spec
+        # §3.4):模块级交付面(P1 无 HTTP),自持编排组合协议层;仓储/
+        # 作者器/MethodStore 均复用上面既有绑定,无新基建。
+        binder.bind(
+            BbsPublicDiscussionServiceProtocol,
+            to=BbsPublicDiscussionService,
+            scope=singleton,
+        )
+        # L5 method 服务接线(2026-11-12 L5 method objects spec §5/§13):
+        # 授权器与四个服务协议全部显式 singleton 绑定——python-injector
+        # 不自动解析未绑定键;四服务共享上面同一 MethodStoreProtocol
+        # singleton(binding / edge / profile 对象切片互为同域),P2 的
+        # Membership/Grant/Policy 授权器与持久化 store 各经同一协议键
+        # 整体替换,服务层零改动。collab_repo 协议由
+        # TaskPersistenceModule 绑定(Collet/Event ORM 仓储)。
+        binder.bind(
+            MethodOpsAuthorizerProtocol,
+            to=TaskMethodOpsAuthorizer,
+            scope=singleton,
+        )
+        binder.bind(
+            MethodLifecycleServiceProtocol,
+            to=MethodLifecycleService,
+            scope=singleton,
+        )
+        binder.bind(
+            GroupMethodOpsServiceProtocol,
+            to=SingleGroupMethodService,
+            scope=singleton,
+        )
+        binder.bind(
+            SwarmMethodOpsServiceProtocol,
+            to=SwarmMethodService,
+            scope=singleton,
+        )
+        binder.bind(
+            OpenMethodOpsServiceProtocol,
+            to=OpenMethodService,
+            scope=singleton,
+        )
+        binder.bind(
+            ContextCollabServiceProtocol, to=ContextCollabService, scope=singleton
+        )
         # BBS Browse Loop — runner (push seam), scheduler (framework cron), and the
         # backend-owned Bot-side cron manager (openclaw mode). Singletons are also
         # discoverable by the application lifecycle auto-start path.
@@ -279,6 +451,15 @@ class TaskModule(Module):
         binder.bind(
             NoopCallbackAuthenticator, to=NoopCallbackAuthenticator, scope=singleton
         )
+
+    @provider
+    def collaboration_reader(
+        self, repository: L4ContextCollabRepositoryProtocol[ContextStatusRecord]
+    ) -> CollaborationReader:
+        """Expose the same repository through L4's narrow read contract."""
+        return repository
+
+
 
     @singleton
     @provider
@@ -336,7 +517,7 @@ class TaskModule(Module):
         cron_relay: CronRelayServiceProtocol,
         task_dispatch: TaskDispatchConfig,
     ) -> BbsDigestCronManager:
-        """Build the Bot-side BBS digest cron manager with its Backend URL."""
+        """Build the Bot-side BBS digest cron cleanup manager with its Backend URL."""
         return BbsDigestCronManager(
             cron_relay=cron_relay,
             backend_base_url=task_dispatch.backend_url,
@@ -453,11 +634,6 @@ class TaskModule(Module):
                 exc,
             )
             task_settings = None
-        from agentclaw.community.core.task.task_runner.client.bcs_bot_token_provider import (
-            BcsBotTokenProvider,
-            NullBcsBotTokenProvider,
-        )
-
         try:
             bot_token_provider = injector.get(BcsBotTokenProvider)
         except Exception as exc:  # noqa: BLE101 未绑定时降级为无 token provider
@@ -546,7 +722,7 @@ class TaskModule(Module):
         # INFO(非 WARNING):该 except 在每个轻量 DI 测试里也会触发(故意不绑 task_context_service),
         # WARNING 会在那里噪音化 + 触发 log-assertion 测试失败;INFO 让 prod 真实 misbinding
         # 对 grep 日志的运维可见(decision #14 "missing trajectory data is visible" 精神),
-        # 不与"测试有意不配置"的常态混淆 — 与下方 TaskClaimJoinGateProtocol 同款。
+        # 不与"测试有意不配置"的常态混淆。
         try:
             task_context_svc = injector.get(TaskContextServiceProtocol)
         except Exception as exc:  # noqa: BLE001 未绑定 → 轨迹旁路采集 no-op
@@ -581,18 +757,6 @@ class TaskModule(Module):
                     search=TaskSearch(discover_port),
                 ),
             )
-        # claim_on JOIN 灰度开关(默认关闭,HTTP 显式开启):经 task_claim_join_gate provider 解析
-        # (系统配置 KV,跨副本共享);未绑(纯内核/轻量测试)→ None → gate 关 → 派发不做 claim_on 交集(不回归)。
-        try:
-            task_auth_gate = injector.get(TaskClaimJoinGateProtocol)
-        except Exception as exc:  # noqa: BLE101 未绑 → gate None(fail-open 关)
-            logger.info(
-                "[task][task-module] TaskClaimJoinGateProtocol 未绑定 → claim_on JOIN 开关缺省(关):%s:"
-                " %s",
-                type(exc).__name__,
-                exc,
-            )
-            task_auth_gate = None
         from agentclaw.community.core.task.task_discovery.notify_messages_provider import (
             NotifyMessagesProvider,
             NullNotifyMessagesProvider,
@@ -622,7 +786,6 @@ class TaskModule(Module):
             task_node_run_info_repo=task_node_run_info_repo,
             bot_service=bot_service,
             staff_dept=staff_dept,
-            task_auth_gate=task_auth_gate,
             api_base_url=task_dispatch.backend_url,
             bot_token_provider=bot_token_provider,
             notify_messages_provider=notify_messages_provider,
@@ -639,6 +802,17 @@ class TaskModule(Module):
     @inject
     def task_service_protocol(self, svc: TaskService) -> TaskServiceProtocol:
         return svc
+
+    @singleton
+    @provider
+    @inject
+    def bot_grant_reconciliation_service(
+        self,
+        bots: BotRepository,
+        grants: TaskClaimGrantServiceProtocol,
+    ) -> BotGrantReconciliationServiceProtocol:
+        """Best-effort convergence of secbaas grants for Human-owned Bots."""
+        return BotGrantReconciliationService(bots=bots, grants=grants)
 
     @singleton
     @provider
@@ -668,6 +842,14 @@ class TaskModule(Module):
     @singleton
     @provider
     @inject
+    def task_panel_manifest_service(
+        self, config: SystemConfigServiceProtocol
+    ) -> TaskPanelManifestServiceProtocol:
+        return TaskPanelManifestService(config)
+
+    @singleton
+    @provider
+    @inject
     def task_settings_service(
         self,
         injector: Injector,
@@ -689,15 +871,6 @@ class TaskModule(Module):
                 SKILL_REPORT: task_dispatch.skill_report_enabled,
             },
         )
-
-    @singleton
-    @provider
-    @inject
-    def task_claim_join_gate(
-        self, settings: TaskSettingsServiceProtocol
-    ) -> TaskClaimJoinGateProtocol:
-        """Compatibility adapter for the claim_on JOIN dispatch filter."""
-        return TaskClaimJoinGate(settings=settings)
 
     @singleton
     @provider
@@ -798,13 +971,13 @@ class TaskModule(Module):
         bot_public: BotPublicServiceProtocol,
         semantic_discover: BotDiscoverServiceProtocol | None = None,
     ) -> BotDiscoverServiceProtocol:
-        """Resolve semantic-first hybrid retrieval, or the keyword-only fallback.
+        """Resolve BCSFuse task candidate retrieval, or keyword-only legacy mode.
 
         ``BotDiscoverServiceProtocol`` from bot_public is the optional BCSFuse
-        recommendation port. When it is absent in a lightweight injector, task
-        dispatch keeps the existing keyword-only adapter; when it is present,
-        the hybrid adapter tries the candidate query semantically first and only
-        falls back to the established tokenized catalog keyword search.
+        recommendation port. Task candidate-query retrieval is semantic-only: empty or
+        failed semantic results stay empty, and an absent semantic port also returns
+        empty candidates. The wrapped keyword adapter only preserves the existing
+        direct ``search_by_keyword`` compatibility port.
         """
         from agentclaw.community.core.task.task_runner.client.catalog_keyword_discover import (
             CatalogKeywordBotDiscover,
@@ -814,6 +987,4 @@ class TaskModule(Module):
         )
 
         keyword_discover = CatalogKeywordBotDiscover(bot_public)  # type: ignore[arg-type]
-        if semantic_discover is None:
-            return keyword_discover
         return SemanticKeywordBotDiscover(keyword_discover, semantic_discover)

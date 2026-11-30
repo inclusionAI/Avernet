@@ -16,7 +16,11 @@ from agentclaw.community.core.task.domain.prompt_constants import (
     OUTPUT_LANGUAGE_CONSTRAINT,
 )
 
-from agentclaw.community.core.task.domain.models import TaskNode, task_spec_instruction
+from agentclaw.community.core.task.domain.models import (
+    TaskNode,
+    TaskRuntimeProfile,
+    task_spec_instruction,
+)
 from agentclaw.community.core.task.task_runner.client.ports import (
     PromptFormatter,
     TaskContextBuilder,
@@ -41,6 +45,8 @@ def format_task_node_business_instruction(
     relay_execution: bool = False,
     relay_blackboard: dict[str, Any] | None = None,
     relay_token: str | None = None,
+    allowed_run_modes: list[str] | None = None,
+    source_channel: str | None = None,
 ) -> str:
     """Build the single per-node protocol used by runner delivery.
 
@@ -62,6 +68,8 @@ def format_task_node_business_instruction(
             backend_url=backend,
             objective=objective,
             instruction=instruction, acceptances=acceptances,
+            allowed_run_modes=allowed_run_modes,
+            source_channel=source_channel,
         )
 
 
@@ -178,6 +186,10 @@ class PromptFormatterImpl(PromptFormatter):
             # 措辞不出现 mock/演示等字眼,产出体感为真实接力能力。
             return f"{instr.rstrip()}\n{_static_relay_closure()}\n{OUTPUT_LANGUAGE_CONSTRAINT}"
         goal = node.task_spec.goal.objective
+        execution_config = (
+            node.node_run_graph.extend_props.get("execution_config", {}) or {}
+            if node.node_run_graph else {}
+        )
         siblings = context.get("sibling_outputs") or {}
         acceptances = [
             {"id": acceptance.id, "description": acceptance.description}
@@ -207,6 +219,10 @@ class PromptFormatterImpl(PromptFormatter):
             ),
             relay_blackboard=context.get("relay_blackboard"),
             relay_token=node.run_info.extend_props.get("relay_token"),
+            allowed_run_modes=list(
+                TaskRuntimeProfile.run_modes_from_graph(node.node_run_graph)
+            ),
+            source_channel=execution_config.get("source_channel"),
         )
 
     def format_verify(self, context: dict[str, Any], node: TaskNode) -> str:
@@ -309,7 +325,7 @@ def format_benchmark_prompt(task_spec: dict[str, Any]) -> str:
     parts.append(BENCHMARK_EXECUTION_CONSTRAINT)
     parts.append(OUTPUT_LANGUAGE_CONSTRAINT)
 
-    return "/task [TASK-LOOP-EVALUATION] " + "\n\n".join(parts)
+    return "/task-loop [TASK-LOOP-EVALUATION] " + "\n\n".join(parts)
 
 
 def _benchmark_task_title(task_spec: dict[str, Any]) -> str:

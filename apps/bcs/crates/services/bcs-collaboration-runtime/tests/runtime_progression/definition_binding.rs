@@ -47,6 +47,46 @@ use super::{
 };
 
 #[tokio::test]
+async fn coverage_definition_upgrade_fences_versions_and_preserves_occupied_patch_slots() {
+    use bcs_service_api::UpgradeGroupCollaborationDefinitionCommand;
+    let group = Arc::new(GroupStore::new()); group.upsert(test_group()).await.unwrap();
+    let store = Arc::new(MemoryCollaborationStore::new());
+    let runtime = test_runtime!(store.clone(), store.clone(), store.clone(), store.clone(), group,
+        test_sessions(), Arc::new(RecordingDelivery::default()), noop_judge());
+    let first: CollaborationDefinition = serde_yaml::from_str(&single_node_yaml()).unwrap();
+    let base = CollaborationDefinitionRef { id: first.id.clone(), version: first.version };
+    runtime.configure_group_runtime(ConfigureGroupRuntimeCommand {
+        group_id: "group-1".into(), definition_yaml: None, definition: Some(json!(first)), definition_ref: None,
+        participant_bindings: BTreeMap::new(), auto_start_on_service_invocation: false,
+    }).await.unwrap();
+    let mut second = first.clone(); second.version += 1; second.name = "Upgraded".into();
+    StateMachineDefinitionRepoPort::upsert(store.as_ref(), second.clone()).await.unwrap();
+    let next = CollaborationDefinitionRef { id: second.id.clone(), version: second.version };
+    let upgrade = UpgradeGroupCollaborationDefinitionCommand { group_id: "group-1".into(), base_definition: base.clone(),
+        target_definition: next.clone(), participant_bindings: None };
+    let upgraded = runtime.upgrade_group_collaboration_definition(upgrade.clone()).await.unwrap();
+    assert_eq!(upgraded.default_definition, Some(next.clone()));
+    assert_eq!(upgraded.definition.unwrap().name, "Upgraded");
+    assert!(matches!(runtime.upgrade_group_collaboration_definition(upgrade).await, Err(CollaborationRuntimeError::Conflict(_))), "stale base cannot change the binding");
+    for target in [next.clone(), CollaborationDefinitionRef { id: "other".into(), version: next.version + 1 }] {
+        assert!(matches!(runtime.upgrade_group_collaboration_definition(UpgradeGroupCollaborationDefinitionCommand {
+            group_id: "group-1".into(), base_definition: next.clone(), target_definition: target, participant_bindings: None,
+        }).await, Err(CollaborationRuntimeError::InvalidRequest(_))));
+    }
+    let mut occupied = second; occupied.version += 1; occupied.name = "Occupied".into();
+    let occupied_ref = CollaborationDefinitionRef { id: occupied.id.clone(), version: occupied.version };
+    assert!(matches!(runtime.upgrade_group_collaboration_definition(UpgradeGroupCollaborationDefinitionCommand {
+        group_id: "group-1".into(), base_definition: next.clone(), target_definition: occupied_ref.clone(), participant_bindings: None,
+    }).await, Err(CollaborationRuntimeError::DefinitionNotFound(_, _))));
+    StateMachineDefinitionRepoPort::upsert(store.as_ref(), occupied).await.unwrap();
+    assert!(matches!(runtime.patch_group_collaboration_definition(PatchGroupCollaborationDefinitionCommand {
+        group_id: "group-1".into(), base_definition: next.clone(), definition_yaml: single_node_authoring_yaml("Different content"), participant_bindings: None,
+    }).await, Err(CollaborationRuntimeError::Conflict(_))));
+    assert_eq!(StateMachineDefinitionRepoPort::get(store.as_ref(), &occupied_ref.id, occupied_ref.version).await.unwrap().unwrap().name, "Occupied");
+    assert_eq!(runtime.get_group_collaboration_definition("group-1").await.unwrap().default_definition, Some(next));
+}
+
+#[tokio::test]
 async fn fixed_loop_preview_honors_server_limits_and_cannot_start_or_configure_v2() {
     let group = Arc::new(GroupStore::new());
     group.upsert(test_group()).await.unwrap();
@@ -76,6 +116,7 @@ async fn fixed_loop_preview_honors_server_limits_and_cannot_start_or_configure_v
         group_id: "group-1".into(), session_id: None, definition_yaml: Some(yaml.into()),
         definition: None, definition_ref: None, participant_bindings: None, opening_message_override: None,
         input: json!({}), caller_id: None, authenticated_human: None,
+        caller_association: None,
     }).await;
     assert!(matches!(started, Err(CollaborationRuntimeError::InvalidDefinition(_))));
     assert!(delivery.commands.lock().await.is_empty());
@@ -127,7 +168,7 @@ async fn start_run_uses_group_default_definition_binding() {
             opening_message_override: None,
             input: json!({"question": "use binding"}),
             caller_id: None,
-            authenticated_human: None,
+            authenticated_human: None, caller_association: None,
         })
         .await
         .expect("start run from binding");
@@ -187,6 +228,7 @@ async fn configure_im_definition_defers_channel_validation_until_run_start() {
             input: Value::Null,
             caller_id: None,
             authenticated_human: None,
+            caller_association: None,
         })
         .await
         .expect_err("run start must still enforce the active binding");
@@ -458,6 +500,7 @@ async fn start_run_from_group_binding_does_not_upsert_persisted_definition() {
             input: json!({"question": "use binding without rewriting definition"}),
             caller_id: None,
             authenticated_human: None,
+            caller_association: None,
         })
         .await
         .expect("start run from binding");
@@ -547,6 +590,7 @@ async fn start_run_uses_group_participant_bindings_for_template_definition() {
             input: json!({"question": "use participant binding"}),
             caller_id: None,
             authenticated_human: None,
+            caller_association: None,
         })
         .await
         .expect("start run from binding");
@@ -618,6 +662,7 @@ async fn start_run_rejects_multi_bot_slot_with_current_single_assignee_runtime()
             input: json!({"question": "multi"}),
             caller_id: None,
             authenticated_human: None,
+            caller_association: None,
         })
         .await
         .expect_err("multi bot slot is not supported by the current single-assignee runtime");

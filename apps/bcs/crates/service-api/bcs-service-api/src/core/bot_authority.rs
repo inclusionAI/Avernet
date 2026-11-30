@@ -11,8 +11,9 @@ use async_trait::async_trait;
 use crate::ServiceResult;
 use crate::types::bot_authority::{
     BotAccessRelation, BotOwnershipView, BotRoleQuery, ManagerEdit, ManagerListQuery,
-    ManagerPage, ManagerSetChange, ManagerSync, TransferCommand, TransferKey, TransferListQuery,
-    TransferOutcome, TransferPage, TransferView,
+    ManagerPage, ManagerSetChange, ManagerSync, OwnershipChange, OwnershipSync,
+    TransferCommand, TransferKey, TransferListQuery, TransferOutcome, TransferPage,
+    TransferView,
 };
 
 /// Strict bot-authority reads and permission commands.
@@ -50,6 +51,19 @@ pub trait BotAuthorityCoreService: Send + Sync {
     /// synthesized views.
     async fn ownership(&self, bot_id: &str) -> ServiceResult<BotOwnershipView>;
 
+    /// Batch owner read for display projections (e.g. bot candidate
+    /// pages). Same length and order as `bot_ids`; per-item `None`
+    /// where the bot cannot project an owner (absent, deleted, or
+    /// version-0 under the strict posture; the migration-window
+    /// legacy shim projects `created_by` instead). Corrupt owner
+    /// state and storage failures error the batch. Implementations
+    /// batch the reads into bounded collection queries — they never
+    /// call `ownership` once per input.
+    async fn ownerships_for(
+        &self,
+        bot_ids: &[String],
+    ) -> ServiceResult<Vec<Option<BotOwnershipView>>>;
+
     /// Paged manager list with the owner summary (default limit 50,
     /// hard max 100).
     async fn managers(&self, query: ManagerListQuery) -> ServiceResult<ManagerPage>;
@@ -82,6 +96,11 @@ pub trait BotAuthorityCoreService: Send + Sync {
 
     /// Trusted full-set sync (spec §5.2). Task-2 write path.
     async fn sync_managers(&self, command: ManagerSync) -> ServiceResult<ManagerSetChange>;
+
+    /// Trusted ownership sync (2026-10-29 design §3): Service-actor
+    /// only; the Core maps the target user id to the actor id and
+    /// validates the target shape before forwarding.
+    async fn sync_ownership(&self, command: OwnershipSync) -> ServiceResult<OwnershipChange>;
 
     /// Transfer lifecycle command (request/refresh/accept/reject/
     /// cancel, spec §6). Task-3 write path.

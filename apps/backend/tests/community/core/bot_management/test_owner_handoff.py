@@ -1,6 +1,7 @@
 """Real journal/aggregate transactions with an external protocol fixture."""
 
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -26,9 +27,14 @@ from agentclaw.community.core.bot_management.owner_handoff.guard import (
 from agentclaw.community.core.bot_management.owner_handoff.service import (
     OwnerHandoffService,
 )
+from agentclaw.community.core.bot_management.owner_handoff.preflight import OwnerHandoffPreflight
+from agentclaw.community.core.repository.implementations.devices.device import DeviceRepository
+from agentclaw.community.core.repository.implementations.publishing.bot_publish import BotPublishRepository
+from agentclaw.community.core.service_bot.repository.config_artifact_offload import ConfigArtifactOffloader
 from agentclaw.community.core.repository.implementations.bot.owner_handoff import (
     OwnerHandoffRepository,
 )
+from agentclaw.community.kernel.bot_manager_sync import SyncReason
 from agentclaw.community.core.work_orders.repository.models import (
     WorkOrderModel,
     WorkOrderApproverModel,
@@ -53,12 +59,16 @@ class Passport:
     def query_agent_passport(self, *args, **kwargs):
         return dict(self.current)
 
+    def query_handoff_passport(self, **kwargs):
+        return None
+
     def reissue_agent_credentials(self, **kwargs):
         assert (
             kwargs["entity_id"],
             kwargs["owner_workno"],
             kwargs["expected_credential_id"],
-        ) == ("A", self.target_owner, self.current["credential_id"])
+            kwargs["bot_type"],
+        ) == ("A", self.target_owner, self.current["credential_id"], "service")
         self.issues.append(kwargs)
         self.current = {
             "credential_id": self.next_credential_id,
@@ -118,16 +128,51 @@ class Staff:
 @pytest.fixture
 def world(persisted):
     db, bots, bot = persisted
+    devices = DeviceRepository(db)
+    publishes = BotPublishRepository(db, ConfigArtifactOffloader(MagicMock()))
+    binding_id = devices.insert_binding(
+        entity_id="A", entity_type="staff", device_id="draft-device",
+        device_provider="arca", env="dev", device_props={}, status="ACTIVE",
+        apply_reason="test handoff", applied_by="A",
+    )
+    bots.update_by_owner(bot["bot_id"], "A", {"binding_id": binding_id})
+    bot = bots.get_by_pk(bot["id"])
     repo, passport, runtime, queue = (
         OwnerHandoffRepository(db),
         Passport(),
         Runtime(),
         Queue(),
     )
+    manager_sync = MagicMock()
+    ownership_sync = MagicMock()
+    from agentclaw.community.core.repository.implementations.spaces.space import SpaceRepository
+    from agentclaw.community.core.repository.implementations.spaces.persistence_effects import NoKnowledgeSpacePersistenceEffects
+    from agentclaw.community.core.spaces.services.space_access_service import SpaceAccessService
+    from agentclaw.community.core.spaces.services.space_service import SpaceService
+    spaces_repo = SpaceRepository(db, NoKnowledgeSpacePersistenceEffects())
+    space_staff = MagicMock()
+    space_staff.get_profile_by_work_no.return_value.nick_name = None
+    space_client = MagicMock()
+    spaces = SpaceService(spaces_repo, space_client, space_staff)
+    space_access = SpaceAccessService(spaces_repo)
 
-    def service(policy=OwnerHandoffPolicy(enabled=True, recovery_enabled=True)):
+    def service(
+        policy=OwnerHandoffPolicy(enabled=True, recovery_enabled=True),
+        notifier=None,
+    ):
         return OwnerHandoffService(
-            repo, passport, runtime, Staff(), bots, queue, policy
+            repo,
+            passport,
+            runtime,
+            Staff(),
+            bots,
+            queue,
+            policy,
+            notifier if notifier is not None else manager_sync,
+            spaces,
+            space_access,
+            ownership_sync=ownership_sync,
+            preflight=OwnerHandoffPreflight(passport, devices, publishes),
         )
 
     return SimpleNamespace(
@@ -138,7 +183,15 @@ def world(persisted):
         passport=passport,
         runtime=runtime,
         queue=queue,
+        manager_sync=manager_sync,
+        ownership_sync=ownership_sync,
+        spaces=spaces,
+        spaces_repo=spaces_repo,
+        space_access=space_access,
+        space_client=space_client,
         service=service,
+        devices=devices,
+        publishes=publishes,
     )
 
 
@@ -409,6 +462,146 @@ def test_generation_drift_does_not_inject_or_commit(world):
     assert world.bots.get_by_pk(world.bot["id"])["owner_id"] == "A"
 
 
+def _reach_phase(world, op, phase):
+    for _ in range(8):
+        if world.repo.get(op)["phase"] == phase:
+            return
+        world.service().step(op)
+    pytest.fail(str(world.repo.get(op)))
+
+
+def _verified_renewal(world, credential_id):
+    previous = world.passport.current
+    world.passport.current = {
+        **previous,
+        "entity_id": "A",
+        "credential_id": credential_id,
+        "handoff_ancestor_credential_ids": [
+            previous["credential_id"],
+            *previous.get("handoff_ancestor_credential_ids", []),
+        ],
+    }
+
+
+@pytest.mark.parametrize("phase", [
+    "WAITING_AUTHORIZATION", "UPDATING_RUNTIME",
+    "RETIRING_OLD_CREDENTIALS", "COMMITTING_OWNER",
+])
+def test_verified_renewal_always_replays_authorization_and_runtime(world, phase):
+    op = begin(world)
+    _reach_phase(world, op, phase)
+    old_runtime_calls = len(world.runtime.calls)
+    _verified_renewal(world, "renewed-twice")
+    _verified_renewal(world, "latest-renewal")
+    world.passport.query_auth_status = lambda *args, **kwargs: {
+        "status": "ISSUED", "token": "test-renew",
+    }
+    assert not world.service().step(op)
+    row = world.repo.get(op)
+    assert row["credential_id"] == "latest-renewal"
+    assert row["phase"] == "WAITING_AUTHORIZATION"
+    assert world.bots.get_by_pk(world.bot["id"])["owner_id"] == "A"
+    drain(world, op)
+    assert len(world.runtime.calls) == old_runtime_calls + 1
+    assert world.runtime.calls[-1]["token"] == "test-renew"
+    assert world.passport.retired[-1]["keep_credential_id"] == "latest-renewal"
+    assert len(world.passport.issues) == 1
+    assert world.bots.get_by_pk(world.bot["id"])["owner_id"] == "B"
+    assert_bot_mutable(world.bots.get_by_pk(world.bot["id"]))
+
+
+def test_runtime_failure_then_daily_renewal_recovers_without_reissuing(world):
+    op = begin(world)
+    _reach_phase(world, op, "UPDATING_RUNTIME")
+    world.runtime.fail = True
+    world.service().step(op)
+    assert world.repo.get(op)["error_code"] == "HANDOFF_EXTERNAL_ERROR"
+    _verified_renewal(world, "daily-renewal")
+    world.runtime.fail = False
+    drain(world, op)
+    assert world.repo.get(op)["credential_id"] == "daily-renewal"
+    assert len(world.passport.issues) == 1
+
+
+def test_adopted_renewal_waits_for_its_own_authorization(world):
+    op = begin(world)
+    _reach_phase(world, op, "UPDATING_RUNTIME")
+    _verified_renewal(world, "pending-renewal")
+    world.passport.status = "PENDING"
+    world.service().step(op)
+    world.service().step(op)
+    assert world.repo.get(op)["phase"] == "WAITING_AUTHORIZATION"
+    assert world.repo.get(op)["error_code"] == "PASSPORT_AUTHORIZATION_PENDING"
+    assert not world.runtime.calls
+    assert not world.passport.retired
+    world.passport.status = "ISSUED"
+    drain(world, op)
+
+
+def test_failed_renewal_selection_write_cannot_update_runtime_or_owner(world, monkeypatch):
+    op = begin(world)
+    _reach_phase(world, op, "UPDATING_RUNTIME")
+    _verified_renewal(world, "new-selection")
+    advance = world.repo.advance
+
+    def reject_selection(*args, **kwargs):
+        if kwargs.get("credential_id") == "new-selection":
+            raise RuntimeError("journal unavailable")
+        return advance(*args, **kwargs)
+
+    monkeypatch.setattr(world.repo, "advance", reject_selection)
+    assert not world.service().step(op)
+    assert world.repo.get(op)["credential_id"] == "selected"
+    assert world.repo.get(op)["error_code"] == "HANDOFF_EXTERNAL_ERROR"
+    assert not world.runtime.calls
+    assert world.bots.get_by_pk(world.bot["id"])["owner_id"] == "A"
+    monkeypatch.setattr(world.repo, "advance", advance)
+    drain(world, op)
+
+
+@pytest.mark.parametrize("invalid", [
+    {"handoff_operation_id": "other-operation"},
+    {"execution_workno": "other-person"},
+    {"agent_id": "other-agent"},
+    {"entity_id": "other-entity"},
+    {"handoff_ancestor_credential_ids": None},
+    {"handoff_ancestor_credential_ids": []},
+    {"handoff_ancestor_credential_ids": ["unrelated"]},
+    {"handoff_ancestor_credential_ids": "selected"},
+    {"handoff_ancestor_credential_ids": ["selected", None]},
+])
+def test_same_executor_without_valid_provenance_cannot_be_adopted(world, invalid):
+    op = begin(world)
+    _reach_phase(world, op, "UPDATING_RUNTIME")
+    _verified_renewal(world, "unproven-renewal")
+    world.passport.current.update(invalid)
+    assert not world.service().step(op)
+    row = world.repo.get(op)
+    assert row["credential_id"] == "selected"
+    assert row["error_code"] == "PASSPORT_GENERATION_CONFLICT"
+    assert not world.runtime.calls
+    assert world.bots.get_by_pk(world.bot["id"])["owner_id"] == "A"
+
+
+def test_renewal_during_runtime_update_cannot_reuse_previous_ack(world):
+    op = begin(world)
+    _reach_phase(world, op, "UPDATING_RUNTIME")
+    update = world.runtime.hot_update_passport_token_to_device
+
+    def renew_during_update(**kwargs):
+        result = update(**kwargs)
+        _verified_renewal(world, "concurrent-renewal")
+        return result
+
+    world.runtime.hot_update_passport_token_to_device = renew_during_update
+    assert not world.service().step(op)
+    assert world.repo.get(op)["phase"] == "UPDATING_RUNTIME"
+    assert not world.passport.retired
+    world.runtime.hot_update_passport_token_to_device = update
+    drain(world, op)
+    assert len(world.runtime.calls) == 2
+
+
 def test_final_transaction_failure_does_not_report_success(world, monkeypatch):
     op = begin(world)
     for _ in range(5):
@@ -547,3 +740,198 @@ def test_authorized_retry_uses_private_scope_without_exposing_it(world):
     assert result["phase"] == "QUEUED" and "avernet_tenant" not in result
     assert len(world.queue.calls) == 2
     assert world.queue.calls[-1][0][1] == {"operation_id": op, "avernet_tenant": "teamclaw"}
+
+
+def test_committed_owner_submits_manager_sync_with_journal_facts(world):
+    op = begin(world)
+    drain(world, op)
+    world.manager_sync.request_sync.assert_called_once()
+    kwargs = world.manager_sync.request_sync.call_args.kwargs
+    assert kwargs["reason"] is SyncReason.OWNER_HANDOFF
+    assert kwargs["bot_pk"] == world.bot["id"]
+    assert kwargs["env"] == "dev"
+    assert kwargs["avernet_tenant"] == "teamclaw"
+    # The finishing step owns the only submit; a re-drive of a terminal
+    # journal never notifies twice.
+    assert world.service().step(op) is True
+    assert world.manager_sync.request_sync.call_count == 1
+
+
+def test_handoff_still_succeeds_when_sync_submit_fails(world):
+    op = begin(world)
+    for _ in range(5):
+        world.service().step(op)
+    assert world.repo.get(op)["phase"] == "COMMITTING_OWNER"
+    failing = MagicMock()
+    failing.request_sync.side_effect = RuntimeError("queue closed")
+
+    assert world.service(notifier=failing).step(op) is True
+    assert world.repo.get(op)["phase"] == "SUCCEEDED"
+    failing.request_sync.assert_called_once()
+
+
+def test_sync_submit_failure_does_not_reenter_passport_admin_sync(world):
+    op = begin(world)
+    for _ in range(5):
+        world.service().step(op)
+    assert world.repo.get(op)["phase"] == "COMMITTING_OWNER"
+    failing = MagicMock()
+    failing.request_sync.side_effect = RuntimeError("queue closed")
+    # The commit is durable before the notifier runs; the new logic must not
+    # compensate through the usual Passport admin-sync path.
+    world.passport.update_passport = MagicMock()
+
+    assert world.service(notifier=failing).step(op) is True
+    assert world.repo.get(op)["phase"] == "SUCCEEDED"
+    world.passport.update_passport.assert_not_called()
+    # And the handoff's own remote footprint is unchanged by the failure.
+    assert len(world.passport.issues) == 1
+    assert len(world.passport.retired) == 1
+
+
+def test_finish_failure_does_not_submit_manager_sync(world, monkeypatch):
+    op = begin(world)
+    for _ in range(5):
+        world.service().step(op)
+    assert world.repo.get(op)["phase"] == "COMMITTING_OWNER"
+
+    def failing(operation_id, worker):
+        raise RuntimeError("finish commit failed")
+
+    monkeypatch.setattr(world.repo, "finish", failing)
+    assert not world.service().step(op)
+    world.manager_sync.request_sync.assert_not_called()
+
+
+def test_configured_admin_can_handoff_for_absent_owner_and_is_audited(world):
+    service = world.service(
+        OwnerHandoffPolicy(
+            enabled=True,
+            recovery_enabled=True,
+            administrators=frozenset({"ops"}),
+        )
+    )
+    created = service.create(
+        bot_pk=world.bot["id"],
+        actor_id="ops",
+        new_owner_id="B",
+        request_key="admin-handoff",
+    )
+    op = created["operation_id"]
+    for _ in range(12):
+        if service.step(op):
+            break
+    result = service.get(operation_id=op, actor_id="ops")
+    assert result["phase"] == "SUCCEEDED"
+    assert result["actor_id"] == "ops"
+    assert result["old_owner_id"] == "A"
+    assert world.bots.get_by_pk(world.bot["id"])["owner_id"] == "B"
+
+
+@pytest.mark.parametrize("expired", [False, True])
+def test_handoff_with_expired_history_preserves_existing_flow(world, monkeypatch, expired):
+    snapshot = MagicMock(return_value={"credential_id": "old"})
+    monkeypatch.setattr(world.passport, "query_handoff_passport", snapshot)
+    original = world.passport.query_agent_passport
+    def current(*args, **kwargs):
+        if expired and world.passport.current.get("credential_id") == "old":
+            return None
+        return original(*args, **kwargs)
+    monkeypatch.setattr(world.passport, "query_agent_passport", current)
+    op = begin(world)
+    drain(world, op)
+    assert world.repo.get(op)["phase"] == "SUCCEEDED"
+    assert world.bots.get_by_pk(world.bot["id"])["owner_id"] == "B"
+    assert len(world.passport.issues) == 1
+    assert world.passport.issues[0]["expected_credential_id"] == "old"
+    if expired:
+        assert snapshot.call_count == 2  # Read-only preflight and worker revalidation.
+        snapshot.assert_called_with(bot_id="service", owner_workno="A", entity_id="A")
+    else:
+        snapshot.assert_not_called()
+
+
+def test_missing_history_stays_queued_without_issuing_or_changing_owner(world, monkeypatch):
+    op = begin(world)  # History can disappear after preflight or on an old task.
+    monkeypatch.setattr(world.passport, "query_agent_passport", lambda *a, **k: None)
+    monkeypatch.setattr(world.passport, "query_handoff_passport", lambda **k: None)
+    assert not world.service().step(op)
+    row = world.repo.get(op)
+    assert row["phase"] == "QUEUED"
+    assert row["error_code"] == "CURRENT_PASSPORT_REQUIRED"
+    assert world.bots.get_by_pk(world.bot["id"])["owner_id"] == "A"
+    assert not world.passport.issues
+
+
+def test_expired_snapshot_failure_does_not_issue_credentials(world, monkeypatch):
+    op = begin(world)
+    monkeypatch.setattr(world.passport, "query_agent_passport", lambda *a, **k: None)
+    def fail(**kwargs):
+        raise RuntimeError("snapshot unavailable")
+    monkeypatch.setattr(world.passport, "query_handoff_passport", fail)
+    assert not world.service().step(op)
+    assert world.repo.get(op)["error_code"] == "HANDOFF_EXTERNAL_ERROR"
+    assert not world.passport.issues
+
+
+@pytest.mark.parametrize("initial_arca_ack", [True, False, []])
+def test_real_runtime_arca_receipt_completes_handoff_and_releases_lock(
+    world, monkeypatch, initial_arca_ack,
+):
+    from agentclaw.community.core.bot_management.services.bot_service import BotService
+    from agentclaw.community.core.service_bot.repository.models import PublishStatus
+
+    online = world.devices.insert_binding(
+        entity_id="A", entity_type="staff", device_id="BOT-online",
+        device_provider="baas", env="dev", device_props={}, status="ACTIVE",
+        apply_reason="published service", applied_by="A",
+    )
+    world.publishes.insert({
+        "source_bot_pk": world.bot["id"], "source_bot_id": "service",
+        "publish_bot_id": "service", "owner_id": "A", "name": "service",
+        "env": "dev", "status": PublishStatus.SUCCESS.value, "version": 1,
+        "permission_owner": "owner", "ext": {"binding": {"online": online}},
+    })
+    devices = MagicMock()
+    devices.get_device.side_effect = lambda **kwargs: world.devices.get_by_id(kwargs["binding_id"])
+    receipts = {"arca": initial_arca_ack}
+    devices.update_device_headers.side_effect = lambda **kw: (
+        receipts["arca"] if kw["device"].device_provider == "arca"
+        else [{"device_uuid": "DEVICE-online"}]
+    )
+    runtime = BotService.__new__(BotService)
+    runtime._scheduled_caller_refresh = None
+    runtime._repository = world.bots
+    runtime._passport_plugin = world.passport
+    runtime._device_service_provider = lambda: devices
+    runtime._device_binding_repo = world.devices
+    runtime._bot_publish_repo = world.publishes
+    publication = MagicMock()
+    publication.get_device_binding_by_id.side_effect = world.devices.get_by_id
+    runtime._bot_publish_provider = lambda: publication
+    monkeypatch.setattr(
+        world.runtime, "hot_update_passport_token_to_device",
+        runtime.hot_update_passport_token_to_device,
+    )
+    op = begin(world)
+    service = world.service()
+    for _ in range(3):
+        service.step(op)
+    assert world.repo.get(op)["phase"] == "UPDATING_RUNTIME"
+    service.step(op)
+    if initial_arca_ack is not True:
+        assert world.repo.get(op)["error_code"] == "RUNTIME_ACK_REQUIRED"
+        assert world.bots.get_by_pk(world.bot["id"])["owner_id"] == "A"
+        with world.db.orm_session() as db:
+            assert db.query(BotCollabLockModel).count() == 1
+        receipts["arca"] = True
+    drain(world, op)
+    assert world.repo.get(op)["phase"] == "SUCCEEDED"
+    bot = world.bots.get_by_pk(world.bot["id"])
+    assert bot["owner_id"] == "B" and bot["entity_id"] == "A"
+    assert not (bot.get("ext") or {}).get("owner_handoff")
+    with world.db.orm_session() as db:
+        assert db.query(BotCollabLockModel).count() == 0
+    assert len(world.passport.issues) == 1
+    assert any(call.kwargs["device"].device_provider == "arca" for call in devices.update_device_headers.call_args_list)
+    assert any(call.kwargs["device"].device_provider == "baas" for call in devices.update_device_headers.call_args_list)

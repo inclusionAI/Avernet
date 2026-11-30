@@ -19,7 +19,10 @@ from agentclaw.community.adapters.http.task.schemas import (
     task_info_request_from_dto,
 )
 from agentclaw.community.api.task.task_service import TaskServiceProtocol
-from agentclaw.community.core.task.domain.identity import compose_bot_identity
+from agentclaw.community.core.task.domain.identity import (
+    compose_bot_identity,
+    resolve_scoped_entry_bot_identity as resolve_entry_bot_identity,
+)
 from agentclaw.community.core.task.domain.models import TaskOpResult
 from agentclaw.community.core.task.task_runner.client.ports import OpenApiBotPort
 from agentclaw.community.core.task.task_runner.client.prompt_formatter import (
@@ -89,7 +92,7 @@ async def auto_execute_task_internal(
     task_request = task_info_request_from_dto(body)
     execution_config = dict(task_request.execution_config)
     execution_config["main_session_id"] = main_session_id
-    execution_config.setdefault("lifecycle_stage", "draft")
+    execution_config.setdefault("lifecycle_stage", "online")
     task_request = replace(task_request, execution_config=execution_config)
 
     result = await service.execute(task_request)
@@ -154,7 +157,11 @@ async def auto_execute_task_internal(
         return envelope(op_result_to_dto(result), request)
 
     # ---- Step 2: 拼副屏卡片 + 隐藏 Relay 根指令 ----
-    bot_identity = compose_bot_identity(body.owner_bot_id, body.owner_user_id)
+    entry_bot_id, entry_bot_owner_id = resolve_entry_bot_identity(
+        body.owner_bot_id,
+        body.owner_user_id,
+    )
+    bot_identity = compose_bot_identity(entry_bot_id, entry_bot_owner_id)
     launch_message = build_benchmark_task_launch_message(
         task_id=result.task_id,
         owner_user_id=task_request.owner_user_id,
@@ -172,7 +179,7 @@ async def auto_execute_task_internal(
 
     # ---- Step 3: bot_port.send_message 发到入参 main_session_id 会话 ----
     bot_options = {
-        "lifecycle_stage": task_request.execution_config.get("lifecycle_stage", "draft"),
+        "lifecycle_stage": task_request.execution_config.get("lifecycle_stage", "online"),
     }
     metadata = {
         "benchmark": False,

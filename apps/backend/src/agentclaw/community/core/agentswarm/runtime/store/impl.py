@@ -142,16 +142,44 @@ class SliceStore:
             content["artifact_key"] = artifact_key
         if completion["error"] is not None:
             content["error"] = completion["error"]
+        if completion.get("model"):
+            content["model"] = completion["model"]
         await run_blocking(
             self._message_repo.create,
             self._new_message(run_id, tenant, agent_id, MessageRole.ASSISTANT,
                               content, completion["token_usage"]),
         )
 
+    async def next_attempt_ordinal(self, run: Run, agent_id: AgentId) -> int:
+        """The ordinal this agent's next provisioning attempt must use.
+
+        ``slice_retry_index`` feeds the persona id, so it must be monotonic
+        across slices: the in-slice counter restarts at 1 and would re-derive
+        the previous slice's id, whose Bot row still holds
+        ``uk_bot_id_entity_id_env``.
+
+        Fail-soft: an unreadable ledger degrades to 1 (pre-change behaviour);
+        the host's collision classification still names the duplicate.
+        """
+        if self._attempt_repo is None:
+            return 1
+        try:
+            highest = await run_blocking(
+                self._attempt_repo.max_agent_attempt_ordinal,
+                run.run_id, run.tenant, agent_id,
+            )
+        except Exception:
+            logger.warning(
+                "[agentswarm][swarm] attempt ordinal read failed agent=%s; "
+                "falling back to 1", agent_id, exc_info=True,
+            )
+            return 1
+        return int(highest or 0) + 1
+
     async def journal_attempt_intent(self, run: Run, agent_id: AgentId,
-                                      claim_epoch: int, attempt: int,
-                                      executor_kind: str, executor_id: str,
-                                      executor_name: str) -> None:
+                                     claim_epoch: int, attempt: int,
+                                     executor_kind: str, executor_id: str,
+                                     executor_name: str) -> None:
         """Write-ahead the attempt's binding INTENT, before setup().
 
         Fencing mirrors ``persist_completion`` exactly: the intent insert
@@ -397,15 +425,31 @@ class SliceStore:
         # D13: on terminal, keep the per-agent tail plus result-referenced rows.
         # Sync core: the worker's force_stuck/force_fail run on a to_thread
         # worker thread already, off the event loop.
+        #
+        # A run reaching a terminal state also means no stage can still be
+        # executing, so any round still open ends here. Without this a round's
+        # ended_at stayed NULL for the life of the run, and a reader could not
+        # tell a finished stage from a running one.
+        self._round_repo.close_open(run_id, tenant)
         tail = self._config.message_retention_tail
         if tail <= 0:
-            return
+            return  # rounds are closed above; only message trimming is skipped
         for agent in self._agent_repo.list_by_run(run_id, tenant):
             self._message_repo.apply_retention(run_id, agent.agent_id, tenant, tail)
         self._message_repo.apply_retention(run_id, AgentId(run_id), tenant, tail)
 
     async def apply_run_retention(self, run_id: RunId, tenant: TenantId) -> None:
         await run_blocking(self.apply_run_retention_blocking, run_id, tenant)
+
+    async def close_open_rounds(self, run_id: RunId, tenant: TenantId) -> int:
+        return await run_blocking(self._round_repo.close_open, run_id, tenant)
+
+    @staticmethod
+    def _ref_matches(ref: str, name: str) -> bool:
+        # The handler mints spawn-local composite names
+        # ("<envelope-name>_<12hex>"), so a decision waiting on the bare
+        # name it spawned must still bind to the composite row.
+        return name == ref or name.startswith(ref + "_")
 
     async def unsatisfied_refs(self, run_id: RunId, tenant: TenantId,
                                 refs: tuple[str, ...]) -> tuple[str, ...]:
@@ -416,7 +460,10 @@ class SliceStore:
                 run_id, agent.agent_id, tenant,
             ) is not None:
                 result_names.add(agent.name)
-        return tuple(ref for ref in refs if ref not in result_names)
+        return tuple(
+            ref for ref in refs
+            if not any(self._ref_matches(ref, done) for done in result_names)
+        )
 
     async def first_failed_wait_ref(self, run_id: RunId, tenant: TenantId,
                                     refs: tuple[str, ...]) -> dict[str, Any] | None:
@@ -445,7 +492,7 @@ class SliceStore:
         wanted = set(refs)
         for agent in await run_blocking(
                 self._agent_repo.list_by_run, run_id, tenant):
-            if (agent.name not in wanted
+            if (not any(self._ref_matches(w, agent.name) for w in wanted)
                     or agent.status is not AgentStatus.FAILED):
                 continue
             if agent.error == _SLICE_LOST_ERROR:
@@ -487,7 +534,7 @@ class SliceStore:
         wanted = set(refs)
         for agent in await run_blocking(
                 self._agent_repo.list_by_run, run_id, tenant):
-            if (agent.name not in wanted
+            if (not any(self._ref_matches(w, agent.name) for w in wanted)
                     or agent.status is not AgentStatus.FAILED
                     or agent.error != _SLICE_LOST_ERROR):
                 continue
@@ -511,11 +558,14 @@ class SliceStore:
         Not failed, not lost: a pure deferral the next turn resolves."""
         if not refs:
             return ()
-        known = {
+        known = [
             a.name for a in await run_blocking(
                 self._agent_repo.list_by_run, run_id, tenant)
-        }
-        return tuple(r for r in refs if r not in known)
+        ]
+        return tuple(
+            r for r in refs
+            if not any(self._ref_matches(r, name) for name in known)
+        )
 
     def get_results(self, run_id: RunId, tenant: TenantId) -> list[dict[str, Any]]:
         # Sync path: the orchestrator invokes result_getter as a sync
@@ -541,6 +591,15 @@ class SliceStore:
         state.total_agents_spawned = len(agents)
         state.routed_result_count = len(
             await run_blocking(self._result_repo.list_by_run, run.run_id, run.tenant)
+        )
+        # Width census: FAILED/KILLED agents stay terminal without ever
+        # routing a result — they must not hold in-flight width capacity
+        # (a 33-char persona name failure wedged a 10-agent run at
+        # WALL_CLOCK exactly this way). COMPLETED agents are counted by
+        # routed_result_count instead.
+        state.terminal_without_result = sum(
+            1 for a in agents
+            if a.status in (AgentStatus.FAILED, AgentStatus.KILLED)
         )
 
         done_pairs: set[tuple[str, str]] = set()

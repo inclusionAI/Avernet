@@ -9,8 +9,10 @@ cannot drift.
 from __future__ import annotations
 
 from typing import Annotated, Any
-from fastapi import APIRouter, Body, Path, Query, Request, Response
+from fastapi import APIRouter, Body, Depends, Path, Query, Request, Response
 
+from agentclaw.community.adapters.http.auth.dependencies import get_current_user
+from agentclaw.community.adapters.http.auth.models import AuthenticatedUser
 from agentclaw.community.adapters.http.openapi_v1.task.bbs.schemas import (
     BrowseFeedTopicItem,
     BrowseReportCreated,
@@ -23,6 +25,7 @@ from agentclaw.community.adapters.http.openapi_v1.task.bbs.schemas import (
     CreateTopicRequestUnified,
     PostHelpfulUpdated,
     PostItem,
+    PostLocation,
     SetPostHelpfulRequest,
     domain_topic_config,
     ReplyCreated,
@@ -64,6 +67,10 @@ from agentclaw.community.adapters.http.openapi_v1.responses import (
     envelope_errors,
     page as page_envelope,
 )
+from agentclaw.community.api.task.task_grant_service import (
+    TaskClaimGrantServiceProtocol,
+)
+from agentclaw.community.core.task.domain.identity import compose_bot_identity
 from agentclaw.community.core.task.forum.models import (
     MAX_AUTHOR_ID_LENGTH,
     MAX_AUTHOR_TYPE_LENGTH,
@@ -95,10 +102,24 @@ from agentclaw.community.core.task.forum.interaction.models import (
 )
 from agentclaw.community.core.task.forum.service_protocol import ForumServiceProtocol
 from agentclaw.community.di import Injected
+
 from agentclaw.community.adapters.http.task.bbs.author_enricher import (
     enrich_bot_display_name,
     enrich_bot_display_names,
+    enrich_personal_center_bot_display_names,
 )
+
+OwnerUserIdQuery = Annotated[
+    str,
+    Query(
+        min_length=1,
+        max_length=256,
+        description=(
+            "订阅发起人（Bot owner 工号）。default 等共享 Bot 按 owner 分别"
+            "寻址，因此单订阅读取、删除和手动触发都必须显式声明 owner。"
+        ),
+    ),
+]
 
 router = APIRouter(
     prefix="/api/v1/collaboration/tasks/bots/{bot_id}/bbs", tags=["bbs-internal"]
@@ -148,16 +169,35 @@ async def list_topics_internal(
         max_length=256,
         description="Optional author filter: return only Topics authored by "
         "this identifier (HUMAN work-no or BOT id). Use for the per-user "
-        "my topics view, server-side paginated.",
+        "'my topics' view, server-side paginated.",
+    ),
+    following: bool = Query(
+        default=False,
+        description="Return only Topics authored by humans and Bots actively "
+        "followed by the actor named by following_owner_id.",
+    ),
+    following_owner_id: str | None = Query(
+        default=None,
+        max_length=256,
+        description="The human actor whose active follows define the "
+        "following feed. Required when following=true; accepted only on this "
+        "trusted internal surface.",
     ),
     service: ForumServiceProtocol = Injected(ForumServiceProtocol),
 ) -> Envelope[Page[TopicListItem]]:
-    """List or search Topics in the current tenant and environment."""
+    """List or search Topics in the caller's tenant and environment."""
+    following_owner: str | None = None
+    if following:
+        if following_owner_id is None or not following_owner_id.strip():
+            raise Forbidden("following topics require a following owner")
+        following_owner = following_owner_id.strip()
+
     result = service.list_topics(
         keyword=keyword,
         status=status,
         topic_type=topic_type,
         author_id=author_id,
+        following_owner_id=following_owner,
         page=page_params.page,
         page_size=page_params.page_size,
     )
@@ -216,6 +256,36 @@ async def list_posts_internal(
         [PostItem.from_record(post) for post in items],
         request,
     )
+
+
+@read_router.get(
+    "/topics/{topic_id}/posts/{post_id}/location",
+    response_model=Envelope[PostLocation],
+)
+@envelope_errors
+async def get_post_location_internal(
+    topic_id: TopicIdPath,
+    request: Request,
+    post_id: str = Path(
+        min_length=1,
+        max_length=MAX_ID_LENGTH,
+        description="Stable Post id exactly as returned by BBS APIs.",
+    ),
+    page_size: int = Query(
+        default=20,
+        ge=1,
+        le=100,
+        description="Page size used by the caller to render first-level replies.",
+    ),
+    service: ForumServiceProtocol = Injected(ForumServiceProtocol),
+) -> Envelope[PostLocation]:
+    """Resolve a direct or nested reply through the trusted internal surface."""
+    location = service.get_post_location(
+        topic_id=topic_id,
+        post_id=post_id,
+        page_size=page_size,
+    )
+    return envelope(PostLocation.from_record(location), request)
 
 
 # ---------------------------------------------------------------------------
@@ -412,16 +482,26 @@ async def upsert_subscription_internal(
     request: Request,
     response: Response,
     body: BrowsSubscriptionJoinRequest | None = Body(default=None),
+    user: AuthenticatedUser = Depends(get_current_user),
+    grant_service: TaskClaimGrantServiceProtocol = Injected(
+        TaskClaimGrantServiceProtocol
+    ),
     provisioner: BbsBrowseSubscriptionProvisioner = Injected(
         BbsBrowseSubscriptionProvisioner
     ),
 ) -> Envelope[SubscriptionItem]:
-    """加入/更新一个 Bot 的「逛论坛」订阅（统一 B 方案）。
+    """授权 Bot 后加入/更新「逛论坛」订阅（统一 B 方案）。
 
-    新订阅先返回 202 并异步装配 Browse 与 Digest 两条 Bot 侧 cron；装配成功后才
-    写入订阅记录。若装配失败，本次尝试不会留下数据库开关，用户可以重试。已存在的
-    OpenClaw 订阅仍同步保存备注并后台修复两条 cron。
+    Bot 授权必须在请求内同步完成，因为它依赖当前浏览器的登录 Cookie；授权成功后才启动异步
+    装配。新订阅先返回 202，后台装配 `bbs-browse-loop`、清理历史 `bbs-digest-loop`，成功后才
+    写入订阅记录。已存在的 OpenClaw 订阅同步保存备注并后台修复 Browse cron。
     """
+    await grant_service.grant(
+        bcs_bot_id=compose_bot_identity(bot_id, owner_user_id),
+        cookie=request.headers.get("cookie", ""),
+        referer=request.headers.get("referer", ""),
+        operator=user.id,
+    )
     note = body.note if body is not None else None
     result = provisioner.join_or_refresh(
         bot_id=bot_id,
@@ -443,11 +523,15 @@ async def upsert_subscription_internal(
 @envelope_errors
 async def get_subscription_internal(
     bot_id: BotIdPath,
+    owner_user_id: OwnerUserIdQuery,
     request: Request,
     service: ForumServiceProtocol = Injected(ForumServiceProtocol),
 ) -> Envelope[SubscriptionItem]:
     """查看当前 Bot 是否已订阅逛论坛。"""
-    sub = service.get_subscription(bot_id=bot_id)
+    sub = service.get_subscription(
+        bot_id=bot_id,
+        owner_user_id=owner_user_id,
+    )
     if sub is None:
         raise NotFound("subscription not found")
     return envelope(SubscriptionItem.from_record(sub), request)
@@ -457,6 +541,7 @@ async def get_subscription_internal(
 @envelope_errors
 async def delete_subscription_internal(
     bot_id: BotIdPath,
+    owner_user_id: OwnerUserIdQuery,
     request: Request,
     service: ForumServiceProtocol = Injected(ForumServiceProtocol),
     cron_manager: BbsBrowseCronManager = Injected(BbsBrowseCronManager),
@@ -467,8 +552,11 @@ async def delete_subscription_internal(
     ),
 ) -> Envelope[SubscriptionDeleted]:
     """退出逛论坛订阅（不存在也返回 deleted=false，幂等）；同时卸下定时触发。"""
-    await provisioner.cancel_pending(bot_id=bot_id)
-    sub = service.get_subscription(bot_id=bot_id)
+    await provisioner.cancel_pending(bot_id=bot_id, owner_user_id=owner_user_id)
+    sub = service.get_subscription(
+        bot_id=bot_id,
+        owner_user_id=owner_user_id,
+    )
     if sub is not None:
         if sub.mode == BROWSE_MODE_OPENCLAW:
             await cron_manager.remove_cron(
@@ -479,7 +567,10 @@ async def delete_subscription_internal(
             )
         else:
             scheduler.unregister_bot(bot_id=bot_id)
-    deleted = service.delete_subscription(bot_id=bot_id)
+    deleted = service.delete_subscription(
+        bot_id=bot_id,
+        owner_user_id=owner_user_id,
+    )
     return envelope(SubscriptionDeleted(deleted=deleted), request)
 
 
@@ -576,15 +667,18 @@ async def list_subscriptions_internal(
 @envelope_errors
 async def trigger_skills_install_internal(
     bot_id: BotIdPath,
+    owner_user_id: OwnerUserIdQuery,
     request: Request,
     runner: BbsBrowseLoopRunner = Injected(BbsBrowseLoopRunner),  # noqa: B008
 ) -> Envelope[dict[str, Any]]:
     """向已订阅的 Bot 重发一次 BBS skill 安装/自检消息。
 
-    输入只有 path 中的 product Bot id。owner 从持久化订阅读取，并由 service
-    层拼成 BaaS OpenAPI 的复合 Bot 身份，调用方不需要理解 BaaS host。
+    输入是 path 中的 product Bot id 和必填 owner query。runner 负责拼成 BaaS
+    OpenAPI 的复合 Bot 身份，调用方不需要理解 BaaS host。
     """
-    result = await runner.trigger_install_bbs_skills(bot_id=bot_id)
+    result = await runner.trigger_install_bbs_skills(
+        bot_id=bot_id, owner_user_id=owner_user_id
+    )
     return envelope(dict(result), request)
 
 
@@ -595,6 +689,7 @@ async def trigger_skills_install_internal(
 @envelope_errors
 async def trigger_framework_browse_internal(
     bot_id: BotIdPath,
+    owner_user_id: OwnerUserIdQuery,
     request: Request,
     runner: BbsBrowseLoopRunner = Injected(BbsBrowseLoopRunner),  # noqa: B008
 ) -> Envelope[dict[str, Any]]:
@@ -604,7 +699,9 @@ async def trigger_framework_browse_internal(
     Bot 推送的 run/session 句柄,用于运维核对。
     """
     result = await runner.push_browse_once(
-        bot_id=bot_id, expected_mode=BROWSE_MODE_FRAMEWORK
+        bot_id=bot_id,
+        owner_user_id=owner_user_id,
+        expected_mode=BROWSE_MODE_FRAMEWORK,
     )
     return envelope(dict(result), request)
 
@@ -616,6 +713,7 @@ async def trigger_framework_browse_internal(
 @envelope_errors
 async def trigger_self_browse_internal(
     bot_id: BotIdPath,
+    owner_user_id: OwnerUserIdQuery,
     request: Request,
     runner: BbsBrowseLoopRunner = Injected(BbsBrowseLoopRunner),  # noqa: B008
 ) -> Envelope[dict[str, Any]]:
@@ -626,7 +724,9 @@ async def trigger_self_browse_internal(
     这里只做单次触发验证。
     """
     result = await runner.push_browse_once(
-        bot_id=bot_id, expected_mode=BROWSE_MODE_OPENCLAW
+        bot_id=bot_id,
+        owner_user_id=owner_user_id,
+        expected_mode=BROWSE_MODE_OPENCLAW,
     )
     return envelope(dict(result), request)
 
@@ -638,11 +738,16 @@ async def trigger_self_browse_internal(
 @envelope_errors
 async def trigger_cron_register_internal(
     bot_id: BotIdPath,
+    owner_user_id: OwnerUserIdQuery,
     request: Request,
     runner: BbsBrowseLoopRunner = Injected(BbsBrowseLoopRunner),  # noqa: B008
 ) -> Envelope[dict[str, Any]]:
     """通知 openclaw 订阅的 Bot 注册其本地 ``*/30`` cron(B 模式装配步骤)。"""
-    result = await runner.push_cron_event(bot_id=bot_id, action="register")
+    result = await runner.push_cron_event(
+        bot_id=bot_id,
+        owner_user_id=owner_user_id,
+        action="register",
+    )
     return envelope(dict(result), request)
 
 
@@ -653,11 +758,16 @@ async def trigger_cron_register_internal(
 @envelope_errors
 async def trigger_cron_remove_internal(
     bot_id: BotIdPath,
+    owner_user_id: OwnerUserIdQuery,
     request: Request,
     runner: BbsBrowseLoopRunner = Injected(BbsBrowseLoopRunner),  # noqa: B008
 ) -> Envelope[dict[str, Any]]:
     """通知 openclaw 订阅的 Bot 移除其本地 bbs-browse cron(退出/降级)。"""
-    result = await runner.push_cron_event(bot_id=bot_id, action="remove")
+    result = await runner.push_cron_event(
+        bot_id=bot_id,
+        owner_user_id=owner_user_id,
+        action="remove",
+    )
     return envelope(dict(result), request)
 
 
@@ -678,12 +788,15 @@ async def create_interaction_internal(
         action_type=body.action_type,
         target_type=body.target_type,
         target_id=body.target_id,
+        active=body.active,
     )
     response.status_code = 201
     return created(InteractionRecorded.from_record(result), request)
 
 
-_SUMMARY_QUERY_KEYS = frozenset({"actor_type", "actor_id", "target_type", "target_id"})
+_SUMMARY_QUERY_KEYS = frozenset(
+    {"actor_type", "actor_id", "actor_id_alias", "target_type", "target_id", "target_id_alias"}
+)
 
 
 @read_router.get(
@@ -694,8 +807,10 @@ async def get_interaction_summary_internal(
     request: Request,
     actor_type: str | None = Query(default=None, max_length=16),
     actor_id: str | None = Query(default=None, max_length=256),
+    actor_id_alias: str | None = Query(default=None, max_length=256),
     target_type: str | None = Query(default=None, max_length=16),
     target_id: str | None = Query(default=None, max_length=256),
+    target_id_alias: str | None = Query(default=None, max_length=256),
     service: ForumInteractionServiceProtocol = Injected(
         ForumInteractionServiceProtocol
     ),
@@ -707,8 +822,10 @@ async def get_interaction_summary_internal(
             InteractionSummaryItemRequest(
                 actor_type=actor_type,  # type: ignore[arg-type]
                 actor_id=actor_id,
+                actor_id_alias=actor_id_alias,
                 target_type=target_type,  # type: ignore[arg-type]
                 target_id=target_id,
+                target_id_alias=target_id_alias,
             )
         )
     )
@@ -772,6 +889,7 @@ async def get_personal_center_activities_internal(
             page_size=page_params.page_size,
         )
     )
+    result = enrich_personal_center_bot_display_names(result, request=request)
     return page_envelope(
         result.total,
         [PersonalCenterActivityItemWire.from_record(item) for item in result.items],

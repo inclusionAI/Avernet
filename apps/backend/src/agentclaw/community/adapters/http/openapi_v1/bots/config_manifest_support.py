@@ -11,6 +11,9 @@ from __future__ import annotations
 from typing import Any, Optional, Sequence
 
 from agentclaw.community.adapters.http.openapi_v1.admission import ActingCaller
+from agentclaw.community.adapters.http.openapi_v1.schemas_runtime_projection import (
+    RuntimeProjectionResult,
+)
 from agentclaw.community.api.apply_run_service import (
     ApplyReport,
     ApplyRunServiceProtocol,
@@ -44,6 +47,7 @@ from .schemas import (
     ConfigManifestCapabilities,
     ManifestConstruct,
     ManifestSourceCell,
+    ManifestSkillReference,
 )
 
 logger = get_logger()
@@ -183,6 +187,7 @@ def start_put_apply(
     owner_id: str,
     actor_id: str,
     audit: str,
+    permission_subject: str | None = None,
 ) -> ConfigManifestApplyStarted:
     """Start the apply a ``PUT`` owes, and say whether it started (spec D-8).
 
@@ -197,6 +202,7 @@ def start_put_apply(
             bot=bot,
             owner_id=owner_id,
             actor_id=actor_id,
+            permission_subject=permission_subject,
             audit_actor=audit,
             state=MANIFEST_STATE,
             trigger=PUT_TRIGGER,
@@ -231,10 +237,14 @@ def capabilities_payload(
         # pair of plain strings. Reading it here rather than unpacking the enum
         # keeps one definition of how a construct serialises.
         constructs=[ManifestConstruct(**item.as_dict()) for item in capabilities.constructs],
-        # Same reasoning, same method: the cell defines its own wire shape, and
-        # the reason string it carries is the *validator's* string — a
+        # The reference/cell owns its wire shape, and the reason it carries
+        # is the *validator's* string — a
         # capabilities answer that paraphrased the refusal would be a second
         # wording for callers to reconcile.
+        skill_references=[
+            ManifestSkillReference(**entry.as_dict())
+            for entry in capabilities.skill_references
+        ],
         source_matrix=[
             ManifestSourceCell(**cell.as_dict())
             for cell in capabilities.source_matrix
@@ -252,6 +262,7 @@ def apply_payload(report: ApplyReport) -> ConfigManifestApply:
     that drifted would be the one nobody was reading.
     """
     payload = report.as_payload()
+    projection = payload.get("runtime_projection")
     return ConfigManifestApply(
         apply_id=payload["apply_id"],
         bot_id=payload["bot_id"],
@@ -269,6 +280,9 @@ def apply_payload(report: ApplyReport) -> ConfigManifestApply:
         entries=[ConfigManifestApplyEntry(**entry) for entry in payload["entries"]],
         notes=list(payload.get("notes") or ()),
         state=ConfigManifestApplyState(**payload["state"]),
+        runtime_projection=(
+            RuntimeProjectionResult.model_validate(projection) if projection is not None else None
+        ),
     )
 
 

@@ -5,9 +5,11 @@
 
 pub mod application;
 pub mod bot_authority_contract;
+mod bot_authority_contract_ownerships;
 pub mod bot_authority_core;
 pub mod bot_authority_service;
 pub mod bot_mine_contract;
+pub mod bot_ownership_sync_contract;
 pub mod bot_transfer_contract;
 pub mod collaboration_draft;
 pub mod delivery_admission;
@@ -26,3 +28,8 @@ pub mod provider_slug;
 pub mod bot_self;
 pub mod agent_bots;
 pub mod group_human_notify;
+pub mod group_card;
+pub mod a2a_bot;
+pub mod a2a_catalog_stack;
+pub mod distributed;
+pub mod group_mutation_snapshot;

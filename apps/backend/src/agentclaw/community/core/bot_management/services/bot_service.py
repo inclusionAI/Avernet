@@ -4,6 +4,7 @@ Bot service for managing bot lifecycle.
 This service handles bot creation, retrieval, updates, and deletion.
 It integrates with the device service to allocate devices for bots.
 """
+import asyncio
 import json
 import random
 import re
@@ -16,7 +17,12 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable, Optional, Dict, Any, List, Literal, Tuple, TYPE_CHECKING
 
+from agentclaw.community.core.bot_management.engines.registry import assert_lifecycle_mutable
+from agentclaw.community.core.bot_management.engines.provisioning import held_resource_lock, serialize_resource_release
+from agentclaw.community.core.caller_identity.scheduled_refresh import ScheduledCallerRefreshProtocol
 from agentclaw.community.core.common_config.bot_config_protocol import BotStoragePolicyProtocol
+from agentclaw.community.core.bot_management.avatar import validate_avatar_storage
+from agentclaw.community.core.bot_management.bcn_identity import bcn_bot_reference, provider_address_kwargs
 from agentclaw.community.core.bot_management.capabilities import (
     is_template_factory_config,
 )
@@ -130,6 +136,7 @@ from agentclaw.community.core.devices.errors import (
     DeviceAllocateError,
     DeviceServiceError,
 )
+from agentclaw.community.core.bot_management.expert_origin import reject_expert_origin_update
 from agentclaw.community.core.devices.models import AllocatedDevice, DeviceAllocationMode, DeviceBindingStatus, OperatorContext, SynlinkMappingInfo
 from agentclaw.community.core.repository.protocols.devices import OssToNasRecordRepository
 from agentclaw.community.core.repository.protocols.devices import DeviceBindingRepository
@@ -139,13 +146,20 @@ from agentclaw.community.core.devices.services.device_service import (
     BAAS_DEVICE_PROVIDER,
     DeviceService,
 )
+from agentclaw.community.plugin_api.bot_template_write_extension import (
+    TemplateWriteInvalidInput,
+)
 from agentclaw.community.plugin_api.drm import DRMReaderPlugin
 from agentclaw.community.plugin_api.passport import PassportError
 from agentclaw.community.plugin_api.passport import PassportPlugin
 
 
 from agentclaw.community.log import get_logger
+from agentclaw.community.utils.runtime_list_timing import mark
 from agentclaw.community.core.bot_management.bot_service_protocol import BotServiceProtocol
+from agentclaw.community.core.bot_management.collaboration_repair.profile import (
+    outbound_avatar_from_record,
+)
 
 logger = get_logger()
 
@@ -382,8 +396,10 @@ class BotService(BotServiceProtocol):
         bot_quota_service: "BotQuotaServiceProtocol | None" = None,
         bot_storage_policy: BotStoragePolicyProtocol | None = None,
         restart_backup_dependencies: "RestartBackupDependencies | None" = None,
+        scheduled_caller_refresh: ScheduledCallerRefreshProtocol | None = None,
     ) -> None:
         self._repository = repository
+        self._scheduled_caller_refresh = scheduled_caller_refresh
         self._skills_pool_native_creation_policy = skills_pool_native_creation_policy
         self._skill_layout_repository = skill_layout_repository
         self._bot_storage_policy = bot_storage_policy
@@ -564,6 +580,7 @@ class BotService(BotServiceProtocol):
         template_type: "str | None",
         template_config: "Optional[Dict[str, Any]]",
         log_context: str,
+        bot_name: str | None = None,
     ) -> "Optional[Dict[str, Any]]":
         """Build engine-specific extra_envs via the provisioning strategy.
 
@@ -588,6 +605,8 @@ class BotService(BotServiceProtocol):
                 template_config=template_config,
             )
             extra_envs = strategy.build_extra_envs(ctx)
+            if isinstance(bot_name, str) and bot_name.strip():
+                extra_envs = {**(extra_envs or {}), "TEAMCLAW_BOT_NAME": bot_name.strip()}
             if extra_envs:
                 logger.info(
                     "[%s] Setting engine extra_envs for bot %s: %s",
@@ -901,6 +920,7 @@ class BotService(BotServiceProtocol):
                 env=get_current_env(),
                 user_id=owner_id,
                 bot_type=str(bot.get("bot_type") or "personal"),
+                engine_bucket=engine_bucket,
             )
         except Exception as e:
             logger.warning(
@@ -1165,7 +1185,10 @@ class BotService(BotServiceProtocol):
             return
         try:
             current_raw = self._repository.count_by_owner(
-                owner_id, exclude_bot_type="desktop", exclude_active_engine="teclaw"
+                owner_id,
+                exclude_bot_type="desktop",
+                exclude_active_engine="teclaw",
+                exclude_identity_inheriting=True,
             )
             current = int(current_raw)
         except (TypeError, ValueError):
@@ -1441,6 +1464,7 @@ class BotService(BotServiceProtocol):
         space_id: Optional[int] = None,
         provision: bool = True,
         space_quota: bool = False,
+        identity_bot_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Create a new bot with async device allocation.
@@ -1475,6 +1499,9 @@ class BotService(BotServiceProtocol):
             - First bot (user has no bots): uses nick_name (花名) as default
             - Non-first bot: uses bot_id as default if bot_name not provided
         """
+        if ext is not None and "avatar_url" in ext:
+            validate_avatar_storage(ext)
+
         # ===== 入参校验：bot_name 合法性（空/字符/长度） =====
         # 兼容老调用：bot_name 允许 None — None 时跳过显式校验，由 _resolve_bot_name
         # 走默认命名规则；只有传了非 None 才严格校验。
@@ -1626,6 +1653,7 @@ class BotService(BotServiceProtocol):
                 "bot_type": resolved_bot_type,
                 "template_type": template_type,  # Template type (e.g., "applicationCoding")
                 "space_id": space_id,  # Business-space ownership: NULL -> personal fallback
+                "identity_bot_id": identity_bot_id,
             }
             initial_layout = self._skills_pool_native_creation_policy.select(
                 env=get_current_env(),
@@ -1689,6 +1717,10 @@ class BotService(BotServiceProtocol):
                     bot_name=resolved_bot_name or bot_id,
                     bot_summary=bot_desc or "",
                     connection_mode=connection_mode,
+                    avatar_url=outbound_avatar_from_record(
+                        bot_record, log_context="[bot_service.create_bot]"
+                    ),
+                    **provider_address_kwargs(bot_data),
                     respect_drm=False,
                 )
             except Exception as e:
@@ -1780,6 +1812,8 @@ class BotService(BotServiceProtocol):
             raise BotServiceError(
                 "applicationCoding workspace creation returned no id"
             ) from exc
+        except TemplateWriteInvalidInput:
+            raise
         except Exception as exc:
             raise BotServiceError(
                 "applicationCoding workspace creation failed"
@@ -1797,6 +1831,8 @@ class BotService(BotServiceProtocol):
                 template_type=template_type,
                 active_engine=active_engine,
             )
+        except TemplateWriteInvalidInput:
+            raise
         except Exception as exc:
             logger.error(
                 "[bot_service.create_bot] Failed to create template for bot %s: %s",
@@ -2019,6 +2055,7 @@ class BotService(BotServiceProtocol):
                     template_type=template_type,
                     template_config=template_config,
                     log_context="bot_service.create_bot",
+                    bot_name=resolved_bot_name,
                 )
                 if resolved_active_engine == "openclaw":
                     extra_envs = {
@@ -2092,6 +2129,7 @@ class BotService(BotServiceProtocol):
                         permission_owner="owner",
                         description=bot_desc,
                         owner_name=nick_name,
+                        operator_id=user_id,
                     )
                     # 将发布单信息保存到 bot_record 中
                     bot_record["publish"] = publish_record.to_dict()
@@ -2291,6 +2329,7 @@ class BotService(BotServiceProtocol):
                     template_type=bot_template_type,
                     template_config=resolved_template_config,
                     log_context="bot_service._allocate_device_async",
+                    bot_name=bot_record.get("bot_name") if bot_record else None,
                 )
                 if active_engine == "openclaw":
                     extra_envs = {
@@ -2485,21 +2524,28 @@ class BotService(BotServiceProtocol):
         thread.start()
         logger.info(f"[bot_service._allocate_device_async] Started background thread for bot {bot_id} device allocation")
 
-    def get_bot_by_address(self, bot_id: str, user_id: str) -> Dict[str, Any]:
+    def get_bot_by_address(self, bot_id: str, user_id: str, *, source_bot_pk: int | None = None) -> Dict[str, Any]:
         """Internal resource lookup; user_id is a legacy entity/Owner locator.
 
         This method does not authorize the actor. Callers must authorize separately;
         get_bot retains its strict current-Owner lookup contract.
+        Publication callers provide source_bot_pk so historical Owner values do
+        not have to match a current Owner or entity. Ordinary locators omit it.
         """
         from agentclaw.community.core.bot_management.addressing import BotAddressResolver
         from agentclaw.community.core.bot_management.errors import BotAddressNotFoundError
 
         try:
-            address = BotAddressResolver(self._repository).resolve(
-                bot_id=bot_id, legacy_owner_id=user_id,
-            )
+            resolver = BotAddressResolver(self._repository)
+            if source_bot_pk is not None:
+                address = resolver.resolve_publish_source(
+                    source_bot_pk=source_bot_pk, source_bot_id=bot_id, legacy_owner_id=user_id,
+                )
+            else:
+                address = resolver.resolve(bot_id=bot_id, legacy_owner_id=user_id)
         except BotAddressNotFoundError as exc:
             raise BotNotFoundError(f"Bot not found: {bot_id}") from exc
+        mark("bot.locator_resolved")
         return self.get_bot(bot_id=bot_id, user_id=address.current_owner_id)
 
     def get_bot(self, bot_id: str, user_id: str) -> Dict[str, Any]:
@@ -2539,6 +2585,7 @@ class BotService(BotServiceProtocol):
 
         # Fetch template info if exists
         try:
+            mark("bot.template")
             template = self._template_service.get_template(bot_id)
             if template:
                 bot["template_config"] = template.get("ext")
@@ -2789,6 +2836,33 @@ class BotService(BotServiceProtocol):
         items = (page or {}).get("items") or []
         return items[0] if items else None
 
+    async def find_identity_source(
+        self, bot_id: str, *, entity_id: str
+    ) -> Optional[Dict[str, Any]]:
+        """The Bot that supplies an inheriting Bot's passport identity.
+
+        Same-entity only: an inheriting Bot must run under an identity owned by
+        the entity that owns it, so a Bot from another entity is not a candidate
+        even when it exists. Soft-deleted Bots are not returned.
+
+        Async, and the lookup runs in a worker thread: the repository call is
+        blocking, and callers reach this from the event loop.
+        """
+        return await asyncio.to_thread(
+            self.get_identity_source_row, bot_id, entity_id=entity_id
+        )
+
+    def get_identity_source_row(
+        self, bot_id: str, *, entity_id: str
+    ) -> Optional[Dict[str, Any]]:
+        """The synchronous lookup ``find_identity_source`` runs off the loop.
+
+        Creation resolves its source from a sync flow, so it uses this
+        directly; async callers await ``find_identity_source``.
+        """
+        bot = self._repository.get_by_id_and_owner(bot_id, entity_id)
+        return bot or None
+
     def get_bot_classification(
         self, bot_id: str, entity_id: Optional[str] = None
     ) -> Optional[Dict[str, str]]:
@@ -2823,6 +2897,9 @@ class BotService(BotServiceProtocol):
         page_size: int = 20,
     ) -> Dict[str, Any]:
         """Return display-source records for exact Bot and owner pairs."""
+        from agentclaw.community.core.bot_management.bcn_metadata import resolve_metadata_pairs
+
+        pairs = resolve_metadata_pairs(self._repository, pairs)
         total, items = self._repository.list_bots_by_owner_bot_pairs(
             pairs,
             page=page,
@@ -3142,6 +3219,7 @@ class BotService(BotServiceProtocol):
             raise BotServiceError("User ID is required for updating bot")
 
         # Get bot by bot_id and owner_id (user_id)
+        reject_expert_origin_update(ext)
         bot = self._repository.get_by_id_and_owner(bot_id, user_id)
         if not bot:
             raise BotNotFoundError(f"Bot not found: {bot_id}")
@@ -3176,6 +3254,8 @@ class BotService(BotServiceProtocol):
                 except json.JSONDecodeError:
                     existing_ext = {}
             merged_ext = {**existing_ext, **ext}
+            if "avatar_url" in ext:
+                validate_avatar_storage(merged_ext)
             update_data["ext"] = merged_ext
 
         # Update template configuration if provided
@@ -3233,6 +3313,14 @@ class BotService(BotServiceProtocol):
                         old_template_config=old_template_config,
                         new_template_config=template_config,
                     )
+            except TemplateWriteInvalidInput:
+                # The corp/template-write overlay owns candidate validation.
+                # Preserve the existing best-effort behavior for unrelated
+                # template failures, but never swallow an intentional domain
+                # rejection: the HTTP layer must return the documented 400 and
+                # the bot update must not report success with a missing template
+                # write.
+                raise
             except Exception as e:
                 logger.error(f"[bot_service.update_bot] Failed to update template for bot {bot_id}: {e}")
                 # Don't fail bot update if template update fails
@@ -3328,8 +3416,14 @@ class BotService(BotServiceProtocol):
             if not bot:
                 raise BotNotFoundError(f"Bot not found: {bot_id}")
 
-            # Sync to BCN if bot_name or bot_desc was updated
-            if sync_to_bcn and (bot_name is not None or bot_desc is not None):
+            # Sync to BCN if bot_name, bot_desc, or the avatar field was
+            # updated. Avatar presence in the request ext is the signal — not a
+            # stored-value comparison, which cannot distinguish an explicit
+            # clear ("") from a missing field.
+            avatar_changed = ext is not None and "avatar_url" in ext
+            if sync_to_bcn and (
+                bot_name is not None or bot_desc is not None or avatar_changed
+            ):
                 sync_kwargs = {
                     "bot_id": bot_id,
                     "owner_id": user_id,
@@ -3669,13 +3763,18 @@ class BotService(BotServiceProtocol):
         bot_desc: Optional[str] = None,
         request_headers: Optional[Dict[str, str]] = None,
     ) -> None:
-        """Sync bot name and summary to BCN.
+        """Sync bot name, summary and avatar projection to BCN.
 
-        BCN 的 bot_id 格式为 "{tc_bot_id}:{owner_workno}"，例如 "20260421_gfdsz5vi:85020"。
+        服务 Bot 使用稳定 entity 后缀；个人/桌面 Bot 保留 owner 后缀，例如 "20260421_gfdsz5vi:85020"。
+
+        头像投影取自已保存记录（resolver 重新读取），不使用本次请求的
+        partial ext —— 请求未携带的 ext 字段不能覆盖已持久化数据。投影
+        读取失败（字段类型非法 / ext JSON 损坏）则省略 ``avatar_url`` 字段，
+        BCN 保留远端旧值；绝不伪造空串把读不出来的数据变成"显式清空"。
 
         Args:
             bot_id: TC 页面上的 bot_id
-            owner_id: Bot 所有者的工号
+            owner_id: 当前 Owner 或历史 entity locator
             bot_name: 新的 Bot 名称（如果更新了）
             bot_desc: 新的 Bot 简介（如果更新了）
             request_headers: 原始 HTTP 请求头，BCN 层会筛选需要透传的认证头
@@ -3683,14 +3782,13 @@ class BotService(BotServiceProtocol):
         try:
             from agentclaw.community.core.bot_management.services.bcn_service import BcnServiceError
 
-            # BCN 的 bot_id 格式: {tc_bot_id}:{owner_workno}
-            bcn_bot_id = f"{bot_id}:{owner_id}"
-
             # 获取当前 bot 信息，用于填充未更新的字段
-            bot = self._repository.get_by_id_and_owner(bot_id, owner_id)
-            if not bot:
-                logger.warning(f"[bot_service._sync_bot_to_bcn] Bot not found: {bot_id}")
-                return
+            from agentclaw.community.core.bot_management.addressing import BotAddressResolver
+
+            bot = BotAddressResolver(self._repository).resolve(
+                bot_id=bot_id, legacy_owner_id=owner_id
+            ).bot
+            bcn_bot_id = bcn_bot_reference(bot)
 
             # 使用传入的新值或现有的值
             final_name = bot_name if bot_name is not None else bot.get("bot_name", bot_id)
@@ -3703,12 +3801,33 @@ class BotService(BotServiceProtocol):
             }
             if request_headers:
                 onboard_kwargs["request_headers"] = request_headers
-            self._bcn_service.onboard_bot(**onboard_kwargs)
-
-            logger.info(
-                f"[bot_service._sync_bot_to_bcn] Synced to BCN: "
-                f"bot_id={bcn_bot_id}, name={final_name}"
+            avatar_url = outbound_avatar_from_record(
+                bot, log_context="[bot_service._sync_bot_to_bcn]"
             )
+            if avatar_url is not None:
+                onboard_kwargs["avatar_url"] = avatar_url
+            result: Dict[str, Any] = self._bcn_service.onboard_bot(**onboard_kwargs)
+
+            if result.get("skipped") is True:
+                logger.warning(
+                    f"[bot_service._sync_bot_to_bcn] BCN sync skipped: "
+                    f"bot_id={bcn_bot_id}, name={final_name}"
+                )
+            elif result.get("onboarded") is not True:
+                # Project only documented onboard-response fields, matching the
+                # register path's log convention (raw payloads stay private).
+                logger.warning(
+                    f"[bot_service._sync_bot_to_bcn] BCN did not confirm onboarding: "
+                    f"bot_id={bcn_bot_id}, "
+                    f"bot_uuid={result.get('bot_uuid')!r}, "
+                    f"onboarded={result.get('onboarded')!r}, "
+                    f"message={result.get('message')!r}"
+                )
+            else:
+                logger.info(
+                    f"[bot_service._sync_bot_to_bcn] Synced to BCN: "
+                    f"bot_id={bcn_bot_id}, name={final_name}"
+                )
 
         except BcnServiceError as e:
             # BCN 同步失败不影响主流程，只记录警告日志
@@ -3742,12 +3861,19 @@ class BotService(BotServiceProtocol):
         connection_mode: Optional[Literal["plugin"]] = None,
         *,
         respect_drm: bool = True,
+        provider_bot_ref: str | None = None,
+        avatar_url: str | None = None,
     ) -> None:
         """Register with BCN best effort.
 
         Create/start/restart pass ``respect_drm=False`` so every legal lifecycle
         execution attempts registration. Environment credential checks remain
         owned by BcnService. Success only persists ``bcn_registered=True``.
+
+        ``avatar_url`` 是可省略的边界参数：``None`` 不发送该字段（BCN 保留
+        旧值），``""`` 显式清空远端头像。实际 Backend 调用方必须始终传调用点
+        已持有记录的当前投影（``outbound_avatar_from_record``）—— 投影读不
+        出来时以 ``None`` 省略，而不是伪造空串。
         """
         if respect_drm and not self._is_claude_code_bcn_register_enabled():
             logger.info(
@@ -3765,8 +3891,12 @@ class BotService(BotServiceProtocol):
                 "name": bot_name,
                 "summary": bot_summary,
             }
+            if provider_bot_ref is not None:
+                register_kwargs["provider_bot_ref"] = provider_bot_ref
             if connection_mode is not None:
                 register_kwargs["connection_mode"] = connection_mode
+            if avatar_url is not None:
+                register_kwargs["avatar_url"] = avatar_url
             result = self._bcn_service.register_provider_bot(
                 **register_kwargs,
             )
@@ -3983,6 +4113,22 @@ class BotService(BotServiceProtocol):
         if (bot.get("ext") or {}).get("digital_employee"):
             raise BotOperationNotAllowedError("已绑定数字员工的 Bot 不支持删除")
 
+        # An identity Bot is the authority every inheriting Bot runs under. Its
+        # children carry a copy of its passport, so deleting it would destroy
+        # the credential they all still present, and they cannot be re-pointed.
+        # Refuse while any live inheriting Bot still references it.
+        raw_inheriting = self._repository.count_identity_bot_children(
+            bot_id, owner_id=user_id
+        )
+        # Only a genuine count blocks deletion. The protocol returns ``int``;
+        # anything else means the repository could not answer, and treating that
+        # as "has dependents" would make every Bot undeletable.
+        inheriting = raw_inheriting if isinstance(raw_inheriting, int) else 0
+        if inheriting:
+            raise BotOperationNotAllowedError(
+                f"该 Bot 仍是 {inheriting} 个继承 Bot 的身份来源，请先删除这些 Bot"
+            )
+
         # 保护 owner 名下最早创建的 bot 不能删除（等价于旧 "default" bot 不可删语义）。
         # 含 owner 仅一只的情形（earliest 即该只 → 拒），自然保留 ≥1。
         # 必须在 release_device / destroy_passport 之前拦截，否则会误销毁
@@ -4005,6 +4151,7 @@ class BotService(BotServiceProtocol):
 
         return bot
 
+    @serialize_resource_release
     def delete_bot(self, bot_id: str, user_id: str, nick_name: Optional[str] = None) -> bool:
         """
         Soft delete a bot.
@@ -4027,6 +4174,9 @@ class BotService(BotServiceProtocol):
 
         try:
             bot = self.validate_delete_bot(bot_id, user_id)
+            assert_lifecycle_mutable(bot)
+            # Resolve before grant withdrawal, device release or soft deletion.
+            provider_address = provider_address_kwargs(bot)
             from agentclaw.community.core.bot_management.addressing import stable_resource_owner_id
             resource_owner_id = (
                 stable_resource_owner_id(bot)
@@ -4108,18 +4258,51 @@ class BotService(BotServiceProtocol):
                             operator=operator,
                         )
                         logger.info(f"[bot_service.delete_bot] Released device for binding {binding_id}")
+                    except InvalidDeviceStatusError as e:
+                        # The pre-check above and release_device's own status
+                        # validation are two separate reads; a concurrent actor
+                        # (stop_bot, admin release, async recycle, duplicate
+                        # delete) can release this binding in between. Re-read:
+                        # gone or RELEASED means the desired end state was
+                        # already reached by someone else, so the deletion
+                        # continues instead of failing on the transient race.
+                        # Any other status keeps the failure fatal.
+                        raced = None
+                        try:
+                            raced = service.get_device(binding_id=binding_id)
+                        except Exception:
+                            raced = None
+                        if raced is None or raced.status == DeviceBindingStatus.RELEASED.value:
+                            logger.info(
+                                f"[bot_service.delete_bot] Binding {binding_id} already released "
+                                f"by a concurrent operation ({e}); continuing with bot deletion"
+                            )
+                        else:
+                            logger.error(f"[bot_service.delete_bot] Failed to release device for binding {binding_id}: {e}")
+                            raise BotServiceError(f"设备释放失败，无法删除 Bot: {e}")
                     except Exception as e:
                         # 释放失败，阻断删除，抛出异常
                         logger.error(f"[bot_service.delete_bot] Failed to release device for binding {binding_id}: {e}")
                         raise BotServiceError(f"设备释放失败，无法删除 Bot: {e}")
 
             # Step 2: 通知 Passport 服务销毁 Passport（阻塞流程）
-            try:
-                self._passport_plugin.destroy_passport(bot_id, resource_owner_id)
-                logger.info(f"[bot_service.delete_bot] destroyPassport success: bot_id={bot_id}, owner_workno={user_id}")
-            except PassportError as e:
-                logger.error(f"[bot_service.delete_bot] destroyPassport failed: bot_id={bot_id}, owner_workno={user_id}, error={e}")
-                raise BotServiceError(f"销毁 Passport 失败: {e}")
+            # An identity-inheriting Bot presents a COPY of its source's
+            # passport. Destroying it would destroy the identity the source and
+            # every sibling still run under, so the child never destroys the
+            # passport it borrowed -- skipping is structural, not swallowed.
+            if bot.get("identity_bot_id"):
+                logger.info(
+                    f"[bot_service.delete_bot] skip destroyPassport for "
+                    f"identity-inheriting bot: bot_id={bot_id}, "
+                    f"source={bot.get('identity_bot_id')!r}"
+                )
+            else:
+                try:
+                    self._passport_plugin.destroy_passport(bot_id, resource_owner_id)
+                    logger.info(f"[bot_service.delete_bot] destroyPassport success: bot_id={bot_id}, owner_workno={user_id}")
+                except PassportError as e:
+                    logger.error(f"[bot_service.delete_bot] destroyPassport failed: bot_id={bot_id}, owner_workno={user_id}, error={e}")
+                    raise BotServiceError(f"销毁 Passport 失败: {e}")
 
             # Soft delete the bot (use soft_delete_by_owner to ensure we only delete the owner's bot)
             result = self._repository.soft_delete_by_owner(bot_id, user_id)
@@ -4131,7 +4314,7 @@ class BotService(BotServiceProtocol):
             if bot_id != "default":
                 self._sweep_startup_script_that_raced_the_deletion(bot_id, bot)
 
-            self._sync_provider_bot_delete_to_bcn(bot_id, user_id)
+            self._sync_provider_bot_delete_to_bcn(bot_id, user_id, **provider_address)
 
             # 清理关联的脏数据（仅限非 default bot）
             # default bot 是用户的默认 Bot，删除它通常是"重启"逻辑，应保留技能和配置
@@ -4149,7 +4332,7 @@ class BotService(BotServiceProtocol):
             return True
         except BotNotFoundError:
             raise
-        except BotOperationNotAllowedError:
+        except (BotOperationNotAllowedError, BotInvalidLifecycleStateError):
             # 必须在 catch-all 之前放行：否则"不允许删除 default bot"这类客户端错误
             # 会被重新包成通用 BotServiceError，调用方看到 500 并可能无谓重试。
             raise
@@ -4213,12 +4396,16 @@ class BotService(BotServiceProtocol):
                 bot_id,
             )
 
-    def _sync_provider_bot_delete_to_bcn(self, bot_id: str, user_id: str) -> None:
+    def _sync_provider_bot_delete_to_bcn(
+        self, bot_id: str, user_id: str, *, provider_bot_ref: str | None = None,
+    ) -> None:
         """Best-effort sync of local bot deletion to BCN provider bot deletion."""
         try:
+            address = {} if provider_bot_ref is None else {"provider_bot_ref": provider_bot_ref}
             result = self._bcn_service.delete_provider_bot(
                 teamclaw_bot_uuid=bot_id,
                 owner_workno=user_id,
+                **address,
             )
             logger.info(
                 f"[bot_service._sync_provider_bot_delete_to_bcn] "
@@ -4382,6 +4569,7 @@ class BotService(BotServiceProtocol):
 
         return self._repository.exists_by_bot_name(bot_name.strip())
 
+    @serialize_resource_release
     def stop_bot(
         self,
         bot_id: str,
@@ -4411,6 +4599,8 @@ class BotService(BotServiceProtocol):
         bot = self._repository.get_by_id_and_owner(bot_id, user_id)
         if not bot:
             raise BotNotFoundError(f"Bot not found: {bot_id}")
+
+        assert_lifecycle_mutable(bot)
 
         # 桌面 bot 的设备管理走 BaaS 流程，不应通过 DeviceService 释放，
         # 也不应清空 binding_id/device_id（桌面 bot 的 delete/restart 由 DesktopBotService 处理）。
@@ -4619,6 +4809,8 @@ class BotService(BotServiceProtocol):
         if not bot:
             raise BotNotFoundError(f"Bot not found: {bot_id}")
 
+        assert_lifecycle_mutable(bot)
+
         entity_id = bot.get("entity_id")
         entity_type = bot.get("entity_type", "staff")
         engine_types = bot.get("engine_types", _get_engine_types())
@@ -4646,6 +4838,10 @@ class BotService(BotServiceProtocol):
             bot_name=bot.get("bot_name") or bot_id,
             bot_summary=bot.get("bot_desc") or "",
             connection_mode=connection_mode,
+            avatar_url=outbound_avatar_from_record(
+                bot, log_context="[bot_service.start_bot]"
+            ),
+            **provider_address_kwargs(bot),
             respect_drm=False,
         )
         logger.info(
@@ -4698,6 +4894,7 @@ class BotService(BotServiceProtocol):
     async def restart_bot_async(self, **kwargs) -> Dict[str, Any]:
         """HTTP adapter entrypoint; retain the synchronous lifecycle and engine policy."""
         bot = self.get_bot(kwargs['bot_id'], kwargs['user_id'])
+        assert_lifecycle_mutable(bot)
         ctx, strategy = resolve_restart_strategy(bot)
         from agentclaw.community.core.bot_management.engines.restart_contract import RestartServices
 
@@ -4743,6 +4940,8 @@ class BotService(BotServiceProtocol):
         bot = self._repository.get_by_id_and_owner(bot_id, user_id)
         if not bot:
             raise BotNotFoundError(f"Bot not found: {bot_id}")
+
+        assert_lifecycle_mutable(bot)
 
         if self.is_teclaw_bot(bot.get("active_engine")):
             logger.warning(
@@ -4792,7 +4991,6 @@ class BotService(BotServiceProtocol):
         from agentclaw.community.core.bot_management.engines import (
             resolve_provisioning,
         )
-
         ctx, strategy = resolve_provisioning(
             bot_id=bot_id,
             owner_id=str(bot.get("owner_id") or ""),
@@ -4810,7 +5008,12 @@ class BotService(BotServiceProtocol):
             # confirmed_template_update 的 MCP/软链刷新由 engine 自己在
             # refresh_restart_authorization 里判断并执行；replacement restart
             # 等新设备 apply 成功后再 resolve 并调用，避免写到旧设备上。
+        except TemplateWriteInvalidInput:
+            # An intentional write rejection must not become a successful restart.
+            raise
         except Exception as exc:
+            if strategy.restart_config_error_is_fatal(exc) is True:
+                raise
             # Optional engine extensions must never block the existing restart path.
             logger.warning(
                 "[bot_service.restart_bot] applying restart extra configs failed; "
@@ -4819,7 +5022,6 @@ class BotService(BotServiceProtocol):
                 exc,
                 exc_info=True,
             )
-
         env = get_current_env()
         entity_id = bot.get("entity_id")
         if not entity_id:
@@ -4967,7 +5169,9 @@ class BotService(BotServiceProtocol):
         # lock so a synchronous failure can't orphan it.
         lock_key = (env, entity_id, bot_id, lock.lock_token)
         handed_off = False
+        resource_token = held_resource_lock.set((env, entity_id, bot_id, user_id))
         try:
+            assert_lifecycle_mutable(self._repository.get_by_id_and_owner(bot_id, user_id) or bot)
             # Under-lock verification: the backup must still match the binding
             # and container identity we are about to replace. On failure the
             # existing except/finally below releases the lock untouched.
@@ -5042,6 +5246,7 @@ class BotService(BotServiceProtocol):
             logger.error(f"[bot_service.restart_bot] Failed to restart bot {bot_id}: {e}")
             raise BotServiceError(f"Failed to restart bot: {e}")
         finally:
+            held_resource_lock.reset(resource_token)
             # Only release here if the async thread never took ownership (i.e. a
             # synchronous failure before allocation was spawned). Otherwise the
             # thread's finally is responsible for the release. The token ensures
@@ -5143,6 +5348,10 @@ class BotService(BotServiceProtocol):
             bot_name=bot.get("bot_name") or bot_id,
             bot_summary=bot.get("bot_desc") or "",
             connection_mode=connection_mode,
+            avatar_url=outbound_avatar_from_record(
+                bot, log_context="[bot_service._restart_bot_baas]"
+            ),
+            **provider_address_kwargs(bot),
             respect_drm=False,
         )
 
@@ -5169,6 +5378,7 @@ class BotService(BotServiceProtocol):
             template_type=bot_template_type,
             template_config=resolved_template_config,
             log_context="bot_service._restart_bot_baas",
+            bot_name=bot.get("bot_name"),
         )
         if active_engine == "openclaw":
             extra_envs = {
@@ -5787,6 +5997,25 @@ class BotService(BotServiceProtocol):
                         operator=operator,
                     )
                     logger.info(f"[bot_service.release_bot_for_others] Released device for binding {binding_id}")
+                except InvalidDeviceStatusError as e:
+                    # Same transient race as delete_bot: the status pre-check
+                    # above and release_device's own validation are two reads,
+                    # and a concurrent release in between flips the binding to
+                    # RELEASED. Re-read and treat "already released" as the
+                    # desired end state; keep any other status fatal.
+                    raced = None
+                    try:
+                        raced = service.get_device(binding_id=binding_id)
+                    except Exception:
+                        raced = None
+                    if raced is None or raced.status == DeviceBindingStatus.RELEASED.value:
+                        logger.info(
+                            f"[bot_service.release_bot_for_others] Binding {binding_id} already "
+                            f"released by a concurrent operation ({e}); continuing"
+                        )
+                    else:
+                        logger.error(f"[bot_service.release_bot_for_others] Failed to release device for binding {binding_id}: {e}")
+                        raise BotServiceError(f"释放设备失败: {e}")
                 except Exception as e:
                     logger.error(f"[bot_service.release_bot_for_others] Failed to release device for binding {binding_id}: {e}")
                     raise BotServiceError(f"释放设备失败: {e}")
@@ -5918,7 +6147,7 @@ class BotService(BotServiceProtocol):
                 bindings = [{
                     "binding_id": personal_result.get("binding_id"),
                     "type": "personal",
-                    "device_count": len(devices),
+                    "device_count": personal_result.get("device_count", len(devices)),
                     "devices": devices,
                 }]
             else:
@@ -5996,12 +6225,16 @@ class BotService(BotServiceProtocol):
         # ========== 步骤 4: 调用热更新接口更新设备 header ==========
         update_result = service.update_device_headers(device=device, agent_pass_token=token, agent_code=agent_code)
         devices = update_result if isinstance(update_result, list) else []
+        # Direct ARCA acknowledges its single sandbox with an exact True;
+        # BaaS/teclaw report physical devices as a list. Do not invent inventory
+        # or accept truthy values / another provider's boolean as confirmation.
+        device_count = 1 if binding.device_provider == "arca" and update_result is True else len(devices)
         logger.info(
             f"[_hot_update_by_device_binding] Hot-update succeeded: "
             f"bot_id={bot_id}, user_id={user_id}, binding_id={binding_id}, "
-            f"device_id={binding.device_id}, updated_devices={len(devices)}"
+            f"device_id={binding.device_id}, updated_devices={device_count}"
         )
-        return {"binding_id": binding_id, "devices": devices}
+        return {"binding_id": binding_id, "devices": devices, "device_count": device_count}
 
     def _hot_update_service_bot_passport_token(
         self, bot_id: str, user_id: str, token: str, bot: dict, agent_code: str = ""
@@ -6046,7 +6279,7 @@ class BotService(BotServiceProtocol):
                 updated_bindings.append({
                     "binding_id": draft_binding_id,
                     "type": "draft",
-                    "device_count": len(devices),
+                    "device_count": draft_result.get("device_count", len(devices)),
                     "devices": devices,
                 })
             except Exception as e:
@@ -6298,6 +6531,7 @@ class BotService(BotServiceProtocol):
             user_id: 用户 ID（用于权限检查）
             ext_update: 要更新的 ext 字段内容
         """
+        reject_expert_origin_update(ext_update)
         bot = self.get_bot(bot_id, user_id)
         ext = bot.get("ext") or {}
         if isinstance(ext, str):

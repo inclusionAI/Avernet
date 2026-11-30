@@ -41,6 +41,11 @@ const SELECT_COLUMNS = "id, bot_id, bot_owner_id, workflow_id, env, can_view, ca
 export class BotWorkflowPermissionRepository implements RunViewPermissions {
   constructor(private db: IDatabase, private botDirectory?: Pick<BotDirectory, "listBots">) {}
 
+  /** Rebind persistence without dropping the host's permission-policy dependencies. */
+  withDatabase(db: IDatabase): BotWorkflowPermissionRepository {
+    return new BotWorkflowPermissionRepository(db, this.botDirectory);
+  }
+
   /** Web users inherit only exact Bot grants, never the Bot owner's personal grants.
    * Directory failures remove this additional access path; direct grants still work.
    * Do not cache relationships here: membership removal must take effect on the next check.
@@ -124,6 +129,42 @@ export class BotWorkflowPermissionRepository implements RunViewPermissions {
       `SELECT ${SELECT_COLUMNS} FROM bot_workflow_permissions WHERE ${botIdCondition} AND bot_owner_id = ? AND workflow_id = ? AND env = ?`,
       normalizedBotId === null ? [data.bot_owner_id, data.workflow_id, env] : [normalizedBotId, data.bot_owner_id, data.workflow_id, env],
     );
+    return rows[0];
+  }
+
+  /** Clone-only union of exact-Bot grants; admin replacement stays in upsert.
+   * Requires the provisioned UNIQUE(bot_id, bot_owner_id, workflow_id, env).
+   * Conflict updates use database-current bits, never a caller's stale snapshot.
+   */
+  async mergeGrants(data: BotWorkflowPermissionUpsert & { bot_id: string }): Promise<BotWorkflowPermissionRow> {
+    const dbType = this.db.dbType;
+    if (dbType !== "sqlite" && dbType !== "mysql" && dbType !== "zdas") {
+      throw new Error(`Permission grant merge unsupported for database type: ${dbType}`);
+    }
+    const env = getCurrentEnv();
+    const now = this.db.dialect.now();
+    const incoming = (field: string) => dbType === "sqlite" ? `excluded.${field}` : `VALUES(${field})`;
+    const updates = ["can_view", "can_execute", "can_edit"].map(field =>
+      `${field} = CASE WHEN bot_workflow_permissions.${field} <> 0 OR ${incoming(field)} <> 0 THEN 1 ELSE 0 END`,
+    );
+    const conflict = dbType === "sqlite"
+      ? "ON CONFLICT (bot_id, bot_owner_id, workflow_id, env) DO UPDATE SET"
+      : "ON DUPLICATE KEY UPDATE";
+    await this.db.exec(
+      `INSERT INTO bot_workflow_permissions (bot_id, bot_owner_id, workflow_id, env, can_view, can_execute, can_edit, gmt_create, gmt_modified)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ${conflict} ${updates.join(", ")}, gmt_modified = ${incoming("gmt_modified")}`,
+      [data.bot_id, data.bot_owner_id, data.workflow_id, env,
+        data.can_view ? 1 : 0, data.can_execute ? 1 : 0, data.can_edit ? 1 : 0, now, now],
+    );
+
+    // An unchanged MySQL duplicate may report affectedRows=0; read back by key,
+    // not insertId (which is not a reliable identity for a conflict update).
+    const rows = await this.db.query<BotWorkflowPermissionRow>(
+      `SELECT ${SELECT_COLUMNS} FROM bot_workflow_permissions WHERE bot_id = ? AND bot_owner_id = ? AND workflow_id = ? AND env = ?`,
+      [data.bot_id, data.bot_owner_id, data.workflow_id, env],
+    );
+    if (!rows[0]) throw new Error("Permission grant missing after merge");
     return rows[0];
   }
 
@@ -339,6 +380,42 @@ export class BotWorkflowPermissionRepository implements RunViewPermissions {
     return { restrictedIds, viewableIds };
   }
 
+  /**
+   * Get executable permission IDs for a user. Unlike execute runtime checks, web
+   * task-list visibility unions direct user grants with exact-Bot inheritance.
+   *
+   * Execute visibility is deny-by-default even when the permission table is
+   * empty; view lists retain their unrestricted compatibility path. The result is
+   * intentionally independent of an asset `botOwnerId`; callers must intersect
+   * it with the selected Bot scope when one is present.
+   */
+  async getExecuteIdsForOwner(ownerId: string): Promise<{ restrictedIds: Set<string>; executableIds: Set<string> }> {
+    const restrictedRows = await this.db.query<Pick<BotWorkflowPermissionRow, "workflow_id">>(
+      "SELECT DISTINCT workflow_id FROM bot_workflow_permissions",
+      [],
+    );
+    const restrictedIds = new Set(restrictedRows.map((r) => r.workflow_id));
+    const executableIds = new Set<string>();
+    if (restrictedIds.size === 0) return { restrictedIds, executableIds };
+
+    const executeRows = await this.db.query<Pick<BotWorkflowPermissionRow, "workflow_id">>(
+      `SELECT DISTINCT workflow_id FROM bot_workflow_permissions
+       WHERE can_execute = 1
+         AND (
+           (bot_owner_id = ? AND (bot_id IS NULL OR bot_id = '' OR bot_id = '*'))
+           OR (bot_owner_id = ? AND bot_id IS NOT NULL AND bot_id != '')
+           OR (bot_owner_id = '*' AND (bot_id IS NULL OR bot_id = '' OR bot_id = '*'))
+         )`,
+      [ownerId, ownerId],
+    );
+    for (const row of executeRows) executableIds.add(row.workflow_id);
+    for (const row of await this.inheritedGrants(ownerId)) {
+      if (row.can_execute === 1) executableIds.add(row.workflow_id);
+    }
+
+    return { restrictedIds, executableIds };
+  }
+
   /** Asset filtering only, NOT authorization. Zero-valued Bot grants must not
    * override a user's separate grant when listing workflows in a Bot context.
    */
@@ -346,7 +423,7 @@ export class BotWorkflowPermissionRepository implements RunViewPermissions {
     const rows = await this.db.query<{ workflow_id: string }>(
       `SELECT DISTINCT workflow_id FROM bot_workflow_permissions
        WHERE (bot_owner_id = ? AND (bot_id IS NULL OR bot_id = '' OR bot_id = '*' OR bot_id = ?))
-          OR (bot_owner_id = '*' AND (bot_id = ? OR bot_id = '*'))`,
+          OR (bot_owner_id = '*' AND (bot_id = ? OR bot_id = '*' OR bot_id IS NULL OR bot_id = ''))`,
       [ownerId, botId, botId],
     );
     return new Set(rows.map(row => row.workflow_id));

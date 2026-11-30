@@ -5,8 +5,12 @@ import pytest
 from pydantic import ValidationError
 
 from agentclaw.community.adapters.http.task.schemas import (
+    ExecutionConfigDTO,
+    RequestTaskSpecDTO,
     TaskCallbackRequest,
     TaskDispatchRequestDTO,
+    TaskInfoRequestDTO,
+    task_info_request_from_dto,
     TaskNodeCallbackRequest,
     _normalize_execution_config,
     execution_graph_to_product_status,
@@ -69,6 +73,27 @@ def test_required_fields_enforced():
         TaskCallbackRequest(task_id="t1", workflow_source="bcn")  # 缺必填
 
 
+def test_execute_request_preserves_task_source_channel():
+    request = task_info_request_from_dto(TaskInfoRequestDTO(
+        task_spec=RequestTaskSpecDTO(),
+        source_type="api",
+        owner_user_id="user-1",
+        owner_bot_id="bot-1",
+        execution_config=ExecutionConfigDTO(
+            task_type="dynamic",
+            source_channel="dingtalk",
+        ),
+    ))
+
+    assert request.source_type.value == "api"
+    assert request.execution_config["source_channel"] == "dingtalk"
+
+
+def test_execute_request_rejects_unknown_source_channel():
+    with pytest.raises(ValidationError):
+        ExecutionConfigDTO(task_type="dynamic", source_channel="sms")
+
+
 def test_op_result_to_dto_returns_extend_props():
     dto = op_result_to_dto(
         TaskOpResult(
@@ -125,6 +150,49 @@ def test_node_context_dto_projects_runtime_actual_goal() -> None:
     assert dto.actual_goal is not None
     assert dto.actual_goal.objective == actual_goal.objective
     assert dto.capability_failure_reason is None
+
+def test_node_context_dto_projects_used_executor_ids() -> None:
+    spec = TaskSpec(
+        context=Context(title="目标"), goal=Goal(objective="完成", acceptances=[])
+    )
+    dto = node_context_to_dto(
+        TaskContext(
+            spec=spec,
+            all_done_output=[],
+            gaps=[],
+            task_id="t1",
+            node_id="n1",
+            root_task_spec=spec,
+            current_task_spec=spec,
+            used_executor_ids=["bot-1", "bot-2"],
+        )
+    )
+    assert dto.used_executor_ids == ["bot-1", "bot-2"]
+
+
+def test_node_context_dto_projects_reusable_facts() -> None:
+    spec = TaskSpec(
+        context=Context(title="目标"), goal=Goal(objective="完成", acceptances=[])
+    )
+    fact = {
+        "subject": "uctcore:risk_profile_s6",
+        "claim_type": "query_result",
+        "value": {"status": "healthy"},
+        "source_node_id": "n-previous",
+    }
+    dto = node_context_to_dto(
+        TaskContext(
+            spec=spec,
+            all_done_output=[],
+            gaps=[],
+            task_id="t1",
+            node_id="n1",
+            root_task_spec=spec,
+            current_task_spec=spec,
+            reusable_facts=[fact],
+        )
+    )
+    assert dto.reusable_facts == [fact]
 
 
 
@@ -199,6 +267,7 @@ def test_report_dto_requires_complete_trace() -> None:
             "relay_token": "generation-1",
             "event_type": "PLAN_RESULT",
             "event": None,
+            "final_conclusion": "业务整体结论：已完成验收事实汇总",
             "task_acceptance_result": {
                 "verdict": "DONE",
                 "done_items": ["acceptance-1"],
@@ -303,6 +372,12 @@ def _command_body() -> dict:
         "relay_token": "generation-1",
         "event_type": "PLAN_RESULT",
         "event": None,
+        "final_conclusion": "业务整体结论：已完成剩余验收并收口",
+        "task_acceptance_result": {
+            "verdict": "DONE",
+            "done_items": ["acceptance-1"],
+            "gap_items": [],
+        },
         "trace": copy.deepcopy(_TRACE),
     }
 
@@ -409,7 +484,7 @@ def test_report_dto_rejects_empty_action_type() -> None:
     ), excinfo.value.errors()
 
 
-def test_relay_search_request_rejects_unknown_or_empty_fields() -> None:
+def test_relay_search_request_ignores_unknown_but_rejects_empty_fields() -> None:
     valid = {
         "query": "q",
         "task_id": "t1",
@@ -418,15 +493,16 @@ def test_relay_search_request_rejects_unknown_or_empty_fields() -> None:
     }
     assert TaskSearchRequestDTO.model_validate(valid).task_id == "t1"
 
-    with pytest.raises(ValidationError):
-        TaskSearchRequestDTO.model_validate({**valid, "extra": "x"})
+    assert TaskSearchRequestDTO.model_validate({**valid, "extra": "x"}).model_dump() == (
+        TaskSearchRequestDTO.model_validate(valid).model_dump()
+    )
     with pytest.raises(ValidationError):
         TaskSearchRequestDTO.model_validate({**valid, "task_id": ""})
     with pytest.raises(ValidationError):
         TaskSearchRequestDTO.model_validate({**valid, "task_id": " "})
 
 
-def test_relay_dispatch_request_rejects_unknown_or_empty_fields() -> None:
+def test_relay_dispatch_request_ignores_unknown_but_rejects_empty_fields() -> None:
     valid = {
         "task_id": "t1",
         "target_node_id": "target",
@@ -435,8 +511,9 @@ def test_relay_dispatch_request_rejects_unknown_or_empty_fields() -> None:
     }
     assert TaskDispatchRequestDTO.model_validate(valid).target_node_id == "target"
 
-    with pytest.raises(ValidationError):
-        TaskDispatchRequestDTO.model_validate({**valid, "extra": "x"})
+    assert TaskDispatchRequestDTO.model_validate({**valid, "extra": "x"}).model_dump() == (
+        TaskDispatchRequestDTO.model_validate(valid).model_dump()
+    )
     with pytest.raises(ValidationError):
         TaskDispatchRequestDTO.model_validate({**valid, "target_node_id": ""})
     with pytest.raises(ValidationError):
@@ -701,3 +778,107 @@ def test_runtime_info_dto_output_accepts_scalar_string():
 
     empty_dto = RuntimeInfoDTO()
     assert empty_dto.output == {}
+
+
+@pytest.mark.parametrize(
+    "viewer_type,viewer_id", [("bot", "candidate:owner"), ("human", "146836")]
+)
+def test_relay_search_accepts_paired_viewer_scope(viewer_type, viewer_id):
+    parsed = TaskSearchRequestDTO.model_validate(
+        {
+            "query": "q",
+            "task_id": "t1",
+            "node_id": "n1",
+            "relay_token": "generation-1",
+            "viewer_actor_type": viewer_type,
+            "viewer_actor_id": f"  {viewer_id}  ",
+        }
+    )
+    assert parsed.viewer_actor_type == viewer_type
+    assert parsed.viewer_actor_id == viewer_id
+
+
+@pytest.mark.parametrize(
+    "viewer",
+    [
+        {},
+        {"viewer_actor_type": None, "viewer_actor_id": None},
+    ],
+)
+def test_relay_search_absent_viewer_keeps_default_scope(viewer):
+    parsed = TaskSearchRequestDTO.model_validate(
+        {
+            "query": "q",
+            "task_id": "t1",
+            "node_id": "n1",
+            "relay_token": "generation-1",
+            **viewer,
+        }
+    )
+    assert parsed.viewer_actor_type is None
+    assert parsed.viewer_actor_id is None
+
+
+@pytest.mark.parametrize(
+    ("visibility", "expected"),
+    [
+        ("public", "public"),
+        ("protected", "protected"),
+        ("public,protected", "public,protected"),
+        (" public , protected ", "public,protected"),
+    ],
+)
+def test_relay_search_accepts_comma_delimited_visibility(visibility, expected):
+    parsed = TaskSearchRequestDTO.model_validate(
+        {
+            "query": "q",
+            "task_id": "t1",
+            "node_id": "n1",
+            "relay_token": "generation-1",
+            "viewer_actor_type": "bot",
+            "viewer_actor_id": "b:1",
+            "visibility": visibility,
+        }
+    )
+    assert parsed.visibility == expected
+
+
+@pytest.mark.parametrize("visibility", ["", "public, private", "admin", "public,admin"])
+def test_relay_search_rejects_invalid_visibility(visibility):
+    with pytest.raises(ValidationError):
+        TaskSearchRequestDTO.model_validate(
+            {
+                "query": "q",
+                "task_id": "t1",
+                "node_id": "n1",
+                "relay_token": "generation-1",
+                "viewer_actor_type": "bot",
+                "viewer_actor_id": "b:1",
+                "visibility": visibility,
+            }
+        )
+
+
+@pytest.mark.parametrize(
+    "viewer",
+    [
+        {"viewer_actor_type": "bot"},
+        {"viewer_actor_id": "b:1"},
+        {"viewer_actor_type": "bot", "viewer_actor_id": None},
+        {"viewer_actor_type": None, "viewer_actor_id": "b:1"},
+        {"viewer_actor_type": "admin", "viewer_actor_id": "b:1"},
+        {"viewer_actor_type": "human", "viewer_actor_id": "  "},
+        {"viewer_actor_type": "bot", "viewer_actor_id": 146836},
+    ],
+)
+def test_relay_search_rejects_invalid_viewer_scope(viewer):
+    with pytest.raises(ValidationError):
+        TaskSearchRequestDTO.model_validate(
+            {
+                "query": "q",
+                "task_id": "t1",
+                "node_id": "n1",
+                "relay_token": "generation-1",
+                **viewer,
+            }
+        )

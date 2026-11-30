@@ -1,5 +1,6 @@
 import asyncio
 import json
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -7,6 +8,8 @@ import pytest
 from agentclaw.community.core.task.task_runner.client.open_api_bot_adapter import (
     OpenApiAuthError, OpenApiBadRequestError, OpenApiBotAdapter, OpenApiError, OpenApiServerError, OpenApiTimeoutError, parse_bot_id,
 )
+from agentclaw.community.core.task.task_harness.runtime_probe import TaskRuntimeLivenessProbe
+from agentclaw.community.core.task.task_runner.client.ports import OpenApiBotError
 
 
 class _Key:
@@ -113,6 +116,77 @@ def test_send_message_forwards_session_id_when_present():
     rid = _run(_adapter(h).send_message(bot_id="bot9:ent1", message="hi", metadata={}))
     assert rid.run_id == "mid_77"
     assert rid.session_id == "s_99"
+
+
+def test_cancel_run_aborts_openapi_run():
+    def h(req):
+        assert req.method == "POST"
+        assert req.url.path == "/openapi/v1/runs/mid_77/abort"
+        assert req.headers["authorization"] == "Bearer ak1234567890"
+        return httpx.Response(200, json={"code": 0, "data": {"ok": True}})
+
+    _run(_adapter(h).cancel_run("mid_77"))
+
+
+def test_cancel_run_rejects_business_failure():
+    def h(req):
+        return httpx.Response(200, json={"code": 60001, "message": "run not found"})
+
+    with pytest.raises(OpenApiError, match="cancel_run"):
+        _run(_adapter(h).cancel_run("mid_77"))
+
+
+def test_openapi_error_implements_port_error_contract():
+    assert issubclass(OpenApiError, OpenApiBotError)
+
+
+def test_send_message_normalizes_transport_failure():
+    def h(req):
+        raise httpx.ConnectError("connection failed", request=req)
+
+    with pytest.raises(OpenApiError, match="transport failed") as exc_info:
+        _run(
+            _adapter(h).send_message(
+                bot_id="bot9:ent1",
+                message="hi",
+                metadata={},
+            )
+        )
+
+    assert isinstance(exc_info.value.__cause__, httpx.ConnectError)
+
+
+def test_send_message_normalizes_non_json_response():
+    def h(req):
+        return httpx.Response(200, content=b"not-json")
+
+    with pytest.raises(OpenApiError, match="not valid JSON") as exc_info:
+        _run(
+            _adapter(h).send_message(
+                bot_id="bot9:ent1",
+                message="hi",
+                metadata={},
+            )
+        )
+
+    assert isinstance(exc_info.value.__cause__, ValueError)
+
+
+def test_send_message_rejects_non_object_data():
+    def h(req):
+        return httpx.Response(
+            200,
+            json={"code": 0, "data": ["unexpected"]},
+        )
+
+    with pytest.raises(OpenApiError, match="data must be a JSON object"):
+        _run(
+            _adapter(h).send_message(
+                bot_id="bot9:ent1",
+                message="hi",
+                metadata={},
+            )
+        )
 
 
 def test_send_message_forwards_runtime_metadata_without_putting_it_in_prompt():
@@ -482,3 +556,102 @@ def test_get_session_messages_http_errors_mapped():
         _run(_adapter(lambda req: httpx.Response(404)).get_session_messages(_SID))
     with pytest.raises(OpenApiServerError):
         _run(_adapter(lambda req: httpx.Response(500)).get_session_messages(_SID))
+
+
+@pytest.mark.parametrize("stage", ["draft", "online"])
+def test_runtime_status_query_uses_baas_only_and_preserves_stage(stage):
+    def handler(request):
+        assert request.method == "GET"
+        assert request.url.path == "/openapi/v1/sessions/runtime/status"
+        assert request.url.params["session_id"] == "agent:main:session:s/user:u"
+        assert request.url.params["bot_id"] == "b:u"
+        assert request.url.params["lifecycle_stage"] == stage
+        assert request.headers["Authorization"] == "Bearer ak1234567890"
+        return httpx.Response(200, json={"code": 0, "data": {
+            "session_id": request.url.params["session_id"], "found": True,
+            "run_id": "engine-run", "state": "running", "started_at": 1000,
+            "last_event_seq": 7,
+        }})
+    result = _run(_adapter(handler).get_session_runtime_status(
+        "agent:main:session:s/user:u", bot_id="b:u", lifecycle_stage=stage,
+    ))
+    assert result.last_event_seq == 7
+
+
+@pytest.mark.parametrize("data", [
+    {"session_id": "wrong", "found": False, "reason": "NO_ACTIVE_RUN"},
+    {"session_id": "s", "found": True},
+    {"session_id": "s", "found": True, "run_id": "r", "state": "running", "started_at": 1, "last_event_seq": True},
+])
+def test_runtime_status_rejects_malformed_or_wrong_session(data):
+    adapter = _adapter(lambda request: httpx.Response(200, json={"code": 0, "data": data}))
+    with pytest.raises((OpenApiError, ValueError)):
+        _run(adapter.get_session_runtime_status("s"))
+
+
+@pytest.mark.parametrize("failure", [
+    401, 403, 404, 405, 503, "timeout", "business", "malformed", "wrong_session", "not_found",
+])
+def test_runtime_status_failures_fall_back_through_real_adapter(failure):
+    calls = []
+
+    def handler(request):
+        calls.append(request.url.path)
+        assert request.url.params["bot_id"] == "b:u"
+        assert request.url.params["lifecycle_stage"] == "draft"
+        if request.url.path == "/openapi/v1/sessions/runtime/status":
+            if isinstance(failure, int):
+                return httpx.Response(failure, json={"message": "unavailable"})
+            if failure == "timeout":
+                raise httpx.ReadTimeout("status unavailable", request=request)
+            if failure == "business":
+                return httpx.Response(200, json={"code": 50001, "data": None})
+            if failure == "malformed":
+                return httpx.Response(200, text="invalid JSON")
+            return httpx.Response(200, json={"code": 0, "data": {
+                "session_id": "wrong" if failure == "wrong_session" else "s1",
+                "found": False, "reason": "UNSUPPORTED_ENGINE",
+            }})
+        assert request.url.path == "/openapi/v1/sessions/s1/messages"
+        return httpx.Response(200, json={"code": 0, "data": {"messages": [{"id": "m1"}]}})
+
+    node = SimpleNamespace(run_info=SimpleNamespace(
+        assignee="b", extend_props={
+            "session_id": "s1", "assignee_owner_id": "u", "lifecycle_stage": "draft",
+        },
+    ))
+    result = _run(TaskRuntimeLivenessProbe(bot=_adapter(handler)).probe(node))
+    assert calls == ["/openapi/v1/sessions/runtime/status", "/openapi/v1/sessions/s1/messages"]
+    assert result.state == "active"
+    assert result.source == "openapi_bot.session_fallback"
+    assert result.baseline_reset
+    assert not result.progressed
+
+
+@pytest.mark.parametrize("failure", [None, 404, "business", "malformed"])
+def test_runtime_status_logs_metadata_without_response_body_or_credentials(caplog, failure):
+    caplog.set_level("INFO")
+    private_marker = "private-response-content-must-not-be-logged"
+
+    def handler(request):
+        if failure == "malformed":
+            return httpx.Response(200, text=private_marker)
+        data = {"session_id": "s1", "found": False, "reason": "UNSUPPORTED_ENGINE"}
+        return httpx.Response(failure if isinstance(failure, int) else 200, json={
+            "code": 50001 if failure == "business" else 0, "data": data, "message": private_marker,
+        })
+
+    adapter = _adapter(handler)
+    if failure is None:
+        result = _run(adapter.get_session_runtime_status("s1", bot_id="b:u", lifecycle_stage="draft"))
+        assert not result.found
+        assert "found=False reason=UNSUPPORTED_ENGINE" in caplog.text
+    else:
+        with pytest.raises((OpenApiError, ValueError)):
+            _run(adapter.get_session_runtime_status("s1", bot_id="b:u", lifecycle_stage="draft"))
+        assert "runtime_status failed" in caplog.text
+    assert "session=s1 bot=b:u stage=draft" in caplog.text
+    assert "http_status=" in caplog.text
+    assert private_marker not in caplog.text
+    assert _Key.api_key not in caplog.text
+    assert _Key.cookie not in caplog.text

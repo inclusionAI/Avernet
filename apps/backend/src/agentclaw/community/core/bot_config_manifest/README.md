@@ -205,9 +205,10 @@ through `ContentStoreProtocol` and reads the copy back for delivery and
 git-delivered tree as `canonical_tree_bytes`; `fetch/limits.py` re-exports
 the store's `DIGEST_RE` as the fetch vocabulary. The store itself is
 constructed by `di/modules/content_store_module.py` from the
+blob store the deployment's profile wired (object storage by default; the
+test and singlebox columns bind a local tree rooted at the
 `user_config.bot_config_manifest.content_store_dir` this package's config
-cluster still parses (`cfg.BotConfigManifestConfig`), so the yaml key kept its
-name.
+cluster still parses).
 
 ## Tenancy is load-bearing here
 
@@ -231,8 +232,11 @@ also fit.
 ## Applying (W4, #1472; the fetching categories W5, #1473)
 
 `apply/` holds the engine: an orchestrator, an ordering table, a materialiser
-registry, and the four materialisers shipped so far — `mcp` and `script` with
-W4, `identity` and `skills` with W5.
+registry, and five registered materialisers: `script`, `identity`, `resources`,
+`capabilities` and `cli_tools`. `capabilities` owns Direct Skills, SkillSets/Default
+and MCP together; historical Skills/MCP classes are not registered separately.
+A valid Manifest declares their complete target (omitted lists become empty),
+while the legacy Genome producer leaves SkillSets/Default nonparticipating.
 
 **The ordering table is complete; the registry is sparse.** `APPLY_ORDER` names
 every construct the vocabulary defines, including the ones nothing can act on
@@ -305,9 +309,11 @@ bot); the receipt it files is the platform's record of what the bot was served,
 true whether the apply proceeds.
 
 **The two fetching categories and their areas** (§3.2). `identity` overwrites
-the file set minus the reserved names — `MEMORY.md` and `IDENTITY.md` are
-refused in `resolve` and subtracted from the removals, both halves, so the
-guarantee holds for documents that never met the validator — writing through
+the file set with protected runtime memory and profile omission: `MEMORY.md`
+is refused in `resolve` and excluded from removals. `IDENTITY.md` may be explicitly
+written on engines that accept it, including an empty write, but is excluded from
+omission cleanup (including `identity: []`). Other identity files retain Replace
+semantics. The same rules hold for documents that never met the validator, writing through
 `IdentityService` with the router's own coordinates
 (`identity_coords_from_record`, resolved in core for exactly this consumer);
 "removal" is an empty write because the domain's own contract is that absent
@@ -425,7 +431,7 @@ the store carries its files: the next apply's redeliver asserts `platform`
 for every category, and an empty prefix under an asserted category means
 "remove the area" to an engine that honours the map.
 
-**`PUT` starts an apply** (§2.6): the document is stored and validated exactly
+**Ordinary `PUT` starts an apply** (§2.6): the document is stored and validated exactly
 as before, then both phases are started under trigger `put`; the response's
 `apply` field says `RUNNING` with the id or `NOT_STARTED` with why, and the
 write is a `200` either way. `warnings` carries the script delivery note and,
@@ -433,6 +439,12 @@ on a bot that is not `ACTIVE` whose strategy has container-bound constructs,
 the note that those will be recorded as failed. Restart and republish are
 **not** apply points in this iteration (spec D-1): a change to the git repo a
 manifest ref points at is picked up by an explicit apply or the next `PUT`.
+
+`PUT …/config-manifest?dry_run=true` validates the submitted YAML and invokes
+the same compiler and planner as stored-document preview. The request owns the
+YAML for the lifetime of the preview. The planner reads current target state
+without taking the Apply lock, so a later Apply can observe different state.
+The preview can fetch and cache sources and finishes before any Apply write.
 
 **The legacy `…/startup-script` routes are untouched.** The manifest is a
 layer the startup script does not know about (review decision on
@@ -472,12 +484,6 @@ below.
 
 ## Known gaps, recorded rather than discovered
 
-- **The apply-scope fetch budget is defined, not enforced** —
-  `APPLY_FETCH_TOTAL_LIMIT` / `APPLY_BUDGET_S` have no mechanism behind
-  them. Per-entry caps, per-hop timeouts and the apply-lock TTL bound one
-  apply today; the ledger lands with the wave that owns more fetch
-  consumers (W6/W7), threaded once through the entry fetcher.
-
 - **Deleting a bot does not delete its manifest.** Bot deletion is a soft update
   and no cascade reaches this table. The row cannot be inherited (the key names
   one bot for the life of the data), so nothing will read it, but a caller's
@@ -492,8 +498,9 @@ below.
   — the alternative is tenant tokens in the clear.
 - **`mcp[].config` is Bot-scoped desired state.** It is a closed object containing
   only `url`, non-sensitive plaintext `headers`, `endpoint_env`, and
-  `transport_protocol`. Apply validates the registered `server_code`, permission,
-  and Center endpoint combination, then writes the installation and the explicit
+  `transport_protocol`. Apply validates the registered `server_code` and Center
+  endpoint combination independently of the actor's personal invocation permission,
+  then writes the installation and the explicit
   override to `ac_bot_mcp_installation` / `ac_bot_mcp_config` in one transaction.
   Missing fields inherit `ac_user_mcp_config`; Manifest fields win per field.
   `headers` is the exception with complete-field semantics: present replaces user
@@ -503,8 +510,12 @@ below.
   §5's download sizes, unpacked sizes, archive file counts and timeouts cannot
   be enforced by a surface that never fetches; they are **the fetcher's
   numbers** now — `fetch/limits.py` is their single source — while the
-  apply-scope budget stays with apply (W4). Declaring them beside the
-  write-time enforced limits would make them read as enforced there too.
+  apply-scope total limits and execution ledger live in
+  `apply_engine/fetch_budget.py`. A compile reuses the active execution
+  budget, including all Direct and nested Set Local packages; outside a run
+  it starts one bounded standalone ledger. First public-package previews
+  later in capability resolution share the execution budget. Declaring them
+  beside the write-time enforced limits would make them read as enforced there too.
 - **`cli_tools` is validated against the flattened shape** — one entry is one
   command is one file, selected inside an archive with `subpath` (schema §3.7).
   The earlier "directory plus an `entrypoints` list" draft is gone, and with it
@@ -515,10 +526,10 @@ below.
 ## Context Boundary
 
 ```yaml
-purpose: Own a bot's configuration manifest — its storage, its schema v1 validation, the compiler that turns the stored document into the apply engine's typed DesiredState (grammar, named sources, the fetch funnel, filing bytes in the content store), and the creation flow that applies a document in two phases around container provisioning. What happens after a desired state exists — materialisers, orchestrator, delivery, the apply run — is core.apply_engine's.
+purpose: Own a bot's configuration manifest — its storage, its schema v1 validation, the compiler that turns the stored or submitted document into the apply engine's typed DesiredState (grammar, named sources, the fetch funnel, filing bytes in the content store), and the creation flow that applies a document in two phases around container provisioning. What happens after a desired state exists — materialisers, orchestrator, delivery, the apply run — is core.apply_engine's.
 provides:
   - FetchContext  # exactly what a fetch reads off its caller's context (W9 gave it a second caller)
-  - ManifestCompiler  # the DesiredStateCompiler for MANIFEST_STATE (kind "manifest"): the stored document → the apply engine's DesiredState
+  - ManifestCompiler  # the DesiredStateCompiler for MANIFEST_STATE (kind "manifest"): the stored or submitted document → the apply engine's DesiredState
   - CompileSession
   - declared_entries
   - BotCreationManifestSeam (the ManifestCreationSeam implementation; only DI names it)
@@ -576,7 +587,7 @@ consumes:
   - "BotCapabilityStateReaderProtocol (core.skill_center.capability_state_contract) — active capability state plus the complete Bot-owned Local catalog used for retryable cleanup"
   - "SkillPackageValidator (core.skill_center.skill_package) — the manual-upload package gate the `skills` materialiser validates fetched bytes with, so an installed skill is an uploaded one (W5)"
   - "ContentStoreProtocol (core.content_store) — files every fetched receipt, reads the platform copy for delivery, and answers latest_receipt, the per-source lookup keep_last asks (W5); canonical_tree_bytes is how a git-delivered tree is stored; DIGEST_RE is re-exported by fetch/limits as the fetch vocabulary"
-  - "MCPAuthServiceProtocol (api) — the same permission check DirectActivationService consults, asked up front so a category is all-or-nothing"
+  - "MCPAuthServiceProtocol (api) — personal invocation permission is independent of Manifest installation"
   - "MCPConfigServiceProtocol (core.mcp) — validates Bot overrides against Center metadata before any MCP category write"
   - "TeclawEngineTestProtocol (core.bot_startup_script, bound to core.bot_management TeclawProvisionService) — the single definition of 'runs in a teclaw container'"
   - "VALID_IDENTITY_FILES / CLAUDE_CODE_IDENTITY_FILES (core.services.identity) — the identity vocabulary, imported lazily because that module pulls in the device dispatcher"
@@ -593,6 +604,7 @@ consumed_by:
   - "core.apply_engine — the run service looks the ManifestCompiler up by MANIFEST_STATE's kind and compiles through it; di/modules/manifest_fetch_module.py builds the compiler beside the fetch pipeline (the content store root and the fetch_transport_allowlist via the store's and W2's pure parsers over config_module's seam; the allowlist reaches SourceCredentialService as endpoint_allow_hosts) and holds the one DeclaredSourceResolver over the object store, the content store (bound by content_store_module) and W3's credentials"
   - "adapters/http/openapi_v1/source_credentials — the public tenant credential register/rotate/read/delete surface (OPEN admission; app-operated — the edge requires an app credential, owner-app guarded)"
 internal_dependencies:
+  - agentclaw.community.core.ports.mcp_config  # an absent config and an explicit empty object both compile to clear
   - agentclaw.community.core.workspace.protected_entries  # the one list of workspace entries that are never resources (the validator and the compiler refuse them)
   - agentclaw.community.core.apply_engine  # the engine the Manifest compiles for: the construct vocabulary and capabilities, DesiredState and the compiler contract, the apply run the creation flow starts, the fetch caps (unpack) and identity vocabulary
   - agentclaw.community.core.base
@@ -606,6 +618,7 @@ internal_dependencies:
   - agentclaw.community.core.skill_center.skill_package  # the manual-upload package gate, reused per fetched skill (W5)
   - agentclaw.community.core.task_queue  # applying runs as a queue task, not a daemon thread (W13) — the queue module imports the DI container at module scope, so TaskQueueService is a TYPE_CHECKING-only annotation behind a lazy provider
   - agentclaw.community.kernel.lifecycle  # the apply handler registers itself at boot
+  - agentclaw.community.kernel.build_ignore  # normalize_build_ignore_path governs a copy's excludes — literal relative paths, not a gitignore
   - agentclaw.community.log
   - agentclaw.community.plugin_api.passport  # the creation job reads its own authorization status; the Plugin API type, not the service graph behind it
   - agentclaw.community.utils.avernet_tenant
@@ -626,8 +639,14 @@ Two things are close to authorization boundaries already:
   because the document is stored as written, read back verbatim by `GET`, and
   recorded as provenance by the platform's own materialisation. Redaction cannot
   un-store what three other places already hold.
-- **The reserved identity files (`MEMORY.md`, `IDENTITY.md`) are refused at
-  write time**, not skipped at apply time. They are engine-generated runtime
-  state that apply is guaranteed never to write or remove, so a document
-  declaring one would be accepted and then never converge. Refusing it is what
-  keeps "accepted" and "appliable" the same set.
+- **Runtime memory (`MEMORY.md`) is refused at write time**, not skipped at
+  apply time, and is never removed. `IDENTITY.md` is explicitly writable within
+  the engine's existing filename whitelist, but remains protected when omitted.
+  Claude Code still accepts only `CLAUDE.md`; expert identity adaptation does not
+  expand this native whitelist.
+
+Creation-spec policy is supplied by the composition root as a required
+`validate_creation_spec` callable to the creation seam and worker. They invoke
+it before worker side effects, without importing the
+policy owner or inspecting its business fields. Manifest scope/document
+binding checks remain local to the Manifest compiler and creation seam.

@@ -38,7 +38,10 @@ class AvatarWrite(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     avatar_url: str = Field(
-        description="Avatar URL supplied by the existing upload or generation channel."
+        description=(
+            "Avatar URL supplied by the existing upload or generation channel. "
+            "At most 24 KiB in UTF-8; the merged Bot metadata must also fit its storage limit."
+        )
     )
 
 
@@ -79,6 +82,16 @@ class LinkPatch(BaseModel):
     access_modes: list[Literal["READ", "WRITE"]] = Field(
         default=None, description="New Yuque permissions; omit to retain."
     )
+
+
+def _validate_link_resource_id(resource_id: str) -> None:
+    """Reject IDs that cannot be represented by supported resource stores."""
+    try:
+        value = int(resource_id)
+    except ValueError:
+        raise HTTPException(422, detail="Invalid link resource identifier") from None
+    if not -(1 << 63) <= value <= (1 << 64) - 1:
+        raise HTTPException(422, detail="Invalid link resource identifier")
 
 
 def _link(resource) -> dict[str, Any]:
@@ -156,6 +169,7 @@ async def update_link(
 ):
     """Update an owner-scoped link and its Yuque permissions."""
     bots.get_bot(bot_id, owner_id)
+    _validate_link_resource_id(resource_id)
     try:
         item = await links.update(
             bot_id, owner_id, resource_id, body.model_dump(exclude_unset=True)
@@ -177,6 +191,7 @@ async def delete_link(
 ):
     """Delete an owner-scoped link and synchronize remaining permissions."""
     bots.get_bot(bot_id, owner_id)
+    _validate_link_resource_id(resource_id)
     await links.delete(bot_id, owner_id, resource_id)
     return deleted(request)
 

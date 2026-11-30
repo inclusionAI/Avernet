@@ -12,6 +12,7 @@ from unittest.mock import MagicMock
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
 
 from agentclaw.community.core.base import Base
 from agentclaw.community.core.apply_engine.activation_delegates import (
@@ -19,12 +20,9 @@ from agentclaw.community.core.apply_engine.activation_delegates import (
 )
 from agentclaw.community.core.apply_engine.context import ApplyContext
 from agentclaw.community.core.apply_engine.delivery import ArcaDelivery
-from agentclaw.community.core.apply_engine.materialisers.mcp import (
-    McpMaterialiser,
-)
-from agentclaw.community.core.apply_engine.materialisers.skills import (
-    SkillsMaterialiser,
-)
+from agentclaw.community.core.apply_engine.materialisers.capabilities import CapabilitiesMaterialiser
+from agentclaw.community.core.apply_engine.skill_set_apply_delegates import DeviceSkillSetApply
+from agentclaw.community.core.skill_center.services.skill_set_management_service import SkillSetManagementService
 from agentclaw.community.core.apply_engine.orchestrator import (
     ApplyOrchestrator,
 )
@@ -76,12 +74,14 @@ from agentclaw.community.core.skill_center.services.skill_version_resolver impor
 )
 
 from ._fakes import (
+    FakeSharedSkills,
     FakeManifestContent,
     FakeObjectCredentials,
     OSS_AUTH,
     OSS_BUCKET,
     EngineRig,
     build_skill_zip,
+    FakeMcpConfigService,
     manifest_compiler,
     real_validator,
     seeded_object_store,
@@ -89,8 +89,14 @@ from ._fakes import (
 
 
 class _Database:
-    def __init__(self) -> None:
-        self.engine = create_engine("sqlite:///:memory:")
+    def __init__(self, *, shared: bool = False) -> None:
+        self.engine = create_engine(
+            "sqlite:///:memory:",
+            # Python's legacy sqlite mode can release a SAVEPOINT before the
+            # outer transaction has begun. Exercise real UoW rollback instead.
+            connect_args={"autocommit": False, **({"check_same_thread": False} if shared else {})},
+            **({"poolclass": StaticPool} if shared else {}),
+        )
         Base.metadata.create_all(self.engine)
         self.sessions = sessionmaker(bind=self.engine, expire_on_commit=False)
 
@@ -130,9 +136,8 @@ class _Center:
         return {"has_permission": True, "access_level": "PUBLIC"}
 
 
-class _McpConfig:
-    def validate_bot_override(self, **_kwargs) -> dict:
-        return {"valid": True, "error": None}
+class _McpConfig(FakeMcpConfigService):
+    pass
 
 
 class _Runtime:
@@ -216,6 +221,60 @@ class _PersistedSkillPackages:
         )
         self.packages.pop(name, None)
 
+    async def ensure_dst_local_skill_asset(
+        self, *, bot_id: str, owner_id: str, actor_id: str,
+        source_bot_id: str, source_owner_id: str, name: str,
+    ) -> dict:
+        src_rows = self._skills.list_bot_local_by_name(
+            bot_id=source_bot_id, name=name
+        )
+        src = next(
+            (
+                r for r in src_rows
+                if str(r.get("user_id") or "") == source_owner_id
+            ),
+            None,
+        )
+        assert src is not None, (
+            f"ensure_dst_local_skill_asset: source bot {source_bot_id!r} has "
+            f"no local skill named {name!r} owned by {source_owner_id!r}"
+        )
+        existing = next(
+            (
+                asset
+                for asset in self._skills.list_bot_local_assets(
+                    env="dev", owner_id=owner_id, bot_id=bot_id
+                )
+                if asset.name == name
+            ),
+            None,
+        )
+        if existing is None:
+            row = self._skills.create(
+                {
+                    "name": name,
+                    "description": src["description"] or "",
+                    "git_path": f"local://skills-local/{name}",
+                    "is_public": False,
+                    "user_id": owner_id,
+                    "bolt_id": bot_id,
+                    "status": "PUBLISHED",
+                    "source_type": "upload",
+                }
+            )
+            operation = "created"
+        else:
+            row = self._skills.update(
+                str(existing.skill_id),
+                {"description": src["description"] or ""},
+            ) or existing
+            operation = "replaced"
+        return {
+            "operation": operation,
+            "skill": {**row, "active": False},
+            "actor_id": actor_id,
+        }
+
 
 class _PersistedSkillQuery:
     """Narrow query adapter over the same real Skill repository."""
@@ -234,7 +293,13 @@ class _PersistedSkillQuery:
         return row
 
 
-def _seed(db: _Database, bots: BotRepository, skills: SkillRepository) -> int:
+def _seed(db: _Database, bots: BotRepository, skills: SkillRepository, *, overlap: bool) -> int:
+    """A bot with a ``dependent`` local skill, Direct MCP servers and an active ordinary set.
+
+    With ``overlap`` the set supplies ``dependent`` and ``mcp.explicit`` too — what the document declares — so
+    the apply must be refused; without it the set supplies only ``mcp.set``, and ``dependent``,
+    ``mcp.explicit`` and ``mcp.omit`` are Direct.
+    """
     bots.insert(
         {
             "bot_id": "bot-1",
@@ -273,23 +338,15 @@ def _seed(db: _Database, bots: BotRepository, skills: SkillRepository) -> int:
         )
         session.add(skill_set)
         session.flush()
+        supplied = ["mcp.explicit"] if overlap else ["mcp.set"]
         session.add_all(
-            [
-                SkillSetSkill(
-                    skill_set_id=skill_set.id, skill_id=skill_id, env="dev"
-                ),
-                SkillSetMCPServer(
-                    skill_set_id=skill_set.id,
-                    server_code="mcp.explicit",
-                    name="explicit",
-                    env="dev",
-                ),
-                SkillSetMCPServer(
-                    skill_set_id=skill_set.id,
-                    server_code="mcp.omit",
-                    name="omit",
-                    env="dev",
-                ),
+            ([SkillSetSkill(skill_set_id=skill_set.id, skill_id=skill_id, env="dev")] if overlap else [])
+            + [
+                SkillSetMCPServer(skill_set_id=skill_set.id, server_code=code, name=code, env="dev")
+                for code in supplied
+            ]
+            + [
+                BotMCPInstallation(bot_id="bot-1", owner_id="entity-1", server_code="mcp.set", env="dev"),
                 BotSkillInstallation(
                     bot_id="bot-1", owner_id="entity-1", skill_id=skill_id, env="dev"
                 ),
@@ -331,13 +388,13 @@ def _context(bot: dict, *, apply_id: str | None) -> ApplyContext:
     )
 
 
-@pytest.mark.asyncio
-async def test_combined_full_replace_dry_run_and_apply_use_real_persistence():
-    db = _Database()
+def _rig(*, overlap: bool):
+    """The real persistence, reader and activation service behind both materialisers, and the parsed document."""
+    db = _Database(shared=True)
     bots = BotRepository(db)
     skills = SkillRepository(db)
     desired = CapabilityDesiredStateRepository(db)
-    original_skill_id = _seed(db, bots, skills)
+    original_skill_id = _seed(db, bots, skills, overlap=overlap)
     versions = SkillVersionResolver(SkillVersionRepository(db))
     reader = BotCapabilityStateReader(desired, bots, skills, versions)
     runtime = _Runtime()
@@ -360,19 +417,23 @@ async def test_combined_full_replace_dry_run_and_apply_use_real_persistence():
     objects = seeded_object_store({key: package})
     content = FakeManifestContent()
     fetcher = DeclaredSourceResolver(content, FakeObjectCredentials(), objects)
+    from ._mcp_config_support import Center
+    center = Center()
+    management = SkillSetManagementService(
+        repository=desired, bot_repo=bots, runtime=runtime, legacy_factory=object(), passport=object(),
+        authorization=_Authorization(), audit_log_repo=_Audit(), mcp_center=center,
+        mcp_auth=center, mcp_config=_McpConfig(), ext_info_provider=lambda _: {}, recovery=MagicMock(),
+    )
     orchestrator = EngineRig(
         ApplyOrchestrator(
-            {
-                Category.SKILLS: SkillsMaterialiser(
-                    uploads, activation, reader, real_validator(), content
-                ),
-                Category.MCP: McpMaterialiser(
-                    activation, _Center(), _McpConfig(), reader
-                ),
-            },
+            {Category.CAPABILITIES: CapabilitiesMaterialiser(
+                uploads, activation, real_validator(), content, FakeSharedSkills(),
+                object(), DeviceSkillSetApply(management), center, _McpConfig(),
+            )},
             steps=ArcaDelivery(lambda: None).steps_for,
         ),
         manifest_compiler(content=content, resolver=fetcher),
+        only={Category.CAPABILITIES},
     )
     digest = "sha256:" + hashlib.sha256(package).hexdigest()
     document = f"""schema_version: 1
@@ -396,8 +457,50 @@ manifest:
         is_teclaw=lambda _engine: False,
     )
     parsed = validate_document(document, capabilities).parsed
+    if not overlap:
+        parsed['manifest']['skill_sets'] = [
+            {'name': 'ordinary', 'is_active': True, 'skills': [], 'mcp': [{'server_code': 'mcp.set'}]}
+        ]
     bot = bots.get_by_id_and_owner("bot-1", "owner")
     assert bot is not None
+
+    return db, reader, runtime, uploads, orchestrator, parsed, bot, original_skill_id
+
+
+@pytest.mark.asyncio
+async def test_a_declaration_that_overlaps_a_skill_set_is_refused_before_anything_is_written():
+    """The set supplies the declared skill and MCP server: dry run and apply both refuse, and neither the set
+    nor any Installation changes."""
+    db, _reader, runtime, _uploads, orchestrator, parsed, bot, skill_id = _rig(overlap=True)
+    for apply_id, dry_run in (("", True), ("apply-1", False)):
+        report = await orchestrator.apply(
+            _context(bot, apply_id=apply_id or None),
+            parsed,
+            apply_id=apply_id,
+            trigger="explicit",
+            started_at=datetime.now(),
+            dry_run=dry_run,
+        )
+        assert report.status is ApplyStatus.FAILED
+        failed = {
+            (c.construct, e.identity) for c in report.categories for e in c.entries if e.outcome is EntryOutcome.FAILED
+        }
+        assert failed == {(Category.CAPABILITIES, "skills/dependent"), (Category.CAPABILITIES, "mcp/mcp.explicit")}
+    assert runtime.scopes == []
+    with db.orm_session() as session:
+        assert session.query(SkillSetSkill).count() == 1
+        assert session.query(SkillSetMCPServer).count() == 1
+        assert {row.skill_id for row in session.query(BotSkillInstallation)} == {skill_id}
+        assert {row.server_code for row in session.query(BotMCPInstallation)} == {
+            "mcp.explicit", "mcp.omit", "mcp.set",
+        }
+
+
+@pytest.mark.asyncio
+async def test_combined_full_replace_dry_run_and_apply_use_real_persistence():
+    """No overlap: the declaration replaces the Direct skills and MCP servers, and what the set supplies
+    (``mcp.set``) is neither counted nor removed."""
+    db, reader, runtime, uploads, orchestrator, parsed, bot, original_skill_id = _rig(overlap=False)
 
     dry_run = await orchestrator.apply(
         _context(bot, apply_id=None),
@@ -410,21 +513,21 @@ manifest:
 
     dry_categories = {category.construct: category for category in dry_run.categories}
     assert dry_run.status is ApplyStatus.SUCCEEDED
-    assert dry_categories[Category.SKILLS].entries[0].outcome is EntryOutcome.UPDATED
-    assert dry_categories[Category.MCP].removals == ("mcp.omit",)
+    assert dry_categories[Category.CAPABILITIES].entries[0].outcome is EntryOutcome.UPDATED
+    assert dry_categories[Category.CAPABILITIES].removals == ("mcp/mcp.omit",)
     dry_dependency = next(
         entry
-        for entry in dry_categories[Category.MCP].entries
-        if entry.identity == "mcp.dep"
+        for entry in dry_categories[Category.CAPABILITIES].entries
+        if entry.identity == "mcp/mcp.dep"
     )
     assert dry_dependency.outcome is EntryOutcome.UPDATED
     assert runtime.scopes == []
     with db.orm_session() as session:
-        assert session.query(SkillSetSkill).count() == 1
-        assert session.query(SkillSetMCPServer).count() == 2
+        assert session.query(SkillSetMCPServer).count() == 1
         assert {row.server_code for row in session.query(BotMCPInstallation)} == {
             "mcp.explicit",
             "mcp.omit",
+            "mcp.set",
         }
 
     report = await orchestrator.apply(
@@ -437,23 +540,23 @@ manifest:
 
     categories = {category.construct: category for category in report.categories}
     assert report.status is ApplyStatus.SUCCEEDED
-    assert categories[Category.SKILLS].entries[0].outcome is EntryOutcome.UPDATED
-    assert categories[Category.MCP].removals == ("mcp.omit",)
+    assert categories[Category.CAPABILITIES].entries[0].outcome is EntryOutcome.UPDATED
+    assert categories[Category.CAPABILITIES].removals == ("mcp/mcp.omit",)
     dependency = next(
         entry
-        for entry in categories[Category.MCP].entries
-        if entry.identity == "mcp.dep"
+        for entry in categories[Category.CAPABILITIES].entries
+        if entry.identity == "mcp/mcp.dep"
     )
     assert dependency.outcome is EntryOutcome.UPDATED
     assert "Skill dependency" in (dependency.note or "")
     with db.orm_session() as session:
-        assert session.query(SkillSetSkill).count() == 0
-        assert session.query(SkillSetMCPServer).count() == 0
+        assert session.query(SkillSetMCPServer).count() == 1, "the set is untouched"
         assert {row.skill_id for row in session.query(BotSkillInstallation)} == {
             original_skill_id
         }
         assert {row.server_code for row in session.query(BotMCPInstallation)} == {
-            "mcp.explicit"
+            "mcp.explicit",
+            "mcp.set",
         }
         overrides = session.query(BotMCPConfig).all()
         assert [row.server_code for row in overrides] == ["mcp.explicit"]
@@ -466,6 +569,6 @@ manifest:
     }
     assert reader.active_mcp_server_codes(
         bot_id="bot-1", owner_id="owner", bot=bot
-    ) | derived == {"mcp.explicit", "mcp.dep"}
+    ) | derived == {"mcp.explicit", "mcp.set", "mcp.dep"}
     assert uploads.packages.keys() == {"dependent"}
     assert runtime.scopes

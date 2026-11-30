@@ -36,8 +36,9 @@ use bcs_service_api::port::repo::BotAuthorityRepoPort;
 use bcs_service_api::types::bot_authority::{
     AuthorityActorKind, BotAccessRelation, BotOwnershipView, BotRoleQuery,
     ManagerEdit, ManagerListQuery, ManagerPage, ManagerSetChange, ManagerSync,
-    TransferCommand, TransferKey, TransferListQuery, TransferOutcome, TransferPage,
-    TransferView, human_actor_id,
+    OwnershipChange, OwnershipSync, TransferCommand, TransferKey,
+    TransferListQuery, TransferOutcome, TransferPage, TransferView,
+    human_actor_id,
 };
 
 pub struct BotAuthorityCoreServiceImpl {
@@ -103,6 +104,15 @@ impl BotAuthorityCoreService for BotAuthorityCoreServiceImpl {
         bot_id: &str,
     ) -> bcs_service_api::ServiceResult<BotOwnershipView> {
         self.repo.ownership(bot_id).await
+    }
+
+    async fn ownerships_for(
+        &self,
+        bot_ids: &[String],
+    ) -> bcs_service_api::ServiceResult<Vec<Option<BotOwnershipView>>> {
+        // No identity mapping here: owner facts are the store's own
+        // persisted actor ids; chunking stays the Repo's job.
+        self.repo.ownerships_for(bot_ids).await
     }
 
     async fn managers(
@@ -218,6 +228,37 @@ impl BotAuthorityCoreService for BotAuthorityCoreServiceImpl {
             .await
     }
 
+    async fn sync_ownership(
+        &self,
+        command: OwnershipSync,
+    ) -> bcs_service_api::ServiceResult<OwnershipChange> {
+        // Policy (design §2): sync is the trusted service command.
+        if command.mutation.actor.kind() != AuthorityActorKind::Service {
+            return Err(operator_forbidden(
+                "ownership sync is trusted-service only; Human operators use the ownership transfer commands",
+            ));
+        }
+        // Shape gate (design §5.1 step 4a): an empty/whitespace
+        // target is a malformed REQUEST value (invalid_request),
+        // rejected before any identity resolution.
+        let user = command.owner_user_id.as_str();
+        if user.is_empty() || user.trim() != user || user.chars().any(char::is_whitespace) {
+            return Err(ServiceError::InvalidOperation {
+                message: format!(
+                    "invalid_request: ownership sync target '{user}' is not a valid user id"
+                ),
+                request_id: None,
+            });
+        }
+        // Store 收到的是 Human actor id (port contract).
+        self.repo
+            .sync_ownership(OwnershipSync {
+                owner_user_id: human_actor_id(user),
+                ..command
+            })
+            .await
+    }
+
     async fn change_transfer(
         &self,
         command: TransferCommand,
@@ -311,6 +352,16 @@ impl bcs_service_api::port::bot_authority::BotAuthorityPort
         )
         .await
     }
+
+    async fn ownerships_for(
+        &self,
+        bot_ids: &[String],
+    ) -> bcs_service_api::ServiceResult<Vec<Option<BotOwnershipView>>> {
+        BotAuthorityCoreService::ownerships_for(
+            self, bot_ids,
+        )
+        .await
+    }
 }
 
 #[cfg(test)]
@@ -320,7 +371,8 @@ mod tests {
         port::repo::BotAuthorityRepoPort,
         types::bot_authority::{
             AuthorityActor, AuthorityMutation, ManagerEdit, ManagerEditAction,
-            ManagerSync, TransferAction, TransferCommand, TransferKey,
+            ManagerSync, OwnershipChange, OwnershipSync, TransferAction,
+            TransferCommand, TransferKey,
         },
     };
     use std::collections::HashMap;
@@ -332,6 +384,8 @@ mod tests {
         roles: HashMap<(String, String), Option<BotAccessRelation>>,
         actor_inputs: std::sync::Mutex<Vec<String>>,
         transfer_commands: std::sync::Mutex<Vec<TransferCommand>>,
+        sync_ownership_calls: std::sync::Mutex<Vec<OwnershipSync>>,
+        sync_ownership_result: std::sync::Mutex<Option<OwnershipChange>>,
     }
 
     fn canned_transfer_view() -> TransferView {
@@ -384,6 +438,22 @@ mod tests {
             unimplemented!("not needed for Core policy tests")
         }
 
+        async fn ownerships_for(
+            &self,
+            bot_ids: &[String],
+        ) -> bcs_service_api::ServiceResult<Vec<Option<BotOwnershipView>>> {
+            Ok(bot_ids
+                .iter()
+                .map(|bot_id| {
+                    Some(BotOwnershipView {
+                        bot_id: bot_id.clone(),
+                        owner_user_id: "owner-x".to_string(),
+                        owner_actor_id: human_actor_id("owner-x"),
+                    })
+                })
+                .collect())
+        }
+
         async fn managers(
             &self,
             _query: ManagerListQuery,
@@ -431,6 +501,24 @@ mod tests {
             })
         }
 
+        async fn sync_ownership(
+            &self,
+            command: OwnershipSync,
+        ) -> bcs_service_api::ServiceResult<OwnershipChange> {
+            self.sync_ownership_calls
+                .lock()
+                .expect("core test recorder")
+                .push(command);
+            let change = self
+                .sync_ownership_result
+                .lock()
+                .expect("core test recorder")
+                .clone();
+            change.ok_or_else(|| {
+                ServiceError::InternalError("no canned ownership change".to_string())
+            })
+        }
+
         async fn change_transfer(
             &self,
             command: TransferCommand,
@@ -462,6 +550,8 @@ mod tests {
                 .collect(),
             actor_inputs: std::sync::Mutex::new(Vec::new()),
             transfer_commands: std::sync::Mutex::new(Vec::new()),
+            sync_ownership_calls: std::sync::Mutex::new(Vec::new()),
+            sync_ownership_result: std::sync::Mutex::new(None),
         });
         (
             BotAuthorityCoreServiceImpl::new(repo.clone(), "core-env"),
@@ -480,6 +570,27 @@ mod tests {
         );
         assert_eq!(core.role("Alice", "bot1").await.unwrap(), None);
         assert_eq!(core.role("alice", "bot2").await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn core_ownerships_for_forwards_verbatim() {
+        // Owner facts are the store's own persisted actor ids: the
+        // Core composes no identity mapping, only forward + order.
+        let core = core_with(vec![]);
+        let ids = vec!["bot1".to_string(), "bot2".to_string()];
+        let views = BotAuthorityCoreService::ownerships_for(&core, &ids)
+            .await
+            .unwrap();
+        assert_eq!(views.len(), 2, "same length/order as the input");
+        assert_eq!(views[0].as_ref().unwrap().bot_id, "bot1");
+        assert_eq!(views[1].as_ref().unwrap().bot_id, "bot2");
+        assert_eq!(views[0].as_ref().unwrap().owner_actor_id, "human_owner-x");
+        // The narrow hook view of the same Core instance reads the
+        // same authoritative batch (composition wires ONE Core).
+        let hook_views = bcs_service_api::port::bot_authority::BotAuthorityPort::ownerships_for(&core, &ids)
+            .await
+            .unwrap();
+        assert_eq!(hook_views, views);
     }
 
     #[tokio::test]

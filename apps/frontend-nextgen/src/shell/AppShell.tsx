@@ -1,6 +1,7 @@
 import { Drawer, DrawerContent, DrawerTitle, IconButton } from '@/components/ui';
 import { PersistentChatLayoutPanelViewport } from '@/components/Workspace/PersistentChatLayoutPanelViewport';
 import { PrimaryNavContext, type PrimaryNavApi } from '@/components/Workspace/PrimaryNav';
+import { getCapabilities } from '@/capabilities';
 import { useHumanIdentity } from '@/hooks/useHumanIdentity';
 import { useMinWidth } from '@/hooks/useMediaQuery';
 import { ensurePersonalSpaceOnAppEntry, initSpaceContext } from '@/hooks/useSpaceContext';
@@ -13,6 +14,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AppSidebar } from './AppSidebar';
 import { OpenSourceExperienceNotice } from './OpenSourceExperienceNotice';
 import { SidebarNavList } from './SidebarNavList';
+import { SidebarUserFooter } from './SidebarUserFooter';
 import { getMergedNavigationItems, getNavigationItem } from './navigation';
 import { getRouteMeta } from './routeMeta';
 import { Points } from '@/tracking/points';
@@ -30,6 +32,9 @@ import { Tracert } from '@/utils/tracert';
 export function AppShell({ children }: { children: React.ReactNode }) {
   const location = useLocation();
   const hideNavigation = getRouteMeta(location.pathname)?.navigationVisibility === 'hidden';
+  // 产品引导（新版助手）全局浮层：capability 门控（Open Core null → 不挂载，零渲染）
+  const guideAssistant = getCapabilities().getGuideAssistant();
+  const GuideOverlay = guideAssistant.status === 'available' ? guideAssistant.value?.Overlay : undefined;
   const activeItem = useMemo(() => getNavigationItem(location.pathname), [location.pathname]);
   // 合并 Open Core 基线与 internal overlay 注入的额外导航项（capability 同步返回，无请求）。
   const mergedItems = useMemo(() => getMergedNavigationItems(), []);
@@ -107,6 +112,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     <PrimaryNavContext.Provider value={hideNavigation ? null : primaryNavApi}>
       <div className="flex h-full flex-col bg-[var(--color-bg)]">
         <OpenSourceExperienceNotice />
+        {GuideOverlay ? <GuideOverlay /> : null}
         <div className="flex min-h-0 flex-1">
           {!hideNavigation && (
             <AppSidebar
@@ -128,7 +134,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             {!hideNavigation && inlineNavEntries === 0 && (
               <div
                 data-testid="primary-nav-fallback-strip"
-                className="flex h-12 shrink-0 items-center border-b border-border bg-card px-2 lg:hidden"
+                className="flex h-12 shrink-0 items-center border-b border-divider bg-card px-2 lg:hidden"
               >
                 <IconButton label="打开导航" icon={<Menu className="h-4 w-4" />} onClick={openNav} />
               </div>
@@ -139,12 +145,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </main>
           </div>
         </div>
-        {/* <lg 一级导航抽屉：≥lg 内流侧栏可见；<lg 由页头内联入口或兜底条带的汉堡钮触发本抽屉。 */}
+        {/* <lg 一级导航抽屉：≥lg 内流侧栏可见；<lg 由页头内联入口或兜底条带的汉堡钮触发本抽屉。
+            底部用户区（返回旧版/头像/新版助手/更多）经 SidebarUserFooter 与内流侧栏展开态共用，
+            新版助手为流内 fixed 浮层（z 同 Drawer 层会被 Dialog portal 压住），点击后先收起抽屉。 */}
         {!hideNavigation && (
           <Drawer open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
             <DrawerContent side="left" size="sm" showClose={false} bodyClassName="p-0 flex flex-col">
               <DrawerTitle className="sr-only">主导航</DrawerTitle>
               <SidebarNavList activePath={location.pathname} items={mergedItems} onNavigate={handleMobileNavigate} />
+              <SidebarUserFooter currentUser={currentUser} onGuideEntryIntent={() => setMobileNavOpen(false)} />
             </DrawerContent>
           </Drawer>
         )}

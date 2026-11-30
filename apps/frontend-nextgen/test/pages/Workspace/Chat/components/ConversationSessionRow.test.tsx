@@ -1,11 +1,11 @@
 /** @jest-environment jsdom */
 // 会话行契约测试（restore-design-chat-page-b2-b3 Batch 1，dmore「会话目录二级*」帧 1:1）：
-// 平齐化（无 rail/前置图标/条数列）、点击热区分级、hover/选中胶囊同长全宽同构、收藏星标槽位;
+// 平齐化二级行、固定 14px 状态槽、无条数列；点击热区分级、hover/选中胶囊同长全宽同构、收藏星标槽位;
 // 合并 PR 454 恢复的会话操作菜单（hover「…」:编辑标题/清除上下文/删除会话;收藏只走行内星标）。
 import { ConversationSessionRow } from '@/pages/Workspace/Chat/components/ConversationSessionRow';
 import type { ConversationSessionAction } from '@/services/workspace/conversationSessionActionService';
 import '@testing-library/jest-dom';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 const session = {
@@ -23,23 +23,21 @@ const createActions = () => ({
 });
 
 describe('ConversationSessionRow 平齐化与热区分级（dmore 1:1）', () => {
-  it.each([false, true])('无树形 rail/前置消息图标、无条数列，文字 13px 平齐排版（selected=%s）', (selected) => {
+  it.each([false, true])('无树形 rail、无默认状态图标、无条数列，文字 13px 平齐排版（selected=%s）', (selected) => {
     const { container } = render(<ConversationSessionRow session={session} selected={selected} onSelect={jest.fn()} />);
     const row = container.firstElementChild as HTMLElement;
     // 平齐化裁决（B1 tasks 6.1 + 本批 spec）：不出现树形竖线/折线指示元素。
     expect(row.querySelector('[data-session-tree-rail]')).toBeNull();
     expect(row.querySelector('[data-session-tree-elbow]')).toBeNull();
-    // 稿二级行:无前置消息图标、右余部无「N 条」列。
+    // 无有效状态时不展示兜底对话图标；标题仍由会话行固定缩进保持对齐。
     expect(container.querySelector('svg.lucide-message-square')).toBeNull();
+    // 稿二级行右余部无「N 条」列。
     expect(screen.queryByText('21 条')).not.toBeInTheDocument();
-    // 稿二级行:无前置消息图标、右余部无「N 条」列。
-    expect(container.querySelector('svg.lucide-message-square')).toBeNull();
-    expect(screen.queryByText('21 条')).not.toBeInTheDocument();
-    // 文字 13px/18px；未选中与一级名称同色,选中点亮品牌蓝(2026-10-22 二轮)但不加黑加粗。
+    // 文字 13px/18px；未选中与一级名称同色,选中点亮 #09090B(2026-11-02 稿=text-foreground)但不加黑加粗。
     const title = screen.getByText('对话会话');
     expect(title).toHaveClass('text-[13px]', 'leading-[18px]');
     expect(title).toHaveClass('font-normal');
-    expect(title).toHaveClass(selected ? 'text-primary' : 'text-content-strong');
+    expect(title).toHaveClass(selected ? 'text-foreground' : 'text-content-strong');
   });
 
   it('标题对齐一级名称：固定头像槽后起排；非收藏行右缘内缩，收藏行右缘到边', () => {
@@ -50,7 +48,7 @@ describe('ConversationSessionRow 平齐化与热区分级（dmore 1:1）', () =>
     // 52px margin + 8px padding，与一级名称的 16px 外距 + 36px 头像槽 + 8px 间隔一致。
     expect(plainButton).toHaveClass('ml-[52px]', 'mr-4');
     // hover 背景由全宽胶囊承载（见下条同几何用例），选中不再使用行首品牌指示棒。
-    expect(plainButton).not.toHaveClass('bg-primary/10');
+    expect(plainButton).not.toHaveClass('bg-foreground/[6%]');
 
     rerender(
       <ConversationSessionRow
@@ -66,12 +64,12 @@ describe('ConversationSessionRow 平齐化与热区分级（dmore 1:1）', () =>
     expect(container.firstElementChild).not.toBeNull();
   });
 
-  it('选中胶囊升级品牌蓝：全宽 bg-primary/10 rx6（2026-10-22 二轮，告别与 hover 灰底不可辨）', () => {
+  it('选中胶囊中性深：全宽 bg-foreground/[6%] rx6（2026-11-02 稿，选中底 #09090B0F）', () => {
     const { container } = render(<ConversationSessionRow session={session} selected onSelect={jest.fn()} />);
     const row = container.firstElementChild as HTMLElement;
     const capsule = row.querySelector('span[aria-hidden="true"]') as HTMLElement;
-    // 几何契约不变(inset-x-2 全宽 rx6);选 中改壳 shell 主导航同语言的品牌蓝底。
-    expect(capsule).toHaveClass('left-2', 'right-2', 'rounded-md', 'bg-primary/10');
+    // 几何契约不变(inset-x-2 全宽 rx6);选中底回归稿面 #09090B0F ≈ foreground 6%。
+    expect(capsule).toHaveClass('left-2', 'right-2', 'rounded-md', 'bg-foreground/[6%]');
   });
 
   it('hover 胶囊与选中胶囊同几何：同样 inset-x-2 全宽，背景不随热区分级变短', () => {
@@ -112,8 +110,8 @@ describe('ConversationSessionRow 平齐化与热区分级（dmore 1:1）', () =>
   });
 });
 
-describe('ConversationSessionRow 长标题让位（文字不与 hover 图标互叠）', () => {
-  it('静默态保持基础 pr-2；hover/聚焦/触屏/菜单开启让至「…」左界（右界 96px）', () => {
+describe('ConversationSessionRow 固定右侧操作区（hover 不改变标题宽度）', () => {
+  it('无常驻星标的非收藏交互行静态使用 pr-[80px]，hover 不再切换右内边距', () => {
     render(
       <ConversationSessionRow
         session={session}
@@ -124,18 +122,13 @@ describe('ConversationSessionRow 长标题让位（文字不与 hover 图标互�
       />,
     );
     const button = screen.getByRole('button', { name: '对话会话' });
-    // 静默态图标全隐：右内边距维持基础 8px（文字右界 = mr-4 + pr-2 = 24px）。
-    expect(button).toHaveClass('pl-2', 'pr-2');
-    // 让位通道与图标自身显现条件同构；菜单开启期由 trigger data-state=open 承接（鼠标离行仍钉住可见）。
-    expect(button).toHaveClass(
-      'group-hover/row:pr-[80px]',
-      'group-focus-within/row:pr-[80px]',
-      '[@media(hover:none)]:pr-[80px]',
-      'group-has-[[data-state=open]]/row:pr-[80px]',
-    );
+    // 标题宽度保持不变：右侧一直保留完整操作区，不随 hover 切换右内边距。
+    expect(button).toHaveClass('pl-2', 'pr-[80px]');
+    expect(button).not.toHaveClass('pr-2');
+    expect(button).not.toHaveClass('group-hover/row:pr-[80px]');
   });
 
-  it('收藏行星标常驻 → 常驻让位 pr-[52px]（右界 60px）；hover 期连「…」让足 pr-[88px]', () => {
+  it('收藏或选中的常驻星标行预留时间槽，hover 不再切换右内边距', () => {
     const { rerender } = render(
       <ConversationSessionRow
         session={{ ...session, favorite: true }}
@@ -146,15 +139,14 @@ describe('ConversationSessionRow 长标题让位（文字不与 hover 图标互�
       />,
     );
     const button = screen.getByRole('button', { name: '对话会话' });
-    // 常驻让位替换基础 pr-2（twMerge 取后者）；hover 档覆盖非收藏档 pr-80。
-    expect(button).toHaveClass('pr-[52px]');
+    expect(button).toHaveClass('pr-[104px]');
     expect(button).not.toHaveClass('pr-2');
-    expect(button).toHaveClass('group-hover/row:pr-[88px]');
-    expect(button).not.toHaveClass('group-hover/row:pr-[80px]');
+    expect(button).not.toHaveClass('group-hover/row:pr-[104px]');
 
-    // 选中且未收藏：星标同样常驻 → 常驻让位 pr-[44px]（mr-4 → 右界同为 60px）。
+    // 选中且未收藏：星标同样常驻，因此同样需要时间槽，且右边界与收藏行对齐。
     rerender(<ConversationSessionRow session={session} selected onSelect={jest.fn()} onToggleFavorite={jest.fn()} />);
-    expect(button).toHaveClass('pr-[44px]');
+    expect(button).toHaveClass('pr-[88px]');
+    expect(button).not.toHaveClass('pr-[80px]');
     expect(button).not.toHaveClass('pr-2');
   });
 
@@ -167,8 +159,99 @@ describe('ConversationSessionRow 长标题让位（文字不与 hover 图标互�
   });
 });
 
+describe('ConversationSessionRow AgentCoding 长标题 Tooltip', () => {
+  beforeEach(() => {
+    Object.defineProperty(globalThis, 'ResizeObserver', {
+      configurable: true,
+      value: class ResizeObserverMock {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    });
+    HTMLElement.prototype.hasPointerCapture = jest.fn(() => false);
+    HTMLElement.prototype.setPointerCapture = jest.fn();
+    HTMLElement.prototype.releasePointerCapture = jest.fn();
+    HTMLElement.prototype.scrollIntoView = jest.fn();
+  });
+
+  it('标题真实溢出时，延迟悬浮展示完整标题', async () => {
+    const longTitle = '执行一次非常长非常长非常长会被截断的默认 workflow';
+    Object.defineProperty(HTMLSpanElement.prototype, 'clientWidth', {
+      configurable: true,
+      get: () => 60,
+    });
+    Object.defineProperty(HTMLSpanElement.prototype, 'scrollWidth', {
+      configurable: true,
+      get: () => 160,
+    });
+    try {
+      render(
+        <ConversationSessionRow
+          session={{ ...session, title: longTitle }}
+          selected={false}
+          onSelect={jest.fn()}
+          showFullTitleTooltip
+        />,
+      );
+      const title = screen.getByText(longTitle);
+      fireEvent.focus(title);
+      await waitFor(() => {
+        expect(screen.getAllByText(longTitle)).toHaveLength(2);
+      });
+      const tooltip = screen.getByRole('tooltip');
+      expect(tooltip).toHaveTextContent(longTitle);
+      expect(tooltip).toHaveClass(
+        'max-w-[min(400px,calc(100vw-32px))]',
+        'whitespace-pre-wrap',
+        'break-words',
+        '[overflow-wrap:anywhere]',
+      );
+    } finally {
+      delete (HTMLSpanElement.prototype as { clientWidth?: number }).clientWidth;
+      delete (HTMLSpanElement.prototype as { scrollWidth?: number }).scrollWidth;
+    }
+  });
+
+  it('普通行不启用 AgentCoding 专属长标题 Tooltip', () => {
+    const longTitle = '普通 Bot 不弹出完整标题';
+    Object.defineProperty(HTMLSpanElement.prototype, 'clientWidth', {
+      configurable: true,
+      get: () => 30,
+    });
+    Object.defineProperty(HTMLSpanElement.prototype, 'scrollWidth', {
+      configurable: true,
+      get: () => 160,
+    });
+    try {
+      render(<ConversationSessionRow session={{ ...session, title: longTitle }} selected={false} onSelect={jest.fn()} />);
+      fireEvent.focus(screen.getByText(longTitle));
+      expect(screen.getAllByText(longTitle)).toHaveLength(1);
+      expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+    } finally {
+      delete (HTMLSpanElement.prototype as { clientWidth?: number }).clientWidth;
+      delete (HTMLSpanElement.prototype as { scrollWidth?: number }).scrollWidth;
+    }
+  });
+
+  it('未发生真实溢出时不展示标题悬浮框', () => {
+    const longTitle = '未截断的 Coding 会话标题';
+    render(
+      <ConversationSessionRow
+        session={{ ...session, title: longTitle }}
+        selected={false}
+        onSelect={jest.fn()}
+        showFullTitleTooltip
+      />,
+    );
+    fireEvent.focus(screen.getByText(longTitle));
+    expect(screen.getAllByText(longTitle)).toHaveLength(1);
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+  });
+});
+
 describe('ConversationSessionRow 相对时间（2026-10-22 体验精修）', () => {
-  it('静默态右缘轻提示相对时间（gmtModified），hover/聚焦/触屏/菜单开启让位图标', () => {
+  it('无星标时时间回到原右缘；hover/聚焦/触屏/菜单开启仅淡出让位图标', () => {
     const gmtModified = new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString();
     render(
       <ConversationSessionRow
@@ -181,24 +264,87 @@ describe('ConversationSessionRow 相对时间（2026-10-22 体验精修）', () 
     // 3 小时前的相对时间口径 + 11px 弱化 hint 色 + 静默可见。
     const time = screen.getByText('3 小时前');
     expect(time).toHaveClass('text-[11px]', 'text-content-hint');
-    // 让位触发集与星标显隐同构（方向相反）：图标出现时时间退场。
+    // 固定 pr 只影响标题右界；时间从布局流移出，回到按钮原右缘独立淡出。
+    expect(screen.getByRole('button', { name: '对话会话' })).not.toHaveClass(
+      'group-hover/row:pr-[80px]',
+      'group-hover/row:pr-[88px]',
+    );
     expect(time).toHaveClass(
+      'absolute',
+      'right-2',
+      'top-1/2',
+      '-translate-y-1/2',
+      'pointer-events-none',
+      'transition-opacity',
+      'duration-150',
+      'ease-out',
       'group-hover/row:opacity-0',
       'group-focus-within/row:opacity-0',
       'group-has-[[data-state=open]]/row:opacity-0',
     );
+    expect(time).not.toHaveClass('group-hover/row:max-w-0');
+    expect(time).not.toHaveClass('group-hover/row:ml-0');
+  });
+
+
+  it('已收藏或选中的常驻星标与时间分层显示，不让时间压到星标右侧', () => {
+    const gmtModified = new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString();
+    const { rerender } = render(
+      <ConversationSessionRow
+        session={{ ...session, favorite: true, gmtModified }}
+        selected={false}
+        onSelect={jest.fn()}
+        onToggleFavorite={jest.fn()}
+      />,
+    );
+    let time = screen.getByText('3 小时前');
+    let starSlot = screen.getByRole('button', { name: '取消收藏' }).parentElement as HTMLElement;
+    // 常驻星标行：时间位于星标左侧（right-[52px]），星标仍在原 right-7 槽位。
+    expect(time).toHaveClass('absolute', 'right-[52px]');
+    expect(starSlot).toHaveClass('absolute', 'right-7');
+
+    rerender(
+      <ConversationSessionRow
+        session={{ ...session, gmtModified }}
+        selected
+        onSelect={jest.fn()}
+        onToggleFavorite={jest.fn()}
+      />,
+    );
+    time = screen.getByText('3 小时前');
+    starSlot = screen.getByRole('button', { name: '收藏会话' }).parentElement as HTMLElement;
+    // 非收藏但选中：星标也常驻；时间结合非收藏行 mr 锚到同一行内 60px 位置。
+    expect(time).toHaveClass('absolute', 'right-[44px]');
+    expect(starSlot).toHaveClass('absolute', 'right-7');
+    expect(screen.getByRole('button', { name: '对话会话' })).toHaveClass('pr-[88px]');
+  });
+
+  it('Browse-only 行无操作入口时，hover 不改标题右界且时间常驻原位显示', () => {
+    const gmtModified = new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString();
+    render(<ConversationSessionRow session={{ ...session, gmtModified }} selected={false} onSelect={jest.fn()} />);
+    const button = screen.getByRole('button', { name: '对话会话' });
+    // 无 actions / 收藏回调 => hover 没有右侧图标区，不应触发标题右内边距让位。
+    expect(button).toHaveClass('pr-2');
+    expect(button).not.toHaveClass('group-hover/row:pr-[80px]');
+    expect(button).not.toHaveClass('group-hover/row:pr-[88px]');
+    // 时间没有 hover 退场档，也不进入右侧绝对定位槽，位置和可见性保持不变。
+    const time = screen.getByText('3 小时前');
+    expect(time).not.toHaveClass('absolute', 'right-2');
+    expect(time).not.toHaveClass('group-hover/row:max-w-0');
+    expect(time).not.toHaveClass('group-focus-within/row:max-w-0');
   });
 
   it('gmtModified 缺失不渲染时间节点；只读行时间常驻不参与让位', () => {
     render(<ConversationSessionRow session={session} selected={false} onSelect={jest.fn()} />);
     expect(screen.queryByText('刚刚')).not.toBeInTheDocument();
-    // 只读行右侧无图标区，时间常驻（无 opacity-0 让位档）。
+    // 只读行右侧无图标区，时间常驻在普通布局流中，不参与 hover 让位。
     const gmtModified = new Date(Date.now() - 5 * 60 * 1000).toISOString();
     render(
       <ConversationSessionRow session={{ ...session, gmtModified }} selected={false} readOnly onSelect={jest.fn()} />,
     );
     const time = screen.getByText('5 分钟前');
-    expect(time).not.toHaveClass('group-hover/row:opacity-0');
+    expect(time).not.toHaveClass('absolute');
+    expect(time).not.toHaveClass('group-hover/row:max-w-0');
   });
 });
 

@@ -8,7 +8,9 @@ import time
 import jwt
 
 from agentclaw.community.adapters.http.openapi_v1.dependencies import PRINCIPAL_HEADER
+from tests.community.adapters.http.quality.test_quality_router import FakeQualityTaskService
 from agentclaw.community.api.publish_flow_service import PublishFlowServiceProtocol
+from agentclaw.community.api.quality_service import QualityTaskServiceProtocol
 from agentclaw.community.core.repository.protocols.publishing import BotPublishRepositoryProtocol
 from agentclaw.community.core.service_bot.repository.models import PublishStatus
 from agentclaw.community.utils.env_utils import get_current_env
@@ -20,8 +22,8 @@ _KEY = "service-env-test-signing-key-at-least-32-bytes"
 _OWNER = "env-owner"
 _BOT = "env-source"
 _PUBLISH = "/openapi/v1/bots/{bot_id}/service-envs/{publication_id}/env-publish"
-_PROGRESS = "/openapi/v1/service-envs/env-publish/{baas_publish_id}/progress"
-_TEARDOWN = "/openapi/v1/service-envs/{bot_uuid}/env-teardown"
+_PROGRESS = "/openapi/v1/bots/service-envs/env-publish/{baas_publish_id}/progress"
+_TEARDOWN = "/openapi/v1/bots/service-envs/{bot_uuid}/env-teardown"
 
 
 class _Secret:
@@ -46,20 +48,47 @@ def _auth(world):
     init_principal_verifier_config(_Resolver(), "gateway_principal_signing_key", strict=False)
 
 
-async def _publish(self, *, publish_id, operator, biz_id, resource_spec=None):
+async def _publish(self, *, publish_id, operator, biz_id, default_tag, device_count, resource_spec=None, ttl_seconds=None):
+    global _last_publish_biz_id
+    assert default_tag == "eval"
+    assert ttl_seconds is None
     assert resource_spec is None
-    assert (publish_id, operator, biz_id) == (1, "operator-1", "task-1")
+    assert (publish_id, operator, device_count) == (1, "operator-1", 1)
+    _last_publish_biz_id = biz_id
     return {"success": True, "publish_id": 1, "stage": "eval", "bot_uuid": "eval-1", "baas_publish_id": 42}
 
 
 def _progress(self, *, baas_publish_id, include_devices):
-    assert baas_publish_id == 42 and include_devices is False
+    assert baas_publish_id == 42 and include_devices is True
     return {"publish_id": 42, "status": "SUCCESS"}
+
+
+def _progress_not_found(self, *, baas_publish_id, include_devices):
+    from agentclaw.community.core.service_bot.errors import ServicePublishWorkflowNotFoundError
+    raise ServicePublishWorkflowNotFoundError("publish workflow not found")
+
+
+def _progress_upstream_failure(self, *, baas_publish_id, include_devices):
+    from agentclaw.community.core.service_bot.errors import ServicePublishUpstreamError
+    raise ServicePublishUpstreamError("publish provider failed")
 
 
 def _teardown(self, bot_uuid, *, operator, publish_id):
     assert (bot_uuid, operator, publish_id) == ("eval-1", "operator-1", 1)
     return {"success": True, "bot_uuid": bot_uuid, "default_tag": "eval", "message": "enqueued"}
+
+
+_quality_tasks: FakeQualityTaskService | None = None
+_last_publish_biz_id: str | None = None
+
+
+def _bind_fake_quality_tasks(world):
+    """Bind the test-quality double so the seeded public publish call can
+    exercise the endpoint's new task-linking dependency without real BaaS flow.
+    """
+    global _quality_tasks
+    _quality_tasks = FakeQualityTaskService()
+    bind_overrides(world, QualityTaskServiceProtocol, {"create_task": _quality_tasks.create_task})
 
 
 def _seed(world):
@@ -74,12 +103,27 @@ def _seed(world):
     bind_overrides(world, PublishFlowServiceProtocol, {
         "eval_publish": _publish, "get_baas_publish_progress": _progress, "eval_teardown": _teardown,
     })
+    _bind_fake_quality_tasks(world)
+
+
+def _assert_publish_linked_quality_task(response, _world):
+    assert _quality_tasks is not None
+    task = _quality_tasks.get_task_by_uuid(response.json()["data"]["quality_task_uuid"])
+    assert task is not None
+    assert task.id == response.json()["data"]["quality_task_id"]
+    assert task.uuid == _last_publish_biz_id
+    assert response.json()["data"]["quality_task_uuid"] == _last_publish_biz_id
+    assert task.ext == {
+        "publish_id": 1, "bot_uuid": "eval-1", "baas_publish_id": 42,
+        "operator": "operator-1",
+    }
 
 
 @endpoint_test(method="POST", path=_PUBLISH, scenario="env_publish_ok", seed=_seed,
     input=CaseInput(path_params={"bot_id": _BOT, "publication_id": 1},
-        query_params={"owner_id": _OWNER, "operator": "operator-1", "biz_id": "task-1"}, headers=_headers()),
-    expect=ExpectSuccess(status=202, json_contains={"data": {"success": True, "baas_publish_id": 42}}))
+        query_params={"owner_id": _OWNER, "operator": "operator-1"}, headers=_headers()),
+    expect=ExpectSuccess(status=202, json_contains={"data": {"success": True, "baas_publish_id": 42}}),
+    extra_assertions=(_assert_publish_linked_quality_task,))
 def publish_ok():
     pass
 
@@ -102,6 +146,35 @@ def progress_ok():
 @endpoint_test(method="GET", path=_PROGRESS, scenario="env_invalid_workflow", seed=_auth,
     input=CaseInput(path_params={"baas_publish_id": 0}, headers=_headers()), expect=ExpectError(status=422))
 def progress_invalid():
+    pass
+
+
+def _seed_progress_not_found(world):
+    _seed(world)
+    bind_overrides(world, PublishFlowServiceProtocol, {
+        "get_baas_publish_progress": _progress_not_found,
+    })
+
+
+def _seed_progress_upstream_failure(world):
+    _seed(world)
+    bind_overrides(world, PublishFlowServiceProtocol, {
+        "get_baas_publish_progress": _progress_upstream_failure,
+    })
+
+
+@endpoint_test(method="GET", path=_PROGRESS, scenario="env_progress_not_found", seed=_seed_progress_not_found,
+    input=CaseInput(path_params={"baas_publish_id": 42}, headers=_headers()),
+    expect=ExpectError(status=404))
+def progress_not_found():
+    pass
+
+
+@endpoint_test(method="GET", path=_PROGRESS, scenario="env_progress_upstream_failure",
+    seed=_seed_progress_upstream_failure,
+    input=CaseInput(path_params={"baas_publish_id": 42}, headers=_headers()),
+    expect=ExpectError(status=502))
+def progress_upstream_failure():
     pass
 
 
@@ -131,8 +204,11 @@ for _method, _path, _params in (
         expect=ExpectError(status=401))(lambda: None)
 
 
-async def _publish_resources(self, *, publish_id, operator, biz_id, resource_spec):
+async def _publish_resources(self, *, publish_id, operator, biz_id, default_tag, device_count, resource_spec, ttl_seconds=None):
+    assert default_tag == "eval"
+    assert ttl_seconds is None
     assert resource_spec.to_dict() == {"cpu": 4, "memory": 8, "disk": 200}
+    assert device_count == 1
     return {"success": True, "publish_id": publish_id, "stage": "eval", "bot_uuid": "eval-1", "baas_publish_id": 42}
 
 
@@ -149,6 +225,28 @@ def publish_resources():
     pass
 
 
+async def _publish_device_count(self, *, publish_id, operator, biz_id, default_tag, device_count, resource_spec=None, ttl_seconds=None):
+    assert default_tag == "eval"
+    assert ttl_seconds is None
+    assert resource_spec is None
+    assert (publish_id, operator, device_count) == (1, "operator-1", 3)
+    return {"success": True, "publish_id": publish_id, "stage": "eval", "bot_uuid": "eval-1", "baas_publish_id": 42}
+
+
+def _seed_device_count(world):
+    _seed(world)
+    bind_overrides(world, PublishFlowServiceProtocol, {"eval_publish": _publish_device_count})
+
+
+@endpoint_test(method="POST", path=_PUBLISH, scenario="env_publish_device_count", seed=_seed_device_count,
+    input=CaseInput(path_params={"bot_id": _BOT, "publication_id": 1},
+        query_params={"owner_id": _OWNER, "operator": "operator-1", "device_count": 3},
+        headers=_headers()),
+    expect=ExpectSuccess(status=202, json_contains={"data": {"success": True}}))
+def publish_device_count():
+    pass
+
+
 for _case, _resources in [
     ("cpu_only", {"cpu": 4}), ("memory_only", {"memory": 8}),
     ("disk_only", {"disk": 200}),
@@ -162,4 +260,39 @@ for _case, _resources in [
     endpoint_test(method="POST", path=_PUBLISH, scenario=f"env_publish_resources_{_case}", seed=_auth,
         input=CaseInput(path_params={"bot_id": _BOT, "publication_id": 1},
             query_params={"owner_id": _OWNER, "operator": "operator-1", **_resources}, headers=_headers()),
+        expect=ExpectError(status=422))(lambda: None)
+
+
+async def _publish_ttl(
+    self, *, publish_id, operator, biz_id, default_tag, device_count,
+    resource_spec, ttl_seconds,
+):
+    assert (publish_id, operator, default_tag, device_count) == (1, "operator-1", "eval", 1)
+    assert resource_spec is None
+    assert ttl_seconds == 172800
+    return {"success": True, "publish_id": publish_id, "stage": "eval", "bot_uuid": "eval-1", "baas_publish_id": 42}
+
+
+def _seed_ttl(world):
+    _seed(world)
+    bind_overrides(world, PublishFlowServiceProtocol, {"eval_publish": _publish_ttl})
+
+
+@endpoint_test(method="POST", path=_PUBLISH, scenario="env_publish_ttl_override", seed=_seed_ttl,
+    input=CaseInput(path_params={"bot_id": _BOT, "publication_id": 1},
+        query_params={"owner_id": _OWNER, "operator": "operator-1", "ttl_seconds": 172800},
+        headers=_headers()),
+    expect=ExpectSuccess(status=202, json_contains={"data": {"success": True}}))
+def publish_ttl_override():
+    pass
+
+
+for _case, _ttl in [
+    ("zero", 0), ("negative", -1), ("fractional", "1.5"),
+    ("non_numeric", "forever"), ("empty", ""),
+]:
+    endpoint_test(method="POST", path=_PUBLISH, scenario=f"env_publish_ttl_{_case}", seed=_seed,
+        input=CaseInput(path_params={"bot_id": _BOT, "publication_id": 1},
+            query_params={"owner_id": _OWNER, "operator": "operator-1", "ttl_seconds": _ttl},
+            headers=_headers()),
         expect=ExpectError(status=422))(lambda: None)

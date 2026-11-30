@@ -65,8 +65,9 @@ class TaskInfoRepositoryProtocol(Protocol):
         status: Optional[Sequence["Status"]] = None,
         *,
         owner_user_id: Optional[str] = None,
+        keyword: Optional[str] = None,
     ) -> list["TaskInfoRecord"]:
-        """Return newest-first records, optionally filtered by a set of statuses and owner."""
+        """Return newest-first records, optionally filtered by statuses, owner, and keyword."""
         ...
 
     @abstractmethod
@@ -75,12 +76,14 @@ class TaskInfoRepositoryProtocol(Protocol):
         status: Optional[Sequence["Status"]] = None,
         *,
         owner_user_id: Optional[str] = None,
+        keyword: Optional[str] = None,
         page: int = 1,
         page_size: int = 20,
     ) -> tuple[list["TaskInfoRecord"], int]:
         """Return one newest-first page (1-based, ``page_size`` items) plus total count.
 
-        ``status`` 接受一组运行时态(Status 枚举)：空/None 不过滤，非空按 SQL IN 过滤。"""
+        ``status`` accepts a set of runtime states: an empty/None set means no
+        filter. ``keyword`` is normalized and applied before count/pagination."""
         ...
 
     @abstractmethod
@@ -186,6 +189,16 @@ class TaskNodeRunInfoRepositoryProtocol(Protocol):
 
         ``task_node_run_info.session_id`` = BCS 建群/建 session 返的 session_id;
         BCN/ClawMind 回调的 ``main_session_id`` 同源。据此反查框架 (task_id, node_id)。
+        """
+        ...
+
+
+    @abstractmethod
+    def list_by_session_id(self, session_id: str) -> list["TaskNodeRunInfoRecord"]:
+        """Return session rows ordered newest first for task-panel restoration.
+
+        Callback convergence remains separate because its retry-first lookup has
+        a different contract. The auto-increment id is the stable tiebreaker.
         """
         ...
 

@@ -366,8 +366,9 @@ def test_get_instances_by_bot_no_publish_raises():
     publish_repo = MagicMock()
     publish_repo.get_latest_success_by_source_bot_id.return_value = None
     router = _make_router(repo=repo, baas_service=MagicMock(), publish_repo=publish_repo)
-    with pytest.raises(BotPublishNotFoundError):
+    with pytest.raises(dsr_mod.BotOnlinePublicationNotFoundError):
         router.get_instances_by_bot(bot_id="bot-001")
+    repo.get_by_id.assert_not_called()
 
 
 def test_get_instances_by_bot_missing_binding_online_raises():
@@ -577,7 +578,7 @@ def test_restart_device_allows_super_admin_and_explicit_collaborators(monkeypatc
     repo = MagicMock()
     repo.get_by_id.return_value = _make_record(id=1001, entity_id="owner-001")
     bot_repo = MagicMock()
-    bot_repo.get_by_id_and_owner.return_value = {"bot_id": "bot-001", "owner_id": "owner-001"}
+    bot_repo.get_by_id_and_entity.return_value = {"bot_id": "bot-001", "owner_id": "owner-001"}
     collaborators = MagicMock()
     collaborators.check_collaborator_permission.return_value = {"has_permission": True}
     baas = MagicMock()
@@ -589,7 +590,7 @@ def test_restart_device_allows_super_admin_and_explicit_collaborators(monkeypatc
 
     assert result == {"publish_id": 42}
     if actor != "super-admin":
-        bot_repo.get_by_id_and_owner.assert_called_once_with("bot-001", "owner-001")
+        bot_repo.get_by_id_and_entity.assert_called_once_with("bot-001", "owner-001")
     assert baas.restart_devices.call_args.kwargs["operator"] == actor
     if actor == "super-admin":
         collaborators.check_collaborator_permission.assert_not_called()
@@ -607,7 +608,7 @@ def test_restart_device_denies_without_explicit_target_membership(monkeypatch, m
     repo = MagicMock()
     repo.get_by_id.return_value = _make_record(id=1001, entity_id="owner-001")
     bot_repo = MagicMock()
-    bot_repo.get_by_id_and_owner.return_value = (
+    bot_repo.get_by_id_and_entity.return_value = (
         None if missing == "bot" else {} if missing == "identity"
         else {"bot_id": "bot-001", "owner_id": "owner-001", "public": "1"}
     )
@@ -678,7 +679,7 @@ def test_restart_http_applies_real_service_authorization(monkeypatch, caplog, ac
     repo = MagicMock()
     repo.get_by_id.return_value = _make_record(id=12934, entity_id="owner-001")
     bot_repo = MagicMock()
-    bot_repo.get_by_id_and_owner.return_value = {"bot_id": "bot-001", "owner_id": "owner-001"}
+    bot_repo.get_by_id_and_entity.return_value = {"bot_id": "bot-001", "owner_id": "owner-001"}
     collaborators = MagicMock()
     collaborators.check_collaborator_permission.return_value = {"has_permission": actor == "editor"}
     baas = MagicMock()

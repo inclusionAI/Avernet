@@ -1,26 +1,54 @@
+import { RetryCheckpointInvalid } from '../../repositories/flow-run-retry-checkpoint.js';
+import { FlowRunLineageError, normalizeFlowRunLineage } from '../../services/flow-run-lineage.js';
+import { redactLogText } from "@avernet/clawweb-shared/server/logging/redact-log-text";
+import { apiErrorDiagnostic, captureApiError, errorStack } from "../error-log-format.js";
+import { FlowRunMarkerError, normalizeFlowRunMarkers } from '../../services/flow-run-markers.js';
+import { hasTrialFields, OrdinaryRequestError, type OrdinaryRequestAuth, type OrdinaryPrincipal } from '../../services/ordinary-run-request.js';
 import { RepairBatchError } from '../../contracts/repair-batch.js';
+import { parseParentRelation, ParentRelationError } from '../../services/parent-related-run-registration.js';
 /**
  * Internal API routes for flow_runs — write and read operations for ClawMind.
  */
 import { Router, type Request, type Response } from "express";
 import { FlowRunRepository } from "../../repositories/flow-run-repository.js";
+import { FanoutStorageError, type FanoutAdmissionConfig } from "../../repositories/fanout-state-repository.js";
+import { createInternalFanoutsRouter } from "./fanouts.js";
 import { NodeExecutionRepository } from "../../repositories/node-execution-repository.js";
-import type { FlowControlAppConfig } from "@avernet/clawweb-shared/server/db";
-import { apiLog, apiLogBody } from "../internal-logger.js";
+import { apiLog, apiLogBody, RUN_COMPLETION_LOG_PATH } from "../internal-logger.js";
 import { asyncHandler } from "@avernet/clawweb-shared/server/middleware/async-handler";
 import type { RunTerminalObserver } from "@avernet/clawevolve/server/services/evolve/run-analysis-starter";
 
 
+// Only the durable fanout child slot is reserved. Items, params, and other
+// workflow state are user data and may legitimately use the same field name.
+function hasInitialDispatchClaim(state: Record<string, unknown>): boolean {
+  const groups = state.subworkflowFanouts;
+  if (!groups || typeof groups !== "object" || Array.isArray(groups)) return false;
+  return Object.values(groups).some(group => {
+    if (!group || typeof group !== "object" || Array.isArray(group)) return false;
+    const children = (group as Record<string, unknown>).children;
+    return Array.isArray(children) && children.some(child => child !== null && typeof child === "object"
+      && !Array.isArray(child) && Object.hasOwn(child, "dispatchClaimToken"));
+  });
+}
+
 function scheduleTerminalObserver(
   observer: RunTerminalObserver | undefined,
   input: { flowId: string; status: string },
+  source: "completion" | "fail-if-running",
 ): void {
   if (!observer) return;
   setImmediate(() => {
     void Promise.resolve()
       .then(() => observer(input))
-      .catch((error) => {
-        console.warn(`[internal-runs] terminal observer failed for ${input.flowId}: ${error instanceof Error ? error.message : String(error)}`);
+      .catch((error: unknown) => {
+        if (source === "completion") {
+          console.warn("[internal-runs] terminal observer failed");
+          return;
+        }
+        const diagnostic = apiErrorDiagnostic(error);
+        console.warn("[internal-runs] terminal observer failed for %s: %s", redactLogText(input.flowId, 1024),
+          redactLogText(diagnostic.message, 2048), redactLogText(diagnostic.stack, 8192));
       });
   });
 }
@@ -28,23 +56,96 @@ function scheduleTerminalObserver(
 export function createInternalRunsRouter(
   flowRunRepo: FlowRunRepository | null,
   nodeExecRepo?: NodeExecutionRepository | null,
-  flowControlConfig?: FlowControlAppConfig,
+  flowControlConfig?: FanoutAdmissionConfig,
   observers: { onTerminal?: RunTerminalObserver } = {},
+  ordinaryAuth?: OrdinaryRequestAuth,
 ): Router {
   const router = Router();
+  router.use(createInternalFanoutsRouter(flowRunRepo?.fanoutState?.withAdmissionConfig(flowControlConfig) ?? null, flowRunRepo?.runLogs ?? null));
 
-  /** POST / — insert a flow run */
-  router.post("/", asyncHandler(async (req: Request, res: Response) => {
-    // State snapshots can be large and may contain workflow inputs; keep them out of request logs.
-    apiLog("WRITE", "/runs", { flowId: req.body?.flow_id, workflowId: req.body?.workflow_id, runStatus: req.body?.status,
+  const ready = () => !!flowRunRepo && !!ordinaryAuth && typeof ordinaryAuth.authenticate === "function"
+    && typeof ordinaryAuth.authorize === "function";
+  const authenticate = async (req: Request): Promise<OrdinaryPrincipal | null> => {
+    const principal = await ordinaryAuth!.authenticate(req);
+    return principal && typeof principal.botId === "string" && principal.botId.trim()
+      && typeof principal.ownerId === "string" && principal.ownerId.trim() ? principal : null;
+  };
+  const respondError = (res: Response, error: unknown) => {
+    const status = error instanceof OrdinaryRequestError ? error.status : 503;
+    console[status >= 500 ? "error" : "warn"]("[internal-runs] ordinary request failed:", status >= 500 ? captureApiError(res, error) : errorStack(error));
+    res.status(status).json({ success: false, error: status === 400 ? "Bad Request" : status === 404 ? "Not Found"
+      : status === 409 ? "Conflict" : "Service Unavailable" });
+  };
+
+  router.post("/request-association/lookup", asyncHandler(async (req: Request, res: Response) => {
+    res.set("Cache-Control", "no-store");
+    if (!ready()) { respondError(res, new Error("Unavailable")); return; }
+    try {
+      const principal = await authenticate(req);
+      if (!principal) { res.status(401).json({ success: false, error: "Unauthorized" }); return; }
+      const body = req.body;
+      if (!body || typeof body !== "object" || Array.isArray(body) || Object.keys(body).length !== 2 || Object.keys(req.query).length !== 0
+        || body.type !== "ordinary-run-request.lookup.v1" || !Object.hasOwn(body, "ordinary_request_key")) {
+        throw new OrdinaryRequestError(400, "Invalid lookup");
+      }
+      const data = await flowRunRepo!.ordinaryRequests.lookup(body.ordinary_request_key, principal, ordinaryAuth!);
+      res.json({ success: true, data });
+    } catch (error) { respondError(res, error); }
+  }));
+
+  /** Dedicated ordinary registration is never routed through legacy POST /. */
+  const postRun = (ordinary: boolean) => asyncHandler(async (req: Request, res: Response) => {
+    const envelope = req.body;
+    const nestedRun = envelope && typeof envelope === "object" && envelope.run
+      && typeof envelope.run === "object" && !Array.isArray(envelope.run) ? envelope.run : null;
+    const hasOrdinaryFields = (body: Record<string, unknown>) => Object.hasOwn(body, "ordinary_request_key")
+      || Object.hasOwn(body, "ordinary_parent_flow_id") || body.type === "ordinary-run-request.register.v1";
+    const ordinaryFields = !!envelope && typeof envelope === "object" && (hasOrdinaryFields(envelope)
+      || !!nestedRun && hasOrdinaryFields(nestedRun));
+    if (ordinary || ordinaryFields) {
+      res.set("Cache-Control", "no-store");
+      if (!ordinary) {
+        if (envelope && typeof envelope === "object" && (hasTrialFields(envelope)
+          || nestedRun && hasTrialFields(nestedRun))) {
+          respondError(res, new OrdinaryRequestError(409, "Conflicting request identities")); return;
+        }
+        respondError(res, new Error("Unavailable")); return;
+      }
+      if (!ready()) { respondError(res, new Error("Unavailable")); return; }
+    }
+    // Ordinary requests may contain attacker-controlled objects; never put their
+    // fields into logs before or after validation. Legacy logging is unchanged.
+    if (ordinary) apiLog("WRITE", "/runs/request-association/register", {});
+    else apiLog("WRITE", "/runs", { flowId: req.body?.flow_id, workflowId: req.body?.workflow_id, runStatus: req.body?.status,
       stateJsonBytes: typeof req.body?.state_json === 'string' ? Buffer.byteLength(req.body.state_json) : 0 });
     if (!flowRunRepo) {
-      apiLog("WRITE", "/runs", { status: 503, error: "Database not configured" });
+      apiLog("WRITE", "/runs", { status: 503, error: "Database not configured" }, undefined, res);
       res.status(503).json({ success: false, error: "Service Unavailable", message: "Database not configured" });
       return;
     }
+    // Logging-only cause retention for the readback error wrapped below; never a global first-write policy.
+    let parentReadbackLogException: { error: unknown } | undefined;
     try {
-      const { flow_id, workflow_id, workflow_title, status, state_json, triggered_by, params_json, input_json, node_count, identity_key, started_at, credentials_json, origin_session_key, origin_session_id, origin_bot_id, user_id, plugin_version, engine, workflow_version, workflow_deploy_number } = req.body as {
+      let principal: OrdinaryPrincipal | null = null;
+      if (ordinary) {
+        principal = await authenticate(req);
+        if (!principal) { res.status(401).json({ success: false, error: "Unauthorized" }); return; }
+        if (envelope && typeof envelope === "object" && (hasTrialFields(envelope)
+          || envelope.run && typeof envelope.run === "object" && hasTrialFields(envelope.run))) {
+          throw new OrdinaryRequestError(409, "Conflicting request identities");
+        }
+        if (!envelope || typeof envelope !== "object" || Array.isArray(envelope) || Object.keys(req.query).length !== 0
+          || envelope.type !== "ordinary-run-request.register.v1" || Object.keys(envelope).length !== 4
+          || !["type", "ordinary_request_key", "ordinary_parent_flow_id", "run"].every(key => Object.hasOwn(envelope, key))
+          || !envelope.run || typeof envelope.run !== "object" || Array.isArray(envelope.run)
+          || ["type", "ordinary_request_key", "ordinary_parent_flow_id"].some(key => Object.hasOwn(envelope.run, key))) {
+          throw new OrdinaryRequestError(400, "Invalid registration");
+        }
+      }
+      const requestBody = ordinary ? envelope.run : envelope;
+      const normalizedBody = ordinary ? { ...requestBody, type: envelope.type, ordinary_request_key: envelope.ordinary_request_key,
+        ordinary_parent_flow_id: envelope.ordinary_parent_flow_id } : requestBody;
+      const { flow_id, workflow_id, workflow_title, status, state_json, triggered_by, params_json, input_json, node_count, identity_key, current_phase, started_at, credentials_json, origin_session_key, origin_session_id, origin_bot_id, user_id, plugin_version, engine, workflow_version, workflow_deploy_number, env, tag, parent_relation } = requestBody as {
         flow_id?: string;
         workflow_id?: string;
         workflow_title?: string;
@@ -55,6 +156,7 @@ export function createInternalRunsRouter(
         input_json?: string;
         node_count?: number;
         identity_key?: string;
+        current_phase?: string | null;
         started_at?: number;
         credentials_json?: string;
         origin_session_key?: string;
@@ -65,11 +167,19 @@ export function createInternalRunsRouter(
         engine?: string;
         workflow_version?: number | null;
         workflow_deploy_number?: number | null;
+        env?: unknown;
+        tag?: unknown;
+        parent_relation?: unknown;
       };
 
       if (!flow_id || !workflow_id || !status) {
-        apiLog("WRITE", "/runs", { httpStatus: 400, error: "Missing required fields", flow_id, workflow_id, runStatus: status });
+        if (!ordinary) apiLog("WRITE", "/runs", { httpStatus: 400, error: "Missing required fields", flow_id, workflow_id, runStatus: status });
         res.status(400).json({ success: false, error: "Bad Request", message: "Missing required fields: flow_id, workflow_id, status" });
+        return;
+      }
+
+      if (current_phase != null && typeof current_phase !== "string") {
+        res.status(400).json({ success: false, error: "Bad Request", message: "current_phase must be a string or null" });
         return;
       }
 
@@ -81,6 +191,10 @@ export function createInternalRunsRouter(
         try {
           const state = JSON.parse(state_json);
           if (state === null || typeof state !== "object" || Array.isArray(state)) throw new Error("not an object");
+          if (hasInitialDispatchClaim(state)) {
+            res.status(400).json({ success: false, error: "Bad Request", message: "Initial fanout children cannot contain dispatch claims" });
+            return;
+          }
         } catch {
           res.status(400).json({ success: false, error: "Bad Request", message: "state_json must be a JSON object string" });
           return;
@@ -97,7 +211,12 @@ export function createInternalRunsRouter(
         }
       }
 
+      const markers = normalizeFlowRunMarkers({ env, tag });
+      const lineage = normalizeFlowRunLineage({ parentFlowId: requestBody.parent_flow_id, rootFlowId: requestBody.root_flow_id });
       const run = {
+        ...markers,
+        parentFlowId: lineage.parent_flow_id,
+        rootFlowId: lineage.root_flow_id,
         flowId: flow_id,
         workflowId: workflow_id,
         workflowTitle: workflow_title ?? null,
@@ -108,6 +227,7 @@ export function createInternalRunsRouter(
         inputJson: input_json ?? null,
         nodeCount: node_count ?? 0,
         identityKey: identity_key ?? null,
+        currentPhase: current_phase ?? null,
         startedAt: started_at ?? Math.floor(Date.now() / 1000),
         credentialsJson: credentials_json ?? null,
         originSessionKey: origin_session_key ?? null,
@@ -119,10 +239,46 @@ export function createInternalRunsRouter(
         workflowVersion: workflow_version ?? null,
         workflowDeployNumber: workflow_deploy_number ?? null,
       };
+      const hasParentRelation = Object.hasOwn(requestBody, 'parent_relation');
+      const relation = hasParentRelation ? parseParentRelation(parent_relation) : undefined;
+      if (hasParentRelation && !relation) {
+        res.status(400).json({ success: false, error: 'Bad Request', message: 'Invalid parent_relation' });
+        return;
+      }
+      if (ordinary && relation) {
+        res.status(400).json({ success: false, error: 'Bad Request', message: 'parent_relation is only supported on the trusted engine run route' });
+        return;
+      }
+      if (relation && Object.keys(req.query).length !== 0) {
+        res.status(400).json({ success: false, error: 'Bad Request', message: 'parent_relation requests do not accept query parameters' });
+        return;
+      }
+      if (ordinary) {
+        const data = await flowRunRepo.ordinaryRequests.create(normalizedBody, run, principal!, ordinaryAuth!);
+        res.status(data.created ? 201 : 200).json({ success: true, data });
+        return;
+      }
+      if (relation) {
+        const registered = await flowRunRepo.registerParentRelatedRun(req.body as Record<string, unknown>, run, relation);
+        let row;
+        try {
+          row = await flowRunRepo.findFullByFlowId(flow_id);
+        } catch (error) {
+          parentReadbackLogException = { error };
+          console.error("[internal-runs] registered run readback failed:", captureApiError(res, error));
+          // Registration is transactional and idempotent; an uncertain readback
+          // must be retried by the caller, never reported as a generic 500.
+          throw new ParentRelationError(503, 'Registered flow run could not be read back');
+        }
+        if (!row) throw new ParentRelationError(503, 'Registered flow run could not be read back');
+        apiLog("WRITE", "/runs", { status: registered.created ? 201 : 200, flow_id, workflow_id, status_field: status, parentRelation: true });
+        res.status(registered.created ? 201 : 200).json({ success: true, data: { ...row, parent_relation: registered.relation } });
+        return;
+      }
       const registered = await flowRunRepo.insertForRequest(req.body, run);
       const ok = registered !== null || await flowRunRepo.insert(run);
       if (!ok) {
-        apiLog("WRITE", "/runs", { status: 500, error: "Failed to insert flow run", flow_id, workflow_id });
+        apiLog("WRITE", "/runs", { status: 500, error: "Failed to insert flow run", flow_id, workflow_id }, undefined, res);
         res.status(500).json({ success: false, error: "Internal Server Error", message: "Failed to insert flow run" });
         return;
       }
@@ -130,24 +286,35 @@ export function createInternalRunsRouter(
       apiLog("WRITE", "/runs", { status: 201, flow_id, workflow_id, status_field: status });
       res.status(registered === 'existing' ? 200 : 201).json({ success: true, data: row });
     } catch (error) {
+      if (error instanceof FlowRunMarkerError || error instanceof FlowRunLineageError) {
+        res.status(400).json({ success: false, error: 'Bad Request', message: error.message }); return;
+      }
+      if (ordinary) { respondError(res, error); return; }
+      if (error instanceof ParentRelationError) {
+        const logException = parentReadbackLogException ? parentReadbackLogException.error : error;
+        console[error.status >= 500 ? "error" : "warn"]("[internal-runs] parent registration failed:", error.status >= 500 ? captureApiError(res, logException) : errorStack(error));
+        if (parentReadbackLogException) apiLog("WRITE", "/runs", { status: error.status, error: error.message }, logException, res);
+        res.status(error.status).json({ success: false, error: error.status === 409 ? 'Conflict' : error.status === 400 ? 'Bad Request' : 'Service Unavailable' }); return;
+      }
       if (error instanceof RepairBatchError) { res.status(409).json({ success: false, error: error.message, code: error.code }); return; }
       const msg = error instanceof Error ? error.message : String(error);
-      apiLog("WRITE", "/runs", { status: 500, error: "Run insert rejected" });
+      apiLog("WRITE", "/runs", { status: 500, error: "Run insert rejected" }, error, res);
       res.status(500).json({ success: false, error: "Internal Server Error", message: msg });
     }
-  }));
+  });
+  router.post("/request-association/register", postRun(true));
+  router.post("/", postRun(false));
 
   /** PUT /:flowId/completion — update completion fields */
   router.put("/:flowId/completion", asyncHandler(async (req: Request, res: Response) => {
     const flowId = String(req.params.flowId);
-    apiLogBody("PUT", `/runs/${flowId}/completion`, { fields: Object.keys(req.body ?? {}) }, { flowId });
     if (!flowRunRepo) {
-      apiLog("PUT", `/runs/${flowId}/completion`, { flowId, status: 503, error: "Database not configured" });
+      apiLog("PUT", RUN_COMPLETION_LOG_PATH, { status: 503 }, undefined, res);
       res.status(503).json({ success: false, error: "Service Unavailable", message: "Database not configured" });
       return;
     }
     try {
-      const { status, result_json, input_json, total_duration_ms, total_token_usage, succeeded_count, failed_count, completed_at, retry_epoch } = req.body as {
+      const { status, result_json, input_json, total_duration_ms, total_token_usage, succeeded_count, failed_count, completed_at, retry_epoch, current_phase } = req.body as {
         status?: string;
         result_json?: string;
         input_json?: string;
@@ -157,9 +324,22 @@ export function createInternalRunsRouter(
         failed_count?: number;
         completed_at?: number;
         retry_epoch?: number;
+        current_phase?: string | null;
       };
       if (retry_epoch !== undefined && (!Number.isSafeInteger(retry_epoch) || retry_epoch < 0)) {
+        apiLog("PUT", RUN_COMPLETION_LOG_PATH, { status: 400 });
         res.status(400).json({ success: false, error: "Bad Request", message: "retry_epoch must be a nonnegative safe integer" });
+        return;
+      }
+
+      if (typeof status !== 'string' || !status || status !== status.trim().toLowerCase()) {
+        apiLog("PUT", RUN_COMPLETION_LOG_PATH, { status: 400 });
+        res.status(400).json({ success: false, error: "Bad Request", message: "status must be a nonempty lowercase string without surrounding whitespace" });
+        return;
+      }
+
+      if (current_phase !== undefined && current_phase !== null && typeof current_phase !== 'string') {
+        res.status(400).json({ success: false, error: 'Bad Request', message: 'current_phase must be a string or null' });
         return;
       }
 
@@ -169,6 +349,7 @@ export function createInternalRunsRouter(
         totalTokenUsage: total_token_usage ?? null,
         completedAt: completed_at ?? Math.floor(Date.now() / 1000),
         retryEpoch: retry_epoch,
+        currentPhase: current_phase,
       };
       // result_json: only set when explicitly provided (undefined = preserve existing value)
       if (result_json !== undefined) {
@@ -183,39 +364,39 @@ export function createInternalRunsRouter(
       if (failed_count !== undefined) {
         completion.failedCount = failed_count;
       }
-      const row = await flowRunRepo.updateCompletion(flowId, completion);
-      if (!row) {
-        const exists = await flowRunRepo.findFullByFlowId(flowId);
-        apiLog("PUT", `/runs/${flowId}/completion`, { flowId, status: exists ? 409 : 404 });
-        res.status(exists ? 409 : 404).json({ success: false, error: exists ? "Conflict" : "Not Found", message: exists ? `Flow run "${flowId}" has a different retry epoch or is terminal` : `Flow run "${flowId}" not found` });
+      const outcome = await flowRunRepo.updateCompletionOutcome(flowId, completion);
+      if (outcome === 'rejected') {
+        const exists = await flowRunRepo.findStatusByFlowId(flowId);
+        apiLog("PUT", RUN_COMPLETION_LOG_PATH, { status: exists ? 409 : 404 });
+        res.status(exists ? 409 : 404).json({ success: false, error: exists ? "Conflict" : "Not Found", message: exists ? `Flow run "${flowId}" has a conflicting snapshot, retry epoch or terminal status` : `Flow run "${flowId}" not found` });
         return;
       }
-      apiLog("PUT", `/runs/${flowId}/completion`, { flowId, status: 200, newStatus: status });
-      res.json({ success: true, data: row });
-      if (status === "failed") scheduleTerminalObserver(observers.onTerminal, { flowId, status });
+      apiLog("PUT", RUN_COMPLETION_LOG_PATH, { status: 200 });
+      res.json({ success: true, data: true });
+      if (outcome === "updated" && status === "failed") scheduleTerminalObserver(observers.onTerminal, { flowId, status }, "completion");
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
-      apiLog("PUT", `/runs/${flowId}/completion`, { flowId, status: 500, error: msg });
+      apiLog("PUT", RUN_COMPLETION_LOG_PATH, { status: 500 }, undefined, res);
       res.status(500).json({ success: false, error: "Internal Server Error", message: msg });
     }
   }));
 
   /** PUT /:flowId/fail-if-running — CAS claim for the engine timeout watchdog.
-   *  Transitions the row to failed only when it is not already terminal, so
+   *  Transitions the row to failed only when its exact status is running, so
    *  exactly one engine process sharing this DB wins the reap. Always 200
    *  when the SQL ran; `claimed` tells the caller whether it won. */
   router.put("/:flowId/fail-if-running", asyncHandler(async (req: Request, res: Response) => {
     const flowId = String(req.params.flowId);
     apiLogBody("PUT", `/runs/${flowId}/fail-if-running`, { fields: Object.keys(req.body ?? {}) }, { flowId });
     if (!flowRunRepo) {
-      apiLog("PUT", `/runs/${flowId}/fail-if-running`, { flowId, status: 503, error: "Database not configured" });
+      apiLog("PUT", `/runs/${flowId}/fail-if-running`, { flowId, status: 503, error: "Database not configured" }, undefined, res);
       res.status(503).json({ success: false, error: "Service Unavailable", message: "Database not configured" });
       return;
     }
     try {
       const { reason, current_phase, total_duration_ms, completed_at, retry_epoch } = req.body as {
         reason?: string;
-        current_phase?: string;
+        current_phase?: string | null;
         total_duration_ms?: number | null;
         completed_at?: number;
         retry_epoch?: number;
@@ -228,19 +409,23 @@ export function createInternalRunsRouter(
         res.status(400).json({ success: false, error: "Bad Request", message: "reason is required" });
         return;
       }
+      if (current_phase !== undefined && current_phase !== null && typeof current_phase !== 'string') {
+        res.status(400).json({ success: false, error: "Bad Request", message: "current_phase must be a string or null" });
+        return;
+      }
       const claimed = await flowRunRepo.markFailedIfRunning(flowId, {
         reason,
-        currentPhase: current_phase ?? "timeout",
+        currentPhase: current_phase,
         totalDurationMs: total_duration_ms ?? null,
         completedAt: completed_at ?? Math.floor(Date.now() / 1000),
         retryEpoch: retry_epoch,
       });
       apiLog("PUT", `/runs/${flowId}/fail-if-running`, { flowId, status: 200, claimed });
       res.json({ success: true, data: { claimed } });
-      if (claimed) scheduleTerminalObserver(observers.onTerminal, { flowId, status: "failed" });
+      if (claimed) scheduleTerminalObserver(observers.onTerminal, { flowId, status: "failed" }, "fail-if-running");
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
-      apiLog("PUT", `/runs/${flowId}/fail-if-running`, { flowId, status: 500, error: msg });
+      apiLog("PUT", `/runs/${flowId}/fail-if-running`, { flowId, status: 500, error: msg }, error, res);
       res.status(500).json({ success: false, error: "Internal Server Error", message: msg });
     }
   }));
@@ -251,7 +436,7 @@ export function createInternalRunsRouter(
     const { field } = req.body as { field?: string };
     apiLog("PUT", `/runs/${flowId}/increment-node`, { flowId, field });
     if (!flowRunRepo) {
-      apiLog("PUT", `/runs/${flowId}/increment-node`, { flowId, status: 503, error: "Database not configured" });
+      apiLog("PUT", `/runs/${flowId}/increment-node`, { flowId, status: 503, error: "Database not configured" }, undefined, res);
       res.status(503).json({ success: false, error: "Service Unavailable", message: "Database not configured" });
       return;
     }
@@ -272,7 +457,7 @@ export function createInternalRunsRouter(
       res.json({ success: true, data: row });
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
-      apiLog("PUT", `/runs/${flowId}/increment-node`, { flowId, status: 500, error: msg });
+      apiLog("PUT", `/runs/${flowId}/increment-node`, { flowId, status: 500, error: msg }, error, res);
       res.status(500).json({ success: false, error: "Internal Server Error", message: msg });
     }
   }));
@@ -283,14 +468,14 @@ export function createInternalRunsRouter(
     const { status, retry_epoch } = req.body as { status?: string; retry_epoch?: number };
     apiLog("PUT", `/runs/${flowId}/status`, { flowId, newStatus: status });
     if (!flowRunRepo) {
-      apiLog("PUT", `/runs/${flowId}/status`, { flowId, status: 503, error: "Database not configured" });
+      apiLog("PUT", `/runs/${flowId}/status`, { flowId, status: 503, error: "Database not configured" }, undefined, res);
       res.status(503).json({ success: false, error: "Service Unavailable", message: "Database not configured" });
       return;
     }
     try {
-      if (!status) {
-        apiLog("PUT", `/runs/${flowId}/status`, { flowId, status: 400, error: "Missing status" });
-        res.status(400).json({ success: false, error: "Bad Request", message: "Missing required field: status" });
+      if (typeof status !== 'string' || !status || status !== status.trim().toLowerCase()) {
+        apiLog("PUT", `/runs/${flowId}/status`, { flowId, status: 400, error: "Invalid status" });
+        res.status(400).json({ success: false, error: "Bad Request", message: "status must be a nonempty lowercase string without surrounding whitespace" });
         return;
       }
 
@@ -301,15 +486,18 @@ export function createInternalRunsRouter(
 
       const row = await flowRunRepo.updateStatus(flowId, status, retry_epoch);
       if (!row) {
-        apiLog("PUT", `/runs/${flowId}/status`, { flowId, status: 404 });
-        res.status(404).json({ success: false, error: "Not Found", message: `Flow run "${flowId}" not found` });
+        const existing = await flowRunRepo.findStatusByFlowId(flowId);
+        const cancelled = existing && ['cancelled', 'canceled'].includes(existing.status);
+        const conflict = existing !== null;
+        apiLog("PUT", `/runs/${flowId}/status`, { flowId, status: conflict ? 409 : 404 });
+        res.status(conflict ? 409 : 404).json({ success: false, error: conflict ? "Conflict" : "Not Found", message: conflict ? `Flow run "${flowId}" ${cancelled ? 'is cancelled' : 'cannot accept this status write'}` : `Flow run "${flowId}" not found` });
         return;
       }
       apiLog("PUT", `/runs/${flowId}/status`, { flowId, status: 200, newStatus: status });
       res.json({ success: true, data: row });
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
-      apiLog("PUT", `/runs/${flowId}/status`, { flowId, status: 500, error: msg });
+      apiLog("PUT", `/runs/${flowId}/status`, { flowId, status: 500, error: msg }, error, res);
       res.status(500).json({ success: false, error: "Internal Server Error", message: msg });
     }
   }));
@@ -317,42 +505,45 @@ export function createInternalRunsRouter(
   /** PUT /:flowId/phase — update current phase */
   router.put("/:flowId/phase", asyncHandler(async (req: Request, res: Response) => {
     const flowId = String(req.params.flowId);
-    const { phase } = req.body as { phase?: string };
+    const { phase, retry_epoch } = req.body as { phase?: string; retry_epoch?: number };
     apiLog("PUT", `/runs/${flowId}/phase`, { flowId, phase });
     if (!flowRunRepo) {
-      apiLog("PUT", `/runs/${flowId}/phase`, { flowId, status: 503, error: "Database not configured" });
+      apiLog("PUT", `/runs/${flowId}/phase`, { flowId, status: 503, error: "Database not configured" }, undefined, res);
       res.status(503).json({ success: false, error: "Service Unavailable", message: "Database not configured" });
       return;
     }
     try {
-      if (!phase) {
+      if (typeof phase !== 'string' || !phase
+        || (retry_epoch !== undefined && (!Number.isSafeInteger(retry_epoch) || retry_epoch < 0))) {
         apiLog("PUT", `/runs/${flowId}/phase`, { flowId, status: 400, error: "Missing phase" });
-        res.status(400).json({ success: false, error: "Bad Request", message: "Missing required field: phase" });
+        res.status(400).json({ success: false, error: "Bad Request", message: "phase must be a nonempty string and retry_epoch must be a nonnegative safe integer" });
         return;
       }
 
-      const row = await flowRunRepo.updateCurrentPhase(flowId, phase);
+      const row = await flowRunRepo.updateCurrentPhase(flowId, phase, retry_epoch);
       if (!row) {
-        apiLog("PUT", `/runs/${flowId}/phase`, { flowId, status: 404 });
-        res.status(404).json({ success: false, error: "Not Found", message: `Flow run "${flowId}" not found` });
+        const exists = await flowRunRepo.findStatusByFlowId(flowId);
+        const status = exists ? 409 : 404;
+        apiLog("PUT", `/runs/${flowId}/phase`, { flowId, status });
+        res.status(status).json({ success: false, error: exists ? 'Conflict' : 'Not Found', message: exists ? 'Phase mirror conflicts with the saved generation or settlement' : `Flow run "${flowId}" not found` });
         return;
       }
       apiLog("PUT", `/runs/${flowId}/phase`, { flowId, status: 200, phase });
       res.json({ success: true, data: row });
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
-      apiLog("PUT", `/runs/${flowId}/phase`, { flowId, status: 500, error: msg });
+      apiLog("PUT", `/runs/${flowId}/phase`, { flowId, status: 500, error: msg }, error, res);
       res.status(500).json({ success: false, error: "Internal Server Error", message: msg });
     }
   }));
 
-  /** PUT /:flowId/started-at — reset started_at before manual retry marks an old run running again. */
+  /** PUT /:flowId/started-at — deprecated read-only rejection; retry-resume preserves original start. */
   router.put("/:flowId/started-at", asyncHandler(async (req: Request, res: Response) => {
     const flowId = String(req.params.flowId);
     const { started_at } = req.body as { started_at?: number };
     apiLog("PUT", `/runs/${flowId}/started-at`, { flowId, started_at });
     if (!flowRunRepo) {
-      apiLog("PUT", `/runs/${flowId}/started-at`, { flowId, status: 503, error: "Database not configured" });
+      apiLog("PUT", `/runs/${flowId}/started-at`, { flowId, status: 503, error: "Database not configured" }, undefined, res);
       res.status(503).json({ success: false, error: "Service Unavailable", message: "Database not configured" });
       return;
     }
@@ -364,17 +555,15 @@ export function createInternalRunsRouter(
         return;
       }
 
-      const ok = await flowRunRepo.resetStartedAt(flowId, Math.floor(startedAt));
-      if (!ok) {
-        apiLog("PUT", `/runs/${flowId}/started-at`, { flowId, status: 404 });
-        res.status(404).json({ success: false, error: "Not Found", message: `Flow run "${flowId}" not found` });
-        return;
-      }
-      apiLog("PUT", `/runs/${flowId}/started-at`, { flowId, status: 200, startedAt: Math.floor(startedAt) });
-      res.json({ success: true });
+      const exists = await flowRunRepo.findStatusByFlowId(flowId);
+      const status = exists ? 409 : 404;
+      apiLog("PUT", `/runs/${flowId}/started-at`, { flowId, status });
+      res.status(status).json({ success: false, error: exists ? 'Conflict' : 'Not Found', message: exists
+        ? 'started-at is deprecated; coordinated retry-resume advances retry_epoch while preserving the original started_at. No run was changed.'
+        : `Flow run "${flowId}" not found` });
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
-      apiLog("PUT", `/runs/${flowId}/started-at`, { flowId, status: 500, error: msg });
+      apiLog("PUT", `/runs/${flowId}/started-at`, { flowId, status: 500, error: msg }, error, res);
       res.status(500).json({ success: false, error: "Internal Server Error", message: msg });
     }
   }));
@@ -385,7 +574,7 @@ export function createInternalRunsRouter(
     const { node_count } = req.body as { node_count?: number };
     apiLog("PUT", `/runs/${flowId}/node-count`, { flowId, node_count });
     if (!flowRunRepo) {
-      apiLog("PUT", `/runs/${flowId}/node-count`, { flowId, status: 503, error: "Database not configured" });
+      apiLog("PUT", `/runs/${flowId}/node-count`, { flowId, status: 503, error: "Database not configured" }, undefined, res);
       res.status(503).json({ success: false, error: "Service Unavailable", message: "Database not configured" });
       return;
     }
@@ -406,17 +595,17 @@ export function createInternalRunsRouter(
       res.json({ success: true, data: row });
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
-      apiLog("PUT", `/runs/${flowId}/node-count`, { flowId, status: 500, error: msg });
+      apiLog("PUT", `/runs/${flowId}/node-count`, { flowId, status: 500, error: msg }, error, res);
       res.status(500).json({ success: false, error: "Internal Server Error", message: msg });
     }
   }));
 
-  /** PUT /:flowId/result-json — overwrite result_json with last successful node output */
+  /** PUT /:flowId/result-json — deprecated read-only rejection; completion owns final result. */
   router.put("/:flowId/result-json", asyncHandler(async (req: Request, res: Response) => {
     const flowId = String(req.params.flowId);
     apiLogBody("PUT", `/runs/${flowId}/result-json`, { fields: Object.keys(req.body ?? {}) }, { flowId });
     if (!flowRunRepo) {
-      apiLog("PUT", `/runs/${flowId}/result-json`, { flowId, status: 503, error: "Database not configured" });
+      apiLog("PUT", `/runs/${flowId}/result-json`, { flowId, status: 503, error: "Database not configured" }, undefined, res);
       res.status(503).json({ success: false, error: "Service Unavailable", message: "Database not configured" });
       return;
     }
@@ -438,34 +627,32 @@ export function createInternalRunsRouter(
         return;
       }
 
-      const { nodeId, ...result } = parsed;
+      const { nodeId } = parsed;
       if (!nodeId || typeof nodeId !== "string") {
         apiLog("PUT", `/runs/${flowId}/result-json`, { flowId, status: 400, error: "Missing nodeId in result_json" });
         res.status(400).json({ success: false, error: "Bad Request", message: "result_json must contain a nodeId field" });
         return;
       }
 
-      const ok = await flowRunRepo.updateResultJson(flowId, nodeId, result);
-      if (!ok) {
-        apiLog("PUT", `/runs/${flowId}/result-json`, { flowId, status: 404 });
-        res.status(404).json({ success: false, error: "Not Found", message: `Flow run "${flowId}" not found` });
-        return;
-      }
-      apiLog("PUT", `/runs/${flowId}/result-json`, { flowId, status: 200, nodeId });
-      res.json({ success: true });
+      const exists = await flowRunRepo.findStatusByFlowId(flowId);
+      const status = exists ? 409 : 404;
+      apiLog("PUT", `/runs/${flowId}/result-json`, { flowId, status });
+      res.status(status).json({ success: false, error: exists ? 'Conflict' : 'Not Found', message: exists
+        ? 'result-json is deprecated; use fenced completion for the final result. No run was changed.'
+        : `Flow run "${flowId}" not found` });
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
-      apiLog("PUT", `/runs/${flowId}/result-json`, { flowId, status: 500, error: msg });
+      apiLog("PUT", `/runs/${flowId}/result-json`, { flowId, status: 500, error: msg }, error, res);
       res.status(500).json({ success: false, error: "Internal Server Error", message: msg });
     }
   }));
 
-  /** PUT /:flowId/retry-failed — reset failed nodes to pending and update run status */
+  /** PUT /:flowId/retry-failed — deprecated, read-only rejection; retry-resume owns generation admission. */
   router.put("/:flowId/retry-failed", asyncHandler(async (req: Request, res: Response) => {
     const flowId = String(req.params.flowId);
     apiLog("PUT", `/runs/${flowId}/retry-failed`, { flowId });
     if (!flowRunRepo) {
-      apiLog("PUT", `/runs/${flowId}/retry-failed`, { flowId, status: 503, error: "Database not configured" });
+      apiLog("PUT", `/runs/${flowId}/retry-failed`, { flowId, status: 503, error: "Database not configured" }, undefined, res);
       res.status(503).json({ success: false, error: "Service Unavailable", message: "Database not configured" });
       return;
     }
@@ -477,11 +664,11 @@ export function createInternalRunsRouter(
         res.status(404).json({ success: false, error: "Not Found", message: `Flow run "${flowId}" not found` });
         return;
       }
-      apiLog("PUT", `/runs/${flowId}/retry-failed`, { flowId, status: 200, resetNodes: result.resetCount });
-      res.json({ success: true, data: { flowId, resetNodes: result.resetCount } });
+      apiLog("PUT", `/runs/${flowId}/retry-failed`, { flowId, status: 409 });
+      res.status(409).json({ success: false, error: "Conflict", message: "retry-failed is deprecated; use coordinated retry-resume with retry_epoch captured from the original attempt plus one. No run or node was changed." });
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
-      apiLog("PUT", `/runs/${flowId}/retry-failed`, { flowId, status: 500, error: msg });
+      apiLog("PUT", `/runs/${flowId}/retry-failed`, { flowId, status: 500, error: msg }, error, res);
       res.status(500).json({ success: false, error: "Internal Server Error", message: msg });
     }
   }));
@@ -499,7 +686,14 @@ export function createInternalRunsRouter(
         res.status(400).json({ success: false, error: "Bad Request", message: "retry_epoch must be a positive safe integer" });
         return;
       }
-      const outcome = await flowRunRepo.resumeForRetry(flowId, retryEpoch as number);
+      const stateJson = (req.body as { state_json?: unknown })?.state_json;
+      if (stateJson !== undefined && typeof stateJson !== 'string') {
+        res.status(400).json({ success: false, error: 'Bad Request', message: 'state_json must be a checkpoint JSON object string' });
+        return;
+      }
+      const outcome = typeof stateJson !== 'string'
+        ? await flowRunRepo.resumeForRetry(flowId, retryEpoch as number)
+        : await flowRunRepo.resumeForRetry(flowId, retryEpoch as number, stateJson);
       if (outcome === 'not_found') {
         res.status(404).json({ success: false, error: "Not Found", message: `Flow run "${flowId}" not found` });
         return;
@@ -510,7 +704,12 @@ export function createInternalRunsRouter(
       }
       res.json({ success: true });
     } catch (error) {
+      if (error instanceof RetryCheckpointInvalid) {
+        res.status(400).json({ success: false, error: 'Bad Request', message: error.message });
+        return;
+      }
       const message = error instanceof Error ? error.message : String(error);
+      console.error("[internal/runs] request failed:", captureApiError(res, error));
       res.status(500).json({ success: false, error: "Internal Server Error", message });
     }
   }));
@@ -520,15 +719,16 @@ export function createInternalRunsRouter(
     const flowId = String(req.params.flowId);
     apiLogBody("PUT", `/runs/${flowId}/state`, { fields: Object.keys(req.body ?? {}) }, { flowId });
     if (!flowRunRepo) {
-      apiLog("PUT", `/runs/${flowId}/state`, { flowId, status: 503, error: "Database not configured" });
+      apiLog("PUT", `/runs/${flowId}/state`, { flowId, status: 503, error: "Database not configured" }, undefined, res);
       res.status(503).json({ success: false, error: "Service Unavailable", message: "Database not configured" });
       return;
     }
     try {
-      const { state_json } = req.body as { state_json?: string };
-      if (!state_json || typeof state_json !== "string") {
+      const { state_json, retry_epoch } = req.body as { state_json?: string; retry_epoch?: number };
+      if (!state_json || typeof state_json !== "string"
+        || (retry_epoch !== undefined && (!Number.isSafeInteger(retry_epoch) || retry_epoch < 0))) {
         apiLog("PUT", `/runs/${flowId}/state`, { flowId, status: 400, error: "Missing or invalid state_json" });
-        res.status(400).json({ success: false, error: "Bad Request", message: "Missing required field: state_json (JSON string)" });
+        res.status(400).json({ success: false, error: "Bad Request", message: "state_json must be a JSON string and retry_epoch must be a nonnegative safe integer" });
         return;
       }
       try {
@@ -539,17 +739,24 @@ export function createInternalRunsRouter(
         return;
       }
 
-      const ok = await flowRunRepo.updateStateJson(flowId, state_json);
+      const ok = await flowRunRepo.updateStateJson(flowId, state_json, retry_epoch);
       if (!ok) {
-        apiLog("PUT", `/runs/${flowId}/state`, { flowId, status: 404 });
-        res.status(404).json({ success: false, error: "Not Found", message: `Flow run "${flowId}" not found` });
+        const exists = await flowRunRepo.findStatusByFlowId(flowId);
+        const status = exists ? 409 : 404;
+        apiLog("PUT", `/runs/${flowId}/state`, { flowId, status });
+        res.status(status).json({ success: false, error: exists ? 'Conflict' : 'Not Found', message: exists ? 'State mirror conflicts with the saved generation or settlement' : `Flow run "${flowId}" not found` });
         return;
       }
       apiLog("PUT", `/runs/${flowId}/state`, { flowId, status: 200, bytes: state_json.length });
       res.json({ success: true });
     } catch (error) {
+      if (error instanceof FanoutStorageError) {
+        console[error.statusCode >= 500 ? "error" : "warn"]("[internal-runs] state persistence failed:", error.statusCode >= 500 ? captureApiError(res, error) : errorStack(error));
+        res.status(error.statusCode).json({ success: false, error: "Conflict", message: error.message });
+        return;
+      }
       const msg = error instanceof Error ? error.message : String(error);
-      apiLog("PUT", `/runs/${flowId}/state`, { flowId, status: 500, error: msg });
+      apiLog("PUT", `/runs/${flowId}/state`, { flowId, status: 500, error: msg }, error, res);
       res.status(500).json({ success: false, error: "Internal Server Error", message: msg });
     }
   }));
@@ -559,7 +766,7 @@ export function createInternalRunsRouter(
     const flowId = String(req.params.flowId);
     apiLog("READ", `/runs/${flowId}/state`, { flowId });
     if (!flowRunRepo) {
-      apiLog("READ", `/runs/${flowId}/state`, { flowId, status: 503, error: "Database not configured" });
+      apiLog("READ", `/runs/${flowId}/state`, { flowId, status: 503, error: "Database not configured" }, undefined, res);
       res.status(503).json({ success: false, error: "Service Unavailable", message: "Database not configured" });
       return;
     }
@@ -575,7 +782,7 @@ export function createInternalRunsRouter(
       res.json({ success: true, data: { state_json: stateJson } });
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
-      apiLog("READ", `/runs/${flowId}/state`, { flowId, status: 500, error: msg });
+      apiLog("READ", `/runs/${flowId}/state`, { flowId, status: 500, error: msg }, error, res);
       res.status(500).json({ success: false, error: "Internal Server Error", message: msg });
     }
   }));
@@ -585,7 +792,7 @@ export function createInternalRunsRouter(
     const flowId = String(req.params.flowId);
     apiLog("READ", `/runs/${flowId}`, { flowId });
     if (!flowRunRepo) {
-      apiLog("READ", `/runs/${flowId}`, { flowId, status: 503, error: "Database not configured" });
+      apiLog("READ", `/runs/${flowId}`, { flowId, status: 503, error: "Database not configured" }, undefined, res);
       res.status(503).json({ success: false, error: "Service Unavailable", message: "Database not configured" });
       return;
     }
@@ -600,7 +807,7 @@ export function createInternalRunsRouter(
       res.json({ success: true, data: row });
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
-      apiLog("READ", `/runs/${flowId}`, { flowId, status: 500, error: msg });
+      apiLog("READ", `/runs/${flowId}`, { flowId, status: 500, error: msg }, error, res);
       res.status(500).json({ success: false, error: "Internal Server Error", message: msg });
     }
   }));
@@ -633,7 +840,7 @@ export function createInternalRunsRouter(
     }
 
     if (!flowRunRepo) {
-      apiLog("READ", "/runs", { status: 503, error: "Database not configured" });
+      apiLog("READ", "/runs", { status: 503, error: "Database not configured" }, undefined, res);
       res.status(503).json({ success: false, error: "Service Unavailable", message: "Database not configured" });
       return;
     }
@@ -643,7 +850,7 @@ export function createInternalRunsRouter(
       res.json({ success: true, data: rows, total: rows.length, limit, offset });
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
-      apiLog("READ", "/runs", { status: 500, error: msg });
+      apiLog("READ", "/runs", { status: 500, error: msg }, error, res);
       res.status(500).json({ success: false, error: "Internal Server Error", message: msg });
     }
   }));

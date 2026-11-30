@@ -11,6 +11,9 @@ from __future__ import annotations
 import time
 
 import jwt
+import pytest
+import yaml
+from fastapi.testclient import TestClient
 
 from agentclaw.community.adapters.http.openapi_v1.dependencies import PRINCIPAL_HEADER
 from agentclaw.community.core.repository.protocols.bot import (
@@ -426,6 +429,77 @@ def get_config_manifest_capabilities_ok():
     """The read path's half of "one function, two entry points"."""
 
 
+@pytest.mark.parametrize("engine", ["openclaw", "deepseek_harness"])
+def test_capabilities_publish_skill_reference_verdicts(app_with_testing_modules, world, engine):
+    """Reference support survives the response independently of transport support."""
+    init_principal_verifier_config(_Resolver(), "test-key", strict=False)
+    _insert_bot(world, bot_id=_BOT_ID, engine=engine)
+    client = TestClient(app_with_testing_modules)
+    response = client.get(
+        f"/openapi/v1/bots/{_BOT_ID}/config-manifest/capabilities",
+        params=_QUERY,
+        headers=_HEADERS,
+    )
+    assert response.status_code == 200, response.json()
+    data = response.json()["data"]
+    assert [row["reference"] for row in data["skill_references"]] == [
+        "package", "repo_path", "skill_uuid", "skill_code",
+    ]
+    assert data["skill_references"][:2] == [
+        {"reference": "package", "supported": True, "reason": ""},
+        {"reference": "repo_path", "supported": True, "reason": ""},
+    ]
+    center_supported = engine != "deepseek_harness"
+    assert data["skill_references"][2:] == [
+        {
+            "reference": reference,
+            "supported": center_supported,
+            "reason": "" if center_supported else "deepseek_harness does not deliver Center skills",
+        }
+        for reference in ("skill_uuid", "skill_code")
+    ]
+    categories = {row["name"] for row in data["constructs"] if row["kind"] == "category"}
+    assert "capabilities" in categories
+    assert not {"skills", "mcp"} & categories
+    assert {row["category"] for row in data["source_matrix"]} == categories
+    assert any(
+        row["category"] == "capabilities" and row["protocol"] == "git" and row["supported"]
+        for row in data["source_matrix"]
+    )
+
+
+@pytest.mark.parametrize("reference,value", [
+    ("skill_uuid", "12345678-1234-5678-1234-567812345678"),
+    ("skill_code", "public-review"),
+])
+@pytest.mark.parametrize("in_set", [False, True], ids=["direct", "set"])
+def test_center_reference_refusals_match_discovery_for_direct_and_sets(
+    app_with_testing_modules, world, reference, value, in_set
+):
+    init_principal_verifier_config(_Resolver(), "test-key", strict=False)
+    _insert_bot(world, bot_id=_BOT_ID, engine="deepseek_harness")
+    client = TestClient(app_with_testing_modules)
+    path = f"/openapi/v1/bots/{_BOT_ID}/config-manifest"
+    data = client.get(f"{path}/capabilities", params=_QUERY, headers=_HEADERS).json()["data"]
+    verdict = next(row for row in data["skill_references"] if row["reference"] == reference)
+    assert verdict["supported"] is False
+    skill = {"name": "review", "origin": "center", reference: value}
+    target = (
+        {"skill_sets": [{"name": "reviewers", "is_active": True, "skills": [skill], "mcp": []}]}
+        if in_set else {"skills": [skill]}
+    )
+    response = client.put(
+        path, params=_QUERY, headers=_HEADERS,
+        json={"document": yaml.safe_dump({"schema_version": 1, "manifest": {"capabilities": target}})},
+    )
+    assert response.status_code == 422, response.json()
+    violations = response.json()["data"]["violations"]
+    assert any(
+        row["code"] == "unsupported_skill_reference" and row["message"] == verdict["reason"]
+        for row in violations
+    ), violations
+
+
 @endpoint_test(
     method="GET",
     path="/openapi/v1/bots/{bot_id}/config-manifest/capabilities",
@@ -504,6 +578,9 @@ _IDENTITY_DOCUMENT = (
 
 
 def _the_apply_is_running_and_readable(response, world) -> None:
+    from agentclaw.community.core.apply_engine.apply_task import APPLY_TASK_TYPE
+    from agentclaw.community.core.repository.protocols.platform import TaskQueueRepositoryProtocol
+    from agentclaw.community.core.task_queue.types import DEFAULT_APP, TaskStatus
     data = response.json()["data"]
     assert data["apply"]["result"] == "RUNNING" and data["apply"]["reason"] is None
     apply_id = data["apply"]["apply_id"]
@@ -514,6 +591,12 @@ def _the_apply_is_running_and_readable(response, world) -> None:
     )
     assert latest is not None and latest.apply_id == apply_id
     assert latest.status == "RUNNING" and latest.trigger == "put"
+    repo = world.get(TaskQueueRepositoryProtocol)
+    tasks = [task for status in TaskStatus for task in repo.list_by_status(
+        status=status, env=get_current_env(), app=DEFAULT_APP
+    ) if task.task_type == APPLY_TASK_TYPE and task.payload["apply_id"] == apply_id]
+    assert len(tasks) == 1
+    assert tasks[0].payload["permission_subject"] == _OWNER
 
 
 @endpoint_test(
@@ -521,7 +604,7 @@ def _the_apply_is_running_and_readable(response, world) -> None:
     path="/openapi/v1/bots/{bot_id}/config-manifest",
     scenario="starts_an_apply_and_notes_the_script",
     input=CaseInput(
-        path_params={"bot_id": _BOT_ID}, query_params=_QUERY, headers=_HEADERS,
+        path_params={"bot_id": _BOT_ID}, query_params={**_QUERY, "dry_run": "false"}, headers=_HEADERS,
         json_body={"document": _DOCUMENT},
     ),
     seed=_seed_bot,
@@ -535,6 +618,42 @@ def put_config_manifest_starts_an_apply():
     """Storing starts an apply of the stored document, trigger ``put``, and the
     response carries its id. The document declares a script, so the response
     also says the script takes effect on the next start."""
+
+
+def _seed_admin(world) -> None:
+    init_principal_verifier_config(_Resolver(), "test-key", strict=False)
+    _insert_bot(world, bot_id=_SHARED_BOT_ID, bot_type="service")
+    make_staff_user(world, user_id=_MEMBER)
+    make_collaborator(world, bot_id=_SHARED_BOT_ID, owner_id=_OWNER,
+                      user_id=_MEMBER, role="admin", operator_id=_OWNER)
+
+
+def _collaborator_apply_has_no_permission_subject(response, world) -> None:
+    from agentclaw.community.core.apply_engine.apply_task import APPLY_TASK_TYPE
+    from agentclaw.community.core.repository.protocols.platform import TaskQueueRepositoryProtocol
+    from agentclaw.community.core.task_queue.types import DEFAULT_APP, TaskStatus
+
+    apply_id = response.json()["data"]["apply"]["apply_id"]
+    repo = world.get(TaskQueueRepositoryProtocol)
+    tasks = [task for status in TaskStatus for task in repo.list_by_status(
+        status=status, env=get_current_env(), app=DEFAULT_APP
+    ) if task.task_type == APPLY_TASK_TYPE and task.payload["apply_id"] == apply_id]
+    assert len(tasks) == 1
+    assert tasks[0].payload["permission_subject"] is None
+
+
+@endpoint_test(
+    method="PUT",
+    path="/openapi/v1/bots/{bot_id}/config-manifest",
+    scenario="collaborator_apply_does_not_select_a_permission_subject",
+    input=CaseInput(path_params={"bot_id": _SHARED_BOT_ID}, query_params=_MEMBER_QUERY,
+                    headers=_MEMBER_HEADERS, json_body={"document": _DOCUMENT}),
+    seed=_seed_admin,
+    expect=ExpectSuccess(status=200, json_contains={"code": 200000}),
+    extra_assertions=(_collaborator_apply_has_no_permission_subject,),
+)
+def collaborator_apply_has_no_permission_subject():
+    """Bot management rights do not authorize checking another user's MCP access."""
 
 
 def _seed_bot_with_the_lock_held(world) -> None:

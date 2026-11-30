@@ -10,11 +10,14 @@ export { isEnvelopeFailure } from '@/services/backendApi/types';
 // 门禁不可直接依赖 @/services/backendApi(tasks taskController), 由 service 层转出。controller
 // 仍是唯一信封边界(envelope{code,message,data}), 这里只做透传, 不重塑契约。
 export { dashboardTask } from '@/services/backendApi/tasks/taskController';
+export { getTaskBySession } from '@/services/backendApi/tasks/taskController';
 
 /** 我的任务列表查询参数（对齐 GET /openapi/v1/collaboration/tasks/list）。 */
 export interface ListMyTaskParams {
   user_id: string;
   status?: string;
+  /** 服务端关键字搜索；空白由服务端归一化为不过滤。 */
+  keyword?: string;
   /** 服务端分页页码(1-based)；与 page_size 同时传 → 走服务端分页。 */
   page?: number;
   /** 每页条数(1-100)；与 page 同时传。 */

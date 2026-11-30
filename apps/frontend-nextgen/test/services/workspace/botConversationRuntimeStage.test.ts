@@ -2,8 +2,10 @@
 import { backendRequest } from '@/services/backendApi/httpClient';
 import {
   botSessionService,
+  buildConversationSessionRequestRange,
   resolveChatRuntimeStage,
-  withFriendBotRequestParams,
+  supportsConversationInstanceScope,
+  withConversationSubjectParams,
   type ChatBotView,
 } from '@/services/workspace/botSessionService';
 
@@ -42,7 +44,7 @@ beforeEach(() => {
 test.each(cases)('%s resolves the correct runtime', (_name, override, stage) => {
   const bot = { ...base, ...override };
   expect(resolveChatRuntimeStage(bot)).toBe(stage);
-  const params = withFriendBotRequestParams(bot, 'human_viewer', { user_id: 'viewer' });
+  const params = withConversationSubjectParams(bot, 'human_viewer', { user_id: 'viewer' });
   expect(params.stage).toBe(bot.botType === 'service' ? stage : undefined);
   expect(Object.hasOwn(params, 'stage')).toBe(bot.botType === 'service');
 });
@@ -71,7 +73,7 @@ test.each(cases)('%s uses the same stage on all conversation requests', async (_
     expect(Object.hasOwn(options?.params ?? {}, 'stage')).toBe(bot.botType === 'service');
     const ownerParams = bot.isTeamBot || bot.isFriendBot ? { owner_id: 'entity' } : {};
     expect(options?.params).toMatchObject(ownerParams);
-    expect(options?.params?.f_user_id).toBe(bot.isFriendBot ? 'viewer' : undefined);
+    expect(options?.params?.f_user_id).toBe('viewer');
   }
 });
 
@@ -87,14 +89,43 @@ test.each(['isTeamBot', 'isFriendBot'] as const)(
 );
 
 test('my Bot preserves an explicitly selected request stage', () => {
-  expect(withFriendBotRequestParams(base, 'viewer', { user_id: 'viewer', stage: 'verify' })).toMatchObject({
+  expect(withConversationSubjectParams(base, 'viewer', { user_id: 'viewer', stage: 'verify' })).toMatchObject({
     stage: 'verify',
   });
 });
 
+test('non-subject-scoped service session lists still carry the service runtime stage', async () => {
+  const bot = { ...base, runtimeStage: 'online' as const };
+  await botSessionService.listSessionsPage(bot, 'viewer', 1, 100, '', undefined, false);
+
+  expect(request).toHaveBeenCalledWith(
+    '/openapi/v1/bots/service/sessions',
+    expect.objectContaining({
+      params: expect.objectContaining({ user_id: 'viewer', page: 1, page_size: 100, stage: 'online' }),
+    }),
+  );
+  const params = request.mock.calls[0][1]?.params;
+  expect(params).not.toHaveProperty('f_user_id');
+});
+
+test('non-subject-scoped personal session lists still omit stage', async () => {
+  const bot = { ...base, botType: 'personal', runtimeStage: 'online' as const };
+  await botSessionService.listSessionsPage(bot, 'viewer', 1, 100, '', undefined, false);
+
+  expect(request).toHaveBeenCalledWith(
+    '/openapi/v1/bots/service/sessions',
+    expect.objectContaining({
+      params: expect.objectContaining({ user_id: 'viewer', page: 1, page_size: 100 }),
+    }),
+  );
+  const params = request.mock.calls[0][1]?.params;
+  expect(params).not.toHaveProperty('stage');
+  expect(params).not.toHaveProperty('f_user_id');
+});
+
 test('non-service team Bots omit even stale explicit instance-range stages', () => {
   const bot = { ...base, isTeamBot: true, botType: undefined };
-  expect(withFriendBotRequestParams(bot, 'viewer', { user_id: 'viewer', stage: 'verify' })).not.toHaveProperty('stage');
+  expect(withConversationSubjectParams(bot, 'viewer', { user_id: 'viewer', stage: 'verify' })).not.toHaveProperty('stage');
 });
 
 test.each(['service', 'personal'])(
@@ -151,3 +182,43 @@ test.each(['personal', 'desktop', undefined])(
     for (const [, options] of request.mock.calls) expect(options?.params).not.toHaveProperty('stage');
   },
 );
+
+test('多实例范围会话详情和消息历史都透传 device_uuid', async () => {
+  const range = { deviceUuid: 'device-1', stage: 'online' as const };
+  request.mockClear();
+
+  const detailResult = await botSessionService.getSessionDetail(base, 'human_viewer', 's1', range);
+  const detailOptions = request.mock.calls.find(([url]) => url.endsWith('/sessions/s1'))?.[1];
+  const messagesResult = await botSessionService.listMessagesPage(
+    base,
+    'human_viewer',
+    's1',
+    1,
+    50,
+    range,
+  );
+  const messagesOptions = request.mock.calls.find(([url]) => url.endsWith('/sessions/s1/messages'))?.[1];
+
+  expect(detailResult.ok).toBe(true);
+  expect(messagesResult.messages).toEqual([]);
+  for (const options of [detailOptions, messagesOptions]) {
+    expect(options?.params).toMatchObject({
+      user_id: 'viewer',
+      owner_id: 'entity',
+      stage: 'online',
+      device_uuid: 'device-1',
+    });
+  }
+});
+
+test('buildConversationSessionRequestRange derives stage and supportsConversationInstanceScope gates supported bots', () => {
+  const range = buildConversationSessionRequestRange(
+    { ...base, runtimeStage: 'online' as const },
+    'device-1',
+  );
+  expect(range).toEqual({ deviceUuid: 'device-1', stage: 'online' });
+  expect(supportsConversationInstanceScope({ ...base, runtimeStage: 'online' as const })).toBe(true);
+  expect(supportsConversationInstanceScope({ ...base, callType: 'caller' })).toBe(false);
+  expect(supportsConversationInstanceScope({ ...base, isFriendBot: true })).toBe(false);
+  expect(supportsConversationInstanceScope({ ...base, engine: 'teclaw' })).toBe(false);
+});

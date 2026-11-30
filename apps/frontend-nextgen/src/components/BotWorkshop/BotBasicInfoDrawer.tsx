@@ -2,11 +2,11 @@ import { Avatar } from '@/components/ui/Avatar';
 import { Badge } from '@/components/ui/Badge';
 import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } from '@/components/ui/Drawer';
 import type { BotDomain } from '@/services/botWorkshop';
-import { lifecycleLabel } from './BotCard/config';
+import { botLifecycleLabel } from './BotCard/config';
 
 function InfoItem({ label, value }: { label: string; value?: string }) {
   return (
-    <div className="grid grid-cols-[7rem_minmax(0,1fr)] gap-3 border-b border-border py-3 text-sm">
+    <div className="grid grid-cols-[7rem_minmax(0,1fr)] gap-3 border-b border-divider py-3 text-sm">
       <dt className="text-muted-foreground">{label}</dt>
       <dd className="min-w-0 break-words text-foreground">{value || '—'}</dd>
     </div>
@@ -41,7 +41,7 @@ export function BotBasicInfoDrawer({ bot, onClose }: { bot?: BotDomain; onClose:
                 <Badge
                   tone={bot.lifecycle === 'failed' ? 'error' : bot.lifecycle === 'running' ? 'success' : 'neutral'}
                 >
-                  {lifecycleLabel[bot.lifecycle]}
+                  {botLifecycleLabel(bot)}
                 </Badge>
               </div>
             </div>

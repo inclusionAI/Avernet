@@ -1,6 +1,46 @@
 # `agentclaw.community.core.service_bot`
 
+Publication resource lookups pass the record's `source_bot_pk` to the common
+Bot address resolver. This covers build, verify/online/eval release, scale,
+restart, restore, rollback, approval and deletion: a legacy publish Owner can
+differ from both the current Owner and entity. Config coordinates and engine
+selection use the same source-PK rule. Historical publish fields and per-record
+stage bindings are not rewritten. Only orphaned default metadata retains the
+legacy owner/entity lookup; service-source mismatches fail closed.
+
 Service-bot domain — bot publication facade, BAAS service binding, sub-resource management.
+
+## Container-list request scheduling
+
+`GET /openapi/v1/bots/{bot_id}/containers` awaits the synchronous publication
+facade in Starlette's bounded worker pool. Authorization, database reads and
+provider health checks run together off the event loop; the response still waits
+for the completed snapshot and retains its existing schema and error mapping.
+Slow health checks no longer block the event loop, but provider latency and
+worker-pool saturation can still delay this request. No retry, cache, timeout
+change or fire-and-forget task is introduced; container restart is unchanged.
+
+An explicit `allow_unpublished=true` list query returns an empty snapshot when
+there is no successful online publication. The scheduled-task page uses this
+option so draft-only Bots do not produce an expected-state error. Authorization
+runs first; malformed publications, missing/invalid bindings and provider errors
+retain their error responses. Omitted/false preserves the original 409 behavior.
+No extra publication query or provider call is added.
+
+## Online retry and restart recovery
+
+Online publication retry and restart share the same candidate decision and
+ask the selected provider's `should_upgrade_not_live_bot(status)` policy for
+FAILED/STOPPED recovery. Its default preserves the provider's existing recovery
+capability, including custom providers that cannot recover either status.
+Teclaw alone specializes `FAILED` to reuse UPGRADE/UPDATE and preserve the binding:
+operation failure alone does not establish that its instance is gone. Teclaw
+`STOPPED` still retires the candidate before creating a replacement; ARCA recovers
+both statuses through UPDATE. `RELEASED`/`DESTROYING` or no candidate select creation,
+while `STOPPING`, missing status and failed status reads wait through the existing
+retry/error path. Explicit `BOT_NOT_FOUND`/`DEVICE_NOT_FOUND` during UPDATE retain
+the existing recreation fallback. Issuing UPDATE does not declare publication
+success; the existing workflow progress and callback results remain authoritative.
 
 ## Context Boundary
 
@@ -16,6 +56,7 @@ provides:
   - "EmptyBotProcess"
   - "BotProcessRegistry"
   - "BotPublishService"
+  - "ServiceBotEvalService"
   - "BaasService"
   - "BaasServiceError"
   - "BaasNoActiveDevicesError"
@@ -39,8 +80,12 @@ consumes:
   - "PassportPlugin"
   - "UserListRepositoryProtocol"
 internal_dependencies:
+  - agentclaw.community.plugin_api.database
+  - agentclaw.community.plugin_api.service_bot_release_audit
+  - agentclaw.community.core.bot_knowledge.protocols    # optional best-effort stage selection Service API
   - agentclaw.community.kernel.file_count
   - agentclaw.community.plugin_api.file_count_runtime
+  - agentclaw.community.plugin_api.service_bot_eval  # service-Bot evaluation gate Protocol, context and uploaded material contract
   - agentclaw.community.core.base
   - agentclaw.community.kernel.build_ignore
   - agentclaw.community.core.repository.protocols.identity
@@ -68,6 +113,8 @@ internal_dependencies:
   - agentclaw.community.core.devices
   - agentclaw.community.core.engine_runtime.stage    # canonical live-stage publish binding resolution for Caller identity updates
   - agentclaw.community.core.quality.services
+  - agentclaw.community.core.quality.quality_service_protocol  # standard evaluation consumes the task Service API Protocol
+  - agentclaw.community.core.quality.task_processor_service_protocol  # standard evaluation advances the durable task lifecycle
   - agentclaw.community.core.skills_pool
   - agentclaw.community.core.system_config
   - agentclaw.community.core.task_queue    # durable publish stage tasks (enqueue + handlers + worker)
@@ -104,6 +151,15 @@ of Repo/Center mounts; ``shared_corpora`` is an artifact exclusion and audit
 contract, never a BaaS mount instruction. Changes to the Skills Pool probe,
 mapping contract or historical manifest reader therefore affect publication
 compatibility and must be reviewed together with this module.
+
+A file snapshot records a Center reference only when the artifact carries the
+exact version link. A self-contained Skill directory with a readable root
+`SKILL.md` at the same active name is delivered as local content. A missing
+entry, a dependent directory, or an unexpected Center link blocks the build.
+Legacy manifests include Center delivery only when at least one included Skill
+references it. Only delivered Center references require the V3 mapping capability
+and exact Store Version verification. Pool manifests retain their shared-corpus
+declarations.
 
 Publish history is associated with its source Bot through immutable
 `ac_bot_publish.source_bot_pk`. Version duplicate checks and stage-record reads
@@ -142,6 +198,33 @@ The existing oversized central Bot/Publish services remain under the repository'
 pre-existing architecture allowlist; this compatibility fix does not extend it.
 Their remaining decomposition is a separate lifecycle/service refactor so this
 fix can be reviewed without moving unrelated creation and restart behavior.
+
+## Service-Bot evaluation gate
+
+`ServiceBotEvalService` authorizes and dispatches the unified service-Bot
+certification surface through the `ServiceBotEvalPlugin` Protocol. Caller-supplied
+owner and version inputs are never authoritative: it resolves the tenant-scoped
+Bot through `BotAddressResolver`, checks the actor's operable collaborator level,
+requires `bot_type=service`, and binds the addressed publish record from the
+Bot's current environment. `precheck` additionally requires a draft record;
+submission status may fall back to the latest record. A missing Bot and
+insufficient permission both report not found. Submit requires OWNER; detail,
+history, precheck, sync and submission status require MEMBER.
+
+The same service backs the bot-first public routes under
+`/openapi/v1/bots/{bot_id}/eval/...` (authorization rules in
+`adapters/http/openapi_v1/authorization_rules_service_eval.py`) and the legacy
+`/api/service-bot/eval/...` routes. Public profiles bind skip implementations
+that allow the release trigger; an enterprise composition supplies the real
+evaluator. The Protocol carries the server-derived context and already-read
+upload material, keeping transport and private provider details out of the
+community domain.
+
+Draft-to-staging publication also runs the gate's `precheck` after the draft
+lock check. A result whose `allowed` is not `True` raises
+`ServicePublicationGateBlockedError`; a `PENDING` gate status raises
+`ServicePublicationGatePendingError`. Both errors expose only the plugin's
+`gate_result` projection and map to HTTP 403/403210 and 409/409210.
 
 ## Publish operation ledger (#197)
 
@@ -296,3 +379,71 @@ mutate the Bot context, or fall back on lookup failure. Other engines never make
 this strategy-specific query; the shared draft flow retains its original context.
 Optional command-timeout forwarding remains infrastructure-only: omitted timeout
 arguments retain the existing provider call/default behavior.
+
+## Optional knowledge observation
+
+The verify-flow task captures knowledge selection at BUILDING entry through a
+lazy ordinary Service API. After a real online deployment reports terminal BaaS
+SUCCESS, publication progress polling may project the target version to existing
+online selection fields. Rollback follows the same target-deploy completion;
+its early native SUCCESS admission flip never triggers the projection. Plain
+restart polling does not invoke knowledge observers: restarting the same version
+must not bless a newly admitted rollback or recopy its auxiliary selection.
+Each observer call is failure-isolated outside native phase calls and outside
+native transactions. Provider/encoding/storage failures do not change native
+Complete/Fail, status/ext/CAS, rollback or restart execution. No new task,
+retry/compensation infrastructure or publish lock is introduced. These optional
+DB calls can still wait on existing driver/connection timeouts; this is not a
+promise of hard time isolation or DB-outage resilience.
+## Service Bot release audit
+
+Each attributed draft or accepted verify/online change inserts one row in
+`ac_service_bot_release_audit`. It freezes the original creator, authenticated
+operator, source Bot identity, version, system environment, prior/desired stage
+and submission times. Background completion updates that same change with its
+result and first completion time; retries and stages have distinct change IDs.
+
+The publication repository injects `ServiceBotReleaseAuditPlugin` and calls its
+`create(session, snapshot)` / `complete(session, ...)` operations using the
+`DatabasePlugin.transactional_orm_session()` capability, in a separate audit
+transaction after the native publication transaction commits. Plugins use the
+supplied session without opening or committing another one. Snapshot, Plugin,
+schema and audit-transaction failures roll back only auditing and log
+`release_audit.skipped`; the native result is already committed. A status/ext
+snapshot check skips stale observations without writing newer publication data.
+New native attempts always replace audit correlation metadata, even when the
+later audit INSERT fails, preventing retry completion from updating an earlier
+attempt's pending audit. Native publication/artifact errors still propagate. Missing
+Plugins also skip auditing. There is no automatic repair guarantee for audit
+gaps; calls remain subject to existing database timeouts. A rejected native CAS
+does not modify audit data. Completion only
+updates a pending row for the exact change/publication/environment and expected
+stage. The publication's trusted change/tenant metadata restores the original
+tenant for a background update; external requests cannot select that context.
+
+There is no event table, outbox, delivery queue, scanner, revision counter or
+serialized snapshot copy. The first implementation is a database participant;
+a future external SLS implementation needs its own explicitly designed
+consistency contract. Apply `sql/2026_11_13_service_bot_release_audit.sql` before
+deploying. The migration creates only the audit table; it does not drop existing
+preview data or invent history.
+
+Business success is `validating` for verify and `success` for online. Queue
+expiry or one device result does not fabricate completion. Existing restart
+workflow/change fences and artifact-last ext serialization remain intact.
+Source Bot creation times retain their stored timezone semantics; new audit
+times are UTC. Diagnose `release_audit.create.*` and `release_audit.complete.*`
+using change/publication IDs, environment, actor, result and completion time.
+Raw publication config/ext and authentication credentials are not logged.
+
+Audit entrypoints also emit one `release_audit.record_created.finished` or
+`release_audit.record_transition.finished` log per call with `publish_id`,
+`outcome=success|failed|skipped` and monotonic `elapsed_ms`. This duration includes
+transaction acquisition, snapshot/Plugin work, commit or rollback, and session
+exit; Plugin-level durations alone exclude the caller's commit. Duplicate or
+inapplicable updates are skipped. Timing log failures do not escape the caller.
+
+Audit change/workflow checks gate audit-marker writes only. Native retry cleanup
+always runs, and restarting cleanup retains its original dict guard only. This
+preserves the pre-audit cleanup behavior even under concurrent retries; native
+concurrency policy is outside this audit change. No ledger query or lock is added.

@@ -1,18 +1,35 @@
 import type { BotEditorSkill } from '@/domain/botEditor';
-import type { BotHealthCapability } from '@/domain/botHealthCheck';
 import type { ConversationSessionRequestRange } from '@/domain/conversation';
+import type { BotHealthCapability } from '@/domain/botHealthCheck';
+import type {
+  CodingBotSessionArchiveItem,
+  CodingBotSessionArchiveRestoreRequestSummary,
+  CodingBotSessionArchiveRestoreStatus,
+  CodingBotSessionArchiveSource,
+  CodingBotSessionArchiveAvailability,
+  CodingBotSessionArchivePreviewMessage,
+  CodingBotSessionArchivePreviewResult,
+  CodingBotRestoredSessionItem,
+  ConversationSessionArchiveListState,
+} from '@/domain/conversation';
+import type { SessionStatusPresentation } from '@/domain/conversation/sessionStatusProtocol';
 import type { NavigationItem } from '@/shell/navigation';
 import type { RouteMeta } from '@/shell/routeMeta';
 import type { ComponentType } from 'react';
 import type { ConversationComposerProps } from './conversationComposer';
+import type { UserMessagePresenter } from './userMessagePresentation';
 
 export interface BotEditorPanelContext {
-  botId: string; ownerId: string; spaceId: string; editable: boolean;
+  botId: string;
+  ownerId: string;
+  spaceId: string;
+  editable: boolean;
   serviceMode: import('@/domain/botWorkshop').BotServiceMode;
   runtimeStage?: 'draft' | 'verify' | 'online';
 }
 export interface BotEditorPanelExtension {
-  id: string; label: string;
+  id: string;
+  label: string;
   Icon: ComponentType<{ className?: string }>;
   Panel: ComponentType<BotEditorPanelContext>;
 }
@@ -106,6 +123,11 @@ export interface TaskSessionJumpTarget {
 export interface ReleaseNotesData {
   version?: string;
   date?: string;
+  /**
+   * 发布标识（可选）：内源实现为 version + date + 内容指纹的组合 stamp，用于精确感知
+   * 「内容更新但标识未改」的配置单变更；未提供时消费方回退以 date 为标识比对已读。
+   */
+  stamp?: string;
   userReadmeHtml?: string;
   releaseNoteHtml?: string;
 }
@@ -113,13 +135,25 @@ export interface ReleaseNotesData {
 /**
  * 版本发布说明能力。Open Core 返回 null（不支持）；internal overlay 提供实现：
  * - load()：拉雨燕配置，失败/空返回 null（UI 降级「暂无内容」）
- * - markSeen(date)：用户打开 Modal 后写入 localStorage 记录已读日期，清除菜单红点
+ * - markSeen(stamp)：用户「主动关闭」Modal（按钮/ESC/遮罩统一收口）后写入 localStorage
+ *   记录已读标识，清除菜单红点（2026-11-10 已读语义拍板：打开不写已读）
  */
 export interface ReleaseNotesCapability {
   load(): Promise<ReleaseNotesData | null>;
-  markSeen(date: string): void;
-  /** 读取用户已读版本发布说明的日期记录；null=未读（菜单显示红点）。 */
+  markSeen(stamp: string): void;
+  /** 读取用户已读版本发布说明的标识记录；null=未读（菜单显示红点）。 */
   getSeenDate(): string | null;
+}
+
+/**
+ * 产品引导（新版助手）能力插槽。Open Core 返回 null（常驻入口不渲染、浮层不挂载，零行为）；
+ * internal overlay 提供实现：
+ * - Entry：侧栏底部常驻入口按钮（AppSidebar 渲染；静默关闭欢迎弹层时短暂高亮）
+ * - Overlay：全局浮层聚合（欢迎弹层 / 助手面板 / 分步引导，AppShell 挂载）
+ */
+export interface GuideAssistantSpec {
+  Entry: ComponentType;
+  Overlay: ComponentType;
 }
 
 /**
@@ -214,6 +248,12 @@ export interface BotEngineOption {
 /** Bot 编辑页添加 Skill 时允许展示的来源。 */
 export type BotSkillPickerSource = 'market' | 'workshop' | 'mine';
 
+/**
+ * Bot 编辑页添加 MCP 时允许展示的一级来源（弹窗 Segmented 选项由
+ * `getBotMcpPickerSources` 驱动，组件不得硬编码）。
+ */
+export type BotMcpPickerSource = 'internal' | 'open-platform';
+
 /** 仅 Internal Overlay 提供的 Agent Coding 外部资源；Open Core 全部为 null。 */
 export interface AgentCodingInternalResources {
   templateFactoryUrl: string | null;
@@ -240,8 +280,11 @@ export interface ProductBrand {
    * 页头品牌视觉组件（接收 className 控制尺寸）。
    * compact：侧栏 rail 等窄容器的紧凑锁版（约 24px mark + 小字号字标）；
    * 不消费该语义的形态实现可安全忽略（可选参数，不影响赋值兼容）。
+   * markOnly：仅渲染图形 mark、不渲染字标——收起态 rail（w-14 容器宽度低于
+   * compact 锁版预算）等图标位使用；带字标锁版的形态必须消费该语义，
+   * 否则字标被容器挤压 truncate 成省略号残迹。
    */
-  Logo: ComponentType<{ className?: string; compact?: boolean }>;
+  Logo: ComponentType<{ className?: string; compact?: boolean; markOnly?: boolean }>;
   /** 登录态/空态视觉组件（可选，如方版 mark）；缺省时 UI 回退 Logo。 */
   loginWordmark?: ComponentType<{ className?: string }>;
 }
@@ -339,6 +382,8 @@ export interface ConversationInstanceScopeBot {
   realBotId: string;
   /** Bot 类型('service' 触发实例范围链路)。 */
   botType?: string;
+  /** 引擎枚举；实例能力须跳过不支持容器查询的引擎（如 TEClaw）。 */
+  engine?: string;
   /** 好友 Bot 不支持实例选择(后端既有约束,f_user_id 场景不限定实例)。 */
   isFriendBot?: boolean;
 }
@@ -361,6 +406,10 @@ export interface ConversationInstanceScopeState {
  * 不包含 TeamClaw URL、内部应用地址或部署信息。
  */
 export interface CodingBotConversationHostProps {
+  /** Suspend the primary runtime while retaining workspace-level services. Defaults to true. */
+  workspaceActive?: boolean;
+  /** Host sidebar identity (may be compound); optional for older/custom hosts. */
+  conversationBotId?: string;
   /**
    * AIXCoding runtime Bot ID. This is the head of TeamClaw's compound view ID
    * (`realBotId`); callers must not pass the URL identity `bot.botId`.
@@ -416,9 +465,134 @@ export interface CodingBotSessionCreateInput {
   title?: string;
 }
 
+export type CodingBotSessionActionErrorCode =
+  | 'RUNTIME_TIMEOUT'
+  | 'RUNTIME_CANCELLED'
+  | 'RUNTIME_MISMATCH'
+  | 'RUNTIME_INIT_FAILED'
+  | 'CREATE_FAILED';
+
 export type CodingBotSessionActionResult =
   | { ok: true; session?: CodingBotSessionSummary; favorite?: boolean }
+  | { ok: false; message: string; code?: CodingBotSessionActionErrorCode };
+
+export type {
+  CodingBotSessionArchiveItem,
+  CodingBotSessionArchiveRestoreRequestSummary,
+  CodingBotSessionArchiveRestoreStatus,
+  CodingBotSessionArchiveSource,
+  CodingBotRestoredSessionItem,
+  CodingBotSessionArchivePreviewMessage,
+  CodingBotSessionArchivePreviewResult,
+  ConversationSessionArchiveListState,
+};
+
+export interface CodingBotSessionArchiveListInput {
+  botId: string;
+  ownerId?: string;
+  userId?: string;
+  publishId?: string | number;
+  stage?: 'verify' | 'online';
+  cursor?: string | null;
+  limit?: number;
+  /** 恢复轮询专用：按 operationId 查询恢复结果，不拉普通归档首页。 */
+  operationId?: string;
+}
+
+export interface CodingBotSessionArchiveListResultOk {
+  ok: true;
+  items: CodingBotSessionArchiveItem[];
+  nextCursor: string | null;
+  catalogRevision: number | null;
+  availability: CodingBotSessionArchiveAvailability;
+  restoreAvailability: CodingBotSessionArchiveAvailability;
+}
+
+export type CodingBotSessionArchiveListResult =
+  | CodingBotSessionArchiveListResultOk
   | { ok: false; message: string };
+
+export interface CodingBotSessionArchiveRestoreInput {
+  botId: string;
+  ownerId?: string;
+  userId?: string;
+  publishId?: string | number;
+  stage?: 'verify' | 'online';
+  sessionKeys: string[];
+}
+
+export interface CodingBotSessionArchiveRestoreResultOk {
+  ok: true;
+  requested: CodingBotSessionArchiveRestoreRequestSummary[];
+  operationIds: string[];
+}
+
+export type CodingBotSessionArchiveRestoreResult =
+  | CodingBotSessionArchiveRestoreResultOk
+  | { ok: false; message: string };
+
+export interface CodingBotSessionArchivePreviewInput {
+  botId: string;
+  ownerId?: string;
+  userId?: string;
+  publishId?: string | number;
+  stage?: 'verify' | 'online';
+  sessionKey: string;
+  archiveId: string;
+}
+
+export interface CodingBotRestoredSessionListInput {
+  botId: string;
+  ownerId?: string;
+  userId?: string;
+  publishId?: string | number;
+  stage?: 'verify' | 'online';
+}
+
+export interface CodingBotRestoredSessionListResultOk {
+  ok: true;
+  items: CodingBotRestoredSessionItem[];
+}
+
+export type CodingBotRestoredSessionListResult =
+  | CodingBotRestoredSessionListResultOk
+  | { ok: false; message: string };
+
+export interface CodingBotSessionStatusQueryInput {
+  /** The sidebar/compound Bot identity used by the conversation store. */
+  viewBotId: string;
+  /** The real AICoding engine Bot ID (without the TeamClaw owner suffix). */
+  botId: string;
+  /** The current canonical OpenAPI user ID. */
+  userId: string;
+  /** Optional Bot owner, used by the internal legacy connection resolver. */
+  ownerId?: string;
+  /** All currently loaded full session keys for the expanded Bot. */
+  sessionIds: string[];
+  /** Cancellation is mandatory when the active expanded Bot changes. */
+  signal?: AbortSignal;
+}
+
+export type CodingBotSessionStatusQueryResult =
+  | {
+      ok: true;
+      items: Array<{
+        sessionId: string;
+        status: SessionStatusPresentation | null;
+      }>;
+    }
+  | { ok: false; message: string };
+
+export interface CodingBotSessionStatusHost {
+  query(input: CodingBotSessionStatusQueryInput): Promise<CodingBotSessionStatusQueryResult>;
+}
+
+export interface CodingBotSessionArchiveHost {
+  list(input: CodingBotSessionArchiveListInput): Promise<CodingBotSessionArchiveListResult>;
+  restore(input: CodingBotSessionArchiveRestoreInput): Promise<CodingBotSessionArchiveRestoreResult>;
+  preview(input: CodingBotSessionArchivePreviewInput): Promise<CodingBotSessionArchivePreviewResult>;
+  listRestored(input: CodingBotRestoredSessionListInput): Promise<CodingBotRestoredSessionListResult>;
+}
 
 /**
  * Coding Bot 对话工作区宿主能力。Open Core 默认 null;internal overlay 注入
@@ -426,6 +600,13 @@ export type CodingBotSessionActionResult =
  */
 export interface CodingBotConversationHost {
   Stage: ComponentType<CodingBotConversationHostProps>;
+  /** Opt in only when Stage and its child implement workspaceActive. */
+  supportsWorkspaceSuspension?: boolean;
+  /**
+   * 内部会话的可见性策略。Open Core 不注入时列表保留全部会话；
+   * TeamClaw 内部部署用它隐藏内部系统生成的 Coding 会话，不影响其他 Bot。
+   */
+  isSessionHidden?: (session: { title?: unknown }) => boolean;
   /**
    * 页面在识别出 Coding Bot、但目标 Session 详情尚未就绪时，可先触发宿主
    * 定向预载微应用入口资产。该函数必须幂等且不要求返回 Promise；Open Core
@@ -435,10 +616,14 @@ export interface CodingBotConversationHost {
   /**
    * Coding Bot 会话创建/写操作委托给已挂载的 AIXCoding runtime。该 runtime
    * 继续持有 model/runtime、git author、内部会话列表与消息状态等原路由语义；
-   * 未注入该桥接的旧 Stage 可回退 generic OpenAPI。
+   * Coding Bot 不允许回退 generic OpenAPI；桥接未就绪时必须显式失败。
    */
   createSession?: (input: CodingBotSessionCreateInput) => Promise<CodingBotSessionActionResult>;
   runSessionAction?: (input: CodingBotSessionActionInput) => Promise<CodingBotSessionActionResult>;
+  /** Coding Bot 外层会话状态查询能力。Open Core 不注实现；旧 Child bridge 继续兜底。 */
+  sessionStatus?: CodingBotSessionStatusHost;
+  /** Coding Bot 会话归档能力。Open Core 不注实现；旧 Child 缺方法时必须返回 unsupported。 */
+  sessionArchive?: CodingBotSessionArchiveHost;
 }
 
 /**
@@ -462,7 +647,42 @@ export interface ConversationInstanceScopeCapability {
   getSessionRange(bot: ConversationInstanceScopeBot): ConversationSessionRequestRange | null;
 }
 
+/** 会话模型选择器的模型徽标（运营展示增强，如「推荐」）。 */
+export interface BotModelBadge {
+  /** 徽标文案，如「推荐」。 */
+  label: string;
+  /** 徽标跳转链接（新窗口打开）；缺省时徽标纯展示、不可点击。 */
+  link?: string;
+}
+
+/** getModelBadge 入参：模型列表项基础字段。 */
+export interface BotModelBadgeContext {
+  modelId: string;
+  provider: string;
+}
+
 export interface AppCapabilities {
+  /** Optional deployment preparation for a cloud Coding Bot's draft/default restart.
+   * Returns extra_configs additions; rejection aborts restart. Never called for
+   * local bots, engine-only actions, or published-service lifecycle restarts.
+   * Must preserve owner/operator identity and must not restart or poll itself.
+   */
+  prepareCodingBotRestart?: (target: {
+    botId: string;
+    ownerId?: string;
+    userId?: string;
+  }) => Promise<Record<string, unknown>>;
+  /** Optional deployment-only submit hook for a prepared Coding Bot restart.
+   * It must route the engine-owned `extra_configs` envelope to a backend contract
+   * that persists and applies it before restart. Rejection aborts without
+   * falling back to a confirmation-only restart. It must not poll or update UI.
+   */
+  submitCodingBotRestart?: (target: {
+    botId: string;
+    ownerId?: string;
+    userId?: string;
+    extraConfigs: Record<string, unknown>;
+  }) => Promise<{ success?: boolean; message?: string; data?: unknown }>;
   /** Open Core 返回版本化提示配置；Internal 返回 null，且不得访问知悉状态。 */
   getOpenSourceExperienceNotice: () => CapabilityResult<OpenSourceExperienceNoticeSpec | null>;
   /**
@@ -476,6 +696,8 @@ export interface AppCapabilities {
   navigateToConversation: (target: TaskSessionJumpTarget) => CapabilityResult<null>;
   getRuntimeRouteRedirect: (context: RuntimeRouteContext) => CapabilityResult<string | null>;
   getBotHealthCapability: () => CapabilityResult<BotHealthCapability>;
+  /** Whether the deployment provides the session recovery API. Unavailable when omitted. */
+  getSessionRecoveryEnabled?: () => CapabilityResult<boolean>;
   getCurrentOpenApiUserId: (context?: CurrentUserContext) => CapabilityResult<string | undefined>;
   /**
    * 当前登录 human 身份（花名/头像/在线）。Open Core 默认读 workspaceStore.identities
@@ -493,6 +715,7 @@ export interface AppCapabilities {
    * internal overlay 经 src/internal/help 提供 yuyan 配置实现。
    */
   getReleaseNotesCapability: () => CapabilityResult<ReleaseNotesCapability | null>;
+  getGuideAssistant: () => CapabilityResult<GuideAssistantSpec | null>;
   /**
    * 员工目录搜索能力（花名/工号/邮箱）。Open Core 默认 null（不支持，添加成员弹窗降级为手填工号）；
    * internal overlay 经 src/extensions/internal.ts 注入 antbuservice 实现。
@@ -516,6 +739,12 @@ export interface AppCapabilities {
   getAppCodingYuqueTokenGuideVideoUrl: () => CapabilityResult<string | null>;
   /** CodeFuse 模型目录接口地址；Open Core 无内部目录时返回 null。 */
   getCodefuseModelsUrl: () => CapabilityResult<string | null>;
+  /**
+   * 会话模型选择器的模型徽标（运营展示增强，如「推荐」+ 对比页跳转）。
+   * Open Core 默认 null（模型列表不渲染徽标）；internal overlay 注入内源运营配置。
+   * 返回 null = 该模型无徽标。同步签名，不发请求。
+   */
+  getModelBadge: (model: BotModelBadgeContext) => CapabilityResult<BotModelBadge | null>;
   getAgentCodingInternalResources: () => CapabilityResult<AgentCodingInternalResources>;
   /**
    * 登录策略（见 `LoginStrategy`）：Open Core 默认 `oauth-provider`；internal overlay `ace-gateway`。
@@ -590,8 +819,17 @@ export interface AppCapabilities {
   getBotEditorPanels: () => CapabilityResult<BotEditorPanelExtension[]>;
   /** Optional single-Bot composer decorator; public default is absent. */
   getConversationComposer: () => CapabilityResult<ComponentType<ConversationComposerProps> | null>;
+  /** Optional synchronous, zero-I/O user-message display projection; public default is pass-through. */
+  getUserMessagePresentation: () => CapabilityResult<UserMessagePresenter | null>;
   /** Bot 编辑页添加 MCP 仅属于 Internal Overlay；Open Core / 阿里云不展示入口也不请求市场接口。 */
   getBotMcpPickerEnabled: () => CapabilityResult<boolean>;
+  /**
+   * Bot 编辑页添加 MCP 时的可选一级来源清单（弹窗 Segmented 选项的唯一事实源）。
+   * Open Core 默认全量 `['internal','open-platform']`（与既有硬编码行为一致，零变化）；
+   * 部署 overlay 可收窄（如内部形态仅 `['internal']`，特定来源不透出）。
+   * 同步签名，不发请求；当前选中值不在清单内时组件回落首个允许项，搜索只发允许来源。
+   */
+  getBotMcpPickerSources: () => CapabilityResult<BotMcpPickerSource[]>;
   /**
    * 产品品牌语义（名称/页头 Logo/登录视觉，见 `ProductBrand`）。
    * Open Core 默认 `Avernet` + 横版 wordmark；internal overlay 覆盖为 `TeamClaw` +
@@ -616,9 +854,10 @@ export interface AppCapabilities {
   /** Deployment-owned DSH guide link; null hides the optional link, preserving inline steps. */
   getDeepSeekHarnessRegistrationGuideUrl: () => CapabilityResult<string | null>;
   /** Optional deployment-owned complete DSH onboarding command. */
-  getDeepSeekHarnessOnboardingCommand: () => CapabilityResult<((input: {
-    token: string; botName: string; profile: string; bcsEndpoint: string; environment: string;
-  }) => string) | null>;
+  getDeepSeekHarnessOnboardingCommand: () => CapabilityResult<
+    | ((input: { token: string; botName: string; profile: string; bcsEndpoint: string; environment: string }) => string)
+    | null
+  >;
   /** Additional deployment-owned onboarding panels; public deployments default to none. */
   getAdditionalBotRegistrationPanels: () => CapabilityResult<
     {
@@ -676,6 +915,16 @@ export interface AppCapabilities {
    * 同步签名，组件不得按部署环境自行判断（collab-permission-entry-migration §10）。
    */
   getGeneralConfigPublishApprovalEnabled: () => CapabilityResult<boolean>;
+  /**
+   * 可选 Backend 增强（BCS 独立好友发现）是否启用：身份 engine/botType 补充、公开 Bot 的
+   * metadata 服务发布过滤与 Human 建聊跳转共用本开关；壳层
+   * `getShellVisibility().value.notificationBell` 从同一决策派生（关闭时铃铛不挂载，
+   * 未读轮询随挂载自然停止）。默认全栈未显式关闭时为 true；
+   * 运行时 `window.AVERNET_RUNTIME_CONFIG.PUBLIC_BOT_BACKEND_ENABLED === false`
+   * （由部署 profile 写入，布尔值）或编译常量 TEAMCLAW_PUBLIC_BOT_BACKEND_ENABLED=false
+   * 时为 false，运行时显式设置优先。同步签名，不发请求。
+   */
+  getPublicBotBackendEnabled: () => boolean;
   /**
    * 壳层入口可见性（空间切换器 / 通知中心，见 `ShellVisibility`）。
    * Open Core（阿里云部署）默认 `notificationBell=true`、`spaceSwitcher=false`

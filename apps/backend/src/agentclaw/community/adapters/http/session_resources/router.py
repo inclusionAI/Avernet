@@ -3,7 +3,9 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 import hashlib
+import logging
 import secrets
+import time
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.responses import StreamingResponse
@@ -19,9 +21,6 @@ from agentclaw.community.adapters.http.session_resources.schemas import (
 from agentclaw.community.api.session_resource_service import (
     SessionResourceServiceProtocol,
 )
-from agentclaw.community.api.tc_resource_ready_observer import (
-    TcResourceReadyObserverProtocol,
-)
 from agentclaw.community.core.session_resources.baas_client import (
     SessionFileUpstreamUnavailableError,
 )
@@ -30,12 +29,14 @@ from agentclaw.community.di import Injected
 
 router = APIRouter(prefix="/api/session-resources", tags=["session-resources"])
 internal_router = APIRouter(prefix="/internal/session-resources", tags=["session-resources-internal"])
+log = logging.getLogger("session_resource.api")
 
 
 def _resource(record: SessionResourceRecord) -> dict:
     return {
         "resource_id": record.resource_id,
         "display_name": record.display_name,
+        "creator_name": record.creator_name,
         "status": record.status.value,
         "engine_type": record.engine_type,
         "size_bytes": record.size_bytes,
@@ -91,10 +92,19 @@ async def create_upload_intents(
     service: SessionResourceServiceProtocol = Injected(SessionResourceServiceProtocol),
 ) -> dict:
     files = []
+    started = time.monotonic()
+    log.info(
+        "session_resource.upload_intents.request owner_id=%s bot_id=%s session_hash=%s scope_type=%s engine_type=%s target_entity_id=%s binding_id=%s device_uuid=%s files=%s",
+        user.staffId, body.bot_id, hashlib.sha256(body.session_key.encode()).hexdigest()[:16],
+        body.scope_type, body.engine_type,
+        body.target_entity_id, body.binding_id, body.device_uuid,
+        [item.model_dump() for item in body.files],
+    )
     try:
         for item in body.files:
             intent = service.create_upload_intent(
                 owner_id=user.staffId,
+                creator_name=user.nickName,
                 bot_id=body.bot_id,
                 session_key=body.session_key,
                 scope_type=body.scope_type,
@@ -102,6 +112,7 @@ async def create_upload_intents(
                 filename=item.filename,
                 target_entity_id=body.target_entity_id,
                 binding_id=body.binding_id,
+                device_uuid=body.device_uuid,
                 size_bytes=item.size_bytes,
                 content_hash=item.content_hash,
             )
@@ -119,8 +130,21 @@ async def create_upload_intents(
                     "parts": intent.grant.parts,
                 }
             )
-    except ValueError as exc:
-        raise _domain_error(exc) from exc
+    except Exception as exc:
+        log.warning(
+            "session_resource.upload_intents.failed bot_id=%s binding_id=%s device_uuid=%s error_type=%s duration_ms=%.1f",
+            body.bot_id, body.binding_id, body.device_uuid, type(exc).__name__,
+            (time.monotonic() - started) * 1000,
+        )
+        if isinstance(exc, ValueError):
+            raise _domain_error(exc) from exc
+        raise
+    log.info(
+        "session_resource.upload_intents.success bot_id=%s binding_id=%s device_uuid=%s resources=%s duration_ms=%.1f",
+        body.bot_id, body.binding_id, body.device_uuid,
+        [{"resource_id": item["resource_id"], "status": item["status"]} for item in files],
+        (time.monotonic() - started) * 1000,
+    )
     return {"files": files}
 
 
@@ -129,7 +153,6 @@ async def upload_complete(
     body: UploadCompleteRequest,
     user: AuthenticatedUser = Depends(get_current_user),
     service: SessionResourceServiceProtocol = Injected(SessionResourceServiceProtocol),
-    observer: TcResourceReadyObserverProtocol = Injected(TcResourceReadyObserverProtocol),
 ) -> dict:
     try:
         record = service.complete_upload(
@@ -141,7 +164,6 @@ async def upload_complete(
         )
     except ValueError as exc:
         raise _domain_error(exc) from exc
-    observer.notify_in_background(record)
     return _resource(record)
 
 
@@ -152,7 +174,6 @@ async def materialize_status(
     session_key: str,
     user: AuthenticatedUser = Depends(get_current_user),
     service: SessionResourceServiceProtocol = Injected(SessionResourceServiceProtocol),
-    observer: TcResourceReadyObserverProtocol = Injected(TcResourceReadyObserverProtocol),
 ) -> dict:
     try:
         record = service.get_status(
@@ -163,7 +184,6 @@ async def materialize_status(
         )
     except ValueError as exc:
         raise _domain_error(exc) from exc
-    observer.notify_in_background(record)
     return _resource(record)
 
 
@@ -296,7 +316,6 @@ async def materialized_callback(
         alias="x-materialization-task-id",
     ),
     service: SessionResourceServiceProtocol = Injected(SessionResourceServiceProtocol),
-    observer: TcResourceReadyObserverProtocol = Injected(TcResourceReadyObserverProtocol),
 ) -> dict:
     # COSEC: the 128-bit task id is an unguessable single-task capability;
     # constant-time compare prevents a callback from probing valid prefixes.
@@ -331,6 +350,4 @@ async def materialized_callback(
         )
     except ValueError as exc:
         raise _domain_error(exc) from exc
-    if result is not None:
-        observer.notify_in_background(result)
     return {"applied": result is not None, "status": result.status.value if result else None}

@@ -5,6 +5,7 @@
 //! - Custom tag-based log level control (e.g. `target: "audit"`)
 //! - Multiple file outputs with target-based routing
 //! - Daily log rotation: current log is `bcs.log`, rotated to `bcs.log.2026-04-07`
+//! - Sparse-output roll at creation: an existing file whose last write predates the current period is rolled first
 //! - Automatic cleanup of old log files (`max_keep_days`)
 
 use crate::config::{LogOutputConfig, LogOutputFormat, LoggingConfig};
@@ -24,8 +25,12 @@ use tracing_subscriber::{
     EnvFilter, Layer,
 };
 
+mod correlation;
+
 pub(crate) const DELIVERY_MONITOR_TARGET: &str = "bcs_message_delivery_monitor";
 const DELIVERY_MONITOR_OUTPUT: &str = "message-delivery";
+pub(crate) const A2A_HTTP_CLIENT_DIGEST_TARGET: &str = "bcs_a2a_http_client_digest";
+const A2A_HTTP_CLIENT_DIGEST_OUTPUT: &str = "a2a-http-client-digest";
 static DELIVERY_MONITOR_DROPS: OnceLock<tracing_appender::non_blocking::ErrorCounter> = OnceLock::new();
 static DELIVERY_MONITOR_ERRORS: AtomicU64 = AtomicU64::new(0);
 
@@ -33,17 +38,45 @@ pub(crate) fn delivery_monitor_statistics() -> (usize, u64) {
     (DELIVERY_MONITOR_DROPS.get().map_or(0, |counter| counter.dropped_lines()), DELIVERY_MONITOR_ERRORS.load(Ordering::Relaxed))
 }
 
-/// Older explicit output lists predate the monitor. Register its normal logging
-/// output beside the main/first file unless the operator supplied one explicitly.
+/// Older explicit output lists predate dedicated raw logs. Register their normal
+/// logging outputs beside the main/first file unless supplied explicitly.
 pub(crate) fn effective_outputs(config: &LoggingConfig) -> Vec<LogOutputConfig> {
     let mut outputs = config.outputs.clone();
+    let base_path = outputs
+        .iter()
+        .find(|output| output.name == "main")
+        .or(outputs.first())
+        .map_or_else(|| "./logs".into(), |output| output.path.clone());
+    let base_keep_days = outputs
+        .iter()
+        .find(|output| output.name == "main")
+        .or(outputs.first())
+        .map_or(7, |output| output.max_keep_days);
     if !outputs.iter().any(|output| output.name == DELIVERY_MONITOR_OUTPUT) {
-        let base = outputs.iter().find(|output| output.name == "main").or(outputs.first());
         outputs.push(LogOutputConfig {
             name: DELIVERY_MONITOR_OUTPUT.into(),
-            path: base.map_or_else(|| "./logs".into(), |output| output.path.clone()),
+            path: base_path.clone(),
             file: "message-delivery.log".into(), level: "info".into(), rotation: "daily".into(),
             format: LogOutputFormat::Raw, targets: vec![DELIVERY_MONITOR_TARGET.into()],
+            max_keep_days: base_keep_days,
+        });
+    }
+    if !outputs.iter().any(|output| output.name == A2A_HTTP_CLIENT_DIGEST_OUTPUT) {
+        outputs.push(LogOutputConfig {
+            name: A2A_HTTP_CLIENT_DIGEST_OUTPUT.into(),
+            path: base_path,
+            file: "a2a-http-client-digest.log".into(), level: "info".into(), rotation: "daily".into(),
+            format: LogOutputFormat::Raw, targets: vec![A2A_HTTP_CLIENT_DIGEST_TARGET.into()],
+            max_keep_days: base_keep_days,
+        });
+    }
+    if !outputs.iter().any(|output| output.name == "business-warning") {
+        let base = outputs.iter().find(|output| output.name == "main").or(outputs.first());
+        outputs.push(LogOutputConfig {
+            name: "business-warning".into(),
+            path: base.map_or_else(|| "./logs".into(), |output| output.path.clone()),
+            file: "bcs-warning.log".into(), level: "warn".into(), rotation: "daily".into(),
+            format: LogOutputFormat::Text, targets: vec!["bcs_business_warning".into()],
             max_keep_days: base.map_or(7, |output| output.max_keep_days),
         });
     }
@@ -135,7 +168,9 @@ fn build_env_filter_with_overlay(config: &LoggingConfig, rust_log: Option<&str>)
         directives.push(rust_log.to_owned());
     }
     // Dedicated positional records must not leak to console, even with RUST_LOG.
+    directives.push("bcs_business_warning=off".into());
     directives.push(format!("{DELIVERY_MONITOR_TARGET}=off"));
+    directives.push(format!("{A2A_HTTP_CLIENT_DIGEST_TARGET}=off"));
     EnvFilter::new(directives.join(","))
 }
 
@@ -147,6 +182,12 @@ fn build_output_targets_filter(output: &LogOutputConfig) -> Targets {
     let level = parse_level(&output.level);
     if output.name == DELIVERY_MONITOR_OUTPUT {
         return Targets::new().with_target(DELIVERY_MONITOR_TARGET, level);
+    }
+    if output.name == "business-warning" {
+        return Targets::new().with_target("bcs_business_warning", LevelFilter::WARN);
+    }
+    if output.name == A2A_HTTP_CLIENT_DIGEST_OUTPUT {
+        return Targets::new().with_target(A2A_HTTP_CLIENT_DIGEST_TARGET, level);
     }
     // Wildcard DEBUG outputs exclude profiling unless the target is named.
     let mut filter = Targets::new().with_target("bcs_reply_profile", LevelFilter::OFF);
@@ -174,12 +215,39 @@ fn build_output_targets_filter(output: &LogOutputConfig) -> Targets {
         }
     }
 
-    filter.with_target(DELIVERY_MONITOR_TARGET, LevelFilter::OFF)
+    filter
+        .with_target(DELIVERY_MONITOR_TARGET, LevelFilter::OFF)
+        .with_target("bcs_business_warning", LevelFilter::OFF)
+        .with_target(A2A_HTTP_CLIENT_DIGEST_TARGET, LevelFilter::OFF)
 }
 
-/// Get today's date string in local time (YYYY-MM-DD).
-fn today_local() -> String {
-    chrono::Local::now().format("%Y-%m-%d").to_string()
+/// Period key under the active rotation cadence. Today the key is one local
+/// calendar day (`YYYY-MM-DD`) and doubles as the archive suffix; both the
+/// write-path roll and the creation roll share this key, so a cadence change
+/// (e.g. hourly `YYYY-MM-DD-HH`) edits one function, not two roll sites.
+fn rotation_period_key(modified: SystemTime) -> String {
+    chrono::DateTime::<chrono::Local>::from(modified).format("%Y-%m-%d").to_string()
+}
+
+/// Archive path of a finished period (uuid suffix on name collision).
+fn archive_log_path(dir: &Path, file_name: &str, period_key: &str) -> PathBuf {
+    let rotated = dir.join(format!("{}.{}", file_name, period_key));
+    if rotated.exists() { dir.join(format!("{}.{}.{}", file_name, period_key, uuid::Uuid::new_v4().simple())) } else { rotated }
+}
+
+/// Roll an existing active log whose last write predates the current period
+/// (sparse outputs stay quiet for days across restarts, so the write-path
+/// period check never fires for them). Best-effort: stderr, never panic.
+fn roll_stale_active_log(dir: &Path, file_name: &str, current_key: &str) {
+    let file_path = dir.join(file_name);
+    let Some(modified) = file_path.metadata().ok().and_then(|m| m.modified().ok()) else { return };
+    let file_key = rotation_period_key(modified);
+    // Same-period (or clock-skewed future) files stay untouched.
+    if file_key.as_str() >= current_key { return; }
+    let rotated = archive_log_path(dir, file_name, &file_key);
+    if let Err(error) = fs::rename(&file_path, &rotated) {
+        eprintln!("[logging] WARNING: failed to roll stale log '{}' to '{}': {error}", file_path.display(), rotated.display());
+    }
 }
 
 fn console_ansi_enabled() -> bool {
@@ -193,10 +261,9 @@ fn console_ansi_enabled_for(is_terminal: bool, no_color: Option<&OsStr>) -> bool
 
 // ─── RotatingFileWriter ─────────────────────────────────────────────────────
 
-/// A daily-rotating file writer.
-///
-/// Current log is always `{dir}/{file_name}` (no date suffix).
-/// On date change, renames to `{dir}/{file_name}.{YYYY-MM-DD}` and creates a new file.
+/// A period-rotating file writer (currently one local calendar day).
+/// Current log is always `{dir}/{file_name}` (no suffix); on period change it
+/// is renamed to `{dir}/{file_name}.{YYYY-MM-DD}` and recreated.
 #[derive(Clone)]
 struct RotatingFileWriter {
     inner: Arc<Mutex<RotatingInner>>,
@@ -205,14 +272,17 @@ struct RotatingFileWriter {
 struct RotatingInner {
     dir: PathBuf,
     file_name: String,
-    current_date: String,
+    current_period: String,
     file: File,
 }
 
 impl RotatingFileWriter {
     fn new(dir: &Path, file_name: &str) -> Self {
-        let current_date = today_local();
+        let current_period = rotation_period_key(SystemTime::now());
         let file_path = dir.join(file_name);
+        // Sparse outputs may hold pre-period content across restarts; the
+        // write-path period check only fires on a write.
+        roll_stale_active_log(dir, file_name, &current_period);
         let file = OpenOptions::new()
             .create(true)
             .append(true)
@@ -225,7 +295,7 @@ impl RotatingFileWriter {
             inner: Arc::new(Mutex::new(RotatingInner {
                 dir: dir.to_path_buf(),
                 file_name: file_name.to_string(),
-                current_date,
+                current_period,
                 file,
             })),
         }
@@ -238,21 +308,17 @@ struct RotatingWriterGuard<'a>(std::sync::MutexGuard<'a, RotatingInner>);
 impl<'a> Write for RotatingWriterGuard<'a> {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
         let inner = &mut *self.0;
-        let today = today_local();
-        if today != inner.current_date {
+        let period_key = rotation_period_key(SystemTime::now());
+        if period_key != inner.current_period {
             let current_path = inner.dir.join(&inner.file_name);
-            let rotated = inner.dir.join(format!("{}.{}", inner.file_name, inner.current_date));
-
+            let rotated = archive_log_path(&inner.dir, &inner.file_name, &inner.current_period);
             inner.file.flush()?;
-            let rotated = if rotated.exists() {
-                inner.dir.join(format!("{}.{}.{}", inner.file_name, inner.current_date, uuid::Uuid::new_v4().simple()))
-            } else { rotated };
             fs::rename(&current_path, &rotated)?;
             match OpenOptions::new().create(true).append(true).open(&current_path) {
                 Ok(file) => inner.file = file,
                 Err(error) => { let _ = fs::rename(&rotated, &current_path); return Err(error); }
             }
-            inner.current_date = today;
+            inner.current_period = period_key;
         }
         inner.file.write(buf)
     }
@@ -292,28 +358,18 @@ fn buffered_writer(writer: impl Write + Send + 'static) -> (tracing_appender::no
 
 // ─── Init ───────────────────────────────────────────────────────────────────
 
-fn timer_for_output<F: Clone>(
-    output_name: &str,
-    timer: &LocalTime<F>,
-    millisecond_timer: &LocalTime<F>,
-) -> LocalTime<F> {
-    if output_name == "common-error" {
-        millisecond_timer.clone()
-    } else {
-        timer.clone()
-    }
-}
-
 /// Initialize the tracing subscriber based on `LoggingConfig`.
 ///
 /// Console, file, and BCN OpenTelemetry output use independent layer filters.
 pub fn init(config: &LoggingConfig, tracer: SdkTracer) -> LoggingGuard {
     let mut workers = Vec::new();
-    let timer = LocalTime::new(format_description!(
+    let console_timer = LocalTime::new(format_description!(
         "[year]-[month]-[day] [hour]:[minute]:[second]"
     ));
-    let millisecond_timer = LocalTime::new(format_description!(
-        "[year]-[month]-[day] [hour]:[minute]:[second].[subsecond digits:3]"
+    // Timestamp-prefixed text and JSON file records use the conventional
+    // millisecond separator used by Java-style logging timestamps.
+    let file_timer = LocalTime::new(format_description!(
+        "[year]-[month]-[day] [hour]:[minute]:[second],[subsecond digits:3]"
     ));
 
     let outputs = effective_outputs(config);
@@ -342,10 +398,13 @@ pub fn init(config: &LoggingConfig, tracer: SdkTracer) -> LoggingGuard {
             workers.push(guard);
 
             let filter = build_output_targets_filter(output);
-            let output_timer = timer_for_output(&output.name, &timer, &millisecond_timer);
-            // Preserve the monitor's positional contract even for a legacy
-            // explicit output that omitted format (which otherwise defaults text).
-            let format = if output.name == DELIVERY_MONITOR_OUTPUT { LogOutputFormat::Raw } else { output.format };
+            let output_timer = file_timer.clone();
+            // Preserve positional CSV contracts even for explicit outputs that omitted format.
+            let format = if matches!(output.name.as_str(), DELIVERY_MONITOR_OUTPUT | A2A_HTTP_CLIENT_DIGEST_OUTPUT) {
+                LogOutputFormat::Raw
+            } else {
+                output.format
+            };
             match format {
                 LogOutputFormat::Raw => Some(
                     tracing_subscriber::fmt::layer()
@@ -358,7 +417,7 @@ pub fn init(config: &LoggingConfig, tracer: SdkTracer) -> LoggingGuard {
                 LogOutputFormat::Text => Some(
                     tracing_subscriber::fmt::layer()
                         .with_writer(writer)
-                        .with_timer(output_timer)
+                        .event_format(correlation::text(output_timer))
                         .with_ansi(false)
                         .with_filter(filter)
                         .boxed(),
@@ -370,7 +429,7 @@ pub fn init(config: &LoggingConfig, tracer: SdkTracer) -> LoggingGuard {
                         .with_current_span(false)
                         .with_span_list(false)
                         .with_writer(writer)
-                        .with_timer(output_timer)
+                        .event_format(correlation::json(output_timer))
                         .with_ansi(false)
                         .with_filter(filter)
                         .boxed(),
@@ -382,7 +441,7 @@ pub fn init(config: &LoggingConfig, tracer: SdkTracer) -> LoggingGuard {
     let console_layer = if config.console {
         Some(
             tracing_subscriber::fmt::layer()
-                .with_timer(timer.clone())
+                .event_format(correlation::text(console_timer.clone()))
                 .with_ansi(console_ansi_enabled())
                 .with_filter(build_env_filter(config)),
         )
@@ -503,6 +562,7 @@ mod tests {
             assert_eq!(console.enabled(probe!("bcs_reply_profile", Level::DEBUG)), explicit);
             assert!(console.enabled(probe!("ordinary_test", Level::DEBUG)));
             assert!(!console.enabled(probe!(DELIVERY_MONITOR_TARGET, Level::INFO)));
+            assert!(!console.enabled(probe!(A2A_HTTP_CLIENT_DIGEST_TARGET, Level::INFO)));
             let mut output = config.outputs[0].clone();
             output.name = "main".into(); output.level = "debug".into();
             output.targets = vec!["*".into()];
@@ -511,6 +571,7 @@ mod tests {
             assert_eq!(targets.would_enable("bcs_reply_profile", &Level::DEBUG), explicit);
             assert!(targets.would_enable("ordinary_test", &Level::DEBUG));
             assert!(!targets.would_enable(DELIVERY_MONITOR_TARGET, &Level::INFO));
+            assert!(!targets.would_enable(A2A_HTTP_CLIENT_DIGEST_TARGET, &Level::INFO));
         }
     }
 
@@ -529,7 +590,7 @@ mod tests {
             .with(tracing_subscriber::fmt::layer().with_ansi(false).with_writer(RotatingFileWriter::new(dir.path(), &main.file)).with_filter(build_output_targets_filter(&main)))
             .with(tracing_subscriber::fmt::layer().with_ansi(false).with_writer(RotatingFileWriter::new(dir.path(), "console.log")).with_filter(build_env_filter(&config)));
         let dispatch = tracing::Dispatch::new(subscriber);
-        let rows = "1,1000,boot,0,0,0,0,0,1,3,0,0,0,1,1000\n1,1000,boot,0,0,0,0,0,2,1,0,0,0,1,1000";
+        let rows = "1000,10000,20,18,16,1,0,0,2,1,3,2,0,1,0,12.5,1,0,1,0,0,0,2";
         tracing::dispatcher::with_default(&dispatch, || {
             tracing::info!(target: DELIVERY_MONITOR_TARGET, ignored = "never-written", "{rows}");
             tracing::error!("ordinary message");
@@ -537,10 +598,10 @@ mod tests {
         drop(guard);
         let monitor = fs::read_to_string(dir.path().join("message-delivery.log")).unwrap();
         assert_eq!(monitor, format!("{rows}\n"));
-        assert!(monitor.lines().all(|line| line.split(',').count() == 15));
+        assert!(monitor.lines().all(|line| line.split(',').count() == 23));
         for file in ["bcs.log", "console.log"] {
             let text = fs::read_to_string(dir.path().join(file)).unwrap();
-            assert!(text.contains("ordinary message"), "{file}: {text:?}"); assert!(!text.contains("1,1000,boot"));
+            assert!(text.contains("ordinary message"), "{file}: {text:?}"); assert!(!text.contains("1000,10000,20,18"));
         }
     }
 
@@ -549,11 +610,53 @@ mod tests {
         let mut config = LoggingConfig::default();
         config.outputs.retain(|output| output.name == DELIVERY_MONITOR_OUTPUT);
         config.outputs[0].path = "/configured/logs".into(); config.outputs[0].file = "custom-monitor.log".into();
-        assert_eq!(effective_outputs(&config)[0].file, "custom-monitor.log");
+        let outputs = effective_outputs(&config);
+        assert_eq!(outputs[0].file, "custom-monitor.log");
+        assert_eq!(outputs.len(), 3);
+        assert_eq!(outputs[1].name, A2A_HTTP_CLIENT_DIGEST_OUTPUT);
+        assert_eq!(outputs[1].path, "/configured/logs");
+        assert_eq!(outputs[1].file, "a2a-http-client-digest.log");
+        assert_eq!(outputs[1].format, LogOutputFormat::Raw);
+        assert_eq!(outputs[2].name, "business-warning");
         config.outputs[0].name = "main".into();
         let outputs = effective_outputs(&config);
-        assert_eq!(outputs.len(), 2); assert_eq!(outputs[1].path, "/configured/logs");
+        assert_eq!(outputs.len(), 4);
+        assert_eq!(outputs[1].path, "/configured/logs");
         assert_eq!(outputs[1].file, "message-delivery.log"); assert_eq!(outputs[1].format, LogOutputFormat::Raw);
+        assert_eq!(outputs[2].path, "/configured/logs");
+        assert_eq!(outputs[2].file, "a2a-http-client-digest.log"); assert_eq!(outputs[2].format, LogOutputFormat::Raw);
+        assert_eq!(outputs[3].name, "business-warning");
+    }
+
+    #[test]
+    fn a2a_http_client_digest_uses_raw_layer_and_excludes_other_outputs() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = LoggingConfig::default();
+        config.outputs.retain(|output| output.name == A2A_HTTP_CLIENT_DIGEST_OUTPUT);
+        let output = &mut config.outputs[0];
+        output.path = dir.path().to_string_lossy().into_owned();
+        let output = output.clone();
+        let mut main = output.clone(); main.name = "main".into(); main.file = "bcs.log".into(); main.targets = vec!["*".into()]; main.format = LogOutputFormat::Text;
+        let (writer, guard) = buffered_writer(RotatingFileWriter::new(dir.path(), &output.file));
+        let subscriber = tracing_subscriber::registry()
+            .with(tracing_subscriber::fmt::layer().event_format(RawMessageFormat).with_writer(writer).with_filter(build_output_targets_filter(&output)))
+            .with(tracing_subscriber::fmt::layer().with_ansi(false).with_writer(RotatingFileWriter::new(dir.path(), &main.file)).with_filter(build_output_targets_filter(&main)))
+            .with(tracing_subscriber::fmt::layer().with_ansi(false).with_writer(RotatingFileWriter::new(dir.path(), "console.log")).with_filter(build_env_filter_with_overlay(&config, None)));
+        let dispatch = tracing::Dispatch::new(subscriber);
+        let row = "2026-11-26 16:00:00.123,trace-1,0.1,req-1,run-1,HTTP+JSON,SYNC,SendMessage,agent.example.com,/a2a/message:send,prv_1,bot_1,t1,Y,00,200,,128,256,42,15,0";
+        tracing::dispatcher::with_default(&dispatch, || {
+            tracing::info!(target: A2A_HTTP_CLIENT_DIGEST_TARGET, "{row}");
+            tracing::error!("ordinary message");
+        });
+        drop(guard);
+        let digest = fs::read_to_string(dir.path().join("a2a-http-client-digest.log")).unwrap();
+        assert_eq!(digest, format!("{row}\n"));
+        assert!(digest.lines().all(|line| line.split(',').count() == 22));
+        for file in ["bcs.log", "console.log"] {
+            let text = fs::read_to_string(dir.path().join(file)).unwrap();
+            assert!(text.contains("ordinary message"), "{file}: {text:?}");
+            assert!(!text.contains("HTTP+JSON,SYNC,SendMessage"));
+        }
     }
 
     #[test]
@@ -561,7 +664,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut writer = RotatingFileWriter::new(dir.path(), "message-delivery.log");
         writer.write_all(b"old\n").unwrap();
-        writer.inner.lock().unwrap().current_date = "2000-01-01".into();
+        writer.inner.lock().unwrap().current_period = "2000-01-01".into();
         writer.write_all(b"new\n").unwrap(); writer.flush().unwrap();
         let rotated = dir.path().join("message-delivery.log.2000-01-01");
         assert_eq!(fs::read_to_string(&rotated).unwrap(), "old\n");
@@ -571,6 +674,28 @@ mod tests {
         output.path = dir.path().to_string_lossy().into_owned();
         cleanup_old_logs(&output);
         assert!(!rotated.exists()); assert!(dir.path().join("message-delivery.log").exists());
+    }
+
+    #[test]
+    fn writer_creation_rolls_stale_active_log_but_not_todays() {
+        let dir = tempfile::tempdir().unwrap();
+        let stale = dir.path().join("sparse.log");
+        fs::write(&stale, "old\n").unwrap();
+        let two_days_ago = SystemTime::now() - Duration::from_secs(2 * 86400);
+        File::open(&stale).unwrap().set_times(fs::FileTimes::new().set_modified(two_days_ago)).unwrap();
+        let warm = dir.path().join("warm.log");
+        fs::write(&warm, "keep\n").unwrap();
+        let now = SystemTime::now();
+        File::open(&warm).unwrap().set_times(fs::FileTimes::new().set_modified(now)).unwrap();
+        let _stale_writer = RotatingFileWriter::new(dir.path(), "sparse.log");
+        let mut warm_writer = RotatingFileWriter::new(dir.path(), "warm.log");
+        warm_writer.write_all(b"new\n").unwrap(); warm_writer.flush().unwrap();
+        let file_key = rotation_period_key(two_days_ago);
+        assert_ne!(file_key, rotation_period_key(SystemTime::now()));
+        assert_eq!(fs::read_to_string(dir.path().join(format!("sparse.log.{file_key}"))).unwrap(), "old\n");
+        assert_eq!(fs::metadata(&stale).unwrap().len(), 0);
+        assert_eq!(fs::read_to_string(&warm).unwrap(), "keep\nnew\n");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 3);
     }
 
     #[test]
@@ -676,6 +801,17 @@ mod tests {
         assert!(!digest.contains("ordinary bcs log"));
     }
 
+    fn assert_comma_millisecond_timestamp(line: &str) {
+        let timestamp = line.get(..23).expect("timestamp should include milliseconds");
+        assert!(
+            chrono::NaiveDateTime::parse_from_str(&timestamp[..19], "%Y-%m-%d %H:%M:%S").is_ok(),
+            "timestamp should use YYYY-MM-DD HH:mm:ss: {}",
+            &timestamp[..19]
+        );
+        assert_eq!(&timestamp[19..20], ",", "timestamp should use a comma separator: {timestamp}");
+        assert!(timestamp[20..23].bytes().all(|byte| byte.is_ascii_digit()), "timestamp should include 3 milliseconds: {timestamp}");
+    }
+
     #[test]
     fn error_is_written_to_main_and_common_error_outputs() {
         let dir = tempfile::tempdir().unwrap();
@@ -701,21 +837,14 @@ mod tests {
             max_keep_days: 7,
         };
 
-        let timer = LocalTime::new(format_description!(
-            "[year]-[month]-[day] [hour]:[minute]:[second]"
-        ));
-        let millisecond_timer = LocalTime::new(format_description!(
-            "[year]-[month]-[day] [hour]:[minute]:[second].[subsecond digits:3]"
+        let file_timer = LocalTime::new(format_description!(
+            "[year]-[month]-[day] [hour]:[minute]:[second],[subsecond digits:3]"
         ));
         let subscriber = tracing_subscriber::registry()
             .with(
                 tracing_subscriber::fmt::layer()
                     .with_writer(RotatingFileWriter::new(dir.path(), &main_output.file))
-                    .with_timer(timer_for_output(
-                        &main_output.name,
-                        &timer,
-                        &millisecond_timer,
-                    ))
+                    .with_timer(file_timer.clone())
                     .with_ansi(false)
                     .with_filter(build_output_targets_filter(&main_output)),
             )
@@ -725,11 +854,7 @@ mod tests {
                         dir.path(),
                         &common_error_output.file,
                     ))
-                    .with_timer(timer_for_output(
-                        &common_error_output.name,
-                        &timer,
-                        &millisecond_timer,
-                    ))
+                    .with_timer(file_timer.clone())
                     .with_ansi(false)
                     .with_filter(build_output_targets_filter(&common_error_output)),
             );
@@ -750,31 +875,14 @@ mod tests {
             .lines()
             .find(|line| line.contains("error is duplicated"))
             .expect("main error log line should exist");
-        let main_timestamp = main_error_line
-            .get(..19)
-            .expect("main timestamp should include seconds");
-        assert!(
-            chrono::NaiveDateTime::parse_from_str(main_timestamp, "%Y-%m-%d %H:%M:%S").is_ok(),
-            "main timestamp should use YYYY-MM-DD HH:mm:ss: {main_timestamp}"
-        );
-        assert_eq!(
-            main_error_line.as_bytes().get(19),
-            Some(&b' '),
-            "main timestamp should not include fractional seconds"
-        );
+        assert_comma_millisecond_timestamp(main_error_line);
         assert!(!common_error.contains("warning stays in main only"));
         assert!(common_error.contains("error is duplicated"));
         let common_error_line = common_error
             .lines()
             .find(|line| line.contains("error is duplicated"))
             .expect("common error log line should exist");
-        let timestamp = common_error_line
-            .get(..23)
-            .expect("common error timestamp should include milliseconds");
-        assert!(
-            chrono::NaiveDateTime::parse_from_str(timestamp, "%Y-%m-%d %H:%M:%S%.3f").is_ok(),
-            "common error timestamp should use YYYY-MM-DD HH:mm:ss.SSS: {timestamp}"
-        );
+        assert_comma_millisecond_timestamp(common_error_line);
     }
 
     #[test]
@@ -791,12 +899,16 @@ mod tests {
             max_keep_days: 7,
         };
 
+        let file_timer = LocalTime::new(format_description!(
+            "[year]-[month]-[day] [hour]:[minute]:[second],[subsecond digits:3]"
+        ));
         let subscriber = tracing_subscriber::registry().with(
             tracing_subscriber::fmt::layer()
                 .json()
                 .flatten_event(true)
                 .with_current_span(false)
                 .with_span_list(false)
+                .with_timer(file_timer)
                 .with_writer(RotatingFileWriter::new(dir.path(), &output.file))
                 .with_ansi(false)
                 .with_filter(build_output_targets_filter(&output)),
@@ -821,6 +933,7 @@ mod tests {
         assert_eq!(json["bot_id"], "b1");
         assert_eq!(json["run_id"], "r1");
         assert_eq!(json["event_type"], "bot_accept");
+        assert_comma_millisecond_timestamp(json["timestamp"].as_str().unwrap());
     }
     #[test]
     fn observation_file_duplicates_diagnostics_in_main_text_format() {
@@ -831,15 +944,14 @@ mod tests {
             format: LogOutputFormat::Text, targets: vec!["bcs_observation".into(), "bcs_http_access".into()],
             max_keep_days: 7,
         };
-        let timer = LocalTime::new(format_description!("[year]-[month]-[day] [hour]:[minute]:[second]"));
-        let millis = LocalTime::new(format_description!("[year]-[month]-[day] [hour]:[minute]:[second].[subsecond digits:3]"));
+        let file_timer = LocalTime::new(format_description!("[year]-[month]-[day] [hour]:[minute]:[second],[subsecond digits:3]"));
         let (main_writer, main_guard) = buffered_writer(RotatingFileWriter::new(dir.path(), "bcs.log"));
         let (observation_writer, observation_guard) = buffered_writer(RotatingFileWriter::new(dir.path(), &output.file));
         let subscriber = tracing_subscriber::registry()
             .with(tracing_subscriber::fmt::layer().with_ansi(false).with_writer(main_writer)
-                .with_timer(timer_for_output("main", &timer, &millis)))
+                .with_timer(file_timer.clone()))
             .with(tracing_subscriber::fmt::layer().with_ansi(false)
-                .with_timer(timer_for_output(&output.name, &timer, &millis))
+                .with_timer(file_timer.clone())
                 .with_writer(observation_writer).with_filter(build_output_targets_filter(&output)));
         let dispatch = tracing::Dispatch::new(subscriber);
         tracing::dispatcher::with_default(&dispatch, || {
@@ -859,11 +971,10 @@ mod tests {
         let events: Vec<&str> = diagnostics.lines().collect();
         assert_eq!(events.len(), 2);
         for event in &events {
-            assert!(chrono::NaiveDateTime::parse_from_str(&event[..19], "%Y-%m-%d %H:%M:%S").is_ok());
-            assert_eq!(event.as_bytes().get(19), Some(&b' '), "diagnostic timestamp should match bcs.log");
+            assert_comma_millisecond_timestamp(event);
             assert!(event.contains("request_id=\"diagnostic-42\""));
             assert!(!event.contains("trace_id=") && !event.contains("\u{1b}["));
-            assert!(main.lines().any(|line| line.get(19..) == event.get(19..)), "diagnostic event should use the main log format");
+            assert!(main.lines().any(|line| line.get(24..) == event.get(24..)), "diagnostic event should use the main log format");
         }
         assert!(events[0].contains(" WARN bcs_observation: bcs.operation.finished"));
         assert!(events[0].contains("duration_ms=123.5"));
@@ -873,4 +984,57 @@ mod tests {
         assert!(events[1].contains("status=200"));
     }
 
+
+    #[test]
+    fn business_warning_output_is_added_once_and_excluded_from_other_sinks() {
+        let mut config = LoggingConfig::default();
+        let outputs = effective_outputs(&config);
+        let warning = outputs.iter().find(|o| o.name == "business-warning").unwrap();
+        assert_eq!(warning.file, "bcs-warning.log");
+        assert!(build_output_targets_filter(warning).would_enable("bcs_business_warning", &Level::WARN));
+        assert!(!build_output_targets_filter(warning).would_enable("unrelated", &Level::WARN));
+        for output in outputs.iter().filter(|o| o.name != "business-warning") {
+            assert!(!build_output_targets_filter(output).would_enable("bcs_business_warning", &Level::ERROR));
+        }
+        config.outputs = outputs;
+        assert_eq!(effective_outputs(&config).iter().filter(|o| o.name == "business-warning").count(), 1);
+    }
+
+    #[tokio::test]
+    async fn actual_failure_is_written_only_to_warning_file_with_details_and_identity() {
+        use tracing::instrument::WithSubscriber;
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = LoggingConfig::default();
+        config.outputs.retain(|o| o.name == "common-error");
+        config.outputs[0].path = dir.path().to_string_lossy().into();
+        config.outputs[0].name = "main".into();
+        config.outputs[0].file = "bcs.log".into();
+        config.outputs[0].level = "info".into();
+        let outputs = effective_outputs(&config);
+        let warning = outputs.iter().find(|o| o.name == "business-warning").unwrap();
+        let main = &outputs[0];
+        let subscriber = tracing_subscriber::registry()
+            .with(tracing_subscriber::fmt::layer().with_ansi(false)
+                .with_writer(RotatingFileWriter::new(dir.path(), &main.file))
+                .with_filter(build_output_targets_filter(main)))
+            .with(tracing_subscriber::fmt::layer().with_ansi(false)
+                .with_writer(RotatingFileWriter::new(dir.path(), &warning.file))
+                .with_filter(build_output_targets_filter(warning)));
+        let context = bcs_observability::business_warning::WarningContext::new(
+            "file-request".into(), "register".into(), "pppppppppppp".into(),
+            br#"{"agent_card":{"name":" "},"provider_admin_token":"pppppppppppp"}"#.to_vec());
+        bcs_observability::business_warning::with_warning_context(context, async {
+            let ids = bcs_tracing_api::LogCorrelation::new("sofa_trace_id", "file-trace", "sofa_rpc_id", "0.4").unwrap();
+            bcs_tracing_api::with_log_correlation(Some(ids), || {
+                bcs_observability::business_warning::warn_current("INVALID_CARD", "agent_card.name", "INVALID_NAME");
+            });
+        }).with_subscriber(subscriber).await;
+        let text = fs::read_to_string(dir.path().join("bcs-warning.log")).unwrap();
+        for expected in ["WARN", "file-request", "file-trace", "0.4", "INVALID_CARD", "agent_card.name", "INVALID_NAME", "pppp****", "request_payload"] {
+            assert!(text.contains(expected), "missing {expected}: {text}");
+        }
+        assert!(!text.contains("pppppppppppp"));
+        assert_eq!(text.lines().count(), 1);
+        assert_eq!(fs::read_to_string(dir.path().join("bcs.log")).unwrap(), "");
+    }
 }

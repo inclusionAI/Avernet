@@ -77,7 +77,13 @@ from typing import (
 from agentclaw.community.core.ports.activation_port import (
     ActivationPort,
 )
+from agentclaw.community.core.ports.manifest_delivery import ManifestDeliveryStatus
+from agentclaw.community.core.ports.bot_file_sync_port import BotFileSyncPort
+from agentclaw.community.core.apply_engine.materialisers.bot_config_kind_registry import (
+    BotConfigKindRegistry,
+)
 from agentclaw.community.core.apply_engine.context import ApplyContext
+from agentclaw.community.core.skill_center.runtime_projection_contract import RuntimeProjectionResult
 from agentclaw.community.core.content_store import ContentReader
 from agentclaw.community.core.ports.identity_file_port import (
     IdentityFilePort,
@@ -86,6 +92,7 @@ from agentclaw.community.core.ports.resource_file_port import (
     ResourceFilePort,
 )
 from agentclaw.community.core.ports.resource_rows_port import ResourceRowsPort
+from agentclaw.community.core.ports.shared_skill_port import SharedSkillPort
 from agentclaw.community.core.ports.skill_package_upload_port import (
     SkillPackageUploadPort,
 )
@@ -100,9 +107,8 @@ from agentclaw.community.core.mcp.mcp_auth_service_protocol import MCPAuthServic
 from agentclaw.community.core.mcp.mcp_config_service_protocol import (
     MCPConfigServiceProtocol,
 )
-from agentclaw.community.core.skill_center.capability_state_contract import (
-    BotCapabilityStateReaderProtocol,
-)
+from agentclaw.community.core.skill_center.skill_reference_contract import SkillReferenceServiceProtocol
+from agentclaw.community.core.apply_engine.skill_set_apply_port import SkillSetApplyPort
 from agentclaw.community.core.skill_center.skill_package import SkillPackageValidator
 from agentclaw.community.core.apply_engine.order import (
     APPLY_ORDER,
@@ -112,6 +118,7 @@ from agentclaw.community.core.apply_engine.order import (
 from agentclaw.community.core.apply_engine.outcomes import (
     ApplyConstruct,
     ApplyReport,
+    EntryOutcome,
 )
 from agentclaw.community.core.apply_engine.capabilities import Section
 from agentclaw.community.core.apply_engine.delivery_mode import (
@@ -168,7 +175,7 @@ class CreationSequence(StrEnum):
 class MaterialiserPorts:
     """The write targets a strategy hands ``build_materialisers``.
 
-    Ten fields, matching that function's keyword arguments name for name, so
+    One field per keyword argument of that function, matching name for name, so
     :meth:`as_kwargs` can splat them straight in. A strategy differs from
     another by which **objects** sit behind these names, never by which
     materialisers exist: ARCA binds device-backed services, platform-managed
@@ -186,7 +193,8 @@ class MaterialiserPorts:
     mcp_auth_service: MCPAuthServiceProtocol
     identity_service: IdentityFilePort
     upload_service: SkillPackageUploadPort
-    capability_reader: BotCapabilityStateReaderProtocol
+    skill_references: SkillReferenceServiceProtocol
+    skill_sets: SkillSetApplyPort
     package_validator: SkillPackageValidator
     #: The engine's one read port onto the content store: every desired file is there by digest.
     content: ContentReader
@@ -198,9 +206,24 @@ class MaterialiserPorts:
     #: dependency and the family difference stays here, where W6 put it.
     cli_tool_service: CliToolService
     mcp_config_service: MCPConfigServiceProtocol
+    #: Finds the shared Center / repository skill a desired skill names, for the skills materialiser.
+    shared_skills: SharedSkillPort
+    #: Bot copy's file-sync port: the ``BOT_FILE_SYNC`` materialiser forwards
+    #: here, never touching the content store. One field cross-family: both
+    #: deliveries bind it (a noop on platform-managed teclaw, a real sync on
+    #: ARCA), the way ``cli_tool_service`` is one field with family-specific
+    #: backing. Test rigs pass ``None`` when they exercise no bot copy.
+    file_sync: BotFileSyncPort | None
+    #: Bot copy's per-kind config registry: the ``BOT_CONFIG`` materialiser
+    #: dispatches each declared kind through it. One field cross-family, like
+    #: ``file_sync`` — both deliveries bind the same registry, because bot
+    #: config sync is engine-agnostic (``capabilities`` answers it
+    #: unconditionally). ``None`` leaves the construct unregistered, the
+    #: expected-no-materialiser state ``ENGINE_CONFIG`` keeps.
+    bot_config: BotConfigKindRegistry | None = None
 
     def as_kwargs(self) -> dict[str, Any]:
-        """The same ten fields as a plain dict, ready to splat into
+        """The same fields as a plain dict, ready to splat into
         ``build_materialisers(**ports.as_kwargs())``. Written out by hand
         rather than derived, so adding a field here without adding a
         materialiser parameter is a visible edit."""
@@ -210,13 +233,17 @@ class MaterialiserPorts:
             "mcp_auth_service": self.mcp_auth_service,
             "identity_service": self.identity_service,
             "upload_service": self.upload_service,
-            "capability_reader": self.capability_reader,
+            "skill_references": self.skill_references,
+            "skill_sets": self.skill_sets,
             "package_validator": self.package_validator,
             "content": self.content,
             "resource_service": self.resource_service,
             "resource_rows": self.resource_rows,
             "cli_tool_service": self.cli_tool_service,
             "mcp_config_service": self.mcp_config_service,
+            "shared_skills": self.shared_skills,
+            "file_sync": self.file_sync,
+            "bot_config": self.bot_config,
         }
 
 
@@ -363,10 +390,19 @@ _ARCA_PHASES: Mapping[ApplyConstruct, ApplyPhase] = MappingProxyType({
     Section.SCRIPT: ApplyPhase.PRE_CONTAINER,
     Category.IDENTITY: ApplyPhase.ON_CONTAINER,
     Category.RESOURCES: ApplyPhase.ON_CONTAINER,
-    Category.SKILLS: ApplyPhase.ON_CONTAINER,
-    Category.MCP: ApplyPhase.ON_CONTAINER,
+    # File sync runs after the device is up — it syncs another bot's workspace
+    # onto this one, which only makes sense once the target container is alive.
+    Section.BOT_FILE_SYNC: ApplyPhase.ON_CONTAINER,
+    Category.CAPABILITIES: ApplyPhase.ON_CONTAINER,
     Category.ENGINE_CONFIG: ApplyPhase.ON_CONTAINER,
     Category.CLI_TOOLS: ApplyPhase.ON_CONTAINER,
+    # bot_config runs on_container: the render-screen handler writes dst rows
+    # through RenderScreenService, whose owner/bot-existence checks need the
+    # dst ac_bots row — which only exists after _create_the_bot, in the
+    # on_container window. Engine-agnostic by the 2026-11-09 constraint, and
+    # the two teclaw phase maps below derive from this table, so they pick it
+    # up without a per-family row.
+    Category.BOT_CONFIG: ApplyPhase.ON_CONTAINER,
 })
 
 #: Platform-managed teclaw: the artifact is the delivery and it is composed
@@ -509,6 +545,7 @@ class TeclawPlatformDelivery(_PhaseTableDelivery):
         *,
         ports: LazyPorts,
         redeliver: Redeliver,
+        passport: Callable[[ApplyContext], Awaitable[RuntimeProjectionResult]] | None = None,
     ) -> None:
         self._ports = ports
         # Required, and it is the constructor that makes it so. The old shape
@@ -518,6 +555,7 @@ class TeclawPlatformDelivery(_PhaseTableDelivery):
         # loudly, in front of a bot. A strategy that cannot be built without
         # its own collaborators has no such state to refuse.
         self._redeliver = redeliver
+        self._passport = passport
 
     def needs_container(self) -> bool:
         return False
@@ -526,7 +564,38 @@ class TeclawPlatformDelivery(_PhaseTableDelivery):
         return self._ports()
 
     async def finish(self, ctx: ApplyContext, report: ApplyReport) -> Optional[str]:
-        return await self._redeliver(ctx)
+        deliver = getattr(self._redeliver, "deliver_with_receipt", None)
+        if not callable(deliver) or report.state.kind != "manifest":
+            return await self._redeliver(ctx)
+        receipt = await deliver(ctx)
+        if receipt.status is not ManifestDeliveryStatus.CONFIRMED or receipt.delivered_mcp_codes is None:
+            return receipt.note
+        capability_applied = any(
+            category.construct is Category.CAPABILITIES and (
+                not category.aborted or category.confirmed_partial or bool(category.removals) or any(
+                    entry.outcome in (EntryOutcome.CREATED, EntryOutcome.UPDATED)
+                    for entry in category.entries
+                )
+            )
+            for category in report.categories
+        )
+        successful_candidates = any(
+            entry.outcome in (EntryOutcome.CREATED, EntryOutcome.UPDATED, EntryOutcome.UNCHANGED)
+            and ctx.capability_state.manifest_mcp_candidates.get(entry.identity)
+            for entry in report.entries
+        )
+        if self._passport is None or not (capability_applied or successful_candidates):
+            return None
+        try:
+            passport = await self._passport(ctx)
+        except Exception:
+            return "MCP Passport synchronization could not be confirmed."
+        if passport.passport_updated is not True or passport.passport_mcp_codes is None:
+            return "MCP Passport synchronization could not be confirmed."
+        ctx.capability_state.delivered_mcp_codes.update(
+            receipt.delivered_mcp_codes & passport.passport_mcp_codes
+        )
+        return None
 
 
 class TeclawDeviceDelivery(_PhaseTableDelivery):

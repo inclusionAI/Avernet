@@ -50,6 +50,10 @@ class BotPublishNotFoundError(RuntimeError):
     """bot_id 无 success 发布单或 ext.binding.online 缺失。"""
 
 
+class BotOnlinePublicationNotFoundError(BotPublishNotFoundError):
+    """Bot has no successful online publication; not a binding/provider failure."""
+
+
 class BindingNotFoundError(RuntimeError):
     """binding_id 无效或不支持实例查询。"""
 
@@ -125,7 +129,7 @@ class DeviceInstanceService:
         env = env_utils.get_current_env()
         record = self._publish_repo.get_latest_success_by_source_bot_id(bot_id, env)
         if record is None:
-            raise BotPublishNotFoundError(
+            raise BotOnlinePublicationNotFoundError(
                 f"No success publish record found for bot_id={bot_id}, env={env}"
             )
 
@@ -511,17 +515,18 @@ class DeviceInstanceService:
         self, record: DeviceBindingRecord, operator: OperatorContext,
     ) -> None:
         # COSEC: only Owner, configured super admin or explicit target-Bot editor.
-        if record.entity_id == operator.staff_id:
+        bolt_id = (record.device_props or {}).get("bolt_id")
+        bot = (
+            self._bot_repo.get_by_id_and_entity(bolt_id, record.entity_id)
+            if self._bot_repo is not None and bolt_id else None
+        )
+        current_owner_id = (bot or {}).get("owner_id") or record.entity_id
+        if current_owner_id == operator.staff_id:
             logger.info("device.restart.authorized binding_id=%s actor_id=%s role=owner", record.id, operator.staff_id)
             return
         if operator.staff_id in admin_scopes.super_admin():
             logger.info("device.restart.authorized binding_id=%s actor_id=%s role=super_admin", record.id, operator.staff_id)
             return
-        bolt_id = (record.device_props or {}).get("bolt_id")
-        bot = (
-            self._bot_repo.get_by_id_and_owner(bolt_id, record.entity_id)
-            if self._bot_repo is not None and bolt_id else None
-        )
         collaborator_service = (
             self._collaborator_service_factory()
             if self._collaborator_service_factory is not None else None

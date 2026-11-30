@@ -7,7 +7,16 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 jest.mock('@/services/workspace/botSessionFileService');
 jest.mock('sonner', () => ({ toast: { error: jest.fn(), success: jest.fn() } }));
 const service = jest.mocked(botSessionFileService);
-const file = { resourceId: 'r1', displayName: 'image.png', status: 'ready' as const, sizeBytes: 1, errorCode: null };
+const file = {
+  resourceId: 'r1',
+  displayName: 'image.png',
+  status: 'ready' as const,
+  sizeBytes: 1,
+  errorCode: null,
+  creatorType: null,
+  creatorName: null,
+  createdAt: null,
+};
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -27,11 +36,11 @@ it.each(['online', undefined] as const)('文件列表/删除/下载/预览 stage
   await act(async () => {
     await result.current.refresh();
   });
-  expect(service.loadReady).toHaveBeenCalledWith('bot', 's1', 'viewer', 'entity', undefined, ...args);
+  expect(service.loadReady).toHaveBeenCalledWith('bot', 's1', 'viewer', 'entity', undefined, stage, undefined);
   await act(async () => {
     await result.current.deleteFile(file);
   });
-  expect(service.remove).toHaveBeenCalledWith('bot', 's1', 'r1', 'viewer', 'entity', ...args);
+  expect(service.remove).toHaveBeenCalledWith('bot', 's1', 'r1', 'viewer', 'entity', stage, undefined, undefined);
   await act(async () => {
     await result.current.downloadFile(file);
   });
@@ -42,17 +51,19 @@ it.each(['online', undefined] as const)('文件列表/删除/下载/预览 stage
     'viewer',
     'entity',
     'attachment',
-    ...args,
+    stage,
+    undefined,
+    undefined,
   );
   await act(async () => {
     await result.current.previewFile(file);
   });
-  expect(service.resolveContentUrl).toHaveBeenLastCalledWith('bot', 's1', 'r1', 'viewer', 'entity', 'inline', ...args);
+  expect(service.resolveContentUrl).toHaveBeenLastCalledWith('bot', 's1', 'r1', 'viewer', 'entity', 'inline', stage, undefined, undefined);
   jest.mocked(isLargeBotSessionFile).mockReturnValue(true);
   await act(async () => {
     await result.current.downloadFile(file);
   });
-  expect(service.resolveExternalDownloadUrl).toHaveBeenLastCalledWith('bot', 's1', 'r1', 'viewer', 'entity', ...args);
+  expect(service.resolveExternalDownloadUrl).toHaveBeenLastCalledWith('bot', 's1', 'r1', 'viewer', 'entity', stage, undefined, undefined);
 });
 
 it('文件预览内容 URL 与文本读取均使用 online', async () => {
@@ -68,6 +79,7 @@ it('文件预览内容 URL 与文本读取均使用 online', async () => {
     }),
   );
   await waitFor(() => expect(result.current.status).toBe('ready'));
-  expect(service.resolveContentUrl).toHaveBeenLastCalledWith('bot', 's1', 'r1', 'viewer', 'entity', 'inline', 'online');
-  expect(service.fetchBlob).toHaveBeenLastCalledWith('bot', 's1', 'r1', 'viewer', 'entity', 'inline', 'online');
+  // 尾位 friendUserId 槽(2026-11-19 需求追加)显式占位,与调用形态逐位对齐。
+  expect(service.resolveContentUrl).toHaveBeenLastCalledWith('bot', 's1', 'r1', 'viewer', 'entity', 'inline', 'online', undefined, undefined);
+  expect(service.fetchBlob).toHaveBeenLastCalledWith('bot', 's1', 'r1', 'viewer', 'entity', 'inline', 'online', undefined, undefined);
 });
