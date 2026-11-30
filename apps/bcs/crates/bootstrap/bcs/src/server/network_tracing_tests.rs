@@ -161,8 +161,8 @@ async fn v1_panic_records_the_http_500_on_the_exported_server_span() {
 #[tokio::test]
 async fn embedded_run_reports_the_exported_http_span() {
     let directory = tempfile::tempdir().unwrap();
-    let reservation = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let address = reservation.local_addr().unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
     let config = crate::BcsConfig {
         bind: address.ip().to_string(),
         port: address.port(),
@@ -175,19 +175,12 @@ async fn embedded_run_reports_the_exported_http_span() {
         .with_v1_tracer(provider.tracer("embedded"));
     let client = reqwest::Client::builder().no_proxy().build().unwrap();
     let url = format!("http://{address}/openapi/v1/collaboration/me");
-    drop(reservation);
     tokio::select! {
-        result = server.run() => panic!("server exited before responding: {result:?}"),
+        result = server.run_with_listener(Some(listener)) => panic!("server exited before responding: {result:?}"),
         () = async {
-            let response = tokio::time::timeout(std::time::Duration::from_secs(10), async {
-                loop {
-                    match client.get(&url).send().await {
-                        Ok(response) => break response,
-                        Err(e) if e.is_connect() => tokio::time::sleep(std::time::Duration::from_millis(20)).await,
-                        Err(e) => panic!("HTTP request failed: {e}"),
-                    }
-                }
-            }).await.expect("embedded server ready");
+            let response = client.get(&url)
+                .timeout(std::time::Duration::from_secs(10))
+                .send().await.expect("embedded server response");
             assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
             let body: serde_json::Value = response.json().await.unwrap();
             let spans = exporter.get_finished_spans().unwrap();
