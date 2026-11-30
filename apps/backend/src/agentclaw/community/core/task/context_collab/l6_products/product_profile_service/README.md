@@ -53,10 +53,16 @@ Legacy v1 shapes have explicit names and cannot mutate v2 runtime tables.
 
 ### Caller scope and invocation identity
 
-The seven methods do not accept `context` or `request_id`. HTTP delivery uses a
-shared authenticated dependency to bind the task-local G1
-[`actor_context_scope`](../../g1_secure_govern/actor_context.py); library callers
-must establish the same trusted scope around calls. An unbound caller is denied,
+The seven methods do not accept `context` or `request_id`. HTTP delivery binds the
+task-local G1 [`actor_context_scope`](../../g1_secure_govern/actor_context.py).
+Login-protected routes use the shared authenticated human dependency; only the
+internal context-collab rollout GET uses a fixed deployment-network system reader
+(`system:product-runtime-ingress`, source `product_query`), without a browser
+Cookie. This is not owner impersonation or a global anonymous fallback. Its
+[delivery contract](../../../../../adapters/http/task/context_collab/README.md#collet-rollout-queries-and-interactive-feedback)
+requires restricted deployment ingress and retains G1 read authorization and
+trusted tenant/environment scope. Library callers must establish a trusted scope
+around calls. An unbound caller is denied,
 never treated as the stored owner. The scope is restored on success and error,
 including nested/concurrent callers; singleton services do not retain an actor.
 Tenant/environment keep their existing trusted scope and cannot be supplied in
@@ -187,7 +193,9 @@ DDL, HTTP body or response-field change is required. See the
   HTTP returns those alongside `rollouts` in its Envelope data. The default
   `all_rollout=true` returns history; `all_rollout=false` returns only the persisted
   current pointer, not the last/largest ID. Replanning skills explicitly use the
-  current-only view; history consumers retain the existing default.
+  current-only view; history consumers retain the existing default. Both views
+  retain G1 read checks, including for the fixed internal read principal; a denied
+  query remains forbidden and cannot trigger dispatch or persistence writes.
 - `interactive` authorizes and checks the UUID receipt before rejecting a new
   intervention on a superseded rollout. It invokes a trusted proposal capability
   on a detached copy and commits against the internally loaded revision.
@@ -226,10 +234,12 @@ The [internal context-collab adapter](../../../../../adapters/http/task/context_
 also exposes `POST /api/v1/collaboration/task/context_collab/product_profiles`,
 `POST /api/v1/collaboration/task/context_collab/collets` and
 `GET /api/v1/collaboration/task/context_collab/stages/{stage_rollout_id}/messages`.
-They reuse the same creation/query handlers, authenticated actor scope, creation
-body limits and bounded message `limit`. The original `/products` routes remain
-supported; these aliases do not change service bindings, storage or worker
-scheduling.
+These aliases retain the authenticated actor scope, creation body limits and
+bounded message `limit`. The same adapter also exposes the rollout query and
+interactive feedback. Only its rollout GET binds the fixed internal reader rather
+than resolving login; feedback remains login-protected. The original `/products`
+routes retain login authentication. These aliases do not change service bindings,
+storage or worker scheduling.
 
 ### Stage-level manual review
 
@@ -313,7 +323,8 @@ session is retained per Collet across interventions, callers, successor rollouts
 and process reconstruction; it is not a worker session. The backend sends only
 `collet_id`, original `collet_content` and current `feedback` to the installed
 `context-collab-replan` skill. The skill retrieves current task context and complete
-Stage names through the authenticated rollout-query API with `all_rollout=false`
+Stage names through the deployment-network trusted context-collab rollout-query
+API (no browser login required) with `all_rollout=false`
 and distinguishes plan changes from
 consultation/chat. Consultations answer in `reason` with overall/all-Stage
 `DO_NOTHING`, even after failure, and cannot schedule a rerun. Read failures cannot
@@ -392,11 +403,21 @@ v1-only and keeps its own Bot authentication; it cannot write v2 state.
 Stage dispatch uses the [L5 readable task-input contract](../../l5_methods/README.md#stage-dispatch-input):
 `input` and the actual Bot message share task description, direct-predecessor
 artifact information and the current Stage's YAML acceptance conditions, plus the
-mandatory `/api/v1/collaboration/task/context_collab/events` reporting reminder.
+reporting-skill reminders defined by that contract. Handoff artifact types are
+content-derived `text`, `link` or `file`, not historical display labels such as
+`document`; a text artifact named `result.md` remains text, not an uploaded file.
 The current `stage_rollout_id` and `need_manual_review` are included for reporting. MultiRollout instructions
 and isolation context remain available as labeled text, not a nested JSON blob.
 Only new dispatch reservations adopt this format; existing frozen inputs are not
 rewritten, including unknown-delivery retries using the same provider key.
+
+Every artifact in a **new progress report** must use `type=text`, `type=link`
+or `type=file`, matching its exact text, link or file content shape. Arbitrary
+labels such as `document` and canonical types paired with the wrong content are
+validation errors before evidence verification, state/receipt writes or dispatch.
+This applies to all event types, manual-review modes and HTTP/library callers.
+The `context-collab-report` skill must enforce the same rule before sending HTTP;
+normalizing only the dispatch message does not prevent invalid reporting.
 
 Every file-content artifact in a **new progress report** must carry
 `content.artifact_id`, the opaque ID returned by the
@@ -411,18 +432,22 @@ New file reports from `context-collab-report` retain the same upload's
 digits, `_` or `-`. They identify the `task_artifact` upload record, not the Stage,
 session or object key. Presence/shape validation does not itself grant access or
 prove that the report's locator matches an uploaded object; the download service
-retains its namespace/key checks. New predecessor handoffs include the ID and
-`download-artifact --artifact-id` command.
+retains its namespace/key checks. Every file in a new predecessor handoff
+includes the ID and `download-artifact --artifact-id` command. A historical file
+missing its upload ID blocks a new successor dispatch before reservation or
+send, even when inline file content exists; it does not yield an undownloadable
+file message. Existing frozen unknown-delivery inputs are still reused verbatim.
 
-Historical file content without an ID remains readable, but is **not accepted as
-a new progress fact**. Exact already-committed progress receipts replay before
-this requirement, without rewriting their evidence or dispatching again. An
+Historical labels (including `document` or type/content mismatches) and file
+content without an ID remain readable, but are **not accepted as a new progress
+fact**. Exact already-committed progress receipts replay before these
+requirements, without rewriting their evidence or dispatching again. An
 absent/empty historical ID is still omitted by canonical artifact, progress,
 rollout-query and snapshot serialization, preserving old receipt digests. Thus
 read compatibility is separate from new-write validation; no DDL or automatic
 historical-row migration is required. Update deployed reporters with the required
-upload-ID propagation before enabling the new server validation; old reporters
-fail explicitly rather than creating another incomplete file report.
+canonical type/content pairs and upload-ID propagation before enabling the new
+server validation; old reporters fail explicitly rather than creating another incomplete file report.
 
 Historical missing IDs are not generated from filenames, Stage IDs or object keys.
 Recovery requires a verified upload record in the same scope, matching its Stage

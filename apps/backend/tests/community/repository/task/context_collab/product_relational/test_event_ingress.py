@@ -129,7 +129,7 @@ def ingress(business, replanning_configs, request):
                             ],
                         }
                     )
-                }
+                },
             }
         ),
     )
@@ -247,9 +247,7 @@ def test_verified_pass_persists_evidence_and_dispatches_next_stage(ingress, capl
     h.body["event"].update(
         type="ACCEPTANCE_SUCCEED",
         error_msg="",
-        artifacts=[
-            {"type": "document", "name": "design", "content": {"text": "design"}}
-        ],
+        artifacts=[{"type": "text", "name": "design", "content": {"text": "design"}}],
         acceptances=[
             {"condition": "design accepted", "passed": True, "reason": "verified"}
         ],
@@ -300,7 +298,7 @@ def test_internal_report_uses_server_derived_actor_audit_and_replay(ingress, kin
         h.body["event"].update(
             type=kind,
             artifacts=[
-                {"type": "document", "name": "design", "content": {"text": "design"}}
+                {"type": "text", "name": "design", "content": {"text": "design"}}
             ],
             acceptances=[
                 {
@@ -332,7 +330,9 @@ def test_internal_report_uses_server_derived_actor_audit_and_replay(ingress, kin
     replay = h.client.post(h.path, json=h.body, headers=headers)
     assert replay.status_code == 200, replay.text
     assert replay.json()["data"]["revision"] == result["revision"]
-    assert h.bot.send_message.await_count - len(h.bot.planning_requests) == (2 if kind == "ACCEPTANCE_SUCCEED" else 1)
+    assert h.bot.send_message.await_count - len(h.bot.planning_requests) == (
+        2 if kind == "ACCEPTANCE_SUCCEED" else 1
+    )
     with h.business.db.orm_session() as session:
         assert session.query(EventRow).count() == count
         assert session.get(ColletRow, h.snapshot.collet.id).context_version == revision
@@ -352,9 +352,7 @@ def test_nonowner_queries_messages_and_retries_failure_with_real_dispatch(ingres
     assert response.json()["data"]["messages"][0]["content"] == "actual stage output"
     h.body["event"].update(
         type="ACCEPTANCE_FAILED",
-        artifacts=[
-            {"type": "document", "name": "design", "content": {"text": "draft"}}
-        ],
+        artifacts=[{"type": "text", "name": "design", "content": {"text": "draft"}}],
         acceptances=[
             {
                 "condition": "design accepted",
@@ -377,10 +375,7 @@ def test_nonowner_queries_messages_and_retries_failure_with_real_dispatch(ingres
     assert response.status_code == 200, response.text
     assert response.json()["data"]["type"] == "OPTIMIZE"
     h.bot.get_run.assert_awaited_once()
-    assert (
-        h.bot.planning_requests[-1]["bot_id"]
-        == "todo-planner:planner-owner"
-    )
+    assert h.bot.planning_requests[-1]["bot_id"] == "todo-planner:planner-owner"
     assert h.bot.send_message.await_count - len(h.bot.planning_requests) == 2
     assert h.bot.send_message.await_args.kwargs["bot_id"] == "worker:creator"
     with h.business.db.orm_session() as session:
@@ -612,10 +607,7 @@ def test_human_feedback_after_failed_event_dispatches_a_successor(ingress):
     assert response.status_code == 200, response.text
     assert response.json()["data"]["type"] == "OPTIMIZE"
     h.bot.get_run.assert_awaited_once()
-    assert (
-        h.bot.planning_requests[-1]["bot_id"]
-        == "todo-planner:planner-owner"
-    )
+    assert h.bot.planning_requests[-1]["bot_id"] == "todo-planner:planner-owner"
     assert h.bot.send_message.await_count - len(h.bot.planning_requests) == 2
     with h.business.db.orm_session() as session:
         root = session.get(ColletRow, h.snapshot.collet.id)
@@ -637,9 +629,7 @@ def test_direct_success_persists_and_dispatches_without_observed_completion(ingr
     h.body["event"].update(
         type="ACCEPTANCE_SUCCEED",
         error_msg="",
-        artifacts=[
-            {"type": "document", "name": "design", "content": {"text": "design"}}
-        ],
+        artifacts=[{"type": "text", "name": "design", "content": {"text": "design"}}],
         acceptances=[
             {"condition": "design accepted", "passed": True, "reason": "verified"}
         ],
@@ -683,7 +673,7 @@ def test_dispatch_failure_logs_committed_fact_without_provider_payload(ingress, 
         error_msg="",
         artifacts=[
             {
-                "type": "document",
+                "type": "text",
                 "name": "design",
                 "content": {"text": "private artifact content"},
             }
@@ -740,7 +730,7 @@ def test_concurrent_identical_reports_replay_without_duplicate_dispatch(ingress)
             "type": "ACCEPTANCE_SUCCEED",
             "error_msg": "",
             "artifacts": [
-                {"type": "document", "name": "design", "content": {"text": "design"}}
+                {"type": "text", "name": "design", "content": {"text": "design"}}
             ],
             "acceptances": [
                 {"condition": "design accepted", "passed": True, "reason": "verified"}
@@ -836,7 +826,7 @@ def test_manual_review_reports_completion_without_automatic_dispatch(ingress, pa
         error_msg="",
         artifacts=[
             {
-                "type": "doc",
+                "type": "text",
                 "name": "design",
                 "content": {"text": "ready for human review"},
             }
@@ -884,7 +874,9 @@ def test_manual_review_reports_completion_without_automatic_dispatch(ingress, pa
     }
     accepted = h.client.post(h.path, json=review)
     assert accepted.status_code == 200, accepted.text
-    assert h.bot.send_message.await_count - len(h.bot.planning_requests) == (2 if passed else 1)
+    assert h.bot.send_message.await_count - len(h.bot.planning_requests) == (
+        2 if passed else 1
+    )
     if passed:
         assert accepted.json()["data"]["advanced_after_progress"] is True
         assert (

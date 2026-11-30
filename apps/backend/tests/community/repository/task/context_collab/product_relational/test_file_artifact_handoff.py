@@ -207,6 +207,8 @@ def test_file_id_roundtrips_sql_queries_snapshots_and_download(file_runtime):
         assert approved.status_code == 200, approved.text
     assert h.bot.send_message.await_count == 2
     message = h.bot.send_message.await_args.kwargs["message"]
+    assert "产物名称：report\n产物类型：file" in message
+    assert "产物类型：document" not in message
     assert f"artifact_id：{artifact_id}" in message
     assert f"download-artifact --artifact-id {artifact_id}" in message
     download = h.client.get(BASE + f"/artifacts/{artifact_id}/content")
@@ -328,7 +330,7 @@ def test_new_file_report_requires_id_before_any_write_or_dispatch(
             "type": "RUN_FINISHED" if h.manual else "ACCEPTANCE_SUCCEED",
             "stage_rollout_id": stage_id,
             "artifacts": [
-                {"type": "document", "name": "summary", "content": {"text": "done"}},
+                {"type": "text", "name": "summary", "content": {"text": "done"}},
                 artifact,
             ],
             "acceptances": []
@@ -370,17 +372,45 @@ def test_new_file_report_requires_id_before_any_write_or_dispatch(
         artifact_id=uploaded["artifact_id"],
         storage_path=uploaded["content"]["storage_id"],
     )
+    if artifact_type != "file":
+        # A usable upload ID does not make an arbitrary report type valid.
+        still_rejected = h.client.post(BASE + "/events", json=body)
+        assert still_rejected.status_code == 422, still_rejected.text
+        with h.business.db.orm_session() as session:
+            assert session.query(EventRow).count() == events_before
+            assert json.loads(session.get(StageRolloutRow, stage_id).artifacts) == []
+        with actor_context_scope(h.business.owner):
+            assert (
+                h.repository.get_collet(h.snapshot.collet.id).revision
+                == h.snapshot.revision
+            )
+        assert h.bot.send_message.await_count == sends_before
+    artifact["type"] = "file"
     accepted = h.client.post(BASE + "/events", json=body)
     assert accepted.status_code == 200, accepted.text
     assert accepted.json()["data"]["accepted"] is True
 
 
 @pytest.mark.parametrize("file_runtime", [False, True], indirect=True)
-def test_historical_file_without_id_remains_readable_and_receipt_replays(file_runtime):
+@pytest.mark.parametrize(
+    "artifact_type,content_kind,with_id",
+    [
+        ("file", "file", False),
+        ("document", "file", False),
+        ("document", "file", True),
+        ("text", "file", True),
+        ("document", "text", False),
+        ("doc", "link", False),
+        ("file", "text", False),
+    ],
+)
+def test_historical_artifact_remains_readable_and_receipt_replays(
+    file_runtime, artifact_type, content_kind, with_id
+):
     h = file_runtime
     stage_id = h.snapshot.current().stages[0].stage_rollout_id
     artifact = {
-        "type": "file",
+        "type": artifact_type,
         "name": "historical report",
         "content": {
             "storage_type": "object_file",
@@ -390,6 +420,12 @@ def test_historical_file_without_id_remains_readable_and_receipt_replays(file_ru
             "file_content": "",
         },
     }
+    if with_id:
+        artifact["content"]["artifact_id"] = "task-art-legacy"
+    if content_kind == "text":
+        artifact["content"] = {"text": "historical report body"}
+    elif content_kind == "link":
+        artifact["content"] = {"link": "https://example.org/report", "desc": "report"}
     body = {
         "request_id": "historical-file-report",
         "event": {

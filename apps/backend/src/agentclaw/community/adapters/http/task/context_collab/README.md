@@ -1,8 +1,8 @@
 # Internal context collaboration HTTP adapter
 
 This package provides the existing context collaboration routes, two product
-creation routes, stage rollout detail queries and user-authenticated product-event
-reporting, plus internal stage object-file upload and download.
+creation routes, stage rollout detail queries, Collet rollout queries, interactive
+feedback and internal product-event reporting, plus stage object-file upload and download.
 The HTTP composition root mounts its exported `router` through
 [collaboration registration](../collaboration_registration.py). The former
 `task.context_collab` module import and its public handler exports remain valid.
@@ -193,11 +193,29 @@ Event history. This query does not write state, advance stages or start a worker
 exposes `ProductProfileServiceProtocol.query_collet_rollout` and
 `POST /api/v1/collaboration/task/context_collab/rollouts/{rollout_id}/interactive`
 exposes `ProductProfileServiceProtocol.interactive`. Both reuse the
-[existing product handlers](../product_profiles.py), the same authenticated human
-actor dependency and body guard as creation; the original
-`GET /api/v1/collaboration/task/products/collets/{collet_id}/rollouts` and
-`POST /api/v1/collaboration/task/products/rollouts/{rollout_id}/interactive`
-paths remain supported. `collet_id` and `rollout_id` are positive integers.
+[existing product handlers](../product_profiles.py) and body guard, but their
+identity boundaries differ:
+
+- The **context-collab rollout GET only** does not resolve browser login or require
+  a Cookie. It is reserved for deployment-network trusted callers, including
+  planning Bots. Delivery binds the fixed
+  `ActorContext(PrincipalRef("system", "product-runtime-ingress"), "product_query")`
+  for the read, never a supplied identity or the persisted owner. Caller headers,
+  cookies, query claims and ambient actors do not select the read principal.
+  Service/repository G1 read authorization and tenant/environment isolation remain
+  enforced; the task-local actor is restored on success and failure.
+- Interactive feedback, Profile/Collet creation and Stage-message queries retain
+  their authenticated human dependency. All original `/products` routes, including
+  `GET /api/v1/collaboration/task/products/collets/{collet_id}/rollouts` and
+  `POST /api/v1/collaboration/task/products/rollouts/{rollout_id}/interactive`,
+  remain login-protected and supported.
+
+**Deployment ingress must restrict this no-login GET.** The route returns task
+content, execution inputs, evidence and errors; it must not be exposed as a public
+anonymous API. Its URL prefix is not a network ACL, and the application does not
+implement one. If an upstream gateway still requires login, its deployment rule
+must also be updated for this exact read route; removing the application dependency
+cannot bypass an upstream redirect. `collet_id` and `rollout_id` are positive integers.
 
 ```http
 GET /api/v1/collaboration/task/context_collab/collets/3/rollouts?all_rollout=true
@@ -282,7 +300,7 @@ reported; the service resolves its persisted attempt, not a caller claim):
     "type": "ACCEPTANCE_SUCCEED",
     "stage_rollout_id": 3,
     "artifacts": [
-      {"type": "document", "name": "design", "content": {"text": "Reviewed design"}}
+      {"type": "text", "name": "design", "content": {"text": "Reviewed design"}}
     ],
     "acceptances": [
       {"condition": "design accepted", "passed": true, "reason": "Verified"}
@@ -291,6 +309,15 @@ reported; the service resolves its persisted attempt, not a caller claim):
   }
 }
 ```
+
+New reports accept only artifact `type` values `text`, `link` and `file`,
+matching their exact content shape. `document`, other arbitrary labels and
+mismatches return HTTP 422 before evidence verification, persistence or successor
+dispatch, including `RUN_FINISHED` in manual-review mode. The reporting skill
+must validate the same constraints before sending, not silently relabel content.
+File content must also include the uploaded `artifact_id` as described above.
+Historical labels remain readable and exact committed receipts replay unchanged;
+a new request ID does not exempt a legacy payload from the new-report rules.
 
 Only `RUN_FAILED`, `RUN_FINISHED`, `ACCEPTANCE_SUCCEED` and `ACCEPTANCE_FAILED`
 are valid event types. Acceptance content is trusted caller input: it does not have to exactly
@@ -379,8 +406,9 @@ for commit, replay, stage dispatch, Worker recovery and MultiRollout decisions.
 The original `POST /api/v1/collaboration/task/products/profiles` and
 `POST /api/v1/collaboration/task/products/collets` paths remain supported. The
 original rollout query, interactive and stage-detail product paths also remain
-supported. All path pairs use the same handlers, schemas, authentication scope
-and body limits.
+supported. All path pairs use the same handlers, schemas and body limits. Only
+the context-collab rollout GET replaces login with a fixed deployment-network
+reader; its original `/products` counterpart remains login-protected.
 The original legacy context create/event/status routes are unchanged. The canonical
 product adapter also exposes `PATCH /products/profiles/{profile_id}` for
 Profile updates; it is not duplicated under this alias in this phase. There are
@@ -399,14 +427,17 @@ unconfigured capabilities still fail closed; example Bot IDs are not grants.
 Consumers can use the new context-collab paths without changing the creation
 payload, query rollouts, deliver interactive feedback and query stage messages
 through either HTTP alias. Future changes to
-shared handlers affect both surfaces and must keep their authentication, request
-guards, serialization and error behavior aligned.
+shared handlers affect both surfaces and must preserve their documented
+route-specific identity boundaries, request guards, serialization and error behavior.
 Tests cover injected service calls and server-derived actor provenance, strict request schemas,
 tenant and domain failures, size guards and original route registration;
 registered endpoint cases exercise real services. Rollout-query and interactive
-tests cover shared route registration on both faces, authenticated actor
+tests cover shared route registration on both faces, route-specific actor
 provenance, view-flag forwarding and strict-schema rejection before any service
-call. Event-ingress tests use normal
+call. The [internal rollout-query integration tests](../../../../../../../tests/community/repository/task/context_collab/product_relational/test_internal_rollout_query.py)
+exercise real DI/service/five-table SQL without login, including tenant/environment
+isolation, unchanged legacy login, G1 denial, validation/not-found errors and the
+absence of persistence/provider side effects. Event-ingress tests use normal
 user authentication, real DI and the five-table SQLite repository, checking full
 event persistence, actual human caller provenance, same-caller replay, next-stage dispatch,
 failed-report rollback, non-owner access and tenant isolation, CAS, failure-without-automatic-retry

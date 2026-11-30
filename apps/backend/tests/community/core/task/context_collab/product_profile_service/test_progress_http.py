@@ -25,6 +25,9 @@ from agentclaw.community.plugins.local.auth import LocalAuth
 from agentclaw.community.core.task.context_collab.l2_agent_network.network_refs import (
     PrincipalRef,
 )
+from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.snapshot_codec import (
+    encode_snapshot,
+)
 from agentclaw.community.utils.avernet_tenant import (
     DEFAULT_AVERNET_TENANT,
     avernet_tenant_scope,
@@ -128,7 +131,7 @@ async def test_owner_success_still_needs_trusted_evidence_verifier(
         error_msg="",
         artifacts=[
             {
-                "type": "document",
+                "type": "text",
                 "name": "design",
                 "content": {"text": "reviewed design"},
             }
@@ -211,3 +214,37 @@ def test_progress_schema_has_no_caller_revision_or_attempt(progress_client):
     assert set(schema["properties"]) == {"event", "request_id"}
     assert set(schema["required"]) == {"event", "request_id"}
     assert set(ProgressReport.model_fields) == {"event", "request_id"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("event_type", ["RUN_FINISHED", "ACCEPTANCE_SUCCEED"])
+@pytest.mark.parametrize(
+    "artifact_type,content",
+    [
+        ("document", {"text": "report"}),
+        ("file", {"text": "not an uploaded file"}),
+        ("text", {"link": "https://example.org/report", "desc": "report"}),
+    ],
+)
+async def test_http_rejects_unknown_or_mismatched_artifact_type_without_effects(
+    created, progress_client, event_type, artifact_type, content
+):
+    h = created
+    client, headers = progress_client
+    body = await running_report(h)
+    body["event"].update(
+        type=event_type,
+        artifacts=[{"type": artifact_type, "name": "report", "content": content}],
+        error_msg="",
+        acceptances=[]
+        if event_type == "RUN_FINISHED"
+        else [{"condition": "design is complete", "passed": True, "reason": "checked"}],
+    )
+    before = encode_snapshot(h.repository.get_collet(h.collet.id))
+    sends_before = len(h.calls)
+    response = client.post(PATH, json=body, headers=headers())
+    assert response.status_code == 422, response.text
+    assert response.json()["code"] == 422000
+    assert encode_snapshot(h.repository.get_collet(h.collet.id)) == before
+    assert len(h.calls) == sends_before
+    h.evidence.verify.assert_not_awaited()

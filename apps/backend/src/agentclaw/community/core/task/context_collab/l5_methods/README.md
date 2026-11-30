@@ -23,6 +23,15 @@ resolves attempt and revision from the persisted stage/aggregate, not caller cla
 owns assembly, graph-free SwarmStagesPolicy, SQL boundaries and compatibility.
 The existing Method controls below remain the legacy v1 path.
 
+New progress facts accept only `Artifact.type` values `text`, `link` and `file`,
+matching `ArtifactContentText`, `ArtifactContentLink` and `ArtifactContentFile`
+respectively. Unknown labels such as `document` or mismatched content are rejected
+before evidence verification and state/receipt writes, for every event type and
+for both HTTP and library callers. This is report validation, not merely dispatch
+presentation: the reporting skill must submit canonical types, never silently
+rename invalid artifacts. Historical labels remain readable and exact committed
+receipts replay before the new-fact guard; their original evidence is not rewritten.
+
 For a valid delivered allocation, `ACCEPTANCE_SUCCEED` and `ACCEPTANCE_FAILED`
 directly settle a Stage in `CREATE`, `RUNNING` or `RUN_FINISHED` and save its
 reported artifacts/acceptances. Neither waits for a provider terminal observation
@@ -101,8 +110,14 @@ true|false`. `true` reports normal completion as `RUN_FINISHED` with artifacts a
 empty acceptance results, awaiting human review; `false` retains Bot-owned
 `ACCEPTANCE_SUCCEED`/`ACCEPTANCE_FAILED` reporting. Actual execution failures still
 report `RUN_FAILED` in either mode. Only declared direct predecessors
-are included, in dependency order; their artifact names/types and complete text,
+are included, in dependency order; their artifact names and complete text,
 link/description or file metadata/content are rendered without fetching locators.
+The handoff's artifact types are exactly `text`, `link` and `file`, determined by
+`ArtifactContentText`, `ArtifactContentLink` and `ArtifactContentFile` respectively,
+not by the historical display label `Artifact.type`. Thus a legacy `document`
+with text content is handed off as `text`; a Markdown filename alone does not
+make it a downloadable file. Original artifact labels and receipt evidence are
+not rewritten.
 No predecessors is shown as `无。`; a predecessor without artifacts as `无产物。`.
 Acceptance enumerates this Stage's frozen `CompiledStage.conditions`, never a
 predecessor's conditions or already-submitted acceptance claims. MultiRollout
@@ -112,10 +127,15 @@ and route verification are unchanged.
 
 The download reminder tells the Bot it can use `context-collab-report` to download
 predecessor file artifacts when present; rendering itself never fetches files.
-When a file carries the upload record's `content.artifact_id`, the handoff also
-includes that exact ID and `download-artifact --artifact-id <ID>`. Historical
-files without an ID retain their existing metadata; no download ID is invented
-from the filename, object key or Stage ID. New progress facts require a nonempty
+Every file in a newly rendered handoff must carry the upload record's nonempty
+`content.artifact_id`; the handoff includes that exact ID and
+`download-artifact --artifact-id <ID>`, including when inline file content is
+also present. A historical file without an ID blocks new successor dispatch
+with a validation error before its reservation or Bot send. Historical queries
+and exact receipt replays remain readable, and frozen unknown-delivery payloads
+remain unchanged; no download ID is invented from the filename, object key or
+Stage ID. Recover missing IDs through the operator-reviewed process in the
+Product file-report contract below. New progress facts require a nonempty
 file `content.artifact_id` before verification or writes; only exact previously
 committed receipts replay with the old shape. The
 [Product file-report contract](../l6_products/product_profile_service/README.md#runtime-and-authority)
