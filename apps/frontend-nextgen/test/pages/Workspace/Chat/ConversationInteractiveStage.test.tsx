@@ -2,6 +2,10 @@
 // Task 7 抽取回归测试:交互式(ChatPanel)主舞台从旧混合 Workspace 页迁出后,
 // 既有能力仍齐备 —— 选中「我发起的」会话贯通 session ID、任务上下文用登录 Human ID、
 // 文件/模型/任务控件保持可用;页面分支契约固化 origin=others 不渲染交互舞台。
+import { getCapabilities } from '@/capabilities';
+import type { ComposerCapabilitiesMenuProps } from '@/components/Workspace/TaskComposerMenu';
+import { useAgentComputePanelStore } from '@/stores/agentComputePanelStore';
+import { useRsiPanelStore } from '@/stores/rsiPanelStore';
 import type { IdentityView } from '@/domain/collaboration/types';
 import type { ConversationOrigin } from '@/domain/conversation/types';
 import { ConversationInteractiveStage } from '@/pages/Workspace/Chat/ConversationInteractiveStage';
@@ -11,11 +15,11 @@ import { useConversationInteractiveChat } from '@/pages/Workspace/Chat/hooks/use
 import type { UseBotSessionFilesFeatureResult } from '@/pages/Workspace/hooks/useBotSessionFilesFeature';
 import type { BotChatSessionView, ChatBotView } from '@/services/workspace/botSessionService';
 import type { ConversationTarget } from '@/services/workspace/workspaceModel';
-import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import type { SubmitContext } from '@tc-chat/ui/es/Sender';
 import '@testing-library/jest-dom';
 import '@testing-library/jest-dom/jest-globals';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type React from 'react';
 
 // ─── 接收端探针(只替换叶子组件,不替换舞台/Hook 的真实装配逻辑) ───
@@ -54,7 +58,7 @@ let mockModelSelectorProps: {
   activeIdentityId?: string | null;
   chatBots?: ChatBotView[];
 } | null = null;
-let mockComposerMenuProps: { disabled?: boolean; disabledReason?: string | null } | null = null;
+let mockComposerMenuProps: ComposerCapabilitiesMenuProps | null = null;
 
 const mockFileFeature: UseBotSessionFilesFeatureResult = {
   filesSupported: true,
@@ -144,11 +148,12 @@ jest.mock('@/components/Workspace/ChatPanel/BotModelSelector', () => ({
   },
 }));
 jest.mock('@/components/Workspace/TaskComposerMenu', () => ({
-  ComposerCapabilitiesMenu: (props: { disabled?: boolean; disabledReason?: string | null }) => {
+  ComposerCapabilitiesMenu: (props: ComposerCapabilitiesMenuProps) => {
     mockComposerMenuProps = props;
     return <div data-testid="composer-menu" data-disabled={String(Boolean(props.disabled))} />;
   },
 }));
+jest.mock('@/components/rsi/RsiPanel', () => ({ RsiPanel: () => null }));
 jest.mock('@/pages/Workspace/components/ReadOnlyConversationPanel', () => ({
   ReadOnlyConversationPanel: () => <div data-testid="read-only-panel" />,
 }));
@@ -269,6 +274,9 @@ function PageBranchHarness(props: {
 }
 
 beforeEach(() => {
+  jest.spyOn(getCapabilities(), 'getRsiEnabled').mockReturnValue({ status: 'available', value: true });
+  useAgentComputePanelStore.getState().reset();
+  useRsiPanelStore.setState({ scope: undefined, attempts: {} });
   mockUseTaskExecution.mockClear();
   mockUseTaskExecuteFromCard.mockClear();
   mockUseBotSessionFilesFeatureArgs = [];
@@ -277,7 +285,41 @@ beforeEach(() => {
   mockComposerMenuProps = null;
 });
 
+afterEach(() => {
+  jest.restoreAllMocks();
+});
+
 describe('交互式主舞台(mine / 好友 Bot 单聊)', () => {
+  it('RSI 打开受管 Bot 范围并收起旧计算副屏，不再向聊天菜单装配计算任务', () => {
+    render(<InteractiveStageHarness options={buildOptions()} />);
+    expect(mockComposerMenuProps).not.toHaveProperty('onAgentCompute');
+    expect(mockComposerMenuProps?.onEvolution).toEqual(expect.any(Function));
+
+    act(() => {
+      useAgentComputePanelStore.getState().openDetail('session-1', 'run-previous');
+      mockComposerMenuProps?.onEvolution?.();
+    });
+    expect(useAgentComputePanelStore.getState().sessionId).toBeUndefined();
+    expect(useRsiPanelStore.getState().scope).toEqual({
+      botId: 'bot-a', ownerId: '327325', actorId: 'human_user-101',
+    });
+  });
+
+  it('关闭 RSI capability 时不装配入口', () => {
+    jest.spyOn(getCapabilities(), 'getRsiEnabled').mockReturnValue({ status: 'available', value: false });
+    render(<InteractiveStageHarness options={buildOptions()} />);
+    expect(mockComposerMenuProps?.onEvolution).toBeUndefined();
+  });
+
+  it.each([
+    { isFriendBot: true },
+    { realBotId: undefined },
+    { ownerId: undefined },
+  ])('好友 Bot 或缺少受管 Bot 身份时不装配 RSI：%o', (overrides) => {
+    render(<InteractiveStageHarness options={buildOptions({ chatBots: [chatBotOf(overrides)] })} />);
+    expect(mockComposerMenuProps?.onEvolution).toBeUndefined();
+  });
+
   it('选中管理的「我发起」会话:session ID 贯通任务上下文,任务上下文使用登录 Human ID', () => {
     const options = buildOptions();
     render(<InteractiveStageHarness options={options} />);
