@@ -1,5 +1,7 @@
 """RSI controls exercise the shared login/Bot gates and real internal relay."""
 
+import json
+
 from agentclaw.community.adapters.http.openapi_v1.authorization_rules_evolution import (
     BASE,
     OPERATIONS,
@@ -22,11 +24,18 @@ from tests.community.framework import (
 )
 
 
+_PATH_PARAMS = {
+    "bot_id": BOT,
+    "run_id": "fixture-run",
+    "candidate_id": "sha256:" + "c" * 64,
+}
+
+
 def _declare():
     """The framework owns invocation of each declared endpoint."""
 
 
-def _check(allowed, method, suffix):
+def _check(allowed, method, suffix, payload):
     def check(response, world):
         calls = world.get(EvolutionControlClientFactory).calls
         if not allowed:
@@ -34,6 +43,8 @@ def _check(allowed, method, suffix):
             return
         assert len(calls) == 1
         assert calls[0].method == method
+        if payload is not None:
+            assert json.loads(calls[0].content) == payload
         assert calls[0].url.path == f"/openapi/v1/bots/{BOT}/evolution{suffix}"
         assert response.headers["etag"] == '"next-etag"'
         assert "set-cookie" not in response.headers
@@ -45,6 +56,14 @@ for _method, _suffix in OPERATIONS:
     _payload = None
     if _method == "PUT":
         _payload = {"bindings": []}
+    elif _suffix.endswith(":authorize-promotion"):
+        _payload = {
+            "revision_id": "sha256:" + "a" * 64,
+            "parent_revision_id": "sha256:" + "b" * 64,
+            "reason": "Human reviewed the exact fixture candidate",
+        }
+    elif _suffix.endswith(":apply"):
+        _payload = {"authorization_id": "d" * 32}
     elif _method == "POST":
         _payload = (
             {"binding_id": "fixture-binding"}
@@ -59,7 +78,7 @@ for _method, _suffix in OPERATIONS:
             if _allowed
             else "rsi_control_requires_system_login",
             input=CaseInput(
-                path_params={"bot_id": BOT, "run_id": "fixture-run"},
+                path_params=_PATH_PARAMS,
                 query_params={"entity_id": ENTITY, "user_id": OWNER},
                 headers=headers() if _allowed else {},
                 json_body=_payload,
@@ -72,6 +91,6 @@ for _method, _suffix in OPERATIONS:
             if _allowed
             else ExpectError(status=401),
             extra_assertions=(
-                _check(_allowed, _method, _suffix.replace("{run_id}", "fixture-run")),
+                _check(_allowed, _method, _suffix.format(**_PATH_PARAMS), _payload),
             ),
         )(_declare)

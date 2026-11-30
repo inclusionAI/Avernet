@@ -89,6 +89,7 @@ class FixtureEvolutionClients(EvolutionControlClientFactory):
             ),
         )
         assert access.actor == OWNER
+        assert access.operator_user_id == OWNER
         assert access.bot.entity_id == ENTITY and access.bot.owner_id == OWNER
         assert (
             "cookie" not in request.headers and "authorization" not in request.headers
@@ -113,7 +114,9 @@ class FixtureEvolutionClients(EvolutionControlClientFactory):
 
 def seed_control(world):
     init_principal_verifier_config(_Resolver(), "fixture-key", strict=False)
-    config = EvolutionControlConfig(upstream="http://evolution.test")
+    config = EvolutionControlConfig(
+        upstream="http://evolution.test", builtin_data_tenant=DEFAULT_AVERNET_TENANT
+    )
     world.injector.binder.bind(EvolutionControlConfig, to=config)
     world.injector.binder.bind(
         EvolutionControlClientFactory, to=FixtureEvolutionClients(config)
