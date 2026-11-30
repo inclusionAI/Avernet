@@ -25,7 +25,7 @@ export interface ConversationBotItemActionsProps {
   bot: ChatBotView;
   /** 当前 Bot 是否展开；展开时在操作组首位展示收起入口。 */
   expanded: boolean;
-  /** 他人发起只读视角:新建与「更多操作」入口不渲染(检索/筛选保留)。 */
+  /** 他人发起只读视角:新建入口不渲染(检索/筛选/「Bot 管理」保留,后者是管理动作非会话动作)。 */
   isOthers: boolean;
   /** Bot 非可用态(FAILED/PENDING):会话类入口不渲染;「更多操作」入口常驻显示(2026-10-21 运维直达)。 */
   unavailable?: boolean;
@@ -56,7 +56,7 @@ export interface ConversationBotItemActionsProps {
   createSessionPending?: boolean;
   /** 检索按钮开关:展开联动与输入框开关态由父级承载(handleSearchToggle)。 */
   onSearchToggle(): void;
-  /** 「Bot 管理」前置入口渲染开关(父级计算):回调存在且 bot.spaceId 有值(缺空间信息不渲染),只读视角除外。 */
+  /** 「Bot 管理」前置入口渲染开关(父级计算):回调存在且 bot.spaceId 有值(缺空间信息不渲染);他人发起只读视角仍保留。 */
   showMenu: boolean;
   /** 「Bot 管理」入口回调:跳转该 Bot 所属空间的 Bot 管理页,带 Bot 名称过滤定位该 Bot。 */
   onOpenBotManagement?(bot: ChatBotView): void;
