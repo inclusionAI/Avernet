@@ -536,7 +536,7 @@ async fn v1_spans_use_a_single_scheme_from_a_trusted_socket_peer() {
             let spans = exporter.get_finished_spans().unwrap();
             assert_eq!(spans.len(), 1);
             assert!(spans[0].attributes.contains(&KeyValue::new("url.scheme", expected)),
-                "bind={bind}, trusted={trusted_ip:?}, forwarded values={headers:?}");
+                "expected the server span to record scheme {expected}");
             exporter.reset();
         }
         handle.abort();

@@ -15,7 +15,7 @@ import uuid
 
 
 @contextmanager
-def sqlite_server(binary):
+def sqlite_server(binary, *, extra_env=None):
     binary = str(Path(binary).resolve())
     with tempfile.TemporaryDirectory(prefix="bcs-sqlite-story-") as directory:
         root = Path(directory)
@@ -40,6 +40,8 @@ def sqlite_server(binary):
         config_path.write_text(json.dumps(config))
         env = dict(os.environ, SERVER_ENV="local", BCS_SECRET_BCN_GROUP_SESSION_WS_JWT=uuid.uuid4().hex,
                    AVERNET_SECRET_PRINCIPAL_SIGNING_KEY_VALUE=uuid.uuid4().hex)
+        if extra_env:
+            env.update(extra_env)
         # Retain LLVM_PROFILE_FILE so this real process contributes to the same
         # E2E profile pool as Singlebox. Do not execute any Rust unit-test binary.
         with (root / "server.log").open("w") as log:
