@@ -105,6 +105,7 @@ source "$SCRIPT_DIR/service_policy_story.sh"
 source "$SCRIPT_DIR/group_card_story.sh"
 source "$SCRIPT_DIR/fuse_cards_story.sh"
 source "$SCRIPT_DIR/delivery_fault_isolation_story.sh"
+source "$SCRIPT_DIR/log_rotation_story.sh"
 source "$SCRIPT_DIR/caller_config_storage_story.sh"
 source "$SCRIPT_DIR/edge_permission.sh"
 
