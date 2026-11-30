@@ -189,6 +189,27 @@ and reuses receipts: retrying the same `interactive_uuid` with identical content
 replays without a second intervention, while a competing in-flight operation
 returns a retryable conflict.
 
+The interaction response keeps the standard envelope and the two-field
+`data: {type, message}` payload. New hosted replanning messages are concise
+user-facing summaries, not a dump of the worker plan:
+
+```text
+我已经收到你的互动反馈，针对当前任务，作出如下决策:
+结论：需要调整，将优化现有方案。
+方案：补充新增分析维度，并整合进最终文档。
+原因：现有内容尚未覆盖你新增的要求。
+```
+
+`type` retains the machine-readable four-way action. `message` starts with the
+fixed acknowledgement above, followed by Chinese conclusion/plan/reason labels;
+no-op and explicit stop use the same presentation.
+The [replanning contract](../../../../core/task/context_collab/l5_methods/REPLANNING.md)
+keeps full per-Stage instructions internal and guides the planning Bot to avoid
+runtime IDs, status enums and report APIs in the summary. This is a presentation
+change, not a new execution result or rollout-query field. Existing idempotent
+receipts retain their original messages; a new feedback UUID is needed for a new
+evaluation, not merely to retry the old request.
+
 ## Product event reporting and task advancement
 
 `POST /api/v1/collaboration/task/context_collab/events` is the sole product-runtime

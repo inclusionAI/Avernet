@@ -148,7 +148,14 @@ def render_replanning_prompt(snapshot: RuntimeSnapshot, feedback: str) -> str:
             "逐一覆盖全部已有 Stage，每个名称恰好出现一次，包括 DO_NOTHING 的阶段。",
             "总体 action 必须按逐阶段动作的最高优先级汇总：SHUTDOWN > OPTIMIZE > RE_DO > DO_NOTHING。",
             "系统不支持跳过单个 Stage；任一 Stage 选 SHUTDOWN 时，总体必须 SHUTDOWN，停止整个待办，其他调整不执行。",
-            "reason 说明总体判断依据；总体 adjustment 说明总体方案（非 DO_NOTHING 时必须非空）。",
+            "reason 和总体 adjustment 是直接展示给用户的摘要，不是执行指令：各用一句简短中文。",
+            "reason 只解释为什么需要或无需调整（建议 60 字以内），不展开推理、不复述所有阶段状态。",
+            "总体 adjustment 只概括改什么、如何改（建议 100 字以内）；非 DO_NOTHING 时必须非空。",
+            "摘要不要写动作枚举、Stage/node 名称、ID、会话、状态码、DAG、候选 Bot、接口路径或上报步骤；"
+            "用分析、实现、文档等业务称呼描述工作，不重复用户原话或输出标签。",
+            "详细可执行内容仅放入 stages[].adjustment；不要为精简用户摘要而删减执行指令。",
+            "摘要只说明本次规划决定，不宣称任务已完成、产物已生成或运行已取消，"
+            "也不承诺只重跑部分阶段。",
             "未直接调整但依赖被调整阶段的 Stage 可能重新执行；当前存储层以完整工作流重跑，不代表其指令也被修改。",
             "待办执行路径中，OPTIMIZE 会优先续接对应阶段的原工作会话，只发送本次用户反馈和该 Stage 的 adjustment；"
             "请为每个优化阶段写出独立可执行的指令，不要依赖总体说明或其他 Stage 的 adjustment。",
@@ -162,8 +169,8 @@ def render_replanning_prompt(snapshot: RuntimeSnapshot, feedback: str) -> str:
                 {
                     "schema_version": SCHEMA,
                     "action": "OPTIMIZE",
-                    "reason": "说明判断依据",
-                    "adjustment": "总体调整方案；若 DO_NOTHING 则为空字符串",
+                    "reason": "现有方案尚未覆盖你新增的要求。",
+                    "adjustment": "补齐新增要求，并更新最终交付内容。",
                     "stages": [
                         {
                             "stage": spec.name,
@@ -213,12 +220,17 @@ def parse_replanning_result(
     stages = tuple(by_name[spec.name] for spec in snapshot.specs)
     require_shutdown_request(action, stages, feedback=feedback)
     validate_stage_adjustments(snapshot, action, stages)
-    message = decision.reason
-    if action is not A.DO_NOTHING:
-        message += f"\n总体动作：{action.value}\n总体调整方案：{decision.adjustment}"
-    message += "".join(
-        f"\nStage {stage.stage} [{stage.type.value}]：{stage.adjustment}"
-        for stage in stages
+    conclusion = {
+        A.DO_NOTHING: "无需调整，保持当前方案。",
+        A.OPTIMIZE: "需要调整，将优化现有方案。",
+        A.RE_DO: "需要调整，将重新执行。",
+        A.SHUTDOWN: "停止任务。",
+    }[action]
+    plan = " ".join(decision.adjustment.split()) or "保持当前方案。"
+    reason = " ".join(decision.reason.split())
+    message = (
+        "我已经收到你的互动反馈，针对当前任务，作出如下决策:\n"
+        f"结论：{conclusion}\n方案：{plan}\n原因：{reason}"
     )
     text(message, maximum=8192)
     # SHUTDOWN dominates the entire frozen workflow: never submit its lower-

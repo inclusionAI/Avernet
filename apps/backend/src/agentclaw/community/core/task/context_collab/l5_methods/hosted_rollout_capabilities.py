@@ -332,7 +332,11 @@ class FeedbackShutdownInteraction:
         del snapshot, context
         if is_explicit_shutdown_request(content):
             return Adjustment(
-                A.SHUTDOWN, "Authenticated human explicitly requested shutdown."
+                A.SHUTDOWN,
+                "我已经收到你的互动反馈，针对当前任务，作出如下决策:\n"
+                "结论：停止任务。\n"
+                "方案：不再推进后续执行；正在运行的任务将请求取消。\n"
+                "原因：你已明确要求停止任务。",
             )
         return Adjustment(
             A.DO_NOTHING,
