@@ -411,3 +411,41 @@ async fn accepted_dispatch_with_unknown_cancel_keeps_remote_supervision() {
     assert!(record.view.control.cancel.is_some());
     assert!(record.view.execution.outcome.is_none());
 }
+
+#[tokio::test(start_paused = true)]
+async fn supervisor_accepts_full_production_topology() {
+    use bcs_dist_worker::supervisor::{DispatchSupervisor, SupervisorConfig, SupervisorPorts};
+    use std::sync::Arc;
+    let h = Harness::new().await;
+    let ports = SupervisorPorts {
+        dispatch: h.board.clone(),
+        sessions: h.f.coordination.clone(),
+        inbox: h.inbox.clone(),
+        membership: h.members.clone(),
+        scan_budget: h.budget.clone(),
+        now: Arc::new(|| TimestampMillis(1000)),
+    };
+    for count in [128, 1024, 8192] {
+        assert!(
+            DispatchSupervisor::new(
+                ports.clone(),
+                SupervisorConfig {
+                    shards: (0..count).map(ShardId).collect(),
+                    ..Default::default()
+                },
+            )
+            .is_ok(),
+            "count {count}"
+        );
+    }
+    assert!(
+        DispatchSupervisor::new(
+            ports,
+            SupervisorConfig {
+                shards: (0..8193).map(ShardId).collect(),
+                ..Default::default()
+            },
+        )
+        .is_err()
+    );
+}

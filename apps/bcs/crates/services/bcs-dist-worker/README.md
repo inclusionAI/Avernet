@@ -197,3 +197,7 @@ Runtime snapshots expose active work and pending effects. Structured tracing
 records membership, claim, handoff, deferred acquisition and unfinished-drain
 transitions with instance/shard/request identities and machine-safe error codes.
 No exporter-specific metric registry is introduced here.
+
+The Dispatch Supervisor accepts up to 8192 execution shards per Worker. This
+configuration bound does not change scan, claim, active-session or IO budgets,
+and does not imply a proven throughput or lease-stability bound at that size.

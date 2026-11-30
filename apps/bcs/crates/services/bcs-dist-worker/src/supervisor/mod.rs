@@ -119,7 +119,7 @@ impl DispatchSupervisor {
         {
             return Err(invalid("supervisor_shared_budget_identity"));
         }
-        if config.shards.len() > 1024
+        if config.shards.len() > crate::MAX_EXECUTION_SHARDS as usize
             || config.concurrency == 0
             || config.concurrency > 8
             || config.concurrency > profile.io_slots
