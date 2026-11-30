@@ -1,0 +1,63 @@
+apps/backend/tests/community/adapters/http/skill_center/test_legacy_skill_control_plane.py
+  s_4e8364ac73e794::t_dfe3412b116ba9 361
+apps/backend/tests/community/core/skill_center/services/test_git_sync_oss_rsync.py
+  s_4e8364ac73e794::t_281429eb622e0d 2-5,7,9,12-17,19,22,27,29-30,36,38-45,47-54,56-62,64-66,73,75-77,80-82,85,98
+  s_4e8364ac73e794::t_5a0f8d96d2d35c 28
+  s_4e8364ac73e794::t_2c690a4c22d5df 83-84,87-91,93-96,102-103
+  s_4e8364ac73e794::t_5c1f880965e5d2 23-26,31-32,78-79,104
+  s_4e8364ac73e794::t_a4aa97688ae3ce 1,67-70
+  s_4e8364ac73e794::t_dfe3412b116ba9 37,74
+  s_4e8364ac73e794::t_950a3ab09781e2 18,33-34,71,86,100-101
+apps/backend/tests/community/core/skill_center/services/test_skill_service.py
+  s_4e8364ac73e794::t_281429eb622e0d 45,191
+apps/backend/src/agentclaw/community/core/skill_center/services/skill_service.py
+  s_4e8364ac73e794::t_932eaf1fb3a3e3 1069-1073
+apps/backend/specs/2026-08-20-skill-capability-upgrade/spec.md
+  s_4e8364ac73e794::t_3f247d450e0d46 477
+apps/backend/src/agentclaw/community/core/skill_center/services/git_sync.py
+  s_4e8364ac73e794::t_3f247d450e0d46 609
+  s_4e8364ac73e794::t_32b093e9bbd8e5 416-417,590,604,608,610-614,651
+  s_4e8364ac73e794::t_950a3ab09781e2 605-607
+apps/backend/src/agentclaw/community/core/skill_center/AGENTS.md
+  s_4e8364ac73e794::t_2c690a4c22d5df 329
+apps/backend/src/agentclaw/community/adapters/http/skill_center/skills_market_routes.py
+  s_4e8364ac73e794::t_932eaf1fb3a3e3 258-259,271,284
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/repository_catalog.py
+  s_4e8364ac73e794::t_2fe30fd8fd58a3 124-129
+  s_4e8364ac73e794::t_932eaf1fb3a3e3 153,155,159
+  s_4e8364ac73e794::t_3f247d450e0d46 9,123,130-136,144,154
+  s_4e8364ac73e794::t_950a3ab09781e2 156-158
+apps/backend/tests/community/core/skill_center/services/test_git_sync_renames.py
+  s_4e8364ac73e794::t_950a3ab09781e2 302
+  s_4e8364ac73e794::t_281429eb622e0d 291-292,294-301,303-305
+apps/backend/src/agentclaw/community/core/skill_center/services/git_sync_storage.py
+  s_4e8364ac73e794::t_97aaaa0e2a46ff 262
+  s_4e8364ac73e794::t_fdbbb1202f5998 298-299
+  s_4e8364ac73e794::t_f84f3dc434e4e9 216-217,255-257
+  s_4e8364ac73e794::t_5c1f880965e5d2 264-265,276,278-279,305-307,309
+  s_4e8364ac73e794::t_3f247d450e0d46 205,209-211,221-223,270,300
+  s_4e8364ac73e794::t_9d40b5af6bf7dc 4,17,214-215,228,242-243,245-246,249,260-261,281,292-293,295,337
+  s_4e8364ac73e794::t_950a3ab09781e2 266-269,271-275
+  s_4e8364ac73e794::t_a4aa97688ae3ce 218-219,225,244,247-248,250-254,258-259
+  s_4e8364ac73e794::t_932eaf1fb3a3e3 234
+  s_4e8364ac73e794::t_34a7328b1e73bb 7,9,206-208,212-213,224,226-227,229-233,282-283,290,296-297,301-304,308,310-318,320
+  s_4e8364ac73e794::t_c8dd72924e5d81 12-13,220,235-241,263,277
+apps/backend/tests/community/adapters/http/openapi_v1/test_repository_catalog_endpoints.py
+  s_4e8364ac73e794::t_5a0f8d96d2d35c 145-163
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "218f19cf8c78c0de7b4e82dd11a5c901bae35fe5",
+  "prompts": {},
+  "sessions": {
+    "s_4e8364ac73e794": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22c2d-1844-77d0-a6b3-cb16a7db4764",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": null
+    }
+  }
+}
