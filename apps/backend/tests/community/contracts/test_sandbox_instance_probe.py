@@ -310,6 +310,36 @@ def test_httpx_probe_does_not_follow_upstream_redirect(
 
 
 @pytest.mark.parametrize(
+    "status_fields",
+    [
+        {},
+        {"process": None},
+        {"process": {}},
+        {"process": {"running": False}},
+        {"process": {"running": "true"}},
+        {"process": {"running": 1}},
+    ],
+)
+def test_claude_code_skips_gateway_unless_status_reports_running(probe_client, status_fields):
+    client, http, build = probe_client
+    http.set_response(
+        "get",
+        httpx.Response(200, json={"engine": "claude_code", "transition": None, **status_fields}),
+    )
+
+    response = _probe(client)
+
+    assert response.status_code == 200, response.text
+    observation = response.json()["engine"]
+    assert observation["state"] == "unknown"
+    assert observation["reason"] == "claude_code_running_unconfirmed"
+    assert observation["engine"] == "claude_code"
+    assert observation["source"] == "adapter_engine_status"
+    build.assert_called_once_with(sandbox_id=SANDBOX, api_path=STATUS, port=20003)
+    assert len(http.calls_to("get")) == 1
+
+
+@pytest.mark.parametrize(
     ("health", "expected"),
     [
         (

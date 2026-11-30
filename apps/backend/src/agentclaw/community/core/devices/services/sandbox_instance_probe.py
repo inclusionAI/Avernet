@@ -93,6 +93,12 @@ class RuntimeSandboxInstanceProbe(SandboxInstanceProbe):
                 return _observe_openclaw(status.get("process"))
             if engine in ("hermes", "deepseek_harness"):
                 return _observe_reported_running(engine, status.get("process"))
+            # The status flag gates the second hop; it does not prove liveness.
+            process = status.get("process")
+            if not isinstance(process, dict) or process.get("running") is not True:
+                return SandboxEngineObservation(
+                    "unknown", "claude_code_running_unconfirmed", engine, "adapter_engine_status"
+                )
             return self._probe_claude_code_gateway(sandbox_id)
         except _ProbeFailure as exc:
             if exc.reason == "runtime_not_supported":
