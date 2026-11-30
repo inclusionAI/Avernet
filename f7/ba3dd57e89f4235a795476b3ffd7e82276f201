@@ -1,0 +1,27 @@
+apps/bcs/api-contracts/v1/openapi/message-deliveries.yaml
+  s_f095cb43ebe6bc::t_ef1d16861658ce 180-186,299,362,424,487
+apps/bcs/crates/adapters/http/bcs-http/tests/cases/group_messages_contract/access.rs
+  s_f095cb43ebe6bc::t_ef1d16861658ce 27-53
+  s_f095cb43ebe6bc::t_592165c31f5940 26
+apps/bcs/tests/openapi/test_message_delivery_v1_contract.py
+  s_f095cb43ebe6bc::t_ef1d16861658ce 4-5,40-54
+  s_f095cb43ebe6bc::t_b2f1c4dc6d8c75 55-56
+apps/gateway/configs/schemas/bcn.openapi.json
+  s_f095cb43ebe6bc::t_d27d7de8e984bb 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "f7ba3dd57e89f4235a795476b3ffd7e82276f201",
+  "prompts": {},
+  "sessions": {
+    "s_f095cb43ebe6bc": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22a8c-741a-72e0-b31d-efdd1f922e11",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Zimin Zhang <zhangzimin.zzm@antgroup.com>"
+    }
+  }
+}
