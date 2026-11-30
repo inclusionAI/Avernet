@@ -14,6 +14,15 @@ of their history. Unknown appends read the exact ID and compare content; an olde
 ID alone never proves success. Retained completion evidence permits exact replay
 after the checkpoint outbox advances. Changed content remains a conflict.
 
+For a Session's first `Working` status, [`PublishWorkingV2`](working.rs) uses
+one outbox effect and one completion. A new reservation requires an absent
+output-head and empty Session and Task display streams. Both explicit-ID appends
+must succeed before the head advances; the covering Task snapshot must be
+confirmed before the completion is created. These are separate writes, not a
+cross-key transaction. An interrupted replay resumes its own reservation or
+append proof. Later output uses the ordinary append/publish path. See the
+[write-boundary and replay tests](../../tests/first_working.rs).
+
 Snapshot publication checks the committed outbox, frozen Task limits, confirmed
 append coverage, monotonic diagnostic usage and the original source commit. State, display
 reference and coverage change in one EQ. A terminal event or snapshot requires

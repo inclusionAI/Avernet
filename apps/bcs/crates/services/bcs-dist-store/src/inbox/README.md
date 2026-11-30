@@ -81,6 +81,13 @@ pool, scan-IO or row quotas. Hung/canceled reads release their reservations.
 A new admission invalidates an old schedule observation, and `settle` checks the
 owner and token atomically. Every successful settlement also increments the
 activation revision, consuming its observation even when the due time is unchanged.
+The token binds the observed outbox identity as well as the activation. The
+same settlement CAS records the exact `(source_commit, commit_id, content_digest)`
+seen at observe and settle. A cold Worker may use that witness to distinguish
+an already settled retained batch from unfinished replay/ack; it does not
+replace replay verification on actual acquisition. Older schedules without the
+optional witness take the conservative recovery path. No new index or write
+is required for the witness.
 
 Active members encode `(sid, activation)` as JSON, with the captured due time as
 score and insert-only publication. Late writes never update a newer revision's
@@ -92,7 +99,8 @@ fresh Worker decision establishes coverage.
 
 The provider stages at most 128 cleanup candidates from existing range pages and
 known predecessors. Existing schedule reads certify candidates below the durable
-watermark; no per-row authority read is added. Cleanup uses one exact-member batch
+watermark. A quiet Worker visit can also certify them through its read-only
+schedule lookup; page enumeration itself does not fan out to authority reads. Cleanup uses one exact-member batch
 bounded by the shared Repair quota/IO capacity, shrinking to the available row
 grant. Settlement attempts eager cleanup; failure is logged and deferred, never
 revoking an already committed settlement. Takeover discovery retries retained
@@ -116,6 +124,40 @@ separately, preserves a confirmed contiguous read position, and classifies
 physical duplicates through the admission document. `DeliveryReceipt` remains
 an ephemeral acknowledgement handle; only a committed checkpoint proof can
 advance a read position.
+
+### Streaming Delta and terminal returns
+
+Each successful Delta appends its own Inbox row, invalidates the previous drain
+observation, and confirms revision-qualified `active` publication. The producer
+never takes a pending timer or cached spec as evidence that a Session is still
+registered. This matters when a Worker settles idle between chunks: a lost or
+trimmed wake must not make the next input depend on another chunk or client retry.
+
+The first observed Delta for a dispatch and holder epoch attempts an immediate
+wake. Later Deltas for the same SID share a 50 ms window, even across dispatches
+on producer clones. Its deadline starts at the first deferred Delta and does not
+slide; silence still flushes the last batch. The batch closes **before** issuing
+wake IO so an append racing that write starts its own window. Up to 128 detached
+jobs can wait or write; at capacity the caller drives its SID's timer rather
+than spawning more jobs or sending per-chunk wakes. `Final` and `Error` bypass
+the timer; Connector admission attempts a wake after confirming durable coverage,
+including a retry completing interrupted publication. Other intermediate kinds
+retain their immediate wakes. Wake delivery is best effort, not a 50 ms SLA.
+
+The Connector remembers the first confirmed Delta for its own holder, so another
+call cannot evict its leading/trailing state. For callers without that context,
+the provider remembers 128 dispatch/epoch identities; cold or evicted legacy
+streams can issue an extra leading hint. It caches up to 128 confirmed immutable
+specs. A spec miss reads from storage; absence, caller-proposed specs and mutable
+task or schedule state are not cached. In an uncontended warm burst each Delta
+still costs one Inbox append, two schedule reads, two schedule writes and one
+active-index add. Only the wake append is shared; a cold stream also reads its
+spec and sends its leading hint. Wake trimming keeps its existing cadence.
+
+The [producer tests](../../tests/streaming_wake.rs) cover a stale settle, idle
+retirement followed by new input, and ordered recovery from a committed cursor
+with all later wakes lost. The [Connector return test](../../../bcs-dist-connector/tests/streaming_return.rs)
+checks that durable terminal admission and its wake attempt precede dispatch finish.
 
 ## Closure and recovery
 

@@ -325,6 +325,12 @@ impl ShardFeedPort for Feed {
         receipts.retain(|_, d| d.generation != self.generation || &d.sid != sid);
         Ok(())
     }
+    async fn next_for(&mut self, sid: &Sid, mut limits: ReadLimits) -> Result<FeedBatch, StoreError> {
+        let index = self.watches.iter().position(|w| &w.sid == sid).ok_or_else(|| invalid("reader_watch_missing"))?;
+        self.watches.rotate_left(index);
+        limits.max_sessions = NonZeroU32::MIN;
+        self.next(limits, Duration::ZERO).await
+    }
     async fn next(
         &mut self,
         limits: ReadLimits,
@@ -545,6 +551,27 @@ impl Feed {
 }
 #[async_trait]
 impl InboxConsumerPort for StoreInboxProducer {
+    fn supports_sid_wakes(&self) -> bool { true }
+    async fn read_wakes(&self, shard: ShardId, after: Option<WakePosition>, wait: Duration) -> Result<WakePage, StoreError> {
+        let key = self.inner.layout.wake(shard);
+        let options = ReadOptions { max_entries: NonZeroU32::new(64).ok_or_else(|| invalid("wake_limit"))?, block: (!wait.is_zero()).then_some(wait) };
+        let streams = [StreamRead { key: key.clone(), after: after.map(|p| StreamId { major: p.0, minor: p.1 }) }];
+        let pages = self.inner.stream.read(&streams, options).await.map_err(|e| crate::error::from_read(&e))?;
+        let [page] = pages.as_slice() else { return Err(invalid("wake_page")); };
+        if page.key != key { return Err(invalid("wake_key")); }
+        let mut result = WakePage { through: after, sids: Vec::new() };
+        for entry in &page.page.entries {
+            result.through = Some(WakePosition(entry.id.major, entry.id.minor));
+            // A malformed disposable hint must not pin the stream cursor. Only
+            // the independently enumerable durable index establishes coverage.
+            if let Some(bytes) = entry.fields.get("sid") && bytes.len() <= 256
+                && let Ok(text) = std::str::from_utf8(bytes) {
+                let sid = Sid(text.into());
+                if KeyLayout::shard_of(&sid) == Ok(shard) && !result.sids.contains(&sid) { result.sids.push(sid); }
+            }
+        }
+        Ok(result)
+    }
     fn reader_resources(&self) -> Option<InboxReaderResources> {
         Some(InboxReaderResources {
             max_readers: self.inner.config.max_readers,

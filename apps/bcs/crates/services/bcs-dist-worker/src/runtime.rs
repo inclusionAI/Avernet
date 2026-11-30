@@ -38,6 +38,7 @@ pub(crate) struct Session {
 pub(crate) struct Scan {
     pub queue: VecDeque<Sid>,
     pub next: Option<PageToken>,
+    pub restart_at: Option<Instant>,
 }
 #[derive(Clone)]
 pub(crate) enum AcquisitionStage {
@@ -81,6 +82,7 @@ pub(crate) struct State {
     pub sessions: BTreeMap<Sid, Session>,
     pub scans: BTreeMap<ShardId, Scan>,
     pub acquisitions: BTreeMap<Sid, Acquisition>,
+    pub recovery_timers: BTreeMap<Sid, (ShardClaim, TimestampMillis)>,
     pub retries: BTreeMap<Sid, (ShardClaim, Instant)>,
     pub priority_shards: VecDeque<ShardId>,
     pub priority_turn: bool,
@@ -123,7 +125,11 @@ pub struct WorkerRuntime {
     pub(crate) peers: Arc<dyn DistWorkerPeerPort>,
     pub(crate) initialize: Arc<CheckpointInitializer>,
     pub(crate) state: Mutex<State>,
+    pub(crate) timer_changed: tokio::sync::Notify,
+    pub(crate) recovery_clock: std::sync::OnceLock<Arc<dyn Fn() -> TimestampMillis + Send + Sync>>,
     pub(crate) tick_guard: AsyncMutex<()>,
+    pub(crate) signals: Mutex<crate::wake::Signals>,
+    pub(crate) processor_notify: tokio::sync::Notify,
     pub(crate) feeds: Mutex<BTreeMap<ShardId, SharedFeed>>,
     pub(crate) reader_restarts: std::sync::atomic::AtomicU64,
     pub(crate) scan_budget:
@@ -271,6 +277,7 @@ impl WorkerRuntime {
                 scans: BTreeMap::new(),
                 acquisitions: BTreeMap::new(),
                 retries: BTreeMap::new(),
+                recovery_timers: BTreeMap::new(),
                 priority_shards: VecDeque::new(),
                 priority_turn: true,
                 recovery_cursor: None,
@@ -290,7 +297,11 @@ impl WorkerRuntime {
                 drain_progress: 0,
                 drain_retries: BTreeMap::new(),
             }),
+            timer_changed: Default::default(),
+            recovery_clock: Default::default(),
             tick_guard: AsyncMutex::new(()),
+            signals: Mutex::new(Default::default()),
+            processor_notify: tokio::sync::Notify::new(),
             feeds: Mutex::new(BTreeMap::new()),
             reader_restarts: std::sync::atomic::AtomicU64::new(0),
             scan_budget: Mutex::new(None),
@@ -331,6 +342,7 @@ impl WorkerRuntime {
             return Ok(());
         }
         let mut heartbeat_stop = stop.clone();
+        let timer_stop = stop.clone();
         let mut scan_stop = stop;
         let heartbeat = async {
             let mut interval = tokio::time::interval(self.config.heartbeat_interval);
@@ -362,7 +374,7 @@ impl WorkerRuntime {
                 }
             }
         };
-        tokio::select! {result=heartbeat=>result,result=scanning=>result}
+        tokio::select! {result=heartbeat=>result,result=scanning=>result,result=self.run_cold_timers(timer_stop)=>result}
     }
     /// One bounded iteration. The caller may drive this from its existing task
     /// supervisor; this method never spawns an untracked detached loop.
@@ -403,6 +415,7 @@ impl WorkerRuntime {
             failure.get_or_insert(error);
         }
         self.close_unused_feeds()?;
+        if self.state()?.sessions.values().any(|s| s.phase == Phase::Recovering) { self.processor_notify.notify_one(); }
         failure.map_or(Ok(()), Err)
     }
     pub(crate) async fn bounded<T>(
@@ -510,9 +523,13 @@ impl WorkerRuntime {
         {
             Ok(Ok(Renewal::Renewed)) => {
                 let mut s = self.state()?;
+                let was_ready = self.ready_locked(&s);
                 if s.last_heartbeat == start {
                     s.valid_until = start + self.config.lease_ttl;
                     s.confirmed_alive = Instant::now() < s.valid_until;
+                }
+                if !was_ready && self.ready_locked(&s) {
+                    self.processor_notify.notify_one();
                 }
                 Ok(())
             }
@@ -844,7 +861,8 @@ impl WorkerRuntime {
             state.recovery_priority.push_back(shard);
         }
         if let Some(scan) = state.scans.get_mut(&shard) {
-            scan.next = None;
+            // A shard hint can expedite a new sweep, not rewind a partial page.
+            scan.restart_at = None;
         }
         for (claim, due) in state.retries.values_mut() {
             if claim.shard == shard {

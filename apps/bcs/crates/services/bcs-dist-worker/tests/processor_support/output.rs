@@ -19,6 +19,9 @@ pub struct FaultPublisher {
 }
 #[async_trait]
 impl TaskPublisherPort for FaultPublisher {
+    async fn publish_working_v2(&self, r: PublishCommittedWorkingV2) -> Result<IdempotentWrite, StoreError> {
+        self.inner.publish_working_v2(r).await
+    }
     async fn append(&self, r: AppendCommittedEvents) -> Result<AppendOutcome, StoreError> {
         self.append_calls.fetch_add(1, Ordering::SeqCst);
         self.append_requests.lock().unwrap().push(r.clone());

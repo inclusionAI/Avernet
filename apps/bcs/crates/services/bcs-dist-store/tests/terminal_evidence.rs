@@ -159,3 +159,33 @@ async fn lost_terminal_marker_reply_is_repaired_and_proof_survives_trim() {
         before
     );
 }
+
+#[tokio::test]
+async fn a_newer_nonterminal_snapshot_does_not_prove_owed_terminal_publication() {
+    let f = Fixture::new().await;
+    let (append, publish) = terminal(&f).await;
+    f.feed.append(append).await.unwrap();
+    let key = f.layout.task(&publish.snapshot.tid).unwrap();
+    let mut stored = f.storage.read_document(&key).await.unwrap().unwrap();
+    stored.value["source_commit"] = serde_json::json!(3);
+    f.storage.replace_document(&key, stored.version, &stored.value).await.unwrap();
+    assert_eq!(f.feed.publish(publish.clone()).await.unwrap(), PublishOutcome::ContentConflict);
+    let proof = f.layout.effect_completion(&publish.source.effect_id).unwrap();
+    assert!(f.storage.read_document(&proof).await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn replay_does_not_repair_a_terminal_marker_against_a_different_task_snapshot() {
+    let f = Fixture::new().await;
+    let (append, publish) = terminal(&f).await;
+    f.feed.append(append).await.unwrap();
+    // Lose the marker write, but leave the old, real completion in place.
+    f.storage.fail_write(3);
+    assert!(f.feed.publish(publish.clone()).await.is_err());
+    let key = f.layout.task(&publish.snapshot.tid).unwrap();
+    let mut stored = f.storage.read_document(&key).await.unwrap().unwrap();
+    stored.value["source_commit"] = serde_json::json!(3);
+    f.storage.replace_document(&key, stored.version, &stored.value).await.unwrap();
+    assert_eq!(f.reopen().publish(publish.clone()).await.unwrap(), PublishOutcome::ContentConflict);
+    assert!(f.storage.read_document(&f.layout.task_terminal_publish(&publish.snapshot.tid).unwrap()).await.unwrap().is_none());
+}

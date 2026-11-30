@@ -24,6 +24,10 @@ use std::{
 pub struct FeedData {
     pub watched: Mutex<Vec<Sid>>,
     pub pending: Mutex<Vec<Sid>>,
+    pub empty: Mutex<std::collections::BTreeSet<Sid>>,
+    pub sid_wakes: AtomicBool,
+    pub unknown_probe: AtomicBool,
+    pub probes: Mutex<Vec<(Sid, Option<InboxPos>)>>,
     pub batches: Mutex<VecDeque<FeedBatch>>,
     pub reads: Mutex<Vec<(ReadLimits, Duration)>>,
     pub unwatch_unavailable: AtomicBool,
@@ -72,16 +76,21 @@ impl ShardFeedPort for Feed {
 pub struct Inbox(pub Arc<FeedData>);
 #[async_trait]
 impl InboxConsumerPort for Inbox {
+    fn supports_sid_wakes(&self) -> bool { self.0.sid_wakes.load(Ordering::SeqCst) }
     async fn open(&self, _shard: ShardId) -> Result<Box<dyn ShardFeedPort>, StoreError> {
         self.0.open_feeds.fetch_add(1, Ordering::SeqCst);
         Ok(Box::new(Feed(self.0.clone())))
     }
     async fn has_unconsumed(
         &self,
-        _sid: &Sid,
-        _after: Option<&InboxPos>,
+        sid: &Sid,
+        after: Option<&InboxPos>,
     ) -> Result<bool, StoreError> {
-        Ok(false)
+        self.0.probes.lock().unwrap().push((sid.clone(), after.cloned()));
+        if self.0.unknown_probe.load(Ordering::SeqCst) {
+            return Err(StoreError::OutcomeUnknown { operation_id: "prefilter_read".into() });
+        }
+        Ok(!self.0.empty.lock().unwrap().contains(sid) && self.0.pending.lock().unwrap().contains(sid))
     }
     async fn confirm_committed(
         &self,
@@ -118,12 +127,17 @@ impl InboxConsumerPort for Inbox {
 }
 #[derive(Default)]
 pub struct Scheduling {
+    pub settled: Mutex<Option<SettledHead>>,
     pub observed: Mutex<Vec<SessionOwnership>>,
     pub unknown: AtomicBool,
     pub fenced: AtomicBool,
 }
 #[async_trait]
 impl InboxSchedulingPort for Scheduling {
+    async fn settled_head(&self, _: &Sid) -> Result<Option<SettledHead>, StoreError> {
+        Ok(self.settled.lock().unwrap().clone())
+    }
+
     async fn observe(&self, owner: &SessionOwnership) -> Result<ScheduleObservation, StoreError> {
         if self.unknown.load(Ordering::SeqCst) {
             return Err(StoreError::OutcomeUnknown {

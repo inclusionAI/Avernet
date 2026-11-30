@@ -7,18 +7,12 @@ use std::ops::Bound;
 
 impl StoreInboxProducer {
     pub(super) async fn sealed(&self, owner: &SessionOwnership) -> Result<bool, StoreError> {
-        if crate::layout::KeyLayout::shard_of(&owner.sid)? != owner.shard {
-            return Ok(false);
-        }
-        Ok(self
-            .load::<serde_json::Value>(&self.inner.layout.ckpt(&owner.sid)?)
-            .await?
-            .is_some_and(|(_, c)| {
-                serde_json::from_value::<ShardOwner>(c["owner"].clone())
-                    .ok()
-                    .as_ref()
-                    == Some(&owner.owner)
-            }))
+        Ok(self.sealed_checkpoint(owner).await?.is_some())
+    }
+    async fn sealed_checkpoint(&self, owner: &SessionOwnership) -> Result<Option<serde_json::Value>, StoreError> {
+        if crate::layout::KeyLayout::shard_of(&owner.sid)? != owner.shard { return Ok(None); }
+        Ok(self.load::<serde_json::Value>(&self.inner.layout.ckpt(&owner.sid)?).await?
+            .map(|(_, c)| c).filter(|c| serde_json::from_value::<ShardOwner>(c["owner"].clone()).ok().as_ref() == Some(&owner.owner)))
     }
     pub(super) async fn activate(&self, sid: &Sid, op: &str) -> Result<(), StoreError> {
         let key = self.inner.layout.schedule(sid)?;
@@ -38,8 +32,25 @@ impl StoreInboxProducer {
         }
     }
 }
+// Extract only the identity; never deserialize/copy the effects just to observe a token.
+fn batch_head(raw: &serde_json::Value) -> Option<SettledHead> {
+    let checkpoint = raw.get("checkpoint")?;
+    let batch = checkpoint.get("outbox")?;
+    let sequence = checkpoint.get("commit_seq")?.as_u64()?;
+    if batch.get("source_commit")?.as_u64()? != sequence { return None; }
+    Some(SettledHead {
+        source_commit: CommitSeq(sequence),
+        commit_id: serde_json::from_value(batch.get("commit_id")?.clone()).ok()?,
+        content_digest: serde_json::from_value(batch.get("content_digest")?.clone()).ok()?,
+    })
+}
 #[async_trait]
 impl InboxSchedulingPort for StoreInboxProducer {
+    async fn settled_head(&self, sid: &Sid) -> Result<Option<SettledHead>, StoreError> {
+        let (_, schedule) = self.schedule(sid).await?;
+        self.certify_retired(sid, &schedule)?;
+        Ok(schedule.settled_head)
+    }
     fn scan_budget_profile(
         &self,
     ) -> Option<bcs_service_api::port::repo::distributed::budget::ScanBudgetProfile> {
@@ -50,9 +61,9 @@ impl InboxSchedulingPort for StoreInboxProducer {
         let mut budget = EqBudget::new();
         loop {
             budget.attempt("schedule_observe").await?;
-            if !budget.io("schedule_observe", self.sealed(owner)).await? {
+            let Some(raw) = budget.io("schedule_observe", self.sealed_checkpoint(owner)).await? else {
                 return Ok(ScheduleObservation::Fenced);
-            }
+            };
             let (v, mut s) = budget
                 .io("schedule_observe", self.schedule(&owner.sid))
                 .await?;
@@ -65,7 +76,10 @@ impl InboxSchedulingPort for StoreInboxProducer {
             let observed = ScheduleToken {
                 sid: owner.sid.clone(),
                 owner_epoch: owner.owner.epoch,
-                opaque: s.activation.to_string(),
+                opaque: match batch_head(&raw) {
+                    Some(head) => serde_json::to_string(&(s.activation, head)).map_err(|_| invalid("schedule_token"))?,
+                    None => s.activation.to_string(),
+                },
             };
             if s.owner.as_ref() == Some(&owner.owner) && s.listening {
                 return Ok(ScheduleObservation::Observed(observed));
@@ -87,28 +101,33 @@ impl InboxSchedulingPort for StoreInboxProducer {
         if r.observed.sid != r.owner.sid || r.observed.owner_epoch != r.owner.owner.epoch {
             return Ok(SettleOutcome::Fenced);
         }
-        let expected = r
-            .observed
-            .opaque
-            .parse::<u64>()
-            .map_err(|_| invalid("schedule_token"))?;
+        let (expected, observed_head) = match r.observed.opaque.parse::<u64>() {
+            Ok(revision) => (revision, None), // legacy tokens carry no outbox evidence
+            Err(_) => {
+                let (revision, head) = serde_json::from_str::<(u64, SettledHead)>(&r.observed.opaque)
+                    .map_err(|_| invalid("schedule_token"))?;
+                (revision, Some(head))
+            }
+        };
         let key = self.inner.layout.schedule(&r.owner.sid)?;
         let mut budget = EqBudget::new();
         budget.attempt("schedule_settle").await?;
-        if !budget.io("schedule_settle", self.sealed(&r.owner)).await? {
+        let Some(raw) = budget.io("schedule_settle", self.sealed_checkpoint(&r.owner)).await? else {
             return Ok(SettleOutcome::Fenced);
-        }
+        };
         let (v, mut s) = budget
             .io("schedule_settle", self.schedule(&r.owner.sid))
             .await?;
         if s.owner.as_ref() != Some(&r.owner.owner) {
             return Ok(SettleOutcome::Fenced);
         }
-        if s.activation != expected {
+        if s.activation != expected || observed_head != batch_head(&raw) {
             return Ok(SettleOutcome::NeedsRecheck);
         }
         let previous = s.retire_before;
         s.activation = s.activation.checked_add(1).ok_or_else(|| invalid("activation_exhausted"))?;
+        // Never certify a batch that appeared after this work decision.
+        s.settled_head = observed_head;
         s.next_check = r.next_check;
         s.listening = false;
         if r.next_check.is_none() { s.retire_before = s.activation; }

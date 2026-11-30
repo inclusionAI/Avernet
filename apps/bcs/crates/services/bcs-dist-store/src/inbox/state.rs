@@ -82,6 +82,8 @@ pub(super) struct Schedule {
     #[serde(default)]
     pub retire_before: u64,
     pub next_check: Option<TimestampMillis>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settled_head: Option<bcs_service_api::port::repo::distributed::inbox::SettledHead>,
     pub listening: bool,
     pub slots: BTreeMap<String, Slot>,
 }
@@ -97,6 +99,7 @@ impl Default for Schedule {
             activation: 0,
             retire_before: 0,
             next_check: None,
+            settled_head: None,
             listening: false,
             slots: BTreeMap::new(),
         }
