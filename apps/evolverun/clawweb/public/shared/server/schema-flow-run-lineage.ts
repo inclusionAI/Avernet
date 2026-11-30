@@ -43,8 +43,16 @@ async function compatibleColumns(db: IDatabase): Promise<Set<string>> {
   for (const name of lineageColumns) {
     const column = columns.find(c => c.column_name.toLowerCase() === name);
     if (!column) continue;
+    // SQL-NULL default normalization: MariaDB reports NULL defaults as the
+    // string 'NULL' in information_schema, while MySQL 8 / OceanBase (zdas)
+    // and some drivers report a real NULL. The sqlite branch normalizes the
+    // same quirk with a regex; treat both spellings as "no default" here so
+    // a compliant MariaDB column passes compatibility.
+    const defaultText = column.column_default == null
+      ? null : String(column.column_default).trim();
     if (column.data_type.toLowerCase() !== 'varchar' || !Number.isFinite(Number(column.max_length))
-      || Number(column.max_length) < 255 || column.is_nullable !== 'YES' || column.column_default != null
+      || Number(column.max_length) < 255 || column.is_nullable !== 'YES'
+      || (defaultText != null && defaultText.toUpperCase() !== 'NULL')
       || /\b(?:VIRTUAL|STORED)\s+GENERATED\b/i.test(column.extra ?? '') || column.generation_expression?.trim())
       throw incompatible(name);
     present.add(name);
