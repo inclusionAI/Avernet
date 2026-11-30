@@ -85,12 +85,12 @@ def _upload(runtime, **kwargs):
 
 def test_upload_download_without_task_graph_or_credentials(runtime):
     record = _upload(runtime, is_final_artifact="true")
-    assert record.task_id == "todo_task"
+    assert record.task_id == "000000_todo_task"
     assert record.node_id == "15"
     assert record.attempt is None
     assert record.creator == "system"
     assert record.scope_session_id is None
-    assert record.content.storage_id == "task-artifacts/todo_task/15/report.pdf"
+    assert record.content.storage_id == "task-artifacts/000000_todo_task/15/report.pdf"
     assert record.content.file_type == "application/pdf"
     assert record.content.is_final_artifact == "true"
     assert record.content_hash
@@ -160,7 +160,7 @@ def test_oversize_upload_is_rejected_before_storage(runtime):
 
 def test_filename_cannot_move_object_out_of_stage_prefix(runtime):
     record = _upload(runtime, file_name="../folder\\report.pdf")
-    assert record.content.storage_id == "task-artifacts/todo_task/15/report.pdf"
+    assert record.content.storage_id == "task-artifacts/000000_todo_task/15/report.pdf"
 
 
 def test_explicit_mime_type_and_artifact_name_are_preserved(runtime):
@@ -189,7 +189,7 @@ def test_database_failure_is_propagated_after_object_put(runtime):
     runtime.repository.append.side_effect = RuntimeError("database write failed")
     with pytest.raises(RuntimeError, match="database write failed"):
         _upload(runtime)
-    assert runtime.objects["task-artifacts/todo_task/15/report.pdf"] == PAYLOAD
+    assert runtime.objects["task-artifacts/000000_todo_task/15/report.pdf"] == PAYLOAD
     assert not runtime.records
 
 
@@ -213,9 +213,10 @@ def test_unknown_artifact_does_not_read_object_storage(runtime):
     runtime.storage.get_object.assert_not_called()
 
 
-def test_new_download_does_not_expose_other_task_artifacts(runtime):
+@pytest.mark.parametrize("task_id", ["protected-task", "todo_task"])
+def test_new_download_does_not_expose_other_task_artifacts(runtime, task_id):
     record = _upload(runtime)
-    runtime.records[record.artifact_id] = replace(record, task_id="protected-task")
+    runtime.records[record.artifact_id] = replace(record, task_id=task_id)
     with pytest.raises(TaskArtifactObjectNotFoundError):
         runtime.service.read_object_file(record.artifact_id)
     runtime.storage.get_object.assert_not_called()
@@ -242,7 +243,12 @@ def test_corrupt_or_non_stage_scope_cannot_be_downloaded(runtime, changes):
 
 
 @pytest.mark.parametrize(
-    "key", ["task-artifacts/todo_task/16/report.pdf", "other/todo_task/15/report.pdf"]
+    "key",
+    [
+        "task-artifacts/000000_todo_task/16/report.pdf",
+        "other/000000_todo_task/15/report.pdf",
+        "task-artifacts/todo_task/15/report.pdf",
+    ],
 )
 def test_object_key_must_match_deployment_and_exact_stage(runtime, key):
     record = _upload(runtime)
