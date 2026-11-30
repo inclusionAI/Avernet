@@ -1,0 +1,56 @@
+apps/backend/specs/2026-11-29-todo-product-status/status.md
+  h_7d0b9a8bece088 1-39
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/__init__.py
+  h_7d0b9a8bece088 249,787-791
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/admission_task_routes.py
+  h_7d0b9a8bece088 296-299
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/authorization_rules_task.py
+  h_7d0b9a8bece088 354-359
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/principal.py
+  h_7d0b9a8bece088 130-139
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/task/todos/router.py
+  h_7d0b9a8bece088 22
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/task/todos/schemas.py
+  h_7d0b9a8bece088 36-38,609-641
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/task/todos/state_sync_router.py
+  h_7d0b9a8bece088 1-70
+apps/backend/src/agentclaw/community/adapters/http/task/todos/internal_router.py
+  h_7d0b9a8bece088 31-33,141
+apps/backend/src/agentclaw/community/api/README.md
+  h_7d0b9a8bece088 146,166
+apps/backend/src/agentclaw/community/api/task/todo_product_state_sync_service.py
+  h_7d0b9a8bece088 1-7
+apps/backend/src/agentclaw/community/core/task/todos/README.md
+  h_7d0b9a8bece088 66-72,336
+apps/backend/src/agentclaw/community/core/task/todos/product_state_sync_models.py
+  h_7d0b9a8bece088 1-22
+apps/backend/src/agentclaw/community/core/task/todos/product_state_sync_protocol.py
+  h_7d0b9a8bece088 1-29
+apps/backend/src/agentclaw/community/core/task/todos/product_state_sync_service.py
+  h_7d0b9a8bece088 41-43,125-148
+apps/backend/src/agentclaw/community/di/modules/task/todo_bindings.py
+  h_7d0b9a8bece088 118-120,266-270,659,670
+apps/backend/tests/community/adapters/http/openapi_v1/task/todos/test_todo_product_state_sync_endpoint.py
+  h_7d0b9a8bece088 1-81
+apps/backend/tests/community/adapters/http/openapi_v1/test_explicit_user_id.py
+  h_7d0b9a8bece088 720-722,960-962
+apps/backend/tests/community/architecture/test_service_api_conformance.py
+  h_7d0b9a8bece088 429-431,438-440,458
+apps/backend/tests/community/core/task/todos/test_todo_product_state_sync.py
+  h_7d0b9a8bece088 31-33,239-284
+apps/backend/tests/community/endpoints/test_product_profile_endpoints.py
+  h_7d0b9a8bece088 18,155-220
+apps/backend/tests/community/endpoints/test_todo_product_state_sync_endpoints.py
+  h_7d0b9a8bece088 1-272
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6b7ec9a4cb69a72390ed2accf7e91bed3dbf2060",
+  "prompts": {},
+  "humans": {
+    "h_7d0b9a8bece088": {
+      "author": "guoke.gk <guoke.gk@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,40 @@
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/task/todos/schemas.py
+  h_7d0b9a8bece088 339,355-365
+apps/backend/src/agentclaw/community/adapters/http/task/todos/auto_import_agent_internal_router.py
+  h_7d0b9a8bece088 16,19,69-95
+apps/backend/src/agentclaw/community/core/repository/implementations/task/todos/todo_auto_import_repository.py
+  h_7d0b9a8bece088 248-276,324
+apps/backend/src/agentclaw/community/core/repository/protocols/task/todo_auto_imports.py
+  h_7d0b9a8bece088 75-82
+apps/backend/src/agentclaw/community/core/task/todos/README.md
+  h_7d0b9a8bece088 43-49,211-218
+apps/backend/src/agentclaw/community/core/task/todos/auto_import_bot_dispatch.py
+  h_7d0b9a8bece088 63-68,77,84-88,90-96,98-111,114-116
+apps/backend/src/agentclaw/community/core/task/todos/auto_import_models.py
+  h_7d0b9a8bece088 63
+apps/backend/src/agentclaw/community/core/task/todos/auto_import_service_protocol.py
+  h_7d0b9a8bece088 110-117
+apps/backend/src/agentclaw/community/core/task/todos/services/todo_auto_import_service.py
+  h_7d0b9a8bece088 458-476
+apps/backend/tests/community/adapters/http/task/todos/test_auto_import_agent_internal_router.py
+  h_7d0b9a8bece088 3,10,14,21-22,25,27-46,49,67-70,75,104,108-136
+apps/backend/tests/community/core/task/todos/test_todo_auto_import_scheduler.py
+  h_7d0b9a8bece088 149-150,153-155,157-158,163-168
+apps/backend/tests/community/core/task/todos/test_todo_auto_import_service.py
+  h_7d0b9a8bece088 113,200-206,426,528-565
+apps/backend/tests/community/endpoints/test_todo_auto_import_endpoints.py
+  h_7d0b9a8bece088 192-201,547,563,579-618
+apps/backend/tests/community/repository/task/todos/test_todo_auto_import_repository.py
+  h_7d0b9a8bece088 11,92,113-122,124-130,133-139,141
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a19a9b12b14cce0b4957454472a478ffd282d2d8",
+  "prompts": {},
+  "humans": {
+    "h_7d0b9a8bece088": {
+      "author": "guoke.gk <guoke.gk@antgroup.com>"
+    }
+  }
+}
