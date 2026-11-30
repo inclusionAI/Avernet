@@ -1,27 +1,17 @@
 import { notifyError } from '@/components/ui';
 import { Button } from '@/components/ui/Button';
+import type { AvatarEditorProps, AvatarProcessingStatus } from '@/extensions/contracts/avatar';
+export type { AvatarProcessingStatus };
 import { Check, ImageUp, RefreshCw, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { prepareAvatar } from './prepareAvatar';
 import { BOT_AVATAR_STYLE_OPTIONS, generateStyleCandidates, type StyleKey } from './avatarStyles';
 import { cn } from '@/utils/cn';
 
-export type AvatarProcessingStatus = 'idle' | 'processing' | 'failed';
-export interface BotAvatarEditorProps {
-  value: string;
-  onChange: (url: string) => void;
-  seed: string;
-  disabled?: boolean;
-  /** 宿主自带上传入口时隐藏本地上传槽位，避免出现双上传入口。 */
-  hideUpload?: boolean;
-  /** 追加到动作行的额外按钮（如内部形态的华美上传/AI 生成），换一批槽位下一行等宽展示。 */
-  extraActions?: React.ReactNode;
-  /** 编辑器宿主浮层（上传/AIGC 等）开合上报；宿主据此抑制外层 Popover/Dialog 的外点关闭连坐。 */
-  onOverlayOpenChange?: (open: boolean) => void;
-  onProcessingChange?: (status: AvatarProcessingStatus) => void;
-}
 type AvatarStyleTab = StyleKey | 'custom';
-export default function AvatarEditor({ value, onChange, seed, disabled, hideUpload, extraActions, onProcessingChange }: BotAvatarEditorProps) {
+// props 契约已上移至 src/extensions/contracts/avatar.ts（collab-form Task 17 源切片类型完备），
+// 本文件反向 import 契约注解，签名漂移在 typecheck 阶段失配。
+export default function AvatarEditor({ value, onChange, seed, disabled, hideUpload, extraActions, onProcessingChange }: AvatarEditorProps) {
   const [styleTab, setStyleTab] = useState<AvatarStyleTab>('bottts');
   const [batch, setBatch] = useState(0);
   const [uploadedUrl, setUploadedUrl] = useState<string>();

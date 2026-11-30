@@ -10,7 +10,7 @@ import {
   type PublicBot,
   type SquareResource,
 } from '@/domain/collaborationSquare/types';
-import { CollaborationSquareError, collaborationSquareBotService } from '@/services/collaborationSquare';
+import { CollaborationSquareError, collaborationSquareBotService } from '@/services/collaborationSquare/publicDiscoveryRuntime';
 import { getCollaborationBotConversationUrl } from '@/utils/collaborationSquare';
 import { safeReportError } from '@/utils/errorToast';
 import { useConversationStore } from '@/stores/conversationStore';
@@ -121,8 +121,6 @@ export function useCollaborationSquareFriendActions({
         void runScopedFriendAction(bot.id, busyKey, async (isCurrent) => {
           const result = await collaborationSquareBotService.openBotConversation(bot.id, humanBotContext, {
             isOwnedByLoggedInUser: Boolean(bot.isOwnedByLoggedInUser),
-            // 自有 service Bot 建聊需 stage=online（metadata 回填的 bot_type），见 adapter。
-            botType: bot.botType,
           });
           if (!isCurrent()) return;
           // 会话在列表外新建:失效该 Bot 的会话列表缓存,避免已展开 Bot 的缓存命中短路

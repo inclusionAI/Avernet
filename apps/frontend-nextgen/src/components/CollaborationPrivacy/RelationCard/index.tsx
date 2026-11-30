@@ -1,3 +1,4 @@
+import { getCapabilities } from '@/capabilities';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import type { PendingPublication, PublicAudience, PublicConfig } from '@/domain/collaborationPrivacy/types';
@@ -38,6 +39,8 @@ export function RelationCard({
   onViewScope,
   riskStatus,
 }: RelationCardProps) {
+  // 「查看」仅目录能力可用时展示（collab 隐藏组织目录，History-only 保留文本行）。
+  const showScopeViewer = config.scope === 'restricted' && getCapabilities().getOrganizationDirectoryEnabled().value;
   const failure = riskStatus && 'label' in riskStatus ? riskStatus : null;
   const rowSummary = failure?.rowSummary;
   const inFlight = riskStatus && 'onViewApprovalProgress' in riskStatus ? riskStatus : null;
@@ -80,7 +83,7 @@ export function RelationCard({
         <p className="mt-1 text-xs text-muted-foreground">
           当前可见性：{visibilityScopeLabels[config.scope]}
           {config.scope === 'restricted' ? ` · ${config.organizationPaths.length} 个组织范围` : ''}
-          {config.scope === 'restricted' && (
+          {showScopeViewer && (
             <Button
               variant="ghost"
               size="sm"

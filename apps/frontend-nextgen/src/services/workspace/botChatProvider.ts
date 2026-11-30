@@ -17,10 +17,10 @@ import {
   BOT_MESSAGE_PAGE_SIZE,
   botSessionService,
   resolveChatRuntimeStage,
-  resolveUserId,
   withBotSessionScope,
   type ChatBotView,
 } from './botSessionService';
+import { resolveUserId } from './resolveUserId';
 
 export interface BotChatRequest {
   content: string;

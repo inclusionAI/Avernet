@@ -8,7 +8,7 @@ import {
   resolveBotHealthActionAvailability,
   toHealthCheckTarget,
 } from '@/services/botHealthCheck/botHealthCheckService';
-import { mapBotDto } from '@/services/botWorkshop/botMapper';
+import { mapBotDto } from '@/services/bots/botMapper';
 
 jest.mock('@/services/backendApi/harnessController', () => ({
   getHarnessDimReport: jest.fn(),

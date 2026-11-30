@@ -15,11 +15,11 @@ import {
 import {
   botCollaborationRepairService,
   type CollaborationRepairReport,
-} from '@/services/botWorkshop/botCollaborationRepairService';
-import { generateBotAvatar } from '@/services/botWorkshop/botAvatarGenerator';
-import { externalBotToGeneralConfig } from '@/services/botWorkshop/externalBotService';
-import { botEditorService } from '@/services/botWorkshop/botEditorService';
-import { mapBotDto } from '@/services/botWorkshop/botMapper';
+} from '@/services/bots/botCollaborationRepairService';
+import { generateBotAvatar } from '@/domain/botAvatar';
+import { externalBotToGeneralConfig } from '@/services/externalBots/externalBotService';
+import { botPublishApprovalService } from '@/services/bots/botPublishApprovalService';
+import { mapBotDto } from '@/services/bots/botMapper';
 import { collaborationPrivacyService } from '@/services/collaborationPrivacy';
 import { useCollaborationPrivacyStore } from '@/stores/collaborationPrivacyStore';
 import { BotGeneralConfigDialog } from '@/components/CollaborationPrivacy/BotGeneralConfigDialog';
@@ -31,7 +31,7 @@ jest.mock('@umijs/max', () => ({ history: { push: jest.fn() } }));
 // 避免通过 useHumanIdentity 透传加载 node_modules 中的 ESM 聊天适配器。
 jest.mock('@tc-chat/adapters', () => ({}));
 jest.mock('sonner', () => ({ toast: { success: jest.fn(), warning: jest.fn(), error: jest.fn() } }));
-jest.mock('@/services/botWorkshop/botCollaborationRepairService', () => ({
+jest.mock('@/services/bots/botCollaborationRepairService', () => ({
   botCollaborationRepairService: { repair: jest.fn(), pending: jest.fn() },
 }));
 jest.mock('@/services/backendApi/collaboration/collaborationBotPublicRiskController', () => ({
@@ -183,8 +183,8 @@ beforeEach(() => {
     status: 'ready',
     identity: { userId: '900004', displayName: '真实用户', online: true },
   });
-  jest.spyOn(botEditorService, 'loadApproval').mockResolvedValue(false);
-  jest.spyOn(botEditorService, 'saveApproval').mockResolvedValue({ data: { should_approval: false } } as never);
+  jest.spyOn(botPublishApprovalService, 'loadApproval').mockResolvedValue(false);
+  jest.spyOn(botPublishApprovalService, 'saveApproval').mockResolvedValue({ data: { should_approval: false } } as never);
   jest.mocked(botCollaborationRepairService.pending).mockReturnValue(undefined);
   jest.mocked(botCollaborationRepairService.repair).mockResolvedValue({} as CollaborationRepairReport);
   // 显式清零调用记录：模块级 mock 的 calls 跨用例累积,翻页计数断言必须只看本用例。

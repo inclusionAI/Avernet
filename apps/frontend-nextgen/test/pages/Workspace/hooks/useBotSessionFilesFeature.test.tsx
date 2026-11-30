@@ -261,3 +261,15 @@ it.each(['draft', 'verify', 'online'] as const)('debug stage override %s applies
   expect(mockedUseBotSessionFileUpload).toHaveBeenLastCalledWith('bot', 'session-1', 'viewer', '2088', undefined, stage, undefined);
   expect(useBotSessionFilePreview).toHaveBeenLastCalledWith(null, expect.objectContaining({ stage }));
 });
+
+it.each(['draft', 'verify', 'online'] as const)('debug stage override %s applies to file list, uploads and preview', (stage) => {
+  function Fixture() {
+    const files = useBotSessionFilesFeature({ ...bot, botType: 'service', runtimeStage: stage }, session, 'viewer', jest.fn(), stage, { subjectScoped: false });
+    return <><button type="button" onClick={files.openFileDrawer}>Open debug files</button>{files.featureNode}</>;
+  }
+  render(<Fixture />);
+  fireEvent.click(screen.getByText('Open debug files'));
+  expect(mockedUseBotSessionFiles).toHaveBeenLastCalledWith('bot', 'session-1', 'viewer', '2088', undefined, stage, undefined);
+  expect(mockedUseBotSessionFileUpload).toHaveBeenLastCalledWith('bot', 'session-1', 'viewer', '2088', undefined, stage, undefined);
+  expect(useBotSessionFilePreview).toHaveBeenLastCalledWith(null, expect.objectContaining({ stage }));
+});

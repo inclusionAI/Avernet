@@ -6,13 +6,13 @@ import { resolveCodingSessionOrigin, type ConversationBotView } from '@/domain/c
 import { isManagedConversationSection } from '@/domain/conversation/types';
 import { botContainerService } from '@/services/botWorkshop/botContainerService';
 import {
+  botSessionService,
   buildConversationSessionRequestRange,
-  resolveUserId,
   supportsConversationInstanceScope,
   type BotChatSessionView,
   type ChatBotView,
 } from '@/services/workspace/botSessionService';
-import { botSessionService } from '@/services/workspace/botSessionService';
+import { resolveUserId } from '@/services/workspace/resolveUserId';
 import type { DomainResult } from '@/services/workspace/identityService';
 import { useErrorNotifyStore } from '@/stores/errorNotifyStore';
 import { useConversationStore } from '@/stores/conversationStore';
