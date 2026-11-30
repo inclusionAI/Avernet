@@ -3,6 +3,10 @@ use bcs_service_api::types::dist_runtime::RuntimeError;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::time::Duration;
+
+/// Upper bound for one Worker execution topology; shard IDs are zero-based.
+pub const MAX_EXECUTION_SHARDS: u32 = 8192;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum HrwIdentity {
