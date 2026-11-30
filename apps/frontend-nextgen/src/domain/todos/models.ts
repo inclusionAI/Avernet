@@ -446,6 +446,7 @@ export interface TodoProductInteractionTimelineEvent {
   description?: string;
   artifactId?: string;
   rolloutId?: number;
+  triggerInteractionId?: string;
 }
 
 export type TodoProductInteractionSessionSpeaker = 'todo_assistant' | 'human';

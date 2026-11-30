@@ -176,6 +176,7 @@ describe('mapTodoProductInteractionDto contract', () => {
               description: '已完成需求澄清。',
               artifact_id: null,
               rollout_id: 10,
+              trigger_interaction_id: 'interaction-1',
             },
           ],
           sessions: [
@@ -209,6 +210,7 @@ describe('mapTodoProductInteractionDto contract', () => {
             description: '已完成需求澄清。',
             artifactId: undefined,
             rolloutId: 10,
+            triggerInteractionId: 'interaction-1',
           },
         ],
         sessions: [

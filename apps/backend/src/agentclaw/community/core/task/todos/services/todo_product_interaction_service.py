@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from injector import inject
 
@@ -80,6 +80,9 @@ from agentclaw.community.core.task.todos.stage_outcome_protocol import (
 _PRODUCT_SOURCE = "todo_product"
 _STOP_MESSAGE = "请停止当前待办执行。"
 _MAX_TIMELINE_TEXT_LENGTH = 200
+_EXECUTION_INTERACTION_TYPES = frozenset(
+    {AdjustTypeEnum.OPTIMIZE.value, AdjustTypeEnum.RE_DO.value}
+)
 _EVENT_SORT_ORDER = {
     TodoProductInteractionTimelineEventType.TODO_STARTED: 0,
     TodoProductInteractionTimelineEventType.STAGE_STARTED: 1,
@@ -314,6 +317,13 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
         except Exception:
             error_code = "product_timeline_unavailable"
 
+        events = list(
+            _with_trigger_interaction_ids(
+                tuple(events),
+                tuple(runtime.rollouts) if runtime is not None else (),
+                history,
+            )
+        )
         events.sort(key=_timeline_sort_key)
         sessions = _timeline_sessions(
             todo=todo,
@@ -684,7 +694,18 @@ def _session_event_ids(
     session_event_ids: list[list[str]] = [
         [] for _ in range(len(interaction_sessions) + 1)
     ]
+    session_index_by_interaction_id = {
+        interaction.interaction_id: session_index + 1
+        for session_index, session in enumerate(interaction_sessions)
+        for interaction in session.interactions
+    }
     for event in events:
+        trigger_session_index = session_index_by_interaction_id.get(
+            event.trigger_interaction_id or ""
+        )
+        if trigger_session_index is not None:
+            session_event_ids[trigger_session_index].append(event.event_id)
+            continue
         position = (
             rollout_positions.get(event.rollout_id)
             if event.rollout_id is not None
@@ -698,6 +719,46 @@ def _session_event_ids(
                 index = session_index + 1
         session_event_ids[index].append(event.event_id)
     return tuple(tuple(event_ids) for event_ids in session_event_ids)
+
+
+def _with_trigger_interaction_ids(
+    events: tuple[TodoProductInteractionTimelineEvent, ...],
+    rollouts: tuple[object, ...],
+    interactions: tuple[TodoProductInteraction, ...],
+) -> tuple[TodoProductInteractionTimelineEvent, ...]:
+    rollout_positions = {
+        rollout.rollout_id: position for position, rollout in enumerate(rollouts)
+    }
+    execution_interactions: list[tuple[int, TodoProductInteraction]] = []
+    for interaction in interactions:
+        if (
+            interaction.response is None
+            or interaction.response.type not in _EXECUTION_INTERACTION_TYPES
+            or interaction.collet_rollout_id is None
+        ):
+            continue
+        rollout_position = rollout_positions.get(interaction.collet_rollout_id)
+        if rollout_position is not None:
+            execution_interactions.append((rollout_position, interaction))
+
+    attributed: list[TodoProductInteractionTimelineEvent] = []
+    for event in events:
+        event_position = (
+            rollout_positions.get(event.rollout_id)
+            if event.rollout_id is not None
+            else None
+        )
+        trigger_interaction_id: str | None = None
+        if event_position is not None:
+            for boundary_position, interaction in execution_interactions:
+                if event_position > boundary_position:
+                    trigger_interaction_id = interaction.interaction_id
+        attributed.append(
+            replace(event, trigger_interaction_id=trigger_interaction_id)
+            if trigger_interaction_id is not None
+            else event
+        )
+    return tuple(attributed)
 
 
 def _timeline_sessions(

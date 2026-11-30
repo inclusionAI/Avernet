@@ -56,13 +56,12 @@ export function TodoProductInteractionPanel({
     const text = replyMessage.trim();
     if (!text || !latestInteraction || sendDisabled) return;
 
-    const submission = onSubmit({
+    // 乐观提交：先清空输入，避免新互动轮次同步挂载时带回旧文本；失败后恢复供重试。
+    setReplyMessage('');
+    const accepted = await onSubmit({
       message: text,
       replyToInteractionId: latestInteraction.interactionId,
     });
-    // 乐观提交：输入立即清空，失败后再恢复原文本供用户重试。
-    setReplyMessage('');
-    const accepted = await submission;
     if (!accepted) setReplyMessage(text);
   };
 

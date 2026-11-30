@@ -88,6 +88,7 @@ class _Service:
                         event_type=TodoProductInteractionTimelineEventType.TODO_STARTED,
                         occurred_at="2026-11-27T08:00:00",
                         title="待办开始",
+                        trigger_interaction_id="int_1",
                     ),
                 )
             ),
@@ -133,6 +134,7 @@ async def test_list_route_keeps_actor_from_principal_and_returns_lock():
     assert result.data.blocking_interaction_id == "int_1"
     assert result.data.items[0].response.type == "RE_DO"
     assert result.data.timeline.events[0].event_type == "todo_started"
+    assert result.data.timeline.events[0].trigger_interaction_id == "int_1"
     assert result.data.timeline.error_code is None
 
 

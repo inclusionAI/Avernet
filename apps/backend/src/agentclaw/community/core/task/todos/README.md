@@ -61,15 +61,21 @@ versions triggered within that dialog until the next outer dialog begins. Events
 carry the owning `rollout_id`; grouping uses the rollout version captured before
 each request as the previous card boundary, so an artifact from an earlier
 rollout is never displayed in the later Human card. A reply in the current dialog
-moves its newly produced rollout or its timeline facts to the same card;
-a new outer Human message opens the next card. Product Bot, team, template, and
-runtime route identities are never used as user-facing speaker names, and this
-display session is not a runtime session identity. Runtime-derived timeline facts are best effort; if they are
-unavailable, the interaction page still returns local Historical values and local
-interactions rather than becoming empty. Raw runtime session messages are not
-part of the interaction contract. Progress remains the latest-state view and may
-continue to link directly to a real Product runtime session; the interaction
-view owns historical summaries and Human dialogs.
+stays in that card together with any rollout facts it triggers; a Human message
+from the outer composer opens the next card. A later `DO_NOTHING` reply does not
+hide rollout facts already produced within the same dialog. Timeline events from
+a successor rollout expose the `trigger_interaction_id` of the latest preceding
+`RE_DO` or `OPTIMIZE` interaction. `DO_NOTHING` and `SHUTDOWN` never replace that
+execution attribution, so delayed progress and artifacts remain rendered under
+the interaction that caused the rollout. Product Bot, team, template, and runtime
+route identities are never used as user-facing speaker names, and this display
+session is not a runtime session identity.
+Runtime-derived timeline facts are best effort; if they are unavailable, the
+interaction page still returns local Historical values and local interactions
+rather than becoming empty. Raw runtime session messages are not part of the
+interaction contract. Progress remains the latest-state view and may continue to
+link directly to a real Product runtime session; the interaction view owns
+historical summaries and Human dialogs.
 
 `ac_todo_product_interaction` is the local authoritative record for Product-Todo
 Human dialogs. Each row is created under the owning Todo row lock and only one

@@ -81,23 +81,55 @@ function eventTimelineEntry(event: TodoProductInteractionTimelineEvent) {
 }
 
 function sessionContent(session: TodoProductInteractionSessionView): ContentEntry[] {
+  const interactionIndex = new Map(
+    session.interactions.map((interaction, index) => [interaction.interactionId, index]),
+  );
+  const interactionTimes = session.interactions.map((interaction) => {
+    const timestamp = Date.parse(interaction.createdAt);
+    return Number.isNaN(timestamp) ? 0 : timestamp;
+  });
   const entries: ContentEntry[] = [
-    ...session.events.map(
-      (event): ContentEntry => ({
-        kind: 'event',
-        time: event.occurredAt,
-        event,
-      }),
-    ),
-    ...session.interactions.map(
-      (interaction): ContentEntry => ({
-        kind: 'interaction',
-        time: interaction.createdAt,
-        interaction,
-      }),
-    ),
+    ...session.events.map((event) => ({
+      kind: 'event' as const,
+      time: event.occurredAt,
+      event,
+    })),
+    ...session.interactions.map((interaction) => ({
+      kind: 'interaction' as const,
+      time: interaction.createdAt,
+      interaction,
+    })),
   ];
-  return entries.sort((left, right) => left.time.localeCompare(right.time));
+  return entries
+    .map((entry, index) => {
+      const parsedTime = Date.parse(entry.time);
+      const timestamp = Number.isNaN(parsedTime) ? 0 : parsedTime;
+      if (entry.kind === 'interaction') {
+        return {
+          entry,
+          index,
+          group: (interactionIndex.get(entry.interaction.interactionId) ?? 0) * 2,
+          timestamp,
+        };
+      }
+      const triggerIndex = entry.event.triggerInteractionId
+        ? interactionIndex.get(entry.event.triggerInteractionId)
+        : undefined;
+      const precedingInteractions = interactionTimes.filter((time) => time <= timestamp).length;
+      return {
+        entry,
+        index,
+        group:
+          triggerIndex === undefined
+            ? precedingInteractions * 2 - 1
+            : triggerIndex * 2 + 1,
+        timestamp,
+      };
+    })
+    .sort((left, right) =>
+      left.group - right.group || left.timestamp - right.timestamp || left.index - right.index,
+    )
+    .map(({ entry }) => entry);
 }
 
 interface TodoProductInteractionTimelineViewProps {
