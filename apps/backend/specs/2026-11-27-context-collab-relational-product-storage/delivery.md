@@ -1063,3 +1063,23 @@ target in the L5 README; that unrelated link is unchanged by this increment.
 No full CI/coverage, live Bot/provider call, runtime configuration write,
 deployment, commit or push was performed for this increment. Cancellation intents
 in recording-provider tests do not prove cancellation of a live provider run.
+
+## 2026-11-30 follow-up: predecessor file download reminder
+
+New Stage dispatch text now includes:
+`注意：如果前序节点有文件产物，可以使用 context-collab-report skill 下载文件产物。`
+The shared renderer covers ordinary and isolated MultiRollout dispatches; existing
+Stage-ID reporting and completion/upload reminders are unchanged. Rendering does
+not fetch files, activate the skill or rewrite previously frozen inputs. The
+[L5 dispatch guide](../../src/agentclaw/community/core/task/context_collab/l5_methods/README.md#stage-dispatch-input)
+owns the updated prompt behavior.
+
+Verification from `apps/backend/`, with `DEPLOY_PROFILE=test .venv/bin/python -m
+pytest -q --tb=short --disable-warnings`, passed **37 tests** (19 warnings) across
+`test_stage_input.py`, relational `test_service_adapter.py` and
+`test_replanning_sessions.py`, and MultiRollout `test_delivery.py`. Coverage
+includes predecessor file metadata plus the download reminder in the next
+Stage's actual message, identical stored/sent text, and frozen-input reuse.
+Changed Python Ruff lint/format, <=1000-line file limits, the added local link
+target and `git diff --check` pass. No full CI, live Bot/file-download operation,
+deployment, commit or push was performed for this increment.

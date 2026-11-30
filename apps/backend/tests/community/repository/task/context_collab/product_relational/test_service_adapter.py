@@ -247,6 +247,10 @@ async def test_online_profile_create_dispatches_the_first_single_bot(business):
     assert "stage_rollout_id：1\n" in message
     assert "前序节点产物信息：\n无。" in message
     assert "你的产物验收标准：\n1、design accepted" in message
+    assert (
+        "注意：如果前序节点有文件产物，可以使用 context-collab-report skill 下载文件产物。"
+        in message
+    )
     assert message.endswith(
         "注意：任务完成之后一定要使用 context-collab-report skill 上报产物信息（包含上传文件产物）。"
     )

@@ -67,10 +67,11 @@ defines inheritance, pending targets and retry invariants.
 [`stage_task_input.py`](stage_task_input.py) renders the persisted Stage `input`
 and the Bot message as the same readable text, rather than a JSON object. The
 sections are `你的任务描述：`, `前序节点产物信息：`, and `你的产物验收标准：`, followed by
-`注意：任务完成之后一定要使用 context-collab-report skill 上报产物信息（包含上传文件产物）。`.
+`注意：如果前序节点有文件产物，可以使用 context-collab-report skill 下载文件产物。`
+and `注意：任务完成之后一定要使用 context-collab-report skill 上报产物信息（包含上传文件产物）。`.
 The task section retains initial rollout content or renders successor content
 according to the replanning action, and identifies the current Stage name and
-`stage_rollout_id` for reporting. Immediately before the skill reminder,
+`stage_rollout_id` for reporting. Immediately before the completion reminder,
 reporting instructions repeat this execution's actual `stage_rollout_id` and tell
 the Bot to remember it and copy it into the request body's `event.stage_rollout_id`,
 never a predecessor's or historical execution's ID. Only declared direct predecessors
@@ -83,7 +84,9 @@ retains supplemental Stage instructions and all governed run/candidate/plan and
 isolation fields as labeled text within the task section; isolation preparation
 and route verification are unchanged.
 
-The completion reminder directs the Bot to use the `context-collab-report` skill
+The download reminder tells the Bot it can use `context-collab-report` to download
+predecessor file artifacts when present; rendering itself never fetches files.
+The completion reminder directs the Bot to use the same skill
 for artifact reporting, including file artifact uploads, instead of instructing
 it to call the event endpoint directly. This prompt does not install or activate
 the skill.
