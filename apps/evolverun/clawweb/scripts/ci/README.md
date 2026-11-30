@@ -12,8 +12,12 @@ npm run test:ci
 
 This workflow only needs this repository. Packages are discovered from the existing
 workspace list. Build precedes tests because package exports reference `dist`.
-The CI runner runs packages serially and retains every package result; an earlier
-failure cannot be overwritten by a later success. Timeouts, missing reports and
+The CI runner runs packages serially and retains every package result. Within each
+package, Vitest uses the available CPU parallelism, capped at four isolated workers
+(instead of a fixed two); smaller runners are not oversubscribed. The complete
+suite, coverage denominators, failure handling and ten-minute package budget
+remain unchanged. An earlier failure cannot be overwritten by a later success.
+Timeouts, missing reports and
 failed suites return a nonzero status. A package with no tests is `NO_TESTS`, not
 a passing test.
 
@@ -29,10 +33,9 @@ files, excluding tests, fixtures and generated output. Shared code executed only
 through another package is not counted as that package's own coverage. Incomplete
 coverage is labelled explicitly; do not interpret it as complete application coverage.
 
-GitHub publishes the summary and uploads reports even after test failure. Only
-the added test step is advisory during observation; install/build/check remain
-required. No coverage threshold is introduced. Existing business test failures
-must be tracked separately; this change does not repair or skip them.
+GitHub publishes the summary and uploads reports even after test failure.
+Install, build, check and test steps remain required. No coverage threshold is
+introduced or relaxed; existing business test failures are not skipped.
 
 ## PR scope detection
 
