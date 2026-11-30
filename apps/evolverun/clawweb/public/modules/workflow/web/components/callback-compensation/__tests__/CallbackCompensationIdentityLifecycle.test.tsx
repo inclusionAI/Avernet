@@ -26,7 +26,7 @@ beforeEach(() => {
 });
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 async function open() {
-  fireEvent.click(await screen.findByRole('button', { name: '成功回调补偿' }));
+  fireEvent.click(await screen.findByRole('button', { name: '终态回调补偿' }));
   return screen.getByRole('dialog');
 }
 
@@ -64,8 +64,11 @@ it.each(['actor', 'role', 'failure', 'malformed'] as const)('still removes the d
   fetchMock.mockResolvedValueOnce(change === 'actor' ? auth('other-admin') : change === 'role' ? auth('lifecycle-admin', false) :
     change === 'failure' ? { ok: false } : { ok: true, json: async () => ({ userId: null }) });
   act(() => window.dispatchEvent(new Event('focus')));
-  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-  expect(signal.aborted).toBe(true);
+  // DOM removal can precede passive-effect cleanup; both invalidation guarantees must settle.
+  await waitFor(() => {
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(signal.aborted).toBe(true);
+  });
   await act(async () => read.resolve(preview));
   expect(screen.queryByText('run-eligible')).not.toBeInTheDocument();
 });

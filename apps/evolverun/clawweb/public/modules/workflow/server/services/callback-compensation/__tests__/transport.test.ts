@@ -1,7 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { fetchTransport } from '../transport.js';
-import { protect, unprotect } from '../protection.js';
-import { key } from './fixture.js';
 afterEach(()=>vi.unstubAllGlobals());
 it('native fetch uses exact URL, redirect:error, POST and abort signal; does not read or persist receiver body',async()=>{
   const cancel=vi.fn(async()=>{});const text=vi.fn();const json=vi.fn();
@@ -17,16 +15,6 @@ it('native redirect/fetch rejection is not retried',async()=>{
   const fetch=vi.fn(async()=>{throw new TypeError('redirect rejected');});vi.stubGlobal('fetch',fetch);
   await expect(fetchTransport({url:'https://cortex.example.test/exact',rawBody:'{}',headers:{},timeoutMs:1000,redirect:'error',signal:new AbortController().signal}))
     .rejects.toThrow('redirect rejected');expect(fetch).toHaveBeenCalledTimes(1);
-});
-it('AES256GCM uses fresh IV and authenticated owner binding; wrong key/AAD/tamper rejected',()=>{
-  const one=protect({sensitive:'never plaintext'},key,'owner1'),two=protect({sensitive:'never plaintext'},key,'owner1');
-  expect(one).not.toBe(two);expect(one).not.toContain('never plaintext');expect(unprotect(one,key,'owner1')).toEqual({sensitive:'never plaintext'});
-  expect(()=>unprotect(one,key,'owner2')).toThrow('PROTECTED_SNAPSHOT_INVALID');
-  expect(()=>unprotect(one,Buffer.alloc(32,1),'owner1')).toThrow('PROTECTED_SNAPSHOT_INVALID');
-  const pieces=one.split('.');pieces[3]=Buffer.from('tampered').toString('base64');
-  expect(()=>unprotect(pieces.join('.'),key,'owner1')).toThrow('PROTECTED_SNAPSHOT_INVALID');
-  const tag=one.split('.');tag[2]=Buffer.from(tag[2],'base64').subarray(0,12).toString('base64');
-  expect(()=>unprotect(tag.join('.'),key,'owner1')).toThrow('PROTECTED_SNAPSHOT_INVALID');
 });
 it('real native fetch never follows a redirect to a second HTTP receiver',async()=>{
   const {createServer}=await import('node:http');let sourceCalls=0,targetCalls=0;

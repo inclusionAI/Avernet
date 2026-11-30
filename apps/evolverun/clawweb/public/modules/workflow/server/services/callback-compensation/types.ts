@@ -6,15 +6,17 @@ export class CompensationError extends Error {
     super(message); this.name = 'CompensationError';
   }
 }
-export interface ReceiverDto { configId: string; name: string; receiverId?: string; targetOrigin: string }
+export interface ReceiverDto { configId: string; name: string; targetOrigin: string }
 export interface CapabilitiesDto {
-  workflowId: string; environment: string; canPreview: true; executionEnabled: boolean;
+  workflowId: string; environment: string; canPreview: true; executionEnabled: true;
   blockedReasons: string[]; configs: ReceiverDto[];
 }
 export interface PreviewInput { configId: string; from?: string; to?: string; flowIds?: string[] }
+/** `delivered` is a wire-compatible label for an existing terminal-event log, not proof of HTTP receipt. */
 export type Eligibility = 'eligible' | 'delivered' | 'review' | 'ineligible';
+export type TerminalNotifyEvent = 'workflow_succeeded' | 'workflow_failed' | 'workflow_cancelled';
 export interface PreviewItemDto {
-  itemId: string; flowId: string; status: Eligibility; reasons: string[]; payload: unknown | null;
+  itemId: string; flowId: string; runStatus?: string; notifyEvent?: TerminalNotifyEvent; status: Eligibility; reasons: string[]; payload: unknown | null;
 }
 export interface PreviewDto {
   previewId: string; workflowId: string; environment: string; receiver: ReceiverDto; expiresAt: string;
@@ -23,40 +25,11 @@ export interface PreviewDto {
 export interface CreateInput { previewId: string; itemIds: string[]; reason: string; requestKey: string }
 export type ItemState = 'queued' | 'sending' | 'received' | 'failed' | 'unknown' | 'skipped';
 export interface BatchItemDto {
-  itemId: string; flowId: string; state: ItemState; reason?: string; httpStatus?: number; auditPending: boolean;
+  itemId: string; flowId: string; runStatus?: string; notifyEvent?: TerminalNotifyEvent; state: ItemState; reason?: string; httpStatus?: number; auditPending: boolean;
 }
 export interface BatchDto {
   batchId: string; workflowId: string; environment: string;
   status: 'queued' | 'running' | 'stopped' | 'completed'; items: BatchItemDto[]; counts: Record<string, number>;
-}
-/** Server-only provider input: snapshotHash covers the authoritative run AND all node attempts.
- * retryEpoch is only a comparison fence, NOT a generation. No browser approval flags exist.
- */
-export interface EvidenceQuery {
-  environment: string; workflowId: string; flowId: string; configId: string;
-  snapshotHash: string; retryEpoch: number; completedAt: string; now: string;
-}
-/** Reviewed, exact per-run authorization, supplied by a trusted server-only manifest/provider.
- * The provider must establish historical routing, full receiver alias history, independent
- * generation attestation, and Cortex business deduplication spanning legacy and late requests.
- * References are reviewable immutable evidence IDs, not booleans or user-entered approvals.
- */
-export interface CompensationEvidence {
-  environment: string; workflowId: string; flowId: string; receiverId: string;
-  generation: string; retryEpoch: number; snapshotHash: string;
-  generationEvidenceRef: string;
-  configIds: string[]; urls: string[]; url: string;
-  historicalRoute: { evidenceRef: string; validFrom: string; validUntil: string };
-  legacyIdempotency: {
-    evidenceRef: string; keyContract: string; legacySenderContract: string;
-    generationContract: string; lateArrivalContract: string;
-    earliestCompletion: string; latestCompletion: string; retentionUntil: string; lateArrivalUntil: string;
-  };
-  evidenceRef: string; validFrom: string; validUntil: string; phaseNullable: boolean;
-}
-/** No default authorization. A missing provider/evidence leaves successful runs in review. */
-export interface CompensationEvidenceProvider {
-  resolve(query: EvidenceQuery): Promise<CompensationEvidence | null>;
 }
 export interface CompensationTransportRequest {
   url: string; rawBody: string; headers: Record<string, string>; timeoutMs: number;
@@ -67,8 +40,7 @@ export interface CompensationTransportRequest {
  */
 export type CompensationTransport = (request: CompensationTransportRequest) => Promise<{ status: number }>;
 export interface CompensationOptions {
-  environment: string; protectionKey?: Buffer; evidence?: CompensationEvidenceProvider;
-  transport: CompensationTransport; now?: () => number;
+  environment: string; transport: CompensationTransport; now?: () => number;
 }
 export interface CallbackCompensationServiceApi {
   capabilities(workflowId: string): Promise<CapabilitiesDto>;

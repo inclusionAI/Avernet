@@ -39,7 +39,7 @@ export function CallbackCompensationScope({
           <h3 className="mt-1 font-medium">选择补偿范围</h3>
         </div>
         <p className="text-xs leading-6 text-muted-foreground">
-          默认近 24 小时。这里只补发成功回调通知，不重跑工作流、不修改运行结果。
+          默认近 24 小时。这里只补发终态回调通知，不重跑工作流、不修改运行结果。
         </p>
         <label className="block space-y-2 text-xs">
           接收配置
@@ -126,7 +126,7 @@ export function CallbackCompensationScope({
       </section>
       <section className="space-y-5 rounded-xl border border-border bg-card p-5">
         <div>
-          <p className="text-[10px] tracking-widest text-muted-foreground">VERIFIED RECEIVER</p>
+          <p className="text-[10px] tracking-widest text-muted-foreground">CALLBACK CONFIGURATION</p>
           <h3 className="mt-1 font-medium">服务端脱敏配置</h3>
         </div>
         {receiver ? (
@@ -153,7 +153,11 @@ export function CallbackCompensationScope({
         )}
         <div className="flex gap-2 rounded-lg bg-muted p-3 text-xs leading-6 text-muted-foreground">
           <ShieldCheck aria-hidden className="mt-1 size-4 shrink-0" />
-          <p>预览资格、接收方幂等与执行开关均由服务端验证。配置版本变化不会在前端解锁重复投递。</p>
+          <div className="space-y-2">
+            <p>服务端仅允许 flow_runs 已处于终态（succeeded、failed、cancelled、canceled、aborted 或历史 completed）的运行补偿，所选配置必须订阅该运行实际对应的终态事件。</p>
+            <p>成功或历史 completed 对应 workflow_succeeded；失败对应 workflow_failed；取消或中止对应 workflow_cancelled。</p>
+            <p>按 workflow_id + flow_id 匹配 http_callback_logs 时，任何 workflow_succeeded、workflow_failed 或 workflow_cancelled 记录均阻止补偿，与 status、config_id 或回调地址无关；开始和节点事件不影响资格。</p>
+          </div>
         </div>
       </section>
     </div>

@@ -47,8 +47,8 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 async function open() {
-  fireEvent.click(await screen.findByRole('button', { name: '成功回调补偿' }));
-  return screen.findByRole('dialog', { name: '成功回调补偿' });
+  fireEvent.click(await screen.findByRole('button', { name: '终态回调补偿' }));
+  return screen.findByRole('dialog', { name: '终态回调补偿' });
 }
 async function scan() {
   await open();
@@ -70,7 +70,7 @@ it('checks real capabilities before exposing the entry; 403 hides details, 503 i
   service.capabilities.mockRejectedValueOnce(Object.assign(new Error('do-not-leak-secret'), { status: 403 }));
   const view = render(<CallbackCompensation workflowId={context.workflowId} title={context.title} />);
   await waitFor(() => expect(service.capabilities).toHaveBeenCalledTimes(1));
-  expect(screen.queryByRole('button', { name: '成功回调补偿' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '终态回调补偿' })).not.toBeInTheDocument();
   expect(screen.queryByText(/do-not-leak-secret/)).not.toBeInTheDocument();
   service.capabilities.mockRejectedValueOnce(Object.assign(new Error('do-not-leak-secret'), { status: 503 }));
   view.rerender(<CallbackCompensation workflowId="other" />);
@@ -128,15 +128,19 @@ it('clears preview when changing range, validates 100 run IDs and rejects duplic
   expect(service.preview.mock.calls[0][1].flowIds).toEqual(['r1', 'r2']);
 });
 
-it('allows preview but cannot select or execute while server execution/idempotency prerequisites are blocked', async () => {
+it.each([
+  { executionEnabled: false, blockedReasons: [] },
+  { executionEnabled: true, blockedReasons: ['EXECUTION_DISABLED'] },
+])('allows preview but cannot select or execute while server capability is blocked: %j', async (gates) => {
   service.capabilities.mockResolvedValue({
     ...capabilities,
-    executionEnabled: false,
-    blockedReasons: ['TRUSTED_EVIDENCE_PROVIDER_MISSING'],
+    ...gates,
   });
   render(<CallbackCompensation workflowId={context.workflowId} title={context.title} />);
   await scan();
-  expect(screen.getByText('未配置可信幂等证据提供方')).toBeInTheDocument();
+  expect(screen.getByText('当前仅可预览，执行前提尚未满足。')).toBeInTheDocument();
+  if (gates.blockedReasons.length)
+    expect(screen.getByText('补偿执行尚未启用，当前只能预览。')).toBeInTheDocument();
   expect(screen.getByRole('checkbox', { name: '选择 run-eligible' })).toBeDisabled();
   expect(screen.getByRole('button', { name: '下一步：确认补偿' })).toBeDisabled();
   expect(service.create).not.toHaveBeenCalled();
@@ -214,7 +218,7 @@ it('reopens/restores only a scoped saved batch after real capability and batch a
 });
 
 it.each(['workflowId', 'userId', 'scopeKey'] as const)(
-  'aborts and ignores a late preview on %s switch and clears dialog/evidence',
+  'aborts and ignores a late preview on %s switch and clears dialog/preview',
   async (field) => {
     const late = deferred<typeof preview>();
     service.preview.mockReturnValueOnce(late.promise);
@@ -339,7 +343,7 @@ it('rejects a saved batch on 403 without revealing backend details or relying on
   service.batch.mockRejectedValueOnce(Object.assign(new Error('do-not-leak-batch-secret'), { status: 403 }));
   render(<CallbackCompensation workflowId={context.workflowId} title={context.title} />);
   await open();
-  await waitFor(() => expect(screen.queryByRole('button', { name: '成功回调补偿' })).not.toBeInTheDocument());
+  await waitFor(() => expect(screen.queryByRole('button', { name: '终态回调补偿' })).not.toBeInTheDocument());
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   expect(screen.queryByText(/do-not-leak-batch-secret/)).not.toBeInTheDocument();
   expect(service.create).not.toHaveBeenCalled();
@@ -356,7 +360,7 @@ it('aborts a late capabilities response and never reveals the old receiver to a 
   view.rerender(<CallbackCompensation workflowId={context.workflowId} />);
   expect(signal.aborted).toBe(true);
   await act(async () => late.resolve(capabilities));
-  expect(screen.queryByRole('button', { name: '成功回调补偿' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '终态回调补偿' })).not.toBeInTheDocument();
   expect(screen.queryByText('通知接收者')).not.toBeInTheDocument();
 });
 
@@ -428,7 +432,7 @@ it('clears sensitive dialog state when native identity becomes unavailable, with
   identity.value = null;
   view.rerender(<CallbackCompensation workflowId={context.workflowId} />);
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: '成功回调补偿' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '终态回调补偿' })).not.toBeInTheDocument();
   expect(service.capabilities).toHaveBeenCalledTimes(requests);
 });
 
@@ -613,11 +617,11 @@ it('periodically revokes capabilities and closes sensitive state without leaking
   vi.useFakeTimers();
   const fresh = render(<CallbackCompensation workflowId={context.workflowId} />);
   await act(async () => { await Promise.resolve(); });
-  fireEvent.click(screen.getByRole('button', { name: '成功回调补偿' }));
+  fireEvent.click(screen.getByRole('button', { name: '终态回调补偿' }));
   service.capabilities.mockRejectedValue(Object.assign(new Error('secret-capability'), { status: 403 }));
   await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: '成功回调补偿' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '终态回调补偿' })).not.toBeInTheDocument();
   expect(screen.queryByText(/secret-capability/)).not.toBeInTheDocument();
   fresh.unmount();
 });
@@ -663,7 +667,7 @@ it('fences an in-flight capability read when a later mutation revokes permission
   await act(async () => { await Promise.resolve(); });
   expect(signal.aborted).toBe(true);
   await act(async () => late.resolve(capabilities));
-  expect(screen.queryByRole('button', { name: '成功回调补偿' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '终态回调补偿' })).not.toBeInTheDocument();
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   expect(screen.queryByText('通知接收者')).not.toBeInTheDocument();
 });

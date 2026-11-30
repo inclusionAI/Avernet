@@ -38,7 +38,7 @@ function currentStep() {
   return screen.getByRole('list', { name: '补偿步骤' }).querySelector('[aria-current="step"]')!;
 }
 async function open() {
-  fireEvent.click(await screen.findByRole('button', { name: '成功回调补偿' }));
+  fireEvent.click(await screen.findByRole('button', { name: '终态回调补偿' }));
   return screen.getByRole('dialog');
 }
 async function confirm() {

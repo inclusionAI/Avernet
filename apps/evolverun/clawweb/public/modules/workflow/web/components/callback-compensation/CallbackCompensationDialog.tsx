@@ -43,7 +43,7 @@ export function CallbackCompensationDialog({
         <ModalHeader className="shrink-0 border-b border-border px-5 pb-5 pt-6 sm:px-7">
           <div className="flex flex-wrap items-center gap-2">
             <BellRing aria-hidden className="size-5 text-primary" />
-            <ModalTitle className="text-lg">成功回调补偿</ModalTitle>
+            <ModalTitle className="text-lg">终态回调补偿</ModalTitle>
             <Badge tone="primary">{capabilities.environment}</Badge>
           </div>
           <ModalDescription className="break-all leading-6">
@@ -70,6 +70,9 @@ export function CallbackCompensationDialog({
               </li>
             ))}
           </ol>
+          <p className="mt-3 text-xs leading-6 text-muted-foreground">
+            缺少回调日志不代表接收方未收到，补偿可能重复通知。
+          </p>
         </ModalHeader>
         <div ref={content} tabIndex={-1} className="min-h-0 flex-1 space-y-4 overflow-y-auto bg-muted/20 p-4 outline-none sm:p-6">
           {!state.executionReady && (

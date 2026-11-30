@@ -12,10 +12,10 @@ function Authorized({ context, capabilities, visible, onDenied }: {
 }) {
   const state = useCallbackCompensation(context, capabilities, onDenied)
   return <>
-    {visible && <Button aria-label="成功回调补偿" size="sm" variant="outline"
+    {visible && <Button aria-label="终态回调补偿" size="sm" variant="outline"
       className="border-primary/30 bg-primary/5 text-primary hover:bg-primary/10"
       onClick={() => state.setOpen(true)}>
-      <BellRing aria-hidden className="size-3.5" />成功回调补偿
+      <BellRing aria-hidden className="size-3.5" />终态回调补偿
       {state.batch.batchId && <span aria-hidden className="size-1.5 rounded-full bg-primary" />}
     </Button>}
     <CallbackCompensationDialog context={context} state={state} capabilities={capabilities} />

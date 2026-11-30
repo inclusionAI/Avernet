@@ -59,7 +59,7 @@ export function CallbackCompensationResult({ state }: { state: CallbackCompensat
                 {progress.allReceived
                   ? `${progress.total} / ${progress.total} 项均已记录 HTTP 2xx，且没有待补审计。`
                   : `HTTP 接收 ${progress.counts.received} / ${progress.total} 项；失败 ${progress.counts.failed} 项、未知 ${progress.counts.unknown} 项、跳过 ${progress.counts.skipped} 项。`}
-                HTTP 已接收不代表业务成功。
+                HTTP 已接收不代表业务成功，也不改变工作流自身的成功、失败或取消状态。
               </p>
             </div>
           </div>
@@ -68,7 +68,7 @@ export function CallbackCompensationResult({ state }: { state: CallbackCompensat
         <div className="space-y-2 text-xs leading-6 text-muted-foreground">
           <p>不会自动重发任何结果项。结果未知可能已经送达；请先人工核实接收方记录，失败或跳过也不能直接重发。</p>
           <p>
-            如需处理新的范围，请显式选择「新建补偿」并重新预览和确认。仅清除本页当前批次指针，服务端记录与投递预留保留；已接收及结果未知项不会重新获得投递资格。
+            如需处理新的范围，请显式选择「新建补偿」并重新预览和确认。仅清除本页当前批次指针，服务端批次记录保留；新预览仍要求运行已处于终态且配置订阅实际目标事件，并按 workflow_id + flow_id 匹配回调日志判断资格；任何 workflow_succeeded、workflow_failed 或 workflow_cancelled 记录均阻止补偿，与日志状态、配置 ID 或回调地址无关，开始和节点事件不影响资格。
           </p>
           <p>关闭窗口不会删除批次或触发新的补偿。</p>
         </div>

@@ -1,7 +1,7 @@
 import type { Migration } from './schema-types.js';
 
 /** SHA-256 identities keep composite unique indexes below MySQL/OceanBase key limits.
- * Ciphertext is AES-256-GCM; neither plaintext payload nor signing secret belongs here.
+ * Compensation rows store only metadata/fingerprints; neither payload nor signing secret belongs here.
  * Millisecond lease/expiry fields are BIGINT, not dialect-rendered timestamp columns.
  */
 export const callbackCompensationDdl = [
@@ -11,7 +11,7 @@ export const callbackCompensationDdl = [
     scope_key VARCHAR(64) NOT NULL COMMENT 'SHA256 environment workflow actor scope',
     expires_ms BIGINT NOT NULL COMMENT 'Preview expiry in Unix milliseconds',
     dto_json LONGTEXT NOT NULL COMMENT 'Only structurally redacted preview DTO',
-    frozen_cipher LONGTEXT COMMENT 'AES256GCM protected immutable delivery snapshot',
+    frozen_cipher LONGTEXT COMMENT 'Frozen metadata and snapshot/config fingerprints; no payload or secret',
     gmt_create INTEGER NOT NULL DEFAULT (unixepoch()) COMMENT 'Created time',
     gmt_modified INTEGER NOT NULL DEFAULT (unixepoch()) COMMENT 'Modified time',
     UNIQUE(preview_id)
@@ -35,10 +35,10 @@ export const callbackCompensationDdl = [
     item_id VARCHAR(64) NOT NULL COMMENT 'Opaque frozen item identity',
     batch_id VARCHAR(64) NOT NULL COMMENT 'Opaque batch identity',
     environment_key VARCHAR(64) NOT NULL COMMENT 'SHA256 deployment environment',
-    delivery_key VARCHAR(64) NOT NULL COMMENT 'SHA256 env workflow flow generation event receiver without config version',
+    delivery_key VARCHAR(64) NOT NULL COMMENT 'SHA256 internal item ownership token; not receiver idempotency',
     flow_id TEXT NOT NULL COMMENT 'Authoritative workflow run identity',
     state VARCHAR(16) NOT NULL COMMENT 'Durable single-attempt delivery state',
-    frozen_cipher LONGTEXT NOT NULL COMMENT 'AES256GCM protected immutable delivery snapshot',
+    frozen_cipher LONGTEXT NOT NULL COMMENT 'Frozen metadata and snapshot/config fingerprints; no payload or secret',
     reason VARCHAR(128) COMMENT 'Non-sensitive system reason code',
     http_status INTEGER COMMENT 'HTTP response status only',
     sending_until_ms BIGINT COMMENT 'Sending uncertainty deadline in Unix milliseconds',
@@ -54,6 +54,6 @@ export const callbackCompensationDdl = [
 ];
 export const callbackCompensationMigrations: readonly Migration[] = [{
   version: 160,
-  description: 'Add protected, fail-closed workflow success callback compensation',
+  description: 'Add workflow terminal callback compensation metadata and leases',
   sql: callbackCompensationDdl,
 }];

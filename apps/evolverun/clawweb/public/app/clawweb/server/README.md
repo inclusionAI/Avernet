@@ -46,13 +46,19 @@ cross-instance background-work coordination and its independent v158 lock table.
 Session recovery adopts it through public assembly; deployment must provision
 the table before rolling out consumers.
 
-## Success callback compensation
+## Terminal callback compensation
 
-The optional `callbackCompensation` trusted host for `createClawWebBootstrap`
-provides verified administrator identity, exact trusted browser origins, a
-server-only evidence provider and a stable payload-protection key. Missing
-identity denies access; missing evidence/key denies delivery. See the
-[Service API and rollout contract](../../../modules/workflow/docs/callback-compensation.md).
-The runtime mounts its security guard before parsing/CORS, starts a low-concurrency
-persistent worker only with delivery prerequisites, and drains it before closing
-the database. It does not call a workflow engine.
+The optional `callbackCompensation` host for `createClawWebBootstrap` provides
+verified administrator identity and exact trusted browser origins. The worker
+uses the existing `http_callback_configs` URL/secret and only offers a run when
+the run is terminal and `http_callback_logs` has no `workflow_succeeded`,
+`workflow_failed`, or `workflow_cancelled` row for that workflow/run. The selected
+configuration must subscribe to the event mapped from that run's terminal state.
+Missing callback-log rows are not proof that the network request never arrived;
+receiver-side idempotency is outside this recovery path. No ClawMind call,
+compensation manifest, extra protection key, or protected evidence file is
+required.
+
+The runtime mounts its security guard before generic CORS/body logging, starts a
+low-concurrency persistent worker, and drains it before closing the database.
+See the [Service API and rollout contract](../../../modules/workflow/docs/callback-compensation.md).

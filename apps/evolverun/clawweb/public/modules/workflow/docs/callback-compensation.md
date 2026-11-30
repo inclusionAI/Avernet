@@ -1,240 +1,249 @@
-# Workflow success callback compensation
+# Workflow terminal callback compensation
 
-Status: implemented API and ClawWeb entry; **delivery is denied by default**.
-This is notification recovery, not workflow recovery. It never invokes an engine,
-retries a workflow, changes a run/node terminal state, or replays business actions.
-It is separate from the normal sender's completion/phase serialization fixes.
+Status: implemented in ClawWeb. This is a notification-only recovery path for
+runs that are already terminal but do not have a corresponding workflow
+terminal-event row in `http_callback_logs`. It covers success, failure and
+cancellation, including legacy terminal-status aliases.
+
+It does not invoke ClawMind, rerun a workflow, change run/node state, or replay
+business actions. It reads the existing workflow-level HTTP callback
+configuration and sends the same callback shape/signature that the normal
+ClawMind HTTP callback sender uses.
 
 ## Operator flow
 
 In ClawWeb's workflow workspace (`/workflows/workspace?workflowId=…`), an
-independently authenticated administrator can open **成功回调补偿** beside Refresh
-on the run overview's Runs tab. The UI belongs to the workflow module under
-`apps/evolverun/clawweb/public/modules/workflow/web`, alongside the native run
-list; it does not depend on or change `apps/frontend-nextgen`.
-Select an explicit workflow-level callback configuration, a completion-time range
-(default last 24 hours, with timezone shown) or up to 100 run IDs. Scan is not
-limited to the current run-list page. A range containing more than 100 runs must
-be narrowed; a partial scan must not masquerade as complete evidence.
+administrator can open **终态回调补偿** beside Refresh on the run overview's
+Runs tab. The UI is part of the native ClawWeb workflow module and does not
+depend on or modify `apps/frontend-nextgen`.
 
-The same dialog has four stages: **选择范围 → 数据预览 → 补偿进度 → 最终结果**.
+The dialog has four stages:
+
+1. **选择范围** — choose one callback configuration and either a completion
+   time range (at most 31 days) or up to 100 run IDs.
+2. **数据预览** — inspect redacted run structures and select eligible items.
+3. **补偿进度** — create a persisted batch and poll its per-item progress.
+4. **最终结果** — show whether each callback was received, unknown, skipped or
+   otherwise incomplete.
+
+A preview is valid for 15 minutes. Only items whose run is terminal, whose
+configuration is enabled and subscribed to that run's mapped terminal event, and
+whose callback log query has no matching terminal-event row can be selected.
+A selection can contain different terminal states; every item keeps its own
+run status, callback status and notification event.
+
+The server always rechecks administrator identity, environment, workflow,
+selected snapshot, callback configuration and callback-log history before the
+POST. Closing the dialog does not cancel a persisted batch. Stop affects only
+items that have not started sending.
+
+### Preview, progress and identity lifecycle
+
 Generating a preview keeps the scope view open with an in-flight indicator, then
-shows the corresponding server records in the data view. Validation/transport
-failures stay inline and can be retried with the retained scope; an empty result
-never expands the scope or starts delivery. A persisted, 15-minute preview
-separates eligible, already delivered, review and ineligible records. Only
-eligible items can be selected. Confirmation identifies the environment/workflow/
-receiver, requires a reason and explicitly acknowledges
-notification-only semantics and HTTP-receipt/unknown-outcome boundaries through
-two independent acknowledgments. The reason must be 10–500 trimmed characters.
-Confirmation remains inside the data-preview stage; creating a batch enters the
-progress stage, including an unresolved create that can only retry its frozen
-request. Closing the dialog does not stop or recreate work;
-reopening restores the same persisted batch. Stop affects only unsent items.
-After a persisted batch is terminal with no queued/sending items or pending
-audit, **新建补偿** explicitly starts a new preview without deleting server-side
-delivery reservations. An unresolved create cannot use this action to obtain a
-new request key.
+shows server records in the data view. Validation/read failures remain inline
+with the selected scope retained. An empty result never expands the scope or
+starts delivery. A range with more than 100 matching runs must be narrowed;
+scanning is not limited to the current run-list page and is never silently
+truncated.
 
-The progress view reads the persisted batch while open (2.5-second polling),
-with per-item states, HTTP status and audit warnings. Processed progress is
-`(received + failed + unknown + skipped) / item count`; queued/sending never
-advance it. Audit progress separately counts terminal items without
-`auditPending`. Neither elapsed time nor aggregate counters are evidence of
-receipt. A 100% processed bar does not mean all notifications were received.
-The final view is reached only after the server marks the batch completed or
-stopped, no items are queued/sending and no audit remains pending. Only a
-nonempty completed batch whose items are all received gets the HTTP-receipt
-success presentation. Stopped, unknown, skipped, failed, mixed or empty results
-receive a distinct non-success summary. HTTP receipt is never business success.
-A failed refresh is shown explicitly; the last snapshot is not a new receipt.
+Only eligible items can be selected. Confirmation identifies the environment,
+workflow and receiver, requires a 10–500-character reason, and retains the two
+acknowledgments for notification-only semantics and HTTP-receipt/unknown-outcome
+boundaries. An unresolved create response must retry the same frozen request
+and request key, not create a new selection. Reopening restores the persisted
+batch. **新建补偿** becomes available only for a resolved terminal batch and
+starts another explicit preview without deleting server records.
 
-Visible window focus/pageshow/storage identity revalidation preserves the
-unchanged actor/role/scope and UI generation during a three-second read deadline
-that repeated events cannot extend, rather than unmounting the dialog and
-aborting preview on every focus. Actual identity
-changes, malformed/failed identity reads and the three-second timeout still
-invalidate sensitive state. Hidden documents continue to invalidate it;
-hidden→visible is not draft-preserving. A mutation authorization denial removes
-sensitive details and shows a generic permission-recheck message. These UI
-observations never authorize delivery: every API still rechecks the server
-administrator and scope. The real-identity lifecycle regression tests cover
-unchanged focus with an in-flight preview, and actor/role/failure/timeout/hidden
-invalidation; they do not establish which browser event caused a deployed
-incident.
+While open, progress polls the persisted batch every 2.5 seconds. Processed
+progress is `(received + failed + unknown + skipped) / item count`; queued and
+sending do not advance it. Audit progress separately counts terminal items
+without `auditPending`. The final view requires a completed or stopped batch
+with no queued/sending items or pending audits. Only a nonempty completed batch
+whose items are all `received` receives the HTTP-receipt success presentation.
+Unknown, skipped, failed, stopped, empty or mixed results are not success. A
+failed refresh is visible and does not turn the old snapshot into a new receipt.
 
-The frontend cannot supply a URL, signing secret, arbitrary headers, evidence or
-an override granting eligibility. Ordinary view/edit access is not compensation
-administrator access. Missing identity/role services fail closed.
+Visible-window focus/pageshow/storage revalidation preserves an unchanged
+actor/role/scope and UI generation during a three-second read deadline. Repeated
+events cannot extend it. Identity changes, malformed/failed identity reads,
+timeouts and hidden documents invalidate sensitive state. A mutation
+authorization denial removes sensitive details. These browser checks do not
+authorize delivery: every API still rechecks server identity and scope.
 
-## Safety and evidence
+## Terminal states and callback-log eligibility
 
-**No callback log is not proof of no delivery.** Existing audit writes happen
-outside the sender transaction and may be disabled, fail or be retained for a
-shorter period. An HTTP 2xx record proves HTTP receipt, not receiver business
-completion. Failed/skipped attempts can coexist with retries or side effects.
+The service uses the workflow-run terminal states recognized by ClawWeb, not
+node/fanout-only states or arbitrary strings. Callback statuses and event names
+remain compatible with the existing ClawMind HTTP callback protocol:
 
-All execution items require:
+| Stored `flow_runs.status` | Callback body `status` | Audit `notify_event` |
+| --- | --- | --- |
+| `succeeded`, legacy `completed` | `succeeded` | `workflow_succeeded` |
+| `failed` | `failed` | `workflow_failed` |
+| `cancelled`, legacy `canceled` / `aborted` | `cancelled` | `workflow_cancelled` |
 
-- authoritative, formal `flow_runs.status = succeeded`, a completion time, valid
-  result JSON and matching environment; no inference from successful node counts;
-- an independent trusted generation attestation tied to the exact run+node
-  fingerprint. `retry_epoch` is a comparison fence, **not independent historical
-  generation proof**; timestamps/content hashes alone do not supply that proof;
-- reviewed historical routing and all historical config/URL aliases of the same
-  logical receiver. Current callback settings alone do not prove historical routing;
-- a documented receiver business-deduplication contract covering **legacy
-  requests, compensation, late arrivals, generation semantics and the entire
-  historical/retention interval**. A new compensation header alone is insufficient;
-- receiver approval of nullable phase when the stored value is null. Phase is
-  preserved, never guessed as P5/P7;
-- a stable host-owned 32-byte payload-protection key and a non-expired trusted
-  evidence provider. No provider/key means review-only, not a permissive fallback.
+The stored run status is retained unchanged inside `ext_info.flow_runs.status`.
+Running, queued, waiting, blocked and unrecognized statuses are not eligible.
+Legacy aliases do not introduce new `workflow_completed` or `workflow_aborted`
+events. Failure/cancellation can have no result or a plain-text result; these
+values are preserved rather than manufactured into a successful output.
 
-Existing delivered evidence for any alias of the logical receiver is skipped.
-Other attempts require review. Configuration versions and secret rotation do not
-create new delivery identities. There is no force-resend switch. Administrator
-confirmation or an "I accept duplicates" checkbox cannot replace receiver proof.
+For every supported terminal state, the log rule is intentionally the same:
 
-### Trusted host integration
+```sql
+SELECT 1
+FROM http_callback_logs
+WHERE workflow_id = ?
+  AND flow_id = ?
+  AND notify_event IN ('workflow_succeeded', 'workflow_failed', 'workflow_cancelled')
+LIMIT 1
+```
 
-`createClawWebBootstrap({ callbackCompensation })` accepts a server-only host:
+Any matching row is treated as **already recorded**, regardless of its `status`,
+`config_id`, callback URL, or receiver alias. This prevents a second compensation
+for the same workflow run once ClawWeb has any terminal-event audit row. Even
+a row for a different terminal event blocks another compensation; node events
+and `workflow_started` do not. A missing row is only the condition for offering compensation; it is **not proof** that no
+HTTP request was received, because audit writes and network delivery are
+separate operations. The current implementation therefore accepts the duplicate
+notification risk requested for this recovery tool. Receiver-side idempotency is
+outside this change.
 
-- `principal(request)` supplies a verified actor and independently resolved admin
-  role. Never pass raw `X-User-Id`, decoded-but-unverified JWTs or `req.isAdmin`;
-- `trustedOrigins` is an exact HTTP(S) origin allowlist. Mutations require an
-  approved Origin, JSON and `X-Callback-Compensation-CSRF: 1`;
-- `evidence.resolve(EvidenceQuery)` returns `CompensationEvidence` or null;
-- `protectionKey` is a stable 32-byte secret, separate from receiver signing keys.
+Database read failures are errors. They are never converted into “no callback
+log” and never authorize a POST.
 
-The Service API and provider contracts are in
-[`types.ts`](../server/services/callback-compensation/types.ts). The
-[`reviewedCompensationEvidence`](../../../app/clawweb/server/callback-compensation-evidence.ts)
-composition helper validates a version-1 server-only manifest with an exact
-`environment` and `entries: CompensationEvidence[]`. It rejects ambiguous alias
-ownership, unknown fields and cross-environment approvals, then copies values so
-callers cannot mutate the authorization. References must identify independently
-reviewed evidence; this helper does not discover or establish receiver guarantees.
-Never generate approval entries merely by copying current database rows.
+## Security and scope
 
-A host without a verified principal exposes no administrative data. A host with
-verified admins but no delivery proof supports scan/review, not execution. The
-normal ClawMind sender is unchanged and does not share this worker's DB claim;
-receiver deduplication therefore remains an indispensable boundary.
+The browser cannot provide a URL, signing secret, arbitrary headers, callback
+body, or an eligibility override. The host supplies the verified administrator
+identity and exact trusted browser origins. Mutations require an approved
+`Origin`, JSON content type and `X-Callback-Compensation-CSRF: 1`.
 
-## HTTP Service API
+The compensation path reuses the callback configuration already stored by
+ClawWeb:
 
-All routes are relative to `/api/workflows/:workflowId/callback-compensations`.
-Every route rechecks administrator identity; preview and batch scope includes
-server environment, workflow and actor. Responses are `Cache-Control: no-store`.
+- `http_callback_configs.url` is the POST destination;
+- `http_callback_configs.secret` signs the request when present;
+- `notify_on` must include the terminal event mapped from the selected run;
+- `include_node_output` controls the explicit payload projection;
+- `timeout_ms` controls the single network attempt.
+
+No `CLAWWEB_CALLBACK_COMPENSATION_MANIFEST`, extra compensation key, protected
+evidence file, or ClawMind call is required.
+
+## Payload and HTTP protocol
+
+For a succeeded run, the body is:
+
+```json
+{
+  "workflow_id": "…",
+  "flow_id": "…",
+  "status": "succeeded",
+  "ext_info": {
+    "flow_runs": { "status": "succeeded", "result_json": "{}", "credentials_json": null },
+    "node_executions": []
+  }
+}
+```
+
+For failure and cancellation the top-level `status` is respectively `failed` or
+`cancelled`. `flow_runs` and `node_executions` use an explicit projection. Existing
+JSON text stays text, absent failure/cancellation results stay `null`, and
+credentials are replaced with `null`. Node outputs are
+omitted unless the callback configuration enables them. The preview only shows
+redacted structure; it never exposes the wire body or signing secret.
+
+The worker uses the same signing contract as ClawMind:
+
+```text
+HMAC-SHA256(secret, `${timestamp}.${rawBody}`)
+```
+
+with these headers:
+
+- `Content-Type: application/json`
+- `X-Callback-Config-Id`
+- `X-Callback-Timestamp` and `X-Callback-Signature-256` when `secret` is set
+
+The transport makes exactly one POST attempt, rejects redirects, aborts on the
+configured timeout, and does not persist the response body. A 2xx response is
+recorded as `received`; non-2xx, timeout and transport uncertainty are recorded
+as `unknown` and are not automatically resent. A consumer that requires
+`result_json` to contain valid JSON may still reject a retained plain-text
+failure result while returning 2xx. Compensation preserves the existing sender
+projection; it neither repairs receiver parsing nor treats 2xx as business
+completion.
+
+The persisted compensation rows contain only item ownership metadata and
+snapshot/config fingerprints. The callback body is rebuilt from the current
+verified snapshot immediately before POST; payload and
+secret values are not stored in compensation tables. Existing legacy encrypted
+`v1.` rows are not executable by this metadata-only implementation. Queued legacy/invalid records
+are marked `skipped` with `FROZEN_SNAPSHOT_INVALID`, without HTTP, so they cannot
+block later batches. A fresh preview is required to compensate those runs.
+Already attempted legacy records with pending audits keep their outcome and
+`auditPending` flag. They report an error and persist `FROZEN_SNAPSHOT_INVALID`
+as the reason, which excludes them from automatic audit repair so they cannot
+starve healthy pending audits. They remain visible for manual resolution; no
+key is guessed, no pending flag is cleared and no HTTP is repeated. They must
+not be interpreted as metadata or silently sent with a different snapshot.
+
+## Persistence and concurrency
+
+Migration v160 adds preview, batch and item tables. `frozen_cipher` is retained
+as the historical column name, but now stores a compact JSON metadata record;
+it is not an AES ciphertext and does not require a separate key. `delivery_key`
+is an internal item-ownership token only, not a Cortex receiver idempotency key.
+
+Queued items use a durable claim/lease so concurrent ClawWeb workers do not
+send the same compensation item at the same time. The final SQL authorization
+compares the run/config/node snapshot and checks that no
+workflow terminal-event log appeared after preview. This is a local race guard,
+not a transaction with Cortex and not a receiver-side deduplication guarantee.
+
+Audit repair writes one row with the item's frozen terminal notification event
+to `http_callback_logs` after a compensation outcome is durably settled. It does
+not derive the event from a later live run status, including after a retry or
+restart. Audit failures remain visible as `auditPending` and are repaired without sending the HTTP callback again.
+
+## API
+
+All routes are relative to
+`/api/workflows/:workflowId/callback-compensations` and return
+`Cache-Control: no-store`:
 
 | Method/path | Input | Result |
 | --- | --- | --- |
-| GET `/capabilities` | none | safe receiver labels/origins and execution blockers; no secrets |
-| POST `/preview` | `configId`, ISO `from`/`to` or `flowIds` | immutable preview and redacted structure |
-| POST `/` | `previewId`, selected `itemIds`, `reason`, `requestKey` | 202 and persisted batch |
-| GET `/:batchId` | none | current per-item results |
-| POST `/:batchId/stop` | `{}` | idempotent stop of queued items |
+| GET `/capabilities` | none | safe callback labels/origins and execution capability |
+| POST `/preview` | `configId`, ISO `from`/`to` or `flowIds` | preview with redacted structures |
+| POST `/` | `previewId`, selected `itemIds`, `reason`, `requestKey` | persisted batch, HTTP 202 |
+| GET `/:batchId` | none | current per-item progress |
+| POST `/:batchId/stop` | `{}` | stop queued items |
 
-Time ranges require explicit timezone offsets and are at most 31 days. A reason
-is 10–500 trimmed characters. A request key is reused after an uncertain create
-response. Reusing it with different selection/reason is a conflict, not permission
-to create another delivery. Another workflow, environment or actor cannot use a
-preview/batch ID as a bearer token. Database/query failures are errors, not empty
-"no prior delivery" results. Exact exception/transport bodies are never returned.
+A request key can be retried when the create response is uncertain. This
+protects the ClawWeb batch record; it is not a Cortex delivery-idempotency
+contract.
 
-## Payload and protocol compatibility
+## Host compatibility
 
-The body remains `{ workflow_id, flow_id, status: "succeeded", ext_info }`.
-`ext_info.flow_runs` and `node_executions` use an explicit projection, not `SELECT
-*` forwarding. JSON columns remain JSON **strings**; credentials are null and
-`output_json` is omitted when `include_node_output` is false. Stored lineage IDs
-are used directly. This reconstructs a compatible notification from a confirmed
-snapshot; it is not a byte-for-byte recovery of a historical original POST.
-
-Preview returns only a redacted structural representation, **not the wire body**.
-Frozen full bodies and evidence are authenticated-encrypted (AES-256-GCM). A
-confirmed body is never silently rebuilt from newer run/config data. Every
-actual POST recomputes the existing millisecond timestamp/HMAC-SHA256 signature
-of `timestamp + "." + rawBody`, using the current matching server-side secret;
-`X-Callback-Config-Id` remains the string config identifier. Changing the config,
-secret, state, generation or snapshot before final database authorization
-invalidates delivery. The final item/lease CAS also compares the last verified
-run/config values, complete node set and trial/history predicates; text checks
-are byte-sensitive, not dependent on database collation or second-resolution
-modification timestamps. That authorization is not a transaction with the
-external receiver or a lock on future engine writes; receiver business
-idempotency remains required.
-
-## Persistence, concurrency and restart
-
-Migration **v160**, after the existing approval-consumption v159, adds preview, batch and item tables. SHA-256 delivery identities
-cover environment/workflow/run/trusted generation/event/logical receiver, not
-configuration versions. Batch request keys and delivery identities have unique
-constraints. Queued items enter `sending` through an atomic compare-and-set;
-multiple workers cannot POST the same compensation item. There is no network
-retry. Final authority predicates use a balanced conjunction without truncating
-the node set; a snapshot exceeding the conservative database bind budget stays
-review-only before a batch can reserve its delivery identity. The worker runs
-at low concurrency and freezes the confirmed encrypted
-body, config fingerprint and reviewed evidence before sending.
-
-- `received`: HTTP 2xx durably recorded; not a business-success assertion.
-- `unknown`: timeout, non-2xx, crash or expired sending lease; never auto-resend.
-- `skipped`: stopped before sending or a changed/invalid precondition.
-- `failed`: a definite local failure before HTTP submission, not proof the
-  receiver rejected a previously submitted notification.
-- `auditPending`: result was saved but legacy audit append needs repair; repair
-  only the audit, never POST again.
-
-Legacy audit append/repair failures are isolated per selected item, including
-immediately after an outcome is saved. The durable `auditPending` flag remains
-set and other selected items in the same or another batch continue. After that
-work finishes, the tick rejects with the audit error (or an aggregate for several
-failures), so the host still observes failure without logging sensitive details.
-Only audit repair is deferred this way: claim, final-authorization and outcome
-persistence failures still abort the tick immediately, even after an earlier
-audit failure, rather than being treated as successful delivery.
-
-Each tick independently selects up to 100 queued items from non-stopped batches
-and up to 100 pending-audit items in the worker's environment (at most 200 selected
-records). Each selection is oldest-first; queued work is processed before the
-audit-only selection. An audit backlog cannot consume the queued-work budget.
-Stopped batches still permit audit-only repair, and sending leases retain the
-existing recovery and final-authorization checks.
-
-The audit-only budget has no cursor or fairness guarantee: 100 older, persistently
-failing audit rows can delay repair of newer audit-only rows until the underlying
-failure is resolved. This does not block queued dispatch or permit resending an
-already attempted notification, clearing pending records or releasing delivery
-reservations. Repair the audit store rather than resetting those outcomes.
-
-Stop cannot cancel an already-sent request. Shutdown drains work before closing
-the DB. Queued work survives restarts; interrupted sending becomes unknown, not
-newly eligible. Keep the protection key available while any frozen records need
-recovery; do not rotate it without a data-key migration. Never purge unresolved
-unknown items or their delivery identities to regain eligibility. Retention/key
-management and receiver contract review remain deployment responsibilities.
+`CallbackCompensationHost` now accepts only `principal` and `trustedOrigins`.
+Hosts using the earlier evidence-provider/protection-key interface must remove
+those properties and the deleted evidence-helper import, then rebuild against
+the same public revision. The HTTP route paths and progress DTO shapes remain
+compatible. Preview and batch items add optional `runStatus` and `notifyEvent`
+display fields. Current items use `metadataVersion: 2` and persist their terminal
+state/event. Only historical unversioned metadata without either terminal field
+is the earlier success-only format and retains its success-event audit semantics.
+Versioned records missing either field, contradictory pairs, and unsupported
+metadata versions are not accepted as valid frozen metadata. No database column/type migration beyond v160 is needed for the
+metadata format; provisioned column comments may still show the older wording.
 
 ## Rollout and validation
 
-Managed databases must provision
+Provision
 [`callback-compensation-v160.mysql.sql`](../../../../scripts/sql/callback-compensation-v160.mysql.sql)
-through normal DDL review before enabling this feature. Runtime database failures
-remain visible as unavailable; no production DDL or delivery is performed by
-opening the UI. SQLite local migrations use the same canonical schema.
-
-Verify payload/signature compatibility, same-receiver alias suppression, missing
-proof, null phase, trials, overflow, configuration/run drift, duplicate requests,
-concurrent claims, restart/unknown handling, audit-only repair and per-item failure
-isolation across repeated ticks with more than 100 pending audits, fail-closed
-claim/authorization/outcome persistence, stop, CSRF, unverified identities and
-cross-scope access. Frontend tests must additionally
-cover workflow/identity switches, unchanged focus revalidation, loading/error/
-empty previews, eligible-only select-all, both confirmation acknowledgments,
-uncertain create responses, terminal-only progress, pending-audit gating,
-non-success final outcomes and reopening the same batch. Passing local tests
-does not establish production receiver guarantees
-or prove a deployed version. Public and enterprise host integration must be
-reviewed and deployed as the correct pair; no engine release is required for
-this compensation service itself.
+through the normal DDL review before enabling the feature. Opening the UI never
+performs production DDL or sends a callback. Verify the callback payload and
+HMAC against ClawMind, then run the callback-compensation unit tests and the
+ClawWeb type checks.

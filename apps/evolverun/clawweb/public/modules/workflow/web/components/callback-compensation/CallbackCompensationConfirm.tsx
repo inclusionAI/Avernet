@@ -8,7 +8,7 @@ export function CallbackCompensationConfirm({ state }: { state: CallbackCompensa
     <div className="mx-auto max-w-2xl space-y-5 rounded-xl border border-border bg-card p-5">
       <div>
         <p className="text-[10px] tracking-widest text-muted-foreground">FINAL CONFIRMATION</p>
-        <h3 className="mt-1 font-medium">确认补发通知</h3>
+        <h3 className="mt-1 font-medium">确认补发终态通知</h3>
       </div>
       <section aria-label="二次确认摘要" className="rounded-lg border border-primary/20 bg-primary/5 p-4">
         <dl className="grid grid-cols-[auto_1fr] gap-x-5 gap-y-3 text-xs">
@@ -26,6 +26,9 @@ export function CallbackCompensationConfirm({ state }: { state: CallbackCompensa
           <dd>{state.selected.length}</dd>
         </dl>
       </section>
+      <p className="text-xs leading-6 text-muted-foreground">
+        仅补偿已处于终态且没有同一工作流 / 运行的任何终态回调记录的所选项；所选配置须订阅逐项实际目标事件，以预览为准。已有记录均阻止补偿，与日志状态、配置 ID 或回调地址无关。
+      </p>
       <label className="block space-y-2 text-xs">
         补偿原因
         <Textarea
