@@ -145,11 +145,11 @@ class TestDeviceCreationErrorMapping:
         "error_code, expected_status",
         [
             ("MACHINE_NOT_FOUND", 404),
-            ("MACHINE_OFFLINE", 503),
+            ("MACHINE_OFFLINE", 502),
             ("CONTAINER_NOT_FOUND", 404),
-            ("CONTAINER_LIMIT_EXCEEDED", 503),
+            ("CONTAINER_LIMIT_EXCEEDED", 429),
             ("IMAGE_NOT_FOUND", 404),
-            ("RESOURCE_EXHAUSTED", 503),
+            ("RESOURCE_EXHAUSTED", 429),
             ("CREATION_FAILED", 500),
             ("DESTROY_FAILED", 500),
             ("COMMAND_FAILED", 500),
@@ -160,9 +160,9 @@ class TestDeviceCreationErrorMapping:
             ("PATH_NOT_FOUND", 404),
             ("PERMISSION_DENIED", 403),
             ("INVALID_PARAMS", 400),
-            ("WORKER_OFFLINE", 503),
-            ("MACHINE_NOT_CONNECTED", 503),
-            ("INSTANCE_NOT_ASSIGNED", 503),
+            ("WORKER_OFFLINE", 502),
+            ("MACHINE_NOT_CONNECTED", 502),
+            ("INSTANCE_NOT_ASSIGNED", 409),
             ("LOCAL_TEMPLATE_NOT_CONFIGURED", 500),
             ("RELAY_SETUP_FAILED", 502),
             ("RELAY_TIMEOUT", 502),
@@ -230,7 +230,7 @@ class TestGetMachineInfo:
         "error_code, expected_status",
         [
             ("MACHINE_NOT_FOUND", 404),
-            ("MACHINE_OFFLINE", 503),
+            ("MACHINE_OFFLINE", 502),
             ("QUERY_FAILED", 500),
         ],
     )
@@ -256,7 +256,7 @@ class TestGetMachineInfo:
 
         resp = client.get("/api/v1/local/machines/mac-pro-001/info")
 
-        assert resp.status_code == 503
+        assert resp.status_code == 502
         assert resp.json()["detail"]["diagnostic"] == diagnostic
 
     def test_unexpected_exception_returns_internal_error(self, mock_service, client):
