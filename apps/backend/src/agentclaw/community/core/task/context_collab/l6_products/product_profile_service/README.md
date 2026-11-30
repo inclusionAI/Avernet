@@ -193,16 +193,17 @@ retaining a compatible reader, not rewriting immutable configurations.
 ## Human-feedback replanning
 
 The current five-table path uses the [L5 replanning contract](../../l5_methods/REPLANNING.md)
-for authenticated `interactive(...)` feedback on failed or successfully accepted
-rollouts. It reads the dedicated Bot from `task_config.to_do_task_re_plan_bot`
+for new authenticated `interactive(...)` feedback on the current non-stopped
+rollout in any execution/acceptance status, including `CREATE`, `RUNNING` and
+`RUN_FINISHED`. It reads the dedicated Bot from `task_config.to_do_task_re_plan_bot`
 (`single_string`), never from a failed Stage's candidate list. Readable requests
 carry rollout content, every Stage's execution/status/evidence, human feedback
 and failure details. Strict `todo-replan@1` parsing distinguishes `DO_NOTHING`,
 `OPTIMIZE`, `RE_DO` and `SHUTDOWN` for the overall plan and every Stage. Failed
 rollouts require `OPTIMIZE` or `RE_DO` for all failed Stages unless the current
-user explicitly requests stopping. Successful rollouts may keep, optimize or
-redo the plan. Overall and per-Stage `SHUTDOWN` both require that explicit current
-stop request, never just failure or the planning Bot's judgment. Mixed
+user explicitly requests stopping. Active and successful rollouts may keep,
+optimize or redo the plan according to the planner's decision. Overall and
+per-Stage `SHUTDOWN` both require that explicit current stop request, never just failure or the planning Bot's judgment. Mixed
 optimize/redo keeps separate Stage intent; any Stage shutdown requires overall
 shutdown (the DAG cannot skip a node).
 Structured decisions survive in receipts and successor context. On the five-table
@@ -215,10 +216,12 @@ new Stage/run IDs and report reminders remain mandatory. See
 [successor execution](../../l5_methods/REPLANNING.md#successor-execution-and-worker-messages).
 Shutdown also
 commits a stop Event so reads/reconstruction cannot silently resume the Todo.
-Previously committed UUIDs still replay their results; new hosted feedback is
-rejected. Active-task comments remain informational. The Bot call stays outside
-transactions and existing receipt/CAS fencing remains in force. This is not an automatic failure retry or
-an automatic post-success optimization. See the linked contract for configuration,
+Previously committed UUIDs still replay their results; new hosted feedback after
+shutdown is rejected. Active-task feedback invokes the planner rather than a
+status-based informational no-op. Historical no-op receipts remain replayable;
+a new evaluation requires a new `interactive_uuid`. The Bot call stays outside
+transactions and existing receipt/CAS fencing remains in force. This is not an
+automatic failure retry or an automatic post-success optimization. See the linked contract for configuration,
 output fields, validation and the retained legacy MultiRollout admission limits.
 
 ## Runtime and authority
@@ -367,9 +370,9 @@ installs the same hosted seam in pre and production:
 - `AdaptiveProductFeedbackInteraction` maps that governed typed proposal to the
   service interaction contract. RE_DO/OPTIMIZE commit a bounded successor rollout and
   dispatch its first ready stage; SHUTDOWN/DO_NOTHING cannot edit stages. Active
-  task comments remain informational `DO_NOTHING` receipts; failure/success
-  feedback invokes the dedicated planner. A standalone explicit user stop command
-  bypasses planning; substituted strategy proposals still cannot authorize their
+  task feedback invokes the dedicated planner in every execution/acceptance
+  status; only its validated decision can return `DO_NOTHING`. A standalone
+  explicit user stop command bypasses planning; substituted strategy proposals still cannot authorize their
   own shutdown. See the bounded stop grammar in the replanning contract.
 - `OpenApiCandidateIsolation` derives the per-candidate namespace used in the
   Bot input, admits one adaptive candidate at a time, and requires a complete

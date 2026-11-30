@@ -1007,3 +1007,59 @@ The restored/integrated local edits remain uncommitted and unstaged; the origina
 backup stash is retained. No full Backend CI/coverage, live provider call, runtime
 configuration change, deployment, push or PR was performed. These local recording
 provider tests do not establish production execution/session state.
+
+## 2026-11-30 follow-up: planner-evaluated feedback in every task status
+
+This increment supersedes the earlier informational-only behavior for active-task
+feedback. Both the hosted interaction adapter's fixed `DO_NOTHING` return and the
+planning strategy's failure/success-only admission check are removed. New feedback
+on the current non-stopped rollout now calls `task_config.to_do_task_re_plan_bot`
+in `CREATE`, `RUNNING` and `RUN_FINISHED` as well as terminal acceptance/failure
+states. The prompt distinguishes active tasks from accepted tasks rather than
+claiming every nonfailed task has succeeded. Nonfailed tasks may keep, optimize
+or redo according to the planner; existing mandatory failed-Stage decisions and
+strict output validation remain in place.
+
+Explicit user stop commands still take the direct shutdown path; a planning Bot
+cannot authorize shutdown itself. Stopped/historical rollout checks, receipt
+replay and aggregate CAS remain unchanged. In particular, old informational
+`DO_NOTHING` receipts still replay; a new evaluation requires a new
+`interactive_uuid`. No HTTP/configuration schema or SQL migration is needed, but
+active feedback now requires the installed planner configuration and a real Bot
+call. The separate legacy MultiRollout controller's admission limits are unchanged.
+
+Current behavior is owned by the [L5 replanning contract](../../src/agentclaw/community/core/task/context_collab/l5_methods/REPLANNING.md),
+[L5 feedback guide](../../src/agentclaw/community/core/task/context_collab/l5_methods/README.md#human-feedback-replanning)
+and [Product feedback guide](../../src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/README.md#human-feedback-replanning).
+
+### Verification performed
+
+From `apps/backend/`:
+
+```bash
+DEPLOY_PROFILE=test .venv/bin/python -m pytest -q --tb=short --disable-warnings \
+  tests/community/core/task/context_collab/test_stage_replanning.py \
+  tests/community/core/task/context_collab/test_feedback_shutdown.py \
+  tests/community/core/task/context_collab/product_profile_service/test_interactive_idempotency.py \
+  tests/community/core/task/context_collab/multi_rollout/test_adaptive.py \
+  tests/community/repository/task/context_collab/product_relational/test_hosted_runtime_di.py \
+  tests/community/repository/task/context_collab/product_relational/test_replanning_sessions.py \
+  tests/community/repository/task/context_collab/product_relational/test_event_ingress.py \
+  tests/community/architecture/test_context_collab_l5_dependencies.py
+```
+
+Result: **337 passed**, 19 warnings. The updated unit matrix verifies dedicated
+planner dispatch and `DO_NOTHING`/`OPTIMIZE`/`RE_DO` decisions in every nonfailed
+status. Real SQLite/public-DI tests verify active-task no-op receipt replay and
+successor dispatch from `CREATE`, `RUNNING` and `RUN_FINISHED`, including fresh
+run IDs, authorized OPTIMIZE continuation, fresh RE_DO and durable cancellation
+intents for prior deliveries. Unsolicited planner shutdown remains rejected with
+no accepted receipt or successor. Ruff lint/format, syntax, <=1000-line source
+limits, added/edited local link targets and `git diff --check` pass. A broader
+modified-document link scan encountered the pre-existing missing
+`tests/community/core/task/context_collab/test_l5_open_method_policies.py`
+target in the L5 README; that unrelated link is unchanged by this increment.
+
+No full CI/coverage, live Bot/provider call, runtime configuration write,
+deployment, commit or push was performed for this increment. Cancellation intents
+in recording-provider tests do not prove cancellation of a live provider run.

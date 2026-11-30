@@ -220,31 +220,59 @@ async def test_failed_stage_15_uses_configured_planner_and_forces_actual_changes
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("adjust", [True, False])
-async def test_success_feedback_calls_planner_and_respects_its_decision(
-    replanning, adjust
+@pytest.mark.parametrize(
+    "status", [S.CREATE, S.RUNNING, S.RUN_FINISHED, S.ACCEPTANCE_SUCCEED]
+)
+@pytest.mark.parametrize("action", [A.DO_NOTHING, A.OPTIMIZE, A.RE_DO])
+async def test_nonfailed_feedback_calls_planner_and_respects_its_decision(
+    replanning, status, action
 ):
     h = replanning
     succeeded(h)
+    current = h.snapshot.current()
+    h.snapshot.rollouts[0] = replace(
+        current,
+        status=status,
+        stages=[replace(s, status=status) for s in current.stages],
+    )
+    h.snapshot.collet = replace(h.snapshot.collet, status=status)
     h.bot.send_and_wait_async.return_value = {
-        "result": {
-            "content": json.dumps(decision(A.OPTIMIZE if adjust else A.DO_NOTHING))
-        }
+        "result": {"content": json.dumps(decision(action))}
     }
     result = await AdaptiveProductFeedbackInteraction(h.strategy).propose(
         h.snapshot, "请评估是否需要进一步优化", h.context
     )
+    h.configs.get_by_name.assert_called_once_with(
+        env="pre", config_name="to_do_task_re_plan_bot"
+    )
     h.bot.send_and_wait_async.assert_awaited_once()
-    prompt = h.bot.send_and_wait_async.await_args.kwargs["message"]
+    call = h.bot.send_and_wait_async.await_args.kwargs
+    assert call["bot_id"] == "todo-planner:planner-owner"
+    assert "session_id" not in call["metadata"]
+    prompt = call["message"]
+    assert f"当前状态：{status.value}" in prompt
     assert "自行决定是否需要调整" in prompt
+    assert "允许选择 DO_NOTHING" in prompt
     assert "## 失败信息" not in prompt
-    if adjust:
-        assert result.type is A.OPTIMIZE
+    if status is S.ACCEPTANCE_SUCCEED:
+        assert "当前任务已成功" in prompt
+    else:
+        assert "当前任务尚未验收成功，且没有已记录的失败" in prompt
+        assert "当前任务已成功" not in prompt
+        assert "不得编造成功、失败或验收结果" in prompt
+    assert result.type is action
+    assert [(s.stage, s.type) for s in result.stage_adjustments] == [
+        ("design", A.DO_NOTHING),
+        ("build", action),
+    ]
+    if action is A.OPTIMIZE:
         assert result.stages == ("build",)
         assert "Stage build：" in result.instruction
         assert "保留设计并补齐边界场景" in result.instruction
+    elif action is A.RE_DO:
+        assert result.stages == ("build",)
+        assert not result.instruction
     else:
-        assert result.type is A.DO_NOTHING
         assert not result.stages and not result.instruction
 
 
@@ -661,9 +689,7 @@ def test_shutdown_at_either_level_requires_current_explicit_user_consent(
         )
 
 
-@pytest.mark.parametrize(
-    "status", [S.ACCEPTANCE_FAILED, S.RUN_FAILED, S.ACCEPTANCE_SUCCEED]
-)
+@pytest.mark.parametrize("status", list(S))
 @pytest.mark.parametrize(
     "feedback,authorized", [("请修复", False), ("请停止这个任务", True)]
 )
