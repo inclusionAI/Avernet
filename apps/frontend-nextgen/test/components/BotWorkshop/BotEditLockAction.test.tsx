@@ -84,3 +84,37 @@ test.each(['released', 'upgraded'])('%s 历史版本不展示锁操作', (rawPub
   render(<BotEditLockAction bot={{ ...bot, rawPublishStatus, lock: { status: 'mine' } }} />);
   expect(screen.queryByRole('button')).not.toBeInTheDocument();
 });
+
+describe('canManageLock 门控（fix-edit-lock-steal-permission-ux）', () => {
+  const holderBot = { ...bot, lock: { status: 'other' as const, holderName: '持锁人', holderUserId: 'u-1' } };
+  const claim = jest.fn().mockResolvedValue(undefined);
+  const release = jest.fn().mockResolvedValue(undefined);
+
+  test('canManageLock=false 时渲染禁用态，不弹确认、不触发回调', () => {
+    render(<BotEditLockAction bot={holderBot} canManageLock={false} onClaimLock={claim} onReleaseLock={release} />);
+    const disabled = screen.getByRole('button', { name: '持锁人 正在编辑：协作机器人（你尚无协作权限）' });
+    expect(disabled).toBeDisabled();
+    fireEvent.click(disabled as HTMLElement);
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(claim).not.toHaveBeenCalled();
+    expect(release).not.toHaveBeenCalled();
+  });
+
+  test('canManageLock=false 且无人持锁时降级为需协作权限指示', () => {
+    render(<BotEditLockAction bot={bot} canManageLock={false} onClaimLock={claim} />);
+    const disabled = screen.getByRole('button', { name: '已锁定：协作机器人（你尚无协作权限）' });
+    expect(disabled).toBeDisabled();
+  });
+
+  test('缺省（未声明）维持现状：他人持锁仍可抢锁', async () => {
+    render(<BotEditLockAction bot={holderBot} onClaimLock={claim} />);
+    fireEvent.click(screen.getByRole('button', { name: `抢占 ${bot.name} 的编辑锁` }));
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '抢锁并编辑' }));
+    await waitFor(() => expect(claim).toHaveBeenCalledWith(holderBot));
+  });
+
+  test('canManageLock=true 与现状一致：可抢锁', () => {
+    render(<BotEditLockAction bot={holderBot} canManageLock onClaimLock={claim} />);
+    expect(screen.getByRole('button', { name: `抢占 ${bot.name} 的编辑锁` })).toBeEnabled();
+  });
+});
