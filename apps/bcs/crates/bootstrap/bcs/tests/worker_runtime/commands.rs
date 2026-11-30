@@ -36,6 +36,20 @@ impl Host {
     pub async fn command(&mut self, request: Value) -> anyhow::Result<Value> {
         match field(&request, "op")? {
             "direct_listen" => Ok(json!(super::direct::listen(self, field(&request, "agent_url")?).await?)),
+            "advance_connector_store_clock" => {
+                let millis = request["millis"].as_i64().filter(|ms| *ms >= 0)
+                    .ok_or_else(|| anyhow::anyhow!("expected nonnegative millis"))?;
+                self.send_permit_clock.0.fetch_add(millis, Ordering::SeqCst);
+                Ok(Value::Null)
+            }
+            "connector_pending" => {
+                let engines = self.connectors.0.lock().unwrap().clone();
+                let mut pending = 0;
+                for engine in engines {
+                    pending += engine.snapshot().await?.pending_effects;
+                }
+                Ok(json!(pending))
+            }
             "drain_connector" => super::direct::drain_connector(self).await,
             "gateway_listen" => Ok(json!(self.gateway_listen().await?)),
             "admit" => {

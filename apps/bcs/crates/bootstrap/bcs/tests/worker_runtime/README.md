@@ -29,7 +29,12 @@ The same story starts a second companion with `--direct` and a loopback HTTP
 A2A agent. It sends external JSON-RPC requests through the Direct Gateway,
 checks resolution of the fixture target, streams replacement text and a
 delta, answers a remote question, and starts a new turn after confirmed
-cancellation. The agent records the downstream context and remote task ID.
+cancellation. The agent records the downstream context and remote task ID. The deadline cases
+advance only the send-permit Store clock, leaving Worker and Connector timers
+alone. They verify zero outbound starts on an expired first permit and exactly
+one observed start when the agent received it but its reply was lost and the
+retry permit expired. The latter stays in `Sending`, without terminal evidence,
+even when the agent advertises message deduplication.
 This process uses the production Direct directory, Gateway, Worker runner, and
 Connector with an explicit test-only authorization stub, test registry, memory
 coordination store, and SQLite archive. Target validation and configuration
@@ -55,7 +60,7 @@ python3 apps/bcs/scripts/e2e-test/worker_runtime_story.py \
 instrumented companion (or accepts `--run-only` after
 `build_e2e_companions.sh worker`), removes only its own profiles, and invalidates
 stale success evidence before starting. BCS runs it in its coverage story phase,
-before profile aggregation. The wrapper requires a report containing all 18
+before profile aggregation. The wrapper requires a report containing all mandatory
 scenarios and the explicit in-memory Store and SQLite archive declarations.
 The validated report is printed into the existing Singlebox `bcs/e2e.log`; on
 failure the same log records diagnostics, and the BCS story phase fails.
