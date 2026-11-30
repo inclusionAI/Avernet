@@ -136,7 +136,7 @@ def build_bot_team_product_profile_spec(
                 ],
                 "depends_on": [] if previous is None else [previous],
                 "acceptance": [{"condition": condition} for condition in conditions],
-                "review_required": node.approval_required,
+                "need_manual_review": node.approval_required,
             }
         )
         previous = node.code
