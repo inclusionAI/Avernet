@@ -92,6 +92,10 @@ export function createMonitoringRecoveryTrigger(input: {
         }
         console.error("[monitoring] recovery creation failed", { eventId: event.eventId,
           code: error instanceof SessionRecoveryError ? error.code : "recovery_unavailable" });
+        if (error instanceof SessionRecoveryError && error.code === 'recovery_quota_exceeded')
+          throw new MonitoringError('RECOVERY_QUOTA_EXCEEDED', '诊断记录已保存，自愈配额已满，任务未创建。');
+        if (error instanceof SessionRecoveryError && error.code === 'recovery_quota_busy')
+          throw new MonitoringError('RECOVERY_BUSY', '诊断记录已保存，自愈接收繁忙，任务尚未受理。');
         if (error instanceof SessionRecoveryError && error.status < 500) {
           throw new MonitoringError(error.status === 409 ? "EVENT_CONFLICT" : "INVALID_EVENT", "自愈创建请求被拒绝，诊断记录已保存。");
         }

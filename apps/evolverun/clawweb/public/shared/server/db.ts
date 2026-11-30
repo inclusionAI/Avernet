@@ -8,6 +8,7 @@
 import Database from "better-sqlite3";
 import { SqliteDatabase } from "./db/sqlite-database.js";
 import mysql from "mysql2/promise";
+import { MysqlDatabase } from "./db/mysql-database.js";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { getCurrentEnv } from "./env.js";
@@ -17,7 +18,7 @@ import { collectMigrations } from "./db/migrations-registry.js";
 import { assertFlowRunLineageSchema } from "./schema-flow-run-lineage.js";
 export { allMigrations } from "./db/migrations-registry.js";
 import { OrdinaryMarkerSchemaIncompatible, OrdinaryRequestSchemaIncompatible, OrdinarySchemaDdlDenied, confirmConcurrentOrdinarySqlite } from "./schema-ordinary-run-request.js";
-import { dialectFor, sqliteDialect, type Dialect } from "./db/dialect.js";
+import { sqliteDialect, type Dialect } from "./db/dialect.js";
 import { readYamlConfig, getEnv, envInt, repairEnvInteger, resolveDbConfig,
   type ResolvedDbConfig, type YamlAntLogsConfig } from "./db/config.js";
 
@@ -62,12 +63,19 @@ export type ExecResult = {
   insertId?: number;
 };
 
+/** SQLite already serializes writes; MySQL applies this to the next transaction only. */
+export type TransactionOptions = {
+  isolationLevel?: "READ COMMITTED";
+  /** Acquisition time, including pool queueing; observer failures never alter the transaction. */
+  onConnectionWait?: (milliseconds: number) => void;
+};
+
 export interface IDatabase {
   readonly dbType: "sqlite" | "mysql" | "zdas" | "noop";
   readonly dialect: Dialect;
   query<T = Row>(sql: string, params?: unknown[]): Promise<T[]>;
   exec(sql: string, params?: unknown[]): Promise<ExecResult>;
-  transaction<T>(fn: (db: IDatabase) => Promise<T>): Promise<T>;
+  transaction<T>(fn: (db: IDatabase) => Promise<T>, options?: TransactionOptions): Promise<T>;
   close(): Promise<void>;
 }
 
@@ -85,89 +93,6 @@ class NoOpDatabase implements IDatabase {
 // ── SQLite Database ──
 
 // ── MySQL Database ──
-
-class MysqlDatabase implements IDatabase {
-  readonly dbType: "mysql" | "zdas";
-  readonly dialect: Dialect;
-  private pool: mysql.Pool;
-
-  constructor(pool: mysql.Pool, dbType: "mysql" | "zdas" = "mysql") {
-    this.pool = pool;
-    this.dbType = dbType;
-    this.dialect = dialectFor(dbType);
-  }
-
-  async query<T>(sql: string, params?: unknown[]): Promise<T[]> {
-    const [rows] = await this.pool.query(sql, params as mysql.QueryValues | undefined);
-    return rows as T[];
-  }
-
-  async exec(sql: string, params?: unknown[]): Promise<ExecResult> {
-    // Use pool.query() (text protocol) instead of pool.execute() (binary protocol).
-    // pool.execute() creates server-side Prepared Statements that consume cursors;
-    // under high concurrency with OceanBase/MySQL this exhausts open_cursors limits.
-    // For one-shot write operations (INSERT/UPDATE/DELETE) there is no performance
-    // benefit from prepared statements — the text protocol is just as fast and
-    // does not leak cursors. See: maximum open cursors exceeded production incident.
-    const [result] = await this.pool.query(sql, params as mysql.QueryValues | undefined);
-    const r = result as mysql.ResultSetHeader;
-    return { affectedRows: r.affectedRows, insertId: r.insertId || undefined };
-  }
-
-  async transaction<T>(fn: (db: IDatabase) => Promise<T>): Promise<T> {
-    const conn = await this.pool.getConnection();
-    try {
-      await conn.beginTransaction();
-      const txDb = new MysqlTransactionDb(conn, this.dbType);
-      const result = await fn(txDb);
-      await conn.commit();
-      return result;
-    } catch (err) {
-      await conn.rollback();
-      throw err;
-    } finally {
-      conn.release();
-    }
-  }
-
-  async close(): Promise<void> {
-    await this.pool.end();
-  }
-}
-
-class MysqlTransactionDb implements IDatabase {
-  readonly dbType: "mysql" | "zdas";
-  readonly dialect: Dialect;
-  private conn: mysql.PoolConnection;
-
-  constructor(conn: mysql.PoolConnection, dbType: "mysql" | "zdas" = "mysql") {
-    this.conn = conn;
-    this.dbType = dbType;
-    this.dialect = dialectFor(dbType);
-  }
-
-  async query<T>(sql: string, params?: unknown[]): Promise<T[]> {
-    const [rows] = await this.conn.query(sql, params as mysql.QueryValues | undefined);
-    return rows as T[];
-  }
-
-  async exec(sql: string, params?: unknown[]): Promise<ExecResult> {
-    // Use conn.query() instead of conn.execute() to avoid server-side Prepared
-    // Statement cursor leaks on OceanBase/MySQL. Same rationale as MysqlDatabase.exec().
-    const [result] = await this.conn.query(sql, params as mysql.QueryValues | undefined);
-    const r = result as mysql.ResultSetHeader | null;
-    if (!r) {
-      return { affectedRows: 0 };
-    }
-    return { affectedRows: r.affectedRows, insertId: r.insertId || undefined };
-  }
-
-  async transaction<T>(fn: (db: IDatabase) => Promise<T>): Promise<T> {
-    return fn(this);
-  }
-
-  async close(): Promise<void> {}
-}
 
 // ── Migration Runner ──
 

@@ -1,0 +1,185 @@
+import Database from 'better-sqlite3';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, expect, it, vi } from 'vitest';
+import { SqliteDatabase, runMigrations } from '@avernet/clawweb-shared/server/db';
+import { DistributedLockRepository } from '@avernet/clawweb-shared/server/repositories/distributed-lock-repository';
+import { EvolveRepository } from '@avernet/clawevolve/server/repositories/evolve-repository';
+import { SessionRecoveryTaskRepository } from '../../../../repositories/repair/session-recovery-task-repository.js';
+import { SessionRecoveryTaskService } from '../task-service.js';
+import { SESSION_RECOVERY_QUOTA_KEY, parseRecoveryQuota } from '../quota.js';
+import { recoveryExecutionConfiguration } from '../bot-configuration.js';
+import { notificationBotConfig } from './bot-config-fixture.js';
+import type { RecoveryStoredTask } from '../task-contracts.js';
+
+vi.mock('../../common/logging.js', async original => ({ ...await original<typeof import('../../common/logging.js')>(), logRepairEvent: vi.fn() }));
+const close: Array<() => Promise<void>> = [];
+afterEach(async () => { vi.restoreAllMocks(); for (const end of close.splice(0)) await end(); });
+const limits = { normal: { bot: 1, total: 2 }, high: { bot: 2, total: 2 } };
+function task(id: string, quotaPool: 'high' | 'normal' | undefined = 'normal', bot = 'bot'): RecoveryStoredTask {
+  return { schemaVersion: 'session-recovery-task/v1', taskId: id, level: 'approval', status: 'running', phase: 'assess', version: 1,
+    controlPlaneEnvironment: 'pre', teamKey: quotaPool === 'high' ? '97' : 'default', quotaPool,
+    request: { event_id: id, delivery_key: id, diagnosis: 'Original operation failed', tc_fault_label: 'TC.MCP.PERMISSION',
+      session_key: 'agent:main:session:original', target: { entity_id: 'owner', bot_id: bot, env: 'prod', engine: 'OC' } },
+    observationDeadlineAt: null, ownerDeadlineAt: null, plan: null, judgment: null, evidence: [], timeline: [] };
+}
+async function fixture() {
+  const directory = mkdtempSync(join(tmpdir(), 'cw-quota-'));
+  const raw = new Database(join(directory, 'tasks.sqlite')); raw.pragma('journal_mode = WAL');
+  const otherRaw = new Database(join(directory, 'tasks.sqlite')); otherRaw.pragma('journal_mode = WAL');
+  const db = new SqliteDatabase(raw), other = new SqliteDatabase(otherRaw);
+  await runMigrations(db, 'sqlite');
+  const objects = new Map<string, Buffer>();
+  const artifacts = { putObject: vi.fn(async (key: string, content: Buffer) => { objects.set(key, Buffer.from(content)); return { etag: null }; }),
+    getObject: vi.fn(async (key: string) => ({ content: objects.get(key)!, etag: null, contentType: 'application/json' })) };
+  const tasks = new SessionRecoveryTaskRepository(db, new EvolveRepository(db), artifacts);
+  const worker = new SessionRecoveryTaskRepository(other, new EvolveRepository(other), artifacts);
+  const configure = async (value: unknown = limits, enabled = 1) => {
+    await db.exec('DELETE FROM ce_app_config WHERE config_key = ?', [SESSION_RECOVERY_QUOTA_KEY]);
+    await db.exec('INSERT INTO ce_app_config (config_key, config_json, enabled, version) VALUES (?, ?, ?, 1)',
+      [SESSION_RECOVERY_QUOTA_KEY, JSON.stringify(value), enabled]);
+  };
+  const count = async () => Number((await db.query<{ n: number }>("SELECT COUNT(*) AS n FROM ce_tasks WHERE task_type = 'session_recovery'"))[0].n);
+  close.push(async () => { await db.close(); await other.close(); rmSync(directory, { recursive: true, force: true }); });
+  return { db, other, artifacts, tasks, worker, configure, count,
+    create: (value: RecoveryStoredTask, store = tasks) => store.create(value, value.taskId + '-1') };
+}
+
+it('keeps absent and disabled quota configuration compatible with existing task creation', async () => {
+  const f = await fixture();
+  await f.create(task('absent'));
+  await f.configure({}, 0);
+  await f.create(task('disabled'));
+  expect(await f.count()).toBe(2);
+  expect(await f.db.query('SELECT * FROM clawweb_distributed_locks')).toEqual([]);
+});
+
+it('checks Bot and pool capacity separately and reserves high-pool task capacity', async () => {
+  const f = await fixture(); await f.configure({ normal: { bot: 1, total: 1 }, high: { bot: 2, total: 1 } });
+  await f.create(task('normal-one'));
+  await expect(f.create(task('normal-bot-full'))).rejects.toMatchObject({ status: 429, code: 'recovery_quota_exceeded' });
+  await expect(f.create(task('normal-pool-full', 'normal', 'other-bot'))).rejects.toMatchObject({ status: 429 });
+  await f.create(task('high-one', 'high'));
+  expect(await f.count()).toBe(2);
+  expect(await f.db.query('SELECT environment, scene FROM clawweb_distributed_locks'))
+    .toEqual([{ environment: 'shared', scene: 'session_recovery_quota' }]);
+});
+
+it.each(['pending', 'running', 'waiting_owner', 'waiting_effect'])('counts unfinished %s tasks', async status => {
+  const f = await fixture(); await f.configure(); await f.create(task('existing'));
+  await f.db.exec('UPDATE ce_tasks SET status = ? WHERE task_id = ?', [status, 'existing']);
+  await expect(f.create(task('next'))).rejects.toMatchObject({ status: 429 });
+});
+
+it('keeps an AIS retry wait in capacity without creating a second occupancy for the same task', async () => {
+  const f = await fixture(); await f.configure();
+  const value = task('retrying'); value.executionRetry = { failures: 1, retryAt: Date.now() + 60_000 };
+  await f.create(value);
+  await expect(f.create(task('new-diagnosis'))).rejects.toMatchObject({ status: 429 });
+  expect(await f.count()).toBe(1);
+});
+
+it.each(['completed', 'failed', 'canceled', 'settling'])('releases business-task quota for %s', async status => {
+  const f = await fixture(); await f.configure(); await f.create(task('ended'));
+  await f.db.exec('UPDATE ce_tasks SET status = ? WHERE task_id = ?', [status, 'ended']);
+  await f.create(task('next')); expect(await f.count()).toBe(2);
+});
+
+it('counts a Bot across frozen pools after promotion and preserves both task assignments', async () => {
+  const f = await fixture(); await f.configure();
+  await f.create(task('old-normal'));
+  await f.create(task('new-high', 'high'));
+  await expect(f.create(task('third', 'high'))).rejects.toMatchObject({ status: 429 });
+  const first = (await f.tasks.find('old-normal'))!;
+  await f.tasks.update(first.taskId, first.version, value => ({ ...value, version: value.version + 1 }));
+  expect((await f.tasks.find('old-normal'))?.quotaPool).toBe('normal');
+  expect((await f.tasks.find('new-high'))?.quotaPool).toBe('high');
+});
+
+it('keeps target environment and Owner in the Bot key while sharing pool totals', async () => {
+  const f = await fixture(); await f.configure({ normal: { bot: 1, total: 3 }, high: limits.high });
+  await f.create(task('prod'));
+  const pre = task('pre'); pre.request.target.env = 'pre'; await f.create(pre);
+  const otherOwner = task('other-owner'); otherOwner.request.target.entity_id = 'another-owner'; await f.create(otherOwner);
+  await expect(f.create(task('same-prod'))).rejects.toMatchObject({ status: 429 });
+  await expect(f.create(task('pool', 'normal', 'unoccupied-bot'))).rejects.toMatchObject({ status: 429 });
+});
+
+it('aggregates different Caller/instance sessions under the same Bot capacity', async () => {
+  const f = await fixture(); await f.configure();
+  const one = task('instance-one'); one.request.target.runtime_identity = { stage: 'online', deviceUuid: 'DEVICE-' + '1'.repeat(32) };
+  const two = task('instance-two'); two.request.target.runtime_identity = { stage: 'online', deviceUuid: 'DEVICE-' + '2'.repeat(32) };
+  two.request.session_key = 'agent:main:session:another-caller';
+  await f.create(one); await expect(f.create(two)).rejects.toMatchObject({ status: 429 });
+});
+
+it('does not ignore or guess a missing historical pool when quotas are enabled', async () => {
+  const f = await fixture(); const old = task('legacy'); delete old.quotaPool;
+  await f.create(old); await f.configure();
+  await expect(f.create(task('new'))).rejects.toMatchObject({ status: 503, code: 'recovery_quota_pool_unclassified' });
+  expect(await f.count()).toBe(1);
+});
+
+it('refuses new tasks for invalid enabled quota configuration and supports zero capacity', async () => {
+  const f = await fixture(); await f.configure({ normal: { bot: '1', total: 1 }, high: limits.high });
+  await expect(f.create(task('invalid'))).rejects.toMatchObject({ status: 503 });
+  await f.configure({ normal: { bot: 0, total: 0 }, high: limits.high });
+  await expect(f.create(task('closed'))).rejects.toMatchObject({ status: 429 });
+  expect(await f.count()).toBe(0);
+  expect(() => parseRecoveryQuota(JSON.stringify({ ...limits, unknown: true }))).toThrow();
+});
+
+it('returns busy without creating Task or Step when the shared admission lock is held', async () => {
+  const f = await fixture(); await f.configure();
+  const locks = new DistributedLockRepository(f.other);
+  const lease = (await locks.claim({ environment: 'shared', scene: 'session_recovery_quota', tenantId: '__global__', resourceKey: 'admission', leaseMs: 30_000 }))!;
+  await expect(f.create(task('busy'))).rejects.toMatchObject({ status: 503, code: 'recovery_quota_busy' });
+  expect(await f.count()).toBe(0);
+  expect(await f.db.query('SELECT step_id FROM ce_steps')).toEqual([]);
+  await locks.release(lease);
+});
+
+it('admits only one concurrent task into the final slot across independent pre/prod workers', async () => {
+  const f = await fixture(); await f.configure({ normal: { bot: 20, total: 1 }, high: limits.high });
+  const results = await Promise.allSettled(Array.from({ length: 12 }, (_, i) => {
+    const value = task('concurrent-' + i); value.controlPlaneEnvironment = i % 2 ? 'prod' : 'pre';
+    return f.create(value, i % 2 ? f.worker : f.tasks);
+  }));
+  expect(results.filter(r => r.status === 'fulfilled')).toHaveLength(1);
+  for (const result of results) if (result.status === 'rejected')
+    expect(['recovery_quota_busy', 'recovery_quota_exceeded']).toContain(result.reason.code);
+  expect(await f.count()).toBe(1);
+  expect(await f.db.query('SELECT step_id FROM ce_steps')).toHaveLength(1);
+});
+
+it('deduplicates from database request data while OSS is unavailable and capacity is full', async () => {
+  const f = await fixture(); await f.configure();
+  const agent = { start: vi.fn(), release: vi.fn(), terminate: vi.fn(), listExecutions: vi.fn(async () => []) };
+  const service = new SessionRecoveryTaskService({ controlPlaneEnvironment: 'pre', tasks: f.tasks, agent,
+    notifier: { notify: vi.fn() }, reporter: { report: vi.fn() }, observationMs: 3_600_000 });
+  const request = task('event').request, actor = { userId: 'owner', isAdmin: false };
+  const first = await service.create(request, actor);
+  await new Promise(resolve => setImmediate(resolve));
+  f.artifacts.getObject.mockRejectedValue(new Error('OSS unavailable'));
+  await f.configure({ normal: { bot: 0, total: 0 }, high: limits.high });
+  const calls = f.artifacts.getObject.mock.calls.length;
+  expect(await service.create({ ...request, trace_id: 'new-evidence-hint' }, actor)).toEqual(first);
+  await expect(service.create({ ...request, diagnosis: 'Different original request' }, actor)).rejects.toMatchObject({ status: 409 });
+  expect(f.artifacts.getObject.mock.calls).toHaveLength(calls);
+  expect(agent.start).toHaveBeenCalledOnce(); expect(await f.count()).toBe(1); service.dispose();
+});
+
+it('resolves high protection from team config without coupling it to handbook availability', async () => {
+  const bots = notificationBotConfig('{"team_key":"97"}');
+  const request = task('team').request; request.target.bot_id = 'bot';
+  const app = { findByKey: vi.fn(async (key: string) => key === 'session_recovery_teams'
+    ? { enabled: 1, config_json: '{"teams":{"97":{"high_protection":true}}}' } : null) };
+  expect(await recoveryExecutionConfiguration(request, app, bots)).toMatchObject({ teamKey: '97', quotaPool: 'high', modelApiKeyRef: null });
+  app.findByKey.mockImplementation(async key => key === 'session_recovery_teams'
+    ? { enabled: 1, config_json: '{"teams":{"97":{"high_protection":false}}}' } : null);
+  expect(await recoveryExecutionConfiguration(request, app, bots)).toMatchObject({ teamKey: '97', quotaPool: 'normal' });
+  app.findByKey.mockImplementation(async key => key === 'session_recovery_teams'
+    ? { enabled: 1, config_json: '{"teams":{"97":{"high_protection":"true"}}}' } : null);
+  await expect(recoveryExecutionConfiguration(request, app, bots)).rejects.toMatchObject({ status: 503 });
+});

@@ -260,6 +260,7 @@ Team resources live in the existing **`ce_app_config`** under
     "default": {},
     "97": {
       "name": "97",
+      "high_protection": true,
       "notification_route_id": "team_97",
       "llm": { "api_key_mist_key": "team-97-model-key" }
     }
@@ -272,6 +273,15 @@ team references require an enabled, valid definition. Invalid or unavailable
 team configuration rejects new execution; it is not treated as legacy absence.
 The administrator PUT validates the team before writing any switches or JSON.
 
+- **Quota:** `high_protection` is an optional boolean, default false. Task creation freezes
+  the effective `teamKey` and `quotaPool` (`high`/`normal`); subsequent team changes do not move existing tasks.
+  Capacity limits are shared by control-plane pre/prod and stored separately under `session_recovery_quota`.
+  A missing/disabled capacity row preserves existing admission. An enabled row requires
+  `{"normal":{"bot":1,"total":100},"high":{"bot":2,"total":20}}`, with nonnegative integer limits;
+  these numbers are illustrative, not deployment defaults. Existing unfinished tasks must be
+  assigned trusted frozen pools before enabling. Owner/effect/retry waits retain their task occupancy.
+  See the [quota and HTTP observation spec](../../../../../docs/clawweb/specs/clawinsight-session-recovery-quota.md)
+  from the Evolverun root, or the API contract for rejection/logging details.
 - **Group:** an explicit Bot `notifications.group.route_id` wins over the team
   `notification_route_id`. Both reference the existing notification-route
   registry. A missing team group destination skips group delivery while a valid
@@ -359,3 +369,30 @@ only after a nonempty credential is obtained, or `status=unavailable` on failure
 This proves credential resolution, not completion of the later model invocation.
 API key values, webhook URLs, template/callback values and config bodies are never
 logged. Use the existing notification audit to confirm actual delivery.
+
+## Backfilling unfinished Task pools before enabling quota
+
+Keep `session_recovery_quota` disabled until every Task writer has the compatible
+code. Read only unfinished `session_recovery` Tasks and resolve each target's
+trusted team using the same new/legacy configuration precedence as admission.
+Review the proposed Task ID, team, pool and current Task version before applying.
+Do not infer the pool from Caller, instance, or a team name.
+
+For each reviewed MySQL Task, update only the two frozen fields and its version:
+
+```sql
+UPDATE ce_tasks
+SET config_json = JSON_SET(config_json, '$.teamKey', ?, '$.quotaPool', ?, '$.version', ?),
+    gmt_modified = CURRENT_TIMESTAMP
+WHERE task_id = ? AND task_type = 'session_recovery'
+  AND status IN ('pending','running','waiting_owner','waiting_effect')
+  AND JSON_EXTRACT(config_json, '$.version') = ?
+  AND (JSON_EXTRACT(config_json, '$.quotaPool') IS NULL
+       OR JSON_UNQUOTE(JSON_EXTRACT(config_json, '$.quotaPool')) NOT IN ('high','normal'));
+```
+
+Parameters are team key, `high|normal`, old version + 1, Task ID, old version.
+A zero-row update must be reread: skip a finished/already assigned Task; recompute
+an unfinished changed Task. Never replace the whole config from an earlier read.
+Repeat the unfinished-pool check before enabling; any missing/invalid pool blocks
+new admission. This is a reviewed maintenance operation, not startup migration.

@@ -208,3 +208,13 @@ it("preserves the physical Cron session ID and defers inconsistent locators to r
   expect(service.create).toHaveBeenCalledTimes(1);
   expect(warning).toHaveBeenCalledWith("[monitoring] recovery skipped", expect.objectContaining({ reason: "invalid_recovery_input" }));
 });
+
+it.each([
+  [429, 'recovery_quota_exceeded', 'RECOVERY_QUOTA_EXCEEDED'],
+  [503, 'recovery_quota_busy', 'RECOVERY_BUSY'],
+])('preserves quota rejection semantics (%s) instead of reporting invalid diagnostics', async (status, code, expected) => {
+  const { service, trigger } = setup();
+  service.create.mockRejectedValue(new SessionRecoveryError(status as number, code as string, 'capacity unavailable'));
+  await expect(trigger.trigger(event)).rejects.toMatchObject({ code: expected });
+  expect(service.create).toHaveBeenCalledOnce();
+});

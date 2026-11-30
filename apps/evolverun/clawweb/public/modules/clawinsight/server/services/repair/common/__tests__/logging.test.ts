@@ -126,3 +126,21 @@ it("retains callback diagnostics while excluding response bodies, headers and ra
     upstreamCode: "MONITORING_RESULT_TARGET_NOT_FOUND", transportCode: "ECONNRESET" });
   expect(readFileSync(logFile, "utf-8")).not.toContain("PRIVATE_");
 });
+
+it('keeps HTTP correlation, pool and admission timings in the existing JSON file format', async () => {
+  const { logRepairEvent } = await import('../logging.js');
+  logRepairEvent('session-recovery', 'session_recovery_http', 'request_started', {
+    source: 'baas', operation: 'GET /api/v1/bots/{bot}/http-info', pool: 'high', requestId: 'http-1', count: 1,
+  });
+  logRepairEvent('session-recovery', 'session_recovery_http', 'request_finished', {
+    source: 'baas', pool: 'high', requestId: 'http-1', elapsedMs: 12, httpStatus: 200, outcome: 'succeeded',
+  });
+  logRepairEvent('session-recovery', 'session_recovery_quota', 'admitted', {
+    botUsed: 1, poolUsed: 3, botLimit: 2, poolLimit: 10, lockWaitMs: 2, transactionMs: 8, connectionWaitMs: 1,
+  });
+  const [started, finished, admitted] = events();
+  expect(started).toMatchObject({ source: 'baas', pool: 'high', requestId: 'http-1', count: 1 });
+  expect(finished).toMatchObject({ requestId: 'http-1', elapsedMs: 12, httpStatus: 200, outcome: 'succeeded' });
+  expect(finished).not.toHaveProperty('count');
+  expect(admitted).toMatchObject({ botUsed: 1, poolUsed: 3, botLimit: 2, poolLimit: 10, lockWaitMs: 2, transactionMs: 8, connectionWaitMs: 1 });
+});
