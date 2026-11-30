@@ -86,7 +86,7 @@ export function TodoProgressStageItem({
           className={cn(
             'relative z-10 flex size-7 shrink-0 items-center justify-center rounded-full',
             completed && 'bg-success/15 text-success',
-            running && 'animate-pulse bg-primary/10 text-primary',
+            running && 'bg-primary/10 text-primary',
             attention && 'bg-warning/10 text-warning',
             !completed && !running && !attention && 'bg-muted/60 text-muted-foreground/50',
           )}
