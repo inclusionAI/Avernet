@@ -41,7 +41,7 @@
 
 ## Task 0 — 基线与超限文件处理
 
-- [ ] **0.1 核对实施基线，不改工作树。**
+- [x] **0.1 核对实施基线，不改工作树。**
 
 ```bash
 git status --short --branch
@@ -56,7 +56,7 @@ wc -l apps/bcs/scripts/start_bcs_bots.sh \
 后续修改不得靠已有超限隐式豁免；读取 root/BCS/Gateway local guidance、development、
 architecture 和对应 context，实施前运行受影响的基线测试并记录失败。
 
-- [ ] **0.2 先机械拆分 launcher，不改行为。**
+- [x] **0.2 先机械拆分 launcher，不改行为。**
 
 新建 `apps/bcs/scripts/bcs_bots/` 下五个 source-only 文件，按下列完整函数边界移动。
 不把顶层初始化、trap 或 case dispatch 搬入 helper；函数名、体、顺序和全局变量语义保留。
@@ -78,7 +78,7 @@ source "$SCRIPT_DIR/bcs_bots/runtime.sh" || exit $?
 根脚本预计降到约 830 行，拆出文件也低于 1,000；以实际 `wc -l` 为准。先做函数体
 提取前后逐字比较，确认唯一差异是新文件头和 source 接线；不能混入格式化。
 
-- [ ] **0.3 更新按文件读取函数的测试并运行。**
+- [x] **0.3 更新按文件读取函数的测试并运行。**
 
 `test_bcn_plugin_source.sh`、`test_singlebox_bcs_prereqs.sh`、
 `test_singlebox_service_guards.sh` 中仍在根脚本的函数保持原定位；搬走的函数明确从
@@ -99,7 +99,7 @@ bash singlebox/verity/test_singlebox_service_guards.sh
 
 **Create:** 文件责任图中的四个 `local_principal_env` 文件。
 
-- [ ] **1.1 先写普通 launcher 的 Shell 矩阵，验证 RED。**
+- [x] **1.1 先写普通 launcher 的 Shell 矩阵，验证 RED。**
 
 `test_local_principal_env.sh` 的完整最小内容：
 
@@ -135,7 +135,7 @@ printf 'local Principal environment tests: PASS\n'
 运行 `bash apps/bcs/scripts/test_local_principal_env.sh`，helper 不存在时非零。
 注意内部 `bash -c` 必须显式传播错误，不能让末尾 `printf` 覆盖失败。
 
-- [ ] **1.2 实现 Shell helper，再跑 GREEN。**
+- [x] **1.2 实现 Shell helper，再跑 GREEN。**
 
 ```bash
 #!/usr/bin/env bash
@@ -154,7 +154,7 @@ bcs_resolve_local_principal_env() {
 
 source 不自动修改环境；调用方按 local 分支决定是否执行。测试预期 PASS，不输出真实 key。
 
-- [ ] **1.3 写 Python 矩阵，验证 RED。**
+- [x] **1.3 写 Python 矩阵，验证 RED。**
 
 ```python
 import unittest
@@ -212,7 +212,7 @@ if __name__ == "__main__":
 运行 `PYTHONPATH=apps/bcs/scripts python3 apps/bcs/scripts/test_local_principal_env.py`，
 新 helper 不存在时 import failure；不能在 RED 后声称测试已通过。
 
-- [ ] **1.4 实现 Python helper，再跑 GREEN。**
+- [x] **1.4 实现 Python helper，再跑 GREEN。**
 
 ```python
 from collections.abc import Mapping
@@ -248,7 +248,7 @@ def isolated_principal_env(
 
 ## Task 2 — Bash 接线、Gateway proof 与复制依赖
 
-- [ ] **2.1 增加执行式接线测试，先 RED。**
+- [x] **2.1 增加执行式接线测试，先 RED。**
 
 扩展 `singlebox/verity/test_singlebox_service_guards.sh`，用临时环境和 stub binary
 捕获实际 BCS 子进程的两个别名；默认/单边/同值均匹配，冲突时 stub 启动标记与
@@ -265,7 +265,7 @@ grep -F 'bcs_resolve_local_principal_env || return $?' <<<"$five_bot_start" >/de
 文件级 source 在完整文件中检查，不能把函数文本当文件名；替换已经不适用的旧
 export 字符串断言，保留 local 分支、group-session key 与 ownership 守卫。
 
-- [ ] **2.2 在服务副作用之前解析环境。**
+- [x] **2.2 在服务副作用之前解析环境。**
 
 5-bot 根脚本通过已定义的 `SCRIPT_DIR` source helper；runtime 的 `start_bcs`
 在 stop-port 之前确定 `SERVER_ENV`，local 分支执行：
@@ -292,7 +292,7 @@ bcs_resolve_local_principal_env || exit $?
 删除对应独立旧默认值，但保留 group-session secret 逻辑。helper 加载或执行失败必须
 传播，即使调用函数处于 `if`/`||` 条件中，也不能依赖 `set -e` 隐式行为。
 
-- [ ] **2.3 更新 Gateway proof 的两端及路径。**
+- [x] **2.3 更新 Gateway proof 的两端及路径。**
 
 `apps/gateway/scripts/test_live_bcs_forwarding.sh` 的 `bcs_dir` 改为：
 
@@ -316,7 +316,7 @@ DEVELOPMENT_SIGNING_KEY = os.environ.get(
 
 这是 opt-in fixture，不改变 Gateway 生产鉴权策略。
 
-- [ ] **2.4 同步隔离测试的复制清单。**
+- [x] **2.4 同步隔离测试的复制清单。**
 
 `singlebox/verity/test_singlebox_bcs_runtime_config.sh` 可以继续让 `BCS_DIR` 指向
 临时数据目录；真实 module source 应加载真实代码 helper，不能向测试数据目录偷偷补生产路径。
@@ -330,7 +330,7 @@ shutil.copy(ROOT / 'apps/bcs/scripts/local_principal_env.sh', scripts)
 fixture 不强加不需要的 helper。用 `rg -n 'copy.*e2e_coverage|copy.*bcs.sh|source.*bcs.sh'
  singlebox/ci/tests singlebox/verity` 定位。不得 `source ... || true`。
 
-- [ ] **2.5 运行 shell 测试和 orchestration tests。**
+- [x] **2.5 运行 shell 测试和 orchestration tests。**
 
 ```bash
 bash apps/bcs/scripts/test_local_principal_env.sh
@@ -439,7 +439,7 @@ python3 -m pytest -q apps/bcs/scripts/test_local_auth_launchers.py apps/bcs/scri
 
 ## Task 4 — 服务必填校验与完整 Rust 清理
 
-- [ ] **4.1 新增 `tests/api_auth_required.rs`，RED 证明服务边界。**
+- [x] **4.1 新增 `tests/api_auth_required.rs`，RED 证明服务边界。**
 
 第一个 test 直接调用现有公共 selection（不经过 loader），无需新增测试 API：
 
@@ -471,7 +471,7 @@ cargo test --manifest-path apps/bcs/Cargo.toml -p bcs --test api_auth_required
 
 现有实现第一个测试返回 Compat，预期 RED。
 
-- [ ] **4.2 统一无副作用 required check，保持离线 parser 边界。**
+- [x] **4.2 统一无副作用 required check，保持离线 parser 边界。**
 
 在 `api_auth_wiring.rs` 定义 crate-local helper：
 
@@ -489,7 +489,7 @@ pub(crate) fn required_api_auth(config: &crate::BcsConfig) -> crate::Result<&Api
 填入配置。selection 内也用 `let auth = required_api_auth(config)?;`，因此 direct call
 安全。不改变通用 `config/validation.rs` 的缺省解析规则；已有结构检查仍执行。
 
-- [ ] **4.3 删除 selection wrapper 与旧 verifier plumbing。**
+- [x] **4.3 删除 selection wrapper 与旧 verifier plumbing。**
 
 `select_v1_authentication` 改为 `crate::Result<BuiltApiAuth>`，末尾直接返回 `Ok(built)`；
 删除整个 `ApiAuthSelection` enum，更新所有返回类型/import/match，包括 blocking wrapper、
@@ -501,7 +501,7 @@ registry、显式 OAuth 共享 Cookie key 检查保持原行为。
 `server_construct.rs`、`server_infrastructure.rs` 移除对应构建/传递参数。
 Stateful outer verifier 的包装次数不变，connection-token router 仍用与 ApiState 同一 Arc。
 
-- [ ] **4.4 删清所有 compat 专属生产路径。**
+- [x] **4.4 删清所有 compat 专属生产路径。**
 
 | 文件 | 精确处理 |
 | --- | --- |
@@ -516,7 +516,7 @@ Stateful outer verifier 的包装次数不变，connection-token router 仍用�
 `BrowserPrincipalVerifier`、legacy OAuth `exact_cors_origins` 或 session-key equality 检查。
 最终 verifier 的历史字段名可以保留以避免无关重命名，但说明应表明它是 composite 而非 fallback。
 
-- [ ] **4.5 核查所有公开 Rust 消费者与版本。**
+- [x] **4.5 核查所有公开 Rust 消费者与版本。**
 
 ```bash
 rg -n 'ApiAuthSelection|select_v1_authentication|auth_user_verifier|gateway_principal_verifier_for_tests' apps/bcs
@@ -532,7 +532,7 @@ cargo check --manifest-path apps/bcs/Cargo.toml --locked --workspace --all-targe
 
 ## Task 5 — Rust fixtures 与 OAuth E2E 分类迁移
 
-- [ ] **5.1 为普通 Gateway fixture 提供实际可达的 secret 注入。**
+- [x] **5.1 为普通 Gateway fixture 提供实际可达的 secret 注入。**
 
 `tests/helpers/mod.rs::create_test_config` 显式配置 gateway 表；`src/server/resource_builders.rs`
 的 test-only secret helper 增加该约定的测试 key（保持现有测试 signer 的字节值）。
@@ -568,7 +568,7 @@ pub fn new_with_secret_access_for_tests(
 旧 signer 变量与 `BCS_SECRET_BCS_API_PRINCIPAL_SIGNING_KEY` 为现有 test key；不能只更新
 in-process fixtures。同步 `src/http_adapter.rs` 中直接构造 state 的测试。
 
-- [ ] **5.2 分离 OAuth、legacy 与负例 fixture。**
+- [x] **5.2 分离 OAuth、legacy 与负例 fixture。**
 
 | 分类 | 配置及保留的断言 |
 | --- | --- |
@@ -587,7 +587,7 @@ V1 用明确 OAuth chain/origins 或断言 gateway-only 404。975 行 parent 只
 `api_auth_config.rs`、config-api 的 absent 测试改为“raw parse 可表示缺省；server 拒绝”，
 保留 null/value-domain、deep-merge 和默认 config serialization 测试。
 
-- [ ] **5.3 OAuth harness 不再排除在本轮之外。**
+- [x] **5.3 OAuth harness 不再排除在本轮之外。**
 
 `oauth/harness.py` 保留 `OAUTH_E2E_` secrets、自有 provider stub 和显式配置生成；
 删除 `mode='compat'` 正常启动模式。`flows.py::compatibility` 分拆：
@@ -611,7 +611,7 @@ reject(env, config, root, "api.auth")
 同时保留 `default_environment`、跨入口同一 identity、refresh/revoke、session key mismatch、
 memory/SQLite 等回归。同步 `singlebox/ci/tests/test_bcs_oauth_e2e.py` 中确实依赖旧标签的断言。
 
-- [ ] **5.4 用完整受影响 suites 验证迁移后的 GREEN。**
+- [x] **5.4 用完整受影响 suites 验证迁移后的 GREEN。**
 
 ```bash
 cargo test --manifest-path apps/bcs/Cargo.toml --locked -p bcs \
@@ -625,21 +625,21 @@ python3 -m pytest -q singlebox/ci/tests/test_bcs_oauth_e2e.py
 
 ## Task 6 — 配置、当前契约与 rollback 文档
 
-- [ ] **6.1 增加并运行 local profile contract RED。**
+- [x] **6.1 增加并运行 local profile contract RED。**
 
 新建 `apps/bcs/scripts/test_local_api_auth_config.py`（stdlib unittest + tomllib），
 测试 `config['api']['auth']` 等于 spec 的 gateway-only 块、无 OAuth public fields、
 `gateway_principal` 与 legacy `auth` 原值不变。当前注释模板应因缺 `api` 失败。
 不以整段文本没有换行的 `assertIn` 代替 TOML/schema 验证。
 
-- [ ] **6.2 激活 local 块、修正 example 注释。**
+- [x] **6.2 激活 local 块、修正 example 注释。**
 
 使用 [spec §3.1](spec.md#31-显式-local-配置) 的完整 TOML，保留 logical secret 引用。
 example 保留 active mixed 和两个显式 alternative；仅删省略 section 可进入 compat 的说明。
 “no implicit gateway fallback”是仍然成立的安全约束，**不能为过时字符串测试删除它**。
 local 旧“启用后移除 cookie fallback”注释改为准确的 required explicit-chain 描述。
 
-- [ ] **6.3 一次性同步全部当前知识。**
+- [x] **6.3 一次性同步全部当前知识。**
 
 | 文件 | 必须说明 |
 | --- | --- |
@@ -653,7 +653,7 @@ local 旧“启用后移除 cookie fallback”注释改为准确的 required exp
 
 同时记录公开 Rust API 变化和下游重新编译要求；本仓不改私有配置，也不声称完成其发布。
 
-- [ ] **6.4 运行配置与契约测试。**
+- [x] **6.4 运行配置与契约测试。**
 
 ```bash
 python3 apps/bcs/scripts/test_local_api_auth_config.py
@@ -665,7 +665,7 @@ cargo test --manifest-path apps/bcs/Cargo.toml --locked -p bcs-config-api
 
 ## Task 7 — 最终验证与交付记录（全部修改完成后）
 
-- [ ] **7.1 全量受影响 Rust suites + 全 workspace 类型检查。**
+- [x] **7.1 全量受影响 Rust suites + 全 workspace 类型检查。**
 
 ```bash
 cargo test --manifest-path apps/bcs/Cargo.toml --locked \
@@ -679,13 +679,13 @@ cargo check --manifest-path apps/bcs/Cargo.toml --locked --workspace --all-targe
 缺配置正负边界、offline admin、default test state、OAuth routes 必须在最终运行中覆盖。
 API 工具缺失或任何基线失败如实记录；必须在同一基线验证归因，不把迁移引起失败叫作基线。
 
-- [ ] **7.2 Shell/Python tests、完整解析与复制依赖回归。**
+- [x] **7.2 Shell/Python tests、完整解析与复制依赖回归。**
 
 运行 Tasks 0–3 的全部测试及 OAuth orchestration tests，新增行为测试必须接入现有测试
 发现/CI self-test 列表；不新设弱 gate。对所有 changed `.sh` 逐个 `bash -n`（一次带
 多个文件名只检查第一个文件是不够的），对所有 changed `.py` 使用编译检查。
 
-- [ ] **7.3 实例级 smoke，先检查归属再操作。**
+- [x] **7.3 实例级 smoke，先检查归属再操作。**
 
 不要杀共享端口进程。用此 checkout 的独立 runtime/port，确认没有他人服务后运行：
 
@@ -704,7 +704,7 @@ bash apps/gateway/scripts/test_live_bcs_forwarding.sh
 再仅设置新 alias 测自定义；每轮重启两端，不能拿旧签名方证明新 key 可用。
 两个 alias 不同时，确认服务启动/stop stub 无副作用；non-local 不注入默认值。
 
-- [ ] **7.4 真实 E2E companions 与 coverage gate。**
+- [x] **7.4 真实 E2E companions 与 coverage gate。**
 
 ```bash
 bash apps/bcs/scripts/caller_e2e_coverage.sh
@@ -717,7 +717,7 @@ bash apps/bcs/scripts/e2e_coverage.sh
 server 时才能用 `--skip-start`；普通 debug server 不能作为 coverage 前提。
 保留所有现有 gate/覆盖分母；缺真实运行环境记为未验证，不是通过。
 
-- [ ] **7.5 验证 wire 行为与移除边界。**
+- [x] **7.5 验证 wire 行为与移除边界。**
 
 复用 `oauth/config_cases.py::reject`、`flows.py` 显式 gateway 场景以及 Gateway live proof，
 断言以下矩阵；调用要带合法参数以到达 auth 分支：
@@ -743,7 +743,7 @@ rg -n 'compat|rollback_modes|api.auth' apps/bcs/scripts/e2e-test/oauth apps/bcs/
 第一组旧符号无活动引用；第二组人工区分负例、历史记录、保留的 legacy 协议，不要求
 字面清空所有 `compat`。保留 Gateway protocol verifier 和 resigner 的正例证明未误删。
 
-- [ ] **7.6 卫生与证据闭环。**
+- [x] **7.6 卫生与证据闭环。**
 
 检查每个修改/新增源文件的实际行数（含未跟踪文件和 Rust），全部不超过 1,000；
 拆分任何接近阈值的测试，不能忽略因本次变更触及的原超限文件。检查所有相对链接、

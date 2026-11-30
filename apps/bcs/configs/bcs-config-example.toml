@@ -325,9 +325,9 @@ client_secret = "replace-with-github-client-secret"
 # the sources that authenticate the OpenAPI V1 protected surface and the
 # /openapi/v1/auth/* login family.
 #
-#   * Omitting the whole [api.auth] section keeps the compatibility
-#     assembly: the current Gateway-protected surface and the legacy login
-#     provider choices, hardened to the same strict session lifecycle.
+#   * [api.auth] is REQUIRED for server startup. Omitting it is not a
+#     compatibility deployment: startup fails with InvalidConfig before any
+#     secret/database/port side effect.
 #   * A PRESENT [api.auth] fully defines the chain. Nothing is appended
 #     implicitly: no implicit gateway fallback, no inheritance from [auth],
 #     and no local/mock source can join this chain implicitly (test
