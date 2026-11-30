@@ -163,3 +163,107 @@ class TestExecCommandOnBot:
 
         with pytest.raises(BaasServiceError, match="network down"):
             svc.exec_command_on_bot(bot_uuid="BOT-1", cmd="echo hi")
+
+
+class TestExecCommandOnBotSafeErrors:
+    """safe_errors probe mode and legacy default-branch preservation."""
+
+    def test_default_branch_unchanged_on_structured_no_active_503(self, caplog):
+        """Legacy callers keep the generic error with response text (Dima 2026113000121103327 AC2:
+        the CDO monitor source 1034923623 matches the ERROR-level sample log)."""
+        from agentclaw.community.core.service_bot.baas_service_errors import (
+            BaasNoActiveDevicesError,
+        )
+
+        svc, mock_http = _make_service()
+        mock_response = MagicMock()
+        mock_response.status_code = 503
+        mock_response.text = '{"detail":{"error":"NO_ACTIVE_DEVICES","message":"private-marker"}}'
+        mock_response.json.return_value = {
+            "detail": {"error": "NO_ACTIVE_DEVICES", "message": "private-marker"}
+        }
+        mock_response.raise_for_status.side_effect = httpx.HTTPStatusError(
+            "503", request=httpx.Request("POST", "http://baas-test:8080/execute"),
+            response=mock_response,
+        )
+        mock_http.post.return_value = mock_response
+
+        with pytest.raises(BaasServiceError) as caught:
+            svc.exec_command_on_bot(bot_uuid="BOT-1", cmd="true")
+        assert not isinstance(caught.value, BaasNoActiveDevicesError)
+        assert "503" in str(caught.value)
+        assert "private-marker" in str(caught.value)
+
+    @pytest.mark.parametrize("status_code", [404, 503])
+    def test_safe_errors_raise_structured_no_active(self, status_code, caplog):
+        from agentclaw.community.core.service_bot.baas_service_errors import (
+            BaasNoActiveDevicesError,
+        )
+
+        svc, mock_http = _make_service()
+        mock_response = MagicMock()
+        mock_response.status_code = status_code
+        mock_response.text = '{"detail":{"error":"NO_ACTIVE_DEVICES","message":"private-marker"}}'
+        mock_response.json.return_value = {
+            "detail": {"error": "NO_ACTIVE_DEVICES", "message": "private-marker"}
+        }
+        mock_response.raise_for_status.side_effect = httpx.HTTPStatusError(
+            f"{status_code}", request=httpx.Request("POST", "http://baas-test:8080/execute"),
+            response=mock_response,
+        )
+        mock_http.post.return_value = mock_response
+
+        with pytest.raises(BaasNoActiveDevicesError) as caught:
+            svc.exec_command_on_bot(bot_uuid="BOT-1", cmd="true", safe_errors=True)
+        assert "private-marker" not in str(caught.value)
+
+    def test_safe_errors_ignore_other_404_and_redact_text(self):
+        from agentclaw.community.core.service_bot.baas_service_errors import (
+            BaasNoActiveDevicesError,
+        )
+
+        svc, mock_http = _make_service()
+        mock_response = MagicMock()
+        mock_response.status_code = 404
+        mock_response.text = "sensitive-response-marker"
+        mock_response.json.return_value = {"detail": {"error": "BOT_NOT_FOUND"}}
+        mock_response.raise_for_status.side_effect = httpx.HTTPStatusError(
+            "404", request=httpx.Request("POST", "http://baas-test:8080/execute"),
+            response=mock_response,
+        )
+        mock_http.post.return_value = mock_response
+
+        with pytest.raises(BaasServiceError) as caught:
+            svc.exec_command_on_bot(bot_uuid="BOT-1", cmd="true", safe_errors=True)
+        assert not isinstance(caught.value, BaasNoActiveDevicesError)
+        assert caught.value.args[0] == "BaaS command request failed"
+        assert "sensitive-response-marker" not in str(caught.value)
+
+    def test_safe_errors_redact_envelope_and_transport(self):
+        svc, mock_http = _make_service()
+        mock_response = MagicMock()
+        mock_response.raise_for_status = MagicMock()
+        mock_response.json.return_value = {"code": 1, "message": "private-envelope-marker"}
+        mock_http.post.return_value = mock_response
+        with pytest.raises(BaasServiceError) as caught:
+            svc.exec_command_on_bot(bot_uuid="BOT-1", cmd="true", safe_errors=True)
+        assert caught.value.args[0] == "BaaS command request failed"
+        assert "private-envelope-marker" not in str(caught.value)
+
+        mock_http.post.side_effect = RuntimeError("private-transport-marker")
+        with pytest.raises(BaasServiceError) as caught:
+            svc.exec_command_on_bot(bot_uuid="BOT-1", cmd="true", safe_errors=True)
+        assert caught.value.args[0] == "BaaS command request failed"
+        assert "private-transport-marker" not in str(caught.value)
+
+    def test_safe_errors_success_path_returns_data(self):
+        svc, mock_http = _make_service()
+        mock_response = MagicMock()
+        mock_response.raise_for_status = MagicMock()
+        mock_response.json.return_value = {
+            "code": 0,
+            "data": {"exit_code": 0, "stdout": "", "stderr": "", "execution_time_ms": 5},
+        }
+        mock_http.post.return_value = mock_response
+        result = svc.exec_command_on_bot(bot_uuid="BOT-1", cmd="true", safe_errors=True)
+        assert result["exit_code"] == 0

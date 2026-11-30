@@ -1719,6 +1719,7 @@ class BaasService:  # pragma: no cover
         cmd: str,
         env: dict[str, str] | None = None,
         timeout_seconds: int = 30,
+        safe_errors: bool = False,
     ) -> dict[str, Any]:
         """Execute a shell command inside a BaaS bot container.
 
@@ -1730,6 +1731,14 @@ class BaasService:  # pragma: no cover
             cmd: Shell command to execute.
             env: Optional environment variables dict.
             timeout_seconds: Command execution timeout (default 30s).
+            safe_errors: Probe-only mode for read-only readiness polling.
+                Raises the structured ``BaasNoActiveDevicesError`` for the
+                known BaaS "no active device" restart window and redacts
+                response bodies, envelopes and transport errors from raised
+                messages and logs so bounded polling cannot leak or spam
+                error logs. Default ``False`` keeps the legacy behavior
+                (generic ``BaasServiceError`` carrying the response text at
+                ERROR level) for every existing caller.
 
         Returns:
             ``{"exit_code": int, "stdout": str, "stderr": str,
@@ -1737,6 +1746,8 @@ class BaasService:  # pragma: no cover
 
         Raises:
             BaasServiceError: on HTTP or API-level error.
+            BaasNoActiveDevicesError: only with ``safe_errors=True`` and a
+                structured 404/503 ``NO_ACTIVE_DEVICES`` response.
         """
         logger.info(
             "[BaasService.exec_command_on_bot] bot_uuid=%s cmd=%.120s timeout=%s",
@@ -1761,6 +1772,8 @@ class BaasService:  # pragma: no cover
             response_data = response.json()
 
             if response_data.get("code") != 0:
+                if safe_errors:
+                    raise BaasServiceError("BaaS command request failed")
                 raise BaasServiceError(
                     f"BaaS exec_command error: {response_data.get('message', 'Unknown error')}"
                 )
@@ -1768,6 +1781,15 @@ class BaasService:  # pragma: no cover
             return response_data.get("data", {})
 
         except httpx.HTTPStatusError as e:
+            if safe_errors and _is_no_active_devices_response(e.response):
+                # 404 companion shape is a contract-level extension (the wss
+                # router returns 404 for the same no-active state); both stay
+                # behind safe_errors so existing callers are unaffected.
+                raise BaasNoActiveDevicesError(
+                    status_code=e.response.status_code
+                ) from None
+            if safe_errors:
+                raise BaasServiceError("BaaS command request failed") from None
             logger.error(
                 "[BaasService.exec_command_on_bot] HTTP error: %s - %s",
                 e.response.status_code, e.response.text,
@@ -1778,6 +1800,8 @@ class BaasService:  # pragma: no cover
         except BaasServiceError:
             raise
         except Exception as e:
+            if safe_errors:
+                raise BaasServiceError("BaaS command request failed") from None
             logger.error("[BaasService.exec_command_on_bot] Failed: %s", e)
             raise BaasServiceError(f"Failed to execute command on bot: {e}")
 
