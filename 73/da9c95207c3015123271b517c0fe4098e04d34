@@ -1,0 +1,964 @@
+apps/backend/src/agentclaw/community/core/evolution_run/sandbox.py
+  s_0705537f96b990::t_355e25270b2e77 1-3,5
+apps/evolution/src/avernet_evolution/core/evolution_strategy/errors.py
+  s_0705537f96b990::t_355e25270b2e77 1-51
+apps/backend/docs/bot-evolution/work-items.zh-CN.md
+  s_0705537f96b990::t_239dbabb0fb704 200-221
+apps/backend/src/agentclaw/community/core/evolution_run/ports.py
+  s_0705537f96b990::t_355e25270b2e77 1-3,5
+apps/frontend-nextgen/src/stores/rsiPanelStore.ts
+  s_0705537f96b990::t_13fae0d684c35c 8-11,21-31,36-54
+  s_0705537f96b990::t_f201ee5ef4e381 2,5
+  s_0705537f96b990::t_fbd53e28fa2334 4,13-20
+  s_0705537f96b990::t_2591884c72a471 1,3,6-7,12
+  s_0705537f96b990::t_9d61f0ecf5610b 32-35
+apps/evolution/src/avernet_evolution/plugins/entrypoint.py
+  s_0705537f96b990::t_a3abb7eac147ed 8
+  s_0705537f96b990::t_355e25270b2e77 1-7,9-17,20-83
+  s_0705537f96b990::t_f2c436a0fd77b4 18-19
+apps/backend/src/agentclaw/community/core/evolution_ledger/README.md
+  s_0705537f96b990::t_e48eecb0e3aeb2 1,3-8,10
+apps/backend/tests/community/core/bot_genome/test_evolution_run_integration.py
+  s_0705537f96b990::t_6581e843229497 327-329,332-342,347-349,355-380,383,392-393,396,403,410,446,449
+  s_0705537f96b990::t_dd9a09008ebdde 413-420,422
+  s_0705537f96b990::t_a3abb7eac147ed 38-39,48
+  s_0705537f96b990::t_b41cf81609278b 25,228,235-240,248-251
+  s_0705537f96b990::t_3541fce8220981 292-307,316,323-326,330-331,343-346,350-354,398,450
+  s_0705537f96b990::t_d087cb656473fe 42
+  s_0705537f96b990::t_095764683c28c9 1-2,5-12,15-19,31-32,36-37,47,49-60,79-81,89-90,92-98,102-103,107,112,118-123,133-148,155-159,162-166,171-175,189-191,195-220,224,229-234,247,252-255,258-261,266
+  s_0705537f96b990::t_7b623d453b74d9 13-14,78,91
+  s_0705537f96b990::t_eb2e0c9692813d 20-24,26-30,33-35,40-41,43-46,61-77,82-88,99-101,104-106,108-111,113-117,124-132,149-154,167-170,176-188,192-194,221-223,225-227,241-246,262-265,267-276,308-314,317-319,423-424,430,437,442,457,464
+  s_0705537f96b990::t_053f754f799a4e 3-4,160-161,256-257,277-291,315,320-322,381-382,384-391,394-395,397,399-402,404-409,411-412,421,425-429,431-436,438-441,443-445,447-448,451-456,458-463,465
+apps/frontend-nextgen/src/pages/Workspace/Chat/ConversationInteractiveStage.tsx
+  s_0705537f96b990::t_f2e599720f3761 8-10,56-57,160-163,188
+  s_0705537f96b990::t_45a06339522187 58-63
+  s_37d9b17345492b::t_2bdc98ab063825 12,164
+apps/backend/src/agentclaw/community/core/evolution_verify/models.py
+  s_0705537f96b990::t_355e25270b2e77 1-3,5
+apps/backend/docker/evolution-worker/README.md
+  s_0705537f96b990::t_a3abb7eac147ed 1-6
+CONTEXT-MAP.md
+  s_0705537f96b990::t_552d19d69a26a9 30
+apps/backend/src/agentclaw/community/di/modules/config_module.py
+  s_0705537f96b990::t_5b04c2b4ad90af 25,242-244
+  s_0705537f96b990::t_63e4bd764ebbe7 245-246
+apps/backend/scripts/evolution_smoke.py
+  s_0705537f96b990::t_dd9a09008ebdde 6-7,67-69,84-86
+  s_0705537f96b990::t_8984905dbb998a 28-35,47-66,70-71,83,87,89-93,95-125,127-129,152-153
+  s_0705537f96b990::t_e9b22eddc58d64 36-46,88,94,126,130-151
+  s_0705537f96b990::t_0e5e49a7f28bab 1-5,8-27,72-82,154-158
+apps/evolution/src/avernet_evolution/core/evolution_verify/compare.py
+  s_0705537f96b990::t_355e25270b2e77 1-5,7-11,13-98
+  s_0705537f96b990::t_f2c436a0fd77b4 6,12
+apps/evolution/src/avernet_evolution/process_lock.py
+  s_0705537f96b990::t_113c7e3aeac218 1-8,10-11,13-17
+  s_0705537f96b990::t_e0a9d03f926de5 9,12
+apps/backend/src/agentclaw/community/core/evolution_verify/README.md
+  s_0705537f96b990::t_e48eecb0e3aeb2 1,3-8,10
+apps/backend/src/agentclaw/community/core/evolution_ledger/ledger.py
+  s_0705537f96b990::t_355e25270b2e77 1-3,5
+apps/backend/tests/community/adapters/http/openapi_v1/test_evolution_service_wiring.py
+  s_0705537f96b990::t_84ef8c7fa8359b 1-14,17-18,23,27,29-30,33-40,42,46-49,53-55,59-60,62-76,78-95,97-165,172-206,209-255
+  s_0705537f96b990::t_edab5b18a23671 15-16,19-22,24-26,28,31-32,41,43-45,50-52,56-58,61,77,96,166-171,207-208
+apps/backend/src/agentclaw/community/core/evolution_run/submission.py
+  s_0705537f96b990::t_355e25270b2e77 1-3,5
+apps/evolution/src/avernet_evolution/core/evolution_run/host_pool.py
+  s_0705537f96b990::t_89cc4810768277 1-24
+apps/evolution/src/avernet_evolution/core/evolution_strategy/conformance.py
+  s_0705537f96b990::t_f2c436a0fd77b4 12
+  s_0705537f96b990::t_355e25270b2e77 1-11,13-265,267-294,296-391
+  s_0705537f96b990::t_30d8eebd9f100d 266,295
+apps/frontend-nextgen/deploy/nginx/default.conf.template
+  s_0705537f96b990::t_5c1f1e20f8fa2a 20
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/__init__.py
+  s_0705537f96b990::t_d31f2e0313b608 211,426
+apps/evolution/tests/test_backend_access.py
+  s_0705537f96b990::t_2d6e8fa717f81c 212-216,236-240
+  s_0705537f96b990::t_5c1f1e20f8fa2a 82-95
+  s_0705537f96b990::t_4fa8bac1371c54 10,20-25,30-31,41-48,54-66,69-71,110-112,115-124,126-130,135-138,150-211,217-235,241
+  s_0705537f96b990::t_4b42fc1c92561a 1-9,11-19,26-29,32-40,49-53,67-68,72-81,96-109,113-114,125,131-134,139-149
+apps/evolution/src/avernet_evolution/core/evolution_run/sandbox.py
+  s_0705537f96b990::t_355e25270b2e77 1-88,90-124
+  s_0705537f96b990::t_8de3a4dd2b0e81 89
+apps/evolution/src/avernet_evolution/core/evolution_run/budget_service.py
+  s_0705537f96b990::t_355e25270b2e77 1-57
+apps/frontend-nextgen/src/services/rsi/service.ts
+  s_0705537f96b990::t_13fae0d684c35c 8-13,15-16,18-21,23-33,40-49,60,62,75-79,81-82,85-87,91,96-99
+  s_0705537f96b990::t_2591884c72a471 2-3,6-7,14,17,22,34-39,50,53,59,64-74,83-84,88-90,93-95
+  s_0705537f96b990::t_45a06339522187 51-52,54-55,63
+  s_0705537f96b990::t_f201ee5ef4e381 5
+  s_0705537f96b990::t_d31f2e0313b608 1,80,92
+  s_0705537f96b990::t_d0b8475853e49d 4,56-58,61
+apps/evolution/src/avernet_evolution/core/evolution_run/cron.py
+  s_0705537f96b990::t_355e25270b2e77 1-5,7-78,80-91
+  s_0705537f96b990::t_f2c436a0fd77b4 6,79
+packages/genome-contracts/src/avernet_genome/canonical.py
+  s_0705537f96b990::t_355e25270b2e77 1-155,157-177
+  s_0705537f96b990::t_6b96c8d44b0b42 156
+apps/evolution/src/avernet_evolution/core/evolution_run/store.py
+  s_0705537f96b990::t_355e25270b2e77 1-20,22-27,41-43,48-95,97,102-113,139-237,239,260-434,436-442,444-496,498-554
+  s_0705537f96b990::t_f2c436a0fd77b4 21,33-39
+  s_0705537f96b990::t_fbd53e28fa2334 44-47,114-138
+  s_0705537f96b990::t_05eafdec68b724 96,98-101
+  s_0705537f96b990::t_113c7e3aeac218 238,240-259
+  s_0705537f96b990::t_aa723f1357e30e 28-32,40,435,443,497
+apps/backend/src/agentclaw/community/core/evolution_strategy/strategies/correction_fixer.py
+  s_0705537f96b990::t_355e25270b2e77 1-3,5
+apps/evolution/src/avernet_evolution/bootstrap.py
+  s_0705537f96b990::t_f2c436a0fd77b4 6,8,11-13
+  s_0705537f96b990::t_4fa8bac1371c54 40-41
+  s_0705537f96b990::t_5b04c2b4ad90af 35-39,42-43,48
+  s_0705537f96b990::t_f8225476b32d9b 1-5,7,9-10,15-33,44-45,49-67,69-92
+  s_0705537f96b990::t_546ee8da9fa5f1 14,34,46-47,68
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/admission_routes.py
+  s_0705537f96b990::t_62d559e4370efa 3
+  s_0705537f96b990::t_5b04c2b4ad90af 1001
+apps/evolution/src/avernet_evolution/control_contract.py
+  s_0705537f96b990::t_62d559e4370efa 1-16,19-25,33-41,44
+  s_0705537f96b990::t_9cf9eb2058263e 17-18,26-32,42-43
+apps/evolution/tests/unit/evolution_run/ports_fixture.py
+  s_0705537f96b990::t_a3abb7eac147ed 1-7,9-81,83-91,93-128
+  s_0705537f96b990::t_38dc3d285f278c 8,82,92
+apps/backend/tests/community/adapters/http/openapi_v1/test_genome_routes.py
+  s_0705537f96b990::t_25599f34177212 148,153,210,597-612
+apps/backend/src/agentclaw/community/core/evolution_run/models_helpers.py
+  s_0705537f96b990::t_355e25270b2e77 1-3,5
+apps/frontend-nextgen/test/deploy/rsiRouting.test.ts
+  s_0705537f96b990::t_13fae0d684c35c 7-10,17-35,37-39
+  s_0705537f96b990::t_432072b56d852a 1-6,11-13,15-16,36,40-50,53,58-63,67-68
+  s_0705537f96b990::t_839df401f81286 14,51-52,54-57,64-66
+apps/frontend-nextgen/test/services/rsi/errors.test.ts
+  s_0705537f96b990::t_9d61f0ecf5610b 17-27
+  s_0705537f96b990::t_85256c51bc5bd6 1-11,14-16
+  s_0705537f96b990::t_35e89e4a5e39ba 12-13
+apps/backend/src/agentclaw/community/core/evolution_verify/compare.py
+  s_0705537f96b990::t_355e25270b2e77 1-3,5
+apps/backend/src/agentclaw/community/core/evolution_run/host.py
+  s_0705537f96b990::t_355e25270b2e77 1-3,5
+apps/backend/src/agentclaw/community/core/evolution_ledger/__init__.py
+  s_0705537f96b990::t_355e25270b2e77 1-2
+apps/evolution/src/avernet_evolution/core/evolution_strategy/registration.py
+  s_0705537f96b990::t_355e25270b2e77 1-302,304-305,307-318
+  s_0705537f96b990::t_6f4e99f0619fd0 303,306
+apps/backend/src/agentclaw/community/core/evolution_run/__init__.py
+  s_0705537f96b990::t_a3abb7eac147ed 1,5-7,9-10
+  s_0705537f96b990::t_355e25270b2e77 2
+apps/evolution/src/avernet_evolution/identity.py
+  s_0705537f96b990::t_885c86eccf47ea 1-9,11-18,20,23-31,37-61
+  s_0705537f96b990::t_89cc4810768277 32-36
+  s_0705537f96b990::t_f2c436a0fd77b4 10
+  s_0705537f96b990::t_c8e10696de00a2 19,21-22
+apps/backend/src/agentclaw/community/plugins/evolution/sandbox_worker.py
+  s_0705537f96b990::t_0a72da4b246c3a 39,42,66,71-72
+  s_0705537f96b990::t_d523019278441e 9-11
+apps/evolution/tests/unit/evolution_strategy/test_local.py
+  s_0705537f96b990::t_38dc3d285f278c 13,111-113,122-124,155-157,206-208
+  s_0705537f96b990::t_a3abb7eac147ed 1-12,14-110,114-121,125-154,158-205,209-212
+apps/backend/tests/community/factories/evolution_runtime.py
+  s_0705537f96b990::t_0ca12b8f7537be 135
+  s_0705537f96b990::t_d087cb656473fe 1-8,10-131
+  s_0705537f96b990::t_a3abb7eac147ed 9,132-134,136-150
+apps/evolution/src/avernet_evolution/__init__.py
+  s_0705537f96b990::t_355e25270b2e77 1
+apps/backend/src/agentclaw/community/plugins/evolution/kubernetes_worker.py
+  s_0705537f96b990::t_355e25270b2e77 1-5
+apps/evolution/src/avernet_evolution/core/evolution_strategy/local.py
+  s_0705537f96b990::t_355e25270b2e77 1-25,27-457
+  s_0705537f96b990::t_f2c436a0fd77b4 26
+apps/evolution/tests/test_service.py
+  s_0705537f96b990::t_f2c436a0fd77b4 6,9,14
+  s_0705537f96b990::t_885c86eccf47ea 151-179
+  s_0705537f96b990::t_c3a82d8ba02879 63,180-208
+  s_0705537f96b990::t_9a202062f8f7d9 24,26
+  s_0705537f96b990::t_e385c268e137e8 1-5,7-8,10-11,13,15-23,28-47,49-57,59-62,65-67,69-78,80-123,125-150
+  s_0705537f96b990::t_f7dd16294ccd6e 12,124
+  s_0705537f96b990::t_24f43620736bc7 25,27,48,58,64,68,79
+apps/evolution/src/avernet_evolution/core/evolution_run/run_service.py
+  s_0705537f96b990::t_355e25270b2e77 1-11,13-23,25-137,147-278,283
+  s_0705537f96b990::t_e385c268e137e8 24,138-145
+  s_0705537f96b990::t_f2c436a0fd77b4 12
+  s_0705537f96b990::t_113c7e3aeac218 146
+  s_0705537f96b990::t_d7bf096839a8d8 279-282
+apps/evolution/src/avernet_evolution/core/evolution_run/submission.py
+  s_0705537f96b990::t_355e25270b2e77 1-13,15-56,76-96,100,102-120
+  s_0705537f96b990::t_540268af806a26 14,57-75
+  s_0705537f96b990::t_66382e7c4d35bf 97-99,101
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/admission_genome_routes.py
+  s_0705537f96b990::t_25599f34177212 14
+apps/backend/src/agentclaw/community/core/evolution_run/budget_service.py
+  s_0705537f96b990::t_355e25270b2e77 1-3,5
+apps/frontend-nextgen/docs/deployment.md
+  s_0705537f96b990::t_8ae2e5652c026c 102-128,130-150
+  s_0705537f96b990::t_552d19d69a26a9 98-101,129
+  s_0705537f96b990::t_569d5b5bec29c4 151-153
+apps/evolution/src/avernet_evolution/core/evolution_run/models_helpers.py
+  s_0705537f96b990::t_355e25270b2e77 1-15
+apps/frontend-nextgen/config/config.local.ts
+  s_0705537f96b990::t_d31f2e0313b608 68
+packages/genome-contracts/src/avernet_genome/errors.py
+  s_0705537f96b990::t_355e25270b2e77 1-116
+apps/evolution/src/avernet_evolution/core/evolution_run/store_codec.py
+  s_0705537f96b990::t_05eafdec68b724 1-3,5-6,8,10,12-13,16-17,19-153
+  s_0705537f96b990::t_f2c436a0fd77b4 4,7,9,11,14,18
+  s_0705537f96b990::t_a83db90f25d4f9 15
+apps/evolution/src/avernet_evolution/plugins/experience_redaction.py
+  s_0705537f96b990::t_355e25270b2e77 1-44
+apps/backend/src/agentclaw/community/core/content_store/tree.py
+  s_0705537f96b990::t_355e25270b2e77 1-3,5
+apps/evolution/src/avernet_evolution/plugins/smoke_entrypoint.py
+  s_0705537f96b990::t_f2c436a0fd77b4 17
+  s_0705537f96b990::t_355e25270b2e77 1-16,18-43,45-46,48-53
+  s_0705537f96b990::t_8c61e35fd52025 44,47
+docs/specs/2026-11-17-evolution-service-migration/plan.md
+  s_0705537f96b990::t_355e25270b2e77 1-21
+  s_0705537f96b990::t_4c41e7d71f6dbb 22-28
+apps/backend/src/agentclaw/community/core/evolution_strategy/local.py
+  s_0705537f96b990::t_355e25270b2e77 1-3,5
+apps/frontend-nextgen/test/deploy/runtimeConfig.test.ts
+  s_0705537f96b990::t_13fae0d684c35c 10
+  s_0705537f96b990::t_839df401f81286 11
+apps/evolution/tests/test_candidate_refusal.py
+  s_0705537f96b990::t_696b0cc45d70c3 19-28,128-130,135-139
+  s_0705537f96b990::t_b436a8b21e7f39 1-16,18,29-32,34-127,131-134,140-186
+  s_0705537f96b990::t_b610fa49907205 17,33
+apps/backend/tests/community/unit/evolution_run/conftest.py
+  s_0705537f96b990::t_d087cb656473fe 1,15-21
+apps/backend/src/agentclaw/community/core/evolution_promote/floor.py
+  s_0705537f96b990::t_a3abb7eac147ed 34,52
+apps/backend/src/agentclaw/community/core/evolution_verify/service.py
+  s_0705537f96b990::t_355e25270b2e77 1-3,5
+apps/backend/src/agentclaw/community/di/evolution_acceptance/README.md
+  s_0705537f96b990::t_e48eecb0e3aeb2 1-139,141-213
+  s_0705537f96b990::t_29d9190f928506 140
+apps/backend/src/agentclaw/community/core/bot_genome/models.py
+  s_0705537f96b990::t_355e25270b2e77 1-3,5
+apps/evolution/src/avernet_evolution/core/evolution_verify/__init__.py
+  s_0705537f96b990::t_355e25270b2e77 1-10,12-51,53-95
+  s_0705537f96b990::t_f2c436a0fd77b4 11,52
+apps/backend/src/agentclaw/community/core/evolution_run/cron.py
+  s_0705537f96b990::t_355e25270b2e77 1-3,5
+apps/evolution/src/avernet_evolution/core/evolution_verify/policy.py
+  s_0705537f96b990::t_355e25270b2e77 1-120,122-125,127-139
+  s_0705537f96b990::t_4e39b145cfbf5b 121,126
+apps/backend/src/agentclaw/community/plugins/evolution/entrypoint.py
+  s_0705537f96b990::t_355e25270b2e77 1-2,4
+apps/backend/src/agentclaw/community/core/evolution_verify/enums.py
+  s_0705537f96b990::t_355e25270b2e77 1-3,5
+packages/genome-contracts/src/avernet_genome/text_diff.py
+  s_0705537f96b990::t_355e25270b2e77 1-42
+apps/frontend-nextgen/src/capabilities/defaultCapabilities.ts
+  s_0705537f96b990::t_2591884c72a471 77-81
+apps/backend/tests/community/unit/evolution_run/test_runtime.py
+  s_0705537f96b990::t_a3abb7eac147ed 27-28,187-188
+apps/evolution/tests/unit/evolution_run/test_scheduler.py
+  s_0705537f96b990::t_38dc3d285f278c 5,39,59-61,120,132
+  s_0705537f96b990::t_a3abb7eac147ed 1-4,6-38,40-58,62-119,121-131,133-149
+apps/evolution/src/avernet_evolution/core/evolution_run/events.py
+  s_0705537f96b990::t_540268af806a26 16-17,38,58,97-98
+  s_0705537f96b990::t_f2c436a0fd77b4 13,108
+  s_0705537f96b990::t_355e25270b2e77 1-12,14-15,18-37,39-57,59-96,99-107,109-115,117-133
+  s_0705537f96b990::t_58f00775aafba0 116
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/bots/schemas_genome.py
+  s_0705537f96b990::t_25599f34177212 318-328
+apps/backend/src/agentclaw/community/core/bot_genome/text_edits.py
+  s_0705537f96b990::t_113c7e3aeac218 1-4
+apps/evolution/src/avernet_evolution/core/evolution_strategy/strategies/experience_hardening.py
+  s_0705537f96b990::t_8ab4d1fbcca580 24-27,32-35,40-43,95,105-106,123-139,141-153
+  s_0705537f96b990::t_2690769535e2ec 140
+  s_0705537f96b990::t_89cc4810768277 1-23,28-31,36-39,44-94,96-104,107-122
+apps/evolution/tests/unit/evolution_run/test_job_boundaries.py
+  s_0705537f96b990::t_a3abb7eac147ed 1-29,32-55,57-105,109-150,152-219,221-234,236-237,239-255,258-272
+  s_0705537f96b990::t_38dc3d285f278c 30-31,56,106-108,151,220,235,238,256-257
+apps/evolution/tests/unit/evolution_run/test_api.py
+  s_0705537f96b990::t_a3abb7eac147ed 1-30,32-64
+  s_0705537f96b990::t_38dc3d285f278c 31
+apps/evolution/src/avernet_evolution/core/evolution_verify/models.py
+  s_0705537f96b990::t_355e25270b2e77 1-229
+packages/genome-contracts/src/avernet_genome/limits.py
+  s_0705537f96b990::t_355e25270b2e77 1-38
+apps/evolution/src/avernet_evolution/core/evolution_verify/service.py
+  s_0705537f96b990::t_f2c436a0fd77b4 12,14,16,355
+  s_0705537f96b990::t_355e25270b2e77 1-11,13,15,17-354
+packages/genome-contracts/src/avernet_genome/contract.py
+  s_0705537f96b990::t_355e25270b2e77 1-33,35-91
+  s_0705537f96b990::t_4addfabd771598 34
+apps/evolution/tests/unit/evolution_strategy/test_models.py
+  s_0705537f96b990::t_a3abb7eac147ed 1-5,7-18,41-55,57-89,99-103
+  s_0705537f96b990::t_38dc3d285f278c 6,19-40,56,90-98,104-112
+apps/backend/src/agentclaw/community/core/evolution_run/api.py
+  s_0705537f96b990::t_355e25270b2e77 1-3,5
+apps/evolution/src/avernet_evolution/core/evolution_run/job_wire.py
+  s_0705537f96b990::t_355e25270b2e77 1-23
+apps/backend/src/agentclaw/community/core/bot_genome/patch_models.py
+  s_0705537f96b990::t_355e25270b2e77 1-3,5
+apps/frontend-nextgen/src/components/rsi/RsiPanel.tsx
+  s_0705537f96b990::t_13fae0d684c35c 5-17,19-21,52-54,62-65,71,78-79,85-90,98-101,105-108,117-119,127-128,140-145,148-150,153-162,165-177,179-210,212-224,226-230,235-240,243-246,248,250,252-260,262-292
+  s_0705537f96b990::t_f201ee5ef4e381 247,249,251,261
+  s_0705537f96b990::t_85256c51bc5bd6 59,69-70,75,91-92,102,109,232
+  s_0705537f96b990::t_f7cae8ab447bf1 30,50-51,55
+  s_0705537f96b990::t_f2e599720f3761 1-2,4,18,22-29,31-47,49,56-58,60-61,66-68,72-74,76-77,80-84,93-97,103-104,120-126,129-131,133,135,137-139,146-147,151-152,163-164,178,211,225,231,233-234,241-242,293-297
+  s_0705537f96b990::t_35e89e4a5e39ba 3,110-116
+  s_0705537f96b990::t_fbd53e28fa2334 48,132,134,136
+apps/frontend-nextgen/test/config/rsiProxyConfig.test.ts
+  s_0705537f96b990::t_839df401f81286 35-46,59
+  s_0705537f96b990::t_ace1ca9d77ac36 1-34,47-58,60-68
+apps/backend/src/agentclaw/community/core/evolution_run/events.py
+  s_0705537f96b990::t_355e25270b2e77 1-5
+apps/evolution/src/avernet_evolution/adapters/jobs.py
+  s_0705537f96b990::t_f2c436a0fd77b4 17-18,68
+  s_0705537f96b990::t_64bc9feb0bcfa8 16,59-66
+  s_0705537f96b990::t_355e25270b2e77 3-4,25,28-29,34,45,47,57-58,69,76-78,85,87,99,103,105,110,112-113,118,120,126,128-137,141,143-152,156,158-167,171,173,175-176,187,189,194,196-197,201,203-204,209,211,213
+  s_0705537f96b990::t_540268af806a26 24,53-56
+  s_0705537f96b990::t_885c86eccf47ea 67
+  s_0705537f96b990::t_79725ec6f5a240 39-41,44,75,86,92,98,104,111,119,127,142,157,172,188,195,202,210
+  s_37d9b17345492b::t_793e387d8420af 1-2,5-15,19-23,26-27,30-33,35-38,42-43,46,48-52,70-74,79-84,88-91,93-97,100-102,106-109,114-117,121-125,138-140,153-155,168-170,174,177-186,190-193,198-200,205-208,212,214-224
+apps/frontend-nextgen/src/types/rsi.ts
+  s_0705537f96b990::t_45a06339522187 5-10
+  s_0705537f96b990::t_f201ee5ef4e381 1-4,11
+apps/backend/src/agentclaw/community/core/evolution_run/bindings.py
+  s_0705537f96b990::t_355e25270b2e77 1-3,5
+apps/backend/tests/community/unit/evolution_run/test_genome_registry_port.py
+  s_0705537f96b990::t_31183ac4035a31 51-53
+  s_0705537f96b990::t_a3abb7eac147ed 13
+docs/specs/2026-11-17-evolution-service-migration/spec.md
+  s_0705537f96b990::t_355e25270b2e77 1-34
+apps/backend/src/agentclaw/community/di/evolution_control_config.py
+  s_0705537f96b990::t_a7a9e933574c67 6-7,9,30-49
+  s_0705537f96b990::t_5b04c2b4ad90af 1-5,8,10-17,27-29
+  s_0705537f96b990::t_8817407c1e4192 18-26
+apps/evolution/src/avernet_evolution/core/evolution_ledger/__init__.py
+  s_0705537f96b990::t_355e25270b2e77 1-11,13-31
+  s_0705537f96b990::t_f2c436a0fd77b4 12
+apps/evolution/src/avernet_evolution/adapters/control.py
+  s_0705537f96b990::t_f8225476b32d9b 1,6,9-11,14-23,25-33,35-36,42-71,73-77,80-83,95-113,116-145,147-158,161-174,176-178,180-182
+  s_0705537f96b990::t_f2c436a0fd77b4 4-5,7-8,12
+  s_0705537f96b990::t_62d559e4370efa 13
+  s_0705537f96b990::t_f7dd16294ccd6e 114-115
+  s_0705537f96b990::t_4fa8bac1371c54 88-93
+  s_0705537f96b990::t_fbd53e28fa2334 3,37-41
+  s_0705537f96b990::t_5b04c2b4ad90af 79,84-87,94,159-160
+  s_0705537f96b990::t_f0de6599782c86 2,24,34,72,78,146,175,179
+apps/evolution/src/avernet_evolution/core/evolution_run/container_host.py
+  s_0705537f96b990::t_355e25270b2e77 1-12,14-22,24-83,85-97,99-102,104-108,110-146
+  s_0705537f96b990::t_f2c436a0fd77b4 13,103
+  s_0705537f96b990::t_0f4ee906e6541e 23
+  s_0705537f96b990::t_4e43da55813a8d 84,98,109
+apps/backend/src/agentclaw/community/core/bot_genome/canonical.py
+  s_0705537f96b990::t_355e25270b2e77 1-3,5
+apps/backend/src/agentclaw/community/adapters/http/evolution_jobs/README.md
+  s_0705537f96b990::t_2a949292359359 1,3-5,7-10,12-17
+apps/evolution/src/avernet_evolution/core/evolution_strategy/registry.py
+  s_0705537f96b990::t_f2c436a0fd77b4 5,8,74
+  s_0705537f96b990::t_355e25270b2e77 1-4,6-7,9-73,75-192
+apps/evolution/tests/unit/evolution_strategy/test_conformance.py
+  s_0705537f96b990::t_a3abb7eac147ed 1-31,34-64,66-115,117-128,130-140
+  s_0705537f96b990::t_38dc3d285f278c 32-33,65,116,129
+apps/backend/tests/community/architecture/test_http_adapter_layer_is_http_only.py
+  s_0705537f96b990::t_b0ead2202fb81e 91-93
+apps/evolution/tests/unit/evolution_run/test_runner.py
+  s_0705537f96b990::t_38dc3d285f278c 89
+  s_0705537f96b990::t_a3abb7eac147ed 1-88,90-177
+apps/backend/src/agentclaw/community/core/evolution_run/scheduler.py
+  s_0705537f96b990::t_355e25270b2e77 1-3,5
+apps/backend/docs/bot-evolution/work-items.md
+  s_0705537f96b990::t_239dbabb0fb704 239-266
+packages/genome-contracts/src/avernet_genome/spec_models.py
+  s_0705537f96b990::t_355e25270b2e77 1-89,91-108,110-365
+  s_0705537f96b990::t_97b67c5de558d4 90,109
+packages/genome-contracts/src/avernet_genome/tree.py
+  s_0705537f96b990::t_355e25270b2e77 1-67,69-127
+  s_0705537f96b990::t_f2c436a0fd77b4 68
+apps/evolution/tests/unit/evolution_run/test_execution_events.py
+  s_0705537f96b990::t_a3abb7eac147ed 1,3-11,14,16-43,52-65,71-93,95-97,99,101-102,104-136
+  s_0705537f96b990::t_38dc3d285f278c 2,12-13,15,44-51,66-70,94,98,100,103
+apps/evolution/src/avernet_evolution/core/evolution_verify/README.md
+  s_0705537f96b990::t_e48eecb0e3aeb2 1-31
+apps/evolution/tests/unit/evolution_strategy/test_registration.py
+  s_0705537f96b990::t_38dc3d285f278c 6,57-59,65-67,76-83,90-104,111-118,126-128,133-135,153-165,167-175,181-188,190-198
+  s_0705537f96b990::t_a3abb7eac147ed 8,151-152,166,176-180,189,199
+apps/backend/tests/community/adapters/http/openapi_v1/test_evolution.py
+  s_0705537f96b990::t_5c1f1e20f8fa2a 112-120,314-333
+  s_0705537f96b990::t_082aa0f31de621 30-35,41-43,50,185
+  s_0705537f96b990::t_8817407c1e4192 8-16,18-24,27-29,36-40,44-49,51-53,63-73,88-92,96-105,110-111,121-122,125-131,136-143,162-164,186-193,206-213,220-227,230-232,240-246,259-261,270-276,289-292,303-309
+  s_0705537f96b990::t_716210da096eba 1-7,17,25-26,54-62,74-86,93-95,106-109,123-124,132-135,144-161,165-184,194-198,200-205,215,217-219,228-229,233-239,247-258,262-269,277-288,293-295
+  s_0705537f96b990::t_62d559e4370efa 296-297,299,302
+  s_0705537f96b990::t_051f04c436b18b 87,199,214,216,298,300-301,310-313
+apps/evolution/tests/unit/evolution_run/test_worker_http.py
+  s_0705537f96b990::t_c74daab4a8f2d8 19
+  s_0705537f96b990::t_80352b317670ef 77,80,88,97-99
+  s_0705537f96b990::t_946e79be7ac084 87
+  s_0705537f96b990::t_38dc3d285f278c 8,44
+  s_0705537f96b990::t_e0b85e5765805e 18,75-76,78-79,81-86,89-96
+  s_0705537f96b990::t_a3abb7eac147ed 1-7,9-17,20-43,45-74,100-130
+apps/backend/tests/community/plugins/evolution/test_session_experience.py
+  s_0705537f96b990::t_dd9a09008ebdde 88,93,198-199,212-260,263,269,271,280,287-288,290,292-295
+  s_0705537f96b990::t_54ad7fbb15a9d9 1-71,74-87,89-92,94-197,200-204,206-211,264,266,273,281,283,286
+  s_0705537f96b990::t_58b02933072443 72-73,205,261-262,265,267-268,270,272,274-279,282,284-285,289,291
+apps/evolution/deploy/deployment.example.yaml
+  s_0705537f96b990::t_8ae2e5652c026c 28-30,36,48-50
+  s_0705537f96b990::t_39d68f94e5ba25 1-27,31-35,37-47,51-65
+apps/evolution/src/avernet_evolution/core/evolution_ledger/README.md
+  s_0705537f96b990::t_e48eecb0e3aeb2 1-29
+apps/evolution/tests/unit/evolution_run/test_runs_jobs.py
+  s_0705537f96b990::t_a3abb7eac147ed 1-39,42-46,48-71,73-126,128-142,144-154,156-167,202-206,208-240
+  s_0705537f96b990::t_38dc3d285f278c 40-41,47,72,127,143,155,207
+  s_0705537f96b990::t_937f459277c281 168-201
+apps/backend/src/agentclaw/community/core/evolution_run/job_protocol.py
+  s_0705537f96b990::t_355e25270b2e77 1-3,5
+apps/backend/tests/community/unit/evolution_run/acceptance_fixtures.py
+  s_0705537f96b990::t_c895df66331ee3 2,6
+  s_0705537f96b990::t_a3abb7eac147ed 1,3-5,7-42
+apps/evolution/tests/unit/evolution_run/test_candidate_store.py
+  s_0705537f96b990::t_a3abb7eac147ed 1-26,28-49,51-78
+  s_0705537f96b990::t_38dc3d285f278c 27,50
+apps/backend/src/agentclaw/community/core/evolution_run/run_service.py
+  s_0705537f96b990::t_355e25270b2e77 1-3,5
+apps/evolution/src/avernet_evolution/core/evolution_strategy/strategies/identity_hardening.py
+  s_0705537f96b990::t_355e25270b2e77 1-88,90-136,138-152
+  s_0705537f96b990::t_8bdc66d20df6c6 89,137
+apps/frontend-nextgen/src/components/Workspace/TaskComposerMenu/ComposerCapabilitiesMenuBody.tsx
+  s_0705537f96b990::t_f201ee5ef4e381 1-10,12-15,17-21,22-37,38-138,139-152
+  s_37d9b17345492b::t_2bdc98ab063825 11,16
+apps/evolution/tests/unit/evolution_run/test_budget_operations.py
+  s_0705537f96b990::t_38dc3d285f278c 42-43,49,58,102-103
+  s_0705537f96b990::t_a3abb7eac147ed 1-41,44-48,50-57,59-101,104
+apps/evolution/src/avernet_evolution/core/evolution_run/README.md
+  s_0705537f96b990::t_2a949292359359 7
+  s_0705537f96b990::t_e48eecb0e3aeb2 1,3-6,12,16,18,21,31-66,68-111
+  s_0705537f96b990::t_7b3e01495643c6 2,8-11,13-15,17,19-20,22-30
+  s_0705537f96b990::t_d6447100a1d4eb 67
+apps/frontend-nextgen/src/components/Workspace/TaskComposerMenu/composerCapabilitiesMenuTypes.ts
+  s_0705537f96b990::t_2591884c72a471 22-23
+apps/evolution/src/avernet_evolution/core/evolution_run/bindings_service.py
+  s_0705537f96b990::t_f2c436a0fd77b4 8,168
+  s_0705537f96b990::t_355e25270b2e77 1-7,9-76,81-167,169-231
+  s_0705537f96b990::t_2591884c72a471 77-80
+apps/backend/src/agentclaw/community/core/evolution_strategy/params_schema.py
+  s_0705537f96b990::t_355e25270b2e77 1-3,5
+apps/backend/tests/community/plugins/evolution/test_worker_sandboxes.py
+  s_0705537f96b990::t_56b924b25cbbf9 1-6,8-35
+  s_0705537f96b990::t_d4bdb49ab19af1 7
+apps/evolution/src/avernet_evolution/core/evolution_run/bindings.py
+  s_0705537f96b990::t_355e25270b2e77 1-107,109-117,119-125,127-142
+  s_0705537f96b990::t_d084bf63633098 108,118,126
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/authorization_rules_evolution.py
+  s_0705537f96b990::t_62d559e4370efa 2-7,9-13,22-24,26-31
+  s_0705537f96b990::t_8817407c1e4192 14-21
+  s_0705537f96b990::t_082aa0f31de621 8
+  s_0705537f96b990::t_f6dbf3985ea16d 1,25
+apps/evolution/tests/contracts/worker_fixture.py
+  s_0705537f96b990::t_d4bdb49ab19af1 1-14,16-76,78-157,159-185
+  s_0705537f96b990::t_38dc3d285f278c 15,77,158
+apps/backend/src/agentclaw/community/di/evolution_smoke.py
+  s_0705537f96b990::t_e9b22eddc58d64 60,111,161-162,216,237,267,271,278,295,301,307-317,322,327,332,337,348,354,359,362-363,382-389
+  s_0705537f96b990::t_28a302cd8c4d84 246-248
+  s_0705537f96b990::t_3541fce8220981 36-40,53-55,69,264,268,272-275,319,324,329,334,341,351,355
+  s_0705537f96b990::t_8984905dbb998a 4-5,89-102,214-215,226-234,240,252,259,344,364-369
+  s_0705537f96b990::t_a3abb7eac147ed 21-29,42-52,57,61-66,189
+  s_0705537f96b990::t_7c173237550559 1-3,6-20,30-35,41,56,58-59,67-68,70-88,103-110,112-160,163-188,190-213,217-225,235-236,238-239,241-245,249-251,253-258,260-263,265-266,269-270,276-277,279-294,296-300,302-306,318,320-321,323,325-326,328,330-331,333,335-336,338-340,342-343,345-347,349-350,352-353,356-358,360-361,370-381,390-394
+apps/backend/src/agentclaw/community/core/evolution_strategy/strategies/identity_hardening.py
+  s_0705537f96b990::t_355e25270b2e77 1-3,5
+apps/evolution/src/avernet_evolution/core/evolution_run/job_service.py
+  s_0705537f96b990::t_1eb282d086c184 5,22,65-73
+  s_0705537f96b990::t_355e25270b2e77 1-4,6-21,23-64,74-96
+packages/genome-contracts/README.md
+  s_0705537f96b990::t_552d19d69a26a9 1-37
+apps/backend/src/agentclaw/community/core/evolution_run/worker.py
+  s_0705537f96b990::t_355e25270b2e77 1-3,5
+apps/backend/src/agentclaw/community/di/evolution_smoke_sandbox.py
+  s_0705537f96b990::t_a3abb7eac147ed 12-14
+  s_0705537f96b990::t_e9b22eddc58d64 1-11,15-54
+apps/evolution/src/avernet_evolution/core/evolution_strategy/models.py
+  s_0705537f96b990::t_355e25270b2e77 1-20,22-140
+  s_0705537f96b990::t_5a9342a1e11020 21
+apps/evolution/tests/unit/evolution_run/test_verification.py
+  s_0705537f96b990::t_a3abb7eac147ed 1-108,110-122,124-130,132-137,139-143,145-169
+  s_0705537f96b990::t_38dc3d285f278c 123,131,138,144
+  s_0705537f96b990::t_766978098b6068 109
+apps/evolution/src/avernet_evolution/core/evolution_strategy/protocols.py
+  s_0705537f96b990::t_f2c436a0fd77b4 6
+  s_0705537f96b990::t_355e25270b2e77 1-5,7-120
+apps/backend/src/agentclaw/community/core/evolution_run/records.py
+  s_0705537f96b990::t_355e25270b2e77 1-3,5
+apps/backend/src/agentclaw/community/core/bot_genome/spec_models.py
+  s_0705537f96b990::t_355e25270b2e77 1-3,5
+apps/backend/src/agentclaw/community/core/evolution_strategy/registration.py
+  s_0705537f96b990::t_355e25270b2e77 1-3,5
+apps/backend/src/agentclaw/community/core/evolution_run/operation_service.py
+  s_0705537f96b990::t_355e25270b2e77 1-3,5
+apps/backend/src/agentclaw/community/core/bot_genome/README.md
+  s_0705537f96b990::t_25599f34177212 186-195
+apps/evolution/src/avernet_evolution/core/evolution_verify/enums.py
+  s_0705537f96b990::t_f2c436a0fd77b4 8
+  s_0705537f96b990::t_355e25270b2e77 1-7,9-123
+apps/evolution/tests/unit/evolution_strategy/test_strategies.py
+  s_0705537f96b990::t_38dc3d285f278c 16,44,48-49,57-58,116
+  s_0705537f96b990::t_a3abb7eac147ed 1-15,17-43,45-47,50-56,59-115,117-118
+apps/frontend-nextgen/src/services/rsi/errors.ts
+  s_0705537f96b990::t_85256c51bc5bd6 1-2,15-19
+  s_0705537f96b990::t_421a2c404f992c 3-4
+  s_0705537f96b990::t_9d61f0ecf5610b 6-14
+  s_0705537f96b990::t_45a06339522187 5
+apps/backend/src/agentclaw/community/core/evolution_strategy/conformance.py
+  s_0705537f96b990::t_355e25270b2e77 1-3,5
+apps/evolution/src/avernet_evolution/core/evolution_run/scheduler.py
+  s_0705537f96b990::t_355e25270b2e77 1-8,10-19,21-43,45-66,68-146
+  s_0705537f96b990::t_f2c436a0fd77b4 9,20,44,67
+apps/backend/src/agentclaw/community/core/evolution_run/container_host.py
+  s_0705537f96b990::t_355e25270b2e77 1-3,5
+apps/evolution/src/avernet_evolution/plugins/job_http.py
+  s_0705537f96b990::t_355e25270b2e77 1-3,5-8,10,12-16,36-51,53-54,56-70,74-148,150-170,172-220
+  s_0705537f96b990::t_f2c436a0fd77b4 55
+  s_0705537f96b990::t_05419eb04a0169 11,17-35,71-73
+  s_0705537f96b990::t_cd124777e8d799 4
+  s_0705537f96b990::t_1ee9bf632755d4 9,52,149,171
+apps/evolution/src/avernet_evolution/core/evolution_run/errors.py
+  s_0705537f96b990::t_f2c436a0fd77b4 10
+  s_0705537f96b990::t_540268af806a26 5-6,11-12,85-98
+  s_0705537f96b990::t_355e25270b2e77 1-4,7-9,14-84
+  s_0705537f96b990::t_696b0cc45d70c3 13
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/authorization_rules.py
+  s_0705537f96b990::t_62d559e4370efa 4
+apps/backend/docs/bot-evolution/README.zh-CN.md
+  s_0705537f96b990::t_239dbabb0fb704 43,62
+apps/backend/src/agentclaw/community/plugins/evolution/experience_redaction.py
+  s_0705537f96b990::t_355e25270b2e77 1-5
+apps/backend/src/agentclaw/community/core/evolution_strategy/protocols.py
+  s_0705537f96b990::t_355e25270b2e77 1-3,5
+apps/backend/src/agentclaw/community/core/content_store/limits.py
+  s_0705537f96b990::t_355e25270b2e77 1-3,5
+apps/backend/docs/flows/README.md
+  s_0705537f96b990::t_0b8ddd0304d38f 17-18
+apps/backend/src/agentclaw/community/core/evolution_run/job_wire.py
+  s_0705537f96b990::t_355e25270b2e77 1-3,5
+apps/evolution/src/avernet_evolution/adapters/backend_access.py
+  s_0705537f96b990::t_4fa8bac1371c54 11,23-30,41-53,71-75,79-87
+  s_0705537f96b990::t_5b04c2b4ad90af 1-10,12-22,31-40,54-70,76-78,88-91
+apps/evolution/src/avernet_evolution/core/evolution_run/operation_service.py
+  s_0705537f96b990::t_355e25270b2e77 1-92
+apps/evolution/src/avernet_evolution/plugins/kubernetes_worker.py
+  s_0705537f96b990::t_098a0a510054dd 28-34,37,40-43,45,109-113,164
+  s_0705537f96b990::t_355e25270b2e77 1-21,23-27,38-39,44,51-96,98,100-108,114-121,123-133,135-136,143-144,146,148-163,165-203
+  s_0705537f96b990::t_0f4ee906e6541e 22
+  s_0705537f96b990::t_16c587df30055e 35-36,46-50,140-141
+  s_0705537f96b990::t_a10d40b9ee4f2e 97,99,122,134,137-139,142,145,147
+apps/backend/src/agentclaw/community/core/evolution_ledger/models.py
+  s_0705537f96b990::t_355e25270b2e77 1-3,5
+apps/evolution/src/avernet_evolution/core/evolution_run/ports.py
+  s_0705537f96b990::t_355e25270b2e77 1-18,21-22,24-25,27-90,97-193
+  s_0705537f96b990::t_540268af806a26 91-96
+  s_0705537f96b990::t_f2c436a0fd77b4 19-20,23,26
+apps/frontend-nextgen/test/stores/rsiPanelStore.test.ts
+  s_0705537f96b990::t_d0490962cce84a 54-61,63
+  s_0705537f96b990::t_13d959c94ef91f 27-53,62,64-68
+  s_0705537f96b990::t_13fae0d684c35c 4-6
+  s_0705537f96b990::t_c3a82d8ba02879 1-3,7-26
+apps/evolution/src/avernet_evolution/config.py
+  s_0705537f96b990::t_113c7e3aeac218 1-3,8-9,12-16,19-41,46-49,52,56-63
+  s_0705537f96b990::t_f2c436a0fd77b4 4-5
+  s_0705537f96b990::t_5b04c2b4ad90af 17-18,45
+  s_0705537f96b990::t_4fa8bac1371c54 42-44
+  s_0705537f96b990::t_ab694dd38a4db1 6-7,10-11,50-51,53-55
+apps/evolution/tests/contracts/test_kubernetes_worker.py
+  s_0705537f96b990::t_38dc3d285f278c 2,8-9,15-21,46-52,59-61,74,78-81,93-95,106-108,111
+  s_0705537f96b990::t_2c4bc96b47199c 115-136
+  s_0705537f96b990::t_d4bdb49ab19af1 1,3-7,10-14,22-45,53-58,62-73,75-77,82-92,96-105,109-110,112-114
+apps/backend/README.md
+  s_0705537f96b990::t_0b8ddd0304d38f 129
+apps/backend/src/agentclaw/community/core/evolution_run/runner.py
+  s_0705537f96b990::t_355e25270b2e77 1-3,5
+apps/backend/src/agentclaw/community/core/bot_genome/errors.py
+  s_0705537f96b990::t_355e25270b2e77 1-3,5
+packages/genome-contracts/src/avernet_genome/__init__.py
+  s_0705537f96b990::t_355e25270b2e77 1
+apps/evolution/tests/test_cli_restart.py
+  s_0705537f96b990::t_9b2367082166db 1-123
+apps/backend/tests/community/unit/evolution_run/test_runtime_module.py
+  s_0705537f96b990::t_a3abb7eac147ed 16-17,131-151
+  s_0705537f96b990::t_fbb22220ad0588 152-157
+apps/evolution/src/avernet_evolution/local.py
+  s_0705537f96b990::t_111deb757286e6 1-9,12-16,20,22,24-25,27,29-71,73-91,93-97,100-117,119-120,122-194,196,199-208,210-230,232-233,235-242,244
+  s_0705537f96b990::t_f2c436a0fd77b4 10-11,18-19,21,23,26,28,92,98
+  s_0705537f96b990::t_c03e04a104489c 17,72,99,118,121,195,197-198,209,231,234,243
+apps/backend/src/agentclaw/community/plugins/evolution/job_http.py
+  s_0705537f96b990::t_355e25270b2e77 1-3,5
+apps/evolution/src/avernet_evolution/composition.py
+  s_0705537f96b990::t_885c86eccf47ea 73,80
+  s_0705537f96b990::t_89cc4810768277 14,50,54-70,120-133
+  s_0705537f96b990::t_113c7e3aeac218 1-4,6-13,15-18,20-21,25-36,38,44-48,71,112,118
+  s_0705537f96b990::t_e385c268e137e8 37,39-43,72,81-87,89-96,98-109,111,113-117,119,134-145,147-153,155-161,163-168
+  s_0705537f96b990::t_f2c436a0fd77b4 5,19,22-23
+  s_0705537f96b990::t_f8225476b32d9b 49,51-52
+  s_0705537f96b990::t_4fa8bac1371c54 74-79
+  s_0705537f96b990::t_56b69ac9db068c 24,53,88,97,110,146,154,162
+apps/evolution/src/avernet_evolution/plugins/session_http.py
+  s_0705537f96b990::t_d55b0e3c1018c3 59,69,80
+  s_0705537f96b990::t_0f4ee906e6541e 1-58,60-68,70-79,81-121
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/bots/genome.py
+  s_0705537f96b990::t_25599f34177212 55-56,218-241
+  s_0705537f96b990::t_88ff80843ae3fa 242-243
+apps/backend/src/agentclaw/community/di/evolution_acceptance/jobs_module.py
+  s_0705537f96b990::t_c895df66331ee3 1,3-5,73-79
+  s_0705537f96b990::t_a3abb7eac147ed 13,16-25,31,67-70,72,80-82
+  s_37d9b17345492b::t_4284df2c67c208 2,6-12,14-15,26-30,32-66,71
+apps/evolution/src/avernet_evolution/core/evolution_run/enums.py
+  s_0705537f96b990::t_355e25270b2e77 1-98
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/evolution.py
+  s_0705537f96b990::t_656acaf6fd2712 7-8,44,51-53,55-56,170,178,183,188,200,205,212,217,229,234
+  s_0705537f96b990::t_082aa0f31de621 23-25,29,38,49
+  s_0705537f96b990::t_a7a9e933574c67 15-18,39-41,50,54,57,100,173
+  s_0705537f96b990::t_d31f2e0313b608 1-6,9-14,19,27-28,30-32,34-37,42-43,58-65,69-80,84,90,96-99,104,108,116-131,145-150,155-158,167-169,174-176,179-181,184-186,189-191,201-203,206-208,213-215,218-220,230-232
+  s_0705537f96b990::t_8817407c1e4192 20-22,45-48,66-68,81-83,85-89,91-95,101-103,105-107,109-115,132-144,151-154,159-166,192-194,196,198-199,221-222,224-225,228
+  s_0705537f96b990::t_2866485701579a 33,177,182,187,209,211,233
+  s_0705537f96b990::t_925d6bb7820d56 26,171-172,195,197,204,210,216,223,226-227
+docs/specs/2026-11-17-evolution-service-migration/report.md
+  s_0705537f96b990::t_1cd1f6e1d1ca87 102
+  s_0705537f96b990::t_facad8b2a453ed 637-652,654-660
+  s_0705537f96b990::t_61e67a9c543ecf 5,8,241-291,294-299
+  s_0705537f96b990::t_4c41e7d71f6dbb 1-4,6,9-101,103-148,150-179,202-203
+  s_0705537f96b990::t_0bcc8906e32d4b 465-515,517-540
+  s_0705537f96b990::t_809c124528a90f 7,359-404
+  s_0705537f96b990::t_db38de92868769 405-437
+  s_0705537f96b990::t_e72ad6d5a48ef6 292-293
+  s_0705537f96b990::t_1e41a2372dc24e 300-331
+  s_0705537f96b990::t_fba97d16ebe94e 438-464
+  s_0705537f96b990::t_95be8489f8884f 209-226
+  s_0705537f96b990::t_674b9a297ef347 516
+  s_0705537f96b990::t_a9f8f86cb5cd42 541-636
+  s_0705537f96b990::t_fb577d2699d741 653,661-667
+  s_0705537f96b990::t_6478e9e7f314f5 332-358
+  s_0705537f96b990::t_41302178e6c83f 149,180-201,204-208,227-240
+packages/genome-contracts/src/avernet_genome/gene_paths.py
+  s_0705537f96b990::t_f2c436a0fd77b4 48
+  s_0705537f96b990::t_355e25270b2e77 1-36,38-47,49-125,127-128,130-139,141-142,144-173
+  s_0705537f96b990::t_49c0b377731c29 37,126,129,140,143
+apps/backend/src/agentclaw/community/core/evolution_verify/__init__.py
+  s_0705537f96b990::t_355e25270b2e77 1-2
+apps/evolution/tests/unit/evolution_run/test_sandbox.py
+  s_0705537f96b990::t_38dc3d285f278c 58,72,105-116,130
+  s_0705537f96b990::t_0ca12b8f7537be 141-144
+  s_0705537f96b990::t_a3abb7eac147ed 1-57,59-71,73-104,117-129,131-140,145-189
+apps/evolution/src/avernet_evolution/core/evolution_run/job_protocol.py
+  s_0705537f96b990::t_f2c436a0fd77b4 19,161
+  s_0705537f96b990::t_dc6c9ce17e792d 147,386,398
+  s_0705537f96b990::t_b6881a8e05174c 18,387-390
+  s_0705537f96b990::t_fbd53e28fa2334 355-356
+  s_0705537f96b990::t_355e25270b2e77 1-17,20-146,148-160,162-234,236-350,352-354,357-385,391-397,399-400
+  s_0705537f96b990::t_6e016cf60b164e 235,351
+apps/evolution/src/avernet_evolution/plugin_api.py
+  s_0705537f96b990::t_113c7e3aeac218 1-3,6,9,12,14-41,43-48,53-57
+  s_0705537f96b990::t_89cc4810768277 49-52
+  s_0705537f96b990::t_839df401f81286 4-5,42
+  s_0705537f96b990::t_f2c436a0fd77b4 8,10-11,13
+  s_0705537f96b990::t_b40594f47a1858 7
+apps/evolution/tests/test_boundaries.py
+  s_0705537f96b990::t_f2c436a0fd77b4 5-6,9-10,12,14
+  s_0705537f96b990::t_6ced2d4bad49c1 1-4,7-8,11,13,15-20,22-32,34-54,57-100,102,104-105,107-111,113-116,118-121,123-124,126-129
+  s_0705537f96b990::t_13fae0d684c35c 130-145
+  s_0705537f96b990::t_654b68a6bd7f16 101
+  s_0705537f96b990::t_38dc3d285f278c 21,33
+  s_0705537f96b990::t_3ba0a127f645ee 55-56,103,106,112,117,122,125,146-161
+apps/backend/src/agentclaw/community/core/evolution_run/README.md
+  s_0705537f96b990::t_e48eecb0e3aeb2 1-36
+apps/backend/src/agentclaw/community/core/evolution_strategy/__init__.py
+  s_0705537f96b990::t_355e25270b2e77 1-2
+apps/backend/src/agentclaw/community/core/evolution_run/enums.py
+  s_0705537f96b990::t_355e25270b2e77 1-3,5
+apps/backend/docs/flows/bot-evolution-control.md
+  s_0705537f96b990::t_2a949292359359 88-98
+  s_0705537f96b990::t_facad8b2a453ed 99-105,107-121
+  s_0705537f96b990::t_fb577d2699d741 106
+  s_0705537f96b990::t_0b8ddd0304d38f 1-81,85-87
+  s_0705537f96b990::t_0bcc8906e32d4b 82-84
+apps/evolution/src/avernet_evolution/core/evolution_strategy/params_schema.py
+  s_0705537f96b990::t_355e25270b2e77 1-16,18-34
+  s_0705537f96b990::t_30cb87e355560d 17
+apps/evolution/tests/unit/evolution_run/test_bindings.py
+  s_0705537f96b990::t_a3abb7eac147ed 1-35,37-44,46,48-51,53,55-90,92
+  s_0705537f96b990::t_38dc3d285f278c 36,45,47,52,54,91
+apps/backend/src/agentclaw/community/core/evolution_verify/policy.py
+  s_0705537f96b990::t_355e25270b2e77 1-3,5
+apps/evolution/tests/contracts/test_worker_http.py
+  s_0705537f96b990::t_d4bdb49ab19af1 1-8,17,19-104,106-117,119-127,135-192,194-254,256-272,278-281,284-304,307,321-324,328-329,333-342,346-351
+  s_0705537f96b990::t_38dc3d285f278c 9-15,18,105,118,129-134,193,255,273-277,282-283,305-306,308-320,325-327,330-332,343-345
+  s_0705537f96b990::t_0ca12b8f7537be 16
+  s_0705537f96b990::t_acb831b0425b44 128
+apps/backend/src/agentclaw/community/plugins/evolution/genome_registry.py
+  s_0705537f96b990::t_c895df66331ee3 13-15,18-23,50-52,58-60,66-68,74-76,95-97,99,101-103,108-109
+apps/frontend-nextgen/src/capabilities/types.ts
+  s_0705537f96b990::t_2591884c72a471 773-774
+apps/backend/src/agentclaw/community/plugins/evolution/README.md
+  s_0705537f96b990::t_a3e823f84b60ca 12-15,25-30,34-72
+  s_0705537f96b990::t_d523019278441e 73-75,77-85,87-89,97-123
+  s_0705537f96b990::t_2a949292359359 7-11,16,76,86,90-96
+  s_0705537f96b990::t_725d7e73940510 31-33
+apps/evolution/src/avernet_evolution/core/evolution_run/host.py
+  s_0705537f96b990::t_e385c268e137e8 93-94,97,104-107,110,115,121-124,131,137-138,141
+  s_0705537f96b990::t_355e25270b2e77 1-5,7,9-92,95-96,98-103,108-109,111-114,116-120,125-130,132-134,136,139-140,142-156
+  s_0705537f96b990::t_f2c436a0fd77b4 6,8
+  s_0705537f96b990::t_62ea76c44c0b0d 135
+apps/backend/src/agentclaw/community/core/evolution_strategy/README.md
+  s_0705537f96b990::t_e48eecb0e3aeb2 1,3-8,10
+apps/evolution/src/avernet_evolution/core/evolution_run/budget.py
+  s_0705537f96b990::t_f2c436a0fd77b4 11,56,65
+  s_0705537f96b990::t_355e25270b2e77 1-10,12-55,57-64,66-104
+apps/backend/src/agentclaw/community/core/evolution_strategy/errors.py
+  s_0705537f96b990::t_355e25270b2e77 1-3,5
+apps/evolution/tests/unit/evolution_run/test_http_router.py
+  s_0705537f96b990::t_38dc3d285f278c 10,19-21,28-30,38-39,47-48,59-60,65-66
+  s_0705537f96b990::t_a3abb7eac147ed 1-9,11-18,22-27,31-37,40-46,49-58,61-64,67-70
+apps/evolution/Dockerfile
+  s_0705537f96b990::t_39d68f94e5ba25 1-19
+apps/backend/src/agentclaw/community/core/bot_genome/diff.py
+  s_0705537f96b990::t_355e25270b2e77 37
+apps/backend/tests/community/unit/evolution_run/test_promotion.py
+  s_0705537f96b990::t_095764683c28c9 181-182
+  s_0705537f96b990::t_12ab3c6e736878 25-26,179-180,183-184
+apps/evolution/src/avernet_evolution/plugins/platform_http.py
+  s_0705537f96b990::t_839df401f81286 10,31-33,35-37,39-45,51,54,69-71,76
+  s_0705537f96b990::t_c3e315700386e5 117-124,126,128-130,133,137-139,141,143-146,149
+  s_0705537f96b990::t_696b0cc45d70c3 246-252
+  s_0705537f96b990::t_4fa8bac1371c54 11,29,77-85
+  s_0705537f96b990::t_2c4bc96b47199c 147-148,150
+  s_0705537f96b990::t_17ddf01b16db50 140,142
+  s_0705537f96b990::t_d55b0e3c1018c3 4-5,52-53,66-67,173
+  s_0705537f96b990::t_0f4ee906e6541e 1-3,6-7,9,12-26,30,34,38,46-50,55-58,65,68,72-75,86-89,94-116,125,127,131-132,134-136,151-172,174-233
+  s_0705537f96b990::t_9c8f6df6ff0299 59,61-62,64
+  s_0705537f96b990::t_540268af806a26 8,27-28,90-93,234-245,253-254
+  s_0705537f96b990::t_14b9ebdb89f7f5 60,63
+apps/backend/src/agentclaw/community/core/evolution_run/context.py
+  s_0705537f96b990::t_355e25270b2e77 1-3,5
+apps/backend/src/agentclaw/community/core/evolution_run/errors.py
+  s_0705537f96b990::t_355e25270b2e77 1-3,5
+apps/backend/src/agentclaw/community/di/evolution_acceptance/runtime.py
+  s_0705537f96b990::t_c895df66331ee3 237-239
+  s_0705537f96b990::t_a3abb7eac147ed 1-236,240-272
+apps/evolution/src/avernet_evolution/core/evolution_run/records.py
+  s_0705537f96b990::t_355e25270b2e77 1-163
+packages/genome-contracts/src/avernet_genome/patch_models.py
+  s_0705537f96b990::t_355e25270b2e77 1-13,15-18,20-160,162-216,218-228,230-232,234-372
+  s_0705537f96b990::t_2adee9ce92b00f 14,19,161,217,229,233
+apps/backend/docs/bot-evolution/evolution-run-integration.zh-CN.md
+  s_0705537f96b990::t_239dbabb0fb704 8-14,16-206,209-216,219-280,295-400,402,405,407-426,428-483,485-527,529-534,538-539,545-593,598-599
+  s_0705537f96b990::t_531547cdf79263 207-208,217-218
+  s_0705537f96b990::t_552d19d69a26a9 7
+  s_0705537f96b990::t_c895df66331ee3 401,403-404,406,528,535-537,540-544
+  s_0705537f96b990::t_4da48a9f3bf56d 281-294,427,602-619
+  s_0705537f96b990::t_836335013eae91 1-6,15,484,594-597,600-601
+apps/evolution/src/avernet_evolution/core/evolution_strategy/strategies/correction_fixer.py
+  s_0705537f96b990::t_355e25270b2e77 1-117,119-134,136-212
+  s_0705537f96b990::t_8afba8c0bc9a1e 118,135
+apps/backend/tests/community/unit/evolution_run/test_source_ownership.py
+  s_0705537f96b990::t_c895df66331ee3 23-30,60-66,73-75,81-86
+  s_0705537f96b990::t_38dc3d285f278c 1-6,8-14,21-22,31-59,67-72,76-80,87-88
+  s_0705537f96b990::t_203affa8423e43 7,15-20
+apps/backend/src/agentclaw/community/core/evolution_run/bindings_service.py
+  s_0705537f96b990::t_355e25270b2e77 1-3,5
+apps/backend/src/agentclaw/community/core/evolution_strategy/registry.py
+  s_0705537f96b990::t_355e25270b2e77 1-3,5
+apps/evolution/src/avernet_evolution/core/evolution_strategy/strategies/__init__.py
+  s_0705537f96b990::t_355e25270b2e77 1,3
+  s_0705537f96b990::t_f2c436a0fd77b4 2,4
+apps/backend/src/agentclaw/community/core/evolution_run/job_service.py
+  s_0705537f96b990::t_355e25270b2e77 1-3,5
+apps/evolution/tests/conftest.py
+  s_0705537f96b990::t_e385c268e137e8 1,3,5-16
+  s_0705537f96b990::t_f2c436a0fd77b4 2,4
+apps/evolution/src/avernet_evolution/core/evolution_run/worker.py
+  s_0705537f96b990::t_f2c436a0fd77b4 10,12
+  s_0705537f96b990::t_05419eb04a0169 14,274-285
+  s_0705537f96b990::t_355e25270b2e77 1-9,11,13,15-273,286-312
+apps/evolution/src/avernet_evolution/core/evolution_ledger/models.py
+  s_0705537f96b990::t_355e25270b2e77 1-107
+apps/evolution/src/avernet_evolution/core/evolution_strategy/catalog.py
+  s_0705537f96b990::t_355e25270b2e77 1-217
+apps/backend/src/agentclaw/community/core/evolution_run/store.py
+  s_0705537f96b990::t_355e25270b2e77 1-3,5
+apps/frontend-nextgen/src/components/Workspace/TaskComposerMenu/ComposerCapabilitiesMenu.tsx
+  s_0705537f96b990::t_2591884c72a471 49,116
+  s_0705537f96b990::t_f201ee5ef4e381 21,23,26,28-29,85-90,103,107-114
+apps/evolution/tests/unit/evolution_run/test_ledger.py
+  s_0705537f96b990::t_38dc3d285f278c 18-31
+  s_0705537f96b990::t_a3abb7eac147ed 5-6,9,66-89
+apps/evolution/src/avernet_evolution/core/evolution_run/runner.py
+  s_0705537f96b990::t_355e25270b2e77 1-19,21,23-32,35-50,57-94,96-111,116-128
+  s_0705537f96b990::t_f2c436a0fd77b4 22,95
+  s_0705537f96b990::t_13fae0d684c35c 20,33-34,112-115
+  s_0705537f96b990::t_3974996ef6f592 51-56
+apps/evolution/src/avernet_evolution/core/evolution_run/context.py
+  s_0705537f96b990::t_f2c436a0fd77b4 15-17,19-25,101,145,165,184,211,234,266,287,299,310
+  s_0705537f96b990::t_fbd53e28fa2334 304
+  s_0705537f96b990::t_355e25270b2e77 1-14,18,26-100,102-144,146-164,166-183,185-210,212-233,235-265,267-286,288-298,300-303,305-309,311-433
+apps/evolution/src/avernet_evolution/core/evolution_run/__init__.py
+  s_0705537f96b990::t_355e25270b2e77 1-20,22,24-48,51-71,76,78-93,97-99,101-102,104,106-109,111,113-114,119-127,129-136,139-142,144,147,151
+  s_0705537f96b990::t_f2c436a0fd77b4 21,23,49-50,72-75,77,94-96,100,103,105,110,112,115-118,128,137-138,143,145-146,148-150
+apps/backend/src/agentclaw/community/di/evolution_acceptance/runtime_module.py
+  s_0705537f96b990::t_c895df66331ee3 14-18,95
+  s_0705537f96b990::t_a3abb7eac147ed 1-4,13,19-30,36-40,124-127,147-153,167,182-184,199,204,217-252
+apps/evolution/tests/unit/evolution_run/test_host.py
+  s_0705537f96b990::t_a3abb7eac147ed 1-35,37-74,77-105
+  s_0705537f96b990::t_38dc3d285f278c 36,75-76
+apps/evolution/README.md
+  s_0705537f96b990::t_fba97d16ebe94e 8,136-137
+  s_0705537f96b990::t_809c124528a90f 203-222
+  s_0705537f96b990::t_8ae2e5652c026c 9-11,38-39,47-49,127-128,138-142,147-160,164,174-175,248-256,276-280
+  s_0705537f96b990::t_2a949292359359 85-86,233,259-262,299-326
+  s_0705537f96b990::t_552d19d69a26a9 1-7,12-37,40-46,50-84,87-126,129-135,143-146,161-163,165-173,176-202,223-232,234-247,257-258,263-275,281-298
+  s_0705537f96b990::t_facad8b2a453ed 327-335
+apps/backend/src/agentclaw/community/core/evolution_strategy/catalog.py
+  s_0705537f96b990::t_355e25270b2e77 1-3,5
+apps/evolution/src/avernet_evolution/core/evolution_strategy/README.md
+  s_0705537f96b990::t_e48eecb0e3aeb2 1,3,8,10-21,23-26,30,32,34,36,39,46,48,50-51,53,56-72,77-81,83-84,88-113,117-133,135-166
+  s_0705537f96b990::t_baac8905f05ae7 45,47,49,52,73-76,82,85-87,114-116,134
+  s_0705537f96b990::t_7b3e01495643c6 5-6
+  s_0705537f96b990::t_355e25270b2e77 2,4,7,9,22,27-29,31,33,35,37-38,40-44,54-55
+docker/services/backend.dockerfile
+  s_0705537f96b990::t_39d68f94e5ba25 12-13,20-21,23-24,26,34
+packages/genome-contracts/src/avernet_genome/text_edits.py
+  s_0705537f96b990::t_113c7e3aeac218 1-82,84-86,88-277,279,281-284,286-288
+  s_0705537f96b990::t_5094478e17471f 83,87,278,280,285
+apps/frontend-nextgen/test/services/rsi/service.test.ts
+  s_0705537f96b990::t_c3a82d8ba02879 1-2,10-13,19,24-26,32-33,39-41,44-57
+  s_0705537f96b990::t_13fae0d684c35c 3-9,14-17,20-21,23,27-31,34-38
+  s_0705537f96b990::t_839df401f81286 18,22,42-43
+apps/evolution/tests/test_platform_http.py
+  s_0705537f96b990::t_8ca52ede428a57 200-202
+  s_0705537f96b990::t_4fa8bac1371c54 176-192
+  s_0705537f96b990::t_2c4bc96b47199c 193-199,203-221,225-231
+  s_0705537f96b990::t_839df401f81286 13,19,42-44
+  s_0705537f96b990::t_0fcb86589dd842 91
+  s_0705537f96b990::t_d55b0e3c1018c3 1-12,14-18,20-38,41,45-90,92-175
+  s_0705537f96b990::t_9c8f6df6ff0299 39-40
+  s_0705537f96b990::t_148190b0eda2f5 222-224
+apps/backend/src/agentclaw/community/core/evolution_run/app.py
+  s_0705537f96b990::t_a3abb7eac147ed 1-4
+apps/backend/src/agentclaw/community/core/evolution_strategy/models.py
+  s_0705537f96b990::t_355e25270b2e77 1-3,5
+apps/backend/src/agentclaw/community/plugins/evolution/session_experience.py
+  s_0705537f96b990::t_8984905dbb998a 7,53-57,84-89,98-100,103-106,109-111,113-117,121-126,140-145,149-152,159-161,164-169,171-177,181-186,197-199,219-221
+  s_0705537f96b990::t_dd9a09008ebdde 95,129-130,138,154-158
+  s_0705537f96b990::t_4e22da59f91bd7 1-6,8-17,21-52,58-83,90-94,96-97,101-102,107-108,112,118-120,127-128,131-137,139,153,162-163,170,178-180,187-196,200-218
+  s_0705537f96b990::t_c6baa2925a9085 18-20,146-148
+apps/backend/src/agentclaw/community/core/bot_genome/contract.py
+  s_0705537f96b990::t_355e25270b2e77 1-3,5
+apps/backend/docs/bot-evolution/README.md
+  s_0705537f96b990::t_239dbabb0fb704 50,69
+apps/evolution/scripts/evolution_events.py
+  s_0705537f96b990::t_a3abb7eac147ed 1-2,4-9,11-45
+  s_0705537f96b990::t_38dc3d285f278c 3,10
+apps/evolution/tests/test_experience_hardening.py
+  s_0705537f96b990::t_5a2b619abfded5 1-3,5-9,11-14,16-19,21-24,32-68,170-186,197-201,209-210,216-230,234,238-241,243-249
+  s_0705537f96b990::t_2690769535e2ec 15,25-31,187-188,190-196,202-208,211-215,231-233,235-237
+  s_0705537f96b990::t_fba97d16ebe94e 165
+  s_0705537f96b990::t_a86696e9520f3f 20,189
+  s_0705537f96b990::t_305527e3121065 10,109-110,150-154,162-163
+  s_0705537f96b990::t_bb1923a3e5646e 242
+  s_0705537f96b990::t_863fb62f573ca3 4,69-108,111-149,155-161,164,166-169
+apps/backend/src/agentclaw/community/di/evolution_acceptance/__init__.py
+  s_0705537f96b990::t_a3abb7eac147ed 1
+packages/genome-contracts/src/avernet_genome/models.py
+  s_0705537f96b990::t_f2c436a0fd77b4 12
+  s_0705537f96b990::t_355e25270b2e77 1-11,13-203,205,207-209,211,214,217,222-276,278-285,287-338,340,342-382,384-417,419,421-424,426,428-429,431,433-448,450-454,456-461
+  s_0705537f96b990::t_04404795d2ba30 204,206,210,212-213,215-216,218-221,277,286,339,341,383,418,420,425,427,430,432,449,455
+apps/evolution/src/avernet_evolution/core/evolution_run/api.py
+  s_0705537f96b990::t_f8225476b32d9b 148-160,162-163
+  s_0705537f96b990::t_355e25270b2e77 1-147,164-200
+  s_0705537f96b990::t_98c29e7b4af16f 161
+apps/evolution/tests/unit/evolution_run/conftest.py
+  s_0705537f96b990::t_38dc3d285f278c 15,34
+  s_0705537f96b990::t_a3abb7eac147ed 1-14,16-33,35-56
+apps/evolution/src/avernet_evolution/core/evolution_run/store_jobs.py
+  s_0705537f96b990::t_f01f6a102f6a07 272-273,276-277
+  s_0705537f96b990::t_fcd9e270bbeb20 298
+  s_0705537f96b990::t_05eafdec68b724 1-3,5-6,8,10-13,45-49,51-64,66-73,76-79,81-89,94-160,162-164,167-177,179-186,189-192,194-196,198-202,206-213,215-216,218-226,228-231,235-262,266,274,279-280,282-285,287-291,295-297,299-302,304-307,310
+  s_0705537f96b990::t_a1eeb5407394ba 14-27,214,263-265,267,275
+  s_0705537f96b990::t_dc6c9ce17e792d 28-35,37-44,65,74-75,80,90-93,161,165-166,178,187-188,193,197,203-205,217,227,232-234,281,286,292-294,303,308-309
+  s_0705537f96b990::t_f2c436a0fd77b4 4,7,9
+  s_0705537f96b990::t_a0b883a1a5824b 36,50
+  s_0705537f96b990::t_38901b0a4c5bea 268-271,278
+apps/evolution/pyproject.toml
+  s_0705537f96b990::t_13fae0d684c35c 30
+  s_0705537f96b990::t_d5250fce4a1d48 1-29,31-35
+apps/frontend-nextgen/deploy/docker-entrypoint.sh
+  s_0705537f96b990::t_d31f2e0313b608 18
+  s_0705537f96b990::t_f3f6467c751630 14-17,19,32
+  s_0705537f96b990::t_270b9fb25947c4 13
+apps/evolution/src/avernet_evolution/core/evolution_ledger/ledger.py
+  s_0705537f96b990::t_f2c436a0fd77b4 11,255
+  s_0705537f96b990::t_355e25270b2e77 1-10,12-254,256-278,280-308
+  s_0705537f96b990::t_47db66f87ce151 279
+apps/backend/src/agentclaw/community/plugins/evolution/smoke_entrypoint.py
+  s_0705537f96b990::t_05eafdec68b724 1-2,5-6
+  s_0705537f96b990::t_1d677a7b1371f4 3-4
+apps/backend/src/agentclaw/community/core/bot_genome/gene_paths.py
+  s_0705537f96b990::t_355e25270b2e77 1-3,5
+apps/backend/src/agentclaw/community/core/evolution_run/budget.py
+  s_0705537f96b990::t_355e25270b2e77 1-3,5
+apps/evolution/tests/unit/evolution_run/test_worker.py
+  s_0705537f96b990::t_7459a7632765f1 18,84-126
+  s_0705537f96b990::t_a3abb7eac147ed 1-17,19-32,34-83,127-131,133-169,173-175,177
+  s_0705537f96b990::t_38dc3d285f278c 33,132,176
+  s_0705537f96b990::t_a4ff3cb090c9c9 170-172
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/authorization_rules_genome.py
+  s_0705537f96b990::t_25599f34177212 19
+apps/evolution/tests/unit/evolution_run/test_capabilities.py
+  s_0705537f96b990::t_a3abb7eac147ed 12,24,198,230
+  s_0705537f96b990::t_38dc3d285f278c 36,70,114,180-181,212,239
+apps/evolution/src/avernet_evolution/core/evolution_strategy/__init__.py
+  s_0705537f96b990::t_355e25270b2e77 1-34,36-77,81-142
+  s_0705537f96b990::t_f2c436a0fd77b4 35,78-80
+.github/workflows/backend-unit-tests.yml
+  s_0705537f96b990::t_a6c3ee56e61b1c 54
+.github/workflows/evolution.yml
+  s_0705537f96b990::t_a12563986c03d3 1-24
+apps/backend/pyproject.toml
+  s_0705537f96b990::t_79826a649972bb 31,134-137
+apps/backend/src/agentclaw/community/adapters/bot_genome/README.md
+  s_0705537f96b990::t_1e0e5a9fe6e141 9
+apps/backend/tests/community/endpoints/test_openapi_evolution_control.py
+  s_0705537f96b990::t_98b91b9902212c 1-77
+apps/backend/tests/community/factories/evolution_control.py
+  s_0705537f96b990::t_08337a0f390b78 1-135
+apps/backend/uv.lock
+  s_0705537f96b990::t_33d9e8b4c312c3 2,14,59,253-301
+apps/evolution/scripts/ci_test.sh
+  s_0705537f96b990::t_3a74f8ecbe4679 1-15
+apps/evolution/uv.lock
+  s_0705537f96b990::t_48b05c86729727 1-469
+devops/hook/pre_push.sh
+  s_0705537f96b990::t_b0fd6b35061a84 131,141-145
+packages/genome-contracts/pyproject.toml
+  s_0705537f96b990::t_f3117c1ab4ffb5 1-13
+packages/genome-contracts/src/avernet_genome/contract/genome-patch.schema.json
+  s_0705537f96b990::t_b9c5590b35af73 1-272
+packages/genome-contracts/src/avernet_genome/contract/genome-revision.schema.json
+  s_0705537f96b990::t_6e89cae79ddf39 1-266
+packages/genome-contracts/src/avernet_genome/contract/risk-tiers.json
+  s_0705537f96b990::t_0f780859a8970d 1-34
+.gitignore
+  s_37d9b17345492b::t_4284df2c67c208 119-120
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "73da9c95207c3015123271b517c0fe4098e04d34",
+  "prompts": {},
+  "sessions": {
+    "s_0705537f96b990": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1e42f-4ec8-7b32-ac55-18065c374bb6",
+        "model": "Kimi-K3:glink_domestic"
+      },
+      "human_author": "scuhz <1046354211@qq.com>"
+    },
+    "s_37d9b17345492b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2136d-0c32-7d11-bb5b-12b3cc34dc91",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}
