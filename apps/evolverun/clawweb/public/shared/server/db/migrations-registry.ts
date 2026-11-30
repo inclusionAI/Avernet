@@ -1,7 +1,6 @@
 import { migrations } from '../schema.js';
 import { workflowSnapshotMigrations } from '../schema-workflow-snapshot.js';
 import { ordinaryRunRequestMigrations } from '../schema-ordinary-run-request.js';
-import { callbackCompensationMigrations } from '../schema-callback-compensation.js';
 import { approvalConsumptionMigrations } from '../schema-approval-consumption.js';
 import { distributedLockMigrations } from '../schema-distributed-lock.js';
 import { aistudioTrainMigrations } from '../schema-aistudio-train.js';
@@ -20,14 +19,9 @@ export function collectMigrations() {
     if (registry.filter(migration => migration.version === version).length !== 1)
       throw new Error('Conflicting distributed lock migration version ' + version);
   }
-  for (const [name, registrations] of [
-    ['approval consumption', approvalConsumptionMigrations],
-    ['callback compensation', callbackCompensationMigrations],
-  ] as const) {
-    for (const { version } of registrations) {
-      if (registry.filter(migration => migration.version === version).length !== 1) {
-        throw new Error(`Conflicting ${name} migration version ${version}`);
-      }
+  for (const { version } of approvalConsumptionMigrations) {
+    if (registry.filter(migration => migration.version === version).length !== 1) {
+      throw new Error(`Conflicting approval consumption migration version ${version}`);
     }
   }
   return registry;

@@ -1,4 +1,4 @@
-/** The callback-compensation boundary contains only server-sanitized display data. */
+/** Network DTOs contain only server-sanitized display data; execution progress is page-local. */
 export interface CallbackCompensationScope {
   workflowId: string;
   environment: string;
@@ -10,7 +10,7 @@ export interface CallbackCompensationReceiver {
   targetOrigin: string;
 }
 export interface CallbackCompensationCapabilities extends CallbackCompensationScope {
-  canPreview: true;
+  canPreview: boolean;
   executionEnabled: boolean;
   blockedReasons: string[];
   configs: CallbackCompensationReceiver[];
@@ -32,6 +32,7 @@ export interface CallbackCompensationPreview extends CallbackCompensationScope {
   previewId: string;
   receiver: CallbackCompensationReceiver;
   expiresAt: string;
+  nextCursor?: string;
   items: CallbackCompensationPreviewItem[];
   summary: Record<CallbackCompensationEligibility, number>;
 }
@@ -40,12 +41,15 @@ export interface CallbackCompensationRange {
   from?: string;
   to?: string;
   flowIds?: string[];
+  limit?: number;
+  cursor?: string;
 }
-export interface CallbackCompensationCreate {
-  previewId: string;
-  itemIds: string[];
+export interface CallbackCompensationExecute {
+  configId: string;
+  flowId: string;
+  /** Fresh deterministic fingerprint from a read-only preview, not a durable reservation. */
+  itemId: string;
   reason: string;
-  requestKey: string;
 }
 export type CallbackCompensationItemState = 'queued' | 'sending' | 'received' | 'failed' | 'unknown' | 'skipped';
 export interface CallbackCompensationBatchItem {
@@ -59,6 +63,10 @@ export interface CallbackCompensationBatchItem {
   httpStatus?: number;
   auditPending: boolean;
 }
+export type CallbackCompensationExecutionResult = Omit<CallbackCompensationBatchItem, 'state'> & {
+  state: Exclude<CallbackCompensationItemState, 'queued' | 'sending'>;
+};
+/** In-memory browser execution record only. Never fetched, persisted or restored. */
 export interface CallbackCompensationBatch extends CallbackCompensationScope {
   batchId: string;
   status: 'queued' | 'running' | 'stopped' | 'completed';

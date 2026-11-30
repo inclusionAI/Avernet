@@ -62,7 +62,7 @@ export function CallbackCompensationConfirm({ state }: { state: CallbackCompensa
       </label>
       {state.expired && (
         <p role="alert" className="text-xs text-destructive">
-          预览已过期，不可创建批次。
+          预览已过期，不可执行补偿。
         </p>
       )}
       <div className="flex flex-wrap justify-end gap-2">
@@ -70,7 +70,7 @@ export function CallbackCompensationConfirm({ state }: { state: CallbackCompensa
           返回预览
         </Button>
         <Button disabled={!state.canExecute} onClick={state.execute}>
-          确认创建补偿批次
+          确认执行补偿
         </Button>
       </div>
     </div>

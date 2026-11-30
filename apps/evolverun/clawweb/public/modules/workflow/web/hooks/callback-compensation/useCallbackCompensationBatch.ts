@@ -1,153 +1,132 @@
+import { useEffect, useRef, useState } from 'react';
+import { callbackCompensationService as service } from '../../api/callback-compensation';
+import { callbackCompensationBatchResolved } from '../../models/callbackCompensation';
 import {
-  callbackCompensationBatchResolved,
-  callbackCompensationStorageKey,
-} from '../../models/callbackCompensation';
-import {
+  callbackCompensationAuthorizationDenied,
   callbackCompensationErrorMessage,
+  callbackCompensationErrorCode,
   callbackCompensationErrorStatus,
 } from '../../models/callbackCompensationErrors';
 import type {
   CallbackCompensationBatch,
+  CallbackCompensationBatchItem,
+  CallbackCompensationPreview,
   CallbackCompensationScope,
 } from '../../models/callbackCompensationTypes';
-import { callbackCompensationService as service } from '../../api/callback-compensation';
-import { useCallback, useEffect, useRef, useState } from 'react';
 
+/** One browser-owned sequential run. No jobs, polling, persistence or mutation replay.
+ * The keyed actor/workflow/environment boundary disposes this hook on any scope change. */
 export function useCallbackCompensationBatch(
-  scope: CallbackCompensationScope & { scopeKey: string; userId?: string },
-  open: boolean,
+  scope: CallbackCompensationScope,
+  executionReady: boolean,
   onDenied: () => void,
 ) {
-  const storageKey = callbackCompensationStorageKey(scope);
-  const [batchId, setBatchId] = useState<string | null>(() => {
-    try {
-      return sessionStorage.getItem(storageKey) || null;
-    } catch {
-      return null;
-    }
-  });
   const [batch, setBatch] = useState<CallbackCompensationBatch | null>(null);
-  const batchRef = useRef<CallbackCompensationBatch | null>(null);
-  const [busy, setBusy] = useState<'read' | 'stop' | null>(null);
+  const current = useRef<CallbackCompensationBatch | null>(null);
   const [error, setError] = useState('');
-  const [storageWarning, setStorageWarning] = useState('');
-  const alive = useRef(true),
-    request = useRef<AbortController | null>(null),
-    sequence = useRef(0);
-  const busyRef = useRef<'read' | 'stop' | null>(null);
+  const running = useRef(false), stopped = useRef(false), alive = useRef(true);
+  const ready = useRef(executionReady);
+  ready.current = executionReady;
+  const controller = useRef<AbortController | null>(null);
   useEffect(() => {
     alive.current = true;
     return () => {
       alive.current = false;
-      sequence.current++;
-      request.current?.abort();
+      stopped.current = true;
+      controller.current?.abort();
     };
   }, []);
-  const accept = useCallback(
-    (value: CallbackCompensationBatch) => {
-      if (!alive.current) return;
-      batchRef.current = value;
-      setBatch(value);
-      setBatchId(value.batchId);
-      setError('');
-      try {
-        sessionStorage.setItem(storageKey, value.batchId);
-      } catch {
-        setStorageWarning('本标签页无法保存批次 ID；关闭窗口仍可查看，但刷新页面后无法自动恢复。');
-      }
-    },
-    [storageKey],
-  );
-  const load = useCallback(
-    async (stop = false) => {
-      if (!batchId || !alive.current || busyRef.current === 'stop' || (!stop && busyRef.current)) return;
-      // A late poll must not overwrite a stop response. Only queued items can be stopped.
-      if (
-        stop &&
-        (!batch ||
-          !['queued', 'running'].includes(batch.status) ||
-          !batch.items.some((item) => item.state === 'queued'))
-      )
-        return;
-      request.current?.abort();
-      const controller = new AbortController(),
-        version = ++sequence.current;
-      request.current = controller;
-      busyRef.current = stop ? 'stop' : 'read';
-      setBusy(busyRef.current);
-      setError('');
-      const valid = () => alive.current && !controller.signal.aborted && sequence.current === version;
-      try {
-        const value = await (stop ? service.stop : service.batch)(
-          { workflowId: scope.workflowId, environment: scope.environment },
-          batchId,
-          controller.signal,
-        );
-        if (valid()) accept(value);
-      } catch (failure) {
-        if (!valid()) return;
-        if ([401, 403].includes(Number(callbackCompensationErrorStatus(failure)))) onDenied();
-        else
-          setError(
-            callbackCompensationErrorMessage(
-              failure,
-              stop
-                ? '停止结果尚未确认，请刷新同一批次。已发送或结果未知的通知不会重发。'
-                : '批次暂时无法读取，请重试同一批次；不会创建新批次。',
-            ),
-          );
-      } finally {
-        if (valid()) {
-          busyRef.current = null;
-          setBusy(null);
+  const accept = (value: CallbackCompensationBatch) => {
+    current.current = value;
+    if (alive.current) setBatch(value);
+  };
+  const updateItem = (itemId: string, patch: Partial<CallbackCompensationBatchItem>) => {
+    const value = current.current!;
+    const items = value.items.map((item) => item.itemId === itemId ? { ...item, ...patch } : item);
+    const counts: Record<string, number> = {};
+    for (const item of items) counts[item.state] = (counts[item.state] ?? 0) + 1;
+    accept({ ...value, items, counts });
+  };
+  const stop = (reason = 'ADMIN_STOP') => {
+    stopped.current = true;
+    if (!current.current) return;
+    for (const item of current.current.items)
+      if (item.state === 'queued') updateItem(item.itemId, { state: 'skipped', reason });
+    accept({ ...current.current, status: 'stopped' });
+    // Deliberately do not abort the current POST: stopping cannot undo an in-flight callback.
+  };
+  const execute = async (preview: CallbackCompensationPreview, itemIds: string[], reason: string) => {
+    if (running.current || current.current || !alive.current || !ready.current) return;
+    running.current = true;
+    stopped.current = false;
+    setError('');
+    const items: CallbackCompensationBatchItem[] = itemIds.map((id) => {
+      const item = preview.items.find((candidate) => candidate.itemId === id)!;
+      return { itemId: id, flowId: item.flowId, runStatus: item.runStatus, notifyEvent: item.notifyEvent,
+        state: 'queued', auditPending: false };
+    });
+    // batchId is just the preview's display identifier, never a server batch or idempotency key.
+    accept({ ...scope, batchId: preview.previewId, status: 'running', items, counts: { queued: items.length } });
+    const request = new AbortController();
+    controller.current = request;
+    const valid = () => alive.current && !request.signal.aborted;
+    try {
+      for (const item of items) {
+        if (!valid() || stopped.current) break;
+        if (!ready.current) { stop('EXECUTION_DISABLED'); break; }
+        updateItem(item.itemId, { state: 'sending' });
+        try {
+          const result = await service.execute(scope, {
+            configId: preview.receiver.configId, flowId: item.flowId, itemId: item.itemId, reason,
+          }, request.signal);
+          if (!valid()) return;
+          updateItem(item.itemId, result);
+          if (result.auditPending) {
+            setError('补偿审计未确认落库，请人工核实接收方和现有回调日志；后续项已停止，不会重试。');
+            stop('EXECUTION_HALTED');
+          }
+        } catch (failure) {
+          if (!valid()) return;
+          if (callbackCompensationAuthorizationDenied(failure)) {
+            stopped.current = true;
+            onDenied();
+            return;
+          }
+          const status = callbackCompensationErrorStatus(failure);
+          const code = callbackCompensationErrorCode(failure);
+          const preflightSkip = status === 409 && (code === 'CALLBACK_LOG_EXISTS' || code === 'ITEM_SNAPSHOT_DRIFT');
+          const securityRejection = status === 403;
+          updateItem(item.itemId, {
+            state: preflightSkip ? 'skipped' : securityRejection ? 'failed' : 'unknown',
+            reason: preflightSkip ? code : securityRejection ? undefined : 'HTTP_OUTCOME_UNKNOWN',
+            auditPending: !preflightSkip && !securityRejection,
+          });
+          setError(callbackCompensationErrorMessage(failure,
+            '本次请求结果未知，可能已发送；请人工核实接收方和现有回调日志，不会重试。'));
+          // An ambiguous POST or request-security rejection never causes a replay or more sends.
+          stop('EXECUTION_HALTED');
         }
       }
-    },
-    [batchId, batch, scope.workflowId, scope.environment, accept, onDenied],
-  );
-  useEffect(() => {
-    if (!open || !batchId || busy) return;
-    // An errored initial restoration requires an explicit retry, never a tight retry loop.
-    if (!batch) {
-      if (!error) void load();
-      return;
+      if (valid()) accept({ ...current.current!, status: stopped.current ? 'stopped' : 'completed' });
+    } finally {
+      running.current = false;
     }
-    if (callbackCompensationBatchResolved(batch)) return;
-    const timer = window.setTimeout(() => void load(), 2500);
-    return () => window.clearTimeout(timer);
-  }, [open, batchId, batch, busy, error, load]);
+  };
   const resetResolved = () => {
-    if (!alive.current || busyRef.current || error || !callbackCompensationBatchResolved(batchRef.current))
-      return false;
-    // Explicitly detach only this resolved batch. No server record, eligibility or create key is reset.
-    try {
-      sessionStorage.removeItem(storageKey);
-    } catch {
-      setStorageWarning('无法清除本标签页的批次 ID，请保持当前批次并重试；未开始新的补偿。');
-      return false;
-    }
-    sequence.current++;
-    request.current?.abort();
-    batchRef.current = null;
+    if (running.current || !callbackCompensationBatchResolved(current.current) ||
+      current.current!.items.some((item) => item.auditPending)) return false;
+    current.current = null;
     setBatch(null);
-    setBatchId(null);
     setError('');
-    setStorageWarning('');
     return true;
   };
   return {
-    storageKey,
-    batchId,
     batch,
-    busy,
     error,
-    storageWarning,
-    accept,
+    execute,
     resetResolved,
-    canStartNew: callbackCompensationBatchResolved(batch) && !busy && !error,
-    refresh: () => void load(),
-    stop: () => void load(true),
-    canStop:
-      !!batch && ['queued', 'running'].includes(batch.status) && batch.items.some((item) => item.state === 'queued'),
+    canStartNew: callbackCompensationBatchResolved(batch) && !batch!.items.some((item) => item.auditPending) && !running.current,
+    canStop: !!batch && !stopped.current && batch.items.some((item) => item.state === 'queued'),
+    stop: () => stop(),
   };
 }

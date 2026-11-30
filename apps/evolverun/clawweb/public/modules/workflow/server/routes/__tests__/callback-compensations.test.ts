@@ -8,8 +8,7 @@ const servers: import('node:http').Server[] = [];
 afterEach(async () => { await Promise.all(servers.splice(0).map(server => new Promise<void>(resolve => server.close(() => resolve())))); });
 async function start(actor: CallbackCompensationPrincipal | null = { actorId: 'admin', isAdmin: true }) {
   const service = { capabilities: vi.fn(async () => ({ environment: 'test', configs: [] })),
-    preview: vi.fn(async () => ({ previewId: 'preview-1' })), create: vi.fn(async () => ({ batchId: 'batch-1' })),
-    get: vi.fn(async () => ({ batchId: 'batch-1' })), stop: vi.fn(async () => ({ status: 'stopped' })) };
+    preview: vi.fn(async () => ({ previewId: 'preview-1' })), execute: vi.fn(async () => ({ itemId: 'item-1', state: 'received', auditPending: false })) };
   const principal = vi.fn(async () => actor);
   const app = express();
   app.use(callbackCompensationSecurity(['https://console.example.test']));
@@ -56,19 +55,42 @@ describe('callback compensation authorization and delivery adapter', () => {
     }
     expect(service.preview).not.toHaveBeenCalled();
   });
-  it('passes only verified actor and path workflow, preserves request key and returns 202', async () => {
+  it('passes only verified actor/path and the item identifiers/reason, returning synchronous 200', async () => {
     const { base, headers, service } = await start();
-    const value = { previewId: 'p', itemIds: ['i'], reason: 'Reviewed missing notification', requestKey: 'stable-request-key' };
-    const r = await fetch(base, { method: 'POST', headers, body: JSON.stringify(value) });
-    expect(r.status).toBe(202); expect(r.headers.get('cache-control')).toBe('no-store');
-    expect(service.create).toHaveBeenCalledWith('wf', 'admin', value);
+    const value = { configId: 'c', flowId: 'f', itemId: 'i', reason: 'Reviewed missing notification' };
+    const r = await fetch(`${base}/execute`, { method: 'POST', headers, body: JSON.stringify(value) });
+    expect(r.status).toBe(200); expect(r.headers.get('cache-control')).toBe('no-store');
+    expect(service.execute).toHaveBeenCalledWith('wf', 'admin', value);
   });
-  it('requires fresh administrator authorization for status and stop', async () => {
+  it('requires fresh administrator authorization for every execute', async () => {
     const { base, headers, principal, service } = await start();
-    expect((await fetch(`${base}/batch-1`)).status).toBe(200);
+    const value = { configId: 'c', flowId: 'f', itemId: 'i', reason: 'Reviewed missing notification' };
+    expect((await fetch(`${base}/execute`, { method: 'POST', headers, body: JSON.stringify(value) })).status).toBe(200);
     principal.mockResolvedValue(null as never);
-    expect((await fetch(`${base}/batch-1/stop`, { method: 'POST', headers, body: '{}' })).status).toBe(401);
-    expect(service.stop).not.toHaveBeenCalled();
+    expect((await fetch(`${base}/execute`, { method: 'POST', headers, body: JSON.stringify(value) })).status).toBe(401);
+    expect(service.execute).toHaveBeenCalledTimes(1);
+  });
+  it('removes create/get/stop routes, not just their service implementations', async () => {
+    const { base, headers } = await start();
+    for (const [url, method] of [[base, 'POST'], [`${base}/old-batch`, 'GET'], [`${base}/old-batch/stop`, 'POST']])
+      expect((await fetch(url, { method, headers, ...(method === 'POST' ? { body: '{}' } : {}) })).status).toBe(404);
+  });
+  it('rejects execute body overrides, obsolete durable request fields and wrong types', async () => {
+    const { base, headers, service } = await start();
+    const value = { configId: 'c', flowId: 'f', itemId: 'i', reason: 'Reviewed missing notification' };
+    for (const extra of [{ url: 'https://evil.example.test' }, { secret: 'private' }, { actorId: 'forged' },
+      { payload: {} }, { previewId: 'old-preview' }, { requestKey: 'old-key' }, { flowId: 2 }, { reason: null }]) {
+      expect((await fetch(`${base}/execute`, { method: 'POST', headers, body: JSON.stringify({ ...value, ...extra }) })).status).toBe(400);
+    }
+    expect(service.execute).not.toHaveBeenCalled();
+  });
+  it('passes pagination fields only through preview', async () => {
+    const { base, headers, service } = await start();
+    const value = { configId: 'c', from: '2026-11-01T00:00:00Z', to: '2026-11-02T00:00:00Z', limit: 7, cursor: 'opaque' };
+    expect((await fetch(`${base}/preview`, { method: 'POST', headers, body: JSON.stringify(value) })).status).toBe(200);
+    expect(service.preview).toHaveBeenCalledWith('wf', 'admin', value);
+    for (const change of [{ limit: '7' }, { cursor: 1 }])
+      expect((await fetch(`${base}/preview`, { method: 'POST', headers, body: JSON.stringify({ ...value, ...change }) })).status).toBe(400);
   });
   it('redacts service/authorization exceptions rather than returning database or transport messages', async () => {
     const { base, service } = await start();

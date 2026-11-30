@@ -23,19 +23,6 @@ export function callbackCompensationRunStatusLabel(status?: string): string {
   return Object.prototype.hasOwnProperty.call(runStatusLabels, status) ? runStatusLabels[status] : '未知运行状态';
 }
 
-export function callbackCompensationStorageKey(scope: {
-  environment: string;
-  scopeKey: string;
-  userId?: string;
-  workflowId: string;
-}) {
-  return `callback-compensation:batch:${JSON.stringify([
-    scope.environment,
-    scope.scopeKey,
-    scope.userId ?? '',
-    scope.workflowId,
-  ])}`;
-}
 export function callbackCompensationLocalDate(date: Date) {
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(
@@ -119,6 +106,6 @@ export function callbackCompensationBatchResolved(batch: CallbackCompensationBat
   return (
     !!batch &&
     ['stopped', 'completed'].includes(batch.status) &&
-    batch.items.every((item) => !item.auditPending && item.state !== 'queued' && item.state !== 'sending')
+    batch.items.every((item) => item.state !== 'queued' && item.state !== 'sending')
   );
 }

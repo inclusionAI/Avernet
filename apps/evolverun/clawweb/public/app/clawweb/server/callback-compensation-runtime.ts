@@ -17,31 +17,13 @@ export function createCallbackCompensationRuntime(db: IDatabase, environment: st
   const service = new CallbackCompensationService(db, serviceOptions);
   const security = callbackCompensationSecurity(host?.trustedOrigins ?? []);
   const router = createCallbackCompensationsRouter({ service, principal: host?.principal ?? (async () => null) });
-  let timer: ReturnType<typeof setInterval> | undefined;
-  let current = Promise.resolve();
-  let running = false;
-  let stopped = false;
   return {
     /** Must precede generic CORS/body logging; authentication runs in the router. */
     mountSecurity(app: Express) { app.use('/api/workflows', security); },
     mountRoutes(app: Express) { app.use('/api/workflows', router); },
-    start() {
-      if (timer || stopped) return;
-      const tick = () => {
-        if (running || stopped) return;
-        running = true;
-        current = service.tick().catch(() => {
-          // Never log payloads, destination URLs, errors, or callback secrets.
-          console.warn('[callback-compensation] worker tick failed');
-        }).finally(() => { running = false; });
-      };
-      timer = setInterval(tick, 5000); timer.unref(); tick();
-    },
-    async stop() {
-      stopped = true;
-      if (timer) clearInterval(timer);
-      await service.close();
-      await current;
-    },
+    // Delivery runs only inside an explicitly authenticated execute request.
+    // Keep the host lifecycle shape; startup never resumes or sends callbacks.
+    start() {},
+    async stop() { await service.close(); },
   };
 }

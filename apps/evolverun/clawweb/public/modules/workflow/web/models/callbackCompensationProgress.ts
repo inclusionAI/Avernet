@@ -10,7 +10,7 @@ export const callbackCompensationItemDisplay: Record<
 > = {
   queued: {
     label: '等待发送', summary: '等待发送', tone: 'neutral',
-    explanation: '等待服务端处理，尚未发送；停止仅影响这类未发送项。',
+    explanation: '等待浏览器顺序执行，尚未发送；停止仅影响这类未发送项。',
   },
   sending: {
     label: '发送中', summary: '发送中', tone: 'primary',
@@ -34,7 +34,7 @@ export const callbackCompensationItemDisplay: Record<
   },
 };
 
-/** Items are the server snapshot; aggregate counts and elapsed time are not delivery evidence. */
+/** Page-local item states reflect single-attempt responses; elapsed time is not delivery evidence. */
 export function callbackCompensationProgress(batch: CallbackCompensationBatch | null) {
   const counts: Record<CallbackCompensationItemState, number> = {
     queued: 0, sending: 0, received: 0, failed: 0, unknown: 0, skipped: 0,

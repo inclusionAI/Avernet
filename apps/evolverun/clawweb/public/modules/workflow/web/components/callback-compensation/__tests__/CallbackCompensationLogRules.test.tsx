@@ -2,7 +2,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { CallbackCompensation } from '../CallbackCompensation';
 import { callbackCompensationService } from '../../../api/callback-compensation';
-import type { CallbackCompensationBatch } from '../../../models/callbackCompensationTypes';
+import type { CallbackCompensationExecutionResult } from '../../../models/callbackCompensationTypes';
 import {
   callbackCompensationCapabilities as capabilities,
   callbackCompensationPreview as preview,
@@ -13,7 +13,7 @@ vi.mock('../../../hooks/callback-compensation/useCallbackCompensationIdentity', 
   useCallbackCompensationIdentity: () => identity,
 }));
 vi.mock('../../../api/callback-compensation', () => ({
-  callbackCompensationService: { capabilities: vi.fn(), preview: vi.fn(), create: vi.fn(), batch: vi.fn(), stop: vi.fn() },
+  callbackCompensationService: { capabilities: vi.fn(), preview: vi.fn(), execute: vi.fn() },
 }));
 const service = vi.mocked(callbackCompensationService);
 // Current capabilities do not supply a receiver identity or any receiver-idempotency proof.
@@ -22,10 +22,8 @@ const receiver = {
   name: capabilities.configs[0].name,
   targetOrigin: capabilities.configs[0].targetOrigin,
 };
-const completed: CallbackCompensationBatch = {
-  batchId: 'log-rules-batch', workflowId: capabilities.workflowId, environment: capabilities.environment,
-  status: 'completed', counts: { received: 1 },
-  items: [{ itemId: 'eligible', flowId: 'run-eligible', state: 'received', httpStatus: 204, auditPending: false }],
+const completed: CallbackCompensationExecutionResult = {
+  itemId: 'eligible', flowId: 'run-eligible', state: 'received', httpStatus: 204, auditPending: false,
 };
 beforeEach(() => {
   vi.resetAllMocks();
@@ -33,8 +31,7 @@ beforeEach(() => {
   identity.scopeKey = `log-rules-${++identity.generation}`;
   service.capabilities.mockResolvedValue({ ...capabilities, configs: [receiver] });
   service.preview.mockResolvedValue({ ...preview, receiver });
-  service.create.mockResolvedValue(completed);
-  service.batch.mockResolvedValue(completed);
+  service.execute.mockResolvedValue(completed);
 });
 async function open() {
   render(<CallbackCompensation workflowId={capabilities.workflowId} />);
@@ -54,7 +51,7 @@ async function confirmSelected() {
   expect(screen.getAllByRole('checkbox')).toHaveLength(2);
   fireEvent.click(screen.getByRole('checkbox', { name: /只补发通知/ }));
   fireEvent.click(screen.getByRole('checkbox', { name: /我理解结果未知/ }));
-  expect(screen.getByRole('button', { name: '确认创建补偿批次' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: '确认执行补偿' })).toBeEnabled();
 }
 
 it('describes terminal runs and any terminal-event log match, with one nonblocking duplicate-risk hint', async () => {
@@ -69,7 +66,7 @@ it('describes terminal runs and any terminal-event log match, with one nonblocki
   expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: '生成预览' })).toBeEnabled();
   expect(service.preview).not.toHaveBeenCalled();
-  expect(service.create).not.toHaveBeenCalled();
+  expect(service.execute).not.toHaveBeenCalled();
 });
 
 it('labels delivered as existing callback logs in every preview view and selects only missing-log eligible runs', async () => {
@@ -92,34 +89,32 @@ it('labels delivered as existing callback logs in every preview view and selects
   expect(screen.getByRole('checkbox', { name: '选择 run-eligible' })).toBeChecked();
   expect(screen.getByRole('checkbox', { name: '选择 run-delivered' })).not.toBeChecked();
   await confirmSelected();
-  fireEvent.click(screen.getByRole('button', { name: '确认创建补偿批次' }));
+  fireEvent.click(screen.getByRole('button', { name: '确认执行补偿' }));
   expect(await screen.findByRole('region', { name: '补偿最终结果' })).toBeInTheDocument();
   expect(screen.getByText('HTTP 已接收')).toBeInTheDocument(); // Actual HTTP outcome remains distinct.
-  expect(service.create).toHaveBeenCalledTimes(1);
-  expect(service.create.mock.calls[0][1]).toEqual({
-    previewId: 'preview', itemIds: ['eligible'], reason: '成功运行缺失日志后补发通知', requestKey: expect.any(String),
+  expect(service.execute).toHaveBeenCalledTimes(1);
+  expect(service.execute.mock.calls[0][1]).toEqual({
+    configId: 'cfg', flowId: 'run-eligible', itemId: 'eligible', reason: '成功运行缺失日志后补发通知',
   });
 });
 
 it('explains a newly recorded terminal-event skip and uses logs, not permanent delivery reservations, for a new preview', async () => {
-  const skipped: CallbackCompensationBatch = {
-    ...completed, counts: { skipped: 1 },
-    items: [{ ...completed.items[0], state: 'skipped', reason: 'CALLBACK_LOG_EXISTS', httpStatus: undefined }],
+  const skipped: CallbackCompensationExecutionResult = {
+    ...completed, state: 'skipped', reason: 'CALLBACK_LOG_EXISTS', httpStatus: undefined,
   };
-  service.create.mockResolvedValue(skipped);
-  service.batch.mockResolvedValue(skipped);
+  service.execute.mockResolvedValue(skipped);
   await scan();
   fireEvent.click(screen.getByRole('checkbox', { name: '选择 run-eligible' }));
   await confirmSelected();
-  fireEvent.click(screen.getByRole('button', { name: '确认创建补偿批次' }));
+  fireEvent.click(screen.getByRole('button', { name: '确认执行补偿' }));
   const result = await screen.findByRole('region', { name: '补偿最终结果' });
   expect(result).toHaveTextContent('workflow_succeeded');
   expect(result).toHaveTextContent(/回调记录|回调日志/);
   expect(result).not.toHaveTextContent(/投递预留|不会重新获得投递资格/);
   expect(screen.getByText('该运行已有终态回调记录')).toBeInTheDocument();
-  expect(screen.getByRole('heading', { name: '批次已结束，通知已跳过' })).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: '新建补偿' })).toBeEnabled();
+  expect(screen.getByRole('heading', { name: '本页执行已结束，通知已跳过' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '同一范围重新预览' })).toBeEnabled();
   expect(screen.queryByRole('button', { name: /重发|重新发送/ })).not.toBeInTheDocument();
   expect(service.preview).toHaveBeenCalledTimes(1);
-  expect(service.create).toHaveBeenCalledTimes(1);
+  expect(service.execute).toHaveBeenCalledTimes(1);
 });

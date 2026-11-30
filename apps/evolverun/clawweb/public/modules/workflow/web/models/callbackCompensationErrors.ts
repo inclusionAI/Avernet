@@ -7,25 +7,26 @@ const errors: Record<string, string> = {
   CONFIG_REQUIRED: '请选择接收配置。',
   CONFIG_NOT_FOUND: '所选接收配置已不可用，请重新预览。',
   INVALID_INPUT: '补偿请求格式不正确，请检查输入。',
+  INVALID_CURSOR: '预览分页标识无效，请从当前范围重新生成预览。',
+  INVALID_PAGE_LIMIT: '预览每批数量无效，请使用 1–50 项。',
+  ITEM_SNAPSHOT_DRIFT: '预览指纹已变化，本项未发送，请重新预览。',
+  COMPENSATION_AUDIT_FAILED: '补偿审计未确认落库，投递结果未知；请人工核实接收方和现有回调日志，不会重试。',
   REASON_REQUIRED_10_500: '补偿原因必须为 10–500 字。',
-  INVALID_REQUEST_KEY: '请求标识无效，不能创建补偿批次。',
-  REQUEST_KEY_CONFLICT: '请求标识已绑定其他内容；不得更换标识重复创建。',
   INVALID_ITEM_SELECTION: '请选择有效的补偿项。',
   SELECTION_NOT_ELIGIBLE: '所选项已不符合补偿条件。',
   CALLBACK_LOG_EXISTS: '该运行已有终态回调记录，请重新预览。',
-  PREVIEW_EXPIRED: '预览已过期；已提交的请求只能沿用原请求标识核对结果。',
+  PREVIEW_EXPIRED: '预览已过期，请重新预览；结果未知项请先人工核实。',
   PREVIEW_NOT_FOUND: '预览不存在或当前身份不可访问。',
-  BATCH_NOT_FOUND: '批次不存在或当前身份不可访问，不会自动创建新批次。',
   RUN_NOT_FOUND_IN_WORKFLOW: '所选运行不属于当前工作流或不可访问。',
-  DATABASE_UNAVAILABLE: '补偿服务存储暂不可用，请稍后重试同一请求。',
-  SERVICE_CLOSED: '补偿服务暂不可用，请稍后重试同一请求。',
-  COMPENSATION_UNAVAILABLE: '补偿服务暂不可用，请稍后重试同一请求。',
+  DATABASE_UNAVAILABLE: '补偿服务存储暂不可用，请先核实现有回调日志，再重新预览。',
+  SERVICE_CLOSED: '补偿服务暂不可用，请先核实现有回调日志，再重新预览。',
+  COMPENSATION_UNAVAILABLE: '补偿服务暂不可用，请先核实现有回调日志，再重新预览。',
   COMPENSATION_SECURITY_NOT_MOUNTED: '补偿服务安全验证尚未就绪。',
   COMPENSATION_ADMIN_REQUIRED: '当前身份无补偿管理权限。',
   IDENTITY_REQUIRED: '当前身份未通过补偿管理验证。',
   UNAUTHENTICATED: '请先完成登录验证。',
-  CSRF_REJECTED: '请求安全验证未通过，请重新验证登录状态。',
-  ORIGIN_NOT_ALLOWED: '当前页面来源未通过补偿安全验证。',
+  CSRF_REJECTED: 'CSRF 请求验证未通过，请联系管理员核对补偿请求安全配置后重试。',
+  ORIGIN_NOT_ALLOWED: '当前页面来源未加入服务端允许列表，请联系管理员核对补偿服务来源配置后重试。',
 };
 const reasons: Record<string, string> = {
   ...errors,
@@ -48,25 +49,34 @@ const reasons: Record<string, string> = {
   INVALID_SUBSCRIPTION: '事件订阅配置无效',
   UNSAFE_TARGET: '接收地址不满足安全条件',
   CONFIG_DRIFT: '接收配置已变化',
+  ITEM_SNAPSHOT_DRIFT: '预览指纹已变化，本项未发送，请重新预览。',
+  EXECUTION_HALTED: '本次执行已暂停，后续项未发送',
   CALLBACK_LOG_EXISTS: '该运行已有终态回调记录',
   NO_SUCCESS_CALLBACK_LOG: '未找到 workflow_succeeded 回调记录，可补偿',
   RUN_SNAPSHOT_DRIFT: '运行快照已变化',
   RUN_MISSING: '运行记录已不可用',
-  FROZEN_OWNERSHIP_INVALID: '补偿快照归属无效',
-  FROZEN_SNAPSHOT_INVALID: '补偿快照无效',
   ADMIN_STOP: '管理员已停止尚未发送的通知',
   ADMIN_STOP_BEFORE_POST: '通知发送前已被管理员停止',
-  SENDING_LEASE_EXPIRED: '发送状态租约已过期，结果未知且不可重发',
   HTTP_OUTCOME_UNKNOWN: 'HTTP 投递结果未知，不可重发',
   HTTP_RECEIVED_NOT_BUSINESS_CONFIRMATION: 'HTTP 已接收，不代表业务成功',
 };
 export function callbackCompensationErrorStatus(error: unknown) {
   return error && typeof error === 'object' && 'status' in error ? error.status : undefined;
 }
-export function callbackCompensationErrorMessage(error: unknown, fallback: string): string {
-  if (!error || typeof error !== 'object') return fallback;
+export function callbackCompensationErrorCode(error: unknown) {
+  if (!error || typeof error !== 'object') return undefined;
   const data = 'data' in error ? error.data : error;
-  const code = data && typeof data === 'object' && 'code' in data ? data.code : undefined;
+  return data && typeof data === 'object' && 'code' in data ? data.code : undefined;
+}
+/** Request security configuration is not identity revocation; all other 401/403 errors fail closed. */
+export function callbackCompensationAuthorizationDenied(error: unknown): boolean {
+  const status = callbackCompensationErrorStatus(error);
+  if (![401, 403].includes(Number(status))) return false;
+  const code = callbackCompensationErrorCode(error);
+  return status !== 403 || (code !== 'ORIGIN_NOT_ALLOWED' && code !== 'CSRF_REJECTED');
+}
+export function callbackCompensationErrorMessage(error: unknown, fallback: string): string {
+  const code = callbackCompensationErrorCode(error);
   return typeof code === 'string' && Object.prototype.hasOwnProperty.call(errors, code) ? errors[code] : fallback;
 }
 export function callbackCompensationReason(code: string): string {

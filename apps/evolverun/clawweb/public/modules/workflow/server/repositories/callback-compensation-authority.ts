@@ -19,7 +19,7 @@ export function postAuthorityWithinBudget(db: IDatabase, snapshot: RunSnapshot):
   return bindings <= (db.dbType === 'sqlite' ? 30_000 : 60_000);
 }
 
-/** One SQL authorization point, not a lock on the receiver or future engine writes.
+/** One read-only consistency checkpoint, not a CAS, lease or lock on future writes.
  * Compare values, not second-resolution modification timestamps alone. Text equality
  * must be byte-sensitive even on case-insensitive MySQL/OceanBase collations.
  */

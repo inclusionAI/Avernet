@@ -5,10 +5,9 @@ import { packOperationDdl, packOperationMigrations, renderPackOperationDdl } fro
 import { dialectFor, mysqlDialect, zdasDialect } from '@avernet/clawweb-shared/server/db/dialect';
 
 vi.mock('@avernet/clawweb-shared/server/schema', async original => {
-  const { callbackCompensationMigrations } = await vi.importActual<typeof import('@avernet/clawweb-shared/server/schema-callback-compensation')>('@avernet/clawweb-shared/server/schema-callback-compensation');
   return {
     ...await original<typeof import('@avernet/clawweb-shared/server/schema')>(),
-    migrations: callbackCompensationMigrations, sqliteTriggers: [],
+    migrations: [], sqliteTriggers: [],
   };
 });
 vi.mock('@avernet/clawweb-shared/server/schema-workflow-snapshot', () => ({ workflowSnapshotMigrations: [] }));
@@ -82,7 +81,7 @@ describe('retired ClawWeb operation migration 149', () => {
           expect([...exec.mock.calls, ...query.mock.calls].some(([sql]) => sql.includes('clawweb_pack_operations'))).toBe(false);
           expect(exec.mock.calls.some(([sql, params]) => sql.includes('INSERT INTO schema_version') && params?.[0] === 149)).toBe(false);
           const recorded = exec.mock.calls.filter(([sql]) => sql.includes('INSERT INTO schema_version')).map(([, params]) => params?.[0]);
-          const activeVersions = dbType === 'zdas' ? [159, 160] : [150, 151, 159, 160];
+          const activeVersions = dbType === 'zdas' ? [159] : [150, 151, 159];
           expect(recorded).toEqual(canDdl ? activeVersions.filter(version => version > current) : []);
         }
       }

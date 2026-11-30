@@ -24,13 +24,14 @@ export function configReasons(config: HttpCallbackConfigRow, notifyEvent: Termin
   } catch { reasons.push('UNSAFE_TARGET'); }
   return reasons;
 }
-export function runReasons(snapshot: RunSnapshot, environment: string, completedAt: number | null): string[] {
+// run.env is a caller-supplied purpose label, not deployment provenance or authorization.
+// Keep the deployment argument for callers; service ownership enforces that scope separately.
+export function runReasons(snapshot: RunSnapshot, _environment: string, completedAt: number | null): string[] {
   const { run, nodes } = snapshot;
   const reasons: string[] = [];
   const callback = terminalCallback(run.status);
   if (!callback) reasons.push('NOT_TERMINAL');
   if (snapshot.trial) reasons.push('TRIAL_RUN');
-  if (run.env !== environment) reasons.push('RUN_ENVIRONMENT_UNVERIFIED');
   if (completedAt === null || !Number.isFinite(completedAt)) reasons.push('COMPLETION_TIME_MISSING');
   if (!Number.isSafeInteger(run.retry_epoch) || run.retry_epoch < 0) reasons.push('RETRY_EPOCH_UNVERIFIED');
   if (nodes.some(n => n.workflow_id !== run.workflow_id || n.flow_id !== run.flow_id)) reasons.push('NODE_OWNERSHIP_MISMATCH');

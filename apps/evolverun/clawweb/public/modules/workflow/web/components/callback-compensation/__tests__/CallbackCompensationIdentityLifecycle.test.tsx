@@ -11,7 +11,7 @@ import {
 // Real identity hook + state + dialog: ordinary browser focus must not remount this subtree.
 vi.mock('@avernet/clawweb-shared/web/hooks/useClientUser', () => ({ isDevAuthMode: () => false }));
 vi.mock('../../../api/callback-compensation', () => ({
-  callbackCompensationService: { capabilities: vi.fn(), preview: vi.fn(), create: vi.fn(), batch: vi.fn(), stop: vi.fn() },
+  callbackCompensationService: { capabilities: vi.fn(), preview: vi.fn(), execute: vi.fn() },
 }));
 const service = vi.mocked(callbackCompensationService);
 const auth = (userId = 'lifecycle-admin', isAdmin = true) => ({ ok: true, json: async () => ({ userId, isAdmin }) });
