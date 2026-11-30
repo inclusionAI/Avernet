@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { fixture, type Fixture } from './fixture.js';
+import { fixture, type Fixture, range } from './fixture.js';
 
 let f: Fixture;
 beforeEach(() => {
@@ -13,7 +13,7 @@ describe('run-purpose labels are not deployment authority', () => {
     f.raw.prepare('UPDATE flow_runs SET status=?').run(status);
     const { preview, input, service } = await f.selected();
     expect(preview.environment).toBe('pre');
-    expect(preview.items[0]).toMatchObject({ status: 'eligible', reasons: ['NO_TERMINAL_CALLBACK_LOG'] });
+    expect(preview.items[0]).toMatchObject({ status: 'eligible', reasons: ['EXPLICIT_RUN_RESEND'] });
     expect(await service.execute('wf', 'admin', input)).toMatchObject({ state: 'received', auditPending: false });
     expect(f.calls).toHaveLength(1);
     expect(JSON.parse(f.calls[0].rawBody)).toMatchObject({ status, ext_info: { flow_runs: { status } } });
@@ -28,9 +28,9 @@ describe('run-purpose labels are not deployment authority', () => {
   ])
     ('terminal log $notifyEvent blocks label $env for every receiver', async ({ env, notifyEvent }) => {
     f.raw.prepare('UPDATE flow_runs SET env=?').run(env);
+    const { input, service } = await f.selectedRange();
     f.log({ notify_event: notifyEvent, status: 'unknown', config_id: 'unrelated-config' });
-    const { preview, input, service } = await f.selected();
-    expect(preview.items[0]).toMatchObject({ status: 'delivered', reasons: ['CALLBACK_LOG_EXISTS'] });
+    expect((await service.preview('wf', 'admin', range)).items).toEqual([]);
     await expect(service.execute('wf', 'admin', input)).rejects.toMatchObject({ code: 'CALLBACK_LOG_EXISTS' });
     expect(f.calls).toHaveLength(0);
   });

@@ -36,8 +36,10 @@ describe('callback compensation authorization and delivery adapter', () => {
     for (const h of [{ ...headers, Origin: 'https://evil.example.test' }, { Origin: headers.Origin, 'Content-Type': 'application/json' },
       { 'Content-Type': 'application/json', 'X-Callback-Compensation-CSRF': '1' }, { ...headers, 'Content-Type': 'text/plain' }]) {
       expect((await fetch(`${base}/preview`, { method: 'POST', headers: h, body: '{}' })).status).toBe(403);
+      expect((await fetch(`${base}/execute`, { method: 'POST', headers: h,
+        body: JSON.stringify({ configId: 'c', flowId: 'f', itemId: 'i', resend: true }) })).status).toBe(403);
     }
-    expect(service.preview).not.toHaveBeenCalled();
+    expect(service.preview).not.toHaveBeenCalled(); expect(service.execute).not.toHaveBeenCalled();
   });
   it('returns only approved CORS preflights', async () => {
     const { base, headers } = await start();
@@ -55,9 +57,9 @@ describe('callback compensation authorization and delivery adapter', () => {
     }
     expect(service.preview).not.toHaveBeenCalled();
   });
-  it('passes verified actor/path and optional reasons unchanged, returning synchronous 200', async () => {
+  it('passes verified actor/path, optional reasons and strict resend booleans unchanged', async () => {
     const { base, headers, service } = await start();
-    for (const reasonInput of [{}, { reason: '' }, { reason: ' \t\n' }, { reason: 'ok' }]) {
+    for (const reasonInput of [{}, { reason: '' }, { reason: ' \t\n', resend: false }, { reason: 'ok', resend: true }]) {
       const value = { configId: 'c', flowId: 'f', itemId: 'i', ...reasonInput };
       const r = await fetch(`${base}/execute`, { method: 'POST', headers, body: JSON.stringify(value) });
       expect(r.status).toBe(200); expect(r.headers.get('cache-control')).toBe('no-store');
@@ -67,7 +69,7 @@ describe('callback compensation authorization and delivery adapter', () => {
   });
   it('requires fresh administrator authorization for every execute', async () => {
     const { base, headers, principal, service } = await start();
-    const value = { configId: 'c', flowId: 'f', itemId: 'i', reason: 'Reviewed missing notification' };
+    const value = { configId: 'c', flowId: 'f', itemId: 'i', reason: 'Reviewed missing notification', resend: true };
     expect((await fetch(`${base}/execute`, { method: 'POST', headers, body: JSON.stringify(value) })).status).toBe(200);
     principal.mockResolvedValue(null as never);
     expect((await fetch(`${base}/execute`, { method: 'POST', headers, body: JSON.stringify(value) })).status).toBe(401);
@@ -83,7 +85,8 @@ describe('callback compensation authorization and delivery adapter', () => {
     const value = { configId: 'c', flowId: 'f', itemId: 'i', reason: 'Reviewed missing notification' };
     for (const extra of [{ url: 'https://evil.example.test' }, { secret: 'private' }, { actorId: 'forged' },
       { payload: {} }, { previewId: 'old-preview' }, { requestKey: 'old-key' }, { flowId: 2 },
-      ...[null, 1, false, [], {}].map(reason => ({ reason }))]) {
+      ...[null, 1, false, [], {}].map(reason => ({ reason })),
+      ...[null, 0, 1, 'true', 'false', [], {}].map(resend => ({ resend }))]) {
       const response = await fetch(`${base}/execute`, { method: 'POST', headers, body: JSON.stringify({ ...value, ...extra }) });
       expect(response.status).toBe(400); expect(await response.json()).toMatchObject({ code: 'INVALID_INPUT' });
     }

@@ -108,12 +108,13 @@ export function createCallbackCompensationsRouter(options: {
     res.json(await options.service.preview(workflow, actor, value as { configId: string; from: string; to: string; flowIds?: string[]; limit?: number; cursor?: string }));
   }));
   router.post(`${base}/execute`, handle(async (req, res, actor, workflow) => {
-    const value = body(req, ['configId', 'flowId', 'itemId', 'reason']);
+    const value = body(req, ['configId', 'flowId', 'itemId', 'reason', 'resend']);
     if (!value || typeof value.configId !== 'string' || typeof value.flowId !== 'string'
-      || typeof value.itemId !== 'string' || (value.reason !== undefined && typeof value.reason !== 'string')) {
+      || typeof value.itemId !== 'string' || (value.reason !== undefined && typeof value.reason !== 'string')
+      || (value.resend !== undefined && typeof value.resend !== 'boolean')) {
       inputError(res); return;
     }
-    res.json(await options.service.execute(workflow, actor, value as { configId: string; flowId: string; itemId: string; reason?: string }));
+    res.json(await options.service.execute(workflow, actor, value as { configId: string; flowId: string; itemId: string; reason?: string; resend?: boolean }));
   }));
   return router;
 }

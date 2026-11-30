@@ -47,7 +47,7 @@ it.each([mysqlDialect,zdasDialect])('$name accepts canonical BIGINT completion/r
     expect(snapshot.run.retry_epoch).toBe(0);expect(source.completedAt(snapshot)).toBe(NOW/1000-10);
     expect(await service.capabilities('wf')).toMatchObject({executionEnabled:true,blockedReasons:[]});
     const preview=await service.preview('wf','admin',{configId:'callback-string-id',flowIds:['flow-1']});
-    expect(preview.items[0]).toMatchObject({status:'eligible',reasons:['NO_TERMINAL_CALLBACK_LOG']});
+    expect(preview.items[0]).toMatchObject({status:'eligible',reasons:['EXPLICIT_RUN_RESEND']});
     // Read-only MySQL/ZDAS source normalization; no live database is claimed.
     expect(f.calls).toHaveLength(0);
   }finally{await service.close();await f.close();}

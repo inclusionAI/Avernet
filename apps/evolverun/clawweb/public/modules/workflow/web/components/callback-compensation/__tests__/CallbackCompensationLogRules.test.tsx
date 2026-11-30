@@ -61,7 +61,13 @@ it('describes terminal runs and any terminal-event log match, with one nonblocki
   expect(dialog).toHaveTextContent(/status.*config_id.*回调地址/);
   expect(within(dialog).getAllByText(/日志.*重复/)).toHaveLength(1);
   expect(dialog).not.toHaveTextContent(/幂等|manifest|evidence|密钥/i);
-  expect(dialog).toHaveTextContent('所选配置必须订阅该运行实际对应的终态事件');
+  expect(dialog).toHaveTextContent('手动补偿不受 notify_on 订阅限制');
+  expect(dialog).toHaveTextContent('试运行不允许补偿');
+  expect(dialog).toHaveTextContent('配置启用、有效性与安全地址校验仍保留');
+  expect(dialog).toHaveTextContent('按结束时间仅补偿缺少终态回调日志');
+  expect(dialog).toHaveTextContent('按运行 ID 则允许已有终态回调记录的运行显式重发');
+  expect(dialog).toHaveTextContent('每次发送结果按次追加到现有 http_callback_logs，不覆盖历史记录');
+  expect(dialog).toHaveTextContent('日志落库失败即停止后续发送，不会自动重试');
   expect(dialog).toHaveTextContent('开始和节点事件不影响资格');
   expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: '生成预览' })).toBeEnabled();

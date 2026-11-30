@@ -1,12 +1,15 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { useCallbackCompensationBatch } from '../useCallbackCompensationBatch';
+import { useCallbackCompensation } from '../useCallbackCompensation';
+import * as compensation from '../../../models/callbackCompensation';
 import { callbackCompensationService } from '../../../api/callback-compensation';
 import { callbackCompensationCanExecute } from '../../../models/callbackCompensation';
 import { callbackCompensationProgress } from '../../../models/callbackCompensationProgress';
 import type { CallbackCompensationPreview, CallbackCompensationRange } from '../../../models/callbackCompensationTypes';
 import {
   callbackCompensationCapabilities as capabilities,
+  callbackCompensationContext as context,
   callbackCompensationDeferred as deferred,
   callbackCompensationPreview as base,
 } from '../../../components/callback-compensation/__tests__/fixtures';
@@ -33,6 +36,29 @@ beforeEach(() => {
   service.execute.mockImplementation(async (_scope, input) => ({
     itemId: input.itemId, flowId: input.flowId, state: 'received', httpStatus: 200, auditPending: false,
   }));
+});
+
+afterEach(() => vi.restoreAllMocks());
+
+it.each(['ids', 'time'] as const)('binds resend to frozen %s selection, not editable mode or entire-range authorization', async (selection) => {
+  const frozen = selection === 'ids' ? { configId: 'cfg', flowIds: ['run-1-0', 'run-1-1'] } : range;
+  // Deliberately disagree with editable mode to pin the policy to the preview's frozen input.
+  vi.spyOn(compensation, 'callbackCompensationRange').mockReturnValue(frozen);
+  service.preview.mockResolvedValue(page(1));
+  const { result } = renderHook(() => useCallbackCompensation(context, capabilities, denied));
+  act(() => result.current.updateRange({ mode: selection === 'ids' ? 'time' : 'ids', runIds: 'stale-editable-id' }));
+  act(() => result.current.generatePreview());
+  await waitFor(() => expect(result.current.previewRange).toEqual({ ...frozen, limit: 20 }));
+  act(() => result.current.setExecutionMode('range'));
+  act(() => result.current.confirm());
+  act(() => { result.current.setAcknowledged(true); result.current.setReceiptAcknowledged(true); });
+  await act(async () => result.current.execute());
+  expect(result.current.batch.batch).toMatchObject({ status: 'completed', execution: { mode: 'range' } });
+  expect(service.execute).toHaveBeenCalledTimes(2);
+  for (const [, input] of service.execute.mock.calls) {
+    if (selection === 'ids') expect(input.resend).toBe(true);
+    else expect(input).not.toHaveProperty('resend');
+  }
 });
 
 it('uses a frozen original range and live cursors to process three actual pages after one authorization', async () => {

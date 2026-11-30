@@ -1,8 +1,12 @@
 # Workflow terminal callback compensation
 
-Notification-only recovery for already-terminal workflow runs missing a workflow
-terminal-event record in the **existing** `http_callback_logs`. It does not call
-ClawMind, rerun a workflow, change run/node state or replay business actions. The
+Notification-only recovery for already-terminal workflow runs. Time-range mode
+offers runs missing a workflow terminal-event record in the **existing**
+`http_callback_logs`; explicit run-ID mode permits deliberate resending even when
+such a record exists, for example after HTTP receipt without downstream business
+persistence. Run IDs here are `flow_runs.flow_id`, not workflow definition IDs.
+It does not call ClawMind, rerun a workflow, change run/node state or replay
+business actions. The
 native ClawWeb workflow module owns this UI; `apps/frontend-nextgen` is unaffected.
 
 ## Operator flow and storage
@@ -11,9 +15,10 @@ The run overview exposes **终态回调补偿** to verified administrators:
 
 1. **选择范围** — choose an existing callback configuration, then a completion
    range of at most 31 days or up to 100 explicit run IDs. Time-range previews
-   default to 20 records per page, with a server limit of 50.
-2. **数据预览** — read actual runs, configuration and callback logs; show redacted
-   records and select eligible runs. Preview performs no writes or HTTP delivery.
+   default to 20 records per page, with a server limit of 50. Explicit run IDs
+   select terminal resends regardless of prior terminal callback logs.
+2. **数据预览** — read actual runs and configuration, and check callback logs
+   only for time-range eligibility; show redacted records and select eligible runs. Preview performs no writes or HTTP delivery.
 3. **补偿进度** — choose either the manually selected current page (the default)
    or explicitly authorize the entire selected range. Entire-range execution
    rereads the original range from its first page, submits eligible runs one at
@@ -35,10 +40,11 @@ implementation, and no DROP statements are issued.
 
 Progress belongs to the current page session, not a durable server job. Stop
 prevents subsequent requests; it cannot undo an in-flight HTTP request. Page
-refresh cannot resume an old batch. Preview again to query current terminal logs;
-never infer an unrecorded attempt was not received. The browser does not
-persist payloads, reasons or secrets. Unknown outcomes and logging failures immediately stop subsequent items and
-pages, are not automatically retried, and must not be displayed as successful
+refresh cannot resume an old batch. Preview again to refresh the selected runs
+and configuration; time-range mode also checks current terminal logs. Never infer
+an unrecorded attempt was not received. The browser does not persist payloads,
+reasons or secrets. Unknown outcomes and logging failures immediately stop
+subsequent items and pages, are not automatically retried, and must not be displayed as successful
 delivery. A next-page read failure also stops the sequence, without inventing an
 unknown delivery for a request that was never sent. A stopped or partial scan is
 never reported as whole-range completion. Normal closing of the modal retains
@@ -59,8 +65,11 @@ and those cursors to automatically preview and process the remaining pages;
 there is no restart-at-head loop or growing OFFSET. It also advances over pages
 without eligible items. A repeated cursor stops the scan, and a run already
 seen in the page sequence is never sent again under a changed fingerprint.
-Previously logged terminal records remain excluded by the server. Explicit-ID
-ranges stay bounded to 100 IDs and do not introduce pagination.
+Previously logged terminal records remain excluded by the server in time-range
+mode only. Explicit-ID ranges stay bounded to 100 IDs, ignore terminal-log
+presence for eligibility and do not introduce pagination. A selected explicit run
+is still sent at most once within one browser-owned sequence; a deliberate later
+resend requires a new operator-confirmed sequence.
 
 Only one bounded page of source snapshots is loaded per preview; the browser
 retains cumulative execution outcomes in memory for this page session. Explicit IDs remain bounded, and the time
@@ -83,7 +92,8 @@ Supported terminal states map to the existing sender protocol:
 
 The original stored run status remains unchanged in `ext_info.flow_runs.status`.
 Failure/cancellation results may be absent or plain text; they are preserved.
-Nonterminal/unrecognized states are not eligible. For all terminal states, check:
+Nonterminal/unrecognized states are not eligible in either mode. Time-range
+compensation checks for all terminal event kinds:
 
 ```sql
 SELECT 1
@@ -94,24 +104,35 @@ WHERE workflow_id = ?
 LIMIT 1
 ```
 
-**Any** matching terminal row blocks compensation, regardless of event, delivery
-status, configuration or callback URL. Started/node events do not block. The
+**Any** matching terminal row blocks **time-range** compensation, regardless of
+event, delivery status, configuration or callback URL. Started/node events do not block. The
 preview label `delivered` means **a terminal log exists**, not proven receipt.
 Database failures are errors, never evidence of a missing callback record.
+
+An explicit-ID preview bypasses this log-existence check, including when a prior
+terminal attempt has HTTP 2xx or an unknown/failed outcome. Its eligible reason is
+`EXPLICIT_RUN_RESEND`; it does not claim the previous callback failed or was
+missing. This is intentional redelivery, not a business replay or automatic
+retry. Every actual resend appends a new outcome to `http_callback_logs`; old
+rows are not replaced. Operators must account for duplicate notifications.
 
 The selected configuration must remain enabled and valid, with a safe target.
 Compensation is an explicitly authorized manual recovery action, independent of
 normal `notify_on` event subscription. Success, failure and cancellation runs
-(including legacy cancellation aliases) missing terminal logs may be selected
-without requiring a matching event subscription or human approval. This does
-not modify subscriptions or change the normal callback sender. A cancelled run
+(including legacy cancellation aliases) may be selected without requiring a
+matching event subscription or human approval, subject to the mode-specific
+terminal-log policy above. This does not modify subscriptions or change the normal callback sender. A cancelled run
 alone is not a review condition. Other genuine malformed-run or configuration
 conditions remain non-executable. Existing run/config validity, snapshot and workflow/node ownership
 checks remain in place. Trial runs are excluded. Preview item identifiers are
 snapshot/configuration fingerprints, not persisted rows or delivery-idempotency
-keys. Execution rereads authoritative data and checks the fingerprint; changes
-require a fresh preview; entire-range execution reads each next page afresh. Client data never supplies the destination,
-secret, request body or an eligibility override.
+keys. Fingerprints bind the selection policy as well as the run/configuration
+snapshot. Execution rereads authoritative data and checks the fingerprint;
+changes require a fresh preview; entire-range execution reads each next page
+afresh. Immediately before a send, one read-only authority checkpoint rechecks
+run, nodes, trial relation and configuration; it rechecks terminal-log absence
+only for time-range compensation. Client data never supplies the destination,
+secret, request body or a way to promote a time-range preview into a resend.
 
 Missing logs are not proof of non-delivery. This recovery tool accepts that
 compensation can duplicate a notification; receiver/Cortex idempotency and
@@ -133,8 +154,15 @@ The server's library-style
 `capabilities`, `preview` and synchronous single-item `execute`. The
 [HTTP adapter](../server/routes/callback-compensations.ts) exposes these under
 `/api/workflows/:workflowId/callback-compensations`. Execution accepts only the
-configuration ID, run ID, preview fingerprint and an optional operator reason.
-The reason may be omitted, empty, whitespace-only or shorter than 10 characters;
+configuration ID, run ID, preview fingerprint, optional boolean `resend` and an
+optional operator reason. A preview with `flowIds` binds its item fingerprints to
+explicit resend; its execution must send `resend: true`. Missing or `false`
+retains the time-range missing-log policy. Both the HTTP adapter and the Service
+API reject non-boolean values. Changing this flag cannot upgrade a time-range
+fingerprint or downgrade an explicit-ID fingerprint: a mismatch fails before
+HTTP delivery. The UI derives the flag from the frozen, confirmed preview range,
+not from subsequently edited controls or the current-page/entire-range execution
+choice. The reason may be omitted, empty, whitespace-only or shorter than 10 characters;
 when supplied it must be a string of at most 500 UTF-16 code units after trimming.
 It is not forwarded to the receiver or persisted as callback audit data. Both
 browser safety acknowledgements remain required before execution. Browser-local
@@ -196,8 +224,12 @@ released together: the former durable create/get/stop API is replaced by
 single-item execute. Existing callback configuration/log schema and the normal
 ClawMind sender protocol are unchanged. The single-item Service/HTTP API and
 pagination wire format are unchanged by automatic range execution; sequence
-metadata is browser-local and is never sent as authorization. Do not pair an old durable-batch UI with
-this server. Existing tables are neither created nor dropped for compensation.
+metadata is browser-local and is never sent as authorization. Explicit-ID resend
+adds the optional execute boolean and policy-bound fingerprints. Older clients
+without the flag cannot execute new explicit-ID fingerprints; older servers
+reject the new execute field. Release the paired UI and server together, and
+keep omitted/false execution on the original missing-log policy. Do not pair an
+old durable-batch UI with this server. Existing tables are neither created nor dropped for compensation.
 
 Run focused service, route/security, UI/protocol, migration and runtime lifecycle
 regressions plus shared/workflow/app type checks. Test fixtures use local data and

@@ -68,7 +68,8 @@ export const callbackCompensationService = {
     );
   },
   async execute(scope: CallbackCompensationScope, input: CallbackCompensationExecute, signal?: AbortSignal) {
-    const data = { configId: input.configId, flowId: input.flowId, itemId: input.itemId, reason: input.reason };
+    const data = { configId: input.configId, flowId: input.flowId, itemId: input.itemId, reason: input.reason,
+      ...(input.resend === undefined ? {} : { resend: input.resend }) };
     // Callback compensation policy caps the callback itself at 30s. Allow another 30s
     // for validation, existing-log audit and transport overhead; timeout is still ambiguous.
     return parseCallbackCompensationExecution(
