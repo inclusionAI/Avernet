@@ -2033,6 +2033,7 @@ dependencies = [
  "async-trait",
  "axum",
  "base64 0.22.1",
+ "bcs-api-http",
  "bcs-app-collaboration-draft",
  "bcs-app-session",
  "bcs-auth-api",

@@ -234,7 +234,7 @@ impl BcsServer {
     }
 
     pub(super) async fn build_router(&self) -> crate::Result<Router> {
-        let api_router = bcs_http::router::build_router(
+        let (api_router, message_deliveries) = bcs_http::router::split_router(
             crate::http_adapter::build_http_app_state(Arc::clone(&self.state)).await,
         );
         let group_session_connections = build_group_session_connection_service(
@@ -325,6 +325,7 @@ impl BcsServer {
         }
 
         let v1_rest = bcs_api_http::router(openapi_v1)
+            .merge(message_deliveries)
             .merge(bcs_api_http::v1::human::router(browser_v1))
             .merge(bcs_api_http::group_session_connection_router(
                 group_session_connections,

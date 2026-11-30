@@ -52,7 +52,10 @@ sampled V1 HTTP server span's OpenTelemetry ID. When no eligible ID exists,
 the property is omitted. `request_id` still identifies one HTTP request.
 Embedding hosts can pass an exporting SDK tracer to
 `BcsServer::with_v1_tracer` before calling `run()`. The host owns the
-provider's lifetime.
+provider's lifetime. Native Human browser endpoints use the same trace ID
+selection, including rejections by the browser boundary. Message delivery
+query, cancel and resolve operations return raw success payloads and the
+standard V1 error envelope on failure.
 
 `GET /api/v1/collaboration/providers/by-slug/{slug}` is defined in
 `v1/internal/provider-discovery.yaml`. It is a credential-free alias of the

@@ -43,7 +43,9 @@ GET/PUT /admin/message-delivery/policy allow authenticated Human identities from
 - Single resource-oriented router and route modules under `src/routes/`.
 - Request/response parsing, HTTP auth extraction, and HTTP error mapping.
 - Delivery query, cancel, and manual resolution routes share the
-  `/openapi/v1/collaboration` prefix; no unprefixed write aliases are mounted.
+  `/openapi/v1/collaboration` prefix. Success returns the service projection.
+  Request, identity and service errors use the V1 error envelope from
+  `bcs-api-http`, including the HTTP request ID and optional server trace ID.
 - Authenticated Bot endpoints for querying current-session state-machine
   permission and submitting one-shot YAML, transient role bindings, and input.
 - Legacy `GET /register/token` and anonymous `POST /register` retain v1 behavior

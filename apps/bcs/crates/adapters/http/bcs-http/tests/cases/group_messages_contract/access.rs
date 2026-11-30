@@ -11,10 +11,46 @@ async fn collaboration_delivery_routes_require_authenticated_caller() {
         ("POST", "/openapi/v1/collaboration/messages/m/deliveries/d/resolve", r#"{"session_id":"group-1:abcdef12","expected_state_version":3,"resolution":"confirmed_not_sent","reason":"verified"}"#),
     ] {
         let response = app.clone().oneshot(Request::builder().method(method).uri(path)
+            .extension(bcs_network_tracing::HttpServerTraceId("delivery-trace".into()))
+            .header("x-request-id", "delivery-request")
             .header("content-type", "application/json").body(Body::from(body)).unwrap()).await.unwrap();
         assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "{method} {path}");
+        let json: Value = serde_json::from_slice(&to_bytes(response.into_body(), 4096).await.unwrap()).unwrap();
+        assert_eq!(json["data"]["error_code"], "unauthenticated");
+        assert_eq!(json["code"], 40100);
+        assert_eq!(json["request_id"], "delivery-request");
+        assert_eq!(json["traceId"], "delivery-trace");
     }
 }
+
+#[tokio::test]
+async fn delivery_query_and_cancel_report_public_errors_and_ingress_ids() {
+    let (app, _, _, _, _, _, flow, _) = build_group_app().await;
+    let query = "/openapi/v1/collaboration/sessions/s/message-deliveries/query";
+    let cancel = "/openapi/v1/collaboration/messages/m/deliveries/cancel";
+    for (path, body, error, status, code) in [
+        (query, "{", None, 400, "invalid_request"),
+        (query, r#"{"message_ids":["m"]}"#, Some(ServiceError::Forbidden("private detail".into())), 403, "forbidden"),
+        (query, r#"{"message_ids":["m"]}"#, Some(ServiceError::SessionNotFound("s".into())), 404, "session_not_found"),
+        (query, r#"{"message_ids":["m"]}"#, Some(ServiceError::GroupNotFound("g".into())), 404, "group_not_found"),
+        (cancel, r#"{"session_id":"s"}"#, Some(ServiceError::Conflict("private detail".into())), 409, "conflict"),
+    ] {
+        *flow.next_delivery_error.lock().await = error;
+        let request = Request::post(path).header("content-type", "application/json")
+            .header("x-request-id", "request-1")
+            .extension(bcs_network_tracing::HttpServerTraceId("trace-1".into()))
+            .body(Body::from(body)).unwrap();
+        let response = app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), status);
+        let json: Value = serde_json::from_slice(&to_bytes(response.into_body(), 4096).await.unwrap()).unwrap();
+        assert_eq!(json["data"]["error_code"], code);
+        assert_eq!(json["code"], u32::from(status) * 100);
+        assert_eq!(json["request_id"], "request-1");
+        assert_eq!(json["traceId"], "trace-1");
+        assert!(!json.to_string().contains("private detail"));
+    }
+}
+
 #[tokio::test]
 async fn session_messages_without_identity_returns_unauthorized() {
     let (

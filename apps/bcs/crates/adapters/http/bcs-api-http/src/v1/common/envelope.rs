@@ -8,7 +8,8 @@ tokio::task_local! {
     static RESPONSE_TRACE_ID: Option<HttpServerTraceId>;
 }
 
-pub(crate) async fn with_response_trace_id(request: Request, next: Next) -> Response {
+/// Scope V1 response envelopes to the trace selected at HTTP ingress.
+pub async fn with_response_trace_id(request: Request, next: Next) -> Response {
     let trace_id = request.extensions().get::<HttpServerTraceId>().cloned();
     RESPONSE_TRACE_ID.scope(trace_id, next.run(request)).await
 }

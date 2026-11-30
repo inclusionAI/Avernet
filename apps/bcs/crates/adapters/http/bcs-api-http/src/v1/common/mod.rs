@@ -17,7 +17,7 @@ pub use auth_cookies::{challenge_cookie_name, encode_cookie_change};
 pub use composite_principal::CompositePrincipalVerifier;
 pub use csrf::TrustedBrowserOrigins;
 pub use envelope::{Envelope, ErrorData};
-pub(crate) use envelope::with_response_trace_id;
+pub use envelope::with_response_trace_id;
 pub use error::{ErrorResponse, application_error_response, auth_dependency_unavailable, invalid_request};
 pub use identity_policy::{IdentityPolicyMethodRouterExt, RouteIdentityPolicy};
 pub use invite_code_gate::{InviteCodeGateState, enforce_invite_code_gate};

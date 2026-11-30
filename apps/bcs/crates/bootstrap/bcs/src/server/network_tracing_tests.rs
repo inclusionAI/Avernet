@@ -90,10 +90,12 @@ async fn v1_errors_use_the_ingress_trace_and_prefer_the_network_provider() {
         .unwrap();
     let me = "/openapi/v1/collaboration/me";
     let token = "/openapi/v1/collaboration/sessions/example/token";
+    let deliveries = "/openapi/v1/collaboration/messages/m/deliveries?session_id=s";
 
     let root = bcs_tracing_api::with_provider(None, async {
         assert_eq!(unauthorized(&router, Method::GET, me, Some("01")).await["traceId"], TRACE_ID);
         assert_eq!(unauthorized(&router, Method::POST, token, Some("01")).await["traceId"], TRACE_ID);
+        assert_eq!(unauthorized(&router, Method::GET, deliveries, Some("01")).await["traceId"], TRACE_ID);
         assert!(unauthorized(&router, Method::GET, me, Some("00")).await.get("traceId").is_none());
         assert!(unauthorized(&without_tracing, Method::GET, me, Some("01")).await.get("traceId").is_none());
         unauthorized(&router, Method::GET, me, None).await["traceId"].as_str().unwrap().to_owned()
@@ -105,18 +107,19 @@ async fn v1_errors_use_the_ingress_trace_and_prefer_the_network_provider() {
         assert_eq!(unauthorized(&router, Method::GET, me, Some("01")).await["traceId"], "network-trace");
         assert_eq!(unauthorized(&router, Method::GET, "/collaboration/user/me", Some("01")).await["traceId"], "network-trace");
         assert_eq!(unauthorized(&router, Method::POST, token, Some("01")).await["traceId"], "network-trace");
+        assert_eq!(unauthorized(&router, Method::GET, deliveries, Some("01")).await["traceId"], "network-trace");
     }).await;
 
     let spans = exporter.get_finished_spans().unwrap();
-    assert_eq!(spans.len(), 3);
-    for span in &spans[..2] {
+    assert_eq!(spans.len(), 4);
+    for span in &spans[..3] {
         assert_eq!(span.span_kind, SpanKind::Server);
         assert_eq!(span.span_context.trace_id().to_string(), TRACE_ID);
         assert_eq!(span.parent_span_id.to_string(), "00f067aa0ba902b7");
     }
-    assert_eq!(spans[2].span_kind, SpanKind::Server);
-    assert_eq!(spans[2].span_context.trace_id().to_string(), root);
-    assert_eq!(spans[2].parent_span_id, opentelemetry::trace::SpanId::INVALID);
+    assert_eq!(spans[3].span_kind, SpanKind::Server);
+    assert_eq!(spans[3].span_context.trace_id().to_string(), root);
+    assert_eq!(spans[3].parent_span_id, opentelemetry::trace::SpanId::INVALID);
 }
 
 #[tokio::test]
