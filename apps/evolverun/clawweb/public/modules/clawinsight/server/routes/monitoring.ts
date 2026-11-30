@@ -1,3 +1,4 @@
+import { withRequestCancellation } from './request-cancellation.js';
 import { randomUUID } from "node:crypto";
 import { json, Router, type ErrorRequestHandler, type NextFunction, type Request, type Response } from "express";
 import { MonitoringError } from "../services/monitoring/contracts.js";
@@ -59,7 +60,7 @@ export function createMonitoringRouter(runtime: MonitoringRuntime = createMonito
     } catch (error) { next(error); }
   });
   router.post("/internal/monitoring/diagnosis-events", async (req, res) => {
-    const ack = await runtime.service!.reportDiagnosis(req.body, req.get("Idempotency-Key"));
+    const ack = await withRequestCancellation(req, res, signal => runtime.service!.reportDiagnosis(req.body, req.get("Idempotency-Key"), signal));
     res.status(ack.duplicate ? 200 : 201).json(ack);
   });
   router.post("/internal/monitoring/session-recovery-results", async (req, res) => {

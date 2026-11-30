@@ -31,16 +31,23 @@ export class SessionRecoveryTaskRepository implements RecoveryTaskStore {
   }
 
   async create(value: RecoveryStoredTask, stepId: string): Promise<void> {
-    const details = await this.put(value.taskId, this.details({ ...value, interventionAuditComplete: true }));
-    const report = await this.put(value.taskId, { events: value.timeline, details });
-    await this.admission.create(value, async tx => {
+    await this.createPrepared(value, stepId, async () => {});
+  }
+
+  async createPrepared(value: RecoveryStoredTask, stepId: string, prepare: () => Promise<void>, signal?: AbortSignal): Promise<boolean> {
+    let details!: ArtifactRef, report!: ArtifactRef;
+    return this.admission.create(value, async tx => {
       await new EvolveRepository(tx).createTaskWithStep({
         task: { taskId: value.taskId, taskType: "session_recovery", userId: value.request.target.entity_id,
           botId: value.request.target.bot_id, taskName: "会话自愈", remark: this.eventRemark(value.request.event_id), createdBy: "session-recovery-service", configJson: this.config(value, details) },
         step: { stepId, stepType: "session_recovery_assess", stepNo: 1, command: "session_recovery" },
       });
       await tx.exec("UPDATE ce_steps SET output_json = ?, status = 'running' WHERE step_id = ?", [JSON.stringify(report), stepId]);
-    });
+    }, async () => {
+      await prepare();
+      details = await this.put(value.taskId, this.details({ ...value, interventionAuditComplete: true }));
+      report = await this.put(value.taskId, { events: value.timeline, details });
+    }, signal);
   }
   async listForMaintenance(limit: number, afterTaskId = "", environment?: AgentControlPlaneEnvironment): Promise<Array<RecoveryStoredTask | RecoveryMaintenanceTask>> {
     this.limit(limit);

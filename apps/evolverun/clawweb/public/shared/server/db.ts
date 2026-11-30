@@ -63,9 +63,8 @@ export type ExecResult = {
   insertId?: number;
 };
 
-/** SQLite already serializes writes; MySQL applies this to the next transaction only. */
+/** Optional transaction diagnostics; no connection or session policy changes. */
 export type TransactionOptions = {
-  isolationLevel?: "READ COMMITTED";
   /** Acquisition time, including pool queueing; observer failures never alter the transaction. */
   onConnectionWait?: (milliseconds: number) => void;
 };

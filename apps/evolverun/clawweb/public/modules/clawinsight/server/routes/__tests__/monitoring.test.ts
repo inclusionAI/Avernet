@@ -664,7 +664,7 @@ it("stores the complete v3 snapshot without leaking it in ACKs, UI DTOs or rejec
   const [stored] = await db.query("SELECT runtime_identity, entity_id FROM insight_monitoring_diagnose WHERE event_id = ?", [event.eventId]);
   expect(JSON.parse(String(stored.runtime_identity))).toEqual(event.runtimeIdentity);
   expect(stored.entity_id).toBe(event.entityId);
-  expect(recovery.trigger).toHaveBeenCalledWith(expect.objectContaining({ runtimeIdentity: event.runtimeIdentity, entityId: event.entityId }));
+  expect(recovery.trigger).toHaveBeenCalledWith(expect.objectContaining({ runtimeIdentity: event.runtimeIdentity, entityId: event.entityId }), expect.any(AbortSignal));
   await stop(); recovery = undefined; await start();
   const ack = await post(event);
   expect(ack.status).toBe(200);

@@ -276,10 +276,20 @@ The administrator PUT validates the team before writing any switches or JSON.
 - **Quota:** `high_protection` is an optional boolean, default false. Task creation freezes
   the effective `teamKey` and `quotaPool` (`high`/`normal`); subsequent team changes do not move existing tasks.
   Capacity limits are shared by control-plane pre/prod and stored separately under `session_recovery_quota`.
-  A missing/disabled capacity row preserves existing admission. An enabled row requires
-  `{"normal":{"bot":1,"total":100},"high":{"bot":2,"total":20}}`, with nonnegative integer limits;
-  these numbers are illustrative, not deployment defaults. Existing unfinished tasks must be
-  assigned trusted frozen pools before enabling. Owner/effect/retry waits retain their task occupancy.
+  A missing/disabled capacity row preserves existing admission and bypasses the new queue.
+  An enabled row requires `normal.bot`, `normal.total`, `high.bot`, `high.total`,
+  `admission.max_waiting` and `admission.wait_timeout_ms` in its JSON. Task limits and
+  waiting length are nonnegative integers; waiting length excludes the active request.
+  Zero waiting length still permits an idle worker to start immediately. The waiting
+  deadline is a positive integer in milliseconds, up to the platform timer limit
+  (2147483647 ms). No deployment defaults are supplied: choose values from measured load.
+  Each process shares one FIFO creation worker. It checks primary-database capacity
+  before runtime lookup/OSS, then writes Task/Step atomically. High tasks use only the
+  high pool; normal tasks use only the normal pool. Concurrent processes may overshoot;
+  this is capacity protection, not strict per-Bot exclusion. The spec defines the N-1 bound
+  and its assumptions. Existing unfinished tasks need trusted frozen pools before enabling;
+  if all unassigned historical tasks have ended, no backfill is necessary.
+  Owner/effect/retry waits retain their task occupancy.
   See the [quota and HTTP observation spec](../../../../../docs/clawweb/specs/clawinsight-session-recovery-quota.md)
   from the Evolverun root, or the API contract for rejection/logging details.
 - **Group:** an explicit Bot `notifications.group.route_id` wins over the team

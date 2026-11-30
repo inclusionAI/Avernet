@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { SqliteDatabase, runMigrations } from '@avernet/clawweb-shared/server/db';
-import { DistributedLockRepository } from '@avernet/clawweb-shared/server/repositories/distributed-lock-repository';
 import { EvolveRepository } from '@avernet/clawevolve/server/repositories/evolve-repository';
 import { SessionRecoveryTaskRepository } from '../../../../repositories/repair/session-recovery-task-repository.js';
 import { SessionRecoveryTaskService } from '../task-service.js';
@@ -17,7 +16,8 @@ import type { RecoveryStoredTask } from '../task-contracts.js';
 vi.mock('../../common/logging.js', async original => ({ ...await original<typeof import('../../common/logging.js')>(), logRepairEvent: vi.fn() }));
 const close: Array<() => Promise<void>> = [];
 afterEach(async () => { vi.restoreAllMocks(); for (const end of close.splice(0)) await end(); });
-const limits = { normal: { bot: 1, total: 2 }, high: { bot: 2, total: 2 } };
+const limits = { normal: { bot: 1, total: 2 }, high: { bot: 2, total: 2 }, admission: { max_waiting: 100, wait_timeout_ms: 10000 } };
+function deferred() { let resolve!: () => void; const promise = new Promise<void>(done => { resolve = done; }); return { promise, resolve }; }
 function task(id: string, quotaPool: 'high' | 'normal' | undefined = 'normal', bot = 'bot'): RecoveryStoredTask {
   return { schemaVersion: 'session-recovery-task/v1', taskId: id, level: 'approval', status: 'running', phase: 'assess', version: 1,
     controlPlaneEnvironment: 'pre', teamKey: quotaPool === 'high' ? '97' : 'default', quotaPool,
@@ -39,7 +39,7 @@ async function fixture() {
   const configure = async (value: unknown = limits, enabled = 1) => {
     await db.exec('DELETE FROM ce_app_config WHERE config_key = ?', [SESSION_RECOVERY_QUOTA_KEY]);
     await db.exec('INSERT INTO ce_app_config (config_key, config_json, enabled, version) VALUES (?, ?, ?, 1)',
-      [SESSION_RECOVERY_QUOTA_KEY, JSON.stringify(value), enabled]);
+      [SESSION_RECOVERY_QUOTA_KEY, JSON.stringify(value && typeof value === 'object' ? { admission: limits.admission, ...value } : value), enabled]);
   };
   const count = async () => Number((await db.query<{ n: number }>("SELECT COUNT(*) AS n FROM ce_tasks WHERE task_type = 'session_recovery'"))[0].n);
   close.push(async () => { await db.close(); await other.close(); rmSync(directory, { recursive: true, force: true }); });
@@ -63,8 +63,8 @@ it('checks Bot and pool capacity separately and reserves high-pool task capacity
   await expect(f.create(task('normal-pool-full', 'normal', 'other-bot'))).rejects.toMatchObject({ status: 429 });
   await f.create(task('high-one', 'high'));
   expect(await f.count()).toBe(2);
-  expect(await f.db.query('SELECT environment, scene FROM clawweb_distributed_locks'))
-    .toEqual([{ environment: 'shared', scene: 'session_recovery_quota' }]);
+  expect(await f.db.query('SELECT * FROM clawweb_distributed_locks')).toEqual([]);
+  expect(f.artifacts.putObject).toHaveBeenCalledTimes(4);
 });
 
 it.each(['pending', 'running', 'waiting_owner', 'waiting_effect'])('counts unfinished %s tasks', async status => {
@@ -131,17 +131,24 @@ it('refuses new tasks for invalid enabled quota configuration and supports zero 
   expect(() => parseRecoveryQuota(JSON.stringify({ ...limits, unknown: true }))).toThrow();
 });
 
-it('returns busy without creating Task or Step when the shared admission lock is held', async () => {
-  const f = await fixture(); await f.configure();
-  const locks = new DistributedLockRepository(f.other);
-  const lease = (await locks.claim({ environment: 'shared', scene: 'session_recovery_quota', tenantId: '__global__', resourceKey: 'admission', leaseMs: 30_000 }))!;
-  await expect(f.create(task('busy'))).rejects.toMatchObject({ status: 503, code: 'recovery_quota_busy' });
-  expect(await f.count()).toBe(0);
-  expect(await f.db.query('SELECT step_id FROM ce_steps')).toEqual([]);
-  await locks.release(lease);
+function holdNextArtifact(f: Awaited<ReturnType<typeof fixture>>) {
+  const entered = deferred(), release = deferred(), original = f.artifacts.putObject.getMockImplementation()!;
+  f.artifacts.putObject.mockImplementationOnce(async (key, content) => { entered.resolve(); await release.promise; return original(key, content); });
+  return { entered, release };
+}
+
+it('returns queue_full without Task/Step or extra OSS when a process has no waiting space', async () => {
+  const f = await fixture(); await f.configure({ ...limits, admission: { max_waiting: 0, wait_timeout_ms: 10000 } });
+  const held = holdNextArtifact(f), active = f.create(task('active', 'normal', 'active-bot'));
+  await held.entered.promise;
+  try {
+    await expect(f.create(task('busy'))).rejects.toMatchObject({ status: 503, code: 'recovery_quota_busy', reason: 'queue_full' });
+    expect(await f.count()).toBe(0); expect(await f.db.query('SELECT step_id FROM ce_steps')).toEqual([]);
+    expect(f.artifacts.putObject).toHaveBeenCalledOnce();
+  } finally { held.release.resolve(); await active; }
 });
 
-it('admits only one concurrent task into the final slot across independent pre/prod workers', async () => {
+it('shares one process worker across stores and control-plane environments for the final slot', async () => {
   const f = await fixture(); await f.configure({ normal: { bot: 20, total: 1 }, high: limits.high });
   const results = await Promise.allSettled(Array.from({ length: 12 }, (_, i) => {
     const value = task('concurrent-' + i); value.controlPlaneEnvironment = i % 2 ? 'prod' : 'pre';
@@ -149,7 +156,7 @@ it('admits only one concurrent task into the final slot across independent pre/p
   }));
   expect(results.filter(r => r.status === 'fulfilled')).toHaveLength(1);
   for (const result of results) if (result.status === 'rejected')
-    expect(['recovery_quota_busy', 'recovery_quota_exceeded']).toContain(result.reason.code);
+    expect(result.reason.code).toBe('recovery_quota_exceeded');
   expect(await f.count()).toBe(1);
   expect(await f.db.query('SELECT step_id FROM ce_steps')).toHaveLength(1);
 });
@@ -217,19 +224,104 @@ it.each(['absent', 'disabled', 'enabled'] as const)('counts new high/normal task
 });
 
 it.each(['high', 'normal'] as const)('counts each %s capacity/busy rejection once with its reason', async pool => {
-  const f = await fixture(); await f.configure({ normal: { bot: 1, total: 1 }, high: { bot: 1, total: 1 } });
+  const f = await fixture(); await f.configure({ normal: { bot: 1, total: 1 }, high: { bot: 1, total: 1 },
+    admission: { max_waiting: 0, wait_timeout_ms: 10000 } });
   const start = vi.mocked(logRepairEvent).mock.calls.length;
   await f.create(task('occupied', pool));
   await expect(f.create(task('bot-full', pool))).rejects.toMatchObject({ status: 429 });
   await expect(f.create(task('pool-full', pool, 'other-bot'))).rejects.toMatchObject({ status: 429 });
-  const locks = new DistributedLockRepository(f.other);
-  const lease = (await locks.claim({ environment: 'shared', scene: 'session_recovery_quota', tenantId: '__global__', resourceKey: 'admission', leaseMs: 30_000 }))!;
-  try { await expect(f.create(task('busy', pool))).rejects.toMatchObject({ status: 503, code: 'recovery_quota_busy' }); }
-  finally { await locks.release(lease); }
+  const held = holdNextArtifact(f), otherPool = pool === 'normal' ? 'high' : 'normal';
+  const active = f.create(task('active-other-pool', otherPool, 'active-bot')); await held.entered.promise;
+  try { await expect(f.create(task('busy', pool))).rejects.toMatchObject({ status: 503, reason: 'queue_full' }); }
+  finally { held.release.resolve(); await active; }
   const counted = vi.mocked(logRepairEvent).mock.calls.slice(start)
     .filter(([, job, , fields]) => job === 'session_recovery_quota' && fields?.count === 1);
   expect(counted.map(([, , event, fields]) => [event, fields?.pool, fields?.reason])).toEqual([
-    ['rejected', pool, 'bot_full'], ['rejected', pool, 'pool_full'], ['busy', pool, undefined],
+    ['rejected', pool, 'bot_full'], ['rejected', pool, 'pool_full'], ['busy', pool, 'queue_full'],
   ]);
-  expect(await f.count()).toBe(1);
+  expect(await f.count()).toBe(2);
+});
+
+
+it('allows concurrent requests to create one after another when capacity is available', async () => {
+  const f = await fixture(); await f.configure({ normal: { bot: 20, total: 20 }, high: limits.high });
+  await Promise.all(Array.from({ length: 12 }, (_, i) => f.create(task('spare-' + i), i % 2 ? f.worker : f.tasks)));
+  expect(await f.count()).toBe(12);
+  expect(await f.db.query('SELECT * FROM clawweb_distributed_locks')).toEqual([]);
+});
+
+it('does not resolve a runtime target, write OSS or start AIS when quota is full', async () => {
+  const f = await fixture(); await f.configure({ ...limits, normal: { bot: 0, total: 0 } });
+  const resolveTarget = vi.fn(async () => { throw new Error('must not resolve'); }), start = vi.fn();
+  const service = new SessionRecoveryTaskService({ controlPlaneEnvironment: 'pre', tasks: f.tasks,
+    agent: { start, release: vi.fn(), terminate: vi.fn(), listExecutions: vi.fn(async () => []) },
+    resolveTarget, notifier: { notify: vi.fn() }, reporter: { report: vi.fn() }, observationMs: 3600000 });
+  try {
+    await expect(service.create(task('denied').request, { userId: 'owner', isAdmin: false })).rejects.toMatchObject({ status: 429 });
+    expect(resolveTarget).not.toHaveBeenCalled(); expect(f.artifacts.putObject).not.toHaveBeenCalled(); expect(start).not.toHaveBeenCalled();
+  } finally { service.dispose(); }
+});
+
+it('checks fresh capacity for queued requests and does not retain them until a pool slot is released', async () => {
+  const f = await fixture(); await f.configure({ normal: { bot: 3, total: 1 }, high: limits.high });
+  const held = holdNextArtifact(f), first = f.create(task('first')); await held.entered.promise;
+  const second = f.create(task('second')), third = f.create(task('third'));
+  const results = Promise.allSettled([second, third]);
+  held.release.resolve(); await first;
+  for (const result of await results) {
+    expect(result.status).toBe('rejected');
+    if (result.status === 'rejected') expect(result.reason).toMatchObject({ reason: 'pool_full', status: 429 });
+  }
+  expect(await f.count()).toBe(1); expect(f.artifacts.putObject).toHaveBeenCalledTimes(2);
+});
+
+it('removes expired and canceled waiting creations without later target or artifact work', async () => {
+  const f = await fixture(); await f.configure({ ...limits, normal: { bot: 5, total: 5 },
+    admission: { max_waiting: 2, wait_timeout_ms: 30 } });
+  const held = holdNextArtifact(f), first = f.create(task('first')); await held.entered.promise;
+  const prepare = vi.fn(async () => {}), controller = new AbortController();
+  const expired = f.tasks.createPrepared(task('expired'), 'expired-1', prepare);
+  const canceled = f.worker.createPrepared(task('canceled'), 'canceled-1', prepare, controller.signal);
+  const expiredResult = expect(expired).rejects.toMatchObject({ reason: 'queue_timeout' });
+  const canceledResult = expect(canceled).rejects.toMatchObject({ code: 'recovery_creation_canceled' });
+  await new Promise(resolve => setImmediate(resolve)); controller.abort();
+  try { await Promise.all([expiredResult, canceledResult]); expect(prepare).not.toHaveBeenCalled(); }
+  finally { held.release.resolve(); await first; }
+  await f.create(task('after'));
+  expect(await f.count()).toBe(2); expect(prepare).not.toHaveBeenCalled(); expect(f.artifacts.putObject).toHaveBeenCalledTimes(4);
+});
+
+it('deduplicates after waiting without duplicate creation or capacity rejection counts', async () => {
+  const f = await fixture(); await f.configure();
+  const held = holdNextArtifact(f), value = task('same'), first = f.create(value); await held.entered.promise;
+  const start = vi.mocked(logRepairEvent).mock.calls.length, duplicate = f.create(value, f.worker);
+  held.release.resolve(); await Promise.all([first, duplicate]);
+  expect(await f.count()).toBe(1); expect(f.artifacts.putObject).toHaveBeenCalledTimes(2);
+  expect(vi.mocked(logRepairEvent).mock.calls.slice(start).filter(([, job, , fields]) => job === 'session_recovery_quota' && fields?.count === 1)).toEqual([]);
+});
+
+it('requires explicit valid queue settings when quotas are enabled', () => {
+  expect(() => parseRecoveryQuota(JSON.stringify({ normal: limits.normal, high: limits.high }))).toThrow();
+  for (const admission of [{ max_waiting: -1, wait_timeout_ms: 1 }, { max_waiting: 1, wait_timeout_ms: 0 },
+    { max_waiting: 1, wait_timeout_ms: 2147483648 }, { max_waiting: 1, wait_timeout_ms: 1, extra: true }])
+    expect(() => parseRecoveryQuota(JSON.stringify({ ...limits, admission }))).toThrow();
+  expect(parseRecoveryQuota(JSON.stringify({ ...limits, admission: { max_waiting: 0, wait_timeout_ms: 1 } })).admission.max_waiting).toBe(0);
+});
+
+
+it('does not log an admission or capacity rejection when the final duplicate lookup fails', async () => {
+  const f = await fixture(); await f.configure({ ...limits, admission: { max_waiting: 0, wait_timeout_ms: 10000 } });
+  const held = holdNextArtifact(f), first = f.create(task('active')); await held.entered.promise;
+  const failure = new Error('identity lookup unavailable'), original = f.db.query.bind(f.db);
+  vi.spyOn(f.db, 'query').mockImplementation(async (sql, params) => {
+    if (sql.startsWith('SELECT task_type, config_json') && params?.[0] === 'lookup-failed') throw failure;
+    return original(sql, params);
+  });
+  const start = vi.mocked(logRepairEvent).mock.calls.length;
+  try { await expect(f.create(task('lookup-failed'))).rejects.toBe(failure); }
+  finally { held.release.resolve(); await first; }
+  const events = vi.mocked(logRepairEvent).mock.calls.slice(start).filter(([, , , fields]) => fields?.taskId === 'lookup-failed');
+  expect(events).toHaveLength(1);
+  expect(events[0]).toEqual(['session-recovery', 'session_recovery_quota', 'admission_failed', expect.objectContaining({ outcome: 'failed' })]);
+  expect(events[0][3]).not.toHaveProperty('count');
 });

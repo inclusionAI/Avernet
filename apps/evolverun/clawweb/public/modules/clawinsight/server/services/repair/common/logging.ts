@@ -11,14 +11,14 @@ type RepairLogFields = {
   configuration?: string; source?: string; mistKey?: string; ownerId?: string; teamKey?: string; routeSource?: string;
   enabled?: boolean; ownerEnabled?: boolean; groupEnabled?: boolean;
   failureKind?: string; httpStatus?: number; upstreamCode?: string; transportCode?: string;
-  lockWaitMs?: number; transactionMs?: number; connectionWaitMs?: number;
+  queueWaitMs?: number; creationMs?: number; transactionMs?: number; connectionWaitMs?: number;
   pool?: string; requestId?: string; botUsed?: number; poolUsed?: number; botLimit?: number; poolLimit?: number;
   count?: number; attempt?: number; elapsedMs?: number; retryAtMs?: number; stateVersion?: number;
 };
 const allowed = new Set(["environment", "targetEnvironment", "eventId", "botId", "taskId", "executionId", "jobId",
   "stepId", "toolCallId", "phase", "status", "outcome", "operation", "reason", "errorCode", "count", "attempt",
   "elapsedMs", "retryAtMs", "stateVersion", "configuration", "source", "mistKey", "ownerId", "teamKey", "routeSource",
-  "lockWaitMs", "transactionMs", "connectionWaitMs",
+  "queueWaitMs", "creationMs", "transactionMs", "connectionWaitMs",
   "pool", "requestId", "botUsed", "poolUsed", "botLimit", "poolLimit",
   "enabled", "ownerEnabled", "groupEnabled", "failureKind", "httpStatus", "upstreamCode", "transportCode"]);
 

@@ -136,11 +136,11 @@ it('keeps HTTP correlation, pool and admission timings in the existing JSON file
     source: 'baas', pool: 'high', requestId: 'http-1', elapsedMs: 12, httpStatus: 200, outcome: 'succeeded',
   });
   logRepairEvent('session-recovery', 'session_recovery_quota', 'admitted', {
-    botUsed: 1, poolUsed: 3, botLimit: 2, poolLimit: 10, lockWaitMs: 2, transactionMs: 8, connectionWaitMs: 1,
+    botUsed: 1, poolUsed: 3, botLimit: 2, poolLimit: 10, queueWaitMs: 2, creationMs: 15, transactionMs: 8, connectionWaitMs: 1,
   });
   const [started, finished, admitted] = events();
   expect(started).toMatchObject({ source: 'baas', pool: 'high', requestId: 'http-1', count: 1 });
   expect(finished).toMatchObject({ requestId: 'http-1', elapsedMs: 12, httpStatus: 200, outcome: 'succeeded' });
   expect(finished).not.toHaveProperty('count');
-  expect(admitted).toMatchObject({ botUsed: 1, poolUsed: 3, botLimit: 2, poolLimit: 10, lockWaitMs: 2, transactionMs: 8, connectionWaitMs: 1 });
+  expect(admitted).toMatchObject({ botUsed: 1, poolUsed: 3, botLimit: 2, poolLimit: 10, queueWaitMs: 2, creationMs: 15, transactionMs: 8, connectionWaitMs: 1 });
 });

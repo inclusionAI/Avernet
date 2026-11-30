@@ -1,3 +1,4 @@
+import { withRequestCancellation } from './request-cancellation.js';
 import { AgentToolCallIdempotencyConflictError, AgentToolCallWorkloadConflictError } from "../repositories/repair/agent-tool-call-record.js";
 import { logRepairEvent, repairLogError } from "../services/repair/common/logging.js";
 import { resolveRepairRequestActor } from "../services/repair/common/request-actor.js";
@@ -35,7 +36,7 @@ export function createSessionRecoveryRouter(supplied?: SessionRecoveryRouterOpti
       }
       const deps = runtime();
       res.set("Cache-Control", "no-store");
-      res.status(202).json(await deps.service.create(req.body, { userId: "session-recovery-service", isAdmin: true }));
+      res.status(202).json(await withRequestCancellation(req, res, signal => deps.service.create(req.body, { userId: "session-recovery-service", isAdmin: true }, signal)));
     } catch (error) { next(error); }
   });
   const actor = async (req: Request): Promise<RecoveryActor> => {
@@ -53,7 +54,8 @@ export function createSessionRecoveryRouter(supplied?: SessionRecoveryRouterOpti
     catch (error) { next(error); }
   });
   router.post("/monitoring/session-recoveries/simulations", json({ limit: "1mb", inflate: false }), async (req, res, next) => {
-    try { res.set("Cache-Control", "no-store").status(202).json(await tasks().createSimulations(req.body, await actor(req))); }
+    try { const user = await actor(req);
+    res.set("Cache-Control", "no-store").status(202).json(await withRequestCancellation(req, res, signal => tasks().createSimulations(req.body, user, signal))); }
     catch (error) { next(error); }
   });
   router.get('/monitoring/session-recoveries/tasks', async (req, res, next) => {

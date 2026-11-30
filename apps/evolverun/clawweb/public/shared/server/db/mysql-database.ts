@@ -35,7 +35,6 @@ export class MysqlDatabase implements IDatabase {
     const conn = await this.pool.getConnection();
     try {
       try { options?.onConnectionWait?.(performance.now() - started); } catch { /* Diagnostics are best effort. */ }
-      if (options?.isolationLevel === "READ COMMITTED") await conn.query("SET TRANSACTION ISOLATION LEVEL READ COMMITTED");
       await conn.beginTransaction();
       const txDb = new MysqlTransactionDb(conn, this.dbType);
       const result = await fn(txDb);
@@ -82,7 +81,7 @@ class MysqlTransactionDb implements IDatabase {
   }
 
   async transaction<T>(fn: (db: IDatabase) => Promise<T>, options?: TransactionOptions): Promise<T> {
-    if (options?.isolationLevel || options?.onConnectionWait) throw new Error("Cannot change options inside an active transaction");
+    if (options?.onConnectionWait) throw new Error("Cannot change options inside an active transaction");
     return fn(this);
   }
 

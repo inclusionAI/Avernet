@@ -397,12 +397,24 @@ Owner 卡片资源独立保存在既有 `ce_app_config` 表的 `session_recovery
 等待 Owner、效果及 AIS 失败后的重试都占配额；最终完成、失败或取消才归还。
 `session_recovery_quota` 缺失或关闭时不限制任务，新任务仍保存池归属。
 
-启用后，pre/prod 使用 `environment=shared` 的受理锁，在短事务内检查配额并创建
-Task/Step。满额返回 `recovery_quota_exceeded`（429），未取得锁返回
-`recovery_quota_busy`（503），均未创建新任务；重复投递仍先返回原任务。
-自动诊断入口分别返回 `MONITORING_RECOVERY_QUOTA_EXCEEDED`、
-`MONITORING_RECOVERY_BUSY`，诊断记录已保存，不能按非法输入处理。
-现有维护锁继续区分控制面环境，续接与结果回传不受新增受理锁约束。
+启用后，所有创建入口共用本进程的一条 FIFO 队列，不获取全局创建锁。
+轮到时从主库查重、读取容量配置并统计一次；有余量才解析运行目标和准备 OSS，
+最后在同一事务中创建 Task/Step。处理完立即开始下一个，AIS 异步启动。
+等待长度由 `admission.max_waiting` 控制（不含正在处理的一个），从入队到开始处理
+由 `admission.wait_timeout_ms` 控制；超时或取消的等待者移除，不会之后再开始创建。
+两个配置必须显式提供，容量记录关闭时不排队。请求取消信号从诊断上报、直接创建和
+仿真入口传递；开始处理后不通过超时竞争让后台继续写入，须等待事务／结果核实结束。
+
+高保任务只用高保池，普通任务只用普通池。两池在同库 pre/prod 共用容量；本地队列独立。
+同进程依次创建，跨进程允许竞争导致少量超额。原有占用未超额度、所有入口共用各进程唯一处理者、配置稳定、
+直接读取主库已提交数据时，N 个处理者对单 Bot／单池最多多出 N−1 个任务；单 Bot 上限 1
+不是严格互斥。扩容、开关切换及新旧版本混跑按 spec 另外评估。
+
+满额返回 `recovery_quota_exceeded`（429），日志原因 `bot_full/pool_full`；本地等待队列满或
+排队超时返回 `recovery_quota_busy`（503），日志原因 `queue_full/queue_timeout`，均未创建新任务。
+重复投递及提交结果不明确时核实原请求，一致返回原任务，不一致仍 409。
+自动诊断入口保留 `MONITORING_RECOVERY_QUOTA_EXCEEDED`、`MONITORING_RECOVERY_BUSY`，
+诊断记录已保存，不能按非法输入处理。原有维护锁和续接／结果回传不变。
 
 实际出站日志复用下节文件和格式，`job=session_recovery_http`。`source` 首版为
 `baas`、`agentproxy`，允许扩展；`operation` 只含方法及规范化路径，不含查询参数、
@@ -418,11 +430,13 @@ Owner/Bot/任务标识；容量配置缺失或关闭时也记录。重复投递�
 计数；相同请求再次被拒绝会再计一次。需先配置团队的 `high_protection` 才能区分
 高保／普通，容量限制可以保持关闭，关闭期间配额拒绝为 0。
 
-`job=session_recovery_quota` 的 `checked/rejected` 记录检查时的 `botUsed`、
-`poolUsed`、`botLimit`、`poolLimit` 和 SQL `elapsedMs`；`rejected/busy` 带
-`count=1`，分别统计容量拒绝和锁竞争。结束记录还带取锁 `lockWaitMs`、
-创建事务 `transactionMs`、可用时的连接取得耗时 `connectionWaitMs`。
-这些都是当次检查的快照，不能当作无新请求时的实时占用。日志在事务与租约清理后写入。
+`job=session_recovery_quota` 的 `checked` 记录检查时的 `botUsed`、`poolUsed`、
+`botLimit`、`poolLimit` 和 SQL `elapsedMs`，不带 `count`。最终 `rejected/busy` 才带
+`count=1`，分别统计容量拒绝、队列满／超时；核实后返回原任务不记拒绝。
+结束记录带排队 `queueWaitMs`、实际处理 `creationMs`、创建事务 `transactionMs`，
+可用时带连接取得耗时 `connectionWaitMs`。实际处理包含查重、配额、目标／OSS、写入及
+异常结果核实；排队和处理分开观察。占用是当次快照，不能当作无新请求时的实时占用。
+日志在本地创建处理结束后写入，不占用写入事务。
 
 详细设计及启用条件见 [任务配额、高保与调用观测方案](../../../../../docs/clawweb/specs/clawinsight-session-recovery-quota.md)。
 
