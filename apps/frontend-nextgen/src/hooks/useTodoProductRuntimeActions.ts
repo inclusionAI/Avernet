@@ -1,0 +1,186 @@
+import { notifySuccess } from '@/components/ui/notify';
+import type {
+  CreateTodoProductInteractionInput,
+  TodoProductInteraction,
+  TodoRecord,
+  TodoStageProgress,
+} from '@/domain/todos/models';
+import {
+  buildSendingInteraction,
+  replaceFailedDraftWithSending,
+} from '@/domain/todos/productInteractionDrafts';
+import { canInteractWithProductTodo } from '@/domain/todos/status';
+import {
+  addTodoProductInteraction,
+  completeTodoStageReview,
+  stopTodoProductInteraction,
+} from '@/services/todos/todoService';
+import { useTodoStore } from '@/stores/todoStore';
+import { safeReportError } from '@/utils/errorToast';
+import { useCallback, useEffect, useRef, useState } from 'react';
+
+interface TodoProductRuntimeActionsOptions {
+  todoId: string | null;
+  selectedTodo: TodoRecord | null;
+  isProductInteractionRuntime: boolean;
+  onListRefresh?: () => Promise<void> | void;
+  refreshProgress: (expandedStageCode?: string) => Promise<void>;
+  refreshProductInteractions: () => Promise<void>;
+}
+
+export function useTodoProductRuntimeActions({
+  todoId,
+  selectedTodo,
+  isProductInteractionRuntime,
+  onListRefresh,
+  refreshProgress,
+  refreshProductInteractions,
+}: TodoProductRuntimeActionsOptions) {
+  const setMutationLoading = useTodoStore((state) => state.setMutationLoading);
+  const draftInteractionSeqRef = useRef(0);
+  const reviewKeysRef = useRef<Record<string, string>>({});
+  const [draftInteractions, setDraftInteractions] = useState<TodoProductInteraction[]>([]);
+
+  useEffect(() => {
+    setDraftInteractions([]);
+  }, [todoId]);
+
+  const approveStageReview = useCallback(
+    async (stage: TodoStageProgress) => {
+      const stageInstanceId = stage.reviewStageInstanceId;
+      if (!todoId || !isProductInteractionRuntime || !stageInstanceId) {
+        safeReportError(new Error('当前阶段不支持人工审核'), { title: '审核失败' });
+        return false;
+      }
+      const stageKey = `${stage.code}:${stageInstanceId}`;
+      const idempotencyKey = reviewKeysRef.current[stageKey] ?? crypto.randomUUID();
+      reviewKeysRef.current[stageKey] = idempotencyKey;
+      setMutationLoading(true);
+      try {
+        await completeTodoStageReview(todoId, stageInstanceId, idempotencyKey);
+        delete reviewKeysRef.current[stageKey];
+        notifySuccess('审核已通过');
+        await refreshProgress();
+        await onListRefresh?.();
+        return true;
+      } catch (cause) {
+        safeReportError(cause, { title: '审核提交失败' });
+        await refreshProgress();
+        return false;
+      } finally {
+        setMutationLoading(false);
+      }
+    },
+    [
+      isProductInteractionRuntime,
+      onListRefresh,
+      refreshProgress,
+      setMutationLoading,
+      todoId,
+    ],
+  );
+
+  const productInteract = useCallback(
+    async (input: CreateTodoProductInteractionInput) => {
+      if (
+        !todoId ||
+        !selectedTodo ||
+        !isProductInteractionRuntime ||
+        !canInteractWithProductTodo(selectedTodo.status)
+      ) {
+        safeReportError(new Error('当前待办不支持 Product 互动'), { title: '互动失败' });
+        return false;
+      }
+      const text = input.message.trim();
+      if (!text) {
+        safeReportError(new Error('请输入互动内容'), { title: '互动失败' });
+        return false;
+      }
+
+      draftInteractionSeqRef.current += 1;
+      const draftId = `local-interaction-${draftInteractionSeqRef.current}`;
+      const optimisticInteraction = buildSendingInteraction({
+        draftId,
+        todoId,
+        actorId: selectedTodo.ownerId || '',
+        message: text,
+        replyToInteractionId: input.replyToInteractionId,
+        createdAt: new Date().toISOString(),
+      });
+      setDraftInteractions((current) => replaceFailedDraftWithSending(current, optimisticInteraction));
+
+      setMutationLoading(true);
+      try {
+        await addTodoProductInteraction(todoId, {
+          message: text,
+          replyToInteractionId: input.replyToInteractionId,
+        });
+        setDraftInteractions((current) => current.filter((item) => item.interactionId !== draftId));
+        notifySuccess('互动已提交');
+        await refreshProductInteractions();
+        void refreshProgress();
+        await onListRefresh?.();
+        return true;
+      } catch (cause) {
+        safeReportError(cause, { title: '提交互动失败' });
+        setDraftInteractions((current) =>
+          current.map((item) =>
+            item.interactionId === draftId
+              ? { ...item, deliveryState: 'failed', failureCode: 'submit_failed' }
+              : item,
+          ),
+        );
+        await refreshProductInteractions();
+        return false;
+      } finally {
+        setMutationLoading(false);
+      }
+    },
+    [
+      isProductInteractionRuntime,
+      onListRefresh,
+      refreshProductInteractions,
+      refreshProgress,
+      selectedTodo,
+      setMutationLoading,
+      todoId,
+    ],
+  );
+
+  const productStopInteraction = useCallback(
+    async (interactionId: string) => {
+      if (!todoId || !isProductInteractionRuntime) {
+        safeReportError(new Error('当前待办不支持停止'), { title: '停止失败' });
+        return false;
+      }
+      setMutationLoading(true);
+      try {
+        await stopTodoProductInteraction(todoId, interactionId);
+        notifySuccess('停止请求已提交');
+        await refreshProductInteractions();
+        await onListRefresh?.();
+        return true;
+      } catch (cause) {
+        safeReportError(cause, { title: '停止失败' });
+        await refreshProductInteractions();
+        return false;
+      } finally {
+        setMutationLoading(false);
+      }
+    },
+    [
+      isProductInteractionRuntime,
+      onListRefresh,
+      refreshProductInteractions,
+      setMutationLoading,
+      todoId,
+    ],
+  );
+
+  return {
+    draftInteractions,
+    productInteract,
+    productStopInteraction,
+    approveStageReview,
+  };
+}
