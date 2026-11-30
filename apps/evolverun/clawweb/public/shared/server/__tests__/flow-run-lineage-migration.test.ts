@@ -165,19 +165,25 @@ it.each(['INTEGER', "VARCHAR(255) NOT NULL DEFAULT ''", "VARCHAR(255) DEFAULT 'b
 
 type MysqlColumn = {
   column_name: string; data_type: string; max_length: number | string; is_nullable: string;
-  column_default: string | null; extra: string; generation_expression: string | null; server_version: string;
+  column_default: string | null; extra: string; generation_expression: string | null;
 };
 const mysqlColumn = (column_name: string): MysqlColumn => ({ column_name, data_type: 'varchar', max_length: 255,
-  is_nullable: 'YES', column_default: null, extra: '', generation_expression: null, server_version: '8.4.0' });
+  is_nullable: 'YES', column_default: null, extra: '', generation_expression: null });
 
-function mysqlDb(dbType: 'mysql' | 'zdas', columns: MysqlColumn[] = []) {
+const mockServerVersions = { mysql: '8.4.0', mariadb: '11.8.9-MariaDB' } as const;
+
+function mysqlDb(
+  dbType: 'mysql' | 'zdas', columns: MysqlColumn[] = [], engine: keyof typeof mockServerVersions = 'mysql',
+) {
   const exec = vi.fn<IDatabase['exec']>(async (sql) => {
     const name = /ADD COLUMN (parent_flow_id|root_flow_id)\b/.exec(sql)?.[1];
     if (name) columns.push(mysqlColumn(name));
     return { affectedRows: 1 };
   });
   const query = vi.fn<IDatabase['query']>(async <T>(sql: string): Promise<T[]> => {
-    if (sql.includes("TABLE_NAME = 'flow_runs'")) return columns.map(c => ({ ...c })) as T[];
+    if (sql.includes("TABLE_NAME = 'flow_runs'")) {
+      return columns.map(c => ({ ...c, server_version: mockServerVersions[engine] })) as T[];
+    }
     if (sql.includes("TABLE_NAME = 'workflow_deploy_history'")) return [];
     if (sql === 'SELECT MAX(version) as v FROM schema_version') return [{ v: 156 }] as T[];
     throw new Error(`Unexpected query: ${sql}`);
@@ -263,13 +269,12 @@ describe.each(['mysql', 'zdas'] as const)('%s lineage', dbType => {
     });
 
   it.each([
-    { server: '11.8.9-MariaDB', value: 'NULL', compatible: true },
-    { server: '11.8.9-MariaDB', value: "'NULL'", compatible: false },
-    { server: '8.4.0', value: 'NULL', compatible: false },
-  ])('classifies $server lineage default $value without a write', async ({ server, value, compatible }) => {
-    const { db, exec } = mysqlDb(dbType, names.map(name => ({
-      ...mysqlColumn(name), server_version: server, column_default: value,
-    })));
+    { engine: 'mariadb', columnDefault: 'NULL', compatible: true },
+    { engine: 'mariadb', columnDefault: "'NULL'", compatible: false },
+    { engine: 'mysql', columnDefault: 'NULL', compatible: false },
+  ] as const)('classifies $engine lineage default $columnDefault without a write', async ({ engine, columnDefault, compatible }) => {
+    const columns = names.map(name => ({ ...mysqlColumn(name), column_default: columnDefault }));
+    const { db, exec } = mysqlDb(dbType, columns, engine);
     if (compatible) {
       await expect(assertFlowRunLineageSchema(db)).resolves.toBeUndefined();
       await expect(upgrade(db)).resolves.toBeUndefined();
