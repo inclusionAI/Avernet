@@ -7,6 +7,7 @@ enrichment implementations below the repository file-size limit.
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 from dataclasses import replace
 
 from agentclaw.community.core.task.domain.identity import (
@@ -342,13 +343,14 @@ def list_tasks(
     owner_user_id: str | None = None,
     *,
     keyword: str | None = None,
+    task_ids: Sequence[str] | None = None,
 ) -> list[TaskInfoRecord]:
-    """列持久化 ``task_info`` 记录,可选按状态、owner 和关键字过滤。"""
+    """列持久化 ``task_info`` 记录,可选按状态、owner、关键字和 task_id 集合过滤。"""
     if self._task_info_repo is None:
         return []
     statuses = parse_status_filter(status)
     records = self._task_info_repo.list_records(
-        statuses, owner_user_id=owner_user_id, keyword=keyword
+        statuses, owner_user_id=owner_user_id, keyword=keyword, task_ids=task_ids
     )
     return self._enrich_task_owner_display(records)
 
@@ -361,8 +363,9 @@ def list_tasks_page(
     page_size: int = 20,
     *,
     keyword: str | None = None,
+    task_ids: Sequence[str] | None = None,
 ) -> tuple[list[TaskInfoRecord], int]:
-    """列持久化 ``task_info`` 记录的一页(1-based),可选按状态、owner 和关键字过滤。"""
+    """列持久化 ``task_info`` 记录的一页(1-based),可选按状态、owner、关键字和 task_id 集合过滤,返回 (items, total)。"""
     if self._task_info_repo is None:
         return [], 0
     statuses = parse_status_filter(status)
@@ -370,6 +373,7 @@ def list_tasks_page(
         statuses,
         owner_user_id=owner_user_id,
         keyword=keyword,
+        task_ids=task_ids,
         page=page,
         page_size=page_size,
     )

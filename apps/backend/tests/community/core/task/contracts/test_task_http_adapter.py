@@ -83,6 +83,7 @@ class _MemoryTaskInfoRepository:
         *,
         owner_user_id: str | None = None,
         keyword: str | None = None,
+        task_ids: Sequence[str] | None = None,
     ) -> list[TaskInfoRecord]:
         records = list(self._records.values())
         if status:
@@ -92,6 +93,9 @@ class _MemoryTaskInfoRepository:
                 record for record in records
                 if record.owner_user_id == owner_user_id
             ]
+        if task_ids:
+            required_ids = set(task_ids)
+            records = [record for record in records if record.task_id in required_ids]
         records = [record for record in records if self._keyword_matches(record, keyword)]
         return sorted(records, key=lambda record: record.id, reverse=True)
 
@@ -101,10 +105,13 @@ class _MemoryTaskInfoRepository:
         *,
         owner_user_id: str | None = None,
         keyword: str | None = None,
+        task_ids: Sequence[str] | None = None,
         page: int = 1,
         page_size: int = 20,
     ) -> tuple[list[TaskInfoRecord], int]:
-        records = self.list_records(status, owner_user_id=owner_user_id, keyword=keyword)
+        records = self.list_records(
+            status, owner_user_id=owner_user_id, keyword=keyword, task_ids=task_ids
+        )
         total = len(records)
         start = (page - 1) * page_size
         return records[start : start + page_size], total
@@ -520,6 +527,44 @@ class TestTaskList:
         assert records[0]["owner_user_id"] == "other-user"
         assert "metadata" not in records[0]["task_spec"]
         assert records[0]["task_spec"]["context"]["title"] == ""
+
+    def test_public_list_filters_by_explicit_task_ids(self, client):
+        c, inj = client
+        repo = inj.get(TaskInfoRepositoryProtocol)
+        for tid in ("exact-target", "exact-sibling"):
+            repo.insert(TaskInfoRecord(
+                id=0,
+                task_id=tid,
+                source_type="bot",
+                owner_user_id="owner_user",
+                owner_bot_id="owner_bot",
+                execution_config={"task_type": "dynamic"},
+                task_spec={"context": {"title": tid}},
+                status=Status.PENDING,
+            ))
+
+        r = c.get(
+            "/openapi/v1/collaboration/tasks/list",
+            params={"user_id": "owner_user", "task_ids": "exact-sibling,exact-target,missing"},
+        )
+
+        assert r.status_code == 200, r.text
+        assert {record["task_id"] for record in r.json()["data"]} == {
+            "exact-sibling",
+            "exact-target",
+        }
+
+        invalid = c.get(
+            "/openapi/v1/collaboration/tasks/list",
+            params={"user_id": "owner_user", "task_ids": " ,"},
+        )
+        assert invalid.status_code == 400, invalid.text
+
+        too_many = c.get(
+            "/openapi/v1/collaboration/tasks/list",
+            params={"user_id": "owner_user", "task_ids": ",".join(f"id-{i}" for i in range(51))},
+        )
+        assert too_many.status_code == 400, too_many.text
 
     def test_list_filters_persisted_status(self, client):
         c, _ = client
