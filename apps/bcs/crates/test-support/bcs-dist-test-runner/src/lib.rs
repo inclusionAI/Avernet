@@ -57,7 +57,7 @@ impl DistRunnerCoreService for Runner {
                 next_state.value = serde_json::json!({"mode": mode});
                 match mode {
                     "interaction" | "stream" | "dispatch" => {
-                        actions.push(ActionIntent::StartDispatch(dispatch_spec(context, tid)));
+                        actions.push(ActionIntent::StartDispatch(dispatch_request(context, tid)));
                         if mode == "interaction" {
                             actions.push(ActionIntent::SetStatus {
                                 tid: tid.clone(),
@@ -140,12 +140,11 @@ pub fn dispatch_id(tid: &Tid) -> Did {
 pub fn participant() -> AuthorizedAgent {
     AuthorizedAgent {
         agent: AgentId("fixture-agent".into()),
-        pool: PoolId("fixture-pool".into()),
     }
 }
-fn dispatch_spec(c: &EvaluationContext<'_>, tid: &Tid) -> DispatchSpec {
+fn dispatch_request(c: &EvaluationContext<'_>, tid: &Tid) -> DispatchRequest {
     let p = &c.spec.authorized_agents[0];
-    DispatchSpec {
+    DispatchRequest {
         schema_version: 1,
         sid: c.spec.sid.clone(),
         tid: tid.clone(),
@@ -153,7 +152,6 @@ fn dispatch_spec(c: &EvaluationContext<'_>, tid: &Tid) -> DispatchSpec {
         source: CorrelationKey("answer".into()),
         attempt: 1,
         agent: p.agent.clone(),
-        pool: p.pool.clone(),
         downstream_context: None,
         request: Payload::Inline(serde_json::json!("fixture request")),
         deadline: TimestampMillis(c.now.0 + 60_000),

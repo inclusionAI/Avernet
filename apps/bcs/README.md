@@ -21,7 +21,7 @@ Public BCS owns coordination contracts, services, adapters and reusable plugins;
 - [Distributed Direct A2A](crates/services/bcs-direct-a2a-runner/CONTEXT.md) — Gateway admission, typed runner and [host composition](crates/bootstrap/bcs/src/dist_direct_a2a.rs)
 - [Distributed Worker runtime](crates/services/bcs-dist-worker/README.md) — generic processor, ownership, isolation and bounded recovery
 - [Dispatch supervision](crates/services/bcs-dist-worker/src/supervisor/README.md) — durable remote obligations independent of Task termination
-- [Reliable distributed Inbox](crates/services/bcs-dist-store/src/inbox/README.md) — durable admission, consumption, scheduling and independent repair/discovery
+- [Reliable distributed Inbox](crates/services/bcs-dist-store/src/inbox/README.md) — durable admission, consumption, scheduling and takeover enumeration
 - [Distributed immutable archive](crates/services/bcs-dist-store/src/archive/README.md) — public Result/Blob persistence and committed-effect evidence
 - [Committed TaskFeed](crates/services/bcs-dist-store/src/task_feed/README.md) — output replay, snapshot publication and logical retention
 - [Distributed output projection](crates/services/bcs-dist-projection/README.md) — pure display transform, frozen quotas and replay accounting

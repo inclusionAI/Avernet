@@ -29,25 +29,6 @@ pub fn scan_budget_port_contract_tests(port: &dyn ScanBudgetPort) {
     assert!(port.claim(ScanClass::Discovery, 0, available.get()).expect("session reservation"));
     assert!(port.claim(ScanClass::Dispatch, profile.burst / 4, 0).expect("separate class reservation"));
 }
-/// Fixture contains one healthy retained input; calls must complete a fixed cut.
-pub async fn admission_maintenance_port_contract_tests(
-    port: &dyn AdmissionMaintenancePort,
-    shard: ShardId,
-) -> ContractResult {
-    let mut repair = false;
-    let mut discovery = false;
-    for _ in 0..32 {
-        let r = port.repair(shard).await?;
-        let d = port.discover(shard).await?;
-        assert!(r.examined <= 128 && d.examined <= 128);
-        repair |= r.round_complete && r.pending == 0;
-        discovery |= d.round_complete && d.pending == 0;
-        if repair && discovery {
-            return Ok(());
-        }
-    }
-    panic!("healthy retained cut did not finish")
-}
 /// A real closed gate and original owner must remain stable on repeated reads.
 pub async fn admission_control_port_contract_tests(
     port: &dyn AdmissionControlPort,
@@ -70,8 +51,11 @@ pub async fn admission_closure_port_contract_tests(
         let work = port.advance_closure(owner, closure).await?;
         if let Some(proof) = work.certificate {
             assert_eq!(&proof.closure, closure);
-            assert!(proof.completed_through >= closure.journal_cut);
+            assert_eq!(proof.terminal_tasks, 0);
             assert!(!proof.evidence_digest.0.is_empty());
+            let repeat = port.advance_closure(owner, closure).await?;
+            assert!(repeat.obligation.is_none());
+            assert_eq!(repeat.certificate, Some(proof));
             return Ok(());
         }
         assert!(

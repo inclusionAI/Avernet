@@ -20,7 +20,6 @@ impl AdmissionClosurePort for StoreAdmissionControl {
             }
             return Ok(ClosureWork {
                 closure: closure.clone(),
-                completed_through: closure.journal_cut,
                 obligation: None,
                 certificate: Some(certificate),
             });
@@ -49,8 +48,6 @@ impl AdmissionClosurePort for StoreAdmissionControl {
                 None,
                 Progress {
                     closure: closure.clone(),
-                    cursor: 0,
-                    pending: None,
                     checkpoint_tasks,
                     checkpoint_cursor: 0,
                     inbox: None,
@@ -70,11 +67,6 @@ impl AdmissionClosurePort for StoreAdmissionControl {
                 .save(&key, None, &progress, &closure.operation_id.0)
                 .await?;
             return Ok(progress.work(None));
-        }
-        if progress.pending.is_some() {
-            return self
-                .advance_pending(owner, &key, version, &mut progress)
-                .await;
         }
         if let Some(tid) = progress.checkpoint_tasks.get(progress.checkpoint_cursor) {
             let (_, task) = self
@@ -168,7 +160,6 @@ impl AdmissionClosurePort for StoreAdmissionControl {
         self.checked_schedule(owner, closure).await?;
         let certificate = ClosureCertificate {
             closure: closure.clone(),
-            completed_through: progress.cursor,
             terminal_tasks: progress.terminal_tasks,
             evidence_digest: progress.evidence_digest.clone(),
         };
@@ -205,118 +196,6 @@ impl AdmissionClosurePort for StoreAdmissionControl {
     }
 }
 impl StoreAdmissionControl {
-    async fn advance_pending(
-        &self,
-        owner: &SessionOwnership,
-        key: &str,
-        version: Option<bcs_store_api::Version>,
-        progress: &mut Progress,
-    ) -> Result<ClosureWork, StoreError> {
-        let pending = progress
-            .pending
-            .as_mut()
-            .ok_or_else(|| invalid("closure_pending_missing"))?;
-        let task = pending
-            .obligation
-            .request
-            .create_task
-            .as_ref()
-            .ok_or_else(|| invalid("closure_initial_task_missing"))?;
-        if task.sid != owner.sid {
-            return Err(invalid("closure_task_scope"));
-        }
-        match pending.phase {
-            Materialize::Spec => {
-                if let Some(spec) = &pending.obligation.request.create_session {
-                    let key = self.store.inner.layout.spec(&spec.sid)?;
-                    if !self
-                        .store
-                        .save(&key, None, spec, &progress.closure.operation_id.0)
-                        .await?
-                    {
-                        let (_, stored) = self
-                            .store
-                            .load::<SessionSpec>(&key)
-                            .await?
-                            .ok_or_else(|| unknown("closure_spec"))?;
-                        if stored.scope != spec.scope || stored.target != spec.target {
-                            return Err(invalid("closure_spec_conflict"));
-                        }
-                    }
-                }
-                pending.phase = Materialize::ScopeIndex;
-            }
-            Materialize::ScopeIndex | Materialize::SessionIndex => {
-                let key = if matches!(pending.phase, Materialize::ScopeIndex) {
-                    self.store.inner.layout.tasks(&task.scope)?
-                } else {
-                    self.store.inner.layout.session_tasks(&task.sid)?
-                };
-                let _permit = self.store.io_permit().await?;
-                tokio::time::timeout(
-                    std::time::Duration::from_millis(500),
-                    self.store.inner.zset.add(
-                        &key,
-                        &[ZSetEntry {
-                            member: task.tid.0.clone(),
-                            score: 0.0,
-                        }],
-                        ZAddMode::InsertOnly,
-                    ),
-                )
-                .await
-                .map_err(|_| unknown("closure_index"))?
-                .map_err(|e| crate::error::from_write(&e, "closure_index"))?;
-                pending.phase = if matches!(pending.phase, Materialize::ScopeIndex) {
-                    Materialize::SessionIndex
-                } else {
-                    Materialize::Task
-                };
-            }
-            Materialize::Task => {
-                let key = self.store.inner.layout.task(&task.tid)?;
-                if !self
-                    .store
-                    .save(&key, None, task, &progress.closure.operation_id.0)
-                    .await?
-                {
-                    let (_, stored) = self
-                        .store
-                        .load::<TaskSnapshot>(&key)
-                        .await?
-                        .ok_or_else(|| unknown("closure_task"))?;
-                    if stored.scope != task.scope
-                        || stored.sid != task.sid
-                        || stored.tid != task.tid
-                    {
-                        return Err(invalid("closure_task_conflict"));
-                    }
-                }
-                pending.phase = Materialize::Verify;
-            }
-            Materialize::Verify => {
-                let Some(evidence) = self.evidence(&task.scope, &task.tid).await? else {
-                    let obligation = pending.obligation.clone();
-                    return Ok(progress.work(Some(obligation)));
-                };
-                if evidence.sid != owner.sid {
-                    return Err(invalid("closure_evidence_scope"));
-                }
-                let sequence = pending.sequence;
-                progress.confirmed(&evidence)?;
-                progress.cursor = sequence;
-                progress.pending = None;
-            }
-        }
-        if !self
-            .store
-            .save(key, version, progress, &progress.closure.operation_id.0)
-            .await?
-        {
-            return Err(unknown(&progress.closure.operation_id.0));
-        }
-        Ok(progress.work(None))
-    }
     fn inbox_start(
         &self,
         sid: &Sid,

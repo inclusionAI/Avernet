@@ -41,7 +41,7 @@ fn limits() -> SessionLimits {
 
 fn fixture(decision: Result<(), DirectoryError>) -> (DirectSessionDirectory, Arc<RecordingAuthorizer>) {
     let authorizer = Arc::new(RecordingAuthorizer { decision, calls: Mutex::new(vec![]) });
-    let directory = DirectSessionDirectory::new(authorizer.clone(), scope().tenant, PoolId("pool".into()), limits());
+    let directory = DirectSessionDirectory::new(authorizer.clone(), scope().tenant, limits());
     (directory, authorizer)
 }
 
@@ -57,7 +57,7 @@ async fn conformance_direct_session_directory_freezes_configuration_without_call
     assert_eq!(frozen.mode_envelope.revision, "1");
     assert_eq!(frozen.mode_envelope.digest, bcs_dist_encoding::digest_json(&config));
     assert_eq!(frozen.mode_envelope.payload, Payload::Inline(config));
-    assert_eq!(frozen.authorized_agents, vec![AuthorizedAgent { agent: AgentId("target".into()), pool: PoolId("pool".into()) }]);
+    assert_eq!(frozen.authorized_agents, vec![AuthorizedAgent { agent: AgentId("target".into()) }]);
     assert_eq!(frozen.limits, limits());
     assert!(authorizer.calls.lock().unwrap().is_empty());
 }

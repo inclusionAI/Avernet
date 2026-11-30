@@ -17,15 +17,51 @@ Select an explicit workflow-level callback configuration, a completion-time rang
 limited to the current run-list page. A range containing more than 100 runs must
 be narrowed; a partial scan must not masquerade as complete evidence.
 
-A persisted, 15-minute preview separates eligible, already delivered, review and
-ineligible records. Only eligible items can be selected. Confirmation identifies
-the environment/workflow/receiver, requires a reason and explicitly acknowledges
-notification-only semantics. Closing the dialog does not stop or recreate work;
+The same dialog has four stages: **选择范围 → 数据预览 → 补偿进度 → 最终结果**.
+Generating a preview keeps the scope view open with an in-flight indicator, then
+shows the corresponding server records in the data view. Validation/transport
+failures stay inline and can be retried with the retained scope; an empty result
+never expands the scope or starts delivery. A persisted, 15-minute preview
+separates eligible, already delivered, review and ineligible records. Only
+eligible items can be selected. Confirmation identifies the environment/workflow/
+receiver, requires a reason and explicitly acknowledges
+notification-only semantics and HTTP-receipt/unknown-outcome boundaries through
+two independent acknowledgments. The reason must be 10–500 trimmed characters.
+Confirmation remains inside the data-preview stage; creating a batch enters the
+progress stage, including an unresolved create that can only retry its frozen
+request. Closing the dialog does not stop or recreate work;
 reopening restores the same persisted batch. Stop affects only unsent items.
 After a persisted batch is terminal with no queued/sending items or pending
 audit, **新建补偿** explicitly starts a new preview without deleting server-side
 delivery reservations. An unresolved create cannot use this action to obtain a
 new request key.
+
+The progress view reads the persisted batch while open (2.5-second polling),
+with per-item states, HTTP status and audit warnings. Processed progress is
+`(received + failed + unknown + skipped) / item count`; queued/sending never
+advance it. Audit progress separately counts terminal items without
+`auditPending`. Neither elapsed time nor aggregate counters are evidence of
+receipt. A 100% processed bar does not mean all notifications were received.
+The final view is reached only after the server marks the batch completed or
+stopped, no items are queued/sending and no audit remains pending. Only a
+nonempty completed batch whose items are all received gets the HTTP-receipt
+success presentation. Stopped, unknown, skipped, failed, mixed or empty results
+receive a distinct non-success summary. HTTP receipt is never business success.
+A failed refresh is shown explicitly; the last snapshot is not a new receipt.
+
+Visible window focus/pageshow/storage identity revalidation preserves the
+unchanged actor/role/scope and UI generation during a three-second read deadline
+that repeated events cannot extend, rather than unmounting the dialog and
+aborting preview on every focus. Actual identity
+changes, malformed/failed identity reads and the three-second timeout still
+invalidate sensitive state. Hidden documents continue to invalidate it;
+hidden→visible is not draft-preserving. A mutation authorization denial removes
+sensitive details and shows a generic permission-recheck message. These UI
+observations never authorize delivery: every API still rechecks the server
+administrator and scope. The real-identity lifecycle regression tests cover
+unchanged focus with an in-flight preview, and actor/role/failure/timeout/hidden
+invalidation; they do not establish which browser event caused a deployed
+incident.
 
 The frontend cannot supply a URL, signing secret, arbitrary headers, evidence or
 an override granting eligibility. Ordinary view/edit access is not compensation
@@ -194,8 +230,11 @@ concurrent claims, restart/unknown handling, audit-only repair and per-item fail
 isolation across repeated ticks with more than 100 pending audits, fail-closed
 claim/authorization/outcome persistence, stop, CSRF, unverified identities and
 cross-scope access. Frontend tests must additionally
-cover workflow/identity switches, uncertain create responses and reopening the
-same batch. Passing local tests does not establish production receiver guarantees
+cover workflow/identity switches, unchanged focus revalidation, loading/error/
+empty previews, eligible-only select-all, both confirmation acknowledgments,
+uncertain create responses, terminal-only progress, pending-audit gating,
+non-success final outcomes and reopening the same batch. Passing local tests
+does not establish production receiver guarantees
 or prove a deployed version. Public and enterprise host integration must be
 reviewed and deployed as the correct pair; no engine release is required for
 this compensation service itself.

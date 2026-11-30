@@ -203,9 +203,6 @@ impl AdmissionControlPort for StoreInboxProducer {
                 sid: owner.sid.clone(),
                 generation: c.generation,
                 operation_id: c.operation,
-                // Kept as a compatibility field; MVP closure coverage is
-                // session-local and no longer derives a shard-wide cut.
-                journal_cut: 0,
             }),
         })
     }
@@ -260,7 +257,6 @@ impl AdmissionControlPort for StoreInboxProducer {
                         sid: owner.sid.clone(),
                         generation,
                         operation_id: operation,
-                        journal_cut: 0,
                     }));
                 }
                 continue;

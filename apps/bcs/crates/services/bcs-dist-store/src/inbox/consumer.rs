@@ -164,8 +164,6 @@ impl StoreInboxProducer {
         if bytes + 512 > self.inner.config.max_input_bytes {
             return Err(invalid("input_byte_budget"));
         }
-        self.reserve_append(&r.sid, bytes as u64 + 512, true, false, &input.input_id.0)
-            .await?;
         let id = self.append(&r.sid, &fields, &input.input_id.0).await?;
         self.activate(&r.sid, &input.input_id.0)
             .await

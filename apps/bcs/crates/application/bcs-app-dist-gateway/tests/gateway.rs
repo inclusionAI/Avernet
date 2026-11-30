@@ -6,7 +6,7 @@
 mod common;
 
 use async_trait::async_trait;
-use bcs_app_dist_gateway::{Clock, DistGateway, DistGatewayConfig};
+use bcs_app_dist_gateway::{DistGateway, DistGatewayConfig};
 use bcs_dist_gateway::DistGatewayCore;
 use bcs_dist_model::*;
 use bcs_service_api::application::dist_gateway::*;
@@ -70,13 +70,6 @@ impl DistSessionDirectoryPort for Groups {
 
 }
 
-struct TestClock;
-impl Clock for TestClock {
-    fn now(&self) -> TimestampMillis {
-        TimestampMillis(common::NOW)
-    }
-}
-
 fn caller(bot: &str) -> GatewayCaller {
     GatewayCaller {
         tenant: TenantId("t-ant".into()),
@@ -99,7 +92,7 @@ fn gateway_with(p: &Ports, inbox: Arc<dyn InboxProducerPort>, groups: Arc<Groups
     let mut config = DistGatewayConfig::new(64);
     config.snapshot_cover_retry = Duration::from_millis(10);
     config.snapshot_cover_limit = Duration::from_millis(300);
-    DistGateway::new(Arc::new(core), groups, Arc::new(TestClock), config).unwrap()
+    DistGateway::new(Arc::new(core), groups, config).unwrap()
 }
 
 fn gateway(p: &Ports) -> DistGateway {

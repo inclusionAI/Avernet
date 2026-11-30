@@ -9,7 +9,6 @@ use std::sync::Arc;
 pub struct DirectSessionDirectory {
     authorizer: Arc<dyn DistSessionAuthorizerPort>,
     tenant: TenantId,
-    pool: PoolId,
     limits: SessionLimits,
 }
 
@@ -17,10 +16,9 @@ impl DirectSessionDirectory {
     pub fn new(
         authorizer: Arc<dyn DistSessionAuthorizerPort>,
         tenant: TenantId,
-        pool: PoolId,
         limits: SessionLimits,
     ) -> Self {
-        Self { authorizer, tenant, pool, limits }
+        Self { authorizer, tenant, limits }
     }
 
     fn agent<'a>(&self, scope: &TaskScope, target: &'a SessionTarget) -> Result<&'a AgentId, DirectoryError> {
@@ -51,7 +49,7 @@ impl DistSessionDirectoryPort for DirectSessionDirectory {
                 digest: bcs_dist_encoding::digest_json(&config),
                 payload: Payload::Inline(config),
             },
-            authorized_agents: vec![AuthorizedAgent { agent: agent.clone(), pool: self.pool.clone() }],
+            authorized_agents: vec![AuthorizedAgent { agent: agent.clone() }],
             limits: self.limits.clone(),
         })
     }

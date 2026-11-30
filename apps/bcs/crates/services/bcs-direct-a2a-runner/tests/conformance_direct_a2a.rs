@@ -29,7 +29,7 @@ fn spec() -> SessionSpec {
             digest: digest_json(&config),
             payload: Payload::Inline(config),
         },
-        authorized_agents: vec![AuthorizedAgent { agent, pool: PoolId("pool".into()) }],
+        authorized_agents: vec![AuthorizedAgent { agent }],
         limits: SessionLimits {
             max_queued_tasks: 2,
             max_task_steps: 100,
@@ -114,7 +114,6 @@ impl Task {
             panic!("expected a single dispatch")
         };
         assert_eq!(call.agent, self.config.agent);
-        assert_eq!(call.pool, self.config.pool);
         assert_eq!(call.source.0, "agent");
         assert_eq!(call.did.0, "task.agent.1");
         assert_eq!(call.downstream_context.as_deref(), Some("session:2"));

@@ -5,16 +5,11 @@
 mod admission;
 mod closure;
 pub use closure::StoreAdmissionControl;
-mod capacity;
-pub use capacity::RetentionCapacityObservation;
 mod consumer;
-mod health;
-pub use health::MaintenanceObservation;
 mod journal;
 mod listener;
 mod maintenance;
 mod producer;
-mod pressure;
 mod progress;
 mod scheduling;
 mod state;

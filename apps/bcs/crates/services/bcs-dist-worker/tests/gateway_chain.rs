@@ -80,7 +80,6 @@ fn app(f: &Fixture, groups: Arc<Groups>) -> Router {
     let gateway = bcs_app_dist_gateway::DistGateway::new(
         Arc::new(core),
         groups,
-        Arc::new(bcs_app_dist_gateway::SystemClock),
         bcs_app_dist_gateway::DistGatewayConfig::new(1),
     )
     .unwrap();
