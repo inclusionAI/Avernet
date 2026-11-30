@@ -1,0 +1,37 @@
+apps/bcs/crates/services/bcs-dist-worker/src/lib.rs
+  s_05e170128f2170::t_746aede28cef0c 9
+apps/bcs/crates/services/bcs-dist-worker/src/supervisor/mod.rs
+  s_05e170128f2170::t_746aede28cef0c 122
+apps/bcs/crates/services/bcs-dist-worker/tests/dispatch_supervisor.rs
+  s_05e170128f2170::t_746aede28cef0c 414-434,436-446,448-451
+  s_fdd0c09786bcc4::t_2a72067781defd 435,447
+apps/bcs/crates/services/bcs-dist-worker/src/config.rs
+  s_05e170128f2170::t_746aede28cef0c 6-8
+  s_fdd0c09786bcc4::t_dd7a9240084515 9
+apps/bcs/crates/services/bcs-dist-worker/README.md
+  s_05e170128f2170::t_746aede28cef0c 200-203
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5387e690ecfce300a58bdb1fe0ef5cfc55e992b4",
+  "prompts": {},
+  "sessions": {
+    "s_05e170128f2170": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22778-4727-7621-97af-0569bab82951",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "元歌 <yuange.zjy@antgroup.com>"
+    },
+    "s_fdd0c09786bcc4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22a41-6878-7d43-9cbd-3e3bcb2d0513",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "元歌 <yuange.zjy@antgroup.com>"
+    }
+  }
+}
