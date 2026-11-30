@@ -225,3 +225,64 @@ describe('callback compensation response scope and protocol validation', () => {
     expect(http).toHaveBeenCalledOnce()
   })
 })
+
+describe('additive terminal callback metadata', () => {
+  const methods = ['preview', 'create', 'batch', 'stop'] as const
+  const metadata = [
+    { runStatus: 'succeeded', notifyEvent: 'workflow_succeeded' },
+    { runStatus: 'completed', notifyEvent: 'workflow_succeeded' },
+    { runStatus: 'failed', notifyEvent: 'workflow_failed' },
+    { runStatus: 'cancelled', notifyEvent: 'workflow_cancelled' },
+    { runStatus: 'canceled', notifyEvent: 'workflow_cancelled' },
+    { runStatus: 'aborted', notifyEvent: 'workflow_cancelled' },
+    { runStatus: 'running' }, // Ineligible preview items may describe a nonterminal run.
+    { notifyEvent: 'workflow_failed' },
+    {}, // Historical snapshots omit both fields; neither field is invented.
+  ]
+  it.each(methods)('preserves only provided, validated workflow metadata through %s', async (method) => {
+    const source = method === 'preview' ? preview : batch
+    for (const fields of metadata) {
+      const body = { ...source, items: [{ ...source.items[0], ...fields }] }
+      http.mockResolvedValueOnce(json(body))
+      await expect(calls[method]()).resolves.toEqual(body)
+    }
+    expect(http).toHaveBeenCalledTimes(metadata.length)
+  })
+
+  it.each(methods)('rejects malformed provided fields and unknown/nonterminal events from %s', async (method) => {
+    const source = method === 'preview' ? preview : batch
+    const invalidFields = [
+      ...[null, '', ' ', 42, false, [], {}].map((runStatus) => ({ runStatus })),
+      ...[null, '', ' ', 42, false, [], {}, 'workflow_started', 'node_succeeded', 'workflow_completed',
+        'WORKFLOW_FAILED', 'workflow_canceled', 'workflow_failed-private-token'].map((notifyEvent) => ({ notifyEvent })),
+    ]
+    for (const fields of invalidFields) {
+      http.mockResolvedValueOnce(json({ ...source, items: [{ ...source.items[0], ...fields }] }))
+      const error = await rejection(calls[method]())
+      expect(error.message).toBe('补偿服务响应与当前工作流契约不一致')
+      expectRedacted(error, 'private-token')
+    }
+    expect(http).toHaveBeenCalledTimes(invalidFields.length)
+  })
+
+  it.each(methods)('drops extra item/root/receiver data from %s while retaining redacted unknown payload', async (method) => {
+    const source = method === 'preview' ? preview : batch
+    const fields = { runStatus: 'failed', notifyEvent: 'workflow_failed' }
+    const safe = { ...source, items: [{ ...source.items[0], ...fields }] }
+    const sensitive = 'private-extra-data'
+    http.mockResolvedValueOnce(json({
+      ...safe, secret: sensitive, url: sensitive, wireBody: sensitive,
+      ...(method === 'preview' ? { receiver: { ...receiver, secret: sensitive, url: sensitive } } : {}),
+      items: [{
+        ...safe.items[0], config: { secret: sensitive }, url: sensitive, wireBody: sensitive,
+        rawStatus: sensitive, headers: { authorization: sensitive },
+        ...(method !== 'preview' ? { payload: { secret: sensitive } } : {}),
+      }],
+    }))
+    const result = await calls[method]()
+    expect(result).toEqual(safe)
+    expect(JSON.stringify(result)).not.toContain(sensitive)
+    if (method === 'preview') expect(result.items[0]).toHaveProperty('payload', { redacted: true })
+    else expect(result.items[0]).not.toHaveProperty('payload')
+  })
+})

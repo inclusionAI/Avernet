@@ -3,6 +3,7 @@ import type {
   CallbackCompensationCapabilities,
   CallbackCompensationEligibility,
   CallbackCompensationItemState,
+  CallbackCompensationNotifyEvent,
   CallbackCompensationPreview,
   CallbackCompensationReceiver,
   CallbackCompensationScope,
@@ -35,6 +36,16 @@ function member<T extends string>(value: unknown, values: readonly T[]): T {
 }
 function unique<T>(items: T[], key: (item: T) => string): T[] {
   return new Set(items.map(key)).size === items.length ? items : invalid();
+}
+function runMetadata(row: Record<string, unknown>) {
+  return {
+    ...(row.runStatus === undefined ? {} : { runStatus: text(row.runStatus) }),
+    ...(row.notifyEvent === undefined ? {} : {
+      notifyEvent: member<CallbackCompensationNotifyEvent>(row.notifyEvent, [
+        'workflow_succeeded', 'workflow_failed', 'workflow_cancelled',
+      ]),
+    }),
+  };
 }
 function receiver(value: unknown): CallbackCompensationReceiver {
   const row = object(value);
@@ -92,6 +103,7 @@ export function parseCallbackCompensationPreview(
       return {
         itemId: text(item.itemId),
         flowId: text(item.flowId),
+        ...runMetadata(item),
         status: member<CallbackCompensationEligibility>(item.status, ['eligible', 'delivered', 'review', 'ineligible']),
         reasons: strings(item.reasons),
         payload: item.payload,
@@ -133,6 +145,7 @@ export function parseCallbackCompensationBatch(
         return {
           itemId: text(item.itemId),
           flowId: text(item.flowId),
+          ...runMetadata(item),
           state: member<CallbackCompensationItemState>(item.state, [
             'queued',
             'sending',

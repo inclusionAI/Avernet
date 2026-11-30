@@ -1,4 +1,5 @@
 import { Badge } from './primitives';
+import { callbackCompensationRunStatusLabel } from '../../models/callbackCompensation';
 import { Button } from './primitives';
 import { callbackCompensationReason } from '../../models/callbackCompensationErrors';
 import type { CallbackCompensationEligibility } from '../../models/callbackCompensationTypes';
@@ -8,7 +9,7 @@ import { CallbackCompensationTime } from './CallbackCompensationScope';
 
 const labels: Record<CallbackCompensationEligibility, string> = {
   eligible: '可补偿',
-  delivered: '已投递',
+  delivered: '已有回调记录',
   review: '需人工核实',
   ineligible: '不符合条件',
 };
@@ -26,7 +27,7 @@ export function CallbackCompensationPreview({ state }: { state: CallbackCompensa
         <div>
           <h3 className="font-medium">对应数据已生成，请选择补偿记录</h3>
           <p className="mt-1 text-xs text-muted-foreground">
-            共 {preview.items.length} 条记录，尚未发送任何回调。仅可勾选服务端判定为可补偿的运行。
+            共 {preview.items.length} 条记录，尚未发送任何回调。仅可勾选服务端判定为可补偿的终态运行；工作流失败或取消不等于通知发送失败。
           </p>
         </div>
         <Button variant="outline" size="sm" onClick={state.modifyRange}>
@@ -89,8 +90,10 @@ export function CallbackCompensationPreview({ state }: { state: CallbackCompensa
                   <span className="sr-only">选择</span>
                 </th>
                 <th className="p-3 font-medium">运行 ID</th>
+                <th className="p-3 font-medium">工作流状态</th>
+                <th className="p-3 font-medium">目标事件</th>
                 <th className="p-3 font-medium">资格</th>
-                <th className="p-3 font-medium">服务端原因 / 证据</th>
+                <th className="p-3 font-medium">服务端判断原因</th>
               </tr>
             </thead>
             <tbody>
@@ -112,6 +115,8 @@ export function CallbackCompensationPreview({ state }: { state: CallbackCompensa
                       />
                     </td>
                     <td className="max-w-64 break-all p-3 align-top font-mono">{item.flowId}</td>
+                    <td className="p-3 align-top">{callbackCompensationRunStatusLabel(item.runStatus)}</td>
+                    <td className="p-3 align-top font-mono">{item.notifyEvent ?? '服务端未提供'}</td>
                     <td className="p-3 align-top">
                       <Badge
                         tone={item.status === 'eligible' ? 'primary' : item.status === 'review' ? 'warning' : 'neutral'}
@@ -145,7 +150,7 @@ export function CallbackCompensationPreview({ state }: { state: CallbackCompensa
         {!preview.items.length && <p className="p-10 text-center text-xs text-muted-foreground">所选范围没有预览项</p>}
       </div>
       <p className="text-xs text-muted-foreground">
-        预览有效期至 {new Date(preview.expiresAt).toLocaleString()}；已投递、需核实或不符合条件的项不可补发。
+        预览有效期至 {new Date(preview.expiresAt).toLocaleString()}；已有回调记录、需核实或不符合条件的项不可补发。
       </p>
       {state.expired && (
         <p role="alert" className="text-xs text-destructive">

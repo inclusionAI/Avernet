@@ -3,12 +3,11 @@ import { SqliteDatabase } from '@avernet/clawweb-shared/server/db/sqlite-databas
 import { sqliteDialect } from '@avernet/clawweb-shared/server/db/dialect';
 import { migrationsV37To74 } from '@avernet/clawweb-shared/server/schema-v37-74';
 import { callbackCompensationDdl } from '@avernet/clawweb-shared/server/schema-callback-compensation';
-import { CallbackCompensationSource, nodeFields, runFields } from '../../../repositories/callback-compensation-source.js';
+import { nodeFields, runFields } from '../../../repositories/callback-compensation-source.js';
 import { CallbackCompensationService } from '../service.js';
-import type { CompensationEvidence, CompensationEvidenceProvider, CompensationOptions, CompensationTransportRequest } from '../types.js';
+import type { CompensationOptions, CompensationTransportRequest } from '../types.js';
 
 export const NOW = Date.parse('2026-11-28T04:00:00.000Z');
-export const key = Buffer.alloc(32, 42);
 export function fixture(path = ':memory:') {
   const raw = new Database(path); const db = new SqliteDatabase(raw);
   const fields = (s: string) => s.split(',').map(s => s.trim());
@@ -24,9 +23,7 @@ export function fixture(path = ':memory:') {
   for (const sql of callbackCompensationDdl) raw.exec(sqliteDialect.renderDdl(sql));
   let clock = NOW; let outcome = 204;
   const calls: CompensationTransportRequest[] = [];
-  const proofs = new Map<string, CompensationEvidence>();
-  const evidence: CompensationEvidenceProvider = { async resolve(q) { return structuredClone(proofs.get(q.flowId) ?? null); } };
-  const defaults: CompensationOptions = { environment: 'pre', protectionKey: key, evidence,
+  const defaults: CompensationOptions = { environment: 'pre',
     now: () => clock, transport: async request => { calls.push(request); return { status: outcome }; } };
   const services: CallbackCompensationService[] = []; let closed = false;
   function service(overrides: Partial<CompensationOptions> = {}) {
@@ -49,23 +46,6 @@ export function fixture(path = ':memory:') {
       timeout_ms: 1000, include_node_output: 0, ...changes };
     raw.prepare(`INSERT INTO http_callback_configs (${Object.keys(data).join(',')}) VALUES (${Object.keys(data).map(() => '?').join(',')})`).run(...Object.values(data));
   }
-  async function authorize(flowId = 'flow-1', changes: Partial<CompensationEvidence> = {}) {
-    const snapshot = await new CallbackCompensationSource(db).snapshot('wf', flowId);
-    const entry: CompensationEvidence = {
-      environment: 'pre', workflowId: 'wf', flowId, receiverId: 'cortex-logical-receiver', generation: 'reviewed-independent-generation:1',
-      retryEpoch: snapshot!.run.retry_epoch, snapshotHash: snapshot!.snapshotHash, generationEvidenceRef: 'review:generation:immutable-record-42',
-      configIds: ['callback-string-id', 'old-config-version'], urls: ['https://cortex.example.test/exact','https://cortex-old.example.test/legacy'],
-      url: 'https://cortex.example.test/exact', historicalRoute: { evidenceRef: 'review:historical-route',
-        validFrom: '2020-01-01T00:00:00Z', validUntil: '2026-12-01T00:00:00Z' },
-      legacyIdempotency: { evidenceRef: 'review:receiver-contract', keyContract: 'business-key-contract:workflow+run+generation',
-        legacySenderContract: 'legacy-body-identity-v1', generationContract: 'completion-generation-v2', lateArrivalContract: 'late-events-v1',
-        earliestCompletion: '2020-01-01T00:00:00Z', latestCompletion: '2026-11-29T00:00:00Z',
-        lateArrivalUntil: '2026-12-01T00:00:00Z', retentionUntil: '2027-01-01T00:00:00Z' },
-      evidenceRef: 'review:authorization-42', validFrom: '2026-11-27T00:00:00Z', validUntil: '2026-11-29T00:00:00Z',
-      phaseNullable: true, ...changes,
-    };
-    proofs.set(flowId, entry); return entry;
-  }
   async function queued(s = service(), flowIds = ['flow-1'], actor = 'admin') {
     const preview = await s.preview('wf', actor, { configId: 'callback-string-id', flowIds });
     const input = { previewId: preview.previewId, itemIds: preview.items.map(i => i.itemId), reason: 'Reviewed notification recovery', requestKey: 'request-key-12345' };
@@ -76,7 +56,7 @@ export function fixture(path = ':memory:') {
       callback_url: 'https://cortex-old.example.test/legacy', notify_event: 'workflow_succeeded', status: 'delivered', ...changes };
     raw.prepare(`INSERT INTO http_callback_logs (${Object.keys(row).join(',')}) VALUES (${Object.keys(row).map(() => '?').join(',')})`).run(...Object.values(row));
   }
-  return { raw, db, calls, proofs, evidence, run, config, authorize, service, queued, log,
+  return { raw, db, calls, run, config, service, queued, log,
     advance: (ms: number) => { clock += ms; }, outcome: (status: number) => { outcome = status; },
     async close() { if (closed) return; closed = true; for (const s of services) await s.close(); await db.close(); } };
 }

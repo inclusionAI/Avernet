@@ -5,6 +5,24 @@ import type {
   CallbackCompensationRange,
 } from './callbackCompensationTypes';
 
+const runStatusLabels: Record<string, string> = {
+  succeeded: '运行成功（succeeded）',
+  completed: '运行已完成（completed）',
+  failed: '运行失败（failed）',
+  cancelled: '运行已取消（cancelled）',
+  canceled: '运行已取消（canceled）',
+  aborted: '运行已中止（aborted）',
+  running: '运行中（running）',
+  queued: '运行排队中（queued）',
+  pending: '运行待处理（pending）',
+  paused: '运行已暂停（paused）',
+};
+/** Display only known workflow statuses; do not derive a workflow status/event from HTTP state. */
+export function callbackCompensationRunStatusLabel(status?: string): string {
+  if (status === undefined) return '服务端未提供';
+  return Object.prototype.hasOwnProperty.call(runStatusLabels, status) ? runStatusLabels[status] : '未知运行状态';
+}
+
 export function callbackCompensationStorageKey(scope: {
   environment: string;
   scopeKey: string;

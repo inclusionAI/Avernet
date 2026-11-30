@@ -66,7 +66,7 @@ describe('callback compensation execution progress', () => {
     const details = screen.getByRole('region', { name: '补偿逐项明细' });
     expect(details).toHaveAttribute('tabindex', '0');
     const table = within(details).getByRole('table');
-    expect(within(table).getAllByRole('columnheader')).toHaveLength(4);
+    expect(within(table).getAllByRole('columnheader')).toHaveLength(6);
     const labels = ['等待发送', '发送中', 'HTTP 已接收', '发送失败', '结果未知（不可重发）', '已跳过'];
     labels.forEach((label, index) => {
       const row = within(table).getByRole('row', { name: new RegExp(`run-${index}`) });
@@ -232,4 +232,16 @@ describe('callback compensation final result', () => {
     expect(screen.getByText('服务端未返回投递项，不能据此确认补偿成功。')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: '全部通知已获 HTTP 接收' })).not.toBeInTheDocument();
   });
+});
+
+
+it('never infers missing historical workflow metadata from failed delivery or a completed batch', () => {
+  const snapshot = batch(['failed', 'received'], 'completed');
+  render(<CallbackCompensationResult state={mockState(snapshot)} />);
+  for (let index = 0; index < snapshot.items.length; index++) {
+    const row = screen.getByRole('row', { name: new RegExp(`run-${index}`) });
+    expect(within(row).getAllByText('服务端未提供')).toHaveLength(2);
+    expect(row).not.toHaveTextContent(/workflow_succeeded|workflow_failed|workflow_cancelled|运行失败|运行已完成/);
+  }
+  expect(screen.getByRole('heading', { name: '批次已结束，部分结果需核实' })).toBeInTheDocument();
 });

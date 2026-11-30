@@ -82,16 +82,16 @@ afterEach(() => cleanup())
 describe('callback compensation in the native workflow run overview', () => {
   it('places the real authorized entry left of Refresh, hides it on nodes and restores it on runs', async () => {
     render(overview())
-    const entry = await screen.findByRole('button', { name: '成功回调补偿' })
+    const entry = await screen.findByRole('button', { name: '终态回调补偿' })
     const refresh = screen.getByRole('button', { name: '刷新' })
     expect(entry.compareDocumentPosition(refresh) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(mocks.capabilities).toHaveBeenCalledWith(workflow.workflow_id, expect.any(AbortSignal))
     expectNoMutations()
     await userEvent.click(screen.getByRole('button', { name: '节点分析', exact: true }))
     expect(screen.getByText('原生节点分析内容')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '成功回调补偿' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '终态回调补偿' })).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: '运行列表', exact: true }))
-    expect(await screen.findByRole('button', { name: '成功回调补偿' })).toBeEnabled()
+    expect(await screen.findByRole('button', { name: '终态回调补偿' })).toBeEnabled()
     await userEvent.click(screen.getByRole('button', { name: '刷新' }))
     expect(mocks.refetch).toHaveBeenCalledTimes(2)
     expectNoMutations()
@@ -99,18 +99,21 @@ describe('callback compensation in the native workflow run overview', () => {
 
   it('opens the actual native compensation dialog rather than a mocked entry component', async () => {
     render(overview())
-    await userEvent.click(await screen.findByRole('button', { name: '成功回调补偿' }))
+    await userEvent.click(await screen.findByRole('button', { name: '终态回调补偿' }))
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).getByRole('combobox', { name: '接收配置' })).toHaveDisplayValue('通知接收者')
     expect(dialog).toHaveTextContent('wf/a')
     expect(dialog).toHaveTextContent('PRE')
     expect(dialog).toHaveTextContent(/不重跑/)
+    expect(dialog).toHaveAccessibleName('终态回调补偿')
+    expect(dialog).toHaveTextContent('workflow_failed')
+    expect(dialog).toHaveTextContent('workflow_cancelled')
     expectNoMutations()
   })
 
   it('does not expose an entry or issue compensation requests without a selected workflow', async () => {
     await act(async () => { render(overview({ ...workflow, workflow_id: '' })) })
-    expect(screen.queryByRole('button', { name: '成功回调补偿' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '终态回调补偿' })).not.toBeInTheDocument()
     expect(mocks.capabilities).not.toHaveBeenCalled()
     expect(mocks.batch).not.toHaveBeenCalled()
     expectNoMutations()
@@ -118,10 +121,10 @@ describe('callback compensation in the native workflow run overview', () => {
 
   it('discards the entry when selection is cleared and makes no new compensation request', async () => {
     const view = render(overview())
-    await screen.findByRole('button', { name: '成功回调补偿' })
+    await screen.findByRole('button', { name: '终态回调补偿' })
     const requests = mocks.capabilities.mock.calls.length
     view.rerender(overview({ ...workflow, workflow_id: '' }))
-    expect(screen.queryByRole('button', { name: '成功回调补偿' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '终态回调补偿' })).not.toBeInTheDocument()
     expect(mocks.capabilities).toHaveBeenCalledTimes(requests)
     expectNoMutations()
   })
@@ -133,7 +136,7 @@ describe('callback compensation in the native workflow run overview', () => {
     }))
     await act(async () => { render(overview({ ...workflow, ...{ canEdit: editable, isAdmin: editable } })) })
     await waitFor(() => expect(mocks.capabilities).toHaveBeenCalledOnce())
-    expect(screen.queryByRole('button', { name: '成功回调补偿' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '终态回调补偿' })).not.toBeInTheDocument()
     expect(screen.queryByRole('combobox', { name: '接收配置' })).not.toBeInTheDocument()
     expect(document.body).not.toHaveTextContent('secret-denied-receiver-config')
     expect(document.body).not.toHaveTextContent('private administrator denial')
@@ -143,7 +146,7 @@ describe('callback compensation in the native workflow run overview', () => {
 
   it('does not require workflow editing permission or a local administrator flag after server authorization', async () => {
     render(overview({ ...workflow, ...{ canEdit: false, isAdmin: false } }))
-    expect(await screen.findByRole('button', { name: '成功回调补偿' })).toBeEnabled()
+    expect(await screen.findByRole('button', { name: '终态回调补偿' })).toBeEnabled()
     expect(mocks.capabilities).toHaveBeenCalledOnce()
     expectNoMutations()
   })
@@ -154,21 +157,21 @@ describe('callback compensation in the native workflow run overview', () => {
     }))
     render(overview())
     expect(await screen.findByText(/补偿服务不可用|补偿服务暂不可用/)).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '成功回调补偿' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '终态回调补偿' })).not.toBeInTheDocument()
     expect(document.body).not.toHaveTextContent('secret-raw-upstream')
     expect(document.body).not.toHaveTextContent('通知接收者')
     expectNoMutations()
   })
 
   it('keeps authorized review-only hosts scannable even when execution is disabled', async () => {
-    mocks.capabilities.mockResolvedValue({ ...capabilities, executionEnabled: false, blockedReasons: ['MISSING_EVIDENCE'] })
+    mocks.capabilities.mockResolvedValue({ ...capabilities, executionEnabled: false, blockedReasons: ['EXECUTION_DISABLED'] })
     mocks.preview.mockResolvedValue({
       workflowId: workflow.workflow_id, environment: 'PRE', previewId: 'preview-review',
       receiver: capabilities.configs[0], expiresAt: '2099-11-28T10:00:00Z',
       items: [], summary: { eligible: 0, delivered: 0, review: 0, ineligible: 0 },
     })
     render(overview())
-    await userEvent.click(await screen.findByRole('button', { name: '成功回调补偿' }))
+    await userEvent.click(await screen.findByRole('button', { name: '终态回调补偿' }))
     const dialog = await screen.findByRole('dialog')
     const scan = within(dialog).getByRole('button', { name: /生成预览|扫描/ })
     expect(scan).toBeEnabled()

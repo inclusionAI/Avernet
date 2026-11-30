@@ -2,8 +2,7 @@ import { expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import type { IDatabase } from '@avernet/clawweb-shared/server/db';
 import { CallbackCompensationService } from '../service.js';
-import type { CompensationTransport, EvidenceQuery } from '../types.js';
-import { key } from './fixture.js';
+import type { CompensationTransport } from '../types.js';
 import { CallbackCompensationSource } from '../../../repositories/callback-compensation-source.js';
 import { fixture, NOW } from './fixture.js';
 import { fileURLToPath } from 'node:url';
@@ -21,7 +20,7 @@ it('v160 registered once after deployed approval v159 and distributed locks v158
   expect(versions.filter(v=>v===158)).toHaveLength(1);
   expect(versions).toEqual([...versions].sort((a,b)=>a-b));
 });
-it('canonical schema is SQLite-idempotent and all delivery/request uniqueness is actually enforced',()=>{
+it('canonical schema is SQLite-idempotent and item-token/request uniqueness is actually enforced',()=>{
   const raw=new Database(':memory:');
   try {
     for(let pass=0;pass<2;pass++)for(const ddl of callbackCompensationDdl)raw.exec(sqliteDialect.renderDdl(ddl));
@@ -39,7 +38,7 @@ it('canonical schema is SQLite-idempotent and all delivery/request uniqueness is
       VALUES ('b2','e','s','same-request','hash','{}')`)).toThrow(/UNIQUE/);
   }finally{raw.close();}
 });
-it.each([mysqlDialect,zdasDialect])('$name rendering uses short full unique keys, inline indexes, BIGINT millis and protected LONGTEXT',dialect=>{
+it.each([mysqlDialect,zdasDialect])('$name rendering uses short full unique keys, inline indexes, BIGINT millis and metadata LONGTEXT',dialect=>{
   const sql=callbackCompensationDdl.map(d=>dialect.renderDdl(d)).join('\n');
   expect(sql).not.toMatch(/AUTOINCREMENT|unixepoch|CREATE INDEX/);expect(sql).toMatch(/AUTO_INCREMENT/);
   expect(sql).toMatch(/UNIQUE\(delivery_key\)/);expect(sql).toMatch(/UNIQUE\(request_key\)/);
@@ -93,8 +92,8 @@ it.each([mysqlDialect,zdasDialect])('$name source allows exactly 100 matches; re
   }finally{await f.close();}
 });
 
-it.each([mysqlDialect,zdasDialect])('$name accepts canonical BIGINT completion/retry strings without trusting them as generation',async dialect=>{
-  const f=fixture();f.run();f.config();const proof=await f.authorize();
+it.each([mysqlDialect,zdasDialect])('$name accepts canonical BIGINT completion/retry strings without an evidence provider or key',async dialect=>{
+  const f=fixture();f.run();f.config();
   const database:IDatabase={dbType:dialect.name==='zdas'?'zdas':'mysql',dialect,
     async query<T>(sql:string,params?:unknown[]){
       const rows=await f.db.query<T>(sql,params);
@@ -103,21 +102,20 @@ it.each([mysqlDialect,zdasDialect])('$name accepts canonical BIGINT completion/r
         for(const field of ['completed_at','retry_epoch'])if(r[field]!=null)r[field]=String(r[field]);
       }
       return rows;
-    },exec:f.db.exec.bind(f.db),transaction:f.db.transaction.bind(f.db),close:async()=>{}};
-  const queries:EvidenceQuery[]=[];
+    },exec:f.db.exec.bind(f.db),transaction:fn=>f.db.transaction(()=>fn(database)),close:async()=>{}};
   const transport:CompensationTransport=async request=>{f.calls.push(request);return {status:204};};
-  const service=new CallbackCompensationService(database,{environment:'pre',protectionKey:key,transport,now:()=>NOW,
-    evidence:{async resolve(q){queries.push(q);return {...proof,snapshotHash:q.snapshotHash,retryEpoch:q.retryEpoch};}}});
+  const service=new CallbackCompensationService(database,{environment:'pre',transport,now:()=>NOW});
   try{
     const source=new CallbackCompensationSource(database),snapshot=(await source.snapshot('wf','flow-1'))!;
     expect(snapshot.run.retry_epoch).toBe(0);expect(source.completedAt(snapshot)).toBe(NOW/1000-10);
+    expect(await service.capabilities('wf')).toMatchObject({executionEnabled:true,blockedReasons:[]});
     const preview=await service.preview('wf','admin',{configId:'callback-string-id',flowIds:['flow-1']});
-    expect(preview.items[0].status).toBe('eligible');
-    expect(queries[0]).toMatchObject({retryEpoch:0,completedAt:new Date(NOW-10_000).toISOString()});
-    // A canonical retry fence is still not an independent generation attestation.
-    const denied=new CallbackCompensationService(database,{environment:'pre',protectionKey:key,transport,now:()=>NOW});
-    try{expect((await denied.preview('wf','admin',{configId:'callback-string-id',flowIds:['flow-1']})).items[0].status).toBe('review');}
-    finally{await denied.close();}
+    expect(preview.items[0]).toMatchObject({status:'eligible',reasons:['NO_TERMINAL_CALLBACK_LOG']});
+    // The native SQLite fixture executes writes; MySQL/ZDAS bind syntax is covered separately.
+    const batch=await service.create('wf','admin',{previewId:preview.previewId,itemIds:[preview.items[0].itemId],
+      reason:'Reviewed notification recovery',requestKey:'bigint-recovery-request'});
+    expect(batch.counts.queued).toBe(1);
+    expect(f.calls).toHaveLength(0);
   }finally{await service.close();await f.close();}
 });
 it.each([mysqlDialect,zdasDialect])('$name completion parsing rejects noncanonical/unsafe BIGINT values locally',async dialect=>{

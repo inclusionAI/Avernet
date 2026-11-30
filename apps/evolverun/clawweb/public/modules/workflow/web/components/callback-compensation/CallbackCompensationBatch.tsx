@@ -1,4 +1,5 @@
 import { Badge, Button } from './primitives';
+import { callbackCompensationRunStatusLabel } from '../../models/callbackCompensation';
 import { callbackCompensationReason } from '../../models/callbackCompensationErrors';
 import {
   callbackCompensationItemDisplay,
@@ -103,10 +104,12 @@ export function CallbackCompensationBatchDetails({ batch }: { batch: Batch }) {
       className="overflow-x-auto rounded-xl border border-border bg-card focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
     >
       <table className="w-full min-w-[650px] text-left text-xs">
-        <caption className="sr-only">补偿逐项明细：运行、投递结果、HTTP 响应与审计状态</caption>
+        <caption className="sr-only">补偿逐项明细：运行、工作流状态、目标事件、投递结果、HTTP 响应与审计状态</caption>
         <thead className="bg-muted text-muted-foreground">
           <tr>
             <th scope="col" className="p-3 font-medium">运行 ID</th>
+            <th scope="col" className="p-3 font-medium">工作流状态</th>
+            <th scope="col" className="p-3 font-medium">目标事件</th>
             <th scope="col" className="p-3 font-medium">投递结果</th>
             <th scope="col" className="p-3 font-medium">HTTP</th>
             <th scope="col" className="p-3 font-medium">说明 / 审计</th>
@@ -118,6 +121,8 @@ export function CallbackCompensationBatchDetails({ batch }: { batch: Batch }) {
             return (
               <tr key={item.itemId} className="border-t border-border">
                 <th scope="row" className="max-w-64 break-all p-3 align-top font-mono font-normal">{item.flowId}</th>
+                <td className="p-3 align-top">{callbackCompensationRunStatusLabel(item.runStatus)}</td>
+                <td className="p-3 align-top font-mono">{item.notifyEvent ?? '服务端未提供'}</td>
                 <td className="p-3 align-top"><Badge tone={display.tone}>{display.label}</Badge></td>
                 <td className="p-3 align-top font-mono">{item.httpStatus ?? '—'}</td>
                 <td className="max-w-lg space-y-1 p-3 align-top leading-5 text-muted-foreground">
@@ -129,7 +134,7 @@ export function CallbackCompensationBatchDetails({ batch }: { batch: Batch }) {
             );
           })}
           {!batch.items.length && (
-            <tr><td colSpan={4} className="p-5 text-center text-muted-foreground">服务端未返回投递项，不能据此确认补偿成功。</td></tr>
+            <tr><td colSpan={6} className="p-5 text-center text-muted-foreground">服务端未返回投递项，不能据此确认补偿成功。</td></tr>
           )}
         </tbody>
       </table>
@@ -165,7 +170,7 @@ export function CallbackCompensationBatch({ state }: { state: CallbackCompensati
                 <ProgressBar label="补偿处理进度" value={progress.percent}
                   description={`已终结 ${progress.terminal} / ${progress.total} 项（${progress.percent}%）；发送中不计入终态`} />
                 <p className="text-xs leading-5 text-muted-foreground">
-                  仅统计 HTTP 接收、失败、未知与跳过。等待发送、发送中不计入完成数；100% 不等于全部送达。
+                  仅统计通知的 HTTP 接收、失败、未知与跳过，独立于工作流成功、失败或取消。等待发送、发送中不计入完成数；100% 不等于全部送达。
                 </p>
               </div>
               <div className="space-y-3 rounded-lg border border-border p-4">

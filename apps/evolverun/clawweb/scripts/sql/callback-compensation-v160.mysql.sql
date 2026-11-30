@@ -1,8 +1,8 @@
--- ClawWeb migration v160: success callback compensation.
+-- ClawWeb migration v160: terminal callback compensation.
 -- Provision with the managed schema account before enabling execution.
--- Runtime is fail-closed; this DDL does not approve any receiver or authorize delivery.
+-- Runtime checks the existing callback log before every preview and POST.
 -- SHA-256 single-column identities keep unique indexes within MySQL/OceanBase limits.
--- Ciphertext requires an injected 32-byte AES-256-GCM protection key; never insert plaintext payloads.
+-- Compensation rows contain metadata/fingerprints only; no extra key or evidence file is required.
 
 CREATE TABLE IF NOT EXISTS workflow_callback_compensation_previews (
     id BIGINT PRIMARY KEY AUTO_INCREMENT COMMENT 'Auto-increment primary key',
@@ -10,7 +10,7 @@ CREATE TABLE IF NOT EXISTS workflow_callback_compensation_previews (
     scope_key VARCHAR(64) NOT NULL COMMENT 'SHA256 environment workflow actor scope',
     expires_ms BIGINT NOT NULL COMMENT 'Preview expiry in Unix milliseconds',
     dto_json LONGTEXT NOT NULL COMMENT 'Only structurally redacted preview DTO',
-    frozen_cipher LONGTEXT COMMENT 'AES256GCM protected immutable delivery snapshot',
+    frozen_cipher LONGTEXT COMMENT 'Frozen metadata and snapshot/config fingerprints; no payload or secret',
     gmt_create TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT 'Created time',
     gmt_modified TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT 'Modified time',
     UNIQUE(preview_id)
@@ -36,10 +36,10 @@ CREATE TABLE IF NOT EXISTS workflow_callback_compensation_items (
     item_id VARCHAR(64) NOT NULL COMMENT 'Opaque frozen item identity',
     batch_id VARCHAR(64) NOT NULL COMMENT 'Opaque batch identity',
     environment_key VARCHAR(64) NOT NULL COMMENT 'SHA256 deployment environment',
-    delivery_key VARCHAR(64) NOT NULL COMMENT 'SHA256 env workflow flow generation event receiver without config version',
+    delivery_key VARCHAR(64) NOT NULL COMMENT 'SHA256 internal item ownership token; not receiver idempotency',
     flow_id TEXT NOT NULL COMMENT 'Authoritative workflow run identity',
     state VARCHAR(16) NOT NULL COMMENT 'Durable single-attempt delivery state',
-    frozen_cipher LONGTEXT NOT NULL COMMENT 'AES256GCM protected immutable delivery snapshot',
+    frozen_cipher LONGTEXT NOT NULL COMMENT 'Frozen metadata and snapshot/config fingerprints; no payload or secret',
     reason VARCHAR(128) COMMENT 'Non-sensitive system reason code',
     http_status BIGINT COMMENT 'HTTP response status only',
     sending_until_ms BIGINT COMMENT 'Sending uncertainty deadline in Unix milliseconds',

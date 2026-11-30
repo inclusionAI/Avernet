@@ -62,7 +62,7 @@ export function ModalContent({ children, closeLabel, className = '' }: { childre
   if (!open) return null
   return createPortal(<div className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/40 p-4"
     onPointerDown={event => { if (event.target === event.currentTarget) onOpenChange(false) }}>
-    <div ref={panel} role="dialog" aria-modal="true" aria-label="成功回调补偿" className={`relative w-full border border-border bg-background text-foreground shadow-xl ${className}`}>
+    <div ref={panel} role="dialog" aria-modal="true" aria-label="终态回调补偿" className={`relative w-full border border-border bg-background text-foreground shadow-xl ${className}`}>
       <button ref={close} type="button" aria-label={closeLabel} onClick={() => onOpenChange(false)}
         className="absolute right-3 top-3 z-10 rounded-md px-2 py-1 text-muted-foreground hover:bg-muted">×</button>
       {children}
