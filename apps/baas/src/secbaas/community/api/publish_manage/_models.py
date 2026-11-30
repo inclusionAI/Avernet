@@ -537,6 +537,21 @@ class PublishProgressResponse(BaseModel):
         default_factory=list,
         description="List of failed device operations for retry",
     )
+    skipped_devices: list[DeviceOperationResult] = Field(
+        default_factory=list,
+        description=(
+            "Devices whose failure an operator accepted so the publish could "
+            "continue. They are not running: the device row stays FAILED."
+        ),
+    )
+    replica_shortfall: int = Field(
+        default=0,
+        ge=0,
+        description=(
+            "Expected devices minus devices that actually succeeded. Non-zero "
+            "when failures were skipped, so SUCCESS does not imply full capacity."
+        ),
+    )
 
     model_config = ConfigDict(from_attributes=True)
 

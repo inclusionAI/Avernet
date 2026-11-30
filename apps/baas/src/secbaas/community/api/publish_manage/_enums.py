@@ -139,14 +139,19 @@ class PublishRecordResult(StrEnum):
     - PROCESSING: Operation initiated, result not yet known
     - SUCCESS: Operation completed successfully
     - FAILED: Operation failed
+    - SKIPPED: Failed, and an operator explicitly accepted that failure so the
+      publish could continue. The device itself stays FAILED; only the publish
+      record becomes SKIPPED, which stops it from blocking its batch.
 
     Lifecycle: PENDING → PROCESSING → SUCCESS | FAILED
+                                    FAILED → SKIPPED   (operator)
     """
 
     PENDING = "PENDING"
     PROCESSING = "PROCESSING"
     SUCCESS = "SUCCESS"
     FAILED = "FAILED"
+    SKIPPED = "SKIPPED"
 
 
 class RestartScope(StrEnum):
