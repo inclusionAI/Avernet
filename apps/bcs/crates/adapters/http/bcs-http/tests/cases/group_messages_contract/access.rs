@@ -24,6 +24,34 @@ async fn collaboration_delivery_routes_require_authenticated_caller() {
 }
 
 #[tokio::test]
+async fn oversized_delivery_posts_return_a_traced_error_envelope() {
+    let (app, ..) = build_group_app().await;
+    // Leading JSON whitespace pushes each valid request past Axum's default 2 MiB limit.
+    let padding = " ".repeat(2 * 1024 * 1024);
+    for (path, body) in [
+        ("/openapi/v1/collaboration/sessions/s/message-deliveries/query", r#"{"message_ids":["m"]}"#),
+        ("/openapi/v1/collaboration/messages/m/deliveries/d/cancel", r#"{"session_id":"s"}"#),
+        ("/openapi/v1/collaboration/messages/m/deliveries/cancel", r#"{"session_id":"s"}"#),
+        ("/openapi/v1/collaboration/messages/m/deliveries/d/resolve",
+            r#"{"session_id":"s","expected_state_version":3,"resolution":"confirmed_not_sent","reason":"verified"}"#),
+    ] {
+        let request = Request::post(path)
+            .header("content-type", "application/json")
+            .header("x-request-id", "delivery-request")
+            .extension(bcs_network_tracing::HttpServerTraceId("delivery-trace".into()))
+            .body(Body::from(format!("{padding}{body}"))).unwrap();
+        let response = app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE, "{path}");
+        let body = to_bytes(response.into_body(), 4096).await.unwrap();
+        let json: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(json["code"], 41300);
+        assert_eq!(json["data"]["error_code"], "payload_too_large");
+        assert_eq!(json["request_id"], "delivery-request");
+        assert_eq!(json["traceId"], "delivery-trace");
+    }
+}
+
+#[tokio::test]
 async fn delivery_query_and_cancel_report_public_errors_and_ingress_ids() {
     let (app, _, _, _, _, _, flow, _) = build_group_app().await;
     let query = "/openapi/v1/collaboration/sessions/s/message-deliveries/query";
