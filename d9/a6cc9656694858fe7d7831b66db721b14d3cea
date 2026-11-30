@@ -1,0 +1,32 @@
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/task/todos/router.py
+  h_7d0b9a8bece088 38-40,933,935,937
+apps/backend/src/agentclaw/community/api/README.md
+  h_7d0b9a8bece088 142,164
+apps/backend/src/agentclaw/community/api/task/todo_artifact_query_service.py
+  h_7d0b9a8bece088 1-7
+apps/backend/src/agentclaw/community/core/task/todos/README.md
+  h_7d0b9a8bece088 144,339-340
+apps/backend/src/agentclaw/community/core/task/todos/artifact_query_protocol.py
+  h_7d0b9a8bece088 1-22
+apps/backend/src/agentclaw/community/core/task/todos/services/todo_artifact_query_service.py
+  h_7d0b9a8bece088 1-153
+apps/backend/src/agentclaw/community/di/modules/task/todo_bindings.py
+  h_7d0b9a8bece088 73-75,156-158,703-716
+apps/backend/tests/community/adapters/http/openapi_v1/task/todos/test_todo_endpoints.py
+  h_7d0b9a8bece088 1182
+apps/backend/tests/community/architecture/test_service_api_conformance.py
+  h_7d0b9a8bece088 432-434,444-446,462
+apps/backend/tests/community/core/task/todos/test_todo_artifact_query_service.py
+  h_7d0b9a8bece088 1-212
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d9a6cc9656694858fe7d7831b66db721b14d3cea",
+  "prompts": {},
+  "humans": {
+    "h_7d0b9a8bece088": {
+      "author": "guoke.gk <guoke.gk@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,30 @@
+apps/backend/src/agentclaw/community/core/task/todos/README.md
+  h_7d0b9a8bece088 43
+apps/backend/src/agentclaw/community/core/task/todos/progress_projection_service.py
+  h_7d0b9a8bece088 150,224
+apps/backend/src/agentclaw/community/core/task/todos/progress_summary.py
+  h_7d0b9a8bece088 11,16-17,68-74,142-143
+apps/backend/src/agentclaw/community/core/task/todos/services/todo_product_progress_service.py
+  h_7d0b9a8bece088 321-322,330-331,337,346-347,568,575,579-589,596-597,601-607,614,616-620,626,660,665-676
+apps/backend/tests/community/core/task/todos/test_todo_product_progress.py
+  h_7d0b9a8bece088 34,204-208,210,215-219,364,377-394,400-403,413,416-422,424-425,429-536
+apps/backend/tests/community/core/task/todos/test_todo_progress_projection.py
+  h_7d0b9a8bece088 309-312
+apps/backend/tests/community/core/task/todos/test_todo_progress_summary.py
+  h_7d0b9a8bece088 12-15,17,21,43-47,50-71
+apps/frontend-nextgen/src/pages/Lab/Todos/components/TodoProgressStageItem.tsx
+  h_7d0b9a8bece088 74-76,133-137,150,169-170,230,263-267,276
+apps/frontend-nextgen/test/pages/Lab/Todos/components/TodoProgressStageItem.test.tsx
+  h_7d0b9a8bece088 1-142
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "210887611873d53735efb5a32205496cc658502b",
+  "prompts": {},
+  "humans": {
+    "h_7d0b9a8bece088": {
+      "author": "guoke.gk <guoke.gk@antgroup.com>"
+    }
+  }
+}
