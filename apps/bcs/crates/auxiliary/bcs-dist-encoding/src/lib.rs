@@ -88,3 +88,18 @@ pub fn blob_reference(key: &str, bytes: &[u8]) -> bcs_dist_model::BlobRef {
         digest: digest_fields(&[b"blob:v1", bytes]),
     }
 }
+
+/// The server-assigned group revision covers the graph, all node bindings and limits.
+/// This digest is distinct from the digest of the complete mode envelope payload.
+pub fn fsm_revision_digest(definition: &Value, participants: &Value, limits: &Value) -> Digest {
+    digest_json(&serde_json::json!({"composite": "fsm-workflow-revision:v1", "definition": definition,
+        "participants": participants, "limits": limits}))
+}
+
+/// Domain-separated locator of the strict Inbox row (distinct from the scoped message key).
+pub fn group_start_input_id(scope: &bcs_dist_model::TaskScope, group: &bcs_dist_model::GroupId,
+    request: &bcs_dist_model::RequestId, digest: &Digest) -> bcs_dist_model::InputId {
+    let hash = digest_fields(&[b"group_input:v1", scope.tenant.0.as_bytes(), scope.principal.0.as_bytes(),
+        group.0.as_bytes(), request.0.as_bytes(), digest.0.as_bytes()]);
+    bcs_dist_model::InputId(format!("ga:{}", hex_of(&hash)))
+}

@@ -15,6 +15,10 @@ pub(super) struct AdmissionRecord {
     pub request: AdmitRequest,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub connector: Option<bcs_service_api::port::repo::distributed::inbox::ConnectorEventIdentity>,
+    /// The exact checkpoint license for a strict start or cancel. Only
+    /// starts create a sticky schedule claim; generic entries lack this mark.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strict: Option<StrictRound>,
     pub created_at: TimestampMillis,
     pub position: Option<InboxPos>,
     pub decision: Option<Decision>,
@@ -25,6 +29,14 @@ pub(super) struct AdmissionRecord {
     #[serde(rename = "append_credits", skip_deserializing)]
     pub legacy_append_credits: u64,
     pub phase: Phase,
+}
+
+/// The strict round identity bound to one admission record. The feed entry
+/// and schedule activation require the exact request id, generation and Tid.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StrictRound {
+    pub request_id: String,
+    pub generation: u64,
 }
 impl AdmissionRecord {
     pub fn start(&self) -> bool {
@@ -59,6 +71,10 @@ pub(super) struct Slot {
     pub generation: u64,
     pub start: bool,
     pub decision: Option<Decision>,
+    /// Set only for strict-group staged starts; generic entries are rejected
+    /// for sessions holding either a staged strict slot or a strict license.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub strict: bool,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(super) struct ClosedGate {

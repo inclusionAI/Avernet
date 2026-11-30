@@ -29,3 +29,9 @@ pub mod version;
 pub mod coordination;
 
 pub mod budget;
+
+pub mod workflow_revision;
+pub mod group_admission;
+pub mod group_artifact;
+pub mod group_terminal;
+pub mod node_history;

@@ -17,3 +17,5 @@ pub mod state;
 pub mod task_feed;
 
 pub type ContractResult = Result<(), Box<dyn std::error::Error + Send + Sync>>;
+
+pub mod group_round;

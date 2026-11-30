@@ -132,7 +132,7 @@ pub(super) fn apply_decision(
         if matches!(
             event.body,
             OutputBody::Artifact {
-                class: OutputClass::Output | OutputClass::Tool,
+                class: OutputClass::Output | OutputClass::FinalAnswer | OutputClass::Tool,
                 ..
             }
         ) {

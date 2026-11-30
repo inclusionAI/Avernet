@@ -162,3 +162,52 @@ pub trait DistGatewayService: Send + Sync {
         request: ListTasks,
     ) -> Result<TaskPage, GatewayError>;
 }
+
+/// The persistent creation source of a session, task or request: the
+/// entrance that derived its identity. A resource of one source is never
+/// reached through another entrance, whatever caller and group a request
+/// names; the check is part of the durable identity namespace, not a runtime
+/// preference. (Plan T8 source isolation.)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CreationSource {
+    /// The legacy A2A JSON-RPC binding: session suffix is 16 plain hex
+    /// characters.
+    Rpc,
+    /// The group REST/SSE binding of published FSM groups: session suffix
+    /// carries the `g` namespace marker (`g<16 hex>`; hex can never contain
+    /// `g`, so the two namespaces are disjoint and unambiguous).
+    GroupA2a,
+}
+
+impl CreationSource {
+    /// The creation source durably encoded in a session id's namespace, or
+    /// `None` for a shape no entrance accepts. The group namespace suffix is
+    /// exactly `g<16 hex>`; a legacy suffix is anything else a session id
+    /// may be — hex cannot contain `g`, so the namespaces stay disjoint.
+    pub fn of_sid(sid: &Sid) -> Option<Self> {
+        let sid = &sid.0;
+        if sid.is_empty() || sid.len() > 200 {
+            return None;
+        }
+        let (shard, rest) = sid.split_once('.')?;
+        let digits = shard.strip_prefix('s')?;
+        if digits.is_empty()
+            || digits.len() > 9
+            || !digits.bytes().all(|b| b.is_ascii_digit())
+            || rest.is_empty()
+            || rest.len() > 256
+            || rest
+                .bytes()
+                .any(|b| !(b.is_ascii_alphanumeric() || b == b'-' || b == b'_'))
+        {
+            return None;
+        }
+        match rest.strip_prefix('g') {
+            Some(suffix) if suffix.len() == 16 && suffix.bytes().all(|b| b.is_ascii_hexdigit()) => {
+                Some(Self::GroupA2a)
+            }
+            _ => Some(Self::Rpc),
+        }
+    }
+}
+

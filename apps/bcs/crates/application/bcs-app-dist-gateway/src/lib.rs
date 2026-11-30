@@ -207,3 +207,6 @@ impl DistGatewayService for DistGateway {
         })
     }
 }
+
+mod target_directory;
+pub use target_directory::TargetDirectory;

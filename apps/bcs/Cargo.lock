@@ -1656,7 +1656,7 @@ dependencies = [
 
 [[package]]
 name = "bcs-dist-model"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1674,6 +1674,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "bcs-dist-runner-fsm"
+version = "0.1.4-beta.3"
+dependencies = [
+ "async-trait",
+ "bcs-app-dist-gateway",
+ "bcs-db-local",
+ "bcs-db-migrations",
+ "bcs-direct-a2a-runner",
+ "bcs-dist-encoding",
+ "bcs-dist-model",
+ "bcs-dist-store",
+ "bcs-dist-worker",
+ "bcs-domain",
+ "bcs-service-api",
+ "hex",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tokio",
+]
+
+[[package]]
 name = "bcs-dist-store"
 version = "0.1.4-beta.3"
 dependencies = [
@@ -1685,6 +1707,8 @@ dependencies = [
  "bcs-dist-encoding",
  "bcs-dist-model",
  "bcs-dist-projection",
+ "bcs-dist-runner-fsm",
+ "bcs-domain",
  "bcs-service-api",
  "bcs-store-api",
  "bcs-test-support",
@@ -2580,7 +2604,7 @@ dependencies = [
 
 [[package]]
 name = "bcs-service-api"
-version = "9.0.0"
+version = "10.1.0"
 dependencies = [
  "async-trait",
  "bcs-config-api",
