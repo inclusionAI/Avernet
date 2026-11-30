@@ -186,8 +186,10 @@ class RolloutInteractionPort(Protocol):
     ) -> Adjustment:
         """Return a proposal only; concurrent retries may evaluate it again.
 
-        Do not mutate durable state or dispatch/cancel runs here. The caller
-        atomically commits the accepted proposal and outbox behind receipt/CAS.
+        Durable planner-conversation reservation/binding is allowed independently
+        of rollout revisions. Do not mutate workflow state, accept feedback or
+        dispatch/cancel worker runs here. The caller atomically commits the
+        accepted proposal and outbox behind receipt/CAS.
         """
         ...
 

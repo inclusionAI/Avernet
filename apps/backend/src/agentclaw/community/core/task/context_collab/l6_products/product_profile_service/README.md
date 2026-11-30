@@ -91,8 +91,9 @@ The result, state changes, successor identities and cancellation/advance intents
 commit atomically; repeated calls cannot add another committed side effect.
 Receipts survive service/process reconstruction. For ordinary serial profiles,
 concurrent duplicates may compute
-a proposal more than once, but the proposal capability must not mutate durable
-state or dispatch/cancel runs itself.
+a proposal more than once. The proposal capability may persist its planning
+conversation reservation/binding, but cannot mutate workflow state, accept a
+feedback decision or dispatch/cancel worker runs itself.
 
 `interactive` no longer accepts `expected_revision`: it captures the loaded
 revision internally and uses SQL CAS. A competing distinct write still conflicts,
@@ -183,8 +184,10 @@ DDL, HTTP body or response-field change is required. See the
   never inside that transaction.
 - `query_collet_rollout` is read-only. Its list result carries technical `revision`,
   `current_rollout_id` and `stopped` attributes; these are not domain fields.
-  HTTP returns those alongside `rollouts` in its Envelope data. `all_rollout=false`
-  follows the persisted pointer, not list order.
+  HTTP returns those alongside `rollouts` in its Envelope data. The default
+  `all_rollout=true` returns history; `all_rollout=false` returns only the persisted
+  current pointer, not the last/largest ID. Replanning skills explicitly use the
+  current-only view; history consumers retain the existing default.
 - `interactive` authorizes and checks the UUID receipt before rejecting a new
   intervention on a superseded rollout. It invokes a trusted proposal capability
   on a detached copy and commits against the internally loaded revision.
@@ -305,16 +308,23 @@ The current five-table path uses the [L5 replanning contract](../../l5_methods/R
 for new authenticated `interactive(...)` feedback on the current non-stopped
 rollout in any execution/acceptance status, including `CREATE`, `RUNNING` and
 `RUN_FINISHED`. It reads the dedicated Bot from `task_config.to_do_task_re_plan_bot`
-(`single_string`), never from a failed Stage's candidate list. Readable requests
-carry rollout content, every Stage's execution/status/evidence, human feedback
-and failure details. Strict `todo-replan@1` parsing distinguishes `DO_NOTHING`,
-`OPTIMIZE`, `RE_DO` and `SHUTDOWN` for the overall plan and every Stage. Failed
-rollouts require `OPTIMIZE` or `RE_DO` for all failed Stages unless the current
-user explicitly requests stopping. Active and successful rollouts may keep,
-optimize or redo the plan according to the planner's decision. Overall and
-per-Stage `SHUTDOWN` both require that explicit current stop request, never just failure or the planning Bot's judgment. Mixed
-optimize/redo keeps separate Stage intent; any Stage shutdown requires overall
-shutdown (the DAG cannot skip a node).
+(`single_string`), never from a failed Stage's candidate list. One durable planning
+session is retained per Collet across interventions, callers, successor rollouts
+and process reconstruction; it is not a worker session. The backend sends only
+`collet_id`, original `collet_content` and current `feedback` to the installed
+`context-collab-replan` skill. The skill retrieves current task context and complete
+Stage names through the authenticated rollout-query API with `all_rollout=false`
+and distinguishes plan changes from
+consultation/chat. Consultations answer in `reason` with overall/all-Stage
+`DO_NOTHING`, even after failure, and cannot schedule a rerun. Read failures cannot
+justify invented current facts or plan changes; a no-op still requires complete
+known Stage names. A failed first read cannot bypass the strict Stage-coverage
+check. Concurrent changes remain subject to the existing receipt/CAS boundary.
+Strict `todo-replan@1` parsing retains the same fields and four overall/per-Stage
+actions. Overall and per-Stage `SHUTDOWN` require an explicit current stop request,
+never failure or the planning Bot's judgment. Mixed optimize/redo keeps separate
+Stage intent; any Stage shutdown requires overall shutdown (the DAG cannot skip
+a node). No backend/skill path can change frozen candidates, topology or acceptance.
 Structured decisions survive in receipts and successor context. On the five-table
 path, versioned successor context retains overall action and original Collet text.
 `OPTIMIZE` inherits corresponding old worker sessions (unless a Stage explicitly
@@ -520,8 +530,9 @@ installs the same hosted seam in pre and production:
   not required to cover every frozen condition. HTTP reports retain the user's
   identity and never impersonate the stored owner or allocated Bot.
 - `AdaptiveStageImprovementStrategy` reads the dedicated Bot from
-  `task_config.to_do_task_re_plan_bot` as `stage-improvement-agent@1`; its JSON
-  response is parsed into a typed `AdjustmentProposal` and rejected for an unknown
+  `task_config.to_do_task_re_plan_bot` as `stage-improvement-agent@1`, persists its
+  Collet-scoped planning session, and hands context/intent decisions to the
+  installed `context-collab-replan` skill; its JSON response is parsed into a typed `AdjustmentProposal` and rejected for an unknown
   action/shape or any `SHUTDOWN` without an explicit current-user stop request.
 - `AdaptiveProductFeedbackInteraction` maps that governed typed proposal to the
   service interaction contract. RE_DO/OPTIMIZE commit a bounded successor rollout and
@@ -660,8 +671,8 @@ together; do not rewrite immutable configurations to restore an old request body
   `stage-improvement-agent@1` receive the failed snapshot and feedback. The
   hosted adapter reads the dedicated Bot configuration and validates the
   [replanning schema](../../l5_methods/REPLANNING.md). Both overall and each
-  Stage distinguish `DO_NOTHING`, `OPTIMIZE`, `RE_DO` and `SHUTDOWN`; failed tasks
-  must choose a non-no-op action for every failed Stage. Only optimized Stages
+  Stage distinguish `DO_NOTHING`, `OPTIMIZE`, `RE_DO` and `SHUTDOWN`; consultations
+  can keep even a failed plan unchanged. Only optimized Stages
   become instruction patches; redo retains instructions, and any Stage shutdown
   must explicitly select overall shutdown, backed by an explicit stop request in
   the current user feedback. Neither feedback alone nor a failure automatically
