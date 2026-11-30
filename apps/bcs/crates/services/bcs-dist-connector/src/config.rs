@@ -70,7 +70,7 @@ pub struct ConnectorConfig {
     /// within it the record expires. A registration that
     /// is not confirmed within it fails the start-up.
     pub membership_ttl: Duration,
-    /// How often the membership record is renewed; well below the TTL.
+    /// Independent renewal interval; nonzero and well below the TTL.
     pub membership_renew: Duration,
     /// URL where other processes reach this process's control endpoint
     /// (where a draining Connector offers it a partition); stored in the

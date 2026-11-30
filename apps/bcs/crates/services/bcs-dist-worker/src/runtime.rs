@@ -1,4 +1,4 @@
-use crate::{WorkerConfig, rank_candidates};
+use crate::WorkerConfig;
 use bcs_dist_model::*;
 use bcs_service_api::{
     port::{
@@ -387,121 +387,10 @@ impl WorkerRuntime {
         }
         acquire_budget -= retry_limit - retry_budget;
         let mut failure = None;
-        let candidates = self.candidates().await?;
-        let count = self
-            .config
-            .shards
-            .len()
-            .min(self.config.max_shards_per_tick);
-        let mut liveness = BTreeMap::new();
-        let mut visited = std::collections::BTreeSet::new();
-        for _ in 0..count {
-            if !self.ready_locked(&*self.state()?) {
-                break;
-            }
-            let shard = {
-                let mut s = self.state()?;
-                // Alternate priority hints with the persistent scan so neither
-                // handoffs nor ordinary shards can starve the other.
-                let priority = if s.priority_turn && !s.priority_shards.is_empty() {
-                    s.priority_turn = false;
-                    s.priority_shards.pop_front()
-                } else {
-                    s.priority_turn = true;
-                    None
-                };
-                priority.unwrap_or_else(|| {
-                    let shard = self.config.shards[s.shard_cursor % self.config.shards.len()];
-                    s.shard_cursor = (s.shard_cursor + 1) % self.config.shards.len();
-                    shard
-                })
-            };
-            if !visited.insert(shard) {
-                continue;
-            }
-            let current = match self.bounded(self.owners.current(shard)).await {
-                Ok(current) => current,
-                Err(error) => {
-                    failure.get_or_insert(error);
-                    continue;
-                }
-            };
-            if let Some(record) = &current {
-                if record.claim.owner.instance == self.instance {
-                    self.state()?.shards.insert(shard, record.claim.clone());
-                    if let Some(h) = &record.handoff {
-                        let _ = self
-                            .bounded(self.owners.clear_handoff(&record.claim, &h.request_id))
-                            .await?;
-                    }
-                    continue;
-                }
-                {
-                    let mut state = self.state()?;
-                    state.shards.remove(&shard);
-                    state.retries.retain(|_, (claim, _)| claim.shard != shard);
-                }
-                // Do not rebalance healthy owners; uncertain liveness is not death.
-                let identity = (
-                    &record.claim.owner.instance.node,
-                    &record.claim.owner.instance.incarnation,
-                );
-                let key = (identity.0.clone(), identity.1.clone());
-                let live = if let Some(live) = liveness.get(&key) {
-                    *live
-                } else {
-                    let live = self
-                        .bounded(self.membership.liveness(&record.claim.owner.instance))
-                        .await?;
-                    liveness.insert(key, live);
-                    live
-                };
-                if live != Liveness::Dead {
-                    self.state()?.candidates_since.remove(&shard);
-                    continue;
-                }
-            }
-            let instances = candidates
-                .iter()
-                .map(|m| m.instance.clone())
-                .collect::<Vec<_>>();
-            let ranked = rank_candidates(shard, &instances, self.config.identity);
-            let Some(rank) = ranked.iter().position(|i| *i == self.instance) else {
-                continue;
-            };
-            let since = *self
-                .state()?
-                .candidates_since
-                .entry(shard)
-                .or_insert_with(Instant::now);
-            if since.elapsed()
-                < self
-                    .config
-                    .candidate_backoff
-                    .saturating_mul(u32::try_from(rank).unwrap_or(u32::MAX))
-            {
-                continue;
-            }
-            let request = ClaimShard {
-                shard,
-                me: self.instance.clone(),
-                expected_epoch: current.map(|r| r.claim.owner.epoch),
-                request_id: RequestId(format!("claim:{}:{}", self.instance.incarnation, shard.0)),
-            };
-            {
-                let mut state = self.state()?;
-                if !self.ready_locked(&state) {
-                    break;
-                }
-                state
-                    .claims
-                    .entry(shard)
-                    .or_insert((request.clone(), false, Instant::now()));
-            }
-            if let Err(error) = self.issue_claim(request).await {
-                failure.get_or_insert(error);
-            }
-        }
+        let ownership_started = Instant::now();
+        self.scan_ownership(&mut failure).await?;
+        tracing::debug!(node=%self.instance.node, elapsed_ms=ownership_started.elapsed().as_millis() as u64,
+            "Worker ownership scan timing");
         if let Err(error) = self.recover_owned(&mut acquire_budget).await {
             failure.get_or_insert(error);
         }

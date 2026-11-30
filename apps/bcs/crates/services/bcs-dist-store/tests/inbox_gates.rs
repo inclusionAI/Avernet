@@ -254,3 +254,182 @@ async fn reader_help_rejects_abandoned_start_and_leaves_its_closed_slot() {
     let key = layout().admission(&b.scope, &b.input.input_id).unwrap();
     assert!(schedule.value["slots"].get(&key).is_some());
 }
+
+async fn late_settle_cannot_hide_new_admission(next_check: Option<TimestampMillis>) {
+    let store = Arc::new(Recorder::default());
+    let p = provider(store.clone());
+    p.admit(request("first")).await.unwrap();
+    let o = owner(&store, &p).await;
+    let ScheduleObservation::Observed(token) = p.observe(&o).await.unwrap() else {
+        panic!("owner must observe schedule");
+    };
+    // Pause after the old decision's authority CAS, before its index effect.
+    // The next admission must remain discoverable even when that effect runs last.
+    let pause = store.pause_after("document.replace", &layout().schedule(&o.sid).unwrap(), 1);
+    let settling = p.clone();
+    let old_settle = tokio::spawn(async move {
+        settling.settle(SettleSession { owner: o, observed: token, next_check }).await
+    });
+    pause.reached().await;
+    assert!(matches!(p.admit(request("second")).await.unwrap(), AdmitOutcome::Accepted(_)));
+    pause.resume();
+    assert_eq!(old_settle.await.unwrap().unwrap(), SettleOutcome::Applied);
+    let page = p.due(ShardId(42), TimestampMillis(100), PageRequest {
+        after: None, limit: std::num::NonZeroU32::new(32).unwrap(),
+    }).await.unwrap();
+    assert!(page.items.contains(&Sid(SID.into())),
+        "old settle must not remove or postpone a subsequently accepted input: {page:?}");
+}
+
+#[tokio::test]
+async fn late_idle_settle_does_not_remove_newly_accepted_work() {
+    late_settle_cannot_hide_new_admission(None).await;
+}
+
+#[tokio::test]
+async fn late_future_settle_does_not_postpone_newly_accepted_work() {
+    late_settle_cannot_hide_new_admission(Some(TimestampMillis(60_000))).await;
+}
+
+#[tokio::test]
+async fn one_schedule_observation_cannot_settle_twice() {
+    let store = Arc::new(Recorder::default());
+    let p = provider(store.clone());
+    p.admit(request("first")).await.unwrap();
+    let o = owner(&store, &p).await;
+    let ScheduleObservation::Observed(token) = p.observe(&o).await.unwrap() else { panic!() };
+    let settle = SettleSession { owner: o, observed: token, next_check: None };
+    assert_eq!(p.settle(settle.clone()).await.unwrap(), SettleOutcome::Applied);
+    assert_eq!(p.settle(settle).await.unwrap(), SettleOutcome::NeedsRecheck);
+}
+
+#[tokio::test]
+async fn duplicate_of_an_idle_input_does_not_reactivate_completed_work() {
+    let store = Arc::new(Recorder::default());
+    let p = provider(store.clone());
+    p.admit(request("first")).await.unwrap();
+    let o = owner(&store, &p).await;
+    let ScheduleObservation::Observed(token) = p.observe(&o).await.unwrap() else { panic!() };
+    assert_eq!(p.settle(SettleSession { owner: o, observed: token, next_check: None })
+        .await.unwrap(), SettleOutcome::Applied);
+    assert!(matches!(p.admit(request("first")).await.unwrap(), AdmitOutcome::Duplicate(_)));
+    let page = p.enumerate_pending(ShardId(42), PageRequest {
+        after: None, limit: std::num::NonZeroU32::new(32).unwrap(),
+    }).await.unwrap();
+    assert!(page.items.is_empty(), "a completed input is not new work: {page:?}");
+}
+
+async fn active_members(store: &Recorder) -> Vec<bcs_store_api::zset::ZSetEntry> {
+    use bcs_store_api::zset::*;
+    ZSetStorePlugin::range(store, &layout().active(ShardId(42)), &ZSetRange {
+        min: std::ops::Bound::Unbounded, max: std::ops::Bound::Unbounded,
+        after: None, limit: std::num::NonZeroU32::new(128).unwrap(),
+    }).await.unwrap()
+}
+
+#[tokio::test]
+async fn interrupted_future_publication_keeps_the_previous_discovery_anchor() {
+    let store = Arc::new(Recorder::default());
+    let p = provider(store.clone());
+    p.admit(request("first")).await.unwrap();
+    let o = owner(&store, &p).await;
+    let ScheduleObservation::Observed(token) = p.observe(&o).await.unwrap() else { panic!() };
+    let pause = store.pause_after("before.zset.add", &layout().active(ShardId(42)), 1);
+    let settling = p.clone();
+    let operation = tokio::spawn(async move {
+        settling.settle(SettleSession {
+            owner: o, observed: token, next_check: Some(TimestampMillis(60_000)),
+        }).await
+    });
+    pause.reached().await;
+    operation.abort();
+    assert!(operation.await.unwrap_err().is_cancelled());
+    pause.resume();
+    let restarted = provider(store.clone());
+    let page = restarted.enumerate_pending(ShardId(42), PageRequest {
+        after: None, limit: std::num::NonZeroU32::new(32).unwrap(),
+    }).await.unwrap();
+    assert_eq!(page.items, vec![Sid(SID.into())], "unpublished replacement cannot retire the last anchor");
+    assert!(matches!(restarted.admit(request("first")).await.unwrap(), AdmitOutcome::Duplicate(_)));
+    restarted.enumerate_pending(ShardId(42), PageRequest { after: None, limit: std::num::NonZeroU32::MIN }).await.unwrap();
+    let entries = active_members(&store).await;
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].score, 60_000.0, "retry must preserve the captured deadline");
+}
+
+#[tokio::test]
+async fn late_old_publisher_is_reclaimed_after_restart_without_deleting_new_work() {
+    let store = Arc::new(Recorder::default());
+    let p = provider(store.clone());
+    let pause = store.pause_after("before.zset.add", &layout().active(ShardId(42)), 1);
+    let first = tokio::spawn(async move { p.admit(request("first")).await });
+    pause.reached().await;
+    let newer = provider(store.clone());
+    assert!(matches!(newer.admit(request("second")).await.unwrap(), AdmitOutcome::Accepted(_)));
+    newer.enumerate_pending(ShardId(42), PageRequest { after: None, limit: std::num::NonZeroU32::MIN }).await.unwrap();
+    pause.resume();
+    assert!(matches!(first.await.unwrap(), Err(StoreError::OutcomeUnknown { .. })));
+    assert_eq!(active_members(&store).await.len(), 2, "old write really arrived after cleanup");
+    let restarted = provider(store.clone());
+    assert!(matches!(restarted.admit(request("first")).await.unwrap(), AdmitOutcome::Duplicate(_)));
+    let page = restarted.enumerate_pending(ShardId(42), PageRequest {
+        after: None, limit: std::num::NonZeroU32::new(32).unwrap(),
+    }).await.unwrap();
+    assert_eq!(page.items, vec![Sid(SID.into())], "raw revisions must not duplicate a Session within a page");
+    owner(&store, &restarted).await;
+    restarted.enumerate_pending(ShardId(42), PageRequest { after: None, limit: std::num::NonZeroU32::MIN }).await.unwrap();
+    assert_eq!(active_members(&store).await.len(), 1, "late stale entries must not accumulate forever");
+    let due = restarted.due(ShardId(42), TimestampMillis(100), PageRequest {
+        after: None, limit: std::num::NonZeroU32::new(32).unwrap(),
+    }).await.unwrap();
+    assert_eq!(due.items, vec![Sid(SID.into())]);
+}
+
+#[tokio::test]
+async fn cleanup_failure_does_not_revoke_confirmed_settlement() {
+    let store = Arc::new(Recorder::default());
+    let p = provider(store.clone());
+    p.admit(request("first")).await.unwrap();
+    let o = owner(&store, &p).await;
+    let ScheduleObservation::Observed(token) = p.observe(&o).await.unwrap() else { panic!() };
+    store.fail_removes(true);
+    assert_eq!(p.settle(SettleSession {
+        owner: o, observed: token, next_check: Some(TimestampMillis(60_000)),
+    }).await.unwrap(), SettleOutcome::Applied);
+    assert_eq!(p.enumerate_pending(ShardId(42), PageRequest {
+        after: None, limit: std::num::NonZeroU32::MIN,
+    }).await.unwrap().items, vec![Sid(SID.into())], "cleanup failure must not revoke a confirmed discovery page");
+    assert_eq!(active_members(&store).await.len(), 2, "failed cleanup keeps the retired row retryable");
+    assert!(active_members(&store).await.iter().any(|row| row.score == 60_000.0));
+    store.fail_removes(false);
+    p.enumerate_pending(ShardId(42), PageRequest { after: None, limit: std::num::NonZeroU32::MIN }).await.unwrap();
+    let rows = active_members(&store).await;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].score, 60_000.0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn slow_retirement_cannot_revoke_the_takeover_page() {
+    use std::time::Duration;
+    let store = Arc::new(Recorder::default());
+    let p = provider(store.clone());
+    p.admit(request("first")).await.unwrap();
+    p.admit(request("second")).await.unwrap();
+    assert_eq!(active_members(&store).await.len(), 2);
+    let pause = store.pause_after("before.zset.remove", &layout().active(ShardId(42)), 1);
+    let scan = p.clone();
+    let result = tokio::spawn(async move {
+        tokio::time::timeout(Duration::from_millis(500), scan.enumerate_pending(
+            ShardId(42), PageRequest { after: None, limit: std::num::NonZeroU32::MIN },
+        )).await
+    });
+    pause.reached().await;
+    let page = result.await.unwrap().expect("cleanup must finish before the Worker page deadline").unwrap();
+    assert_eq!(page.items, vec![Sid(SID.into())]);
+    pause.resume();
+    assert_eq!(active_members(&store).await.len(), 2);
+    p.enumerate_pending(ShardId(42), PageRequest {
+        after: None, limit: std::num::NonZeroU32::MIN,
+    }).await.unwrap();
+    assert_eq!(active_members(&store).await.len(), 1, "retry removes only the retired member");
+}

@@ -251,7 +251,18 @@ impl Fixture {
         receipts: usize,
         shards: Vec<ShardId>,
     ) -> Self {
+        Self::with_coordination_documents(runner, readers, watches, receipts, shards, |model| model).await
+    }
+    pub async fn with_coordination_documents(
+        runner: Arc<dyn DistRunnerCoreService>,
+        readers: usize,
+        watches: usize,
+        receipts: usize,
+        shards: Vec<ShardId>,
+        documents: impl FnOnce(Arc<Model>) -> Arc<dyn bcs_store_api::document::DocumentStorePlugin>,
+    ) -> Self {
         let model = Arc::new(Model::default());
+        let coordination_documents = documents(model.clone());
         let scan_budget = Arc::new(
             bcs_dist_store::budget::SharedScanBudget::new(
                 bcs_dist_store::budget::ScanBudgetConfig::default(),
@@ -261,7 +272,7 @@ impl Fixture {
         let layout = KeyLayout::new("processor", "test").unwrap();
         let clock = Arc::new(ClockAt(AtomicI64::new(1000)));
         let coordination = Arc::new(
-            CoordinationStore::new(model.clone(), model.clone(), model.clone(), layout.clone())
+            CoordinationStore::new(coordination_documents, model.clone(), model.clone(), layout.clone())
                 .unwrap(),
         );
         let control = Arc::new(FaultControl {

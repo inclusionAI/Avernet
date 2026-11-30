@@ -113,6 +113,23 @@ most the configured shard budget and starts at most the configured acquisition
 budget. Member-page cursors advance across ticks, including pages containing
 orphan registrations; a bounded prefix cannot hide every newer member forever.
 Foreign-owner liveness is memoized once per distinct instance per tick.
+Ownership discovery reads at most two selected shard records concurrently in
+[inline windows](src/ownership_scan.rs), then applies results in selection order.
+Claims, liveness checks and handoff writes remain serial and retain their existing
+fencing. Each selected owner lookup still makes one DocumentStore read; the
+per-tick selection budget and priority/persistent-cursor alternation are unchanged.
+Cancellation drops the window's reads, and later scans revisit those shards.
+Per-shard cleanup/liveness failures are reported without discarding sibling
+results; failed foreign liveness is memoized as Unknown, never treated as death.
+This bounds coordination-read overlap to two, not total Worker IO: these reads
+share the provider connection pool but are separate from the injected log/session
+scan permits. No pool or recovery quota is enlarged.
+Debug events from `bcs_dist_worker::runtime` and `bcs_dist_worker::recovery`
+report ownership-scan duration and one summary per recovery pass: elapsed time,
+start/end shard cursor, selected shards (including a deferred selection),
+shared-budget deferral, acquisition budget used, local session/acquisition counts
+and readiness. They add no storage reads and contain no Session payloads.
+A selected shard is not proof that its page was read or a task completed.
 Local session and incoming-handoff capacities reject further admission rather
 than growing without bound. A scan page is retained until its entries have been
 visited; it is not replaced by a mutable offset. The Store may return smaller
@@ -197,6 +214,16 @@ Runtime snapshots expose active work and pending effects. Structured tracing
 records membership, claim, handoff, deferred acquisition and unfinished-drain
 transitions with instance/shard/request identities and machine-safe error codes.
 No exporter-specific metric registry is introduced here.
+
+The [discovery latency tests](tests/discovery_scan_latency.rs) cover owner-read
+concurrency, timeout isolation, cancellation and bounded cursor rotation. Its
+ignored diagnostic uses 1024 shards with 342 owned locally and independently
+injected owner/pending-page latency; it measures scheduling, not native-provider
+capacity. The [processor latency diagnostic](tests/processor_latency.rs) delays
+coordination DocumentStore operations after acquisition warmup to isolate
+finalization/retry cost. Run either diagnostic explicitly with
+`cargo test -p bcs-dist-worker --test discovery_scan_latency --test processor_latency -- --ignored --nocapture`
+from the BCS workspace. Neither replaces deployed full-chain acceptance.
 
 The Dispatch Supervisor accepts up to 8192 execution shards per Worker. This
 configuration bound does not change scan, claim, active-session or IO budgets,

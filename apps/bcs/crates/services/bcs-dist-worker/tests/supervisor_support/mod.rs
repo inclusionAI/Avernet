@@ -4,6 +4,7 @@
     clippy::expect_used,
     reason = "supervisor provider fixtures"
 )]
+pub mod slow_documents;
 use crate::processor_support::{self, FinishingRunner, Fixture};
 use async_trait::async_trait;
 use bcs_dist_encoding::digest_json;

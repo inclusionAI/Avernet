@@ -201,7 +201,7 @@ impl DispatchSupervisor {
             return report;
         }
         let index = self.next_shard % self.shards.len();
-        self.next_shard = (index + 1) % self.shards.len();
+        let shard_count = self.shards.len();
         let cursor = &mut self.shards[index];
         let limit = NonZeroU32::new(self.config.page_entries.min(available as u32))
             .unwrap_or(NonZeroU32::MIN);
@@ -220,6 +220,7 @@ impl DispatchSupervisor {
         let page = match result {
             Ok(Ok(page)) => page,
             _ => {
+                self.next_shard = (index + 1) % shard_count;
                 report.failures = 1;
                 return report;
             }
@@ -228,8 +229,16 @@ impl DispatchSupervisor {
             || page.next.as_ref().is_some_and(|t| t.0.len() > 1024)
             || page.items.iter().any(|d| !identifier(&d.0))
         {
+            self.next_shard = (index + 1) % shard_count;
             report.failures = 1;
             return report;
+        }
+        // An incomplete page may retain a native IO future and its shared
+        // permit. Resume it on the next discovery turn, not after visiting all
+        // other shards. The provider fixes the round cut; a completed round or
+        // failed call yields to the next shard, while processing still alternates.
+        if page.next.is_none() {
+            self.next_shard = (index + 1) % shard_count;
         }
         cursor.after = page.next;
         for did in page.items {

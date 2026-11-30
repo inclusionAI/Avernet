@@ -13,6 +13,10 @@ enum RecoveryVisit {
 
 impl WorkerRuntime {
     pub(crate) async fn recover_owned(&self, budget: &mut usize) -> Result<(), RuntimeError> {
+        let started = Instant::now();
+        let start_cursor = self.state()?.recovery_cursor;
+        let initial_budget = *budget;
+        let mut deferred = false;
         let mut visited = std::collections::BTreeSet::new();
         let mut failure = None;
         for _ in 0..self.config.max_shards_per_tick {
@@ -58,7 +62,10 @@ impl WorkerRuntime {
             match self.recover_page(&claim, budget).await {
                 // Keep both cursors so the next round starts with the first
                 // shard that could not read a page.
-                Ok(RecoveryVisit::Deferred) => break,
+                Ok(RecoveryVisit::Deferred) => {
+                    deferred = true;
+                    break;
+                }
                 Ok(RecoveryVisit::Visited) => {}
                 Err(error) => {
                     failure.get_or_insert(error);
@@ -67,6 +74,14 @@ impl WorkerRuntime {
             if normal {
                 self.state()?.recovery_cursor = Some(claim.shard);
             }
+        }
+        {
+            let state = self.state()?;
+            tracing::debug!(node=%self.instance.node, elapsed_ms=started.elapsed().as_millis() as u64,
+                ?start_cursor, end_cursor=?state.recovery_cursor, selected_shards=visited.len(),
+                deferred, acquire_used=initial_budget - *budget, owned_shards=state.shards.len(),
+                active_sessions=state.sessions.len(), acquisitions=state.acquisitions.len(),
+                ready=self.ready_locked(&state), "Worker recovery scan summary");
         }
         failure.map_or(Ok(()), Err)
     }

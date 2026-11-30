@@ -1,8 +1,10 @@
 //! Durable Inbox admission, consumption and scheduling.
-//! All ports share authoritative DocumentCAS state; wake/index writes are hints.
+//! All ports share authoritative DocumentCAS state and revision-qualified durable
+//! discovery; wake notifications remain optional.
 //! See `README.md` for retained data, budgets and Worker integration obligations.
 
 mod admission;
+mod discovery;
 mod closure;
 pub use closure::StoreAdmissionControl;
 mod consumer;

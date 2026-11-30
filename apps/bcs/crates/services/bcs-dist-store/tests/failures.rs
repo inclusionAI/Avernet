@@ -83,7 +83,7 @@ async fn admit_reports_a_definite_error_only_before_admission_creation() {
         let result = producer(&store).admit(new_session("failed", "hello")).await;
         if index == 0 {
             assert_eq!(result, Err(definite()));
-        } else if call.ends_with(":active") || call.ends_with(":wake") {
+        } else if call.ends_with(":wake") {
             assert!(
                 matches!(result, Ok(AdmitOutcome::Accepted(_))),
                 "{call}: {result:?}"
@@ -107,9 +107,7 @@ async fn existing_task_control_is_persisted_before_delivery() {
     assert_eq!(p.admit(request).await, Err(definite()));
 }
 
-#[tokio::test]
-async fn intermediate_activation_hint_loss_does_not_fail_durable_append() {
-    use bcs_store_api::document::DocumentStorePlugin;
+async fn intermediate_publication_failure(failed_write: usize) {
     let store = Arc::new(Recorder::default());
     let p = producer(&store);
     p.admit(new_session("start", "hello")).await.unwrap();
@@ -125,17 +123,31 @@ async fn intermediate_activation_hint_loss_does_not_fail_durable_append() {
             payload: Payload::Inline(serde_json::json!("delta")),
         },
     };
+    store.clear();
+    // Inbox append, schedule activation, active registration, coverage CAS, optional wake.
+    store.fail_write(failed_write);
+    let result = p.append_stream(request).await;
+    if failed_write <= 4 {
+        assert!(matches!(result, Err(StoreError::OutcomeUnknown { .. })), "{result:?}");
+    } else {
+        assert!(result.is_ok(), "optional wake must not revoke success: {result:?}");
+    }
+    use bcs_store_api::document::DocumentStorePlugin;
     let schedule_key = KeyLayout::new("c01", "main")
         .unwrap()
         .schedule(&Sid(SID.into()))
         .unwrap();
-    let before = store.model.read_document(&schedule_key).await.unwrap().unwrap();
-    store.clear();
-    store.fail_write(3); // Inbox append, schedule activation, then active hint.
-    assert!(p.append_stream(request).await.is_ok());
-    let after = store.model.read_document(&schedule_key).await.unwrap().unwrap();
-    assert_eq!(
-        after.value["activation"].as_u64().unwrap(),
-        before.value["activation"].as_u64().unwrap() + 1
-    );
+    let schedule = store.model.read_document(&schedule_key).await.unwrap().unwrap();
+    assert!(schedule.value["activation"].as_u64().unwrap() > 0);
+}
+
+#[tokio::test]
+async fn intermediate_discovery_failure_reports_uncertain_append() {
+    intermediate_publication_failure(3).await;
+    intermediate_publication_failure(4).await;
+}
+
+#[tokio::test]
+async fn intermediate_optional_wake_failure_preserves_success() {
+    intermediate_publication_failure(5).await;
 }

@@ -412,6 +412,68 @@ async fn accepted_dispatch_with_unknown_cancel_keeps_remote_supervision() {
     assert!(record.view.execution.outcome.is_none());
 }
 
+// Regression: rotating away from every incomplete 100ms provider slice leaves
+// both retained scan jobs unpolled and holds the shared IO permits indefinitely.
+#[tokio::test(start_paused = true)]
+async fn full_topology_resumes_slow_scan_and_leaves_io_for_inbox_discovery() {
+    use bcs_dist_store::dispatch::{DispatchConfig, DispatchStores, StoreDispatch};
+    use bcs_dist_worker::supervisor::*;
+    use bcs_service_api::port::repo::distributed::budget::ScanBudgetPort;
+    use std::{sync::Arc, time::Duration};
+    let mut h = Harness::new().await;
+    let board = StoreDispatch::new(
+        DispatchStores {
+            scan_budget: h.f.scan_budget.clone(),
+            documents: Arc::new(slow_documents::SlowDocuments {
+                inner: h.f.model.clone(),
+                delay: Duration::from_millis(80),
+            }),
+            streams: h.f.model.clone(),
+            index: h.f.model.clone(),
+            membership: h.f.coordination.clone(),
+        },
+        h.f.layout.clone(),
+        DispatchConfig::default(),
+    ).unwrap();
+    Arc::get_mut(&mut h.board).unwrap().inner = Arc::new(board);
+    // Leave two shared IO slots, matching a small host storage pool.
+    let _other_io = (0..6).map(|_| h.f.scan_budget.try_io().unwrap()).collect::<Vec<_>>();
+    let mut s = DispatchSupervisor::new(
+        SupervisorPorts {
+            dispatch: h.board.clone(),
+            sessions: h.f.coordination.clone(),
+            inbox: h.inbox.clone(),
+            membership: h.members.clone(),
+            scan_budget: h.budget.clone(),
+            now: Arc::new(|| TimestampMillis(1000)),
+        },
+        SupervisorConfig {
+            shards: (0..1024).map(ShardId).collect(),
+            concurrency: 2,
+            ..Default::default()
+        },
+    ).unwrap();
+    use bcs_service_api::port::repo::distributed::inbox::InboxConsumerPort;
+    let mut discovered = 0;
+    for tick in 0..64 {
+        s.tick().await;
+        if tick >= 2 {
+            if let Ok(page) = h.f.inbox.enumerate_pending(ShardId(1), PageRequest {
+                after: None,
+                limit: std::num::NonZeroU32::new(128).unwrap(),
+            }).await {
+                if page.items.contains(&processor_support::spec().sid) {
+                    discovered += 1;
+                }
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(discovered >= 20, "retained dispatch scans starved actual Inbox discovery: {discovered}");
+    assert!(h.board.notify_calls.lock().unwrap().contains(&h.did), "dispatch was never discovered");
+    assert!(h.board.scan_calls.lock().unwrap().contains(&ShardId(2)), "completed shard did not yield");
+}
+
 #[tokio::test(start_paused = true)]
 async fn supervisor_accepts_full_production_topology() {
     use bcs_dist_worker::supervisor::{DispatchSupervisor, SupervisorConfig, SupervisorPorts};

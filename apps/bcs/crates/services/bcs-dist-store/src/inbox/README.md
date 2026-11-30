@@ -24,6 +24,19 @@ one document for each `(scope, input_id)`; `schedule:<sid>`, `ckpt:<sid>` and
    InputId and digest resumes any incomplete phase and returns `Duplicate` after
    a previously accepted record is observed. A different digest returns
    `ContentConflict`.
+6. Confirm durable discovery coverage before releasing an accepted slot or
+   returning `Accepted`/`Duplicate`. Replaying a committed admission ensures any
+   pending schedule publication, so cancellation or a lost index-write reply can
+   be repaired by a fresh provider without another Inbox append or activation.
+   Confirmed idle settlement already covers that input; Duplicate never revives
+   completed work. Reading a durable decision ends its transition episode:
+   publication and slot release then each have an independent 500ms EQ episode,
+   not shortened by the preceding admission read. Failure/conflict exits rather
+   than refreshing these budgets. Slot-pressure helping retains its one-foreign-
+   admission, twelve-visit/500ms transition bound, followed only for a durable
+   decision by those two bounded completion operations.
+   An unconfirmed publication returns `OutcomeUnknown`; the wake stream remains
+   an optional accelerator whose failure does not revoke confirmed discovery.
 
 An unconfirmed request can still execute. Retrying the same scoped InputId
 resumes its original admission; creating the document alone does not guarantee
@@ -53,16 +66,50 @@ content digest.
 ## Scheduling and consumption
 
 The schedule document owns the sealed Session owner, activation version,
-next-check, listening flag and admission slots. `active` and `wake` are
-notifications used to discover work; they are not authority. Worker takeover
+next-check, listening flag and admission slots. The durable `active` index is
+required for discovery; `wake` is an optional notification. Neither authorizes
+execution without the Session authority checks. Worker takeover
 enumerates the durable active index and then validates schedule/checkpoint state.
 Each page uses one bounded range read and reserves up to the requested rows
 from the Discovery log budget. Visits to Session state have their own quota.
 If the log quota or shared IO slots run out, no page is read and the Worker
 retries from the same cursor. The continuation is based on the granted page
-size, including if the requested upper bound was larger.
+size, including if the requested upper bound was larger. A range read has the
+same finite 500ms provider-IO bound as Session-document reads, not the 100ms
+cooperative polling slice. It does not retry/fan out within the page or increase
+pool, scan-IO or row quotas. Hung/canceled reads release their reservations.
 A new admission invalidates an old schedule observation, and `settle` checks the
-owner and token atomically.
+owner and token atomically. Every successful settlement also increments the
+activation revision, consuming its observation even when the due time is unchanged.
+
+Active members encode `(sid, activation)` as JSON, with the captured due time as
+score and insert-only publication. Late writes never update a newer revision's
+score. The schedule's monotonic `retire_before` watermark advances only after a
+replacement is confirmed, or atomically with a valid idle settlement. Deletion
+names exact older members; it never deletes a shared plain SID. Interrupted
+replacement publication keeps the previous discovery anchor until retry or a
+fresh Worker decision establishes coverage.
+
+The provider stages at most 128 cleanup candidates from existing range pages and
+known predecessors. Existing schedule reads certify candidates below the durable
+watermark; no per-row authority read is added. Cleanup uses one exact-member batch
+bounded by the shared Repair quota/IO capacity, shrinking to the available row
+grant. Settlement attempts eager cleanup; failure is logged and deferred, never
+revoking an already committed settlement. Takeover discovery retries retained
+certified hints after its range read and logs storage failures without revoking
+the confirmed page, within the page time budget. Lost, evicted or restarted local hints lose only cleanup work:
+late stale members reappear in fair scans and are re-certified. Providers doing
+scanning and scheduling share the same injected `Inner`; distinct processes do
+not share hints. Finite delayed writes are eventually reclaimed under fair
+scan/visit/settlement, not a fixed physical-row guarantee during infinite writes
+or persistent storage failure. Pages deduplicate SIDs, but cursors and full-page
+checks use raw index rows so stale revisions cannot truncate pagination.
+
+Cost: a pending publication uses one schedule read, one ZADD and one coverage CAS;
+confirmed replay needs only the schedule read before ordinary slot-release checks.
+Each pending/discovery page still performs one bounded range read before cleanup. Cleanup adds
+at most one bounded ZREM batch per visit with available certified candidates;
+there is no Session-document N+1 scan or per-shard connection increase.
 
 The feed keeps each Session watch installed across IO. It reports failed watches
 separately, preserves a confirmed contiguous read position, and classifies
@@ -81,9 +128,11 @@ requires the exact stored certificate before reopening at the next generation.
 There is no shard-wide admission journal, maintenance round or retained-history
 observation.
 
-Closure progress and certificate documents no longer carry journal state. Use a
-fresh distributed namespace and rebuild consumers and providers together; rolling
-mixed versions and migration of old closure documents are not supported.
+Closure progress and certificate documents no longer carry journal state. The
+active index now uses revision-qualified members instead of plain Session IDs.
+Use a fresh distributed namespace and rebuild consumers and providers together;
+rolling mixed versions and migration of old closure or active-index state are
+not supported.
 
 ## Retained limits
 

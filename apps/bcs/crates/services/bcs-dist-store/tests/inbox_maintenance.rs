@@ -150,7 +150,7 @@ async fn takeover_scan_shrinks_to_budget_and_resumes_at_its_cursor() {
     store
         .add(
             &layout().active(shard),
-            &sids.map(|sid| ZSetEntry { score: 1.0, member: sid.into() }),
+            &sids.map(|sid| ZSetEntry { score: 1.0, member: serde_json::to_string(&(sid, 1_u64)).unwrap() }),
             ZAddMode::Upsert,
         )
         .await
@@ -339,4 +339,35 @@ async fn conflicting_start_replays_a_decision_written_only_to_the_slot() {
     let schedule = store.read_document(&sk).await.unwrap().unwrap().value;
     assert!(schedule["slots"].get(&key).is_none());
     assert_eq!(schedule["activation"], 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn retired_index_cleanup_shrinks_to_available_budget() {
+    let store = Arc::new(Recorder::default());
+    let budget = Arc::new(SharedScanBudget::new(bcs_dist_store::budget::ScanBudgetConfig {
+        burst: 4, ..Default::default()
+    }).unwrap());
+    let p = provider_with_budget(store.clone(), config(), budget);
+    for id in ["one", "two", "three", "four"] {
+        assert!(matches!(p.admit(request(id)).await.unwrap(), AdmitOutcome::Accepted(_)));
+    }
+    let active = layout().active(ShardId(42));
+    let rows_before = store.range(&active, &bcs_store_api::zset::ZSetRange {
+        min: std::ops::Bound::Unbounded, max: std::ops::Bound::Unbounded,
+        after: None, limit: NonZeroU32::new(128).unwrap(),
+    }).await.unwrap();
+    assert_eq!(rows_before.len(), 4);
+    p.enumerate_pending(ShardId(42), PageRequest { after: None, limit: NonZeroU32::MIN }).await.unwrap();
+    let first = store.range(&active, &bcs_store_api::zset::ZSetRange {
+        min: std::ops::Bound::Unbounded, max: std::ops::Bound::Unbounded,
+        after: None, limit: NonZeroU32::new(128).unwrap(),
+    }).await.unwrap();
+    assert_eq!(first.len(), 2, "a small budget must clean a partial batch, not starve forever");
+    tokio::time::advance(Duration::from_secs(1)).await;
+    p.enumerate_pending(ShardId(42), PageRequest { after: None, limit: NonZeroU32::MIN }).await.unwrap();
+    let rows = store.range(&layout().active(ShardId(42)), &bcs_store_api::zset::ZSetRange {
+        min: std::ops::Bound::Unbounded, max: std::ops::Bound::Unbounded,
+        after: None, limit: NonZeroU32::new(128).unwrap(),
+    }).await.unwrap();
+    assert_eq!(rows.len(), 1, "current confirmed publication must survive cleanup");
 }
