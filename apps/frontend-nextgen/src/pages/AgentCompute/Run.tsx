@@ -230,7 +230,7 @@ export default function AgentComputeRunPage() {
                 )}
               </section>
 
-              <ProgressColumn detail={detail.detail} run={summary ?? detail.detail} />
+              <ProgressColumn detail={detail.detail} />
             </div>
           </div>
         ) : (
