@@ -265,13 +265,13 @@ def test_the_kind_registry_routes_real_kinds_to_their_handlers(
 
 
 
-def test_the_delegating_port_routes_openclaw_to_nas_rsync_and_others_to_noop(
+def test_the_delegating_port_routes_openclaw_to_nas_and_teclaw_to_its_port(
     test_injector,
 ) -> None:
     """The registry the delegate holds is the one source of which engines run a
-    real strategy: openclaw reaches the NAS-rsync port, every other engine the
-    noop refusal (the capabilities table already refuses BOT_FILE_SYNC on teclaw
-    at PUT; this is the apply path's same verdict)."""
+    real strategy: openclaw reaches the NAS-rsync port, teclaw reaches the
+    business-API-backed TeclawBotFileSyncPort, and unregistered engines hit the
+    noop refusal."""
     from agentclaw.community.core.apply_engine.materialisers.bot_file_sync_noop import (
         NoopBotFileSyncPort,
     )
@@ -281,14 +281,17 @@ def test_the_delegating_port_routes_openclaw_to_nas_rsync_and_others_to_noop(
     from agentclaw.community.core.apply_engine.materialisers.nas_bot_file_sync import (
         NasBotFileSyncPort,
     )
+    from agentclaw.community.core.apply_engine.materialisers.teclaw_bot_file_sync import (
+        TeclawBotFileSyncPort,
+    )
     from agentclaw.community.core.ports.bot_file_sync_port import BotFileSyncPort
 
     delegate = test_injector.get(BotFileSyncPort)
     assert isinstance(delegate, DelegatingBotFileSyncPort)
     registry = delegate._registry  # noqa: SLF001 — the test's seam on the bound singleton
     assert isinstance(registry.resolve("openclaw"), NasBotFileSyncPort)
-    # An engine the root did not register (teclaw, aicoding) → noop refusal.
-    assert isinstance(registry.resolve("teclaw"), NoopBotFileSyncPort)
+    assert isinstance(registry.resolve("teclaw"), TeclawBotFileSyncPort)
+    # An engine the root did not register (aicoding) → noop refusal.
     assert isinstance(registry.resolve("aicoding"), NoopBotFileSyncPort)
     assert isinstance(registry.resolve(""), NoopBotFileSyncPort)
 

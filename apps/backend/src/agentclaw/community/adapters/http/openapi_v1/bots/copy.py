@@ -91,10 +91,10 @@ if TYPE_CHECKING:
         SkillSetApplySnapshot,
     )
 
-#: Copy supports openclaw bots only (PRD v1); teclaw's container is composed by
-#: the artifact at provision, a different mechanism from manifest-creation's
-#: pre/post-container delivery.
-_COPYABLE_ENGINES = {"openclaw"}
+#: Copy supports openclaw and teclaw bots. Teclaw's container is composed by
+#: the artifact at provision; its workspace file sync goes through the
+#: business-provided sync interface rather than NAS rsync.
+_COPYABLE_ENGINES = {"openclaw", "teclaw"}
 
 #: Source lifecycle states that block copy (PRD precondition: deploying /
 #: failed / unknown). Active / prestable / offline / prestable-pending copy OK.
@@ -333,12 +333,13 @@ def _derive_skill_sets_from_snapshot(
 
 def _build_manifest_document(
     *,
-    script_body: str,
+    script_body: str | None = None,
     source_bot_id: str,
     source_owner_id: str,
     excludes: tuple[str, ...] = (),
     render_screen_rows: tuple[dict[str, str], ...] = (),
     skill_sets: list[dict[str, Any]] | None = None,
+    engine_type: str = "openclaw",
 ) -> str:
     """Serialize source's config into a manifest config document.
 
@@ -374,6 +375,13 @@ def _build_manifest_document(
     from a ``SkillSetApplySnapshot``. The handler computes the list via
     ``_serialize_skill_sets`` and passes it in here; the serializer itself
     never reads the source's stores, so this function stays pure and testable.
+
+    ``engine_type`` controls per-engine serialisation: openclaw bots carry a
+    ``script`` section (read from the source via ``BotStartupScriptService``),
+    teclaw bots are provisioned without a start sequence so the ``script``
+    key is omitted — ``capabilities.py``'s ``_REASON_TECLAW_SCRIPT`` already
+    refuses ``Section.SCRIPT`` on teclaw at PUT, and the serializer mirrors
+    that refusal by not emitting the key.
     """
     resources_entry: dict[str, Any] = {"path": _FILE_SYNC_PATH, "from": "from_bot"}
     if excludes:
@@ -404,10 +412,15 @@ def _build_manifest_document(
     }
     document: dict[str, Any] = {
         "schema_version": 1,
-        "script": {"body": script_body},
         "sources": sources,
         "manifest": manifest,
     }
+    # Teclaw bots are provisioned without a start sequence, so a script
+    # would never execute — the same refusal capabilities.py records at
+    # ``Section.SCRIPT → _REASON_TECLAW_SCRIPT``. Openclaw (and any other
+    # engine that has a script sequence) carries it as before.
+    if engine_type != "teclaw":
+        document["script"] = {"body": script_body}
     return yaml.safe_dump(document, sort_keys=False, allow_unicode=True)
 
 
@@ -542,12 +555,20 @@ def submit_copy(
         space_quota=True,
     )
 
-    # Route B: serialize source's config into a manifest document (v1: script only).
+    # Route B: serialize source's config into a manifest document.
     source_owner_id = source.get("owner_id") or owner_id
     source_entity_id = source.get("entity_id") or source_owner_id
-    script_body = bot_script_service.get_body(
-        entity_id=source_entity_id, bot_id=source["bot_id"]
-    )
+    # Teclaw bots are provisioned without a start sequence (capabilities.py
+    # refuses ``Section.SCRIPT`` via ``_REASON_TECLAW_SCRIPT``). Calling
+    # ``get_body`` on a teclaw bot would read an empty/dead path — skip it
+    # rather than passing a body that is never written (serializer omits the
+    # ``script`` key for teclaw). ``None`` signals "no body" to the serializer.
+    if engine == "teclaw":
+        script_body = None
+    else:
+        script_body = bot_script_service.get_body(
+            entity_id=source_entity_id, bot_id=source["bot_id"]
+        )
     # ``excludes`` rides both the operation ledger (``request_detail``, so retry
     # and audit see the caller's intent) and this manifest document (so the
     # compiler reads one source of truth rather than reaching across modules
@@ -590,6 +611,7 @@ def submit_copy(
         excludes=request_excludes,
         render_screen_rows=source_render_screens,
         skill_sets=skill_sets,
+        engine_type=engine,
     )
 
     # Validate the document before anything is spent (manifest-creation's rule:

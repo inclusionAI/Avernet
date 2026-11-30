@@ -288,21 +288,19 @@ def test_scenario_3b_brand_new_source_no_manifest_record_empty_snapshot_omits():
 # ---------------------------------------------------------------------------
 
 
-def test_scenario_4_non_openclaw_source_refused_before_persist():
-    """AC-3 — non-openclaw source engine → HTTPException 409, no manifest
-    persist, no operation ledger row, no create_job hand-off."""
+def test_scenario_4_teclaw_source_accepted():
+    """Teclaw source engine is now accepted for copy — ``_COPYABLE_ENGINES``
+    includes ``"teclaw"``, the manifest is persisted, and the copy flow proceeds."""
     mocks = _mocks()
     bot_repo = mocks[0]
-    # Source is teclaw-equivalent: a non-openclaw engine.
     bot_repo.get_by_id_and_owner.return_value = _source_bot(active_engine="teclaw")
-    with pytest.raises(HTTPException) as exc:
-        _call_submit_copy(mocks, source=_source_bot(active_engine="teclaw"))
-    assert exc.value.status_code == 409
+    resp = _call_submit_copy(mocks, source=_source_bot(active_engine="teclaw"))
+    assert resp.type == "success"
     manifest_seam = mocks[3]
     bot_copy_repo = mocks[1]
-    assert manifest_seam.persist.call_count == 0
-    assert manifest_seam.start_job.call_count == 0
-    assert bot_copy_repo.insert.call_count == 0
+    assert manifest_seam.persist.call_count >= 1
+    assert manifest_seam.start_job.call_count >= 1
+    assert bot_copy_repo.insert.call_count >= 1
 
 
 # ---------------------------------------------------------------------------

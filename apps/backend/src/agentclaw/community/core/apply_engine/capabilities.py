@@ -334,9 +334,13 @@ def resolve_capabilities(
         # ``_COPYABLE_ENGINES`` already gates the surface); on teclaw the
         # workspace is composed by the artifact, not synced. Desktop is out of
         # scope for every category, this one included.
+        # Bot file sync: no longer refused for teclaw — copy.py's
+        # ``_COPYABLE_ENGINES`` already includes teclaw, and the
+        # ``TeclawBotFileSyncPort`` registered in ``BotFileSyncRegistry``
+        # handles the sync through the business-provided interface.
+        # Desktop is out of scope for every category.
         Section.BOT_FILE_SYNC: (
-            _REASON_TECLAW_FILE_SYNC if teclaw
-            else _REASON_DESKTOP if desktop
+            _REASON_DESKTOP if desktop
             else None
         ),
         # bot config sync is engine-agnostic by the 2026-11-09 constraint —

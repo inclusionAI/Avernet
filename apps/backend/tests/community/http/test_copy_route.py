@@ -318,18 +318,18 @@ def test_submit_copy_internal_pending_returns_auth_required_with_iframe():
     assert resp.operation_id and resp.bot_id
 
 
-def test_submit_copy_rejects_teclaw_source_before_side_effects():
+def test_submit_copy_accepts_teclaw_source():
+    """Teclaw bots are now accepted for copy (``_COPYABLE_ENGINES`` includes
+    ``"teclaw"``). The script is skipped for teclaw (``engine_type`` flows into
+    ``_build_manifest_document``), but the copy flow proceeds — the
+    ``BotFileSyncRegistry``'s ``TeclawBotFileSyncPort`` handles workspace sync."""
     mocks = _mocks()
     bot_repo, bot_copy_repo, bot_script_service, manifest_seam, passport, _, _, _, _, _ = mocks
     bot_repo.get_by_id_and_owner.return_value = _source_bot(active_engine="teclaw")
 
-    with pytest.raises(HTTPException) as exc_info:
-        _call({}, {}, mocks=mocks)
-    assert exc_info.value.status_code == 409
-    bot_copy_repo.insert.assert_not_called()
-    manifest_seam.persist.assert_not_called()
-    manifest_seam.start_job.assert_not_called()
-    passport.apply_agent_passport.assert_not_called()
+    resp, _ = _call({}, {}, mocks=mocks)
+    assert resp.type == "success"
+    # get_body is NOT called for teclaw — the serializer skips script
     bot_script_service.get_body.assert_not_called()
 
 

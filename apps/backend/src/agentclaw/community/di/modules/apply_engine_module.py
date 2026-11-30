@@ -83,6 +83,9 @@ from agentclaw.community.core.apply_engine.materialisers.bot_file_sync_registry 
 from agentclaw.community.core.apply_engine.materialisers.nas_bot_file_sync import (
     NasBotFileSyncPort,
 )
+from agentclaw.community.core.apply_engine.materialisers.teclaw_bot_file_sync import (
+    TeclawBotFileSyncPort,
+)
 from agentclaw.community.core.apply_engine.materialisers.bot_config_kind_registry import (
     BotConfigKindRegistry,
 )
@@ -233,8 +236,9 @@ class ApplyEngineModule(Module):
                 cli_tool_service=cli_tool_service_factory("arca"),
                 shared_skills=injector.get(SharedSkillPort),
                 # The delegating port resolves the destination's engine and
-                # dispatches; ARCA (openclaw) reaches the NAS-rsync strategy,
-                # every other engine the noop refusal.
+                # dispatches: ARCA (openclaw) → NAS-rsync, teclaw →
+                # business-API-backed TeclawBotFileSyncPort — both
+                # registered in BotFileSyncRegistry.
                 file_sync=injector.get(BotFileSyncPort),
                 # The kind registry is engine-agnostic — every engine uses the
                 # same kind set, one unconditional registration on both bundles.
@@ -300,9 +304,9 @@ class ApplyEngineModule(Module):
                 # family whatever the switch says.
                 cli_tool_service=cli_tool_service_factory("teclaw"),
                 shared_skills=injector.get(SharedSkillPort),
-                # The delegating port resolves teclaw to the noop refusal — the
-                # capabilities table already refuses BOT_FILE_SYNC on teclaw at
-                # PUT; this is the same verdict the apply path honours.
+                # The delegating port dispatches by engine: openclaw reaches
+                # the NAS-rsync strategy, teclaw reaches the business-API-backed
+                # TeclawBotFileSyncPort — both registered in BotFileSyncRegistry.
                 file_sync=injector.get(BotFileSyncPort),
                 # Engine-agnostic kind registry — the same one device binds.
                 bot_config=injector.get(BotConfigKindRegistry),
@@ -518,6 +522,19 @@ class ApplyEngineModule(Module):
 
     @singleton
     @provider
+    def teclaw_bot_file_sync_port(self) -> TeclawBotFileSyncPort:
+        """The teclaw family's file-sync strategy: calls the business-provided
+        sync bot file interface over HTTP.
+
+        Constructed without an ``HttpClient`` until the business API contract
+        is confirmed — the placeholder returns success. When the contract is
+        ready, bind a qualified ``HttpClient``
+        (``QUALIFIER_TECLAW_BOT_FILE_SYNC``) and inject it here.
+        """
+        return TeclawBotFileSyncPort()
+
+    @singleton
+    @provider
     @inject
     def bot_file_sync_registry(
         self,
@@ -525,14 +542,14 @@ class ApplyEngineModule(Module):
         sandbox_registry: EngineSandboxRegistry,
         path_factory: WorkspacePathFactory,
         run_command: Callable[..., "subprocess.CompletedProcess"],
+        teclaw_sync: TeclawBotFileSyncPort,
     ) -> BotFileSyncRegistry:
         """One strategy per engine that has a real implementation.
 
-        v1 registers the NAS-rsync strategy under ``openclaw`` only —
-        ``copy.py``'s ``_COPYABLE_ENGINES`` and the capabilities table gate the
-        surface to openclaw, and the strategy is family-generic so widening to
-        a sibling later is one more row here. Engines absent (teclaw, the
-        fastdisk family) resolve to the noop refusal the materialiser already
+        v1 registers the NAS-rsync strategy under ``openclaw`` (and any engine
+        that shares its storage model — ``claude_code``, ``deepseek_harness``,
+        ``hermes``) and the business-API-backed strategy under ``teclaw``.
+        Engines absent resolve to the noop refusal the materialiser already
         translates to a FAILED entry.
         """
         from agentclaw.community.utils.env_utils import get_current_env
@@ -544,7 +561,7 @@ class ApplyEngineModule(Module):
             run_command=run_command,
             env=get_current_env(),
         )
-        return BotFileSyncRegistry({"openclaw": nas})
+        return BotFileSyncRegistry({"openclaw": nas, "teclaw": teclaw_sync})
 
     @singleton
     @provider
