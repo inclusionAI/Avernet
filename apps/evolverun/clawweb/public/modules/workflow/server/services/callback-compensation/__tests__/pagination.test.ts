@@ -76,10 +76,10 @@ describe('SQL-bounded, filtered keyset time-range preview pages', () => {
     const second = await s.preview('wf', 'admin', { ...range, limit: 1, cursor: first.nextCursor });
     expect(second.items[0].flowId).toBe('end-bound'); expect(second).not.toHaveProperty('nextCursor');
   });
-  it('explicit flow IDs retain visible delivered/nonterminal results but reject pagination or mixed selectors', async () => {
+  it('explicit flow IDs allow logged terminal resends and retain nonterminal results but reject pagination or mixed selectors', async () => {
     f.run('done'); f.run('running', { status: 'running' }); f.log({ flow_id: 'done' }); const s = f.service();
     expect((await s.preview('wf', 'admin', { configId: range.configId, flowIds: ['done', 'running'] })).items.map(i => i.status))
-      .toEqual(['delivered', 'ineligible']);
+      .toEqual(['eligible', 'ineligible']);
     for (const extra of [{ limit: 1 }, { cursor: 'anything' }, { from: range.from, to: range.to }])
       await expect(s.preview('wf', 'admin', { configId: range.configId, flowIds: ['done'], ...extra })).rejects.toMatchObject({ code: 'AMBIGUOUS_RANGE' });
   });

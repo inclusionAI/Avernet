@@ -17,8 +17,9 @@ export type * from './types.js';
 function nonblank(value: unknown, max = 255): value is string {
   return typeof value === 'string' && value.trim().length > 0 && value.length <= max;
 }
-function fingerprint(snapshot: RunSnapshot, config: HttpCallbackConfigRow): string {
-  return hash([snapshot.run.workflow_id, snapshot.run.flow_id, snapshot.snapshotHash, configHash(config)]);
+function fingerprint(snapshot: RunSnapshot, config: HttpCallbackConfigRow, resend = false): string {
+  return hash([snapshot.run.workflow_id, snapshot.run.flow_id, snapshot.snapshotHash, configHash(config),
+    ...(resend ? ['explicit-run-resend'] : [])]);
 }
 
 /** Browser owns selection/progress. Server reads authoritative data, makes one
@@ -63,7 +64,7 @@ export class CallbackCompensationService implements CallbackCompensationServiceA
       || Date.parse(input.to) - Date.parse(input.from) > 31 * 86_400_000)
       throw new CompensationError('INVALID_COMPLETION_RANGE', 400);
   }
-  private async inspect(snapshot: RunSnapshot, config: HttpCallbackConfigRow): Promise<{
+  private async inspect(snapshot: RunSnapshot, config: HttpCallbackConfigRow, resend: boolean): Promise<{
     status: PreviewItemDto['status']; reasons: string[];
   }> {
     const runErrors = runReasons(snapshot, this.options.environment, this.source.completedAt(snapshot));
@@ -71,24 +72,25 @@ export class CallbackCompensationService implements CallbackCompensationServiceA
       return { status: 'ineligible', reasons: runErrors };
     const reasons = [...runErrors, ...configReasons(config)];
     if (reasons.length) return { status: 'review', reasons };
-    if (await this.source.hasTerminalCallbackLog(snapshot.run.workflow_id, snapshot.run.flow_id))
+    if (!resend && await this.source.hasTerminalCallbackLog(snapshot.run.workflow_id, snapshot.run.flow_id))
       return { status: 'delivered', reasons: ['CALLBACK_LOG_EXISTS'] };
     if (!postAuthorityWithinBudget(this.db, snapshot))
       return { status: 'review', reasons: ['AUTHORITY_SIZE_REQUIRES_REVIEW'] };
-    return { status: 'eligible', reasons: ['NO_TERMINAL_CALLBACK_LOG'] };
+    return { status: 'eligible', reasons: [resend ? 'EXPLICIT_RUN_RESEND' : 'NO_TERMINAL_CALLBACK_LOG'] };
   }
   async preview(workflowId: string, actorId: string, input: PreviewInput): Promise<PreviewDto> {
     this.identity(workflowId, actorId); this.validateRange(input);
     const config = await this.source.config(workflowId, input.configId);
     if (!config) throw new CompensationError('CONFIG_NOT_FOUND', 404);
+    const resend = input.flowIds !== undefined;
     const page = await this.source.candidates(workflowId, input);
     const items: PreviewItemDto[] = [];
     for (const flowId of page.flowIds) {
       const snapshot = await this.source.snapshot(workflowId, flowId);
       if (!snapshot) throw new CompensationError('RUN_NOT_FOUND_IN_WORKFLOW', 404);
-      const verdict = await this.inspect(snapshot, config);
+      const verdict = await this.inspect(snapshot, config, resend);
       const callback = terminalCallback(snapshot.run.status);
-      items.push({ itemId: fingerprint(snapshot, config), flowId,
+      items.push({ itemId: fingerprint(snapshot, config, resend), flowId,
         ...(typeof snapshot.run.status === 'string' ? { runStatus: snapshot.run.status } : {}),
         ...(callback ? { notifyEvent: callback.notifyEvent } : {}), status: verdict.status, reasons: verdict.reasons,
         payload: redactedPayload(snapshot, config.include_node_output === 1) });
@@ -109,7 +111,8 @@ export class CallbackCompensationService implements CallbackCompensationServiceA
   }
   private async executeItem(workflowId: string, actorId: string, input: ExecuteInput): Promise<BatchItemDto> {
     this.identity(workflowId, actorId);
-    if (!input || (input.reason !== undefined && typeof input.reason !== 'string'))
+    if (!input || (input.reason !== undefined && typeof input.reason !== 'string')
+      || (input.resend !== undefined && typeof input.resend !== 'boolean'))
       throw new CompensationError('INVALID_INPUT', 400);
     if (input.reason !== undefined && input.reason.trim().length > 500)
       throw new CompensationError('REASON_TOO_LONG', 400);
@@ -118,14 +121,16 @@ export class CallbackCompensationService implements CallbackCompensationServiceA
       throw new CompensationError('INVALID_ITEM_SELECTION', 400);
     const config = await this.source.config(workflowId, input.configId);
     if (!config) throw new CompensationError('CONFIG_NOT_FOUND', 404);
+    const resend = input.resend === true;
     const snapshot = await this.source.snapshot(workflowId, input.flowId);
     if (!snapshot) throw new CompensationError('RUN_NOT_FOUND_IN_WORKFLOW', 404);
-    if (fingerprint(snapshot, config) !== input.itemId) throw new CompensationError('ITEM_SNAPSHOT_DRIFT', 409);
-    const verdict = await this.inspect(snapshot, config);
+    if (fingerprint(snapshot, config, resend) !== input.itemId) throw new CompensationError('ITEM_SNAPSHOT_DRIFT', 409);
+    const verdict = await this.inspect(snapshot, config, resend);
     if (verdict.status !== 'eligible') throw new CompensationError(verdict.reasons[0] ?? 'SELECTION_NOT_ELIGIBLE', 409);
-    // All run/node/config values, trial relation and ANY terminal-event log are
-    // checked in one read-only statement. No distributed exclusivity is claimed.
-    if (!await this.repo.current({ snapshot, config })) throw new CompensationError('ITEM_SNAPSHOT_DRIFT', 409);
+    // Recheck every run/node/config value and the trial relation in one read-only
+    // statement. Only explicit resend omits terminal-log existence, not other guards.
+    // No distributed exclusivity is claimed.
+    if (!await this.repo.current({ snapshot, config, resend })) throw new CompensationError('ITEM_SNAPSHOT_DRIFT', 409);
     this.identity(workflowId, actorId); // Shutdown during a slow read must not start a new POST.
     const rawBody = JSON.stringify(buildPayload(snapshot, config.include_node_output === 1));
     const headers = callbackHeaders(config.config_id, config.secret, rawBody, this.now());

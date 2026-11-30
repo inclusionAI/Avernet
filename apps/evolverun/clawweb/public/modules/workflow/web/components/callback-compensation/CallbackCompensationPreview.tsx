@@ -17,6 +17,7 @@ export function CallbackCompensationPreview({ state }: { state: CallbackCompensa
   const [filter, setFilter] = useState<CallbackCompensationEligibility | 'all'>('all');
   const preview = state.preview!;
   const rangeMode = state.executionMode === 'range';
+  const resend = !!state.previewRange?.flowIds?.length;
   const scopeId = useId();
   const eligible = preview.items.filter((item) => item.status === 'eligible');
   const all = useRef<HTMLInputElement>(null);
@@ -40,7 +41,7 @@ export function CallbackCompensationPreview({ state }: { state: CallbackCompensa
         <CallbackCompensationTime from={state.previewRange.from} to={state.previewRange.to} />
       ) : (
         <p className="rounded-lg bg-muted p-3 text-xs text-muted-foreground">
-          运行 ID 范围：{state.previewRange?.flowIds?.length ?? 0} 个指定运行（不按时间范围筛选）
+          运行 ID 范围：{state.previewRange?.flowIds?.length ?? 0} 个指定运行（不按时间范围筛选）；显式重发终态回调，不受已有终态回调记录限制，可能产生重复通知。
         </p>
       )}
       <fieldset className="space-y-3 rounded-xl border border-primary/30 bg-primary/5 p-4" disabled={!!state.busy}>
@@ -182,7 +183,7 @@ export function CallbackCompensationPreview({ state }: { state: CallbackCompensa
         {!preview.items.length && <p className="p-10 text-center text-xs text-muted-foreground">所选范围没有预览项</p>}
       </div>
       <p className="text-xs text-muted-foreground">
-        预览有效期至 {new Date(preview.expiresAt).toLocaleString()}；已有回调记录、需核实或不符合条件的项不可补发。
+        预览有效期至 {new Date(preview.expiresAt).toLocaleString()}；服务端判定为已有回调记录、需核实或不符合条件的项不可补发。
       </p>
       {state.expired && (
         <p role="alert" className="text-xs text-destructive">
@@ -193,7 +194,9 @@ export function CallbackCompensationPreview({ state }: { state: CallbackCompensa
         {state.busy === 'preview' ? '正在加载对应数据预览；不会发送回调。' : rangeMode
           ? '确认后将从所选范围起点重新扫描并自动分批执行；即使当前页没有可补偿项，也会继续扫描后续页。' : preview.nextCursor
           ? '后续仍有预览数据，可分批多次处理；下一批会清空当前选择，不会自动补偿。'
-          : '当前范围的预览已到末批；执行后可按同一范围重新预览，以现有回调日志重新判断。'}
+          : resend
+          ? '当前范围的预览已到末批；按运行 ID 显式重发不受已有终态回调记录限制；重新预览并确认后仍可再次发送，可能产生重复通知。每次重发结果按次追加到现有 http_callback_logs，不覆盖历史记录。'
+          : '当前范围的预览已到末批；执行后可按同一范围重新预览，以现有回调日志重新判断，仅补偿缺少终态回调日志的运行。'}
       </p>
       <div className="flex flex-wrap justify-end gap-2">
         {!rangeMode && preview.nextCursor && <Button variant="outline" disabled={!state.canPreview || !!state.busy} onClick={state.nextPreview}>下一批</Button>}

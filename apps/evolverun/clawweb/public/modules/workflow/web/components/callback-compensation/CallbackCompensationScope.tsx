@@ -104,7 +104,7 @@ export function CallbackCompensationScope({
           <CallbackCompensationTime {...state.range} />
         ) : (
           <p className="rounded-lg bg-muted p-3 text-xs text-muted-foreground">
-            仅按指定运行 ID 预览，不发送时间范围；服务端逐项核对工作流归属与资格。
+            按运行 ID 显式重发终态回调，不受已有终态回调记录限制；适用于 HTTP 已接收但下游未落库的情况，可能产生重复通知。不发送时间范围；服务端逐项核对工作流归属与资格。
           </p>
         )}
         <label className="block space-y-2 text-xs">
@@ -154,9 +154,10 @@ export function CallbackCompensationScope({
         <div className="flex gap-2 rounded-lg bg-muted p-3 text-xs leading-6 text-muted-foreground">
           <ShieldCheck aria-hidden className="mt-1 size-4 shrink-0" />
           <div className="space-y-2">
-            <p>服务端仅允许 flow_runs 已处于终态（succeeded、failed、cancelled、canceled、aborted 或历史 completed）的运行补偿，所选配置必须订阅该运行实际对应的终态事件。</p>
+            <p>服务端仅允许 flow_runs 已处于终态（succeeded、failed、cancelled、canceled、aborted 或历史 completed）的运行补偿；试运行不允许补偿，配置启用、有效性与安全地址校验仍保留。手动补偿不受 notify_on 订阅限制，不改变正常日常订阅。</p>
             <p>成功或历史 completed 对应 workflow_succeeded；失败对应 workflow_failed；取消或中止对应 workflow_cancelled。</p>
-            <p>按 workflow_id + flow_id 匹配 http_callback_logs 时，任何 workflow_succeeded、workflow_failed 或 workflow_cancelled 记录均阻止补偿，与 status、config_id 或回调地址无关；开始和节点事件不影响资格。</p>
+            <p>按结束时间仅补偿缺少终态回调日志的运行：按 workflow_id + flow_id 匹配 http_callback_logs 时，任何 workflow_succeeded、workflow_failed 或 workflow_cancelled 记录均阻止时间范围补偿，与 status、config_id 或回调地址无关；开始和节点事件不影响资格。按运行 ID 则允许已有终态回调记录的运行显式重发。</p>
+            <p>每次发送结果按次追加到现有 http_callback_logs，不覆盖历史记录；日志落库失败即停止后续发送，不会自动重试。</p>
           </div>
         </div>
       </section>

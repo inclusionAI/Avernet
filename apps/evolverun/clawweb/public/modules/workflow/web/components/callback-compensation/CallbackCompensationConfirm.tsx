@@ -6,6 +6,7 @@ import type { CallbackCompensationState } from '../../hooks/callback-compensatio
 export function CallbackCompensationConfirm({ state }: { state: CallbackCompensationState }) {
   const preview = state.preview!;
   const rangeMode = state.executionMode === 'range';
+  const resend = !!state.previewRange?.flowIds?.length;
   return (
     <div className="mx-auto max-w-2xl space-y-5 rounded-xl border border-border bg-card p-5">
       <div>
@@ -42,7 +43,10 @@ export function CallbackCompensationConfirm({ state }: { state: CallbackCompensa
           : '本次确认仅授权当前页手选记录，不会自动补偿其他页。'}
       </p>
       <p className="text-xs leading-6 text-muted-foreground">
-        仅补偿已处于终态且没有同一工作流 / 运行的任何终态回调记录的授权范围内的项，以服务端实时资格校验为准。成功、失败、取消运行的终态通知补偿均不受 notify_on 订阅限制；正常日常订阅不变，配置启用、运行有效性等其他校验仍保留。已有记录均阻止补偿，与日志状态、配置 ID 或回调地址无关。
+        {resend
+          ? '按运行 ID 显式重发授权范围内的终态回调，不受已有终态回调记录限制；适用于 HTTP 已接收但下游未落库，可能产生重复通知。'
+          : '仅补偿已处于终态且没有同一工作流 / 运行的任何终态回调记录的授权范围内的项；按结束时间仍只补偿缺日志的运行。已有终态记录均阻止时间范围补偿，与日志状态、配置 ID 或回调地址无关。'}
+        以服务端实时资格校验为准。成功、失败、取消运行的终态通知补偿均不受 notify_on 订阅限制；正常日常订阅不变，试运行排除、配置启用、运行有效性等其他校验仍保留。每次发送结果按次追加到现有 http_callback_logs，不覆盖历史记录；日志落库失败即停止后续发送，不会自动重试。
       </p>
       <label className="block space-y-2 text-xs">
         补偿原因（可选）

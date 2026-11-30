@@ -67,6 +67,8 @@ export function useCallbackCompensationBatch(
     itemIds: string[],
     reason?: string,
     range?: CallbackCompensationRange,
+    // Independent of page/range batching; derived only from the frozen preview selection.
+    resend = false,
   ) => {
     if (running.current || current.current || !alive.current || !ready.current) return;
     running.current = true;
@@ -126,6 +128,7 @@ export function useCallbackCompensationBatch(
           try {
             const result = await service.execute(scope, {
               configId: page.receiver.configId, flowId: item.flowId, itemId: item.itemId, reason,
+              ...(resend ? { resend: true } : {}),
             }, request.signal);
             if (!valid()) return;
             updateItem(item.itemId, result);

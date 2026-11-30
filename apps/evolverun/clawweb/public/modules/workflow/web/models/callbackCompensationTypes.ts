@@ -16,7 +16,8 @@ export interface CallbackCompensationCapabilities extends CallbackCompensationSc
   configs: CallbackCompensationReceiver[];
 }
 export type CallbackCompensationNotifyEvent = 'workflow_succeeded' | 'workflow_failed' | 'workflow_cancelled';
-/** Preview `delivered` means any terminal-event log exists for the workflow/run, regardless of status/config_id/URL; not confirmed HTTP receipt. */
+/** Preview `delivered` means a terminal log blocks missing-log compensation, not confirmed HTTP receipt.
+ * Explicit run-ID previews may instead mark terminal runs eligible for resend despite existing logs. */
 export type CallbackCompensationEligibility = 'eligible' | 'delivered' | 'review' | 'ineligible';
 export interface CallbackCompensationPreviewItem {
   itemId: string;
@@ -51,6 +52,8 @@ export interface CallbackCompensationExecute {
   itemId: string;
   /** Optional operator context, capped at 500 UTF-16 code units after trimming. */
   reason?: string;
+  /** Defaults to false; true must match an explicit run-ID preview fingerprint. */
+  resend?: boolean;
 }
 export type CallbackCompensationItemState = 'queued' | 'sending' | 'received' | 'failed' | 'unknown' | 'skipped';
 export interface CallbackCompensationBatchItem {

@@ -6,6 +6,7 @@ import { nodeFields, runFields, type RunSnapshot } from './callback-compensation
 export interface PostAuthority {
   snapshot: RunSnapshot;
   config: HttpCallbackConfigRow;
+  resend?: boolean;
 }
 
 const runColumns = [...runFields.split(',').map(s => s.trim()), 'env', 'retry_epoch', 'state_json'];
@@ -43,9 +44,12 @@ export function postAuthorityPredicate(db: IDatabase, authority: PostAuthority):
   const nodes = snapshot.nodes.map(node => `EXISTS (SELECT 1 FROM node_executions n WHERE ${rowEquals('n', nodeColumns, node)})`);
   params.push(snapshot.run.flow_id);
   const trial = "NOT EXISTS (SELECT 1 FROM workflow_repair_release_records t WHERE t.record_id = ? AND t.record_kind IN ('trial', 'trial_run'))";
-  params.push(snapshot.run.workflow_id, snapshot.run.flow_id);
-  const history = `NOT EXISTS (SELECT 1 FROM http_callback_logs h WHERE h.workflow_id = ? AND h.flow_id = ?
-    AND h.notify_event IN (${terminalCallbackEventsSql}))`;
+  const parts = [run, callback, count, ...nodes, trial];
+  if (authority.resend !== true) {
+    params.push(snapshot.run.workflow_id, snapshot.run.flow_id);
+    parts.push(`NOT EXISTS (SELECT 1 FROM http_callback_logs h WHERE h.workflow_id = ? AND h.flow_id = ?
+      AND h.notify_event IN (${terminalCallbackEventsSql}))`);
+  }
   // SQLite limits expression depth independently from parameter count. A flat
   // conjunction creates a left-deep tree; balance without omitting any node.
   const conjunction = (parts: string[]): string => {
@@ -53,5 +57,5 @@ export function postAuthorityPredicate(db: IDatabase, authority: PostAuthority):
     const half = Math.floor(parts.length / 2);
     return `(${conjunction(parts.slice(0, half))} AND ${conjunction(parts.slice(half))})`;
   };
-  return { sql: conjunction([run, callback, count, ...nodes, trial, history]), params };
+  return { sql: conjunction(parts), params };
 }

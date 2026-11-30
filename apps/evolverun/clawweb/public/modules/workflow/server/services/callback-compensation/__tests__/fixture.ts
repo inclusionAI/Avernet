@@ -6,6 +6,7 @@ import { CallbackCompensationService } from '../service.js';
 import type { CompensationOptions, CompensationTransportRequest } from '../types.js';
 
 export const NOW = Date.parse('2026-11-28T04:00:00.000Z');
+export const range = { configId: 'callback-string-id', from: new Date(NOW - 86_400_000).toISOString(), to: new Date(NOW).toISOString() };
 export function fixture(path = ':memory:') {
   const raw = new Database(path); const db = new SqliteDatabase(raw);
   const fields = (s: string) => s.split(',').map(s => s.trim());
@@ -47,15 +48,20 @@ export function fixture(path = ':memory:') {
   async function selected(s = service(), flowIds = ['flow-1'], actor = 'admin') {
     const preview = await s.preview('wf', actor, { configId: 'callback-string-id', flowIds });
     const input = { configId: 'callback-string-id', flowId: flowIds[0], itemId: preview.items[0].itemId,
-      reason: 'Reviewed notification recovery' };
+      reason: 'Reviewed notification recovery', resend: true };
     return { preview, input, service: s };
+  }
+  async function selectedRange(s = service()) {
+    const preview = await s.preview('wf', 'admin', range);
+    const item = preview.items[0];
+    return { preview, service: s, input: { configId: range.configId, flowId: item.flowId, itemId: item.itemId } };
   }
   function log(changes: Record<string, unknown> = {}) {
     const row = { flow_id: 'flow-1', workflow_id: 'wf', config_id: 'old-config-version',
       callback_url: 'https://cortex-old.example.test/legacy', notify_event: 'workflow_succeeded', status: 'delivered', ...changes };
     raw.prepare(`INSERT INTO http_callback_logs (${Object.keys(row).join(',')}) VALUES (${Object.keys(row).map(() => '?').join(',')})`).run(...Object.values(row));
   }
-  return { raw, db, calls, run, config, service, selected, log,
+  return { raw, db, calls, run, config, service, selected, selectedRange, log,
     advance: (ms: number) => { clock += ms; }, outcome: (status: number) => { outcome = status; },
     async close() { if (closed) return; closed = true; for (const s of services) await s.close(); await db.close(); } };
 }

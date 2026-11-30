@@ -1,6 +1,6 @@
 import { createHmac } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { fixture, type Fixture, NOW } from './fixture.js';
+import { fixture, type Fixture, NOW, range } from './fixture.js';
 
 let f: Fixture;
 const events = ['workflow_succeeded', 'workflow_failed', 'workflow_cancelled'];
@@ -23,7 +23,7 @@ describe('terminal callback payload, signature and compensation log contract', (
     const before = { runs: f.raw.prepare('SELECT * FROM flow_runs').all(), nodes: f.raw.prepare('SELECT * FROM node_executions').all() };
     const { service, preview, input: execute } = await f.selected();
     const identity = { runStatus: expected.runStatus, notifyEvent: expected.notifyEvent };
-    expect(preview.items[0]).toMatchObject({ ...identity, status: 'eligible', reasons: ['NO_TERMINAL_CALLBACK_LOG'],
+    expect(preview.items[0]).toMatchObject({ ...identity, status: 'eligible', reasons: ['EXPLICIT_RUN_RESEND'],
       payload: { status: expected.status, ext_info: { flow_runs: { status: expected.runStatus } } } });
     expect(await service.execute('wf', 'admin', execute)).toMatchObject({ ...identity, state: 'received', auditPending: false });
     await service.tick(); await service.tick(); expect(f.calls).toHaveLength(1);
@@ -80,17 +80,16 @@ describe('terminal callback payload, signature and compensation log contract', (
     { ...statuses[4], subscribed: ['workflow_cancelled'] },
     { ...statuses[5], subscribed: ['workflow_succeeded'] },
   ])
-    ('compensates $runStatus once regardless of subscription $subscribed', async ({ runStatus, status, notifyEvent, subscribed }) => {
+    ('explicitly resends $runStatus regardless of subscription $subscribed', async ({ runStatus, status, notifyEvent, subscribed }) => {
     run(runStatus, status === 'succeeded' ? '{}' : null);
     const notifyOn = JSON.stringify(subscribed);
     f.raw.prepare('UPDATE http_callback_configs SET notify_on = ?').run(notifyOn);
     const { service, preview, input: execute } = await f.selected();
     expect(preview.items[0]).toMatchObject({ runStatus, notifyEvent,
-      status: 'eligible', reasons: ['NO_TERMINAL_CALLBACK_LOG'] });
+      status: 'eligible', reasons: ['EXPLICIT_RUN_RESEND'] });
     expect(f.calls).toHaveLength(0);
     expect(await service.execute('wf', 'admin', execute)).toMatchObject({ runStatus, notifyEvent, state: 'received', auditPending: false });
     expect(JSON.parse(f.calls[0].rawBody).status).toBe(status);
-    await expect(service.execute('wf', 'admin', execute)).rejects.toMatchObject({ code: 'CALLBACK_LOG_EXISTS' });
     await service.tick(); expect(f.calls).toHaveLength(1);
     expect(f.raw.prepare('SELECT notify_event, status FROM http_callback_logs').all())
       .toEqual([{ notify_event: notifyEvent, status: 'delivered' }]);
@@ -118,7 +117,7 @@ describe('terminal callback payload, signature and compensation log contract', (
     const { service, preview } = await f.selected(f.service(), statuses.map(row => row.runStatus));
     expect(JSON.stringify(preview)).not.toMatch(/SENSITIVE|TEST-TOKEN|error text/);
     for (const item of preview.items) await service.execute('wf', 'admin', {
-      configId: input.configId, flowId: item.flowId, itemId: item.itemId, reason: 'Reviewed terminal notification recovery' });
+      configId: input.configId, flowId: item.flowId, itemId: item.itemId, resend: true, reason: 'Reviewed terminal notification recovery' });
     expect(f.calls).toHaveLength(6);
     for (const [index, call] of f.calls.entries()) {
       const expected = statuses[index]; expect(call).toMatchObject({ url, redirect: 'error' });
@@ -157,8 +156,8 @@ describe('terminal callback payload, signature and compensation log contract', (
     f.run('flow-1', { status: runStatus, result_json: null, ...changes });
     expect((await f.service().preview('wf', 'admin', input)).items[0]).toMatchObject({ status: 'review', reasons: [reason] });
   });
-  // Any terminal log is a blocker, not just the run's own mapped event.
-  // Retain all aliases and log events, including same-event and cross-event rows.
+  // Explicit IDs resend all terminal aliases despite same-event or cross-event logs;
+  // the same logs still exclude runs from a time-range preview.
   it.each([
     { ...statuses[0], existing: 'workflow_succeeded' },
     { ...statuses[1], existing: 'workflow_failed' },
@@ -167,17 +166,21 @@ describe('terminal callback payload, signature and compensation log contract', (
     { ...statuses[4], existing: 'workflow_succeeded' },
     { ...statuses[5], existing: 'workflow_cancelled' },
   ])
-    ('$existing blocks $runStatus regardless of config/URL/row status', async ({ runStatus, status, existing }) => {
+    ('explicit $runStatus resend ignores $existing regardless of config/URL/row status', async ({ runStatus, status, existing }) => {
     run(runStatus, status === 'succeeded' ? '{}' : null);
     f.raw.exec("UPDATE http_callback_configs SET notify_on = '[]'");
     f.log({ notify_event: existing, status: 'suppressed', config_id: 'deleted-config', node_id: 'old-node', callback_source: 'node-level' });
     const { service, preview, input: execute } = await f.selected();
-    expect(preview.items[0]).toMatchObject({ status: 'delivered', reasons: ['CALLBACK_LOG_EXISTS'] });
-    await expect(service.execute('wf', 'admin', execute)).rejects.toMatchObject({ code: 'CALLBACK_LOG_EXISTS' }); expect(f.calls).toHaveLength(0);
+    expect(preview.items[0]).toMatchObject({ status: 'eligible', reasons: ['EXPLICIT_RUN_RESEND'] });
+    expect((await service.preview('wf', 'admin', range)).items).toEqual([]);
+    expect(await service.execute('wf', 'admin', execute)).toMatchObject({ state: 'received' });
+    expect(f.calls).toHaveLength(1);
+    expect(f.raw.prepare('SELECT notify_event FROM http_callback_logs ORDER BY id').all())
+      .toEqual([{ notify_event: existing }, { notify_event: statuses.find(row => row.runStatus === runStatus)!.notifyEvent }]);
   });
   it.each(events)('late %s after preview prevents HTTP and duplicate logging', async notifyEvent => {
     run('failed'); f.raw.exec("UPDATE http_callback_configs SET notify_on = '[]'");
-    const { input: execute, service } = await f.selected();
+    const { input: execute, service } = await f.selectedRange();
     f.log({ notify_event: notifyEvent, status: 'failed', config_id: 'deleted-config' });
     await expect(service.execute('wf', 'admin', execute)).rejects.toMatchObject({ code: 'CALLBACK_LOG_EXISTS' });
     expect(f.calls).toHaveLength(0); expect(f.raw.prepare('SELECT COUNT(*) n FROM http_callback_logs').get()).toEqual({ n: 1 });

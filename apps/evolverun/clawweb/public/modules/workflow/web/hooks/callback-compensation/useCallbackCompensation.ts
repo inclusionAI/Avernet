@@ -85,7 +85,7 @@ export function useCallbackCompensation(
   const startNew = () => {
     if (busyRef.current || !batch.resetResolved()) return;
     clearPreview();
-    // Keep the entered range/config so the next explicit preview can exclude newly logged rows.
+    // Keep the entered range/config; each new preview applies its own ID/time log policy.
     setNow(Date.now());
   };
   const editable = () => !busyRef.current && !batch.batch;
@@ -145,15 +145,15 @@ export function useCallbackCompensation(
     }
   };
   const execute = () => {
-    if (busyRef.current || batch.batch || !confirming || !preview ||
-      (executionMode === 'range' && !previewRange) ||
+    if (busyRef.current || batch.batch || !confirming || !preview || !previewRange ||
       !callbackCompensationCanExecute({
         capabilities, preview, itemIds: selected, reason,
         acknowledged: acknowledged && receiptAcknowledged, now: Date.now(), executionMode,
       })) return;
     // The batch hook locks synchronously before the first await; rapid clicks cannot double-send.
+    // Preview fingerprints bind this policy. Never infer it from editable mode or batching scope.
     void batch.execute(preview, [...selected], reason.trim() || undefined,
-      executionMode === 'range' ? previewRange ?? undefined : undefined);
+      executionMode === 'range' ? previewRange : undefined, !!previewRange.flowIds?.length);
   };
   return {
     open,

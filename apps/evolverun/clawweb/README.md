@@ -16,7 +16,7 @@ launching, and product boundaries.
 
 ## Workflow safety
 
-- [Terminal callback compensation](public/modules/workflow/docs/callback-compensation.md): administrator-only notification recovery in the native ClawWeb run overview for terminal runs missing any workflow terminal-event callback log, reusing existing callback URL/signing configuration and callback logs; progress is page-local, with no new tables.
+- [Terminal callback compensation](public/modules/workflow/docs/callback-compensation.md): administrator-only notification recovery in the native ClawWeb run overview for terminal runs: time ranges recover missing terminal-event logs, while explicit run IDs allow deliberate resend despite existing logs, reusing existing callback URL/signing configuration and callback logs; progress is page-local, with no new tables.
 - [Approval consumption contract](public/modules/workflow/docs/approval-consumption-contract.md): terminal-run polling exclusion, durable approval acknowledgments, and schema-first rollout.
 - [Workflow timeout write policy](docs/workflow-timeout-write-policy.md): the executor decides
   when a run times out; Clawweb fences the database write and notifies the

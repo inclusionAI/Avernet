@@ -69,6 +69,7 @@ it('keeps all four steps in one dialog and executes selected preview fingerprint
   const dialog = await ready();
   expect(step()).toHaveTextContent('数据预览');
   expect(screen.getByText(/当前批次 3 条记录，不是范围总数/)).toBeInTheDocument();
+  expect(screen.getByText(/当前范围的预览已到末批/)).toHaveTextContent('以现有回调日志重新判断，仅补偿缺少终态回调日志的运行');
   await confirm();
   const send = screen.getByRole('button', { name: '确认执行补偿' });
   act(() => { fireEvent.click(send); fireEvent.click(send); });
@@ -91,7 +92,11 @@ it('keeps all four steps in one dialog and executes selected preview fingerprint
   expect(step()).toHaveTextContent('最终结果');
   expect(screen.getByRole('heading', { name: '全部通知已获 HTTP 接收' })).toBeInTheDocument();
   expect(screen.getByRole('dialog')).toBe(dialog);
-  expect(screen.getByRole('region', { name: '补偿最终结果' })).toHaveTextContent('HTTP 已接收不代表业务成功');
+  const finalResult = screen.getByRole('region', { name: '补偿最终结果' });
+  expect(finalResult).toHaveTextContent('HTTP 已接收不代表业务成功');
+  expect(finalResult).toHaveTextContent('时间范围仅补偿缺少终态回调日志的运行');
+  expect(finalResult).toHaveTextContent('任何 workflow_succeeded、workflow_failed 或 workflow_cancelled 记录均阻止时间范围补偿');
+  expect(finalResult).not.toHaveTextContent('重新预览并确认后仍可再次发送');
   for (const [index, [, init]] of posts('execute').entries()) expect(JSON.parse(init?.body as string)).toEqual({
     configId: 'cfg', itemId: `fingerprint-${index}`, flowId: `run-${index}`, reason: '核实终态记录缺失后补发通知消息',
   });
@@ -249,14 +254,47 @@ it('remount/refresh never restores a job or replays an ambiguous POST, even with
   expect(screen.getByText(/刷新或离开页面后须重新预览/)).toBeInTheDocument();
 });
 
-it('sends explicit IDs JSON without stale time bounds, limit or cursor', async () => {
+it.each(['page', 'range'])('resends explicit ID callbacks in %s mode with true and no stale time bounds or policy overrides', async (mode) => {
+  page = { ...preview, items: preview.items.slice(0, 2).map(item => ({ ...item, reasons: ['EXPLICIT_RUN_RESEND'] })),
+    summary: { eligible: 2, delivered: 0, review: 0, ineligible: 0 } };
   render(<CallbackCompensation workflowId={capabilities.workflowId} />);
   await screen.findByRole('button', { name: '终态回调补偿' }); await open();
   await click('按运行 ID');
+  expect(screen.getByText(/适用于 HTTP 已接收但下游未落库/)).toHaveTextContent('可能产生重复通知');
   fireEvent.change(screen.getByRole('textbox', { name: '运行 IDs（可选）' }), { target: { value: 'run-0,run-1,run-0' } });
   await click('生成预览');
-  expect(JSON.parse(posts('preview')[0][1]?.body as string)).toEqual({ configId: 'cfg', flowIds: ['run-0', 'run-1'] });
+  const input = { configId: 'cfg', flowIds: ['run-0', 'run-1'] };
+  expect(JSON.parse(posts('preview')[0][1]?.body as string)).toEqual(input);
+  expect(screen.getAllByText('按运行 ID 显式重发终态回调（不受已有终态回调记录限制）')).toHaveLength(2);
+  const previewFooter = screen.getByText(/当前范围的预览已到末批/);
+  expect(previewFooter).toHaveTextContent('不受已有终态回调记录限制');
+  expect(previewFooter).toHaveTextContent('重新预览并确认后仍可再次发送，可能产生重复通知');
+  expect(previewFooter).toHaveTextContent('每次重发结果按次追加到现有 http_callback_logs，不覆盖历史记录');
+  expect(previewFooter).not.toHaveTextContent('以现有回调日志重新判断');
+  if (mode === 'range') fireEvent.click(screen.getByRole('radio', { name: '整个所选范围（自动分批）' }));
+  else fireEvent.click(screen.getByRole('checkbox', { name: '选择 run-0' }));
+  await click('下一步：确认补偿');
+  expect(screen.getByText(/适用于 HTTP 已接收但下游未落库/)).toHaveTextContent('不受已有终态回调记录限制');
+  expect(screen.queryByText(/仅补偿已处于终态且没有/)).not.toBeInTheDocument();
+  expect(screen.getByText(/每次发送结果按次追加/)).toHaveTextContent('不覆盖历史记录');
+  expect(screen.getAllByRole('checkbox')).toHaveLength(2);
   expect(posts('execute')).toHaveLength(0);
+  fireEvent.click(screen.getByRole('checkbox', { name: /只补发通知/ }));
+  expect(screen.getByRole('button', { name: '确认执行补偿' })).toBeDisabled();
+  fireEvent.click(screen.getByRole('checkbox', { name: /我理解结果未知/ }));
+  await click('确认执行补偿');
+  expect(posts('execute')).toHaveLength(mode === 'range' ? 2 : 1);
+  for (const [index, [, init]] of posts('execute').entries()) expect(JSON.parse(init?.body as string)).toEqual({
+    configId: 'cfg', itemId: `fingerprint-${index}`, flowId: `run-${index}`, resend: true,
+  });
+  expect(posts('preview')).toHaveLength(mode === 'range' ? 2 : 1);
+  for (const [, init] of posts('preview')) expect(JSON.parse(init?.body as string)).toEqual(input);
+  const finalResult = screen.getByRole('region', { name: '补偿最终结果' });
+  expect(finalResult).toHaveTextContent('按运行 ID 显式重发不受已有终态回调记录限制');
+  expect(finalResult).toHaveTextContent('重新预览并确认后仍可再次发送，可能产生重复通知');
+  expect(finalResult).toHaveTextContent('每次重发结果按次追加到现有 http_callback_logs，不覆盖历史记录');
+  expect(finalResult).not.toHaveTextContent('匹配回调日志判断资格');
+  expect(finalResult).not.toHaveTextContent('记录均阻止');
 });
 it.each(['CALLBACK_LOG_EXISTS', 'ITEM_SNAPSHOT_DRIFT'])(
   'treats a structured 409 %s as pre-HTTP skipped with no audit pending, not possible delivery', async (code) => {
@@ -347,6 +385,8 @@ it('runs the explicitly authorized whole range through native preview/execute pa
     state: 'received', auditPending: false, httpStatus: 204 })));
   expect(step()).toHaveTextContent('最终结果');
   expect(screen.getByRole('heading', { name: '范围补偿已完成，全部通知已获 HTTP 接收' })).toBeInTheDocument();
+  expect(screen.getByRole('region', { name: '补偿最终结果' })).toHaveTextContent('记录均阻止时间范围补偿');
+  expect(screen.getByRole('region', { name: '补偿最终结果' })).not.toHaveTextContent('重新预览并确认后仍可再次发送');
   expect(screen.getByRole('region', { name: '执行范围与批次' })).toHaveTextContent('累计处理 2 项 / 已发现 2 项');
   expect(screen.getByRole('button', { name: '同一范围重新预览' })).toBeEnabled();
   const inputs = posts('preview').map(([, init]) => JSON.parse(init?.body as string));
@@ -356,6 +396,7 @@ it('runs the explicitly authorized whole range through native preview/execute pa
   expect(inputs[3]).toEqual(inputs[1]);
   expect(inputs[4]).toEqual({ ...inputs[0], cursor: 'range-last' });
   expect(posts('execute').map(([, init]) => JSON.parse(init?.body as string).itemId)).toEqual(['range-first', 'range-last']);
+  for (const [, init] of posts('execute')) expect(JSON.parse(init?.body as string)).not.toHaveProperty('resend');
   expect(http.mock.calls.every(([url]) => ['/capabilities', '/preview', '/execute'].some((suffix) => url === base + suffix))).toBe(true);
   expect(screen.queryByRole('button', { name: /DEMO|演示|模拟/i })).not.toBeInTheDocument();
   expect(document.body.textContent).not.toMatch(/DEMO|演示|模拟场景/i);

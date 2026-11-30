@@ -80,6 +80,15 @@ describe('native compensation transport', () => {
     }
     expect(http).toHaveBeenCalledTimes(2);
   });
+  it.each([undefined, false, true])('allowlists execute resend=%s only when defined, without copying policy overrides', async (resend) => {
+    http.mockResolvedValue(json(result));
+    await service.execute(scope, { ...executeInput, resend,
+      ...{ force: true, flowIds: ['other-run'], environment: 'other', executionMode: 'range' } });
+    expect(JSON.parse(http.mock.calls[0][1]?.body as string)).toEqual({
+      ...executeInput, ...(resend === undefined ? {} : { resend }),
+    });
+    expect(http).toHaveBeenCalledOnce();
+  });
   it('retains only the structured REASON_TOO_LONG rejection without retries or raw input', async () => {
     http.mockResolvedValue(json({ code: 'REASON_TOO_LONG', message: 'private-input' }, 400));
     const error = await rejection(service.execute(scope, { ...executeInput, reason: 'x'.repeat(501) }));
@@ -91,7 +100,7 @@ describe('native compensation transport', () => {
   it('copies absolute range, bounded page limit and opaque cursor without execution overrides', async () => {
     const input = { configId: 'cfg', from: '2026-11-27T00:00:00+08:00', to: '2026-11-28T00:00:00+08:00', limit: 20, cursor: 'opaque-next' };
     http.mockResolvedValue(json({ ...preview, nextCursor: 'next' }));
-    await service.preview(scope, { ...input, ...{ userId: 'ignored', force: true } });
+    await service.preview(scope, { ...input, ...{ userId: 'ignored', force: true, resend: true } });
     expect(JSON.parse(http.mock.calls[0][1]?.body as string)).toEqual(input);
     expect(http).toHaveBeenCalledOnce();
   });

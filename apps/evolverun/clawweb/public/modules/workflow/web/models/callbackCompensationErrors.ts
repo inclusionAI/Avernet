@@ -33,6 +33,7 @@ const reasons: Record<string, string> = {
   NOT_TERMINAL: '运行尚未进入终态',
   TERMINAL_EVENT_NOT_SUBSCRIBED: '配置未订阅该运行对应的终态事件',
   NO_TERMINAL_CALLBACK_LOG: '未找到该运行的终态回调记录，可补偿',
+  EXPLICIT_RUN_RESEND: '按运行 ID 显式重发终态回调（不受已有终态回调记录限制）',
   // Historical success-only snapshots retain their original meaning, not new eligibility rules.
   NOT_SUCCEEDED: '运行尚未成功结束',
   TRIAL_RUN: '试运行不允许补偿',
