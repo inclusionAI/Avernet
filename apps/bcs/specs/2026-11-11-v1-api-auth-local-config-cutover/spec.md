@@ -198,11 +198,14 @@ live proof、真实 E2E 或部署验证；Rust 示例尚未集成编译。以下
 
 ### 7.2 2026-11-30 实施验证（当前证据）
 
-验证对象：本 checkout 的未提交工作树，分支
-`feat/bcs-v1-api-auth-config-cutover`，HEAD
-`e433b3918d6e2c2a0ccbf71a8d5736e3bf5e84d4`。未访问私有部署环境，未 commit、
-push 或 deploy。所有 live 验证都使用本 checkout 构建的二进制与独立临时目录/端口；
-未对他人端口上的服务做任何操作。
+验证对象：本 checkout 的工作树，分支 `feat/bcs-v1-api-auth-config-cutover`。
+本节 7.2.x 的证据采集于变更尚未提交、HEAD `e433b3918d6e2c2a0ccbf71a8d5736e3bf5e84d4`
+（旧基线）之时；随后经用户授权按“机械拆分 / 故事迁移 / 显式必填与 compat 删除 /
+文档与记录”组织为 4 个提交（连同既有 spec 提交共 5 个），并 rebase 到
+`origin/dev` `e74cb6435fd541f25210c3ed732e0c777020a11f`（上游 618 个提交）。
+rebase 冲突解决、上游新测试适配与新基线上的全量重验证见 [§7.8](#78-2026-11-30-rebase-后的新基线验证)。
+未访问私有部署环境，未 push、未 deploy。所有 live 验证都使用本 checkout 构建的
+二进制与独立临时目录/端口；未对他人端口上的服务做任何操作。
 
 **总体结论：DONE_WITH_CONCERNS。** Tasks 0–6 的实现与专项回归通过；7.1–7.5 已执行
 并有本记录中的证据；7.4 的完整 `e2e_coverage.sh` 与 7.2 的两个 shell 用例因本机
@@ -405,8 +408,53 @@ live 会话：本 checkout 的 `target/debug/bcs`（无需重建）在临时 con
 
 ### 7.7 交付状态
 
-- 代码、配置、测试与文档修改均在未提交工作树；**未 commit、未 push、未 deploy**。
-- 可复现命令与结果见 7.2；失败、环境缺口与未执行项见 7.3/7.4，未用“跳过”冒充通过。
+- 全部修改已按主题组织为 6 个提交落在分支 `feat/bcs-v1-api-auth-config-cutover`
+  （基于 `origin/dev` `e74cb6435f`）；**未 push、未 deploy**。
+- 可复现命令与结果见 7.2；失败、环境缺口与未执行项见 7.3/7.4，未用“跳过”冒充通过；
+  rebase 后的新基线验证见 7.8。
 - 结论：实现完成度与专项/全量 Rust 回归达到可交付审查状态；完整 coverage runner
   与两个依赖 `apps/backend/.venv` 的 shell 用例仍未验证，发布前需在具备 CI 主机
   环境处补齐。本记录不构成上线或私有部署证明。
+
+### 7.8 2026-11-30 rebase 后的新基线验证
+
+分支 rebase 到 `origin/dev` `e74cb6435f`（相对旧基线 99ca65a 共 618 个上游提交）。
+5 个提交重放期间的冲突全部手工解决，要点：specs/README.md 按时间序插入本记录；
+`caller_execution_story.py` 合并上游 provider 策略参数与既有配对注入；
+`custom_binding_story.py` 保留上游 gRPC mock 段并追加显式 `api.auth` 块与
+`CUSTOM_E2E_` 配对；`group_card_story.py` 采用上游新的共享 `sqlite_story_server`
+委托启动，并把旧的单 alias key 供给迁移为该助手中的
+`isolated_principal_env` 成对注入（其另一个消费者 `session_group_page_story.py`
+随之覆盖）；上游新增的 `log_rotation_story.py`（模板启动器）补齐同样的成对注入。
+Rust 侧：`run_with_resolved_config` 已被上游重构为扩展入口委托，required 检查落
+在新的 `run_with_resolved_config_and_extensions` 第一段副作用之前；
+`new_with_infrastructure` 的 required 检查排在上游新增 `select_card_changes`
+调用之前；`state.rs` 保留上游 `Default → memory_for_config` 结构但函数体改为
+显式 fixture 构造（缺省 `api.auth` 的测试 fixture 注入共享 test-gateway 配置，
+上游新测试 `state_default_tests.rs` 两个用例随之通过）。
+
+上游在 rebase 窗口新增的 6 个测试当初以旧语义编写，新基线全量跑出现 6 个失败，
+全部归类为“上游新测试需适配新契约”（无合并解决 bug），由 `130514c004` 机械适配：
+`network_tracing_tests` 改用共享 test-gateway fixture；`api_auth_required` 的文件类
+fixture 同步写出强制 sibling `catalog-labels.toml`（#4256 起强制）；
+`human_friend_group_creation` 的 env provider 补供 `BCS_SECRET_BCS_API_PRINCIPAL_SIGNING_KEY`；
+`integration_catalog_labels` 的 Principal JWT 改以显式 `[api.auth.gateway]` key 签名。
+同时 `bcs-caller-e2e --print-config` 在新基线新增 `a2a_test_user` 与
+`a2a-http-client-digest` 日志输出字段，`build_e2e_companions.sh` 的 drift guard
+首次运行按预期失败，fixture 已从新二进制重生成并通过复核。
+
+新基线全量重验证结果：
+
+| 范围 | 结果 |
+| --- | --- |
+| shell/python 全套（ Tasks 0–3 既有及 singlebox/verity、CI 测试） | 与 7.2.2 相同命令全部 PASS（含 launcher 测试 12 passed、契约 31、配置 4、CI 23） |
+| `cargo test --locked -p bcs -p bcs-api-http -p bcs-config-api -p bcs-http -p bcs-admin --no-fail-fast` | **2217 passed / 0 failed**（旧基线 1991/0，上游新增 220 个测试全部通过） |
+| `cargo check --locked --workspace --all-targets --all-features` | exit 0 |
+| `cargo test -p bcs --lib state_default_tests` | 2 passed（合并后的 memory_for_config） |
+| `bash apps/bcs/scripts/caller_e2e_coverage.sh` | exit 0（新基线重建 instrumented；custom+gRPC 247 HTTP checks 等全过） |
+| `bash apps/bcs/scripts/oauth_e2e_coverage.sh` | exit 0；报告 status=passed，13 个场景组（上游新增 human-friend-group-creation-*），1898 检查 + 启动拒绝用例 |
+| `(cd apps/bcs && bash scripts/ci/arch-check.sh)` | exit 5：15 项中 7 PASS、3 SKIP、5 FAIL（DEP-1~8、LINT-1、LINT-4、TEST-1、R25），加权 51/100；失败项与 7.3 记录的旧基线逐项一致（上游未改 gate 脚本），归因为既有基线/工具缺口，非本次迁移引入；SKIP 明细为 cargo-machete/cargo-public-api 未安装、非 PR 环境、BASELINE 分支引用不可解析 |
+
+未变化的环境缺口与归因记录仍以 7.3/7.4 为准（完整 `e2e_coverage.sh` 因
+Qdrant/headless 环境仍为未验证；两个依赖 `apps/backend/.venv` 的 shell 用例
+仍为环境缺口）。
