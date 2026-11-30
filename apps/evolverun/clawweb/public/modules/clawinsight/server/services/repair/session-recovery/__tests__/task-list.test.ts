@@ -65,6 +65,13 @@ it('filters exact space targets before counting and paging while preserving the 
   expect(await repo.listTasks(query, 'unrelated', targets)).toMatchObject({ total: 0, items: [] });
   await expect(repo.listTasks(query, 'owner')).rejects.toThrow('Space task targets are required');
 });
+it('handles a large space without an OR expression per Bot and keeps environments paired', async () => {
+  const targets = Array.from({ length: 1000 }, (_, i) => ({ bot_id: `bot-${i}`, entity_id: 'owner', env: 'pre' }));
+  targets.push({ bot_id: 'default', entity_id: 'owner', env: 'prod' });
+  targets.push({ bot_id: 'default', entity_id: 'owner', env: 'prod' });
+  expect(await repo.listTasks(parseRecoveryTaskListQuery({ spaceId: '97', pageSize: 1 }), 'owner', targets))
+    .toMatchObject({ total: 2, items: [{ taskId: 'SR-1' }] });
+});
 it('returns an empty space without querying the global task list', async () => {
   const read = vi.spyOn(db, 'query');
   try {
