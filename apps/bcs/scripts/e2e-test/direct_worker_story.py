@@ -39,6 +39,13 @@ class Agent(BaseHTTPRequestHandler):
         remote = msg.get('taskId', 'remote-' + text)
         task = self.server.tasks.setdefault(remote, {'context': context, 'cancel': threading.Event()})
         self.server.calls.append((text, context, remote))
+        if text == 'lost-start-reply':
+            # The agent received the request, but no acceptance reaches the Connector.
+            # Release the reply only after the story crosses the durable send deadline.
+            self.server.start_received.set()
+            self.server.release_reply.wait(30)
+            self.send_error(503)
+            return
         self.send_response(200)
         self.send_header('Content-Type', 'text/event-stream')
         self.end_headers()
@@ -80,6 +87,7 @@ def mixed_parts():
 def run(host, checks):
     agent = ThreadingHTTPServer(('127.0.0.1', 0), Agent)
     agent.tasks, agent.calls = {}, []
+    agent.start_received, agent.release_reply = threading.Event(), threading.Event()
     thread = threading.Thread(target=agent.serve_forever, daemon=True)
     thread.start()
     try:
@@ -147,7 +155,33 @@ def run(host, checks):
         after_tid = send('after', sid)['result']['task']['id']
         assert wait(after_tid, 'TASK_STATE_COMPLETED')['artifacts'][0]['parts'] == [{'text': 'after!'}]
         checks.append('direct_connector_drain_hands_partitions_to_peer')
+
+        def dispatch(tid):
+            return host.call('dispatch', action='get', did=tid + '.agent.1')
+
+        ambiguous = send('lost-start-reply')['result']['task']['id']
+        host.until(agent.start_received.is_set, 'agent never received the first start')
+        assert dispatch(ambiguous)['view']['execution']['phase'] == 'sending'
+        assert host.call('connector_pending') == 0
+        # Only the Store clock moves. A retry cannot rely on the actor's earlier
+        # time check: begin_send must decide against the durable deadline.
+        host.call('advance_connector_store_clock', millis=120_000)
+        agent.release_reply.set()
+        host.until(lambda: host.call('connector_pending') == 1, 'ambiguous start did not settle as pending')
+        seen = dispatch(ambiguous)
+        assert seen['view']['execution']['phase'] == 'sending' and seen['terminal_evidence'] is None, seen
+        assert [row[0] for row in agent.calls].count('lost-start-reply') == 1, agent.calls
+        checks.append('direct_expired_sending_does_not_resend')
+
+        unsent = send('expired-before-send')['result']['task']['id']
+        host.until(lambda: (dispatch(unsent) or {}).get('terminal_evidence') == 'start_deadline_expired',
+                   'unsent dispatch did not record the deadline failure')
+        ended = dispatch(unsent)['view']['execution']
+        assert ended['phase'] == 'ended' and ended['outcome'] == 'failed', ended
+        assert all(row[0] != 'expired-before-send' for row in agent.calls), agent.calls
+        checks.append('direct_expired_claimed_never_sent')
     finally:
+        agent.release_reply.set()
         for task in list(agent.tasks.values()):
             task['cancel'].set()
         agent.shutdown()

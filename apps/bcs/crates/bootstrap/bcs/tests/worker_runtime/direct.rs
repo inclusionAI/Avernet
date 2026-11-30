@@ -19,7 +19,7 @@ use bcs_service_api::{
         dist_agent::{DirectoryError, DistSessionAuthorizerPort},
         dist_runtime::DistRuntimeControlPort,
     },
-    types::a2a_bot::{A2aBinding, A2aInterface, A2aUpdateMode},
+    types::a2a_bot::{A2aBinding, A2aExtensionDeclaration, A2aInterface, A2aUpdateMode},
 };
 use registry::FakeRegistryService;
 use std::{sync::Arc, time::Duration};
@@ -62,7 +62,10 @@ pub async fn listen(host: &Host, agent_url: &str) -> anyhow::Result<String> {
         credential_kind: "anonymous".into(),
         bearer: RedactedToken::new(""),
         card_revision: 1,
-        extensions: vec![],
+        // A retry would normally be permitted after a lost reply, but not after expiry.
+        extensions: vec![A2aExtensionDeclaration {
+            uri: bcs_a2a_http::delivery::DEDUP_EXTENSION.into(), required: None, params: serde_json::Value::Null,
+        }],
     }).await;
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
