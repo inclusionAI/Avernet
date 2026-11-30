@@ -698,6 +698,8 @@ export interface AppCapabilities {
   getBotHealthCapability: () => CapabilityResult<BotHealthCapability>;
   /** Whether the deployment provides the session recovery API. Unavailable when omitted. */
   getSessionRecoveryEnabled?: () => CapabilityResult<boolean>;
+  /** Conversation host for the recovery target environment; omitted hosts keep same-origin routing. */
+  getSessionRecoveryConversationOrigin?: (environment: 'pre' | 'prod') => CapabilityResult<string | undefined>;
   getCurrentOpenApiUserId: (context?: CurrentUserContext) => CapabilityResult<string | undefined>;
   /**
    * 当前登录 human 身份（花名/头像/在线）。Open Core 默认读 workspaceStore.identities
