@@ -186,6 +186,29 @@ _NO_USER_DIMENSION = {
         "get",
         f"{PUBLIC_API_PREFIX}/collaboration/task/context_collab/{{collab_context_id}}",
     ),
+    # Automatic Dima import execution is tenant-scoped. Any authenticated
+    # caller that can read a rule may inspect progress, create rule-bound Todos,
+    # and persist checkpoints; no Human actor is selected on these operations.
+    (
+        "get",
+        f"{PUBLIC_API_PREFIX}/collaboration/tasks/todos/sources/dima/auto-import-rules/active",
+    ),
+    (
+        "get",
+        f"{PUBLIC_API_PREFIX}/collaboration/tasks/todos/sources/dima/auto-import-rules/{{rule_id}}",
+    ),
+    (
+        "get",
+        f"{PUBLIC_API_PREFIX}/collaboration/tasks/todos/sources/dima/auto-import-rules/{{rule_id}}/progress",
+    ),
+    (
+        "post",
+        f"{PUBLIC_API_PREFIX}/collaboration/tasks/todos/sources/dima/auto-import-rules/{{rule_id}}/checkpoints",
+    ),
+    (
+        "post",
+        f"{PUBLIC_API_PREFIX}/collaboration/tasks/todos/sources/dima/auto-import-rules/{{rule_id}}/todos",
+    ),
 }
 # Read-only operations that accept a user_id as a caller-selected filter rather
 # than as the authenticated user's acting scope. They still require the query
@@ -212,7 +235,8 @@ _AUTHENTICATED_SELF = {
         "post",
         f"{PUBLIC_API_PREFIX}/collaboration/tasks/bot-grants/reconcile",
     ),
-    # Human self-service work-items snapshot: the signed principal owns the scope.
+    # Human self-service work-items snapshot: all user scoping comes from the
+    # signed principal, and an app-only caller cannot act for that human.
     ("get", f"{PUBLIC_API_PREFIX}/bots/aicoding/work-items"),
     ("post", f"{PUBLIC_API_PREFIX}/bots/spaces/{{space_id}}/join-requests"),
     # README resolves the acting user from the verified principal; callers do
@@ -226,8 +250,9 @@ _AUTHENTICATED_SELF = {
         f"{PUBLIC_API_PREFIX}/collaboration/tasks/bbs/personal-center/activities",
     ),
 }
-#: These self-service routes have no caller-selectable owner and therefore no
-#: standard owner-mismatch 403 response.
+#: Authenticated-self routes that cannot return the standard owner-mismatch
+#: 403. They take no caller-selectable ``user_id`` and are mounted with the
+#: base response table instead of ``USER_SCOPED_ERROR_RESPONSES``.
 _AUTHENTICATED_SELF_WITHOUT_403 = {
     ("get", f"{PUBLIC_API_PREFIX}/bots/aicoding/work-items"),
 }
@@ -418,11 +443,21 @@ _LOGS_PREFIX = f"{PUBLIC_API_PREFIX}/bots/logs"
 # Bot-addressed operation: path 233 -> 234. Read-only Caller status adds one
 # Bot-path operation: path 234 -> 235. Bot MCP config read and update add two
 # Bot-path operations: path 235 -> 237. Dedicated recycle operation query
-# adds one OWNER-only Bot-path read: path 237 -> 238.
-# RSI adds sixteen control operations and two drift/baseline operations.
-# All eighteen address a Bot and name the acting user explicitly.
-# The Agent Coding work-items snapshot adds one no-Bot aggregate: 181 -> 182.
-_BOT_ID_PLACEMENT = {"path": 256, "query": 2, "none": 182}
+# adds one OWNER-only Bot-path read: path 237 -> 238. The seven Dima
+# auto-import rule/progress operations plus rule-bound Todo creation are
+# Space-scoped rather than Bot-addressed, even though create and update accept
+# a Bot in the body. Product profile/progress operations are also not
+# Bot-addressed, and the five BotTeam management operations are Space-scoped:
+# none 177 -> 195 across the merged protocol and product surfaces. Product
+# runtime adds four Human/Space-scoped operations -- one Todo progress read and
+# three Product interaction operations -- so none 195 -> 199. The merged dev
+# baseline carries the template self-service operations; its Agent Coding
+# work-items snapshot then adds one more no-Bot aggregate: none 199 -> 200.
+# The targeted Product state-trigger is Human/Space-scoped and adds another
+# no-Bot aggregate: none 200 -> 201.
+# RSI adds sixteen control and two drift/baseline operations. All eighteen
+# address a Bot by path and name the explicit acting user: path 238 -> 256.
+_BOT_ID_PLACEMENT = {"path": 256, "query": 2, "none": 201}
 
 
 def _schema() -> dict:
@@ -653,9 +688,18 @@ def test_the_pinned_number_of_operations_take_it():
     # user-scoped: 329 -> 334. The three Dima Todo source reads are Human-scoped
     # and explicitly user-scoped: 334 -> 337. Bot MCP config read and update
     # both name the acting user: 337 -> 339. Dedicated recycle operation query
-    # adds one OWNER-only read: 339 -> 340.
-    # Eighteen RSI/Genome operations retain explicit caller identity: 340 -> 358.
-    assert len(taking) == 358
+    # adds one OWNER-only read: 339 -> 340. Dima auto-import rule management
+    # adds three Human-scoped operations; its five execution operations are
+    # tenant-scoped and live in _NO_USER_DIMENSION: 340 -> 343. BotTeam list,
+    # create, detail, update, and archive are Human/Space-scoped: 343 -> 348.
+    # Product Dima batch import is also Human/Space-scoped: 348 -> 349.
+    # Product runtime adds four more Human/Space-scoped operations, one
+    # Todo progress read and three Product interaction operations: 349 -> 353.
+    # The targeted Product state trigger adds one more explicit user-scoped
+    # operation: 353 -> 354.
+    # RSI control (sixteen) and drift/baseline (two) operations all name the
+    # acting user explicitly: 354 -> 372.
+    assert len(taking) == 372
 
 
 def test_the_exempt_operations_take_none():
