@@ -1179,7 +1179,7 @@ class _ArtifactService:
     def __init__(self) -> None:
         self.calls: list[dict[str, Any]] = []
 
-    def list_artifacts(self, **kwargs):
+    async def list_artifacts(self, **kwargs):
         self.calls.append({"op": "list_artifacts", **kwargs})
         return (_persisted_file_artifact(),)
 

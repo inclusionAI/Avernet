@@ -140,6 +140,7 @@ provides:
   - SessionSourceListingProtocol
   - TodoServiceProtocol
   - TodoArtifactServiceProtocol
+  - TodoArtifactQueryServiceProtocol
   - TodoAutoImportServiceProtocol
   - TodoBotTeamServiceProtocol
   - TodoProductCreationServiceProtocol
@@ -162,6 +163,7 @@ internal_dependencies:
   - agentclaw.community.core.task.bot_grant_reconciliation_service_protocol  # Owned-Bot secbaas grant compensation Service API re-export
   - agentclaw.community.core.task.todos.service_protocol  # Todo workbench Service API contract re-export
   - agentclaw.community.core.task.todos.artifact_service_protocol  # Todo artifact Service API contract re-export
+  - agentclaw.community.core.task.todos.artifact_query_protocol  # Runtime-aware Todo artifact query Service API contract re-export
   - agentclaw.community.core.task.todos.bot_team_service_protocol  # BotTeam product facade Service API contract re-export
   - agentclaw.community.core.task.todos.product_creation_protocol  # Bot/BotTeam Todo creation Service API contract re-export
   - agentclaw.community.core.task.todos.product_progress_protocol  # Todo Product Progress projection Service API contract re-export
