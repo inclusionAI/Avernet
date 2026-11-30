@@ -88,4 +88,3 @@ class MysqlTransactionDb implements IDatabase {
 
   async close(): Promise<void> {}
 }
-
