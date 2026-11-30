@@ -123,6 +123,7 @@
     "total_timeout_ms": 1800000
   },
   "a2a_grpc": null,
+  "a2a_test_user": null,
   "collaboration": {
     "templates": {
       "storage_type": "file",
@@ -176,6 +177,18 @@
         "format": "raw",
         "targets": [
           "bcs_message_delivery_monitor"
+        ],
+        "max_keep_days": 7
+      },
+      {
+        "name": "a2a-http-client-digest",
+        "path": "./logs",
+        "file": "a2a-http-client-digest.log",
+        "level": "info",
+        "rotation": "daily",
+        "format": "raw",
+        "targets": [
+          "bcs_a2a_http_client_digest"
         ],
         "max_keep_days": 7
       },
