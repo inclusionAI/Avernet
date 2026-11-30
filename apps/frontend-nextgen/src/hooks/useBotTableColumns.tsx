@@ -1,7 +1,7 @@
 import { BotContainerInfo } from '@/components/BotWorkshop/BotCard/BotContainerInfo';
 import { BotCopyActionsCell } from '@/components/BotWorkshop/BotCard/BotCopyActionsCell';
 import BotDescriptionCell from '@/components/BotWorkshop/BotCard/BotDescriptionCell';
-import BotInfoCell from '@/components/BotWorkshop/BotCard/BotInfoCell';
+import { renderBotInfoCell } from '@/components/BotWorkshop/BotCard/BotInfoCell';
 import { BotManagementMenu } from '@/components/BotWorkshop/BotCard/BotManagementMenu';
 import BotPrimaryActionsCell from '@/components/BotWorkshop/BotCard/BotPrimaryActionsCell';
 import BotStatusCell from '@/components/BotWorkshop/BotCard/BotStatusCell';
@@ -57,15 +57,13 @@ export function useBotTableColumns(options: BotTableColumnOptions): DataTableCol
         id: 'info',
         header: 'Bot信息',
         width: 'w-[clamp(192px,16vw,240px)]',
-        cell: (bot) => (
-          <BotInfoCell
-            bot={bot}
-            onClaimLock={onClaimLock}
-            onReleaseLock={onReleaseLock}
-            engineVersionState={engineVersionStates[botTableEngineVersionKey(bot)]}
-            onOpenEngineUpdate={onUpdateEngineVersion}
-          />
-        ),
+        cell: (bot) => renderBotInfoCell(bot, {
+          onClaimLock,
+          onReleaseLock,
+          currentUserId,
+          engineVersionStates,
+          onOpenEngineUpdate: onUpdateEngineVersion,
+        }),
       },
       {
         id: 'description',

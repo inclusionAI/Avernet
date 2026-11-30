@@ -112,7 +112,10 @@ const BotWorkshopPage: React.FC = () => {
               </div>
               {/* 结果面板：数据视图为白底 + 灰蓝表头条（白底上不再描边，靠表头/行分割线自明）；
                   空态/错误态为 2% 灰底的居中留白面板。 */}
-              {workshop.loading ? (
+              {/* 骨架屏只接管「还没有可展示的列表」的首次加载；后续刷新（身份/空间初始化
+                  级联触发的二次 load）保持 BotTable 挂载，避免表格被骨架屏反复替换导致
+                  引擎版本探测等行内请求被卸载中断后重发。 */}
+              {workshop.loading && workshop.items.length === 0 ? (
                 <div className="overflow-hidden rounded-[10px] bg-card">
                   <BotTableSkeleton showOwner={workshop.currentSpaceKind === 'team'} />
                 </div>

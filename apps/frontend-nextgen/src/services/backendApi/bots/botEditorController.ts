@@ -175,8 +175,23 @@ export interface IdentityFileDto {
   file_path: string;
 }
 const path = (botId: string, group: string) => `/openapi/v1/bots/${botId}/${group}`;
-const request = <T>(url: string, method = 'GET', params: BackendUnknownRecord = {}, data?: unknown) =>
-  backendRequest<BackendApiEnvelope<T>>(url, { method, params: userScopedParams(params), data });
+/** 锁操作专属请求选项：锁失败由 useBotWorkshopLocks 的 loading→error toast 单独呈现，抑制全局默认错误投递。 */
+export interface EditLockRequestOptions {
+  suppressErrorNotification?: boolean;
+}
+const request = <T>(
+  url: string,
+  method = 'GET',
+  params: BackendUnknownRecord = {},
+  data?: unknown,
+  requestOptions?: EditLockRequestOptions,
+) =>
+  backendRequest<BackendApiEnvelope<T>>(url, {
+    method,
+    params: userScopedParams(params),
+    data,
+    ...requestOptions,
+  });
 
 export const botEditorController = {
   listSkills: (
@@ -453,13 +468,13 @@ export const botEditorController = {
   offlineLifecycle: (botId: string, ownerId?: string) => request(path(botId, 'lifecycle/offline'), 'POST', { owner_id: ownerId }),
   retryLifecycle: (botId: string, ownerId?: string) => request(path(botId, 'lifecycle/retry'), 'POST', { owner_id: ownerId }),
   deleteLifecycleDraft: (botId: string, ownerId?: string) => request(path(botId, 'lifecycle'), 'DELETE', { owner_id: ownerId }),
-  getEditLock: (botId: string, ownerId?: string) =>
-    request<EditLockDto>(path(botId, 'edit-lock'), 'GET', { owner_id: ownerId }),
+  getEditLock: (botId: string, ownerId?: string, requestOptions?: EditLockRequestOptions) =>
+    request<EditLockDto>(path(botId, 'edit-lock'), 'GET', { owner_id: ownerId }, undefined, requestOptions),
   /** 成功响应也可能 acquired=false；抢占必须另经用户确认。 */
-  acquireEditLock: (botId: string, ownerId?: string) =>
-    request<EditLockDto>(path(botId, 'edit-lock'), 'POST', { owner_id: ownerId }),
-  stealEditLock: (botId: string, ownerId?: string) =>
-    request<EditLockDto>(path(botId, 'edit-lock/steal'), 'POST', { owner_id: ownerId }),
-  releaseEditLock: (botId: string, ownerId?: string) =>
-    request<{ released: boolean }>(path(botId, 'edit-lock'), 'DELETE', { owner_id: ownerId }),
+  acquireEditLock: (botId: string, ownerId?: string, requestOptions?: EditLockRequestOptions) =>
+    request<EditLockDto>(path(botId, 'edit-lock'), 'POST', { owner_id: ownerId }, undefined, requestOptions),
+  stealEditLock: (botId: string, ownerId?: string, requestOptions?: EditLockRequestOptions) =>
+    request<EditLockDto>(path(botId, 'edit-lock/steal'), 'POST', { owner_id: ownerId }, undefined, requestOptions),
+  releaseEditLock: (botId: string, ownerId?: string, requestOptions?: EditLockRequestOptions) =>
+    request<{ released: boolean }>(path(botId, 'edit-lock'), 'DELETE', { owner_id: ownerId }, undefined, requestOptions),
 };
