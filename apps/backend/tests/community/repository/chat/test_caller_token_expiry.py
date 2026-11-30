@@ -720,3 +720,19 @@ def test_forced_install_commit_failure_retains_ledger_and_reports_failure(repo, 
     assert "caller_token_expiry_recorded" not in caplog.text
     assert "private-commit-secret" not in caplog.text
     assert "test-token" not in caplog.text
+
+
+def test_candidate_page_defaults_to_twenty_and_keyset_reaches_remaining_rows(repo):
+    for index in range(25):
+        repo.upsert_instance(
+            f"page-user-{index}", "page-bot", "page-owner", status="success",
+            ext={"binding_id": index + 1},
+        )
+    cutoff = datetime.now(UTC) + timedelta(hours=24)
+    first = repo.list_caller_token_refresh_candidates(expires_before=cutoff)
+    assert len(first) == 20
+    second = repo.list_caller_token_refresh_candidates(
+        expires_before=cutoff, after_id=first[-1]["id"],
+    )
+    assert len(second) == 5
+    assert len({row["id"] for row in first + second}) == 25
