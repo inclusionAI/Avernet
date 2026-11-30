@@ -59,7 +59,7 @@ pub fn group_session_connection_router(
             "/openapi/v1/collaboration/sessions/{session_id}/token",
             post(issue_token),
         )
-        .layer(middleware::from_fn_with_state(
+        .route_layer(middleware::from_fn_with_state(
             state.clone(),
             verify_principal::<GroupSessionConnectionHttpState>,
         ))

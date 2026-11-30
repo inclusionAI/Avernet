@@ -189,6 +189,24 @@ async fn auth_url_absent_in_local_only_config() {
     handle.abort();
 }
 
+#[tokio::test]
+async fn retired_group_workspace_write_returns_not_found_without_credentials() {
+    let tmp = tempfile::tempdir().unwrap();
+    let config = config_with_auth(&tmp.path().to_owned(), json!({ "chain": ["session"] }));
+    let (addr, handle) = start(config).await;
+
+    let response = reqwest::Client::new()
+        .put(format!("http://{addr}/groups/test-group/workspace"))
+        .json(&json!({ "decisions": [], "notes": [], "tasks": [], "audit_log": [] }))
+        .timeout(Duration::from_secs(5))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), reqwest::StatusCode::NOT_FOUND);
+
+    handle.abort();
+}
+
 // ---------------------------------------------------------------------------
 // OAuth cookie config — proved Avatar propagation
 // ---------------------------------------------------------------------------
