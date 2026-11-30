@@ -166,20 +166,20 @@ export interface TodoProductInteractionDto extends BackendUnknownRecord {
   updated_at?: string;
 }
 
-export interface TodoProductRuntimeSessionMessageDto extends BackendUnknownRecord {
-  message_id?: string;
-  role?: string;
-  content?: string;
-  created_at?: string | null;
+export interface TodoProductInteractionTimelineEventDto extends BackendUnknownRecord {
+  event_id?: string;
+  todo_id?: string;
+  event_type?: string;
+  occurred_at?: string;
+  title?: string;
+  stage_code?: string | null;
+  stage_name?: string | null;
+  description?: string | null;
+  artifact_id?: string | null;
 }
 
-export interface TodoProductInteractionRuntimeSessionDto extends BackendUnknownRecord {
-  stage_rollout_id?: number | string | null;
-  session_id?: string | null;
-  messages?: TodoProductRuntimeSessionMessageDto[];
-  bound?: boolean;
-  limit?: number | string;
-  messages_complete?: boolean | null;
+export interface TodoProductInteractionTimelineDto extends BackendUnknownRecord {
+  events?: TodoProductInteractionTimelineEventDto[];
   error_code?: string | null;
 }
 
@@ -187,7 +187,7 @@ export interface TodoProductInteractionPageDto extends BackendUnknownRecord {
   items?: TodoProductInteractionDto[];
   can_send?: boolean;
   blocking_interaction_id?: string | null;
-  runtime_session?: TodoProductInteractionRuntimeSessionDto;
+  timeline?: TodoProductInteractionTimelineDto;
 }
 
 export interface TodoProgressDto extends BackendUnknownRecord {

@@ -157,26 +157,26 @@ describe('mapTodoProductInteractionDto contract', () => {
     );
   });
 
-  it('映射页面写入锁和待办助手 runtime session', () => {
+  it('映射页面写入锁和待办助手历史', () => {
     expect(
       mapTodoProductInteractionPageDto({
         items: [],
         can_send: false,
         blocking_interaction_id: null,
-        runtime_session: {
-          stage_rollout_id: 1001,
-          session_id: 'session-1',
-          messages: [
+        timeline: {
+          events: [
             {
-              message_id: 'runtime-1',
-              role: 'assistant',
-              content: '已完成需求澄清。',
-              created_at: '2026-11-27T09:55:00Z',
+              event_id: 'timeline-1',
+              todo_id: 'todo-1',
+              event_type: 'stage_started',
+              occurred_at: '2026-11-27T09:55:00Z',
+              title: '阶段开始',
+              stage_code: 'analysis',
+              stage_name: '需求分析',
+              description: '已完成需求澄清。',
+              artifact_id: null,
             },
           ],
-          bound: true,
-          limit: 200,
-          messages_complete: true,
           error_code: null,
         },
       }),
@@ -184,28 +184,29 @@ describe('mapTodoProductInteractionDto contract', () => {
       items: [],
       canSend: false,
       blockingInteractionId: undefined,
-      runtimeSession: {
-        stageRolloutId: 1001,
-        sessionId: 'session-1',
-        messages: [
+      timeline: {
+        events: [
           {
-            messageId: 'runtime-1',
-            role: 'assistant',
-            content: '已完成需求澄清。',
-            createdAt: '2026-11-27T09:55:00Z',
+            eventId: 'timeline-1',
+            todoId: 'todo-1',
+            eventType: 'stage_started',
+            occurredAt: '2026-11-27T09:55:00Z',
+            title: '阶段开始',
+            stageCode: 'analysis',
+            stageName: '需求分析',
+            description: '已完成需求澄清。',
+            artifactId: undefined,
           },
         ],
-        bound: true,
-        limit: 200,
-        messagesComplete: true,
         errorCode: undefined,
       },
     });
   });
 
-  it('缺失 runtime session 时严格失败', () => {
+  it('缺失 timeline 时严格失败', () => {
     expect(() =>
       mapTodoProductInteractionPageDto({ items: [], can_send: false, blocking_interaction_id: null }),
-    ).toThrow('Todo Product runtime session identity fields are missing');
+    ).toThrow('Todo Product timeline identity fields are missing');
   });
+
 });

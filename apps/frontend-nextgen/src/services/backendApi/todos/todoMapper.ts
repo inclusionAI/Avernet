@@ -10,8 +10,9 @@ import type {
   TodoProductInteractionDeliveryState,
   TodoProductInteractionKind,
   TodoProductInteractionPage,
-  TodoProductInteractionRuntimeSession,
-  TodoProductRuntimeSessionMessage,
+  TodoProductInteractionTimeline,
+  TodoProductInteractionTimelineEvent,
+  TodoProductInteractionTimelineEventType,
   TodoProductInteractionResponseType,
   TodoProgress,
   TodoProgressStageStatus,
@@ -30,8 +31,8 @@ import type {
   TodoEventDto,
   TodoProductInteractionDto,
   TodoProductInteractionPageDto,
-  TodoProductInteractionRuntimeSessionDto,
-  TodoProductRuntimeSessionMessageDto,
+  TodoProductInteractionTimelineDto,
+  TodoProductInteractionTimelineEventDto,
   TodoProgressDto,
 } from './todoController';
 
@@ -493,33 +494,48 @@ export function mapTodoProductInteractionDto(dto: TodoProductInteractionDto): To
   };
 }
 
-function mapTodoProductRuntimeSessionMessageDto(
-  dto: TodoProductRuntimeSessionMessageDto,
-): TodoProductRuntimeSessionMessage {
-  const messageId = stringValue(dto.message_id);
-  if (!messageId) throw new Error('Todo Product runtime session identity fields are missing');
+const TODO_PRODUCT_TIMELINE_EVENT_TYPES = new Set<TodoProductInteractionTimelineEventType>([
+  'todo_started',
+  'stage_started',
+  'progress',
+  'artifact',
+]);
+
+function mapTodoProductTimelineEventDto(
+  dto: TodoProductInteractionTimelineEventDto,
+): TodoProductInteractionTimelineEvent {
+  const eventId = stringValue(dto.event_id);
+  const todoId = stringValue(dto.todo_id);
+  const occurredAt = stringValue(dto.occurred_at);
+  const title = stringValue(dto.title);
+  const eventType = stringValue(dto.event_type);
+  if (
+    !eventId ||
+    !todoId ||
+    !occurredAt ||
+    !title ||
+    !TODO_PRODUCT_TIMELINE_EVENT_TYPES.has(eventType as TodoProductInteractionTimelineEventType)
+  ) {
+    throw new Error('Todo Product timeline identity fields are missing');
+  }
   return {
-    messageId,
-    role: stringValue(dto.role),
-    content: stringValue(dto.content),
-    createdAt: optionalString(dto.created_at),
+    eventId,
+    todoId,
+    eventType: eventType as TodoProductInteractionTimelineEventType,
+    occurredAt,
+    title,
+    stageCode: optionalString(dto.stage_code),
+    stageName: optionalString(dto.stage_name),
+    description: optionalString(dto.description),
+    artifactId: optionalString(dto.artifact_id),
   };
 }
 
-function mapTodoProductInteractionRuntimeSessionDto(
-  dto: TodoProductInteractionRuntimeSessionDto,
-): TodoProductInteractionRuntimeSession {
-  const limit = numberValue(dto.limit);
-  if (!Number.isInteger(limit) || limit <= 0) {
-    throw new Error('Todo Product runtime session identity fields are missing');
-  }
+function mapTodoProductTimelineDto(
+  dto: TodoProductInteractionTimelineDto,
+): TodoProductInteractionTimeline {
   return {
-    stageRolloutId: optionalNumber(dto.stage_rollout_id),
-    sessionId: optionalString(dto.session_id),
-    messages: (Array.isArray(dto.messages) ? dto.messages : []).map(mapTodoProductRuntimeSessionMessageDto),
-    bound: Boolean(dto.bound),
-    limit,
-    messagesComplete: optionalBoolean(dto.messages_complete),
+    events: (Array.isArray(dto.events) ? dto.events : []).map(mapTodoProductTimelineEventDto),
     errorCode: optionalString(dto.error_code),
   };
 }
@@ -527,14 +543,14 @@ function mapTodoProductInteractionRuntimeSessionDto(
 export function mapTodoProductInteractionPageDto(
   dto: TodoProductInteractionPageDto,
 ): TodoProductInteractionPage {
-  const runtimeSession = dto.runtime_session;
-  if (!runtimeSession) {
-    throw new Error('Todo Product runtime session identity fields are missing');
+  const timeline = dto.timeline;
+  if (!timeline) {
+    throw new Error('Todo Product timeline identity fields are missing');
   }
   return {
     items: (Array.isArray(dto.items) ? dto.items : []).map(mapTodoProductInteractionDto),
     canSend: Boolean(dto.can_send),
     blockingInteractionId: optionalString(dto.blocking_interaction_id),
-    runtimeSession: mapTodoProductInteractionRuntimeSessionDto(runtimeSession),
+    timeline: mapTodoProductTimelineDto(timeline),
   };
 }

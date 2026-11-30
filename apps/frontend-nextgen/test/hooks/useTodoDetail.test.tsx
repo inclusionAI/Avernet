@@ -77,20 +77,36 @@ const todoProgress: TodoProgress = {
   ],
 };
 
-const productRuntimeSession: TodoProductInteractionPage['runtimeSession'] = {
-  stageRolloutId: 1001,
-  sessionId: 'session-1',
-  messages: [
+const productTimeline: TodoProductInteractionPage['timeline'] = {
+  events: [
     {
-      messageId: 'runtime-1',
-      role: 'assistant',
-      content: '已完成需求澄清。',
-      createdAt: '2026-11-27T09:55:00Z',
+      eventId: 'timeline-todo-1',
+      todoId: 'todo-1',
+      eventType: 'todo_started',
+      occurredAt: '2026-11-27T09:50:00Z',
+      title: '待办开始',
+      description: 'Q3 竞品分析',
+    },
+    {
+      eventId: 'timeline-stage-1',
+      todoId: 'todo-1',
+      eventType: 'stage_started',
+      occurredAt: '2026-11-27T09:55:00Z',
+      title: '阶段开始',
+      stageCode: 'analysis',
+      stageName: '需求分析',
+      description: '已完成需求澄清',
+    },
+    {
+      eventId: 'timeline-progress-1',
+      todoId: 'todo-1',
+      eventType: 'progress',
+      occurredAt: '2026-11-27T09:56:00Z',
+      title: '已完成需求澄清',
+      stageCode: 'analysis',
+      stageName: '需求分析',
     },
   ],
-  bound: true,
-  limit: 200,
-  messagesComplete: true,
 };
 
 function createDeferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
@@ -148,7 +164,7 @@ beforeEach(() => {
   mockedService.loadTodoProductInteractionPage.mockResolvedValue({
     items: [],
     canSend: true,
-    runtimeSession: productRuntimeSession,
+    timeline: productTimeline,
   });
   mockedService.loadTodoMentionBots.mockResolvedValue([]);
 });
@@ -391,7 +407,7 @@ test('Product 待办消息发送后立即显示本地发送中消息', async () 
   mockedService.loadTodoProductInteractionPage.mockResolvedValue({
     items: [productInteraction()],
     canSend: true,
-    runtimeSession: productRuntimeSession,
+    timeline: productTimeline,
   });
   const deferred = createDeferred<TodoProductInteraction>();
   mockedService.addTodoProductInteraction.mockReturnValueOnce(deferred.promise);
@@ -418,7 +434,7 @@ test('Product 待办提交互动后刷新互动页和进度', async () => {
   mockedService.loadTodoProductInteractionPage.mockResolvedValue({
     items: [productInteraction()],
     canSend: true,
-    runtimeSession: productRuntimeSession,
+    timeline: productTimeline,
   });
   mockedService.addTodoProductInteraction.mockResolvedValue(productInteraction());
 
@@ -443,7 +459,7 @@ test('Product 停止互动复用当前运行上下文并刷新互动页', async 
     items: [productInteraction({ deliveryState: 'delivery_unknown', response: undefined })],
     canSend: false,
     blockingInteractionId: 'pi-1',
-    runtimeSession: productRuntimeSession,
+    timeline: productTimeline,
   });
   mockedService.stopTodoProductInteraction.mockResolvedValue(
     productInteraction({ deliveryState: 'cancel_requested' }),

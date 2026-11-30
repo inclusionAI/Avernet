@@ -256,7 +256,7 @@ beforeEach(() => {
   mockedService.loadTodoProductInteractionPage.mockResolvedValue({
     items: [],
     canSend: true,
-    runtimeSession: { messages: [], bound: false, limit: 200 },
+    timeline: { events: [] },
   });
   mockedService.loadTodoMentionBots.mockResolvedValue([
     { botId: 'bot-1', botName: '数据分析助手' },

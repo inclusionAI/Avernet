@@ -13,6 +13,10 @@ from agentclaw.community.core.task.context_collab.errors import (
 from agentclaw.community.core.task.context_collab.l4_context_primitives.product_status import (
     StatusEnum,
 )
+from agentclaw.community.core.task.context_collab.l4_context_primitives.artifact import (
+    Artifact,
+    ArtifactContentText,
+)
 from agentclaw.community.core.task.context_collab.l5_methods.collet_rollout import (
     ColletRollout,
 )
@@ -31,6 +35,16 @@ from agentclaw.community.core.task.todos.bot_team_models import (
     BotTeamStatus,
 )
 from agentclaw.community.core.task.todos.models import TodoRecord, TodoStatus
+from agentclaw.community.core.task.todos.progress_models import (
+    TodoProgressStageStatus,
+)
+from agentclaw.community.core.task.todos.progress_projection_models import (
+    TodoProgressProjectionStepRecord,
+)
+from agentclaw.community.core.task.todos.stage_models import (
+    TodoStageRecord,
+    TodoStageStatus,
+)
 from agentclaw.community.core.task.todos.product_interaction_models import (
     TodoProductInteractionResponse,
     TodoProductInteraction,
@@ -42,6 +56,7 @@ from agentclaw.community.core.task.todos.services.todo_product_interaction_servi
 )
 
 NOW = datetime(2026, 11, 28, tzinfo=timezone.utc)
+STEP_AT = "2026-11-28T01:02:03+00:00"
 
 
 @dataclass
@@ -215,6 +230,9 @@ class _Todos:
     def get_todo(self, **kwargs: Any) -> TodoRecord:
         return self.todo
 
+    def list_stages(self, **kwargs: Any) -> tuple[TodoStageRecord, ...]:
+        return (_stage(),)
+
 
 class _BotTeams:
     def get_bot_team(self, **kwargs: Any) -> BotTeamDetail:
@@ -315,6 +333,29 @@ class _ProductProfiles:
         return self.result
 
 
+class _Projection:
+    def __init__(self) -> None:
+        self.calls: list[dict[str, Any]] = []
+
+    def list_steps(self, *, todo_id: str, stage_rollout_id: int):
+        self.calls.append({"todo_id": todo_id, "stage_rollout_id": stage_rollout_id})
+        return (
+            TodoProgressProjectionStepRecord(
+                progress_step_id="step_1",
+                todo_id=todo_id,
+                stage_rollout_id=stage_rollout_id,
+                stage_code="stage_1",
+                status=TodoProgressStageStatus.COMPLETED,
+                title="分析需求",
+                detail="已完成需求梳理",
+                occurred_at=STEP_AT,
+                model_version="test",
+                created_at=NOW,
+                updated_at=NOW,
+            ),
+        )
+
+
 class _Stages:
     def __init__(self) -> None:
         self.calls: list[dict[str, Any]] = []
@@ -352,6 +393,36 @@ def _todo(status: TodoStatus = TodoStatus.IN_PROGRESS) -> TodoRecord:
     )
 
 
+def _stage() -> TodoStageRecord:
+    return TodoStageRecord(
+        stage_instance_id="todo_st_1",
+        todo_id="todo_1",
+        template_version_id="todo_tplv_1",
+        stage_key="stage_1",
+        stage_order=1,
+        collab_context_id=None,
+        stage_name="需求分析",
+        purpose="分析需求",
+        stage_kind="bot",
+        executor_binding_key="bot",
+        executor_subject_type="bot",
+        executor_subject_id="bot_1",
+        executor_subject_name="Bot One",
+        owner_binding_key="owner",
+        owner_user_id="owner_1",
+        owner_user_name="Owner One",
+        completion_gate_json="{}",
+        status=TodoStageStatus.IN_PROGRESS,
+        pending_action_kind=None,
+        state_reason=None,
+        requested_action=None,
+        started_at=NOW,
+        completed_at=None,
+        created_at=NOW,
+        updated_at=NOW,
+    )
+
+
 def _rollout() -> ColletRollout:
     stage = StageRollout(
         name="stage_1",
@@ -361,7 +432,13 @@ def _rollout() -> ColletRollout:
         assignee_uuid="bot_1",
         input="input",
         session_id="session_1",
-        artifacts=[],
+        artifacts=[
+            Artifact(
+                type="text",
+                name="需求分析.md",
+                content=ArtifactContentText("需求已完成"),
+            )
+        ],
         acceptances=[],
         error_msg="",
     )
@@ -384,10 +461,12 @@ def _service(
     _Repository,
     _ProductProfiles,
     _Stages,
+    _Projection,
 ]:
     recorder = _Recorder(product or _ProductProfiles())
     repository = repository or recorder.repository
     stages = stages or _Stages()
+    projection = _Projection()
     return (
         TodoProductInteractionService(
             todos=_Todos(),
@@ -395,15 +474,17 @@ def _service(
             product_profiles=recorder.product,
             repository=repository,
             stages=stages,
+            projection=projection,
         ),
         repository,
         recorder.product,
         stages,
+        projection,
     )
 
 
-def test_list_interactions_returns_runtime_session_before_human_intervention() -> None:
-    service, _repository, products, _stages = _service()
+def test_list_interactions_returns_timeline_without_raw_runtime_session() -> None:
+    service, _repository, products, _stages, projection = _service()
 
     result = asyncio.run(
         service.list_interactions(
@@ -412,21 +493,45 @@ def test_list_interactions_returns_runtime_session_before_human_intervention() -
     )
 
     assert result.items == ()
-    assert result.runtime_session.stage_rollout_id == 1001
-    assert result.runtime_session.session_id == "session_1"
-    assert result.runtime_session.bound is True
-    assert result.runtime_session.messages_complete is True
-    assert [message.content for message in result.runtime_session.messages] == [
-        "runtime message"
+    assert [event.event_type.value for event in result.timeline.events] == [
+        "todo_started",
+        "stage_started",
+        "progress",
+        "artifact",
     ]
-    assert products.calls == [
-        {"op": "query", "collet_id": 22},
-        {"op": "query_stage_details", "stage_rollout_id": 1001, "limit": 200},
+    assert [event.title for event in result.timeline.events] == [
+        "待办开始",
+        "阶段开始",
+        "分析需求",
+        "需求分析.md",
     ]
+    assert products.calls == [{"op": "query", "collet_id": 22}]
+    assert projection.calls == [
+        {"todo_id": "todo_1", "stage_rollout_id": 1001}
+    ]
+
+
+def test_list_timeline_keeps_local_history_when_runtime_is_unavailable() -> None:
+    service, _repository, _products, _stages, _projection = _service(
+        product=_ProductProfiles(query_failure=RuntimeError("runtime unavailable")),
+    )
+
+    result = asyncio.run(
+        service.list_interactions(
+            todo_id="todo_1", actor_id="human_1", page=1, page_size=20
+        )
+    )
+
+    assert result.timeline.error_code == "product_timeline_unavailable"
+    assert [event.event_type.value for event in result.timeline.events] == [
+        "todo_started",
+        "stage_started",
+    ]
+
 
 
 def test_send_uses_local_request_id_and_current_rollout_metadata() -> None:
-    service, repository, products, _stages = _service()
+    service, repository, products, _stages, _projection = _service()
 
     result = asyncio.run(
         service.send_interaction(
@@ -445,7 +550,7 @@ def test_send_uses_local_request_id_and_current_rollout_metadata() -> None:
 
 
 def test_version_conflict_is_failed_not_replayed() -> None:
-    service, repository, _products, _stages = _service(
+    service, repository, _products, _stages, _projection = _service(
         product=_ProductProfiles(
             interactive_failure=ContextCollabVersionConflict("stale")
         )
@@ -463,7 +568,7 @@ def test_version_conflict_is_failed_not_replayed() -> None:
 
 
 def test_timeout_becomes_delivery_unknown() -> None:
-    service, _repository, _products, _stages = _service(
+    service, _repository, _products, _stages, _projection = _service(
         product=_ProductProfiles(
             interactive_failure=TimeoutError("timeout")
         )
@@ -483,7 +588,7 @@ def test_cancel_only_project_cancelled_after_protocol_shutdown() -> None:
     products = _ProductProfiles(
         result=InteractiveResult(type="SHUTDOWN", message="已停止")
     )
-    service, repository, _products, stages = _service(product=products)
+    service, repository, _products, stages, _projection = _service(product=products)
     repository.create_interaction_single_flight(
         todo_id="todo_1",
         interaction_id="int_1",
@@ -510,7 +615,7 @@ def test_cancel_only_project_cancelled_after_protocol_shutdown() -> None:
 
 def test_local_rollout_fence_write_failure_is_not_hidden_as_runtime_failure() -> None:
     repository = _RepositorySaveFailure({})
-    service, _repository, _products, _stages = _service(repository=repository)
+    service, _repository, _products, _stages, _projection = _service(repository=repository)
 
     with pytest.raises(RuntimeError, match="database write failed"):
         asyncio.run(
@@ -521,7 +626,7 @@ def test_local_rollout_fence_write_failure_is_not_hidden_as_runtime_failure() ->
 
 
 def test_failed_state_write_failure_is_reported() -> None:
-    service, repository, _products, _stages = _service(
+    service, repository, _products, _stages, _projection = _service(
         product=_ProductProfiles(query_failure=RuntimeError("runtime unavailable")),
         repository=_RepositoryFailWriteFailure({}),
     )
@@ -536,7 +641,7 @@ def test_failed_state_write_failure_is_reported() -> None:
 
 
 def test_unknown_state_write_failure_is_reported() -> None:
-    service, repository, _products, _stages = _service(
+    service, repository, _products, _stages, _projection = _service(
         product=_ProductProfiles(interactive_failure=TimeoutError("timeout")),
         repository=_RepositoryUnknownWriteFailure({}),
     )

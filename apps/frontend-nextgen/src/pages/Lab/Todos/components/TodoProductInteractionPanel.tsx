@@ -2,7 +2,7 @@ import { Button, Card, Empty } from '@/components/ui';
 import type {
   CreateTodoProductInteractionInput,
   TodoProductInteraction,
-  TodoProductInteractionRuntimeSession,
+  TodoProductInteractionTimeline as TodoProductInteractionTimelineModel,
   TodoStageProgress,
   TodoStatus,
 } from '@/domain/todos/models';
@@ -11,7 +11,7 @@ import { ChevronDown, ChevronRight, User } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { ConversationReply } from './product-interaction/ConversationReply';
 import { InteractionMessage } from './product-interaction/InteractionMessage';
-import { TodoProductRuntimeSession } from './product-interaction/TodoProductRuntimeSession';
+import { TodoProductInteractionTimelineView } from './product-interaction/TodoProductInteractionTimeline';
 import {
   buildInteractionConversations,
   formatInteractionTime,
@@ -27,7 +27,7 @@ interface TodoProductInteractionPanelProps {
   loading: boolean;
   error: string | null;
   humanName: string;
-  runtimeSession?: TodoProductInteractionRuntimeSession;
+  timeline?: TodoProductInteractionTimelineModel;
   onCancel: (interactionId: string) => Promise<boolean> | boolean;
   onRetry: () => Promise<void> | void;
   onSubmit: (input: CreateTodoProductInteractionInput) => Promise<boolean> | boolean;
@@ -44,7 +44,7 @@ export function TodoProductInteractionPanel({
   loading,
   error,
   humanName,
-  runtimeSession,
+  timeline,
   onCancel,
   onRetry,
   onSubmit,
@@ -78,7 +78,7 @@ export function TodoProductInteractionPanel({
 
   return (
     <section role="region" aria-label="Product 待办互动" className="flex flex-col gap-3">
-      <TodoProductRuntimeSession runtimeSession={runtimeSession} />
+      <TodoProductInteractionTimelineView todoId={todoId} timeline={timeline ?? { events: [] }} />
 
       {reviewStage?.status === 'reviewing' && reviewStage.reviewStageInstanceId ? (
         <Card className="rounded-xl border-warning/40 bg-warning/5 p-4 shadow-none">

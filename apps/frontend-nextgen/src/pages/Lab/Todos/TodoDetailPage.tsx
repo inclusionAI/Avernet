@@ -202,7 +202,7 @@ export default function TodoDetailPage() {
                       loading={detail.mutationLoading}
                       error={detail.productInteractionError}
                       humanName={humanIdentity?.displayName || '我'}
-                      runtimeSession={detail.productInteractionPage?.runtimeSession}
+                      timeline={detail.productInteractionPage?.timeline}
                       onCancel={detail.productStopInteraction}
                       onRetry={() => void detail.refreshProductInteractions()}
                       onSubmit={detail.productInteract}
