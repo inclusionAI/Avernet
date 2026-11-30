@@ -1,0 +1,377 @@
+{
+  "collaboration_drafts": null,
+  "state_machine_history": {
+    "persistence_enabled": false
+  },
+  "caller_identity": null,
+  "speaking_lease": {
+    "idle_timeout_ms": 60000
+  },
+  "bind": "127.0.0.1",
+  "port": 21000,
+  "bots_base_dir": "/bots",
+  "fusion_provider": null,
+  "llm": {
+    "type": "none",
+    "base_url": "https://api.openai.com/v1",
+    "api_key_env": "OPENAI_API_KEY",
+    "api_key": null,
+    "api_key_secret": null,
+    "model": "gpt-4.1-mini",
+    "timeout_ms": 120000,
+    "temperature": 0.0,
+    "max_tokens": 4096,
+    "structured_output": "json_schema"
+  },
+  "max_history_per_session": 1000,
+  "store_messages": false,
+  "dingtalk_accounts": [],
+  "auth_token": null,
+  "gateway_principal": {
+    "issuers": [
+      "gateway",
+      "backend"
+    ],
+    "audience": "bcs",
+    "key_id": "bare",
+    "signing_key_env": "AVERNET_SECRET_PRINCIPAL_SIGNING_KEY_VALUE",
+    "signing_key_secret": null
+  },
+  "group_session_ws": {
+    "signing_key_secret": "bcn-group-session-ws-jwt"
+  },
+  "bot_ws_admission": {
+    "enabled": false,
+    "rate_per_sec": 20,
+    "burst": 50
+  },
+  "leader_election": null,
+  "cache": {
+    "type": "memory",
+    "redis": {
+      "pool_size": 10,
+      "timeout_secs": 5,
+      "connection": {
+        "type": "direct",
+        "host": null,
+        "port": null,
+        "app_name": null,
+        "cache_name": null,
+        "route_type": null,
+        "auth_mode": "disabled",
+        "username": null
+      }
+    }
+  },
+  "database": {
+    "type": "sqlite",
+    "sqlite": {
+      "path": "bcs.db"
+    },
+    "mysql": {
+      "database": "bcs",
+      "pool_size": 20,
+      "min_pool_size": 5,
+      "timeout_secs": 30,
+      "stmt_cache_size": 0,
+      "statement_protocol": "text",
+      "connection": {
+        "type": "direct",
+        "host": null,
+        "port": null,
+        "user": null,
+        "password": null
+      }
+    }
+  },
+  "secret": {
+    "provider": "noop",
+    "providers": {}
+  },
+  "channels": {
+    "enabled": false,
+    "providers": {},
+    "dingtalk_enabled": false,
+    "dingtalk": {
+      "enabled": false
+    }
+  },
+  "human_notify": {
+    "providers": []
+  },
+  "message_delivery": {
+    "queue_ttl_ms": null,
+    "safe_retry": null,
+    "pause_dispatch": false,
+    "flow_enabled": {
+      "group": false,
+      "direct_a2a": false,
+      "task": false,
+      "system": false,
+      "state_machine": false
+    },
+    "bots": {}
+  },
+  "provider_http": {
+    "downlink_detection_source": "binding",
+    "bypass_headers": [],
+    "queue_persistable_headers": []
+  },
+  "a2a_allow_anonymous": false,
+  "a2a_input": {
+    "wait_timeout_ms": 600000,
+    "total_timeout_ms": 1800000
+  },
+  "a2a_grpc": null,
+  "collaboration": {
+    "templates": {
+      "storage_type": "file",
+      "base_dir": "/data/bcs/collaboration-templates",
+      "default_language": "zh-CN"
+    },
+    "fixed_loop_limits": {
+      "max_fixed_loop_depth": 4,
+      "max_fixed_loop_iterations": 32,
+      "max_fixed_loop_body_nodes": 64,
+      "max_compiled_state_machine_nodes": 2048,
+      "max_compiled_state_machine_bytes": 4194304
+    },
+    "loop_execution_enabled": false,
+    "nested_loop_execution_enabled": false
+  },
+  "openapi_v1": {
+    "registration_self_service_provider_ids": [],
+    "public_collaboration_base_url": "http://127.0.0.1:21000/api/v1/collaboration",
+    "internal_collaboration_base_url": null
+  },
+  "onboard_binding_enabled": false,
+  "max_groups_as_driver": 3,
+  "max_group_members": 5,
+  "max_groups_as_member": 10,
+  "group_chat_delay_min_ms": 3000,
+  "group_chat_delay_max_ms": 8000,
+  "max_group_messages": 100,
+  "strict_container_validation": true,
+  "bcs_endpoint": null,
+  "friend_work_order_base_url": null,
+  "botchat_url": null,
+  "register_path": "/bcn/register",
+  "default_visibility": null,
+  "manifest": {
+    "schema_version": 1,
+    "bundles": []
+  },
+  "logging": {
+    "default_level": "info",
+    "console": true,
+    "modules": {},
+    "tags": {},
+    "outputs": [
+      {
+        "name": "message-delivery",
+        "path": "./logs",
+        "file": "message-delivery.log",
+        "level": "info",
+        "rotation": "daily",
+        "format": "raw",
+        "targets": [
+          "bcs_message_delivery_monitor"
+        ],
+        "max_keep_days": 7
+      },
+      {
+        "name": "common-error",
+        "path": "./logs",
+        "file": "common-error.log",
+        "level": "error",
+        "rotation": "daily",
+        "format": "text",
+        "targets": [
+          "*"
+        ],
+        "max_keep_days": 7
+      },
+      {
+        "name": "messages",
+        "path": "./logs",
+        "file": "bcs-messages.log",
+        "level": "info",
+        "rotation": "daily",
+        "format": "json",
+        "targets": [
+          "bcs_message"
+        ],
+        "max_keep_days": 7
+      },
+      {
+        "name": "chat-digest",
+        "path": "./logs",
+        "file": "bcs-chat-digest.log",
+        "level": "info",
+        "rotation": "daily",
+        "format": "text",
+        "targets": [
+          "bcs_chat_digest"
+        ],
+        "max_keep_days": 7
+      },
+      {
+        "name": "group-messages",
+        "path": "./logs",
+        "file": "group-messages.log",
+        "level": "info",
+        "rotation": "daily",
+        "format": "text",
+        "targets": [
+          "ding_group_message"
+        ],
+        "max_keep_days": 30
+      }
+    ]
+  },
+  "telemetry": {
+    "enabled": true,
+    "service_name": "bcn",
+    "otlp_traces_endpoint": null,
+    "extra_headers": {}
+  },
+  "bcsfuse": {
+    "enabled": false,
+    "api_version": "v1",
+    "url": "http://127.0.0.1:8765",
+    "authorization_ref": null,
+    "fusion_timeout_ms": 120000,
+    "sync_timeout_ms": 10000,
+    "sync_retry_base_ms": 1000,
+    "profile_id": "default",
+    "recommend_top_k": 10,
+    "recommend_min_score": 0.1
+  },
+  "auth_sdk": {
+    "client_id": null,
+    "secret_key": null,
+    "secret_key_secret": null,
+    "app_key": null,
+    "app_name": null,
+    "remote_server_domain": null,
+    "use_remote_login_check": false
+  },
+  "user_directory": {
+    "enabled": false,
+    "provider": null,
+    "providers": {}
+  },
+  "auth": {
+    "chain": [],
+    "require_authentication": false,
+    "mock_user_id": null,
+    "mock_user_name": null,
+    "allow_mock_headers": false,
+    "oauth": null
+  },
+  "api": {},
+  "cors": {
+    "allowed_origins": []
+  },
+  "group_logger": null,
+  "provider_chat_run_timeout_ms": 10800000,
+  "async_chat_run_timeout_ms": 7500000,
+  "async_chat_run_retention_ms": 120000,
+  "async_chat_poll_wait_max_ms": 30000,
+  "async_chat_run_max_entries": 100000,
+  "async_chat_run_store": "memory",
+  "bot_run_context_store": "memory",
+  "security_gateway": {
+    "provider": "noop",
+    "dry_run": true,
+    "providers": {}
+  },
+  "security": {
+    "outbound_url": {
+      "block_private_networks": true,
+      "allow_loopback": false
+    }
+  },
+  "eventing": {
+    "enabled": false,
+    "dispatcher_enabled": false,
+    "fanout_poll_interval_ms": 200,
+    "delivery_poll_interval_ms": 200,
+    "worker_concurrency": 64,
+    "per_host_concurrency": 8,
+    "lease_ms": 30000,
+    "drain_timeout_ms": 10000,
+    "event_retention_days": 30,
+    "retry": {
+      "base_delay_ms": 5000,
+      "max_delay_ms": 3600000,
+      "max_attempts": 12,
+      "max_elapsed_ms": 86400000
+    },
+    "webhook": {
+      "connect_timeout_ms": 3000,
+      "request_timeout_ms": 10000,
+      "max_request_timeout_ms": 30000,
+      "max_event_body_bytes": 262144,
+      "max_response_body_bytes": 4096,
+      "block_private_networks": true,
+      "allow_http_loopback": false,
+      "allow_non_standard_ports": false,
+      "private_endpoint_allowlist": []
+    },
+    "limits": {
+      "max_group_subscriptions": 10,
+      "max_filters_per_subscription": 64
+    }
+  },
+  "message_history": {
+    "cutoff_timestamp": 0,
+    "manager_worker_cutoff_timestamp": 18446744073709551615,
+    "state_machine_cutoff_timestamp": 0,
+    "new_participant_visible_limit": 100,
+    "default_page_limit": 50,
+    "max_page_limit": 100
+  },
+  "metrics": {
+    "enabled": false,
+    "mode": "pull",
+    "endpoint_path": "/metrics"
+  },
+  "api_keys": [],
+  "invite": {
+    "token_secret": null,
+    "token_secret_secret": null,
+    "invite_code_gate_enabled": false,
+    "public_claim_enabled": false,
+    "public_claim_max_count": 1000,
+    "issuer_user_ids": [],
+    "default_ttl_seconds": 86400,
+    "base_url": null,
+    "group_link_url": null,
+    "session_link_url": null
+  },
+  "bot_authority": {
+    "trusted_apps": [],
+    "legacy_created_by_fallback": true
+  },
+  "session_files": {
+    "storage_backend": "local",
+    "multipart_threshold": 104857600,
+    "max_file_size": 5368709120,
+    "share_link_ttl": 3600,
+    "share": {
+      "token_secret": null,
+      "token_secret_secret": null,
+      "default_ttl_seconds": 86400,
+      "share_base_url": null,
+      "history_attachment_ttl_seconds": 3600
+    },
+    "backend": {}
+  },
+  "allowed_switch_provider_ids": [],
+  "uplink": {
+    "allowed_profiles": []
+  },
+  "provider_stream_gray_enabled": false,
+  "provider_stream_gray_created_by": []
+}
