@@ -261,11 +261,13 @@ async def monitor_relay_runtime(
                         props.get("relay_harness_resume_run_id")
                         or props.get("run_id")
                     )
-                    if not raw_run_id:
-                        raw_run_id = (
-                            await self._runtime_probe.current_active_run_id(node)
-                        )
                     abort_before_resume_run_id = str(raw_run_id or "").strip() or None
+                    if not abort_before_resume_run_id:
+                        logger.warning(
+                            "[task][harness] relay pre-abort skipped; no persisted "
+                            "BaaS run handle task=%s node=%s session=%s",
+                            task_id, node.node_id, props.get("session_id"),
+                        )
             resumed = await self._relay_recovery.resume(
                 node,
                 resume_step=resume_step,

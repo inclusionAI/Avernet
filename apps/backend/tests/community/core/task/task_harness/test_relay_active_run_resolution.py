@@ -56,14 +56,8 @@ class _Clock:
 
 
 class _Probe:
-    def __init__(self, active_run_id: str | None) -> None:
-        self.active_run_id = active_run_id
-
     async def probe(self, node, previous_cursor=None) -> RuntimeProbeResult:
         return RuntimeProbeResult(state="active")
-
-    async def current_active_run_id(self, node) -> str | None:
-        return self.active_run_id
 
 
 class _Recovery:
@@ -83,26 +77,34 @@ class _Recovery:
 
 
 @pytest.mark.parametrize(
-    ("active_run_id", "expected_abort_run_id"),
+    ("run_props", "expected_abort_run_id"),
     [
-        ("current-live-run", "current-live-run"),
-        (None, None),
+        ({"run_id": "dispatch-run"}, "dispatch-run"),
+        (
+            {
+                "run_id": "dispatch-run",
+                "relay_harness_resume_run_id": "resume-run",
+            },
+            "resume-run",
+        ),
+        ({}, None),
     ],
 )
-def test_missing_persisted_run_uses_live_active_run_before_resume(
-    active_run_id, expected_abort_run_id,
+def test_runtime_no_progress_uses_persisted_baas_run_before_resume(
+    run_props, expected_abort_run_id,
 ):
     svc = TaskGraphService()
     graph = svc.initialize_graph(_task_info())
     graph.extend_props["execution_config"]["orchestration_mode"] = "relay"
     node = _running_node(svc, graph)
     node.run_info.extend_props["session_id"] = "s1"
+    node.run_info.extend_props.update(run_props)
 
     clock = _Clock()
     recovery = _Recovery()
     harness = TaskHarness(
         svc, lambda patch: None, clock=clock, default_sla_timeout=1,
-        runtime_probe=_Probe(active_run_id), runtime_probe_threshold=1,
+        runtime_probe=_Probe(), runtime_probe_threshold=1,
         relay_recovery=recovery, active_no_progress_max_cycles=3,
     )
     harness.register("t1")
