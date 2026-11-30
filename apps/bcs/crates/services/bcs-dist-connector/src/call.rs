@@ -3,8 +3,8 @@
 //! Order (the core contract): persist send intent → call the agent → record
 //! acceptance → report events → on every poll forward replies and carry out
 //! cancels → admit the terminal event → finish. A lost holder stops at once
-//! and writes nothing more. The actor enforces no deadline: that is the
-//! Worker's, and reaches the call as a cancel (B13).
+//! and writes nothing more. Expiry gates Start; only a cancel in `disp`
+//! authorizes canceling an existing remote task (B13).
 //!
 //! Life of an actor:
 //!

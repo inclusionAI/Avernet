@@ -168,6 +168,7 @@ impl DirectA2aStores {
         ConnectorEngine::new(
             config,
             ConnectorPorts {
+                now: Arc::new(|| SystemClock.now()),
                 queue,
                 agent: Arc::new(client),
                 membership: self.coordination.clone(),

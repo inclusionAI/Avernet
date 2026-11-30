@@ -317,8 +317,10 @@ impl WorkerRuntime {
         .await;
         let known = matches!(alive, Ok(Ok(Liveness::Alive)));
         let mut state = self.state()?;
-        state.confirmed_alive = known;
-        Ok(known && Instant::now() < state.valid_until)
+        // An explicit probe may revoke permission, but only a confirmed renewal
+        // may restore it. A visible membership record is not a renewal receipt.
+        state.confirmed_alive &= known;
+        Ok(state.confirmed_alive && Instant::now() < state.valid_until)
     }
     /// Supervised heartbeat and scanning run independently, so a busy recovery
     /// scan cannot starve renewal. This future owns both loops; it spawns no
@@ -367,7 +369,7 @@ impl WorkerRuntime {
     pub async fn tick(&self) -> Result<(), RuntimeError> {
         let _guard = self.tick_guard.lock().await;
         self.heartbeat().await?;
-        if !self.self_alive().await? || !self.ready_locked(&*self.state()?) {
+        if !self.ready_locked(&*self.state()?) {
             return Ok(());
         }
         self.resolve_claims().await?;
@@ -489,14 +491,17 @@ impl WorkerRuntime {
         failure.map_or(Ok(()), Err)
     }
     pub async fn heartbeat(&self) -> Result<(), RuntimeError> {
-        if self.state()?.stopped {
-            return Err(err("worker_stopped"));
-        }
         let start = Instant::now();
-        if self.state()?.last_heartbeat.elapsed() < self.config.heartbeat_interval {
-            return Ok(());
+        {
+            let mut state = self.state()?;
+            if state.stopped {
+                return Err(err("worker_stopped"));
+            }
+            if state.last_heartbeat.elapsed() < self.config.heartbeat_interval {
+                return Ok(());
+            }
+            state.last_heartbeat = start;
         }
-        self.state()?.last_heartbeat = start;
         match timeout(
             self.config.request_timeout,
             self.membership.renew(&self.lease, self.config.lease_ttl),
@@ -505,8 +510,10 @@ impl WorkerRuntime {
         {
             Ok(Ok(Renewal::Renewed)) => {
                 let mut s = self.state()?;
-                s.confirmed_alive = true;
-                s.valid_until = start + self.config.lease_ttl;
+                if s.last_heartbeat == start {
+                    s.valid_until = start + self.config.lease_ttl;
+                    s.confirmed_alive = Instant::now() < s.valid_until;
+                }
                 Ok(())
             }
             Ok(Ok(Renewal::Lost)) => {
@@ -631,11 +638,11 @@ impl WorkerRuntime {
         limits: ReadLimits,
         wait: std::time::Duration,
     ) -> Result<FeedBatch, RuntimeError> {
-        if !self.self_alive().await?
-            || !self.ready_locked(&*self.state()?)
-            || !self.state()?.shards.contains_key(&shard)
         {
-            return Err(err("worker_not_ready"));
+            let state = self.state()?;
+            if !self.ready_locked(&state) || !state.shards.contains_key(&shard) {
+                return Err(err("worker_not_ready"));
+            }
         }
         let feed = self.feed(shard).await?;
         self.bounded(async {

@@ -19,7 +19,7 @@
 //! peer_timeout       2 s        handoff_reserve   5 s
 //! ```
 
-use bcs_dist_model::{Did, Instance, PoolId};
+use bcs_dist_model::{Did, Instance, PoolId, TimestampMillis};
 use bcs_service_api::core::dist_connector::DistConnectorCoreService;
 use bcs_service_api::port::dist_agent::DistAgentClientPort;
 use bcs_service_api::port::dist_runtime::DistWorkerPeerPort;
@@ -135,6 +135,8 @@ impl ConnectorConfig {
 /// `Arc`s only; every actor gets its own clone.
 #[derive(Clone)]
 pub struct ConnectorPorts {
+    /// Wall clock in the same epoch as the dispatch's absolute start deadline.
+    pub now: Arc<dyn Fn() -> TimestampMillis + Send + Sync>,
     /// The command stream (hints) and the `disp` documents: claim, resume,
     /// ack, and the per-call holder handle.
     pub queue: Arc<dyn DispatchQueuePort>,

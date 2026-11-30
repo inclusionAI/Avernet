@@ -32,6 +32,81 @@ fn dead_holders(rig: &mut Rig) {
 }
 
 #[tokio::test]
+async fn expired_start_before_send_reports_failure_without_calling_the_agent() {
+    let rig = Rig::new().await;
+    let mut spec = dispatch_spec(&did());
+    spec.deadline = TimestampMillis(NOW);
+    rig.worker.create_spec(spec).await;
+    rig.agent.on_start(Reply::Completed(Payload::Inline(json!({}))));
+    rig.worker.notify().await;
+    let _running = rig.start();
+    until("terminal report", || async { rig.phase().await == "ended" }).await;
+    assert_eq!(rig.agent.count("start"), 0);
+    assert_eq!(rig.doc().await["execution"]["outcome"], "failed");
+    assert_eq!(rig.kinds().await, ["error"]);
+}
+
+#[tokio::test]
+async fn expired_start_on_takeover_can_query_but_cannot_resend_even_if_idempotent() {
+    let mut rig = Rig::new().await;
+    let mut spec = dispatch_spec(&did());
+    spec.deadline = TimestampMillis(NOW + 1);
+    rig.now = Arc::new(|| TimestampMillis(NOW + 1));
+    rig.agent.change_capabilities(|c| { c.query_by_request = true; c.idempotent_start = true; });
+    let _old = former_holder(&rig, spec, DispatchPhase::Sending).await;
+    dead_holders(&mut rig);
+    rig.agent.on_request(found(TaskStatus::Completed, json!({})));
+    rig.agent.on_start(Reply::Completed(Payload::Inline(json!({}))));
+    rig.worker.notify().await;
+    let _running = rig.start();
+    until("terminal report", || async { rig.phase().await == "ended" }).await;
+    assert_eq!(rig.agent.count("start"), 0);
+    assert_eq!(rig.agent.count("query_request"), 1);
+    assert_eq!(rig.kinds().await, ["final"]);
+}
+
+#[tokio::test]
+async fn expired_start_after_intent_before_network_discards_the_first_permit() {
+    use bcs_store_api::json::JsonStorePlugin;
+    use futures::FutureExt;
+
+    let mut rig = Rig::new().await;
+    let spec = dispatch_spec(&did());
+    let deadline = spec.deadline;
+    // Advance the test clock at the durable phase boundary, not after a
+    // wall-clock sleep. The in-memory model's get_json never suspends.
+    let store = rig.store.clone();
+    rig.now = Arc::new(move || {
+        let doc = store.model.get_json(&disp_key()).now_or_never().unwrap().unwrap().unwrap();
+        if doc.value["execution"]["phase"] == "sending" { deadline } else { TimestampMillis(NOW) }
+    });
+    rig.worker.create_spec(spec).await;
+    rig.worker.notify().await;
+    let running = rig.start();
+    until("expired permit is unresolved", || async { running.pending_effects().await == 1 }).await;
+    assert_eq!(rig.phase().await, "sending");
+    assert_eq!(rig.agent.count("start"), 0);
+    assert!(rig.kinds().await.is_empty());
+}
+
+#[tokio::test]
+async fn expired_start_without_query_does_not_mistake_sending_for_unsent() {
+    let mut rig = Rig::new().await;
+    let mut spec = dispatch_spec(&did());
+    spec.deadline = TimestampMillis(NOW + 1);
+    rig.now = Arc::new(|| TimestampMillis(NOW + 1));
+    rig.agent.change_capabilities(|c| c.idempotent_start = true);
+    let _old = former_holder(&rig, spec, DispatchPhase::Sending).await;
+    dead_holders(&mut rig);
+    rig.worker.notify().await;
+    let running = rig.start();
+    until("expired intent is unresolved", || async { running.pending_effects().await == 1 }).await;
+    assert_eq!(rig.agent.count("start"), 0);
+    assert_eq!(rig.phase().await, "sending");
+    assert!(rig.kinds().await.is_empty());
+}
+
+#[tokio::test]
 async fn a_crash_between_final_and_finish_is_completed_by_the_next_holder() {
     let mut rig = Rig::new().await;
     let _old = former_holder(&rig, dispatch_spec(&did()), DispatchPhase::Accepted).await;

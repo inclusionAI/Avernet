@@ -341,6 +341,7 @@ impl bcs_service_api::port::dist_runtime::DistWorkerPeerPort for LocalPeers {
 }
 
 pub struct Rig {
+    pub now: Arc<dyn Fn() -> TimestampMillis + Send + Sync>,
     pub store: Arc<Recorder>,
     pub worker: WorkerFixture,
     pub agent: Arc<ScriptedAgent>,
@@ -389,6 +390,7 @@ impl Rig {
         config.handoff_reserve = Duration::from_millis(100);
         config.control_address = "http://conn-03.example.test:8080".into();
         Self {
+            now: Arc::new(|| TimestampMillis(NOW)),
             worker: WorkerFixture::new(&store),
             agent: Arc::new(ScriptedAgent::new(&store)),
             blobs: Arc::new(MemoryBlobs::default()),
@@ -426,6 +428,7 @@ impl Rig {
 
     pub fn ports(&self) -> ConnectorPorts {
         ConnectorPorts {
+            now: self.now.clone(),
             queue: Arc::new(queue_owned(
                 &self.store,
                 self.membership.clone(),

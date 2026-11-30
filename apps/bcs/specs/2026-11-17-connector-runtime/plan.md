@@ -199,7 +199,7 @@ Then one select loop until the call ends or the holder is lost:
 Unresolved (uncertain or not sent): call the D2 stub and log its error; leave
 `disp` in its phase; never `finish`; keep polling so a cancel is still seen
 (not sent → `finish(Canceled)`; uncertain → `record_cancel(OutcomeUnknown)`, no
-finish); count it in `pending_effects`. The actor enforces no deadline (B13).
+finish); count it in `pending_effects`. B13 gates new Start calls at expiry; it never authorizes canceling an existing remote task.
 
 ### 3.3 Reporting (`report.rs`)
 

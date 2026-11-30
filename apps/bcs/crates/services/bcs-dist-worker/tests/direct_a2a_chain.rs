@@ -265,6 +265,10 @@ async fn direct_rounds_stream_and_resume_on_the_original_downstream_context() {
     let connector = ConnectorEngine::new(
         config,
         ConnectorPorts {
+            now: {
+                let clock = f.clock.clone();
+                Arc::new(move || bcs_dist_store::inbox::Clock::now(clock.as_ref()))
+            },
             queue: Arc::new(f.queue.clone()),
             inbox: f.inbox.clone(),
             agent: Arc::new(client),
