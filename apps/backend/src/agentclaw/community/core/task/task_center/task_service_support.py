@@ -40,8 +40,8 @@ def _registration_owner_id() -> str:
     return f"task-harness:{os.getpid()}:{uuid.uuid4().hex}"
 
 
-class _StartupHarnessLeaseKeeper:
-    """Keep the startup registration lease while this worker remains healthy."""
+class HarnessLeaseCoordinator:
+    """Keep a durable task registration lease while this worker remains healthy."""
 
     def __init__(
         self,
@@ -50,21 +50,66 @@ class _StartupHarnessLeaseKeeper:
         task_info_repo: TaskInfoRepositoryProtocol,
         lease_repo: TaskGraphRepositoryProtocol,
         owner_id: str,
-        task_ids: list[str],
+        task_ids: list[str] | None = None,
     ) -> None:
         self._harness = harness
         self._task_info_repo = task_info_repo
         self._lease_repo = lease_repo
         self._owner_id = owner_id
-        self._task_ids = list(task_ids)
+        self._task_ids = list(task_ids or [])
         self._stop_event = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._lock = threading.RLock()
 
     def start(self) -> None:
-        threading.Thread(
-            target=self._run,
-            daemon=True,
-            name="task-harness-registration-lease",
-        ).start()
+        with self._lock:
+            if self._thread is not None and self._thread.is_alive():
+                return
+            self._thread = threading.Thread(
+                target=self._run,
+                daemon=True,
+                name="task-harness-registration-lease",
+            )
+        self._thread.start()
+
+    def register(self, task_id: str) -> bool:
+        """Register the task only if this worker owns its durable lease."""
+        with self._lock:
+            if task_id in self._task_ids:
+                return True
+        try:
+            acquired = self._lease_repo.acquire_lease(
+                task_id,
+                instance_id=self._owner_id,
+                lease_seconds=_STARTUP_REGISTRATION_LEASE_SECONDS,
+            )
+        except Exception:  # noqa: BLE001 - registration is bound to lease ownership
+            logger.exception(
+                "[task][task-service] harness registration lease acquire failed "
+                "task_id=%s owner=%s",
+                task_id,
+                self._owner_id,
+            )
+            return False
+        if not acquired:
+            logger.info(
+                "[task][task-service] harness registration lease already held "
+                "task_id=%s owner=%s lease_seconds=%d",
+                task_id,
+                self._owner_id,
+                _STARTUP_REGISTRATION_LEASE_SECONDS,
+            )
+            return False
+        with self._lock:
+            if task_id in self._task_ids:
+                return True
+            self._task_ids.append(task_id)
+        self._harness.register(task_id)
+        self.start()
+        return True
+
+    def unregister(self, task_id: str) -> None:
+        self._release(task_id)
 
     def heartbeat_once(self) -> None:
         for task_id in list(self._task_ids):
@@ -96,14 +141,16 @@ class _StartupHarnessLeaseKeeper:
                     task_id,
                     self._owner_id,
                 )
-                self._task_ids.remove(task_id)
-                self._harness.unregister(task_id)
+                self._release(task_id)
 
     def stop(self) -> None:
         self._stop_event.set()
 
     def _release(self, task_id: str) -> None:
-        self._task_ids.remove(task_id)
+        with self._lock:
+            if task_id not in self._task_ids:
+                return
+            self._task_ids.remove(task_id)
         self._harness.unregister(task_id)
         try:
             self._lease_repo.release_lease(task_id, instance_id=self._owner_id)
@@ -129,7 +176,7 @@ def recover_harness_registration(
     harness: TaskHarness,
     lease_repo: TaskGraphRepositoryProtocol | None,
     task_info_repo: TaskInfoRepositoryProtocol | None,
-) -> None:
+) -> HarnessLeaseCoordinator | None:
     """Register durable RUNNING Relay tasks so process restart resumes patrol.
 
     This is registration recovery only: it does not redrive or reset state.
@@ -137,7 +184,10 @@ def recover_harness_registration(
     stale cutoff) apply once the task is registered.
     """
     if task_info_repo is None:
-        return
+        return None
+    if lease_repo is None:
+        logger.warning("[task][task-service] harness registration lease disabled")
+        return None
     try:
         records = task_info_repo.list_running_relay(
             created_since=datetime.now() - timedelta(days=30)
@@ -146,36 +196,28 @@ def recover_harness_registration(
         logger.exception(
             "[task][task-service] harness startup registration recovery query failed"
         )
-        return
+        return None
+
     owner_id = _registration_owner_id()
-    registered: list[str] = []
+    coordinator = HarnessLeaseCoordinator(
+        harness=harness,
+        task_info_repo=task_info_repo,
+        lease_repo=lease_repo,
+        owner_id=owner_id,
+    )
+    registered = 0
     skipped = 0
     for record in records:
-        if (
-            lease_repo is None
-            or lease_repo.acquire_lease(
-                record.task_id,
-                instance_id=owner_id,
-                lease_seconds=_STARTUP_REGISTRATION_LEASE_SECONDS,
-            )
-        ):
-            harness.register(record.task_id)
-            registered.append(record.task_id)
+        if coordinator.register(record.task_id):
+            registered += 1
         else:
             skipped += 1
     logger.info(
         "[task][task-service] harness startup recovered registration count=%d "
         "lease_skipped=%d owner=%s lease_seconds=%d",
-        len(registered), skipped, owner_id, _STARTUP_REGISTRATION_LEASE_SECONDS,
+        registered, skipped, owner_id, _STARTUP_REGISTRATION_LEASE_SECONDS,
     )
-    if lease_repo is not None and registered:
-        _StartupHarnessLeaseKeeper(
-            harness=harness,
-            task_info_repo=task_info_repo,
-            lease_repo=lease_repo,
-            owner_id=owner_id,
-            task_ids=registered,
-        ).start()
+    return coordinator
 
 
 def normalize_owner_bot_id(request: TaskInfoRequest) -> TaskInfoRequest:
