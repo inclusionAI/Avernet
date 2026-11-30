@@ -594,13 +594,14 @@ and after Human intervention, labels it “待办助手”, collapses older stag
 and never uses the Product Bot team or template name as the conversation partner.
 Human dialogs remain the same Todo assistant conversation.
 
-When Progress reports a visible Product stage as `reviewing` and provides
-`reviewStageInstanceId`, the interaction view places a warning-styled review
-card above the timeline. The card shows “{阶段名}已完成，等待审核”
-and a “确认通过” button. The button calls the existing Todo stage-complete API
-with the hidden approval stage instance ID and a stable retry idempotency key;
-Backend notifies the Product protocol explicitly, then the UI refreshes progress
-and Todo state.
+When Progress reports a visible Product stage as manual-review
+`pending_action` and provides `reviewStageInstanceId`, the interaction view places
+a warning-styled review card above the timeline. The card shows
+“{阶段名}已完成，等待审核” with “审核不通过” and “确认通过” buttons.
+Each button calls the existing Todo stage-complete API with the hidden approval
+stage instance ID, a stable retry idempotency key, and the boolean human verdict;
+Backend wraps the verdict into the Product protocol progress event, then the UI
+refreshes progress and Todo state.
 
 ## Single-chat run completion and silent periods
 

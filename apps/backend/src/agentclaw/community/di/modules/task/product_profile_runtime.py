@@ -58,7 +58,7 @@ from agentclaw.community.core.task.context_collab.l5_methods.hosted_rollout_capa
     ChannelFeedbackNotifications,
     FeedbackShutdownInteraction,
     OpenApiCandidateIsolation,
-    OwnedBotProductRuntimeAuthorization,
+    BotProductRuntimeAuthorization,
     OpenApiProgressEvidence,
 )
 from agentclaw.community.core.task.context_collab.l5_methods.multi_rollout_contracts import (
@@ -142,7 +142,7 @@ class ProductProfileRuntimeModule(Module):
         bots = self._optional(injector, BotRepository)
         if bots is None:
             return OwnerProductRuntimeAuthorization()
-        return OwnedBotProductRuntimeAuthorization(BotRepositoryRolloutIdentity(bots))
+        return BotProductRuntimeAuthorization(BotRepositoryRolloutIdentity(bots))
 
     @singleton
     @provider

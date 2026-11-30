@@ -186,9 +186,11 @@ export default function TodoDetailPage() {
                       onRetry={() => void detail.refreshProductInteractions()}
                       onSubmit={detail.productInteract}
                       reviewStage={detail.progress?.stages.find(
-                        (stage) => stage.status === 'reviewing' && stage.reviewStageInstanceId,
+                        (stage) =>
+                          stage.reviewStageInstanceId && stage.status === 'pending_action',
                       )}
                       onApproveReview={detail.approveStageReview}
+                      onRejectReview={detail.rejectStageReview}
                     />
                   ) : null}
 

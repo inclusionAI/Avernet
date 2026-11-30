@@ -316,6 +316,11 @@ export interface TodoAcceptanceInput {
   targets: TodoAcceptanceTarget[];
 }
 
+export interface CompleteTodoStageReviewInput {
+  approved: boolean;
+  reason?: string;
+}
+
 export type TodoProgressRuntimeKind = 'product_collet' | 'product_runtime_pending' | 'legacy_context' | 'invalid_binding';
 
 export type TodoProgressStageStatus =

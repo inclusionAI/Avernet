@@ -7,6 +7,9 @@ from typing import Any
 from agentclaw.community.core.task.context_collab.l4_context_primitives.product_status import (
     StatusEnum,
 )
+from agentclaw.community.core.task.context_collab.l4_context_primitives.progress_event import (
+    ProgressEvent,
+)
 from agentclaw.community.core.task.context_collab.l5_methods.collet_rollout import (
     ColletRollout,
 )
@@ -14,7 +17,6 @@ from agentclaw.community.core.task.context_collab.l5_methods.stage_rollout impor
     StageRollout,
 )
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.contracts import (
-    ReviewApprovalResult,
     RolloutList,
 )
 from agentclaw.community.core.task.todos.errors import TodoStateConflictError
@@ -109,8 +111,23 @@ class _Spaces:
         return "member"
 
 
+class _Progress:
+    def __init__(self) -> None:
+        self.calls: list[dict[str, object]] = []
+
+    async def report_internal(self, event: ProgressEvent, request_id: str) -> dict:
+        self.calls.append(
+            {
+                "op": "report_internal",
+                "event": event.to_dict(),
+                "request_id": request_id,
+            }
+        )
+        return {"accepted": True, "type": event.type.value, "revision": 5}
+
+
 class _Products:
-    def __init__(self, status: StatusEnum = StatusEnum.REVIEWING) -> None:
+    def __init__(self, status: StatusEnum = StatusEnum.RUN_FINISHED) -> None:
         self.status = status
         self.calls: list[dict[str, Any]] = []
 
@@ -152,38 +169,33 @@ class _Products:
             False,
         )
 
-    async def approve_stage_review(
-        self, stage_rollout_id: int, review_id: str
-    ) -> ReviewApprovalResult:
-        self.calls.append(
-            {
-                "op": "approve_stage_review",
-                "stage_rollout_id": stage_rollout_id,
-                "review_id": review_id,
-            }
-        )
-        return ReviewApprovalResult(stage_rollout_id, 5)
-
 
 def _service(
     todo: TodoRecord,
     products: _Products,
-) -> tuple[TodoStageService, _Todos, _Products]:
+    *,
+    progress: _Progress | None = None,
+) -> tuple[TodoStageService, _Todos, _Products, _Progress]:
     todos = _Todos(todo)
+    progress = progress or _Progress()
     return (
         TodoStageService(
             repository=todos,
             space_access=_Spaces(),
             product_profiles=products,
+            rollout_progress=progress,
         ),
         todos,
         products,
+        progress,
     )
 
 
-def test_hidden_product_approval_completes_and_notifies_protocol() -> None:
+def test_hidden_manual_review_reports_acceptance_to_protocol_event() -> None:
     products = _Products()
-    service, todos, _products = _service(_todo(product_collet_id=22), products)
+    service, todos, _products, progress = _service(
+        _todo(product_collet_id=22), products
+    )
 
     result = asyncio.run(
         service.complete_human_stage(
@@ -191,7 +203,8 @@ def test_hidden_product_approval_completes_and_notifies_protocol() -> None:
             stage_instance_id="approval_stage",
             actor_id="owner_1",
             summary="人工审核通过",
-            idempotency_key="review-1",
+            idempotency_key="review-pass-1",
+            result={"approved": True},
         )
     )
 
@@ -203,19 +216,35 @@ def test_hidden_product_approval_completes_and_notifies_protocol() -> None:
             "op": "query_collet_rollout",
             "collet_id": 22,
             "all_rollout": False,
-        },
-        {
-            "op": "approve_stage_review",
-            "stage_rollout_id": 1001,
-            "review_id": "review-1",
-        },
+        }
     ]
     assert todos.outcome_calls == []
+    assert progress.calls == [
+        {
+            "op": "report_internal",
+            "request_id": "review-pass-1",
+            "event": {
+                "type": "ACCEPTANCE_SUCCEED",
+                "stage_rollout_id": 1001,
+                "artifacts": [],
+                "acceptances": [
+                    {
+                        "condition": "人工审核",
+                        "passed": True,
+                        "reason": "人工审核通过",
+                    }
+                ],
+                "error_msg": "",
+            },
+        }
+    ]
 
 
-def test_hidden_product_approval_requires_reviewing_runtime_stage() -> None:
+def test_hidden_manual_review_requires_run_finished_runtime_stage() -> None:
     products = _Products(StatusEnum.RUNNING)
-    service, _todos, _products = _service(_todo(product_collet_id=22), products)
+    service, _todos, _products, progress = _service(
+        _todo(product_collet_id=22), products
+    )
 
     try:
         asyncio.run(
@@ -230,5 +259,46 @@ def test_hidden_product_approval_requires_reviewing_runtime_stage() -> None:
     except TodoStateConflictError as exc:
         assert str(exc) == "Product stage is not waiting for review"
     else:
-        raise AssertionError("a non-reviewing stage must not be approved")
+        raise AssertionError("a stage that has not finished running must not be approved")
     assert len(products.calls) == 1
+    assert progress.calls == []
+
+
+def test_manual_review_rejection_reports_failure_event() -> None:
+    products = _Products(StatusEnum.RUN_FINISHED)
+    progress = _Progress()
+    service, _todos, _products, progress = _service(
+        _todo(product_collet_id=22), products, progress=progress
+    )
+
+    result = asyncio.run(
+        service.complete_human_stage(
+            todo_id="todo_1",
+            stage_instance_id="approval_stage",
+            actor_id="owner_1",
+            summary="样本引用不足",
+            idempotency_key="review-reject-1",
+            result={"approved": False},
+        )
+    )
+
+    assert result.todo_id == "todo_1"
+    assert progress.calls == [
+        {
+            "op": "report_internal",
+            "request_id": "review-reject-1",
+            "event": {
+                "type": "ACCEPTANCE_FAILED",
+                "stage_rollout_id": 1001,
+                "artifacts": [],
+                "acceptances": [
+                    {
+                        "condition": "人工审核",
+                        "passed": False,
+                        "reason": "样本引用不足",
+                    }
+                ],
+                "error_msg": "样本引用不足",
+            },
+        }
+    ]

@@ -54,7 +54,12 @@ class ProductProfileServiceProtocol(Protocol):
     lifecycle-guarded edit that never accepts a composition or runtime capability
     grant. Authenticated callers need not match the recorded owner for creation,
     update, queries, interaction or dispatch; tenant/environment isolation and
-    actual caller audit/receipt identities remain enforced. Confirmed execution
+    actual caller audit/receipt identities remain enforced. Stage dispatch randomly
+    chooses one of all valid configured Bot candidates, regardless of whether its
+    owner matches the Collet creator/caller. Known identity failures are excluded;
+    infrastructure failures propagate. OPTIMIZE continuation stays with the original
+    Bot/owner/session, and unknown dispatch retries stay with the reserved assignee.
+    Confirmed execution
     or acceptance failure waits for human feedback before the strategy Agent
     may propose another rollout. A stage compiled with `review_required: true`
     stops in `REVIEWING` after successful acceptance and advances only through

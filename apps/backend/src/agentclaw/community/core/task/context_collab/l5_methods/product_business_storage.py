@@ -13,6 +13,7 @@ from agentclaw.community.core.task.context_collab.l4_context_primitives.collet i
     Collet,
 )
 from .collet_rollout import ColletRollout
+from .rollout_contracts import SessionRoute
 
 
 @dataclass(frozen=True)
@@ -29,6 +30,8 @@ class ProductBusinessHistory:
     stopped: bool = False
     # Actual provider message identities recovered from dispatch audit facts.
     provider_run_ids: dict[int, str] = field(default_factory=dict)
+    # Persisted provider ownership is independent of the Collet creator.
+    provider_routes: dict[int, SessionRoute] = field(default_factory=dict)
 
 
 @runtime_checkable

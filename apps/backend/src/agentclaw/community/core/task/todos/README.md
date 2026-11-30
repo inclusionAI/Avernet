@@ -43,10 +43,10 @@ preparation failed; the scheduler retries the missing Collet.
 `TodoProductProgressServiceProtocol` and `TodoProductProgressService` project the user-facing progress view. The persisted Todo stage snapshot is the product skeleton: it owns stage identity, order, Bot, and acceptance criteria. The Product runtime rollout adds authoritative node status, retry and blocker facts; session messages are evidence for persisted model-generated sub-step summaries. Each summary records one user-relevant verified result or state change rather than timestamped execution logs; the separate ongoing text owns the current action. Material summaries are sparse: an unchanged scan appends no empty step. New summary rows keep `detail` empty because the result is already stored in `title`; projection suppresses only the known duplicated title/ongoing format from historical rows without rewriting them. All persisted summary rows for the current `stage_rollout_id` form the displayed history of that latest stage version, while `ac_todo_progress_cursor.previous_ongoing` describes the current activity and `last_seen_at` reports probe freshness even when no new material row is added. A successful details projection is independent from the runtime's nullable `complete` flag, which only controls `messages_complete`. Raw session messages are not returned to clients, and runtime facts do not rename, reorder, or introduce user-visible stages.
 For a BotTeam, the visible skeleton is only the user-configured nodes. The
 compatibility approval stage is hidden from Progress and is not a top-level node.
-When the owning Product runtime stage is `REVIEWING`, Progress reports that
-visible node's status as `reviewing` and returns the hidden approval stage's
-`stage_instance_id` as `review_stage_instance_id`; the hidden stage itself is
-never displayed. The runtime stage, retry/blocker, interaction, and notification
+When an owning Product runtime stage is `RUN_FINISHED` because the node requires
+manual review, Progress reports that visible node as `pending_action` and returns
+the hidden approval stage's `stage_instance_id` as `review_stage_instance_id`;
+the hidden stage itself is never displayed. The runtime stage, retry/blocker, interaction, and notification
 facts remain authoritative. A runtime stage that cannot be matched to the Todo
 snapshot or read through the protocol remains explicitly unavailable/unknown
 rather than being guessed from source text.
@@ -146,9 +146,12 @@ ordered stage instances are the product workflow:
   A planned Human stage cannot be bypassed by the generic resume operation.
   A hidden BotTeam approval stage is completed through the same
   `/stages/{stage_instance_id}/complete` Todo route; Backend derives the visible
-  Product node, verifies it is `REVIEWING`, and explicitly calls
-  `ProductProfileServiceProtocol.approve_stage_review(...)` rather than applying
-  a local stage outcome.
+  Product node, verifies its runtime stage is `RUN_FINISHED`, and reports the
+  human verdict to the protocol. `result.approved` selects
+  `ACCEPTANCE_SUCCEED`/`ACCEPTANCE_FAILED` after the same Todo owner/Space-admin
+  checks; supporting artifacts and the stable request ID are carried by the event
+  wrapper. The route never applies a local Todo stage outcome for hidden approval
+  stages.
 - Explicit cancel enters `cancelled`; completed and cancelled Todos cannot be
   resumed.
 
@@ -396,6 +399,7 @@ consumes:
   - TodoAutoImportRepositoryProtocol
   - TodoProductInteractionRepositoryProtocol
   - ProductProfileServiceProtocol
+  - RolloutProgressServiceProtocol
   - WorkOrderRepositoryProtocol
   - NotifySenderPlugin
   - ConfigFrontendUrlProvider

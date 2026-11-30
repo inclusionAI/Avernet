@@ -118,14 +118,20 @@ class ProductRuntimeAuthorization(Protocol):
 
         The public runtime policy accepts authenticated actors in the repository's
         tenant/environment scope. Stored ownership is execution/audit metadata,
-        not an operation allowlist. Candidate resource authority is separate.
+        not an operation allowlist. Candidate Bot identity validation is separate.
         """
         ...
 
     def check_candidate(
         self, candidate: AgentRef, context: ActorContext, snapshot: RuntimeSnapshot
     ) -> None:
-        """Check actual participation/resource authority, not YAML eligibility."""
+        """Validate a configured Bot identity in the current tenant/environment.
+
+        No caller/Collet-owner equality is required. Invalid or unavailable Bot
+        identities raise ContextCollabValidationError; candidate-local denial
+        raises Forbidden. The driver filters these outcomes before random choice;
+        database/infrastructure failures must propagate, not become exclusions.
+        """
         ...
 
 

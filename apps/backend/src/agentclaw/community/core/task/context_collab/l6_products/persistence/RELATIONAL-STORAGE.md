@@ -12,8 +12,9 @@ stage ID and remains correlation metadata, not the provider message ID. OpenAPI 
 omit `message_id`, letting BaaS generate a fresh UUID for each actual send. A
 new session is the default; authorized OPTIMIZE continuations explicitly target
 the validated predecessor session.
-The provider route and OpenAPI `sender_options.from` use the committed assignee,
-owner, session and dispatched-event `run_id` facts. Repository saves update only
+The provider route and OpenAPI `sender_options.from` use the actual Bot owner,
+not the Collet creator. New dispatched Events retain the complete provider route
+(Bot/owner/lifecycle/session/run), independently of business ownership. Repository saves update only
 the business columns, their aggregate statuses and append product audit/receipt events.
 
 ## Implemented responsibilities
@@ -66,10 +67,16 @@ the business columns, their aggregate statuses and append product audit/receipt 
   the new `ProductProfileRepository`/`RolloutRepository` binding. Profile and
   Collet creation use the business repository; `get_collet`/`locate` reconstruct
   only facts represented by the five tables plus the deterministic business
-  execution key. Dispatch audits store the actual provider `run_id` alongside the
-  session; the [route reader](runtime_provider_routes.py) restores and validates it
-  for observation/cancellation, without parsing engine session formats. Historical
-  dispatches without a provider ID retain the original stage-derived run identity.
+  execution key. Dispatch audits store the actual provider `run_id` and complete
+  `route` alongside the session in `product-runtime-stage-audit@2`. Missing or
+  malformed new-format routes fail closed, rather than falling back to the Collet
+  owner. The [route reader](runtime_provider_routes.py)
+  restores and validates all fields for observation/cancellation, messages and
+  OPTIMIZE continuation, without parsing engine session formats or substituting
+  the Collet creator for another user's Bot owner. Existing bound routes cannot
+  change owner/session/run on save. Historical audits without `route` retain
+  their original same-owner interpretation; dispatches without a provider ID
+  retain the original stage-derived run identity.
   Invalid/conflicting stored identities fail closed and reads do not rewrite audits.
   No DDL migration is needed; new writers require compatible readers, including
   during rollback. It marks itself as the synchronous-dispatch column: successful

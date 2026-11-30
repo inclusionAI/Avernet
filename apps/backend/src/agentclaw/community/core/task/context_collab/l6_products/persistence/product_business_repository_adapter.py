@@ -122,7 +122,7 @@ class ProductBusinessRepositoryAdapter:
 
     @staticmethod
     def _stage_record(
-        stage, owner, provider_run_ids, continuation: SessionRoute | None = None
+        stage, provider_routes, continuation: SessionRoute | None = None
     ) -> StageRecord:
         stage_id = stage.stage_rollout_id
         execution_key = f"stage-execution:{stage_id}"
@@ -153,14 +153,7 @@ class ProductBusinessRepositoryAdapter:
                 stage_id,
                 execution_key,
                 int(time.time()) + 900,
-                SessionRoute(
-                    "openapi_bot",
-                    stage.session_id,
-                    stage.assignee_uuid,
-                    owner.principal_id,
-                    "online",
-                    provider_run_ids[stage_id],
-                ),
+                provider_routes[stage_id],
                 dispatch_state="delivered",
             )
         return StageRecord(
@@ -243,7 +236,7 @@ class ProductBusinessRepositoryAdapter:
                             "stored session has no corresponding predecessor route"
                         )
                 record = self._stage_record(
-                    stage, history.owner, history.provider_run_ids, continuation
+                    stage, history.provider_routes, continuation
                 )
                 records.append(record)
                 records_by_stage[stage.stage_rollout_id] = record

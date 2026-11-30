@@ -66,8 +66,10 @@ trusted caller, not ownership equality: authenticated callers in the current
 tenant/environment can create/update, query rollouts and Stage messages, review gated stages, interact,
 dispatch and report. Stored ownership remains execution/audit metadata and is
 never substituted for the actual caller in receipts or report audit. Candidate
-participation/resource grants and runtime/evidence capability checks remain
-independent. This does not change legacy L4 Task/Method governance.
+Bot identity validation and runtime/evidence capability checks remain independent.
+A Stage may execute on another user's configured Bot; no equality between the Bot
+owner, Collet creator or current caller is required. This does not change legacy
+L4 Task/Method governance or grant unrelated resource access.
 
 Creates generate internal receipt identifiers. Repeating a Profile create with the
 same name in the same trusted tenant/environment returns the existing Profile. The
@@ -403,9 +405,30 @@ progress receipt digests. No DDL or historical-row migration is required.
 Deploy the backend support before enabling the skill's new required-ID check;
 older backends reject the extended closed file shape.
 
-Candidate authorization receives persisted Method/owner facts: configured
-eligibility alone grants nothing. The driver commits the actual allocation,
-attempt/lease and unknown-delivery fence before dispatch. A dispatch return only
+### Stage candidate selection
+
+The driver validates **all** configured Bot candidates, then uniformly randomly
+selects one valid candidate, rather than taking the first or dispatching every
+candidate. Hosted validation resolves a unique live Bot/current owner in the
+current tenant/environment. Both bare IDs and `bot_id:owner_id` are supported;
+an explicit owner must match a unique live repository record, but need not equal
+the Collet creator or caller. Missing, deleted, ambiguous or invalid identities
+are excluded. If none remain, dispatch fails explicitly without sending a message.
+Database/infrastructure failures propagate instead of silently excluding a Bot.
+This does not check runtime readiness, load or prerequisite-skill installation.
+
+`OPTIMIZE` continuation is restricted to the original Bot/owner/session. An
+explicitly reconciled unknown dispatch is restricted to its reserved assignee;
+neither can randomly switch to another worker. A fresh execution or `RE_DO`
+selects again and may choose the same Bot. The actual provider owner is persisted
+in a version-2 dispatch audit and restored independently of the Collet owner for
+session reads, observation, reporting, cancellation and continuation. Historical audits
+in version 1 without a route retain their original same-owner interpretation;
+they are not rewritten. New version-2 audits require a complete actual route;
+missing or malformed metadata fails instead of substituting the Collet owner.
+See the [SQL/DI dispatch regression tests](../../../../../../../../tests/community/repository/task/context_collab/product_relational/test_candidate_dispatch.py).
+
+The driver commits the actual allocation, attempt/lease and unknown-delivery fence before dispatch. A dispatch return only
 binds a real session; RUNNING comes from runtime observation (or the five-table
 delivery attachment), while RUN_FINISHED can come from observation or an explicit
 validated completion report.
@@ -436,8 +459,7 @@ rollout's Collet RUN_FINISHED; it does not fabricate a root Work transition.
 
 The [OpenAPI runtime adapter](../../l5_methods/openapi_rollout_execution.py) and
 [OpenAPI/BCS message adapters](session_messages.py) use existing Bot/session ports.
-Identity resolution, participation/resource grants and evidence validation remain
-injected governed capabilities. Public defaults deny execution/verification and
+Identity resolution and evidence validation remain injected governed capabilities. Public defaults deny execution/verification and
 use a conservative no-op proposal; missing capabilities cannot produce a runnable
 profile with installed seams. The five-table path synchronously dispatches the first
 ready stage during Collet admission and the next ready stage after a verified
@@ -487,7 +509,10 @@ With those dependencies, the shared
 installs the same hosted seam in pre and production:
 
 - `BotRepositoryRolloutIdentity` resolves a unique live Bot/current owner and
-  uses the BaaS `online` lifecycle stage.
+  uses the BaaS `online` lifecycle stage. Explicit owner-qualified IDs are checked
+  against the scoped repository rather than trusted as ownership claims.
+- `BotProductRuntimeAuthorization` validates candidate identity without requiring
+  the Bot owner to equal the Collet creator or caller.
 - `OpenApiRolloutExecution` dispatches the actual Bot and observes/cancels the
   real provider run.
 - `OpenApiProgressEvidence` accepts any authenticated user on the report path (or

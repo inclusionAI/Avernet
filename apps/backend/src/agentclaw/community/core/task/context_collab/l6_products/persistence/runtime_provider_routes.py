@@ -1,6 +1,6 @@
 """Recover real provider identities from committed dispatch audit facts."""
 
-from dataclasses import asdict
+from dataclasses import asdict, fields
 
 from agentclaw.community.core.task.context_collab.errors import (
     ContextCollabValidationError as Invalid,
@@ -13,6 +13,7 @@ from agentclaw.community.core.task.context_collab.l4_context_primitives.product_
     StatusEnum as S,
 )
 from agentclaw.community.core.task.context_collab.l4_context_primitives.product_values import (
+    shape,
     text,
 )
 from agentclaw.community.core.task.context_collab.l5_methods.rollout_contracts import (
@@ -21,7 +22,7 @@ from agentclaw.community.core.task.context_collab.l5_methods.rollout_contracts i
 from ..product_profile_service.snapshot_codec import load
 
 
-def read_provider_run_ids(session, axes, root, stages) -> dict[int, str]:
+def read_provider_routes(session, axes, root, stages) -> dict[int, SessionRoute]:
     # Inherited CREATE sessions are pending continuations, not delivered runs.
     bound = {
         stage.id: stage
@@ -51,26 +52,58 @@ def read_provider_run_ids(session, axes, root, stages) -> dict[int, str]:
             or event.collab_context_id != root.collab_context_id
             or event.collet_rollout_id != stage.collet_rollout_id
             or type(payload) is not dict
-            or payload.get("schema") != "product-runtime-stage-audit@1"
+            or payload.get("schema")
+            not in ("product-runtime-stage-audit@1", "product-runtime-stage-audit@2")
             or type(payload.get("stage_rollout_id")) is not int
             or payload.get("stage_rollout_id") != stage.id
             or payload.get("session_id") != stage.session_id
         ):
             raise Invalid("dispatch audit disagrees with the persisted stage")
+        if (
+            payload["schema"] == "product-runtime-stage-audit@2"
+            and not {"route", "run_id"} <= payload.keys()
+        ):
+            raise Invalid("dispatch audit lacks the actual provider route")
         # Before provider-generated IDs, the immutable stage key was the run ID.
         # Legacy records have no run_id field and are never rewritten on read.
         run_id = payload.get("run_id", f"stage-execution:{stage.id}")
         text(run_id)
-        if stage.id in result and result[stage.id] != run_id:
-            raise Conflict("stage has conflicting provider run identities")
-        result[stage.id] = run_id
+        if "route" in payload:
+            raw_route = payload["route"]
+            shape(raw_route, {field.name for field in fields(SessionRoute)})
+            route = SessionRoute(**raw_route)
+        else:
+            # Old dispatches only supported same-owner execution. Never resolve
+            # historical routes from a Bot's potentially changed current owner.
+            owner = load(root.actor_ref)["principal_id"]
+            route = SessionRoute(
+                "openapi_bot",
+                stage.session_id,
+                stage.assignee_uuid,
+                owner,
+                "online",
+                run_id,
+            )
+        if (
+            route.provider != "openapi_bot"
+            or route.session_id != stage.session_id
+            or route.bot_id != stage.assignee_uuid
+            or route.lifecycle_stage != "online"
+            or route.run_id != run_id
+        ):
+            raise Invalid("dispatch route disagrees with the persisted stage")
+        for value in asdict(route).values():
+            text(value)
+        if stage.id in result and result[stage.id] != route:
+            raise Conflict("stage has conflicting provider route identities")
+        result[stage.id] = route
     if result.keys() != bound.keys():
         raise Invalid("bound stage has no dispatch audit")
     return result
 
 
-def validate_provider_route(stage, owner, record, provider_run_ids):
-    """Keep business allocation and provider message identity independent."""
+def validate_provider_route(stage, record, provider_routes):
+    """Validate actual execution identity without equating Bot and Collet owners."""
     if record.attempt != f"stage-execution:{stage.stage_rollout_id}":
         raise Conflict("runtime execution key does not match this stage")
     route = record.route
@@ -78,19 +111,20 @@ def validate_provider_route(stage, owner, record, provider_run_ids):
         return None
     if type(route) is not SessionRoute:
         raise Invalid("runtime route must be a typed SessionRoute")
-    expected = SessionRoute(
-        "openapi_bot",
-        route.session_id,
-        stage.assignee_uuid,
-        owner.principal_id,
-        "online",
-        provider_run_ids.get(stage.stage_rollout_id, route.run_id),
-    )
-    if route != expected:
-        raise Conflict("runtime route disagrees with the persisted business stage")
-    if any(
-        type(value) is not str or not value.strip()
-        for value in asdict(expected).values()
+    bot_id, _, explicit_owner = stage.assignee_uuid.partition(":")
+    if (
+        stage.assignee_type != "bot"
+        or route.provider != "openapi_bot"
+        or route.bot_id != bot_id
+        or (explicit_owner and route.owner_id != explicit_owner)
+        or route.lifecycle_stage != "online"
+        or route.session_id != stage.session_id
+        or (
+            stage.stage_rollout_id in provider_routes
+            and route != provider_routes[stage.stage_rollout_id]
+        )
     ):
-        raise Invalid("runtime route is incomplete")
-    return expected
+        raise Conflict("runtime route disagrees with the persisted business stage")
+    for value in asdict(route).values():
+        text(value)
+    return route
