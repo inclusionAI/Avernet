@@ -398,6 +398,8 @@ export const botEditorService = {
   async listRoutineModels(botId: string, ownerId?: string) {
     const response = await botEditorController.listModels(botId, ownerId);
     return (response.data?.items ?? []).map((item) => ({
+      ...(item.runtime ? { runtime: item.runtime } : {}),
+      ...(item.engine ? { engine: item.engine } : {}),
       id: item.model_id,
       name: item.name || item.model_id,
       provider: item.provider,

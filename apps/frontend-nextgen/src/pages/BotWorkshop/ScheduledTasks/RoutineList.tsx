@@ -12,6 +12,7 @@ import { RoutineNextRun, useRoutineClock } from './RoutineNextRun';
 export function RoutineList({
   tasks,
   total,
+  showTotal = true,
   page,
   pageSize,
   stage,
@@ -31,6 +32,7 @@ export function RoutineList({
 }: {
   tasks: ManagedRoutine[];
   total: number;
+  showTotal?: boolean;
   page: number;
   pageSize: number;
   stage?: RoutineStage;
@@ -169,6 +171,7 @@ export function RoutineList({
         />
       )}
       <Pagination
+        showTotal={showTotal}
         current={page}
         pageSize={pageSize}
         total={total}
