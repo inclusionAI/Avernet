@@ -456,7 +456,7 @@ export class CollaborationSquareApiAdapter extends PublicDiscoveryApiAdapter imp
       return mapActionError(error, '创建协作群会话');
     }
   }
- 
+
   // 任务广场：接入真实 BBS 接力公开任务端点 GET /openapi/v1/collaboration/tasks/bbs/list（1-based 分页 +
   // 可选 status / search_word 过滤，`total` 为过滤后行数）。分页 / 过滤 / 排序均在服务端，adapter 只做参数
   // 换算与展示名反查：offset/limit→page/page_size、search→search_word、广场态 status→BBS 原始态；publisher 与

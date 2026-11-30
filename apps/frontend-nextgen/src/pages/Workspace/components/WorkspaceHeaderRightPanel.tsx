@@ -12,7 +12,6 @@ export interface ChatHeaderRightPanelProps {
   open?: boolean;
   children: ReactNode;
 }
-
 /** 面板容器：48px 头行（14px 标题 + 关闭钮）+ 内容列。 */
 export function ChatHeaderRightPanel({ title, onClose, open = true, children }: ChatHeaderRightPanelProps) {
   return (
@@ -34,4 +33,3 @@ export function ChatHeaderRightPanel({ title, onClose, open = true, children }: 
     </ResizableWorkspaceSidebar>
   );
 }
-
