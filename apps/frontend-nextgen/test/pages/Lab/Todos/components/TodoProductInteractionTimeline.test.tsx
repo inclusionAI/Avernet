@@ -25,6 +25,14 @@ const interaction: TodoProductInteraction = {
 const timeline: TodoProductInteractionTimeline = {
   events: [
     {
+      eventId: 'todo-started',
+      todoId: 'todo-1',
+      eventType: 'todo_started',
+      occurredAt: '2026-11-30T05:54:00Z',
+      title: '待办开始',
+      description: '事件分析任务',
+    },
+    {
       eventId: 'stage-started',
       todoId: 'todo-1',
       eventType: 'stage_started',
@@ -47,9 +55,9 @@ const timeline: TodoProductInteractionTimeline = {
     {
       sessionId: 'assistant-session',
       speaker: 'todo_assistant',
-      startedAt: '2026-11-30T05:55:00Z',
+      startedAt: '2026-11-30T05:54:00Z',
       interactionIds: [],
-      eventIds: ['stage-started'],
+      eventIds: ['todo-started', 'stage-started'],
     },
     {
       sessionId: 'human-session',
@@ -75,17 +83,26 @@ function renderTimeline(currentTimeline = timeline) {
   );
 }
 
-describe('TodoProductInteractionTimelineView', () => {
-  it('刷新时间线后保留人工展开的历史会话', () => {
-    const view = render(renderTimeline());
-    const assistantSession = screen.getByRole('button', { name: /待办助手/ });
+function executionButtons() {
+  return screen.getAllByRole('button', { name: /执行情况/ });
+}
 
-    expect(assistantSession).toHaveAttribute('aria-expanded', 'false');
-    fireEvent.click(assistantSession);
-    expect(assistantSession).toHaveAttribute('aria-expanded', 'true');
+describe('TodoProductInteractionTimelineView', () => {
+  it('对话始终展示，执行情况分版本折叠并在刷新后保留人工展开状态', () => {
+    const view = render(renderTimeline());
+    const [initialExecution, latestExecution] = executionButtons();
+
+    expect(screen.getAllByText('开始处理待办「事件分析任务」')).toHaveLength(1);
+    expect(initialExecution).toHaveAttribute('aria-expanded', 'false');
+    expect(latestExecution).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText('请补充最近一周的数据')).toBeInTheDocument();
+    expect(screen.getByText('已收到，正在重新分析。')).toBeInTheDocument();
+    expect(screen.queryByText('开始事件分析')).not.toBeInTheDocument();
+
+    fireEvent.click(initialExecution);
+    expect(initialExecution).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByText('开始事件分析')).toBeInTheDocument();
     expect(screen.queryByText('阶段内部说明')).not.toBeInTheDocument();
-    expect(screen.queryByText(/进度：/)).not.toBeInTheDocument();
 
     const refreshedTimeline: TodoProductInteractionTimeline = {
       ...timeline,
@@ -109,32 +126,29 @@ describe('TodoProductInteractionTimelineView', () => {
 
     view.rerender(renderTimeline(refreshedTimeline));
 
-    expect(screen.getByRole('button', { name: /待办助手/ })).toHaveAttribute(
-      'aria-expanded',
-      'true',
-    );
+    expect(executionButtons()[0]).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByText('进度：已完成信息收集')).toBeInTheDocument();
   });
 
-  it('只把人工消息标记为 Human，运行事件和产物显示为待办助手消息', () => {
+  it('互动保持 Human 与待办助手对话，运行事件只在执行情况内展示', () => {
     render(renderTimeline());
 
-    const humanSessionButton = screen.getByRole('button', { name: /风太/ });
-    const humanSession = humanSessionButton.closest('.overflow-hidden') as HTMLElement;
+    expect(screen.getByText('请补充最近一周的数据')).toBeInTheDocument();
+    expect(screen.getAllByText('风太').length).toBeGreaterThan(0);
+    expect(screen.getByText('已收到，正在重新分析。')).toBeInTheDocument();
 
-    expect(within(humanSession).getByText('请补充最近一周的数据')).toBeInTheDocument();
-    expect(within(humanSession).getAllByText('风太').length).toBeGreaterThan(0);
-    const artifactMessage = within(humanSession)
-      .getByText('产出产物「事件分析报告」')
-      .closest('li') as HTMLElement;
-    expect(within(artifactMessage).getByText('待办助手')).toBeInTheDocument();
-    expect(artifactMessage.querySelector('time')).toHaveAttribute(
+    const artifactMessage = screen.getByText('产出产物「事件分析报告」').closest('li');
+    expect(artifactMessage).not.toBeNull();
+    expect(
+      within(artifactMessage as HTMLElement).queryByText('待办助手'),
+    ).not.toBeInTheDocument();
+    expect(artifactMessage?.querySelector('time')).toHaveAttribute(
       'datetime',
       '2026-11-30T06:05:00Z',
     );
   });
 
-  it('同一对话框回复留在原 session，最外层消息新开 session', () => {
+  it('同框多轮互动各自跟随执行版本，DO_NOTHING 不创建执行情况', () => {
     const secondInteraction: TodoProductInteraction = {
       ...interaction,
       interactionId: 'interaction-2',
@@ -213,21 +227,19 @@ describe('TodoProductInteractionTimelineView', () => {
       />,
     );
 
-    const humanSessionButtons = screen.getAllByRole('button', { name: /风太/ });
-    expect(humanSessionButtons).toHaveLength(2);
-    expect(humanSessionButtons[0]).toHaveAttribute('aria-expanded', 'false');
-    expect(humanSessionButtons[1]).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getAllByRole('region', { name: '执行情况' })).toHaveLength(3);
+    expect(screen.getByText('请补充最近一周的数据')).toBeInTheDocument();
+    expect(screen.getByText('再补充同类产品的价格变化')).toBeInTheDocument();
+    expect(screen.getByText('不用回复，我测试下')).toBeInTheDocument();
+    expect(screen.getByText('不用调整方案')).toBeInTheDocument();
+    expect(screen.getByText('开启另一项分析')).toBeInTheDocument();
 
-    fireEvent.click(humanSessionButtons[0]);
-    const firstSession = humanSessionButtons[0].closest('.overflow-hidden') as HTMLElement;
-    const secondSession = humanSessionButtons[1].closest('.overflow-hidden') as HTMLElement;
-    expect(within(firstSession).getByText('请补充最近一周的数据')).toBeInTheDocument();
-    expect(within(firstSession).getByText('再补充同类产品的价格变化')).toBeInTheDocument();
-    expect(within(firstSession).getByText('不用回复，我测试下')).toBeInTheDocument();
-    expect(within(firstSession).getByText('不用调整方案')).toBeInTheDocument();
-    expect(within(secondSession).getByText('开启另一项分析')).toBeInTheDocument();
+    const buttons = executionButtons();
+    expect(buttons[1]).toHaveAttribute('aria-expanded', 'false');
+    expect(buttons[2]).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.click(buttons[1]);
 
-    const content = firstSession.textContent ?? '';
+    const content = document.body.textContent ?? '';
     expect(content.indexOf('请补充最近一周的数据')).toBeLessThan(
       content.indexOf('产出产物「事件分析报告」'),
     );

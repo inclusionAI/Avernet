@@ -435,14 +435,25 @@ describe('Todo Product interaction', () => {
     expect(within(interactionView).queryByText('产出产物「旧版本分析报告」')).not.toBeInTheDocument();
     expect(within(interactionView).getByText('产出产物「新版本分析报告」')).toBeInTheDocument();
 
-    fireEvent.click(within(interactionView).getByRole('button', { name: /待办助手/ }));
+    const executionButtons = within(interactionView).getAllByRole('button', {
+      name: /执行情况/,
+    });
+    expect(executionButtons).toHaveLength(2);
+    expect(executionButtons[0]).toHaveAttribute('aria-expanded', 'false');
+    expect(executionButtons[1]).toHaveAttribute('aria-expanded', 'true');
+
+    fireEvent.click(executionButtons[0]);
     const oldArtifact = within(interactionView).getByText('产出产物「旧版本分析报告」');
-    const assistantCard = oldArtifact.closest('.overflow-hidden') as HTMLElement;
-    expect(within(assistantCard).queryByText('产出产物「新版本分析报告」')).not.toBeInTheDocument();
+    const oldExecution = oldArtifact.closest('section') as HTMLElement;
+    expect(
+      within(oldExecution).queryByText('产出产物「新版本分析报告」'),
+    ).not.toBeInTheDocument();
 
     const newArtifact = within(interactionView).getByText('产出产物「新版本分析报告」');
-    const humanCard = newArtifact.closest('.overflow-hidden') as HTMLElement;
-    expect(within(humanCard).queryByText('产出产物「旧版本分析报告」')).not.toBeInTheDocument();
+    const newExecution = newArtifact.closest('section') as HTMLElement;
+    expect(
+      within(newExecution).queryByText('产出产物「旧版本分析报告」'),
+    ).not.toBeInTheDocument();
   });
 
   it('Product 待办展示平台互动并提交到 Product 互动接口', async () => {
