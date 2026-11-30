@@ -2,6 +2,16 @@
 
 ## Provides
 
+V1 HTTP server spans in the standalone runtime use the global context
+propagator initialized by telemetry. Embedded tracer setup and response IDs
+follow the [V1 response contract](../../../api-contracts/README.md).
+For deployments behind a TLS-terminating proxy, `telemetry.trusted_proxy_ips`
+lists the immediate socket peer IPs that overwrite `X-Forwarded-Proto` with
+the original scheme. The list defaults to empty. An IPv4 address and its
+IPv4-mapped IPv6 form identify the same peer. A single `http` or `https`
+value from a listed peer determines the span's `url.scheme`. All other requests
+use the URI scheme when present or the local HTTP listener scheme.
+
 - Native `/collaboration/user` composition with the existing BCS Human browser
   auth chain and existing V1 Bot/Group services. Its verifier rejects Bot, Actor,
   Gateway and Draft credentials; it never promotes a Bot's owner to the caller.

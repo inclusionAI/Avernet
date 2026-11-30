@@ -226,10 +226,16 @@ impl BcsServer {
         None
     }
 
-    /// Use the embedding host's exporting tracer for V1 HTTP server spans.
+    /// Use the host's exporting tracer and W3C Trace Context for V1 HTTP spans.
     /// The host owns the tracer provider and its shutdown.
     pub fn with_v1_tracer(mut self, tracer: opentelemetry_sdk::trace::SdkTracer) -> Self {
-        self.v1_tracer = Some(tracer);
+        self.v1_tracer = Some((tracer, super::v1_http_tracing::Propagation::W3c));
+        self
+    }
+
+    /// Extract V1 HTTP parents with the process-global propagator configured by the host.
+    pub fn with_v1_tracer_and_global_propagator(mut self, tracer: opentelemetry_sdk::trace::SdkTracer) -> Self {
+        self.v1_tracer = Some((tracer, super::v1_http_tracing::Propagation::Global));
         self
     }
 
@@ -375,12 +381,19 @@ impl BcsServer {
                 "status": 500
             }))).into_response()
         });
-        let v1_rest = if let Some(tracer) = self.v1_tracer.clone() {
+        let v1_rest = if let Some((tracer, propagation)) = self.v1_tracer.clone() {
             // Finish the V1 span with the same 500 that metrics and the client see.
             v1_rest
                 .route_layer(catch_panic.clone())
                 .route_layer(middleware::from_fn_with_state(
-                    (tracer, trace_filter.clone()),
+                    Arc::new(super::v1_http_tracing::V1HttpTracing {
+                        tracer,
+                        propagation,
+                        filter: trace_filter.clone(),
+                        trusted_proxy_ips: self.config.telemetry.trusted_proxy_ips.iter()
+                            .map(|ip| ip.to_canonical())
+                            .collect(),
+                    }),
                     super::v1_http_tracing::trace_request,
                 ))
         } else {

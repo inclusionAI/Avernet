@@ -80,6 +80,37 @@ async fn delivery_query_and_cancel_report_public_errors_and_ingress_ids() {
 }
 
 #[tokio::test]
+async fn delivery_posts_map_bad_content_type_and_invalid_json_fields_to_400_envelope() {
+    let (app, ..) = build_group_app().await;
+    let query = "/openapi/v1/collaboration/sessions/s/message-deliveries/query";
+    let cancel = "/openapi/v1/collaboration/messages/m/deliveries/cancel";
+    let resolve = "/openapi/v1/collaboration/messages/m/deliveries/d/resolve";
+    for (path, content_type, body) in [
+        // Formerly 415 Unsupported Media Type from raw Axum Json<T>.
+        (query, Some("text/plain"), r#"{"message_ids":["m"]}"#),
+        (cancel, None, r#"{"session_id":"s"}"#),
+        // Formerly 422 Unprocessable Entity (unknown field, missing required field, wrong field type).
+        (query, Some("application/json"), r#"{"message_ids":["m"],"unknown_field":true}"#),
+        (cancel, Some("application/json"), r#"{}"#),
+        (resolve, Some("application/json"), r#"{"session_id":"s","expected_state_version":"bad","resolution":"confirmed_not_sent","reason":"verified"}"#),
+    ] {
+        let mut builder = Request::post(path)
+            .header("x-request-id", "delivery-req")
+            .extension(bcs_network_tracing::HttpServerTraceId("delivery-trace".into()));
+        if let Some(ct) = content_type {
+            builder = builder.header("content-type", ct);
+        }
+        let response = app.clone().oneshot(builder.body(Body::from(body)).unwrap()).await.unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{path} {content_type:?} {body}");
+        let json: Value = serde_json::from_slice(&to_bytes(response.into_body(), 4096).await.unwrap()).unwrap();
+        assert_eq!(json["code"], 40000);
+        assert_eq!(json["data"]["error_code"], "invalid_request");
+        assert_eq!(json["request_id"], "delivery-req");
+        assert_eq!(json["traceId"], "delivery-trace");
+    }
+}
+
+#[tokio::test]
 async fn session_messages_without_identity_returns_unauthorized() {
     let (
         app,

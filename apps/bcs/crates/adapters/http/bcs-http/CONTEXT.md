@@ -68,6 +68,7 @@ GET/PUT /admin/message-delivery/policy allow authenticated Human identities from
 
 - `service-api/*`
 - `adapters/auth/bcs-http-auth`
+- `adapters/http/bcs-api-http` for the V1 error envelope and response trace ID scoping used by message delivery routes
 - HTTP framework crates such as `axum`
 
 ## Forbidden dependencies

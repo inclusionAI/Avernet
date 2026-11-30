@@ -445,6 +445,7 @@ async fn native_browser_responses_match_exported_traces_including_early_rejectio
     use opentelemetry::trace::TracerProvider;
     use opentelemetry_sdk::trace::{InMemorySpanExporterBuilder, Sampler, SdkTracerProvider};
 
+    // An embedding host can supply only its tracer, without initializing global propagation.
     let tmp = tempfile::tempdir().unwrap();
     let config = config_with_auth(&tmp.path().to_owned(), json!({
         "chain": ["local"], "mock_user_id": "001", "allow_mock_headers": false,
@@ -464,6 +465,8 @@ async fn native_browser_responses_match_exported_traces_including_early_rejectio
         let mut request = client.get(format!("http://{addr}/collaboration/user/me"));
         if let Some((name, value)) = header {
             request = request.header(name, value);
+        } else {
+            request = request.header("traceparent", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01");
         }
         let response = request.send().await.unwrap();
         assert_eq!(response.status(), status);
@@ -473,6 +476,10 @@ async fn native_browser_responses_match_exported_traces_including_early_rejectio
         assert_eq!(body["request_id"], request_id);
         let spans = exporter.get_finished_spans().unwrap();
         let span = spans.last().unwrap();
+        if status == 200 {
+            assert_eq!(body["traceId"], "4bf92f3577b34da6a3ce929d0e0e4736");
+            assert_eq!(span.parent_span_id.to_string(), "00f067aa0ba902b7");
+        }
         assert_eq!(span.name, "GET /collaboration/user/me");
         assert_eq!(body["traceId"], span.span_context.trace_id().to_string());
     }
@@ -483,4 +490,55 @@ async fn native_browser_responses_match_exported_traces_including_early_rejectio
     assert!(response.json::<Value>().await.unwrap().get("traceId").is_none());
     assert_eq!(exporter.get_finished_spans().unwrap().len(), 3);
     handle.abort();
+}
+
+#[tokio::test]
+async fn v1_spans_use_a_single_scheme_from_a_trusted_socket_peer() {
+    use opentelemetry::{KeyValue, trace::TracerProvider};
+    use opentelemetry_sdk::trace::{InMemorySpanExporterBuilder, Sampler, SdkTracerProvider};
+
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    // An IPv4 client reaching an IPv6 loopback listener appears as an IPv4-mapped peer.
+    for (bind, trusted_ip, expected_scheme) in [
+        ("127.0.0.1", None, "http"),
+        ("127.0.0.1", Some("127.0.0.1"), "https"),
+        ("[::ffff:127.0.0.1]", Some("127.0.0.1"), "https"),
+        ("127.0.0.1", Some("::ffff:127.0.0.1"), "https"),
+        ("[::ffff:127.0.0.1]", Some("127.0.0.2"), "http"),
+    ] {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut config = config_with_auth(&tmp.path().to_owned(), json!({"chain": ["local"]}));
+        config.bind = bind.to_owned();
+        if let Some(ip) = trusted_ip {
+            config.telemetry = toml::from_str(&format!(r#"trusted_proxy_ips = ["{ip}"]"#)).unwrap();
+        }
+        let exporter = InMemorySpanExporterBuilder::new().build();
+        let provider = SdkTracerProvider::builder()
+            .with_sampler(Sampler::AlwaysOn)
+            .with_simple_exporter(exporter.clone()).build();
+        let (addr, handle) = BcsServer::new_allowing_private_outbound_for_tests(config)
+            .with_v1_tracer(provider.tracer("proxy-test"))
+            .run_on_random_port().await.unwrap();
+        let url = format!("http://127.0.0.1:{}/openapi/v1/collaboration/me", addr.port());
+        for (headers, expected) in [
+            (&[][..], "http"),
+            (&["https"][..], expected_scheme),
+            (&["ftp"][..], "http"),
+            (&["https, http"][..], "http"),
+            (&["https", "http"][..], "http"),
+        ] {
+            let mut request = client.get(&url);
+            for value in headers {
+                request = request.header("x-forwarded-proto", *value);
+            }
+            let response = request.send().await.unwrap();
+            assert_eq!(response.status(), 401);
+            let spans = exporter.get_finished_spans().unwrap();
+            assert_eq!(spans.len(), 1);
+            assert!(spans[0].attributes.contains(&KeyValue::new("url.scheme", expected)),
+                "bind={bind}, trusted={trusted_ip:?}, forwarded values={headers:?}");
+            exporter.reset();
+        }
+        handle.abort();
+    }
 }

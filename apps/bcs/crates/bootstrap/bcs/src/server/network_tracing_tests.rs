@@ -110,16 +110,36 @@ async fn v1_errors_use_the_ingress_trace_and_prefer_the_network_provider() {
         assert_eq!(unauthorized(&router, Method::GET, deliveries, Some("01")).await["traceId"], "network-trace");
     }).await;
 
+    // A provider that does not expose log_correlation still owns the deployment:
+    // omit traceId and do not fall back to the OTel tracer.
+    struct UncorrelatedProvider;
+    impl NetworkTracer for UncorrelatedProvider {
+        fn start(&self, _: &RequestInfo<'_>, _: &Carrier, _: ParentContext<'_>) -> StartedTrace {
+            StartedTrace { context: Arc::new(()), headers: vec![], remove_headers: vec![], record: Box::new(Completion) }
+        }
+    }
+    bcs_tracing_api::with_provider(Some(Arc::new(UncorrelatedProvider)), async {
+        assert!(unauthorized(&router, Method::GET, me, Some("01")).await.get("traceId").is_none());
+    }).await;
+
     let spans = exporter.get_finished_spans().unwrap();
     assert_eq!(spans.len(), 4);
-    for span in &spans[..3] {
+    for (span, expected_path) in spans[..3].iter().zip([
+        "/openapi/v1/collaboration/me",
+        "/openapi/v1/collaboration/sessions/example/token",
+        "/openapi/v1/collaboration/messages/m/deliveries",
+    ]) {
         assert_eq!(span.span_kind, SpanKind::Server);
         assert_eq!(span.span_context.trace_id().to_string(), TRACE_ID);
         assert_eq!(span.parent_span_id.to_string(), "00f067aa0ba902b7");
+        assert!(span.attributes.contains(&opentelemetry::KeyValue::new("url.path", expected_path)));
+        assert!(span.attributes.contains(&opentelemetry::KeyValue::new("url.scheme", "http")));
     }
     assert_eq!(spans[3].span_kind, SpanKind::Server);
     assert_eq!(spans[3].span_context.trace_id().to_string(), root);
     assert_eq!(spans[3].parent_span_id, opentelemetry::trace::SpanId::INVALID);
+    assert!(spans[3].attributes.contains(&opentelemetry::KeyValue::new("url.path", me)));
+    assert!(spans[3].attributes.contains(&opentelemetry::KeyValue::new("url.scheme", "http")));
 }
 
 #[tokio::test]
@@ -145,6 +165,7 @@ async fn v1_panic_records_the_http_500_on_the_exported_server_span() {
     let router = server.build_router().await.unwrap();
     let request = Request::get("/openapi/v1/collaboration/me")
         .header("traceparent", format!("00-{TRACE_ID}-00f067aa0ba902b7-01"))
+        .header("user-agent", "bcs-test-client/1.0")
         .body(Body::empty()).unwrap();
 
     let response = bcs_tracing_api::with_provider(None, router.oneshot(request)).await.unwrap();
@@ -156,6 +177,45 @@ async fn v1_panic_records_the_http_500_on_the_exported_server_span() {
     assert_eq!(span.span_context.trace_id().to_string(), TRACE_ID);
     assert!(matches!(span.status, opentelemetry::trace::Status::Error { .. }));
     assert!(span.attributes.contains(&opentelemetry::KeyValue::new("http.response.status_code", 500_i64)));
+    assert!(span.attributes.contains(&opentelemetry::KeyValue::new("error.type", "500")));
+    assert!(span.attributes.contains(&opentelemetry::KeyValue::new("url.path", "/openapi/v1/collaboration/me")));
+    assert!(span.attributes.contains(&opentelemetry::KeyValue::new("url.scheme", "http")));
+    assert!(span.attributes.contains(&opentelemetry::KeyValue::new("user_agent.original", "bcs-test-client/1.0")));
+}
+
+#[tokio::test]
+async fn cancelled_v1_request_marks_its_server_span_as_an_error() {
+    struct PendingVerifier;
+    #[async_trait::async_trait]
+    impl bcs_api_http::PrincipalVerifier for PendingVerifier {
+        async fn verify(
+            &self,
+            _: &axum::http::HeaderMap,
+        ) -> Result<bcs_api_http::VerifiedRequestIdentity, bcs_api_http::PrincipalVerificationError> {
+            std::future::pending::<()>().await;
+            unreachable!()
+        }
+    }
+
+    let directory = tempfile::tempdir().unwrap();
+    let config = crate::BcsConfig { bots_base_dir: directory.path().into(), ..Default::default() };
+    let exporter = InMemorySpanExporterBuilder::new().build();
+    let provider = SdkTracerProvider::builder().with_simple_exporter(exporter.clone()).build();
+    let mut server = crate::BcsServer::new_allowing_private_outbound_for_tests(config)
+        .with_v1_tracer(provider.tracer("v1-cancel"));
+    Arc::get_mut(&mut server.state).unwrap().openapi_v1.principal_verifier = Arc::new(PendingVerifier);
+    let router = server.build_router().await.unwrap();
+    let request = Request::get("/openapi/v1/collaboration/me")
+        .header("traceparent", format!("00-{TRACE_ID}-00f067aa0ba902b7-01"))
+        .body(Body::empty()).unwrap();
+    let response = bcs_tracing_api::with_provider(None, router.oneshot(request));
+    assert!(tokio::time::timeout(std::time::Duration::from_millis(20), response).await.is_err());
+
+    let spans = exporter.get_finished_spans().unwrap();
+    assert_eq!(spans.len(), 1);
+    assert_eq!(spans[0].span_context.trace_id().to_string(), TRACE_ID);
+    assert!(matches!(spans[0].status, opentelemetry::trace::Status::Error { .. }));
+    assert!(spans[0].attributes.contains(&opentelemetry::KeyValue::new("error.type", "cancelled")));
 }
 
 #[tokio::test]
