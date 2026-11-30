@@ -48,10 +48,13 @@ pub(super) struct RoundPublication {
     pub artifacts: Vec<ArtifactPart>,
 }
 
-pub(super) fn sealed_round_publication(
+pub(super) async fn sealed_round_publication(
+    references: &super::references::References,
     register: &[FeedPublication],
     tid: &Tid,
-) -> Option<RoundPublication> {
+) -> Result<Option<RoundPublication>, StoreError> {
+    let mut remaining = bcs_service_api::port::repo::distributed::group_round::RoundBudgetProfile::v1().public_frame_bytes;
+    let invalid = || StoreError::Invalid { code: "archive_final_parts".into() };
     let mut effects = Vec::new();
     let mut history = Vec::new();
     let mut artifacts: Vec<ArtifactPart> = Vec::new();
@@ -70,25 +73,25 @@ pub(super) fn sealed_round_publication(
             } = &event.body
             {
                 if *class == OutputClass::FinalAnswer {
-                    if let ArtifactUpdate::UpsertParts { content: Payload::Inline(content) } = update {
-                        artifacts.extend(ArtifactPart::from_final_answer(artifact_id, content, artifacts.len())?);
-                    }
-                    // Referenced values remain available in the history and
-                    // authoritative display snapshot, as with other artifacts.
+                    let ArtifactUpdate::UpsertParts { content } = update else { return Err(invalid()) };
+                    let parts = references.resolve(content, remaining).await?;
+                    let size = super::encoding::encoded_size(&parts, remaining).ok_or_else(invalid)?;
+                    remaining -= size;
+                    artifacts.extend(ArtifactPart::from_final_answer(artifact_id, &parts, artifacts.len()).ok_or_else(invalid)?);
                 } else {
-                    amend_part(&mut artifacts, artifact_id, update)?;
+                    amend_part(&mut artifacts, artifact_id, update).ok_or_else(invalid)?;
                 }
             }
         }
     }
     if effects.is_empty() {
-        return None;
+        return Ok(None);
     }
-    Some(RoundPublication {
+    Ok(Some(RoundPublication {
         effects,
         history,
         artifacts,
-    })
+    }))
 }
 
 /// Amend the ordered parts with the feed's own per-artifact update rule: an

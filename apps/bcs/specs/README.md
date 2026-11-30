@@ -8,6 +8,8 @@ When a change yields verified reusable knowledge, update its owning documentatio
 
 ## Existing change records
 
+- [Strict FSM group A2A](2026-11-20-fsm-group-a2a-discussion/spec.md) — [dev integration evidence and outstanding gates](2026-11-20-fsm-group-a2a-discussion/validation.md); D0 is not frozen.
+
 - [Direct A2A implementation amendment](2026-11-26-distributed-runner-spi/implementation.md) — SPEC #4469 delivery scope for PR #4509; production authorization remains deferred under #4544.
 
 - [2026-11-20 retained membership](2026-11-20-retained-membership-lease/spec.md) — adopted CAS termination, synchronized client clock and 30-day retention amendment.

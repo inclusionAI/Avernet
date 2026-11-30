@@ -42,6 +42,13 @@ coordination store, and SQLite archive. Target validation and configuration
 resolution run in the real directory. Concrete authorization policy integration
 is deferred and is not verified by the test stub.
 
+The opt-in group companion additionally serves HTTP+JSON and SSE. The Python
+client checks two-round idempotency, original final artifact IDs, revision
+pinning, immutable list pages, cancellation and read-only replay after
+unpublication. Its test peer controls downstream responses, not task state.
+The [Worker loopback test](../../../../services/bcs-dist-worker/tests/group_rest_dispatch.rs)
+uses the real outbound HTTP binding and checks node-private history across rounds.
+
 The Store mock disappears on process exit. In-process Worker takeover must not
 be reported as persistence across a process or storage-node restart. Actual
 persistent-provider verification remains separate; SQLite archives do not make

@@ -266,32 +266,13 @@ impl super::WorkerProcessor {
         // unchanged, the durable envelope and its reconstructed commit
         // proof reloaded — so retirement and the publication lane continue
         // on the real head instead of a dead one.
-        let envelope = self
-            .io(self.runtime.sessions.load(&round.sid))
-            .await?
-            .ok_or_else(|| err("session_envelope_missing"))?;
-        let mut acquired = slot.acquired.clone();
-        acquired.last_commit = envelope
-            .checkpoint
-            .outbox
-            .as_ref()
-            .map(|batch| CommitReceipt {
-                sid: round.sid.clone(),
-                owner: envelope.owner.clone(),
-                commit_id: batch.commit_id.clone(),
-                content_digest: batch.content_digest.clone(),
-                sequence: batch.source_commit,
-                consumed: envelope.checkpoint.consumed.clone(),
-                proof: format!(
-                    "document:{}:{}:{}",
-                    round.sid.0, batch.source_commit.0, batch.commit_id.0
-                ),
-            });
-        acquired.envelope = envelope;
-        self.runtime
-            .refresh_local_reacquire(&acquired.ownership, acquired.clone())?;
-        *slot = Slot::new(acquired);
-        Ok(true)
+        // Only the store can issue proof for its commit. Re-read and resolve
+        // the exact CAS just as when external admission advanced a resident slot.
+        if self.reload_strict_head(slot).await? {
+            Ok(true)
+        } else {
+            Err(err("round_terminal_head_unconfirmed"))
+        }
     }
 
     /// Complete the round's committed archive with the real ordered artifact
@@ -312,7 +293,7 @@ impl super::WorkerProcessor {
         let Some(archives) = self.archives.clone() else {
             return Err(err("round_archive_unconfigured"));
         };
-        let Some(sealed) = sealed_round_publication(&before.feed_publications, tid)
+        let Some(sealed) = sealed_round_publication(&self.references, &before.feed_publications, tid).await.map_err(store_error)?
         else {
             attached.push(tid.clone());
             return Ok(());

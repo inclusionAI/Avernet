@@ -131,9 +131,9 @@ enum NodeStatus {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+// The result belongs to FinishTask and its archive, not the smaller runner-state budget.
 struct TerminalRecord {
     status: TerminalStatus,
-    result: Payload,
 }
 
 #[async_trait::async_trait]
@@ -784,10 +784,7 @@ impl FsmReducerRunner {
             return;
         }
         round.stop_pending.clear();
-        round.terminal = Some(TerminalRecord {
-            status,
-            result: result.clone(),
-        });
+        round.terminal = Some(TerminalRecord { status });
         round.phase = Phase::Stopping { status };
         actions.push(ActionIntent::FinishTask {
             tid: round.key.tid.clone(),

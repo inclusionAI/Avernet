@@ -177,7 +177,7 @@ async fn published_group_runs_over_loopback_and_keeps_node_history_private() {
                 profile: RoundBudgetProfile::v1(),
             },
         )
-        .unwrap(),
+        .unwrap().with_publication_blobs(f.archive.clone()),
     );
     let history = Arc::new(DbNodeHistoryStore::new(db).unwrap());
     let claim = ShardLeasePort::current(&*f.coordination, ShardId(1))
@@ -214,7 +214,7 @@ async fn published_group_runs_over_loopback_and_keeps_node_history_private() {
     .unwrap();
     let mut config = GatewayStoreConfig::new(BackendId("model".into()));
     config.cursor_secret = Some(vec![42; 32]);
-    config.now = now;
+    config.now = now.clone();
     let reader = Arc::new(
         StoreTaskReader::with_group_archives(
             f.model.clone(),
@@ -240,7 +240,7 @@ async fn published_group_runs_over_loopback_and_keeps_node_history_private() {
         f.coordination.clone(),
     );
     let gateway = Arc::new(
-        DistGateway::new(Arc::new(core), directory.clone(), DistGatewayConfig::new(1)).unwrap(),
+        DistGateway::new(Arc::new(core), directory.clone(), DistGatewayConfig::new(1)).unwrap().with_clock(now),
     );
     let strict = GroupGateway::new(gateway.clone(), policy.clone(), reader, ShardId(1));
     let discovery = GroupDiscovery::new(directory, policy.clone(), Default::default());
@@ -344,6 +344,7 @@ async fn published_group_runs_over_loopback_and_keeps_node_history_private() {
     );
     let nodes = Arc::new(group_dispatch_support::Nodes::default());
     let (client, server) = group_dispatch_support::loopback(nodes.clone()).await;
+    bcs_test_support::contract::distributed::group_public::dist_group_agent_client_port_contract_tests(client.as_ref(), &bcs_service_api::port::dist_group_agent::GroupCallAuthority{dispatch:did,attempt:dispatch.attempt,binding:pin.clone()}).await.unwrap();
     let connector = group_dispatch_support::connector(&f, history, client);
     let engine = connector.clone();
     let process = tokio::spawn(async move { engine.run().await });
@@ -370,7 +371,7 @@ async fn published_group_runs_over_loopback_and_keeps_node_history_private() {
         )
     });
     let products = last["artifacts"].as_array().unwrap();
-    assert!(products.iter().any(|a|a["artifactId"]=="answer" && a["parts"]==json!([{"text":"review output"}])),"{last}");
+    assert!(products.iter().any(|a|a["artifactId"]=="answer" && a["parts"]==json!([{"text":group_dispatch_support::product("review")}])),"{last}");
     assert!(!last.to_string().contains("private diagnostic"));
     use bcs_service_api::port::{
         dist_runtime::DistRuntimeControlPort, repo::distributed::group_round::GroupRoundRepo,

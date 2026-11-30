@@ -74,12 +74,8 @@ impl StoreDispatch {
             // Recheck after reading the reservation root. A completed retry need not
             // consume quota even if the original root slot was already released.
             let entry = root.directory.iter().position(|d| d.did == *did);
-            if entry.is_some()
-                && let Some(receipt) = budget
-                    .io(&key, self.document(did))
-                    .await?
-                    .and_then(|d| d.value.receipt(intent))
-            {
+            let retained_dispatch = budget.io(&key, self.document(did)).await?;
+            if let Some(receipt) = retained_dispatch.as_ref().and_then(|d| d.value.receipt(intent)) {
                 return Ok(Reservation::Completed(receipt));
             }
             let size = bytes(intent)?;
@@ -96,16 +92,29 @@ impl StoreDispatch {
             let entry = if let Some(index) = entry {
                 index
             } else {
+                if retained_dispatch.is_some() {
+                    // A did whose directory row was reclaimed by a shard
+                    // batch: the retained dispatch document stays the
+                    // authority. Late writes apply against its receipts and
+                    // terminal evidence; no discovery row is re-created, so
+                    // the reclaimed capacity is never re-consumed.
+                    return Ok(Reservation::Pending);
+                }
                 if !matches!(intent.kind, EffectKind::CreateDispatch { .. }) {
                     return Err(unavailable("dispatch_missing"));
                 }
                 if root.directory.len() >= self.config.max_dispatches {
                     return Err(unavailable("dispatch_history_capacity"));
                 }
+                let seq = std::cmp::max(root.next_seq, 1);
+                root.next_seq = seq
+                    .checked_add(1)
+                    .ok_or_else(|| invalid("dispatch_directory_exhausted"))?;
                 root.directory.push(Directory {
                     did: did.clone(),
                     receipts: 0,
                     bytes: 0,
+                    seq,
                 });
                 root.directory.len() - 1
             };
@@ -176,13 +185,17 @@ impl StoreDispatch {
                                     pending_input: vec![],
                                 },
                                 execution: DispatchExecution {
-                                    send_proof: None, node_input_delivery: None, node_responses: Vec::new(), verification: None, quarantined: None,
                                     holder: None,
                                     phase: DispatchPhase::Created,
                                     remote: None,
                                     confirmed_input_through: None,
                                     cancellation: CancelObservation::NotSent,
                                     outcome: None,
+                                    send_proof: None,
+                                    node_input_delivery: None,
+                                    node_responses: Vec::new(),
+                                    verification: None,
+                                    quarantined: None,
                                 },
                             },
                             receipts: vec![],

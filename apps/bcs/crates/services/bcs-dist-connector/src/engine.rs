@@ -159,7 +159,8 @@ impl FirstStartCheck for ConnectorEngine {
     async fn ready(&self, spec: &DispatchSpec) -> Option<RequestId> {
         let inner = &self.inner;
         let id = inner.ports.rules.start_request_id(&spec.did);
-        if spec.pool != inner.config.pool
+        if spec.node_history.is_some() || CreationSource::of_sid(&spec.sid) == Some(CreationSource::GroupA2a)
+            || spec.pool != inner.config.pool
             || (inner.ports.now)() >= spec.deadline
             || !crate::identity::dedup_covers(&id)
             || !matches!(spec.request, Payload::Inline(_))

@@ -379,7 +379,6 @@ impl WorkerProcessor {
     async fn start_task(
         &self, slot: &mut Slot, mut base: Checkpoint, metadata: TaskSnapshot, now: TimestampMillis,
     ) -> Result<Option<(Checkpoint, bool)>, RuntimeError> {
-        use CreationSource;
 
         let spec = slot.spec.as_ref().ok_or_else(|| err("session_spec_missing"))?;
         let task = base.tasks.iter_mut().find(|t| t.tid == metadata.tid && t.phase == TaskPhase::Queued)

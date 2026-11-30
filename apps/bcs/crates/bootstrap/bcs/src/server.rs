@@ -186,6 +186,8 @@ mod output_admission_wiring;
 mod resource_builders;
 mod server_construct;
 mod server_infrastructure;
+#[cfg(feature = "dist-group-a2a")]
+pub mod group_a2a_wiring;
 mod server_run;
 mod state;
 #[cfg(test)]

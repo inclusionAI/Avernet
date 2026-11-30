@@ -136,7 +136,7 @@ impl References {
         // still pre-seal here — the entry's digest is computed by
         // `seal_candidate` over whatever form remains, exactly like a batch
         // effect's.
-        for publication in &mut candidate.feed_publications {
+        for publication in candidate.feed_publications.iter_mut().filter(|p| p.effect.commit == candidate.commit_seq) {
             match &mut publication.kind {
                 EffectKind::AppendEvents { events, .. } => {
                     for event in events {

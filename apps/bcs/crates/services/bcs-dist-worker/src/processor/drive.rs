@@ -267,7 +267,7 @@ impl WorkerProcessor {
     /// than endlessly retrying against the old Done head. In particular, an
     /// uncertain local CAS is only discarded when the next position is
     /// provably occupied by a different commit.
-    async fn reload_strict_head(&self, slot: &mut Slot) -> Result<bool, RuntimeError> {
+    pub(super) async fn reload_strict_head(&self, slot: &mut Slot) -> Result<bool, RuntimeError> {
         let prior = &slot.acquired.envelope.checkpoint;
         let Some(license) = prior.runner_state.as_ref()
             .and_then(|runner| decode_strict_license(&runner.state.value))
@@ -448,5 +448,5 @@ impl WorkerProcessor {
 }
 
 fn strict_done_window(head: &Checkpoint) -> bool {
-    head.tasks.iter().any(|t| t.phase == TaskPhase::Done && super::transitions::task_license(head, &t.tid).is_some())
+    head.tasks.iter().any(|t| t.phase == TaskPhase::Done && task_license(head, &t.tid).is_some())
 }

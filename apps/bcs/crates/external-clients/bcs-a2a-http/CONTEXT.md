@@ -235,3 +235,13 @@ Custom bindings normalize responses through bcs-a2a-binding-api::Client and shar
 ## HTTP+JSON / JSON-RPC client digest log
 
 `digest` emits one 22-column positional CSV record per outbound `HTTP+JSON` or `JSONRPC` call (`SendMessage`, `SendStreamingMessage`, `GetTask`, `CancelTask`, `SubscribeToTask`) to tracing target `bcs_a2a_http_client_digest`, routed to the dedicated raw `a2a-http-client-digest.log` output. Columns 2–3 carry `trace_id` and `span_id` from `bcs-tracing-api` `LogCorrelation` (matching the outbound traced HTTP call when a network tracer is installed, falling back to current log correlation or empty when absent). Streaming calls record one final line upon EOF, error, or drop (including `ttfb_ms`, total `duration_ms`, and `stream_events`); dropping after at least one valid event records success (`00`/`Y`), while dropping before any event records cancellation (`07`/`N`). URL credentials, queries, raw task IDs in REST paths, and untrusted remote diagnostic text are excluded from digest fields.
+
+## Distributed group delivery
+
+`A2aGroupAgentClient` uses the existing guarded binding transport, but not
+Direct's AgentId-only resolver. Every operation re-resolves against the
+round, logical node, attempt, binding version and requested remote. Its
+Start transmits the public predecessor products and this node's pinned history
+as separate data parts. Only a negotiated JSON-RPC index supports lookup by
+request ID; resolving that index never authorizes a blind resend. See the
+[group driver](src/dist_agent/group.rs) and [loopback test](../../services/bcs-dist-worker/tests/group_rest_dispatch.rs).

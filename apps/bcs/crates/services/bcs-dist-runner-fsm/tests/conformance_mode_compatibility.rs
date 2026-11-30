@@ -1,6 +1,7 @@
 //! Exercise the same registry used by the Worker against a real published SQLite revision.
 #![allow(clippy::unwrap_used, clippy::expect_used, reason = "contract assertions")]
 use async_trait::async_trait;
+use bcs_test_support::contract::distributed::{group_public::fsm_validator_core_service_contract_tests,services::{dist_session_directory_port_contract_tests,dist_runner_core_service_contract_tests}};
 use bcs_dist_model::*;
 use bcs_dist_runner_fsm::{d0_capabilities, FsmReducerRunner, FsmValidator};
 use bcs_service_api::{core::{dist_fsm::*, dist_runner::*}, port::dist_agent::*};
@@ -106,7 +107,7 @@ fn final_event(tid:&Tid, did:&Did, text:&str) -> RunnerInput {
         payload:Payload::Inline(json!({"state":"completed","artifacts":[{"artifactId":"answer", "parts":[{"text":text}]}],"status":{"message":{"text":"private"}}}))}}
 }
 #[tokio::test]
-async fn frozen_target_selects_one_mode_and_republishing_does_not_change_existing_group() {
+async fn conformance_frozen_target_selects_one_mode_and_republishing_does_not_change_existing_group() {
     let directory=DbWorkflowRevisionStore::new(Arc::new({let db=bcs_db_local::LocalSqliteDbPlugin::new().unwrap();bcs_db_migrations::run_sqlite_migrations(&db).await.unwrap(); db}),Arc::new(FsmValidator),d0_capabilities(),Arc::new(Policy)).unwrap();
     let target=SessionTarget::Group{group:group()};
     assert!(directory.authorize(&scope(),&target).await.is_ok());
@@ -114,7 +115,9 @@ async fn frozen_target_selects_one_mode_and_republishing_does_not_change_existin
     let graph=workflow_of(vec![("research", &["review"],false),("review", &[],true)]);
     let binds=vec![binding("research"),binding("review")];
     directory.publish(&scope(),&group(),"flow",&graph,&binds,&limits()).await.unwrap();
+    dist_session_directory_port_contract_tests(&directory,&scope(),&target).await.unwrap();
     let s=spec(directory.resolve(&scope(),&target).await.unwrap());
+    fsm_validator_core_service_contract_tests(&FsmValidator,&serde_json::from_value(raw(&s).clone()).unwrap(),&s.limits,&d0_capabilities()).unwrap();
     let new_graph=workflow_of(vec![("research",&[],true)]);
     directory.publish(&scope(),&group(),"flow",&new_graph,&binds[..1],&limits()).await.unwrap();
     let new=spec(directory.resolve(&scope(),&target).await.unwrap()); assert_ne!(s.mode_envelope.revision,new.mode_envelope.revision);
@@ -122,6 +125,7 @@ async fn frozen_target_selects_one_mode_and_republishing_does_not_change_existin
     assert!(!r.shares_session_downstream_context(&s));
     let ctx=EvaluationContext{spec:&s,config:config.as_ref(),tid:&tid,downstream_generation:0,now:TimestampMillis(10)};
     let state=r.init(&ctx).await.unwrap();
+    dist_runner_core_service_contract_tests(&r,&ctx,&state,&[start(&s,&tid)]).await.unwrap();
     assert!(r.reduce(&ctx,&state,&[RunnerInput::Start{tid:tid.clone(),payload:Payload::Inline(json!({"parts":[{"text":"not a license"}]}))}]).await.is_err());
     let mut forged=start(&s,&tid); if let RunnerInput::GroupStart{input}=&mut forged { input.key.group=GroupId("other".into()); } assert!(r.reduce(&ctx,&state,&[forged]).await.is_err());
     let first=r.reduce(&ctx,&state,&[start(&s,&tid)]).await.unwrap();let research=dispatch(&first);assert_eq!(research.agent,binding("research").agent); assert_eq!(research.downstream_context,None);

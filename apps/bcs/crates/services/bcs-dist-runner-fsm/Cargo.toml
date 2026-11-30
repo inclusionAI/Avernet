@@ -19,6 +19,7 @@ serde_json = { workspace = true }
 sha2 = { workspace = true }
 
 [dev-dependencies]
+bcs-test-support.workspace = true
 bcs-dist-worker.workspace = true
 bcs-direct-a2a-runner.workspace = true
 tokio.workspace = true

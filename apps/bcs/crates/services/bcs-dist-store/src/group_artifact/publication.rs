@@ -179,6 +179,7 @@ impl GroupArtifactStore {
             .archive_json
             .clone()
             .ok_or_else(|| invalid("archive_corrupt"))?;
+        let mut remaining = self.budget.profile.public_frame_bytes;
         let mut effects = Vec::new();
         let mut history = Vec::new();
         let mut artifacts: Vec<ArtifactPart> = Vec::new();
@@ -202,8 +203,24 @@ impl GroupArtifactStore {
                 } = &event.body
                 {
                     if *class == OutputClass::FinalAnswer {
-                        let ArtifactUpdate::UpsertParts { content: Payload::Inline(content) } = update else { return Err(invalid("archive_final_parts")); };
-                        artifacts.extend(ArtifactPart::from_final_answer(artifact_id, content, artifacts.len())
+                        let ArtifactUpdate::UpsertParts { content } = update else { return Err(invalid("archive_final_parts")); };
+                        let owned;
+                        let value = match content {
+                            Payload::Inline(value) => {
+                                let bytes = serde_json::to_vec(value).map_err(|_| invalid("archive_final_parts"))?;
+                                remaining = remaining.checked_sub(bytes.len()).ok_or_else(|| invalid("archive_projection_budget"))?;
+                                value
+                            }
+                            Payload::Ref(reference) => {
+                                let blobs = self.publication_blobs.as_ref().ok_or_else(|| not_applied("archive_publication_blobs_unconfigured"))?;
+                                let bytes = blobs.get(reference).await?.ok_or_else(|| not_applied("archive_publication_blob_missing"))?;
+                                remaining = remaining.checked_sub(bytes.len()).ok_or_else(|| invalid("archive_projection_budget"))?;
+                                if blob_reference(&reference.key, &bytes) != *reference {return Err(invalid("archive_publication_blob_digest"));}
+                                owned = serde_json::from_slice(&bytes).map_err(|_| invalid("archive_final_parts"))?;
+                                &owned
+                            }
+                        };
+                        artifacts.extend(ArtifactPart::from_final_answer(artifact_id, value, artifacts.len())
                                 .ok_or_else(|| invalid("archive_final_parts"))?);
                     } else {
                         amend_part(&mut artifacts, artifact_id, update)?;

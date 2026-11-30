@@ -18,11 +18,13 @@
 - Contract changes require failure-path integration tests and provider acceptance;
   model tests alone do not prove production timing or capacity.
 
-The current RunnerRegistry adapts one installed mode/version. Every Worker in
-one shared namespace must install the same supported mode/version; Direct-only
-and other-mode deployments must use separate namespaces. Shard assignment does
-not route by mode. Unsupported configurations are isolated, not silently handed
-to another Worker. Multi-mode routing is deferred to the StateMachine integration.
+`RunnerRegistry` validates one installed mode/version. A host serving both
+modes can compose two registries using `TargetRunners`, which selects exactly
+one from the frozen target and mode. A Direct-only host keeps its namespace;
+shard assignment does not route by mode. The opt-in FSM assembly installs
+strict admission, archive and node history on every Worker serving its shard.
+Unknown or mismatched targets are refused rather than retried as Direct.
+See the [two-round loopback test](tests/group_rest_dispatch.rs).
 
 CancelGrace measures terminal confirmation processed by the Worker. A matching
 terminal event in the currently delivered input wins over a due grace timer.

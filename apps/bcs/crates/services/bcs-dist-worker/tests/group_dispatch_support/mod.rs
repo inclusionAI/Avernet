@@ -63,6 +63,9 @@ impl GroupAgentResolver for Routes {
         })
     }
 }
+pub fn product(node: &str) -> String {
+    if node == "review" {"review output".repeat(5200)} else {format!("{node} output")}
+}
 async fn rpc(
     Path(node): Path<String>,
     State(nodes): State<Arc<Nodes>>,
@@ -80,7 +83,7 @@ async fn rpc(
         }
         "GetTask" => {
             let did = params["id"].as_str().unwrap();
-            json!({"id":did,"contextId":format!("fsm-node:{did}:start"),"status":{"state":"TASK_STATE_COMPLETED","message":{"messageId":"private","role":"ROLE_AGENT","parts":[{"text":format!("{node} private diagnostic")}]}},"artifacts":[{"artifactId":"answer","parts":[{"text":format!("{node} output")}]}]})
+            json!({"id":did,"contextId":format!("fsm-node:{did}:start"),"status":{"state":"TASK_STATE_COMPLETED","message":{"messageId":"private","role":"ROLE_AGENT","parts":[{"text":format!("{node} private diagnostic")}]}},"artifacts":[{"artifactId":"answer","parts":[{"text":product(&node)}]}]})
         }
         other => panic!("unexpected {other}"),
     };

@@ -19,3 +19,7 @@ pub mod task_feed;
 pub type ContractResult = Result<(), Box<dyn std::error::Error + Send + Sync>>;
 
 pub mod group_round;
+
+pub mod node_history;
+pub mod task_archive;
+pub mod group_public;

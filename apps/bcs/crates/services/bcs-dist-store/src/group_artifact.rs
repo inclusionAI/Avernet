@@ -93,9 +93,16 @@ pub struct GroupArtifactStore {
     namespace_hash: String,
     budget: ArchiveBudget,
     validator: Arc<dyn PublicProjectionValidator>,
+    publication_blobs: Option<Arc<dyn BlobStorePort>>,
 }
 
 impl GroupArtifactStore {
+    /// Verify final Parts externalized by the Worker against the real Blob authority.
+    /// Inline-only archives require no additional read; absence is never an empty artifact.
+    pub fn with_publication_blobs(mut self, blobs: Arc<dyn BlobStorePort>) -> Self {
+        self.publication_blobs = Some(blobs);
+        self
+    }
     /// Build over the same DB plugin and document store as the original
     /// archive; object bytes continue to live in `bcs_dist_immutable_objects`.
     /// The validator and budget are host-injected (wire types stay in the
@@ -121,6 +128,7 @@ impl GroupArtifactStore {
             namespace_hash,
             budget,
             validator,
+            publication_blobs: None,
         })
     }
 }
