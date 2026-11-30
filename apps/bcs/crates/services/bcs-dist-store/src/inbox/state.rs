@@ -76,7 +76,11 @@ pub(super) struct Schedule {
     #[serde(default)]
     pub recovered: Option<bcs_service_api::port::repo::distributed::admission::GateRecoveryReceipt>,
     pub owner: Option<ShardOwner>,
+    /// Monotonic scheduling revision; settlement also consumes a revision.
     pub activation: u64,
+    /// Older index revisions are covered by a confirmed publication or idle CAS.
+    #[serde(default)]
+    pub retire_before: u64,
     pub next_check: Option<TimestampMillis>,
     pub listening: bool,
     pub slots: BTreeMap<String, Slot>,
@@ -91,6 +95,7 @@ impl Default for Schedule {
             recovered: None,
             owner: None,
             activation: 0,
+            retire_before: 0,
             next_check: None,
             listening: false,
             slots: BTreeMap::new(),

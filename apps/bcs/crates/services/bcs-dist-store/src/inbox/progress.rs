@@ -29,6 +29,11 @@ impl StoreInboxProducer {
         new: bool,
     ) -> Result<Progress, StoreError> {
         if let Some(decision) = &c.decision {
+            if *decision == Decision::Accepted {
+                // Includes replay of a committed decision whose publication was
+                // canceled. Never release the slot/return success on a lost index.
+                self.ensure_publication(c.sid()).await?;
+            }
             self.release_slot(key, &c).await?;
             return Ok(Progress::Done(self.outcome(&c, decision, new)));
         }

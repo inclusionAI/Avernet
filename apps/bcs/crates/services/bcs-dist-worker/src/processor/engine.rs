@@ -235,6 +235,7 @@ impl WorkerProcessor {
     /// At most one round per Session, bounded concurrent Sessions, rotating every
     /// visit (including failures). Unknown requests remain in their original slot.
     pub async fn tick(&self) -> Result<(), RuntimeError> {
+        let started = tokio::time::Instant::now();
         let mut state = self.state.lock().await;
         let active = {
             self.runtime
@@ -260,8 +261,15 @@ impl WorkerProcessor {
                     .insert(acquired.ownership.sid.clone(), Slot::new(acquired));
             }
         }
+        let acquisition_started = tokio::time::Instant::now();
         let mut failure = self.diagnose_acquisition().await.err();
-        if let Err(error) = self.read_one(&mut state).await {
+        let acquisition_ms = acquisition_started.elapsed().as_millis() as u64;
+        let acquisition_code = failure.as_ref().map(|e| e.code.clone()).unwrap_or_default();
+        let read_started = tokio::time::Instant::now();
+        let read_result = self.read_one(&mut state).await;
+        let read_ms = read_started.elapsed().as_millis() as u64;
+        let read_code = read_result.as_ref().err().map(|e| e.code.clone()).unwrap_or_default();
+        if let Err(error) = read_result {
             failure.get_or_insert(error);
         }
         let after = state.cursor.as_ref();
@@ -281,6 +289,7 @@ impl WorkerProcessor {
             .map(|(sid, _)| sid.clone())
             .collect::<Vec<_>>();
         state.cursor = selected.last().cloned().or(state.cursor.clone());
+        let visits_started = tokio::time::Instant::now();
         let mut results = FuturesUnordered::new();
         for (sid, slot) in &mut state.slots {
             if selected.contains(sid) {
@@ -294,9 +303,23 @@ impl WorkerProcessor {
                 failure.get_or_insert(error);
             }
         }
+        drop(results);
+        tracing::debug!(target: "bcs_dist_worker::processor::timing",
+            node=%self.runtime.instance.node, elapsed_ms=started.elapsed().as_millis() as u64,
+            acquisition_ms, %acquisition_code, read_ms, %read_code,
+            visits_ms=visits_started.elapsed().as_millis() as u64,
+            slots=state.slots.len(), selected=selected.len(), "Worker processor timing");
         failure.map_or(Ok(()), Err)
     }
     async fn visit(&self, sid: Sid, slot: &mut Slot) -> Result<(), RuntimeError> {
+        let started = tokio::time::Instant::now();
+        let head_before = slot.acquired.envelope.checkpoint.commit_seq.0;
+        let pending_commit = slot.pending.is_some();
+        let prepared = slot.prepared.is_some();
+        let recovering = slot.recovering;
+        let effects_pending = slot.effects_pending;
+        let ack_pending = slot.ack_pending;
+        let settlement = slot.settlement.is_some();
         let mut result = self.step(slot).await;
         if let Err(error) = &result
             && super::diagnostics::requires_block(&error.code)
@@ -308,6 +331,12 @@ impl WorkerProcessor {
             slot.retry_at = tokio::time::Instant::now() + self.config.retry_delay;
             tracing::warn!(sid=%sid.0, code=%error.code, "Worker session round deferred");
         }
+        tracing::debug!(target: "bcs_dist_worker::processor::timing",
+            sid=%sid.0, elapsed_ms=started.elapsed().as_millis() as u64,
+            head_before, head_after=slot.acquired.envelope.checkpoint.commit_seq.0,
+            pending_commit, prepared, recovering, effects_pending, ack_pending, settlement,
+            code=result.as_ref().err().map_or("", |error| error.code.as_str()),
+            "Worker session step timing");
         result
     }
     async fn read_one(&self, state: &mut ProcessorState) -> Result<(), RuntimeError> {

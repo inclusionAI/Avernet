@@ -64,7 +64,8 @@ pub trait InboxProducerPort: Send + Sync {
     fn scan_budget_profile(&self) -> Option<super::budget::ScanBudgetProfile> {
         None
     }
-    /// Success requires recoverable input, initial task/spec and durable activation.
+    /// Success requires recoverable input, initial task/spec and durable activation,
+    /// including recoverable discovery without relying on optional wake delivery.
     /// Retry completes partial activation before returning Duplicate. Conflicting
     /// content under the same scoped InputId never returns success. Critical
     /// Agent InputId uses the provider's documented stable did/remote-event ID

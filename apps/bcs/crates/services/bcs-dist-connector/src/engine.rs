@@ -162,12 +162,13 @@ fn failed(code: &str) -> RuntimeError {
 impl ConnectorEngine {
     /// Builds an engine that does nothing yet; `run` starts it. Refuses
     /// (`connector_config_invalid`) a zero capacity, poll interval, minimum
-    /// backoff, ownership interval or peer timeout, each of which would make
+    /// backoff, renewal/ownership interval or peer timeout, each of which would make
     /// a loop spin or never claim.
     pub fn new(config: ConnectorConfig, ports: ConnectorPorts) -> Result<Self, RuntimeError> {
         if config.max_active_calls == 0
             || config.poll_interval.is_zero()
             || config.backoff_min.is_zero()
+            || config.membership_renew.is_zero()
             || config.ownership_interval.is_zero()
             || config.peer_timeout.is_zero()
         {
@@ -675,8 +676,11 @@ impl ConnectorEngine {
         let engine = self.clone();
         let task = tokio::spawn(async move {
             let inner = &engine.inner;
+            let period = inner.config.membership_renew;
+            let mut interval = tokio::time::interval_at(Instant::now() + period, period);
+            interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             loop {
-                tokio::time::sleep(inner.config.membership_renew).await;
+                interval.tick().await;
                 if inner.quiet.load(Ordering::SeqCst) {
                     return;
                 }

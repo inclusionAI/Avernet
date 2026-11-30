@@ -112,7 +112,8 @@ impl EffectPorts {
                 "effect:{}:{}:{}",
                 effect.id.sid.0, effect.id.commit.0, effect.id.index
             );
-            let archive = tokio::time::timeout(timeout, self.apply(source, &effect.kind))
+            let deadline = tokio::time::Instant::now() + timeout;
+            let archive = tokio::time::timeout_at(deadline, self.apply(source, &effect.kind))
                 .await
                 .map_err(|_| EffectFailure::Store(StoreError::OutcomeUnknown { operation_id }))??;
             if let Some((tid, reference)) = archive {
@@ -122,8 +123,10 @@ impl EffectPorts {
             if let EffectKind::CreateDispatch { spec } = &effect.kind {
                 // Durable creation is already confirmed. Dropping this bounded
                 // hint cannot revoke success; independent supervision retries it.
-                let _ = tokio::time::timeout(
-                    timeout.min(Duration::from_millis(50)),
+                // Use the remaining operation budget: a fixed 50ms cap can
+                // cancel native storage before even its first read completes.
+                let _ = tokio::time::timeout_at(
+                    deadline,
                     self.dispatch.notify(&spec.pool, &spec.did),
                 )
                 .await;

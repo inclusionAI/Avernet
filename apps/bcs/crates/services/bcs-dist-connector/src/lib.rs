@@ -39,6 +39,11 @@
 //!   engine asking a live actor to tick now, because a hint for its call
 //!   arrived.
 //!
+//! Renewal ticks skip missed intervals rather than bursting after slow IO.
+//! Controlled `membership_latency` tests cover slow reads, slow hint batches,
+//! transient renewal errors and an in-flight claim during drain. They measure
+//! scheduling, not provider outage timing or pool capacity.
+//!
 //! # Where to start reading
 //!
 //! 1. [`engine`]: the main loop (receive → claim → ack), drain and snapshot;

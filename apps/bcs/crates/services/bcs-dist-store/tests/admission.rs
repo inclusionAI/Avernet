@@ -123,7 +123,7 @@ async fn writes_happen_in_the_fixed_order_without_a_journal_root() {
     .await
     .unwrap();
     assert_eq!(active.len(), 1);
-    assert_eq!(active[0].member, SID);
+    assert_eq!(serde_json::from_str::<(String, u64)>(&active[0].member).unwrap(), (SID.into(), 1));
     assert_eq!(active[0].score, NOW as f64);
     let admission_key = KeyLayout::new("c01", "main")
         .unwrap()
@@ -153,7 +153,8 @@ async fn same_input_twice_is_one_success() {
     };
     assert_eq!(second, AdmitOutcome::Duplicate(receipt));
     assert!(store.calls().len() <= 6);
-    assert!(store.calls().iter().all(|c| c.starts_with("document.read")));
+    assert!(store.calls().iter().all(|c| c.starts_with("document.read")),
+        "a confirmed publication must not be recreated on Duplicate");
     assert_eq!(inbox_len(&store).await, 1);
 }
 

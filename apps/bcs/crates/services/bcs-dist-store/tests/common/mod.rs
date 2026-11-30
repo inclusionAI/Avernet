@@ -36,9 +36,13 @@ pub struct Recorder {
     pause: Mutex<Option<PauseRule>>,
     fail_document_read: Mutex<Option<String>>,
     pool_override: Mutex<Option<Option<StorePoolObservation>>>,
+    fail_removes: std::sync::atomic::AtomicBool,
 }
 
 impl Recorder {
+    pub fn fail_removes(&self, enabled: bool) {
+        self.fail_removes.store(enabled, std::sync::atomic::Ordering::Relaxed);
+    }
     pub fn observe_pool(&self, observation: Option<StorePoolObservation>) {
         *self.pool_override.lock().unwrap() = Some(observation);
     }
@@ -284,9 +288,17 @@ impl JsonStorePlugin for Recorder {
 #[async_trait]
 impl ZSetStorePlugin for Recorder {
     async fn add(&self, key: &str, entries: &[ZSetEntry], mode: ZAddMode) -> StoreResult<u64> {
-        run!(self.write("zset.add", key), self.model.add(key, entries, mode).await)
+        self.paused("before.zset.add", key).await;
+        let result = run!(self.write("zset.add", key), self.model.add(key, entries, mode).await);
+        self.paused("zset.add", key).await;
+        result
     }
     async fn remove(&self, key: &str, members: &[String]) -> StoreResult<u64> {
+        self.paused("before.zset.remove", key).await;
+        if self.fail_removes.load(std::sync::atomic::Ordering::Relaxed) {
+            self.read("zset.remove.failed", key);
+            return Err(StoreError::NotApplied("injected_cleanup_failure".into()));
+        }
         run!(self.write("zset.remove", key), self.model.remove(key, members).await)
     }
     async fn range(&self, key: &str, range: &ZSetRange) -> StoreResult<Vec<ZSetEntry>> {

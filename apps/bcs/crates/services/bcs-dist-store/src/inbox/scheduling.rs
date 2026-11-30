@@ -32,7 +32,8 @@ impl StoreInboxProducer {
                 .ok_or_else(|| invalid("activation_exhausted"))?;
             s.next_check = Some(self.inner.clock.now());
             if budget.io(op, self.save(&key, v, &s, op)).await? {
-                let _ = self.hint(sid, s.next_check).await;
+                self.ensure_publication(sid).await?;
+                let _ = self.wake(sid).await;
                 return Ok(());
             }
         }
@@ -61,6 +62,7 @@ impl InboxSchedulingPort for StoreInboxProducer {
             }) {
                 return Ok(ScheduleObservation::Fenced);
             }
+            self.certify_retired(&owner.sid, &s)?;
             let observed = ScheduleToken {
                 sid: owner.sid.clone(),
                 owner_epoch: owner.owner.epoch,
@@ -106,13 +108,23 @@ impl InboxSchedulingPort for StoreInboxProducer {
         if s.activation != expected {
             return Ok(SettleOutcome::NeedsRecheck);
         }
+        let previous = s.retire_before;
+        s.activation = s.activation.checked_add(1).ok_or_else(|| invalid("activation_exhausted"))?;
         s.next_check = r.next_check;
         s.listening = false;
+        if r.next_check.is_none() { s.retire_before = s.activation; }
         if budget
             .io("schedule_settle", self.save(&key, v, &s, "schedule_settle"))
             .await?
         {
-            let _ = self.hint(&r.owner.sid, r.next_check).await;
+            if r.next_check.is_some() { self.ensure_publication(&r.owner.sid).await?; }
+            self.stage_predecessors(&r.owner.sid, previous, &s)?;
+            if let Err(error) = self.cleanup_discovery(r.owner.shard).await {
+                // Required coverage is already durable. Keep retirement hints
+                // for maintenance rather than revoke the consumed settlement.
+                tracing::warn!(%error, shard=r.owner.shard.0, "Deferred retired discovery cleanup");
+            }
+            if r.next_check.is_some() { let _ = self.wake(&r.owner.sid).await; }
             return Ok(SettleOutcome::Applied);
         }
         // An EQ conflict invalidates the work decision. Never refresh a token
@@ -146,7 +158,7 @@ impl InboxSchedulingPort for StoreInboxProducer {
                 .transpose()?;
             let _permit = self.io_permit().await?;
             let entries = tokio::time::timeout(
-                std::time::Duration::from_millis(100),
+                std::time::Duration::from_millis(500),
                 self.inner.zset.range(
                     &self.inner.layout.active(shard),
                     &ZSetRange {
@@ -172,16 +184,10 @@ impl InboxSchedulingPort for StoreInboxProducer {
                 .transpose()?;
             // This is an accelerator page. The caller's observe + final obligation
             // check consults the authority document before settling or running work.
-            let items = entries
-                .into_iter()
-                .filter_map(|entry| {
-                    let sid = Sid(entry.member);
-                    (crate::layout::KeyLayout::shard_of(&sid).ok() == Some(shard)).then_some(sid)
-                })
-                .collect();
+            let items = self.discovery_items(shard, &entries)?;
             Ok(Page { items, next })
         };
-        tokio::time::timeout(std::time::Duration::from_millis(100), work)
+        tokio::time::timeout(std::time::Duration::from_millis(500), work)
             .await
             .map_err(|_| unknown("due_page"))?
     }
@@ -253,6 +259,7 @@ impl AdmissionControlPort for StoreInboxProducer {
                     .io(&operation.0, self.save(&key, v, &s, &operation.0))
                     .await?
                 {
+                    self.ensure_publication(&owner.sid).await?;
                     return Ok(GateCloseOutcome::Closed(AdmissionClosure {
                         sid: owner.sid.clone(),
                         generation,

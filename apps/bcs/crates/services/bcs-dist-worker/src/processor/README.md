@@ -13,7 +13,14 @@ candidate. State, consumed position and outbox commit together. The original ID,
 content digest and candidate survive timeout and cancellation until the provider
 confirms the outcome. Only a confirmed commit permits effect replay or Inbox ack.
 
-Effects replay one operation per visit with stable committed identities. Large
+Effects replay one operation per visit with stable committed identities.
+After confirmed Dispatch creation, the immediate Connector notification uses
+only the remaining effect request budget (not a fixed sub-RTT timeout). This
+keeps creation plus its optional hint within one request deadline. A missing or
+timed-out hint neither fails confirmed creation nor replays it locally;
+independent Dispatch supervision still repairs notification loss. Native notify
+costs one document read, one command-stream append and one bounded trim; the
+change adds no retries, fan-out, connections or scan budget. Large
 payloads are externalized to immutable content-addressed Blob references before
 commit. At most one missing Dispatch definition, referenced action or Blob write
 is advanced per visit; resolved definitions and the frozen Decision remain local
@@ -55,6 +62,14 @@ This is local capacity management, with no isolation or synthetic effect/Inbox
 acknowledgement. Unknown commits and frozen unconfirmed candidates retain their
 slots. Cleanup intent survives cancellation until unwatch and local cache release
 complete, including failure after the provider has already released its cache.
+A successful settlement with no next check (no unconsumed input or deadline)
+releases the Session without scheduling a local reacquisition. Later admission
+remains discoverable through its durable activation. Pending work retains the
+existing bounded local hint. Stale discovery entries may still cause a visit
+until bounded maintenance retires them; this is distinct from self-sustaining
+local retries. No additional reads, writes or capacity are introduced. See
+[idle scheduling regressions](../../tests/processor_idle_reacquire.rs).
+
 Empty readers are released. Startup checks the
 Inbox's document/readers/watches/receipts limits and requires sufficient readers
 for `min(owned shards, resident capacity)`, plus at least 960 KiB document reads.
@@ -90,6 +105,24 @@ reader restarts, cached resources and shared scan IO. Parked isolation remains
 queryable through the authorized facade; a zero resident count does not mean no
 durable isolated Sessions. Supervisor pending/reserved bytes complement these
 host diagnostics. No metric exporter is imposed.
+
+## Timing diagnostics
+
+Enable the `bcs_dist_worker::processor::timing` debug target to separate acquisition
+repair, input reads and concurrent Session visits in each tick. Session-step
+records contain SID, elapsed time, checkpoint heads before/after, entry-state
+flags (pending commit, prepared candidate, recovery, effects, acknowledgement,
+settlement) and a machine-safe outcome code. Flags describe the state before the
+step; they do not identify every nested IO operation, nor does unchanged head
+mean no useful effect progress. Tick input timing includes reader repair when
+needed. Durations are monotonic wall time, including provider waits; concurrent
+Session durations must not be summed as serial tick cost.
+
+This adds no provider calls, tasks, retained history or payload logging. There
+is one tick event and at most `concurrency` Session-step events per completed
+tick; normal info logging is unchanged. Cancellation before a visit completes
+may omit its timing event. The [diagnostic test](../../tests/processor_diagnostics.rs)
+checks real input-failure attribution, continued finalization and payload exclusion.
 
 ## Validation boundary
 

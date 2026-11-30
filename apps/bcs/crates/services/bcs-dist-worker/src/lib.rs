@@ -6,6 +6,7 @@ mod control;
 mod processor;
 mod recovery;
 mod runtime;
+mod ownership_scan;
 pub use config::{HrwIdentity, MAX_EXECUTION_SHARDS, WorkerConfig, rank_candidates};
 pub use runtime::{CheckpointInitializer, WorkerRuntime};
 

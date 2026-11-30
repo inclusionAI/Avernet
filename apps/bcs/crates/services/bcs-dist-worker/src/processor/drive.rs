@@ -312,6 +312,7 @@ impl WorkerProcessor {
         let release = slot.input.is_none()
             && (slot.commits_since_yield >= self.config.max_commits_per_turn
                 || request.next_check.is_none_or(|at| at > (self.ports.now)()));
+        let has_pending_work = request.next_check.is_some();
         match self.io(self.runtime.scheduling.settle(request)).await? {
             SettleOutcome::Applied => {
                 self.runtime.scheduling_completed(owner)?;
@@ -321,7 +322,11 @@ impl WorkerProcessor {
                 if release {
                     slot.releasing = true;
                     self.runtime.release_session(owner).await?;
-                    self.runtime.defer_local_reacquire(owner)?;
+                    // A fully settled Session has no local retry obligation.
+                    // Later input publishes a new durable activation for discovery.
+                    if has_pending_work {
+                        self.runtime.defer_local_reacquire(owner)?;
+                    }
                 }
                 Ok(())
             }

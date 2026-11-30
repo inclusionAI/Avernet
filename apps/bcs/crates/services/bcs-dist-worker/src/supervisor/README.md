@@ -70,9 +70,20 @@ most one temporary phase copy per concurrent job adds 192 KiB at the default
 concurrency. Up to 1,024 shard cursors retain at most 1 KiB each, separately
 from pending-job reservations. Returned provider documents have their separate provider byte caps;
 the concurrency bound also bounds simultaneous reads. Discovery asks for no more
-than the free entry and byte reservations, at most 128 dids. Shards and ready jobs
-rotate; job originals stay in the queue throughout awaits, so canceling a tick
-does not drop pending identities or leak reservations.
+than the free entry and byte reservations, at most 128 dids. An incomplete page
+is resumed on the next discovery turn: its provider may retain a native IO
+future and shared permit across 100ms slices. Switching across all shards before
+resuming can exhaust the shared IO pool. A completed fixed-cut round, failed call
+or invalid response advances to the next shard; ready jobs still rotate between
+discovery calls. Job originals and the current scan shard stay in place throughout
+awaits, so canceling a tick does not lose its continuation.
+
+This preserves one scan call per discovery turn and existing IO/rate/memory caps.
+It does not add database calls per completed round; it avoids repeatedly
+abandoning and restarting delayed reads. Full-round latency still grows with
+retained directory size (up to 1024 dispatches per shard) and storage latency.
+A busy shard can delay later shards until its fixed cut completes; this is not a
+60-second discovery SLA or a capacity claim.
 
 All ports must report the same shared ScanBudget profile. Constructor validation
 rejects absent or mismatched Dispatch/Inbox profiles, IO slots above eight or a
@@ -97,5 +108,8 @@ Dispatch and SQLite archive providers on StoreModel, with fault wrappers around
 selected replies. It covers stable unknown retries, re-creation, Unknown holder,
 missing evidence, Done/Blocked convergence, stale revision fairness, local byte
 capacity, shared budget denial, shard timeout rotation and tick cancellation.
+A 1024-shard regression adds 80ms document IO with two shared slots remaining:
+it verifies Dispatch notification, continued Inbox IO availability, and rotation
+after the completed shard round.
 This is public runtime verification; it is not PROXY transport acceptance or a
 production capacity measurement.
