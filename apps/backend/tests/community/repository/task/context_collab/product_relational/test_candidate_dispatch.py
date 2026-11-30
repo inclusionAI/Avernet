@@ -180,7 +180,7 @@ async def test_cross_owner_route_survives_restart_messages_observation_and_optim
         assert continued.session_id == route.session_id
         assert continued.run_id != route.run_id
         assert after.owner == before.owner
-    assert bot.send_message.await_count == 2
+    assert bot.send_message.await_count - len(bot.planning_requests) == 2
     call = bot.send_message.await_args.kwargs
     assert call["metadata"]["session_id"] == route.session_id
     assert call["metadata"]["sender_options"] == {"from": "other-owner"}

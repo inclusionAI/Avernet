@@ -82,6 +82,9 @@ from agentclaw.community.core.task.context_collab.l6_products.product_profile_se
     OpenApiStageSessionMessages,
     RoutedStageSessionMessages,
 )
+from agentclaw.community.core.task.context_collab.l6_products.persistence.replanning_conversations import (
+    SqlReplanningConversations,
+)
 from agentclaw.community.core.task.context_collab.l6_products.persistence.product_business_repository_adapter import (
     ProductBusinessRepositoryAdapter,
 )
@@ -175,9 +178,14 @@ class ProductProfileRuntimeModule(Module):
         configs = self._optional(injector, TaskConfigRepositoryProtocol)
         if configs is None:
             return UnavailableMultiRolloutStrategy()
+        if self._optional(injector, DatabasePlugin) is None:
+            return UnavailableMultiRolloutStrategy()
         identities = BotRepositoryRolloutIdentity(bots)
+        conversations = SqlReplanningConversations(
+            injector.get(SqlProductBusinessRepository)
+        )
         return AdaptiveStageImprovementStrategy(
-            bot, identities, configs, get_current_env()
+            bot, identities, configs, get_current_env(), conversations
         )
 
     @singleton

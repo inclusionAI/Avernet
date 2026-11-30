@@ -200,6 +200,16 @@ paths remain supported. `collet_id` and `rollout_id` are positive integers.
 GET /api/v1/collaboration/task/context_collab/collets/3/rollouts?all_rollout=true
 ```
 
+`all_rollout` defaults to `true` for execution-history consumers. For replanning
+or a current-state question, request only the current rollout:
+
+```http
+GET /api/v1/collaboration/task/context_collab/collets/3/rollouts?all_rollout=false
+```
+
+This follows the persisted `current_rollout_id`, not the last array element or
+largest rollout ID. It does not remove the full-history query capability.
+
 The rollout query returns `rollouts`, the aggregate `revision`,
 `current_rollout_id` and `stopped`; `multi_rollout_control` is present only for
 explicitly selected MultiRollout@1.0 profiles. The query is read-only: it does

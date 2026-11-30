@@ -63,12 +63,14 @@ checks remain separate from operation access.
 ### Human-feedback replanning
 
 The [replanning contract](REPLANNING.md) owns dedicated planning-Bot configuration
-(`to_do_task_re_plan_bot`, `single_string`), readable full-rollout feedback
-requests and the strict `todo-replan@1` overall/per-Stage decision schema. New
+(`to_do_task_re_plan_bot`, `single_string`), durable per-Collet planning sessions,
+three-field handoffs (Collet ID, original content, current feedback) and the strict
+`todo-replan@1` overall/per-Stage decision schema. New
 feedback on the current non-stopped rollout invokes the dedicated planner even
 in `CREATE`, `RUNNING` or `RUN_FINISHED`; explicit user stop commands still take
-the direct shutdown path. Failed tasks require non-no-op decisions; active and
-successfully accepted tasks may remain unchanged at the planner's discretion.
+the direct shutdown path. The installed `context-collab-replan` skill owns context
+retrieval and intent classification. Consultations/chat answer in `reason` with
+`DO_NOTHING`, including on failed tasks; failure does not force a replan.
 Overall and each Stage distinguish `DO_NOTHING`, `OPTIMIZE`, `RE_DO` and
 `SHUTDOWN`; typed intent survives executable projection and durable receipts.
 Overall or per-Stage `SHUTDOWN` requires an explicit stop command in the current
@@ -181,6 +183,7 @@ consumes:
   - StageExecutionService
   - SwarmInteractionPlanner
   - OpenApiBotDeliveryPort
+  - ReplanningConversationRepository
   - TaskConfigRepositoryProtocol
 internal_dependencies:
   - agentclaw.community.core.task.domain
