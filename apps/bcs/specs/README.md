@@ -6,6 +6,10 @@ Do not copy complete current contracts or private session records here. A comple
 
 When a change yields verified reusable knowledge, update its owning documentation and navigation; retain the task-specific evidence in the spec. Follow the [repository knowledge standard](../../../docs/agents/knowledge-standard.md).
 
+## Proposed changes
+
+- [Wake-driven Inbox processing and safe Agent start](2026-11-30-wake-inbox-mvp/spec.md) — Gateway admission, Worker scheduling and Connector recovery; design only.
+
 ## Existing change records
 
 - [Direct A2A implementation amendment](2026-11-26-distributed-runner-spi/implementation.md) — SPEC #4469 delivery scope for PR #4509; production authorization remains deferred under #4544.
