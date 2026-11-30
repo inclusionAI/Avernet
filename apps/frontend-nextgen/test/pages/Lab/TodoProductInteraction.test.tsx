@@ -190,6 +190,47 @@ const productTimeline: TodoProductInteractionPage['timeline'] = {
       stageCode: 'analysis',
       stageName: '需求分析',
     },
+    {
+      eventId: 'timeline-artifact-old',
+      todoId: 'todo-1',
+      eventType: 'artifact',
+      occurredAt: '2026-11-27T09:57:00Z',
+      title: '旧版本分析报告',
+      stageCode: 'analysis',
+      stageName: '需求分析',
+    },
+    {
+      eventId: 'timeline-artifact-new',
+      todoId: 'todo-1',
+      eventType: 'artifact',
+      occurredAt: '2026-11-27T10:05:00Z',
+      title: '新版本分析报告',
+      stageCode: 'analysis',
+      stageName: '需求分析',
+    },
+  ],
+  sessions: [
+    {
+      sessionId: 'timeline-todo-assistant',
+      speaker: 'todo_assistant',
+      startedAt: '2026-11-27T09:50:00Z',
+      interactionIds: [],
+      eventIds: [
+        'timeline-todo-1',
+        'timeline-stage-1',
+        'timeline-progress-1',
+        'timeline-artifact-old',
+      ],
+    },
+    {
+      sessionId: 'timeline-pi-1',
+      speaker: 'human',
+      startedAt: '2026-11-27T10:00:00Z',
+      actorId: '149844',
+      actorName: '风太',
+      interactionIds: ['pi-1'],
+      eventIds: ['timeline-artifact-new'],
+    },
   ],
 };
 
@@ -333,7 +374,10 @@ describe('Todo Product interaction', () => {
     mockedService.loadTodoProductInteractionPage.mockResolvedValue({
       items: [],
       canSend: true,
-      timeline: productTimeline,
+      timeline: {
+        ...productTimeline,
+        sessions: [productTimeline.sessions[0]],
+      },
     });
 
     render(<TodoDetailPage />);
@@ -344,10 +388,28 @@ describe('Todo Product interaction', () => {
     await waitFor(() =>
       expect(within(interactionView).getAllByText('已完成需求澄清').length).toBeGreaterThan(0),
     );
-    expect(within(interactionView).getByText('暂无人工互动')).toBeInTheDocument();
     expect(within(interactionView).getAllByText('待办助手').length).toBeGreaterThan(0);
     expect(within(interactionView).queryByText('数据分析助手')).not.toBeInTheDocument();
-    expect(within(interactionView).getByText('需求分析')).toBeInTheDocument();
+    expect(within(interactionView).getAllByText('需求分析').length).toBeGreaterThan(0);
+  });
+
+  it('Product 互动按 rollout 版本归档历史和人工产出', async () => {
+    render(<TodoDetailPage />);
+    await screen.findByRole('heading', { name: 'Q3 竞品分析' });
+    fireEvent.click(screen.getByRole('tab', { name: '互动' }));
+
+    const interactionView = await screen.findByRole('region', { name: 'Product 待办互动' });
+    expect(within(interactionView).queryByText('旧版本分析报告')).not.toBeInTheDocument();
+    expect(within(interactionView).getAllByText('新版本分析报告').length).toBeGreaterThan(0);
+
+    fireEvent.click(within(interactionView).getByRole('button', { name: /待办助手/ }));
+    const oldArtifact = within(interactionView).getByText('旧版本分析报告');
+    const assistantCard = oldArtifact.closest('.overflow-hidden') as HTMLElement;
+    expect(within(assistantCard).queryByText('新版本分析报告')).not.toBeInTheDocument();
+
+    const newArtifact = within(interactionView).getByText('新版本分析报告');
+    const humanCard = newArtifact.closest('.overflow-hidden') as HTMLElement;
+    expect(within(humanCard).queryByText('旧版本分析报告')).not.toBeInTheDocument();
   });
 
   it('Product 待办展示平台互动并提交到 Product 互动接口', async () => {

@@ -176,10 +176,22 @@ export interface TodoProductInteractionTimelineEventDto extends BackendUnknownRe
   stage_name?: string | null;
   description?: string | null;
   artifact_id?: string | null;
+  rollout_id?: number | string | null;
+}
+
+export interface TodoProductInteractionSessionDto extends BackendUnknownRecord {
+  session_id?: string;
+  speaker?: string;
+  started_at?: string;
+  actor_id?: string | null;
+  actor_name?: string | null;
+  interaction_ids?: string[];
+  event_ids?: string[];
 }
 
 export interface TodoProductInteractionTimelineDto extends BackendUnknownRecord {
   events?: TodoProductInteractionTimelineEventDto[];
+  sessions?: TodoProductInteractionSessionDto[];
   error_code?: string | null;
 }
 

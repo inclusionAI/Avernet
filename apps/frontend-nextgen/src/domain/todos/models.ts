@@ -445,10 +445,24 @@ export interface TodoProductInteractionTimelineEvent {
   stageName?: string;
   description?: string;
   artifactId?: string;
+  rolloutId?: number;
+}
+
+export type TodoProductInteractionSessionSpeaker = 'todo_assistant' | 'human';
+
+export interface TodoProductInteractionSession {
+  sessionId: string;
+  speaker: TodoProductInteractionSessionSpeaker;
+  startedAt: string;
+  actorId?: string;
+  actorName?: string;
+  interactionIds: string[];
+  eventIds: string[];
 }
 
 export interface TodoProductInteractionTimeline {
   events: TodoProductInteractionTimelineEvent[];
+  sessions: TodoProductInteractionSession[];
   errorCode?: string;
 }
 

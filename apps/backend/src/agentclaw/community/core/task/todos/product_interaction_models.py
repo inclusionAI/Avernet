@@ -88,6 +88,27 @@ class TodoProductInteractionTimelineEvent:
     stage_name: str | None = None
     description: str | None = None
     artifact_id: str | None = None
+    rollout_id: int | None = None
+
+
+class TodoProductInteractionSessionSpeaker(StrEnum):
+    """Stable speakers for user-visible Product interaction cards."""
+
+    TODO_ASSISTANT = "todo_assistant"
+    HUMAN = "human"
+
+
+@dataclass(frozen=True)
+class TodoProductInteractionSession:
+    """One collapsible product dialog card, not a runtime session."""
+
+    session_id: str
+    speaker: TodoProductInteractionSessionSpeaker
+    started_at: str
+    actor_id: str | None = None
+    actor_name: str | None = None
+    interaction_ids: tuple[str, ...] = ()
+    event_ids: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -95,6 +116,7 @@ class TodoProductInteractionTimeline:
     """Concise history from Todo-local and Product-progress facts."""
 
     events: tuple[TodoProductInteractionTimelineEvent, ...] = ()
+    sessions: tuple[TodoProductInteractionSession, ...] = ()
     error_code: str | None = None
 
 

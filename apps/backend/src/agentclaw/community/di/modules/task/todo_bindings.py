@@ -39,6 +39,9 @@ from agentclaw.community.core.task.context_collab.executor import (
     ContextCollabExecutor,
     UnavailableContextCollabExecutor,
 )
+from agentclaw.community.core.task.context_collab.l6_products.artifact_object_file_service import (
+    ContextCollabArtifactObjectFileServiceProtocol,
+)
 from agentclaw.community.core.task.context_collab.l6_products.persistence.repository import (
     ContextCollabRepositoryProtocol,
 )
@@ -707,11 +710,13 @@ class TaskTodoBindings(Module):
         todos: TodoServiceProtocol,
         artifacts: TodoArtifactServiceProtocol,
         product_profiles: ProductProfileServiceProtocol,
+        context_artifacts: ContextCollabArtifactObjectFileServiceProtocol,
     ) -> TodoArtifactQueryServiceProtocol:
         return TodoArtifactQueryService(
             todos=todos,
             artifacts=artifacts,
             product_profiles=product_profiles,
+            context_artifacts=context_artifacts,
         )
 
     @singleton

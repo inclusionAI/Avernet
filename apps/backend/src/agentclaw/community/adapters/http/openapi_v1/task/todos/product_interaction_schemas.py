@@ -10,6 +10,7 @@ from agentclaw.community.core.task.todos.product_interaction_models import (
     TodoProductInteraction,
     TodoProductInteractionDeliveryState,
     TodoProductInteractionKind,
+    TodoProductInteractionSession,
     TodoProductInteractionTimeline,
     TodoProductInteractionTimelineEvent,
 )
@@ -152,6 +153,10 @@ class TodoProductInteractionTimelineEventSchema(BaseModel):
         default=None,
         description="Stable content-bearing artifact identity when one exists.",
     )
+    rollout_id: int | None = Field(
+        default=None,
+        description="Product rollout version owning this event.",
+    )
 
     @classmethod
     def from_record(
@@ -167,6 +172,48 @@ class TodoProductInteractionTimelineEventSchema(BaseModel):
             stage_name=record.stage_name,
             description=record.description,
             artifact_id=record.artifact_id,
+            rollout_id=record.rollout_id,
+        )
+
+
+TodoProductInteractionSessionSpeakerSchema = Literal["todo_assistant", "human"]
+
+
+class TodoProductInteractionSessionSchema(BaseModel):
+    """One collapsible Product dialog card, not a runtime session."""
+
+    session_id: str = Field(description="Stable product interaction-card identity.")
+    speaker: TodoProductInteractionSessionSpeakerSchema = Field(
+        description="Stable card speaker: the default assistant or a Human actor.",
+    )
+    started_at: str = Field(description="Card start timestamp.")
+    actor_id: str | None = Field(
+        default=None,
+        description="Human identity for a Human-initiated card.",
+    )
+    actor_name: str | None = Field(
+        default=None,
+        description="Human display name for a Human-initiated card.",
+    )
+    interaction_ids: list[str] = Field(
+        description="Interaction facts belonging to this card.",
+    )
+    event_ids: list[str] = Field(
+        description="Product history events belonging to this card.",
+    )
+
+    @classmethod
+    def from_record(
+        cls, record: TodoProductInteractionSession
+    ) -> "TodoProductInteractionSessionSchema":
+        return cls(
+            session_id=record.session_id,
+            speaker=record.speaker.value,
+            started_at=record.started_at,
+            actor_id=record.actor_id,
+            actor_name=record.actor_name,
+            interaction_ids=list(record.interaction_ids),
+            event_ids=list(record.event_ids),
         )
 
 
@@ -175,6 +222,9 @@ class TodoProductInteractionTimelineSchema(BaseModel):
 
     events: list[TodoProductInteractionTimelineEventSchema] = Field(
         description="System timeline in chronological order.",
+    )
+    sessions: list[TodoProductInteractionSessionSchema] = Field(
+        description="Collapsible product dialog cards in chronological order.",
     )
     error_code: str | None = Field(
         default=None,
@@ -190,6 +240,10 @@ class TodoProductInteractionTimelineSchema(BaseModel):
             events=[
                 TodoProductInteractionTimelineEventSchema.from_record(event)
                 for event in record.events
+            ],
+            sessions=[
+                TodoProductInteractionSessionSchema.from_record(session)
+                for session in record.sessions
             ],
             error_code=record.error_code,
         )

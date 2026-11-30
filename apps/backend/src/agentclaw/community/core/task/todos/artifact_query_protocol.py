@@ -1,16 +1,19 @@
-"""Service API contract for runtime-aware Todo artifact listing."""
+"""Service API contract for runtime-aware Todo artifact reads."""
 
 from __future__ import annotations
 
 from abc import abstractmethod
 from typing import Protocol, runtime_checkable
 
-from agentclaw.community.core.task.todos.artifact_models import TodoArtifactRecord
+from agentclaw.community.core.task.todos.artifact_models import (
+    TodoArtifactDownload,
+    TodoArtifactRecord,
+)
 
 
 @runtime_checkable
 class TodoArtifactQueryServiceProtocol(Protocol):
-    """List artifacts from the runtime that owns the Todo."""
+    """List and read artifacts from the runtime that owns the Todo."""
 
     @abstractmethod
     async def list_artifacts(
@@ -20,3 +23,15 @@ class TodoArtifactQueryServiceProtocol(Protocol):
         actor_id: str,
         env: str | None = None,
     ) -> tuple[TodoArtifactRecord, ...]: ...
+
+    @abstractmethod
+    async def read_file(
+        self,
+        *,
+        todo_id: str,
+        artifact_id: str,
+        actor_id: str,
+        env: str | None = None,
+    ) -> TodoArtifactDownload:
+        """Read one file artifact through the owning runtime."""
+        ...

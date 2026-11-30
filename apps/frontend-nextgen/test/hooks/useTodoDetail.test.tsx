@@ -78,6 +78,7 @@ const todoProgress: TodoProgress = {
 };
 
 const productTimeline: TodoProductInteractionPage['timeline'] = {
+  sessions: [],
   events: [
     {
       eventId: 'timeline-todo-1',

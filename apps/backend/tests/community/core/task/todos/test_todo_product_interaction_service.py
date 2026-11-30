@@ -143,6 +143,15 @@ class _Repository:
     ) -> tuple[TodoProductInteraction, ...]:
         return tuple(row for row in self.rows.values() if row.todo_id == todo_id)
 
+    def list_all_interactions(
+        self, *, todo_id: str
+    ) -> tuple[TodoProductInteraction, ...]:
+        return tuple(
+            self.rows[key]
+            for key in sorted(self.rows, key=lambda value: self.rows[value].created_at)
+            if self.rows[key].todo_id == todo_id
+        )
+
     def get_blocking_interaction(self, *, todo_id: str):
         return next(
             (
@@ -273,10 +282,12 @@ class _ProductProfiles:
         result: InteractiveResult | None = None,
         query_failure: Exception | None = None,
         interactive_failure: Exception | None = None,
+        rollouts: tuple[ColletRollout, ...] | None = None,
     ) -> None:
         self.result = result or InteractiveResult(type="RE_DO", message="已重新执行")
         self.query_failure = query_failure
         self.interactive_failure = interactive_failure
+        self.rollouts = rollouts
         self.calls: list[dict[str, Any]] = []
 
     async def query_collet_rollout(
@@ -285,7 +296,9 @@ class _ProductProfiles:
         self.calls.append({"op": "query", "collet_id": collet_id})
         if self.query_failure is not None:
             raise self.query_failure
-        values = [_rollout()]
+        values = list(self.rollouts or ())
+        if not values:
+            values = [_rollout()]
         return RolloutList(values, 7, values[-1].rollout_id, False)
 
     async def query_stage_rollout_details(
@@ -341,7 +354,7 @@ class _Projection:
         self.calls.append({"todo_id": todo_id, "stage_rollout_id": stage_rollout_id})
         return (
             TodoProgressProjectionStepRecord(
-                progress_step_id="step_1",
+                progress_step_id=f"step_{stage_rollout_id}",
                 todo_id=todo_id,
                 stage_rollout_id=stage_rollout_id,
                 stage_code="stage_1",
@@ -423,10 +436,10 @@ def _stage() -> TodoStageRecord:
     )
 
 
-def _rollout() -> ColletRollout:
+def _rollout(rollout_id: int = 501) -> ColletRollout:
     stage = StageRollout(
         name="stage_1",
-        stage_rollout_id=1001,
+        stage_rollout_id=1001 if rollout_id == 501 else 1002,
         status=StatusEnum.RUNNING,
         assignee_type="bot",
         assignee_uuid="bot_1",
@@ -444,7 +457,7 @@ def _rollout() -> ColletRollout:
     )
     return ColletRollout(
         collet_id=22,
-        rollout_id=501,
+        rollout_id=rollout_id,
         stages=[stage],
         content="todo snapshot",
         status=StatusEnum.RUNNING,
@@ -509,6 +522,57 @@ def test_list_interactions_returns_timeline_without_raw_runtime_session() -> Non
     assert projection.calls == [
         {"todo_id": "todo_1", "stage_rollout_id": 1001}
     ]
+
+
+def test_timeline_sessions_group_events_by_product_rollout_versions() -> None:
+    interaction = TodoProductInteraction(
+        interaction_id="tpi_10",
+        todo_id="todo_1",
+        kind=TodoProductInteractionKind.HUMAN_MESSAGE,
+        actor_id="human_1",
+        actor_name="Human One",
+        request_message="请重新执行",
+        delivery_state=TodoProductInteractionDeliveryState.SUCCEEDED,
+        product_collet_id=22,
+        created_at="2026-11-28T11:00:00+00:00",
+        updated_at="2026-11-28T11:00:01+00:00",
+        collet_rollout_id=501,
+        expected_revision=7,
+        response=TodoProductInteractionResponse("RE_DO", "已重新执行"),
+    )
+    repository = _Repository({"tpi_10": interaction})
+    service, _repository, _products, _stages, _projection = _service(
+        product=_ProductProfiles(
+            rollouts=(_rollout(501), _rollout(502)),
+        ),
+        repository=repository,
+    )
+
+    result = asyncio.run(
+        service.list_interactions(
+            todo_id="todo_1", actor_id="human_1", page=1, page_size=20
+        )
+    )
+
+    assert [session.speaker.value for session in result.timeline.sessions] == [
+        "todo_assistant",
+        "human",
+    ]
+    default_session = result.timeline.sessions[0]
+    human_session = result.timeline.sessions[1]
+    assert default_session.event_ids == (
+        "timeline_todo_todo_1",
+        "timeline_stage_501_1001",
+        "timeline_progress_step_1001",
+        "timeline_artifact_501_1001_1",
+    )
+    assert human_session.event_ids == (
+        "timeline_stage_502_1002",
+        "timeline_progress_step_1002",
+        "timeline_artifact_502_1002_1",
+    )
+    assert human_session.interaction_ids == ("tpi_10",)
+    assert "timeline_artifact_501_1001_1" not in human_session.event_ids
 
 
 def test_list_timeline_keeps_local_history_when_runtime_is_unavailable() -> None:
