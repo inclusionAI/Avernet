@@ -11,6 +11,7 @@ import RenderedNodeHero from './RenderedNodeHero'
 import NodeStepTracePanel from './NodeStepTracePanel'
 import AnalysisModal from './AnalysisModal'
 import ApprovalNodeDetails from './ApprovalNodeDetails'
+import DingTalkNotificationPanel from './dingtalk-notifications/NotificationPanel'
 import AIStudioTrainWatchCard from './AIStudioTrainWatchCard'
 import type { SubworkflowGroupRef } from '../api/run-subworkflows'
 import SubworkflowPanel from './subworkflows/SubworkflowPanel'
@@ -519,7 +520,10 @@ function NodeDetailPanel({
         <p>暂无持久化数据，等待父运行快照；此入口不会启动子运行。</p>
       </section>}
       {(node.executor_type === 'approval' || workflowSpec?.nodes.some((specNode) => specNode.id === node.node_id && specNode.executor.type === 'approval')) && (
-        <ApprovalNodeDetails flowId={flowId} nodeId={node.node_id} readOnly={readOnly} />
+        <>
+          <ApprovalNodeDetails flowId={flowId} nodeId={node.node_id} readOnly={readOnly} />
+          <DingTalkNotificationPanel flowId={flowId} nodeId={node.node_id} readOnly={readOnly} />
+        </>
       )}
       {node.executor_type === 'aistudio-train' ? (
         <AIStudioTrainWatchCard

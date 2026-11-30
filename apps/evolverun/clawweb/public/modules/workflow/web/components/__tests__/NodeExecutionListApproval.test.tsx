@@ -124,6 +124,7 @@ beforeEach(() => {
   fetchMock = vi.fn<typeof fetch>(async (input) => {
     const url = String(input)
     if (url === `/api/approval/by-flow/${FLOW_ID}`) return json({ items: cards })
+    if (url === `/api/runs/${FLOW_ID}/dingtalk-notifications`) return json({ items: [] })
     const detail = url.match(/^\/api\/approval\/(\d+)$/)
     const approval = detail && cards.find((candidate) => candidate.id === Number(detail[1]))
     if (approval) return json({ ...approval, comment: comments.get(approval.id) })
@@ -192,6 +193,7 @@ describe('NodeExecutionList inline approval details', () => {
     expect(rendered.onApproval).not.toHaveBeenCalled()
     expect(fetchMock.mock.calls.map(([input]) => String(input))).toEqual([
       `/api/approval/by-flow/${FLOW_ID}`,
+      `/api/runs/${FLOW_ID}/dingtalk-notifications`,
       '/api/approval/401',
     ])
     for (const [, init] of fetchMock.mock.calls) {
