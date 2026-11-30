@@ -1,0 +1,14 @@
+apps/backend/tests/community/core/task/context_collab/multi_rollout/test_adaptive.py
+  h_059e888e5e4e82 90
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "d30df448e10991130d09dea7d65d9061e38ed9c0",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}
