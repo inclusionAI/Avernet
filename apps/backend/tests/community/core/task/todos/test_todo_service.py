@@ -26,6 +26,7 @@ from agentclaw.community.core.task.todos.models import (
 )
 from agentclaw.community.core.task.todos.services.todo_service import TodoService
 from agentclaw.community.core.task.todos.source_models import TodoSourceInput
+from agentclaw.community.core.task.todos.stage_models import TodoStageRecord
 from agentclaw.community.core.task.todos.collaboration.protocol import (
     TodoCollaborationArtifact,
     TodoCollaborationContext,
@@ -34,6 +35,10 @@ from agentclaw.community.core.task.todos.collaboration.protocol import (
 )
 
 NOW = datetime(2026, 11, 10, tzinfo=timezone.utc)
+
+
+def _calls(repository: FakeTodos, operation: str) -> list[dict[str, Any]]:
+    return [call for call in repository.calls if call["operation"] == operation]
 
 
 def _space(
@@ -125,6 +130,8 @@ class FakeBots:
 class FakeTodos:
     def __init__(self, todos: tuple[TodoRecord, ...]) -> None:
         self.todos = {todo.todo_id: todo for todo in todos}
+        self.source_bindings: dict[str, TodoSourceInput] = {}
+        self.stage_records: dict[str, tuple[TodoStageRecord, ...]] = {}
         self.calls: list[dict[str, Any]] = []
 
     def _record(self, operation: str, **kwargs: Any) -> None:
@@ -143,6 +150,14 @@ class FakeTodos:
         )
         self.todos[todo.todo_id] = todo
         return todo
+
+    def get_source_binding(self, *, todo_id: str) -> TodoSourceInput | None:
+        self._record("get_source_binding", todo_id=todo_id)
+        return self.source_bindings.get(todo_id)
+
+    def list_stages(self, *, todo_id: str) -> tuple[TodoStageRecord, ...]:
+        self._record("list_stages", todo_id=todo_id)
+        return self.stage_records.get(todo_id, ())
 
     def get_todo(self, *, todo_id: str) -> TodoRecord:
         self._record("get_todo", todo_id=todo_id)
@@ -306,11 +321,13 @@ def test_create_todo_persists_pending_without_creating_or_running_context():
 
     assert created.status is TodoStatus.PENDING
     assert created.collab_context_id is None
+    assert created.source_type == "manual"
+    assert created.completed_at is None
     assert access.calls == [{"space_id": 7, "user_id": "user_1", "env": "pre"}]
     assert bots.calls == ["bot_1"]
     assert collaboration.create_calls == []
     assert collaboration.run_calls == []
-    assert repository.calls == [
+    assert _calls(repository, "create_todo") == [
         {
             "operation": "create_todo",
             "space_id": 7,
@@ -338,15 +355,17 @@ def test_create_todo_normalizes_and_forwards_dima_source():
             item_id="  work_1  ",
             url="  https://dima.example/items/work_1  ",
             updated_at="  2026-11-20T12:00:00Z  ",
+            metadata={" processor_id ": " 149844 ", "empty": "  "},
         ),
     )
 
-    assert repository.calls[-1]["source"] == TodoSourceInput(
+    assert _calls(repository, "create_todo")[-1]["source"] == TodoSourceInput(
         source_type="dima",
         container_id="P1",
         item_id="work_1",
         url="https://dima.example/items/work_1",
         updated_at="2026-11-20T12:00:00Z",
+        metadata={"processor_id": "149844"},
     )
 
 
@@ -395,6 +414,15 @@ def test_create_todo_normalizes_and_forwards_dima_source():
             ),
             "updated_at",
         ),
+        (
+            TodoSourceInput(
+                source_type="dima",
+                container_id="P1",
+                item_id="work_1",
+                metadata={"processor_id": 149844},  # type: ignore[dict-item]
+            ),
+            "keys and values",
+        ),
     ],
 )
 def test_create_todo_rejects_invalid_source(source, match):
@@ -426,7 +454,7 @@ def test_create_todo_does_not_require_public_catalog_visibility():
     )
 
     assert created.status is TodoStatus.PENDING
-    assert repository.calls[-1]["operation"] == "create_todo"
+    assert _calls(repository, "create_todo")[-1]["operation"] == "create_todo"
     assert collaboration.create_calls == []
 
 
@@ -522,24 +550,71 @@ def test_list_todos_uses_persisted_status_filter_and_database_pagination():
         keyword="  feature  ",
         status="pending_acceptance",
         bot_id="  bot_1  ",
+        template_id="  todo_tpl_1  ",
         page=2,
         page_size=1,
     )
 
     assert page == persisted
     assert access.calls == [{"space_id": 7, "user_id": "user_1", "env": None}]
-    assert repository.calls == [
+    assert _calls(repository, "list_todos") == [
         {
             "operation": "list_todos",
             "space_id": 7,
             "keyword": "feature",
             "status": TodoStatus.PENDING_ACCEPTANCE,
             "bot_id": "bot_1",
+            "template_id": "todo_tpl_1",
             "page": 2,
             "page_size": 1,
         }
     ]
     assert collaboration.get_calls == []
+
+
+def test_list_and_get_project_dima_source_and_completion_time():
+    todo = _todo(todo_id="todo_2", status=TodoStatus.COMPLETED)
+    service, repository, _, _, _, _ = _service(todos=(todo,))
+    repository.source_bindings["todo_2"] = TodoSourceInput(
+        source_type="dima",
+        container_id="P1",
+        item_id="work_1",
+        url=None,
+        updated_at=None,
+        metadata={},
+    )
+    repository.stage_records["todo_2"] = (
+        SimpleNamespace(completed_at=datetime(2026, 11, 20, 10, tzinfo=timezone.utc)),
+        SimpleNamespace(completed_at=datetime(2026, 11, 21, 11, tzinfo=timezone.utc)),
+    )
+
+    result = service.get_todo(todo_id="todo_2", actor_id="user_1")
+    page = service.list_todos(
+        space_id=7,
+        actor_id="user_1",
+        keyword=None,
+        status=None,
+        bot_id=None,
+        page=1,
+        page_size=10,
+    )
+
+    assert result.source_type == "dima"
+    assert result.completed_at == datetime(2026, 11, 21, 11, tzinfo=timezone.utc)
+    assert page.items == (result,)
+
+
+def test_list_keeps_completed_time_empty_while_a_todo_is_running():
+    todo = _todo(todo_id="todo_3", status=TodoStatus.IN_PROGRESS)
+    service, repository, _, _, _, _ = _service(todos=(todo,))
+    repository.stage_records["todo_3"] = (
+        SimpleNamespace(completed_at=datetime(2026, 11, 21, 11, tzinfo=timezone.utc)),
+    )
+
+    result = service.get_todo(todo_id="todo_3", actor_id="user_1")
+
+    assert result.status is TodoStatus.IN_PROGRESS
+    assert result.completed_at is None
 
 
 def test_get_todo_returns_persisted_status_without_reading_context():
@@ -551,7 +626,7 @@ def test_get_todo_returns_persisted_status_without_reading_context():
 
     result = service.get_todo(todo_id="todo_1", actor_id="user_1")
 
-    assert result is todo
+    assert result == todo
     assert collaboration.get_calls == []
 
 
@@ -1196,3 +1271,29 @@ async def test_start_todo_rejects_non_pending_before_execution_dispatch():
         await service.start_todo(todo_id="todo_1", actor_id="user_1")
 
     assert service._execution.calls == []
+
+
+def test_create_todo_with_owner_persists_todo_owner_binding():
+    from agentclaw.community.core.task.todos.product_creation_models import TodoOwnerInput
+    from agentclaw.community.core.task.todos.stage_models import TodoParticipantBinding
+
+    service, repository, _, _, _, _ = _service(rows=[_team_bot()])
+
+    service.create_todo(
+        space_id=7,
+        actor_id="user_1",
+        title="title",
+        description="details",
+        bot_id="bot_1",
+        owner=TodoOwnerInput(user_id=" owner_1 ", user_name=" Owner One "),
+    )
+
+    assert _calls(repository, "create_todo")[-1]["participant_bindings"] == (
+        TodoParticipantBinding(
+            key="todo_owner",
+            label="待办负责人",
+            subject_type="human",
+            subject_id="owner_1",
+            subject_name="Owner One",
+        ),
+    )

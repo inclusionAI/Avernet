@@ -44,11 +44,20 @@ from agentclaw.community.core.task.todos.models import (
     TodoRecord,
     TodoStatus,
 )
+from agentclaw.community.core.task.todos.product_creation_models import (
+    EnsureProductColletResult,
+    TodoProductColletStatus,
+)
+from agentclaw.community.core.task.todos.product_creation_protocol import (
+    TodoProductCreationServiceProtocol,
+)
 from agentclaw.community.core.task.todos.source_models import (
     TodoSourceDraft,
+    TodoSourceInput,
     TodoSourceProject,
     TodoSourceWorkItem,
 )
+from agentclaw.community.core.task.todos.stage_models import TodoStageRecord
 from agentclaw.community.core.task.todos.collaboration.protocol import (
     TodoCollaborationContextRequest,
     TodoCollaborationEventRequest,
@@ -220,6 +229,28 @@ class _FixedTodoArtifacts:
         )
 
 
+class _FixedProductCreation:
+    """Factory for endpoint-slicing; real runtime Product calls stay isolated."""
+
+    def __init__(self, repository: _InMemoryTodos) -> None:
+        self._repository = repository
+
+    async def start_product_todo(self, **kwargs: Any) -> TodoRecord:
+        todo = self._repository.get_todo(
+            todo_id=kwargs["todo_id"],
+            actor_id=kwargs["actor_id"],
+        )
+        if todo.status is not TodoStatus.NOT_STARTED:
+            raise TodoStateConflictError("Only not-started Todos can run")
+        return _todo(status=TodoStatus.IN_PROGRESS)
+
+    async def ensure_product_collet(self, **_kwargs: Any) -> EnsureProductColletResult:
+        return EnsureProductColletResult(
+            status=TodoProductColletStatus.READY,
+            todo=_todo(status=TodoStatus.IN_PROGRESS),
+        )
+
+
 class _FixedTodoSources:
     def list_projects(self, **_kwargs: Any) -> tuple[TodoSourceProject, ...]:
         return (TodoSourceProject(id="dima-project-1", name="Todo Project"),)
@@ -314,6 +345,12 @@ class _InMemoryTodos:
             raise TodoNotFoundError(f"Todo {kwargs['todo_id']} not found")
         return self.todo
 
+    def get_source_binding(self, *, todo_id: str) -> TodoSourceInput | None:
+        return None
+
+    def list_stages(self, *, todo_id: str) -> tuple[TodoStageRecord, ...]:
+        return ()
+
     def list_todos(self, **kwargs: Any) -> TodoPage:
         if self.todo.space_id != kwargs["space_id"]:
             return TodoPage(total=0, items=())
@@ -336,7 +373,10 @@ class _InMemoryTodos:
         return (self.todo,)[: kwargs["limit"]]
 
     def bind_context_if_pending(self, **kwargs: Any) -> TodoRecord:
-        if self.todo.status is not TodoStatus.NOT_STARTED or self.todo.collab_context_id:
+        if (
+            self.todo.status is not TodoStatus.NOT_STARTED
+            or self.todo.collab_context_id
+        ):
             raise TodoStateConflictError("Todo is not available for context binding")
         self.todo = replace(
             self.todo,
@@ -378,6 +418,11 @@ def _bind_todo_world(
     binder.bind(SpaceAccessServiceProtocol, to=_FixedSpaceAccess(), scope=singleton)
     binder.bind(BotRepository, to=_FixedBots(), scope=singleton)
     binder.bind(TodoCollaborationPort, to=collaboration, scope=singleton)
+    binder.bind(
+        TodoProductCreationServiceProtocol,
+        to=_FixedProductCreation(repository),
+        scope=singleton,
+    )
     binder.bind(
         TodoArtifactServiceProtocol,
         to=_FixedTodoArtifacts(),
@@ -521,7 +566,13 @@ def create_todo_validation_failed():
         status=200,
         json_contains={
             "code": 200000,
-            "data": [{"id": "dima-project-1", "name": "Todo Project"}],
+            "data": [
+                {
+                    "id": "dima-project-1",
+                    "name": "Todo Project",
+                    "kind": "project",
+                }
+            ],
         },
     ),
 )
@@ -700,12 +751,12 @@ def get_todo_not_found():
         status=200,
         json_contains={
             "code": 200000,
-            "data": {"status": "in_progress", "collab_context_id": "context_todo_1"},
+            "data": {"status": "in_progress"},
         },
     ),
 )
 def run_todo_ok():
-    """Starting attaches the B collaboration Context."""
+    """Starting prepares the Product runtime and advances the Todo."""
 
 
 @endpoint_test(

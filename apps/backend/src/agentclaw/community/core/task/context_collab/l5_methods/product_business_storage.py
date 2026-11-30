@@ -1,0 +1,39 @@
+"""Business-only read contract for the five-table product storage."""
+
+from dataclasses import dataclass
+from typing import Protocol, runtime_checkable
+
+from agentclaw.community.core.task.context_collab.g1_secure_govern.actor_context import (
+    ActorContext,
+)
+from agentclaw.community.core.task.context_collab.l2_agent_network.network_refs import (
+    PrincipalRef,
+)
+from agentclaw.community.core.task.context_collab.l4_context_primitives.collet import (
+    Collet,
+)
+from .collet_rollout import ColletRollout
+
+
+@dataclass(frozen=True)
+class ProductBusinessHistory:
+    collet: Collet
+    owner: PrincipalRef
+    current_rollout_id: int
+    rollouts: tuple[ColletRollout, ...]
+    # Explicit predecessor relationships, not guessed from increasing IDs.
+    predecessors: dict[int, int]
+    # Existing L4 context_version is the serial runtime CAS revision.
+    revision: int = 1
+    # Durable stop fact in the shared Event journal, not a fabricated status.
+    stopped: bool = False
+
+
+@runtime_checkable
+class ProductBusinessReader(Protocol):
+    def get_collet(
+        self, collet_id: int, context: ActorContext
+    ) -> ProductBusinessHistory: ...
+    def locate(
+        self, identity: int, kind: str, context: ActorContext
+    ) -> ProductBusinessHistory: ...

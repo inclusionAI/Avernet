@@ -131,6 +131,8 @@ from agentclaw.community.di.modules.task_artifact_config_module import (
 )
 from agentclaw.community.di.modules.task_discovery_module import TaskDiscoveryModule
 from agentclaw.community.di.modules.task_module import TaskModule
+from agentclaw.community.di.modules.openapi_bot_config_module import OpenApiBotConfigModule
+from agentclaw.community.di.modules.task.product_bot_delivery import ProductBotDeliveryModule
 from agentclaw.community.di.modules.task_config_module import TaskConfigModule
 from agentclaw.community.di.modules.task_persistence_module import TaskPersistenceModule
 from agentclaw.community.di.modules.task_queue_module import TaskQueueModule
@@ -153,7 +155,10 @@ from agentclaw.community.di.openapi_user_id_bypass_config import (
 )
 from agentclaw.community.di.profile import DeployProfile
 from agentclaw.community.di.profile_modules import modules_for
-from agentclaw.community.di.todo_config import TodoSchedulerConfig
+from agentclaw.community.di.todo_config import (
+    TodoSchedulerConfig,
+    TodoStateSyncConfig,
+)
 from agentclaw.community.di.space_knowledge_capture_config import (
     SpaceKnowledgeCaptureConfig,
 )
@@ -256,6 +261,11 @@ def build_injector(
         BotOverviewModule(),
         BotPublicRiskModule(),
         ExpertMarketModule(),
+        OpenApiBotConfigModule(),
+        ProductBotDeliveryModule(
+            use_secret_names=profile
+            in {DeployProfile.CORP, DeployProfile.CORP_TEST, DeployProfile.LOCAL_K8S},
+        ),
         TaskModule(),
         TaskConfigModule(),
         DevicesModule(),
@@ -345,6 +355,7 @@ def build_injector(
     # Todo scheduler config is strict; resolve it outside lifecycle discovery,
     # whose compatibility behavior intentionally skips raising providers.
     _app_injector.get(TodoSchedulerConfig)
+    _app_injector.get(TodoStateSyncConfig)
     _app_injector.get(SpaceKnowledgeCaptureConfig)
     _app_injector.get(CanonicalCenterStoreConfig)
     _app_injector.get(DraftContentStoreConfig)

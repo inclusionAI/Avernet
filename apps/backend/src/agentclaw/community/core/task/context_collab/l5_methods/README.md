@@ -1,5 +1,96 @@
 # L5 Method contracts and operations
 
+## MultiRollout local extension
+
+[MultiRollout@1.0](MULTI-ROLLOUT.md) nests one durable Swarm body through explicit
+MethodCompositionTemplate relations. It supports bounded parallel best-of-N and
+human/autonomous feedback iteration, with candidate-scoped execution, SQL tenant
+admission, trusted scoring, immutable stage plans and fenced strategy operations.
+New Profile creation selects interactive MultiRollout over a static YAML Swarm
+workflow; execution remains unavailable without governed host capabilities. The
+existing four ACCS core profile versions and legacy MethodStore path are unchanged.
+
+## Durable product rollout path
+
+[RolloutEngine](rollout_engine.py) owns candidate-scoped product-stage transitions (serial for legacy profiles) and the
+independent [ProgressEvent Service API](rollout_progress_protocol.py). [Runtime contracts](rollout_contracts.py)
+and the bounded [intent worker](rollout_worker.py) use durable allocation,
+attempt/lease, actual runtime session and revision facts. They do not import L6
+or use the legacy process-local Swarm Plan as a second write authority.
+Report callers supply only the trusted actor, request ID and event; the service
+resolves attempt and revision from the persisted stage/aggregate, not caller claims.
+[Product runtime integration](../l6_products/product_profile_service/README.md)
+owns assembly, graph-free SwarmStagesPolicy, SQL boundaries and compatibility.
+The existing Method controls below remain the legacy v1 path.
+
+For a valid delivered allocation, `ACCEPTANCE_SUCCEED` and `ACCEPTANCE_FAILED`
+directly settle a Stage in `CREATE`, `RUNNING` or `RUN_FINISHED` and save its
+reported artifacts/acceptances. Neither waits for a provider terminal observation
+or synthesizes a `RUN_FINISHED` fact. Subsequent worker observations cannot
+regress the settled Stage. Only success enables successor advancement; failure
+follows its configured failure/feedback policy. Caller/evidence, allocation/lease,
+historical/stopped/terminal,
+MultiRollout isolation/deadline, receipt and aggregate CAS checks remain in force.
+`RUN_FINISHED` remains an observation/state, not a report event type.
+
+The public Product runtime authorization hook validates trusted caller identity,
+not equality with the stored owner. Reads (including Stage session messages),
+interactions, dispatch and reporting are available to authenticated callers in
+the current tenant/environment scope. The legacy-named
+`OwnerProductRuntimeAuthorization` retains its import path but no longer imposes
+owner-only operations. Stored owner/provider identities are not rewritten; audit
+and receipts remain caller-scoped. Actual candidate participation/resource grants
+and trusted Bot library report checks remain separate from operation access.
+
+### Human-feedback replanning
+
+The [replanning contract](REPLANNING.md) owns dedicated planning-Bot configuration
+(`to_do_task_re_plan_bot`, `single_string`), readable full-rollout feedback
+requests and the strict `todo-replan@1` overall/per-Stage decision schema. Failed
+tasks require non-no-op decisions; successfully accepted tasks may remain unchanged.
+Overall and each Stage distinguish `DO_NOTHING`, `OPTIMIZE`, `RE_DO` and
+`SHUTDOWN`; typed intent survives executable projection and durable receipts.
+Overall or per-Stage `SHUTDOWN` requires an explicit stop command in the current
+user feedback; failure or a planning Bot judgment cannot authorize it.
+Planning never implicitly selects the execution Bot. On the five-table path,
+`OPTIMIZE` continues corresponding original worker sessions with current feedback
+and that Stage's adjustment; explicit per-Stage/overall `RE_DO` starts fresh with
+original Collet content and current feedback. Both are readable text, not stored
+iteration JSON. [Successor execution](REPLANNING.md#successor-execution-and-worker-messages)
+defines inheritance, pending targets and retry invariants.
+
+### Stage dispatch input
+
+[`stage_task_input.py`](stage_task_input.py) renders the persisted Stage `input`
+and the Bot message as the same readable text, rather than a JSON object. The
+sections are `你的任务描述：`, `前序节点产物信息：`, and `你的产物验收标准：`, followed by
+`注意：任务完成之后一定要使用 context-collab-report skill 上报产物信息（包含上传文件产物）。`.
+The task section retains initial rollout content or renders successor content
+according to the replanning action, and identifies the current Stage name and
+`stage_rollout_id` for reporting. Immediately before the skill reminder,
+reporting instructions repeat this execution's actual `stage_rollout_id` and tell
+the Bot to remember it and copy it into the request body's `event.stage_rollout_id`,
+never a predecessor's or historical execution's ID. Only declared direct predecessors
+are included, in dependency order; their artifact names/types and complete text,
+link/description or file metadata/content are rendered without fetching locators.
+No predecessors is shown as `无。`; a predecessor without artifacts as `无产物。`.
+Acceptance enumerates this Stage's frozen `CompiledStage.conditions`, never a
+predecessor's conditions or already-submitted acceptance claims. MultiRollout
+retains supplemental Stage instructions and all governed run/candidate/plan and
+isolation fields as labeled text within the task section; isolation preparation
+and route verification are unchanged.
+
+The completion reminder directs the Bot to use the `context-collab-report` skill
+for artifact reporting, including file artifact uploads, instead of instructing
+it to call the event endpoint directly. This prompt does not install or activate
+the skill.
+
+This format applies to newly reserved dispatches. Stored history is not migrated;
+explicit unknown-delivery reconciliation sends the original frozen input bytes
+(including legacy JSON) with the same deterministic provider message key. Bot
+consumers must read task text, not require a JSON envelope. Allocation, leases,
+progress validation and the event-report API body are unchanged.
+
 Owner: Backend `core/task/context_collab/l5_methods`. L5 composes L4 primitives
 into Methods and owns their profiles, bindings, composition, publication and
 admission constraints. [L6](../l6_products/README.md) selects these contracts to
@@ -12,6 +103,9 @@ This is the local implementation boundary, not a new ACCS wire operation.
 purpose: Method contracts and operations over L4 primitives, independent of product composition.
 provides:
   - MethodProfile
+  - MultiRolloutMethodPolicy
+  - MultiRolloutController
+  - MethodRunPort
   - MethodBinding
   - MethodPolicy
   - OpenMethodPolicy
@@ -30,6 +124,9 @@ provides:
   - SwarmExecutionControl
   - SwarmExecutionOperations
 consumes:
+  - MultiRolloutStrategyPort
+  - MultiRolloutIsolationPort
+  - MultiRolloutNotificationPort
   - MethodStoreProtocol
   - CollaborationReader
   - EventWriter
@@ -38,7 +135,11 @@ consumes:
   - SwarmPlanningService
   - StageExecutionService
   - SwarmInteractionPlanner
+  - OpenApiBotDeliveryPort
+  - TaskConfigRepositoryProtocol
 internal_dependencies:
+  - agentclaw.community.core.task.domain
+  - agentclaw.community.core.task.task_config
   - agentclaw.community.core.task.context_collab.errors
   - agentclaw.community.core.task.context_collab.l2_agent_network
   - agentclaw.community.core.task.context_collab.l4_context_primitives
@@ -50,6 +151,8 @@ internal_dependencies:
   - agentclaw.community.core.task.context_collab.g4_contracts_consistency.state_machine
   - agentclaw.community.core.task.context_collab.persistence.method_store
   - agentclaw.community.core.task.context_collab.swarm_planning
+  - agentclaw.community.core.errors
+  - agentclaw.community.core.task.context_collab.l1_interoperate_deliver
   - agentclaw.community.utils
 ```
 
@@ -69,6 +172,47 @@ Public DI binds `StageExecutionService` to a fail-closed unavailable capability
 until a host explicitly replaces it with its worker adapter. The service graph
 can resolve without a worker, but dispatch raises a domain validation error and
 completion acceptance returns false; this is not simulated successful execution.
+
+## Runtime diagnostics
+
+Method runtime diagnostics use the exact message prefix `CONTEXT_COLLAB， `
+(full-width comma followed by a space) through the shared logger factory.
+[`runtime_logging.py`](runtime_logging.py) records synchronous/asynchronous
+entrypoint entry, return, failure/cancellation and elapsed milliseconds. Covered
+paths include MultiRollout strategy reservation/selection/adaptation, nested
+`DurableSwarmMethodRun`, `RolloutEngine`, the explicit intent worker, hosted Bot
+execution/improvement and the legacy process-local Swarm driver/report service and execution controls.
+Existing ProductProfile/Collet creation diagnostics use the same prefix.
+
+Correlate the available `collet_id`, `rollout_id`, `stage_id` (or
+`stage_rollout_id`), `request_id`, `attempt`, `revision`, `intent_id` and
+`generation`. Entry metadata is a bounded JSON allowlist; it is captured per
+invocation, not retained on singleton services. Runtime errors record their
+exception class and innermost code filename/line, not exception text, because
+provider and validation errors can embed private input. Content, YAML, human
+feedback, proposals, artifact bodies, signed headers and claim fences are not
+serialized. Existing creation failure WARNING/ERROR severity is retained.
+
+Useful progression markers:
+
+| Marker | Evidence and limits |
+| --- | --- |
+| `http.progress.entered` / `http.progress.returned` | Authenticated HTTP report handler and its result; auth/body rejection before handler entry is outside these markers. The sole product event-report route uses this handler. |
+| `rollout.report.loaded` | Server-loaded aggregate CAS revision, correlated by Collet/stage/request ID; no caller revision is required. |
+| `rollout.report.committed` / `rollout.report.replayed` | Progress transaction committed, or its existing receipt replayed. The commit includes event type, prior stage status, revision and controller phase when reconstructed. |
+| `rollout.stage.ready` / `dispatch_reserved` / `dispatch_committed` | YAML dependencies satisfied, pre-I/O reservation committed, then real route attachment committed. Reservation alone does not prove delivery. |
+| `rollout.stage.observed` | Actual provider observation; this marker precedes its state write and does not itself prove commit. |
+| `worker.intent.claimed` / `retry` / `finished` | Intent lease acquired, contention retry requested, or outcome persisted. `superseded` and `not_claimable` are distinguishable from work done. |
+| `multi_rollout.transition.committed` / `strategy.reserved` / `selection.committed` / `adjustment.committed` | Controller phase changes, charged strategy operation, winner selection and governed adjustments. |
+| `multi_rollout.improvement.dispatch` / `improvement.parsed` | Hosted stage-improvement Bot call and typed response parsing; parsing is not adjustment adoption. |
+| `swarm.control.event_committed` | Legacy execution-control request/decision/result journal committed without printing its payload. |
+| `swarm.planning.*` / `swarm.stage.dispatch.*` / `swarm.report.committed` | Legacy planner, dispatch and accepted worker report; dispatch return alone never completes a Stage. |
+
+`state=returned` means the method returned normally, including legitimate no-ops;
+it does not mean a Stage succeeded. `rollout.report.advance_failed` with
+`progress_committed=true` means the report is durable but immediate advancement
+failed; look for the host worker's intent/reconciliation logs next. Diagnostics do
+not install that worker or close the documented five-table MultiRollout gaps.
 
 ## Base methods and product compositions
 

@@ -4,10 +4,13 @@ from pathlib import Path
 from typing import Annotated, Any
 
 import pytest
-from injector import Injector, Module
+from injector import Injector, Module, provider, singleton
 
 from agentclaw.community.core.repository.implementations.task.todos import (
     TodoTemplateRepository,
+)
+from agentclaw.community.core.repository.protocols.task.todos import (
+    TodoRepositoryProtocol,
 )
 from agentclaw.community.core.repository.protocols.task.todo_templates import (
     TodoTemplateRepositoryProtocol,
@@ -15,6 +18,31 @@ from agentclaw.community.core.repository.protocols.task.todo_templates import (
 from agentclaw.community.core.spaces.protocols import SpaceAccessServiceProtocol
 from agentclaw.community.core.task.context_collab.l6_products.operations.collaboration_creation import (
     ContextCollabService,
+)
+from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.contracts import (
+    ProductProfileServiceProtocol,
+)
+from agentclaw.community.core.task.todos.product_state_sync_protocol import (
+    TodoProductStateSyncServiceProtocol,
+)
+from agentclaw.community.core.task.todos.product_state_sync_service import (
+    TodoProductStateSyncService,
+)
+from agentclaw.community.core.task.todos.notification_publisher_protocol import (
+    TodoNotificationPublisherProtocol,
+)
+from agentclaw.community.core.task.todos.services.todo_notification_publisher import (
+    TodoNotificationPublisher,
+)
+from agentclaw.community.core.task.task_discovery.frontend_url import (
+    ConfigFrontendUrlProvider,
+)
+from agentclaw.community.core.repository.protocols.work_orders import (
+    WorkOrderRepositoryProtocol,
+)
+from agentclaw.community.plugin_api.notify_sender import (
+    NotifySenderPlugin,
+    QUALIFIER_BBS_DIGEST,
 )
 from agentclaw.community.core.task.todos.template_management_protocol import (
     TodoTemplateManagementServiceProtocol,
@@ -39,7 +67,12 @@ from agentclaw.community.di.modules.task import todo_bindings
 from agentclaw.community.di.modules.task.todo_bindings import (
     TaskTodoBindings,
 )
-from agentclaw.community.di.todo_config import TodoSchedulerConfig
+from agentclaw.community.di.todo_config import (
+    TodoAutoImportSchedulerConfig,
+    TodoProgressProjectionConfig,
+    TodoSchedulerConfig,
+    TodoStateSyncConfig,
+)
 from agentclaw.community.plugin_api.database import DatabasePlugin
 from agentclaw.community.plugin_api.http_client import HttpClient, QUALIFIER_GENERAL
 from agentclaw.community.plugin_api.mcp_auth import MCPAuthPlugin
@@ -122,6 +155,108 @@ def test_task_todo_bindings_reject_invalid_scheduler_config(
         TaskTodoBindings().todo_scheduler_config()
 
 
+
+def test_task_todo_bindings_parse_auto_import_scheduler_config(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_block(
+        monkeypatch,
+        {
+            "auto_import_scheduler": {
+                "enabled": False,
+                "interval": "600",
+                "interval_jitter": "2",
+                "batch_size": "25",
+                "lock_ttl": "900",
+            }
+        },
+    )
+
+    assert TaskTodoBindings().todo_auto_import_scheduler_config() == (
+        TodoAutoImportSchedulerConfig(
+            enabled=False,
+            interval=600,
+            interval_jitter=2,
+            batch_size=25,
+            lock_ttl=900,
+        )
+    )
+
+
+def test_task_todo_bindings_parse_progress_projection_config(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_block(
+        monkeypatch,
+        {
+            "progress_projection": {
+                "enabled": True,
+                "interval": "60",
+                "interval_jitter": "1",
+                "batch_size": "20",
+                "lock_ttl": "120",
+                "message_limit": "100",
+            }
+        },
+    )
+
+    assert TaskTodoBindings().todo_progress_projection_config() == (
+        TodoProgressProjectionConfig(
+            enabled=True,
+            interval=60,
+            interval_jitter=1,
+            batch_size=20,
+            lock_ttl=120,
+            message_limit=100,
+        )
+    )
+
+
+def test_task_todo_bindings_reject_invalid_progress_projection_config(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_block(monkeypatch, {"progress_projection": {"message_limit": 201}})
+
+    with pytest.raises(ValueError, match="message_limit must be at most 200"):
+        TaskTodoBindings().todo_progress_projection_config()
+
+
+def test_task_todo_bindings_parse_state_sync_config(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_block(
+        monkeypatch,
+        {
+            "state_sync": {
+                "enabled": True,
+                "interval": "30",
+                "interval_jitter": "1",
+                "batch_size": "20",
+                "lock_ttl": "90",
+            }
+        },
+    )
+
+    assert TaskTodoBindings().todo_state_sync_config() == TodoStateSyncConfig(
+        enabled=True,
+        interval=30,
+        interval_jitter=1,
+        batch_size=20,
+        lock_ttl=90,
+    )
+
+
+def test_task_todo_bindings_reject_invalid_state_sync_config(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_block(monkeypatch, {"state_sync": {"lock_ttl": 1, "interval_jitter": 2}})
+
+    with pytest.raises(
+        ValueError, match="todo.state_sync.lock_ttl must be greater than interval_jitter"
+    ):
+        TaskTodoBindings().todo_state_sync_config()
+
+
 def test_task_module_installs_task_owned_todo_bindings():
     source = (ROOT / "src/agentclaw/community/di/modules/task_module.py").read_text()
 
@@ -174,6 +309,64 @@ def test_task_todo_bindings_resolve_template_repository_and_service():
 
     assert service._repository is repository
     assert service._space_access is not None
+
+
+def test_task_todo_bindings_resolve_product_state_sync_service():
+    """The targeted Product route must receive a fully constructed sync service."""
+    todos, product_profiles, notifications = object(), object(), object()
+    injector = Injector(
+        [
+            TaskTodoBindings(),
+            _InstanceModule(
+                {
+                    TodoRepositoryProtocol: todos,
+                    ProductProfileServiceProtocol: product_profiles,
+                    TodoNotificationPublisherProtocol: notifications,
+                }
+            ),
+        ]
+    )
+
+    service = injector.get(TodoProductStateSyncServiceProtocol)
+
+    assert isinstance(service, TodoProductStateSyncService)
+    assert service._todos is todos
+    assert service._product_profiles is product_profiles
+    assert service._notifications is notifications
+
+
+class _BbsQualifyingSenderModule(Module):
+    def __init__(self, sender: object):
+        self._sender = sender
+
+    @singleton
+    @provider
+    def bbs_dingtalk_sender(
+        self,
+    ) -> Annotated[NotifySenderPlugin, QUALIFIER_BBS_DIGEST]:
+        return self._sender
+
+
+def test_todo_notification_publisher_uses_bbs_dingtalk_sender():
+    """Todos reuse the BBS-owned DingTalk application, not task discovery."""
+    sender = object()
+    injector = Injector(
+        [
+            TaskTodoBindings(),
+            _BbsQualifyingSenderModule(sender),
+            _InstanceModule(
+                {
+                    WorkOrderRepositoryProtocol: object(),
+                    ConfigFrontendUrlProvider: ConfigFrontendUrlProvider(),
+                }
+            ),
+        ]
+    )
+
+    service = injector.get(TodoNotificationPublisherProtocol)
+
+    assert isinstance(service, TodoNotificationPublisher)
+    assert service._external_sender is sender
 
 
 def test_task_todo_bindings_resolve_source_client_and_service():

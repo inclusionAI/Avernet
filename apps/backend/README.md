@@ -88,8 +88,14 @@ architecture gates; this guide does not expand them.
 Follow `main.py` → `adapters/http/app.py` / `boot.py` → `di/container.py`.
 The worker runtime builds the injector and attaches it to the application.
 `di/modules/` binds services and Protocol aliases; `di/profile_modules.py`
-selects the infrastructure column. Prefer constructor injection for services
+selects the infrastructure column. Product Bot delivery and execution are
+assembled in the shared Avernet root, including on enterprise profiles; the
+[product runtime guide](src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/README.md)
+owns neutral `openapi_bot` configuration, literal versus named credentials and
+redacted assembly diagnostics. Prefer constructor injection for services
 and `Injected(Protocol)` at HTTP boundaries; do not add service-locator calls.
+The [product runtime v2 guide](src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/README.md) documents the five-method ProductProfile API, durable rollouts, required host capabilities and legacy cutover.
+
 Task/context_collab composition fragments live in
 [`di/modules/task/`](src/agentclaw/community/di/modules/task/); the existing
 `TaskModule` and `TaskPersistenceModule` remain the aggregate entrypoints.

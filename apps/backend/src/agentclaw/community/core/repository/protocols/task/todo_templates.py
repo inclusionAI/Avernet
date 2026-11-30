@@ -42,6 +42,7 @@ class TodoTemplateRepositoryProtocol(Protocol):
         status: TodoTemplateStatus | None,
         page: int,
         page_size: int,
+        published_only: bool = False,
     ) -> TodoTemplatePage: ...
 
     @abstractmethod
@@ -75,6 +76,16 @@ class TodoTemplateRepositoryProtocol(Protocol):
         *,
         template_id: str,
         template_version_id: str,
+        published_by: str,
+    ) -> TodoTemplateVersionRecord: ...
+
+    @abstractmethod
+    def publish_product_version(
+        self,
+        *,
+        template_id: str,
+        template_version_id: str,
+        product_profile_id: int,
         published_by: str,
     ) -> TodoTemplateVersionRecord: ...
 

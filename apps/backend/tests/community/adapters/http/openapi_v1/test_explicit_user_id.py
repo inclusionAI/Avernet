@@ -30,7 +30,6 @@ from fastapi.testclient import TestClient
 from agentclaw.community.adapters.http.openapi_v1 import (
     PUBLIC_API_PREFIX,
 )
-from tests.community.adapters.http.openapi_v1.conftest import public_document
 from agentclaw.community.adapters.http.openapi_v1.contracts import (
     ERROR_RESPONSES,
     USER_SCOPED_ERROR_RESPONSES,
@@ -49,6 +48,7 @@ from agentclaw.community.adapters.http.openapi_v1.responses import (
     envelope,
     envelope_errors,
 )
+from tests.community.adapters.http.openapi_v1.conftest import public_document
 
 _CALLER = "u-42"
 #: What the seam sees when no bypass is configured — the shipped default.
@@ -70,12 +70,13 @@ def probe_app() -> FastAPI:
     re-implemented, so deleting that wiring fails here instead of leaving these
     green against a local copy of it.
     """
+    from fastapi.exceptions import RequestValidationError
+
     from agentclaw.community.adapters.http.app import (
         _principal_error_handler,
         _user_id_mismatch_handler,
         _validation_error_handler,
     )
-    from fastapi.exceptions import RequestValidationError
 
     app = FastAPI()
 
@@ -449,6 +450,29 @@ _NO_USER_DIMENSION = {
         "get",
         f"{PUBLIC_API_PREFIX}/collaboration/task/context_collab/{{collab_context_id}}",
     ),
+    # Automatic Dima import execution is tenant-scoped. Any authenticated
+    # caller that can read a rule may inspect progress, create rule-bound Todos,
+    # and persist checkpoints; no Human actor is selected on these operations.
+    (
+        "get",
+        f"{PUBLIC_API_PREFIX}/collaboration/tasks/todos/sources/dima/auto-import-rules/active",
+    ),
+    (
+        "get",
+        f"{PUBLIC_API_PREFIX}/collaboration/tasks/todos/sources/dima/auto-import-rules/{{rule_id}}",
+    ),
+    (
+        "get",
+        f"{PUBLIC_API_PREFIX}/collaboration/tasks/todos/sources/dima/auto-import-rules/{{rule_id}}/progress",
+    ),
+    (
+        "post",
+        f"{PUBLIC_API_PREFIX}/collaboration/tasks/todos/sources/dima/auto-import-rules/{{rule_id}}/checkpoints",
+    ),
+    (
+        "post",
+        f"{PUBLIC_API_PREFIX}/collaboration/tasks/todos/sources/dima/auto-import-rules/{{rule_id}}/todos",
+    ),
 }
 # Read-only operations that accept a user_id as a caller-selected filter rather
 # than as the authenticated user's acting scope. They still require the query
@@ -683,10 +707,19 @@ _LOGS_PREFIX = f"{PUBLIC_API_PREFIX}/bots/logs"
 # Bot-addressed operation: path 233 -> 234. Read-only Caller status adds one
 # Bot-path operation: path 234 -> 235. Bot MCP config read and update add two
 # Bot-path operations: path 235 -> 237. Dedicated recycle operation query
-# adds one OWNER-only Bot-path read: path 237 -> 238. The four template
-# self-service operations have no Bot dimension: none 177 -> 181. The Agent
-# Coding work-items snapshot adds one more no-Bot aggregate: none 181 -> 182.
-_BOT_ID_PLACEMENT = {"path": 238, "query": 2, "none": 182}
+# adds one OWNER-only Bot-path read: path 237 -> 238. The seven Dima
+# auto-import rule/progress operations plus rule-bound Todo creation are
+# Space-scoped rather than Bot-addressed, even though create and update accept
+# a Bot in the body. Product profile/progress operations are also not
+# Bot-addressed, and the five BotTeam management operations are Space-scoped:
+# none 177 -> 195 across the merged protocol and product surfaces. Product
+# runtime adds four Human/Space-scoped operations -- one Todo progress read and
+# three Product interaction operations -- so none 195 -> 199. The merged dev
+# baseline carries the template self-service operations; its Agent Coding
+# work-items snapshot then adds one more no-Bot aggregate: none 199 -> 200.
+# The targeted Product state-trigger is Human/Space-scoped and adds another
+# no-Bot aggregate: none 200 -> 201.
+_BOT_ID_PLACEMENT = {"path": 238, "query": 2, "none": 201}
 
 
 def _schema() -> dict:
@@ -917,8 +950,16 @@ def test_the_pinned_number_of_operations_take_it():
     # user-scoped: 329 -> 334. The three Dima Todo source reads are Human-scoped
     # and explicitly user-scoped: 334 -> 337. Bot MCP config read and update
     # both name the acting user: 337 -> 339. Dedicated recycle operation query
-    # adds one OWNER-only read: 339 -> 340.
-    assert len(taking) == 340
+    # adds one OWNER-only read: 339 -> 340. Dima auto-import rule management
+    # adds three Human-scoped operations; its five execution operations are
+    # tenant-scoped and live in _NO_USER_DIMENSION: 340 -> 343. BotTeam list,
+    # create, detail, update, and archive are Human/Space-scoped: 343 -> 348.
+    # Product Dima batch import is also Human/Space-scoped: 348 -> 349.
+    # Product runtime adds four more Human/Space-scoped operations, one
+    # Todo progress read and three Product interaction operations: 349 -> 353.
+    # The targeted Product state trigger adds one more explicit user-scoped
+    # operation: 353 -> 354.
+    assert len(taking) == 354
 
 
 def test_the_exempt_operations_take_none():

@@ -11,6 +11,7 @@ from agentclaw.community.core.task.context_collab.l6_products.profile_reader imp
 )
 
 from dataclasses import dataclass
+import logging
 
 import pytest
 from injector import AssistedBuilder, Binder, Injector, InstanceProvider
@@ -206,6 +207,31 @@ def test_task_commission_end_to_end_open_swarm(deploy_open_swarm, tmp_path):
     judge_artifacts(
         injector, storage_service, storage_envs, stages, collet_id, swarm_binding_id
     )
+
+
+def test_swarm_runtime_diagnostics(deploy_open_swarm, tmp_path, caplog):
+    caplog.set_level(logging.INFO, logger="start")
+    test_task_commission_end_to_end_open_swarm(deploy_open_swarm, tmp_path)
+    logs = [entry.getMessage() for entry in caplog.records if entry.name == "start"]
+    for point in (
+        "SwarmDriver.wake state=entered",
+        "swarm.wake.queued",
+        "swarm.planning.started",
+        "swarm.planning.returned",
+        "swarm.stage.dispatch.started",
+        "SwarmStageReportService.report state=entered",
+        "swarm.report.committed",
+        "swarm.plan.completed",
+    ):
+        assert any(
+            message.startswith("CONTEXT_COLLAB， " + point) for message in logs
+        ), point
+    committed = [
+        message
+        for message in logs
+        if message.startswith("CONTEXT_COLLAB， swarm.report.committed")
+    ]
+    assert len(committed) == len(AGENTS)
 
 
 def publish_todo_task(deploy_open_swarm, tmp_path):

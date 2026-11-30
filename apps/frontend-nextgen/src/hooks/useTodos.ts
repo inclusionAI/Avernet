@@ -1,6 +1,5 @@
 import { notifySuccess } from '@/components/ui/notify';
 import type { CreateTodoInput, TodoStatus } from '@/domain/todos/models';
-import { useSpaceContext } from '@/hooks/useSpaceContext';
 import { addTodo, loadTodos } from '@/services/todos/todoService';
 import { useTodoStore } from '@/stores/todoStore';
 import { safeReportError } from '@/utils/errorToast';
@@ -9,15 +8,18 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 const DEFAULT_PAGE = 1;
 const DEFAULT_PAGE_SIZE = 10;
 
-export function useTodos() {
-  const currentSpaceId = useSpaceContext((state) => state.currentSpaceId);
-  const currentSpace = useSpaceContext((state) => state.currentSpace);
-  const initialized = useSpaceContext((state) => state.initialized);
+interface UseTodosOptions {
+  currentSpaceId?: number;
+  initialized: boolean;
+}
+
+export function useTodos({ currentSpaceId, initialized }: UseTodosOptions) {
   const [page, setPage] = useState(DEFAULT_PAGE);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [keyword, setKeywordState] = useState('');
   const [status, setStatusState] = useState<TodoStatus | undefined>();
   const [botId, setBotIdState] = useState<string | undefined>();
+  const [templateId, setTemplateIdState] = useState<string | undefined>();
   const requestId = useRef(0);
 
   const todos = useTodoStore((state) => state.todos);
@@ -45,6 +47,7 @@ export function useTodos() {
         ...(trimmedKeyword ? { keyword: trimmedKeyword } : {}),
         ...(status ? { status } : {}),
         ...(botId ? { botId } : {}),
+        ...(templateId ? { templateId } : {}),
         page,
         pageSize,
       });
@@ -57,12 +60,31 @@ export function useTodos() {
     } finally {
       if (currentRequestId === requestId.current) setLoading(false);
     }
-  }, [botId, currentSpaceId, keyword, page, pageSize, setError, setLoading, setTodos, status]);
+  }, [
+    botId,
+    currentSpaceId,
+    keyword,
+    page,
+    pageSize,
+    setError,
+    setLoading,
+    setTodos,
+    status,
+    templateId,
+  ]);
 
   useEffect(() => {
-    if (!initialized || currentSpaceId === undefined) return;
+    if (!initialized || currentSpaceId === undefined) {
+      requestId.current += 1;
+      setTodos([], 0);
+      setLoading(false);
+      return;
+    }
     void refresh();
-  }, [currentSpaceId, initialized, refresh]);
+    return () => {
+      requestId.current += 1;
+    };
+  }, [currentSpaceId, initialized, refresh, setLoading, setTodos]);
 
   const setKeyword = useCallback((value: string) => {
     setKeywordState(value);
@@ -76,6 +98,11 @@ export function useTodos() {
 
   const setBotId = useCallback((value: string | undefined) => {
     setBotIdState(value);
+    setPage(DEFAULT_PAGE);
+  }, []);
+
+  const setTemplateId = useCallback((value: string | undefined) => {
+    setTemplateIdState(value);
     setPage(DEFAULT_PAGE);
   }, []);
 
@@ -102,7 +129,6 @@ export function useTodos() {
   );
 
   return {
-    currentSpace,
     currentSpaceId,
     todos,
     total,
@@ -111,6 +137,7 @@ export function useTodos() {
     keyword,
     status,
     botId,
+    templateId,
     loading,
     mutationLoading,
     error,
@@ -122,6 +149,7 @@ export function useTodos() {
     setKeyword,
     setStatus,
     setBotId,
+    setTemplateId,
     refresh,
     create,
   };

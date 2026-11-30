@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime
 from typing import Any, Iterable
 from urllib.parse import urlsplit
@@ -49,9 +50,14 @@ from agentclaw.community.core.task.todos.models import (
     TodoInteractionMentionActorType,
     TodoPage,
     TodoRecord,
+    TodoSourceType,
     TodoStatus,
 )
-from agentclaw.community.core.task.todos.stage_models import TodoStageRecord
+from agentclaw.community.core.task.todos.product_creation_models import TodoOwnerInput
+from agentclaw.community.core.task.todos.stage_models import (
+    TodoParticipantBinding,
+    TodoStageRecord,
+)
 from agentclaw.community.core.task.todos.service_protocol import TodoServiceProtocol
 from agentclaw.community.core.task.todos.source_models import (
     MAX_TODO_SOURCE_CONTAINER_ID_LENGTH,
@@ -59,6 +65,7 @@ from agentclaw.community.core.task.todos.source_models import (
     MAX_TODO_SOURCE_UPDATED_AT_LENGTH,
     MAX_TODO_SOURCE_URL_LENGTH,
     TodoSourceInput,
+    normalize_todo_source_metadata,
 )
 from agentclaw.community.core.task.todos.collaboration.protocol import (
     TodoCollaborationEvent,
@@ -112,6 +119,7 @@ class TodoService(TodoServiceProtocol):
         page: int,
         page_size: int,
         bot_id: str | None = None,
+        template_id: str | None = None,
         env: str | None = None,
     ) -> TodoPage:
         normalized_space_id = self._space_id(space_id)
@@ -125,13 +133,20 @@ class TodoService(TodoServiceProtocol):
             user_id=normalized_actor_id,
             env=env,
         )
-        return self._repository.list_todos(
+        result = self._repository.list_todos(
             space_id=normalized_space_id,
             keyword=self._search_text(keyword),
             status=normalized_status,
             bot_id=self._optional_text(bot_id, "bot_id", MAX_BOT_ID_LENGTH),
+            template_id=self._optional_text(
+                template_id, "template_id", MAX_BOT_ID_LENGTH
+            ),
             page=page,
             page_size=page_size,
+        )
+        return replace(
+            result,
+            items=tuple(self._project_todo(item) for item in result.items),
         )
 
     def get_todo(
@@ -140,7 +155,7 @@ class TodoService(TodoServiceProtocol):
         todo, _normalized_actor_id = self._load_todo(
             todo_id=todo_id, actor_id=actor_id, env=env
         )
-        return todo
+        return self._project_todo(todo)
 
     def create_todo(
         self,
@@ -150,6 +165,7 @@ class TodoService(TodoServiceProtocol):
         title: str,
         description: str,
         bot_id: str,
+        owner: TodoOwnerInput | None = None,
         source: TodoSourceInput | None = None,
         env: str | None = None,
     ) -> TodoRecord:
@@ -162,6 +178,7 @@ class TodoService(TodoServiceProtocol):
             description, "description", MAX_DESCRIPTION_LENGTH
         )
         normalized_bot_id = self._required_text(bot_id, "bot_id", MAX_BOT_ID_LENGTH)
+        normalized_owner = self._owner(owner)
         normalized_source = self._source(source)
         space, _member = self._space_access.require_space_member(
             space_id=normalized_space_id,
@@ -183,9 +200,41 @@ class TodoService(TodoServiceProtocol):
             "bot_name": todo_bot_name(bot, normalized_bot_id),
             "created_by": normalized_actor_id,
         }
+        if normalized_owner is not None:
+            create_args["participant_bindings"] = (
+                TodoParticipantBinding(
+                    key="todo_owner",
+                    label="待办负责人",
+                    subject_type="human",
+                    subject_id=normalized_owner.user_id,
+                    subject_name=normalized_owner.user_name,
+                ),
+            )
         if normalized_source is not None:
             create_args["source"] = normalized_source
-        return self._repository.create_todo(**create_args)
+        return self._project_todo(self._repository.create_todo(**create_args))
+
+    def _project_todo(self, todo: TodoRecord) -> TodoRecord:
+        """Add display facts from the owning source and stage records."""
+
+        source = self._repository.get_source_binding(todo_id=todo.todo_id)
+        source_type: TodoSourceType = (
+            "dima" if source is not None else "manual"
+        )
+        completed_at = None
+        if todo.status is TodoStatus.COMPLETED:
+            stage_times = tuple(
+                stage.completed_at
+                for stage in self._repository.list_stages(todo_id=todo.todo_id)
+                if stage.completed_at is not None
+            )
+            if stage_times:
+                completed_at = max(stage_times)
+        return replace(
+            todo,
+            source_type=source_type,
+            completed_at=completed_at,
+        )
 
     async def start_todo(
         self, *, todo_id: str, actor_id: str, env: str | None = None
@@ -765,6 +814,25 @@ class TodoService(TodoServiceProtocol):
             raise ValidationError(f"{field} exceeds the maximum length")
         return normalized
 
+    @classmethod
+    def _owner(cls, value: TodoOwnerInput | None) -> TodoOwnerInput | None:
+        if value is None:
+            return None
+        if not isinstance(value, TodoOwnerInput):
+            raise ValidationError("owner must be a TodoOwnerInput")
+        return TodoOwnerInput(
+            user_id=cls._required_text(
+                value.user_id,
+                "owner user_id",
+                MAX_ACTOR_ID_LENGTH,
+            ),
+            user_name=cls._required_text(
+                value.user_name,
+                "owner user_name",
+                MAX_ACTOR_NAME_LENGTH,
+            ),
+        )
+
     @staticmethod
     def _search_text(value: str | None) -> str | None:
         if value is None:
@@ -797,6 +865,10 @@ class TodoService(TodoServiceProtocol):
                 datetime.fromisoformat(updated_at.replace("Z", "+00:00"))
             except ValueError as exc:
                 raise ValidationError("source updated_at is invalid") from exc
+        try:
+            metadata = normalize_todo_source_metadata(value.metadata)
+        except ValueError as exc:
+            raise ValidationError(str(exc)) from exc
         return TodoSourceInput(
             source_type="dima",
             container_id=cls._required_text(
@@ -811,4 +883,5 @@ class TodoService(TodoServiceProtocol):
             ),
             url=url,
             updated_at=updated_at,
+            metadata=metadata,
         )

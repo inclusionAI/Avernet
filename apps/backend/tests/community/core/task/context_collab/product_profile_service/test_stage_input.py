@@ -1,0 +1,200 @@
+"""Stage handoff is readable text with actual acceptance and predecessor evidence."""
+
+from dataclasses import replace
+
+import pytest
+
+from agentclaw.community.core.task.context_collab.l4_context_primitives.artifact import (
+    Artifact,
+    ArtifactContentFile,
+    ArtifactContentLink,
+    ArtifactContentText,
+)
+from agentclaw.community.core.task.context_collab.l4_context_primitives.acceptance_result import (
+    AcceptanceResult,
+)
+from agentclaw.community.core.task.context_collab.l4_context_primitives.product_status import (
+    StatusEnum as S,
+    EventTypeEnum as E,
+)
+from agentclaw.community.core.task.context_collab.l4_context_primitives.progress_event import (
+    ProgressEvent,
+)
+from agentclaw.community.core.task.context_collab.l5_methods.rollout_contracts import (
+    CompiledStage,
+    ReportContext,
+)
+from agentclaw.community.core.task.context_collab.l5_methods.stage_rollout import (
+    StageRollout,
+)
+from agentclaw.community.core.task.context_collab.l5_methods.stage_task_input import (
+    render_stage_task_input,
+)
+
+from .helpers import persist_profile
+
+
+REMINDER = (
+    "注意：任务完成之后一定要使用 context-collab-report skill "
+    "上报产物信息（包含上传文件产物）。"
+)
+
+
+def assert_report_stage_id(message, stage_id):
+    assert (
+        f"请记住本次任务的 stage_rollout_id={stage_id}，"
+        "上报结果时必须将该值填入请求体的 event.stage_rollout_id 字段，"
+        "不要使用其他节点或历史执行的 ID。"
+    ) in message
+
+
+def test_predecessors_keep_all_artifact_content_shapes_and_dependency_order():
+    stage = StageRollout("实现", 14, S.CREATE, "", "", "", "", [], [], "")
+    predecessor = replace(
+        stage,
+        name="设计",
+        stage_rollout_id=13,
+        artifacts=[
+            Artifact(
+                "document", "design.md", ArtifactContentText("# 设计方案\n\n完整内容")
+            ),
+            Artifact(
+                "link",
+                "完整设计",
+                ArtifactContentLink("https://example.com/design", "说明"),
+            ),
+            Artifact(
+                "file",
+                "源码",
+                ArtifactContentFile(
+                    "object",
+                    "obj://bucket/code.py",
+                    "code.py",
+                    "python",
+                    "print('你好')\n",
+                ),
+            ),
+            Artifact(
+                "file",
+                "报告",
+                ArtifactContentFile(
+                    "object", "obj://bucket/report.txt", "report.txt", "text", ""
+                ),
+            ),
+        ],
+    )
+    other = replace(stage, name="讨论", stage_rollout_id=12)
+    spec = CompiledStage(
+        "实现", (), ("设计", "讨论"), ("代码可运行", "回归测试通过\n包括中文场景")
+    )
+    result = render_stage_task_input(
+        "介绍一下各自的能力", stage, spec, (predecessor, other)
+    )
+
+    assert result.startswith(
+        "你的任务描述：\n介绍一下各自的能力\n当前节点：实现\nstage_rollout_id：14\n"
+    )
+    assert result.index("前序节点：设计") < result.index("前序节点：讨论")
+    for artifact in predecessor.artifacts:
+        assert f"产物名称：{artifact.name}" in result
+        assert f"产物类型：{artifact.type}" in result
+    assert "产物内容：\n# 设计方案\n\n完整内容" in result
+    assert "产物链接：https://example.com/design\n链接说明：说明" in result
+    assert (
+        "文件名：code.py\n文件类型：python\n存储类型：object\n存储路径：obj://bucket/code.py\n文件内容：\nprint('你好')\n"
+        in result
+    )
+    assert (
+        "文件名：report.txt\n文件类型：text\n存储类型：object\n存储路径：obj://bucket/report.txt"
+        in result
+    )
+    assert "前序节点：讨论\n无产物。" in result
+    assert "你的产物验收标准：\n1、代码可运行\n2、回归测试通过\n包括中文场景" in result
+    assert_report_stage_id(result, stage.stage_rollout_id)
+    assert result.endswith(REMINDER)
+    assert "/api/v1/collaboration/task/context_collab/events" not in result
+
+
+@pytest.mark.asyncio
+async def test_dispatch_saves_same_text_with_current_stage_conditions(runtime):
+    h = runtime
+    stages = h.stages.replace(
+        "      condition: design is complete",
+        "      - condition: 设计文档完整\n      - condition: 覆盖所有需求",
+    )
+    profile = persist_profile(h, "readable", h.composition, stages)
+    collet = await h.service.create_product_collet(profile.id, "介绍一下各自的能力")
+    await h.engine.advance(collet.id, h.owner)
+    stage = h.repository.get_collet(collet.id).current().stages[0]
+    message = h.calls[0]["message"]
+
+    assert stage.input == message
+    assert message.startswith("你的任务描述：\n介绍一下各自的能力\n")
+    assert f"当前节点：analysis\nstage_rollout_id：{stage.stage_rollout_id}" in message
+    assert_report_stage_id(message, stage.stage_rollout_id)
+    assert "前序节点产物信息：\n无。\n" in message
+    assert "你的产物验收标准：\n1、设计文档完整\n2、覆盖所有需求" in message
+    assert "tests pass" not in message
+    assert message.endswith(REMINDER)
+
+
+@pytest.mark.asyncio
+async def test_successor_dispatch_has_accepted_predecessor_and_own_conditions(created):
+    h = created
+    await h.engine.advance(h.collet.id, h.owner)
+    h.state["value"] = "final"
+    await h.engine.advance(h.collet.id, h.owner)
+    first = h.repository.get_collet(h.collet.id).current().stages[0]
+    await h.engine.report(
+        ProgressEvent(
+            E.ACCEPTANCE_SUCCEED,
+            first.stage_rollout_id,
+            [
+                Artifact(
+                    "document", "设计.md", ArtifactContentText("# 设计\n接口与实现思路")
+                )
+            ],
+            [AcceptanceResult("design is complete", True, "checked")],
+            "",
+        ),
+        ReportContext(h.owner, "design-accepted"),
+    )
+    await h.engine.advance(h.collet.id, h.owner)
+    second = h.repository.get_collet(h.collet.id).current().stages[1]
+    message = h.calls[-1]["message"]
+
+    assert len(h.calls) == 2
+    assert second.input == message
+    assert second.stage_rollout_id != first.stage_rollout_id
+    assert_report_stage_id(message, second.stage_rollout_id)
+    assert (
+        f"请记住本次任务的 stage_rollout_id={first.stage_rollout_id}，" not in message
+    )
+    assert "前序节点产物信息：\n前序节点：analysis\n产物名称：设计.md" in message
+    assert "产物内容：\n# 设计\n接口与实现思路" in message
+    assert "你的产物验收标准：\n1、tests pass" in message
+    assert "design is complete" not in message
+    assert message.endswith(REMINDER)
+
+
+@pytest.mark.asyncio
+async def test_unknown_dispatch_reuses_legacy_frozen_json_input(created):
+    h = created
+    saved = h.repository.get_collet(h.collet.id)
+    first = saved.current().stages[0]
+    legacy_input = '{"context": "介绍一下各自的能力", "predecessor_artifacts": {}}'
+    saved.current().stages[0] = replace(
+        first, assignee_type="bot", assignee_uuid="worker-a", input=legacy_input
+    )
+    record = next(r for r in saved.records if r.stage_id == first.stage_rollout_id)
+    record.attempt = f"stage-execution:{first.stage_rollout_id}"
+    record.dispatch_state = "unknown"
+    h.repository.save(saved, saved.revision)
+
+    await h.engine.advance(h.collet.id, h.owner, retry_unknown_delivery=True)
+
+    assert h.calls[0]["message"] == legacy_input
+    assert h.calls[0]["message_id"] == record.attempt
+    assert (
+        h.repository.get_collet(h.collet.id).current().stages[0].input == legacy_input
+    )
