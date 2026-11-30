@@ -322,6 +322,7 @@ export type TodoProgressStageStatus =
   | 'not_started'
   | 'in_progress'
   | 'pending_action'
+  | 'reviewing'
   | 'interrupted'
   | 'completed'
   | 'cancelled'
@@ -370,6 +371,8 @@ export interface TodoStageProgress {
   ignoredMessageCount: number;
   updatedAt?: string;
   sessionId?: string;
+  reviewRequired: boolean;
+  reviewStageInstanceId?: string;
 }
 
 export interface TodoProgress {

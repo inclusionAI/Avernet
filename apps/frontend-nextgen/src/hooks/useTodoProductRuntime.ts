@@ -3,6 +3,7 @@ import type {
   CreateTodoProductInteractionInput,
   TodoProductInteraction,
   TodoRecord,
+  TodoStageProgress,
 } from '@/domain/todos/models';
 import {
   EMPTY_PRODUCT_INTERACTION_PAGE,
@@ -12,6 +13,7 @@ import {
 import { canInteractWithProductTodo } from "@/domain/todos/status";
 import {
   addTodoProductInteraction,
+  completeTodoStageReview,
   loadTodoProductInteractionPage,
   loadTodoProgress,
   stopTodoProductInteraction,
@@ -49,6 +51,7 @@ export function useTodoProductRuntime({
   const progressRequestRef = useRef(0);
   const interactionRequestRef = useRef(0);
   const draftInteractionSeqRef = useRef(0);
+  const reviewKeysRef = useRef<Record<string, string>>({});
   const [draftInteractions, setDraftInteractions] = useState<TodoProductInteraction[]>([]);
 
   const progress = hasCurrentDetail && storedProgress?.todoId === todoId ? storedProgress : null;
@@ -120,6 +123,41 @@ export function useTodoProductRuntime({
       setProgress,
       setProgressError,
       setProgressLoading,
+      todoId,
+    ],
+  );
+
+  const approveStageReview = useCallback(
+    async (stage: TodoStageProgress) => {
+      const stageInstanceId = stage.reviewStageInstanceId;
+      if (!todoId || !isProductInteractionRuntime || !stageInstanceId) {
+        safeReportError(new Error('当前阶段不支持人工审核'), { title: '审核失败' });
+        return false;
+      }
+      const stageKey = `${stage.code}:${stageInstanceId}`;
+      const idempotencyKey = reviewKeysRef.current[stageKey] ?? crypto.randomUUID();
+      reviewKeysRef.current[stageKey] = idempotencyKey;
+      setMutationLoading(true);
+      try {
+        await completeTodoStageReview(todoId, stageInstanceId, idempotencyKey);
+        delete reviewKeysRef.current[stageKey];
+        notifySuccess('审核已通过');
+        await refreshProgress();
+        await onListRefresh?.();
+        return true;
+      } catch (cause) {
+        safeReportError(cause, { title: '审核提交失败' });
+        await refreshProgress();
+        return false;
+      } finally {
+        setMutationLoading(false);
+      }
+    },
+    [
+      isProductInteractionRuntime,
+      onListRefresh,
+      refreshProgress,
+      setMutationLoading,
       todoId,
     ],
   );
@@ -243,5 +281,6 @@ export function useTodoProductRuntime({
     refreshProductInteractions,
     productInteract,
     productStopInteraction,
+    approveStageReview,
   };
 }

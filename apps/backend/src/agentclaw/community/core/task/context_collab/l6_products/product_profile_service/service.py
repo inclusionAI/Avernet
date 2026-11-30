@@ -56,6 +56,7 @@ from agentclaw.community.core.task.context_collab.l6_products.profile_record imp
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.contracts import (
     ProductProfileServiceProtocol,
     InteractiveResult,
+    ReviewApprovalResult,
     StageRolloutDetails,
     RolloutList,
 )
@@ -500,6 +501,22 @@ class ProductProfileService(ProductProfileServiceProtocol):
             snapshot.current_rollout_id,
             snapshot.stopped,
             multi_rollout_control=control_metadata(snapshot),
+        )
+
+    async def approve_stage_review(
+        self,
+        stage_rollout_id: int,
+        review_id: str,
+    ) -> ReviewApprovalResult:
+        context = current_actor_context()
+        positive_id(stage_rollout_id)
+        text(review_id, maximum=128)
+        result = await self._engine.approve_stage_review(
+            stage_rollout_id, review_id, context
+        )
+        return ReviewApprovalResult(
+            stage_rollout_id=stage_rollout_id,
+            revision=result["revision"],
         )
 
     @runtime_logged

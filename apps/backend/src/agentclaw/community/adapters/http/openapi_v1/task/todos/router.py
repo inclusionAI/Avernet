@@ -766,8 +766,7 @@ async def complete_human_todo_stage(
 ) -> Envelope[TodoResponse]:
     """Complete the current Human stage as its owner or a Space admin."""
     actor_id = call_user(user_id=user_id, principal=principal)
-    result = await run_in_threadpool(
-        service.complete_human_stage,
+    result = await service.complete_human_stage(
         todo_id=todo_id,
         stage_instance_id=stage_instance_id,
         actor_id=actor_id,
@@ -930,7 +929,9 @@ async def list_todo_artifacts(
     request: Request,
     principal: PrincipalDep,
     user_id: str = Query(min_length=1, description=USER_ID_DESCRIPTION),
-    service: TodoArtifactQueryServiceProtocol = Injected(TodoArtifactQueryServiceProtocol),
+    service: TodoArtifactQueryServiceProtocol = Injected(
+        TodoArtifactQueryServiceProtocol
+    ),
 ) -> Envelope[list[TodoArtifactRecordResponse]]:
     """List runtime-owned artifacts for one visible Todo."""
     actor_id = call_user(user_id=user_id, principal=principal)

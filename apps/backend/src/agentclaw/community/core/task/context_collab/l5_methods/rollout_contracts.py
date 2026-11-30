@@ -40,6 +40,7 @@ class CompiledStage:
     candidates: tuple[AgentRef, ...]
     depends_on: tuple[str, ...]
     conditions: tuple[str, ...]
+    review_required: bool = False
 
 
 @dataclass(frozen=True)

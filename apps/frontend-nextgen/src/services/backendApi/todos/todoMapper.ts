@@ -328,6 +328,7 @@ const TODO_PROGRESS_STAGE_STATUSES = new Set<TodoProgressStageStatus>([
   'not_started',
   'in_progress',
   'pending_action',
+  'reviewing',
   'interrupted',
   'completed',
   'cancelled',
@@ -402,6 +403,8 @@ function mapTodoProgressStageDto(dto: Record<string, unknown>): TodoStageProgres
     ignoredMessageCount: numberValue(dto.ignored_message_count),
     updatedAt: optionalString(dto.updated_at),
     sessionId: optionalString(dto.session_id),
+    reviewRequired: Boolean(dto.review_required),
+    reviewStageInstanceId: optionalString(dto.review_stage_instance_id),
   };
 }
 

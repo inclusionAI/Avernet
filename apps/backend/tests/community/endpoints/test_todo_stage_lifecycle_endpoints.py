@@ -74,7 +74,7 @@ class _TodoTimelineService:
 
 
 class _TodoStageService:
-    def complete_human_stage(self, **_kwargs: Any):
+    async def complete_human_stage(self, **_kwargs: Any):
         return todo_record(status=TodoStatus.COMPLETED)
 
     def resume(self, **_kwargs: Any):

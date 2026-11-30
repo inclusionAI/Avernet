@@ -55,6 +55,7 @@ _ACTIVE_RUNTIME_STATUSES = {
     StatusEnum.RUN_FINISHED,
     StatusEnum.RUN_FAILED,
     StatusEnum.ACCEPTANCE_FAILED,
+    StatusEnum.REVIEWING,
 }
 
 
@@ -150,6 +151,16 @@ class TodoProgressProjectionService:
         cursor = self._projection.get_cursor(
             todo_id=todo.todo_id,
             stage_rollout_id=stage.stage_rollout_id,
+        )
+        logger.info(
+            "[todo][progress-projection] querying stage details "
+            "todo_id=%s stage_code=%s stage_rollout_id=%s "
+            "session_id=%s message_limit=%s",
+            todo.todo_id,
+            stage.name,
+            stage.stage_rollout_id,
+            stage.session_id,
+            message_limit,
         )
         with actor_context_scope(context):
             details = await self._product_profiles.query_stage_rollout_details(

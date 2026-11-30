@@ -12,11 +12,14 @@ from agentclaw.community.core.task.todos.progress_models import (
     TodoStageProgress,
 )
 
-TodoProgressRuntimeKind = Literal["product_collet", "product_runtime_pending", "legacy_context", "invalid_binding"]
+TodoProgressRuntimeKind = Literal[
+    "product_collet", "product_runtime_pending", "legacy_context", "invalid_binding"
+]
 TodoProgressStageStatusSchema = Literal[
     "not_started",
     "in_progress",
     "pending_action",
+    "reviewing",
     "interrupted",
     "completed",
     "cancelled",
@@ -112,6 +115,14 @@ class TodoStageProgressResponse(BaseModel):
         default=None,
         description="Runtime session identity for the bound Bot execution.",
     )
+    review_required: bool = Field(
+        default=False,
+        description="Whether the configured Product stage requires Human review.",
+    )
+    review_stage_instance_id: str | None = Field(
+        default=None,
+        description="Hidden Todo Human stage to complete when approving this stage.",
+    )
 
     @classmethod
     def from_record(cls, record: TodoStageProgress) -> "TodoStageProgressResponse":
@@ -162,6 +173,8 @@ class TodoStageProgressResponse(BaseModel):
             ignored_message_count=record.ignored_message_count,
             updated_at=record.updated_at,
             session_id=record.session_id,
+            review_required=record.review_required,
+            review_stage_instance_id=record.review_stage_instance_id,
         )
 
 

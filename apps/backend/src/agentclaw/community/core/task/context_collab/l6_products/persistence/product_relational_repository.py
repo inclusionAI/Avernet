@@ -560,6 +560,8 @@ class SqlProductBusinessRepository:
             return S.RUN_FAILED
         if S.ACCEPTANCE_FAILED in states:
             return S.ACCEPTANCE_FAILED
+        if S.REVIEWING in states:
+            return S.REVIEWING
         if states == {S.ACCEPTANCE_SUCCEED}:
             return S.ACCEPTANCE_SUCCEED
         if states <= {S.RUN_FINISHED, S.ACCEPTANCE_SUCCEED}:

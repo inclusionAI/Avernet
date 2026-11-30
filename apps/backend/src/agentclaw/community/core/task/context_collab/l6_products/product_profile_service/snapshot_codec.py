@@ -90,6 +90,7 @@ def encode_snapshot(snapshot: RuntimeSnapshot) -> str:
             "candidates": [a.to_dict() for a in s.candidates],
             "depends_on": s.depends_on,
             "conditions": s.conditions,
+            "review_required": s.review_required,
         }
         for s in snapshot.specs
     ]
@@ -179,6 +180,7 @@ def decode_snapshot(value: str) -> RuntimeSnapshot:
         records.append(StageRecord(**item))
     specs = []
     for item in data["specs"]:
+        item = {"review_required": False, **item}
         shape(item, {f.name for f in fields(CompiledStage)})
         specs.append(
             CompiledStage(
@@ -186,6 +188,7 @@ def decode_snapshot(value: str) -> RuntimeSnapshot:
                 tuple(AgentRef.from_dict(a) for a in item["candidates"]),
                 tuple(item["depends_on"]),
                 tuple(item["conditions"]),
+                item["review_required"],
             )
         )
     snapshot = RuntimeSnapshot(

@@ -71,6 +71,7 @@ const todoProgress: TodoProgress = {
       detailsLoaded: true,
       messagesComplete: false,
       ignoredMessageCount: 1,
+      reviewRequired: false,
       updatedAt: '2026-11-10T02:00:00Z',
     },
   ],

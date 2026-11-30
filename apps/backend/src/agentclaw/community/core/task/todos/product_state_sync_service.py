@@ -274,7 +274,12 @@ def _runtime_fact(
         (
             stage
             for stage in values
-            if stage.status in {StatusEnum.RUN_FINISHED, StatusEnum.ACCEPTANCE_FAILED}
+            if stage.status
+            in {
+                StatusEnum.RUN_FINISHED,
+                StatusEnum.REVIEWING,
+                StatusEnum.ACCEPTANCE_FAILED,
+            }
         ),
         None,
     )
@@ -302,7 +307,7 @@ def _notification_type(stage: StageRollout) -> TodoNotificationType:
         return TodoNotificationType.EXECUTION_INTERRUPTED
     if stage.status is StatusEnum.ACCEPTANCE_FAILED:
         return TodoNotificationType.VERIFICATION_REQUIRED
-    if stage.status is StatusEnum.RUN_FINISHED:
+    if stage.status in {StatusEnum.RUN_FINISHED, StatusEnum.REVIEWING}:
         return TodoNotificationType.HUMAN_ACTION_REQUIRED
     return TodoNotificationType.TODO_COMPLETED
 
