@@ -39,7 +39,7 @@ use crate::shared::{Shared, Wrote};
 use async_trait::async_trait;
 use bcs_dist_model::*;
 use bcs_dist_store::version;
-use bcs_service_api::core::dist_connector::INPUT_MAYBE_SENT;
+use bcs_service_api::core::dist_connector::{INPUT_MAYBE_SENT, START_DEADLINE_EXPIRED};
 use bcs_service_api::port::repo::distributed::common::{IdempotentWrite, StoreError};
 use bcs_service_api::port::repo::distributed::dispatch::{
     AcceptanceEvidence, HeldDispatchPort, HolderError, SendOperation, SendPermit,
@@ -252,10 +252,14 @@ impl HeldDispatchPort for StoreHeldDispatch {
             // handle's own, even if the write's answer is lost.
             self.own_input_intent = self.own_input_intent.max(Some(*seq));
         }
+        let clock = self.shared.clock.clone();
         let permit = self.transition(None, |doc| {
             let execution = &doc.view.execution;
             match &operation {
                 SendOperation::Start { .. } => match execution.phase {
+                    DispatchPhase::Claimed | DispatchPhase::Sending if clock.now() >= doc.view.spec.deadline => {
+                        invalid(START_DEADLINE_EXPIRED)
+                    }
                     DispatchPhase::Claimed => {
                         let mut next = execution.clone();
                         next.phase = DispatchPhase::Sending;

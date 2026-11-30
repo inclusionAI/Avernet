@@ -28,11 +28,11 @@ use crate::call::{Call, Flow, held_write};
 use crate::delayed::UnresolvedKind;
 use crate::report::Admitted;
 use bcs_dist_model::*;
-use bcs_service_api::core::dist_connector::{Reattach, UncertainSend};
+use bcs_service_api::core::dist_connector::{Reattach, START_DEADLINE_EXPIRED, UncertainSend};
 use bcs_service_api::port::dist_agent::{
     QueryOutcome, RemoteEventStream, RemoteQuery, SendOutcome, StableSendRequest,
 };
-use bcs_service_api::port::repo::distributed::dispatch::{AcceptanceEvidence, SendOperation};
+use bcs_service_api::port::repo::distributed::dispatch::{AcceptanceEvidence, HolderError, SendOperation};
 
 impl Call {
     /// Sends the call's request. `possibly_sent` = the dispatch was found in
@@ -63,6 +63,9 @@ impl Call {
         let (mut uncertain, mut not_sent, mut resends) = (possibly_sent, 0u32, 0u32);
         let mut backoff = self.backoff();
         loop {
+            if self.start_expired() {
+                return self.resolve_expired_start(operation, request_id).await;
+            }
             if uncertain {
                 let Some(capabilities) = self.capabilities().await else {
                     if capability_retries >= retries {
@@ -115,12 +118,28 @@ impl Call {
             // Send intent is durable before the network call (B3). On a later
             // pass the phase is already `sending`: the permit comes from a
             // fenced read, with no write.
-            held_write!(self, "send intent", self.held.begin_send(operation.clone()));
+            let permit = held_write!(self, "send intent", async {
+                if self.start_expired() {
+                    return Ok(None);
+                }
+                match self.held.begin_send(operation.clone()).await {
+                    Err(HolderError::InvalidTransition { code }) if code == START_DEADLINE_EXPIRED => Ok(None),
+                    result => result.map(Some),
+                }
+            });
+            if permit.is_none() {
+                return self.resolve_expired_start(operation, request_id).await;
+            }
             let send = StableSendRequest {
                 request_id: request_id.clone(),
                 context_id: self.spec().downstream_context.clone(),
                 payload,
             };
+            // The intent round trip can finish after expiry; a durable permit
+            // is not an extension of the deadline.
+            if self.start_expired() {
+                return self.resolve_expired_start(operation, request_id).await;
+            }
             match self.ports.agent.start(&target, send).await {
                 SendOutcome::Accepted { remote, events } => {
                     return self.accepted(operation, remote, events).await;
@@ -166,6 +185,30 @@ impl Call {
                     }
                 }
             }
+        }
+    }
+
+    fn start_expired(&self) -> bool {
+        (self.ports.now)() >= self.spec().deadline
+    }
+
+    /// Re-read on expiry only: a lost intent-write reply may already have
+    /// moved `claimed` to `sending`. Never turn uncertainty into a failure.
+    async fn resolve_expired_start(&mut self, operation: SendOperation, request_id: RequestId) -> Flow {
+        let view = held_write!(self, "expired start read", self.held.refresh());
+        match view.execution.phase {
+            DispatchPhase::Claimed if view.control.cancel.is_some() => self.end_canceled_unsent().await,
+            DispatchPhase::Claimed => self.end_with_error(
+                "failed", START_DEADLINE_EXPIRED, FinalDispatchOutcome::Failed, START_DEADLINE_EXPIRED,
+            ).await,
+            DispatchPhase::Sending => {
+                if self.capabilities().await.is_some_and(|caps| caps.query_by_request) {
+                    return self.ask_agent(operation, request_id).await;
+                }
+                self.mark_unresolved(UnresolvedKind::Uncertain, START_DEADLINE_EXPIRED).await;
+                Ok(())
+            }
+            _ => Err(crate::call::Stop::Invalid),
         }
     }
 

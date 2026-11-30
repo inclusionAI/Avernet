@@ -44,6 +44,7 @@ provider or agent resolver exists yet. Not deployed.
 | B6 held index | `claim.rs`: first claim, lost race, failures; `held.rs`: `one_call_from_send_to_end` |
 | B7–B11 reporting | `rules.rs`; `lifecycle.rs`; `recovery.rs`: `a_takeover_of_an_accepted_call_reattaches_and_restarts_seq_at_one` |
 | B12 replies | `control.rs`: reply, second round, unknown, idempotent, rejected, former holder's input |
+| B13 Start deadline | `held.rs`: expired claim does not write `sending`; `recovery.rs`: `expired_start_*` cover first send, post-intent pause and takeover with/without query |
 | B13, B14 cancels and polling | `control.rs`: confirmed, accepted, unknown, unsupported, already finished, before send, on the wire, re-notification |
 | B15–B19 recovery | `recovery.rs`; `held.rs`: stale holder; `claim.rs`: takeover tests |
 | B20 drain | `runtime.rs`: `drain_stops_claiming_and_stops_calls_still_running_at_the_deadline`, `drain_returns_as_soon_as_held_calls_end`, `a_drain_that_stops_calls_retires_after_they_stopped`, `a_claim_that_wins_after_the_drain_began_starts_no_actor`, `concurrent_drains_both_end_with_every_actor_stopped`, `the_connector_registers_renews_and_marks_draining` |

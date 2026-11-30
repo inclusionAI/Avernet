@@ -54,6 +54,12 @@ SHA-256 encoding and defaults to stable node names. Healthy shards do not move
 when membership changes.
 
 The host supervises `run(stop)` and calls `drain(grace)` from its shutdown hook.
+Inbox polls and routine shard scans use the confirmed local lease until its
+conservative expiry; they do not read self-membership on each poll. A lost or
+uncertain renewal disables new work until a renewal succeeds. An explicit
+readiness probe cannot restore this permission. Session commits and effects
+still require their existing owner fences.
+
 `run` owns independent heartbeat and scan futures, so scanning cannot starve
 renewal. It creates no detached tasks. Manual `tick` is also available for tests
 and embedding, but its caller must independently drive `heartbeat` during long

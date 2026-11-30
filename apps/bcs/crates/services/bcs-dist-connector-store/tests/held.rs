@@ -23,6 +23,19 @@ fn invalid(code: &str) -> HolderError {
 }
 
 #[tokio::test]
+async fn expired_start_does_not_write_a_sending_intent() {
+    let store = Arc::new(Recorder::default());
+    let worker = WorkerFixture::new(&store);
+    let mut spec = dispatch_spec(&did());
+    spec.deadline = TimestampMillis(NOW);
+    worker.create_spec(spec).await;
+    let mut held = acquire(&queue(&store), &instance("conn-03")).await;
+    let before = stored(&store).await;
+    assert_eq!(held.begin_send(start_op()).await, Err(invalid("start_deadline_expired")));
+    assert_eq!(stored(&store).await, before, "no intent write, not even a version bump");
+}
+
+#[tokio::test]
 async fn one_call_from_send_to_end() {
     let (store, _worker, mut held) = held().await;
     let base = 1_000_000_000;

@@ -211,6 +211,8 @@ pub trait HeldDispatchPort: Send {
     fn holder(&self) -> &Holder;
     async fn refresh(&mut self) -> Result<DispatchView, HolderError>;
     /// Persist possible-send intent before any network call. Every write fences holder.
+    /// For Start, reject an expired deadline before granting a permit, including
+    /// on a CAS retry; a permit granted earlier is not valid after the deadline.
     async fn begin_send(&mut self, operation: SendOperation) -> Result<SendPermit, HolderError>;
     async fn record_acceptance(
         &mut self,

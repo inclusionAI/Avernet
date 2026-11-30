@@ -84,8 +84,12 @@ the held index. Without them the Worker's dispatches reach no agent.
 - B12. A human reply continues the same call on the same remote task. The
   Connector confirms an input only when the agent definitely accepted it, and
   only as a gap-free prefix. It never removes pending inputs (the Worker does).
-- B13. The Connector never cancels on its own and enforces no deadline. It
-  carries out cancels found in `disp`; "request accepted" and "confirmed
+- B13. The Connector checks the absolute dispatch deadline before recording Start
+  intent and again immediately before calling Start. At or past the deadline,
+  fail a definitely unsent claim; for `sending`, only query the original request
+  if supported, otherwise leave it unresolved. Even an idempotent Start is not
+  retried after expiry. Expiry alone never cancels an accepted remote task. The
+  Connector carries out cancels found in `disp`; "request accepted" and "confirmed
   canceled" stay distinct.
 - B14. The holder learns of replies and cancels by re-reading its held calls
   every 1–2 s; it does not depend on a re-notification reaching it.
@@ -94,7 +98,7 @@ the held index. Without them the Worker's dispatches reach no agent.
 
 - B15. A new holder decides by the stored phase and the declared capabilities:
   claimed only → send; accepted → re-read the remote task (subscribe or query)
-  and re-report; possibly sent → resend only if the agent declares the send
+  and re-report; possibly sent and unexpired → resend only if the agent declares the send
   idempotent, else query by request if supported, else the call is unresolved.
 - B16. A definite "not sent", which includes a connection that could not be
   established, is retried at most three times, then unresolved.
