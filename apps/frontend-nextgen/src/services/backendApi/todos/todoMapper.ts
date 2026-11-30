@@ -10,6 +10,8 @@ import type {
   TodoProductInteractionDeliveryState,
   TodoProductInteractionKind,
   TodoProductInteractionPage,
+  TodoProductInteractionRuntimeSession,
+  TodoProductRuntimeSessionMessage,
   TodoProductInteractionResponseType,
   TodoProgress,
   TodoProgressStageStatus,
@@ -28,6 +30,8 @@ import type {
   TodoEventDto,
   TodoProductInteractionDto,
   TodoProductInteractionPageDto,
+  TodoProductInteractionRuntimeSessionDto,
+  TodoProductRuntimeSessionMessageDto,
   TodoProgressDto,
 } from './todoController';
 
@@ -324,6 +328,7 @@ const TODO_PROGRESS_STAGE_STATUSES = new Set<TodoProgressStageStatus>([
   'not_started',
   'in_progress',
   'pending_action',
+  'reviewing',
   'interrupted',
   'completed',
   'cancelled',
@@ -398,6 +403,8 @@ function mapTodoProgressStageDto(dto: Record<string, unknown>): TodoStageProgres
     ignoredMessageCount: numberValue(dto.ignored_message_count),
     updatedAt: optionalString(dto.updated_at),
     sessionId: optionalString(dto.session_id),
+    reviewRequired: Boolean(dto.review_required),
+    reviewStageInstanceId: optionalString(dto.review_stage_instance_id),
   };
 }
 
@@ -486,12 +493,48 @@ export function mapTodoProductInteractionDto(dto: TodoProductInteractionDto): To
   };
 }
 
+function mapTodoProductRuntimeSessionMessageDto(
+  dto: TodoProductRuntimeSessionMessageDto,
+): TodoProductRuntimeSessionMessage {
+  const messageId = stringValue(dto.message_id);
+  if (!messageId) throw new Error('Todo Product runtime session identity fields are missing');
+  return {
+    messageId,
+    role: stringValue(dto.role),
+    content: stringValue(dto.content),
+    createdAt: optionalString(dto.created_at),
+  };
+}
+
+function mapTodoProductInteractionRuntimeSessionDto(
+  dto: TodoProductInteractionRuntimeSessionDto,
+): TodoProductInteractionRuntimeSession {
+  const limit = numberValue(dto.limit);
+  if (!Number.isInteger(limit) || limit <= 0) {
+    throw new Error('Todo Product runtime session identity fields are missing');
+  }
+  return {
+    stageRolloutId: optionalNumber(dto.stage_rollout_id),
+    sessionId: optionalString(dto.session_id),
+    messages: (Array.isArray(dto.messages) ? dto.messages : []).map(mapTodoProductRuntimeSessionMessageDto),
+    bound: Boolean(dto.bound),
+    limit,
+    messagesComplete: optionalBoolean(dto.messages_complete),
+    errorCode: optionalString(dto.error_code),
+  };
+}
+
 export function mapTodoProductInteractionPageDto(
   dto: TodoProductInteractionPageDto,
 ): TodoProductInteractionPage {
+  const runtimeSession = dto.runtime_session;
+  if (!runtimeSession) {
+    throw new Error('Todo Product runtime session identity fields are missing');
+  }
   return {
     items: (Array.isArray(dto.items) ? dto.items : []).map(mapTodoProductInteractionDto),
     canSend: Boolean(dto.can_send),
     blockingInteractionId: optionalString(dto.blocking_interaction_id),
+    runtimeSession: mapTodoProductInteractionRuntimeSessionDto(runtimeSession),
   };
 }

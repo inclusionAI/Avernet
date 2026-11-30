@@ -157,11 +157,55 @@ describe('mapTodoProductInteractionDto contract', () => {
     );
   });
 
-  it('映射页面写入锁并保持空列表稳定', () => {
-    expect(mapTodoProductInteractionPageDto({ items: [], can_send: false, blocking_interaction_id: null })).toEqual({
+  it('映射页面写入锁和待办助手 runtime session', () => {
+    expect(
+      mapTodoProductInteractionPageDto({
+        items: [],
+        can_send: false,
+        blocking_interaction_id: null,
+        runtime_session: {
+          stage_rollout_id: 1001,
+          session_id: 'session-1',
+          messages: [
+            {
+              message_id: 'runtime-1',
+              role: 'assistant',
+              content: '已完成需求澄清。',
+              created_at: '2026-11-27T09:55:00Z',
+            },
+          ],
+          bound: true,
+          limit: 200,
+          messages_complete: true,
+          error_code: null,
+        },
+      }),
+    ).toEqual({
       items: [],
       canSend: false,
       blockingInteractionId: undefined,
+      runtimeSession: {
+        stageRolloutId: 1001,
+        sessionId: 'session-1',
+        messages: [
+          {
+            messageId: 'runtime-1',
+            role: 'assistant',
+            content: '已完成需求澄清。',
+            createdAt: '2026-11-27T09:55:00Z',
+          },
+        ],
+        bound: true,
+        limit: 200,
+        messagesComplete: true,
+        errorCode: undefined,
+      },
     });
+  });
+
+  it('缺失 runtime session 时严格失败', () => {
+    expect(() =>
+      mapTodoProductInteractionPageDto({ items: [], can_send: false, blocking_interaction_id: null }),
+    ).toThrow('Todo Product runtime session identity fields are missing');
   });
 });

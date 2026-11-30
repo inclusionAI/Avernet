@@ -55,7 +55,15 @@ def compile_stages(value: str) -> tuple[CompiledStage, ...]:
         raise Invalid("stages must contain 1..100 nodes")
     result = []
     for node in nodes:
-        shape(node, {"name", "candidates", "depends_on", "acceptance"})
+        required = {"name", "candidates", "depends_on", "acceptance"}
+        if (
+            type(node) is not dict
+            or not required <= set(node)
+            or not set(node) <= required | {"review_required"}
+        ):
+            raise Invalid("unknown or missing value fields")
+        if "review_required" in node and type(node["review_required"]) is not bool:
+            raise Invalid("review_required must be a boolean")
         text(node["name"], maximum=256)
         candidates, dependencies, acceptance = (
             node["candidates"],
@@ -93,7 +101,11 @@ def compile_stages(value: str) -> tuple[CompiledStage, ...]:
             raise Invalid("duplicate acceptance condition")
         result.append(
             CompiledStage(
-                node["name"], tuple(agents), tuple(dependencies), tuple(conditions)
+                node["name"],
+                tuple(agents),
+                tuple(dependencies),
+                tuple(conditions),
+                node.get("review_required", False),
             )
         )
     names = {s.name for s in result}

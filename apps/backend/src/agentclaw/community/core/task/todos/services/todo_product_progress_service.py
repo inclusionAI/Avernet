@@ -117,6 +117,8 @@ def map_product_stage_status(status: Any) -> TodoProgressStageStatus:
         return TodoProgressStageStatus.IN_PROGRESS
     if status is StatusEnum.RUN_FINISHED:
         return TodoProgressStageStatus.PENDING_ACTION
+    if status is StatusEnum.REVIEWING:
+        return TodoProgressStageStatus.REVIEWING
     if status is StatusEnum.RUN_FAILED:
         return TodoProgressStageStatus.INTERRUPTED
     if status is StatusEnum.ACCEPTANCE_SUCCEED:
@@ -145,7 +147,10 @@ def _safe_text(value: Any) -> str:
 
 
 def _ignored_message_count(messages: list[Any]) -> int:
-    return sum(not (isinstance(message, dict) and _message_has_text(message)) for message in messages)
+    return sum(
+        not (isinstance(message, dict) and _message_has_text(message))
+        for message in messages
+    )
 
 
 def _message_has_text(message: dict[str, Any]) -> bool:
@@ -212,9 +217,7 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
         expanded_stage_code: str | None = None,
         limit: int = _DEFAULT_MESSAGE_LIMIT,
     ) -> TodoProgress:
-        normalized_todo_id = self._required_text(
-            todo_id, "todo_id", MAX_TODO_ID_LENGTH
-        )
+        normalized_todo_id = self._required_text(todo_id, "todo_id", MAX_TODO_ID_LENGTH)
         normalized_actor_id = self._required_text(
             actor_id, "actor_id", MAX_ACTOR_ID_LENGTH
         )
@@ -229,12 +232,14 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
             todo_id=normalized_todo_id,
             actor_id=normalized_actor_id,
         )
-        stages = _visible_product_stages(
-            await asyncio.to_thread(
-                self._todos.list_stages,
-                todo_id=normalized_todo_id,
-                actor_id=normalized_actor_id,
-            )
+        all_stages = await asyncio.to_thread(
+            self._todos.list_stages,
+            todo_id=normalized_todo_id,
+            actor_id=normalized_actor_id,
+        )
+        stages = _visible_product_stages(all_stages)
+        review_stages = tuple(
+            stage for stage in all_stages if stage.stage_key.endswith("__approval")
         )
         if not stages and not todo.template_id and todo.bot_id:
             stages = (build_single_bot_stage(todo),)
@@ -286,7 +291,7 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
                     True,
                 )
             runtime = parse_product_rollouts(raw_rollouts)
-            projected = self._project_stages(stages, runtime)
+            projected = self._project_stages(stages, runtime, review_stages)
         except Exception:
             return self._skeleton(
                 todo,
@@ -353,9 +358,7 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
             stages=projected,
         )
 
-    def _runtime_kind(
-        self, todo: TodoRecord, actor_id: str
-    ) -> TodoRuntimeKind:
+    def _runtime_kind(self, todo: TodoRecord, actor_id: str) -> TodoRuntimeKind:
         if not todo.template_id or not todo.template_version_id:
             return resolve_todo_runtime_kind(todo, product_profile_id=None)
         detail = self._bot_teams.get_bot_team(
@@ -461,7 +464,9 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
 
     @staticmethod
     def _project_stages(
-        stages: tuple[TodoStageRecord, ...], runtime: ProductRolloutSnapshot
+        stages: tuple[TodoStageRecord, ...],
+        runtime: ProductRolloutSnapshot,
+        review_stages: tuple[TodoStageRecord, ...] = (),
     ) -> tuple[TodoStageProgress, ...]:
         current_by_code: dict[str, StageRollout] = {
             stage.name: stage for stage in runtime.current.stages
@@ -471,6 +476,10 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
             for stage in rollout.stages:
                 attempt_counts[stage.name] = attempt_counts.get(stage.name, 0) + 1
 
+        review_stage_instances = {
+            stage.stage_key.removesuffix("__approval"): stage.stage_instance_id
+            for stage in review_stages
+        }
         projected: list[TodoStageProgress] = []
         for stage in stages:
             runtime_stage = current_by_code.get(stage.stage_key)
@@ -501,7 +510,9 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
                     summary=summary,
                     current_step=None,
                     outputs=(
-                        _stage_outputs(runtime_stage) if runtime_stage is not None else ()
+                        _stage_outputs(runtime_stage)
+                        if runtime_stage is not None
+                        else ()
                     ),
                     blocker=(
                         TodoProgressBlocker(
@@ -518,6 +529,7 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
                         in {
                             TodoProgressStageStatus.INTERRUPTED,
                             TodoProgressStageStatus.PENDING_ACTION,
+                            TodoProgressStageStatus.REVIEWING,
                         }
                         else None
                     ),
@@ -531,6 +543,13 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
                     session_id=(
                         _safe_text(runtime_stage.session_id) or None
                         if runtime_stage is not None
+                        else None
+                    ),
+                    review_required=stage.stage_key in review_stage_instances,
+                    review_stage_instance_id=(
+                        review_stage_instances[stage.stage_key]
+                        if status is TodoProgressStageStatus.REVIEWING
+                        and stage.stage_key in review_stage_instances
                         else None
                     ),
                 )
@@ -635,9 +654,7 @@ def _visible_product_stages(
     # stage. Product Runtime and the progress contract expose only the user's
     # configured nodes (for example, requirement analysis and code development).
     return tuple(
-        stage
-        for stage in stages
-        if not stage.stage_key.endswith("__approval")
+        stage for stage in stages if not stage.stage_key.endswith("__approval")
     )
 
 

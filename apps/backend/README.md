@@ -94,7 +94,7 @@ assembled in the shared Avernet root, including on enterprise profiles; the
 owns neutral `openapi_bot` configuration, literal versus named credentials and
 redacted assembly diagnostics. Prefer constructor injection for services
 and `Injected(Protocol)` at HTTP boundaries; do not add service-locator calls.
-The [product runtime v2 guide](src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/README.md) documents the five-method ProductProfile API, durable rollouts, required host capabilities and legacy cutover.
+The [product runtime v2 guide](src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/README.md) documents the seven-method ProductProfile API, review-gated rollouts, required host capabilities and legacy cutover.
 
 Task/context_collab composition fragments live in
 [`di/modules/task/`](src/agentclaw/community/di/modules/task/); the existing

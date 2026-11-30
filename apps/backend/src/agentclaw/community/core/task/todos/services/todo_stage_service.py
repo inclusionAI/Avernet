@@ -11,12 +11,31 @@ from agentclaw.community.core.repository.protocols.task.todos import (
 )
 from agentclaw.community.core.spaces.models import SpaceRole
 from agentclaw.community.core.spaces.protocols import SpaceAccessServiceProtocol
+from agentclaw.community.core.task.context_collab.g1_secure_govern.actor_context import (
+    ActorContext,
+    actor_context_scope,
+)
+from agentclaw.community.core.task.context_collab.l2_agent_network.network_refs import (
+    PrincipalRef,
+)
+from agentclaw.community.core.task.context_collab.l4_context_primitives.product_status import (
+    StatusEnum,
+)
+from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.contracts import (
+    ProductProfileServiceProtocol,
+)
 from agentclaw.community.core.task.todos.errors import TodoStateConflictError
 from agentclaw.community.core.task.todos.models import TodoRecord
-from agentclaw.community.core.task.todos.stage_models import TodoStageStatus
+from agentclaw.community.core.task.todos.stage_models import (
+    TodoStageRecord,
+    TodoStageStatus,
+)
 from agentclaw.community.core.task.todos.stage_outcome_models import (
     TodoStageOutcome,
     TodoStageOutcomeKind,
+)
+from agentclaw.community.core.task.todos.services.todo_product_progress_service import (
+    parse_product_rollouts,
 )
 from agentclaw.community.core.task.todos.stage_outcome_protocol import (
     TodoStageServiceProtocol,
@@ -31,11 +50,13 @@ class TodoStageService(TodoStageServiceProtocol):
         self,
         repository: TodoRepositoryProtocol,
         space_access: SpaceAccessServiceProtocol,
+        product_profiles: ProductProfileServiceProtocol,
     ) -> None:
         self._repository = repository
         self._space_access = space_access
+        self._product_profiles = product_profiles
 
-    def complete_human_stage(
+    async def complete_human_stage(
         self,
         *,
         todo_id: str,
@@ -52,7 +73,9 @@ class TodoStageService(TodoStageServiceProtocol):
         )
         stage = self._find_stage(todo_id=todo_id, stage_instance_id=stage_instance_id)
         if stage.stage_kind != "human":
-            raise TodoStateConflictError("Only a Human stage can be completed by a Human")
+            raise TodoStateConflictError(
+                "Only a Human stage can be completed by a Human"
+            )
         if actor_id != stage.owner_user_id:
             role = self._space_access.get_space_role(
                 space_id=todo.space_id, user_id=actor_id
@@ -62,12 +85,29 @@ class TodoStageService(TodoStageServiceProtocol):
                 SpaceRole.OWNER,
                 SpaceRole.ADMINISTRATOR,
             }:
-                raise TodoStateConflictError("Only the stage owner or a Space admin can complete it")
+                raise TodoStateConflictError(
+                    "Only the stage owner or a Space admin can complete it"
+                )
         if (
             stage.status is TodoStageStatus.COMPLETED
             and stage.last_outcome_key == idempotency_key
         ):
             return todo
+        if todo.product_collet_id is not None and stage.stage_key.endswith(
+            "__approval"
+        ):
+            # Product Bot-team review stages are auxiliary Human actions. Their
+            # authority is the reviewing runtime stage, not the A-side current
+            # visible Bot stage.
+            if not summary.strip():
+                raise TodoStateConflictError("completed Human stage requires a summary")
+            await self._approve_product_stage_review(
+                todo=todo,
+                stage=stage,
+                actor_id=actor_id,
+                review_id=idempotency_key,
+            )
+            return self._repository.get_todo(todo_id=todo_id)
         if todo.current_stage_instance_id != stage_instance_id:
             raise TodoStateConflictError("Stage is not the current Todo stage")
         if stage.status is not TodoStageStatus.IN_PROGRESS:
@@ -84,6 +124,42 @@ class TodoStageService(TodoStageServiceProtocol):
                 result=dict(result or {}),
             )
         )
+
+    async def _approve_product_stage_review(
+        self,
+        *,
+        todo: TodoRecord,
+        stage: TodoStageRecord,
+        actor_id: str,
+        review_id: str,
+    ) -> None:
+        visible_code = stage.stage_key.removesuffix("__approval")
+        context = ActorContext(
+            actor=PrincipalRef("human", actor_id),
+            source="todo_product_review",
+        )
+        with actor_context_scope(context):
+            rollouts = await self._product_profiles.query_collet_rollout(
+                int(todo.product_collet_id),
+                False,
+            )
+        runtime_stage = next(
+            (
+                stage
+                for stage in parse_product_rollouts(rollouts).current.stages
+                if stage.name == visible_code
+            ),
+            None,
+        )
+        if runtime_stage is None:
+            raise TodoStateConflictError("Product stage for review was not found")
+        if runtime_stage.status is not StatusEnum.REVIEWING:
+            raise TodoStateConflictError("Product stage is not waiting for review")
+        with actor_context_scope(context):
+            await self._product_profiles.approve_stage_review(
+                runtime_stage.stage_rollout_id,
+                review_id,
+            )
 
     def resume(
         self, *, todo_id: str, actor_id: str, env: str | None = None
@@ -116,7 +192,9 @@ class TodoStageService(TodoStageServiceProtocol):
             raise TodoStateConflictError("Stage is not the current Todo stage")
         return self._find_stage(todo_id=todo_id, stage_instance_id=stage_instance_id)
 
-    def _require_operator(self, todo: TodoRecord, *, actor_id: str, env: str | None) -> None:
+    def _require_operator(
+        self, todo: TodoRecord, *, actor_id: str, env: str | None
+    ) -> None:
         self._space_access.require_space_member(
             space_id=todo.space_id, user_id=actor_id, env=env
         )

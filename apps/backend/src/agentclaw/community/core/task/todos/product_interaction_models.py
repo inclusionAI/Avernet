@@ -67,12 +67,38 @@ class TodoProductInteraction:
 
 
 @dataclass(frozen=True)
+class TodoProductRuntimeSessionMessage:
+    """One runtime-session message projected for the Human Todo view."""
+
+    message_id: str
+    role: str
+    content: str
+    created_at: str | None = None
+
+
+@dataclass(frozen=True)
+class TodoProductInteractionRuntimeSession:
+    """The pre-interactive runtime session exposed as the Todo assistant."""
+
+    stage_rollout_id: int | None = None
+    session_id: str | None = None
+    messages: tuple[TodoProductRuntimeSessionMessage, ...] = ()
+    bound: bool = False
+    limit: int = 50
+    messages_complete: bool | None = None
+    error_code: str | None = None
+
+
+@dataclass(frozen=True)
 class TodoProductInteractionPage:
     """A stable page plus the current send lock projection."""
 
     items: tuple[TodoProductInteraction, ...]
     can_send: bool
     blocking_interaction_id: str | None
+    runtime_session: TodoProductInteractionRuntimeSession = (
+        TodoProductInteractionRuntimeSession()
+    )
 
 
 def build_product_interaction_id() -> str:

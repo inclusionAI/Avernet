@@ -322,6 +322,7 @@ export type TodoProgressStageStatus =
   | 'not_started'
   | 'in_progress'
   | 'pending_action'
+  | 'reviewing'
   | 'interrupted'
   | 'completed'
   | 'cancelled'
@@ -370,6 +371,8 @@ export interface TodoStageProgress {
   ignoredMessageCount: number;
   updatedAt?: string;
   sessionId?: string;
+  reviewRequired: boolean;
+  reviewStageInstanceId?: string;
 }
 
 export interface TodoProgress {
@@ -415,7 +418,8 @@ export interface TodoProductInteraction {
   actorName?: string;
   requestMessage: string;
   deliveryState: TodoProductInteractionDeliveryState;
-  productColletId: number;
+  /** Server-owned identity. Undefined only for a local optimistic item before persistence. */
+  productColletId?: number;
   colletRolloutId?: number;
   expectedRevision?: number;
   targetInteractionId?: string;
@@ -425,10 +429,28 @@ export interface TodoProductInteraction {
   updatedAt: string;
 }
 
+export interface TodoProductRuntimeSessionMessage {
+  messageId: string;
+  role: string;
+  content: string;
+  createdAt?: string;
+}
+
+export interface TodoProductInteractionRuntimeSession {
+  stageRolloutId?: number;
+  sessionId?: string;
+  messages: TodoProductRuntimeSessionMessage[];
+  bound: boolean;
+  limit: number;
+  messagesComplete?: boolean;
+  errorCode?: string;
+}
+
 export interface TodoProductInteractionPage {
   items: TodoProductInteraction[];
   canSend: boolean;
   blockingInteractionId?: string;
+  runtimeSession: TodoProductInteractionRuntimeSession;
 }
 
 export interface CreateTodoProductInteractionInput {

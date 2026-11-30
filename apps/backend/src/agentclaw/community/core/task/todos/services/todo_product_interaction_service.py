@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from typing import Any
 
 from injector import inject
 
@@ -22,9 +23,11 @@ from agentclaw.community.core.task.context_collab.l2_agent_network.network_refs 
 )
 from agentclaw.community.core.task.context_collab.l4_context_primitives.product_status import (
     AdjustTypeEnum,
+    StatusEnum,
 )
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.contracts import (
     ProductProfileServiceProtocol,
+    StageRolloutDetails,
 )
 from agentclaw.community.core.task.todos.bot_team_service_protocol import (
     TodoBotTeamServiceProtocol,
@@ -49,6 +52,8 @@ from agentclaw.community.core.task.todos.product_interaction_models import (
     TodoProductInteraction,
     TodoProductInteractionKind,
     TodoProductInteractionPage,
+    TodoProductInteractionRuntimeSession,
+    TodoProductRuntimeSessionMessage,
     build_product_interaction_id,
     build_stop_request_id,
 )
@@ -65,6 +70,14 @@ from agentclaw.community.core.task.todos.stage_outcome_protocol import (
 
 _PRODUCT_SOURCE = "todo_product"
 _STOP_MESSAGE = "请停止当前待办执行。"
+_RUNTIME_SESSION_MESSAGE_LIMIT = 200
+_ACTIVE_RUNTIME_STATUSES = {
+    StatusEnum.CREATE,
+    StatusEnum.RUNNING,
+    StatusEnum.RUN_FINISHED,
+    StatusEnum.RUN_FAILED,
+    StatusEnum.ACCEPTANCE_FAILED,
+}
 
 
 class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
@@ -112,10 +125,12 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
             self._repository.get_blocking_interaction,
             todo_id=normalized_todo,
         )
+        runtime_session = await self._runtime_session(todo, normalized_actor)
         return TodoProductInteractionPage(
             items=items,
             can_send=blocking is None,
             blocking_interaction_id=blocking.interaction_id if blocking else None,
+            runtime_session=runtime_session,
         )
 
     async def send_interaction(
@@ -254,6 +269,75 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
             await self._cancel_todo(interaction, actor_id)
         return completed
 
+    async def _runtime_session(
+        self, todo: TodoRecord, actor_id: str
+    ) -> TodoProductInteractionRuntimeSession:
+        context = ActorContext(
+            actor=PrincipalRef("human", actor_id),
+            source=_PRODUCT_SOURCE,
+        )
+        try:
+            with actor_context_scope(context):
+                raw_rollouts = await self._product_profiles.query_collet_rollout(
+                    self._collet_id(todo),
+                    True,
+                )
+            runtime = parse_product_rollouts(raw_rollouts)
+            stage = next(
+                (
+                    stage
+                    for stage in runtime.current.stages
+                    if stage.status in _ACTIVE_RUNTIME_STATUSES and bool(stage.session_id)
+                ),
+                None,
+            )
+            if stage is None:
+                # Terminated and transitional stages still own a readable session.
+                stage = next(
+                    (
+                        stage
+                        for stage in reversed(runtime.current.stages)
+                        if bool(stage.session_id)
+                    ),
+                    None,
+                )
+            if stage is None:
+                return TodoProductInteractionRuntimeSession()
+            with actor_context_scope(context):
+                details = await self._product_profiles.query_stage_rollout_details(
+                    stage.stage_rollout_id,
+                    limit=_RUNTIME_SESSION_MESSAGE_LIMIT,
+                )
+        except Exception:
+            return TodoProductInteractionRuntimeSession(
+                error_code="product_runtime_session_unavailable"
+            )
+        return self._runtime_session_from_details(details)
+
+    @staticmethod
+    def _runtime_session_from_details(
+        details: StageRolloutDetails,
+    ) -> TodoProductInteractionRuntimeSession:
+        messages = tuple(
+            TodoProductRuntimeSessionMessage(
+                message_id=_runtime_message_id(
+                    details.stage_rollout_id, message, index
+                ),
+                role=_runtime_message_role(message),
+                content=_runtime_message_content(message),
+                created_at=_runtime_message_created_at(message),
+            )
+            for index, message in enumerate(details.messages)
+        )
+        return TodoProductInteractionRuntimeSession(
+            stage_rollout_id=details.stage_rollout_id,
+            session_id=details.session_id or None,
+            messages=messages,
+            bound=details.bound,
+            limit=details.limit,
+            messages_complete=details.complete,
+        )
+
     async def _fail(
         self, interaction: TodoProductInteraction, failure_code: str
     ) -> TodoProductInteraction:
@@ -365,3 +449,39 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
         if len(normalized) > max_length:
             raise ValidationError(f"{field} exceeds the maximum length")
         return normalized
+
+
+def _runtime_message_role(message: Any) -> str:
+    role = message.get("role") if isinstance(message, dict) else None
+    return role.strip() if isinstance(role, str) and role.strip() else "assistant"
+
+
+def _runtime_message_content(message: Any) -> str:
+    content = None
+    if isinstance(message, dict):
+        for key in ("text", "content", "message"):
+            candidate = message.get(key)
+            if isinstance(candidate, str):
+                content = candidate
+                break
+            if isinstance(candidate, dict) and isinstance(candidate.get("text"), str):
+                content = candidate["text"]
+                break
+    return content.strip() if isinstance(content, str) else ""
+
+
+def _runtime_message_created_at(message: Any) -> str | None:
+    if not isinstance(message, dict):
+        return None
+    value = message.get("created_at") or message.get("createdAt")
+    return value if isinstance(value, str) and value.strip() else None
+
+
+def _runtime_message_id(stage_rollout_id: int, message: Any, index: int) -> str:
+    if isinstance(message, dict):
+        value = message.get("id") or message.get("message_id")
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+        if isinstance(value, int):
+            return str(value)
+    return f"runtime-stage-{stage_rollout_id}-{index}"

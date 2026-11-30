@@ -474,6 +474,12 @@ async def test_explicit_shutdown_stays_separate_from_planning(
         h.snapshot, feedback, h.context
     )
     assert result.type is A.SHUTDOWN
+    assert result.message == (
+        "我已经收到你的互动反馈，针对当前任务，作出如下决策:\n"
+        "结论：停止任务。\n"
+        "方案：不再推进后续执行；正在运行的任务将请求取消。\n"
+        "原因：你已明确要求停止任务。"
+    )
     assert not result.stage_adjustments
     h.configs.get_by_name.assert_not_called()
     h.bot.send_and_wait_async.assert_not_awaited()
@@ -757,3 +763,78 @@ async def test_feedback_adapter_rejects_unsolicited_shutdown_from_custom_strateg
             replanning.snapshot, "请修复失败", replanning.context
         )
     strategy.propose_adjustment.assert_awaited_once()
+
+
+@pytest.mark.parametrize(
+    "action,conclusion",
+    [
+        (A.DO_NOTHING, "无需调整，保持当前方案。"),
+        (A.OPTIMIZE, "需要调整，将优化现有方案。"),
+        (A.RE_DO, "需要调整，将重新执行。"),
+        (A.SHUTDOWN, "停止任务。"),
+    ],
+)
+def test_user_message_contains_acknowledgement_and_overall_summary(
+    replanning, action, conclusion
+):
+    succeeded(replanning)
+    payload = decision(action)
+    result = parse_replanning_result(
+        {"result": {"content": payload}},
+        replanning.snapshot,
+        feedback="停止任务" if action is A.SHUTDOWN else "请评估后处理",
+    )
+    plan = payload["adjustment"] or "保持当前方案。"
+    assert result.message == (
+        "我已经收到你的互动反馈，针对当前任务，作出如下决策:\n"
+        f"结论：{conclusion}\n方案：{plan}\n原因：{payload['reason']}"
+    )
+    assert len(result.message.splitlines()) == 4
+    assert result.type is action
+    assert "Stage " not in result.message
+    assert action.value not in result.message
+    assert [(s.stage, s.type, s.adjustment) for s in result.stage_adjustments] == [
+        (s["stage"], A(s["action"]), s["adjustment"]) for s in payload["stages"]
+    ]
+
+
+def test_user_summary_normalizes_paragraphs_without_truncating_execution_details(
+    replanning,
+):
+    payload = decision()
+    payload["reason"] = "  现有分析未覆盖新增要求。\n\n需要补充。  "
+    payload["adjustment"] = "  补充分析维度，\n整合进最终文档。  "
+    detailed = (
+        "补充入池策略与收益分析，并输出完整文档。\n"
+        "完成后通过 /api/v1/collaboration/task/context_collab/events 上报产物，"
+        "event.stage_rollout_id 填 15。"
+    )
+    payload["stages"][1]["adjustment"] = detailed
+    result = parse_replanning_result(
+        {"result": {"content": payload}},
+        replanning.snapshot,
+        feedback="请补充分析维度",
+    )
+    assert result.message == (
+        "我已经收到你的互动反馈，针对当前任务，作出如下决策:\n"
+        "结论：需要调整，将优化现有方案。\n"
+        "方案：补充分析维度， 整合进最终文档。\n"
+        "原因：现有分析未覆盖新增要求。 需要补充。"
+    )
+    assert "/api/" not in result.message
+    assert "stage_rollout_id" not in result.message
+    assert result.stage_adjustments[1].adjustment == detailed
+    assert result.patches[0].instruction == detailed
+
+
+def test_planner_prompt_separates_user_summary_from_worker_instructions(replanning):
+    prompt = render_replanning_prompt(replanning.snapshot, "请补充分析维度")
+    for requirement in (
+        "直接展示给用户的摘要",
+        "建议 60 字以内",
+        "建议 100 字以内",
+        "不要写动作枚举、Stage/node 名称、ID、会话、状态码、DAG",
+        "详细可执行内容仅放入 stages[].adjustment",
+        "不宣称任务已完成、产物已生成或运行已取消",
+    ):
+        assert requirement in prompt

@@ -758,3 +758,62 @@ async def test_report_replays_existing_attempt_bearing_revision_free_receipt(cre
     assert await h.engine.report(event, context) == result
     assert snapshot(h).revision == result["revision"]
     h.evidence.verify.assert_not_awaited()
+
+
+async def test_review_required_success_waits_for_explicit_approval(runtime):
+    review_stages = """stages:
+  - name: analysis
+    candidates:
+      - type: bot
+        uuid: worker-a
+    depends_on: []
+    acceptance:
+      condition: design is complete
+    review_required: true
+  - name: implementation
+    candidates:
+      - type: bot
+        uuid: worker-a
+    depends_on: [analysis]
+    acceptance:
+      condition: tests pass
+"""
+    h = runtime
+    h.profile = persist_profile(h, "review-gated", h.composition, review_stages)
+    h.collet = await h.service.create_product_collet(h.profile.id, "build a feature")
+
+    await run_finished(h)
+    report = stage_event(h)
+    await h.engine.report(report, report_context(h, "review-report-1"))
+
+    current = snapshot(h).current()
+    first = current.stages[0]
+    assert first.status is S.REVIEWING
+    assert current.status is S.REVIEWING
+    assert snapshot(h).collet.status is S.REVIEWING
+    assert len(h.calls) == 1
+
+    # Even the provider's terminal observation cannot regress a review-gated stage.
+    await h.engine.advance(h.collet.id, h.owner)
+    assert snapshot(h).current().stages[0].status is S.REVIEWING
+    assert len(h.calls) == 1
+
+    approval = await h.service.approve_stage_review(
+        first.stage_rollout_id, "review-approval-1"
+    )
+    assert approval.stage_rollout_id == first.stage_rollout_id
+    current = snapshot(h).current()
+    assert current.stages[0].status is S.ACCEPTANCE_SUCCEED
+    assert current.status is S.RUNNING
+
+    # The explicit review persisted an advance intent; it must not dispatch on its own.
+    assert len(h.calls) == 1
+    assert await h.worker.run_once() >= 1
+    assert len(h.calls) == 2
+    await h.engine.advance(h.collet.id, h.owner)
+    assert snapshot(h).current().stages[1].status in {S.RUNNING, S.RUN_FINISHED}
+
+    replay = await h.service.approve_stage_review(
+        first.stage_rollout_id, "review-approval-1"
+    )
+    assert replay.revision == approval.revision
