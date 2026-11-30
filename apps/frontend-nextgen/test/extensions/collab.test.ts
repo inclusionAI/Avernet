@@ -30,6 +30,12 @@ describe('collab 装配', () => {
     expect(defaultCapabilities.getCollabFriendRequestsEnabled().value).toBe(false);
   });
 
+  it('任务后端依赖整体关闭：bot-grants 补偿不在 collab 发请求', () => {
+    // reconcile 由 TeamClaw Backend（task secbaas）提供，非 BCS——collab 无该路由。
+    expect(appExtension.capabilities.getBotGrantReconciliationEnabled().value).toBe(false);
+    expect(defaultCapabilities.getBotGrantReconciliationEnabled().value).toBe(true);
+  });
+
   it('壳层可见性覆盖：隐藏空间切换/通知中心/全局搜索', () => {
     expect(appExtension.capabilities.getShellVisibility().value).toEqual({
       spaceSwitcher: false,
