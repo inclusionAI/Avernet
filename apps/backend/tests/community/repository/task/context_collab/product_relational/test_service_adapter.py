@@ -93,7 +93,25 @@ from agentclaw.community.di.modules.task.product_profile_runtime import (
 )
 from agentclaw.community.plugin_api.database import DatabasePlugin
 
+from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.candidate_skills import (
+    ProductProfileCandidateSkills,
+)
+from agentclaw.community.core.task.task_config.repository import TaskConfigRepository
+from agentclaw.community.core.task.task_config.repository_protocol import (
+    TaskConfigRepositoryProtocol,
+)
+
 pytestmark = pytest.mark.asyncio
+
+
+@pytest.fixture(autouse=True)
+def candidate_skills(business):
+    from agentclaw.community.core.task.task_config.orm import TaskConfigModel
+
+    TaskConfigModel.__table__.create(business.engine, checkfirst=True)
+    configs = TaskConfigRepository(business.db)
+    business.configs = configs
+    business.candidate_skills = ProductProfileCandidateSkills(configs, "pre", None, None)
 
 
 class CandidateAuthorization(OwnerProductRuntimeAuthorization):
@@ -170,10 +188,11 @@ def install(adapter, service):
     service._multi_rollout = controller
 
 
-async def test_di_create_profile_and_read_use_only_five_tables(business):
+async def test_di_create_profile_and_read_use_business_tables_and_task_config(business):
     h = business
     injector = Injector([ProductProfileRuntimeModule()], auto_bind=False)
     injector.binder.bind(DatabasePlugin, to=h.db)
+    injector.binder.bind(TaskConfigRepositoryProtocol, to=h.configs)
     repository = injector.get(RolloutRepository)
     assert isinstance(repository, ProductBusinessRepositoryAdapter)
     service = injector.get(ProductProfileServiceProtocol)
@@ -193,7 +212,7 @@ async def test_di_create_profile_and_read_use_only_five_tables(business):
         assert session.get(ProductProfileRow, profile.id).status == "ONLINE"
     with pytest.raises(ContextCollabValidationError), actor_context_scope(h.owner):
         await service.create_product_collet(profile.id, "build a feature")
-    assert set(inspect(h.engine).get_table_names()) == {
+    assert set(inspect(h.engine).get_table_names()) == {"task_config"} | {
         table.name
         for table in (
             ProductProfileRow.__table__,
@@ -218,6 +237,7 @@ async def test_online_profile_create_dispatches_the_first_single_bot(business):
         execution,
         SimpleNamespace(propose=None),
         SimpleNamespace(read=None),
+        candidate_skills=h.candidate_skills,
     )
     install(adapter, service)
     with actor_context_scope(h.owner):
@@ -285,6 +305,7 @@ async def test_intent_ledger_claims_and_finishes_only_once(business):
         execution,
         SimpleNamespace(propose=None),
         SimpleNamespace(read=None),
+        candidate_skills=h.candidate_skills,
     )
     install(adapter, service)
     with actor_context_scope(h.owner):
@@ -316,6 +337,7 @@ async def test_worker_does_not_resend_unknown_delivery_with_random_message_ids(
         execution,
         SimpleNamespace(propose=None),
         SimpleNamespace(read=None),
+        candidate_skills=h.candidate_skills,
     )
     install(adapter, service)
     with actor_context_scope(h.owner):
@@ -373,6 +395,7 @@ async def test_human_redo_creates_and_dispatches_a_bounded_successor(business):
         execution,
         RetryInteraction(),
         SimpleNamespace(read=None),
+        candidate_skills=h.candidate_skills,
     )
     install(adapter, service)
     with actor_context_scope(h.owner):
@@ -437,6 +460,7 @@ async def test_worker_confirms_cancellation_from_a_real_terminal_observation(bus
         execution,
         SimpleNamespace(propose=None),
         SimpleNamespace(read=None),
+        candidate_skills=h.candidate_skills,
     )
     install(adapter, service)
     with actor_context_scope(h.owner):
@@ -491,6 +515,7 @@ async def test_stale_advance_intent_is_superseded_without_redispatch(business):
         execution,
         SimpleNamespace(propose=None),
         SimpleNamespace(read=None),
+        candidate_skills=h.candidate_skills,
     )
     install(adapter, service)
     with actor_context_scope(h.owner):
@@ -520,6 +545,7 @@ async def test_verified_progress_dispatches_the_next_stage(business):
         execution,
         SimpleNamespace(propose=None),
         SimpleNamespace(read=None),
+        candidate_skills=h.candidate_skills,
     )
     install(adapter, service)
     with actor_context_scope(h.owner):
@@ -577,6 +603,7 @@ async def test_profile_update_publishes_draft_and_freezes_content_when_online(bu
     h = business
     injector = Injector([ProductProfileRuntimeModule()], auto_bind=False)
     injector.binder.bind(DatabasePlugin, to=h.db)
+    injector.binder.bind(TaskConfigRepositoryProtocol, to=h.configs)
     service = injector.get(ProductProfileServiceProtocol)
     outsider = ActorContext(PrincipalRef("human", "outsider"), "api")
 
@@ -631,6 +658,7 @@ async def test_profile_update_diagnostics_are_emitted_without_payload(business, 
         UnavailableRolloutExecution(),
         SimpleNamespace(propose=None),
         SimpleNamespace(read=None),
+        candidate_skills=h.candidate_skills,
     )
     with actor_context_scope(h.owner):
         created = await service.create_product_profile("coding", h.stages)
@@ -668,6 +696,7 @@ async def test_profile_creation_does_not_require_runtime_capabilities(business):
         SimpleNamespace(propose=None),
         SimpleNamespace(read=None),
         None,
+        candidate_skills=h.candidate_skills,
     )
     with actor_context_scope(h.owner):
         profile = await service.create_product_profile("coding", h.stages)
@@ -685,6 +714,7 @@ async def test_same_name_creation_preserves_existing_lifecycle(business, status)
         UnavailableRolloutExecution(),
         SimpleNamespace(propose=None),
         SimpleNamespace(read=None),
+        candidate_skills=h.candidate_skills,
     )
     with actor_context_scope(h.owner):
         profile = await service.create_product_profile("coding", h.stages)
@@ -707,6 +737,7 @@ async def test_progress_survives_independent_next_stage_dispatch_failure(busines
         execution,
         SimpleNamespace(propose=None),
         SimpleNamespace(read=None),
+        candidate_skills=h.candidate_skills,
     )
     install(adapter, service)
     with actor_context_scope(h.owner):
@@ -761,6 +792,7 @@ async def test_provider_generated_run_id_survives_repository_restart(business):
         execution,
         SimpleNamespace(propose=None),
         SimpleNamespace(read=None),
+        candidate_skills=h.candidate_skills,
     )
     install(adapter, service)
     with actor_context_scope(h.owner):
@@ -808,6 +840,7 @@ async def test_legacy_dispatch_without_run_id_keeps_its_original_identity(busine
         execution,
         SimpleNamespace(propose=None),
         SimpleNamespace(read=None),
+        candidate_skills=h.candidate_skills,
     )
     install(adapter, service)
     with actor_context_scope(h.owner):
@@ -860,6 +893,7 @@ async def test_invalid_dispatch_identity_is_not_replaced_by_the_business_key(
         execution,
         SimpleNamespace(propose=None),
         SimpleNamespace(read=None),
+        candidate_skills=h.candidate_skills,
     )
     install(adapter, service)
     with actor_context_scope(h.owner):

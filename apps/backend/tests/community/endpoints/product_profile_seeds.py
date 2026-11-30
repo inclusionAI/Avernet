@@ -42,6 +42,9 @@ from agentclaw.community.core.task.context_collab.l6_products.product_profile_se
 from agentclaw.community.core.task.context_collab.errors import (
     ContextCollabValidationError,
 )
+from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.candidate_skills import (
+    ProductProfileCandidateSkills,
+)
 from agentclaw.community.plugin_api.database import DatabasePlugin
 
 from agentclaw.community.core.task.context_collab.l5_methods.multi_rollout_controller import (
@@ -131,6 +134,7 @@ def seed_service(world):
         interaction,
         UnavailableStageMessages(),
         controller,
+        candidate_skills=world.get(ProductProfileCandidateSkills),
     )
     world.injector.binder.bind(ProductProfileServiceProtocol, to=service)
     return service

@@ -28,11 +28,16 @@ consumes:
   - RolloutInteractionPort
   - StageSessionMessagesPort
   - MultiRolloutController
+  - TaskConfigRepositoryProtocol
+  - OpenApiBotDeliveryPort
+  - RolloutIdentityPort
 internal_dependencies:
   - agentclaw.community.core.errors
   - agentclaw.community.log
   - agentclaw.community.core.task.context_collab
   - agentclaw.community.core.task.task_runner.client
+  - agentclaw.community.core.task.task_config
+  - agentclaw.community.utils.avernet_tenant
 ```
 
 ### Change impact
@@ -42,6 +47,8 @@ SQL persistence and fail-closed external capabilities. L5 owns allocation,
 run observation, progress acceptance and rollout transitions; it never imports
 L6. L4 values do not import L5/L6. Changes affect the product HTTP schemas,
 worker/report consumers, runtime/message adapters, receipts and SQL snapshots.
+Profile creation also consumes environment-scoped Task configuration and the
+Bot identity/delivery ports for prerequisite-skill instructions.
 Legacy v1 shapes have explicit names and cannot mutate v2 runtime tables.
 
 ### Caller scope and invocation identity
@@ -96,6 +103,46 @@ and `interactive_context` (unknown body fields are rejected). No SQL migration
 is required for that signature change; existing receipts and independent Bot progress replay semantics are
 unchanged.
 
+## Candidate prerequisite-skill instructions
+
+After a new Profile is committed, or a same-name creation returns its existing
+Profile, [candidate skill preparation](candidate_skills.py) reads
+`task_config(config_name="to_do_task_pre_install_skill", env=<current deployment environment>)`.
+The configuration must use `config_type="single_string"`; `config_value` is a
+JSON-encoded message string, as written by the Task Config API. The decoded
+message is sent verbatim, not treated as a skill list or wrapped in another
+prompt. Missing or whitespace-only values disable these messages. Malformed
+configuration and database read failures remain errors; no message contents or
+provider exception payloads are logged.
+
+Only `type: bot` candidates from the **persisted** YAML stages are notified.
+Repeated candidates across stages, including bare/owner-qualified aliases that
+resolve to the same Bot/owner/runtime identity, receive one message per call.
+Identity resolution uses the existing Bot repository adapter; delivery uses the
+existing OpenAPI Bot port with the actual owner and lifecycle metadata. The
+instruction starts an independent Bot message: it does not create a Collet,
+reuse a Stage session, report an Event, wait for installation or prove that any
+skill is installed or active. Runtime participation/Skill Center grants are not
+created or bypassed.
+
+A configured message requires installed identity/delivery capabilities. Known
+Bot delivery failures are recorded without private details, the remaining
+recipients are attempted, and the call fails explicitly. The already saved
+Profile is not rolled back. Retry creation with the same name: caller-supplied
+replacement YAML is still ignored, while the saved candidates are retried with
+stable provider message IDs scoped by tenant, environment, Profile, resolved
+recipient and message content. The OpenAPI provider deduplicates those IDs;
+there is no local success cache or new background scheduler. Changing the
+configured instruction creates new IDs on a subsequent create call. This is
+message-submission idempotency, not exactly-once installation. Profile updates
+and Collet creation do not send these instructions.
+
+DI binds this collaborator explicitly. Without a configured instruction, Profile
+creation still works without Bot runtime capabilities; with one, notification
+failure is visible even though Profile persistence has already succeeded. No
+DDL, HTTP body or response-field change is required. See the
+[creation/notification tests](../../../../../../../../tests/community/core/task/context_collab/product_profile_service/test_candidate_skills.py).
+
 ## Creation, queries and revision metadata
 
 - `create_product_profile(name, stages)` creates the [default
@@ -103,7 +150,9 @@ unchanged.
   Method/YAML configuration. New Profiles are persisted as `ONLINE`; no separate
   publish transition is needed before Collet creation. Existing same-name Profiles
   retain their stored lifecycle status. Runtime execution, evidence, adaptation,
-  isolation and notification capabilities are not required until a Collet is created.
+  isolation and MultiRollout notification capabilities are not required until a
+  Collet is created. Configured prerequisite-skill messages separately require
+  Bot identity/delivery during Profile creation, as described above.
   Callers cannot supply or override a composition; the stored/returned
   ProductProfile still includes it. Creation is name-idempotent within the
   authoritative tenant/env scope: when the exact name already exists, the service
@@ -558,8 +607,8 @@ lifecycle/persistence semantics and no runtime execution contract. existing pers
 rewritten or silently reconfigured.
 
 ```python
-# Profile creation only needs an authenticated actor; governed host capabilities
-# are required when a Collet is created:
+# Profile creation needs an authenticated actor and, when configured, skill-message
+# delivery. Governed execution capabilities are required when a Collet is created:
 profile = await service.create_product_profile("coding", stages_yaml)
 collet = await service.create_product_collet(profile.id, "Implement the feature")
 ```

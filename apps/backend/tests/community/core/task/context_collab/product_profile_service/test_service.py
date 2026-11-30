@@ -43,6 +43,9 @@ from agentclaw.community.di.modules.task.product_profile_runtime import (
 )
 from agentclaw.community.plugin_api.database import DatabasePlugin
 
+from agentclaw.community.core.task.task_config.repository import TaskConfigRepository
+from agentclaw.community.core.task.task_config.repository_protocol import TaskConfigRepositoryProtocol
+
 from .helpers import persist_profile
 
 pytestmark = pytest.mark.asyncio
@@ -277,6 +280,7 @@ async def test_di_resolves_protocol_and_single_storage_instance(runtime):
     h = runtime
     injector = Injector([ProductProfileRuntimeModule()], auto_bind=False)
     injector.binder.bind(DatabasePlugin, to=h.repository.db)
+    injector.binder.bind(TaskConfigRepositoryProtocol, to=TaskConfigRepository(h.repository.db))
     service = injector.get(ProductProfileServiceProtocol)
     assert isinstance(service, ProductProfileServiceProtocol)
     assert injector.get(ProductProfileServiceProtocol) is service

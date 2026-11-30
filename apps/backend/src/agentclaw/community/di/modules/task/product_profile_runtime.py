@@ -91,6 +91,9 @@ from agentclaw.community.core.task.context_collab.l6_products.persistence.produc
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.ports import (
     ProductProfileRepository,
 )
+from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.candidate_skills import (
+    ProductProfileCandidateSkills,
+)
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.service import (
     ProductProfileService,
 )
@@ -265,6 +268,21 @@ class ProductProfileRuntimeModule(Module):
 
     @singleton
     @provider
+    @inject
+    def candidate_skills(
+        self, injector: Injector, configs: TaskConfigRepositoryProtocol
+    ) -> ProductProfileCandidateSkills:
+        bot = self._optional(injector, OpenApiBotDeliveryPort)
+        bots = self._optional(injector, BotRepository)
+        return ProductProfileCandidateSkills(
+            configs,
+            get_current_env(),
+            bot,
+            BotRepositoryRolloutIdentity(bots) if bots is not None else None,
+        )
+
+    @singleton
+    @provider
     def service(
         self,
         repository: ProductProfileRepository,
@@ -273,6 +291,7 @@ class ProductProfileRuntimeModule(Module):
         interaction: RolloutInteractionPort,
         messages: StageSessionMessagesPort,
         multi_rollout: MultiRolloutController,
+        candidate_skills: ProductProfileCandidateSkills,
     ) -> ProductProfileServiceProtocol:
         return ProductProfileService(
             repository,
@@ -281,6 +300,7 @@ class ProductProfileRuntimeModule(Module):
             interaction,
             messages,
             multi_rollout,
+            candidate_skills=candidate_skills,
         )
 
     @singleton
