@@ -169,8 +169,8 @@ class TestExecCommandOnBotSafeErrors:
     """safe_errors probe mode and legacy default-branch preservation."""
 
     def test_default_branch_unchanged_on_structured_no_active_503(self, caplog):
-        """Legacy callers keep the generic error with response text (Dima 2026113000121103327 AC2:
-        the CDO monitor source 1034923623 matches the ERROR-level sample log)."""
+        """Legacy callers keep the generic error with response text: the ops monitor
+        source samples this ERROR-level log line."""
         from agentclaw.community.core.service_bot.baas_service_errors import (
             BaasNoActiveDevicesError,
         )

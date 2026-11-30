@@ -240,7 +240,7 @@ async def test_build_artifact_only_captures_employee_snapshot_before_produce() -
     assert call_order == ["capture", "produce"]
     assert result.employee_snapshot is snapshot_obj
 
-# ── draft-device readiness wait (Dima 2026113000121103327) ────────────────────
+# ── draft-device readiness wait ─────────────────────────────────────────────
 
 _BOT_BINDING_BASE = {
     "device_id": "bot-uuid", "device_provider": "baas", "device_props": {},
