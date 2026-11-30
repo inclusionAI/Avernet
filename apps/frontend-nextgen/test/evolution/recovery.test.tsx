@@ -99,7 +99,7 @@ it('preserves the initial detail link but clears old-space filters and detail be
   jest.mocked(useLocation).mockReturnValue({ pathname: '/evolution-factory',
     search: '?tab=recovery&recoveryStatus=failed&recoveryPageSize=50&keep=1', hash: '#anchor' } as ReturnType<typeof useLocation>);
   view.rerender(<EvolutionFactory />);
-  expect(await screen.findByText('暂无自愈任务')).toBeInTheDocument();
+  expect(await screen.findByText('没有符合条件的任务')).toBeInTheDocument();
   expect(mock.list).toHaveBeenCalledWith(expect.objectContaining({ spaceId: '97', page: 1, pageSize: 50,
     botId: undefined, env: undefined, status: 'failed' }), undefined);
 });
