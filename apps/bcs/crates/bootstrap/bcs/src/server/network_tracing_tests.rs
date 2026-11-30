@@ -123,6 +123,42 @@ async fn v1_errors_use_the_ingress_trace_and_prefer_the_network_provider() {
 }
 
 #[tokio::test]
+async fn v1_panic_records_the_http_500_on_the_exported_server_span() {
+    struct PanickingVerifier;
+    #[async_trait::async_trait]
+    impl bcs_api_http::PrincipalVerifier for PanickingVerifier {
+        async fn verify(
+            &self,
+            _: &axum::http::HeaderMap,
+        ) -> Result<bcs_api_http::VerifiedRequestIdentity, bcs_api_http::PrincipalVerificationError> {
+            panic!("test principal verifier panicked")
+        }
+    }
+
+    let directory = tempfile::tempdir().unwrap();
+    let config = crate::BcsConfig { bots_base_dir: directory.path().into(), ..Default::default() };
+    let exporter = InMemorySpanExporterBuilder::new().build();
+    let provider = SdkTracerProvider::builder().with_simple_exporter(exporter.clone()).build();
+    let mut server = crate::BcsServer::new_allowing_private_outbound_for_tests(config)
+        .with_v1_tracer(provider.tracer("v1-http-test"));
+    Arc::get_mut(&mut server.state).unwrap().openapi_v1.principal_verifier = Arc::new(PanickingVerifier);
+    let router = server.build_router().await.unwrap();
+    let request = Request::get("/openapi/v1/collaboration/me")
+        .header("traceparent", format!("00-{TRACE_ID}-00f067aa0ba902b7-01"))
+        .body(Body::empty()).unwrap();
+
+    let response = bcs_tracing_api::with_provider(None, router.oneshot(request)).await.unwrap();
+    assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    let spans = exporter.get_finished_spans().unwrap();
+    assert_eq!(spans.len(), 1);
+    let span = &spans[0];
+    assert_eq!(span.span_kind, SpanKind::Server);
+    assert_eq!(span.span_context.trace_id().to_string(), TRACE_ID);
+    assert!(matches!(span.status, opentelemetry::trace::Status::Error { .. }));
+    assert!(span.attributes.contains(&opentelemetry::KeyValue::new("http.response.status_code", 500_i64)));
+}
+
+#[tokio::test]
 async fn embedded_run_reports_the_exported_http_span() {
     let directory = tempfile::tempdir().unwrap();
     let reservation = std::net::TcpListener::bind("127.0.0.1:0").unwrap();

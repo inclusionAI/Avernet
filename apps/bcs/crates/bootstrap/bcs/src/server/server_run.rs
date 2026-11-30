@@ -369,11 +369,20 @@ impl BcsServer {
             untraced_routes.push(metrics.endpoint_path.clone());
         }
         let trace_filter = bcs_network_tracing::HttpServerFilter::new(untraced_routes);
+        let catch_panic = CatchPanicLayer::custom(|_: Box<dyn std::any::Any + Send>| {
+            (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({
+                "error": "Internal server error",
+                "status": 500
+            }))).into_response()
+        });
         let v1_rest = if let Some(tracer) = self.v1_tracer.clone() {
-            v1_rest.route_layer(middleware::from_fn_with_state(
-                (tracer, trace_filter.clone()),
-                super::v1_http_tracing::trace_request,
-            ))
+            // Finish the V1 span with the same 500 that metrics and the client see.
+            v1_rest
+                .route_layer(catch_panic.clone())
+                .route_layer(middleware::from_fn_with_state(
+                    (tracer, trace_filter.clone()),
+                    super::v1_http_tracing::trace_request,
+                ))
         } else {
             v1_rest
         };
@@ -381,19 +390,7 @@ impl BcsServer {
         Ok(router
             .merge(v1_rest)
             .layer(middleware::from_fn(debug_middleware))
-            .layer(CatchPanicLayer::custom(
-                |_: Box<dyn std::any::Any + Send>| {
-                    let body = serde_json::json!({
-                        "error": "Internal server error",
-                        "status": 500
-                    });
-                    axum::response::Response::builder()
-                        .status(axum::http::StatusCode::INTERNAL_SERVER_ERROR)
-                        .header("content-type", "application/json")
-                        .body(axum::body::Body::from(body.to_string()))
-                        .unwrap()
-                },
-            ))
+            .layer(catch_panic)
             // Keep metrics outside panic handling so handler panics are
             // recorded as the generated 500 response, not as cancellations.
             .layer(middleware::from_fn_with_state(
