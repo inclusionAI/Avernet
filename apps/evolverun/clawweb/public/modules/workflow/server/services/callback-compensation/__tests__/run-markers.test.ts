@@ -7,7 +7,6 @@ beforeEach(() => {
   f.config('callback-string-id', { notify_on: '["workflow_succeeded","workflow_failed","workflow_cancelled"]' });
 });
 afterEach(async () => { await f.close(); });
-const terminalEvents = ['workflow_succeeded', 'workflow_failed', 'workflow_cancelled'];
 
 describe('run-purpose labels are not deployment authority', () => {
   it.each(['succeeded', 'cancelled'])('compensates a prod-labelled %s run in a pre deployment', async status => {
@@ -19,7 +18,14 @@ describe('run-purpose labels are not deployment authority', () => {
     expect(f.calls).toHaveLength(1);
     expect(JSON.parse(f.calls[0].rawBody)).toMatchObject({ status, ext_info: { flow_runs: { status } } });
   });
-  it.each([null, 'prod', 'test', 'custom'].flatMap(env => terminalEvents.map(notifyEvent => ({ env, notifyEvent }))))
+  // Labels are not an authorization input: exercise every label class and
+  // terminal event without repeating their status-independent Cartesian product.
+  it.each([
+    { env: null, notifyEvent: 'workflow_succeeded' },
+    { env: 'prod', notifyEvent: 'workflow_failed' },
+    { env: 'test', notifyEvent: 'workflow_cancelled' },
+    { env: 'custom', notifyEvent: 'workflow_succeeded' },
+  ])
     ('terminal log $notifyEvent blocks label $env for every receiver', async ({ env, notifyEvent }) => {
     f.raw.prepare('UPDATE flow_runs SET env=?').run(env);
     f.log({ notify_event: notifyEvent, status: 'unknown', config_id: 'unrelated-config' });

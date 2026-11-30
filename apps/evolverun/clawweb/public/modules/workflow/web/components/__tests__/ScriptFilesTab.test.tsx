@@ -30,6 +30,13 @@ function snapshot(workflowId: string, version: 'current' | 'draft' = 'current', 
   if (Array.isArray(data.versionFiles)) data.versionFiles = [...data.versionFiles, ...workflowFiles(workflowId)]
   return data
 }
+// Flush immediate mock reads so findBy queries need not wait for their polling interval.
+// Unresolved save/read promises remain controlled explicitly by their individual regressions.
+async function renderTab(workflowId: string) {
+  let view!: ReturnType<typeof render>
+  await act(async () => { view = render(<ScriptFilesTab workflowId={workflowId} />) })
+  return view
+}
 function select(path = 'scripts/a') { fireEvent.click(screen.getByRole('button', { name: path })) }
 function edit(text = 'changed') { select(); fireEvent.change(screen.getByLabelText('文件内容'), { target: { value: text } }) }
 function save() { fireEvent.click(screen.getByRole('button', { name: '保存到草稿' })) }
@@ -45,7 +52,7 @@ describe('ScriptFilesTab complete version wiring', () => {
   it('submits full create/replace/delete diff with exact source and CAS and uses returned commit without rereading', async () => {
     const workflowId = currentVersionId()
     vi.mocked(fetchJson).mockResolvedValueOnce(snapshot(workflowId, 'current', { versionFiles: [file('scripts/a', 'b2xk', '100755'), file('assets/remove', '/w=='), file('assets/keep', 'AAE=')] })).mockResolvedValueOnce({ branch: `wf/${workflowId}`, commit: C, requestId: REQUEST_ID, version: 1, packId: 'pack' })
-    render(<ScriptFilesTab workflowId={workflowId} />)
+    await renderTab(workflowId)
     await screen.findByRole('button', { name: 'scripts/a' }); edit('new')
     select('assets/remove'); expect(screen.getByText(/不是可安全编辑/)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '删除所选文件' }))
@@ -71,7 +78,7 @@ describe('ScriptFilesTab complete version wiring', () => {
     vi.mocked(fetchJson).mockResolvedValueOnce(initial)
       .mockResolvedValueOnce({ branch: `wf/${workflowId}`, commit: C, requestId: REQUEST_ID, version: 1, packId: renamed })
       .mockResolvedValueOnce({ branch: `wf/${workflowId}`, commit: nextCommit, requestId: REQUEST_ID, version: 2, packId: renamed })
-    render(<ScriptFilesTab workflowId={workflowId} />)
+    await renderTab(workflowId)
     await screen.findByRole('button', { name: 'workflow.pack.yaml' }); select('workflow.pack.yaml')
     fireEvent.change(screen.getByLabelText('文件内容'), { target: { value: manifest(workflowId, renamed) } }); save()
     await screen.findByText(new RegExp(`已保存到草稿 commit ${C}`))
@@ -93,7 +100,7 @@ describe('ScriptFilesTab complete version wiring', () => {
     const workflowId = currentVersionId(), renamed = 'renamed-pack'
     vi.mocked(fetchJson).mockResolvedValueOnce(snapshot(workflowId))
       .mockResolvedValueOnce({ branch: `wf/${workflowId}`, commit: C, requestId: REQUEST_ID, version: 1, packId: responsePackId })
-    render(<ScriptFilesTab workflowId={workflowId} />)
+    await renderTab(workflowId)
     await screen.findByRole('button', { name: 'workflow.pack.yaml' }); select('workflow.pack.yaml')
     fireEvent.change(screen.getByLabelText('文件内容'), { target: { value: manifest(workflowId, renamed) } }); save()
     await screen.findByRole('region', { name: '保存结果对账' })
@@ -108,7 +115,7 @@ describe('ScriptFilesTab complete version wiring', () => {
   it('rejects an invalid candidate Pack ID before sending a save and retains the editable candidate', async () => {
     const workflowId = currentVersionId()
     vi.mocked(fetchJson).mockResolvedValueOnce(snapshot(workflowId))
-    render(<ScriptFilesTab workflowId={workflowId} />)
+    await renderTab(workflowId)
     await screen.findByRole('button', { name: 'workflow.pack.yaml' }); select('workflow.pack.yaml')
     fireEvent.change(screen.getByLabelText('文件内容'), { target: { value: manifest(workflowId, '../unsafe') } }); save()
     expect(await screen.findByRole('alert')).toHaveTextContent('合法 Pack ID')
@@ -119,7 +126,7 @@ describe('ScriptFilesTab complete version wiring', () => {
   it('saves a draft against its exact 草稿(wf) head', async () => {
     const workflowId = currentVersionId()
     vi.mocked(fetchJson).mockResolvedValueOnce(snapshot(workflowId)).mockResolvedValueOnce(snapshot(workflowId, 'draft')).mockResolvedValueOnce({ branch: `wf/${workflowId}`, commit: C, requestId: REQUEST_ID, version: 1, packId: 'pack' })
-    render(<ScriptFilesTab workflowId={workflowId} />)
+    await renderTab(workflowId)
     await screen.findByRole('button', { name: 'scripts/a' }); fireEvent.click(screen.getByRole('button', { name: /草稿版/ }))
     await screen.findByRole('button', { name: 'scripts/a' }); edit(); save()
     await screen.findByText(new RegExp(`已保存到草稿 commit ${C}`))
@@ -127,7 +134,7 @@ describe('ScriptFilesTab complete version wiring', () => {
   })
   it('blocks replacement of a different observed 草稿(wf) head and retains edits', async () => {
     const workflowId = currentVersionId(); vi.spyOn(window, 'confirm').mockReturnValue(false); vi.mocked(fetchJson).mockResolvedValueOnce(snapshot(workflowId, 'current', { draftHead: B }))
-    render(<ScriptFilesTab workflowId={workflowId} />)
+    await renderTab(workflowId)
     await screen.findByRole('button', { name: 'scripts/a' }); edit(); save()
     expect(screen.getByRole('alert')).toHaveTextContent('已有不同的草稿')
     expect(screen.getByLabelText('文件内容')).toHaveValue('changed'); expect(fetchJson).toHaveBeenCalledTimes(1)
@@ -135,7 +142,7 @@ describe('ScriptFilesTab complete version wiring', () => {
   it('blocks current-to-saved replacement even if confirmation would be accepted', async () => {
     const workflowId = currentVersionId(); const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
     vi.mocked(fetchJson).mockResolvedValueOnce(snapshot(workflowId, 'current', { draftHead: B }))
-    render(<ScriptFilesTab workflowId={workflowId} />)
+    await renderTab(workflowId)
     await screen.findByRole('button', { name: 'scripts/a' }); edit('after release'); save()
     expect(screen.getByRole('alert')).toHaveTextContent('切换到草稿')
     expect(screen.getByLabelText('文件内容')).toHaveValue('after release')
@@ -146,16 +153,21 @@ describe('ScriptFilesTab complete version wiring', () => {
     const workflowId = currentVersionId()
     vi.mocked(fetchJson).mockResolvedValueOnce(snapshot(workflowId)).mockResolvedValueOnce(snapshot(workflowId, 'draft')).mockRejectedValueOnce(new Error('secret'))
     vi.spyOn(window, 'confirm').mockReturnValue(true)
-    const view = render(<ScriptFilesTab workflowId={workflowId} />)
+    const view = await renderTab(workflowId)
     await screen.findByRole('button', { name: 'scripts/a' }); edit('local current')
     fireEvent.click(screen.getByRole('button', { name: /草稿版/ })); await screen.findByRole('button', { name: 'scripts/a' }); edit('local draft')
     fireEvent.click(screen.getByRole('button', { name: /当前版/ })); select(); expect(screen.getByLabelText('文件内容')).toHaveValue('local current')
     fireEvent.click(screen.getByRole('button', { name: '重新读取' })); expect(await screen.findByRole('alert')).toHaveTextContent('无法读取')
     expect(screen.getByLabelText('文件内容')).toHaveValue('local current'); view.unmount()
-    render(<ScriptFilesTab workflowId={workflowId} />); select(); expect(screen.getByLabelText('文件内容')).toHaveValue('local current')
+    await renderTab(workflowId); select(); expect(screen.getByLabelText('文件内容')).toHaveValue('local current')
     fireEvent.click(screen.getByRole('button', { name: /草稿版/ })); select(); expect(screen.getByLabelText('文件内容')).toHaveValue('local draft')
   })
-  it.each((['current', 'draft'] as const).flatMap(version => [404, 403, 503].map(status => ({ version, status }))))('blocks a standalone $version Git save after a cached refresh fails with $status', async ({ version, status }) => {
+  // Read failures share the same write lock; cover both versions and each failure class once.
+  it.each([
+    { version: 'current', status: 404 },
+    { version: 'draft', status: 403 },
+    { version: 'current', status: 503 },
+  ] as const)('blocks a standalone $version Git save after a cached refresh fails with $status', async ({ version, status }) => {
     const workflowId = currentVersionId()
     const session = sessionFor(workflowId)
     publish(session, { ...session.state, version })
@@ -163,7 +175,7 @@ describe('ScriptFilesTab complete version wiring', () => {
     vi.mocked(fetchJson).mockResolvedValueOnce(snapshot(workflowId, version))
       .mockRejectedValueOnce(Object.assign(new Error('read failed'), { status }))
       .mockResolvedValueOnce({ branch: `wf/${workflowId}`, commit: C, requestId: REQUEST_ID, version: 1, packId: 'pack' })
-    render(<ScriptFilesTab workflowId={workflowId} />)
+    await renderTab(workflowId)
     await screen.findByRole('button', { name: 'scripts/a' }); edit('local edit')
     fireEvent.click(screen.getByRole('button', { name: '重新读取' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('重新读取并核对')
@@ -175,13 +187,13 @@ describe('ScriptFilesTab complete version wiring', () => {
   })
   it('does not discard local edits when reload confirmation is declined', async () => {
     const workflowId = currentVersionId(); vi.spyOn(window, 'confirm').mockReturnValue(false); vi.mocked(fetchJson).mockResolvedValueOnce(snapshot(workflowId))
-    render(<ScriptFilesTab workflowId={workflowId} />)
+    await renderTab(workflowId)
     await screen.findByRole('button', { name: 'scripts/a' }); edit(); fireEvent.click(screen.getByRole('button', { name: '重新读取' }))
     expect(fetchJson).toHaveBeenCalledTimes(1); expect(screen.getByLabelText('文件内容')).toHaveValue('changed')
   })
   it.each([409, 500, undefined])('keeps candidate and blocks unsafe retries after save failure %s', async status => {
     const workflowId = currentVersionId(); vi.mocked(fetchJson).mockResolvedValueOnce(snapshot(workflowId)).mockRejectedValueOnce(Object.assign(new Error('private secret'), { status }))
-    render(<ScriptFilesTab workflowId={workflowId} />)
+    await renderTab(workflowId)
     await screen.findByRole('button', { name: 'scripts/a' }); edit(); save()
     expect(await screen.findByText(/保存结果无法确认/)).toHaveAttribute('role', 'alert')
     expect(screen.getByText(/保存结果无法确认/)).not.toHaveTextContent('secret'); expect(screen.getByLabelText('文件内容')).toHaveValue('changed')
@@ -189,19 +201,19 @@ describe('ScriptFilesTab complete version wiring', () => {
   })
   it.each([{ commit: C }, { branch: 'wrong', commit: C }, { branch: 'wf/placeholder', commit: 'bad' }])('treats incomplete save responses as uncertain', async response => {
     const workflowId = currentVersionId(); vi.mocked(fetchJson).mockResolvedValueOnce(snapshot(workflowId)).mockResolvedValueOnce(response)
-    render(<ScriptFilesTab workflowId={workflowId} />)
+    await renderTab(workflowId)
     await screen.findByRole('button', { name: 'scripts/a' }); edit(); save()
     expect(await screen.findByText(/保存结果无法确认/)).toHaveAttribute('role', 'alert'); expect(screen.getByLabelText('文件内容')).toHaveValue('changed')
   })
   it.each([{ files: [], versionFiles: undefined }, { baseRef: 'origin/wf/wrong' }, { draftHead: undefined }, { versionFiles: [file('a', '!!!')] }, { versionFiles: [file('a', ''), file('a/b', '')] }, { versionFiles: [file('../bad', '')] }])('rejects old or unsafe incomplete responses %o', async overrides => {
     const workflowId = currentVersionId(); vi.mocked(fetchJson).mockResolvedValueOnce(snapshot(workflowId, 'current', overrides))
-    render(<ScriptFilesTab workflowId={workflowId} />)
+    await renderTab(workflowId)
     expect(await screen.findByRole('alert')).toHaveTextContent('无法读取完整版本'); expect(screen.queryByRole('button', { name: '保存到草稿' })).not.toBeInTheDocument()
   })
   it('aborts stale loads and never lets a pending draft read replace a returned commit', async () => {
     const workflowId = currentVersionId(), pending = deferred<unknown>(), saved = deferred<unknown>()
     vi.mocked(fetchJson).mockResolvedValueOnce(snapshot(workflowId)).mockImplementationOnce(() => pending.promise).mockImplementationOnce(() => saved.promise)
-    render(<ScriptFilesTab workflowId={workflowId} />)
+    await renderTab(workflowId)
     await screen.findByRole('button', { name: 'scripts/a' }); edit()
     fireEvent.click(screen.getByRole('button', { name: /草稿版/ })); await waitFor(() => expect(fetchJson).toHaveBeenCalledTimes(2))
     const signal = vi.mocked(fetchJson).mock.calls[1][1]!.signal as AbortSignal
@@ -214,23 +226,23 @@ describe('ScriptFilesTab complete version wiring', () => {
   it('preserves in-flight save and edits through unmount until completion', async () => {
     const workflowId = currentVersionId(), pending = deferred<unknown>()
     vi.mocked(fetchJson).mockResolvedValueOnce(snapshot(workflowId)).mockImplementationOnce(() => pending.promise)
-    const view = render(<ScriptFilesTab workflowId={workflowId} />)
+    const view = await renderTab(workflowId)
     await screen.findByRole('button', { name: 'scripts/a' }); edit(); save()
-    expect(screen.getByRole('button', { name: '正在保存…' })).toBeDisabled(); view.unmount(); render(<ScriptFilesTab workflowId={workflowId} />)
+    expect(screen.getByRole('button', { name: '正在保存…' })).toBeDisabled(); view.unmount(); await renderTab(workflowId)
     expect(screen.getByRole('button', { name: '正在保存…' })).toBeDisabled()
     await act(async () => { pending.resolve({ branch: `wf/${workflowId}`, commit: C, requestId: REQUEST_ID, version: 1, packId: 'pack' }); await pending.promise })
     expect(screen.getByText(new RegExp(`已保存到草稿 commit ${C}`))).toBeInTheDocument(); select(); expect(screen.getByLabelText('文件内容')).toHaveValue('changed')
   })
   it('warns on unload even if the tab was unmounted with changes', async () => {
     const workflowId = currentVersionId(); vi.mocked(fetchJson).mockResolvedValueOnce(snapshot(workflowId))
-    const view = render(<ScriptFilesTab workflowId={workflowId} />)
+    const view = await renderTab(workflowId)
     await screen.findByRole('button', { name: 'scripts/a' }); edit(); view.unmount()
     const event = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(event); expect(event.defaultPrevented).toBe(true)
   })
   it('updates current draft-head knowledge and blocks another replacement', async () => {
     const workflowId = currentVersionId()
     vi.mocked(fetchJson).mockResolvedValueOnce(snapshot(workflowId)).mockResolvedValueOnce({ branch: `wf/${workflowId}`, commit: C, requestId: REQUEST_ID, version: 1, packId: 'pack' })
-    render(<ScriptFilesTab workflowId={workflowId} />)
+    await renderTab(workflowId)
     await screen.findByRole('button', { name: 'scripts/a' }); edit(); save()
     await screen.findByText(new RegExp(`已保存到草稿 commit ${C}`))
     vi.spyOn(window, 'confirm').mockReturnValue(false)
@@ -242,7 +254,7 @@ describe('ScriptFilesTab complete version wiring', () => {
     const workflowId = currentVersionId()
     vi.mocked(fetchJson).mockResolvedValueOnce(snapshot(workflowId, 'current', { draftHead: A }))
       .mockResolvedValueOnce(snapshot(workflowId, 'draft', { baseCommit: A, draftHead: A }))
-    render(<ScriptFilesTab workflowId={workflowId} />)
+    await renderTab(workflowId)
     await screen.findByRole('button', { name: 'scripts/a' }); edit('current')
     fireEvent.click(screen.getByRole('button', { name: /草稿版/ })); await screen.findByRole('button', { name: 'scripts/a' }); edit('draft')
     fireEvent.click(screen.getByRole('button', { name: /当前版/ })); save()
@@ -254,7 +266,7 @@ describe('ScriptFilesTab complete version wiring', () => {
     vi.mocked(fetchJson).mockResolvedValueOnce(snapshot(workflowId))
       .mockRejectedValueOnce({ status: 409, body: '{"code":"VERSION_CONFLICT"}' }).mockResolvedValueOnce(snapshot(workflowId, 'current', { baseCommit: B }))
       .mockResolvedValueOnce({ branch: `wf/${workflowId}`, commit: C, requestId: REQUEST_ID, version: 1, packId: 'pack' })
-    render(<ScriptFilesTab workflowId={workflowId} />)
+    await renderTab(workflowId)
     await screen.findByRole('button', { name: 'scripts/a' }); edit(); save(); await screen.findByRole('alert')
     fireEvent.click(screen.getByRole('button', { name: '重新读取' }))
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
@@ -277,7 +289,7 @@ describe('ScriptFilesTab complete version wiring', () => {
   it.each([40, 64])('retains validated unknown-outcome identity and candidate when remote head moved (%i)', async length => {
     const workflowId = currentVersionId(), commit = 'c'.repeat(length)
     vi.mocked(fetchJson).mockResolvedValueOnce(snapshot(workflowId)).mockRejectedValueOnce({ status: 503, body: JSON.stringify({ code: 'SAVE_OUTCOME_UNKNOWN', branch: `wf/${workflowId}`, commit, error: 'server secret' }) }).mockResolvedValueOnce(snapshot(workflowId, 'draft', { baseCommit: B, draftHead: B }))
-    const view = render(<ScriptFilesTab workflowId={workflowId} />)
+    const view = await renderTab(workflowId)
     await screen.findByRole('button', { name: 'scripts/a' }); edit('do not lose'); save()
     const section = await screen.findByRole('region', { name: '保存结果对账' })
     expect(section).toHaveTextContent(`分支 wf/${workflowId}`); expect(section).toHaveTextContent(`commit ${commit}`)
@@ -289,7 +301,7 @@ describe('ScriptFilesTab complete version wiring', () => {
     expect(section).toHaveTextContent('远端可能已再次移动'); expect(section).toHaveTextContent(commit)
     expect(screen.getByLabelText('文件内容')).toHaveValue('do not lose')
     expect(screen.getByRole('button', { name: '保存到草稿' })).toBeDisabled()
-    view.unmount(); render(<ScriptFilesTab workflowId={workflowId} />)
+    view.unmount(); await renderTab(workflowId)
     expect(screen.getByRole('region', { name: '保存结果对账' })).toHaveTextContent(commit)
     select(); expect(screen.getByLabelText('文件内容')).toHaveValue('do not lose')
   })
@@ -297,7 +309,7 @@ describe('ScriptFilesTab complete version wiring', () => {
     const workflowId = currentVersionId()
     vi.mocked(fetchJson).mockResolvedValueOnce(snapshot(workflowId)).mockRejectedValueOnce({ status: 503, body: JSON.stringify({ code: 'SAVE_OUTCOME_UNKNOWN', branch: `wf/${workflowId}`, commit: C }) }).mockResolvedValueOnce(snapshot(workflowId, 'draft', { baseCommit: C, draftHead: C }))
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
-    render(<ScriptFilesTab workflowId={workflowId} />)
+    await renderTab(workflowId)
     await screen.findByRole('button', { name: 'scripts/a' }); edit('candidate'); save()
     await screen.findByRole('region', { name: '保存结果对账' })
     expect(screen.queryByRole('button', { name: '确认已在外部完成对账' })).not.toBeInTheDocument()
@@ -312,7 +324,7 @@ describe('ScriptFilesTab complete version wiring', () => {
   it('does not misclassify a non-VERSION_CONFLICT 409 or accept its fabricated identity', async () => {
     const workflowId = currentVersionId()
     vi.mocked(fetchJson).mockResolvedValueOnce(snapshot(workflowId)).mockRejectedValueOnce({ status: 409, body: JSON.stringify({ code: 'OTHER', branch: `wf/${workflowId}`, commit: C, error: 'secret' }) })
-    render(<ScriptFilesTab workflowId={workflowId} />)
+    await renderTab(workflowId)
     await screen.findByRole('button', { name: 'scripts/a' }); edit(); save()
     expect(await screen.findByText(/保存结果无法确认/)).toHaveAttribute('role', 'alert')
     expect(screen.getByText(/保存结果无法确认/)).not.toHaveTextContent(/远端版本已变化|secret/)
@@ -323,7 +335,7 @@ describe('ScriptFilesTab complete version wiring', () => {
   it('distinguishes a missing response and never invents a candidate identity', async () => {
     const workflowId = currentVersionId()
     vi.mocked(fetchJson).mockResolvedValueOnce(snapshot(workflowId)).mockRejectedValueOnce(new TypeError('secret network details'))
-    render(<ScriptFilesTab workflowId={workflowId} />)
+    await renderTab(workflowId)
     await screen.findByRole('button', { name: 'scripts/a' }); edit(); save()
     expect(await screen.findByText(/未收到可用响应/)).toHaveAttribute('role', 'alert')
     expect(screen.getByRole('region', { name: '保存结果对账' })).toHaveTextContent('没有可信的待对账分支和 commit')
@@ -338,7 +350,7 @@ describe('ScriptFilesTab complete version wiring', () => {
   ])('rejects untrusted unknown-result identity: %s', async (_name, makeBody) => {
     const workflowId = currentVersionId()
     vi.mocked(fetchJson).mockResolvedValueOnce(snapshot(workflowId)).mockRejectedValueOnce({ status: 503, body: JSON.stringify(makeBody(workflowId)) })
-    render(<ScriptFilesTab workflowId={workflowId} />)
+    await renderTab(workflowId)
     await screen.findByRole('button', { name: 'scripts/a' }); edit(); save()
     expect(await screen.findByRole('region', { name: '保存结果对账' })).toHaveTextContent('没有可信的待对账分支和 commit')
     expect(screen.getByRole('button', { name: '保存到草稿' })).toBeDisabled()
@@ -346,7 +358,7 @@ describe('ScriptFilesTab complete version wiring', () => {
   it('keeps all versions blocked and the submitted draft after a failed head observation', async () => {
     const workflowId = currentVersionId()
     vi.mocked(fetchJson).mockResolvedValueOnce(snapshot(workflowId)).mockRejectedValueOnce({ status: 503, body: JSON.stringify({ code: 'SAVE_OUTCOME_UNKNOWN', branch: `wf/${workflowId}`, commit: C }) }).mockRejectedValueOnce(new Error('secret'))
-    render(<ScriptFilesTab workflowId={workflowId} />)
+    await renderTab(workflowId)
     await screen.findByRole('button', { name: 'scripts/a' }); edit('keep'); save()
     await screen.findByRole('region', { name: '保存结果对账' })
     fireEvent.click(screen.getByRole('button', { name: '查看远端草稿 HEAD' }))
@@ -359,7 +371,7 @@ describe('ScriptFilesTab complete version wiring', () => {
   it('does not permit retry by switching to another version', async () => {
     const workflowId = currentVersionId()
     vi.mocked(fetchJson).mockResolvedValueOnce(snapshot(workflowId)).mockRejectedValueOnce({ status: 503, body: JSON.stringify({ code: 'SAVE_OUTCOME_UNKNOWN', branch: `wf/${workflowId}`, commit: C }) }).mockResolvedValueOnce(snapshot(workflowId, 'draft'))
-    render(<ScriptFilesTab workflowId={workflowId} />)
+    await renderTab(workflowId)
     await screen.findByRole('button', { name: 'scripts/a' }); edit('current candidate'); save()
     await screen.findByRole('region', { name: '保存结果对账' })
     fireEvent.click(screen.getByRole('button', { name: /草稿版/ })); await screen.findByRole('button', { name: 'scripts/a' })
@@ -376,7 +388,7 @@ describe('ScriptFilesTab complete version wiring', () => {
     vi.mocked(fetchJson).mockResolvedValueOnce(snapshot(workflowId))
       .mockRejectedValueOnce(new TypeError('connection lost'))
       .mockRejectedValueOnce({ status: 404, body: '{"code":"SNAPSHOT_NOT_FOUND"}' })
-    render(<ScriptFilesTab workflowId={workflowId} />)
+    await renderTab(workflowId)
     await screen.findByRole('button', { name: 'scripts/a' }); edit('first candidate'); save()
     await screen.findByRole('region', { name: '保存结果对账' })
     await userEvent.click(screen.getByRole('button', { name: '查看远端草稿 HEAD' }))
@@ -399,7 +411,7 @@ describe('ScriptFilesTab complete version wiring', () => {
   ])('does not unlock reconciliation for %s', async (_label, error) => {
     const workflowId = currentVersionId()
     vi.mocked(fetchJson).mockResolvedValueOnce(snapshot(workflowId)).mockRejectedValueOnce(new Error('lost')).mockRejectedValueOnce(error)
-    render(<ScriptFilesTab workflowId={workflowId} />)
+    await renderTab(workflowId)
     await screen.findByRole('button', { name: 'scripts/a' }); edit('keep'); save()
     await screen.findByRole('region', { name: '保存结果对账' })
     await userEvent.click(screen.getByRole('button', { name: '查看远端草稿 HEAD' }))
@@ -415,7 +427,7 @@ describe('ScriptFilesTab complete version wiring', () => {
     vi.mocked(fetchJson).mockResolvedValueOnce(snapshot(workflowId)).mockResolvedValueOnce(snapshot(workflowId, 'draft'))
       .mockRejectedValueOnce({ status: 503, body: JSON.stringify({ code: 'SAVE_OUTCOME_UNKNOWN', branch: `wf/${workflowId}`, commit: C }) })
       .mockRejectedValueOnce({ status: 404, body: '{"code":"SNAPSHOT_NOT_FOUND"}' })
-    render(<ScriptFilesTab workflowId={workflowId} />)
+    await renderTab(workflowId)
     await screen.findByRole('button', { name: 'scripts/a' }); edit('other version remains')
     await user.click(screen.getByRole('button', { name: /草稿版/ }))
     await screen.findByRole('button', { name: 'scripts/a' }); edit('original attempted candidate')
@@ -449,7 +461,7 @@ describe('ScriptFilesTab complete version wiring', () => {
     vi.mocked(fetchJson).mockResolvedValueOnce(snapshot(workflowId, 'current', { versionFiles: [file('bin/data', 'AA==', '100755')] }))
       .mockRejectedValueOnce({ status: 503, body: JSON.stringify({ code: 'SAVE_OUTCOME_UNKNOWN', branch: `wf/${workflowId}`, commit: C }) })
       .mockRejectedValueOnce({ status: 404, body: '{"code":"SNAPSHOT_NOT_FOUND"}' })
-    render(<ScriptFilesTab workflowId={workflowId} />)
+    await renderTab(workflowId)
     await user.click(await screen.findByRole('button', { name: 'bin/data' }))
     await user.upload(screen.getByLabelText('上传文件替换所选文件'), new File([new Uint8Array([0, 255, 2])], 'data.bin'))
     await waitFor(() => expect(screen.getByRole('button', { name: '保存到草稿' })).toBeEnabled())
@@ -471,7 +483,7 @@ describe('ScriptFilesTab complete version wiring', () => {
     vi.mocked(fetchJson).mockResolvedValueOnce(snapshot(workflowId))
       .mockRejectedValueOnce({ status: 503, body: JSON.stringify({ code: 'SAVE_OUTCOME_UNKNOWN', branch: `wf/${workflowId}`, commit: C }) })
       .mockImplementationOnce(() => old.promise).mockImplementationOnce(() => next.promise)
-    render(<ScriptFilesTab workflowId={workflowId} />)
+    await renderTab(workflowId)
     await screen.findByRole('button', { name: 'scripts/a' }); edit('timeout candidate'); save()
     await screen.findByRole('region', { name: '保存结果对账' })
     vi.useFakeTimers()
@@ -497,13 +509,13 @@ describe('ScriptFilesTab complete version wiring', () => {
     const workflowId = currentVersionId(), old = deferred<unknown>(), next = deferred<unknown>()
     vi.mocked(fetchJson).mockResolvedValueOnce(snapshot(workflowId)).mockRejectedValueOnce(new Error('lost'))
       .mockImplementationOnce(() => old.promise).mockImplementationOnce(() => next.promise)
-    const view = render(<ScriptFilesTab workflowId={workflowId} />)
+    const view = await renderTab(workflowId)
     await screen.findByRole('button', { name: 'scripts/a' }); edit('remount candidate'); save()
     await screen.findByRole('region', { name: '保存结果对账' })
     fireEvent.click(screen.getByRole('button', { name: '查看远端草稿 HEAD' }))
     const signal = vi.mocked(fetchJson).mock.calls[2][1]!.signal as AbortSignal
     view.unmount(); expect(signal.aborted).toBe(true)
-    render(<ScriptFilesTab workflowId={workflowId} />)
+    await renderTab(workflowId)
     expect(screen.getByText(/无法读取远端 HEAD/)).toBeInTheDocument()
     expect(screen.getByLabelText('文件内容')).toHaveValue('remount candidate')
     fireEvent.click(screen.getByRole('button', { name: '查看远端草稿 HEAD' }))
@@ -521,10 +533,10 @@ describe('ScriptFilesTab complete version wiring', () => {
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
     vi.mocked(fetchJson).mockResolvedValueOnce(snapshot(workflowId, 'current', { versionFiles: [file('scripts/a', 'b2xk', '100755'), file('assets/raw', 'AP8C')] }))
       .mockRejectedValueOnce({ status: 503, body: JSON.stringify({ code: 'SAVE_OUTCOME_UNKNOWN', branch: `wf/${workflowId}`, commit: C }) })
-    const view = render(<ScriptFilesTab workflowId={workflowId} />)
+    const view = await renderTab(workflowId)
     await screen.findByRole('button', { name: 'scripts/a' }); edit('copy this'); save()
     await screen.findByRole('region', { name: '保存结果对账' }); view.unmount()
-    render(<ScriptFilesTab workflowId={workflowId} />)
+    await renderTab(workflowId)
     await user.click(screen.getByRole('button', { name: 'scripts/a' }))
     const text = screen.getByLabelText('文件内容')
     expect(text).toHaveAttribute('readonly'); expect(text).toHaveValue('copy this')

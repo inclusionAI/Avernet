@@ -23,9 +23,17 @@ const normalizePackManifest = taskguardExports.normalizePackManifest!;
 
 const author = { name: "Test", email: "test@example.invalid" };
 const spec: WorkflowSpec = { id: "flow", title: "Updated", nodes: [] };
-let fixtureRoot: string; let root: string; let bare: string; let repo: string;
+let fixtureRoot: string; let cloneTemplate: string; let root: string; let bare: string; let repo: string;
 function put(name: string, content: string) { const file = path.join(repo, name); mkdirSync(path.dirname(file), { recursive: true }); writeFileSync(file, content); }
 async function clone() { const dir = mkdtempSync(path.join(root, "clone-")); await cloneClawflows(dir, { remoteUrl: bare, username: "Test", email: author.email }); return dir; }
+// Helper-only cases start from the same committed main tree. Copy its real clone
+// (including independent objects/index/refs), not another test's mutable checkout.
+// Cases that seed/change the remote still use clone() and its actual transport.
+function pristineClone() {
+  const dir = mkdtempSync(path.join(root, "clone-"));
+  cpSync(cloneTemplate, dir, { recursive: true });
+  return dir;
+}
 // These tests exercise the mutable spec/manifest helpers, not the retired save
 // writer. Snapshot their output as fixture data for reader/TaskGuard assertions;
 // production save ordering and leases are exercised in the prepared-save suites.
@@ -42,12 +50,16 @@ function readFixtureVersion(reader: string, workflowId: string, packId: string, 
   if (version === 'current') runGit(reader, ['update-ref', 'refs/pack-version/active', `${activeTag}^{commit}`]);
   return readPackScriptSnapshot(reader, workflowId, packId, version, version === 'current' ? { activeTag } : undefined);
 }
-beforeAll(() => {
+beforeAll(async () => {
   fixtureRoot = mkdtempSync(path.join(tmpdir(), "pack-write-template-"));
   createLocalRemote(fixtureRoot);
   const writer = path.join(fixtureRoot, "writer"); mkdirSync(writer);
   runGit(writer, ["init"]); runGit(writer, ["config", "user.name", "Test"]); runGit(writer, ["config", "user.email", author.email]);
   writeFileSync(path.join(writer, "README"), "seed\n"); runGit(writer, ["add", "."]); runGit(writer, ["commit", "-m", "initial"]);
+  cloneTemplate = mkdtempSync(path.join(tmpdir(), "pack-write-clone-template-"));
+  await cloneClawflows(cloneTemplate, { remoteUrl: path.join(fixtureRoot, "remote.git"), username: "Test", email: author.email });
+  // Each copied checkout lives directly under its case root, next to remote.git.
+  runGit(cloneTemplate, ["remote", "set-url", "origin", "../remote.git"]);
 });
 beforeEach(() => {
   // Copy the immutable template, including Git objects/index/refs: every case
@@ -57,7 +69,10 @@ beforeEach(() => {
   bare = path.join(root, "remote.git"); repo = path.join(root, "writer");
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
-afterAll(() => rmSync(fixtureRoot, { recursive: true, force: true }));
+afterAll(() => {
+  rmSync(cloneTemplate, { recursive: true, force: true });
+  rmSync(fixtureRoot, { recursive: true, force: true });
+});
 
 describe("pack manifest save/deploy", () => {
   it.each([
@@ -129,7 +144,7 @@ describe("pack manifest save/deploy", () => {
 
 describe("runtime manifest compatibility and gitlinks", () => {
   it("creates a runtime-valid manifest visible in a deploy tag", async () => {
-    const work = await clone();
+    const work = pristineClone();
     await prepareBranchBase(work, "wf/flow");
     await writeWorkflowSpecToRepo(work, "pack", "flow", spec);
     await ensurePackManifest(work, "pack", "flow");
@@ -138,7 +153,7 @@ describe("runtime manifest compatibility and gitlinks", () => {
     expect(normalizePackManifest(manifest)).toMatchObject({ id: "pack", version: "1.0.0", workflows: [{ id: "flow", file: "workflows/flow.yaml" }] });
   });
   it("appends an object member without losing runtime metadata or comments", async () => {
-    const work = await clone();
+    const work = pristineClone();
     await prepareBranchBase(work, "wf/flow");
     const content = "# preserve\nid: pack\nversion: '2.0.0'\nworkflows:\n  - id: other\n    file: custom/other.yaml\n";
     writeFileSync(path.join(work, "workflow.pack.yaml"), content);
@@ -159,7 +174,7 @@ describe("runtime manifest compatibility and gitlinks", () => {
     "id: pack\nworkflows:\n  - id: flow\n    file: workflows/flow.yaml\n",
     "id: pack\nversion: '1.0.0'\nworkflows:\n  - {id: flow, file: workflows/flow.yaml}\n  - other\n",
   ])("refuses legacy or versionless manifests before writing", async (content) => {
-    const work = await clone(); writeFileSync(path.join(work, "workflow.pack.yaml"), content);
+    const work = pristineClone(); writeFileSync(path.join(work, "workflow.pack.yaml"), content);
     await expect(writeWorkflowSpecToRepo(work, "pack", "flow", spec)).rejects.toThrow(/manifest/i);
     await expect(ensurePackManifest(work, "pack", "flow")).rejects.toThrow(/manifest/i);
     expect(readFileSync(path.join(work, "workflow.pack.yaml"), "utf8")).toBe(content);
@@ -219,7 +234,7 @@ describe("unborn, legacy migration, and resource safety", () => {
     expect(runGit(root, ["--git-dir", empty, "rev-parse", `${ref}^{commit}`])).toBe(result.commit);
   });
   it("safely migrates all string members and preserves other data on deploy", async () => {
-    const work = await clone();
+    const work = pristineClone();
     await prepareBranchBase(work, "wf/flow");
     const putWork = (name: string, text: string) => { const file = path.join(work, name); mkdirSync(path.dirname(file), { recursive: true }); writeFileSync(file, text); };
     putWork("workflow.pack.yaml", "# pack comment\nid: pack\ntitle: Legacy pack\nworkflows:\n  - flow # first member\n  - other\n");
@@ -235,7 +250,7 @@ describe("unborn, legacy migration, and resource safety", () => {
     expect(runGit(root, ["--git-dir", bare, "show", `${ref}:scripts/keep.sh`])).toBe("echo safe");
   });
   it("retains a numeric version accepted by TaskGuard", async () => {
-    const work = await clone();
+    const work = pristineClone();
     writeFileSync(path.join(work, "workflow.pack.yaml"), "id: pack\nversion: 2\nworkflows:\n  - {id: other, file: workflows/other.yaml}\n");
     await writeWorkflowSpecToRepo(work, "pack", "flow", spec); await ensurePackManifest(work, "pack", "flow");
     const raw = parse(readFileSync(path.join(work, "workflow.pack.yaml"), "utf8"));
@@ -248,7 +263,7 @@ describe("unborn, legacy migration, and resource safety", () => {
     ["resource conflict", "actions: [{id: act, type: shell, root: workflows/flow.yaml}]\nworkflows: [flow]\n", { "workflows/flow.yaml": "id: flow\nnodes: []\n" }],
     ["invalid spec", "workflows: [flow]\n", { "workflows/flow.yaml": "id: flow\ndata: keep\n" }],
   ])("rejects unsafe legacy %s before changing anything", async (_name, entries, files) => {
-    const work = await clone(); const manifest = `# preserve\nid: pack\n${entries}`; writeFileSync(path.join(work, "workflow.pack.yaml"), manifest);
+    const work = pristineClone(); const manifest = `# preserve\nid: pack\n${entries}`; writeFileSync(path.join(work, "workflow.pack.yaml"), manifest);
     for (const [name, content] of Object.entries(files)) { const file = path.join(work, name); mkdirSync(path.dirname(file), { recursive: true }); writeFileSync(file, content); }
     await expect(writeWorkflowSpecToRepo(work, "pack", "flow", spec)).rejects.toThrow();
     await expect(ensurePackManifest(work, "pack", "flow")).rejects.toThrow();
@@ -261,7 +276,7 @@ describe("unborn, legacy migration, and resource safety", () => {
     ["assets/data.yaml", "actions: [{id: act, type: shell, root: assets}]\n", "id: flow\nnodes: []\n"],
     ["actions/flow.yaml", "actions:\n  - id: act\n    type: shell\n    root: actions\n", "id: flow\nnodes: []\n"],
   ])("never overwrites a resource at %s", async (target, resource, old) => {
-    const work = await clone(); const file = path.join(work, target); mkdirSync(path.dirname(file), { recursive: true }); writeFileSync(file, old);
+    const work = pristineClone(); const file = path.join(work, target); mkdirSync(path.dirname(file), { recursive: true }); writeFileSync(file, old);
     const manifest = `id: pack\nversion: '1.0.0'\n${resource}workflows:\n  - {id: flow, file: ${target}}\n`; writeFileSync(path.join(work, "workflow.pack.yaml"), manifest);
     await expect(writeWorkflowSpecToRepo(work, "pack", "flow", spec)).rejects.toThrow();
     await expect(ensurePackManifest(work, "pack", "flow")).rejects.toThrow();
@@ -279,14 +294,14 @@ describe("unborn, legacy migration, and resource safety", () => {
     expect(existsSync(path.join(work, "packs/pack/workflow.pack.yaml"))).toBe(false);
   });
   it("fails closed on a corrupt existing HEAD rather than treating it as unborn", async () => {
-    const work = await clone();
+    const work = pristineClone();
     writeFileSync(path.join(work, ".git/refs/heads/main"), `${"1".repeat(40)}\n`);
     await expect(writeWorkflowSpecToRepo(work, "pack", "flow", spec)).rejects.toThrow();
     await expect(ensurePackManifest(work, "pack", "flow")).rejects.toThrow();
     expect(existsSync(path.join(work, "packs/pack/workflow.pack.yaml"))).toBe(false);
   });
   it.each(["symlink", "hardlink"]) ("refuses legacy %s references without touching either file", async kind => {
-    const work = await clone();
+    const work = pristineClone();
     writeFileSync(path.join(work, "workflow.pack.yaml"), "id: pack\nworkflows: [flow]\n");
     mkdirSync(path.join(work, "workflows")); writeFileSync(path.join(work, "source.yaml"), "id: flow\nnodes: []\n");
     const file = path.join(work, "workflows/flow.yaml");
@@ -298,7 +313,7 @@ describe("unborn, legacy migration, and resource safety", () => {
   });
 
   it("does not rewrite a hardlinked legacy manifest", async () => {
-    const work = await clone(); const content = "id: pack\nworkflows: [flow]\n";
+    const work = pristineClone(); const content = "id: pack\nworkflows: [flow]\n";
     writeFileSync(path.join(work, "other-manifest.yaml"), content);
     linkSync(path.join(work, "other-manifest.yaml"), path.join(work, "workflow.pack.yaml"));
     mkdirSync(path.join(work, "workflows")); writeFileSync(path.join(work, "workflows/flow.yaml"), "id: flow\nnodes: []\n");
@@ -307,7 +322,7 @@ describe("unborn, legacy migration, and resource safety", () => {
     expect(readFileSync(path.join(work, "other-manifest.yaml"), "utf8")).toBe(content);
   });
   it("checks a non-target legacy member for gitlinks before writing the target", async () => {
-    const work = await clone();
+    const work = pristineClone();
     writeFileSync(path.join(work, "workflow.pack.yaml"), "id: pack\nworkflows: [flow, other]\n");
     mkdirSync(path.join(work, "workflows")); writeFileSync(path.join(work, "workflows/flow.yaml"), "id: flow\nnodes: []\n");
     const oid = runGit(repo, ["rev-parse", "HEAD"]);
@@ -317,7 +332,7 @@ describe("unborn, legacy migration, and resource safety", () => {
   });
 
   it("rejects another member that aliases the target through a symlink", async () => {
-    const work = await clone(); mkdirSync(path.join(work, "custom"));
+    const work = pristineClone(); mkdirSync(path.join(work, "custom"));
     writeFileSync(path.join(work, "custom/flow.yaml"), "id: flow\nnodes: []\n");
     symlinkSync("flow.yaml", path.join(work, "custom/other.yaml"));
     const manifest = "id: pack\nversion: '1.0.0'\nworkflows:\n  - {id: flow, file: custom/flow.yaml}\n  - {id: other, file: custom/other.yaml}\n";
@@ -329,7 +344,7 @@ describe("unborn, legacy migration, and resource safety", () => {
   });
 
   it("does not create a missing target path already assigned to another member", async () => {
-    const work = await clone();
+    const work = pristineClone();
     const manifest = "id: pack\nversion: '1.0.0'\nworkflows:\n  - {id: other, file: workflows/flow.yaml}\n";
     writeFileSync(path.join(work, "workflow.pack.yaml"), manifest);
     await expect(writeWorkflowSpecToRepo(work, "pack", "flow", spec)).rejects.toThrow(/shared|conflict/i);
@@ -365,7 +380,7 @@ describe("legacy additions, contract resource paths, and YAML aliases", () => {
     expect((await readPackScriptSnapshot(check, "flow", "pack")).files[0].content).toBe("echo untouched\n");
   });
   it.each(["object", "legacy"])("ignores skill, facade, action identifiers and unknown metadata in %s manifests", async kind => {
-    const work = await clone(); mkdirSync(path.join(work, "workflows"));
+    const work = pristineClone(); mkdirSync(path.join(work, "workflows"));
     writeFileSync(path.join(work, "workflows/other.yaml"), "id: other\nnodes: []\n");
     const entry = kind === "legacy" ? "other" : "{id: other, file: workflows/other.yaml}";
     const manifest = `id: pack\nversion: '1.0.0'\nworkflows: [${entry}]\nskills:\n  required: [workflows]\nfacades:\n  - command: workflows\n    defaultWorkflow: other\n    help:\n      summary: workflows/flow.yaml\nactions:\n  - id: workflows\n    type: workflows\n    root: bin\n    commands:\n      flow: workflows/flow.yaml\nmeta:\n  root: workflows\n  file: workflows/flow.yaml\n`;
@@ -382,7 +397,7 @@ describe("legacy additions, contract resource paths, and YAML aliases", () => {
     ["escaping command", "root: bin\n    commands: {run: ../../workflows/flow.yaml}"],
     ["invalid commands", "root: bin\n    commands: [bad]"],
   ])("rejects action %s before writing", async (_label, fields) => {
-    const work = await clone();
+    const work = pristineClone();
     const manifest = `id: pack\nversion: '1.0.0'\nworkflows: [{id: other, file: custom/other.yaml}]\nactions:\n  - id: act\n    type: shell\n    ${fields}\n`;
     writeFileSync(path.join(work, "workflow.pack.yaml"), manifest);
     await expect(writeWorkflowSpecToRepo(work, "pack", "flow", spec)).rejects.toThrow();
@@ -394,7 +409,7 @@ describe("legacy additions, contract resource paths, and YAML aliases", () => {
     "workflows: &shared\n  - {id: other, file: custom/other.yaml}\nmeta: *shared\n",
     "meta: &shared\n  - {id: other, file: custom/other.yaml}\nworkflows: *shared\n",
   ])("refuses aliased object workflows before any write", async content => {
-    const work = await clone(); const manifest = `id: pack\nversion: '1.0.0'\n${content}`;
+    const work = pristineClone(); const manifest = `id: pack\nversion: '1.0.0'\n${content}`;
     writeFileSync(path.join(work, "workflow.pack.yaml"), manifest);
     await expect(writeWorkflowSpecToRepo(work, "pack", "flow", spec)).rejects.toThrow(/alias|anchor/i);
     await expect(ensurePackManifest(work, "pack", "flow")).rejects.toThrow(/alias|anchor/i);
@@ -402,7 +417,7 @@ describe("legacy additions, contract resource paths, and YAML aliases", () => {
     expect(existsSync(path.join(work, "workflows/flow.yaml"))).toBe(false);
   });
   it("refuses a new legacy member if an original member is missing", async () => {
-    const work = await clone(); const manifest = "id: pack\nworkflows: [other]\n";
+    const work = pristineClone(); const manifest = "id: pack\nworkflows: [other]\n";
     writeFileSync(path.join(work, "workflow.pack.yaml"), manifest);
     await expect(writeWorkflowSpecToRepo(work, "pack", "flow", spec)).rejects.toThrow(/missing/i);
     await expect(ensurePackManifest(work, "pack", "flow")).rejects.toThrow(/missing/i);
@@ -410,7 +425,7 @@ describe("legacy additions, contract resource paths, and YAML aliases", () => {
     expect(readFileSync(path.join(work, "workflow.pack.yaml"), "utf8")).toBe(manifest);
   });
   it("preserves an aliased object manifest byte-for-byte when no manifest edit is needed", async () => {
-    const work = await clone(); mkdirSync(path.join(work, "workflows"));
+    const work = pristineClone(); mkdirSync(path.join(work, "workflows"));
     writeFileSync(path.join(work, "workflows/flow.yaml"), "id: flow\nnodes: []\n");
     const manifest = "id: pack\nversion: '1.0.0'\nworkflows: &shared\n  - {id: flow, file: workflows/flow.yaml}\nmeta: *shared\n";
     writeFileSync(path.join(work, "workflow.pack.yaml"), manifest);
@@ -420,7 +435,7 @@ describe("legacy additions, contract resource paths, and YAML aliases", () => {
   });
 
   it.each(["root", "command"])("rejects a symlinked action %s that aliases the workflow", async kind => {
-    const work = await clone(); mkdirSync(path.join(work, "workflows"));
+    const work = pristineClone(); mkdirSync(path.join(work, "workflows"));
     const content = "id: flow\nnodes: []\n"; writeFileSync(path.join(work, "workflows/flow.yaml"), content);
     if (kind === "root") symlinkSync("workflows", path.join(work, "bin"));
     else { mkdirSync(path.join(work, "bin")); symlinkSync("../workflows/flow.yaml", path.join(work, "bin/flow.yaml")); }

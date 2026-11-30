@@ -2,6 +2,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { availableParallelism } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { classifyResult, writeReports } from './test-reports.mjs';
@@ -37,6 +38,11 @@ export function selectWorkspacePackages(packages, scope = 'all') {
     const internal = pkg.path === 'internal' || pkg.path.startsWith('internal/');
     return scope === 'internal' ? internal : !internal;
   });
+}
+
+// Respect available CPUs on small runners; cap coverage workers to bound memory use.
+export function testWorkerCount(parallelism = availableParallelism()) {
+  return Math.max(1, Math.min(4, parallelism));
 }
 
 function gitSha(root) {
@@ -117,7 +123,7 @@ export function main(args = process.argv.slice(2)) {
       const child = spawnSync(process.execPath, [vitestCli, 'run', ...scriptArgs,
         // Keep passing logs in JUnit instead of streaming them twice through CI.
         '--silent=passed-only',
-        '--maxWorkers=2', '--minWorkers=1', '--reporter=default', '--reporter=json', '--reporter=junit',
+        `--maxWorkers=${testWorkerCount()}`, '--minWorkers=1', '--reporter=default', '--reporter=json', '--reporter=junit',
         `--outputFile.json=${join(dir, 'results.json')}`, `--outputFile.junit=${join(dir, 'junit.xml')}`,
         '--coverage.enabled', '--coverage.provider=v8', '--coverage.all', '--coverage.reportOnFailure',
         `--coverage.reportsDirectory=${join(dir, 'coverage')}`,

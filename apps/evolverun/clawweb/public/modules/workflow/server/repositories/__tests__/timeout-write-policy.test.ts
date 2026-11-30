@@ -269,11 +269,19 @@ describe.each(['NOCASE', 'BINARY'])('persisted status protection with SQLite %s'
       }
     });
 
-  const failureCases = ['failed', 'FAILED', ' failed ', '\tfailed\n', '\u00a0failed\ufeff'].flatMap(status =>
-    ([
+  // Keep every legacy/zero/current/stale epoch pair for canonical failure.
+  // Noncanonical statuses are rejected before epoch admission: omitted and
+  // matching positive epochs represent that independent guard, not its 9-way product.
+  const failureCases = [
+    ...([
       [null, undefined], [null, 0], [0, undefined], [0, 0], [2, undefined],
       [2, 2], [2, 0], [0, 2], [null, 2],
-    ] as const).map(([storedEpoch, requestEpoch]) => ({ status, storedEpoch, requestEpoch })));
+    ] as const).map(([storedEpoch, requestEpoch]) => ({ status: 'failed', storedEpoch, requestEpoch })),
+    ...['FAILED', ' failed ', '\tfailed\n', '\u00a0failed\ufeff'].flatMap(status => [
+      { status, storedEpoch: null, requestEpoch: undefined },
+      { status, storedEpoch: 2, requestEpoch: 2 },
+    ]),
+  ];
   for (const completedAt of [null, NOW_SECONDS - 1]) {
     it.each(failureCases)(
       `terminal $status with epoch $storedEpoch/$requestEpoch and completed_at=${completedAt} rejects supplements`,

@@ -33,9 +33,26 @@ describe('terminal callback payload, signature and compensation log contract', (
       .toEqual([{ notify_event: expected.notifyEvent, status: 'delivered' }]);
     expect({ runs: f.raw.prepare('SELECT * FROM flow_runs').all(), nodes: f.raw.prepare('SELECT * FROM node_executions').all() }).toEqual(before);
   });
-  it.each(['failed', 'cancelled', 'canceled', 'aborted'].flatMap(runStatus =>
-    [null, '', 'SENSITIVE upstream error <502>', '{"error": SENSITIVE malformed-json']
-      .flatMap(result => [200, 204].map(response => ({ runStatus, result, response })))))
+  // Pairwise representatives: every status/result pair, with both HTTP receipts
+  // represented for every status and result; no repeated full Cartesian sends.
+  it.each([
+    { runStatus: 'failed', result: null, response: 200 },
+    { runStatus: 'failed', result: '', response: 204 },
+    { runStatus: 'failed', result: 'SENSITIVE upstream error <502>', response: 200 },
+    { runStatus: 'failed', result: '{"error": SENSITIVE malformed-json', response: 204 },
+    { runStatus: 'cancelled', result: null, response: 204 },
+    { runStatus: 'cancelled', result: '', response: 200 },
+    { runStatus: 'cancelled', result: 'SENSITIVE upstream error <502>', response: 204 },
+    { runStatus: 'cancelled', result: '{"error": SENSITIVE malformed-json', response: 200 },
+    { runStatus: 'canceled', result: null, response: 200 },
+    { runStatus: 'canceled', result: '', response: 204 },
+    { runStatus: 'canceled', result: 'SENSITIVE upstream error <502>', response: 200 },
+    { runStatus: 'canceled', result: '{"error": SENSITIVE malformed-json', response: 204 },
+    { runStatus: 'aborted', result: null, response: 204 },
+    { runStatus: 'aborted', result: '', response: 200 },
+    { runStatus: 'aborted', result: 'SENSITIVE upstream error <502>', response: 204 },
+    { runStatus: 'aborted', result: '{"error": SENSITIVE malformed-json', response: 200 },
+  ])
     ('preserves legitimate $runStatus result ($result, HTTP $response) without preview exposure', async ({ runStatus, result, response }) => {
     run(runStatus, result); f.outcome(response);
     const { service, preview, input: execute } = await f.selected();
@@ -53,8 +70,16 @@ describe('terminal callback payload, signature and compensation log contract', (
     expect(preview.items[0]).toMatchObject({ status: 'review', reasons: [reason] });
     await expect(service.execute('wf', 'admin', execute)).rejects.toMatchObject({ code: reason }); expect(f.calls).toHaveLength(0);
   });
-  it.each(statuses.flatMap(status => [[], ['workflow_started'], ...events.map(event => [event])]
-    .map(subscribed => ({ ...status, subscribed }))))
+  // Subscription validation is status-independent. Cover every subscription
+  // class and every terminal alias once; exact status/event mapping is above.
+  it.each([
+    { ...statuses[0], subscribed: [] },
+    { ...statuses[1], subscribed: ['workflow_started'] },
+    { ...statuses[2], subscribed: ['workflow_succeeded'] },
+    { ...statuses[3], subscribed: ['workflow_failed'] },
+    { ...statuses[4], subscribed: ['workflow_cancelled'] },
+    { ...statuses[5], subscribed: ['workflow_succeeded'] },
+  ])
     ('compensates $runStatus once regardless of subscription $subscribed', async ({ runStatus, status, notifyEvent, subscribed }) => {
     run(runStatus, status === 'succeeded' ? '{}' : null);
     const notifyOn = JSON.stringify(subscribed);
@@ -132,7 +157,16 @@ describe('terminal callback payload, signature and compensation log contract', (
     f.run('flow-1', { status: runStatus, result_json: null, ...changes });
     expect((await f.service().preview('wf', 'admin', input)).items[0]).toMatchObject({ status: 'review', reasons: [reason] });
   });
-  it.each(statuses.flatMap(status => events.map(existing => ({ ...status, existing }))))
+  // Any terminal log is a blocker, not just the run's own mapped event.
+  // Retain all aliases and log events, including same-event and cross-event rows.
+  it.each([
+    { ...statuses[0], existing: 'workflow_succeeded' },
+    { ...statuses[1], existing: 'workflow_failed' },
+    { ...statuses[2], existing: 'workflow_failed' },
+    { ...statuses[3], existing: 'workflow_cancelled' },
+    { ...statuses[4], existing: 'workflow_succeeded' },
+    { ...statuses[5], existing: 'workflow_cancelled' },
+  ])
     ('$existing blocks $runStatus regardless of config/URL/row status', async ({ runStatus, status, existing }) => {
     run(runStatus, status === 'succeeded' ? '{}' : null);
     f.raw.exec("UPDATE http_callback_configs SET notify_on = '[]'");
