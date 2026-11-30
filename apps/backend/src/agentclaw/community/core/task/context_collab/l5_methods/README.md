@@ -103,6 +103,12 @@ and route verification are unchanged.
 
 The download reminder tells the Bot it can use `context-collab-report` to download
 predecessor file artifacts when present; rendering itself never fetches files.
+When a file carries the upload record's `content.artifact_id`, the handoff also
+includes that exact ID and `download-artifact --artifact-id <ID>`. Historical
+files without an ID retain their existing metadata; no download ID is invented
+from the filename, object key or Stage ID. The
+[Product file-report contract](../l6_products/product_profile_service/README.md#runtime-and-authority)
+owns serialization and compatibility.
 The completion reminder directs the Bot to use the same skill
 for artifact reporting, including file artifact uploads, instead of instructing
 it to call the event endpoint directly. This prompt does not install or activate

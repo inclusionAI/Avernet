@@ -170,6 +170,7 @@ async def test_successor_dispatch_has_accepted_predecessor_and_own_conditions(cr
                         "design.zip",
                         "application/zip",
                         "",
+                        artifact_id="task-art-0123456789abcdef",
                     ),
                 ),
             ],
@@ -193,6 +194,8 @@ async def test_successor_dispatch_has_accepted_predecessor_and_own_conditions(cr
     assert "产物内容：\n# 设计\n接口与实现思路" in message
     assert "文件名：design.zip" in message
     assert "存储路径：obj://bucket/design.zip" in message
+    assert "artifact_id：task-art-0123456789abcdef" in message
+    assert "download-artifact --artifact-id task-art-0123456789abcdef" in message
     assert "你的产物验收标准：\n1、tests pass" in message
     assert "design is complete" not in message
     assert DOWNLOAD_REMINDER in message

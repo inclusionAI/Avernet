@@ -69,7 +69,7 @@ from agentclaw.community.core.task.context_collab.l6_products.product_profile_se
         (ArtifactContent, ""),
         (
             ArtifactContentFile,
-            "storage_type storage_path file_name file_type file_content",
+            "storage_type storage_path file_name file_type file_content artifact_id",
         ),
         (ArtifactContentLink, "link desc"),
         (ArtifactContentText, "text"),
@@ -123,6 +123,10 @@ def test_identity_is_strict(runtime, identity):
             "object", "bucket/file.txt", "file.txt", "text/plain", "body"
         ),
         ArtifactContentFile("object", "bucket/file.txt", "file.txt", "text/plain", ""),
+        ArtifactContentFile(
+            "object_file", "bucket/file.txt", "file.txt", "text/plain", "",
+            artifact_id="task-art-0123456789abcdef",
+        ),
         ArtifactContentLink("https://example.org/pr/42", "a PR"),
         ArtifactContentText("complete text"),
     ],
@@ -130,7 +134,62 @@ def test_identity_is_strict(runtime, identity):
 def test_artifact_closed_shape_roundtrip(content):
     artifact = Artifact("implementation", "result", content)
     assert Artifact.from_dict(artifact.to_dict()) == artifact
-    assert set(artifact.to_dict()["content"]) == {f.name for f in fields(content)}
+    expected = {f.name for f in fields(content)}
+    if isinstance(content, ArtifactContentFile) and not content.artifact_id:
+        expected.remove("artifact_id")
+    assert set(artifact.to_dict()["content"]) == expected
+
+
+@pytest.mark.parametrize("artifact_id", [None, True, 1, " ", "a/b", "../id", "a;ls", "a" * 129])
+def test_file_download_id_is_an_optional_safe_opaque_value(artifact_id):
+    with pytest.raises(Invalid):
+        ArtifactContentFile(
+            "object_file", "bucket/file.txt", "file.txt", "text/plain", "",
+            artifact_id=artifact_id,
+        )
+
+
+@pytest.mark.parametrize("artifact_id", ["", "task-art-0123456789abcdef"])
+def test_file_progress_wire_preserves_download_id_and_legacy_receipt_shape(artifact_id):
+    content = {
+        "storage_type": "object_file", "storage_path": "bucket/file.txt",
+        "file_name": "file.txt", "file_type": "text/plain", "file_content": "",
+    }
+    if artifact_id:
+        content["artifact_id"] = artifact_id
+    data = {
+        "type": "RUN_FINISHED", "stage_rollout_id": 1,
+        "artifacts": [{"type": "file", "name": "report", "content": content}],
+        "acceptances": [], "error_msg": "",
+    }
+    event = ProgressEvent.from_dict(data)
+    assert event.artifacts[0].content.artifact_id == artifact_id
+    assert event.to_dict() == data
+    assert ProgressEvent.from_dict(event.to_dict()) == event
+
+
+@pytest.mark.parametrize("artifact_id", ["", "task-art-0123456789abcdef"])
+def test_file_id_survives_legacy_snapshot_roundtrip(created, artifact_id):
+    from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.snapshot_codec import (
+        decode_snapshot,
+        encode_snapshot,
+    )
+
+    snapshot = created.repository.get_collet(created.collet.id)
+    rollout = snapshot.current()
+    artifact = Artifact(
+        "file", "report",
+        ArtifactContentFile(
+            "object_file", "bucket/report.md", "report.md", "text/markdown", "",
+            artifact_id=artifact_id,
+        ),
+    )
+    snapshot.rollouts[0] = replace(
+        rollout, stages=[replace(rollout.stages[0], artifacts=[artifact]), *rollout.stages[1:]]
+    )
+    decoded = decode_snapshot(encode_snapshot(snapshot))
+    assert decoded.current().stages[0].artifacts == [artifact]
+    assert decoded.current().to_dict()["stages"][0]["artifacts"] == [artifact.to_dict()]
 
 
 @pytest.mark.parametrize(

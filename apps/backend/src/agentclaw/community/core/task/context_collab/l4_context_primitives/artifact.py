@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 from dataclasses import asdict, dataclass, fields
+import re
 from urllib.parse import unquote, urlsplit
 from pathlib import PurePosixPath, PureWindowsPath
 from agentclaw.community.core.task.context_collab.errors import (
@@ -26,12 +27,17 @@ class ArtifactContentFile(ArtifactContent):
     file_name: str
     file_type: str
     file_content: str
+    # Historical inline/external file references have no upload record ID.
+    artifact_id: str = ""
 
     def __post_init__(self) -> None:
         for name in ("storage_type", "file_name", "file_type"):
             text(getattr(self, name), maximum=256)
         text(self.storage_path, empty=True, maximum=4096)
         text(self.file_content, empty=True)
+        text(self.artifact_id, empty=True, maximum=128)
+        if self.artifact_id and not re.fullmatch(r"[A-Za-z0-9_-]+", self.artifact_id):
+            raise Invalid("unsafe artifact download ID")
         # A locator is not permission to read the local host filesystem.
         parsed = urlsplit(self.storage_path)
         if (
@@ -78,7 +84,10 @@ CONTENT_TYPES = (ArtifactContentFile, ArtifactContentLink, ArtifactContentText)
 def decode_content(data: dict) -> ArtifactContent:
     if type(data) is dict:
         for cls in CONTENT_TYPES:
-            if set(data) == {f.name for f in fields(cls)}:
+            names = {f.name for f in fields(cls)}
+            if set(data) == names or (
+                cls is ArtifactContentFile and set(data) == names - {"artifact_id"}
+            ):
                 return cls(**data)
     raise Invalid("unknown or mixed artifact content shape")
 
@@ -94,11 +103,15 @@ class Artifact:
         text(self.name, maximum=256)
         if type(self.content) not in CONTENT_TYPES:
             raise Invalid("artifact content must have an installed exact shape")
-        if len(str(asdict(self)).encode("utf-8")) > MAX_CONTENT_BYTES:
+        if len(str(self.to_dict()).encode("utf-8")) > MAX_CONTENT_BYTES:
             raise Invalid("artifact exceeds byte limit")
 
     def to_dict(self) -> dict:
-        return asdict(self)
+        result = asdict(self)
+        if isinstance(self.content, ArtifactContentFile) and not self.content.artifact_id:
+            # Preserve historical report payloads and their idempotency digests.
+            del result["content"]["artifact_id"]
+        return result
 
     @classmethod
     def from_dict(cls, data: dict) -> Artifact:

@@ -68,6 +68,16 @@ existing login/relay and graph/attempt contracts. No public `/openapi/v1` alias
 is added. Uploading a file does not submit a context-collab Event, report Stage
 acceptance or advance a rollout.
 
+File progress reports can retain the upload's `data.artifact_id` as
+`event.artifacts[].content.artifact_id`, alongside `storage_path` copied from
+`data.content.storage_id`. The Product runtime persists that ID and includes it
+in subsequent Stage handoffs, so the downstream Bot can call this download route
+without recovering an earlier upload response. See the
+[Product file-report contract](../../../../core/task/context_collab/l6_products/product_profile_service/README.md#runtime-and-authority)
+for historical-shape compatibility. Upload response fields and download lookup
+semantics are unchanged; downloading still resolves `artifact_id` through
+`task_artifact`, not the reported `storage_path`.
+
 Existing storage errors retain their mapping: 404 for unknown/out-of-namespace
 artifacts or missing objects, 422 for invalid IDs/content/key scope, 413 for the
 configured upload limit, 502 for object-store failures and 503 for unconfigured

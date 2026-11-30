@@ -77,6 +77,7 @@ def load(value: str) -> dict:
 
 def encode_snapshot(snapshot: RuntimeSnapshot) -> str:
     data = asdict(snapshot)
+    data["rollouts"] = [rollout.to_dict() for rollout in snapshot.rollouts]
     # Preserve legacy snapshot bytes/shape when no continuation is present.
     for record in data["records"]:
         if record["continuation"] is None:

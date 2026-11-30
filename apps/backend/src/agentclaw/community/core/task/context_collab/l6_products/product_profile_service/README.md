@@ -337,6 +337,23 @@ and isolation context remain available as labeled text, not a nested JSON blob.
 Only new dispatch reservations adopt this format; existing frozen inputs are not
 rewritten, including unknown-delivery retries using the same provider key.
 
+File artifact content may additionally carry `artifact_id`, the opaque ID returned
+by the [internal file upload](../../../../../adapters/http/task/context_collab/README.md#object-file-upload-and-download).
+New file reports from `context-collab-report` retain the same upload's
+`data.artifact_id` in `content.artifact_id` and `data.content.storage_id` in
+`content.storage_path`. The optional ID is at most 128 bytes and contains only
+ASCII letters, digits, `_` or `-`. It identifies the `task_artifact` upload record,
+not the Stage, session or object key; it does not itself grant access or prove
+that the report's locator matches an uploaded object. The existing download
+service retains its namespace/key checks. New predecessor handoffs include the
+ID and the skill's `download-artifact --artifact-id` command when present.
+Historical file content without an ID remains readable/reportable; its missing
+ID is not guessed or backfilled. An absent/empty ID is omitted by canonical
+artifact, progress, rollout-query and snapshot serialization, preserving old
+progress receipt digests. No DDL or historical-row migration is required.
+Deploy the backend support before enabling the skill's new required-ID check;
+older backends reject the extended closed file shape.
+
 Candidate authorization receives persisted Method/owner facts: configured
 eligibility alone grants nothing. The driver commits the actual allocation,
 attempt/lease and unknown-delivery fence before dispatch. A dispatch return only

@@ -19,6 +19,14 @@ def _artifact_lines(artifact: Artifact) -> list[str]:
     elif isinstance(content, ArtifactContentLink):
         lines.extend([f"产物链接：{content.link}", f"链接说明：{content.desc}"])
     elif isinstance(content, ArtifactContentFile):
+        if content.artifact_id:
+            lines.extend(
+                [
+                    f"artifact_id：{content.artifact_id}",
+                    "下载文件：使用 context-collab-report skill 的 "
+                    f"download-artifact --artifact-id {content.artifact_id}",
+                ]
+            )
         lines.extend(
             [
                 f"文件名：{content.file_name}",
