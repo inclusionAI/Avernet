@@ -82,6 +82,7 @@ pub(super) struct Inner {
     pub io: tokio::sync::Semaphore,
     pub readers: Arc<tokio::sync::Semaphore>,
     pub watches: Arc<tokio::sync::Semaphore>,
+    pub(super) streaming: super::streaming::Streaming,
     pub wake_appends: AtomicU64,
     pub slot_rotation: AtomicUsize,
     pub discovery_candidates: std::sync::Mutex<std::collections::VecDeque<super::discovery::Candidate>>,
@@ -123,6 +124,7 @@ impl StoreInboxProducer {
                 readers: Arc::new(tokio::sync::Semaphore::new(config.max_readers)),
                 watches: Arc::new(tokio::sync::Semaphore::new(config.max_watches)),
                 config,
+                streaming: Default::default(),
                 wake_appends: AtomicU64::new(0),
                 slot_rotation: AtomicUsize::new(0),
                 discovery_candidates: std::sync::Mutex::new(Default::default()),
@@ -216,15 +218,14 @@ impl InboxProducerPort for StoreInboxProducer {
         request: ConnectorAdmission,
     ) -> Result<AdmitOutcome, StoreError> {
         let spec = self
-            .load::<SessionSpec>(&self.inner.layout.spec(&request.input.sid)?)
+            .frozen_spec(&request.input.sid)
             .await?
             .ok_or_else(|| StoreError::NotApplied {
                 code: "session_not_found".into(),
-            })?
-            .1;
+            })?;
         self.admit_scoped(
             AdmitRequest {
-                scope: spec.scope,
+                scope: spec.scope.clone(),
                 input: request.input,
                 create_session: None,
                 create_task: None,
@@ -234,7 +235,10 @@ impl InboxProducerPort for StoreInboxProducer {
         .await
     }
     async fn append_stream(&self, request: AppendAgentEvent) -> Result<InboxPos, StoreError> {
-        self.append_intermediate(request).await
+        self.append_intermediate(request, false).await
+    }
+    async fn append_followup_delta(&self, request: AppendAgentEvent) -> Result<InboxPos, StoreError> {
+        self.append_intermediate(request, true).await
     }
 }
 

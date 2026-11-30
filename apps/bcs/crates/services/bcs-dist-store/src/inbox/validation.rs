@@ -73,12 +73,9 @@ impl StoreInboxProducer {
         if let Some(spec) = &r.create_session {
             encode_json(spec)?;
         }
-        let stored = self
-            .load::<SessionSpec>(&self.inner.layout.spec(&i.sid)?)
-            .await?;
+        let stored = self.frozen_spec(&i.sid).await?;
         let spec = stored
-            .as_ref()
-            .map(|(_, s)| s)
+            .as_deref()
             .or(r.create_session.as_ref())
             .ok_or_else(|| StoreError::NotApplied {
                 code: "session_not_found".into(),
@@ -86,7 +83,7 @@ impl StoreInboxProducer {
         if spec.scope != r.scope {
             return Err(invalid("frozen_spec_conflict"));
         }
-        if let (Some((_, stored)), Some(proposed)) = (&stored, &r.create_session)
+        if let (Some(stored), Some(proposed)) = (&stored, &r.create_session)
             && stored.target != proposed.target
         {
             return Err(invalid("frozen_spec_conflict"));
