@@ -1,0 +1,19 @@
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/quota.test.ts
+  s_7817e7ce626858::t_d906f6adb80f0e 13,187-235
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "6c43ab4e0b05bb043cee6c79b81408b206004fab",
+  "prompts": {},
+  "sessions": {
+    "s_7817e7ce626858": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a21c09-19ea-7de3-88a1-05f45af15f0f",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}
