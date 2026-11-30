@@ -421,3 +421,48 @@ async fn auth_user_rejects_unbound_cookie_without_mock_identity() {
 
     handle.abort();
 }
+
+#[tokio::test]
+async fn native_browser_responses_match_exported_traces_including_early_rejections() {
+    use opentelemetry::trace::TracerProvider;
+    use opentelemetry_sdk::trace::{InMemorySpanExporterBuilder, Sampler, SdkTracerProvider};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let config = config_with_auth(&tmp.path().to_owned(), json!({
+        "chain": ["local"], "mock_user_id": "001", "allow_mock_headers": false,
+    }));
+    let exporter = InMemorySpanExporterBuilder::new().build();
+    let provider = SdkTracerProvider::builder()
+        .with_sampler(Sampler::ParentBased(Box::new(Sampler::AlwaysOn)))
+        .with_simple_exporter(exporter.clone()).build();
+    let (addr, handle) = BcsServer::new_allowing_private_outbound_for_tests(config)
+        .with_v1_tracer(provider.tracer("browser-test"))
+        .run_on_random_port().await.unwrap();
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    for (status, header) in [
+        (200, None), (401, Some(("authorization", "Bearer rejected"))),
+        (403, Some(("sec-fetch-site", "cross-site"))),
+    ] {
+        let mut request = client.get(format!("http://{addr}/collaboration/user/me"));
+        if let Some((name, value)) = header {
+            request = request.header(name, value);
+        }
+        let response = request.send().await.unwrap();
+        assert_eq!(response.status(), status);
+        assert_eq!(response.headers()["cache-control"], "no-store");
+        let request_id = response.headers()["x-request-id"].to_str().unwrap().to_owned();
+        let body: Value = response.json().await.unwrap();
+        assert_eq!(body["request_id"], request_id);
+        let spans = exporter.get_finished_spans().unwrap();
+        let span = spans.last().unwrap();
+        assert_eq!(span.name, "GET /collaboration/user/me");
+        assert_eq!(body["traceId"], span.span_context.trace_id().to_string());
+    }
+    let response = client.get(format!("http://{addr}/collaboration/user/me"))
+        .header("traceparent", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00")
+        .send().await.unwrap();
+    assert_eq!(response.status(), 200);
+    assert!(response.json::<Value>().await.unwrap().get("traceId").is_none());
+    assert_eq!(exporter.get_finished_spans().unwrap().len(), 3);
+    handle.abort();
+}

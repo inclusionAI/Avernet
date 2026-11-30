@@ -103,6 +103,7 @@ async fn v1_errors_use_the_ingress_trace_and_prefer_the_network_provider() {
     let recorder = Arc::new(Recorder::default());
     bcs_tracing_api::with_provider(Some(recorder), async {
         assert_eq!(unauthorized(&router, Method::GET, me, Some("01")).await["traceId"], "network-trace");
+        assert_eq!(unauthorized(&router, Method::GET, "/collaboration/user/me", Some("01")).await["traceId"], "network-trace");
         assert_eq!(unauthorized(&router, Method::POST, token, Some("01")).await["traceId"], "network-trace");
     }).await;
 

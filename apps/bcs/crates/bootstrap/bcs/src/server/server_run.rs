@@ -325,6 +325,7 @@ impl BcsServer {
         }
 
         let v1_rest = bcs_api_http::router(openapi_v1)
+            .merge(bcs_api_http::v1::human::router(browser_v1))
             .merge(bcs_api_http::group_session_connection_router(
                 group_session_connections,
                 // ONE final stateful verifier Arc with the main V1 ApiState;
@@ -335,7 +336,6 @@ impl BcsServer {
         let mut router = router
             .with_state(Arc::clone(&self.state))
             .merge(api_router)
-            .merge(bcs_api_http::v1::human::router(browser_v1))
             .merge(group_session_websocket_router);
 
         if let Some(oauth_router) = self.build_auth_router(oauth_state) {
