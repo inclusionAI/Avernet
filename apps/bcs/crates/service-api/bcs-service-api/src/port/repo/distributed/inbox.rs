@@ -74,6 +74,11 @@ pub trait InboxProducerPort: Send + Sync {
     /// Intermediate events only; retry keeps (did, holder epoch, seq) unchanged.
     /// Success also requires activation, even if no notification can be delivered.
     async fn append_stream(&self, request: AppendAgentEvent) -> Result<InboxPos, StoreError>;
+    /// The Connector already confirmed a Delta in this dispatch and holder epoch.
+    /// This hint affects notification batching only, never append or discovery.
+    async fn append_followup_delta(&self, request: AppendAgentEvent) -> Result<InboxPos, StoreError> {
+        self.append_stream(request).await
+    }
 }
 
 /// Ephemeral acknowledgement identity; not serializable or a recovery cursor.

@@ -123,6 +123,8 @@ pub(crate) struct Call {
     /// Holder epoch and last seq of the events reported by this actor; seq
     /// restarts at 1 for every new holder generation (B7).
     pub cursor: ReportCursor,
+    /// Scoped to this holder. Set only after the first Delta's durable append succeeds.
+    pub reported_delta: bool,
     /// The open stream of agent events, if any. Set when a start or a reply
     /// returned a stream (`send.rs::accepted`, `control.rs::send_input`) or by
     /// a re-subscribe (`send.rs::reattach`); cleared when the stream fails or
@@ -239,6 +241,7 @@ impl Call {
             poke,
             yielding,
             cursor,
+            reported_delta: false,
             events: None,
             reattach_due: false,
             polling: false,

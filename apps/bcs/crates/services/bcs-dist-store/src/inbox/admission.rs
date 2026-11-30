@@ -28,7 +28,12 @@ impl StoreInboxProducer {
                 .ok_or_else(|| invalid("admission_missing"))?;
             // A retry that helps finish an incomplete admission must make
             // the Session discoverable even if the creator disconnected.
-            publish_hint |= c.decision.is_none();
+            // A Connector retry may be the first to finish publication after a
+            // durable terminal decision. Re-hint that SID, never re-activate it.
+            publish_hint |= c.decision.is_none() || (c.connector.is_some() && matches!(
+                &c.request.input.body, InputBody::Agent { event }
+                    if matches!(event.kind, AgentEventKind::Final | AgentEventKind::Error)
+            ));
             // A durable decision ends the admission-transition episode.
             // Publication and slot release each have their own finite EQ budget;
             // neither may inherit time already spent rereading that decision.

@@ -127,6 +127,7 @@ impl StoreInboxProducer {
     pub(super) async fn append_intermediate(
         &self,
         r: AppendAgentEvent,
+        known_followup: bool,
     ) -> Result<InboxPos, StoreError> {
         if critical(&r.event.kind) {
             return Err(invalid("critical_requires_admission"));
@@ -136,11 +137,7 @@ impl StoreInboxProducer {
         {
             return Err(invalid("dispatch_task_mismatch"));
         }
-        if self
-            .load::<SessionSpec>(&self.inner.layout.spec(&r.sid)?)
-            .await?
-            .is_none()
-        {
+        if self.frozen_spec(&r.sid).await?.is_none() {
             return Err(invalid("session_spec_missing"));
         }
         let identity = digest_fields(&[
@@ -168,6 +165,7 @@ impl StoreInboxProducer {
         self.activate(&r.sid, &input.input_id.0)
             .await
             .map_err(|_| unknown(&input.input_id.0))?;
+        self.notify_intermediate(&input, known_followup).await;
         Ok(self.position(&r.sid, id))
     }
     pub(super) async fn admission_for_input(

@@ -32,9 +32,8 @@ impl StoreInboxProducer {
                 .ok_or_else(|| invalid("activation_exhausted"))?;
             s.next_check = Some(self.inner.clock.now());
             if budget.io(op, self.save(&key, v, &s, op)).await? {
-                self.ensure_publication(sid).await?;
-                let _ = self.wake(sid).await;
-                return Ok(());
+                // Activation is mandatory for each append. Only its caller's wake may be batched.
+                return self.ensure_publication(sid).await;
             }
         }
     }
