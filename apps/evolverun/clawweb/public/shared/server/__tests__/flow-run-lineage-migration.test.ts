@@ -165,10 +165,10 @@ it.each(['INTEGER', "VARCHAR(255) NOT NULL DEFAULT ''", "VARCHAR(255) DEFAULT 'b
 
 type MysqlColumn = {
   column_name: string; data_type: string; max_length: number | string; is_nullable: string;
-  column_default: string | null; extra: string; generation_expression: string | null;
+  column_default: string | null; extra: string; generation_expression: string | null; server_version: string;
 };
 const mysqlColumn = (column_name: string): MysqlColumn => ({ column_name, data_type: 'varchar', max_length: 255,
-  is_nullable: 'YES', column_default: null, extra: '', generation_expression: null });
+  is_nullable: 'YES', column_default: null, extra: '', generation_expression: null, server_version: '8.4.0' });
 
 function mysqlDb(dbType: 'mysql' | 'zdas', columns: MysqlColumn[] = []) {
   const exec = vi.fn<IDatabase['exec']>(async (sql) => {
@@ -261,6 +261,23 @@ describe.each(['mysql', 'zdas'] as const)('%s lineage', dbType => {
       expect(query.mock.calls.every(([sql]) => !/schema_version|ordinary_run_requests/.test(sql))).toBe(true);
       expect(query).toHaveBeenCalledWith(expect.stringContaining("TABLE_NAME = 'flow_runs'"));
     });
+
+  it.each([
+    { server: '11.8.9-MariaDB', value: 'NULL', compatible: true },
+    { server: '11.8.9-MariaDB', value: "'NULL'", compatible: false },
+    { server: '8.4.0', value: 'NULL', compatible: false },
+  ])('classifies $server lineage default $value without a write', async ({ server, value, compatible }) => {
+    const { db, exec } = mysqlDb(dbType, names.map(name => ({
+      ...mysqlColumn(name), server_version: server, column_default: value,
+    })));
+    if (compatible) {
+      await expect(assertFlowRunLineageSchema(db)).resolves.toBeUndefined();
+      await expect(upgrade(db)).resolves.toBeUndefined();
+    } else {
+      await expect(assertFlowRunLineageSchema(db)).rejects.toThrow('not compatibly provisioned');
+    }
+    expect(exec).not.toHaveBeenCalled();
+  });
 
   it('propagates metadata read errors unchanged and performs no writes in the guard', async () => {
     const { db, exec, query } = mysqlDb(dbType);
