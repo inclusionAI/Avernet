@@ -1,3 +1,4 @@
+import { ChatRunIndicator } from './ChatRunIndicator';
 import { Button } from '@/components/ui';
 import { UserMessageText } from '@/components/Workspace/ChatPanel/UserMessageText';
 import { ChatMessageSkeleton } from '@/components/Workspace/ChatPanel/ChatMessageSkeleton';
@@ -204,6 +205,7 @@ export function ChatMessageList({
           />
         </div>
       )}
+      {!readOnly && isRequesting ? <ChatRunIndicator onStop={onStop} /> : null}
       <MessageSelectionToolbar
         selection={interactions.selection}
         onCopy={(text) => interactions.copyText(text, '选中文本')}
