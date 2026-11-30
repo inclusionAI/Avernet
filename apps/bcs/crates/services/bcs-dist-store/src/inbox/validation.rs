@@ -124,6 +124,15 @@ impl StoreInboxProducer {
                 return Err(invalid("initial_snapshot_not_empty"));
             }
         }
+        if let Some(task) = &mut r.create_task {
+            let at = i64::try_from(spec.limits.task_timeout_millis).ok()
+                .and_then(|ms| task.created_at.0.checked_add(ms)).map(TimestampMillis)
+                .ok_or_else(|| invalid("task_deadline_range"))?;
+            if task.deadline.is_some_and(|deadline| deadline != at) {
+                return Err(invalid("task_deadline_conflict"));
+            }
+            task.deadline = Some(at);
+        }
         r.input.business_digest = request_digest(r, connector)?;
         let mut fields = crate::codec::encode_inbox_entry(&r.input)?;
         fields.insert(
@@ -192,6 +201,11 @@ pub(super) fn request_digest(
         return Ok(connector::key_digest(&event.did, key, &id.state));
     }
     let mut identity = encode_json(r)?;
+    // Derived exclusively from the frozen receipt and immutable Session limits.
+    // Preserve v1 retry digests (including in-progress legacy admissions).
+    if let Some(task) = identity.get_mut("create_task").and_then(|v| v.as_object_mut()) {
+        task.remove("deadline");
+    }
     identity["input"]
         .as_object_mut()
         .ok_or_else(|| invalid("request_encoding"))?

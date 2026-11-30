@@ -23,6 +23,7 @@ fn command() -> TaskAdmissionCommand {
     };
     let s = r.create_session.unwrap();
     TaskAdmissionCommand {
+        received_at: None,
         input: r.input,
         start_task: true,
         create_session: Some(FrozenSessionProposal {
@@ -299,4 +300,102 @@ async fn create_session_rejects_a_sid_without_a_well_formed_shard_prefix() {
     // (s+1.7f3a9c) with the store's own code. The error-code assertions above
     // pin that the admission boundary rejects before any inbox write.
     assert_eq!(inbox_len(&store).await, 0);
+}
+
+#[tokio::test]
+async fn admission_persists_the_gateway_receipt_budget_not_the_initializer_clock() {
+    let store = Arc::new(Recorder::default());
+    let inbox = Arc::new(producer(&store));
+    let service = WorkerTaskAdmission::new(inbox.clone(), Arc::new(|| TimestampMillis(8000)));
+    let mut first = command();
+    first.received_at = Some(TimestampMillis(100));
+    first
+        .create_session
+        .as_mut()
+        .unwrap()
+        .limits
+        .task_timeout_millis = 5000;
+    let AdmitOutcome::Accepted(receipt) = service.admit(&scope(), first.clone()).await.unwrap()
+    else {
+        panic!()
+    };
+    first.received_at = Some(TimestampMillis(9000));
+    first
+        .create_session
+        .as_mut()
+        .unwrap()
+        .limits
+        .task_timeout_millis = 90000;
+    assert_eq!(
+        service.admit(&scope(), first.clone()).await.unwrap(),
+        AdmitOutcome::Duplicate(receipt)
+    );
+    let frozen = inbox
+        .lookup(&scope(), &first.input.input_id)
+        .await
+        .unwrap()
+        .unwrap()
+        .create_task
+        .unwrap();
+    assert_eq!(frozen.created_at, TimestampMillis(100));
+    assert_eq!(frozen.deadline, Some(TimestampMillis(5100)));
+    first.create_session = None;
+    first.input.input_id = InputId("second-input".into());
+    first.input.tid = Tid(format!("{}.second", first.input.sid.0));
+    assert!(matches!(
+        service.admit(&scope(), first.clone()).await.unwrap(),
+        AdmitOutcome::Accepted(_)
+    ));
+    let second = inbox
+        .lookup(&scope(), &first.input.input_id)
+        .await
+        .unwrap()
+        .unwrap()
+        .create_task
+        .unwrap();
+    assert_eq!(second.deadline, Some(TimestampMillis(14000)));
+}
+
+#[tokio::test]
+async fn concurrent_retry_that_would_overflow_recovers_first_receipt() {
+    let store = Arc::new(Recorder::default());
+    let inbox = Arc::new(producer(&store));
+    let service = Arc::new(WorkerTaskAdmission::new(
+        inbox.clone(),
+        Arc::new(|| TimestampMillis(0)),
+    ));
+    let mut first = command();
+    first.received_at = Some(TimestampMillis(100));
+    first
+        .create_session
+        .as_mut()
+        .unwrap()
+        .limits
+        .task_timeout_millis = (i64::MAX - 101) as u64;
+    let mut late = first.clone();
+    late.received_at = Some(TimestampMillis(102));
+    // Let the retry observe a missing admission, then commit the original before
+    // it validates the (now unrepresentable) deadline for its own timestamp.
+    let missing = store.pause_after("document.read", ":admission:", 1);
+    let retry = service.clone();
+    let retry = tokio::spawn(async move { retry.admit(&scope(), late).await });
+    missing.reached().await;
+    let winner = service.admit(&scope(), first.clone()).await;
+    missing.resume();
+    let AdmitOutcome::Accepted(receipt) = winner.unwrap() else {
+        panic!("first receipt")
+    };
+    assert_eq!(retry.await.unwrap(), Ok(AdmitOutcome::Duplicate(receipt)));
+    let task = inbox
+        .lookup(&scope(), &first.input.input_id)
+        .await
+        .unwrap()
+        .unwrap()
+        .create_task
+        .unwrap();
+    assert_eq!(
+        (task.created_at, task.deadline),
+        (TimestampMillis(100), Some(TimestampMillis(i64::MAX - 1)))
+    );
+    assert_eq!(inbox_len(&store).await, 1);
 }

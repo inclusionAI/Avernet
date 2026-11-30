@@ -292,6 +292,7 @@ fn malformed_existing_state_and_invalid_profiles_are_not_quota_failures() {
 #[test]
 fn task_frozen_limits_are_checked_independently_of_current_host_configuration() {
     let mut task = TaskSnapshot {
+        deadline: None,
         schema_version: 1,
         scope: TaskScope {
             tenant: TenantId("tenant".into()),

@@ -87,6 +87,7 @@ fn candidate_with_text(length: usize) -> Checkpoint {
         result_ref: None,
     };
     let snapshot = TaskSnapshot {
+        deadline: None,
         schema_version: 1,
         scope: spec().scope,
         sid: spec().sid,
@@ -159,7 +160,10 @@ fn candidate_with_text(length: usize) -> Checkpoint {
 
 #[tokio::test]
 async fn large_event_and_snapshot_are_durable_refs_before_checkpoint_submission() {
-    let refs = references(true, false).await;
+    let mut refs = references(true, false).await;
+    // This checks exact recovery from an injected lost write reply, not SQLite
+    // throughput. A 9 MiB debug-mode write and readback can exceed one second.
+    refs.timeout = Duration::from_secs(30);
     let mut candidate = candidate_with_text(9 * 1024 * 1024);
     complete_externalization(&refs, &mut candidate).await;
     let snapshot = &candidate.view_drafts[&task().tid].snapshot;

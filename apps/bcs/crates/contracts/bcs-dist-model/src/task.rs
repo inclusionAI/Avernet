@@ -72,7 +72,11 @@ pub struct TaskSnapshot {
     pub output_usage: OutputUsage,
     pub snapshot_event_id: Option<EventId>,
     pub source_commit: CommitSeq,
+    /// First receipt of the canonical Start. Never refreshed on publication or retry.
     pub created_at: TimestampMillis,
+    /// Frozen at admission. Absent in legacy snapshots.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deadline: Option<TimestampMillis>,
     pub updated_at: TimestampMillis,
 }
 

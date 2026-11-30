@@ -104,7 +104,10 @@ fn gateway(f: &Fixture, directory: Arc<Directory>) -> Router {
         directory,
         bcs_app_dist_gateway::DistGatewayConfig::new(1),
     )
-    .unwrap();
+    .unwrap().with_clock({
+        let clock = f.clock.clone();
+        Arc::new(move || bcs_dist_store::inbox::Clock::now(clock.as_ref()))
+    });
     bcs_dist_gateway_http::router(
         Arc::new(gateway),
         bcs_dist_gateway_http::GatewayHttpConfig::new("http://localhost"),
