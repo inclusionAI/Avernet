@@ -98,6 +98,9 @@ export default function TodoDetailPage() {
     if (success) approvalDecisionId.current = null;
   };
 
+  // 仅 Context 待办使用旧验收语义；Product 待办的审核入口由互动页的 review 卡片处理。
+  const isLegacyAcceptanceRuntime = detail.progress?.runtimeKind === 'legacy_context';
+
   return (
     <main className="app-scrollbar h-full min-h-0 overflow-y-auto bg-background">
       {detail.loading && !todo ? (
@@ -154,7 +157,7 @@ export default function TodoDetailPage() {
                         onRetry={() => void detail.refreshProgress()}
                         onExpandStage={(stageCode) => void detail.refreshProgress(stageCode)}
                       />
-                      {todo.status === 'pending_action' ? (
+                      {todo.status === 'pending_action' && isLegacyAcceptanceRuntime ? (
                         <TodoAcceptanceActions
                           loading={detail.mutationLoading}
                           rejecting={rejectionMode}

@@ -702,6 +702,17 @@ describe('TodoDetailPage', () => {
     expect(screen.queryByRole('region', { name: '待办验收' })).not.toBeInTheDocument();
   });
 
+  it('Product 待办待处理时不显示旧验收操作', async () => {
+    mockedService.loadTodoProgress.mockResolvedValue({
+      ...todoProgress,
+      runtimeKind: 'product_collet',
+    });
+    render(<TodoDetailPage />);
+    await screen.findByRole('heading', { name: 'Q3 竞品分析' });
+    await screen.findByRole('region', { name: '执行阶段进度' });
+    expect(screen.queryByRole('region', { name: '待办验收' })).not.toBeInTheDocument();
+  });
+
   it('使用紧凑产物与互动层级', async () => {
     render(<TodoDetailPage />);
     await screen.findByRole('heading', { name: 'Q3 竞品分析' });
