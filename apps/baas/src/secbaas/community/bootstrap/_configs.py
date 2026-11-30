@@ -191,6 +191,24 @@ class CacheRedisConfig(ConfigSchema):
     socket_connect_timeout: float = Field(default=5.0, gt=0)
 
 
+class ChangeFlowConfig(ConfigSchema):
+    """ChangeFlow observer configuration.
+
+    Only consulted when ``plugins.changeflow`` is ``real`` (enterprise overlay).
+    ``base_url`` is the ChangeFlow external-publish gateway base for the current
+    environment; each deployment configures its own. Empty by default — the
+    OSS schema does not hardcode internal gateway endpoints; enterprise
+    overlays populate it.
+    """
+
+    config_section = "changeflow"
+    base_url: str = ""
+    secret_name: str = ""
+    max_retries: int = Field(default=3, ge=1)
+    timeout_seconds: float = Field(default=10.0, gt=0)
+    retry_backoff_seconds: float = Field(default=0.2, gt=0)
+
+
 class PluginConfig(ConfigSchema):
     """Default plugin selection -- all stub by default."""
 
