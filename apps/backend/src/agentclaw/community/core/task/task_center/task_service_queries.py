@@ -168,7 +168,7 @@ def get_task_dashboard(
         and self._harness is not None
         and task_owner_app == get_current_executor_app()
     ):
-        self._harness.register(task_id)
+        self._register_harness_task(task_id)
     graph = self._graph.query_task_dashboard(task_id, node_id)
     if node_id is None:
         _hydrate_root_dashboard_runtime(
