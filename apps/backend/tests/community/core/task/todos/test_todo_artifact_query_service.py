@@ -4,6 +4,15 @@ from datetime import datetime, timezone
 
 import pytest
 
+from agentclaw.community.core.task.repository.types import TaskArtifactRecord
+from agentclaw.community.core.task.context_collab.l6_products.artifact_object_file_service import (
+    ContextCollabArtifactObjectDownload,
+)
+from agentclaw.community.core.task.task_context.task_artifact.models import (
+    FileContent,
+    StorageType,
+)
+
 from agentclaw.community.core.task.context_collab.l4_context_primitives.product_status import (
     StatusEnum,
 )
@@ -27,6 +36,7 @@ from agentclaw.community.core.task.todos.artifact_models import (
     TodoArtifactRecord,
 )
 from agentclaw.community.core.task.todos.models import TodoRecord, TodoStatus
+from agentclaw.community.core.task.todos.errors import TodoArtifactObjectNotFoundError
 from agentclaw.community.core.task.todos.services.todo_artifact_query_service import (
     TodoArtifactQueryService,
 )
@@ -96,6 +106,39 @@ class _ArtifactService:
         )
 
 
+class _ContextArtifacts:
+    def __init__(self, artifact_id: str = "task-art-stage-file") -> None:
+        self.artifact_id = artifact_id
+        self.calls = 0
+        self.record = TaskArtifactRecord(
+            artifact_id=artifact_id,
+            artifact_name="analysis report",
+            task_id="000000_todo_task",
+            node_id="1001",
+            attempt=None,
+            scope_session_id=None,
+            kind="file",
+            storage="object_file",
+            content=FileContent(
+                storage_type=StorageType.OBJECT_FILE,
+                storage_id="task-artifacts/000000_todo_task/1001/analysis.txt",
+                file_type="text/plain",
+                file_name="analysis.txt",
+                file_id=None,
+                is_final_artifact="true",
+            ),
+            content_hash="context-artifact-hash",
+            creator="bot_1",
+            modifier=None,
+            created_at=1730000000000,
+        )
+
+    def read_object_file(self, artifact_id: str):
+        self.calls += 1
+        assert artifact_id == self.artifact_id
+        return ContextCollabArtifactObjectDownload(self.record, b"file bytes")
+
+
 class _ProductProfiles:
     def __init__(self) -> None:
         self.calls = 0
@@ -114,12 +157,21 @@ class _ProductProfiles:
             session_id="session_1",
             artifacts=[
                 Artifact("doc", "执行结论", ArtifactContentText("完整文本产物")),
-                Artifact("pr", "代码地址", ArtifactContentLink("https://example.test/repo/pr/1", "交付 PR")),
+                Artifact(
+                    "pr",
+                    "代码地址",
+                    ArtifactContentLink("https://example.test/repo/pr/1", "交付 PR"),
+                ),
                 Artifact(
                     "file",
                     "附件",
                     ArtifactContentFile(
-                        "object", "bucket/example.txt", "example.txt", "text/plain", ""
+                        "object",
+                        "bucket/example.txt",
+                        "example.txt",
+                        "text/plain",
+                        "",
+                        "task-art-stage-file",
                     ),
                 ),
             ],
@@ -172,6 +224,7 @@ async def test_product_todo_projects_latest_stage_inline_artifacts() -> None:
         todos=_TodoService(_todo(product_collet_id=22)),
         artifacts=artifacts,
         product_profiles=products,
+        context_artifacts=_ContextArtifacts(),
     )
 
     records = await service.list_artifacts(todo_id="todo_1", actor_id="user_1")
@@ -179,6 +232,7 @@ async def test_product_todo_projects_latest_stage_inline_artifacts() -> None:
     assert [record.artifact_id for record in records] == [
         "todoartifact_product_1001_1",
         "todoartifact_product_1001_2",
+        "task-art-stage-file",
     ]
     assert records[0].artifact_kind is TodoArtifactKind.TEXT
     assert records[0].artifact_name == "执行结论"
@@ -191,6 +245,15 @@ async def test_product_todo_projects_latest_stage_inline_artifacts() -> None:
     assert records[1].artifact_kind is TodoArtifactKind.URL_LINK
     assert records[1].content["url"] == "https://example.test/repo/pr/1"
     assert records[1].content["type"] == "pr"
+    assert records[2].artifact_kind is TodoArtifactKind.FILE
+    assert records[2].artifact_name == "附件"
+    assert records[2].content == {
+        "file_name": "example.txt",
+        "file_type": "text/plain",
+        "size": 0,
+        "kind": "file",
+        "is_final_artifact": False,
+    }
     assert products.calls == 1
     assert artifacts.calls == 0
 
@@ -203,6 +266,7 @@ async def test_legacy_todo_delegates_to_persisted_artifacts() -> None:
         todos=_TodoService(_todo()),
         artifacts=artifacts,
         product_profiles=products,
+        context_artifacts=_ContextArtifacts(),
     )
 
     records = await service.list_artifacts(todo_id="todo_1", actor_id="user_1")
@@ -210,3 +274,78 @@ async def test_legacy_todo_delegates_to_persisted_artifacts() -> None:
     assert [record.artifact_id for record in records] == ["todoartifact_legacy"]
     assert artifacts.calls == 1
     assert products.calls == 0
+
+
+@pytest.mark.asyncio
+async def test_product_todo_reads_stage_object_file() -> None:
+    artifacts = _ArtifactService()
+    products = _ProductProfiles()
+    context_artifacts = _ContextArtifacts()
+    service = TodoArtifactQueryService(
+        todos=_TodoService(_todo(product_collet_id=22)),
+        artifacts=artifacts,
+        product_profiles=products,
+        context_artifacts=context_artifacts,
+    )
+
+    download = await service.read_file(
+        todo_id="todo_1",
+        artifact_id="task-art-stage-file",
+        actor_id="user_1",
+    )
+
+    assert download.payload == b"file bytes"
+    assert download.record.artifact_id == "task-art-stage-file"
+    assert download.record.artifact_kind is TodoArtifactKind.FILE
+    assert download.record.creator == "bot_1"
+    assert download.record.content == {
+        "kind": "file",
+        "file_name": "analysis.txt",
+        "file_type": "text/plain",
+        "size": len(b"file bytes"),
+        "is_final_artifact": True,
+    }
+    assert context_artifacts.calls == 1
+    assert artifacts.calls == 0
+
+
+@pytest.mark.asyncio
+async def test_product_todo_rejects_artifacts_outside_latest_rollout() -> None:
+    context_artifacts = _ContextArtifacts()
+    context_artifacts.record = TaskArtifactRecord(
+        artifact_id="task-art-stage-file",
+        artifact_name="analysis report",
+        task_id="000000_todo_task",
+        node_id="1000",
+        attempt=None,
+        scope_session_id=None,
+        kind="file",
+        storage="object_file",
+        content=FileContent(
+            storage_type=StorageType.OBJECT_FILE,
+            storage_id="task-artifacts/000000_todo_task/1000/analysis.txt",
+            file_type="text/plain",
+            file_name="analysis.txt",
+            file_id=None,
+            is_final_artifact="true",
+        ),
+        content_hash="context-artifact-hash",
+        creator="bot_1",
+        modifier=None,
+        created_at=1730000000000,
+    )
+    service = TodoArtifactQueryService(
+        todos=_TodoService(_todo(product_collet_id=22)),
+        artifacts=_ArtifactService(),
+        product_profiles=_ProductProfiles(),
+        context_artifacts=context_artifacts,
+    )
+
+    with pytest.raises(TodoArtifactObjectNotFoundError):
+        await service.read_file(
+            todo_id="todo_1",
+            artifact_id="task-art-stage-file",
+            actor_id="user_1",
+        )
+
+    assert context_artifacts.calls == 1

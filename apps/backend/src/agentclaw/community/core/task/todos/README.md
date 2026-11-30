@@ -54,14 +54,22 @@ rather than being guessed from source text.
 The Product interaction page includes a concise product `timeline` instead of a
 raw runtime session. The timeline is a Backend projection from Todo-local facts
 (Todo start and visible stage starts), persisted incremental progress steps, and
-Product stage artifact names. It is grouped around the product-level
-“待办助手”: Product Bot, team, template, and runtime route identities are never
-used as user-facing speaker names. Runtime-derived timeline facts are best
-effort; if they are unavailable, the interaction page still returns local
-Historical values and local interactions rather than becoming empty. Raw runtime
-session messages are not part of the interaction contract. Progress remains the
-latest-state view and may continue to link directly to a real Product runtime
-session; the interaction view owns historical summaries and Human dialogs.
+Product stage artifact names. It also returns display `sessions`: an initial
+`待办助手` card covers the first Product rollout, and each outer Human dialog
+card covers that Human request, its protocol response, and the Product rollout
+versions triggered within that dialog until the next outer dialog begins. Events
+carry the owning `rollout_id`; grouping uses the rollout version captured before
+each request as the previous card boundary, so an artifact from an earlier
+rollout is never displayed in the later Human card. A reply in the current dialog
+moves its newly produced rollout or its timeline facts to the same card;
+a new outer Human message opens the next card. Product Bot, team, template, and
+runtime route identities are never used as user-facing speaker names, and this
+display session is not a runtime session identity. Runtime-derived timeline facts are best effort; if they are
+unavailable, the interaction page still returns local Historical values and local
+interactions rather than becoming empty. Raw runtime session messages are not
+part of the interaction contract. Progress remains the latest-state view and may
+continue to link directly to a real Product runtime session; the interaction
+view owns historical summaries and Human dialogs.
 
 `ac_todo_product_interaction` is the local authoritative record for Product-Todo
 Human dialogs. Each row is created under the owning Todo row lock and only one
@@ -162,7 +170,7 @@ round that Human feedback may resume; Todo acceptance remains product-owned.
 
 The Todo Events endpoint stays compact and event-centric: it returns normalized event metadata and concise primary content, but not the complete event payload. Every successfully persisted product artifact appends one durable `artifact.reported` event, so this view can say what was produced in chronological order. Text uses a whitespace-normalized 20-character preview; file, link, and code events use `artifact_name` as the concise display title. File rows fall back to the sanitized file name when a legacy caller omits `artifact_name`. `task.completed` remains a separate run-completion notice and never substitutes for the artifact events.
 
-The Interactions endpoint is actor/content-centric and richer: it includes the Human objective in `task.created`, Human messages and rejection instructions, selected rejection floors from the full payload, and `artifact.reported` payloads. The client resolves each artifact event by its stable `artifact_id`, displays complete text and complete file/link/code details at the event's exact position, and uses the reporting Bot as the actor. The Artifacts endpoint remains the complete runtime-owned inventory and content source. Legacy Context Todos read their separately persisted rows; Product Collet Todos flatten the focused latest rollout returned by `ProductProfileServiceProtocol.query_collet_rollout(collet_id, all_rollout=False)` into the same public artifact rows. This projection currently includes inline text and link artifacts; Product file artifacts are omitted until they have a matching safe byte-reading contract.
+The Interactions endpoint is actor/content-centric and richer: it includes the Human objective in `task.created`, Human messages and rejection instructions, selected rejection floors from the full payload, and `artifact.reported` payloads. The client resolves each artifact event by its stable `artifact_id`, displays complete text and complete file/link/code details at the event's exact position, and uses the reporting Bot as the actor. The Artifacts endpoint remains the complete runtime-owned inventory and content source. Legacy Context Todos read their separately persisted rows; Product Collet Todos flatten the focused latest rollout returned by `ProductProfileServiceProtocol.query_collet_rollout(collet_id, all_rollout=False)` into the same public artifact rows. The content route also dispatches to the runtime that owns the Todo: Context Todos read their persisted Todo artifact row, while Product Collet Todos validate the latest rollout's stage membership before delegating to the stage-only Object-file Protocol. The public list projection now includes text, link, and file artifacts. Product file rows use their uploaded `artifact_id` when the Protocol reports it; file bytes still go through the same content route rather than being flattened into list payloads.
 
 An interaction may persist `reply_to_event_id` and structured `mentions` in the
 same `user_interaction.posted` event payload. The reply ID must identify a

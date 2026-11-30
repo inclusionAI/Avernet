@@ -8,6 +8,7 @@ export const EMPTY_PRODUCT_INTERACTION_PAGE: TodoProductInteractionPage = {
   canSend: true,
   timeline: {
     events: [],
+    sessions: [],
   },
 };
 

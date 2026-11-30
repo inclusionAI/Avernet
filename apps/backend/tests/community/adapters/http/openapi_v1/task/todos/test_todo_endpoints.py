@@ -1183,7 +1183,7 @@ class _ArtifactService:
         self.calls.append({"op": "list_artifacts", **kwargs})
         return (_persisted_file_artifact(),)
 
-    def read_file(self, **kwargs):
+    async def read_file(self, **kwargs):
         self.calls.append({"op": "read_file", **kwargs})
         return TodoArtifactDownload(
             record=_persisted_file_artifact(),

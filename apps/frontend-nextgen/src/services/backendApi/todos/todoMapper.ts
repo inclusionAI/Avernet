@@ -10,6 +10,8 @@ import type {
   TodoProductInteractionDeliveryState,
   TodoProductInteractionKind,
   TodoProductInteractionPage,
+  TodoProductInteractionSession,
+  TodoProductInteractionSessionSpeaker,
   TodoProductInteractionTimeline,
   TodoProductInteractionTimelineEvent,
   TodoProductInteractionTimelineEventType,
@@ -31,6 +33,7 @@ import type {
   TodoEventDto,
   TodoProductInteractionDto,
   TodoProductInteractionPageDto,
+  TodoProductInteractionSessionDto,
   TodoProductInteractionTimelineDto,
   TodoProductInteractionTimelineEventDto,
   TodoProgressDto,
@@ -528,6 +531,40 @@ function mapTodoProductTimelineEventDto(
     stageName: optionalString(dto.stage_name),
     description: optionalString(dto.description),
     artifactId: optionalString(dto.artifact_id),
+    rolloutId: optionalNumber(dto.rollout_id),
+  };
+}
+
+const TODO_PRODUCT_SESSION_SPEAKERS = new Set<TodoProductInteractionSessionSpeaker>([
+  'todo_assistant',
+  'human',
+]);
+
+function mapTodoProductSessionDto(
+  dto: TodoProductInteractionSessionDto,
+): TodoProductInteractionSession {
+  const sessionId = stringValue(dto.session_id);
+  const speaker = stringValue(dto.speaker);
+  const startedAt = stringValue(dto.started_at);
+  if (
+    !sessionId ||
+    !startedAt ||
+    !TODO_PRODUCT_SESSION_SPEAKERS.has(speaker as TodoProductInteractionSessionSpeaker)
+  ) {
+    throw new Error('Todo Product interaction session identity fields are missing');
+  }
+  return {
+    sessionId,
+    speaker: speaker as TodoProductInteractionSessionSpeaker,
+    startedAt,
+    actorId: optionalString(dto.actor_id),
+    actorName: optionalString(dto.actor_name),
+    interactionIds: Array.isArray(dto.interaction_ids)
+      ? dto.interaction_ids.map((value) => stringValue(value)).filter(Boolean)
+      : [],
+    eventIds: Array.isArray(dto.event_ids)
+      ? dto.event_ids.map((value) => stringValue(value)).filter(Boolean)
+      : [],
   };
 }
 
@@ -536,6 +573,7 @@ function mapTodoProductTimelineDto(
 ): TodoProductInteractionTimeline {
   return {
     events: (Array.isArray(dto.events) ? dto.events : []).map(mapTodoProductTimelineEventDto),
+    sessions: (Array.isArray(dto.sessions) ? dto.sessions : []).map(mapTodoProductSessionDto),
     errorCode: optionalString(dto.error_code),
   };
 }
