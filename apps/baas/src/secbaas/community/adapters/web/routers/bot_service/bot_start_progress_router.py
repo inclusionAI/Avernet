@@ -70,7 +70,7 @@ async def get_bot_start_progress(
     Raises:
         HTTPException 404: Bot not found or no devices found
         HTTPException 501: Operation not supported for this platform
-        HTTPException 503: No active devices available
+        HTTPException 404: No active devices available
         HTTPException 500: Internal error or PaaS error
     """
     logger.info(

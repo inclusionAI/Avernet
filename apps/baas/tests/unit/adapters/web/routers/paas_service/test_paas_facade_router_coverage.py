@@ -342,7 +342,7 @@ class TestUpdateOutboundRule:
         rule = OutBoundOperationRule()
         with pytest.raises(HTTPException) as exc_info:
             await update_outbound_operation_rule("dev-001", rule, facade=facade)
-        assert exc_info.value.status_code == 503
+        assert exc_info.value.status_code == 502
 
     @pytest.mark.asyncio
     async def test_generic_exception(self):
