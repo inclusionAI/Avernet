@@ -12,7 +12,7 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 
 it('counts connection discovery and the proxy hop separately, after each body is consumed', async () => {
   const o = observer();
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(json({ code: 0, data: { http_url: 'https://proxy.example.test/proxypass/secret?token=hidden', token: 'private-token' } }))
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(json({ code: 0, data: { http_url: 'https://proxy.example.test/proxypass/secret?token=hidden', token: 'test-token' } }))
     .mockResolvedValueOnce(json({ success: true, data: 'private-content' })));
   const result = await withBotRuntimeHttpObserver(o.emit, () => provider().request({ target, method: 'GET', path: '/api/cron/private-id/runs?limit=10' }));
   expect(result.status).toBe(200);
@@ -25,7 +25,7 @@ it('counts connection discovery and the proxy hop separately, after each body is
   expect(o.events[0].requestId).toBe(o.events[1].requestId);
   expect(o.events[2].requestId).toBe(o.events[3].requestId);
   expect(o.events[0].requestId).not.toBe(o.events[2].requestId);
-  expect(JSON.stringify(o.events)).not.toMatch(/private-id|private-token|private-content|hidden|proxy.example/);
+  expect(JSON.stringify(o.events)).not.toMatch(/private-id|test-token|private-content|hidden|proxy.example/);
 });
 
 it('emits no proxy request if connection discovery fails, preserving the original error', async () => {
@@ -100,7 +100,7 @@ it.each([
 
 it('reports unusable connection URLs as failed while preserving connection validation', async () => {
   const o = observer();
-  vi.stubGlobal('fetch', vi.fn(async () => json({ code: 0, data: { http_url: 'file:///private-target', token: 'private-token' } })));
+  vi.stubGlobal('fetch', vi.fn(async () => json({ code: 0, data: { http_url: 'file:///private-target', token: 'test-token' } })));
   await expect(withBotRuntimeHttpObserver(o.emit, () => provider().request({ target, method: 'GET', path: '/api/engine/status' })))
     .rejects.toMatchObject({ code: 'baas_connection_invalid' });
   expect(o.events).toHaveLength(2); expect(o.events[1]).toMatchObject({ outcome: 'failed', httpStatus: 200 });
