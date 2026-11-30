@@ -4,9 +4,10 @@ import { sortConversationSessions } from '@/domain/conversation/sessionOrder';
 import { isCollabCodingSessionId } from '@/domain/conversation/codingSessionOwnership';
 import { listBotSessions } from '@/services/backendApi/bots/privateBotSessionController';
 import {
-  botSessionService, mapBotSessionSummary, resolveChatRuntimeStage, resolveUserId,
+  botSessionService, mapBotSessionSummary, resolveChatRuntimeStage,
   type BotSessionPageView, type ChatBotView,
 } from './botSessionService';
+import { resolveUserId } from './resolveUserId';
 import type { DomainResult } from './identityService';
 
 /** 仅管理/协作 Bot 使用；好友 Bot 继续走原 f_user_id 链路，不混用 source。 */

@@ -4,7 +4,7 @@ import { BotStatusPublicationMenu } from '@/components/BotWorkshop/BotCard/BotSt
 import type { BotDomain } from '@/services/botWorkshop';
 import type { ServicePublication } from '@/domain/botEditor';
 import { botEditorService } from '@/services/botWorkshop/botEditorService';
-import { mapBotDto } from '@/services/botWorkshop/botMapper';
+import { mapBotDto } from '@/services/bots/botMapper';
 import { serviceBotEvalService } from '@/services/botWorkshop/serviceBotEvalService';
 import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';

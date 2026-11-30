@@ -1,37 +1,6 @@
-import { getCapabilities } from '@/capabilities';
-import type { MessageViewScope } from '@/domain/collaboration/types';
-import { mapBcsBotCandidate } from '@/domain/collaborationSquare/bcsBotMapper';
-import {
-  mapBotProfileTransport,
-  mapPublicBotCatalogSummaryToProfile,
-  mapPublicGroupCatalogDto,
-} from '@/domain/collaborationSquare/mapper';
+// 完整发现适配器：保留旧导入面，任务实现不进入 collab 的公开发现闭包。
 import { mapBbsTaskItemDto, mapPlazaStatusToBbsStatus } from '@/domain/collaborationSquare/taskMapper';
-import type {
-  BotCandidatePage,
-  CollaborationSquarePage,
-  CreateSessionResult,
-  FriendRequestActor,
-  FriendRequestResult,
-  HumanBotActionContext,
-  OpenBotConversationOptions,
-  OpenBotConversationResult,
-  PublicBot,
-  PublicBotDiscoveryQuery,
-  PublicBotDiscoveryResult,
-  PublicBotProfile,
-  PublicBotSearchQuery,
-  PublicGroup,
-  PublicGroupMember,
-  PublicGroupMembersDetail,
-  PublicGroupSearchQuery,
-  PublicTask,
-  PublicTaskPage,
-  PublicTaskSearchQuery,
-} from '@/domain/collaborationSquare/types';
-import { getPublicBotTargetId } from '@/domain/collaborationSquare/types';
-import { createBotSession } from '@/services/backendApi/bots/privateBotSessionController';
-import { BOT_ENDPOINTS, listBotMetadata, type BotMetadataDto, type BotMetadataQueryItem } from '@/services/backendApi/bots/botController';
+import type { PublicTask, PublicTaskPage, PublicTaskSearchQuery } from '@/domain/collaborationSquare/types';
 import { listBbsTasks } from '@/services/backendApi/collaboration/bbsTaskController';
 import {
   cancelFriendConnectionRequest,
@@ -58,6 +27,7 @@ import {
 } from './collaborationSquareApiHelpers';
 import { CollaborationSquareError } from './collaborationSquareError';
 import type { CollaborationSquareGateway } from './collaborationSquareGateway';
+import { PublicDiscoveryApiAdapter } from './publicDiscoveryApiAdapter';
 import { listFriendBotRelationships, listPendingFriendBotRelationships } from './friendConnectionRelationships';
 import { filterPublicBotsByMetadata } from './publicBotMetadata';
 import { readPublicBotPage } from './publicBotCursor';
@@ -203,7 +173,7 @@ function fallbackBotProfile(fallback: PublicBotProfile, error: unknown): PublicB
  * 接入 BCS v1 公开候选与语义搜索、可选 Backend 画像/metadata 增强、Human→Bot 关系/会话与
  * 公开群列表；扫描循环在 publicBotCursor，群写保持显式 unsupported。
  */
-export class CollaborationSquareApiAdapter implements CollaborationSquareGateway {
+export class CollaborationSquareApiAdapter extends PublicDiscoveryApiAdapter implements CollaborationSquareGateway {
   async listBotPage(
     query: PublicBotSearchQuery = {},
     context?: HumanBotActionContext,
@@ -486,7 +456,7 @@ export class CollaborationSquareApiAdapter implements CollaborationSquareGateway
       return mapActionError(error, '创建协作群会话');
     }
   }
-
+ 
   // 任务广场：接入真实 BBS 接力公开任务端点 GET /openapi/v1/collaboration/tasks/bbs/list（1-based 分页 +
   // 可选 status / search_word 过滤，`total` 为过滤后行数）。分页 / 过滤 / 排序均在服务端，adapter 只做参数
   // 换算与展示名反查：offset/limit→page/page_size、search→search_word、广场态 status→BBS 原始态；publisher 与
