@@ -232,7 +232,7 @@ class ExpertChatInstanceRepository(
         return case((same_target, self.Model.caller_token_expires_at), else_=None)
 
     def list_caller_token_refresh_candidates(
-        self, *, expires_before: datetime, after_id: int = 0, limit: int = 20,
+        self, *, expires_before: datetime, after_id: int = 0, limit: int = 50,
     ) -> list[dict[str, Any]]:
         if (not isinstance(expires_before, datetime) or expires_before.tzinfo is None
                 or expires_before.utcoffset() is None):
