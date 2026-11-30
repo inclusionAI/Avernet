@@ -75,11 +75,11 @@ if TYPE_CHECKING:
 
 logger = get_logger()
 
-# Readiness-probe time/attempt contract (Dima 2026113000121103327). The ACTIVE
-# tier covers the transient structured-reset window observed on 2026-11-13
-# (~64s worst edge stays beyond it by design: 45s); the PENDING tier covers
-# the full BaaS sandbox reprovision window measured on 2026-11-30 (165s) with
-# ~45% head-room. Both tiers are far below the verify_flow 3600s task deadline.
+# Readiness-probe time/attempt contract. The ACTIVE tier covers the transient
+# structured-reset window observed on 2026-11-13 (~64s worst edge stays beyond
+# it by design: 45s); the PENDING tier covers the full BaaS sandbox
+# reprovision window measured on 2026-11-30 (165s) with ~45% head-room. Both
+# tiers are far below the verify_flow 3600s task deadline.
 _DRAFT_READINESS_INTERVAL_SECONDS = 2
 _DRAFT_READINESS_ATTEMPTS_ACTIVE = 22
 _DRAFT_READINESS_BUDGET_ACTIVE_SECONDS = 45
