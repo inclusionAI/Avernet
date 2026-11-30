@@ -53,7 +53,7 @@ router = APIRouter(prefix="/openapi/v1", tags=["runs"])
         400: {"description": "Invalid parameters"},
         401: {"description": "Authentication failed"},
         404: {"description": "Bot not found"},
-        503: {"description": "Bot unavailable"},
+        409: {"description": "Bot unavailable"},
         500: {"description": "Internal server error"},
     },
 )
@@ -131,7 +131,7 @@ async def run_chat(
             f"run_chat bot not available: bot_id={api_key_record.app_id}, error={e}"
         )
         raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            status_code=status.HTTP_409_CONFLICT,
             detail={"code": 60001, "message": str(e)},
         )
     except BotServiceError as e:

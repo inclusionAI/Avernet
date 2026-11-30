@@ -74,7 +74,7 @@ router = APIRouter(prefix="/openapi/v1", tags=["messages"])
         400: {"description": "Invalid parameters"},
         401: {"description": "Authentication failed"},
         404: {"description": "Bot not found"},
-        503: {"description": "Bot unavailable"},
+        409: {"description": "Bot unavailable"},
         500: {"description": "Internal server error"},
     },
 )
@@ -181,7 +181,7 @@ async def deliver_message(
     except BotNotAvailableError as e:
         logger.warning(f"deliver_message bot not available: bot_id={bot_id}, error={e}")
         raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            status_code=status.HTTP_409_CONFLICT,
             detail={"code": 60001, "message": str(e)},
         )
     except BotServiceError as e:
@@ -213,7 +213,7 @@ async def deliver_message(
         403: {"description": "Forbidden"},
         404: {"description": "Bot not found"},
         429: {"description": "Too many requests"},
-        503: {"description": "Bot unavailable"},
+        409: {"description": "Bot unavailable"},
         500: {"description": "Internal server error"},
     },
 )
@@ -294,7 +294,7 @@ async def deliver_message_stream(
         )
     except BotNotAvailableError as e:
         raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            status_code=status.HTTP_409_CONFLICT,
             detail={"code": 60001, "message": str(e)},
         )
     except BotServiceError as e:

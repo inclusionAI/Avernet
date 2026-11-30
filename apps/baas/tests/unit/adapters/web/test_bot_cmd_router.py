@@ -194,8 +194,8 @@ async def test_execute_command_no_devices_found_404(mock_dispatcher):
 
 
 @pytest.mark.asyncio
-async def test_execute_command_no_active_devices_503(mock_dispatcher):
-    """NoActiveDevicesError returns 503."""
+async def test_execute_command_no_active_devices_404(mock_dispatcher):
+    """NoActiveDevicesError returns 404 (bot exists, no usable device)."""
     from secbaas.community.api.bot_runtime import NoActiveDevicesError
 
     mock_dispatcher.dispatch_bot_execute_command.side_effect = NoActiveDevicesError(
@@ -209,7 +209,7 @@ async def test_execute_command_no_active_devices_503(mock_dispatcher):
             json={"cmd": "test"},
         )
 
-    assert resp.status_code == 503
+    assert resp.status_code == 404
     assert resp.json()["detail"]["error"] == "NO_ACTIVE_DEVICES"
 
 
