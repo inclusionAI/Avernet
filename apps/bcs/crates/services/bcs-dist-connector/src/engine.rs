@@ -84,6 +84,7 @@ struct Actor {
 struct Inner {
     config: Arc<ConnectorConfig>,
     ports: ConnectorPorts,
+    group: Option<crate::GroupDelivery>,
     /// One entry per held call of this process, keyed by dispatch id. An entry
     /// may belong to a finished task until the next `reap` removes it, so
     /// "live" always also checks `task.is_finished()`.
@@ -184,6 +185,16 @@ impl ConnectorEngine {
     /// backoff, renewal/ownership interval or peer timeout, each of which would make
     /// a loop spin or never claim.
     pub fn new(config: ConnectorConfig, ports: ConnectorPorts) -> Result<Self, RuntimeError> {
+        Self::build(config, ports, None)
+    }
+
+    /// Same partition owner and claim loop as Direct. A group dispatch is
+    /// delivered only by the explicitly supplied, per-operation group client.
+    pub fn with_group_delivery(config: ConnectorConfig, ports: ConnectorPorts, group: crate::GroupDelivery) -> Result<Self, RuntimeError> {
+        Self::build(config, ports, Some(group))
+    }
+
+    fn build(config: ConnectorConfig, ports: ConnectorPorts, group: Option<crate::GroupDelivery>) -> Result<Self, RuntimeError> {
         if config.max_active_calls == 0
             || config.poll_interval.is_zero()
             || config.backoff_min.is_zero()
@@ -197,6 +208,7 @@ impl ConnectorEngine {
             inner: Arc::new(Inner {
                 config: Arc::new(config),
                 ports,
+                group,
                 actors: Mutex::new(HashMap::new()),
                 lease: Mutex::new(None),
                 orphans: Mutex::new(Vec::new()),
@@ -508,7 +520,7 @@ impl ConnectorEngine {
         let holder = held.holder().clone();
         let status = Arc::new(CallStatus::default());
         let poke = Arc::new(Notify::new());
-        let call = Call::new(
+        let mut call = Call::new(
             inner.ports.clone(),
             inner.config.clone(),
             held,
@@ -516,6 +528,7 @@ impl ConnectorEngine {
             poke.clone(),
             inner.yielding.clone(),
         );
+        call.group = inner.group.clone();
         let wake = self.inner.clone();
         // Checked under the `actors` lock, in the same critical section as
         // the insert: `drain` sets `draining` before it collects the actors

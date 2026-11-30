@@ -671,7 +671,7 @@ impl WorkerProcessor {
                             let mode = crate::admission::config_of(spec).map_err(store_error)?;
                             let binding = mode.participants.iter().find(|p| p.node == call.source && p.agent == call.agent && p.isolated_memory)
                                 .ok_or_else(|| err("group_dispatch_binding"))?;
-                            call.node_history = Some(DispatchHistory { round:license.round_key(), workflow:mode.workflow,
+                            call.node_history = Some(DispatchHistory { query_by_task:binding.query_by_task, query_by_request:binding.query_by_request, round:license.round_key(), workflow:mode.workflow,
                                 source:call.source.clone(), agent:call.agent.clone(), binding_version:binding.binding_version.clone(),
                                 isolated_memory:binding.isolated_memory, cut_manifest:license.history_cut.clone().ok_or_else(|| err("group_history_cut_missing"))? });
                         }

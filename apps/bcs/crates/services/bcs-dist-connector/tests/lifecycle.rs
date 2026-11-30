@@ -326,6 +326,7 @@ async fn direct_connector_never_contacts_an_agent_for_a_group_dispatch() {
         } else {
             // Pin alone also bars the ordinary client, even on a mismatched SID.
             spec.node_history = Some(DispatchHistory {
+                query_by_task: true, query_by_request: false,
                 round: RoundKey { scope: bcs_dist_test_runner::scope(), group: GroupId("editors".into()),
                     sid: spec.sid.clone(), tid: spec.tid.clone(), generation: std::num::NonZeroU64::MIN },
                 workflow: WorkflowRef { definition_id:"flow".into(), revision:"v1".into(), digest:Digest("frozen".into()) },

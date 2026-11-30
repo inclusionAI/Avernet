@@ -101,6 +101,7 @@ pub mod held;
 pub mod held_index;
 pub mod queue;
 
+mod node_history;
 mod shared;
 
 pub use queue::{DispatchBoardConfig, StoreDispatchQueue};

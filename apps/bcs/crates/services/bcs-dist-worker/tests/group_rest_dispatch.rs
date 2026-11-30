@@ -1,9 +1,10 @@
-//! Strict REST admission and first Worker dispatch; deliberately no downstream driver.
+//! Strict REST admission, typed Worker and partition-owned Connector to the archived public answer.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
     reason = "integration assertions"
 )]
+mod group_dispatch_support;
 mod processor_support;
 mod support;
 use async_trait::async_trait;
@@ -114,8 +115,8 @@ fn message(id: &str, sid: Option<&str>) -> Value {
     }
     json!({"message":message,"configuration":{"blocking":false}})
 }
-#[tokio::test(start_paused = true)]
-async fn published_group_admits_once_and_worker_commits_the_frozen_node_on_its_pool() {
+#[tokio::test]
+async fn published_group_runs_over_loopback_and_keeps_node_history_private() {
     let both = TargetRunners::new(
         Arc::new(RunnerRegistry::new(DirectA2aRunner)),
         Arc::new(RunnerRegistry::new(FsmReducerRunner::d0())),
@@ -205,7 +206,7 @@ async fn published_group_admits_once_and_worker_commits_the_frozen_node_on_its_p
     let now = Arc::new(move || clock.now());
     let admission = WorkerTaskAdmission::with_rounds(
         f.inbox.clone(),
-        rounds,
+        rounds.clone(),
         f.coordination.clone(),
         now.clone(),
     )
@@ -341,4 +342,122 @@ async fn published_group_admits_once_and_worker_commits_the_frozen_node_on_its_p
             .entries
             .is_empty()
     );
+    let nodes = Arc::new(group_dispatch_support::Nodes::default());
+    let (client, server) = group_dispatch_support::loopback(nodes.clone()).await;
+    let connector = group_dispatch_support::connector(&f, history, client);
+    let engine = connector.clone();
+    let process = tokio::spawn(async move { engine.run().await });
+    let mut last = Value::Null;
+    tokio::time::timeout(std::time::Duration::from_secs(20), async {
+        loop {
+            f.step().await.unwrap();
+            let (code, read) = request(&app, Method::GET, &get, Value::Null).await;
+            assert_eq!(code, StatusCode::OK, "{read}");
+            last = read;
+            if last["status"]["state"] == "TASK_STATE_COMPLETED" {
+                break;
+            }
+            assert_ne!(last["status"]["state"], "TASK_STATE_FAILED", "{last}");
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| {
+        panic!(
+            "no terminal proof, last={last} starts={:?} reads={:?}",
+            nodes.starts.lock().unwrap(),
+            nodes.reads.lock().unwrap()
+        )
+    });
+    let products = last["artifacts"].as_array().unwrap();
+    assert!(products.iter().any(|a|a["artifactId"]=="answer" && a["parts"]==json!([{"text":"review output"}])),"{last}");
+    assert!(!last.to_string().contains("private diagnostic"));
+    use bcs_service_api::port::{
+        dist_runtime::DistRuntimeControlPort, repo::distributed::group_round::GroupRoundRepo,
+    };
+    assert!(
+        rounds
+            .get(&pin.round)
+            .await
+            .unwrap()
+            .unwrap()
+            .terminal
+            .is_some()
+    );
+    // A new licensed round replays each node's OWN interaction records only.
+    policy.published.store(true, Ordering::SeqCst);
+    let (code, next) = request(&app, Method::POST, &route, message("second", Some(sid))).await;
+    assert_eq!(code, StatusCode::OK, "{next}");
+    let next_tid = next["task"]["id"].as_str().unwrap();
+    assert_ne!(next_tid, tid);
+    tokio::time::timeout(std::time::Duration::from_secs(20), async {
+        loop {
+            f.step().await.unwrap();
+            let (code, task) = request(
+                &app,
+                Method::GET,
+                &format!("{root}/tasks/{next_tid}"),
+                Value::Null,
+            )
+            .await;
+            assert_eq!(code, StatusCode::OK, "{task}");
+            if task["status"]["state"] == "TASK_STATE_COMPLETED" {
+                break;
+            }
+            assert_ne!(task["status"]["state"], "TASK_STATE_FAILED", "{task}");
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("next strict round");
+    assert_eq!(
+        request(&app, Method::GET, &get, Value::Null).await.1,
+        last,
+        "old archived result changed"
+    );
+    connector
+        .drain(std::time::Duration::from_secs(3))
+        .await
+        .unwrap();
+    process.await.unwrap().unwrap();
+    let starts = nodes.starts.lock().unwrap();
+    assert_eq!(
+        starts
+            .iter()
+            .map(|a| a.binding.source.0.as_str())
+            .collect::<Vec<_>>(),
+        ["research", "review", "research", "review"]
+    );
+    assert_eq!(nodes.reads.lock().unwrap().as_slice(), starts.as_slice());
+    let wire = nodes.wire.lock().unwrap();
+    assert_eq!(wire.len(), 4);
+    for (i, (a, m)) in starts.iter().zip(wire.iter()).enumerate() {
+        let parts = m["parts"].as_array().unwrap();
+        assert_eq!(parts[0], json!({"text":"research this"}));
+        let history = &parts.last().unwrap()["data"]["nodeHistory"]["entries"];
+        assert_eq!(history.as_array().unwrap().len(), if i < 2 { 0 } else { 2 });
+        let other = if a.binding.source.0 == "review" {
+            "research"
+        } else {
+            "review"
+        };
+        assert!(
+            !history
+                .to_string()
+                .contains(&format!("{other} private diagnostic"))
+        );
+        if i >= 2 {
+            assert!(
+                history
+                    .to_string()
+                    .contains(&format!("{} private diagnostic", a.binding.source.0))
+            );
+        }
+        if a.binding.source.0 == "review" {
+            let upstream = &parts[1]["data"]["upstream"];
+            assert!(upstream.to_string().contains("research output"));
+            assert!(!upstream.to_string().contains("private diagnostic"));
+        }
+    }
+    server.abort();
 }

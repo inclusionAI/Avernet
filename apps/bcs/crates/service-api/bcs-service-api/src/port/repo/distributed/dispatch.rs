@@ -235,6 +235,29 @@ pub trait HeldDispatchPort: Send {
     /// For Start, reject an expired deadline before granting a permit, including
     /// on a CAS retry; a permit granted earlier is not valid after the deadline.
     async fn begin_send(&mut self, operation: SendOperation) -> Result<SendPermit, HolderError>;
+    /// Fresh group Start only. Compare-and-set Claimed -> Sending with the
+    /// exact immutable proof. Sending never grants a new network permit,
+    /// including to the same request after an ambiguous write or takeover.
+    async fn begin_group_start(&mut self, _proof: SendProof) -> Result<SendPermit, HolderError> {
+        Err(HolderError::InvalidTransition { code: "group_send_unsupported".into() })
+    }
+    /// Record a definitive start observation. A strictly proven `NotSent`
+    /// can reopen the same immutable attempt; ambiguous outcomes never do.
+    async fn record_node_start(
+        &mut self,
+        _delivery: DeliveryState,
+        _retry_not_sent: bool,
+    ) -> Result<(), HolderError> {
+        Err(HolderError::InvalidTransition { code: "node_start_unsupported".into() })
+    }
+    /// Persist the first real response for a stable interaction before
+    /// admitting its public/reducer-facing event. Synthetic errors do not use this.
+    async fn record_node_response(
+        &mut self,
+        _response: NodeResponseEvidence,
+    ) -> Result<(), HolderError> {
+        Err(HolderError::InvalidTransition { code: "node_response_unsupported".into() })
+    }
     async fn record_acceptance(
         &mut self,
         evidence: AcceptanceEvidence,

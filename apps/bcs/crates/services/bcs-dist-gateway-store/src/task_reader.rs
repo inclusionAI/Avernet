@@ -210,33 +210,17 @@ impl Shared {
     /// terminal proof sealed by the authority commit is the one cut that may
     /// disclose the archived terminal here.
     async fn stored(&self, scope: &TaskScope, tid: &Tid) -> Result<Option<Stored>, StoreError> {
-        if let Some(archives) = &self.group_archives
-            && let Some((sid, _)) = tid.0.rsplit_once('.')
-        {
-            let sid = Sid(sid.to_owned());
+        if let Some((prefix, _)) = tid.0.rsplit_once('.') {
+            let sid = Sid(prefix.to_owned());
             if CreationSource::of_sid(&sid) == Some(CreationSource::GroupA2a) {
+                let archives = self.group_archives.as_ref().ok_or_else(|| not_applied("group_archives_unconfigured"))?;
                 return self.strict_stored(archives.as_ref(), scope, &sid, tid).await;
             }
         }
         match self.snapshot(tid).await? {
-            Some(snapshot) if &snapshot.scope == scope => {
-                if is_terminal(snapshot.content.status)
-                    && !self.strict_terminal_viewable(&snapshot.sid, tid).await?
-                {
-                    return Ok(None);
-                }
-                Ok(Some(Stored::Live(snapshot)))
-            }
+            Some(snapshot) if &snapshot.scope == scope => Ok(Some(Stored::Live(snapshot))),
             Some(_) => Ok(None),
-            None => match self.results.get_final(scope, tid).await? {
-                Some(record)
-                    if !self.strict_terminal_viewable(&record.sid, tid).await? =>
-                {
-                    Ok(None)
-                }
-                Some(record) => Ok(Some(Stored::Archived(record))),
-                None => Ok(None),
-            },
+            None => Ok(self.results.get_final(scope, tid).await?.map(Stored::Archived)),
         }
     }
 
@@ -338,45 +322,6 @@ impl Shared {
             safe.updated_at = safe.created_at;
             safe
         }))))
-    }
-
-    /// May this task's terminal be disclosed on the old read path? For
-    /// strictly claimed sessions only through the authoritative cut
-    /// (plan T17 ruling 4(b)): the current licensed round through its
-    /// retained hot terminal (`group_terminal` sealed by the terminal CAS,
-    /// cold-confirmed by the spine), and every closed predecessor through
-    /// the session's cold index — an entry the install chain only writes
-    /// after the owner-fenced window closed and the cold proof was
-    /// confirmed and read back. Every other strict state — an archive row
-    /// alone, an old snapshot, a guessable pre-write — stays invisible as
-    /// success. Non-strict sessions keep the generic behavior.
-    async fn strict_terminal_viewable(&self, sid: &Sid, tid: &Tid) -> Result<bool, StoreError> {
-        let retained =
-            bcs_dist_store::group_admission::probe_strict_license(&self.documents, &self.layout, sid)
-                .await?;
-        if retained.is_none() {
-            return Ok(true);
-        }
-        if bcs_dist_store::group_terminal::probe_retained_terminal(
-            &self.documents,
-            &self.layout,
-            sid,
-        )
-        .await?
-        .is_some_and(|proof| proof.key.tid == *tid)
-        {
-            return Ok(true);
-        }
-        // Superseded rounds stay publicly resolvable through the cold cut
-        // the successor's install condensed into the session checkpoint.
-        Ok(bcs_dist_store::group_terminal::probe_cold_index(
-            &self.documents,
-            &self.layout,
-            sid,
-            tid,
-        )
-        .await?
-        .is_some())
     }
 
     /// Id of the newest entry of a stream; `None` when it has none.

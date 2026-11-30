@@ -246,6 +246,9 @@ impl HeldDispatchPort for StoreHeldDispatch {
     /// away from an input the agent definitely accepted: such a request is
     /// refused as `input_out_of_order` by the transition instead.
     async fn begin_send(&mut self, operation: SendOperation) -> Result<SendPermit, HolderError> {
+        if self.view.spec.node_history.is_some() || CreationSource::of_sid(&self.view.spec.sid) == Some(CreationSource::GroupA2a) {
+            return invalid("group_send_proof_required");
+        }
         let permit = SendPermit {
             did: self.view.spec.did.clone(),
             holder: self.holder.clone(),
@@ -312,6 +315,67 @@ impl HeldDispatchPort for StoreHeldDispatch {
         Ok(permit)
     }
 
+    async fn begin_group_start(&mut self, proof: SendProof) -> Result<SendPermit, HolderError> {
+        let ProofOperation::Start { request_id } = &proof.operation else { return invalid("send_proof_mismatch"); };
+        let spec = &self.view.spec;
+        if CreationSource::of_sid(&spec.sid) != Some(CreationSource::GroupA2a) || spec.node_history.is_none()
+            || request_id != &bcs_dist_encoding::connector::start_request_id(&spec.did) {
+            return invalid("send_proof_mismatch");
+        }
+        let permit = SendPermit { did: spec.did.clone(), holder: self.holder.clone(), operation: SendOperation::Start { request_id: request_id.clone() } };
+        self.transition(None, |doc| {
+            let execution = &doc.view.execution;
+            if execution.phase != DispatchPhase::Claimed || doc.view.control.cancel.is_some()
+                || execution.send_proof.as_ref().is_some_and(|p| p != &proof)
+                || execution.node_input_delivery.is_some_and(|state| state != DeliveryState::Undelivered) {
+                return invalid("group_start_not_fresh");
+            }
+            let mut next = execution.clone();
+            next.phase = DispatchPhase::Sending;
+            next.send_proof = Some(proof.clone());
+            next.node_input_delivery = Some(DeliveryState::Unknown);
+            Ok(Step::Write(Box::new(next), doc.connector.clone(), permit.clone()))
+        }).await
+    }
+
+    async fn record_node_start(
+        &mut self,
+        delivery: DeliveryState,
+        retry_not_sent: bool,
+    ) -> Result<(), HolderError> {
+        if delivery == DeliveryState::Unknown || (retry_not_sent && delivery != DeliveryState::Undelivered) {
+            return invalid("node_start_observation");
+        }
+        self.transition(None, |doc| {
+            let execution = &doc.view.execution;
+            let phase = if retry_not_sent { DispatchPhase::Claimed } else { DispatchPhase::Sending };
+            if doc.view.spec.node_history.is_none() {
+                return invalid("node_start_unconfigured");
+            }
+            if execution.node_input_delivery == Some(delivery) && execution.phase == phase {
+                return Ok(Step::Keep(()));
+            }
+            if execution.phase != DispatchPhase::Sending
+                || execution.node_input_delivery != Some(DeliveryState::Unknown)
+            {
+                return invalid("node_start_observation");
+            }
+            let mut next = execution.clone();
+            next.node_input_delivery = Some(delivery);
+            next.phase = phase;
+            Ok(Step::Write(Box::new(next), doc.connector.clone(), ()))
+        }).await
+    }
+
+    async fn record_node_response(&mut self, response: NodeResponseEvidence) -> Result<(), HolderError> {
+        self.transition(None, |doc| {
+            match crate::node_history::record_response(&doc.view, &response)? {
+                Some(next) => Ok(Step::Write(Box::new(next), doc.connector.clone(), ())),
+                None => Ok(Step::Keep(())),
+            }
+        }).await
+    }
+
     /// Records that the agent accepted the first message and stores its task
     /// reference: `sending -> accepted` with `/execution/remote` (B4, before
     /// any event is reported). Repeating it with the same task id is kept;
@@ -337,6 +401,7 @@ impl HeldDispatchPort for StoreHeldDispatch {
                 DispatchPhase::Sending => {
                     let mut next = execution.clone();
                     next.phase = DispatchPhase::Accepted;
+                    if doc.view.spec.node_history.is_some() { next.node_input_delivery = Some(DeliveryState::Delivered); }
                     next.remote = Some(evidence.remote.clone());
                     Ok(Step::Write(Box::new(next), doc.connector.clone(), cancel))
                 }

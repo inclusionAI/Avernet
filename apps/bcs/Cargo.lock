@@ -1567,6 +1567,7 @@ name = "bcs-dist-connector-store"
 version = "0.1.4-beta.3"
 dependencies = [
  "async-trait",
+ "bcs-dist-encoding",
  "bcs-dist-model",
  "bcs-dist-store",
  "bcs-service-api",

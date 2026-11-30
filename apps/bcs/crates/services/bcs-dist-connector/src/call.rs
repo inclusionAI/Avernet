@@ -105,6 +105,7 @@ pub(crate) fn permanent(error: &bcs_service_api::port::repo::distributed::common
 /// observation), so a later holder can rebuild from there.
 pub(crate) struct Call {
     pub ports: ConnectorPorts,
+    pub(super) group: Option<crate::GroupDelivery>,
     pub config: Arc<ConnectorConfig>,
     /// The handle on the claimed dispatch: proves ownership, fences every
     /// `disp` read and write, and keeps the last view read.
@@ -233,6 +234,7 @@ impl Call {
         };
         Self {
             ports,
+            group: None,
             config,
             held,
             capabilities: None,
@@ -369,8 +371,7 @@ impl Call {
         // Direct client, even after takeover. A missing pin on a strict SID
         // is not permission to downgrade. Leave the obligation visible.
         if self.spec().node_history.is_some() || CreationSource::of_sid(&self.spec().sid) == Some(CreationSource::GroupA2a) {
-            tracing::error!(did = %self.did().0, "group delivery authority not configured");
-            return Err(Stop::Invalid);
+            return self.drive_group().await;
         }
         match self.ports.rules.resume_step(self.held.view()) {
             ResumeStep::Nothing => return Ok(()),
