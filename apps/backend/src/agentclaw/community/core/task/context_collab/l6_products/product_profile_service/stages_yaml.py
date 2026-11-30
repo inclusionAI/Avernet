@@ -55,7 +55,13 @@ def compile_stages(value: str) -> tuple[CompiledStage, ...]:
         raise Invalid("stages must contain 1..100 nodes")
     result = []
     for node in nodes:
-        shape(node, {"name", "candidates", "depends_on", "acceptance"})
+        if type(node) is not dict:
+            raise Invalid("stage must be a mapping")
+        node = {"need_manual_review": False, **node}
+        shape(
+            node,
+            {"name", "candidates", "depends_on", "acceptance", "need_manual_review"},
+        )
         text(node["name"], maximum=256)
         candidates, dependencies, acceptance = (
             node["candidates"],
@@ -93,7 +99,11 @@ def compile_stages(value: str) -> tuple[CompiledStage, ...]:
             raise Invalid("duplicate acceptance condition")
         result.append(
             CompiledStage(
-                node["name"], tuple(agents), tuple(dependencies), tuple(conditions)
+                node["name"],
+                tuple(agents),
+                tuple(dependencies),
+                tuple(conditions),
+                need_manual_review=node["need_manual_review"],
             )
         )
     names = {s.name for s in result}

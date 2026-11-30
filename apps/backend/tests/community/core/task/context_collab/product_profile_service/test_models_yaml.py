@@ -97,6 +97,7 @@ def test_enum_values_are_exact():
         "ACCEPTANCE_FAILED",
     }
     assert {v.value for v in E} == {
+        "RUN_FINISHED",
         "RUN_FAILED",
         "ACCEPTANCE_SUCCEED",
         "ACCEPTANCE_FAILED",

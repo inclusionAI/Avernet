@@ -47,6 +47,7 @@ def render_stage_task_input(
         content,
         f"当前节点：{stage.name}",
         f"stage_rollout_id：{stage.stage_rollout_id}",
+        f"need_manual_review={str(spec.need_manual_review).lower()}",
     ]
     if execution_context:
         lines.extend(["执行上下文：", execution_context])
@@ -72,6 +73,18 @@ def render_stage_task_input(
                 "上报结果时必须将该值填入请求体的 event.stage_rollout_id 字段，"
                 "不要使用其他节点或历史执行的 ID。"
             ),
+            (
+                "重要：need_manual_review=true，需要人工审批。请将此参数传给 "
+                "context-collab-report skill（report --need-manual-review true）；"
+                "正常执行完成后上报 event.type=RUN_FINISHED、产物和空的 acceptances=[]，"
+                "等待人工审批，不要自行上报验收通过或验收失败。"
+                if spec.need_manual_review
+                else "重要：need_manual_review=false，无需人工审批。请将此参数传给 "
+                "context-collab-report skill（report --need-manual-review false）；"
+                "正常完成后自行按验收标准检查，上报 event.type=ACCEPTANCE_SUCCEED "
+                "或 ACCEPTANCE_FAILED 以及真实验收结果。"
+            ),
+            "实际执行失败时仍上报 event.type=RUN_FAILED，并说明具体错误。",
             "注意：任务完成之后一定要使用 context-collab-report skill 上报产物信息（包含上传文件产物）。",
         ]
     )

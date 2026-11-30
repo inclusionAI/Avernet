@@ -46,6 +46,8 @@ class ProgressEvent:
                 or any(type(v) is not cls for v in values)
             ):
                 raise Invalid("invalid progress evidence")
+        if self.type is EventTypeEnum.RUN_FINISHED and self.acceptances:
+            raise Invalid("RUN_FINISHED must not contain acceptance results")
         if len(json.dumps(asdict(self)).encode()) > MAX_CONTENT_BYTES:
             raise Invalid("progress evidence exceeds byte limit")
 

@@ -145,7 +145,9 @@ def apply_progress(snapshot: RuntimeSnapshot, event: ProgressEvent) -> None:
     )
     if stage is None or snapshot.stopped or stage.status in TERMINAL:
         raise Conflict("stage is stopped, historical or already terminal")
-    if event.type is E.RUN_FAILED:
+    if event.type is E.RUN_FINISHED:
+        status = S.RUN_FINISHED
+    elif event.type is E.RUN_FAILED:
         if stage.status not in {S.RUNNING, S.RUN_FINISHED}:
             raise Conflict("run failure requires an actual allocation")
         status = S.RUN_FAILED

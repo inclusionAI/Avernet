@@ -1,6 +1,7 @@
 """Lower-layer durable execution contracts; no dependency on L6 configuration."""
 
 from .multi_rollout_contracts import MultiRolloutRunRecord, StageAdjustment
+from ..errors import ContextCollabValidationError as Invalid
 
 from dataclasses import dataclass, field
 from typing import Any, Protocol, runtime_checkable
@@ -40,6 +41,11 @@ class CompiledStage:
     candidates: tuple[AgentRef, ...]
     depends_on: tuple[str, ...]
     conditions: tuple[str, ...]
+    need_manual_review: bool = False
+
+    def __post_init__(self) -> None:
+        if type(self.need_manual_review) is not bool:
+            raise Invalid("need_manual_review must be a boolean")
 
 
 @dataclass(frozen=True)
@@ -140,7 +146,8 @@ class RolloutExecutionPort(Protocol):
         """Send the frozen Stage task text unchanged, keyed by the stored attempt.
 
         New dispatches use readable task/predecessor/acceptance sections and an
-        event-report reminder. An optional continuation pins the original Bot,
+        event-report reminder, including the frozen need_manual_review flag
+        (default false). An optional continuation pins the original Bot,
         owner, lifecycle and session while using a NEW attempt/message/run key.
         No continuation means a new session. Reconciliation reuses the originally reserved
         content verbatim, including legacy JSON, under the same provider key.

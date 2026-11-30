@@ -166,6 +166,49 @@ body limits and bounded message `limit`. The original `/products` routes remain
 supported; these aliases do not change service bindings, storage or worker
 scheduling.
 
+### Stage-level manual review
+
+Each Stage in the `stages` YAML accepts optional `need_manual_review: true|false`,
+defaulting to `false`. This is a strict boolean, not a quoted string, number or
+null. Unknown fields remain rejected. For example:
+
+```yaml
+stages:
+  - name: player-one
+    candidates: [{type: bot, uuid: worker-one}]
+    depends_on: []
+    need_manual_review: true
+    acceptance: {condition: continue the idiom chain}
+  - name: player-two
+    candidates: [{type: bot, uuid: worker-two}]
+    depends_on: [player-one]
+    acceptance: {condition: continue from player-one}
+```
+
+The normalized Profile config stores enabled review flags, and runtime
+reconstruction, snapshots and successor dispatch preserve them. Default/explicit
+`false` is omitted from serialized config/snapshots to retain the old shape;
+missing flags read as `false`. No SQL column/DDL migration is needed. New task text
+supplies the actual flag alongside `stage_rollout_id`, including OPTIMIZE
+continuations. Previously frozen dispatch text is not rewritten.
+
+With `true`, the executor uses `context-collab-report report
+--need-manual-review true` and reports normal completion as `RUN_FINISHED`, real
+artifacts and empty `acceptances`. It does not decide approval. The engine saves
+that completion without scheduling the next Stage; queued worker ticks leave the
+review wait intact. A trusted human review then reports `ACCEPTANCE_SUCCEED` or
+`ACCEPTANCE_FAILED` using the same Stage ID and a **new** `request_id`. Only
+successful acceptance enables dependents. The existing trusted ingress and
+reporter authorization are unchanged; the flag is not a new identity boundary or
+an additional review endpoint. With `false`, the Bot retains self-acceptance
+reporting. Actual execution failures remain `RUN_FAILED` in both modes.
+Human acceptance of a completed manual-review Stage is not limited by the old
+execution lease; active-generation, delivered/non-revoked allocation, evidence,
+CAS and any configured controller deadline still apply. Other reports still
+require a live execution lease.
+Deploy the backend event support and updated reporting skill together before
+using manual-review Profiles; older backends reject `RUN_FINISHED` reports.
+
 ### Directed Method relation endpoints
 
 `MethodRelationTemplate(source_method, target_method, relation)` describes a
@@ -251,11 +294,12 @@ removed from both HTTP and `ReportContext`. Use `ReportContext(actor, request_id
 for library calls. The service resolves the persisted attempt by stage ID and
 captures the loaded aggregate revision for CAS, rather than asking the reporting
 Agent to discover either value. Successors get new stage IDs. Allocation, lease
-and evidence checks remain enforced. `ACCEPTANCE_SUCCEED` and `ACCEPTANCE_FAILED`
+and evidence checks remain enforced, with the completed manual-review exception
+[described above](#stage-level-manual-review). `ACCEPTANCE_SUCCEED` and `ACCEPTANCE_FAILED`
 directly settle a validly dispatched Stage in `CREATE`, `RUNNING` or `RUN_FINISHED`,
-without waiting for runtime completion. `RUN_FINISHED` remains a provider
-observation/state, not a report
-event type. Receipt identity retains the event/stored-attempt, not that revision:
+without waiting for runtime completion. `RUN_FINISHED` is additionally accepted
+as an execution-completion event with artifacts and empty `acceptances`, without
+advancement or an approval claim. Receipt identity retains the event/stored-attempt, not that revision:
 unchanged requests replay after subsequent writes; CAS-conflicted duplicates
 re-read their receipt without redispatching.
 A competing distinct write still conflicts, and the same unchanged request can be
@@ -273,7 +317,7 @@ Stage dispatch uses the [L5 readable task-input contract](../../l5_methods/READM
 `input` and the actual Bot message share task description, direct-predecessor
 artifact information and the current Stage's YAML acceptance conditions, plus the
 mandatory `/api/v1/collaboration/task/context_collab/events` reporting reminder.
-The current `stage_rollout_id` is included for reporting. MultiRollout instructions
+The current `stage_rollout_id` and `need_manual_review` are included for reporting. MultiRollout instructions
 and isolation context remain available as labeled text, not a nested JSON blob.
 Only new dispatch reservations adopt this format; existing frozen inputs are not
 rewritten, including unknown-delivery retries using the same provider key.
@@ -281,7 +325,9 @@ rewritten, including unknown-delivery retries using the same provider key.
 Candidate authorization receives persisted Method/owner facts: configured
 eligibility alone grants nothing. The driver commits the actual allocation,
 attempt/lease and unknown-delivery fence before dispatch. A dispatch return only
-binds a real session; real runtime observation is needed for RUNNING/RUN_FINISHED.
+binds a real session; RUNNING comes from runtime observation (or the five-table
+delivery attachment), while RUN_FINISHED can come from observation or an explicit
+validated completion report.
 Unknown delivery is not blindly retried. Late dispatch after stop/replan is
 recorded as a cancellation reconciliation intent. Pending/claimed/unknown and
 requested-but-unconfirmed cancellation remain distinguishable durable facts.

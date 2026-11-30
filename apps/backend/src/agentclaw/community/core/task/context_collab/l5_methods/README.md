@@ -31,7 +31,18 @@ regress the settled Stage. Only success enables successor advancement; failure
 follows its configured failure/feedback policy. Caller/evidence, allocation/lease,
 historical/stopped/terminal,
 MultiRollout isolation/deadline, receipt and aggregate CAS checks remain in force.
-`RUN_FINISHED` remains an observation/state, not a report event type.
+`RUN_FINISHED` is also an execution-completion report: it persists artifacts with
+empty `acceptances` and never queues successor advancement. It uses the same
+allocation/lease, executor-or-human authorization, isolation, receipt and CAS
+fences as other execution facts, without claiming verified acceptance. A Stage
+configured with `need_manual_review=true` waits at `RUN_FINISHED`; worker ticks do
+not re-observe that completed run. A later trusted review reports
+`ACCEPTANCE_SUCCEED` or `ACCEPTANCE_FAILED` with a new request ID. Only the former
+unblocks dependent Stages. Reviewer authentication is not expanded by this flag;
+the existing trusted internal ingress remains the authority boundary.
+Human acceptance of a completed manual-review Stage may outlive its execution
+lease; a valid delivered allocation, evidence, active-generation, deadline and CAS
+checks still apply. Other reports retain the live-lease requirement.
 
 The public Product runtime authorization hook validates trusted caller identity,
 not equality with the stored owner. Reads (including Stage session messages),
@@ -71,10 +82,16 @@ sections are `你的任务描述：`, `前序节点产物信息：`, and `你的
 and `注意：任务完成之后一定要使用 context-collab-report skill 上报产物信息（包含上传文件产物）。`.
 The task section retains initial rollout content or renders successor content
 according to the replanning action, and identifies the current Stage name and
-`stage_rollout_id` for reporting. Immediately before the completion reminder,
+`stage_rollout_id` and the frozen boolean `need_manual_review` for reporting.
+Before the completion reminder,
 reporting instructions repeat this execution's actual `stage_rollout_id` and tell
 the Bot to remember it and copy it into the request body's `event.stage_rollout_id`,
-never a predecessor's or historical execution's ID. Only declared direct predecessors
+never a predecessor's or historical execution's ID. The handoff also repeats the
+review flag and tells the reporting skill to pass `report --need-manual-review
+true|false`. `true` reports normal completion as `RUN_FINISHED` with artifacts and
+empty acceptance results, awaiting human review; `false` retains Bot-owned
+`ACCEPTANCE_SUCCEED`/`ACCEPTANCE_FAILED` reporting. Actual execution failures still
+report `RUN_FAILED` in either mode. Only declared direct predecessors
 are included, in dependency order; their artifact names/types and complete text,
 link/description or file metadata/content are rendered without fetching locators.
 No predecessors is shown as `无。`; a predecessor without artifacts as `无产物。`.
@@ -101,8 +118,10 @@ returned provider run/session handles are authoritative. Unknown delivery is not
 automatically resent: the host must reconcile any possible earlier delivery
 before explicitly retrying the frozen input bytes (including legacy JSON). Such
 a resend creates a new provider run, not an idempotent replay. Bot consumers must
-read task text, not require a JSON envelope. Allocation, leases, progress
-validation and the event-report API body are unchanged.
+read task text, not require a JSON envelope. Allocation and progress validation
+follow the report contract above, including completed manual review. Event-report
+body fields are unchanged; the closed event vocabulary additionally accepts
+`RUN_FINISHED`.
 
 Owner: Backend `core/task/context_collab/l5_methods`. L5 composes L4 primitives
 into Methods and owns their profiles, bindings, composition, publication and
