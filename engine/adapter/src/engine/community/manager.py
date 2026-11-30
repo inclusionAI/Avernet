@@ -773,30 +773,12 @@ class EngineManager:
             except Exception as e:
                 process_status["running"] = False
                 process_status["last_error"] = str(e)
-        status = {
+        return {
             "engine": self._engine,
             "active_connections": self._get_active_connections(),
             "process": process_status,
             "transition": self._transition_snapshot(),
         }
-        if self._engine == "deepseek_harness":
-            # DSH owns its SDK subprocess. The generic NoOp process status
-            # is not readiness evidence; read the active engine's health hook.
-            status["runtime_ready"] = await self._deepseek_runtime_ready()
-        return status
-
-    async def _deepseek_runtime_ready(self) -> bool | None:
-        active = self._active_engine
-        if active is None or self._transition is not None:
-            return None
-        try:
-            health = await active.health_check()
-        except Exception:
-            log.exception("DeepSeek Harness runtime health check failed")
-            return None
-        if self._active_engine is not active or self._transition is not None:
-            return None
-        return health.healthy if isinstance(health.healthy, bool) else None
 
     # 4×2 lookup over (lifecycle phase, subprocess liveness) producing the
     # FE-visible {state, message} pair. The mapping is the contract; do not

@@ -402,23 +402,7 @@ def test_claude_code_probes_gateway_liveness_on_same_sandbox(
     ]
 
 
-@pytest.mark.parametrize(
-    ("runtime_report", "expected"),
-    [
-        ({"runtime_ready": True}, "ready"),
-        ({"runtime_ready": False}, "not_ready"),
-        ({}, "unknown"),
-        ({"runtime_ready": None}, "unknown"),
-        ({"runtime_ready": "true"}, "unknown"),
-        (
-            {"runtime_ready": True, "transition": {"phase": "restarting_process"}},
-            "unknown",
-        ),
-    ],
-)
-def test_deepseek_uses_only_explicit_runtime_readiness(
-    probe_client, runtime_report, expected
-):
+def test_deepseek_harness_is_outside_probe_scope(probe_client):
     client, http, build = probe_client
     http.set_response(
         "get",
@@ -426,20 +410,15 @@ def test_deepseek_uses_only_explicit_runtime_readiness(
             200,
             json={
                 "engine": "deepseek_harness",
-                "process": {
-                    "running": True,
-                    "managed_process": False,
-                    "engine": "deepseek_harness",
-                },
+                "process": {"running": True, "managed_process": False},
                 "transition": None,
-                **runtime_report,
             },
         ),
     )
     response = _probe(client)
     assert response.status_code == 200, response.text
-    assert response.json()["engine"]["state"] == expected
-    assert response.json()["engine"]["engine"] == "deepseek_harness"
+    report = response.json()["engine"]
+    assert (report["state"], report["reason"]) == ("unsupported", "engine_not_supported")
     build.assert_called_once_with(sandbox_id=SANDBOX, api_path=STATUS, port=20003)
 
 
@@ -452,9 +431,9 @@ def test_probe_trace_id_matches_abnormal_log(probe_client, world, monkeypatch, c
         httpx.Response(
             200,
             json={
-                "engine": "deepseek_harness",
+                "engine": "openclaw",
                 "transition": None,
-                "runtime_ready": False,
+                "process": {"running": False},
                 "private": "synthetic-secret-body",
             },
         ),
@@ -473,6 +452,6 @@ def test_probe_trace_id_matches_abnormal_log(probe_client, world, monkeypatch, c
     assert f"probe_id={report['probe_id']}" in logs[0]
     assert f"sandbox_id={SANDBOX}" in logs[0]
     assert "trace_id=test-backend-trace" in logs[0]
-    assert "reason=deepseek_runtime_not_ready" in logs[0]
+    assert "reason=openclaw_probe_not_passed" in logs[0]
     assert "synthetic-secret-body" not in logs[0]
     assert "test-token" not in logs[0]

@@ -79,7 +79,7 @@ class RuntimeSandboxInstanceProbe(SandboxInstanceProbe):
             engine = status.get("engine")
             if engine == "aicoding":
                 return _observe_aicoding(status)
-            if engine not in ("openclaw", "hermes", "claude_code", "deepseek_harness"):
+            if engine not in ("openclaw", "hermes", "claude_code"):
                 if isinstance(engine, str) and engine:
                     return SandboxEngineObservation(
                         "unsupported", "engine_not_supported"
@@ -96,8 +96,6 @@ class RuntimeSandboxInstanceProbe(SandboxInstanceProbe):
 
             if engine == "openclaw":
                 return _observe_openclaw(status.get("process"))
-            if engine == "deepseek_harness":
-                return _observe_deepseek_harness(status.get("runtime_ready"))
             if engine == "claude_code":
                 return self._probe_claude_code_gateway(sandbox_id)
 
@@ -214,20 +212,6 @@ def _observe_aicoding(status: dict[str, Any]) -> SandboxEngineObservation:
     # promote absence of readiness to a confirmed engine failure.
     return SandboxEngineObservation(
         "unknown", "relay_readiness_unconfirmed", "aicoding", "aicoding_relay"
-    )
-
-
-def _observe_deepseek_harness(ready: object) -> SandboxEngineObservation:
-    if ready is True:
-        state, reason = "ready", "deepseek_runtime_ready"
-    elif ready is False:
-        state, reason = "not_ready", "deepseek_runtime_not_ready"
-    else:
-        return SandboxEngineObservation(
-            "unknown", "deepseek_runtime_readiness_missing", "deepseek_harness"
-        )
-    return SandboxEngineObservation(
-        state, reason, "deepseek_harness", "deepseek_runtime_health"
     )
 
 
