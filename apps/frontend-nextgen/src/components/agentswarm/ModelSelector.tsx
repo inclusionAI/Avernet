@@ -27,6 +27,11 @@ export interface ModelSelectorProps {
   models?: readonly string[];
 }
 
+/** `provider/model` -> `model`: the name a provider prefix decorates. */
+export function bareName(value: string): string {
+  return value.includes('/') ? (value.split('/').pop() ?? value) : value;
+}
+
 const FOLLOW = '__follow__';
 const CUSTOM = '__custom__';
 
@@ -89,11 +94,6 @@ export function ModelSelector({
       {hint ? <span className="text-[11px] text-muted-foreground">{hint}</span> : null}
     </div>
   );
-}
-
-/** `provider/model` -> `model`: the name a provider prefix decorates. */
-export function bareName(value: string): string {
-  return value.includes('/') ? (value.split('/').pop() ?? value) : value;
 }
 
 /** The value to persist for a chosen model: the engine's `provider/model` form. */

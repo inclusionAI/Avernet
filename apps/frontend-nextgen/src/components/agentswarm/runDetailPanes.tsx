@@ -16,7 +16,6 @@ import {
   agentStatusTone,
   type AgentDetailDTO,
   type RunDetailDTO,
-  type RunSummaryDTO,
 } from '@/services/agentswarm/types';
 import { ChevronRight } from 'lucide-react';
 import { outputAsText, outputPreview } from '@/components/agentswarm/runLog';
@@ -154,7 +153,7 @@ export function AgentDetailPane({ agent }: { agent: AgentDetailDTO }) {
 }
 
 /** Right column of 执行详情: progress plus the configuration that was submitted. */
-export function ProgressColumn({ detail, run }: { detail: RunDetailDTO | null; run: RunSummaryDTO }) {
+export function ProgressColumn({ detail }: { detail: RunDetailDTO | null }) {
   const rounds = detail?.rounds ?? [];
   const guards = detail?.guards ?? [];
   return (

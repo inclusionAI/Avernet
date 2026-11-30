@@ -42,13 +42,6 @@ export interface RunLogEvent {
   agentName?: string;
 }
 
-/** The prose an output carries, if it carries any. */
-export function outputPreview(value: unknown): string | undefined {
-  const text = outputAsText(value);
-  const first = text.split('\n')[0]?.trim();
-  return first || undefined;
-}
-
 /** An agent's output as the text to show: prose stays prose. */
 export function outputAsText(value: unknown): string {
   if (typeof value === 'string') return value;
@@ -57,6 +50,13 @@ export function outputAsText(value: unknown): string {
   } catch {
     return String(value);
   }
+}
+
+/** The prose an output carries, if it carries any. */
+export function outputPreview(value: unknown): string | undefined {
+  const text = outputAsText(value);
+  const first = text.split('\n')[0]?.trim();
+  return first || undefined;
 }
 
 export function buildRunLog(detail: RunDetailDTO, runFinished: boolean): RunLogEvent[] {
