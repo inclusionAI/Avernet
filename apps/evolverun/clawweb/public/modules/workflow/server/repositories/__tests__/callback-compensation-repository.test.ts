@@ -8,9 +8,15 @@ import type { BatchItemDto } from '../../services/callback-compensation/types.js
 let raw: Database.Database;
 let db: SqliteDatabase;
 let repo: CallbackCompensationRepository;
+const callbackUrl = new URL('https://receiver.example.test');
+callbackUrl.username = 'fixture';
+callbackUrl.password = 'fixture';
+callbackUrl.pathname = 'fixture';
+callbackUrl.searchParams.set('token', 'fixture');
+callbackUrl.hash = 'fixture';
 const metadata = {
   workflowId: 'wf', flowId: 'flow-1', configId: 'callback-1', configName: 'Receiver',
-  url: 'https://SENSITIVE-USER:SENSITIVE-PASSWORD@receiver.example.test/SENSITIVE-PATH?token=SENSITIVE-TOKEN#SENSITIVE-FRAGMENT',
+  url: callbackUrl.toString(),
   notifyEvent: 'workflow_succeeded' as const,
 };
 const received: BatchItemDto = {
@@ -45,7 +51,7 @@ describe('callback compensation audit outcome and privacy', () => {
       response_status_code: item.httpStatus ?? null,
       request_body: null, request_headers: null, response_body: null, duration_ms: null,
     });
-    expect(JSON.stringify(rows)).not.toContain('SENSITIVE');
+    expect(JSON.stringify(rows)).not.toContain('fixture');
     expect(received.reason).toBe('HTTP_RECEIVED_NOT_BUSINESS_CONFIRMATION');
   });
 
