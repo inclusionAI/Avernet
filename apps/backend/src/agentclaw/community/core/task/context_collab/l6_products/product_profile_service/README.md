@@ -398,22 +398,39 @@ and isolation context remain available as labeled text, not a nested JSON blob.
 Only new dispatch reservations adopt this format; existing frozen inputs are not
 rewritten, including unknown-delivery retries using the same provider key.
 
-File artifact content may additionally carry `artifact_id`, the opaque ID returned
-by the [internal file upload](../../../../../adapters/http/task/context_collab/README.md#object-file-upload-and-download).
+Every file-content artifact in a **new progress report** must carry
+`content.artifact_id`, the opaque ID returned by the
+[internal file upload](../../../../../adapters/http/task/context_collab/README.md#object-file-upload-and-download).
+The requirement applies to every event type and file-content shape, regardless of
+its display `Artifact.type`; changing the display label cannot bypass it. The
+runtime rejects missing/empty IDs with a validation error before evidence checks,
+state/receipt writes or successor dispatch, including for in-process callers.
 New file reports from `context-collab-report` retain the same upload's
 `data.artifact_id` in `content.artifact_id` and `data.content.storage_id` in
-`content.storage_path`. The optional ID is at most 128 bytes and contains only
-ASCII letters, digits, `_` or `-`. It identifies the `task_artifact` upload record,
-not the Stage, session or object key; it does not itself grant access or prove
-that the report's locator matches an uploaded object. The existing download
-service retains its namespace/key checks. New predecessor handoffs include the
-ID and the skill's `download-artifact --artifact-id` command when present.
-Historical file content without an ID remains readable/reportable; its missing
-ID is not guessed or backfilled. An absent/empty ID is omitted by canonical
-artifact, progress, rollout-query and snapshot serialization, preserving old
-progress receipt digests. No DDL or historical-row migration is required.
-Deploy the backend support before enabling the skill's new required-ID check;
-older backends reject the extended closed file shape.
+`content.storage_path`. IDs are at most 128 bytes and contain only ASCII letters,
+digits, `_` or `-`. They identify the `task_artifact` upload record, not the Stage,
+session or object key. Presence/shape validation does not itself grant access or
+prove that the report's locator matches an uploaded object; the download service
+retains its namespace/key checks. New predecessor handoffs include the ID and
+`download-artifact --artifact-id` command.
+
+Historical file content without an ID remains readable, but is **not accepted as
+a new progress fact**. Exact already-committed progress receipts replay before
+this requirement, without rewriting their evidence or dispatching again. An
+absent/empty historical ID is still omitted by canonical artifact, progress,
+rollout-query and snapshot serialization, preserving old receipt digests. Thus
+read compatibility is separate from new-write validation; no DDL or automatic
+historical-row migration is required. Update deployed reporters with the required
+upload-ID propagation before enabling the new server validation; old reporters
+fail explicitly rather than creating another incomplete file report.
+
+Historical missing IDs are not generated from filenames, Stage IDs or object keys.
+Recovery requires a verified upload record in the same scope, matching its Stage
+and storage locator. Named-key reuploads may produce several IDs for the same
+locator, so do not silently pick the newest or guess. An operator-reviewed repair
+must preserve original event/receipt payloads; if no upload can be identified,
+recover the original bytes and upload/report them through an approved correction
+flow. A successful code deployment alone does not repair historical data.
 
 ### Stage candidate selection
 

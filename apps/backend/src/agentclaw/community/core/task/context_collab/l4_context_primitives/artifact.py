@@ -27,7 +27,7 @@ class ArtifactContentFile(ArtifactContent):
     file_name: str
     file_type: str
     file_content: str
-    # Historical inline/external file references have no upload record ID.
+    # Empty only for historical decoding/receipt replay; new progress requires an ID.
     artifact_id: str = ""
 
     def __post_init__(self) -> None:
