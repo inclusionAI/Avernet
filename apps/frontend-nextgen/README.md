@@ -633,3 +633,19 @@ Regression coverage: [lifecycle](test/services/workspace/botChatRunLifecycle.tes
 and [silent-run controls](test/components/Workspace/ChatRunIndicator.test.tsx).
 Production diagnosis still requires matching run IDs, receive times and UI state;
 these tests do not establish the cause of an individual deployed incident.
+
+## Scheduled-task extensions
+
+The optional [RoutineExtension](src/capabilities/routines.ts) resolves from the
+Bot routine context. Without a registered extension, generic editor, list and
+save behavior remain unchanged. Extensions may initialize form state, render
+fields/model choices/details, provide readable commands and filter loaded rows.
+Filtering does not rewrite server pagination totals. Serialization explicitly
+picks command, runtime and engine properties; extensions cannot replace target,
+Caller, permissions or lock checks.
+
+The [Routine API schemas](../backend/src/agentclaw/community/adapters/http/openapi_v1/routines/schemas.py)
+add optional runtime and typed, allowlisted business engine properties. Omitted
+or null update fields preserve existing runtime policy. Model metadata may carry
+runtime and supported engines; the host does not infer runtime from labels.
+Deploy compatible backend support before an extension that sends these fields.

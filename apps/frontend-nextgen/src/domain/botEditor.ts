@@ -117,6 +117,8 @@ export interface BotEditorRoutineInput {
   timeoutSecs: number;
 }
 export interface BotEditorModel {
+  runtime?: string;
+  engine?: string[];
   id: string;
   name: string;
   provider: string;

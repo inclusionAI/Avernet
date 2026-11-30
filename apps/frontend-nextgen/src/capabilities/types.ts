@@ -662,6 +662,7 @@ export interface BotModelBadgeContext {
 }
 
 export interface AppCapabilities {
+  resolveRoutineExtension?: import('./routines').ResolveRoutineExtension;
   /** Optional deployment preparation for a cloud Coding Bot's draft/default restart.
    * Returns extra_configs additions; rejection aborts restart. Never called for
    * local bots, engine-only actions, or published-service lifecycle restarts.
