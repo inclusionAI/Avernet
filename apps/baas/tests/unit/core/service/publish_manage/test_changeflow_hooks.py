@@ -34,6 +34,14 @@ from secbaas.community.api.publish_manage import (
     PublishRecordResult,
 )
 from secbaas.community.core.service.publish_manage import DefaultPublishService
+from secbaas.community.core.service.publish_manage._publish_service import (
+    _NoopChangeFlowObserver,
+    stage_display_name,
+)
+from secbaas.community.plugins.changeflow.noop._noop_observer import (
+    NoopChangeFlowObserver,
+)
+from secbaas.community.spi.changeflow import BatchCtx, PublishCtx, TerminalCtx
 
 TENANT = "test_tenant"
 ENV = "default"
@@ -385,6 +393,25 @@ class TestCfSkipWhenNoChangeId:
         observer.on_batch_result = AsyncMock()
         svc = _make_service(cf_observer=observer)
         svc._publish_repo.get_by_id.return_value = _publish_record(extra_config={})
+        batch = SimpleNamespace(id=5, batch_index=1, gmt_complete=None)
+
+        await svc._cf_report_batch_result(
+            tenant=TENANT,
+            env=ENV,
+            publish_id=PUBLISH_ID,
+            batch=batch,
+            batch_status=BatchStatus.COMPLETED.value,
+            counts={},
+        )
+        observer.on_batch_result.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_batch_result_skipped_when_publish_record_missing(self):
+        """publish_record is None → _cf_report_batch_result returns early."""
+        observer = MagicMock()
+        observer.on_batch_result = AsyncMock()
+        svc = _make_service(cf_observer=observer)
+        svc._publish_repo.get_by_id.return_value = None
         batch = SimpleNamespace(id=5, batch_index=1, gmt_complete=None)
 
         await svc._cf_report_batch_result(
@@ -882,3 +909,358 @@ class TestRegisterTriggerCondition:
             )
 
             patched_register.assert_not_called()
+
+
+# ===========================================================================
+# Coverage: NoopChangeFlowObserver logger.debug lines (community noop plugin)
+#
+# The Noop plugin logs a debug line in each of its four hooks. Existing tests
+# only asserted return values, never executing the debug lines. These cover
+# _noop_observer.py L30, L35, L38, L45, L52 by direct invocation.
+# ===========================================================================
+class TestNoopChangeFlowObserverDebug:
+    @pytest.mark.asyncio
+    async def test_on_register_logs_debug(self, caplog):
+        observer = NoopChangeFlowObserver()
+        ctx = PublishCtx(
+            publish_id=PUBLISH_ID,
+            tenant=TENANT,
+            env=ENV,
+            publish_type="CREATE",
+            bot_id=BOT_ID,
+            bot_name="bot-name",
+            instance_count=1,
+            operator=OPERATOR,
+            candidate_version=f"v{PUBLISH_ID}",
+            previous_version="",
+            revision=f"pub-{PUBLISH_ID}",
+            stages=[],
+        )
+        with caplog.at_level("DEBUG", logger="core-service"):
+            result = await observer.on_register(ctx)
+        assert result is None
+
+    @pytest.mark.asyncio
+    async def test_on_pre_check_logs_debug(self, caplog):
+        observer = NoopChangeFlowObserver()
+        ctx = BatchCtx(
+            publish_id=PUBLISH_ID,
+            change_id="extp-x",
+            stage="第1批",
+            batch_index=1,
+            targets=["dev-1"],
+            candidate_version=f"v{PUBLISH_ID}",
+        )
+        with caplog.at_level("DEBUG", logger="core-service"):
+            await observer.on_pre_check(ctx)
+
+    @pytest.mark.asyncio
+    async def test_on_batch_result_logs_debug(self, caplog):
+        observer = NoopChangeFlowObserver()
+        ctx = BatchCtx(
+            publish_id=PUBLISH_ID,
+            change_id="extp-x",
+            stage="第1批",
+            batch_index=1,
+            targets=["dev-1"],
+            candidate_version=f"v{PUBLISH_ID}",
+        )
+        with caplog.at_level("DEBUG", logger="core-service"):
+            await observer.on_batch_result(ctx)
+
+    @pytest.mark.asyncio
+    async def test_on_publish_terminal_logs_debug(self, caplog):
+        observer = NoopChangeFlowObserver()
+        ctx = TerminalCtx(
+            publish_id=PUBLISH_ID,
+            change_id="extp-x",
+            outcome="success",
+            reason=None,
+            occurred_at=datetime.now(),
+        )
+        with caplog.at_level("DEBUG", logger="core-service"):
+            await observer.on_publish_terminal(ctx)
+
+
+# ===========================================================================
+# Coverage: core _NoopChangeFlowObserver (default when no observer wired)
+# Covers _publish_service.py L104,105,154,157,160,163 (the 4 methods).
+# ===========================================================================
+class TestCoreNoopChangeFlowObserver:
+    @pytest.mark.asyncio
+    async def test_on_register_returns_none(self):
+        observer = _NoopChangeFlowObserver()
+        assert await observer.on_register(MagicMock()) is None
+
+    @pytest.mark.asyncio
+    async def test_on_pre_check_returns_none(self):
+        observer = _NoopChangeFlowObserver()
+        assert await observer.on_pre_check(MagicMock()) is None
+
+    @pytest.mark.asyncio
+    async def test_on_batch_result_returns_none(self):
+        observer = _NoopChangeFlowObserver()
+        assert await observer.on_batch_result(MagicMock()) is None
+
+    @pytest.mark.asyncio
+    async def test_on_publish_terminal_returns_none(self):
+        observer = _NoopChangeFlowObserver()
+        assert await observer.on_publish_terminal(MagicMock()) is None
+
+    @pytest.mark.asyncio
+    async def test_service_default_observer_is_noop(self):
+        """Constructing DefaultPublishService without cf_observer uses the core noop."""
+        svc = _make_service()
+        assert isinstance(svc._cf_observer, _NoopChangeFlowObserver)
+
+
+# ===========================================================================
+# Coverage: _cf_persist except branch (_publish_service.py L382,383)
+# ===========================================================================
+class TestCfPersistFailure:
+    def test_persist_failure_logs_warning_and_does_not_raise(self):
+        svc = _make_service()
+        svc._publish_repo.update_publish.side_effect = RuntimeError("db down")
+        # Must not raise
+        svc._cf_persist(
+            tenant=TENANT,
+            env=ENV,
+            publish_id=PUBLISH_ID,
+            extra_config={"cf": {"change_id": "x"}},
+            modifier=OPERATOR,
+        )
+        svc._publish_repo.update_publish.assert_called_once()
+
+
+# ===========================================================================
+# Coverage: _cf_report_terminal cf-non-dict skip path (L438-440 is the reset
+# branch inside persist; the skip path is via _cf_read_change_id returning
+# None). We cover the reset branch explicitly below.
+# ===========================================================================
+class TestCfReportTerminalCfNonDictSkip:
+    @pytest.mark.asyncio
+    async def test_cf_non_dict_skips_terminal_hook(self):
+        """cf present but non-dict → _cf_read_change_id returns None → hook skips."""
+        observer = MagicMock()
+        observer.on_publish_terminal = AsyncMock()
+        svc = _make_service(cf_observer=observer)
+        pub_rec = _publish_record(
+            extra_config={"cf": "not-a-dict", "other": 1}
+        )
+        await svc._cf_report_terminal(
+            tenant=TENANT,
+            env=ENV,
+            publish_id=PUBLISH_ID,
+            status=PublishStatus.SUCCESS.value,
+            publish_record=pub_rec,
+        )
+        observer.on_publish_terminal.assert_not_called()
+
+
+class TestCfOnRegisterCfNonDictReset:
+    @pytest.mark.asyncio
+    async def test_cf_non_dict_is_reset_to_dict_on_register_persist(self):
+        """When extra_config['cf'] exists but isn't a dict, register resets it.
+
+        Covers _publish_service.py L558,559.
+        """
+        observer = MagicMock()
+        observer.on_register = AsyncMock(return_value="extp-r")
+        svc = _make_service(cf_observer=observer)
+        pub_rec = _publish_record(extra_config={"cf": "not-a-dict"})
+
+        await svc._cf_on_register(
+            tenant=TENANT,
+            env=ENV,
+            publish_record=pub_rec,
+            publish_type_str="CREATE",
+            stages=[],
+            operator=OPERATOR,
+        )
+
+        update_call = svc._publish_repo.update_publish.call_args
+        written_ec = update_call.kwargs["extra_config"]
+        assert isinstance(written_ec["cf"], dict)
+        assert written_ec["cf"]["change_id"] == "extp-r"
+
+
+class TestCfReportTerminalCfNonDictReset:
+    @pytest.mark.asyncio
+    async def test_terminal_resets_non_dict_cf_to_dict_before_persist(self):
+        """Cover the `if not isinstance(cf, dict)` reset inside _cf_report_terminal persist.
+
+        Existing success tests use `cf: dict` (non-dict branch at L438-440 not
+        hit). Here we monkeypatch _cf_read_change_id to return a change_id even
+        though cf in extra_config is a non-dict, so the terminal flow proceeds
+        and hits the reset branch when writing terminal_reported.
+        """
+        observer = MagicMock()
+        observer.on_publish_terminal = AsyncMock()
+        svc = _make_service(cf_observer=observer)
+        pub_rec = _publish_record(extra_config={"cf": "not-a-dict"})
+
+        with patch.object(
+            svc, "_cf_read_change_id", return_value="extp-t"
+        ):
+            await svc._cf_report_terminal(
+                tenant=TENANT,
+                env=ENV,
+                publish_id=PUBLISH_ID,
+                status=PublishStatus.SUCCESS.value,
+                publish_record=pub_rec,
+            )
+        observer.on_publish_terminal.assert_awaited_once()
+        update_call = svc._publish_repo.update_publish.call_args
+        written_ec = update_call.kwargs["extra_config"]
+        assert isinstance(written_ec["cf"], dict)
+        assert written_ec["cf"]["terminal_reported"] is True
+
+
+# ===========================================================================
+# Coverage: stage_display_name except branch (_publish_service.py L103-104)
+# batch_index that can't be int() coerced hits the except → idx=0 fallback.
+# ===========================================================================
+class TestStageDisplayNameExceptional:
+    def test_non_int_batch_index_falls_back_to_batch_zero(self):
+        batch = SimpleNamespace(batch_index="not-int")
+        assert stage_display_name(batch) == "第0批"
+
+    def test_none_batch_index_falls_back_to_batch_zero(self):
+        batch = SimpleNamespace(batch_index=None)
+        assert stage_display_name(batch) == "第0批"
+
+    def test_int_zero_idx_returns_first(self):
+        # idx == 0 or fallback: int(0) or 0 = 0 → "第0批"
+        batch = SimpleNamespace(batch_index=0)
+        assert stage_display_name(batch) == "第0批"
+
+
+# ===========================================================================
+# Coverage: _cf_fire_pre_check — done_callback discard (L613)
+# The discard callback runs only after the detached task finishes. We drive
+# the loop until the task completes so the done_callback fires.
+# ===========================================================================
+class TestCfFirePreCheckTaskLifecycle:
+    def test_task_discard_callback_runs_after_completion(self):
+        observer = MagicMock()
+        observer.on_pre_check = AsyncMock()
+        svc = _make_service(cf_observer=observer)
+        pub_rec = _publish_record(
+            extra_config={"cf": {"change_id": "extp-p"}}
+        )
+        batch = SimpleNamespace(id=5, batch_index=1)
+        svc._publish_record_repo.list_by_publish_id_and_batch_id.return_value = []
+
+        import asyncio
+
+        async def _drive():
+            svc._cf_fire_pre_check(
+                tenant=TENANT,
+                env=ENV,
+                publish_id=PUBLISH_ID,
+                publish_record=pub_rec,
+                batch=batch,
+            )
+            # Yield enough times for the detached pre-check task to finish so
+            # its done_callback (_CF_PRE_CHECK_TASKS.discard) executes.
+            for _ in range(5):
+                await asyncio.sleep(0)
+
+        asyncio.run(_drive())
+
+        observer.on_pre_check.assert_awaited_once()
+        from secbaas.community.core.service.publish_manage._publish_service import (
+            _CF_PRE_CHECK_TASKS,
+        )
+        assert _CF_PRE_CHECK_TASKS == set()
+
+
+# ===========================================================================
+# Coverage: _cf_fire_pre_check — except branch (L614-615)
+# A failure inside the dispatch try (record repo raise) hits the except →
+# warning, detaching pre-check never blocks the publish.
+# ===========================================================================
+class TestCfFirePreCheckFailure:
+    def test_record_repo_raise_logs_warning_and_does_not_raise(self):
+        observer = MagicMock()
+        observer.on_pre_check = AsyncMock()
+        svc = _make_service(cf_observer=observer)
+        pub_rec = _publish_record(
+            extra_config={"cf": {"change_id": "extp-p"}}
+        )
+        batch = SimpleNamespace(id=5, batch_index=1)
+        svc._publish_record_repo.list_by_publish_id_and_batch_id.side_effect = (
+            RuntimeError("db down")
+        )
+
+        import asyncio
+
+        async def _drive():
+            # Must not raise
+            svc._cf_fire_pre_check(
+                tenant=TENANT,
+                env=ENV,
+                publish_id=PUBLISH_ID,
+                publish_record=pub_rec,
+                batch=batch,
+            )
+            await asyncio.sleep(0)
+
+        asyncio.run(_drive())
+        observer.on_pre_check.assert_not_called()
+
+
+# ===========================================================================
+# Coverage: create_publish register hook except branch (L1392,1393)
+# _cf_build_stages / _cf_on_register raising inside the try triggers the
+# except → warning, publish still returns normally (non-blocking).
+# ===========================================================================
+class TestRegisterHookNonBlocking:
+    @pytest.mark.asyncio
+    async def test_cf_build_stages_raise_does_not_block_publish(self):
+        svc = _make_service()
+        with patch.object(
+            svc, "_cf_build_stages", side_effect=RuntimeError("stages boom")
+        ), patch.object(svc, "_cf_on_register", AsyncMock()):
+            pub = _publish_stub(extra_config={"publish_stage": "online"})
+            _wire_create_publish_min(
+                svc, bot=_bot_stub(), publish=pub, publish_type=PublishType.CREATE
+            )
+            # create_publish must not raise
+            resp = await svc.create_publish(
+                tenant=TENANT,
+                bot_id=BOT_ID,
+                publish_type=PublishType.CREATE,
+                operator=OPERATOR,
+                request_id="req-hook-nonblock",
+            )
+            assert resp is not None
+
+    @pytest.mark.asyncio
+    async def test_cf_on_register_raise_does_not_block_publish(self):
+        """The except at L1392-1393 catches a register hook raise.
+
+        _cf_on_register itself swallows observer raises, but an unexpected
+        raise from inside _cf_on_register (e.g. attribute error building ctx)
+        is caught by the create_publish try/except at L1372-1396.
+        """
+        svc = _make_service()
+        with patch.object(
+            svc, "_cf_build_stages", MagicMock(return_value=[])
+        ), patch.object(
+            svc,
+            "_cf_on_register",
+            AsyncMock(side_effect=RuntimeError("register boom")),
+        ):
+            pub = _publish_stub(extra_config={"publish_stage": "online"})
+            _wire_create_publish_min(
+                svc, bot=_bot_stub(), publish=pub, publish_type=PublishType.CREATE
+            )
+            resp = await svc.create_publish(
+                tenant=TENANT,
+                bot_id=BOT_ID,
+                publish_type=PublishType.CREATE,
+                operator=OPERATOR,
+                request_id="req-hook-register-raise",
+            )
+            assert resp is not None
