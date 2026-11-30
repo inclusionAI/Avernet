@@ -78,9 +78,9 @@ from .runtime_relational_codec import (
 )
 from agentclaw.community.core.task.context_collab.l5_methods.rollout_contracts import (
     ProductRuntimeAuthorization,
-    SessionRoute,
 )
 from .product_successor_writer import append_successor
+from .runtime_provider_routes import read_provider_run_ids, validate_provider_route
 from .runtime_event_writer import (
     append_creation_event,
     append_receipt_event,
@@ -452,6 +452,7 @@ class SqlProductBusinessRepository:
             parents,
             revision=int(root.context_version),
             stopped=product_stopped(session, axes, root),
+            provider_run_ids=read_provider_run_ids(session, axes, root, stages),
         )
         size = 0
         for chunk in json.JSONEncoder(ensure_ascii=False, allow_nan=False).iterencode(
@@ -552,39 +553,6 @@ class SqlProductBusinessRepository:
             )
 
     @staticmethod
-    def _route(stage, owner, record):
-        """Validate the provider route reconstructed from committed business fields.
-
-        The execution key is derived from the immutable stage ID. It is used as
-        the OpenAPI message/run ID, but is deliberately not stored as a separate
-        runtime attempt column.
-        """
-        expected_key = f"stage-execution:{stage.stage_rollout_id}"
-        if record.attempt != expected_key:
-            raise Conflict("runtime execution key does not match this stage")
-        route = record.route
-        if route is None:
-            return None
-        if type(route) is not SessionRoute:
-            raise Invalid("runtime route must be a typed SessionRoute")
-        expected = SessionRoute(
-            "openapi_bot",
-            route.session_id,
-            stage.assignee_uuid,
-            owner.principal_id,
-            "online",
-            expected_key,
-        )
-        if route != expected:
-            raise Conflict("runtime route disagrees with the persisted business stage")
-        if any(
-            type(value) is not str or not value.strip()
-            for value in asdict(expected).values()
-        ):
-            raise Invalid("runtime route is incomplete")
-        return expected
-
-    @staticmethod
     def _aggregate_status(states: set[S]) -> S | None:
         if not states:
             return None
@@ -667,10 +635,13 @@ class SqlProductBusinessRepository:
                 raise Invalid("runtime stages disagree with this rollout")
             records = {record.stage_id: record for record in snapshot.records}
             new_revision = revision + 1
+            provider_run_ids = read_provider_run_ids(
+                session, axes, root, stage_rows.values()
+            )
             for stage in current.stages:
                 row = stage_rows[stage.stage_rollout_id]
                 record = records[stage.stage_rollout_id]
-                route = self._route(stage, owner, record)
+                route = validate_provider_route(stage, owner, record, provider_run_ids)
                 encoded_acceptances, encoded_artifacts, error_msg = encode_evidence(
                     list(stage.acceptances), list(stage.artifacts), stage.error_msg
                 )
@@ -708,6 +679,7 @@ class SqlProductBusinessRepository:
                             "assignee_type": stage.assignee_type,
                             "assignee_uuid": stage.assignee_uuid,
                             "session_id": route.session_id,
+                            "run_id": route.run_id,
                         },
                     )
             aggregate = self._aggregate_status(

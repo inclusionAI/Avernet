@@ -193,16 +193,17 @@ retaining a compatible reader, not rewriting immutable configurations.
 ## Human-feedback replanning
 
 The current five-table path uses the [L5 replanning contract](../../l5_methods/REPLANNING.md)
-for authenticated `interactive(...)` feedback on failed or successfully accepted
-rollouts. It reads the dedicated Bot from `task_config.to_do_task_re_plan_bot`
+for new authenticated `interactive(...)` feedback on the current non-stopped
+rollout in any execution/acceptance status, including `CREATE`, `RUNNING` and
+`RUN_FINISHED`. It reads the dedicated Bot from `task_config.to_do_task_re_plan_bot`
 (`single_string`), never from a failed Stage's candidate list. Readable requests
 carry rollout content, every Stage's execution/status/evidence, human feedback
 and failure details. Strict `todo-replan@1` parsing distinguishes `DO_NOTHING`,
 `OPTIMIZE`, `RE_DO` and `SHUTDOWN` for the overall plan and every Stage. Failed
 rollouts require `OPTIMIZE` or `RE_DO` for all failed Stages unless the current
-user explicitly requests stopping. Successful rollouts may keep, optimize or
-redo the plan. Overall and per-Stage `SHUTDOWN` both require that explicit current
-stop request, never just failure or the planning Bot's judgment. Mixed
+user explicitly requests stopping. Active and successful rollouts may keep,
+optimize or redo the plan according to the planner's decision. Overall and
+per-Stage `SHUTDOWN` both require that explicit current stop request, never just failure or the planning Bot's judgment. Mixed
 optimize/redo keeps separate Stage intent; any Stage shutdown requires overall
 shutdown (the DAG cannot skip a node).
 Structured decisions survive in receipts and successor context. On the five-table
@@ -215,10 +216,12 @@ new Stage/run IDs and report reminders remain mandatory. See
 [successor execution](../../l5_methods/REPLANNING.md#successor-execution-and-worker-messages).
 Shutdown also
 commits a stop Event so reads/reconstruction cannot silently resume the Todo.
-Previously committed UUIDs still replay their results; new hosted feedback is
-rejected. Active-task comments remain informational. The Bot call stays outside
-transactions and existing receipt/CAS fencing remains in force. This is not an automatic failure retry or
-an automatic post-success optimization. See the linked contract for configuration,
+Previously committed UUIDs still replay their results; new hosted feedback after
+shutdown is rejected. Active-task feedback invokes the planner rather than a
+status-based informational no-op. Historical no-op receipts remain replayable;
+a new evaluation requires a new `interactive_uuid`. The Bot call stays outside
+transactions and existing receipt/CAS fencing remains in force. This is not an
+automatic failure retry or an automatic post-success optimization. See the linked contract for configuration,
 output fields, validation and the retained legacy MultiRollout admission limits.
 
 ## Runtime and authority
@@ -309,9 +312,13 @@ profile with installed seams. The five-table path synchronously dispatches the f
 ready stage during Collet admission and the next ready stage after a verified
 successful progress report. `RolloutIntentWorker` provides the explicit host pump for
 its durable Event intent ledger: claims are lease-fenced child Events, unknown delivery
-is retried after a delayed eligibility time with the same deterministic provider key,
-and cancellation closes only after a real terminal observation. The public app still
-does not silently start this scheduler.
+requires explicit reconciliation and is not automatically resent, and cancellation
+closes only after a real terminal observation. OpenAPI stage sends omit `message_id`
+and let BaaS generate a fresh UUID. Sessions are fresh unless an authorized
+OPTIMIZE explicitly targets the validated predecessor session. The business execution key stays in
+correlation metadata, while the actual returned run ID is saved in the dispatch
+audit and restored for observation/cancellation. The public app still does not
+silently start this scheduler.
 
 The shared Avernet composition root installs the neutral
 [OpenAPI config reader](../../../../../di/modules/openapi_bot_config_module.py) and
@@ -363,9 +370,9 @@ installs the same hosted seam in pre and production:
 - `AdaptiveProductFeedbackInteraction` maps that governed typed proposal to the
   service interaction contract. RE_DO/OPTIMIZE commit a bounded successor rollout and
   dispatch its first ready stage; SHUTDOWN/DO_NOTHING cannot edit stages. Active
-  task comments remain informational `DO_NOTHING` receipts; failure/success
-  feedback invokes the dedicated planner. A standalone explicit user stop command
-  bypasses planning; substituted strategy proposals still cannot authorize their
+  task feedback invokes the dedicated planner in every execution/acceptance
+  status; only its validated decision can return `DO_NOTHING`. A standalone
+  explicit user stop command bypasses planning; substituted strategy proposals still cannot authorize their
   own shutdown. See the bounded stop grammar in the replanning contract.
 - `OpenApiCandidateIsolation` derives the per-candidate namespace used in the
   Bot input, admits one adaptive candidate at a time, and requires a complete
@@ -401,8 +408,9 @@ five-table business graph; it does not bypass the later storage boundary below.
 > tables and the removed runtime control columns. The L5 execution key is derived from
 > the immutable stage ID; operation results replay from deterministic receipt audit
 > events. Product runtime intents are also Event rows: the worker's claim/lease and
-> finish outcomes are auditable child Events, so the delayed form of the same static
-> dispatch path, reconcile and cancellation can recover after process death. Human
+> finish outcomes are auditable child Events. Delivered routes and cancellation
+> can recover after process death; an unknown dispatch is not automatically resent
+> because each actual OpenAPI send creates a fresh provider run. Human
 > RE_DO/OPTIMIZE feedback creates a bounded successor rollout and dispatches its
 > first stage. Full MultiRollout budget/deadline control remains an explicit remaining
 > boundary; no automatic host scheduler is installed by profile creation.
@@ -413,7 +421,13 @@ creation and business history. The adapter reconstructs frozen method declaratio
 and the static stage graph from immutable configuration for current query views.
 It does not store a second complete snapshot or extra runtime control columns: repository
 saves update stage/rollout/Collet business fields, use the existing Collet CAS revision,
-and append dispatch/late-delivery/receipt audit events.
+and append dispatch/late-delivery/receipt audit events. Dispatch audits carry the
+actual provider `run_id`, separate from the business stage key; reads validate it
+against the stored session and restore it without parsing engine-specific session
+formats. Historical dispatches without a stored provider ID retain their original
+`stage-execution:<stage_id>` run identity. No SQL migration is required. Deploy
+compatible readers before new writers and retain them on rollback: old readers
+would incorrectly reconstruct a business key for a provider-generated run.
 The older [v2 runtime DDL](../../sql/2026_11_26_product_runtime_v2.sql) and
 [MultiRollout upgrade](../../sql/2026_11_27_multi_rollout.sql) are retained only for
 historical deployments and unit fixtures; the new service DI does not call
@@ -443,8 +457,8 @@ v2 writes and validating readers, not overwriting newer facts with a v1 snapshot
 The focused SQLite/DI suites use real isolated transactions and real
 execution/message adapter code with recording external Protocol doubles. They cover
 models/YAML, governance, atomic rollback, receipts, CAS, late delivery, shutdown,
-next-stage dispatch, Event intent claims, lease recovery, deterministic unknown-delivery
-reconcile, cancellation terminal observation and human successor rollouts. They are
+next-stage dispatch, Event intent claims, lease recovery, explicitly authorized
+unknown-delivery resend, cancellation terminal observation and human successor rollouts. They are
 **not** evidence of a live Bot/provider, target MySQL/OceanBase migration or locking
 behavior, enterprise deployment, or remote cancellation.
 The change's actual commands/results and remaining migration work belong in its

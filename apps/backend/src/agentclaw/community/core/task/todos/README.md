@@ -141,7 +141,7 @@ round that Human feedback may resume; Todo acceptance remains product-owned.
 
 The Todo Events endpoint stays compact and event-centric: it returns normalized event metadata and concise primary content, but not the complete event payload. Every successfully persisted product artifact appends one durable `artifact.reported` event, so this view can say what was produced in chronological order. Text uses a whitespace-normalized 20-character preview; file, link, and code events use `artifact_name` as the concise display title. File rows fall back to the sanitized file name when a legacy caller omits `artifact_name`. `task.completed` remains a separate run-completion notice and never substitutes for the artifact events.
 
-The Interactions endpoint is actor/content-centric and richer: it includes the Human objective in `task.created`, Human messages and rejection instructions, selected rejection floors from the full payload, and `artifact.reported` payloads. The client resolves each artifact event by its stable `artifact_id`, displays complete text and complete file/link/code details at the event's exact position, and uses the reporting Bot as the actor. The Artifacts endpoint remains the complete persisted inventory and content source.
+The Interactions endpoint is actor/content-centric and richer: it includes the Human objective in `task.created`, Human messages and rejection instructions, selected rejection floors from the full payload, and `artifact.reported` payloads. The client resolves each artifact event by its stable `artifact_id`, displays complete text and complete file/link/code details at the event's exact position, and uses the reporting Bot as the actor. The Artifacts endpoint remains the complete runtime-owned inventory and content source. Legacy Context Todos read their separately persisted rows; Product Collet Todos flatten the focused latest rollout returned by `ProductProfileServiceProtocol.query_collet_rollout(collet_id, all_rollout=False)` into the same public artifact rows. This projection currently includes inline text and link artifacts; Product file artifacts are omitted until they have a matching safe byte-reading contract.
 
 An interaction may persist `reply_to_event_id` and structured `mentions` in the
 same `user_interaction.posted` event payload. The reply ID must identify a
@@ -336,6 +336,8 @@ provides:
   - TodoProductCreationService
   - TodoProductProgressServiceProtocol
   - TodoProductProgressService
+  - TodoArtifactQueryServiceProtocol
+  - TodoArtifactQueryService
   - TodoProductStateSyncServiceProtocol
   - TodoProductStateSyncService
   - TodoProductStateSyncScheduler

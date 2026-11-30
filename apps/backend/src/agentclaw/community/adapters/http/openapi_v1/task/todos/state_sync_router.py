@@ -58,7 +58,7 @@ async def sync_todo_product_state(
 ) -> Envelope[TodoProductStateSyncResponse]:
     """Synchronously reconcile one visible Product Todo and its notifications."""
     actor_id = call_user(user_id=user_id, principal=principal)
-    todo = await run_in_threadpool(
+    todo = await run_in_threadpool(  # allow-run-in-threadpool
         todo_service.get_todo,
         todo_id=todo_id,
         actor_id=actor_id,

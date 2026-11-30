@@ -429,6 +429,9 @@ from agentclaw.community.api.task.todo_product_creation_service import (
 from agentclaw.community.api.task.todo_product_state_sync_service import (
     TodoProductStateSyncServiceProtocol,
 )
+from agentclaw.community.api.task.todo_artifact_query_service import (
+    TodoArtifactQueryServiceProtocol,
+)
 from agentclaw.community.core.task.todos.services.todo_bot_team_service import (
     TodoBotTeamService,
 )
@@ -437,6 +440,9 @@ from agentclaw.community.core.task.todos.services.todo_product_creation_service 
 )
 from agentclaw.community.core.task.todos.product_state_sync_service import (
     TodoProductStateSyncService,
+)
+from agentclaw.community.core.task.todos.services.todo_artifact_query_service import (
+    TodoArtifactQueryService,
 )
 from agentclaw.community.core.task.todos.services.todo_template_service import (
     TodoTemplateService,
@@ -462,6 +468,7 @@ from agentclaw.community.core.task.context_collab.l6_products.artifact_object_fi
 _PAIRS = [
     (ContextCollabArtifactObjectFileServiceProtocol, ContextCollabArtifactObjectFileService),
     (RolloutProgressServiceProtocol, RolloutEngine),
+    (TodoArtifactQueryServiceProtocol, TodoArtifactQueryService),
     (ProductProfileServiceProtocol, ProductProfileService),
     (TodoProductCreationServiceProtocol, TodoProductCreationService),
     (TodoProductStateSyncServiceProtocol, TodoProductStateSyncService),

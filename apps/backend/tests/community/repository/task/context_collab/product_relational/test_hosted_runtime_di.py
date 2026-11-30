@@ -1,9 +1,9 @@
 """Product runtime host-capability assembly and admission behavior."""
 
-import asyncio
 import json
 from types import SimpleNamespace
 from unittest.mock import Mock
+from uuid import uuid4
 
 import pytest
 from injector import Injector
@@ -28,7 +28,6 @@ from agentclaw.community.core.task.context_collab.l4_context_primitives.product_
     StatusEnum,
 )
 from agentclaw.community.core.task.context_collab.l5_methods.hosted_rollout_capabilities import (
-    AdaptiveProductFeedbackInteraction,
     AdaptiveStageImprovementStrategy,
     BotRepositoryRolloutIdentity,
     OpenApiProgressEvidence,
@@ -323,10 +322,10 @@ async def test_product_replanning_actions_commit_stage_intent_and_replay(
 
 
 @pytest.mark.asyncio
-async def test_active_product_feedback_is_a_receipt_and_stop_is_privileged(
+async def test_active_product_feedback_uses_planner_for_noop_and_replays_receipt(
     business, replanning_configs
 ):
-    bot = FakeBot()
+    bot = FakeBot("z_design", ("z_design", "a_build"), "DO_NOTHING")
     injector = Injector([ProductProfileRuntimeModule()], auto_bind=False)
     injector.binder.bind(BotRepository, to=LiveBots())
     injector.binder.bind(TaskConfigRepositoryProtocol, to=replanning_configs)
@@ -346,6 +345,12 @@ async def test_active_product_feedback_is_a_receipt_and_stop_is_privileged(
             "active-feedback-1",
             "请注意补充新回归测试",
         )
+        replay = await service.interactive(
+            rollouts[0].rollout_id,
+            "active-feedback-1",
+            "请注意补充新回归测试",
+        )
+        unchanged = await service.query_collet_rollout(collet.id)
         stopped = await service.interactive(
             rollouts[0].rollout_id,
             "active-feedback-2",
@@ -354,39 +359,95 @@ async def test_active_product_feedback_is_a_receipt_and_stop_is_privileged(
         after = await service.query_collet_rollout(collet.id)
 
     assert result.type.value == "DO_NOTHING"
-    assert "反馈已记录" in result.message
-    bot.send_and_wait_async.assert_not_awaited()
-    assert after.current_rollout_id == rollouts[0].rollout_id
-
+    assert "retry after feedback" in result.message
+    assert replay == result
+    bot.send_and_wait_async.assert_awaited_once()
+    call = bot.send_and_wait_async.await_args.kwargs
+    assert call["bot_id"] == "todo-planner:planner-owner"
+    assert "请注意补充新回归测试" in call["message"]
+    assert "当前任务尚未验收成功" in call["message"]
+    assert len(unchanged) == 1
+    assert unchanged.current_rollout_id == rollouts[0].rollout_id
+    assert unchanged[0].stages == rollouts[0].stages
+    assert not unchanged.stopped
+    bot.send_message.assert_awaited_once()
     assert stopped.type.value == "SHUTDOWN"
     assert after.stopped
-    bot.send_and_wait_async.assert_not_awaited()
 
 
-def test_active_feedback_adapter_accepts_comments_and_explicit_stop() -> None:
-    bot = FakeBot()
-    strategy = AdaptiveStageImprovementStrategy(
-        bot, BotRepositoryRolloutIdentity(LiveBots()), Mock(), "dev"
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "status", [StatusEnum.CREATE, StatusEnum.RUNNING, StatusEnum.RUN_FINISHED]
+)
+@pytest.mark.parametrize("action", ["OPTIMIZE", "RE_DO"])
+async def test_active_product_feedback_can_replan_and_dispatch_a_successor(
+    business, replanning_configs, status, action
+):
+    from agentclaw.community.core.task.context_collab.l5_methods.rollout_engine import (
+        RolloutEngine,
     )
-    interaction = AdaptiveProductFeedbackInteraction(strategy)
 
-    async def call(content: str):
-        return await interaction.propose(
-            SimpleNamespace(
-                current=lambda: SimpleNamespace(stages=[], status=StatusEnum.RUNNING),
-                specs=(),
-                stopped=False,
-            ),
-            content,
-            ActorContext(PrincipalRef("human", "creator"), "test"),
+    bot = FakeBot("z_design", ("z_design", "a_build"), action)
+    injector = Injector([ProductProfileRuntimeModule()], auto_bind=False)
+    for contract, provider in (
+        (BotRepository, LiveBots()),
+        (TaskConfigRepositoryProtocol, replanning_configs),
+        (OpenApiBotDeliveryPort, bot),
+        (NotifyMessagesProvider, FakeSender()),
+        (DatabasePlugin, business.db),
+    ):
+        injector.binder.bind(contract, to=provider)
+    service = injector.get(ProductProfileServiceProtocol)
+    with actor_context_scope(business.owner):
+        profile = await service.create_product_profile("live-replan", business.stages)
+        if status is StatusEnum.CREATE:
+            # Persist a real graph that has not reached its first dispatch yet.
+            collet = business.repo.create_collet(
+                profile.id, "build a feature", business.owner
+            ).collet
+        else:
+            collet = await service.create_product_collet(profile.id, "build a feature")
+        if status is StatusEnum.RUN_FINISHED:
+            await injector.get(RolloutEngine).advance(collet.id, business.owner)
+        before = await service.query_collet_rollout(collet.id)
+        stage = before[0].stages[0]
+        assert stage.status is status
+        old_run_id = bot.runs[stage.session_id] if stage.session_id else ""
+        result = await service.interactive(
+            before[0].rollout_id, "live-replan-1", "请补充新的回归测试"
         )
+        after = await service.query_collet_rollout(collet.id)
+        replay = await service.interactive(
+            before[0].rollout_id, "live-replan-1", "请补充新的回归测试"
+        )
+        pending = business.repo.pending_intents()
 
-    comment = asyncio.run(call("请补充新回归测试"))
-    stop = asyncio.run(call("停止"))
-
-    assert comment.type.value == "DO_NOTHING"
-    assert stop.type.value == "SHUTDOWN"
-    bot.send_and_wait_async.assert_not_awaited()
+    assert result.type.value == action
+    assert replay == result
+    bot.send_and_wait_async.assert_awaited_once()
+    assert (
+        bot.send_and_wait_async.await_args.kwargs["bot_id"]
+        == "todo-planner:planner-owner"
+    )
+    assert len(after) == 2
+    assert after.current_rollout_id != before.current_rollout_id
+    assert after[1].stages[0].stage_rollout_id != stage.stage_rollout_id
+    assert after[1].stages[0].status is StatusEnum.RUNNING
+    assert bot.send_message.await_count == (1 if status is StatusEnum.CREATE else 2)
+    call = bot.send_message.await_args.kwargs
+    assert "message_id" not in call
+    assert "请补充新的回归测试" in call["message"]
+    if action == "OPTIMIZE" and stage.session_id:
+        assert call["metadata"]["session_id"] == stage.session_id
+        assert after[1].stages[0].session_id == stage.session_id
+    else:
+        assert "session_id" not in call["metadata"]
+        assert after[1].stages[0].session_id != stage.session_id
+        assert "build a feature" in call["message"]
+    assert bot.runs[after[1].stages[0].session_id] != old_run_id
+    assert [
+        intent["route"]["run_id"] for intent in pending if intent["kind"] == "cancel"
+    ] == ([old_run_id] if old_run_id else [])
 
 
 @pytest.mark.asyncio
@@ -556,12 +617,13 @@ async def test_avernet_assembles_named_delivery_and_creates_real_collet(
         requests.append(request)
         assert request.url.path == "/openapi/v1/messages"
         assert request.headers["authorization"] == "Bearer resolved-product-key"
+        assert "message_id" not in json.loads(request.content)
         return httpx.Response(
             200,
             json={
                 "code": 0,
                 "data": {
-                    "message_id": json.loads(request.content)["message_id"],
+                    "message_id": str(uuid4()),
                     "session_id": "actual-session",
                 },
             },
@@ -627,6 +689,8 @@ async def test_avernet_assembles_named_delivery_and_creates_real_collet(
         (StatusEnum.RUN_FAILED, "SHUTDOWN"),
         (StatusEnum.ACCEPTANCE_FAILED, "SHUTDOWN"),
         (StatusEnum.ACCEPTANCE_SUCCEED, "SHUTDOWN"),
+        (StatusEnum.RUNNING, "SHUTDOWN"),
+        (StatusEnum.RUN_FINISHED, "SHUTDOWN"),
     ],
 )
 async def test_invalid_planning_output_writes_no_receipt_or_successor(

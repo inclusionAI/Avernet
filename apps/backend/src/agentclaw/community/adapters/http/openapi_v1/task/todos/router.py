@@ -35,6 +35,9 @@ from agentclaw.community.adapters.http.openapi_v1.responses import (
 from agentclaw.community.api.task.todo_artifact_service import (
     TodoArtifactServiceProtocol,
 )
+from agentclaw.community.api.task.todo_artifact_query_service import (
+    TodoArtifactQueryServiceProtocol,
+)
 from agentclaw.community.api.task.todo_auto_import_service import (
     TodoAutoImportServiceProtocol,
 )
@@ -927,12 +930,11 @@ async def list_todo_artifacts(
     request: Request,
     principal: PrincipalDep,
     user_id: str = Query(min_length=1, description=USER_ID_DESCRIPTION),
-    service: TodoArtifactServiceProtocol = Injected(TodoArtifactServiceProtocol),
+    service: TodoArtifactQueryServiceProtocol = Injected(TodoArtifactQueryServiceProtocol),
 ) -> Envelope[list[TodoArtifactRecordResponse]]:
-    """List independently persisted execution artifacts for one visible Todo."""
+    """List runtime-owned artifacts for one visible Todo."""
     actor_id = call_user(user_id=user_id, principal=principal)
-    records = await run_in_threadpool(
-        service.list_artifacts,
+    records = await service.list_artifacts(
         todo_id=todo_id,
         actor_id=actor_id,
     )

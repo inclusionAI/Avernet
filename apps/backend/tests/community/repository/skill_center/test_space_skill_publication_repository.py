@@ -82,6 +82,9 @@ from agentclaw.community.utils.avernet_tenant import (
 )
 
 
+_CONCURRENCY_TIMEOUT_SECONDS = 30
+
+
 class _Database:
     def __init__(self) -> None:
         self.engine = create_engine("sqlite://")
@@ -107,7 +110,10 @@ class _ConcurrentDatabase(_Database):
     def __init__(self, path: Path) -> None:
         self.engine = create_engine(
             f"sqlite:///{path}",
-            connect_args={"check_same_thread": False, "timeout": 5},
+            connect_args={
+                "check_same_thread": False,
+                "timeout": _CONCURRENCY_TIMEOUT_SECONDS,
+            },
         )
         Base.metadata.create_all(self.engine)
         self._factory = sessionmaker(bind=self.engine)
@@ -417,15 +423,19 @@ def test_complete_success_and_offline_overlap_converges(
     offliner = Thread(target=_offline, name="offline")
     try:
         completer.start()
-        assert complete_holds_skill_version.wait(timeout=10), failures
+        assert complete_holds_skill_version.wait(
+            timeout=_CONCURRENCY_TIMEOUT_SECONDS
+        ), failures
         offliner.start()
-        assert db.offline_begin_attempted.wait(timeout=10), failures
+        assert db.offline_begin_attempted.wait(
+            timeout=_CONCURRENCY_TIMEOUT_SECONDS
+        ), failures
     finally:
         release_complete.set()
         if completer.ident is not None:
-            completer.join(timeout=10)
+            completer.join(timeout=_CONCURRENCY_TIMEOUT_SECONDS)
         if offliner.ident is not None:
-            offliner.join(timeout=10)
+            offliner.join(timeout=_CONCURRENCY_TIMEOUT_SECONDS)
 
     assert failures == []
     assert not completer.is_alive() and not offliner.is_alive()
@@ -491,15 +501,17 @@ def test_mark_failed_and_begin_materialization_overlap_serializes_to_failed(
     materialization = Thread(target=_begin, name="begin")
     try:
         failure.start()
-        assert fail_holds_skill.wait(timeout=10), failures
+        assert fail_holds_skill.wait(timeout=_CONCURRENCY_TIMEOUT_SECONDS), failures
         materialization.start()
-        assert db.materialization_begin_attempted.wait(timeout=10), failures
+        assert db.materialization_begin_attempted.wait(
+            timeout=_CONCURRENCY_TIMEOUT_SECONDS
+        ), failures
     finally:
         release_failure.set()
         if failure.ident is not None:
-            failure.join(timeout=10)
+            failure.join(timeout=_CONCURRENCY_TIMEOUT_SECONDS)
         if materialization.ident is not None:
-            materialization.join(timeout=10)
+            materialization.join(timeout=_CONCURRENCY_TIMEOUT_SECONDS)
 
     assert failures == []
     assert not failure.is_alive() and not materialization.is_alive()

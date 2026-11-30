@@ -34,6 +34,9 @@ from agentclaw.community.core.task.context_collab.l5_methods.stage_task_input im
 from .helpers import persist_profile
 
 
+DOWNLOAD_REMINDER = (
+    "注意：如果前序节点有文件产物，可以使用 context-collab-report skill 下载文件产物。"
+)
 REMINDER = (
     "注意：任务完成之后一定要使用 context-collab-report skill "
     "上报产物信息（包含上传文件产物）。"
@@ -111,6 +114,10 @@ def test_predecessors_keep_all_artifact_content_shapes_and_dependency_order():
     assert "前序节点：讨论\n无产物。" in result
     assert "你的产物验收标准：\n1、代码可运行\n2、回归测试通过\n包括中文场景" in result
     assert_report_stage_id(result, stage.stage_rollout_id)
+    assert result.count(DOWNLOAD_REMINDER) == 1
+    assert result.index(DOWNLOAD_REMINDER) < result.index(
+        "请记住本次任务的 stage_rollout_id="
+    )
     assert result.endswith(REMINDER)
     assert "/api/v1/collaboration/task/context_collab/events" not in result
 
@@ -135,6 +142,7 @@ async def test_dispatch_saves_same_text_with_current_stage_conditions(runtime):
     assert "前序节点产物信息：\n无。\n" in message
     assert "你的产物验收标准：\n1、设计文档完整\n2、覆盖所有需求" in message
     assert "tests pass" not in message
+    assert DOWNLOAD_REMINDER in message
     assert message.endswith(REMINDER)
 
 
@@ -152,7 +160,18 @@ async def test_successor_dispatch_has_accepted_predecessor_and_own_conditions(cr
             [
                 Artifact(
                     "document", "设计.md", ArtifactContentText("# 设计\n接口与实现思路")
-                )
+                ),
+                Artifact(
+                    "file",
+                    "设计附件",
+                    ArtifactContentFile(
+                        "object",
+                        "obj://bucket/design.zip",
+                        "design.zip",
+                        "application/zip",
+                        "",
+                    ),
+                ),
             ],
             [AcceptanceResult("design is complete", True, "checked")],
             "",
@@ -172,8 +191,11 @@ async def test_successor_dispatch_has_accepted_predecessor_and_own_conditions(cr
     )
     assert "前序节点产物信息：\n前序节点：analysis\n产物名称：设计.md" in message
     assert "产物内容：\n# 设计\n接口与实现思路" in message
+    assert "文件名：design.zip" in message
+    assert "存储路径：obj://bucket/design.zip" in message
     assert "你的产物验收标准：\n1、tests pass" in message
     assert "design is complete" not in message
+    assert DOWNLOAD_REMINDER in message
     assert message.endswith(REMINDER)
 
 
@@ -194,7 +216,8 @@ async def test_unknown_dispatch_reuses_legacy_frozen_json_input(created):
     await h.engine.advance(h.collet.id, h.owner, retry_unknown_delivery=True)
 
     assert h.calls[0]["message"] == legacy_input
-    assert h.calls[0]["message_id"] == record.attempt
+    assert "message_id" not in h.calls[0]
+    assert h.calls[0]["metadata"]["product_stage_attempt"] == record.attempt
     assert (
         h.repository.get_collet(h.collet.id).current().stages[0].input == legacy_input
     )

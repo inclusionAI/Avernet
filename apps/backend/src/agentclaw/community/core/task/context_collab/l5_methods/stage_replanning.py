@@ -129,9 +129,14 @@ def render_replanning_prompt(snapshot: RuntimeSnapshot, feedback: str) -> str:
             "总体 action 不得为 DO_NOTHING；未获停止授权时，每个失败 Stage 都必须选择 OPTIMIZE 或 RE_DO；"
             "只有本次用户明确要求停止任务时才允许 SHUTDOWN。"
         )
-    else:
+    elif current.status is S.ACCEPTANCE_SUCCEED:
         lines.append(
             "当前任务已成功，请结合用户反馈自行决定是否需要调整；允许选择 DO_NOTHING，不得强行修改。"
+        )
+    else:
+        lines.append(
+            "当前任务尚未验收成功，且没有已记录的失败；请结合当前执行状态和用户反馈自行决定是否需要调整；"
+            "允许选择 DO_NOTHING，不得强行修改，也不得编造成功、失败或验收结果。"
         )
     lines.extend(
         [

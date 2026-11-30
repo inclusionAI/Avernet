@@ -1,6 +1,8 @@
 """Direct L1 BaaS Open-API delivery contract tests."""
 
 import json
+from types import SimpleNamespace
+from uuid import UUID, uuid4
 
 import httpx
 import pytest
@@ -236,3 +238,63 @@ async def test_continuation_forwards_old_session_with_new_key_and_readable_text(
     )
     assert result.session_id == "original-session"
     assert result.run_id == "stage-execution:next"
+
+
+@pytest.mark.asyncio
+async def test_stage_dispatch_omits_message_id_and_uses_fresh_provider_handles():
+    from agentclaw.community.core.task.context_collab.g1_secure_govern.actor_context import (
+        ActorContext,
+    )
+    from agentclaw.community.core.task.context_collab.l2_agent_network.network_refs import (
+        AgentRef,
+        PrincipalRef,
+    )
+    from agentclaw.community.core.task.context_collab.l5_methods.openapi_rollout_execution import (
+        OpenApiRolloutExecution,
+    )
+    from agentclaw.community.core.task.context_collab.l5_methods.rollout_contracts import (
+        ExecutionIdentity,
+    )
+
+    requests = []
+
+    def handler(request):
+        body = json.loads(request.content)
+        requests.append(body)
+        assert "message_id" not in body
+        assert "session_id" not in body["metadata"]
+        run_id = str(uuid4())
+        return httpx.Response(
+            200,
+            json={
+                "code": 0,
+                "data": {
+                    "message_id": run_id,
+                    "session_id": f"user:owner:session:{run_id}:agent:worker",
+                },
+            },
+        )
+
+    execution = OpenApiRolloutExecution(
+        delivery(handler),
+        SimpleNamespace(
+            resolve=lambda *args: ExecutionIdentity("worker", "owner", "online")
+        ),
+        SimpleNamespace(),
+    )
+    context = ActorContext(PrincipalRef("human", "owner"), "test")
+    args = (
+        "openapi-bot/v1",
+        AgentRef("bot", "worker"),
+        "do the task",
+        "stage-execution:93",
+        context,
+    )
+    first = await execution.start(*args)
+    second = await execution.start(*args)
+
+    assert requests[0] == requests[1]
+    assert requests[0]["metadata"]["product_stage_attempt"] == "stage-execution:93"
+    assert first.run_id != second.run_id
+    assert first.session_id != second.session_id
+    assert UUID(first.run_id).version == UUID(second.run_id).version == 4

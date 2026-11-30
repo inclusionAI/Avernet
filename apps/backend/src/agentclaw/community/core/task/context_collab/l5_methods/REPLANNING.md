@@ -1,11 +1,13 @@
 # Human-feedback task replanning
 
 Owner: Backend L5 hosted Product runtime capabilities. The current five-table
-Product path calls this capability only after authenticated human feedback for a
-failed or successfully accepted ColletRollout; an acceptance event alone never
-starts replanning. Active task comments remain informational, and explicit human
-shutdown remains a separate operation requiring an explicit current-user stop
-command. Existing receipt/CAS and successor persistence rules remain owned by
+Product path calls this capability for new authenticated human feedback on the
+current, non-stopped ColletRollout, regardless of execution/acceptance status.
+`CREATE`, `RUNNING` and `RUN_FINISHED` feedback is evaluated by the dedicated
+planning Bot, not reduced to an informational no-op by a status gate. Acceptance
+and runtime events alone never start replanning. Explicit human shutdown remains
+a separate direct operation requiring an explicit current-user stop command.
+Existing receipt/CAS and successor persistence rules remain owned by
 [ProductProfileService](../l6_products/product_profile_service/README.md).
 
 ## Dedicated Bot configuration
@@ -44,8 +46,10 @@ not a serialized request object. It includes:
 3. Current human feedback, distinct from historical feedback.
 4. For `ACCEPTANCE_FAILED` or `RUN_FAILED`, the failed Stage statuses, errors and
    failed acceptance reasons, and an explicit **mandatory non-DO_NOTHING action** rule.
-5. For `ACCEPTANCE_SUCCEED`, permission for the planning Bot to decide whether
-   adjustment is worthwhile; no forced changes.
+5. For `CREATE`, `RUNNING`, `RUN_FINISHED` and `ACCEPTANCE_SUCCEED`, permission
+   for the planning Bot to decide whether adjustment is worthwhile, including
+   `DO_NOTHING`; no forced changes. Active-task prompts preserve the actual
+   execution state and do not claim success or fabricate failure/acceptance.
 6. Whether the current user has explicitly requested stopping this task. Without
    that request, **neither overall nor any Stage may choose `SHUTDOWN`**, even
    when the task failed or the planning Bot considers completion impossible.
@@ -101,8 +105,8 @@ changed-action descriptions, and descriptions on no-op decisions. Failed tasks
 cannot return overall `DO_NOTHING`; every actually failed Stage must select
 `OPTIMIZE` or `RE_DO`, with `SHUTDOWN` allowed only when the current user
 explicitly requests stopping. A failed aggregate with no projected failed Stage
-still requires a non-no-op overall action. Successful tasks may keep the plan,
-optimize or redo; they cannot be shut down at the planning Bot's discretion.
+still requires a non-no-op overall action. Active and successful tasks may keep
+the plan, optimize or redo; they cannot be shut down at the planning Bot's discretion.
 Text fields and the composed summary are bounded to 8,192 UTF-8 bytes. Plain JSON, decoded `result.content` objects, and JSON wrapped
 in prose or a code fence use the shared structured extractor, then the same
 validation. Both the earlier boolean-only draft and former `action/rerun/patches`
@@ -132,8 +136,11 @@ shutdown authority. Submit a separate unambiguous stop command if needed; this
 is a bounded command grammar, not a general natural-language intent classifier.
 
 An explicit stop still takes the existing direct path, bypassing the planning
-Bot even for failed/successful tasks. This path does not fabricate per-Stage
+Bot in any execution/acceptance status. This path does not fabricate per-Stage
 planning metadata. Shutdown semantics and durable receipt replay are unchanged.
+Previously committed feedback, including historical informational `DO_NOTHING`
+receipts, still replays without another Bot call. A new evaluation needs a new
+`interactive_uuid`; stopped or historical rollouts remain ineligible.
 
 Validated decisions carry immutable `StageAdjustment` records through
 `AdjustmentProposal` and the five-table interaction adapter. Only `OPTIMIZE`
@@ -197,11 +204,17 @@ Historical unversioned successors remain readable and keep fresh-session behavio
 
 An inherited session on a `CREATE` Stage is a **pending continuation**, not a
 bound execution route. Reconstruction validates it against the actual predecessor.
-Reservation fills the assignee and freezes text before IO; its reconciliation
-reuses the same session, new deterministic key and exact reserved payload after a
-timeout. Only a successful new delivery attaches the new run and marks the Stage
-running. The dispatched audit is written even when the session was inherited;
-receipt replay does not send another message.
+Reservation fills the assignee and freezes text before IO. Every actual send
+omits `message_id`, so the provider generates a fresh UUID even when
+`metadata.session_id` continues the original conversation. The Stage-derived key
+remains business correlation metadata, not the provider run ID. Unknown delivery
+is not automatically resent; the host must reconcile any possible prior delivery
+before an explicit resend with the same validated session and frozen payload.
+Only a successful new delivery attaches the new run and marks the Stage running.
+The dispatched audit stores the actual returned run ID even when the session was
+inherited; reads distinguish pending continuation from a delivered run and
+restore its identity after process reconstruction. Receipt replay does not send
+another message.
 
 ## Verification
 
