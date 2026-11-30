@@ -356,6 +356,19 @@ is not a non-fastdisk result. Fastdisk bots require schema-6
 `/home/admin/bin/service_publish.py`; missing/incompatible scripts fail with a
 logged error, without uploading a fallback implementation.
 
+For a coding draft with a BaaS binding, the publication build probes
+command execution before projecting or capturing its artifact. Only the
+structured `NO_ACTIVE_DEVICES` response is retried — with a tiered budget:
+45s/22 attempts when the binding is ACTIVE, extended to 240s/118 attempts when
+the binding is (or flips to) PENDING, i.e. a sandbox reprovision measured at
+~165s in production. A wait that starts in the ACTIVE tier and later observes
+a PENDING restart re-opens the pending budget from that moment. A changed
+target, a stopped publication or exhausted attempts fails the build with a
+readiness-specific message instead of surfacing the fastdisk/NAS guard. The
+probe does not guarantee later availability or pin a BaaS replica. Other
+providers and the independent artifact-only flow retain their existing
+behavior.
+
 Publication passes the existing version prefix and per-bot dynamic exclusions
 for direct OSS upload. Fixed file selection and extra-root mappings are owned by
 the installed container policy, not expanded into Backend requests. Draft restore passes the identity/version-derived OSS prefix, logical artifact

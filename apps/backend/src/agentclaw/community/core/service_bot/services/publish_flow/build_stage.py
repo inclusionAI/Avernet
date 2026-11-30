@@ -15,6 +15,8 @@ friend of the facade.
 from __future__ import annotations
 
 import asyncio
+import threading
+import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -28,7 +30,9 @@ from agentclaw.community.core.service_bot.repository.models import (
 from agentclaw.community.core.service_bot.schemas.publish_schemas import (
     PublishFlowResult,
 )
+from agentclaw.community.core.service_bot.baas_service_errors import BaasNoActiveDevicesError
 from agentclaw.community.core.service_bot.services.baas_service import BaasService
+from agentclaw.community.core.service_bot.services.bot_publish_service import PublishNotFoundError
 from agentclaw.community.core.service_bot.services.deploy.artifact_build_request import (
     ArtifactBuildRequest,
     ServiceArtifactBuildError,
@@ -64,11 +68,67 @@ from agentclaw.community.core.workspace.skill_layout import (
     runtime_layout_engine_for_bot,
 )
 from agentclaw.community.log import get_logger
+from agentclaw.community.utils.avernet_tenant import bind_current_avernet_tenant
 
 if TYPE_CHECKING:
     from agentclaw.community.core.bot_management.services.bot_service import BotService
 
 logger = get_logger()
+
+# Readiness-probe time/attempt contract (Dima 2026113000121103327). The ACTIVE
+# tier covers the transient structured-reset window observed on 2026-11-13
+# (~64s worst edge stays beyond it by design: 45s); the PENDING tier covers
+# the full BaaS sandbox reprovision window measured on 2026-11-30 (165s) with
+# ~45% head-room. Both tiers are far below the verify_flow 3600s task deadline.
+_DRAFT_READINESS_INTERVAL_SECONDS = 2
+_DRAFT_READINESS_ATTEMPTS_ACTIVE = 22
+_DRAFT_READINESS_BUDGET_ACTIVE_SECONDS = 45
+_DRAFT_READINESS_ATTEMPTS_PENDING = 118
+_DRAFT_READINESS_BUDGET_PENDING_SECONDS = 240
+# Outer safety net for stalled reads (45s ACTIVE window + 240s escalated
+# pending window + slack); the inner deadline is the real bound.
+_DRAFT_READINESS_HARD_CAP_SECONDS = 300
+
+_READINESS_SLOTS = threading.BoundedSemaphore(8)
+
+
+async def _readiness_read(fn, *args, **kwargs):
+    """Bound detached, read-only checks when the underlying client stalls."""
+    while not _READINESS_SLOTS.acquire(blocking=False):
+        await asyncio.sleep(0.05)
+    loop = asyncio.get_running_loop()
+    result = loop.create_future()
+
+    def finish(value, error):
+        if not result.done():
+            if error is None:
+                result.set_result(value)
+            else:
+                result.set_exception(error)
+
+    def run():
+        try:
+            value, error = fn(*args, **kwargs), None
+        except Exception as exc:
+            value, error = None, exc
+        finally:
+            _READINESS_SLOTS.release()
+        try:
+            loop.call_soon_threadsafe(finish, value, error)
+        except RuntimeError:
+            pass  # The timed-out request's event loop has already closed.
+
+    try:
+        threading.Thread(target=bind_current_avernet_tenant(run), name="draft-readiness", daemon=True).start()
+    except Exception:
+        _READINESS_SLOTS.release()
+        raise
+    return await result
+
+
+class PublicationNoLongerBuilding(Exception):
+    def __init__(self, status: str) -> None:
+        self.status = status
 
 
 @dataclass(frozen=True)
@@ -114,11 +174,129 @@ class BuildStageRunner:
         self._runtime_projector = runtime_projector
         self._runtime_layout_probe = runtime_layout_probe
 
+    async def _wait_for_draft_device(self, record: BotPublishRecord, bot: dict) -> dict:
+        """Wait for the BaaS draft device to become executable before any snapshot.
+
+        The probe is read-only and runs before any build snapshot is captured.
+        Each request has a one-second command timeout and BaaS adds ten seconds
+        of HTTP timeout; attempts and delay are bounded independently of the
+        queue's existing deadline.
+
+        Tiered budget: the ACTIVE tier covers the short transient window; the
+        PENDING tier (a sandbox reprovision measured at ~165s on 2026-11-30)
+        gets a 240s budget. If a wait that started in the ACTIVE tier later
+        observes the binding flip to PENDING — a restart submitted just before
+        the build — the 240s budget and PENDING attempt cap restart from the
+        observation moment and the PENDING timeout message applies, closing the
+        ~1s submit/DB-flip race. Escalation keeps identity re-verification and
+        the BUILDING CAS check on every attempt; a changed target, a stopped
+        publication or exhausted attempts fails the build.
+        """
+        owner = self._ext_state.owner_id(record)
+        read = _readiness_read
+
+        def lookup():
+            return self._bot_service.get_bot_by_address(
+                bot_id=record.source_bot_id, user_id=owner,
+                source_bot_pk=record.source_bot_pk,
+            )
+
+        binding = bot.get("device_binding") or {}
+        if bot.get("active_engine") not in ("aicoding", "claude_code"):
+            return bot
+        if not bot.get("binding_id"):
+            # Legacy/Center-only drafts publish without a device binding
+            # (filesystem producer, #4429). Without a recorded binding there
+            # is nothing to wait for, so the readiness gate does not apply
+            # and existing behavior is preserved.
+            return bot
+        if not binding:
+            # A recorded binding whose device row is missing is an anomaly,
+            # not the legacy path — fail closed instead of probing blind.
+            raise PublishFlowServiceError("Draft device binding is unavailable")
+        provider = binding.get("device_provider")
+        if provider != "baas":
+            return bot
+        if binding.get("status") not in ("PENDING", "ACTIVE"):
+            raise PublishFlowServiceError("Draft device binding is not available")
+        target = (bot.get("id"), bot.get("owner_id"), bot.get("binding_id"), bot.get("active_engine"),
+                  binding.get("device_id"), binding.get("device_provider"))
+        if not all(target):
+            raise PublishFlowServiceError("Draft device identity is unavailable")
+        bot_uuid = (binding.get("device_props") or {}).get("bot_uuid") or binding.get("device_id")
+
+        pending_window = binding.get("status") == "PENDING"
+        attempts_cap = _DRAFT_READINESS_ATTEMPTS_PENDING if pending_window else _DRAFT_READINESS_ATTEMPTS_ACTIVE
+        deadline = time.monotonic() + (
+            _DRAFT_READINESS_BUDGET_PENDING_SECONDS if pending_window
+            else _DRAFT_READINESS_BUDGET_ACTIVE_SECONDS
+        )
+        attempt = 0
+        while True:
+            current = await read(self._ext_state.get_record, record.id)
+            if current.status != PublishStatus.BUILDING.value:
+                raise PublicationNoLongerBuilding(current.status)
+            if attempt:
+                retry_bot = await read(lookup)
+                retry_binding = retry_bot.get("device_binding") or {}
+                retry_target = (retry_bot.get("id"), retry_bot.get("owner_id"),
+                                retry_bot.get("binding_id"), retry_bot.get("active_engine"), retry_binding.get("device_id"),
+                                retry_binding.get("device_provider"))
+                retry_uuid = (retry_binding.get("device_props") or {}).get("bot_uuid") or retry_binding.get("device_id")
+                retry_status = retry_binding.get("status")
+                if retry_status not in ("PENDING", "ACTIVE"):
+                    raise PublishFlowServiceError("Draft device changed during readiness check")
+                if not pending_window and retry_status == "PENDING":
+                    pending_window = True
+                    attempts_cap = attempt + _DRAFT_READINESS_ATTEMPTS_PENDING
+                    deadline = time.monotonic() + _DRAFT_READINESS_BUDGET_PENDING_SECONDS
+                if (retry_target != target or retry_uuid != bot_uuid
+                        or retry_bot.get("status") in ("FAILED", "RELEASED", "STOPPED")):
+                    raise PublishFlowServiceError("Draft device changed during readiness check")
+            if attempt >= attempts_cap or time.monotonic() > deadline:
+                message = ("Draft device readiness timed out (device provisioning pending)"
+                           if pending_window else "Draft device readiness timed out")
+                raise PublishFlowServiceError(message)
+            try:
+                result = await read(
+                    self._baas_service.exec_command_on_bot,
+                    bot_uuid=bot_uuid, cmd="true", timeout_seconds=1, safe_errors=True,
+                )
+            except BaasNoActiveDevicesError:
+                attempt += 1
+                await asyncio.sleep(_DRAFT_READINESS_INTERVAL_SECONDS)
+                continue
+            if result.get("exit_code") != 0:
+                raise PublishFlowServiceError("Draft device probe failed")
+            current_bot = await read(lookup)
+            current_binding = current_bot.get("device_binding") or {}
+            current_target = (current_bot.get("id"), current_bot.get("owner_id"),
+                              current_bot.get("binding_id"), current_bot.get("active_engine"), current_binding.get("device_id"),
+                              current_binding.get("device_provider"))
+            current_uuid = (current_binding.get("device_props") or {}).get("bot_uuid") or current_binding.get("device_id")
+            current = await read(self._ext_state.get_record, record.id)
+            if current.status != PublishStatus.BUILDING.value:
+                raise PublicationNoLongerBuilding(current.status)
+            if (current_target != target or current_uuid != bot_uuid
+                    or current_binding.get("status") not in ("PENDING", "ACTIVE")
+                    or current_bot.get("status") in ("FAILED", "RELEASED", "STOPPED")):
+                raise PublishFlowServiceError("Draft device or publication changed during readiness check")
+            return current_bot
+
     async def build_artifact_only(
         self,
         publish_record: BotPublishRecord,
+        *,
+        verified_bot: dict | None = None,
     ) -> BuildArtifactOnlyResult:
         """执行构建步骤但不推进 ac_bot_publish 状态。
+
+        ``verified_bot`` is the readiness-verified bot snapshot from
+        ``_wait_for_draft_device``; ``None`` is the intentional unverified
+        domain state for the standalone artifact-only/eval path (no publish
+        readiness gate applies there), in which case the bot is read here as
+        before.
+
 
         覆盖 build 阶段的核心逻辑（获取 bot → runtime_projector →
         解析 provider → produce_artifact → stage_build_files），但不执行
@@ -139,7 +317,7 @@ class BuildStageRunner:
             owner_id,
         )
 
-        bot = self._bot_service.get_bot_by_address(bot_id=bot_id, user_id=owner_id, source_bot_pk=publish_record.source_bot_pk)
+        bot = verified_bot if verified_bot is not None else self._bot_service.get_bot_by_address(bot_id=bot_id, user_id=owner_id, source_bot_pk=publish_record.source_bot_pk)
         if not bot:
             raise PublishFlowServiceError(f"Bot not found: {bot_id}")
 
@@ -276,7 +454,26 @@ class BuildStageRunner:
                 self._ext_state.owner_id(publish_record),
             )
 
-            result = await self.build_artifact_only(publish_record)
+            # The bot lookup stays outside the wait_for block: a DB/socket
+            # timeout while reading the draft must not be mislabeled as a
+            # readiness timeout (socket.timeout IS TimeoutError on 3.12).
+            bot = self._bot_service.get_bot_by_address(
+                bot_id=publish_record.source_bot_id, user_id=self._ext_state.owner_id(publish_record),
+                source_bot_pk=publish_record.source_bot_pk,
+            )
+            try:
+                # The outer cap only fires when a read is stalled past the
+                # inner deadline (pathological case); the tiered message lives
+                # in _wait_for_draft_device, this path keeps the generic one.
+                verified_bot = await asyncio.wait_for(
+                    self._wait_for_draft_device(publish_record, bot),
+                    timeout=_DRAFT_READINESS_HARD_CAP_SECONDS,
+                )
+            except TimeoutError:
+                # Any outstanding thread performs read-only work. It cannot
+                # continue the build after its awaiting coroutine is cancelled.
+                raise PublishFlowServiceError("Draft device readiness timed out") from None
+            result = await self.build_artifact_only(publish_record, verified_bot=verified_bot)
 
             # 阶段 B：提交 / 状态推进（BUILDING → BUILT）
             # 数字员工快照校验 — 如果构建期间数字员工能力发生变化，拒绝发布
@@ -329,6 +526,11 @@ class BuildStageRunner:
                 action="process",
             )
 
+        except PublicationNoLongerBuilding as e:
+            return PublishFlowResult(
+                publish_id=publish_id, status=PublishStatus.FAILED,
+                message=f"Build stopped; publication is {e.status}", action="process",
+            )
         except Exception as e:
             logger.exception("[BuildStageRunner] Build failed: %s", e)
 
@@ -345,13 +547,22 @@ class BuildStageRunner:
                 error_message = str(e)
             ext["error_message"] = error_message
             ext["source_status"] = PublishStatus.BUILDING.value
-            self._ext_state.update_status(
-                publish_id=publish_id,
-                target_status=PublishStatus.FAILED,
-                source_status=PublishStatus.BUILDING,
-                ext=ext,
-                expected_ext=expected_ext,
-            )
+            try:
+                self._ext_state.update_status(
+                    publish_id=publish_id,
+                    target_status=PublishStatus.FAILED,
+                    source_status=PublishStatus.BUILDING,
+                    ext=ext,
+                    expected_ext=expected_ext,
+                )
+            except PublishNotFoundError:
+                current = self._ext_state.get_record(publish_id)
+                if current.status == PublishStatus.BUILDING.value:
+                    raise
+                return PublishFlowResult(
+                    publish_id=publish_id, status=PublishStatus.FAILED,
+                    message=f"Build stopped; publication is {current.status}", action="process",
+                )
 
             return PublishFlowResult(
                 publish_id=publish_id,
