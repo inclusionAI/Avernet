@@ -1,0 +1,30 @@
+apps/agentclawscs/docker/bcnworker/scripts/admin/bin/preStop.sh
+  s_b44951e31e69c4::t_1a5317d53f0152 2,7-14,17-18,21-28,30
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/README.md
+  s_b44951e31e69c4::t_8f16dfa58cd677 52-59,114-120,125-126
+apps/bcs-internal/docs/diagnostics/README.md
+  s_b44951e31e69c4::t_8f16dfa58cd677 15
+apps/agentclawscs/docker/bcnworker/scripts/admin/bin/health.sh
+  s_b44951e31e69c4::t_1ffeff24575b2f 3-4
+apps/agentclawscs/docker/bcnworker/scripts/admin/bin/start.sh
+  s_b44951e31e69c4::t_8f16dfa58cd677 24-25
+  s_b44951e31e69c4::t_1a5317d53f0152 8-23,26-46
+apps/agentclawscs/docker/bcnworker/Dockerfile
+  s_b44951e31e69c4::t_8f16dfa58cd677 6
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "faabf61d5a4b9eb4fbeb25653ffebafe21b53c2b",
+  "prompts": {},
+  "sessions": {
+    "s_b44951e31e69c4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22168-2351-7c91-96f8-77c78f46025b",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}

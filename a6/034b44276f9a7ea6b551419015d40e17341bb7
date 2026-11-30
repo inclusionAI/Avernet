@@ -1,0 +1,14 @@
+apps/evolverun/clawweb/scripts/ci/test_rollout_nginx.mjs
+  h_5f06d4d8b4bdd5 54-59,80,83-87,152,154-160,201
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "a6034b44276f9a7ea6b551419015d40e17341bb7",
+  "prompts": {},
+  "humans": {
+    "h_5f06d4d8b4bdd5": {
+      "author": "fudp <dapeng.fdp@antgroup.com>"
+    }
+  }
+}
