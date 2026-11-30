@@ -1,5 +1,6 @@
 import MarkdownIt from 'markdown-it';
 import { useState } from 'react';
+import { Button } from '@/components/ui/Button';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { sanitizeMarkdownHtml } from '@/components/Common/RichContent';
 
@@ -52,11 +53,13 @@ export function QuoteDisclosure({
 
   return (
     <div className="flex flex-col">
-      <button
+      <Button
         type="button"
+        variant="ghost"
+        size="sm"
         aria-expanded={open}
         onClick={() => setOpen((current) => !current)}
-        className="flex min-w-0 items-center gap-1 self-start text-left text-[11px] text-muted-foreground hover:text-foreground"
+        className="h-auto min-w-0 flex-wrap items-center justify-start gap-1 self-start px-1 py-0.5 text-left text-[11px] text-muted-foreground hover:text-foreground"
       >
         {open ? (
           <ChevronDown className="size-3 shrink-0" aria-hidden />
@@ -67,7 +70,7 @@ export function QuoteDisclosure({
         {!open && preview ? (
           <span className="truncate text-muted-foreground/80">{preview}</span>
         ) : null}
-      </button>
+      </Button>
       {open ? (
         <div
           // No border of its own: the content is Markdown inside a `>` quote, and

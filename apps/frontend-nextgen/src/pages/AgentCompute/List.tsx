@@ -1,5 +1,6 @@
 import { PageHeader } from '@/components/Common/PageHeader';
 import { Button } from '@/components/ui/Button';
+import { TruncatedText } from '@/components/agentswarm/TruncatedText';
 import { Input } from '@/components/ui/Input';
 import { Empty } from '@/components/ui/Empty';
 import { Badge } from '@/components/ui/Badge';
@@ -100,16 +101,18 @@ export default function AgentComputeListPage() {
         .filter(Boolean)
         .join(' ')}
     >
-      <button
+      <Button
         type="button"
+        variant="ghost"
+        size="sm"
         onClick={() => toggleSort(key)}
-        className="inline-flex items-center gap-1 whitespace-nowrap hover:text-foreground"
+        className="h-auto items-center gap-1 whitespace-nowrap px-1 py-0.5 hover:text-foreground"
         aria-label={`按${label}排序`}
         aria-sort={sort.key === key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}
       >
         {label}
         {sortIcon(key)}
-      </button>
+      </Button>
     </th>
   );
 
@@ -207,7 +210,7 @@ export default function AgentComputeListPage() {
                         {run.row_id ?? '—'}
                       </td>
                       <td className="w-44 truncate px-4 py-3 font-mono text-xs text-muted-foreground">
-                        <span title={run.run_id}>{run.run_id}</span>
+                        <TruncatedText text={run.run_id} className="block truncate" />
                       </td>
                       <td className="w-28 min-w-28 whitespace-nowrap px-4 py-3">
                         <Badge tone={runStatusTone(run.status)}>{runStatusLabel(run.status)}</Badge>
@@ -215,18 +218,14 @@ export default function AgentComputeListPage() {
                       {/* 目标只是一段摘要（网关把 goal 截断到 160 字），单元格单行截断。
                           悬停给出可读的多行摘要，并说明完整目标在详情页——列表接口不含全文。 */}
                       <td className="w-80 max-w-80 px-4 py-3 font-medium">
-                        {/* A native title, not the Radix Tooltip: one Radix root
-                            per row meant refs, state and a getBoundingClientRect
-                            (a forced reflow) on every pointer leave, which made
-                            scrolling janky. The row only carries a 160-char
-                            excerpt anyway, so the full text is still the detail
-                            page's job. */}
-                        <span
-                          className="block cursor-default truncate"
-                          title={run.goal_excerpt?.trim() || undefined}
-                        >
-                          {run.goal_excerpt?.trim() || '（无目标摘要）'}
-                        </span>
+                        {/* The record only carries a 160-char excerpt; the full
+                            goal is the detail page's job, so the tooltip shows the
+                            excerpt rather than promising more than it has. */}
+                        <TruncatedText
+                          text={run.goal_excerpt ?? ''}
+                          empty="（无目标摘要）"
+                          className="block truncate"
+                        />
                       </td>
                       <td className="w-36 min-w-36 whitespace-nowrap px-2 py-3 text-muted-foreground">
                         {formatTime(run.started_at)}

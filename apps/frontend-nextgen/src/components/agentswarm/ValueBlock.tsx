@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Button } from '@/components/ui/Button';
 import { JsonBlock } from './JsonBlock';
 
 /**
@@ -77,14 +78,16 @@ export function ValueBlock({ value, empty, label }: ValueBlockProps) {
   // No single prose reading exists: show the structure, not a faked sentence.
   return (
     <div className="flex flex-col gap-1">
-      <button
+      <Button
         type="button"
-        className="self-start text-xs text-muted-foreground hover:text-foreground"
+        variant="ghost"
+        size="sm"
+        className="h-auto items-start self-start px-1 py-0.5 text-xs text-muted-foreground hover:text-foreground"
         onClick={() => setShowRaw((current) => !current)}
         aria-expanded={showRaw}
       >
         {showRaw ? '收起结构' : `查看${label}结构`}
-      </button>
+      </Button>
       {showRaw ? (
         <JsonBlock value={raw} maxHeight="18rem" />
       ) : (

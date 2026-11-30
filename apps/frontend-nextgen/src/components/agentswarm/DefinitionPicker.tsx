@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Button } from '@/components/ui/Button';
+import { TruncatedText } from './TruncatedText';
 import { Badge } from '@/components/ui/Badge';
 import { Checkbox } from '@/components/ui/Checkbox';
 import { Empty } from '@/components/ui/Empty';
@@ -150,18 +151,15 @@ export function DefinitionPicker({
                         aria-label={`选择定义 ${definition.name}`}
                       />
                       <span className="flex min-w-0 flex-1 flex-col gap-1">
-                        <span
+                        <TruncatedText
+                          text={definition.name}
                           className="truncate text-sm font-medium text-foreground"
-                          title={definition.name}
-                        >
-                          {definition.name}
-                        </span>
-                        <span
+                        />
+                        <TruncatedText
+                          text={definition.role}
+                          empty="未填写职责"
                           className="line-clamp-2 text-xs leading-4 text-muted-foreground"
-                          title={definition.role || undefined}
-                        >
-                          {definition.role.trim() || '未填写职责'}
-                        </span>
+                        />
                         <span className="flex flex-wrap items-center gap-1">
                           <Badge tone={definition.model ? 'primary' : 'outline'}>
                             {definition.model || '跟随默认'}
