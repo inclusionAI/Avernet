@@ -1,0 +1,24 @@
+apps/backend/src/agentclaw/community/adapters/http/task/context_collab/README.md
+  s_4beb429b0d3b58::t_700ceea94ea243 177-179
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/rollout_lifecycle.py
+  s_4beb429b0d3b58::t_47a59e4f132142 155-156
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/hosted_rollout_capabilities.py
+  s_4beb429b0d3b58::t_55afb1ef176c97 105
+  s_4beb429b0d3b58::t_998d06a48a72f0 131-134
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "d086c02ce10c2de412ae5c1aa2e29c951ca7ed46",
+  "prompts": {},
+  "sessions": {
+    "s_4beb429b0d3b58": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "911b607f-25d2-41ca-90fd-66e265d55fa3",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}

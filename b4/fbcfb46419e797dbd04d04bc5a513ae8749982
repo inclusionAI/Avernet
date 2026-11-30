@@ -1,0 +1,19 @@
+apps/bcs/scripts/e2e-test/provider_scope_story.py
+  s_978a86bff9f838::t_3fd6dabba16d79 118-121
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b4fbcfb46419e797dbd04d04bc5a513ae8749982",
+  "prompts": {},
+  "sessions": {
+    "s_978a86bff9f838": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2278a-6c29-7a90-a8a4-d63de5c9f7b1",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "元歌 <yuange.zjy@antgroup.com>"
+    }
+  }
+}
