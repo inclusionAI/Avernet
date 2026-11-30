@@ -50,6 +50,9 @@ when a service-side trace is available. The selected network tracer owns the
 ID when installed. Other deployments with an active OTLP exporter return the
 sampled V1 HTTP server span's OpenTelemetry ID. When no eligible ID exists,
 the property is omitted. `request_id` still identifies one HTTP request.
+Embedding hosts can pass an exporting SDK tracer to
+`BcsServer::with_v1_tracer` before calling `run()`. The host owns the
+provider's lifetime.
 
 `GET /api/v1/collaboration/providers/by-slug/{slug}` is defined in
 `v1/internal/provider-discovery.yaml`. It is a credential-free alias of the

@@ -879,6 +879,7 @@ impl BcsServerState {
 
 /// BCS server.
 pub struct BcsServer {
+    pub(super) v1_tracer: Option<opentelemetry_sdk::trace::SdkTracer>,
     pub(super) config: BcsConfig,
     pub(super) state: Arc<BcsServerState>,
 }

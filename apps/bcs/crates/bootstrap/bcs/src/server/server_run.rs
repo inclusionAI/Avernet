@@ -226,16 +226,14 @@ impl BcsServer {
         None
     }
 
-    /// Build the Axum router.
-    #[cfg(any(test, feature = "test-utils"))]
-    pub(super) async fn build_router(&self) -> crate::Result<Router> {
-        self.build_router_with_v1_tracer(None).await
+    /// Use the embedding host's exporting tracer for V1 HTTP server spans.
+    /// The host owns the tracer provider and its shutdown.
+    pub fn with_v1_tracer(mut self, tracer: opentelemetry_sdk::trace::SdkTracer) -> Self {
+        self.v1_tracer = Some(tracer);
+        self
     }
 
-    pub(super) async fn build_router_with_v1_tracer(
-        &self,
-        v1_tracer: Option<opentelemetry_sdk::trace::SdkTracer>,
-    ) -> crate::Result<Router> {
+    pub(super) async fn build_router(&self) -> crate::Result<Router> {
         let api_router = bcs_http::router::build_router(
             crate::http_adapter::build_http_app_state(Arc::clone(&self.state)).await,
         );
@@ -370,7 +368,7 @@ impl BcsServer {
             untraced_routes.push(metrics.endpoint_path.clone());
         }
         let trace_filter = bcs_network_tracing::HttpServerFilter::new(untraced_routes);
-        let v1_rest = if let Some(tracer) = v1_tracer {
+        let v1_rest = if let Some(tracer) = self.v1_tracer.clone() {
             v1_rest.route_layer(middleware::from_fn_with_state(
                 (tracer, trace_filter.clone()),
                 super::v1_http_tracing::trace_request,
@@ -457,13 +455,12 @@ impl BcsServer {
 
     /// Run the server with graceful shutdown support.
     pub async fn run(self) -> Result<()> {
-        self.run_with_listener(None, None).await
+        self.run_with_listener(None).await
     }
 
     pub(crate) async fn run_with_listener(
         self,
         listener: Option<tokio::net::TcpListener>,
-        v1_tracer: Option<opentelemetry_sdk::trace::SdkTracer>,
     ) -> Result<()> {
         // Also stop durable workers if address parsing, lifecycle setup or bind
         // fails before the normal graceful-shutdown path is installed.
@@ -529,7 +526,7 @@ impl BcsServer {
             });
         }
 
-        let app = self.build_router_with_v1_tracer(v1_tracer).await?;
+        let app = self.build_router().await?;
 
         info!(
             bind = %self.config.bind,

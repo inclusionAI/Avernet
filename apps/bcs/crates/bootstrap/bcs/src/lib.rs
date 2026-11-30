@@ -281,5 +281,9 @@ pub async fn run_with_resolved_config_and_extensions(
         }
     }
 
-    server.run_with_listener(listener, telemetry.exporting_tracer()).await
+    let server = match telemetry.exporting_tracer() {
+        Some(tracer) => server.with_v1_tracer(tracer),
+        None => server,
+    };
+    server.run_with_listener(listener).await
 }

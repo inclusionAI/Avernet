@@ -769,7 +769,7 @@ impl BcsServer {
             admission_service: Arc::new(bcs_test_support::NoopAdmissionService),
         });
 
-        Self { config, state }
+        Self { config, state, v1_tracer: None }
     }
 
 }

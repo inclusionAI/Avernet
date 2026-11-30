@@ -82,8 +82,10 @@ async fn v1_errors_use_the_ingress_trace_and_prefer_the_network_provider() {
         .with_sampler(Sampler::ParentBased(Box::new(Sampler::AlwaysOn)))
         .with_simple_exporter(exporter.clone())
         .build();
+    let without_tracing = server.build_router().await.unwrap();
     let router = server
-        .build_router_with_v1_tracer(Some(provider.tracer("v1-http-test")))
+        .with_v1_tracer(provider.tracer("v1-http-test"))
+        .build_router()
         .await
         .unwrap();
     let me = "/openapi/v1/collaboration/me";
@@ -93,7 +95,6 @@ async fn v1_errors_use_the_ingress_trace_and_prefer_the_network_provider() {
         assert_eq!(unauthorized(&router, Method::GET, me, Some("01")).await["traceId"], TRACE_ID);
         assert_eq!(unauthorized(&router, Method::POST, token, Some("01")).await["traceId"], TRACE_ID);
         assert!(unauthorized(&router, Method::GET, me, Some("00")).await.get("traceId").is_none());
-        let without_tracing = server.build_router().await.unwrap();
         assert!(unauthorized(&without_tracing, Method::GET, me, Some("01")).await.get("traceId").is_none());
         unauthorized(&router, Method::GET, me, None).await["traceId"].as_str().unwrap().to_owned()
     }).await;
@@ -115,4 +116,44 @@ async fn v1_errors_use_the_ingress_trace_and_prefer_the_network_provider() {
     assert_eq!(spans[2].span_kind, SpanKind::Server);
     assert_eq!(spans[2].span_context.trace_id().to_string(), root);
     assert_eq!(spans[2].parent_span_id, opentelemetry::trace::SpanId::INVALID);
+}
+
+#[tokio::test]
+async fn embedded_run_reports_the_exported_http_span() {
+    let directory = tempfile::tempdir().unwrap();
+    let reservation = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = reservation.local_addr().unwrap();
+    let config = crate::BcsConfig {
+        bind: address.ip().to_string(),
+        port: address.port(),
+        bots_base_dir: directory.path().into(),
+        ..Default::default()
+    };
+    let exporter = InMemorySpanExporterBuilder::new().build();
+    let provider = SdkTracerProvider::builder().with_simple_exporter(exporter.clone()).build();
+    let server = crate::BcsServer::new_allowing_private_outbound_for_tests(config)
+        .with_v1_tracer(provider.tracer("embedded"));
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let url = format!("http://{address}/openapi/v1/collaboration/me");
+    drop(reservation);
+    tokio::select! {
+        result = server.run() => panic!("server exited before responding: {result:?}"),
+        () = async {
+            let response = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+                loop {
+                    match client.get(&url).send().await {
+                        Ok(response) => break response,
+                        Err(e) if e.is_connect() => tokio::time::sleep(std::time::Duration::from_millis(20)).await,
+                        Err(e) => panic!("HTTP request failed: {e}"),
+                    }
+                }
+            }).await.expect("embedded server ready");
+            assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+            let body: serde_json::Value = response.json().await.unwrap();
+            let spans = exporter.get_finished_spans().unwrap();
+            assert_eq!(spans.len(), 1);
+            assert_eq!(spans[0].span_kind, SpanKind::Server);
+            assert_eq!(body["traceId"], spans[0].span_context.trace_id().to_string());
+        } => {}
+    }
 }
