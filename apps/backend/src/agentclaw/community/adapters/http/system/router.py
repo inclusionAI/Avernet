@@ -167,7 +167,14 @@ def sandbox_instance_health(
     probe: SandboxInstanceProbe = Injected(SandboxInstanceProbe),
 ) -> SandboxInstanceHealthResponse:
     """Observe one exact Arca sandbox's engine, without any recovery action."""
-    if env != get_current_env():
+    current_env = get_current_env()
+    if env != current_env:
+        logger.warning(
+            "sandbox_probe.environment_mismatch sandbox_id=%s requested_env=%s current_env=%s",
+            sandbox_id,
+            env,
+            current_env,
+        )
         raise HTTPException(status_code=400, detail="sandbox_probe_environment_mismatch")
     engine = probe.probe(sandbox_id=sandbox_id)
     response.headers["Cache-Control"] = "no-store"

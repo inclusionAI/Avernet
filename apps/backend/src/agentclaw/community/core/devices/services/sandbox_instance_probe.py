@@ -47,10 +47,25 @@ class RuntimeSandboxInstanceProbe(SandboxInstanceProbe):
         probe_id = uuid4().hex
         try:
             trace_id = self._tracer.current_trace_id()
-        except Exception:
-            logger.warning("sandbox_probe.trace_unavailable probe_id=%s", probe_id)
+        except Exception as exc:
+            logger.warning(
+                "sandbox_probe.trace_unavailable sandbox_id=%s probe_id=%s exception_type=%s",
+                sandbox_id,
+                probe_id,
+                type(exc).__name__,
+            )
             trace_id = None
-        observation = self._observe(sandbox_id)
+        try:
+            observation = self._observe(sandbox_id)
+        except Exception as exc:
+            logger.error(
+                "sandbox_probe.unexpected_error sandbox_id=%s trace_id=%s probe_id=%s exception_type=%s",
+                sandbox_id,
+                trace_id,
+                probe_id,
+                type(exc).__name__,
+            )
+            raise
         if observation.state != "ready":
             port, path = (
                 (RELAY_PORT, _CLAUDE_CODE_HEALTH_PATH)
@@ -137,7 +152,11 @@ class RuntimeSandboxInstanceProbe(SandboxInstanceProbe):
         except Exception as exc:
             # Signing/configuration errors can include sensitive material.
             logger.warning(
-                "sandbox_probe.proxy_setup_failed exception_type=%s", type(exc).__name__
+                "sandbox_probe.proxy_setup_failed sandbox_id=%s port=%s path=%s exception_type=%s",
+                sandbox_id,
+                port,
+                path,
+                type(exc).__name__,
             )
             raise _ProbeFailure("proxy_setup_failed") from exc
 

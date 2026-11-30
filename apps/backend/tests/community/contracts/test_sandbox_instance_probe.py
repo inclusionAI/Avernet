@@ -175,7 +175,7 @@ def test_inconclusive_runtime_does_not_fall_back_to_another_probe(
     ],
 )
 def test_upstream_http_error_or_invalid_body_is_unknown(
-    probe_client, upstream, reason, http_status
+    probe_client, upstream, reason, http_status, caplog
 ):
     client, http, _ = probe_client
     http.set_response("get", upstream)
@@ -187,7 +187,9 @@ def test_upstream_http_error_or_invalid_body_is_unknown(
         reason,
         http_status,
     )
-    assert "private response" not in response.text
+    assert f"sandbox_probe.non_ready sandbox_id={SANDBOX}" in caplog.text
+    assert f"reason={reason} http_status={http_status}" in caplog.text
+    assert "private response" not in response.text + caplog.text
 
 
 @pytest.mark.parametrize(
@@ -198,7 +200,7 @@ def test_upstream_http_error_or_invalid_body_is_unknown(
         (RuntimeError("closed pool"), "transport_unavailable"),
     ],
 )
-def test_transport_failure_stops_at_first_hop(probe_client, error, reason):
+def test_transport_failure_stops_at_first_hop(probe_client, error, reason, caplog):
     client, http, build = probe_client
 
     def fail(*_args, **_kwargs):
@@ -209,6 +211,8 @@ def test_transport_failure_stops_at_first_hop(probe_client, error, reason):
     assert response.status_code == 200, response.text
     report = response.json()["engine"]
     assert (report["state"], report["reason"]) == ("unknown", reason)
+    assert f"sandbox_probe.non_ready sandbox_id={SANDBOX}" in caplog.text
+    assert f"reason={reason}" in caplog.text
     assert report["upstream_http_status"] is None
     build.assert_called_once_with(sandbox_id=SANDBOX, api_path=STATUS, port=20003)
 
@@ -221,7 +225,8 @@ def test_proxy_setup_failure_suppresses_sensitive_error(probe_client, caplog):
     report = response.json()["engine"]
     assert (report["state"], report["reason"]) == ("unknown", "proxy_setup_failed")
     assert not http.calls_to("get")
-    assert "sandbox_probe.proxy_setup_failed exception_type=ValueError" in caplog.text
+    assert f"sandbox_probe.proxy_setup_failed sandbox_id={SANDBOX}" in caplog.text
+    assert "exception_type=ValueError" in caplog.text
     assert "synthetic-signing-secret" not in caplog.text + response.text
 
 
@@ -243,10 +248,12 @@ def test_profile_without_arca_is_unsupported(probe_client):
         ({"sandbox": "bot-id"}, 422),
     ],
 )
-def test_refusals_never_request_a_runtime(probe_client, kwargs, code):
+def test_refusals_never_request_a_runtime(probe_client, kwargs, code, caplog):
     client, http, build = probe_client
     response = _probe(client, **kwargs)
     assert response.status_code == code, response.text
+    if code == 400:
+        assert f"sandbox_probe.environment_mismatch sandbox_id={SANDBOX}" in caplog.text
     build.assert_not_called()
     assert not http.calls_to("get")
 
@@ -451,3 +458,34 @@ def test_probe_trace_id_matches_abnormal_log(probe_client, world, monkeypatch, c
     assert "reason=openclaw_probe_not_passed" in logs[0]
     assert "synthetic-secret-body" not in logs[0]
     assert "test-token" not in logs[0]
+
+
+def test_trace_failure_is_logged_with_sandbox_id(probe_client, world, monkeypatch, caplog):
+    client, http, _ = probe_client
+    http.set_response("get", httpx.Response(200, json=RELAY_READY))
+
+    def bad_trace():
+        raise RuntimeError("synthetic-trace-secret")
+
+    monkeypatch.setattr(world.get(TracerPlugin), "current_trace_id", bad_trace)
+    report = _probe(client).json()["engine"]
+    assert report["state"] == "ready"
+    assert report["trace_id"] is None
+    assert f"sandbox_probe.trace_unavailable sandbox_id={SANDBOX}" in caplog.text
+    assert f"probe_id={report['probe_id']} exception_type=RuntimeError" in caplog.text
+    assert "synthetic-trace-secret" not in caplog.text
+
+
+def test_unexpected_probe_error_logs_sandbox_id_and_propagates(probe_client, world, caplog):
+    _, http, _ = probe_client
+
+    def fail(*_args, **_kwargs):
+        raise ValueError("synthetic-transport-secret")
+
+    http.set_override("get", fail)
+    with pytest.raises(ValueError):
+        world.get(SandboxInstanceProbe).probe(sandbox_id=SANDBOX)
+
+    assert f"sandbox_probe.unexpected_error sandbox_id={SANDBOX}" in caplog.text
+    assert "exception_type=ValueError" in caplog.text
+    assert "synthetic-transport-secret" not in caplog.text

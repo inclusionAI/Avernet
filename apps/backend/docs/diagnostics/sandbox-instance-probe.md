@@ -26,4 +26,4 @@ Backend 不使用 `transition` 判断健康；即使切换或重启中，也只�
 
 看结果时，以 `engine.state` 和 `engine.reason` 为准，不要把接口 HTTP 200 当成引擎健康。上游返回非 200、请求超时或回包无法确认时，返回 `unknown`；若收到上游 HTTP 错误，可看 `engine.upstream_http_status`。不支持的探测返回 `unsupported`。这条接口不判断沙箱是否已销毁，也不验证消息能否正常收发。
 
-返回的 `engine.trace_id` 是 Backend 当前链路的 Trace ID；内部定时任务没有链路上下文时为 `null`。每次探测仍会返回单独的 `engine.probe_id`。排查非正常结果时，用这两个字段查 `sandbox_probe.non_ready` 日志；日志不打印签名头或原始回包。
+返回的 `engine.trace_id` 是 Backend 当前链路的 Trace ID；内部定时任务没有链路上下文时为 `null`。每次探测仍会返回单独的 `engine.probe_id`。每次非 `ready` 探测记录 `sandbox_probe.non_ready`，包含 `sandbox_id`、`reason`、请求端口和路径、上游 HTTP 状态以及这两个关联 ID。代理准备、Trace 获取及未预期异常也记录 `sandbox_id` 和异常类型，不打印异常正文、签名头或上游原始回包。
