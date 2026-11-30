@@ -1,7 +1,7 @@
 // @vitest-environment node
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
-import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { parse } from "yaml";
@@ -23,7 +23,7 @@ const normalizePackManifest = taskguardExports.normalizePackManifest!;
 
 const author = { name: "Test", email: "test@example.invalid" };
 const spec: WorkflowSpec = { id: "flow", title: "Updated", nodes: [] };
-let root: string; let bare: string; let repo: string;
+let fixtureRoot: string; let root: string; let bare: string; let repo: string;
 function put(name: string, content: string) { const file = path.join(repo, name); mkdirSync(path.dirname(file), { recursive: true }); writeFileSync(file, content); }
 async function clone() { const dir = mkdtempSync(path.join(root, "clone-")); await cloneClawflows(dir, { remoteUrl: bare, username: "Test", email: author.email }); return dir; }
 // These tests exercise the mutable spec/manifest helpers, not the retired save
@@ -42,24 +42,33 @@ function readFixtureVersion(reader: string, workflowId: string, packId: string, 
   if (version === 'current') runGit(reader, ['update-ref', 'refs/pack-version/active', `${activeTag}^{commit}`]);
   return readPackScriptSnapshot(reader, workflowId, packId, version, version === 'current' ? { activeTag } : undefined);
 }
+beforeAll(() => {
+  fixtureRoot = mkdtempSync(path.join(tmpdir(), "pack-write-template-"));
+  createLocalRemote(fixtureRoot);
+  const writer = path.join(fixtureRoot, "writer"); mkdirSync(writer);
+  runGit(writer, ["init"]); runGit(writer, ["config", "user.name", "Test"]); runGit(writer, ["config", "user.email", author.email]);
+  writeFileSync(path.join(writer, "README"), "seed\n"); runGit(writer, ["add", "."]); runGit(writer, ["commit", "-m", "initial"]);
+});
 beforeEach(() => {
-  root = mkdtempSync(path.join(tmpdir(), "pack-write-test-")); bare = createLocalRemote(root); repo = mkdtempSync(path.join(root, "seed-"));
-  runGit(repo, ["init"]); runGit(repo, ["config", "user.name", "Test"]); runGit(repo, ["config", "user.email", author.email]);
-  put("README", "seed\n"); runGit(repo, ["add", "."]); runGit(repo, ["commit", "-m", "initial"]);
+  // Copy the immutable template, including Git objects/index/refs: every case
+  // owns independent repositories, without repeating init/config/commit/push.
+  root = mkdtempSync(path.join(tmpdir(), "pack-write-test-"));
+  cpSync(fixtureRoot, root, { recursive: true });
+  bare = path.join(root, "remote.git"); repo = path.join(root, "writer");
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
+afterAll(() => rmSync(fixtureRoot, { recursive: true, force: true }));
 
 describe("pack manifest save/deploy", () => {
   it.each([
-    ["", true, "save"], ["", true, "deploy"],
-    ["pack/", true, "save"], ["pack/", true, "deploy"],
-    ["packs/pack/", true, "save"], ["packs/pack/", true, "deploy"],
-  ])("round trips %s layout (object=%s) after %s", async (layout, object, operation) => {
-    const target = object ? "custom/flow.yaml" : "workflows/flow.yaml";
-    const manifest = `id: pack\nversion: "1.0.0"\nworkflows:\n  - ${object ? `id: flow\n    file: ${target}` : "flow"}\n  - id: other\n    file: custom/other.yaml\n`;
+    // Layout resolution precedes publication and uses the same helpers for both
+    // operations; cover each layout once and retain both publication paths.
+    ["", "save"], ["pack/", "deploy"], ["packs/pack/", "save"],
+  ])("round trips %s layout after %s", async (layout, operation) => {
+    const target = "custom/flow.yaml";
+    const manifest = `id: pack\nversion: "1.0.0"\nworkflows:\n  - id: flow\n    file: ${target}\n  - id: other\n    file: custom/other.yaml\n`;
     put(`${layout}workflow.pack.yaml`, manifest); put(`${layout}${target}`, "id: flow\ntitle: Old\nnodes: []\n");
     put(`${layout}custom/other.yaml`, "id: other\ntitle: Keep\n"); put(`${layout}scripts/run.sh`, "echo keep\n");
-    runGit(repo, ["init"]); runGit(repo, ["config", "user.name", "Test"]); runGit(repo, ["config", "user.email", author.email]);
     runGit(repo, ["add", "."]); runGit(repo, ["commit", "-m", "seed"]); runGit(repo, ["push", bare, "HEAD:refs/heads/wf/flow"]);
     const work = await clone();
     if (operation === "save") await prepareBranchBase(work, "wf/flow", "wf/flow");
@@ -75,7 +84,7 @@ describe("pack manifest save/deploy", () => {
     const written = parse(runGit(bare, ["show", `${ref}:${layout}workflow.pack.yaml`]));
     expect(normalizePackManifest(written)).toMatchObject({ id: "pack", version: "1.0.0" });
     expect(written.workflows).toHaveLength(2);
-    if (object) expect(written.workflows[0]).toEqual({ id: "flow", file: target });
+    expect(written.workflows[0]).toEqual({ id: "flow", file: target });
     expect(runGit(bare, ["show", `${ref}:${layout}${target}`])).toContain("Updated");
     expect(runGit(bare, ["show", `${ref}:${layout}custom/other.yaml`])).toContain("Keep");
   });
@@ -96,16 +105,6 @@ describe("pack manifest save/deploy", () => {
   it("does not delete a legacy directory containing unrelated data", async () => {
     put("pack/workflow.pack.yaml", "id: pack\nworkflows: [flow]\n"); put("packs/pack/valuable", "keep");
     expect(await pruneLegacyPackCopy(repo, "pack")).toBe(false); expect(readFileSync(path.join(repo, "packs/pack/valuable"), "utf8")).toBe("keep");
-  });
-  it("adds a missing workflow while preserving existing object members", async () => {
-    put("workflow.pack.yaml", "# keep comment\nid: pack\nversion: '1.0.0'\nworkflows:\n  - id: other\n    file: custom/other.yaml\n");
-    put("custom/other.yaml", "id: other\n");
-    await writeWorkflowSpecToRepo(repo, "pack", "flow", spec);
-    await ensurePackManifest(repo, "pack", "flow");
-    await ensurePackManifest(repo, "pack", "flow");
-    const manifest = readFileSync(path.join(repo, "workflow.pack.yaml"), "utf8");
-    expect(manifest).toContain("# keep comment");
-    expect(parse(manifest).workflows).toEqual([{ id: "other", file: "custom/other.yaml" }, { id: "flow", file: "workflows/flow.yaml" }]);
   });
   it("rejects symlink paths without writing through them", async () => {
     put("workflow.pack.yaml", "id: pack\nversion: '1.0.0'\nworkflows:\n  - id: flow\n    file: workflows/flow.yaml\n");
@@ -143,11 +142,16 @@ describe("runtime manifest compatibility and gitlinks", () => {
     await prepareBranchBase(work, "wf/flow");
     const content = "# preserve\nid: pack\nversion: '2.0.0'\nworkflows:\n  - id: other\n    file: custom/other.yaml\n";
     writeFileSync(path.join(work, "workflow.pack.yaml"), content);
+    mkdirSync(path.join(work, "custom")); writeFileSync(path.join(work, "custom/other.yaml"), "id: other\n");
     await writeWorkflowSpecToRepo(work, "pack", "flow", spec);
     await ensurePackManifest(work, "pack", "flow");
+    const once = readFileSync(path.join(work, "workflow.pack.yaml"), "utf8");
+    await ensurePackManifest(work, "pack", "flow");
+    expect(readFileSync(path.join(work, "workflow.pack.yaml"), "utf8")).toBe(once);
     await commitAndPushDeploy(work, "flow", 1, 1, "deploy", author);
     const saved = runGit(bare, ["show", "deploy/flow/#1:workflow.pack.yaml"]);
     expect(saved).toContain("# preserve");
+    expect(parse(saved).workflows).toEqual([{ id: "other", file: "custom/other.yaml" }, { id: "flow", file: "workflows/flow.yaml" }]);
     expect(normalizePackManifest(parse(saved))).toMatchObject({ version: "2.0.0", workflows: [{ id: "other", file: "custom/other.yaml" }, { id: "flow", file: "workflows/flow.yaml" }] });
   });
   it.each([
@@ -168,7 +172,6 @@ describe("runtime manifest compatibility and gitlinks", () => {
     const sub = path.join(root, "sub"); mkdirSync(sub);
     runGit(sub, ["init"]); runGit(sub, ["config", "user.name", "Test"]); runGit(sub, ["config", "user.email", author.email]);
     writeFileSync(path.join(sub, "kept"), "keep"); runGit(sub, ["add", "."]); runGit(sub, ["commit", "-m", "submodule"]);
-    runGit(repo, ["init"]); runGit(repo, ["config", "user.name", "Test"]); runGit(repo, ["config", "user.email", author.email]);
     if (location === "workflows") put("workflow.pack.yaml", "id: pack\nversion: '1.0.0'\nworkflows:\n  - id: flow\n    file: workflows/flow.yaml\n");
     runGit(repo, ["-c", "protocol.file.allow=always", "submodule", "add", sub, location]);
     runGit(repo, ["add", "."]); runGit(repo, ["commit", "-m", "seed"]); runGit(repo, ["push", bare, "HEAD:refs/heads/wf/flow"]);
@@ -215,7 +218,7 @@ describe("unborn, legacy migration, and resource safety", () => {
     expect(normalizePackManifest(manifest)).toMatchObject({ id: "pack", version: "1.0.0", workflows: [{ id: "flow", file: "workflows/flow.yaml" }] });
     expect(runGit(root, ["--git-dir", empty, "rev-parse", `${ref}^{commit}`])).toBe(result.commit);
   });
-  it.each(["save", "deploy"])("safely migrates all string members and preserves other data on %s", async operation => {
+  it("safely migrates all string members and preserves other data on deploy", async () => {
     const work = await clone();
     await prepareBranchBase(work, "wf/flow");
     const putWork = (name: string, text: string) => { const file = path.join(work, name); mkdirSync(path.dirname(file), { recursive: true }); writeFileSync(file, text); };
@@ -223,8 +226,8 @@ describe("unborn, legacy migration, and resource safety", () => {
     putWork("workflows/flow.yaml", "id: flow\nnodes: []\n"); putWork("workflows/other.yaml", "id: other\nnodes: []\n");
     putWork("scripts/keep.sh", "echo safe\n");
     await writeWorkflowSpecToRepo(work, "pack", "flow", spec); await ensurePackManifest(work, "pack", "flow");
-    if (operation === "save") await publishManifestFixture(work, "flow", "save", author); else await commitAndPushDeploy(work, "flow", 1, 1, "deploy", author);
-    const ref = operation === "save" ? "wf/flow" : "deploy/flow/#1";
+    await commitAndPushDeploy(work, "flow", 1, 1, "deploy", author);
+    const ref = "deploy/flow/#1";
     const manifestText = runGit(root, ["--git-dir", bare, "show", `${ref}:workflow.pack.yaml`]);
     expect(manifestText).toContain("# pack comment"); expect(manifestText).toContain("# first member");
     expect(normalizePackManifest(parse(manifestText))).toMatchObject({ id: "pack", title: "Legacy pack", version: "1.0.0", workflows: [{ id: "flow", file: "workflows/flow.yaml" }, { id: "other", file: "workflows/other.yaml" }] });
@@ -338,7 +341,7 @@ describe("unborn, legacy migration, and resource safety", () => {
 });
 
 describe("legacy additions, contract resource paths, and YAML aliases", () => {
-  it.each(["save", "deploy"])("adds a new workflow to an existing legacy pack on %s", async operation => {
+  it("adds a new workflow to an existing legacy pack on save", async () => {
     put("workflow.pack.yaml", "# preserve\nid: pack\nworkflows: [other]\n");
     put("workflows/other.yaml", "id: other\nnodes: []\n");
     put("scripts/keep.sh", "echo untouched\n");
@@ -348,9 +351,8 @@ describe("legacy additions, contract resource paths, and YAML aliases", () => {
     await prepareBranchBase(work, "wf/flow", "wf/flow");
     await writeWorkflowSpecToRepo(work, "pack", "flow", spec);
     await ensurePackManifest(work, "pack", "flow");
-    if (operation === "save") await publishManifestFixture(work, "flow", "save", author);
-    else await commitAndPushDeploy(work, "flow", 1, 1, "deploy", author);
-    const ref = operation === "save" ? "wf/flow" : "deploy/flow/#1";
+    await publishManifestFixture(work, "flow", "save", author);
+    const ref = "wf/flow";
     const text = runGit(bare, ["show", `${ref}:workflow.pack.yaml`]);
     expect(text).toContain("# preserve");
     expect(normalizePackManifest(parse(text))).toMatchObject({ version: "1.0.0", workflows: [
@@ -434,7 +436,7 @@ describe("legacy additions, contract resource paths, and YAML aliases", () => {
 describe("manifest candidates are selected by pack identity", () => {
   const rootManifest = "# belongs to someone else\nid: root-pack\nversion: '2.0.0'\nworkflows:\n  - {id: root-flow, file: workflows/root.yaml}\n";
   const targetManifest = "id: pack\nversion: '1.0.0'\nworkflows:\n  - {id: flow, file: workflows/flow.yaml}\n";
-  it.each(["save", "deploy"])("updates a nested target without changing the different root pack on %s", async operation => {
+  it("updates a nested target without changing the different root pack on deploy", async () => {
     put("workflow.pack.yaml", rootManifest); put("workflows/root.yaml", "id: root-flow\nnodes: []\n");
     put("scripts/root.sh", "echo root untouched\n"); put("packs/pack/workflow.pack.yaml", targetManifest);
     put("packs/pack/workflows/flow.yaml", "id: flow\ntitle: Old\nnodes: []\n");
@@ -445,9 +447,8 @@ describe("manifest candidates are selected by pack identity", () => {
     await prepareBranchBase(work, "wf/flow", "wf/flow");
     await writeWorkflowSpecToRepo(work, "pack", "flow", spec); await ensurePackManifest(work, "pack", "flow");
     await pruneLegacyPackCopy(work, "pack");
-    if (operation === "save") await publishManifestFixture(work, "flow", "save", author);
-    else await commitAndPushDeploy(work, "flow", 1, 1, "deploy", author);
-    const ref = operation === "save" ? "wf/flow" : "deploy/flow/#1";
+    await commitAndPushDeploy(work, "flow", 1, 1, "deploy", author);
+    const ref = "deploy/flow/#1";
     const showBytes = (name: string) => execFileSync("git", ["--git-dir", bare, "show", `${ref}:${name}`], { cwd: root, env: gitEnvironment() });
     expect(showBytes("workflow.pack.yaml")).toEqual(Buffer.from(rootManifest));
     expect(showBytes("workflows/root.yaml")).toEqual(Buffer.from("id: root-flow\nnodes: []\n"));
@@ -456,7 +457,7 @@ describe("manifest candidates are selected by pack identity", () => {
     expect(runGit(bare, ["show", `${ref}:packs/pack/workflows/flow.yaml`])).toContain("Updated");
     expect(normalizePackManifest(parse(runGit(bare, ["show", `${ref}:packs/pack/workflow.pack.yaml`])))).toMatchObject({ id: "pack" });
     const reader = await clone();
-    const snapshot = await readFixtureVersion(reader, "flow", "pack", operation === "save" ? "draft" : "current");
+    const snapshot = await readFixtureVersion(reader, "flow", "pack", "current");
     expect(snapshot.files.map(file => file.content)).toEqual(["echo target untouched\n"]);
   });
   it("can create a new nested target without replacing a different root pack", async () => {

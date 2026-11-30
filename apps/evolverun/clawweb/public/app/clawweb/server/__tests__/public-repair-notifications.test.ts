@@ -27,7 +27,7 @@ afterEach(async()=>{
   if(state.db)await state.db.close();state.db=null;
   vi.restoreAllMocks();vi.unstubAllEnvs();state.send.mockReset();
 });
-it('drains a manual completion through the public bootstrap timer without AIS or automatic-analysis configuration', async()=>{
+it('drains a manual completion through the public bootstrap repair timer without AIS, automatic-analysis configuration or a compensation worker', async()=>{
   const info=vi.spyOn(console,'info').mockImplementation(()=>{});
   const raw=new Database(':memory:');const db=new SqliteDatabase(raw);state.db=db;
   await runMigrations(db,'sqlite');
@@ -50,7 +50,7 @@ it('drains a manual completion through the public bootstrap timer without AIS or
   expect(info).toHaveBeenCalledWith(expect.stringContaining('"senderConfigured":true'));
   expect(polls).toHaveLength(1);
   expect(repairTimers).toHaveLength(1);
-  expect(compensationTimers).toHaveLength(1);
+  expect(compensationTimers).toHaveLength(0);
   await polls[0]();
   await vi.waitFor(async()=>expect((await repo.get(job.id))?.status).toBe('done'));
   expect(state.send).toHaveBeenCalledOnce();
@@ -66,7 +66,6 @@ it('drains a manual completion through the public bootstrap timer without AIS or
   expect(JSON.stringify(warn.mock.calls)).not.toContain('private-provider-secret');
   const clearing=vi.spyOn(globalThis,'clearInterval');
   await lifecycle?.stop?.();lifecycle=undefined;
-  for(const timer of [repairTimers[0],compensationTimers[0]]){
-    expect(clearing.mock.calls.filter(([cleared])=>cleared===timer)).toHaveLength(1);
-  }
+  expect(clearing).toHaveBeenCalledTimes(1);
+  expect(clearing).toHaveBeenCalledWith(repairTimers[0]);
 });
