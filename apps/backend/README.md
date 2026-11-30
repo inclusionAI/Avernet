@@ -166,8 +166,9 @@ bash scripts/ci_test.sh
 
 GitHub runs this same gate in
 [`backend-unit-tests.yml`](../../.github/workflows/backend-unit-tests.yml) as the
-stable `Backend unit tests` job. That dedicated workflow watches only Backend
-sources (`apps/backend/`), the Legacy Skill entrypoint
+stable `Backend unit tests` job. That dedicated workflow watches Backend
+sources (`apps/backend/`), its Evolution and shared Genome dependencies
+(`apps/evolution/` and `packages/genome-contracts/`), the Legacy Skill entrypoint
 (`singlebox/ci/legacy_skill_compatibility.sh`) and its own workflow file. It has
 no `on.paths` filter: for every matching `pull_request`/`push` event the
 workflow and its `Backend unit tests` job are created, the detection step runs,

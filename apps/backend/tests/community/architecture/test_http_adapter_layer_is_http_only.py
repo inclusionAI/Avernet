@@ -91,6 +91,9 @@ _NON_ENDPOINT_FILES: frozenset[str] = frozenset({
     # RSI control policy rows follow the same table split at the module cap.
     # This exemption is endpoint-shape only; service-import checks still apply.
     "authorization_rules_evolution.py",
+    # Routine policy tables split at the same cap; concrete-service import
+    # checks still apply, only the endpoint-shape requirement is inapplicable.
+    "authorization_rules_routines.py",
 
     "__init__.py",
 })

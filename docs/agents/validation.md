@@ -90,7 +90,12 @@ owns a Backend job. The dedicated workflow has no `on.paths` filter: every
 matching `pull_request`/`push` event creates the workflow and its
 `Backend unit tests` job, the change-detection step always runs, and only the
 setup/test/upload steps are skipped when no Backend-relevant path changed; the
-detection job then reports success. BCS-only edits to the shared workflow
+detection job then reports success. Backend-relevant paths include
+`apps/backend/`, `apps/evolution/`, `packages/genome-contracts/`, the Legacy
+Skill compatibility entrypoint and the dedicated Backend workflow. The workflow
+pathspec regression tests live in
+`singlebox/ci/tests/test_unit_test_workflow_diff.py`.
+BCS-only edits to the shared workflow
 therefore do not run full Backend tests, while Backend workflow edits still run
 the unchanged gate.
 
