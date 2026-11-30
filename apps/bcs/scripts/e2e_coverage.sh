@@ -52,8 +52,10 @@ changed_base_ref="${BCS_E2E_CHANGED_BASE_REF:-}"
 changed_line_min="${BCS_E2E_CHANGED_LINE_MIN:-0}"
 changed_line_min_lines="${BCS_E2E_CHANGED_LINE_MIN_LINES:-20}"
 # The coverage runner is a local test launcher, so explicitly provide the same
-# non-production Principal key to both the BCS child and the E2E client.
-export AVERNET_SECRET_PRINCIPAL_SIGNING_KEY_VALUE="${AVERNET_SECRET_PRINCIPAL_SIGNING_KEY_VALUE:-avernet-dev-signing-key-NOT-FOR-PROD}"
+# non-production Principal key to both the BCS child and the E2E client. The
+# shared resolver keeps both aliases identical and rejects a conflicting pair.
+source "$bcs_dir/scripts/local_principal_env.sh" || exit $?
+bcs_resolve_local_principal_env || exit $?
 source "$bcs_dir/scripts/e2e-test/mock_services.sh"
 
 skip_start=0

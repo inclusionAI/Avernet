@@ -607,52 +607,68 @@ test_baas_start_aborts_when_bcn_plugin_setup_fails() (
 )
 
 test_5bot_openclaw_config_is_written_private() {
-  grep -F 'umask 077' "${ROOT}/apps/bcs/scripts/start_bcs_bots.sh" >/dev/null || \
+  grep -F 'umask 077' "${ROOT}/apps/bcs/scripts/bcs_bots/profiles.sh" >/dev/null || \
     fail "5bot openclaw config should be written under umask 077"
-  grep -F 'chmod 600 "$config_file"' "${ROOT}/apps/bcs/scripts/start_bcs_bots.sh" >/dev/null || \
+  grep -F 'chmod 600 "$config_file"' "${ROOT}/apps/bcs/scripts/bcs_bots/profiles.sh" >/dev/null || \
     fail "5bot openclaw config should be chmod 600"
 }
 
-test_coverage_gate_supplies_matching_principal_signing_keys() {
-  local coverage_start coverage_e2e
-  coverage_start="$(sed -n '/^  env SINGLEBOX_COVERAGE=1/,/^    bash "$repo_root\/singlebox\/singlebox.sh" --standalone --with-bcs-coverage start all/p' \
-    "${ROOT}/singlebox/ci/singlebox_coverage.sh")"
-  coverage_e2e="$(sed -n '/^run_bcs_e2e()/,/^}/p' \
-    "${ROOT}/singlebox/ci/singlebox_coverage.sh")"
+test_coverage_gate_resolves_the_principal_environment() {
+  local coverage_script="${ROOT}/apps/bcs/scripts/e2e_coverage.sh"
+  local coverage_stack="${ROOT}/singlebox/ci/singlebox_coverage.sh"
 
+  # The coverage stack still supplies the shared Gateway/Backend/BCS coverage
+  # key explicitly; the e2e runner now derives its two aliases through the
+  # shared resolver instead of keeping its own default.
   grep -F 'principal_signing_key="$SINGLEBOX_GATEWAY_PRINCIPAL_SIGNING_KEY"' \
-    <<<"$coverage_start" >/dev/null || \
+    "$coverage_stack" >/dev/null || \
     fail "coverage stack must supply the Gateway principal signing key"
   grep -F 'AVERNET_SECRET_PRINCIPAL_SIGNING_KEY_VALUE="$SINGLEBOX_GATEWAY_PRINCIPAL_SIGNING_KEY"' \
-    <<<"$coverage_start" >/dev/null || \
+    "$coverage_stack" >/dev/null || \
     fail "coverage stack must supply the BCS principal verification key"
   grep -F 'AGENTCLAW_SECRET_GATEWAY_PRINCIPAL_SIGNING_KEY_VALUE="$SINGLEBOX_GATEWAY_PRINCIPAL_SIGNING_KEY"' \
-    <<<"$coverage_start" >/dev/null || \
+    "$coverage_stack" >/dev/null || \
     fail "coverage stack must supply the Backend principal verification key"
-  grep -F 'AVERNET_SECRET_PRINCIPAL_SIGNING_KEY_VALUE="$SINGLEBOX_GATEWAY_PRINCIPAL_SIGNING_KEY"' \
-    <<<"$coverage_e2e" >/dev/null || \
-    fail "coverage e2e client must use the BCS principal signing key"
+
+  grep -F 'source "$bcs_dir/scripts/local_principal_env.sh" || exit $?' \
+    "$coverage_script" >/dev/null || \
+    fail "coverage e2e runner must load the Principal environment helper from the code tree"
+  grep -F 'bcs_resolve_local_principal_env || exit $?' \
+    "$coverage_script" >/dev/null || \
+    fail "coverage e2e runner must resolve the Principal environment before running services"
+  if grep -F 'AVERNET_SECRET_PRINCIPAL_SIGNING_KEY_VALUE="${AVERNET_SECRET_PRINCIPAL_SIGNING_KEY_VALUE:-avernet-dev-signing-key-NOT-FOR-PROD}"' \
+    "$coverage_script" >/dev/null; then
+    fail "coverage e2e runner must not keep its own standalone default Principal key"
+  fi
 }
 
 test_local_bcs_launchers_supply_required_signing_keys() {
-  local singlebox_start five_bot_start group_secret_default principal_secret_default
+  local singlebox_start five_bot_start group_secret_default
   singlebox_start="$(sed -n '/^start_bcs_binary()/,/^}/p' "${ROOT}/singlebox/modules/bcs.sh")"
-  five_bot_start="$(sed -n '/^start_bcs()/,/^}/p' "${ROOT}/apps/bcs/scripts/start_bcs_bots.sh")"
+  five_bot_start="$(sed -n '/^start_bcs()/,/^}/p' "${ROOT}/apps/bcs/scripts/bcs_bots/runtime.sh")"
   group_secret_default='export BCS_SECRET_BCN_GROUP_SESSION_WS_JWT="${BCS_SECRET_BCN_GROUP_SESSION_WS_JWT:-local-only-bcn-group-session-ws-jwt-signing-key}"'
-  principal_secret_default='export AVERNET_SECRET_PRINCIPAL_SIGNING_KEY_VALUE="${AVERNET_SECRET_PRINCIPAL_SIGNING_KEY_VALUE:-avernet-dev-signing-key-NOT-FOR-PROD}"'
+
+  # File-level source wiring: the helper must be loaded from the code tree, not
+  # from a replaceable data directory (BCS_DIR).
+  grep -F 'source "${_BCS_MODULE_CODE_DIR}/../../apps/bcs/scripts/local_principal_env.sh" || return $?' \
+    "${ROOT}/singlebox/modules/bcs.sh" >/dev/null || \
+    fail "singlebox BCS module must load the Principal environment helper from its own source location"
+  grep -F 'source "$SCRIPT_DIR/local_principal_env.sh" || exit $?' \
+    "${ROOT}/apps/bcs/scripts/start_bcs_bots.sh" >/dev/null || \
+    fail "5bot root launcher must load the Principal environment helper via SCRIPT_DIR"
 
   grep -F 'if [ "${BCS_SERVER_ENV}" = "local" ]; then' <<<"$singlebox_start" >/dev/null || \
     fail "singlebox BCS launcher must scope the group-session key default to local mode"
   grep -F "$group_secret_default" <<<"$singlebox_start" >/dev/null || \
     fail "singlebox BCS launcher must provide an overridable local group-session key"
-  grep -F "$principal_secret_default" <<<"$singlebox_start" >/dev/null || \
-    fail "singlebox BCS launcher must explicitly provide an overridable local Principal key"
+  grep -F 'bcs_resolve_local_principal_env || return $?' <<<"$singlebox_start" >/dev/null || \
+    fail "singlebox BCS launcher must resolve the local Principal environment before service side effects"
   grep -F 'if [ "$SERVER_ENV" = "local" ]; then' <<<"$five_bot_start" >/dev/null || \
     fail "5bot BCS launcher must scope the group-session key default to local mode"
   grep -F "$group_secret_default" <<<"$five_bot_start" >/dev/null || \
     fail "5bot BCS launcher must provide an overridable local group-session key"
-  grep -F "$principal_secret_default" <<<"$five_bot_start" >/dev/null || \
-    fail "5bot BCS launcher must explicitly provide an overridable local Principal key"
+  grep -F 'bcs_resolve_local_principal_env || return $?' <<<"$five_bot_start" >/dev/null || \
+    fail "5bot BCS launcher must resolve the local Principal environment before service side effects"
 }
 
 test_ready_banner_describes_full_stack() {
@@ -898,7 +914,11 @@ test_baas_start_passes_bcn_runtime_configuration
 test_baas_start_aborts_when_bcn_plugin_setup_fails
 test_5bot_openclaw_config_is_written_private
 test_local_bcs_launchers_supply_required_signing_keys
-test_coverage_gate_supplies_matching_principal_signing_keys
+# Execution-style Principal environment proofs live in their own focused file
+# (see the 1,000-line file-size rule); they still run here.
+bash "${ROOT}/singlebox/verity/test_singlebox_principal_env_wiring.sh" || \
+  fail "Principal environment wiring tests failed"
+test_coverage_gate_resolves_the_principal_environment
 test_ready_banner_describes_full_stack
 test_baas_backend_openapi_key_state_is_validated_and_provisioned
 test_baas_start_invalidates_runtime_key_before_fresh_database

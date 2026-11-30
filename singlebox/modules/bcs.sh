@@ -3,6 +3,11 @@
 [[ -n "${_BCS_SH_LOADED:-}" ]] && return 0
 _BCS_SH_LOADED=1
 
+# Load the Principal environment helper from this module's own source location;
+# BCS_DIR is a replaceable runtime data directory in isolated tests.
+_BCS_MODULE_CODE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "${_BCS_MODULE_CODE_DIR}/../../apps/bcs/scripts/local_principal_env.sh" || return $?
+
 # Service-specific constants
 DEFAULT_BCS_PORT="21000"
 BCS_PORT="${BCS_PORT:-${DEFAULT_BCS_PORT}}"
@@ -657,6 +662,13 @@ start_bcs_binary() {
     mkdir -p "${LOG_DIR}"
     ensure_local_no_proxy
 
+    # A local stack verifies and signs with the same Principal key. Resolve the
+    # two aliases before touching the service port or generating runtime config,
+    # so a conflicting pair fails without side effects.
+    if [ "${BCS_SERVER_ENV}" = "local" ]; then
+        bcs_resolve_local_principal_env || return $?
+    fi
+
     stop_port_processes_if_owned "${BCS_PORT}" "${PROJECT_ROOT}" "existing BCS"
     if port_is_listening "${BCS_PORT}"; then
         log_error "BCS port ${BCS_PORT} is already in use by a process outside this checkout. Stop it manually or override BCS_PORT."
@@ -695,7 +707,6 @@ start_bcs_binary() {
     export BCS_MOCK_USER_NICK_NAME="${BCS_MOCK_USER_NICK_NAME:-admin}"
     export BCS_MOCK_USER_CHANNEL="${BCS_MOCK_USER_CHANNEL:-mock}"
     if [ "${BCS_SERVER_ENV}" = "local" ]; then
-        export AVERNET_SECRET_PRINCIPAL_SIGNING_KEY_VALUE="${AVERNET_SECRET_PRINCIPAL_SIGNING_KEY_VALUE:-avernet-dev-signing-key-NOT-FOR-PROD}"
         export BCS_SECRET_BCN_GROUP_SESSION_WS_JWT="${BCS_SECRET_BCN_GROUP_SESSION_WS_JWT:-local-only-bcn-group-session-ws-jwt-signing-key}"
     fi
     if [ "${BCS_AUTH_MOCK}" = "1" ] && [ -z "${BCS_MOCK_USER_ID}" ]; then
