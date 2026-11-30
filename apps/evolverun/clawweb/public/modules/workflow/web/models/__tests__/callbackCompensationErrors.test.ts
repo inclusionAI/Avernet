@@ -119,3 +119,9 @@ it.each(['ITEM_SNAPSHOT_DRIFT', 'INVALID_CURSOR', 'INVALID_PAGE_LIMIT', 'COMPENS
     expect(message).not.toContain(code);
   },
 );
+
+it('explains REASON_TOO_LONG as a trimmed maximum, not a required minimum or persisted audit reason', () => {
+  const message = callbackCompensationErrorMessage({ status: 400, data: { code: 'REASON_TOO_LONG', message: 'private-input' } }, 'fallback');
+  expect(message).toBe('补偿原因最多 500 字。');
+  expect(message).not.toMatch(/至少|10|必填|审计|private-input/);
+});

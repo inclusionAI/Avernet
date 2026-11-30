@@ -49,7 +49,8 @@ export interface CallbackCompensationExecute {
   flowId: string;
   /** Fresh deterministic fingerprint from a read-only preview, not a durable reservation. */
   itemId: string;
-  reason: string;
+  /** Optional operator context, capped at 500 UTF-16 code units after trimming. */
+  reason?: string;
 }
 export type CallbackCompensationItemState = 'queued' | 'sending' | 'received' | 'failed' | 'unknown' | 'skipped';
 export interface CallbackCompensationBatchItem {

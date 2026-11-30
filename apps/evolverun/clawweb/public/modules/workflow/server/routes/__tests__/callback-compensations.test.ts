@@ -55,12 +55,15 @@ describe('callback compensation authorization and delivery adapter', () => {
     }
     expect(service.preview).not.toHaveBeenCalled();
   });
-  it('passes only verified actor/path and the item identifiers/reason, returning synchronous 200', async () => {
+  it('passes verified actor/path and optional reasons unchanged, returning synchronous 200', async () => {
     const { base, headers, service } = await start();
-    const value = { configId: 'c', flowId: 'f', itemId: 'i', reason: 'Reviewed missing notification' };
-    const r = await fetch(`${base}/execute`, { method: 'POST', headers, body: JSON.stringify(value) });
-    expect(r.status).toBe(200); expect(r.headers.get('cache-control')).toBe('no-store');
-    expect(service.execute).toHaveBeenCalledWith('wf', 'admin', value);
+    for (const reasonInput of [{}, { reason: '' }, { reason: ' \t\n' }, { reason: 'ok' }]) {
+      const value = { configId: 'c', flowId: 'f', itemId: 'i', ...reasonInput };
+      const r = await fetch(`${base}/execute`, { method: 'POST', headers, body: JSON.stringify(value) });
+      expect(r.status).toBe(200); expect(r.headers.get('cache-control')).toBe('no-store');
+      expect(service.execute).toHaveBeenLastCalledWith('wf', 'admin', value);
+    }
+    expect(service.execute).toHaveBeenCalledTimes(4);
   });
   it('requires fresh administrator authorization for every execute', async () => {
     const { base, headers, principal, service } = await start();
@@ -79,8 +82,10 @@ describe('callback compensation authorization and delivery adapter', () => {
     const { base, headers, service } = await start();
     const value = { configId: 'c', flowId: 'f', itemId: 'i', reason: 'Reviewed missing notification' };
     for (const extra of [{ url: 'https://evil.example.test' }, { secret: 'private' }, { actorId: 'forged' },
-      { payload: {} }, { previewId: 'old-preview' }, { requestKey: 'old-key' }, { flowId: 2 }, { reason: null }]) {
-      expect((await fetch(`${base}/execute`, { method: 'POST', headers, body: JSON.stringify({ ...value, ...extra }) })).status).toBe(400);
+      { payload: {} }, { previewId: 'old-preview' }, { requestKey: 'old-key' }, { flowId: 2 },
+      ...[null, 1, false, [], {}].map(reason => ({ reason }))]) {
+      const response = await fetch(`${base}/execute`, { method: 'POST', headers, body: JSON.stringify({ ...value, ...extra }) });
+      expect(response.status).toBe(400); expect(await response.json()).toMatchObject({ code: 'INVALID_INPUT' });
     }
     expect(service.execute).not.toHaveBeenCalled();
   });

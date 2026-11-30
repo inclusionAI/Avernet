@@ -148,7 +148,7 @@ export function useCallbackCompensation(
         acknowledged: acknowledged && receiptAcknowledged, now: Date.now(),
       })) return;
     // The batch hook locks synchronously before the first await; rapid clicks cannot double-send.
-    void batch.execute(preview, [...selected], reason.trim());
+    void batch.execute(preview, [...selected], reason.trim() || undefined);
   };
   return {
     open,

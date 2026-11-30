@@ -11,7 +11,7 @@ const errors: Record<string, string> = {
   INVALID_PAGE_LIMIT: '预览每批数量无效，请使用 1–50 项。',
   ITEM_SNAPSHOT_DRIFT: '预览指纹已变化，本项未发送，请重新预览。',
   COMPENSATION_AUDIT_FAILED: '补偿审计未确认落库，投递结果未知；请人工核实接收方和现有回调日志，不会重试。',
-  REASON_REQUIRED_10_500: '补偿原因必须为 10–500 字。',
+  REASON_TOO_LONG: '补偿原因最多 500 字。',
   INVALID_ITEM_SELECTION: '请选择有效的补偿项。',
   SELECTION_NOT_ELIGIBLE: '所选项已不符合补偿条件。',
   CALLBACK_LOG_EXISTS: '该运行已有终态回调记录，请重新预览。',

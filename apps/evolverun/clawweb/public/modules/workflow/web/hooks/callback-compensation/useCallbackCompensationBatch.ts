@@ -55,7 +55,7 @@ export function useCallbackCompensationBatch(
     accept({ ...current.current, status: 'stopped' });
     // Deliberately do not abort the current POST: stopping cannot undo an in-flight callback.
   };
-  const execute = async (preview: CallbackCompensationPreview, itemIds: string[], reason: string) => {
+  const execute = async (preview: CallbackCompensationPreview, itemIds: string[], reason?: string) => {
     if (running.current || current.current || !alive.current || !ready.current) return;
     running.current = true;
     stopped.current = false;

@@ -109,8 +109,10 @@ export class CallbackCompensationService implements CallbackCompensationServiceA
   }
   private async executeItem(workflowId: string, actorId: string, input: ExecuteInput): Promise<BatchItemDto> {
     this.identity(workflowId, actorId);
-    if (!input || !nonblank(input.reason, 500) || input.reason.trim().length < 10)
-      throw new CompensationError('REASON_REQUIRED_10_500', 400);
+    if (!input || (input.reason !== undefined && typeof input.reason !== 'string'))
+      throw new CompensationError('INVALID_INPUT', 400);
+    if (input.reason !== undefined && input.reason.trim().length > 500)
+      throw new CompensationError('REASON_TOO_LONG', 400);
     if (!nonblank(input.configId)) throw new CompensationError('CONFIG_REQUIRED', 400);
     if (!nonblank(input.flowId) || typeof input.itemId !== 'string' || !/^[a-f0-9]{64}$/.test(input.itemId))
       throw new CompensationError('INVALID_ITEM_SELECTION', 400);
