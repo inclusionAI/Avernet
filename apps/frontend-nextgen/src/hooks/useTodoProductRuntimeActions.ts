@@ -1,5 +1,6 @@
 import { notifySuccess } from '@/components/ui/notify';
 import type {
+  CompleteTodoStageReviewInput,
   CreateTodoProductInteractionInput,
   TodoProductInteraction,
   TodoProductInteractionResponseType,
@@ -53,8 +54,8 @@ export function useTodoProductRuntimeActions({
     setDraftInteractions([]);
   }, [todoId]);
 
-  const approveStageReview = useCallback(
-    async (stage: TodoStageProgress) => {
+  const completeStageReview = useCallback(
+    async (stage: TodoStageProgress, input: CompleteTodoStageReviewInput) => {
       const stageInstanceId = stage.reviewStageInstanceId;
       if (!todoId || !isProductInteractionRuntime || !stageInstanceId) {
         safeReportError(new Error('当前阶段不支持人工审核'), { title: '审核失败' });
@@ -65,9 +66,9 @@ export function useTodoProductRuntimeActions({
       reviewKeysRef.current[stageKey] = idempotencyKey;
       setMutationLoading(true);
       try {
-        await completeTodoStageReview(todoId, stageInstanceId, idempotencyKey);
+        await completeTodoStageReview(todoId, stageInstanceId, idempotencyKey, input);
         delete reviewKeysRef.current[stageKey];
-        notifySuccess('审核已通过');
+        notifySuccess(input.approved ? '审核已通过' : '审核不通过已提交');
         await refreshProgress();
         await onListRefresh?.();
         return true;
@@ -86,6 +87,15 @@ export function useTodoProductRuntimeActions({
       setMutationLoading,
       todoId,
     ],
+  );
+
+  const approveStageReview = useCallback(
+    async (stage: TodoStageProgress) => completeStageReview(stage, { approved: true }),
+    [completeStageReview],
+  );
+  const rejectStageReview = useCallback(
+    async (stage: TodoStageProgress) => completeStageReview(stage, { approved: false }),
+    [completeStageReview],
   );
 
   const productInteract = useCallback(
@@ -203,5 +213,6 @@ export function useTodoProductRuntimeActions({
     productInteract,
     productStopInteraction,
     approveStageReview,
+    rejectStageReview,
   };
 }

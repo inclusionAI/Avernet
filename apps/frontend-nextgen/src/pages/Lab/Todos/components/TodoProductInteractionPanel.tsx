@@ -26,6 +26,7 @@ interface TodoProductInteractionPanelProps {
   onSubmit: (input: CreateTodoProductInteractionInput) => Promise<boolean> | boolean;
   reviewStage?: TodoStageProgress;
   onApproveReview: (stage: TodoStageProgress) => Promise<boolean> | void;
+  onRejectReview: (stage: TodoStageProgress) => Promise<boolean> | void;
 }
 
 export function TodoProductInteractionPanel({
@@ -43,10 +44,15 @@ export function TodoProductInteractionPanel({
   onSubmit,
   reviewStage,
   onApproveReview,
+  onRejectReview,
 }: TodoProductInteractionPanelProps) {
   const [replyMessage, setReplyMessage] = useState('');
   const latestInteraction = interactions.at(-1);
   const sendDisabled = loading || !canSend || !canInteractWithProductTodo(todoStatus);
+  const reviewPendingStage =
+    reviewStage?.reviewStageInstanceId && reviewStage.status === 'pending_action'
+      ? reviewStage
+      : undefined;
 
   useEffect(() => {
     setReplyMessage('');
@@ -67,24 +73,34 @@ export function TodoProductInteractionPanel({
 
   return (
     <section role="region" aria-label="Product 待办互动" className="flex flex-col gap-3">
-      {reviewStage?.status === 'reviewing' && reviewStage.reviewStageInstanceId ? (
+      {reviewPendingStage ? (
         <Card className="rounded-xl border-warning/40 bg-warning/5 p-4 shadow-none">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
             <div className="min-w-0 flex-1 space-y-1">
               <div className="text-sm font-medium text-foreground">
-                {reviewStage.name}已完成，等待审核
+                {reviewPendingStage.name}已完成，等待审核
               </div>
               <div className="text-xs text-muted-foreground">
-                {reviewStage.outputs.at(0)?.summary || '请查看阶段产物后确认审核结果。'}
+                {reviewPendingStage.outputs.at(0)?.summary || '请查看阶段产物后确认审核结果。'}
               </div>
             </div>
-            <Button
-              type="button"
-              disabled={loading}
-              onClick={() => void onApproveReview(reviewStage)}
-            >
-              {loading ? '提交中...' : '确认通过'}
-            </Button>
+            <div className="flex shrink-0 gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={loading}
+                onClick={() => void onRejectReview(reviewPendingStage)}
+              >
+                审核不通过
+              </Button>
+              <Button
+                type="button"
+                disabled={loading}
+                onClick={() => void onApproveReview(reviewPendingStage)}
+              >
+                {loading ? '提交中...' : '确认通过'}
+              </Button>
+            </div>
           </div>
         </Card>
       ) : null}

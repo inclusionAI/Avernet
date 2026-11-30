@@ -227,6 +227,7 @@ export function useTodoDetail(todoId: string | null, onListRefresh?: () => Promi
     productInteract: productRuntime.productInteract,
     productStopInteraction: productRuntime.productStopInteraction,
     approveStageReview: productRuntime.approveStageReview,
+    rejectStageReview: productRuntime.rejectStageReview,
     accept: actions.accept,
   };
 }

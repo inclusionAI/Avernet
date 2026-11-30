@@ -498,6 +498,11 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
                     _safe_text(runtime_stage.error_msg)
                     or f"阶段状态：{runtime_stage.status.value}"
                 )
+            review_ready = (
+                runtime_stage is not None
+                and stage.stage_key in review_stage_instances
+                and runtime_stage.status is StatusEnum.RUN_FINISHED
+            )
             projected.append(
                 TodoStageProgress(
                     stage_instance_id=stage.stage_instance_id,
@@ -551,8 +556,7 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
                     review_required=stage.stage_key in review_stage_instances,
                     review_stage_instance_id=(
                         review_stage_instances[stage.stage_key]
-                        if status is TodoProgressStageStatus.REVIEWING
-                        and stage.stage_key in review_stage_instances
+                        if review_ready
                         else None
                     ),
                 )

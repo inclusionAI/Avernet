@@ -639,7 +639,7 @@ def asyncio_run(coroutine: Any):
     return asyncio.run(coroutine)
 
 
-def test_progress_exposes_hidden_review_stage_when_runtime_reviewing() -> None:
+def test_progress_exposes_hidden_review_stage_after_run_finished() -> None:
     requirement = replace(
         _stage(1),
         stage_key="stage_1",
@@ -676,7 +676,7 @@ def test_progress_exposes_hidden_review_stage_when_runtime_reviewing() -> None:
     rollout = _rollout(
         rollout_id=501,
     )
-    rollout.stages[1] = _runtime_stage(1, status=StatusEnum.REVIEWING)
+    rollout.stages[1] = _runtime_stage(1, status=StatusEnum.RUN_FINISHED)
     products = RecordingProductProfiles(rollouts=[rollout])
     todos = _ReviewTodos(_todo())
     service = TodoProductProgressService(
@@ -688,7 +688,7 @@ def test_progress_exposes_hidden_review_stage_when_runtime_reviewing() -> None:
 
     progress = asyncio_run(service.get_progress(todo_id="todo_1", actor_id="human_1"))
 
-    assert progress.stages[0].status is TodoProgressStageStatus.REVIEWING
+    assert progress.stages[0].status is TodoProgressStageStatus.PENDING_ACTION
     assert progress.stages[1].status is TodoProgressStageStatus.UNKNOWN
     assert progress.stages[0].review_required is True
     assert progress.stages[0].review_stage_instance_id == approval.stage_instance_id

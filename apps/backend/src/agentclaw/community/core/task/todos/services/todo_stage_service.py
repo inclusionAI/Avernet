@@ -18,8 +18,21 @@ from agentclaw.community.core.task.context_collab.g1_secure_govern.actor_context
 from agentclaw.community.core.task.context_collab.l2_agent_network.network_refs import (
     PrincipalRef,
 )
+from agentclaw.community.core.task.context_collab.l4_context_primitives.acceptance_result import (
+    AcceptanceResult,
+)
 from agentclaw.community.core.task.context_collab.l4_context_primitives.product_status import (
+    EventTypeEnum,
     StatusEnum,
+)
+from agentclaw.community.core.task.context_collab.l4_context_primitives.progress_event import (
+    ProgressEvent,
+)
+from agentclaw.community.core.task.context_collab.l5_methods.rollout_progress_protocol import (
+    RolloutProgressServiceProtocol,
+)
+from agentclaw.community.core.task.context_collab.l5_methods.stage_rollout import (
+    StageRollout,
 )
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.contracts import (
     ProductProfileServiceProtocol,
@@ -51,10 +64,12 @@ class TodoStageService(TodoStageServiceProtocol):
         repository: TodoRepositoryProtocol,
         space_access: SpaceAccessServiceProtocol,
         product_profiles: ProductProfileServiceProtocol,
+        rollout_progress: RolloutProgressServiceProtocol,
     ) -> None:
         self._repository = repository
         self._space_access = space_access
         self._product_profiles = product_profiles
+        self._rollout_progress = rollout_progress
 
     async def complete_human_stage(
         self,
@@ -101,10 +116,12 @@ class TodoStageService(TodoStageServiceProtocol):
             # visible Bot stage.
             if not summary.strip():
                 raise TodoStateConflictError("completed Human stage requires a summary")
-            await self._approve_product_stage_review(
+            await self._settle_product_stage_review(
                 todo=todo,
                 stage=stage,
                 actor_id=actor_id,
+                summary=summary,
+                result=result,
                 review_id=idempotency_key,
             )
             return self._repository.get_todo(todo_id=todo_id)
@@ -125,12 +142,14 @@ class TodoStageService(TodoStageServiceProtocol):
             )
         )
 
-    async def _approve_product_stage_review(
+    async def _settle_product_stage_review(
         self,
         *,
         todo: TodoRecord,
         stage: TodoStageRecord,
         actor_id: str,
+        summary: str,
+        result: dict[str, Any] | None,
         review_id: str,
     ) -> None:
         visible_code = stage.stage_key.removesuffix("__approval")
@@ -153,13 +172,49 @@ class TodoStageService(TodoStageServiceProtocol):
         )
         if runtime_stage is None:
             raise TodoStateConflictError("Product stage for review was not found")
-        if runtime_stage.status is not StatusEnum.REVIEWING:
+        if runtime_stage.status is not StatusEnum.RUN_FINISHED:
             raise TodoStateConflictError("Product stage is not waiting for review")
-        with actor_context_scope(context):
-            await self._product_profiles.approve_stage_review(
-                runtime_stage.stage_rollout_id,
-                review_id,
+
+        approved = self._review_approved(result)
+        await self._rollout_progress.report_internal(
+            self._review_progress_event(runtime_stage, approved, summary),
+            review_id,
+        )
+
+    @staticmethod
+    def _review_approved(result: dict[str, Any] | None) -> bool:
+        approved = True if result is None else result.get("approved", True)
+        if not isinstance(approved, bool):
+            raise TodoStateConflictError(
+                "Product stage review requires a boolean result.approved"
             )
+        return approved
+
+    @staticmethod
+    def _review_progress_event(
+        runtime_stage: StageRollout,
+        approved: bool,
+        summary: str,
+    ) -> ProgressEvent:
+        reason = summary.strip() or ("人工审核通过" if approved else "人工审核不通过")
+        event_type = (
+            EventTypeEnum.ACCEPTANCE_SUCCEED
+            if approved
+            else EventTypeEnum.ACCEPTANCE_FAILED
+        )
+        return ProgressEvent(
+            event_type,
+            runtime_stage.stage_rollout_id,
+            runtime_stage.artifacts,
+            [
+                AcceptanceResult(
+                    condition="人工审核",
+                    passed=approved,
+                    reason=reason,
+                )
+            ],
+            "" if approved else reason,
+        )
 
     def resume(
         self, *, todo_id: str, actor_id: str, env: str | None = None

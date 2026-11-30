@@ -174,5 +174,6 @@ export function useTodoProductRuntime({
     productInteract: actions.productInteract,
     productStopInteraction: actions.productStopInteraction,
     approveStageReview: actions.approveStageReview,
+    rejectStageReview: actions.rejectStageReview,
   };
 }

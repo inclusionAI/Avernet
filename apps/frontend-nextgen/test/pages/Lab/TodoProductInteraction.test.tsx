@@ -303,7 +303,7 @@ describe('Todo Product interaction', () => {
       stages: [
         {
           ...productProgress.stages[0],
-          status: 'reviewing',
+          status: 'pending_action',
           reviewRequired: true,
           reviewStageInstanceId: 'approval-stage',
         },
@@ -328,6 +328,39 @@ describe('Todo Product interaction', () => {
         'todo-1',
         'approval-stage',
         expect.any(String),
+        { approved: true },
+      ),
+    );
+  });
+
+  it('Product 人工待审支持拒绝并通过 app 包装提交验收结果', async () => {
+    mockedService.loadTodoProgress.mockResolvedValue({
+      ...productProgress,
+      stages: [
+        {
+          ...productProgress.stages[0],
+          status: 'pending_action',
+          reviewRequired: true,
+          reviewStageInstanceId: 'approval-stage',
+        },
+      ],
+    });
+    mockedService.completeTodoStageReview.mockResolvedValue(todo);
+
+    render(<TodoDetailPage />);
+    await screen.findByRole('heading', { name: 'Q3 竞品分析' });
+    fireEvent.click(screen.getByRole('tab', { name: '互动' }));
+
+    const interactionView = await screen.findByRole('region', { name: 'Product 待办互动' });
+    expect(within(interactionView).getByText('需求分析已完成，等待审核')).toBeInTheDocument();
+    fireEvent.click(within(interactionView).getByRole('button', { name: '审核不通过' }));
+
+    await waitFor(() =>
+      expect(mockedService.completeTodoStageReview).toHaveBeenCalledWith(
+        'todo-1',
+        'approval-stage',
+        expect.any(String),
+        { approved: false },
       ),
     );
   });

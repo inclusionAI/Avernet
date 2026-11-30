@@ -4,6 +4,7 @@ import type {
   ImportDimaTodosInput,
   SaveBotTeamInput,
   CreateTodoInteractionInput,
+  CompleteTodoStageReviewInput,
   CreateTodoProductInteractionInput,
   TodoAcceptanceInput,
   TodoListQuery,
@@ -439,14 +440,18 @@ export function completeTodoStageReview(
   todoId: string,
   stageInstanceId: string,
   idempotencyKey: string,
+  input: CompleteTodoStageReviewInput,
 ) {
+  const summary = input.approved
+    ? input.reason?.trim() || '人工审核通过'
+    : input.reason?.trim() || '人工审核不通过';
   return backendRequest<BackendApiEnvelope<TodoDto>>(TODO_ENDPOINTS.stageComplete(todoId, stageInstanceId), {
     method: 'POST',
     params: userScopedParams(),
     data: {
-      summary: '人工审核通过',
+      summary,
       idempotency_key: idempotencyKey,
-      result: { approved: true },
+      result: { approved: input.approved, reason: summary },
     },
     operation: 'complete-todo-stage-review',
   });

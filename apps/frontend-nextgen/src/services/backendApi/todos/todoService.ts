@@ -4,6 +4,7 @@ import type {
   CreateTodoAutoImportRuleInput,
   CreateTodoInput,
   CreateTodoInteractionInput,
+  CompleteTodoStageReviewInput,
   CreateTodoProductInteractionInput,
   DimaImportResult,
   ImportDimaTodosInput,
@@ -257,8 +258,14 @@ export async function completeTodoStageReview(
   todoId: string,
   stageInstanceId: string,
   idempotencyKey: string,
+  input: CompleteTodoStageReviewInput,
 ): Promise<TodoRecord> {
-  const response = await completeTodoStageReviewRequest(todoId, stageInstanceId, idempotencyKey);
+  const response = await completeTodoStageReviewRequest(
+    todoId,
+    stageInstanceId,
+    idempotencyKey,
+    input,
+  );
   return mapTodoDto(unwrap(response, TODO_ENDPOINTS.stageComplete(todoId, stageInstanceId)));
 }
 
