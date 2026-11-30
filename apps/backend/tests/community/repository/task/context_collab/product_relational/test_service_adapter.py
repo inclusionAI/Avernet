@@ -245,7 +245,7 @@ async def test_online_profile_create_dispatches_the_first_single_bot(business):
     assert "前序节点产物信息：\n无。" in message
     assert "你的产物验收标准：\n1、design accepted" in message
     assert message.endswith(
-        "注意：任务完成之后一定要调用/api/v1/collaboration/task/context_collab/events上报产物信息"
+        "注意：任务完成之后一定要使用 context-collab-report skill 上报产物信息（包含上传文件产物）。"
     )
 
     with h.db.orm_session() as session:
