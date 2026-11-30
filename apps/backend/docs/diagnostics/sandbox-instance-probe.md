@@ -18,7 +18,7 @@ GET /api/system/health/sandbox-instance?sandbox_id=ARCA-SANDBOX-11111111-2222-33
 | Claude Code | 识别引擎后，只有 `process.running` 为布尔 `true` 才查同一沙箱的 `:18900/health`，否则返回 `unknown`。第二跳 HTTP 200 且 `ok: true` 返回 `alive`，只表示 Gateway 存活，不代表引擎就绪。 |
 | DeepSeek Harness | 只查 `:20003/api/engine/status`，读取已有的 `process.running`。布尔 `true` / `false` 分别返回 `alive` / `not_ready`；缺失或非布尔返回 `unknown`。`alive` 仅表示 Adapter 报告 `running=true`，不能证明 SDK 子进程存活或已就绪。 |
 
-`transition` 是可选的辅助信号。明确返回非 `null` 时，本轮记为 `unknown`，不再发起第二次请求；为 `null` 或缺失时，继续按上表判断。缺失不代表已确认没有切换或重启。
+Backend 不使用 `transition` 判断健康；即使切换或重启中，也只按上表报告当次观测结果，不据此触发恢复。
 
 现有 Adapter、镜像及旧接口行为保持不变，不要求 DeepSeek Harness 返回新字段。
 

@@ -85,10 +85,6 @@ class RuntimeSandboxInstanceProbe(SandboxInstanceProbe):
                     )
                 return SandboxEngineObservation("unknown", "engine_identity_missing")
 
-            # An explicit transition blocks the verdict. Older runtimes may omit it.
-            if status.get("transition") is not None:
-                return SandboxEngineObservation("unknown", "runtime_transition", engine)
-
             if engine == "openclaw":
                 return _observe_openclaw(status.get("process"))
             if engine in ("hermes", "deepseek_harness"):
@@ -168,10 +164,6 @@ class RuntimeSandboxInstanceProbe(SandboxInstanceProbe):
 
 
 def _observe_aicoding(status: dict[str, Any]) -> SandboxEngineObservation:
-    if status.get("transition") is not None:
-        return SandboxEngineObservation(
-            "unknown", "runtime_transition", "aicoding", "aicoding_relay"
-        )
     process = status.get("process")
     if (
         status.get("ready") is True
