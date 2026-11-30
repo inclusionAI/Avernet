@@ -49,11 +49,17 @@ from .helpers import persist_profile
 
 
 @pytest.mark.parametrize("flag", [True, False])
-def test_manual_review_yaml_and_profile_config_roundtrip(runtime, flag):
+@pytest.mark.parametrize("review_required", [True, False])
+def test_manual_review_yaml_and_profile_config_roundtrip(
+    runtime, flag, review_required
+):
     stages = runtime.stages.replace(
-        "depends_on: []", f"need_manual_review: {str(flag).lower()}\n    depends_on: []"
+        "depends_on: []",
+        f"need_manual_review: {str(flag).lower()}\n"
+        f"    review_required: {str(review_required).lower()}\n    depends_on: []",
     )
     specs = compile_stages(stages)
+    assert specs[0].review_required is review_required
     assert specs[0].need_manual_review is flag
     assert specs[1].need_manual_review is False
     wire = encode_config(runtime.composition, stages)
@@ -272,3 +278,49 @@ def test_finished_report_cannot_claim_acceptance_results():
                 "error_msg": "",
             }
         )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("need_manual_review", [True, False])
+async def test_product_review_gate_is_independent_of_completion_policy(
+    runtime, need_manual_review
+):
+    h = runtime
+    stages = h.stages.replace(
+        "depends_on: []",
+        f"need_manual_review: {str(need_manual_review).lower()}\n"
+        "    review_required: true\n    depends_on: []",
+    )
+    profile = persist_profile(h, "independent-review-policies", h.composition, stages)
+    collet = await h.service.create_product_collet(profile.id, "prepare a design")
+    await h.engine.advance(collet.id, h.owner)
+    first = h.repository.get_collet(collet.id).current().stages[0]
+    if need_manual_review:
+        await h.engine.report(
+            ProgressEvent(E.RUN_FINISHED, first.stage_rollout_id, [], [], ""),
+            ReportContext(h.owner, "execution-completed"),
+        )
+        assert (
+            h.repository.get_collet(collet.id).current().stages[0].status
+            is S.RUN_FINISHED
+        )
+        assert len(h.calls) == 1
+    await h.engine.report(
+        ProgressEvent(E.ACCEPTANCE_SUCCEED, first.stage_rollout_id, [], [], ""),
+        ReportContext(h.owner, "acceptance-completed"),
+    )
+    await h.engine.advance(collet.id, h.owner)
+    current = h.repository.get_collet(collet.id).current()
+    assert current.stages[0].status is S.REVIEWING
+    assert current.stages[1].status is S.CREATE
+    assert len(h.calls) == 1
+
+    await h.service.approve_stage_review(
+        first.stage_rollout_id, "product-review-approved"
+    )
+    assert (
+        h.repository.get_collet(collet.id).current().stages[0].status
+        is S.ACCEPTANCE_SUCCEED
+    )
+    await h.engine.advance(collet.id, h.owner)
+    assert len(h.calls) == 2

@@ -42,11 +42,14 @@ preparation failed; the scheduler retries the missing Collet.
 
 `TodoProductProgressServiceProtocol` and `TodoProductProgressService` project the user-facing progress view. The persisted Todo stage snapshot is the product skeleton: it owns stage identity, order, Bot, and acceptance criteria. The Product runtime rollout adds authoritative node status, retry and blocker facts; session messages are evidence for persisted model-generated sub-step summaries. Raw session messages are not returned to clients, and runtime facts do not rename, reorder, or introduce user-visible stages.
 For a BotTeam, the visible skeleton is only the user-configured nodes. The
-compatibility approval stage is hidden from Progress and is not a top-level node;
-its approval outcome is surfaced through the owning node's runtime status,
-blocker, interaction, and notification facts. A runtime stage that cannot be
-matched to the Todo snapshot or read through the protocol remains explicitly
-unavailable/unknown rather than being guessed from source text.
+compatibility approval stage is hidden from Progress and is not a top-level node.
+When the owning Product runtime stage is `REVIEWING`, Progress reports that
+visible node's status as `reviewing` and returns the hidden approval stage's
+`stage_instance_id` as `review_stage_instance_id`; the hidden stage itself is
+never displayed. The runtime stage, retry/blocker, interaction, and notification
+facts remain authoritative. A runtime stage that cannot be matched to the Todo
+snapshot or read through the protocol remains explicitly unavailable/unknown
+rather than being guessed from source text.
 
 The Product interaction page also includes `runtime_session`: a bounded projection
 of the Product stage session that exists before the first Human interaction. It
@@ -76,9 +79,10 @@ single-Todo synchronous reconciliation seam behind the target-sync API. It loads
 the same bounded runtime facts as the distributed scheduler, persists a state
 transition when needed, and then publishes one idempotent notification event.
 A running stage maps to `in_progress` but is not a notifiable Human-facing fact;
-no notification is published for it on every scheduler tick. It is a trigger for
-reconciliation, not a direct notification-send API: inactive or unbound Todos
-return a no-op result.
+no notification is published for it on every scheduler tick. A runtime
+`REVIEWING` stage projects the Todo as `pending_action` and is not reset by a
+later runtime observation. It is a trigger for reconciliation, not a direct
+notification-send API: inactive or unbound Todos return a no-op result.
 
 `TodoNotificationPublisherProtocol` is the Todo-owned notification boundary. Its
 adapter first maps bounded Todo events to the existing WorkOrder/Inbox infrastructure,
@@ -118,6 +122,11 @@ ordered stage instances are the product workflow:
   explicitly resumable.
 - A Human stage is completed only by its bound Human or a Space administrator.
   A planned Human stage cannot be bypassed by the generic resume operation.
+  A hidden BotTeam approval stage is completed through the same
+  `/stages/{stage_instance_id}/complete` Todo route; Backend derives the visible
+  Product node, verifies it is `REVIEWING`, and explicitly calls
+  `ProductProfileServiceProtocol.approve_stage_review(...)` rather than applying
+  a local stage outcome.
 - Explicit cancel enters `cancelled`; completed and cancelled Todos cannot be
   resumed.
 

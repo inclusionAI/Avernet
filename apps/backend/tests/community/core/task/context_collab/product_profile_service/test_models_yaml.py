@@ -92,6 +92,7 @@ def test_enum_values_are_exact():
         "CREATE",
         "RUNNING",
         "RUN_FINISHED",
+        "REVIEWING",
         "RUN_FAILED",
         "ACCEPTANCE_SUCCEED",
         "ACCEPTANCE_FAILED",
@@ -172,6 +173,24 @@ def test_mapping_and_list_conditions_compile_identically(runtime):
         decode_composition(encode_composition(runtime.composition))
         == runtime.composition
     )
+
+
+def test_review_required_is_optional_and_strictly_boolean(runtime):
+    explicit = runtime.stages.replace(
+        "depends_on: []",
+        "depends_on: []\n    review_required: false",
+        1,
+    )
+    assert compile_stages(explicit)[0].review_required is False
+    assert compile_stages(runtime.stages)[0].review_required is False
+
+    invalid = runtime.stages.replace(
+        "depends_on: []",
+        'depends_on: []\n    review_required: "no"',
+        1,
+    )
+    with pytest.raises(Invalid):
+        compile_stages(invalid)
 
 
 @pytest.mark.parametrize(

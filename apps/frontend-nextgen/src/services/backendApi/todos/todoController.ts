@@ -270,6 +270,8 @@ export const TODO_ENDPOINTS = {
   productInteractionCancel: (todoId: string, interactionId: string) =>
     `${TODO_API_BASE}/${encodeURIComponent(todoId)}/product-interactions/${encodeURIComponent(interactionId)}/cancel`,
   acceptance: (todoId: string) => `${TODO_API_BASE}/${encodeURIComponent(todoId)}/acceptance`,
+  stageComplete: (todoId: string, stageInstanceId: string) =>
+    `${TODO_API_BASE}/${encodeURIComponent(todoId)}/stages/${encodeURIComponent(stageInstanceId)}/complete`,
   interactions: (todoId: string) => `${TODO_API_BASE}/${encodeURIComponent(todoId)}/interactions`,
   events: (todoId: string) => `${TODO_API_BASE}/${encodeURIComponent(todoId)}/events`,
   run: (todoId: string) => `${TODO_API_BASE}/${encodeURIComponent(todoId)}/run`,
@@ -418,6 +420,23 @@ export function createTodoProductInteraction(todoId: string, input: CreateTodoPr
       operation: 'create-todo-product-interaction',
     },
   );
+}
+
+export function completeTodoStageReview(
+  todoId: string,
+  stageInstanceId: string,
+  idempotencyKey: string,
+) {
+  return backendRequest<BackendApiEnvelope<TodoDto>>(TODO_ENDPOINTS.stageComplete(todoId, stageInstanceId), {
+    method: 'POST',
+    params: userScopedParams(),
+    data: {
+      summary: '人工审核通过',
+      idempotency_key: idempotencyKey,
+      result: { approved: true },
+    },
+    operation: 'complete-todo-stage-review',
+  });
 }
 
 export function cancelTodoProductInteraction(todoId: string, interactionId: string) {

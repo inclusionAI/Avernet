@@ -1,6 +1,6 @@
 # Product configuration and durable rollouts
 
-Owner: Backend `context_collab` L6. The [Service API](contracts.py) has six async
+Owner: Backend `context_collab` L6. The [Service API](contracts.py) has seven async
 methods, implemented by [ProductProfileService](service.py). Canonical
 [ProductProfile](../product_profile.py) contains only `id/name/composition/stages`.
 `composition` records exact L5 Method contracts/policies; public creation takes
@@ -18,6 +18,7 @@ provides:
   - ProductProfileService
   - ProductProfileRecord
   - InteractiveResult
+  - ReviewApprovalResult
   - StageRolloutDetails
   - ProductProfileRepository
   - default_composition
@@ -45,7 +46,7 @@ Legacy v1 shapes have explicit names and cannot mutate v2 runtime tables.
 
 ### Caller scope and invocation identity
 
-The six methods do not accept `context` or `request_id`. HTTP delivery uses a
+The seven methods do not accept `context` or `request_id`. HTTP delivery uses a
 shared authenticated dependency to bind the task-local G1
 [`actor_context_scope`](../../g1_secure_govern/actor_context.py); library callers
 must establish the same trusted scope around calls. An unbound caller is denied,
@@ -55,7 +56,7 @@ Tenant/environment keep their existing trusted scope and cannot be supplied in
 the request body. The actor carrier is transport-free and does not authenticate
 unverified claims itself. The default Product runtime authorization validates the
 trusted caller, not ownership equality: authenticated callers in the current
-tenant/environment can create/update, query rollouts and Stage messages, interact,
+tenant/environment can create/update, query rollouts and Stage messages, review gated stages, interact,
 dispatch and report. Stored ownership remains execution/audit metadata and is
 never substituted for the actual caller in receipts or report audit. Candidate
 participation/resource grants and runtime/evidence capability checks remain
@@ -140,6 +141,16 @@ unchanged.
   targets and successors and create fresh IDs. Accepted unaffected evidence can
   be reused explicitly, but not its session ID. SHUTDOWN persists a stop fact
   and cancellation intents; it does not manufacture another business status.
+- `approve_stage_review(stage_rollout_id, review_id)` is the only explicit
+  transition out of a review-gated stage. It validates that the frozen Stage
+  spec has `review_required: true`, the Stage is currently `REVIEWING`, and the
+  Collet is not stopped or beyond its MultiRollout deadline. A successful call
+  changes the Stage to `ACCEPTANCE_SUCCEED` and commits a durable advance intent,
+  but does not dispatch it inline. `review_id` is an opaque caller-generated
+  UTF-8 string bounded to 128 bytes; the same ID, payload and actor replays the
+  committed `ReviewApprovalResult`, while a different payload conflicts. This is
+  a protocol operation for the Todo product orchestration, not a new browser-facing
+  Product HTTP route.
 - `query_stage_rollout_details` loads and authorizes the stage before reading its
   stored real session/provider/Bot/owner/runtime route. An unbound session is
   explicit; provider errors never become empty messages or SQL Event fallback.
@@ -170,7 +181,11 @@ scheduling.
 
 Each Stage in the `stages` YAML accepts optional `need_manual_review: true|false`,
 defaulting to `false`. This is a strict boolean, not a quoted string, number or
-null. Unknown fields remain rejected. For example:
+null. It controls executor completion reporting and is independent of the
+Product-level `review_required` gate: the latter turns successful acceptance into
+`REVIEWING` until `approve_stage_review(...)`. Neither field aliases or overrides
+the other; both policies can be enabled on the same Stage. Unknown fields remain
+rejected. For example:
 
 ```yaml
 stages:
@@ -336,8 +351,12 @@ Progress checks the current rollout, persisted allocation, lease, revision and
 trusted validator. Both successful and failed acceptance persist the caller's
 reported artifacts and acceptance results before provider completion is observed.
 Success may advance a dispatched Stage; failure follows the configured failure
-or feedback policy. Neither synthesizes provider completion; later worker ticks
-skip settled Stages and cannot overwrite them with stale runtime observations.
+or feedback policy. A stage with `review_required: true` instead enters
+`REVIEWING` after successful acceptance and produces no automatic advance intent.
+Runtime polling cannot regress that stage to `RUNNING` or `RUN_FINISHED`; only
+`approve_stage_review(...)` moves it forward. Neither path synthesizes provider
+completion; later worker ticks skip settled Stages and cannot overwrite them with
+stale runtime observations.
 Acceptance content need not exactly cover the frozen conditions; successful
 acceptance cannot contain a failed result. Failure facts can have no artifacts.
 Confirmed runtime failures stop the failed candidate; interactive MultiRollout

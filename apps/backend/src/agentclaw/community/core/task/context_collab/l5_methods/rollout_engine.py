@@ -7,6 +7,7 @@ from agentclaw.community.core.errors import Forbidden
 from agentclaw.community.core.task.context_collab.errors import (
     ContextCollabValidationError as Invalid,
     ContextCollabVersionConflict as Conflict,
+    ContextCollabNotFoundError as Missing,
 )
 from agentclaw.community.core.task.context_collab.g1_secure_govern.actor_context import (
     ActorContext,
@@ -23,6 +24,7 @@ from agentclaw.community.core.task.context_collab.l4_context_primitives.product_
     EventTypeEnum as E,
 )
 from agentclaw.community.core.task.context_collab.l4_context_primitives.product_values import (
+    positive_id,
     text,
 )
 
@@ -168,6 +170,10 @@ class RolloutEngine:
             record = next(
                 r for r in snapshot.records if r.stage_id == stage.stage_rollout_id
             )
+            if stage.status is S.REVIEWING:
+                # A review-required stage has a settled report. Runtime polling
+                # must not regress it back to RUNNING/RUN_FINISHED.
+                continue
             if record.dispatch_state == "unknown" and record.route is None:
                 # Reconcile is an explicit host intent admitted after the delayed
                 # outbox eligibility time. It remains restricted to an unbound
@@ -498,6 +504,90 @@ class RolloutEngine:
         raise Conflict("delivery attachment contention; cancellation recorded")
 
     @runtime_logged
+    async def approve_stage_review(
+        self, stage_rollout_id: int, review_id: str, context
+    ) -> dict:
+        # A Human approval is an explicit product fact; it never derives a new
+        # acceptance event or a provider observation for the already settled Bot.
+        positive_id(stage_rollout_id)
+        text(review_id, maximum=128)
+        snapshot = await asyncio.to_thread(
+            self.repository.locate, stage_rollout_id, "stage"
+        )
+        self.authorization.check("review", context, snapshot.owner)
+        payload = {"stage_rollout_id": stage_rollout_id, "review_id": review_id}
+        replay = await asyncio.to_thread(
+            self.repository.replay,
+            review_id,
+            "review_approval",
+            payload,
+            context,
+        )
+        if replay is not None:
+            logger.info(
+                "CONTEXT_COLLAB， rollout.review.replayed review_id=%r stage_id=%d",
+                review_id,
+                stage_rollout_id,
+            )
+            return replay
+        if snapshot.stopped:
+            raise Conflict("stopped execution")
+        if snapshot.multi and int(time()) >= snapshot.multi.deadline:
+            raise Conflict(
+                "controller deadline expired; review cannot revive execution"
+            )
+        rollout = stage_rollout(snapshot, stage_rollout_id)
+        stage = next(
+            (
+                stage
+                for stage in rollout.stages
+                if stage.stage_rollout_id == stage_rollout_id
+            ),
+            None,
+        )
+        if stage is None:
+            raise Missing("product stage not found in this rollout")
+        spec = next((spec for spec in snapshot.specs if spec.name == stage.name), None)
+        if spec is None or not spec.review_required:
+            raise Invalid("stage does not require Product review")
+        if stage.status is not S.REVIEWING:
+            raise Conflict("stage is not waiting for Product review")
+        revision = snapshot.revision
+        replace_stage(snapshot, replace(stage, status=S.ACCEPTANCE_SUCCEED))
+        intents: list[dict] = []
+        if snapshot.multi:
+            intents.extend(transitions(snapshot, int(time())))
+            if rollout.status not in TERMINAL:
+                intents.append(
+                    {"kind": "advance-cand", "rollout_id": rollout.rollout_id}
+                )
+        else:
+            intents.append({"kind": "advance"})
+        result = {
+            "accepted": True,
+            "stage_rollout_id": stage_rollout_id,
+            "type": "REVIEW_APPROVED",
+            "revision": revision + 1,
+        }
+        committed = await asyncio.to_thread(
+            self.repository.save,
+            snapshot,
+            revision,
+            receipt=(review_id, "review_approval", payload, context, result),
+            intents=tuple(intents),
+            release_slots=release_finished(snapshot),
+        )
+        logger.info(
+            "CONTEXT_COLLAB， rollout.review.committed collet_id=%d rollout_id=%d stage_id=%d review_id=%r revision=%d",
+            snapshot.collet.id,
+            rollout.rollout_id,
+            stage_rollout_id,
+            review_id,
+            result["revision"],
+        )
+        return committed
+
+    @runtime_logged
     async def report(self, event: ProgressEvent, context: ReportContext) -> dict:
         # Re-validate detached mutable lists, even for typed in-process callers.
         event = ProgressEvent.from_dict(event.to_dict())
@@ -571,6 +661,7 @@ class RolloutEngine:
         ):
             raise Conflict("historical, revoked, unbound or expired allocation")
         text(record.attempt, maximum=128)
+        spec = next(s for s in snapshot.specs if s.name == stage.name)
         if event.type in {E.RUN_FAILED, E.RUN_FINISHED}:
             actor = context.actor.actor
             if actor.principal_type != "human" and (
@@ -584,7 +675,6 @@ class RolloutEngine:
                     "execution fact must come from an authenticated user or allocated executor"
                 )
         else:
-            spec = next(s for s in snapshot.specs if s.name == stage.name)
             await self.execution.verify(
                 snapshot.acceptance_ref,
                 record.route,
@@ -602,7 +692,7 @@ class RolloutEngine:
                 context.actor,
             )
         previous_status = stage.status.value
-        apply_progress(snapshot, event)
+        apply_progress(snapshot, event, review_required=spec.review_required)
         intents = []
         if snapshot.multi:
             intents.extend(transitions(snapshot, int(time())))
@@ -610,7 +700,7 @@ class RolloutEngine:
                 intents.append(
                     {"kind": "advance-cand", "rollout_id": rollout.rollout_id}
                 )
-        elif event.type is E.ACCEPTANCE_SUCCEED:
+        elif event.type is E.ACCEPTANCE_SUCCEED and stage.status is not S.REVIEWING:
             intents.append({"kind": "advance"})
         result = {
             "accepted": True,

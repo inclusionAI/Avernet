@@ -1,4 +1,4 @@
-"""Five-method product Service API; progress ingress is a separate L5 capability."""
+"""Seven-method product Service API; progress ingress is a separate L5 capability."""
 
 from abc import abstractmethod
 from dataclasses import dataclass
@@ -29,6 +29,12 @@ class InteractiveResult:
 
 
 @dataclass(frozen=True)
+class ReviewApprovalResult:
+    stage_rollout_id: int
+    revision: int
+
+
+@dataclass(frozen=True)
 class StageRolloutDetails:
     stage_rollout_id: int
     session_id: str
@@ -50,7 +56,9 @@ class ProductProfileServiceProtocol(Protocol):
     update, queries, interaction or dispatch; tenant/environment isolation and
     actual caller audit/receipt identities remain enforced. Confirmed execution
     or acceptance failure waits for human feedback before the strategy Agent
-    may propose another rollout.
+    may propose another rollout. A stage compiled with `review_required: true`
+    stops in `REVIEWING` after successful acceptance and advances only through
+    the idempotent review approval operation.
 
     Profile creation is name-idempotent within the authoritative tenant/env
     scope: a scoped name that already exists returns that Profile unchanged
@@ -82,6 +90,12 @@ class ProductProfileServiceProtocol(Protocol):
     async def query_collet_rollout(
         self, collet_id: int, all_rollout: bool = True
     ) -> list[ColletRollout]: ...
+    @abstractmethod
+    async def approve_stage_review(
+        self,
+        stage_rollout_id: int,
+        review_id: str,
+    ) -> ReviewApprovalResult: ...
     @abstractmethod
     async def interactive(
         self,

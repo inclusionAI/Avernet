@@ -111,6 +111,11 @@ async def test_snapshot_codec_keeps_old_snapshot_compatibility_and_pending_targe
     for record in old_data["records"]:
         assert "continuation" not in record
     assert decode_snapshot(canonical(old_data)).records == snapshot.records
+
+    old_data["specs"][0].pop("review_required", None)
+    old_snapshot = decode_snapshot(canonical(old_data))
+    assert old_snapshot.specs == snapshot.specs
+    assert old_snapshot.specs[0].review_required is False
     stage = snapshot.current().stages[0]
     replace_stage(snapshot, replace(stage, session_id=OLD.session_id))
     record = next(r for r in snapshot.records if r.stage_id == stage.stage_rollout_id)

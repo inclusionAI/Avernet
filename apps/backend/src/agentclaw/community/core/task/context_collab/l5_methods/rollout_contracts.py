@@ -41,6 +41,7 @@ class CompiledStage:
     candidates: tuple[AgentRef, ...]
     depends_on: tuple[str, ...]
     conditions: tuple[str, ...]
+    review_required: bool = False
     need_manual_review: bool = False
 
     def __post_init__(self) -> None:
