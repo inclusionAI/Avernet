@@ -1,0 +1,19 @@
+apps/evolverun/clawweb/internal/adapters/server/__tests__/recovery-http-observation.test.ts
+  s_7817e7ce626858::t_f6f764b307a1bb 1-36
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "a4c8f3a9bc662aea83b67150a5fd93a4d2c42b5c",
+  "prompts": {},
+  "sessions": {
+    "s_7817e7ce626858": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a21c09-19ea-7de3-88a1-05f45af15f0f",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}
