@@ -222,7 +222,9 @@ def test_singlebox_startup_seeds_market_from_local_skills_repo(
     finally:
         svc._executor.shutdown(wait=True)
 
-    skill_service.sync_skills_from_git.assert_called_once_with(git_renames={})
+    skill_service.sync_skills_from_git.assert_called_once_with(
+        git_renames={}, discovered_git_paths=set()
+    )
     skill_service._refresh_market_cache.assert_called_once()
     assert svc._started is False
 

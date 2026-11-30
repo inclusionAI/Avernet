@@ -1,4 +1,5 @@
 import hashlib
+import os
 import shutil
 import tarfile
 from types import SimpleNamespace
@@ -33,16 +34,42 @@ def test_publication_keeps_referenced_package_in_both_formats(tmp_path, monkeypa
         incoming_path.parent.mkdir(parents=True)
         incoming_path.write_text("incoming Git file")
 
-    for root, relative, content in (
+    files = [
         (git_tree, "updated/SKILL.md", "new content"),
         (shared, "updated/SKILL.md", "old"),
         (shared, "old/retained/SKILL.md", "retained manifest"),
         (shared, "old/retained/references/rules.md", "retained rules"),
         (shared, "old/unreferenced/SKILL.md", "should be deleted"),
-    ):
+    ]
+    current_children = {}
+    current_links = {}
+    if incoming.endswith("/SKILL.md"):
+        current_children = {
+            "old/retained/child[1]/SKILL.md": "new child manifest",
+            "old/retained/group/child/SKILL.md": "current grouped child manifest",
+            "current-group/child/SKILL.md": "current linked child manifest",
+        }
+        current_links = {
+            "old/retained/linked": "../../current-group",
+            "old/linked-parent": "../current-group",
+        }
+        files.extend((git_tree, path, content) for path, content in current_children.items())
+        files.extend([
+            (shared, "old/retained/child[1]/SKILL.md", "old child manifest"),
+            (shared, "old/retained/child[1]/stale.md", "stale child attachment"),
+            (shared, "old/retained/group", "old file in place of the Git directory"),
+            (shared, "old/retained/linked/child/SKILL.md", "stale linked child manifest"),
+            (shared, "old/linked-parent/SKILL.md", "retained root manifest at a Git symlink"),
+        ])
+
+    for root, relative, content in files:
         path = root / relative
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content)
+        if relative == "old/retained/child[1]/SKILL.md":
+            os.utime(path, (100, 100))
+    for relative, target in current_links.items():
+        (git_tree / relative).symlink_to(target, target_is_directory=True)
 
     service = GitSyncService.__new__(GitSyncService)
     service.config = SimpleNamespace(
@@ -52,12 +79,17 @@ def test_publication_keeps_referenced_package_in_both_formats(tmp_path, monkeypa
         oss_archive_path="skills.tar.gz",
     )
     archives = []
+    archive_links = []
 
     def capture_archive(_key, filename):
         with tarfile.open(filename) as archive:
             archives.append({
                 member.name.removeprefix("./"): archive.extractfile(member).read().decode()
                 for member in archive.getmembers() if member.isfile()
+            })
+            archive_links.append({
+                member.name.removeprefix("./"): member.linkname
+                for member in archive.getmembers() if member.issym()
             })
         return True
 
@@ -68,16 +100,28 @@ def test_publication_keeps_referenced_package_in_both_formats(tmp_path, monkeypa
     incomplete = shared / ".retained-skills" / cache_key / "package"
     incomplete.mkdir(parents=True)
     (incomplete / "SKILL.md").write_text("partially uploaded manifest")
-    service._sync_publish_skills_repo(["git://old/retained"])
+    retained_paths = ["git://old/retained"]
+    git_paths = {f"git://{path.removesuffix('/SKILL.md')}" for path in current_children}
+    incoming_skill = f"git://{incoming.removesuffix('/SKILL.md')}"
+    if incoming.endswith("/SKILL.md"):
+        git_paths.add(incoming_skill)
+        git_paths.update(f"git://{path}/child" for path in current_links)
+        retained_paths.append("git://old/linked-parent")
+    service._sync_publish_skills_repo(retained_paths, git_paths)
 
     expected = {
         "updated/SKILL.md": "new content",
         "old/retained/SKILL.md": "retained manifest",
         "old/retained/references/rules.md": "retained rules",
+        **current_children,
     }
     if incoming.endswith("/SKILL.md"):
         expected[incoming] = "incoming Git file"
     assert archives[-1] == expected
+    assert archive_links[-1] == current_links
+    for relative in current_links:
+        assert (shared / relative).is_symlink()
+        assert (shared / relative / "child/SKILL.md").read_text() == "current linked child manifest"
     assert {
         path.relative_to(shared).as_posix(): path.read_text()
         for path in shared.rglob("*")
@@ -86,16 +130,17 @@ def test_publication_keeps_referenced_package_in_both_formats(tmp_path, monkeypa
     assert not (git_tree / "old/retained/SKILL.md").exists()
     if incoming.endswith("/SKILL.md"):
         incoming_path.write_text("updated Git child content")
-        service._sync_publish_skills_repo(["git://old/retained"])
+        service._sync_publish_skills_repo(retained_paths, git_paths)
         assert archives[-1][incoming] == "updated Git child content"
         assert (shared / incoming).read_text() == "updated Git child content"
 
         incoming_path.unlink()
-        service._sync_publish_skills_repo(["git://old/retained"])
+        git_paths.remove(incoming_skill)
+        service._sync_publish_skills_repo(retained_paths, git_paths)
         assert incoming not in archives[-1]
         assert not (shared / incoming).exists()
 
-    service._sync_publish_skills_repo([])
+    service._sync_publish_skills_repo([], git_paths)
 
     assert "old/retained/SKILL.md" not in archives[-1]
     assert not (shared / "old/retained/SKILL.md").exists()

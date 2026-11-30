@@ -95,7 +95,7 @@ def test_sync_update_database_passes_git_renames_to_skill_service():
     svc._skill_service_factory.create.return_value = skill_service
 
     renames = {"git://legacy/demo": "git://infra/demo"}
-    result = svc._sync_update_database(git_renames=renames)
+    result, discovered_git_paths = svc._sync_update_database(git_renames=renames)
 
     assert result == {"updated": 1}
     svc._skill_service_factory.create.assert_called_once_with(
@@ -103,7 +103,7 @@ def test_sync_update_database_passes_git_renames_to_skill_service():
         global_repo_dir="/skills-target",
     )
     skill_service.sync_skills_from_git.assert_called_once_with(
-        git_renames=renames
+        git_renames=renames, discovered_git_paths=discovered_git_paths
     )
 
 
@@ -126,7 +126,7 @@ def _make_sync_service_for_sync():
     svc._cache_plugin.release_lock.return_value = None
     svc._run_sync = _run_sync_inline
     svc._git_fetch = AsyncMock(return_value={"success": True})
-    svc._update_database = AsyncMock(return_value={"updated": 1})
+    svc._update_database = AsyncMock(return_value=({"updated": 1}, set()))
     svc._refresh_cache_async = AsyncMock(return_value={"cache_refreshed": True})
     svc._sync_upload_skills_repo_to_oss = MagicMock()
     svc._sync_refresh_meta_to_oss = MagicMock()
@@ -191,7 +191,7 @@ async def test_sync_fails_stably_when_database_scan_reports_failed_rows():
             {"success": True, "updated": False, "renames": {}},
         ]
     )
-    svc._update_database = AsyncMock(return_value={"created": 1, "failed": 1})
+    svc._update_database = AsyncMock(return_value=({"created": 1, "failed": 1}, set()))
 
     with patch.object(GlobalSyncLock, "acquire", return_value=True), patch.object(
         GlobalSyncLock, "release"
@@ -233,7 +233,7 @@ async def test_unchanged_sync_does_not_hide_database_scan_failure():
             {"success": True, "updated": False, "renames": {}},
         ]
     )
-    svc._update_database = AsyncMock(return_value={"failed": 1})
+    svc._update_database = AsyncMock(return_value=({"failed": 1}, set()))
 
     with patch.object(GlobalSyncLock, "acquire", return_value=True), patch.object(
         GlobalSyncLock, "release"
@@ -294,12 +294,13 @@ async def test_sync_publishes_despite_blocked_orphan_and_reports_oss_failure(pub
     svc.config.enable_oss_sync = True
     svc._sync_subtree = AsyncMock(return_value={"success": True, "updated": False})
     blocked = [{"code": "SOURCE_MISSING_IN_USE", "git_path": "git://old/removed"}]
-    svc._update_database.return_value = {"failed": 0, "blocked": blocked}
+    git_paths = {"git://old/removed/child"}
+    svc._update_database.return_value = ({"failed": 0, "blocked": blocked}, git_paths)
     svc._sync_publish_skills_repo = MagicMock(side_effect=publish_error)
 
     result = await svc.sync()
 
-    svc._sync_publish_skills_repo.assert_called_once_with(["git://old/removed"])
+    svc._sync_publish_skills_repo.assert_called_once_with(["git://old/removed"], git_paths)
     assert result["database"]["blocked"] == blocked
     assert result["success"] is (publish_error is None)
     assert result["error"] == ("Skills publication failed" if publish_error else None)

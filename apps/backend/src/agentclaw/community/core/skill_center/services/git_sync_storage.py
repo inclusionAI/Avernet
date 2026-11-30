@@ -16,6 +16,15 @@ from agentclaw.community.log import get_logger
 logger = get_logger()
 _RETAINED_SKILLS_DIR = ".retained-skills"
 
+
+def _rsync_path_pattern(relative: Path) -> str:
+    path = relative.as_posix()
+    # rsync interprets backslash escapes only when a wildcard is present.
+    if any(char in path for char in "*?["):
+        path = "".join("\\" + char if char in "\\*?[]" else char for char in path)
+    return f"/{path}"
+
+
 class GitSyncStorageIO:
     async def _check_zip_exists(self) -> bool:
         """Check if archive zip exists on NAS."""
@@ -202,7 +211,9 @@ class GitSyncStorageIO:
     # Sync - Periodic synchronization
     # ==========================================================================
 
-    def _sync_publish_skills_repo(self, retained_paths: list[str]) -> None:
+    def _sync_publish_skills_repo(
+        self, retained_paths: list[str], discovered_git_paths: set[str]
+    ) -> None:
         source_dir = self.config.skills_target
         shared_dir = self.config.skills_oss.resolve()
         retained = []
@@ -241,6 +252,8 @@ class GitSyncStorageIO:
             )
             cache = snapshot / _RETAINED_SKILLS_DIR
             cache.mkdir()
+            git_skill_dirs = {Path(path.removeprefix("git://")) for path in discovered_git_paths}
+            has_git_children = False
             for relative, cached, previous, complete in sorted(retained):
                 # Pin the last good package separately from the merged tree.
                 # Otherwise the next sync can restore an outdated Git subskill.
@@ -257,12 +270,31 @@ class GitSyncStorageIO:
                     )
                     (cached / ".complete").touch()
                 (staged / ".complete").touch()
-                self._restore_retained_package(snapshot, relative, original)
-            self._sync_publish_snapshot(snapshot, retained=True)
+                children = {
+                    path.relative_to(relative)
+                    for path in git_skill_dirs
+                    if path != relative and path.is_relative_to(relative)
+                }
+                has_git_children = has_git_children or bool(children)
+                if any(
+                    (snapshot / prefix).is_symlink()
+                    and any(path.is_relative_to(prefix) for path in git_skill_dirs)
+                    for prefix in (relative, *relative.parents)
+                ):
+                    has_git_children = True
+                    logger.warning(
+                        "[GitSyncService] Retained package kept in snapshot only to preserve Git symlink: %s",
+                        relative,
+                    )
+                    continue
+                self._restore_retained_package(snapshot, relative, original, children)
+            self._sync_publish_snapshot(snapshot, retained=True, checksum=has_git_children)
 
-    def _restore_retained_package(self, snapshot: Path, relative: Path, previous: Path) -> None:
-        # The referenced package still owns its published files. Keep other
-        # Git files at this path, including independently discovered subskills.
+    def _restore_retained_package(
+        self, snapshot: Path, relative: Path, previous: Path, git_children: set[Path]
+    ) -> None:
+        # Current Git packages own their entire subtree, including when the
+        # retained package had a file or symlink at an ancestor directory.
         parent = snapshot
         for part in relative.parts[:-1]:
             parent /= part
@@ -274,11 +306,19 @@ class GitSyncStorageIO:
         if destination.is_symlink() or (destination.exists() and not destination.is_dir()):
             destination.unlink()
         destination.mkdir(exist_ok=True)
+
+        filters = [f"--exclude={_rsync_path_pattern(child)}" for child in sorted(git_children)]
+        child_ancestors = {ancestor for child in git_children for ancestor in child.parents if ancestor.parts}
+        for ancestor in sorted(child_ancestors):
+            pattern = _rsync_path_pattern(ancestor)
+            if not (destination / ancestor).is_symlink():
+                filters.append(f"--include={pattern}/")
+            filters.append(f"--exclude={pattern}")
         self._rsync_subtree(
-            previous, destination, strict=True, options=("--force", "--ignore-times")
+            previous, destination, strict=True, options=("--force", "--ignore-times", *filters)
         )
 
-    def _sync_publish_snapshot(self, source_dir: Path, *, retained: bool) -> None:
+    def _sync_publish_snapshot(self, source_dir: Path, *, retained: bool, checksum: bool = False) -> None:
         self._sync_upload_skills_repo_to_oss(source_dir)
         self._sync_refresh_meta_to_oss()
 
@@ -292,6 +332,9 @@ class GitSyncStorageIO:
                 options = ("--delete",) if retained else (
                     "--delete", f"--filter=H /{_RETAINED_SKILLS_DIR}"
                 )
+                if checksum:
+                    # The shared copy can have stale child bytes with the same size and mtime.
+                    options += ("--checksum",)
                 self._rsync_subtree(source_dir, oss_dir, strict=True, options=options)
                 logger.info("[GitSyncService] OSS sync complete: %s", name)
                 continue

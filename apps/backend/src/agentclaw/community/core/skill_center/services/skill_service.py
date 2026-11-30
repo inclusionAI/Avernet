@@ -2348,6 +2348,8 @@ class SkillService:
         self,
         user_id: str | None = None,
         git_renames: dict[str, str] | None = None,
+        *,
+        discovered_git_paths: set[str] | None = None,
     ) -> dict[str, Any]:
         """从 Git 仓库同步技能到数据库
 
@@ -2356,6 +2358,7 @@ class SkillService:
             git_renames: Git detected skill directory renames, old git:// path
                 to new git:// path. Rename entries update existing DB rows
                 before normal create/delete processing.
+            discovered_git_paths: Optional output set for publication's package boundaries.
 
         Git market skills are system-wide and have no user_id or bolt_id.
         """
@@ -2413,6 +2416,8 @@ class SkillService:
                 results["errors"].append(f"Error scanning {directory}: {str(e)}")
 
         scan_directory(scan_target)
+        if discovered_git_paths is not None:
+            discovered_git_paths.update(git_paths_in_repo)
 
         # Get all existing git-based skills from DB (no bolt_id filter for market skills)
         existing_skills = self._skill_repo.list_skills(bolt_id=None)

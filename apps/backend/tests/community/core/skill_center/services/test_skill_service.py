@@ -108,10 +108,12 @@ class TestSkillServiceSync:
             git_sync_service_factory=MagicMock(),
         )
 
-        result = svc.sync_skills_from_git()
+        discovered_git_paths: set[str] = set()
+        result = svc.sync_skills_from_git(discovered_git_paths=discovered_git_paths)
 
         assert result["failed"] == 0
         assert result["created"] == 1
+        assert discovered_git_paths == {"git://infra/dima-mcp"}
         created = mock_skill_repo.create.call_args.args[0]
         assert created["git_path"] == "git://infra/dima-mcp"
         assert created["name"] == "dima"
