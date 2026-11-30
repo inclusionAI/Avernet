@@ -1,0 +1,76 @@
+apps/frontend-nextgen/config/internal/collab/runtime.config.ts
+  h_79ce6ccbd9fd24 1-78
+apps/frontend-nextgen/config/internal/runtime/config.ts
+  h_79ce6ccbd9fd24 47-50,53-54,57,60-62,64,67-68,72,76-78,83,180,182-191,199,205-215,300
+apps/frontend-nextgen/scripts/pr-collab-internal.sh
+  h_79ce6ccbd9fd24 125-130
+apps/frontend-nextgen/src/internal/bot-workshop/AvatarEditor.tsx
+  h_79ce6ccbd9fd24 1-2,12
+apps/frontend-nextgen/src/internal/conversationInstance/instanceScopeService.ts
+  h_79ce6ccbd9fd24 6-7
+apps/frontend-nextgen/test/components/BotWorkshop/BotAccessModal.test.tsx
+  h_79ce6ccbd9fd24 4
+apps/frontend-nextgen/test/components/BotWorkshop/BotBasicInfoDialog.test.tsx
+  h_79ce6ccbd9fd24 11
+apps/frontend-nextgen/test/components/BotWorkshop/BotContainerInfo.test.tsx
+  h_79ce6ccbd9fd24 4
+apps/frontend-nextgen/test/components/BotWorkshop/BotDormantLifecycle.test.tsx
+  h_79ce6ccbd9fd24 7
+apps/frontend-nextgen/test/components/BotWorkshop/BotEditLockAction.test.tsx
+  h_79ce6ccbd9fd24 3
+apps/frontend-nextgen/test/components/BotWorkshop/BotTable.test.tsx
+  h_79ce6ccbd9fd24 8
+apps/frontend-nextgen/test/components/BotWorkshop/ContainerInstancesModal.test.tsx
+  h_79ce6ccbd9fd24 4
+apps/frontend-nextgen/test/components/BotWorkshop/ExternalBotPanel.test.tsx
+  h_79ce6ccbd9fd24 2-3,7
+apps/frontend-nextgen/test/components/BotWorkshop/ServicePublicationDrawer.test.tsx
+  h_79ce6ccbd9fd24 4
+apps/frontend-nextgen/test/components/CollaborationPrivacy/BotGeneralConfigDialog.test.tsx
+  h_79ce6ccbd9fd24 6
+apps/frontend-nextgen/test/components/CollaborationPrivacy/ExternalBotGeneralConfigDialog.test.tsx
+  h_79ce6ccbd9fd24 7
+apps/frontend-nextgen/test/components/Workspace/IdentitySelector.layout.test.tsx
+  h_79ce6ccbd9fd24 10
+apps/frontend-nextgen/test/hooks/useBotTableEngineVersions.test.tsx
+  h_79ce6ccbd9fd24 5
+apps/frontend-nextgen/test/hooks/useBotWorkshop.test.tsx
+  h_79ce6ccbd9fd24 9
+apps/frontend-nextgen/test/hooks/useBotWorkshopLocks.test.tsx
+  h_79ce6ccbd9fd24 4
+apps/frontend-nextgen/test/internal/agentCoding/botManagementRestart.test.ts
+  h_79ce6ccbd9fd24 5
+apps/frontend-nextgen/test/pages/Workspace/components/ManagePanel/MemberList.test.tsx
+  h_79ce6ccbd9fd24 4
+apps/frontend-nextgen/test/services/botHealthCheckService.test.ts
+  h_79ce6ccbd9fd24 6
+apps/frontend-nextgen/test/services/botWorkshop/botEditLockService.test.ts
+  h_79ce6ccbd9fd24 3
+apps/frontend-nextgen/test/services/botWorkshop/botEngineVersionService.test.ts
+  h_79ce6ccbd9fd24 6
+apps/frontend-nextgen/test/services/botWorkshop/botManagementService.test.ts
+  h_79ce6ccbd9fd24 4
+apps/frontend-nextgen/test/services/botWorkshop/botMapper.test.ts
+  h_79ce6ccbd9fd24 1
+apps/frontend-nextgen/test/services/botWorkshop/botPolicy.test.ts
+  h_79ce6ccbd9fd24 2
+apps/frontend-nextgen/test/services/botWorkshop/botWorkshopService.test.ts
+  h_79ce6ccbd9fd24 6
+apps/frontend-nextgen/test/services/botWorkshop/externalBotService.test.ts
+  h_79ce6ccbd9fd24 3
+apps/frontend-nextgen/test/services/workspace/groupExecuteService.aceLogin.test.ts
+  h_79ce6ccbd9fd24 2
+apps/frontend-nextgen/test/shell/AppSidebar.test.tsx
+  h_79ce6ccbd9fd24 198,213
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "52c28e9e66f3006bec3a7b2ef8ae3f5830264ff6",
+  "prompts": {},
+  "humans": {
+    "h_79ce6ccbd9fd24": {
+      "author": "章梧 <zhangwu.zh@antgroup.com>"
+    }
+  }
+}
