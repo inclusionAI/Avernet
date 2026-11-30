@@ -76,7 +76,7 @@ def validate_jwt_token(
     Raises:
         HTTPException 401: token missing/invalid/expired
         HTTPException 403: resource_key not found
-        HTTPException 503: signing secret unavailable
+        HTTPException 500: signing secret unavailable
     """
     token = _get_token_from_header(x_avernet_principal)
 
@@ -87,8 +87,8 @@ def validate_jwt_token(
     except Exception as exc:
         logger.error("Gateway JWT signing secret unavailable (%s)", type(exc).__name__)
         raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail={"code": 50301, "message": "Authentication service unavailable"},
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail={"code": 50001, "message": "Authentication service misconfigured"},
         ) from exc
 
     ok, error_msg, payload = verify_jwt_token(token, secret_key)

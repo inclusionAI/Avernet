@@ -243,7 +243,7 @@ async def get_session_runtime_status(
         raise HTTPException(status_code=404, detail="Bot or session not found") from exc
     except BotServiceError as exc:
         raise HTTPException(
-            status_code=503, detail="Runtime observation unavailable"
+            status_code=500, detail="Runtime observation unavailable"
         ) from exc
 
 

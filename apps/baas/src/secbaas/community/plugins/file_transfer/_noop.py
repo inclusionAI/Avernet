@@ -98,7 +98,7 @@ class NoopSessionFileUrlProjector(SessionFileUrlProjector):
     to today — bare OSS URLs).  This is the second half of the D-06
     two-sided guard: if ``deploy_tenant`` is aliyun but the stub
     projector is selected, the configuration is contradictory and
-    projection must refuse with a 503 instead of leaking a bare OSS URL
+    projection must refuse with a 502 instead of leaking a bare OSS URL
     in that tenant.
     """
 

@@ -205,7 +205,7 @@ async def test_http_invoke_no_devices_found_404(mock_dispatcher):
 
 
 @pytest.mark.asyncio
-async def test_http_invoke_no_active_devices_503(mock_dispatcher):
+async def test_http_invoke_no_active_devices_404(mock_dispatcher):
     """NoActiveDevicesError returns 503."""
     from secbaas.community.api.bot_runtime import NoActiveDevicesError
 
@@ -219,7 +219,7 @@ async def test_http_invoke_no_active_devices_503(mock_dispatcher):
             "/api/v1/bots/test_tenant/bot-uuid-001/invoke-http/8080/api/test",
         )
 
-    assert resp.status_code == 503
+    assert resp.status_code == 404
     assert resp.json()["detail"]["error"] == "NO_ACTIVE_DEVICES"
 
 

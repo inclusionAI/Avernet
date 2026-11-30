@@ -66,11 +66,11 @@ ERROR_CODE_TO_HTTP_STATUS: dict[ErrorCode, int] = {
     ErrorCode.DEVICE_ALREADY_EXISTS: 409,
     ErrorCode.DEVICE_CREATION_FAILED: 500,
     ErrorCode.DEVICE_DESTROY_FAILED: 500,
-    ErrorCode.DEVICE_NOT_READY: 503,
+    ErrorCode.DEVICE_NOT_READY: 409,
     ErrorCode.COMMAND_TIMEOUT: 504,
     ErrorCode.COMMAND_FAILED: 500,
-    ErrorCode.DEVICE_UNAVAILABLE: 503,
-    ErrorCode.PLATFORM_UNAVAILABLE: 503,
+    ErrorCode.DEVICE_UNAVAILABLE: 502,
+    ErrorCode.PLATFORM_UNAVAILABLE: 502,
     ErrorCode.AUTH_FAILED: 401,
     ErrorCode.RATE_LIMITED: 429,
     ErrorCode.CONFIG_INVALID: 400,
@@ -275,7 +275,7 @@ async def create_device(
         HTTPException: On creation failure with appropriate status code:
             - 400: CONFIG_INVALID or ValueError
             - 500: DEVICE_CREATION_FAILED
-            - 503: PLATFORM_UNAVAILABLE
+            - 502: PLATFORM_UNAVAILABLE
     """
     logger.info(
         "Creating device via facade router: tenant_name=%s, device_template_uuid=%s",
@@ -386,7 +386,7 @@ async def execute_command(
         HTTPException: On execution failure with appropriate status code:
             - 404: DEVICE_NOT_FOUND
             - 500: COMMAND_EXECUTION_FAILED
-            - 503: DEVICE_UNAVAILABLE
+            - 502: DEVICE_UNAVAILABLE
             - 504: COMMAND_TIMEOUT
     """
     logger.info(
@@ -655,7 +655,11 @@ async def get_device_info(
     responses={
         404: {"model": PaasErrorResponse, "description": "Device not found"},
         500: {"model": PaasErrorResponse, "description": "Internal server error"},
-        503: {"model": PaasErrorResponse, "description": "Device unavailable"},
+        409: {"model": PaasErrorResponse, "description": "Device not ready"},
+        502: {
+            "model": PaasErrorResponse,
+            "description": "Device or platform unavailable",
+        },
     },
     summary="Update outbound operation rule",
     description="Update outbound operation rule for a device. This controls outbound traffic rules for the device container.",
@@ -704,7 +708,7 @@ async def update_outbound_operation_rule(
         HTTPException: On update failure with appropriate status code:
             - 404: DEVICE_NOT_FOUND
             - 500: Internal server error
-            - 503: DEVICE_UNAVAILABLE
+            - 502: DEVICE_UNAVAILABLE
     """
     logger.info(
         "Updating outbound operation rule via facade router: %s", paas_device_id

@@ -9,7 +9,7 @@ Covers the AliyunAckSessionFileUrlProjector fidelity + guard rows
   - non-aliyun tenants pass through untouched with a
     SESSION_URL_PROJECTOR_PASSTHROUGH warning
   - aliyun with an empty proxy_base_url raises
-    SessionFileTransferProxyUnavailableError (503)
+    SessionFileTransferProxyUnavailableError (502)
 """
 
 import logging
@@ -150,7 +150,7 @@ class TestProxyUnavailableGuard:
             projector.project(_ORIGINAL_UPLOAD_URL)
 
         assert exc_info.value.error_code == "SESSION_FILE_TRANSFER_PROXY_UNAVAILABLE"
-        assert exc_info.value.http_status == 503
+        assert exc_info.value.http_status == 502
         assert "proxy_base_url" in exc_info.value.reason
         assert "deploy_tenant=aliyun" in exc_info.value.reason
 
@@ -181,7 +181,7 @@ class TestProxyBaseUrlConstructionValidation:
         assert "not a valid absolute http(s) URL" in exc_info.value.reason
 
     def test_aliyun_empty_base_still_constructs(self):
-        """D-06: the request-time 503 for the empty base is preserved."""
+        """D-06: the request-time 502 for the empty base is preserved."""
         projector = AliyunAckSessionFileUrlProjector(
             proxy_base_url="",
             deploy_tenant="aliyun",
@@ -247,7 +247,7 @@ class TestNoopSessionFileUrlProjector:
             projector.project(_ORIGINAL_UPLOAD_URL)
 
         assert exc_info.value.error_code == "SESSION_FILE_TRANSFER_PROXY_UNAVAILABLE"
-        assert exc_info.value.http_status == 503
+        assert exc_info.value.http_status == 502
         assert "'stub'" in exc_info.value.reason
         assert "aliyun_ack" in exc_info.value.reason
 
