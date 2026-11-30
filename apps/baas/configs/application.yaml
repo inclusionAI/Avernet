@@ -25,6 +25,7 @@ user_config:
     session_file_url_projector: "stub"
     database: "sqlite"        # sqlite | mariadb
     eval_env: "stub"       # stub | real (评测环境 Plugin: stub=空操作, real=实际逻辑)
+    changeflow: "stub"  # stub | real (ChangeFlow observe audit; OSS defaults off)
     sandbox:
       arca: stub #  arca_sdk or stub
       desktop: stub # real or stub
