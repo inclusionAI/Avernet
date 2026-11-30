@@ -207,6 +207,12 @@ class _FixedTodoArtifactQuery:
     async def list_artifacts(self, **_kwargs: Any) -> tuple[TodoArtifactRecord, ...]:
         return (_artifact_record(kind=TodoArtifactKind.FILE),)
 
+    async def read_file(self, **_kwargs: Any) -> TodoArtifactDownload:
+        return TodoArtifactDownload(
+            record=_artifact_record(kind=TodoArtifactKind.FILE),
+            payload=b"report",
+        )
+
 
 class _FixedTodoArtifacts:
     def issue_execution(self, **_kwargs: Any) -> TodoExecutionCredential:
