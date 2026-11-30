@@ -17,7 +17,7 @@ beforeEach(() => { f = fixture(); f.config('callback-string-id', { notify_on: JS
 afterEach(async () => { await f.close(); });
 function run(runStatus: string, result: string | null = null) { f.run('flow-1', { status: runStatus, result_json: result }); }
 
-describe('terminal callback payload, signature, subscription and log contract', () => {
+describe('terminal callback payload, signature and compensation log contract', () => {
   it.each(statuses)('maps $runStatus to $status / $notifyEvent through preview, HTTP and existing audit', async expected => {
     run(expected.runStatus, expected.status === 'succeeded' ? '{}' : null);
     const before = { runs: f.raw.prepare('SELECT * FROM flow_runs').all(), nodes: f.raw.prepare('SELECT * FROM node_executions').all() };
@@ -53,18 +53,38 @@ describe('terminal callback payload, signature, subscription and log contract', 
     expect(preview.items[0]).toMatchObject({ status: 'review', reasons: [reason] });
     await expect(service.execute('wf', 'admin', execute)).rejects.toMatchObject({ code: reason }); expect(f.calls).toHaveLength(0);
   });
-  it.each(statuses.flatMap(status => events.map(subscribed => ({ ...status, subscribed }))))
-    ('requires $notifyEvent for $runStatus (subscription $subscribed)', async ({ runStatus, status, notifyEvent, subscribed }) => {
+  it.each(statuses.flatMap(status => [[], ['workflow_started'], ...events.map(event => [event])]
+    .map(subscribed => ({ ...status, subscribed }))))
+    ('compensates $runStatus once regardless of subscription $subscribed', async ({ runStatus, status, notifyEvent, subscribed }) => {
     run(runStatus, status === 'succeeded' ? '{}' : null);
-    f.raw.prepare('UPDATE http_callback_configs SET notify_on = ?').run(JSON.stringify([subscribed]));
+    const notifyOn = JSON.stringify(subscribed);
+    f.raw.prepare('UPDATE http_callback_configs SET notify_on = ?').run(notifyOn);
     const { service, preview, input: execute } = await f.selected();
     expect(preview.items[0]).toMatchObject({ runStatus, notifyEvent,
-      status: subscribed === notifyEvent ? 'eligible' : 'review',
-      reasons: [subscribed === notifyEvent ? 'NO_TERMINAL_CALLBACK_LOG' : 'TERMINAL_EVENT_NOT_SUBSCRIBED'] });
-    if (subscribed !== notifyEvent) {
-      await expect(service.execute('wf', 'admin', execute)).rejects.toMatchObject({ code: 'TERMINAL_EVENT_NOT_SUBSCRIBED' });
-      expect(f.calls).toHaveLength(0);
-    }
+      status: 'eligible', reasons: ['NO_TERMINAL_CALLBACK_LOG'] });
+    expect(f.calls).toHaveLength(0);
+    expect(await service.execute('wf', 'admin', execute)).toMatchObject({ runStatus, notifyEvent, state: 'received', auditPending: false });
+    expect(JSON.parse(f.calls[0].rawBody).status).toBe(status);
+    await expect(service.execute('wf', 'admin', execute)).rejects.toMatchObject({ code: 'CALLBACK_LOG_EXISTS' });
+    await service.tick(); expect(f.calls).toHaveLength(1);
+    expect(f.raw.prepare('SELECT notify_event, status FROM http_callback_logs').all())
+      .toEqual([{ notify_event: notifyEvent, status: 'delivered' }]);
+    expect(f.raw.prepare('SELECT notify_on FROM http_callback_configs').get()).toEqual({ notify_on: notifyOn });
+  });
+  it.each([
+    { field: 'enabled', value: 0, reason: 'CONFIG_DISABLED' },
+    { field: 'url', value: 'http://cortex.example.test/callback', reason: 'UNSAFE_TARGET' },
+    { field: 'url', value: 'https://user:pass@cortex.example.test/callback', reason: 'UNSAFE_TARGET' },
+    { field: 'url', value: 'https://cortex.example.test/callback#fragment', reason: 'UNSAFE_TARGET' },
+    { field: 'url', value: 'invalid', reason: 'UNSAFE_TARGET' },
+    ...['invalid', 'null', '{}', '"workflow_cancelled"'].map(value => ({ field: 'notify_on', value, reason: 'INVALID_SUBSCRIPTION' })),
+  ])('retains configuration guard $reason ($field = $value) without a terminal subscription', async ({ field, value, reason }) => {
+    run('cancelled'); f.raw.exec("UPDATE http_callback_configs SET notify_on = '[]'");
+    f.raw.prepare(`UPDATE http_callback_configs SET ${field} = ?`).run(value);
+    const { service, preview, input: execute } = await f.selected();
+    expect(preview.items[0]).toMatchObject({ status: 'review', reasons: [reason] });
+    await expect(service.execute('wf', 'admin', execute)).rejects.toMatchObject({ code: reason });
+    expect(f.calls).toHaveLength(0); expect(f.raw.prepare('SELECT COUNT(*) n FROM http_callback_logs').get()).toEqual({ n: 0 });
   });
   it('signs each exact persisted payload; audits only origin and outcome, never secrets or payloads', async () => {
     const url = 'https://cortex.example.test/SENSITIVE?token=TEST-TOKEN';
@@ -89,10 +109,12 @@ describe('terminal callback payload, signature, subscription and log contract', 
   });
   it.each(['running', 'waiting', 'blocked', 'queued', 'pending', 'timed_out', 'rejected', 'skipped', 'Succeeded', 'succeeded '])
     ('does not invent a callback for nonterminal/fanout-only %s', async runStatus => {
-    run(runStatus);
-    const preview = await f.service().preview('wf', 'admin', input);
+    run(runStatus); f.raw.exec("UPDATE http_callback_configs SET notify_on = '[]'");
+    const { service, preview, input: execute } = await f.selected();
     expect(preview.items[0]).toMatchObject({ runStatus, status: 'ineligible' });
     expect(preview.items[0].reasons).toContain('NOT_TERMINAL'); expect(preview.items[0]).not.toHaveProperty('notifyEvent');
+    await expect(service.execute('wf', 'admin', execute)).rejects.toMatchObject({ code: 'NOT_TERMINAL' });
+    expect(f.calls).toHaveLength(0); expect(f.raw.prepare('SELECT COUNT(*) n FROM http_callback_logs').get()).toEqual({ n: 0 });
   });
   it('omits optional status/event instead of emitting null for corrupt status', async () => {
     f.run('flow-1', { status: null, result_json: null });
@@ -113,13 +135,15 @@ describe('terminal callback payload, signature, subscription and log contract', 
   it.each(statuses.flatMap(status => events.map(existing => ({ ...status, existing }))))
     ('$existing blocks $runStatus regardless of config/URL/row status', async ({ runStatus, status, existing }) => {
     run(runStatus, status === 'succeeded' ? '{}' : null);
+    f.raw.exec("UPDATE http_callback_configs SET notify_on = '[]'");
     f.log({ notify_event: existing, status: 'suppressed', config_id: 'deleted-config', node_id: 'old-node', callback_source: 'node-level' });
     const { service, preview, input: execute } = await f.selected();
     expect(preview.items[0]).toMatchObject({ status: 'delivered', reasons: ['CALLBACK_LOG_EXISTS'] });
     await expect(service.execute('wf', 'admin', execute)).rejects.toMatchObject({ code: 'CALLBACK_LOG_EXISTS' }); expect(f.calls).toHaveLength(0);
   });
   it.each(events)('late %s after preview prevents HTTP and duplicate logging', async notifyEvent => {
-    run('failed'); const { input: execute, service } = await f.selected();
+    run('failed'); f.raw.exec("UPDATE http_callback_configs SET notify_on = '[]'");
+    const { input: execute, service } = await f.selected();
     f.log({ notify_event: notifyEvent, status: 'failed', config_id: 'deleted-config' });
     await expect(service.execute('wf', 'admin', execute)).rejects.toMatchObject({ code: 'CALLBACK_LOG_EXISTS' });
     expect(f.calls).toHaveLength(0); expect(f.raw.prepare('SELECT COUNT(*) n FROM http_callback_logs').get()).toEqual({ n: 1 });

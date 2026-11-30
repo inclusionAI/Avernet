@@ -10,6 +10,7 @@ import {
 } from '../../models/callbackCompensationErrors';
 import type {
   CallbackCompensationCapabilities,
+  CallbackCompensationExecutionMode,
   CallbackCompensationPreview,
   CallbackCompensationRange,
 } from '../../models/callbackCompensationTypes';
@@ -32,6 +33,7 @@ export function useCallbackCompensation(
   const [preview, setPreview] = useState<CallbackCompensationPreview | null>(null);
   const [previewRange, setPreviewRange] = useState<CallbackCompensationRange | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
+  const [executionMode, setExecutionModeValue] = useState<CallbackCompensationExecutionMode>('page');
   const [confirming, setConfirming] = useState(false);
   const [reason, setReason] = useState(''),
     [acknowledged, setAcknowledged] = useState(false);
@@ -68,7 +70,7 @@ export function useCallbackCompensation(
     itemIds: selected,
     reason,
     acknowledged: acknowledged && receiptAcknowledged,
-    now,
+    now, executionMode,
   });
   const clearPreview = () => {
     setPreview(null);
@@ -129,11 +131,12 @@ export function useCallbackCompensation(
       if (!alive.current || request.signal.aborted) return;
       setPreview(value);
       setPreviewRange(input);
+      if (executionMode === 'range') setSelected(value.items.filter(item => item.status === 'eligible').map(item => item.itemId));
       setNow(Date.now());
     } catch (failure) {
       if (!alive.current || request.signal.aborted) return;
       if (callbackCompensationAuthorizationDenied(failure)) onDenied();
-      else setError(callbackCompensationErrorMessage(failure, '预览暂时不可用，请稍后重试；不会使用模拟数据。'));
+      else setError(callbackCompensationErrorMessage(failure, '预览暂时不可用，请稍后重试。'));
     } finally {
       if (alive.current && !request.signal.aborted) {
         busyRef.current = false;
@@ -143,12 +146,14 @@ export function useCallbackCompensation(
   };
   const execute = () => {
     if (busyRef.current || batch.batch || !confirming || !preview ||
+      (executionMode === 'range' && !previewRange) ||
       !callbackCompensationCanExecute({
         capabilities, preview, itemIds: selected, reason,
-        acknowledged: acknowledged && receiptAcknowledged, now: Date.now(),
+        acknowledged: acknowledged && receiptAcknowledged, now: Date.now(), executionMode,
       })) return;
     // The batch hook locks synchronously before the first await; rapid clicks cannot double-send.
-    void batch.execute(preview, [...selected], reason.trim() || undefined);
+    void batch.execute(preview, [...selected], reason.trim() || undefined,
+      executionMode === 'range' ? previewRange ?? undefined : undefined);
   };
   return {
     open,
@@ -161,6 +166,15 @@ export function useCallbackCompensation(
     preview,
     previewRange,
     selected,
+    executionMode,
+    setExecutionMode: (value: CallbackCompensationExecutionMode) => {
+      if (!editable()) return;
+      setExecutionModeValue(value);
+      setConfirming(false);
+      setAcknowledged(false);
+      setReceiptAcknowledged(false);
+      if (value === 'range' && preview) setSelected(preview.items.filter(item => item.status === 'eligible').map(item => item.itemId));
+    },
     confirming,
     reason,
     acknowledged,
@@ -183,6 +197,7 @@ export function useCallbackCompensation(
     select: (id: string, checked: boolean) => {
       if (
         !editable() ||
+        executionMode === 'range' ||
         !executionReady ||
         expired ||
         !preview?.items.some((item) => item.itemId === id && item.status === 'eligible')
@@ -191,7 +206,7 @@ export function useCallbackCompensation(
       setSelected((items) => (checked ? [...new Set([...items, id])] : items.filter((item) => item !== id)));
     },
     selectAll: (checked: boolean) => {
-      if (!editable() || !executionReady || expired || !preview) return;
+      if (!editable() || executionMode === 'range' || !executionReady || expired || !preview) return;
       setSelected(checked ? preview.items.filter((item) => item.status === 'eligible').map((item) => item.itemId) : []);
     },
     modifyRange: () => {
@@ -202,7 +217,8 @@ export function useCallbackCompensation(
         editable() &&
         executionReady &&
         !expired &&
-        selected.length &&
+        !!preview &&
+        (selected.length || executionMode === 'range') &&
         selected.every((id) => preview?.items.some((item) => item.itemId === id && item.status === 'eligible'))
       )
         setConfirming(true);

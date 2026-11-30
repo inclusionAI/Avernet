@@ -67,12 +67,25 @@ export interface CallbackCompensationBatchItem {
 export type CallbackCompensationExecutionResult = Omit<CallbackCompensationBatchItem, 'state'> & {
   state: Exclude<CallbackCompensationItemState, 'queued' | 'sending'>;
 };
+export type CallbackCompensationExecutionMode = 'page' | 'range';
+/** Real, browser-local aggregate metadata; no inferred whole-range total. */
+export interface CallbackCompensationExecutionProgress {
+  mode: CallbackCompensationExecutionMode;
+  phase: 'sending' | 'previewing' | 'completed' | 'stopped';
+  batchNumber: number;
+  batchTotal: number;
+  batchProcessed: number;
+  scanned: number;
+  discovered: number;
+  scanComplete: boolean;
+}
 /** In-memory browser execution record only. Never fetched, persisted or restored. */
 export interface CallbackCompensationBatch extends CallbackCompensationScope {
   batchId: string;
   status: 'queued' | 'running' | 'stopped' | 'completed';
   items: CallbackCompensationBatchItem[];
   counts: Record<string, number>;
+  execution?: CallbackCompensationExecutionProgress;
 }
 
 /** Native workspace identity partitions UI state only; server capabilities authorize every operation. */

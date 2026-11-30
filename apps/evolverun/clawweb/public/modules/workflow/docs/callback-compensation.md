@@ -14,10 +14,15 @@ The run overview exposes **终态回调补偿** to verified administrators:
    default to 20 records per page, with a server limit of 50.
 2. **数据预览** — read actual runs, configuration and callback logs; show redacted
    records and select eligible runs. Preview performs no writes or HTTP delivery.
-3. **补偿进度** — the browser submits one selected run at a time, showing each
-   sending/result state and processed count. Each server request rechecks its
+3. **补偿进度** — choose either the manually selected current page (the default)
+   or explicitly authorize the entire selected range. Entire-range execution
+   rereads the original range from its first page, submits eligible runs one at
+   a time, and automatically previews and processes subsequent keyset pages
+   without another selection or confirmation. Each server request rechecks its
    eligibility, attempts one HTTP callback, then records the outcome in the
-   existing `http_callback_logs`.
+   existing `http_callback_logs`. Cumulative counts and current-batch progress
+   come only from actual responses; the whole-range total remains unknown until
+   the scan reaches a page without a next cursor.
 4. **最终结果** — distinguish received, failed, unknown and skipped items. Only
    HTTP 2xx means receipt; it is not proof of receiver business completion.
 
@@ -32,8 +37,13 @@ Progress belongs to the current page session, not a durable server job. Stop
 prevents subsequent requests; it cannot undo an in-flight HTTP request. Page
 refresh cannot resume an old batch. Preview again to query current terminal logs;
 never infer an unrecorded attempt was not received. The browser does not
-persist payloads, reasons or secrets. Unknown outcomes and logging failures are
-not automatically retried, and must not be displayed as successful delivery.
+persist payloads, reasons or secrets. Unknown outcomes and logging failures immediately stop subsequent items and
+pages, are not automatically retried, and must not be displayed as successful
+delivery. A next-page read failure also stops the sequence, without inventing an
+unknown delivery for a request that was never sent. A stopped or partial scan is
+never reported as whole-range completion. Normal closing of the modal retains
+this page-owned sequence; actor, workflow, environment or page disposal stops
+it and ignores late responses.
 
 ## Bounded preview queries
 
@@ -42,11 +52,18 @@ using a correlated `NOT EXISTS`, before loading run/node snapshots. It returns
 only the requested page plus one candidate to determine whether a next page
 exists; no full-range count or unbounded snapshot scan is performed. A validated
 completion-time/run-ID cursor provides keyset pagination, not an ever-growing
-OFFSET. The page's next cursor enables another explicit preview, never delivery.
-Selection does not carry over between pages. After compensating a batch, a new
-preview excludes the terminal records now present in `http_callback_logs`.
+OFFSET. The page's next cursor is captured before its items are sent. Current-page
+mode requires an explicit next preview and never carries manual selection to a
+new page. Entire-range mode uses the same frozen configuration/time/ID bounds
+and those cursors to automatically preview and process the remaining pages;
+there is no restart-at-head loop or growing OFFSET. It also advances over pages
+without eligible items. A repeated cursor stops the scan, and a run already
+seen in the page sequence is never sent again under a changed fingerprint.
+Previously logged terminal records remain excluded by the server. Explicit-ID
+ranges stay bounded to 100 IDs and do not introduce pagination.
 
-Only current-page details are loaded. Explicit IDs remain bounded, and the time
+Only one bounded page of source snapshots is loaded per preview; the browser
+retains cumulative execution outcomes in memory for this page session. Explicit IDs remain bounded, and the time
 range must still be narrowed for high-volume workflows. This bounds result
 materialization and per-page detail work; it does not prove how many rows a
 production query planner examines. Existing run/workflow and log/flow indexes are
@@ -82,12 +99,18 @@ status, configuration or callback URL. Started/node events do not block. The
 preview label `delivered` means **a terminal log exists**, not proven receipt.
 Database failures are errors, never evidence of a missing callback record.
 
-The selected configuration must remain enabled and subscribed to that run's
-terminal event. Existing run/config validity, snapshot and workflow/node ownership
+The selected configuration must remain enabled and valid, with a safe target.
+Compensation is an explicitly authorized manual recovery action, independent of
+normal `notify_on` event subscription. Success, failure and cancellation runs
+(including legacy cancellation aliases) missing terminal logs may be selected
+without requiring a matching event subscription or human approval. This does
+not modify subscriptions or change the normal callback sender. A cancelled run
+alone is not a review condition. Other genuine malformed-run or configuration
+conditions remain non-executable. Existing run/config validity, snapshot and workflow/node ownership
 checks remain in place. Trial runs are excluded. Preview item identifiers are
 snapshot/configuration fingerprints, not persisted rows or delivery-idempotency
 keys. Execution rereads authoritative data and checks the fingerprint; changes
-require another explicit preview. Client data never supplies the destination,
+require a fresh preview; entire-range execution reads each next page afresh. Client data never supplies the destination,
 secret, request body or an eligibility override.
 
 Missing logs are not proof of non-delivery. This recovery tool accepts that
@@ -171,7 +194,9 @@ unlogged network attempt.
 The public server, native ClawWeb UI and paired enterprise consumer must be
 released together: the former durable create/get/stop API is replaced by
 single-item execute. Existing callback configuration/log schema and the normal
-ClawMind sender protocol are unchanged. Do not pair an old durable-batch UI with
+ClawMind sender protocol are unchanged. The single-item Service/HTTP API and
+pagination wire format are unchanged by automatic range execution; sequence
+metadata is browser-local and is never sent as authorization. Do not pair an old durable-batch UI with
 this server. Existing tables are neither created nor dropped for compensation.
 
 Run focused service, route/security, UI/protocol, migration and runtime lifecycle

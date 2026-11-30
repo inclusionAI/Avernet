@@ -35,10 +35,10 @@ const preview: CallbackCompensationPreview = {
   items: [
     ...terminalItems,
     { ...terminalItems[2], itemId: 'recorded', flowId: 'run-recorded', status: 'delivered', reasons: ['CALLBACK_LOG_EXISTS'] },
-    { ...terminalItems[3], itemId: 'unsubscribed', flowId: 'run-unsubscribed', status: 'ineligible', reasons: ['TERMINAL_EVENT_NOT_SUBSCRIBED'] },
+    { ...terminalItems[3], itemId: 'unsubscribed', flowId: 'run-unsubscribed', status: 'eligible', reasons: ['NO_TERMINAL_CALLBACK_LOG'] },
     { ...historicalPreview.items[3], runStatus: 'running' },
   ],
-  summary: { eligible: 6, delivered: 1, ineligible: 2, review: 0 },
+  summary: { eligible: 7, delivered: 1, ineligible: 1, review: 0 },
 };
 beforeEach(() => {
   vi.resetAllMocks();
@@ -78,12 +78,13 @@ it('selects a mixed terminal preview and keeps workflow failure/cancellation sep
     expect(within(row).getByText(item.notifyEvent)).toBeInTheDocument();
     expect(within(row).getByRole('checkbox')).toBeEnabled();
   }
-  for (const id of ['recorded', 'unsubscribed', 'ineligible'])
+  for (const id of ['recorded', 'ineligible'])
     expect(screen.getByRole('checkbox', { name: `选择 run-${id}` })).toBeDisabled();
-  expect(screen.getByText('配置未订阅该运行对应的终态事件')).toBeInTheDocument();
+  expect(screen.getByRole('checkbox', { name: '选择 run-unsubscribed' })).toBeEnabled();
+  expect(screen.queryByText('配置未订阅该运行对应的终态事件')).not.toBeInTheDocument();
   expect(screen.getByText('运行尚未进入终态')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('checkbox', { name: '全选可补偿记录' }));
-  expect(screen.getByText('已选择 6 项')).toBeInTheDocument();
+  expect(screen.getByText('已选择 7 项')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: '下一步：确认补偿' }));
   expect(screen.getByRole('heading', { name: '确认补发终态通知' })).toBeInTheDocument();
   expect(screen.getByText(/仅补偿已处于终态且没有/)).toBeInTheDocument();
@@ -101,7 +102,7 @@ it('selects a mixed terminal preview and keeps workflow failure/cancellation sep
     expect(within(row).getByText(item.notifyEvent)).toBeInTheDocument();
     expect(within(row).getByText('HTTP 已接收')).toBeInTheDocument();
   }
-  expect(service.execute.mock.calls.map((call) => call[1].itemId)).toEqual(terminalItems.map((item) => item.itemId));
+  expect(service.execute.mock.calls.map((call) => call[1].itemId)).toEqual([...terminalItems.map((item) => item.itemId), 'unsubscribed']);
 });
 
 it('shows historical preview metadata as unavailable rather than deriving an event from eligibility or payload', async () => {

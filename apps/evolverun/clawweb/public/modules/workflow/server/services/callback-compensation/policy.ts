@@ -1,6 +1,6 @@
 import type { HttpCallbackConfigRow } from '../../repositories/http-callback-config-repository.js';
 import type { RunSnapshot } from '../../repositories/callback-compensation-source.js';
-import type { ReceiverDto, TerminalNotifyEvent } from './types.js';
+import type { ReceiverDto } from './types.js';
 import { CompensationError } from './types.js';
 import { terminalCallback } from './terminal.js';
 import { hash } from './protection.js';
@@ -11,12 +11,13 @@ export function receiverDto(config: HttpCallbackConfigRow): ReceiverDto {
   return { configId: config.config_id, name: config.name, targetOrigin };
 }
 export function configHash(config: HttpCallbackConfigRow): string { return hash(config); }
-export function configReasons(config: HttpCallbackConfigRow, notifyEvent: TerminalNotifyEvent): string[] {
+export function configReasons(config: HttpCallbackConfigRow): string[] {
   const reasons: string[] = [];
   if (config.enabled !== 1) reasons.push('CONFIG_DISABLED');
   try {
     const events = JSON.parse(config.notify_on);
-    if (!Array.isArray(events) || !events.includes(notifyEvent)) reasons.push('TERMINAL_EVENT_NOT_SUBSCRIBED');
+    // Compensation recovers missing terminal logs independently of normal event subscriptions.
+    if (!Array.isArray(events)) reasons.push('INVALID_SUBSCRIPTION');
   } catch { reasons.push('INVALID_SUBSCRIPTION'); }
   try {
     const url = new URL(config.url);

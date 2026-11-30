@@ -281,3 +281,121 @@ it('treats structured audit failure as unknown audit pending and blocks a new se
   expect(screen.getByRole('alert')).toHaveTextContent('补偿审计未确认落库');
   expect(posts('execute')).toHaveLength(1);
 });
+
+it('runs the explicitly authorized whole range through native preview/execute paths after one confirmation, including an empty eligible page', async () => {
+  const first = { ...basePreview, items: [{ ...preview.items[0], itemId: 'range-first', flowId: 'range-run-first' }],
+    summary: { eligible: 1, delivered: 0, review: 0, ineligible: 0 }, nextCursor: 'range-middle' };
+  const middle = { ...basePreview, items: [basePreview.items[1]],
+    summary: { eligible: 0, delivered: 1, review: 0, ineligible: 0 }, nextCursor: 'range-last' };
+  const last = { ...basePreview, items: [{ ...preview.items[1], itemId: 'range-last', flowId: 'range-run-last' }],
+    summary: { eligible: 1, delivered: 0, review: 0, ineligible: 0 } };
+  const scanning = deferred<Response>(), sending = deferred<Response>();
+  let rangeStarted = false;
+  http.mockImplementation(async (url, init) => {
+    if (url === `${base}/capabilities`) return response(capabilities);
+    const body = JSON.parse(init?.body as string);
+    if (url === `${base}/preview`) {
+      if (body.cursor === 'range-middle') return rangeStarted ? scanning.promise : response(middle);
+      if (body.cursor === 'range-last') return response(last);
+      return response(first);
+    }
+    if (url === `${base}/execute`) {
+      if (body.itemId === 'range-last') return sending.promise;
+      return response({ itemId: body.itemId, flowId: body.flowId, state: 'received', auditPending: false, httpStatus: 204 });
+    }
+    throw new Error(`Unexpected compensation endpoint: ${url}`);
+  });
+  await ready();
+  expect(screen.getByRole('radio', { name: '仅当前页（手选记录）' })).toBeChecked();
+  expect(screen.getByRole('radio', { name: '整个所选范围（自动分批）' })).not.toBeChecked();
+  expect(screen.getByRole('button', { name: '下一步：确认补偿' })).toBeDisabled();
+  fireEvent.click(screen.getByRole('radio', { name: '整个所选范围（自动分批）' }));
+  expect(screen.getByRole('checkbox', { name: '选择 range-run-first' })).toBeChecked();
+  expect(screen.getByRole('checkbox', { name: '选择 range-run-first' })).toBeDisabled();
+  expect(screen.getByRole('checkbox', { name: '全选可补偿记录' })).toBeChecked();
+  expect(posts('execute')).toHaveLength(0);
+  fireEvent.click(screen.getByRole('radio', { name: '仅当前页（手选记录）' }));
+  expect(screen.getByRole('checkbox', { name: '选择 range-run-first' })).toBeEnabled();
+  // Starting on page two must not narrow the subsequent whole-range authorization.
+  await click('下一批');
+  fireEvent.click(screen.getByRole('radio', { name: '整个所选范围（自动分批）' }));
+  expect(screen.getByRole('checkbox', { name: '全选可补偿记录' })).toBeDisabled();
+  expect(screen.queryByRole('button', { name: '下一批' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '下一步：确认补偿' })).toBeEnabled();
+  expect(posts('execute')).toHaveLength(0);
+  await click('下一步：确认补偿');
+  expect(screen.getByRole('region', { name: '二次确认摘要' })).toHaveTextContent('整个所选范围（自动分批）');
+  expect(screen.getByText(/本次确认授权整个所选范围/)).toHaveTextContent('后续各批无需再次手动确认');
+  fireEvent.click(screen.getByRole('checkbox', { name: /只补发通知/ }));
+  fireEvent.click(screen.getByRole('checkbox', { name: /我理解结果未知/ }));
+  rangeStarted = true;
+  await click('确认执行补偿'); // The only execution confirmation for all three pages.
+  expect(step()).toHaveTextContent('补偿进度');
+  expect(posts('execute')).toHaveLength(1);
+  expect(screen.getByRole('region', { name: '执行范围与批次' })).toHaveTextContent('范围总数未知');
+  expect(screen.queryByRole('region', { name: '补偿最终结果' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: /全部通知已获 HTTP 接收/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '确认执行补偿' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '停止后续发送' })).toBeEnabled();
+  await act(async () => scanning.resolve(response(middle)));
+  expect(posts('execute')).toHaveLength(2);
+  expect(screen.getByRole('region', { name: '执行范围与批次' })).toHaveTextContent('当前第 3 批');
+  expect(screen.getByRole('region', { name: '执行范围与批次' })).toHaveTextContent('当前批已处理 0 / 1 项');
+  // End of scanning is not end of sending.
+  expect(screen.queryByRole('region', { name: '补偿最终结果' })).not.toBeInTheDocument();
+  await act(async () => sending.resolve(response({ itemId: 'range-last', flowId: 'range-run-last',
+    state: 'received', auditPending: false, httpStatus: 204 })));
+  expect(step()).toHaveTextContent('最终结果');
+  expect(screen.getByRole('heading', { name: '范围补偿已完成，全部通知已获 HTTP 接收' })).toBeInTheDocument();
+  expect(screen.getByRole('region', { name: '执行范围与批次' })).toHaveTextContent('累计处理 2 项 / 已发现 2 项');
+  expect(screen.getByRole('button', { name: '同一范围重新预览' })).toBeEnabled();
+  const inputs = posts('preview').map(([, init]) => JSON.parse(init?.body as string));
+  expect(inputs).toHaveLength(5);
+  expect(inputs[1]).toEqual({ ...inputs[0], cursor: 'range-middle' });
+  expect(inputs[2]).toEqual(inputs[0]); // Restart at the original range, not the page-two cursor.
+  expect(inputs[3]).toEqual(inputs[1]);
+  expect(inputs[4]).toEqual({ ...inputs[0], cursor: 'range-last' });
+  expect(posts('execute').map(([, init]) => JSON.parse(init?.body as string).itemId)).toEqual(['range-first', 'range-last']);
+  expect(http.mock.calls.every(([url]) => ['/capabilities', '/preview', '/execute'].some((suffix) => url === base + suffix))).toBe(true);
+  expect(screen.queryByRole('button', { name: /DEMO|演示|模拟/i })).not.toBeInTheDocument();
+  expect(document.body.textContent).not.toMatch(/DEMO|演示|模拟场景/i);
+});
+
+
+it('authorizes the whole range from an empty final preview page and rescans the root to send earlier eligible runs', async () => {
+  const first = { ...basePreview, items: [basePreview.items[0]],
+    summary: { eligible: 1, delivered: 0, review: 0, ineligible: 0 }, nextCursor: 'empty-final-page' };
+  const last = { ...basePreview, items: [], summary: { eligible: 0, delivered: 0, review: 0, ineligible: 0 } };
+  http.mockImplementation(async (url, init) => {
+    if (url === `${base}/capabilities`) return response(capabilities);
+    const body = JSON.parse(init?.body as string);
+    if (url === `${base}/preview`) return response(body.cursor === 'empty-final-page' ? last : first);
+    if (url === `${base}/execute`) return execute(body);
+    throw new Error(`Unexpected compensation endpoint: ${url}`);
+  });
+  await ready();
+  await click('下一批');
+  expect(screen.getByText('所选范围没有预览项')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '下一批' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '下一步：确认补偿' })).toBeDisabled();
+  fireEvent.click(screen.getByRole('radio', { name: '整个所选范围（自动分批）' }));
+  expect(screen.getByRole('button', { name: '下一步：确认补偿' })).toBeEnabled();
+  expect(posts('execute')).toHaveLength(0);
+  await click('下一步：确认补偿');
+  expect(screen.getByRole('region', { name: '二次确认摘要' })).toHaveTextContent('整个所选范围（自动分批）');
+  fireEvent.click(screen.getByRole('checkbox', { name: /只补发通知/ }));
+  fireEvent.click(screen.getByRole('checkbox', { name: /我理解结果未知/ }));
+  expect(screen.getByRole('button', { name: '确认执行补偿' })).toBeEnabled();
+  await click('确认执行补偿');
+  expect(screen.getByRole('heading', { name: '范围补偿已完成，全部通知已获 HTTP 接收' })).toBeInTheDocument();
+  const inputs = posts('preview').map(([, init]) => JSON.parse(init?.body as string));
+  expect(inputs).toHaveLength(4);
+  expect(inputs[1]).toEqual({ ...inputs[0], cursor: 'empty-final-page' });
+  expect(inputs[2]).toEqual(inputs[0]);
+  expect(inputs[3]).toEqual(inputs[1]);
+  expect(posts('execute')).toHaveLength(1);
+  expect(JSON.parse(posts('execute')[0][1]?.body as string)).toEqual({
+    configId: 'cfg', itemId: 'eligible', flowId: 'run-eligible',
+  });
+  expect(http.mock.calls.every(([url]) => ['/capabilities', '/preview', '/execute'].some((suffix) => url === base + suffix))).toBe(true);
+});
