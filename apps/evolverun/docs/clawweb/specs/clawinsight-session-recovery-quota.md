@@ -281,6 +281,16 @@ sequenceDiagram
 
 ### 5.2 AntMonitor 观察什么
 
+任务创建和拒绝按 **1 分钟窗口、`pool=high|normal` 分组，对 `count` 求和**，得到两池各自的曲线：
+
+| 曲线 | 日志筛选条件 |
+| --- | --- |
+| 创建成功任务数 | `job=session_recovery_task`、`event=created` |
+| 配额拒绝请求数 | `job=session_recovery_quota`、`event=rejected`，`reason=bot_full|pool_full` 可分别画线 |
+| 创建锁繁忙拒绝数 | `job=session_recovery_quota`、`event=busy` |
+
+创建成功沿用原事件，在 Task／Step 落库后记录 `count=1`、冻结的 `pool/teamKey`、Owner、Bot 和任务 ID；**容量配置缺失或关闭时也记录**，不为日志增加配额统计或数据库读取。重复投递返回原任务、AIS 续接不增加创建数。拒绝数按每次被拒绝的创建请求计，重投仍被拒绝会再计一次；结束事件不重复计数。先配置团队的 `high_protection` 即可分池观察，不必开启容量限制。配额关闭期间没有配额拒绝，曲线应按 0 展示。
+
 HTTP 指标统一筛选 `job=session_recovery_http`：调用量只对 `request_started` 的 `count` 求和；耗时读取 `request_finished.elapsedMs`；错误率按完成事件中 `outcome=failed` 的比例计算。按 `source`、`operation`、`pool` 分组，可按 `environment` 拆分或汇总 pre／prod；采集需覆盖全部服务实例。完成事件不设置 `count`，避免重复计数。
 
 | 观察项 | 用途 |

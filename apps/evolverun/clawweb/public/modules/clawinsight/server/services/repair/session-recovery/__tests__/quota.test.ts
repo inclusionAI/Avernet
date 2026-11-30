@@ -10,6 +10,7 @@ import { SessionRecoveryTaskRepository } from '../../../../repositories/repair/s
 import { SessionRecoveryTaskService } from '../task-service.js';
 import { SESSION_RECOVERY_QUOTA_KEY, parseRecoveryQuota } from '../quota.js';
 import { recoveryExecutionConfiguration } from '../bot-configuration.js';
+import { logRepairEvent } from '../../common/logging.js';
 import { notificationBotConfig } from './bot-config-fixture.js';
 import type { RecoveryStoredTask } from '../task-contracts.js';
 
@@ -182,4 +183,53 @@ it('resolves high protection from team config without coupling it to handbook av
   app.findByKey.mockImplementation(async key => key === 'session_recovery_teams'
     ? { enabled: 1, config_json: '{"teams":{"97":{"high_protection":"true"}}}' } : null);
   await expect(recoveryExecutionConfiguration(request, app, bots)).rejects.toMatchObject({ status: 503 });
+});
+
+
+it.each(['absent', 'disabled', 'enabled'] as const)('counts new high/normal tasks once with quota %s', async mode => {
+  const f = await fixture();
+  if (mode === 'disabled') await f.configure({}, 0);
+  if (mode === 'enabled') await f.configure({ normal: { bot: 2, total: 2 }, high: { bot: 2, total: 2 } });
+  const app = { findByKey: vi.fn(async (key: string) => key === 'session_recovery_teams'
+    ? { enabled: 1, config_json: JSON.stringify({ teams: { '97': { high_protection: true }, default: {} } }) } : null) };
+  const start = vi.mocked(logRepairEvent).mock.calls.length;
+  for (const pool of ['high', 'normal'] as const) {
+    const agent = { start: vi.fn(), release: vi.fn(), terminate: vi.fn(), listExecutions: vi.fn(async () => []) };
+    const service = new SessionRecoveryTaskService({ controlPlaneEnvironment: 'pre', tasks: f.tasks, agent,
+      handbookConfig: app, botConfigurations: notificationBotConfig(JSON.stringify({ team_key: pool === 'high' ? '97' : 'default' })),
+      notifier: { notify: vi.fn() }, reporter: { report: vi.fn() }, observationMs: 3_600_000 });
+    try {
+      const request = task('metric-' + pool, pool).request, actor = { userId: 'owner', isAdmin: false };
+      const created = await service.create(request, actor);
+      expect(await service.create({ ...request, trace_id: 'duplicate-evidence' }, actor)).toEqual(created);
+      await new Promise(resolve => setImmediate(resolve));
+    } finally { service.dispose(); }
+  }
+  const created = vi.mocked(logRepairEvent).mock.calls.slice(start)
+    .filter(([, job, event]) => job === 'session_recovery_task' && event === 'created').map(([, , , fields]) => fields);
+  expect(created).toHaveLength(2);
+  expect(created).toEqual(expect.arrayContaining([
+    expect.objectContaining({ pool: 'high', teamKey: '97', ownerId: 'owner', botId: 'bot', count: 1 }),
+    expect.objectContaining({ pool: 'normal', teamKey: 'default', ownerId: 'owner', botId: 'bot', count: 1 }),
+  ]));
+  expect(created.reduce((sum, fields) => sum + fields!.count!, 0)).toBe(await f.count());
+  if (mode !== 'enabled') expect(await f.db.query('SELECT * FROM clawweb_distributed_locks')).toEqual([]);
+});
+
+it.each(['high', 'normal'] as const)('counts each %s capacity/busy rejection once with its reason', async pool => {
+  const f = await fixture(); await f.configure({ normal: { bot: 1, total: 1 }, high: { bot: 1, total: 1 } });
+  const start = vi.mocked(logRepairEvent).mock.calls.length;
+  await f.create(task('occupied', pool));
+  await expect(f.create(task('bot-full', pool))).rejects.toMatchObject({ status: 429 });
+  await expect(f.create(task('pool-full', pool, 'other-bot'))).rejects.toMatchObject({ status: 429 });
+  const locks = new DistributedLockRepository(f.other);
+  const lease = (await locks.claim({ environment: 'shared', scene: 'session_recovery_quota', tenantId: '__global__', resourceKey: 'admission', leaseMs: 30_000 }))!;
+  try { await expect(f.create(task('busy', pool))).rejects.toMatchObject({ status: 503, code: 'recovery_quota_busy' }); }
+  finally { await locks.release(lease); }
+  const counted = vi.mocked(logRepairEvent).mock.calls.slice(start)
+    .filter(([, job, , fields]) => job === 'session_recovery_quota' && fields?.count === 1);
+  expect(counted.map(([, , event, fields]) => [event, fields?.pool, fields?.reason])).toEqual([
+    ['rejected', pool, 'bot_full'], ['rejected', pool, 'pool_full'], ['busy', pool, undefined],
+  ]);
+  expect(await f.count()).toBe(1);
 });
