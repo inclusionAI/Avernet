@@ -722,17 +722,17 @@ def test_forced_install_commit_failure_retains_ledger_and_reports_failure(repo, 
     assert "test-token" not in caplog.text
 
 
-def test_candidate_page_defaults_to_twenty_and_keyset_reaches_remaining_rows(repo):
-    for index in range(25):
+def test_candidate_page_defaults_to_fifty_and_keyset_reaches_remaining_rows(repo):
+    for index in range(55):
         repo.upsert_instance(
             f"page-user-{index}", "page-bot", "page-owner", status="success",
             ext={"binding_id": index + 1},
         )
     cutoff = datetime.now(UTC) + timedelta(hours=24)
     first = repo.list_caller_token_refresh_candidates(expires_before=cutoff)
-    assert len(first) == 20
+    assert len(first) == 50
     second = repo.list_caller_token_refresh_candidates(
         expires_before=cutoff, after_id=first[-1]["id"],
     )
     assert len(second) == 5
-    assert len({row["id"] for row in first + second}) == 25
+    assert len({row["id"] for row in first + second}) == 55
