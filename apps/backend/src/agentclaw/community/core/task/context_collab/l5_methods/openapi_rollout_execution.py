@@ -76,7 +76,6 @@ class OpenApiRolloutExecution:
             bot_id=f"{identity.bot_id}:{identity.owner_id}",
             message=content,
             metadata=metadata,
-            message_id=attempt,
         )
         if not result.session_id or not result.run_id:
             raise Invalid("Bot dispatch did not return a real session and run")

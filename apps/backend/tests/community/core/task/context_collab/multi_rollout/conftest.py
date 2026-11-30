@@ -235,7 +235,9 @@ def multi(runtime, tmp_path):  # noqa: F811
     original = h.bot.send_message.side_effect
 
     async def send(**kwargs):
-        stage_id = int(kwargs["message_id"].removeprefix("stage-execution:"))
+        stage_id = int(
+            kwargs["metadata"]["product_stage_attempt"].removeprefix("stage-execution:")
+        )
         snapshot = h.repository.get_collet(h.collet.id)
         rollout = next(
             r

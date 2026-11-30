@@ -166,10 +166,40 @@ export interface TodoProductInteractionDto extends BackendUnknownRecord {
   updated_at?: string;
 }
 
+export interface TodoProductInteractionTimelineEventDto extends BackendUnknownRecord {
+  event_id?: string;
+  todo_id?: string;
+  event_type?: string;
+  occurred_at?: string;
+  title?: string;
+  stage_code?: string | null;
+  stage_name?: string | null;
+  description?: string | null;
+  artifact_id?: string | null;
+  rollout_id?: number | string | null;
+}
+
+export interface TodoProductInteractionSessionDto extends BackendUnknownRecord {
+  session_id?: string;
+  speaker?: string;
+  started_at?: string;
+  actor_id?: string | null;
+  actor_name?: string | null;
+  interaction_ids?: string[];
+  event_ids?: string[];
+}
+
+export interface TodoProductInteractionTimelineDto extends BackendUnknownRecord {
+  events?: TodoProductInteractionTimelineEventDto[];
+  sessions?: TodoProductInteractionSessionDto[];
+  error_code?: string | null;
+}
+
 export interface TodoProductInteractionPageDto extends BackendUnknownRecord {
   items?: TodoProductInteractionDto[];
   can_send?: boolean;
   blocking_interaction_id?: string | null;
+  timeline?: TodoProductInteractionTimelineDto;
 }
 
 export interface TodoProgressDto extends BackendUnknownRecord {
@@ -252,6 +282,8 @@ export const TODO_ENDPOINTS = {
   productInteractionCancel: (todoId: string, interactionId: string) =>
     `${TODO_API_BASE}/${encodeURIComponent(todoId)}/product-interactions/${encodeURIComponent(interactionId)}/cancel`,
   acceptance: (todoId: string) => `${TODO_API_BASE}/${encodeURIComponent(todoId)}/acceptance`,
+  stageComplete: (todoId: string, stageInstanceId: string) =>
+    `${TODO_API_BASE}/${encodeURIComponent(todoId)}/stages/${encodeURIComponent(stageInstanceId)}/complete`,
   interactions: (todoId: string) => `${TODO_API_BASE}/${encodeURIComponent(todoId)}/interactions`,
   events: (todoId: string) => `${TODO_API_BASE}/${encodeURIComponent(todoId)}/events`,
   run: (todoId: string) => `${TODO_API_BASE}/${encodeURIComponent(todoId)}/run`,
@@ -400,6 +432,23 @@ export function createTodoProductInteraction(todoId: string, input: CreateTodoPr
       operation: 'create-todo-product-interaction',
     },
   );
+}
+
+export function completeTodoStageReview(
+  todoId: string,
+  stageInstanceId: string,
+  idempotencyKey: string,
+) {
+  return backendRequest<BackendApiEnvelope<TodoDto>>(TODO_ENDPOINTS.stageComplete(todoId, stageInstanceId), {
+    method: 'POST',
+    params: userScopedParams(),
+    data: {
+      summary: '人工审核通过',
+      idempotency_key: idempotencyKey,
+      result: { approved: true },
+    },
+    operation: 'complete-todo-stage-review',
+  });
 }
 
 export function cancelTodoProductInteraction(todoId: string, interactionId: string) {

@@ -23,19 +23,16 @@ describe('LabLandingPage', () => {
     toastInfo.mockClear();
   });
 
-  test('渲染实验室落地页：hero 标题 + 社区/待办/任务/计算任务四张功能卡', () => {
+  test('渲染实验室落地页：hero 标题 + 社区/待办/任务三张功能卡', () => {
     render(<LabLandingPage />);
     expect(screen.getByRole('heading', { name: '实验室' })).toBeInTheDocument();
-    // 待办卡来自 dev，计算任务卡来自本分支，两者都在。
     const cards = screen.getAllByRole('article');
-    expect(cards).toHaveLength(4);
+    expect(cards).toHaveLength(3);
     expect(within(cards[0]).getByRole('heading', { name: '社区' })).toBeInTheDocument();
     expect(within(cards[1]).getByRole('heading', { name: '待办' })).toBeInTheDocument();
     expect(within(cards[1]).getByText(/查看当前空间内由 Bot 执行的待办/)).toBeInTheDocument();
     expect(within(cards[2]).getByRole('heading', { name: '任务' })).toBeInTheDocument();
     expect(within(cards[2]).getByText(/查看跨Bot、跨群的协同任务/)).toBeInTheDocument();
-    expect(within(cards[3]).getByRole('heading', { name: '计算任务' })).toBeInTheDocument();
-    expect(within(cards[3]).getByText(/根据工作目标定义执行 Agent/)).toBeInTheDocument();
 
     const card = within(cards[0]);
     expect(card.getByRole('heading', { name: '社区' })).toHaveClass('text-sm');

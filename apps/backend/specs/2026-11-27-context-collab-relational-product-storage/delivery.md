@@ -919,3 +919,167 @@ write, migration, full Backend CI/coverage, commit, push or PR was performed for
 this increment. Local recording Bot tests do not establish deployed continuation
 behavior. Previously recorded unrelated Todo consumer-test gaps are unchanged;
 those separate Todo adapter tests are not part of the command above.
+
+## 2026-11-30 follow-up: provider-generated stage message IDs
+
+The requested dispatch behavior supersedes this report's earlier use of
+`stage-execution:<stage_id>` as the OpenAPI message/run key. Stage sends now omit
+`message_id` and explicit session IDs, allowing BaaS to generate a fresh UUID and
+session per actual send. The stage key remains allocation/report correlation
+metadata, not provider idempotency. Actual returned run IDs are committed in the
+existing dispatch audit and recovered with the session for observation/cancellation;
+legacy audits without a run ID retain the original stage-derived identity. No DDL
+migration is required. Unknown deliveries are not automatically resent because a
+random-ID resend can start duplicate work. Compatible readers must accompany new
+writers and remain available during rollback.
+
+Current behavior and compatibility are owned by the [L5 dispatch contract](../../src/agentclaw/community/core/task/context_collab/l5_methods/README.md#stage-dispatch-input)
+and [relational storage guide](../../src/agentclaw/community/core/task/context_collab/l6_products/persistence/RELATIONAL-STORAGE.md).
+
+Verification used `DEPLOY_PROFILE=test .venv/bin/python -m pytest` from
+`apps/backend/`: the complete context-collab core/repository suites passed
+(**1646 passed**, four workers); architecture plus runtime-logging/Product Bot DI
+checks passed (**504 passed**). After adding stricter dispatch-audit validation,
+the relational suites and L1 delivery tests passed again (**154 passed**),
+including missing/invalid audit rejection. Initial fixed-message-ID mock assumptions
+were updated and the affected suites rerun successfully. Changed Python Ruff
+checks, source line limits, added documentation links and `git diff --check` passed.
+Full Backend CI/coverage, simulator/live-provider verification, host integration,
+deployment and commit/push were not performed; existing failed sessions were not
+modified or replayed.
+
+
+## 2026-11-30 integration: remote replanning and provider-generated IDs
+
+The current fix branch fast-forwarded from `e430f3e011` to `52cc95d08a`,
+including seven commits from `origin/todo-product-protocol-separation-1125`.
+Pre-existing uncommitted provider-ID changes were backed up and restored;
+conflicts were integrated without creating another commit or pushing.
+
+This supersedes the preceding follow-up's blanket fresh-session statement:
+`message_id` is still omitted for **every** Stage send, but an authorized
+`OPTIMIZE` explicitly supplies the validated predecessor `metadata.session_id`.
+The dedicated planner remains selected by `to_do_task_re_plan_bot`; it never
+falls back to the failed worker. Per-Stage `RE_DO` and stages without a prior
+session remain fresh-session sends. New Stage identities, stopped-state
+reconstruction and existing worker/owner/runtime checks are preserved.
+
+Dispatch audits store each new actual provider run ID even for a reused session.
+An inherited CREATE session is only a pending continuation and must not require
+a dispatch audit before its first successful send. Reloaded delivered routes
+restore their own actual run IDs, not the predecessor run or business Stage key.
+Unknown delivery remains non-idempotent and is not automatically resent; an
+explicit resend requires prior-delivery reconciliation. The owning
+[replanning contract](../../src/agentclaw/community/core/task/context_collab/l5_methods/REPLANNING.md#successor-execution-and-worker-messages),
+L5 dispatch guide and Product/storage guides document these combined semantics.
+
+### Verification performed
+
+From `apps/backend/`:
+
+```bash
+DEPLOY_PROFILE=test .venv/bin/python -m pytest -q -n 4 --dist loadfile \
+  --tb=short --disable-warnings \
+  tests/community/core/task/context_collab \
+  tests/community/repository/task/context_collab \
+  tests/community/architecture \
+  tests/community/di/test_product_bot_delivery.py
+```
+
+Result: **2425 passed**, 120 warnings. Continuation regressions assert that sends
+omit `message_id`, preserve the authorized old session, use a fresh provider UUID,
+and retain that run identity after repository/service reconstruction. Initial
+integration runs exposed old deterministic-ID assertions and test import/
+indentation errors; these were corrected before the final complete rerun.
+
+```bash
+DEPLOY_PROFILE=test .venv/bin/python -m pytest -q --tb=short --disable-warnings \
+  tests/community/adapters/http/task/test_context_collab_products.py \
+  tests/community/adapters/http/task/test_context_collab_artifact_object_files.py \
+  tests/community/endpoints/test_task_artifact_object_file_endpoints.py
+```
+
+Result: **80 passed**, 19 warnings. Ruff check/format, compile checks, <=1000-line
+checks for all 16 locally changed/new Python files, added/edited local Markdown
+links and `git diff --check` pass. No unmerged index entries remain.
+
+The restored/integrated local edits remain uncommitted and unstaged; the original
+backup stash is retained. No full Backend CI/coverage, live provider call, runtime
+configuration change, deployment, push or PR was performed. These local recording
+provider tests do not establish production execution/session state.
+
+## 2026-11-30 follow-up: planner-evaluated feedback in every task status
+
+This increment supersedes the earlier informational-only behavior for active-task
+feedback. Both the hosted interaction adapter's fixed `DO_NOTHING` return and the
+planning strategy's failure/success-only admission check are removed. New feedback
+on the current non-stopped rollout now calls `task_config.to_do_task_re_plan_bot`
+in `CREATE`, `RUNNING` and `RUN_FINISHED` as well as terminal acceptance/failure
+states. The prompt distinguishes active tasks from accepted tasks rather than
+claiming every nonfailed task has succeeded. Nonfailed tasks may keep, optimize
+or redo according to the planner; existing mandatory failed-Stage decisions and
+strict output validation remain in place.
+
+Explicit user stop commands still take the direct shutdown path; a planning Bot
+cannot authorize shutdown itself. Stopped/historical rollout checks, receipt
+replay and aggregate CAS remain unchanged. In particular, old informational
+`DO_NOTHING` receipts still replay; a new evaluation requires a new
+`interactive_uuid`. No HTTP/configuration schema or SQL migration is needed, but
+active feedback now requires the installed planner configuration and a real Bot
+call. The separate legacy MultiRollout controller's admission limits are unchanged.
+
+Current behavior is owned by the [L5 replanning contract](../../src/agentclaw/community/core/task/context_collab/l5_methods/REPLANNING.md),
+[L5 feedback guide](../../src/agentclaw/community/core/task/context_collab/l5_methods/README.md#human-feedback-replanning)
+and [Product feedback guide](../../src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/README.md#human-feedback-replanning).
+
+### Verification performed
+
+From `apps/backend/`:
+
+```bash
+DEPLOY_PROFILE=test .venv/bin/python -m pytest -q --tb=short --disable-warnings \
+  tests/community/core/task/context_collab/test_stage_replanning.py \
+  tests/community/core/task/context_collab/test_feedback_shutdown.py \
+  tests/community/core/task/context_collab/product_profile_service/test_interactive_idempotency.py \
+  tests/community/core/task/context_collab/multi_rollout/test_adaptive.py \
+  tests/community/repository/task/context_collab/product_relational/test_hosted_runtime_di.py \
+  tests/community/repository/task/context_collab/product_relational/test_replanning_sessions.py \
+  tests/community/repository/task/context_collab/product_relational/test_event_ingress.py \
+  tests/community/architecture/test_context_collab_l5_dependencies.py
+```
+
+Result: **337 passed**, 19 warnings. The updated unit matrix verifies dedicated
+planner dispatch and `DO_NOTHING`/`OPTIMIZE`/`RE_DO` decisions in every nonfailed
+status. Real SQLite/public-DI tests verify active-task no-op receipt replay and
+successor dispatch from `CREATE`, `RUNNING` and `RUN_FINISHED`, including fresh
+run IDs, authorized OPTIMIZE continuation, fresh RE_DO and durable cancellation
+intents for prior deliveries. Unsolicited planner shutdown remains rejected with
+no accepted receipt or successor. Ruff lint/format, syntax, <=1000-line source
+limits, added/edited local link targets and `git diff --check` pass. A broader
+modified-document link scan encountered the pre-existing missing
+`tests/community/core/task/context_collab/test_l5_open_method_policies.py`
+target in the L5 README; that unrelated link is unchanged by this increment.
+
+No full CI/coverage, live Bot/provider call, runtime configuration write,
+deployment, commit or push was performed for this increment. Cancellation intents
+in recording-provider tests do not prove cancellation of a live provider run.
+
+## 2026-11-30 follow-up: predecessor file download reminder
+
+New Stage dispatch text now includes:
+`注意：如果前序节点有文件产物，可以使用 context-collab-report skill 下载文件产物。`
+The shared renderer covers ordinary and isolated MultiRollout dispatches; existing
+Stage-ID reporting and completion/upload reminders are unchanged. Rendering does
+not fetch files, activate the skill or rewrite previously frozen inputs. The
+[L5 dispatch guide](../../src/agentclaw/community/core/task/context_collab/l5_methods/README.md#stage-dispatch-input)
+owns the updated prompt behavior.
+
+Verification from `apps/backend/`, with `DEPLOY_PROFILE=test .venv/bin/python -m
+pytest -q --tb=short --disable-warnings`, passed **37 tests** (19 warnings) across
+`test_stage_input.py`, relational `test_service_adapter.py` and
+`test_replanning_sessions.py`, and MultiRollout `test_delivery.py`. Coverage
+includes predecessor file metadata plus the download reminder in the next
+Stage's actual message, identical stored/sent text, and frozen-input reuse.
+Changed Python Ruff lint/format, <=1000-line file limits, the added local link
+target and `git diff --check` pass. No full CI, live Bot/file-download operation,
+deployment, commit or push was performed for this increment.

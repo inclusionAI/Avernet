@@ -251,8 +251,9 @@ async def test_real_session_adapter_is_called_with_saved_route(created):
         lifecycle_stage="production",
     )
     assert h.calls[0]["bot_id"] == "worker-a:actual-owner"
+    assert "message_id" not in h.calls[0]
     assert (
-        h.calls[0]["message_id"]
+        h.calls[0]["metadata"]["product_stage_attempt"]
         == h.repository.get_collet(h.collet.id).records[0].attempt
     )
     h.bot.get_session_messages.side_effect = TimeoutError("upstream timeout")

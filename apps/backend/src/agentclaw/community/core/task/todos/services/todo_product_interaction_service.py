@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import dataclass
 
 from injector import inject
 
 from agentclaw.community.core.errors import ValidationError
 from agentclaw.community.core.repository.protocols.task.todo_product_interactions import (
     TodoProductInteractionRepositoryProtocol,
+)
+from agentclaw.community.core.repository.protocols.task.todo_progress_projection import (
+    TodoProgressProjectionRepositoryProtocol,
 )
 from agentclaw.community.core.task.context_collab.errors import (
     ContextCollabVersionConflict,
@@ -22,6 +26,7 @@ from agentclaw.community.core.task.context_collab.l2_agent_network.network_refs 
 )
 from agentclaw.community.core.task.context_collab.l4_context_primitives.product_status import (
     AdjustTypeEnum,
+    StatusEnum,
 )
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.contracts import (
     ProductProfileServiceProtocol,
@@ -49,6 +54,11 @@ from agentclaw.community.core.task.todos.product_interaction_models import (
     TodoProductInteraction,
     TodoProductInteractionKind,
     TodoProductInteractionPage,
+    TodoProductInteractionSession,
+    TodoProductInteractionSessionSpeaker,
+    TodoProductInteractionTimeline,
+    TodoProductInteractionTimelineEvent,
+    TodoProductInteractionTimelineEventType,
     build_product_interaction_id,
     build_stop_request_id,
 )
@@ -59,12 +69,23 @@ from agentclaw.community.core.task.todos.services.todo_product_progress_service 
     parse_product_rollouts,
 )
 from agentclaw.community.core.task.todos.service_protocol import TodoServiceProtocol
+from agentclaw.community.core.task.todos.stage_models import (
+    TodoStageRecord,
+    TodoStageStatus,
+)
 from agentclaw.community.core.task.todos.stage_outcome_protocol import (
     TodoStageServiceProtocol,
 )
 
 _PRODUCT_SOURCE = "todo_product"
 _STOP_MESSAGE = "请停止当前待办执行。"
+_MAX_TIMELINE_TEXT_LENGTH = 200
+_EVENT_SORT_ORDER = {
+    TodoProductInteractionTimelineEventType.TODO_STARTED: 0,
+    TodoProductInteractionTimelineEventType.STAGE_STARTED: 1,
+    TodoProductInteractionTimelineEventType.PROGRESS: 2,
+    TodoProductInteractionTimelineEventType.ARTIFACT: 3,
+}
 
 
 class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
@@ -78,12 +99,14 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
         product_profiles: ProductProfileServiceProtocol,
         repository: TodoProductInteractionRepositoryProtocol,
         stages: TodoStageServiceProtocol,
+        projection: TodoProgressProjectionRepositoryProtocol,
     ) -> None:
         self._todos = todos
         self._bot_teams = bot_teams
         self._product_profiles = product_profiles
         self._repository = repository
         self._stages = stages
+        self._projection = projection
 
     async def list_interactions(
         self,
@@ -102,6 +125,15 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
             actor_id=normalized_actor,
         )
         self._require_product_runtime(todo, normalized_actor)
+        todo_stages = await asyncio.to_thread(
+            self._todos.list_stages,
+            todo_id=normalized_todo,
+            actor_id=normalized_actor,
+        )
+        history = await asyncio.to_thread(
+            self._repository.list_all_interactions,
+            todo_id=normalized_todo,
+        )
         items = await asyncio.to_thread(
             self._repository.list_interactions,
             todo_id=normalized_todo,
@@ -112,10 +144,12 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
             self._repository.get_blocking_interaction,
             todo_id=normalized_todo,
         )
+        timeline = await self._timeline(todo, todo_stages, normalized_actor, history)
         return TodoProductInteractionPage(
             items=items,
             can_send=blocking is None,
             blocking_interaction_id=blocking.interaction_id if blocking else None,
+            timeline=timeline,
         )
 
     async def send_interaction(
@@ -254,6 +288,107 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
             await self._cancel_todo(interaction, actor_id)
         return completed
 
+    async def _timeline(
+        self,
+        todo: TodoRecord,
+        todo_stages: tuple[TodoStageRecord, ...],
+        actor_id: str,
+        history: tuple[TodoProductInteraction, ...],
+    ) -> TodoProductInteractionTimeline:
+        events = list(_local_events(todo, todo_stages))
+        error_code: str | None = None
+        runtime = None
+        try:
+            context = ActorContext(
+                actor=PrincipalRef("human", actor_id),
+                source=_PRODUCT_SOURCE,
+            )
+            with actor_context_scope(context):
+                raw_rollouts = await self._product_profiles.query_collet_rollout(
+                    self._collet_id(todo),
+                    True,
+                )
+            runtime = parse_product_rollouts(raw_rollouts)
+            events = [events[0]]
+            events.extend(await self._runtime_events(todo, todo_stages, runtime))
+        except Exception:
+            error_code = "product_timeline_unavailable"
+
+        events.sort(key=_timeline_sort_key)
+        sessions = _timeline_sessions(
+            todo=todo,
+            interactions=history,
+            events=tuple(events),
+            rollouts=tuple(runtime.rollouts) if runtime is not None else (),
+        )
+        return TodoProductInteractionTimeline(
+            events=tuple(events),
+            sessions=sessions,
+            error_code=error_code,
+        )
+
+    async def _runtime_events(
+        self,
+        todo: TodoRecord,
+        todo_stages: tuple[TodoStageRecord, ...],
+        runtime: object,
+    ) -> list[TodoProductInteractionTimelineEvent]:
+        stage_by_code = _visible_stage_by_code(todo_stages)
+        events: list[TodoProductInteractionTimelineEvent] = []
+        for rollout in tuple(runtime.rollouts):
+            for runtime_stage in rollout.stages:
+                visible_stage = stage_by_code.get(runtime_stage.name)
+                if visible_stage is None:
+                    continue
+                rows = await asyncio.to_thread(
+                    self._projection.list_steps,
+                    todo_id=todo.todo_id,
+                    stage_rollout_id=runtime_stage.stage_rollout_id,
+                )
+                progress_rows = tuple(
+                    row for row in rows if row.stage_code == runtime_stage.name
+                )
+                stage_time = _stage_occurred_at(visible_stage)
+                if runtime_stage.status is not StatusEnum.CREATE:
+                    events.append(
+                        _stage_event(
+                            todo.todo_id,
+                            visible_stage,
+                            rollout.rollout_id,
+                            runtime_stage,
+                            progress_rows[0].occurred_at
+                            if progress_rows
+                            else stage_time,
+                        )
+                    )
+                events.extend(
+                    _progress_event(
+                        todo.todo_id,
+                        visible_stage,
+                        rollout.rollout_id,
+                        row,
+                    )
+                    for row in progress_rows
+                )
+                artifact_time = (
+                    progress_rows[-1].occurred_at
+                    if progress_rows
+                    else stage_time
+                )
+                for index, artifact in enumerate(runtime_stage.artifacts, start=1):
+                    event = _artifact_event(
+                        todo.todo_id,
+                        runtime_stage,
+                        visible_stage,
+                        artifact,
+                        index,
+                        artifact_time,
+                        rollout.rollout_id,
+                    )
+                    if event is not None:
+                        events.append(event)
+        return events
+
     async def _fail(
         self, interaction: TodoProductInteraction, failure_code: str
     ) -> TodoProductInteraction:
@@ -365,3 +500,254 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
         if len(normalized) > max_length:
             raise ValidationError(f"{field} exceeds the maximum length")
         return normalized
+
+
+def _visible_stage_by_code(
+    stages: tuple[TodoStageRecord, ...],
+) -> dict[str, TodoStageRecord]:
+    return {
+        stage.stage_key: stage
+        for stage in stages
+        if not stage.stage_key.endswith("__approval")
+    }
+
+
+def _local_events(
+    todo: TodoRecord,
+    stages: tuple[TodoStageRecord, ...],
+) -> tuple[TodoProductInteractionTimelineEvent, ...]:
+    events = [
+        TodoProductInteractionTimelineEvent(
+            event_id=f"timeline_todo_{todo.todo_id}",
+            todo_id=todo.todo_id,
+            event_type=TodoProductInteractionTimelineEventType.TODO_STARTED,
+            occurred_at=todo.created_at.isoformat(),
+            title="待办开始",
+            description=todo.title,
+        )
+    ]
+    for stage in _visible_stage_by_code(stages).values():
+        if stage.status is TodoStageStatus.NOT_STARTED:
+            continue
+        events.append(
+            TodoProductInteractionTimelineEvent(
+                event_id=f"timeline_stage_{stage.stage_instance_id}",
+                todo_id=todo.todo_id,
+                event_type=TodoProductInteractionTimelineEventType.STAGE_STARTED,
+                occurred_at=_stage_occurred_at(stage),
+                title="阶段开始",
+                stage_code=stage.stage_key,
+                stage_name=stage.stage_name,
+                description=stage.purpose or None,
+            )
+        )
+    return tuple(events)
+
+
+def _progress_event(
+    todo_id: str,
+    stage: TodoStageRecord,
+    rollout_id: int,
+    row: object,
+) -> TodoProductInteractionTimelineEvent:
+    return TodoProductInteractionTimelineEvent(
+        event_id=f"timeline_progress_{row.progress_step_id}",
+        todo_id=todo_id,
+        event_type=TodoProductInteractionTimelineEventType.PROGRESS,
+        occurred_at=row.occurred_at,
+        title=row.title,
+        stage_code=row.stage_code,
+        stage_name=stage.stage_name,
+        description=row.detail or None,
+        rollout_id=rollout_id,
+    )
+
+
+def _stage_event(
+    todo_id: str,
+    stage: TodoStageRecord,
+    rollout_id: int,
+    runtime_stage: object,
+    occurred_at: str,
+) -> TodoProductInteractionTimelineEvent:
+    return TodoProductInteractionTimelineEvent(
+        event_id=f"timeline_stage_{rollout_id}_{runtime_stage.stage_rollout_id}",
+        todo_id=todo_id,
+        event_type=TodoProductInteractionTimelineEventType.STAGE_STARTED,
+        occurred_at=occurred_at,
+        title="阶段开始",
+        stage_code=runtime_stage.name,
+        stage_name=stage.stage_name,
+        description=stage.purpose or None,
+        rollout_id=rollout_id,
+    )
+
+
+def _artifact_event(
+    todo_id: str,
+    runtime_stage: object,
+    stage: TodoStageRecord,
+    artifact: object,
+    index: int,
+    occurred_at: str,
+    rollout_id: int,
+) -> TodoProductInteractionTimelineEvent | None:
+    name = _safe_text(getattr(artifact, "name", ""))
+    if not name:
+        return None
+    kind = _safe_text(getattr(artifact, "type", "产物"))
+    return TodoProductInteractionTimelineEvent(
+        event_id=(
+            f"timeline_artifact_{rollout_id}_{runtime_stage.stage_rollout_id}_{index}"
+        ),
+        todo_id=todo_id,
+        event_type=TodoProductInteractionTimelineEventType.ARTIFACT,
+        occurred_at=occurred_at,
+        title=name,
+        stage_code=runtime_stage.name,
+        stage_name=stage.stage_name,
+        description=kind or None,
+        artifact_id=(
+            f"todoartifact_product_{runtime_stage.stage_rollout_id}_{index}"
+        ),
+        rollout_id=rollout_id,
+    )
+
+
+@dataclass
+class _InteractionSessionDraft:
+    """Internal draft while assigning product dialog interactions to cards."""
+
+    session_id: str
+    started_at: str
+    actor_id: str | None
+    actor_name: str | None
+    interactions: list[TodoProductInteraction]
+    target_rollout_id: int | None
+
+
+def _interaction_sessions(
+    interactions: tuple[TodoProductInteraction, ...],
+) -> tuple[_InteractionSessionDraft, ...]:
+    by_id = {interaction.interaction_id: interaction for interaction in interactions}
+    session_by_root: dict[str, _InteractionSessionDraft] = {}
+
+    def _root(interaction: TodoProductInteraction) -> str:
+        visited: set[str] = set()
+        current = interaction
+        while current.target_interaction_id:
+            if current.interaction_id in visited:
+                return current.interaction_id
+            visited.add(current.interaction_id)
+            target = by_id.get(current.target_interaction_id)
+            if target is None:
+                return current.interaction_id
+            current = target
+        return current.interaction_id
+
+    for interaction in interactions:
+        root_id = _root(interaction)
+        session = session_by_root.get(root_id)
+        if session is None:
+            session = _InteractionSessionDraft(
+                session_id=f"timeline_session_{root_id}",
+                started_at=interaction.created_at,
+                actor_id=interaction.actor_id,
+                actor_name=interaction.actor_name,
+                interactions=[],
+                target_rollout_id=interaction.collet_rollout_id
+                if interaction.kind is TodoProductInteractionKind.HUMAN_MESSAGE
+                else None,
+            )
+            session_by_root[root_id] = session
+        session.interactions.append(interaction)
+
+    return tuple(session_by_root.values())
+
+
+def _session_event_ids(
+    events: tuple[TodoProductInteractionTimelineEvent, ...],
+    rollouts: tuple[object, ...],
+    interaction_sessions: tuple[_InteractionSessionDraft, ...],
+) -> tuple[tuple[str, ...], ...]:
+    rollout_positions = {
+        rollout.rollout_id: position
+        for position, rollout in enumerate(rollouts)
+    }
+    session_positions: list[int | None] = []
+    for session in interaction_sessions:
+        session_positions.append(
+            rollout_positions.get(session.target_rollout_id)
+            if session.target_rollout_id is not None
+            else None
+        )
+    session_event_ids: list[list[str]] = [
+        [] for _ in range(len(interaction_sessions) + 1)
+    ]
+    for event in events:
+        position = (
+            rollout_positions.get(event.rollout_id)
+            if event.rollout_id is not None
+            else -1
+        )
+        index = 0
+        if position is not None:
+            for session_index, boundary in enumerate(session_positions):
+                if boundary is None or position <= boundary:
+                    continue
+                index = session_index + 1
+        session_event_ids[index].append(event.event_id)
+    return tuple(tuple(event_ids) for event_ids in session_event_ids)
+
+
+def _timeline_sessions(
+    *,
+    todo: TodoRecord,
+    interactions: tuple[TodoProductInteraction, ...],
+    events: tuple[TodoProductInteractionTimelineEvent, ...],
+    rollouts: tuple[object, ...],
+) -> tuple[TodoProductInteractionSession, ...]:
+    interaction_sessions = _interaction_sessions(interactions)
+    event_id_groups = _session_event_ids(events, rollouts, interaction_sessions)
+    sessions = [
+        TodoProductInteractionSession(
+            session_id=f"timeline_session_{todo.todo_id}_todo_assistant",
+            speaker=TodoProductInteractionSessionSpeaker.TODO_ASSISTANT,
+            started_at=todo.created_at.isoformat(),
+            event_ids=event_id_groups[0],
+        )
+    ]
+    sessions.extend(
+        TodoProductInteractionSession(
+            session_id=session.session_id,
+            speaker=TodoProductInteractionSessionSpeaker.HUMAN,
+            started_at=session.started_at,
+            actor_id=session.actor_id,
+            actor_name=session.actor_name,
+            interaction_ids=tuple(
+                interaction.interaction_id for interaction in session.interactions
+            ),
+            event_ids=event_id_groups[index + 1],
+        )
+        for index, session in enumerate(interaction_sessions)
+    )
+    return tuple(sessions)
+
+
+def _timeline_sort_key(event: TodoProductInteractionTimelineEvent) -> tuple[str, int, str]:
+    return (
+        event.occurred_at,
+        _EVENT_SORT_ORDER[event.event_type],
+        event.event_id,
+    )
+
+
+def _stage_occurred_at(stage: TodoStageRecord) -> str:
+    value = stage.started_at or stage.updated_at or stage.created_at
+    return value.isoformat()
+
+
+def _safe_text(value: object) -> str:
+    if not isinstance(value, str):
+        return ""
+    return value.strip()[:_MAX_TIMELINE_TEXT_LENGTH]

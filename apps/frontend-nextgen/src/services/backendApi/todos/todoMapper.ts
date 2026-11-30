@@ -10,6 +10,11 @@ import type {
   TodoProductInteractionDeliveryState,
   TodoProductInteractionKind,
   TodoProductInteractionPage,
+  TodoProductInteractionSession,
+  TodoProductInteractionSessionSpeaker,
+  TodoProductInteractionTimeline,
+  TodoProductInteractionTimelineEvent,
+  TodoProductInteractionTimelineEventType,
   TodoProductInteractionResponseType,
   TodoProgress,
   TodoProgressStageStatus,
@@ -28,6 +33,9 @@ import type {
   TodoEventDto,
   TodoProductInteractionDto,
   TodoProductInteractionPageDto,
+  TodoProductInteractionSessionDto,
+  TodoProductInteractionTimelineDto,
+  TodoProductInteractionTimelineEventDto,
   TodoProgressDto,
 } from './todoController';
 
@@ -324,6 +332,7 @@ const TODO_PROGRESS_STAGE_STATUSES = new Set<TodoProgressStageStatus>([
   'not_started',
   'in_progress',
   'pending_action',
+  'reviewing',
   'interrupted',
   'completed',
   'cancelled',
@@ -398,6 +407,8 @@ function mapTodoProgressStageDto(dto: Record<string, unknown>): TodoStageProgres
     ignoredMessageCount: numberValue(dto.ignored_message_count),
     updatedAt: optionalString(dto.updated_at),
     sessionId: optionalString(dto.session_id),
+    reviewRequired: Boolean(dto.review_required),
+    reviewStageInstanceId: optionalString(dto.review_stage_instance_id),
   };
 }
 
@@ -486,12 +497,98 @@ export function mapTodoProductInteractionDto(dto: TodoProductInteractionDto): To
   };
 }
 
+const TODO_PRODUCT_TIMELINE_EVENT_TYPES = new Set<TodoProductInteractionTimelineEventType>([
+  'todo_started',
+  'stage_started',
+  'progress',
+  'artifact',
+]);
+
+function mapTodoProductTimelineEventDto(
+  dto: TodoProductInteractionTimelineEventDto,
+): TodoProductInteractionTimelineEvent {
+  const eventId = stringValue(dto.event_id);
+  const todoId = stringValue(dto.todo_id);
+  const occurredAt = stringValue(dto.occurred_at);
+  const title = stringValue(dto.title);
+  const eventType = stringValue(dto.event_type);
+  if (
+    !eventId ||
+    !todoId ||
+    !occurredAt ||
+    !title ||
+    !TODO_PRODUCT_TIMELINE_EVENT_TYPES.has(eventType as TodoProductInteractionTimelineEventType)
+  ) {
+    throw new Error('Todo Product timeline identity fields are missing');
+  }
+  return {
+    eventId,
+    todoId,
+    eventType: eventType as TodoProductInteractionTimelineEventType,
+    occurredAt,
+    title,
+    stageCode: optionalString(dto.stage_code),
+    stageName: optionalString(dto.stage_name),
+    description: optionalString(dto.description),
+    artifactId: optionalString(dto.artifact_id),
+    rolloutId: optionalNumber(dto.rollout_id),
+  };
+}
+
+const TODO_PRODUCT_SESSION_SPEAKERS = new Set<TodoProductInteractionSessionSpeaker>([
+  'todo_assistant',
+  'human',
+]);
+
+function mapTodoProductSessionDto(
+  dto: TodoProductInteractionSessionDto,
+): TodoProductInteractionSession {
+  const sessionId = stringValue(dto.session_id);
+  const speaker = stringValue(dto.speaker);
+  const startedAt = stringValue(dto.started_at);
+  if (
+    !sessionId ||
+    !startedAt ||
+    !TODO_PRODUCT_SESSION_SPEAKERS.has(speaker as TodoProductInteractionSessionSpeaker)
+  ) {
+    throw new Error('Todo Product interaction session identity fields are missing');
+  }
+  return {
+    sessionId,
+    speaker: speaker as TodoProductInteractionSessionSpeaker,
+    startedAt,
+    actorId: optionalString(dto.actor_id),
+    actorName: optionalString(dto.actor_name),
+    interactionIds: Array.isArray(dto.interaction_ids)
+      ? dto.interaction_ids.map((value) => stringValue(value)).filter(Boolean)
+      : [],
+    eventIds: Array.isArray(dto.event_ids)
+      ? dto.event_ids.map((value) => stringValue(value)).filter(Boolean)
+      : [],
+  };
+}
+
+function mapTodoProductTimelineDto(
+  dto: TodoProductInteractionTimelineDto,
+): TodoProductInteractionTimeline {
+  return {
+    events: (Array.isArray(dto.events) ? dto.events : []).map(mapTodoProductTimelineEventDto),
+    sessions: (Array.isArray(dto.sessions) ? dto.sessions : []).map(mapTodoProductSessionDto),
+    errorCode: optionalString(dto.error_code),
+  };
+}
+
 export function mapTodoProductInteractionPageDto(
   dto: TodoProductInteractionPageDto,
 ): TodoProductInteractionPage {
+  const timeline = dto.timeline;
+  if (!timeline) {
+    throw new Error('Todo Product timeline identity fields are missing');
+  }
   return {
     items: (Array.isArray(dto.items) ? dto.items : []).map(mapTodoProductInteractionDto),
     canSend: Boolean(dto.can_send),
     blockingInteractionId: optionalString(dto.blocking_interaction_id),
+    timeline: mapTodoProductTimelineDto(timeline),
   };
 }

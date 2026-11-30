@@ -1,5 +1,12 @@
 /** @jest-environment jsdom */
-import type { TodoArtifact, TodoEvent, TodoProgress, TodoProductInteraction, TodoRecord } from '@/domain/todos/models';
+import type {
+  TodoArtifact,
+  TodoEvent,
+  TodoProgress,
+  TodoProductInteraction,
+  TodoProductInteractionPage,
+  TodoRecord,
+} from '@/domain/todos/models';
 import { useTodoDetail } from '@/hooks/useTodoDetail';
 import * as todoService from '@/services/todos/todoService';
 import { useTodoStore } from '@/stores/todoStore';
@@ -64,7 +71,41 @@ const todoProgress: TodoProgress = {
       detailsLoaded: true,
       messagesComplete: false,
       ignoredMessageCount: 1,
+      reviewRequired: false,
       updatedAt: '2026-11-10T02:00:00Z',
+    },
+  ],
+};
+
+const productTimeline: TodoProductInteractionPage['timeline'] = {
+  sessions: [],
+  events: [
+    {
+      eventId: 'timeline-todo-1',
+      todoId: 'todo-1',
+      eventType: 'todo_started',
+      occurredAt: '2026-11-27T09:50:00Z',
+      title: '待办开始',
+      description: 'Q3 竞品分析',
+    },
+    {
+      eventId: 'timeline-stage-1',
+      todoId: 'todo-1',
+      eventType: 'stage_started',
+      occurredAt: '2026-11-27T09:55:00Z',
+      title: '阶段开始',
+      stageCode: 'analysis',
+      stageName: '需求分析',
+      description: '已完成需求澄清',
+    },
+    {
+      eventId: 'timeline-progress-1',
+      todoId: 'todo-1',
+      eventType: 'progress',
+      occurredAt: '2026-11-27T09:56:00Z',
+      title: '已完成需求澄清',
+      stageCode: 'analysis',
+      stageName: '需求分析',
     },
   ],
 };
@@ -121,7 +162,11 @@ beforeEach(() => {
   mockedService.loadTodoEvents.mockResolvedValue([]);
   mockedService.loadTodoArtifacts.mockResolvedValue([]);
   mockedService.loadTodoProgress.mockResolvedValue(todoProgress);
-  mockedService.loadTodoProductInteractionPage.mockResolvedValue({ items: [], canSend: true });
+  mockedService.loadTodoProductInteractionPage.mockResolvedValue({
+    items: [],
+    canSend: true,
+    timeline: productTimeline,
+  });
   mockedService.loadTodoMentionBots.mockResolvedValue([]);
 });
 
@@ -359,10 +404,38 @@ function productInteraction(overrides: Partial<TodoProductInteraction> = {}): To
   };
 }
 
+test('Product 待办消息发送后立即显示本地发送中消息', async () => {
+  mockedService.loadTodoProductInteractionPage.mockResolvedValue({
+    items: [productInteraction()],
+    canSend: true,
+    timeline: productTimeline,
+  });
+  const deferred = createDeferred<TodoProductInteraction>();
+  mockedService.addTodoProductInteraction.mockReturnValueOnce(deferred.promise);
+
+  const { result } = renderHook(() => useTodoDetail('todo-1'));
+  await waitFor(() => expect(result.current.progress?.runtimeKind).toBe('product_collet'));
+
+  let submission: Promise<boolean> | undefined;
+  act(() => {
+    submission = result.current.productInteract({ message: ' 请补充价格来源 ' });
+  });
+  const localItem = result.current.productInteractionPage?.items.at(-1);
+  expect(localItem?.interactionId).toMatch(/^local-interaction-/);
+  expect(localItem?.requestMessage).toBe('请补充价格来源');
+  expect(localItem?.deliveryState).toBe('sending');
+
+  await act(async () => {
+    deferred.resolve(productInteraction({ interactionId: 'pi-2', requestMessage: '请补充价格来源' }));
+    await submission;
+  });
+});
+
 test('Product 待办提交互动后刷新互动页和进度', async () => {
   mockedService.loadTodoProductInteractionPage.mockResolvedValue({
     items: [productInteraction()],
     canSend: true,
+    timeline: productTimeline,
   });
   mockedService.addTodoProductInteraction.mockResolvedValue(productInteraction());
 
@@ -387,6 +460,7 @@ test('Product 停止互动复用当前运行上下文并刷新互动页', async 
     items: [productInteraction({ deliveryState: 'delivery_unknown', response: undefined })],
     canSend: false,
     blockingInteractionId: 'pi-1',
+    timeline: productTimeline,
   });
   mockedService.stopTodoProductInteraction.mockResolvedValue(
     productInteraction({ deliveryState: 'cancel_requested' }),

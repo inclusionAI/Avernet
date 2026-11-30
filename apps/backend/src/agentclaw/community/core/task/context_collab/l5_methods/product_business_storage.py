@@ -1,6 +1,6 @@
 """Business-only read contract for the five-table product storage."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Protocol, runtime_checkable
 
 from agentclaw.community.core.task.context_collab.g1_secure_govern.actor_context import (
@@ -27,6 +27,8 @@ class ProductBusinessHistory:
     revision: int = 1
     # Durable stop fact in the shared Event journal, not a fabricated status.
     stopped: bool = False
+    # Actual provider message identities recovered from dispatch audit facts.
+    provider_run_ids: dict[int, str] = field(default_factory=dict)
 
 
 @runtime_checkable

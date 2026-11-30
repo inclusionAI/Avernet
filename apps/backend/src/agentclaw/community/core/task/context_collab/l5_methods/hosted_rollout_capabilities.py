@@ -37,7 +37,6 @@ from agentclaw.community.core.task.context_collab.l2_agent_network.network_refs 
 )
 from agentclaw.community.core.task.context_collab.l4_context_primitives.product_status import (
     AdjustTypeEnum as A,
-    StatusEnum as S,
 )
 from agentclaw.community.core.task.context_collab.l5_methods.multi_rollout_contracts import (
     AdjustmentProposal,
@@ -67,7 +66,6 @@ from .stage_replanning import (
     FAILURE_STATUSES,
     parse_replanning_result,
     render_replanning_prompt,
-    requires_adjustment,
 )
 
 
@@ -194,11 +192,6 @@ class AdaptiveStageImprovementStrategy:
     ) -> AdjustmentProposal:
         if reference != self._REFERENCE:
             raise Invalid("stage improvement capability reference changed")
-        if (
-            not requires_adjustment(snapshot)
-            and snapshot.current().status is not S.ACCEPTANCE_SUCCEED
-        ):
-            raise Invalid("replanning requires a failed or successfully accepted task")
         identity = await asyncio.to_thread(self._planning_identity, context)
         prompt = render_replanning_prompt(snapshot, feedback)
         logger.info(
@@ -339,7 +332,11 @@ class FeedbackShutdownInteraction:
         del snapshot, context
         if is_explicit_shutdown_request(content):
             return Adjustment(
-                A.SHUTDOWN, "Authenticated human explicitly requested shutdown."
+                A.SHUTDOWN,
+                "我已经收到你的互动反馈，针对当前任务，作出如下决策:\n"
+                "结论：停止任务。\n"
+                "方案：不再推进后续执行；正在运行的任务将请求取消。\n"
+                "原因：你已明确要求停止任务。",
             )
         return Adjustment(
             A.DO_NOTHING,
@@ -367,18 +364,6 @@ class AdaptiveProductFeedbackInteraction:
         )
         if shutdown.type is A.SHUTDOWN:
             return shutdown
-        if (
-            not requires_adjustment(snapshot)
-            and snapshot.current().status is not S.ACCEPTANCE_SUCCEED
-        ):
-            # Product Todo dialogs accept comments while runtime is still live.
-            # No failed graph node can be improved yet, so a normal comment only
-            # becomes a durable receipt; the explicit trusted shutdown wording is
-            # still the one privileged out-of-feedback action.
-            return Adjustment(
-                A.DO_NOTHING,
-                "反馈已记录。当前阶段尚未进入等待人工修复状态，本次反馈不会调整执行计划。",
-            )
         proposal = await self._strategy.propose_adjustment(
             self._strategy._REFERENCE, snapshot, content, context
         )

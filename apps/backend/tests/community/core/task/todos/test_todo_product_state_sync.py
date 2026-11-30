@@ -183,6 +183,11 @@ def _service(
             TodoNotificationType.HUMAN_ACTION_REQUIRED,
         ),
         (
+            StatusEnum.REVIEWING,
+            TodoStatus.PENDING_ACTION,
+            TodoNotificationType.HUMAN_ACTION_REQUIRED,
+        ),
+        (
             StatusEnum.ACCEPTANCE_FAILED,
             TodoStatus.PENDING_ACTION,
             TodoNotificationType.VERIFICATION_REQUIRED,
@@ -264,6 +269,7 @@ async def test_state_sync_does_not_notify_for_running_stages(
     assert repository.transitions == []
     assert products.calls == [{"collet_id": 22, "all_rollout": True}]
     assert notifications.events == []
+
 
 @pytest.mark.asyncio
 async def test_targeted_sync_reconciles_one_active_product_todo() -> None:

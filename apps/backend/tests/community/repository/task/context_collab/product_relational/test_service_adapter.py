@@ -2,8 +2,10 @@
 
 import json
 import logging
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
+from uuid import uuid4
 
 import pytest
 from injector import Injector
@@ -84,6 +86,7 @@ from agentclaw.community.core.task.context_collab.l6_products.product_profile_se
 )
 from agentclaw.community.core.task.context_collab.errors import (
     ContextCollabValidationError,
+    ContextCollabVersionConflict,
 )
 from agentclaw.community.di.modules.task.product_profile_runtime import (
     ProductProfileRuntimeModule,
@@ -117,14 +120,15 @@ class Evidence:
 
 def openapi_execution():
     async def send(**kwargs):
-        return BotSendResult(kwargs["message_id"], f"session-{kwargs['message_id']}")
+        assert "message_id" not in kwargs
+        run_id = str(uuid4())
+        return BotSendResult(run_id, f"session-{run_id}")
 
     async def observe(session_id, **kwargs):
-        execution_key = session_id.rsplit(":", 1)[1]
         return BotSessionRuntimeStatus(
             session_id=session_id,
             found=True,
-            run_id=f"stage-execution:{execution_key}",
+            run_id=session_id.removeprefix("session-"),
             state="final",
             started_at=1,
             last_event_seq=1,
@@ -237,13 +241,16 @@ async def test_online_profile_create_dispatches_the_first_single_bot(business):
             "lifecycle_stage": "online",
             "product_stage_attempt": "stage-execution:1",
         },
-        message_id="stage-execution:1",
     )
     message = bot.send_message.await_args.kwargs["message"]
     assert message.startswith("你的任务描述：\nbuild a feature\n当前节点：z_design\n")
     assert "stage_rollout_id：1\n" in message
     assert "前序节点产物信息：\n无。" in message
     assert "你的产物验收标准：\n1、design accepted" in message
+    assert (
+        "注意：如果前序节点有文件产物，可以使用 context-collab-report skill 下载文件产物。"
+        in message
+    )
     assert message.endswith(
         "注意：任务完成之后一定要使用 context-collab-report skill 上报产物信息（包含上传文件产物）。"
     )
@@ -251,7 +258,7 @@ async def test_online_profile_create_dispatches_the_first_single_bot(business):
     with h.db.orm_session() as session:
         row = session.get(StageRolloutRow, rollouts[0].stages[0].stage_rollout_id)
         assert row.status == "RUNNING"
-        assert row.session_id == "session-stage-execution:1"
+        assert row.session_id == rollouts[0].stages[0].session_id
         assert row.input == message
         assert session.get(ColletRow, collet.id).status == "RUNNING"
         kinds = {kind for (kind,) in session.query(EventRow.event_kind).distinct()}
@@ -297,7 +304,9 @@ async def test_intent_ledger_claims_and_finishes_only_once(business):
     assert all(item_id["id"] != item["id"] for item_id in remaining)
 
 
-async def test_worker_retries_unknown_delivery_without_a_new_run_key(business):
+async def test_worker_does_not_resend_unknown_delivery_with_random_message_ids(
+    business,
+):
     h = business
     execution, bot = openapi_execution()
     adapter = ProductBusinessRepositoryAdapter(h.repo)
@@ -337,20 +346,16 @@ async def test_worker_retries_unknown_delivery_without_a_new_run_key(business):
     with actor_context_scope(h.owner):
         processed = await worker.run_once()
 
-    assert processed == 2
-    assert bot.send_message.await_count == 2
-    messages = [call.kwargs["message"] for call in bot.send_message.await_args_list]
-    assert messages[0] == messages[1]
-    assert messages[0].startswith("你的任务描述：\n")
-    assert {call.kwargs["message_id"] for call in bot.send_message.await_args_list} == {
-        f"stage-execution:{stage_id}"
-    }
+    assert processed == 1  # stale reconcile is retired; advance stays unresolved
+    assert bot.send_message.await_count == 1
+    assert "message_id" not in bot.send_message.await_args.kwargs
     with h.db.orm_session() as session:
-        recovered = session.get(StageRolloutRow, stage_id)
-        assert recovered.session_id == f"session-stage-execution:{stage_id}"
-        assert recovered.status == StatusEnum.RUNNING.value
-        assert recovered.input == messages[0]
-    assert {pending["kind"] for pending in adapter.pending_intents()} <= {"advance"}
+        unresolved = session.get(StageRolloutRow, stage_id)
+        assert unresolved.session_id == ""
+        assert unresolved.status == StatusEnum.CREATE.value
+    with actor_context_scope(h.owner):
+        await worker.run_once()
+    assert bot.send_message.await_count == 1
 
 
 class RetryInteraction:
@@ -398,10 +403,10 @@ async def test_human_redo_creates_and_dispatches_a_bounded_successor(business):
     assert successor.stages[0].status is StatusEnum.RUNNING
     assert successor.stages[1].status is StatusEnum.CREATE
     assert bot.send_message.await_count == 2
-    assert {call.kwargs["message_id"] for call in bot.send_message.await_args_list} == {
-        f"stage-execution:{old_stage_id}",
-        f"stage-execution:{successor.stages[0].stage_rollout_id}",
-    }
+    assert all(
+        "message_id" not in call.kwargs for call in bot.send_message.await_args_list
+    )
+    assert successor.stages[0].session_id != old_rollout.stages[0].session_id
 
     with h.db.orm_session() as session:
         new_row = session.get(ColletRolloutRow, successor.rollout_id)
@@ -455,7 +460,7 @@ async def test_worker_confirms_cancellation_from_a_real_terminal_observation(bus
                         "bot_id": stage.assignee_uuid,
                         "owner_id": snapshot.owner.principal_id,
                         "lifecycle_stage": "online",
-                        "run_id": record.attempt,
+                        "run_id": record.route.run_id,
                     },
                 },
             ),
@@ -465,7 +470,7 @@ async def test_worker_confirms_cancellation_from_a_real_terminal_observation(bus
     with actor_context_scope(h.owner):
         assert await worker.run_once() == 2
 
-    bot.cancel_run.assert_awaited_once_with(record.attempt)
+    bot.cancel_run.assert_awaited_once_with(record.route.run_id)
     with h.db.orm_session() as session:
         row = session.get(StageRolloutRow, stage.stage_rollout_id)
         assert row.status == StatusEnum.RUN_FAILED.value
@@ -564,9 +569,8 @@ async def test_verified_progress_dispatches_the_next_stage(business):
     assert after.current().stages[1].status is StatusEnum.RUNNING
     assert after.collet.status is StatusEnum.RUNNING
     assert bot.send_message.await_count == 2
-    assert (
-        bot.send_message.await_args_list[1].kwargs["message_id"] == "stage-execution:2"
-    )
+    assert "message_id" not in bot.send_message.await_args_list[1].kwargs
+    assert after.records[1].route.run_id != after.records[0].route.run_id
 
 
 async def test_profile_update_publishes_draft_and_freezes_content_when_online(business):
@@ -745,3 +749,133 @@ async def test_progress_survives_independent_next_stage_dispatch_failure(busines
         assert second.assignee_uuid == "worker"
         assert second.session_id == ""
         assert second.status == "CREATE"
+
+
+async def test_provider_generated_run_id_survives_repository_restart(business):
+    h = business
+    execution, bot = openapi_execution()
+    adapter = ProductBusinessRepositoryAdapter(h.repo)
+    service = ProductProfileService(
+        adapter,
+        CandidateAuthorization(),
+        execution,
+        SimpleNamespace(propose=None),
+        SimpleNamespace(read=None),
+    )
+    install(adapter, service)
+    with actor_context_scope(h.owner):
+        profile = await service.create_product_profile("coding", h.stages)
+        collet = await service.create_product_collet(profile.id, "build a feature")
+        before = adapter.get_collet(collet.id)
+        route = before.records[0].route
+        assert route.run_id != before.records[0].attempt
+        with h.db.orm_session() as session:
+            fact = (
+                session.query(EventRow)
+                .filter_by(event_kind="product_runtime.stage.dispatched")
+                .one()
+            )
+            assert json.loads(fact.payload)["run_id"] == route.run_id
+
+        restarted = ProductBusinessRepositoryAdapter(h.repo)
+        restored = restarted.get_collet(collet.id)
+        assert restored.records[0].route == route
+        assert restored.records[0].attempt == before.records[0].attempt
+        await RolloutIntentWorker(restarted, service._engine, execution).run_once()
+        assert bot.send_message.await_count == 1
+        assert (
+            restarted.get_collet(collet.id).current().stages[0].status
+            is StatusEnum.RUN_FINISHED
+        )
+        await execution.cancel(restored.records[0].route)
+        bot.cancel_run.assert_awaited_once_with(route.run_id)
+        corrupted = restarted.get_collet(collet.id)
+        corrupted.records[0].route = replace(route, run_id="different-provider-run")
+        with pytest.raises(ContextCollabVersionConflict, match="runtime route"):
+            restarted.save(corrupted, corrupted.revision)
+        assert restarted.get_collet(collet.id).records[0].route == route
+
+
+async def test_legacy_dispatch_without_run_id_keeps_its_original_identity(business):
+    h = business
+    execution, bot = openapi_execution()
+    bot.send_message.side_effect = None
+    bot.send_message.return_value = BotSendResult("stage-execution:1", "legacy-session")
+    adapter = ProductBusinessRepositoryAdapter(h.repo)
+    service = ProductProfileService(
+        adapter,
+        CandidateAuthorization(),
+        execution,
+        SimpleNamespace(propose=None),
+        SimpleNamespace(read=None),
+    )
+    install(adapter, service)
+    with actor_context_scope(h.owner):
+        profile = await service.create_product_profile("coding", h.stages)
+        collet = await service.create_product_collet(profile.id, "build a feature")
+    with h.db.orm_session() as session:
+        fact = (
+            session.query(EventRow)
+            .filter_by(event_kind="product_runtime.stage.dispatched")
+            .one()
+        )
+        payload = json.loads(fact.payload)
+        del payload["run_id"]
+        fact.payload = json.dumps(payload)
+        legacy_payload = fact.payload
+    with actor_context_scope(h.owner):
+        restored = ProductBusinessRepositoryAdapter(h.repo).get_collet(collet.id)
+    assert restored.records[0].route.run_id == "stage-execution:1"
+    assert restored.records[0].route.session_id == "legacy-session"
+    with h.db.orm_session() as session:
+        assert (
+            session.query(EventRow)
+            .filter_by(event_kind="product_runtime.stage.dispatched")
+            .one()
+            .payload
+            == legacy_payload
+        )
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"run_id": ""},
+        {"run_id": None},
+        {"session_id": "wrong-session"},
+        {"schema": "unknown-audit"},
+        {"stage_rollout_id": True},
+        None,
+    ],
+)
+async def test_invalid_dispatch_identity_is_not_replaced_by_the_business_key(
+    business, changes
+):
+    h = business
+    execution, _ = openapi_execution()
+    adapter = ProductBusinessRepositoryAdapter(h.repo)
+    service = ProductProfileService(
+        adapter,
+        CandidateAuthorization(),
+        execution,
+        SimpleNamespace(propose=None),
+        SimpleNamespace(read=None),
+    )
+    install(adapter, service)
+    with actor_context_scope(h.owner):
+        profile = await service.create_product_profile("coding", h.stages)
+        collet = await service.create_product_collet(profile.id, "build a feature")
+    with h.db.orm_session() as session:
+        fact = (
+            session.query(EventRow)
+            .filter_by(event_kind="product_runtime.stage.dispatched")
+            .one()
+        )
+        payload = json.loads(fact.payload)
+        if changes is None:
+            session.delete(fact)
+        else:
+            payload.update(changes)
+            fact.payload = json.dumps(payload)
+    with actor_context_scope(h.owner), pytest.raises(ContextCollabValidationError):
+        adapter.get_collet(collet.id)

@@ -202,10 +202,14 @@ export default function TodoDetailPage() {
                       loading={detail.mutationLoading}
                       error={detail.productInteractionError}
                       humanName={humanIdentity?.displayName || '我'}
-                      botName={todo.templateId ? todo.templateName || todo.templateId : todo.botName || todo.botId}
+                      timeline={detail.productInteractionPage?.timeline}
                       onCancel={detail.productStopInteraction}
                       onRetry={() => void detail.refreshProductInteractions()}
                       onSubmit={detail.productInteract}
+                      reviewStage={detail.progress?.stages.find(
+                        (stage) => stage.status === 'reviewing' && stage.reviewStageInstanceId,
+                      )}
+                      onApproveReview={detail.approveStageReview}
                     />
                   ) : null}
 

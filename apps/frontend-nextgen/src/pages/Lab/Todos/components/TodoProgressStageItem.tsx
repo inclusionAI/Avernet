@@ -13,6 +13,7 @@ const STATUS_LABEL: Record<TodoProgressStageStatus, string> = {
   not_started: '未开始',
   in_progress: '进行中',
   pending_action: '等待处理',
+  reviewing: '完成待审核',
   interrupted: '已中断',
   completed: '已完成',
   cancelled: '已取消',
@@ -23,6 +24,7 @@ const STATUS_CLASS: Record<TodoProgressStageStatus, string> = {
   not_started: 'bg-muted text-muted-foreground',
   in_progress: 'bg-primary/10 text-primary',
   pending_action: 'bg-warning/10 text-warning',
+  reviewing: 'bg-warning/10 text-warning',
   interrupted: 'bg-destructive/10 text-destructive',
   completed: 'bg-success/10 text-success',
   cancelled: 'bg-muted text-muted-foreground',
@@ -63,7 +65,10 @@ export function TodoProgressStageItem({
 }) {
   const running = stage.status === 'in_progress';
   const completed = stage.status === 'completed';
-  const attention = stage.status === 'pending_action' || stage.status === 'interrupted';
+  const attention =
+    stage.status === 'pending_action' ||
+    stage.status === 'reviewing' ||
+    stage.status === 'interrupted';
   const hasSteps = stage.detailsLoaded && stage.steps.length > 0;
   const [stepsExpanded, setStepsExpanded] = useState(hasSteps && !completed);
   const sessionId = stage.sessionId;
@@ -86,7 +91,7 @@ export function TodoProgressStageItem({
           className={cn(
             'relative z-10 flex size-7 shrink-0 items-center justify-center rounded-full',
             completed && 'bg-success/15 text-success',
-            running && 'bg-primary/10 text-primary',
+            running && 'animate-pulse bg-primary/10 text-primary',
             attention && 'bg-warning/10 text-warning',
             !completed && !running && !attention && 'bg-muted/60 text-muted-foreground/50',
           )}

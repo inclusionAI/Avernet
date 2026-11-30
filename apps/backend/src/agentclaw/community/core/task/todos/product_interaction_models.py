@@ -66,13 +66,70 @@ class TodoProductInteraction:
     failure_code: str | None = None
 
 
+class TodoProductInteractionTimelineEventType(StrEnum):
+    """Product facts displayed in the interaction history view."""
+
+    TODO_STARTED = "todo_started"
+    STAGE_STARTED = "stage_started"
+    PROGRESS = "progress"
+    ARTIFACT = "artifact"
+
+
+@dataclass(frozen=True)
+class TodoProductInteractionTimelineEvent:
+    """One concise Product fact outside the raw runtime session."""
+
+    event_id: str
+    todo_id: str
+    event_type: TodoProductInteractionTimelineEventType
+    occurred_at: str
+    title: str
+    stage_code: str | None = None
+    stage_name: str | None = None
+    description: str | None = None
+    artifact_id: str | None = None
+    rollout_id: int | None = None
+
+
+class TodoProductInteractionSessionSpeaker(StrEnum):
+    """Stable speakers for user-visible Product interaction cards."""
+
+    TODO_ASSISTANT = "todo_assistant"
+    HUMAN = "human"
+
+
+@dataclass(frozen=True)
+class TodoProductInteractionSession:
+    """One collapsible product dialog card, not a runtime session."""
+
+    session_id: str
+    speaker: TodoProductInteractionSessionSpeaker
+    started_at: str
+    actor_id: str | None = None
+    actor_name: str | None = None
+    interaction_ids: tuple[str, ...] = ()
+    event_ids: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class TodoProductInteractionTimeline:
+    """Concise history from Todo-local and Product-progress facts."""
+
+    events: tuple[TodoProductInteractionTimelineEvent, ...] = ()
+    sessions: tuple[TodoProductInteractionSession, ...] = ()
+    error_code: str | None = None
+
+
 @dataclass(frozen=True)
 class TodoProductInteractionPage:
-    """A stable page plus the current send lock projection."""
+    """A stable interaction page plus system history and send projection."""
 
     items: tuple[TodoProductInteraction, ...]
     can_send: bool
     blocking_interaction_id: str | None
+    timeline: TodoProductInteractionTimeline = (
+        TodoProductInteractionTimeline()
+    )
 
 
 def build_product_interaction_id() -> str:
