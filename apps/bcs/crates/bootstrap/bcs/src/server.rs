@@ -187,6 +187,7 @@ mod resource_builders;
 mod server_construct;
 mod server_infrastructure;
 mod server_run;
+mod v1_http_tracing;
 mod state;
 #[cfg(test)]
 mod state_default_tests;

@@ -227,7 +227,15 @@ impl BcsServer {
     }
 
     /// Build the Axum router.
+    #[cfg(any(test, feature = "test-utils"))]
     pub(super) async fn build_router(&self) -> crate::Result<Router> {
+        self.build_router_with_v1_tracer(None).await
+    }
+
+    pub(super) async fn build_router_with_v1_tracer(
+        &self,
+        v1_tracer: Option<opentelemetry_sdk::trace::SdkTracer>,
+    ) -> crate::Result<Router> {
         let api_router = bcs_http::router::build_router(
             crate::http_adapter::build_http_app_state(Arc::clone(&self.state)).await,
         );
@@ -318,18 +326,18 @@ impl BcsServer {
             router = router.route(&metrics.endpoint_path, get(metrics_handler));
         }
 
-        let mut router = router
-            .with_state(Arc::clone(&self.state))
-            .merge(api_router)
-            .merge(bcs_api_http::router(openapi_v1))
-            .merge(bcs_api_http::v1::human::router(browser_v1))
+        let v1_rest = bcs_api_http::router(openapi_v1)
             .merge(bcs_api_http::group_session_connection_router(
                 group_session_connections,
                 // ONE final stateful verifier Arc with the main V1 ApiState;
                 // the per-actual-source CSRF origins travel with it.
                 self.state.gateway_principal_verifier.clone(),
                 self.state.openapi_v1.trusted_browser_origins.clone(),
-            ))
+            ));
+        let mut router = router
+            .with_state(Arc::clone(&self.state))
+            .merge(api_router)
+            .merge(bcs_api_http::v1::human::router(browser_v1))
             .merge(group_session_websocket_router);
 
         if let Some(oauth_router) = self.build_auth_router(oauth_state) {
@@ -362,8 +370,17 @@ impl BcsServer {
             untraced_routes.push(metrics.endpoint_path.clone());
         }
         let trace_filter = bcs_network_tracing::HttpServerFilter::new(untraced_routes);
+        let v1_rest = if let Some(tracer) = v1_tracer {
+            v1_rest.route_layer(middleware::from_fn_with_state(
+                (tracer, trace_filter.clone()),
+                super::v1_http_tracing::trace_request,
+            ))
+        } else {
+            v1_rest
+        };
 
         Ok(router
+            .merge(v1_rest)
             .layer(middleware::from_fn(debug_middleware))
             .layer(CatchPanicLayer::custom(
                 |_: Box<dyn std::any::Any + Send>| {
@@ -440,10 +457,14 @@ impl BcsServer {
 
     /// Run the server with graceful shutdown support.
     pub async fn run(self) -> Result<()> {
-        self.run_with_listener(None).await
+        self.run_with_listener(None, None).await
     }
 
-    pub(crate) async fn run_with_listener(self, listener: Option<tokio::net::TcpListener>) -> Result<()> {
+    pub(crate) async fn run_with_listener(
+        self,
+        listener: Option<tokio::net::TcpListener>,
+        v1_tracer: Option<opentelemetry_sdk::trace::SdkTracer>,
+    ) -> Result<()> {
         // Also stop durable workers if address parsing, lifecycle setup or bind
         // fails before the normal graceful-shutdown path is installed.
         let _delivery_shutdown_guard = crate::message_delivery_wiring::StartupGuard(
@@ -508,7 +529,7 @@ impl BcsServer {
             });
         }
 
-        let app = self.build_router().await?;
+        let app = self.build_router_with_v1_tracer(v1_tracer).await?;
 
         info!(
             bind = %self.config.bind,

@@ -54,6 +54,9 @@
 - Versioned `/openapi/v1/collaboration/**` and `/api/v1/collaboration/**` HTTP delivery
   boundaries.
 - Request/response DTO translation and the common response envelope.
+- Request-scoped `traceId` on standard V1 JSON envelopes. The host's HTTP
+  tracing layer supplies the server ID before authentication. The separately
+  mounted session-token router shares the same envelope behavior.
 - The ten-operation Event Subscription and Delivery management surface,
   including write-only Webhook credentials, cursor pagination, optimistic
   revisions, synchronous test, DLQ replay, and audited skip adaptation.
@@ -83,6 +86,7 @@
 
 - `service-api/*`
 - HTTP and serialization utility crates
+- `bcs-network-tracing` for the resolved HTTP server trace ID extension
 
 ## Forbidden dependencies
 

@@ -63,6 +63,7 @@ pub fn group_session_connection_router(
             state.clone(),
             verify_principal::<GroupSessionConnectionHttpState>,
         ))
+        .route_layer(middleware::from_fn(super::common::with_response_trace_id))
         .with_state(state)
 }
 

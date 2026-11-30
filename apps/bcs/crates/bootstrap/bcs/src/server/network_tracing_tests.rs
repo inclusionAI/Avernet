@@ -1,6 +1,8 @@
 use std::sync::{Arc, Mutex};
-use axum::{body::Body, http::{Method, Request}};
-use bcs_tracing_api::{Carrier, NetworkTracer, Outcome, ParentContext, Record, RequestInfo, StartedTrace};
+use axum::{Router, body::{Body, to_bytes}, http::{Method, Request, StatusCode}};
+use bcs_tracing_api::{Carrier, Context, LogCorrelation, NetworkTracer, Outcome, ParentContext, Record, RequestInfo, StartedTrace};
+use opentelemetry::trace::{SpanKind, TracerProvider};
+use opentelemetry_sdk::trace::{InMemorySpanExporterBuilder, Sampler, SdkTracerProvider};
 use tower::ServiceExt;
 
 #[derive(Default)]
@@ -13,6 +15,10 @@ impl NetworkTracer for Recorder {
     fn start(&self, info: &RequestInfo<'_>, _: &Carrier, _: ParentContext<'_>) -> StartedTrace {
         self.0.lock().unwrap().push(info.route.unwrap_or(info.endpoint).into());
         StartedTrace { context: Arc::new(()), headers: vec![], remove_headers: vec![], record: Box::new(Completion) }
+    }
+
+    fn log_correlation(&self, _: &Context) -> Option<LogCorrelation> {
+        LogCorrelation::new("test_trace_id", "network-trace", "test_span_id", "0")
     }
 }
 
@@ -38,4 +44,75 @@ async fn diagnostics_and_retired_routes_are_excluded_from_business_tracing() {
         }
     }).await;
     assert_eq!(*recorder.0.lock().unwrap(), vec!["/bots/{id}", "/me"]);
+}
+
+const TRACE_ID: &str = "4bf92f3577b34da6a3ce929d0e0e4736";
+
+async fn unauthorized(
+    router: &Router,
+    method: Method,
+    path: &str,
+    flags: Option<&str>,
+) -> serde_json::Value {
+    let mut request = Request::builder()
+        .method(method)
+        .uri(path)
+        .header("x-request-id", "request-17");
+    if let Some(flags) = flags {
+        request = request.header("traceparent", format!("00-{TRACE_ID}-00f067aa0ba902b7-{flags}"));
+    }
+    let request = request.body(Body::empty()).unwrap();
+    let response = router.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(response.headers()["x-request-id"], "request-17");
+    let body: serde_json::Value =
+        serde_json::from_slice(&to_bytes(response.into_body(), 4096).await.unwrap()).unwrap();
+    assert_eq!(body["request_id"], "request-17");
+    assert_eq!(body["data"]["error_code"], "unauthenticated");
+    body
+}
+
+#[tokio::test]
+async fn v1_errors_use_the_ingress_trace_and_prefer_the_network_provider() {
+    let directory = tempfile::tempdir().unwrap();
+    let config = crate::BcsConfig { bots_base_dir: directory.path().into(), ..Default::default() };
+    let server = crate::BcsServer::new_allowing_private_outbound_for_tests(config);
+    let exporter = InMemorySpanExporterBuilder::new().build();
+    let provider = SdkTracerProvider::builder()
+        .with_sampler(Sampler::ParentBased(Box::new(Sampler::AlwaysOn)))
+        .with_simple_exporter(exporter.clone())
+        .build();
+    let router = server
+        .build_router_with_v1_tracer(Some(provider.tracer("v1-http-test")))
+        .await
+        .unwrap();
+    let me = "/openapi/v1/collaboration/me";
+    let token = "/openapi/v1/collaboration/sessions/example/token";
+
+    let root = bcs_tracing_api::with_provider(None, async {
+        assert_eq!(unauthorized(&router, Method::GET, me, Some("01")).await["traceId"], TRACE_ID);
+        assert_eq!(unauthorized(&router, Method::POST, token, Some("01")).await["traceId"], TRACE_ID);
+        assert!(unauthorized(&router, Method::GET, me, Some("00")).await.get("traceId").is_none());
+        let without_tracing = server.build_router().await.unwrap();
+        assert!(unauthorized(&without_tracing, Method::GET, me, Some("01")).await.get("traceId").is_none());
+        unauthorized(&router, Method::GET, me, None).await["traceId"].as_str().unwrap().to_owned()
+    }).await;
+    assert_ne!(root, TRACE_ID);
+
+    let recorder = Arc::new(Recorder::default());
+    bcs_tracing_api::with_provider(Some(recorder), async {
+        assert_eq!(unauthorized(&router, Method::GET, me, Some("01")).await["traceId"], "network-trace");
+        assert_eq!(unauthorized(&router, Method::POST, token, Some("01")).await["traceId"], "network-trace");
+    }).await;
+
+    let spans = exporter.get_finished_spans().unwrap();
+    assert_eq!(spans.len(), 3);
+    for span in &spans[..2] {
+        assert_eq!(span.span_kind, SpanKind::Server);
+        assert_eq!(span.span_context.trace_id().to_string(), TRACE_ID);
+        assert_eq!(span.parent_span_id.to_string(), "00f067aa0ba902b7");
+    }
+    assert_eq!(spans[2].span_kind, SpanKind::Server);
+    assert_eq!(spans[2].span_context.trace_id().to_string(), root);
+    assert_eq!(spans[2].parent_span_id, opentelemetry::trace::SpanId::INVALID);
 }

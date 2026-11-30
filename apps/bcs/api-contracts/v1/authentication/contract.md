@@ -16,8 +16,9 @@ Three sources of authority, in reading order:
 
 ## 1. Envelope and error mapping
 
-The V1 JSON envelope is unchanged: `{code, message, data, request_id}`;
-errors carry `data.error_code`. Status families:
+The V1 JSON envelope has `code`, `message`, `data`, and `request_id`, plus
+optional `traceId` for a recorded service trace. Errors carry
+`data.error_code`. The HTTP status and error code identify each failure family.
 
 | Status | Envelope `code` | `error_code` | Producing conditions |
 | --- | --- | --- | --- |

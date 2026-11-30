@@ -75,6 +75,10 @@ span through the provider's ambient hook. A provider from another namespace
 leaves W3C extraction and the original OTel namespace independent. With no
 provider, existing behavior is unchanged.
 
+The HTTP server middleware also puts the provider's validated trace ID in
+`HttpServerTraceId` when it has one. The ID comes from the server call's own
+correlation context. Versioned HTTP adapters can use it as response metadata.
+
 ## Tests
 
 `tests/conformance.rs` exercises real adapter consumers with a recording plugin,

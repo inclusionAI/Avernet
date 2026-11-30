@@ -163,6 +163,12 @@ impl Call {
     }
 
     pub fn context(&self) -> Option<Context> { self.trace.as_ref().map(|trace| trace.context.clone()) }
+
+    /// Identity owned by this call, independent of any ambient log context.
+    pub fn log_correlation(&self) -> Option<LogCorrelation> {
+        self.scope.provider.as_ref()?.log_correlation(&self.trace.as_ref()?.context)
+    }
+
     /// Captures the provider as well as the opaque context for later stream polls.
     pub fn scope(&self) -> CapturedContext { self.scope.clone() }
     pub fn headers(&self) -> &[(String, String)] {

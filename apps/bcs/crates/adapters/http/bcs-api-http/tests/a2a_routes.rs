@@ -156,6 +156,29 @@ fn request(method: &str, suffix: &str, bearer: Option<&str>, body: Value) -> Req
         })
         .unwrap()
 }
+
+#[tokio::test]
+async fn v1_success_and_business_errors_report_the_ingress_trace_id() {
+    let app = app(Arc::new(Service::default()));
+    for (bearer, status) in [("admin", StatusCode::OK), ("denied", StatusCode::FORBIDDEN)] {
+        let mut request = request(
+            "GET",
+            "/agents/bot%2Fopaque/agent-card",
+            Some(bearer),
+            Value::Null,
+        );
+        request.extensions_mut().insert(
+            bcs_network_tracing::HttpServerTraceId("test-ingress-trace".into()),
+        );
+        let response = app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), status);
+        let body: Value =
+            serde_json::from_slice(&to_bytes(response.into_body(), 4096).await.unwrap()).unwrap();
+        assert_eq!(body["traceId"], "test-ingress-trace");
+        assert_eq!(body["request_id"], "a2a-request");
+        assert!(body.get("trace_id").is_none());
+    }
+}
 async fn read(response: axum::response::Response, status: StatusCode) -> Value {
     assert_eq!(response.status(), status);
     assert_eq!(response.headers()["cache-control"], "no-store");

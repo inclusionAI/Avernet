@@ -45,6 +45,12 @@ replace Human authentication. Native responses use no-store.
 collaboration API. Domain models and resource path items live in separate YAML
 fragments so a domain can evolve without creating one monolithic file.
 
+Standard V1 JSON success and error envelopes include a top-level `traceId`
+when a service-side trace is available. The selected network tracer owns the
+ID when installed. Other deployments with an active OTLP exporter return the
+sampled V1 HTTP server span's OpenTelemetry ID. When no eligible ID exists,
+the property is omitted. `request_id` still identifies one HTTP request.
+
 `GET /api/v1/collaboration/providers/by-slug/{slug}` is defined in
 `v1/internal/provider-discovery.yaml`. It is a credential-free alias of the
 legacy Provider discovery route: success returns only public Provider metadata,
