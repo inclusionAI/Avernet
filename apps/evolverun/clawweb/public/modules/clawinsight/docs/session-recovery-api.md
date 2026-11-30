@@ -409,6 +409,13 @@ Task/Step。满额返回 `recovery_quota_exceeded`（429），未取得锁返回
 `httpStatus` 和 `outcome`，不带 `count`。每次 HTTP 尝试的两条事件共用 `requestId`，
 重试重新生成。按发起事件求调用量，按完成事件统计耗时和失败比例。
 
+任务创建曲线筛选 `job=session_recovery_task`、`event=created`，按分钟、`pool` 对
+`count` 求和。事件在 Task/Step 落库后记录 `count=1`、冻结的 `pool/teamKey` 及
+Owner/Bot/任务标识；容量配置缺失或关闭时也记录。重复投递返回原任务、AIS 续接
+不增加创建数。拒绝曲线分别筛选下述 `rejected` 和 `busy`，按每次被拒绝的创建请求
+计数；相同请求再次被拒绝会再计一次。需先配置团队的 `high_protection` 才能区分
+高保／普通，容量限制可以保持关闭，关闭期间配额拒绝为 0。
+
 `job=session_recovery_quota` 的 `checked/rejected` 记录检查时的 `botUsed`、
 `poolUsed`、`botLimit`、`poolLimit` 和 SQL `elapsedMs`；`rejected/busy` 带
 `count=1`，分别统计容量拒绝和锁竞争。结束记录还带取锁 `lockWaitMs`、

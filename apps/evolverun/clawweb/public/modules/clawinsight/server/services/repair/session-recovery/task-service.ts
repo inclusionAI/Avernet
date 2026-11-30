@@ -134,7 +134,8 @@ export class SessionRecoveryTaskService implements SessionRecoveryTaskApi {
     }
     logRepairEvent("session-recovery", "session_recovery_task", "created", { environment: this.deps.controlPlaneEnvironment,
       taskId, eventId: request.event_id, botId: request.target.bot_id, targetEnvironment: request.target.env,
-      phase: task.phase, status: task.status });
+      ownerId: request.target.entity_id, teamKey: task.teamKey, pool: task.quotaPool,
+      phase: task.phase, status: task.status, count: 1 });
     setImmediate(() => {
       void this.start(task).catch(error => {
         logRepairEvent("session-recovery", "session_recovery_task", "startup_result_failed", { environment: this.deps.controlPlaneEnvironment,
