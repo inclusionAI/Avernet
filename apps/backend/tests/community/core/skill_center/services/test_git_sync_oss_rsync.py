@@ -20,15 +20,49 @@ def test_skills_rsync_failure_is_reported(returncode, tmp_path):
     assert "--exclude=.fuse_hidden*" in run.call_args.args[0]
 
 
-@pytest.mark.skipif(not shutil.which("rsync") or not shutil.which("tar"), reason="requires rsync and tar")
-@pytest.mark.parametrize("incoming", [
-    "", "old", "old/retained", "old/retained/references/rules.md", "old/retained/new-skill/SKILL.md",
-])
-def test_publication_keeps_referenced_package_in_both_formats(tmp_path, monkeypatch, incoming):
+@pytest.fixture
+def publication(tmp_path, monkeypatch):
+    if not shutil.which("rsync") or not shutil.which("tar"):
+        pytest.skip("requires rsync and tar")
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("COPYFILE_DISABLE", "1")  # macOS tar omits AppleDouble metadata.
     git_tree = tmp_path / "git"
     shared = tmp_path / "shared"
+    service = GitSyncService.__new__(GitSyncService)
+    service.config = SimpleNamespace(
+        skills_target=git_tree,
+        skills_oss=shared,
+        subtrees=[{"name": "skills", "oss_dir": shared}],
+        oss_archive_path="skills.tar.gz",
+    )
+    archives = []
+    archive_links = []
+
+    def capture_archive(_key, filename):
+        with tarfile.open(filename) as archive:
+            archives.append({
+                member.name.removeprefix("./"): archive.extractfile(member).read().decode()
+                for member in archive.getmembers() if member.isfile()
+            })
+            archive_links.append({
+                member.name.removeprefix("./"): member.linkname
+                for member in archive.getmembers() if member.issym()
+            })
+        return True
+
+    service._oss_storage = MagicMock()
+    service._oss_storage.put_file.side_effect = capture_archive
+    service._sync_refresh_meta_to_oss = MagicMock()
+    return service, archives, archive_links
+
+
+@pytest.mark.parametrize("incoming", [
+    "", "old", "old/retained", "old/retained/references/rules.md", "old/retained/new-skill/SKILL.md",
+])
+def test_publication_keeps_referenced_package_in_both_formats(publication, incoming):
+    service, archives, archive_links = publication
+    git_tree = service.config.skills_target
+    shared = service.config.skills_oss
     if incoming:
         incoming_path = git_tree / incoming
         incoming_path.parent.mkdir(parents=True)
@@ -71,31 +105,6 @@ def test_publication_keeps_referenced_package_in_both_formats(tmp_path, monkeypa
     for relative, target in current_links.items():
         (git_tree / relative).symlink_to(target, target_is_directory=True)
 
-    service = GitSyncService.__new__(GitSyncService)
-    service.config = SimpleNamespace(
-        skills_target=git_tree,
-        skills_oss=shared,
-        subtrees=[{"name": "skills", "oss_dir": shared}],
-        oss_archive_path="skills.tar.gz",
-    )
-    archives = []
-    archive_links = []
-
-    def capture_archive(_key, filename):
-        with tarfile.open(filename) as archive:
-            archives.append({
-                member.name.removeprefix("./"): archive.extractfile(member).read().decode()
-                for member in archive.getmembers() if member.isfile()
-            })
-            archive_links.append({
-                member.name.removeprefix("./"): member.linkname
-                for member in archive.getmembers() if member.issym()
-            })
-        return True
-
-    service._oss_storage = MagicMock()
-    service._oss_storage.put_file.side_effect = capture_archive
-    service._sync_refresh_meta_to_oss = MagicMock()
     cache_key = hashlib.sha256(b"git://old/retained").hexdigest()
     incomplete = shared / ".retained-skills" / cache_key / "package"
     incomplete.mkdir(parents=True)
@@ -172,3 +181,32 @@ def test_publication_keeps_referenced_package_in_both_formats(tmp_path, monkeypa
         assert (shared / restored_child).read_text() == archives[-1][restored_child]
     elif incoming:
         assert (shared / incoming).read_text() == "incoming Git file"
+
+
+@pytest.mark.parametrize("attachment", ["parent/child", "parent/child/current.md"])
+def test_current_git_ancestor_owns_retained_child_path(publication, attachment):
+    service, archives, _ = publication
+    git_tree = service.config.skills_target
+    shared = service.config.skills_oss
+    current_files = {
+        "parent/SKILL.md": "current parent manifest",
+        attachment: "current parent attachment",
+    }
+    retained_path = "git://parent/child"
+    previous_manifest = shared / "parent/child/SKILL.md"
+    previous_manifest.parent.mkdir(parents=True)
+    previous_manifest.write_text("retained child manifest")
+    for relative, content in current_files.items():
+        path = git_tree / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content)
+
+    service._sync_publish_skills_repo([retained_path], {"git://parent"})
+
+    assert archives[-1] == current_files
+    assert (shared / attachment).read_text() == current_files[attachment]
+    assert not previous_manifest.exists()
+    cache_key = hashlib.sha256(retained_path.encode()).hexdigest()
+    pinned = shared / ".retained-skills" / cache_key
+    assert (pinned / ".complete").is_file()
+    assert (pinned / "package/SKILL.md").read_text() == "retained child manifest"

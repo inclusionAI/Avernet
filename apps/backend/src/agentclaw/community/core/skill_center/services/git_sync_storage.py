@@ -269,6 +269,13 @@ class GitSyncStorageIO:
                     )
                     (cached / ".complete").touch()
                 (staged / ".complete").touch()
+                ancestor_paths = (relative, *relative.parents)
+                if not git_skill_dirs.isdisjoint(ancestor_paths):
+                    logger.warning(
+                        "[GitSyncService] Retained package kept in snapshot only to preserve current Git package: %s",
+                        relative,
+                    )
+                    continue
                 children = {
                     path.relative_to(relative)
                     for path in git_skill_dirs
@@ -277,7 +284,7 @@ class GitSyncStorageIO:
                 if any(
                     (snapshot / prefix).is_symlink()
                     and any(path.is_relative_to(prefix) for path in git_skill_dirs)
-                    for prefix in (relative, *relative.parents)
+                    for prefix in ancestor_paths
                 ):
                     logger.warning(
                         "[GitSyncService] Retained package kept in snapshot only to preserve Git symlink: %s",
