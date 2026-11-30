@@ -41,9 +41,6 @@ function stage(overrides: Partial<TodoStageProgress> = {}): TodoStageProgress {
   };
 }
 
-const onReadArtifact = jest.fn<Promise<Blob>, [string, 'inline' | 'attachment']>();
-const onPreviewFile = jest.fn();
-
 function renderStage(
   currentStage: TodoStageProgress,
   { isCurrent = true, onExpandStage = jest.fn() } = {},
@@ -55,10 +52,7 @@ function renderStage(
       ownerBotUserIdMap={{}}
       isCurrent={isCurrent}
       isLast
-      artifacts={[]}
       onExpandStage={onExpandStage}
-      onReadArtifact={onReadArtifact}
-      onPreviewFile={onPreviewFile}
     />
   );
   const result = render(item(currentStage));
@@ -67,11 +61,6 @@ function renderStage(
     rerenderStage: (nextStage: TodoStageProgress) => result.rerender(item(nextStage)),
   };
 }
-
-beforeEach(() => {
-  onReadArtifact.mockReset();
-  onPreviewFile.mockReset();
-});
 
 test('轮询返回进度后展示当前版本的全部成果、当前动作和最近探测时间', () => {
   const { rerenderStage } = renderStage(
@@ -139,4 +128,25 @@ test('历史阶段详情未加载时可按需查看子步骤', () => {
 
   fireEvent.click(screen.getByRole('button', { name: '查看子步骤' }));
   expect(onExpandStage).toHaveBeenCalledWith('stage_1');
+});
+
+
+test('进度产物只展示名称和摘要，不提供预览下载入口', () => {
+  renderStage(
+    stage({
+      outputs: [
+        {
+          kind: 'file',
+          name: '定价与功能矩阵.md',
+          artifactId: 'artifact-file',
+          summary: 'Markdown 产物',
+        },
+      ],
+    }),
+  );
+
+  expect(screen.getByText('定价与功能矩阵.md')).toBeInTheDocument();
+  expect(screen.getByText('Markdown 产物')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '预览' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '下载' })).not.toBeInTheDocument();
 });

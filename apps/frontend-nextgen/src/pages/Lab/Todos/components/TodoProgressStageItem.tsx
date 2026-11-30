@@ -1,13 +1,11 @@
 import { Badge, Button } from '@/components/ui';
-import type { TodoArtifact, TodoProgress, TodoProgressStageStatus, TodoStageProgress } from '@/domain/todos/models';
+import type { TodoProgressStageStatus, TodoStageProgress } from '@/domain/todos/models';
 import { resolveSingleConversationBotTarget } from '@/pages/internal/taskTodoSessionNavigation';
-import { getPreviewKind } from '@/services/workspace/sessionFileUtils';
 import { getCollaborationBotConversationUrl } from '@/utils/collaborationSquare';
 import { cn } from '@/utils/cn';
 import { history } from '@umijs/max';
-import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Circle, Download, Loader2, MessageCircle, RefreshCw, UserRound } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Circle, Loader2, MessageCircle, RefreshCw, UserRound } from 'lucide-react';
 import { useState } from 'react';
-import type { TodoFileArtifact } from './useTodoFilePreview';
 
 const STATUS_LABEL: Record<TodoProgressStageStatus, string> = {
   not_started: '未开始',
@@ -31,11 +29,6 @@ const STATUS_CLASS: Record<TodoProgressStageStatus, string> = {
   unknown: 'bg-muted text-muted-foreground',
 };
 
-function findArtifact(output: TodoProgress['stages'][number]['outputs'][number], artifacts: TodoArtifact[]): TodoArtifact | undefined {
-  if (output.artifactId) return artifacts.find((artifact) => artifact.artifactId === output.artifactId);
-  return artifacts.find((artifact) => artifact.artifactName === output.name);
-}
-
 function formatDateTime(value?: string): string | undefined {
   if (!value) return undefined;
   const date = new Date(value);
@@ -48,20 +41,14 @@ export function TodoProgressStageItem({
   ownerBotUserIdMap,
   isCurrent,
   isLast,
-  artifacts,
   onExpandStage,
-  onReadArtifact,
-  onPreviewFile,
 }: {
   stage: TodoStageProgress;
   canViewSession: boolean;
   ownerBotUserIdMap: Record<string, string>;
   isCurrent: boolean;
   isLast: boolean;
-  artifacts: TodoArtifact[];
   onExpandStage: (stageCode: string) => void;
-  onReadArtifact: (artifactId: string, disposition: 'inline' | 'attachment') => Promise<Blob>;
-  onPreviewFile: (artifact: TodoFileArtifact) => void;
 }) {
   const running = stage.status === 'in_progress';
   const completed = stage.status === 'completed';
@@ -185,45 +172,17 @@ export function TodoProgressStageItem({
 
         {stage.outputs.length ? (
           <div className="mt-2 space-y-1.5 rounded-lg border border-border bg-muted/20 px-3 py-2">
-            {stage.outputs.map((output) => {
-              const artifact = findArtifact(output, artifacts);
-              return (
-                <div
-                  key={`${output.kind}-${output.name}`}
-                  className="flex items-center justify-between gap-3 text-xs"
-                >
-                  <div className="min-w-0">
-                    <p className="m-0 truncate font-medium text-foreground">{output.name}</p>
-                    <p className="m-0 truncate text-[11px] text-muted-foreground">{output.summary || output.kind}</p>
-                  </div>
-                  {artifact ? (
-                    <div className="flex shrink-0 gap-1">
-                      {artifact.kind === 'file' &&
-                      getPreviewKind(artifact.content.fileName, artifact.content.fileType) !== 'other' ? (
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          size="sm"
-                          onClick={() => onPreviewFile(artifact)}
-                        >
-                          预览
-                        </Button>
-                      ) : null}
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => {
-                          void onReadArtifact(artifact.artifactId, 'attachment');
-                        }}
-                      >
-                        <Download className="size-3.5" aria-hidden />
-                      </Button>
-                    </div>
-                  ) : null}
+            {stage.outputs.map((output) => (
+              <div
+                key={`${output.kind}-${output.name}`}
+                className="flex items-center justify-between gap-3 text-xs"
+              >
+                <div className="min-w-0">
+                  <p className="m-0 truncate font-medium text-foreground">{output.name}</p>
+                  <p className="m-0 truncate text-[11px] text-muted-foreground">{output.summary || output.kind}</p>
                 </div>
-              );
-            })}
+              </div>
+            ))}
           </div>
         ) : null}
 
