@@ -1,8 +1,6 @@
 import Database from 'better-sqlite3';
 import { SqliteDatabase } from '@avernet/clawweb-shared/server/db/sqlite-database';
-import { sqliteDialect } from '@avernet/clawweb-shared/server/db/dialect';
 import { migrationsV37To74 } from '@avernet/clawweb-shared/server/schema-v37-74';
-import { callbackCompensationDdl } from '@avernet/clawweb-shared/server/schema-callback-compensation';
 import { nodeFields, runFields } from '../../../repositories/callback-compensation-source.js';
 import { CallbackCompensationService } from '../service.js';
 import type { CompensationOptions, CompensationTransportRequest } from '../types.js';
@@ -17,10 +15,10 @@ export function fixture(path = ':memory:') {
     ['node_executions', fields(nodeFields)]] as const) {
     raw.exec(`CREATE TABLE ${table} (${cols.map(c => `${c} ${c === 'id' ? 'INTEGER PRIMARY KEY AUTOINCREMENT' : numeric.has(c) ? 'INTEGER' : 'TEXT'}`).join(',')})`);
   }
+  raw.exec('CREATE INDEX idx_flow_runs_workflow_id ON flow_runs (workflow_id)');
   raw.exec('CREATE TABLE workflow_repair_release_records (record_id TEXT, record_kind TEXT)');
   for (const version of [63, 69]) for (const sql of migrationsV37To74.find(m => m.version === version)!.sql) raw.exec(sql);
   raw.exec("ALTER TABLE http_callback_logs ADD COLUMN callback_source TEXT NOT NULL DEFAULT 'workflow-level'");
-  for (const sql of callbackCompensationDdl) raw.exec(sqliteDialect.renderDdl(sql));
   let clock = NOW; let outcome = 204;
   const calls: CompensationTransportRequest[] = [];
   const defaults: CompensationOptions = { environment: 'pre',
@@ -46,17 +44,18 @@ export function fixture(path = ':memory:') {
       timeout_ms: 1000, include_node_output: 0, ...changes };
     raw.prepare(`INSERT INTO http_callback_configs (${Object.keys(data).join(',')}) VALUES (${Object.keys(data).map(() => '?').join(',')})`).run(...Object.values(data));
   }
-  async function queued(s = service(), flowIds = ['flow-1'], actor = 'admin') {
+  async function selected(s = service(), flowIds = ['flow-1'], actor = 'admin') {
     const preview = await s.preview('wf', actor, { configId: 'callback-string-id', flowIds });
-    const input = { previewId: preview.previewId, itemIds: preview.items.map(i => i.itemId), reason: 'Reviewed notification recovery', requestKey: 'request-key-12345' };
-    return { preview, input, batch: await s.create('wf', actor, input), service: s };
+    const input = { configId: 'callback-string-id', flowId: flowIds[0], itemId: preview.items[0].itemId,
+      reason: 'Reviewed notification recovery' };
+    return { preview, input, service: s };
   }
   function log(changes: Record<string, unknown> = {}) {
     const row = { flow_id: 'flow-1', workflow_id: 'wf', config_id: 'old-config-version',
       callback_url: 'https://cortex-old.example.test/legacy', notify_event: 'workflow_succeeded', status: 'delivered', ...changes };
     raw.prepare(`INSERT INTO http_callback_logs (${Object.keys(row).join(',')}) VALUES (${Object.keys(row).map(() => '?').join(',')})`).run(...Object.values(row));
   }
-  return { raw, db, calls, run, config, service, queued, log,
+  return { raw, db, calls, run, config, service, selected, log,
     advance: (ms: number) => { clock += ms; }, outcome: (status: number) => { outcome = status; },
     async close() { if (closed) return; closed = true; for (const s of services) await s.close(); await db.close(); } };
 }

@@ -24,7 +24,7 @@ export function CallbackCompensationDialog({
   capabilities: CallbackCompensationCapabilities;
 }) {
   const resolved = callbackCompensationBatchResolved(state.batch.batch);
-  const stage = state.batch.batchId ? (resolved ? 3 : 2) : state.pending ? 2 : state.preview ? 1 : 0;
+  const stage = state.batch.batch ? (resolved ? 3 : 2) : state.preview ? 1 : 0;
   const content = useRef<HTMLDivElement>(null);
   useEffect(() => {
     // Move keyboard/screen-reader focus to the new view, not back to the page behind the dialog.
@@ -48,7 +48,7 @@ export function CallbackCompensationDialog({
           </div>
           <ModalDescription className="break-all leading-6">
             {context.title ?? context.workflowId} · {context.workflowId} ·
-            真实服务端预览与审计，通知补偿不重跑任务
+            真实服务端只读预览，通知补偿不重跑任务
           </ModalDescription>
           <ol className="!mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4" aria-label="补偿步骤">
             {['选择范围', '数据预览', '补偿进度', '最终结果'].map((label, index) => (
@@ -80,7 +80,7 @@ export function CallbackCompensationDialog({
               role="status"
               className="space-y-1 rounded-lg border border-warning/20 bg-warning/10 p-3 text-xs leading-6 text-warning"
             >
-              <p>当前仅可预览，执行前提尚未满足。</p>
+              <p>{capabilities.canPreview ? '当前仅可预览，执行前提尚未满足。' : '预览和执行均已暂停'}</p>
               {capabilities.blockedReasons.map((reason, index) => (
                 <p key={index}>{callbackCompensationReason(reason)}</p>
               ))}
@@ -94,27 +94,8 @@ export function CallbackCompensationDialog({
               {state.error}
             </p>
           )}
-          {state.batch.batchId ? (
+          {state.batch.batch ? (
             resolved ? <CallbackCompensationResult state={state} /> : <CallbackCompensationBatch state={state} />
-          ) : state.pending ? (
-            <section className="mx-auto max-w-2xl space-y-4 rounded-xl border border-warning/20 bg-card p-5">
-              <h3 className="font-medium">{state.busy === 'create' ? '正在创建补偿批次…' : '创建结果尚未确认'}</h3>
-              <p className="text-xs leading-6 text-muted-foreground">
-                请求可能已被服务端受理。关闭窗口不会清除此请求；只能重试相同 previewId、itemIds、原因和
-                requestKey。不会重新预览或自动重发。
-              </p>
-              <p className="text-xs text-muted-foreground">
-                预览 ID：<span className="break-all font-mono">{state.pending.previewId}</span> ·{' '}
-                {state.pending.itemIds.length} 项
-              </p>
-              <Button
-                loading={state.busy === 'create'}
-                disabled={!!state.busy || !state.executionReady}
-                onClick={state.execute}
-              >
-                使用同一请求重试
-              </Button>
-            </section>
           ) : state.confirming ? (
             <CallbackCompensationConfirm state={state} />
           ) : state.preview ? (
@@ -124,9 +105,9 @@ export function CallbackCompensationDialog({
           )}
         </div>
         <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-border bg-card px-5 py-4 sm:px-7">
-          <p className="text-[11px] text-muted-foreground">只保存当前批次 ID，不在浏览器持久化 payload、原因或凭据。</p>
+          <p className="text-[11px] text-muted-foreground">进度仅在当前页面会话内存中保留；刷新或离开页面后须重新预览，不会自动恢复或重发。</p>
           <Button variant={resolved ? 'default' : 'outline'} size="sm" onClick={() => state.setOpen(false)}>
-            {resolved ? '完成，返回运行概览' : '关闭窗口，保留进度'}
+            {resolved ? '完成，返回运行概览' : '关闭窗口，本页保留进度'}
           </Button>
         </footer>
       </ModalContent>

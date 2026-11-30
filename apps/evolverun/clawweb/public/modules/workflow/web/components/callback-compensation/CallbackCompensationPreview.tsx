@@ -27,7 +27,7 @@ export function CallbackCompensationPreview({ state }: { state: CallbackCompensa
         <div>
           <h3 className="font-medium">对应数据已生成，请选择补偿记录</h3>
           <p className="mt-1 text-xs text-muted-foreground">
-            共 {preview.items.length} 条记录，尚未发送任何回调。仅可勾选服务端判定为可补偿的终态运行；工作流失败或取消不等于通知发送失败。
+            当前批次 {preview.items.length} 条记录，不是范围总数，尚未发送任何回调。仅可勾选服务端判定为可补偿的终态运行；工作流失败或取消不等于通知发送失败。
           </p>
         </div>
         <Button variant="outline" size="sm" onClick={state.modifyRange}>
@@ -154,10 +154,16 @@ export function CallbackCompensationPreview({ state }: { state: CallbackCompensa
       </p>
       {state.expired && (
         <p role="alert" className="text-xs text-destructive">
-          预览已过期，请修改范围后重新预览；已有批次和结果未知项不会重发。
+          预览已过期，请修改范围后重新预览；结果未知项不会重发。
         </p>
       )}
-      <div className="flex justify-end">
+      <p role="status" className="text-xs leading-6 text-muted-foreground">
+        {state.busy === 'preview' ? '正在加载对应数据预览；不会发送回调。' : preview.nextCursor
+          ? '后续仍有预览数据，可分批多次处理；下一批会清空当前选择，不会自动补偿。'
+          : '当前范围的预览已到末批；执行后可按同一范围重新预览，以现有回调日志重新判断。'}
+      </p>
+      <div className="flex flex-wrap justify-end gap-2">
+        {preview.nextCursor && <Button variant="outline" disabled={!state.canPreview || !!state.busy} onClick={state.nextPreview}>下一批</Button>}
         <Button
           disabled={!state.executionReady || state.expired || !state.selected.length || !!state.busy}
           onClick={state.confirm}

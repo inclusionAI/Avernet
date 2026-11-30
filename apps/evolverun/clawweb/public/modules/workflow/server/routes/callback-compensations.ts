@@ -1,12 +1,12 @@
 /** Notification-only recovery adapter. Identity is supplied by the trusted host,
  * never by X-User-Id, cookies decoded here, or the legacy request.isAdmin flag. */
 import { Router, type Request, type Response, type RequestHandler } from 'express';
-import type { CallbackCompensationServiceApi } from '../services/callback-compensation/types.js';
+import { CompensationAuditError, type CallbackCompensationServiceApi } from '../services/callback-compensation/types.js';
 
 export type CallbackCompensationPrincipal = { actorId: string; isAdmin: boolean };
 export type CallbackCompensationPrincipalResolver = (request: Request) => Promise<CallbackCompensationPrincipal | null>;
 
-type Service = Pick<CallbackCompensationServiceApi, 'capabilities' | 'preview' | 'create' | 'get' | 'stop'>;
+type Service = Pick<CallbackCompensationServiceApi, 'capabilities' | 'preview' | 'execute'>;
 const base = '/:workflowId/callback-compensations';
 
 /** Run before generic CORS and API logging. Exact origins come from host config;
@@ -84,6 +84,10 @@ export function createCallbackCompensationsRouter(options: {
         await run(req, res, actor.actorId, workflowId);
       } catch (error) {
         // No raw exception/body: database/transport messages can contain secrets.
+        if (error instanceof CompensationAuditError) {
+          res.status(503).json({ code: error.code, message: 'Callback audit could not be committed; do not retry', item: error.item });
+          return;
+        }
         const e = error as { code?: unknown; status?: unknown };
         const status = typeof e?.status === 'number' && [400, 403, 404, 409, 410, 413, 422, 503].includes(e.status) ? e.status : 503;
         const code = typeof e?.code === 'string' && /^[A-Z_]{3,64}$/.test(e.code) ? e.code : 'COMPENSATION_UNAVAILABLE';
@@ -94,28 +98,22 @@ export function createCallbackCompensationsRouter(options: {
     res.json(await options.service.capabilities(workflow));
   }));
   router.post(`${base}/preview`, handle(async (req, res, actor, workflow) => {
-    const value = body(req, ['configId', 'from', 'to', 'flowIds']);
+    const value = body(req, ['configId', 'from', 'to', 'flowIds', 'limit', 'cursor']);
     if (!value || typeof value.configId !== 'string' || (value.from !== undefined && typeof value.from !== 'string') || (value.to !== undefined && typeof value.to !== 'string')
+      || value.limit !== undefined && typeof value.limit !== 'number'
+      || value.cursor !== undefined && typeof value.cursor !== 'string'
       || value.flowIds !== undefined && (!Array.isArray(value.flowIds) || value.flowIds.some(id => typeof id !== 'string'))) {
       inputError(res); return;
     }
-    res.json(await options.service.preview(workflow, actor, value as { configId: string; from: string; to: string; flowIds?: string[] }));
+    res.json(await options.service.preview(workflow, actor, value as { configId: string; from: string; to: string; flowIds?: string[]; limit?: number; cursor?: string }));
   }));
-  router.post(base, handle(async (req, res, actor, workflow) => {
-    const value = body(req, ['previewId', 'itemIds', 'reason', 'requestKey']);
-    if (!value || typeof value.previewId !== 'string' || !Array.isArray(value.itemIds)
-      || value.itemIds.some(id => typeof id !== 'string') || typeof value.reason !== 'string' || typeof value.requestKey !== 'string') {
+  router.post(`${base}/execute`, handle(async (req, res, actor, workflow) => {
+    const value = body(req, ['configId', 'flowId', 'itemId', 'reason']);
+    if (!value || typeof value.configId !== 'string' || typeof value.flowId !== 'string'
+      || typeof value.itemId !== 'string' || typeof value.reason !== 'string') {
       inputError(res); return;
     }
-    const batch = await options.service.create(workflow, actor, value as { previewId: string; itemIds: string[]; reason: string; requestKey: string });
-    res.status(202).json(batch);
-  }));
-  router.get(`${base}/:batchId`, handle(async (req, res, actor, workflow) => {
-    res.json(await options.service.get(workflow, actor, String(req.params.batchId)));
-  }));
-  router.post(`${base}/:batchId/stop`, handle(async (req, res, actor, workflow) => {
-    if (!body(req, [])) { inputError(res); return; }
-    res.json(await options.service.stop(workflow, actor, String(req.params.batchId)));
+    res.json(await options.service.execute(workflow, actor, value as { configId: string; flowId: string; itemId: string; reason: string }));
   }));
   return router;
 }

@@ -36,21 +36,52 @@ export class CallbackCompensationSource {
       'SELECT * FROM http_callback_configs WHERE workflow_id = ? AND config_id = ?', [workflowId, configId]);
     return rows.find(r => r.workflow_id === workflowId && r.config_id === configId) ?? null;
   }
-  async candidates(workflowId: string, input: PreviewInput): Promise<string[]> {
+  async candidates(workflowId: string, input: PreviewInput): Promise<{ flowIds: string[]; nextCursor?: string }> {
     if (input.flowIds) {
+      if (input.limit !== undefined || input.cursor !== undefined) throw new CompensationError('AMBIGUOUS_RANGE', 400);
       const rows = await this.db.query<Row>(`SELECT flow_id FROM flow_runs WHERE workflow_id = ?
         AND flow_id IN (${input.flowIds.map(() => '?').join(',')})`, [workflowId, ...input.flowIds]);
       const present = new Set(rows.map(r => r.flow_id));
       if (input.flowIds.some(id => !present.has(id))) throw new CompensationError('RUN_NOT_FOUND_IN_WORKFLOW', 404);
-      return [...input.flowIds];
+      return { flowIds: [...input.flowIds] };
     }
-    // flow_runs.completed_at is BIGINT Unix seconds in BOTH SQLite and MySQL (v61),
-    // not a TIMESTAMP; dialect.epochToDb would incorrectly bind a MySQL date string.
-    const rows = await this.db.query<Row>(`SELECT flow_id FROM flow_runs WHERE workflow_id = ?
-      AND completed_at >= ? AND completed_at <= ? ORDER BY completed_at, flow_id LIMIT 101`,
-    [workflowId, Date.parse(input.from!) / 1000, Date.parse(input.to!) / 1000]);
-    if (rows.length > 100) throw new CompensationError('RANGE_TOO_LARGE', 422, 'More than 100 runs; narrow the range');
-    return rows.map(r => r.flow_id);
+    const limit = input.limit === undefined ? 20 : input.limit;
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 50) throw new CompensationError('INVALID_PAGE_LIMIT', 400);
+    const from = Date.parse(input.from!) / 1000, to = Date.parse(input.to!) / 1000;
+    let after: [number, string] | undefined;
+    if (input.cursor !== undefined) {
+      try {
+        if (typeof input.cursor !== 'string' || input.cursor.length > 2048 || !/^[A-Za-z0-9_-]+$/.test(input.cursor)) throw new Error();
+        const bytes = Buffer.from(input.cursor, 'base64url');
+        if (bytes.toString('base64url') !== input.cursor) throw new Error();
+        const value: unknown = JSON.parse(bytes.toString('utf8'));
+        if (!Array.isArray(value) || value.length !== 2 || typeof value[0] !== 'number'
+          || unsignedInteger(value[0]) === null || !Number.isFinite(new Date(value[0] * 1000).getTime())
+          || value[0] < from || value[0] > to
+          || typeof value[1] !== 'string' || !value[1].trim() || value[1].length > 255) throw new Error();
+        after = value as [number, string];
+      } catch { throw new CompensationError('INVALID_CURSOR', 400); }
+    }
+    // Existing indexes only; result and loaded-detail counts are bounded, not the
+    // database scan cost. completed_at is BIGINT Unix seconds, NOT a SQL TIMESTAMP.
+    const rows = await this.db.query<Row>(`SELECT r.flow_id, r.completed_at FROM flow_runs r WHERE r.workflow_id = ?
+      AND r.completed_at >= ? AND r.completed_at <= ?
+      AND r.status IN ('succeeded', 'completed', 'failed', 'cancelled', 'canceled', 'aborted')
+      AND NOT EXISTS (SELECT 1 FROM http_callback_logs h WHERE h.workflow_id = r.workflow_id
+        AND h.flow_id = r.flow_id AND h.notify_event IN (${terminalCallbackEventsSql}))
+      ${after ? 'AND (r.completed_at > ? OR (r.completed_at = ? AND r.flow_id > ?))' : ''}
+      ORDER BY r.completed_at, r.flow_id LIMIT ?`,
+    [workflowId, from, to, ...(after ? [after[0], after[0], after[1]] : []), limit + 1]);
+    const page = rows.slice(0, limit);
+    let nextCursor: string | undefined;
+    if (rows.length > limit) {
+      const last = page[page.length - 1];
+      const completedAt = unsignedInteger(last.completed_at);
+      if (completedAt === null || typeof last.flow_id !== 'string' || !last.flow_id.trim() || last.flow_id.length > 255)
+        throw new Error('Invalid database pagination boundary');
+      nextCursor = Buffer.from(JSON.stringify([completedAt, last.flow_id])).toString('base64url');
+    }
+    return { flowIds: page.map(r => r.flow_id), ...(nextCursor ? { nextCursor } : {}) };
   }
   async snapshot(workflowId: string, flowId: string): Promise<RunSnapshot | null> {
     const runs = await this.db.query<Row>(`SELECT ${runFields}, env, retry_epoch, state_json

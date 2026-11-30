@@ -8,10 +8,11 @@ export class CompensationError extends Error {
 }
 export interface ReceiverDto { configId: string; name: string; targetOrigin: string }
 export interface CapabilitiesDto {
-  workflowId: string; environment: string; canPreview: true; executionEnabled: true;
+  workflowId: string; environment: string; canPreview: boolean; executionEnabled: boolean;
   blockedReasons: string[]; configs: ReceiverDto[];
 }
-export interface PreviewInput { configId: string; from?: string; to?: string; flowIds?: string[] }
+export interface PreviewInput { configId: string; from?: string; to?: string; flowIds?: string[]; limit?: number; cursor?: string }
+/** No delivery proof or saved preview is implied by these DTO identifiers. */
 /** `delivered` is a wire-compatible label for an existing terminal-event log, not proof of HTTP receipt. */
 export type Eligibility = 'eligible' | 'delivered' | 'review' | 'ineligible';
 export type TerminalNotifyEvent = 'workflow_succeeded' | 'workflow_failed' | 'workflow_cancelled';
@@ -20,16 +21,19 @@ export interface PreviewItemDto {
 }
 export interface PreviewDto {
   previewId: string; workflowId: string; environment: string; receiver: ReceiverDto; expiresAt: string;
-  items: PreviewItemDto[]; summary: Record<Eligibility, number>;
+  items: PreviewItemDto[]; summary: Record<Eligibility, number>; nextCursor?: string;
 }
-export interface CreateInput { previewId: string; itemIds: string[]; reason: string; requestKey: string }
+export interface ExecuteInput { configId: string; flowId: string; itemId: string; reason: string }
 export type ItemState = 'queued' | 'sending' | 'received' | 'failed' | 'unknown' | 'skipped';
 export interface BatchItemDto {
   itemId: string; flowId: string; runStatus?: string; notifyEvent?: TerminalNotifyEvent; state: ItemState; reason?: string; httpStatus?: number; auditPending: boolean;
 }
-export interface BatchDto {
-  batchId: string; workflowId: string; environment: string;
-  status: 'queued' | 'running' | 'stopped' | 'completed'; items: BatchItemDto[]; counts: Record<string, number>;
+/** HTTP may have completed even though its audit write failed. Never retry this error. */
+export class CompensationAuditError extends CompensationError {
+  constructor(public readonly item: BatchItemDto) {
+    super('COMPENSATION_AUDIT_FAILED', 503);
+    this.name = 'CompensationAuditError';
+  }
 }
 export interface CompensationTransportRequest {
   url: string; rawBody: string; headers: Record<string, string>; timeoutMs: number;
@@ -45,9 +49,8 @@ export interface CompensationOptions {
 export interface CallbackCompensationServiceApi {
   capabilities(workflowId: string): Promise<CapabilitiesDto>;
   preview(workflowId: string, actorId: string, input: PreviewInput): Promise<PreviewDto>;
-  create(workflowId: string, actorId: string, input: CreateInput): Promise<BatchDto>;
-  get(workflowId: string, actorId: string, batchId: string): Promise<BatchDto>;
-  stop(workflowId: string, actorId: string, batchId: string): Promise<BatchDto>;
+  execute(workflowId: string, actorId: string, input: ExecuteInput): Promise<BatchItemDto>;
+  /** Compatibility hook only: never scans, sends, retries, or repairs audits. */
   tick(): Promise<void>;
   close(): Promise<void>;
   shutdown(): Promise<void>;

@@ -3,7 +3,6 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { CallbackCompensation } from '../CallbackCompensation';
 import { callbackCompensationService } from '../../../api/callback-compensation';
 import type {
-  CallbackCompensationBatch,
   CallbackCompensationNotifyEvent,
   CallbackCompensationPreview,
 } from '../../../models/callbackCompensationTypes';
@@ -17,7 +16,7 @@ vi.mock('../../../hooks/callback-compensation/useCallbackCompensationIdentity', 
   useCallbackCompensationIdentity: () => identity,
 }));
 vi.mock('../../../api/callback-compensation', () => ({
-  callbackCompensationService: { capabilities: vi.fn(), preview: vi.fn(), create: vi.fn(), batch: vi.fn(), stop: vi.fn() },
+  callbackCompensationService: { capabilities: vi.fn(), preview: vi.fn(), execute: vi.fn() },
 }));
 const service = vi.mocked(callbackCompensationService);
 const terminalMetadata: { runStatus: string; notifyEvent: CallbackCompensationNotifyEvent }[] = [
@@ -41,25 +40,16 @@ const preview: CallbackCompensationPreview = {
   ],
   summary: { eligible: 6, delivered: 1, ineligible: 2, review: 0 },
 };
-function snapshot(received = false): CallbackCompensationBatch {
-  return {
-    batchId: 'terminal-batch', workflowId: capabilities.workflowId, environment: capabilities.environment,
-    status: received ? 'completed' : 'running', counts: { received: 999 },
-    items: terminalItems.map(({ itemId, flowId, runStatus, notifyEvent }, index) => ({
-      itemId, flowId, runStatus, notifyEvent, auditPending: false,
-      state: received || [0, 2].includes(index) ? 'received' : index === 1 ? 'sending' : 'queued',
-      ...(received || [0, 2].includes(index) ? { httpStatus: 204 } : {}),
-    })),
-  };
-}
 beforeEach(() => {
   vi.resetAllMocks();
   sessionStorage.clear();
   identity.scopeKey = `terminal-test-${++identity.generation}`;
   service.capabilities.mockResolvedValue(capabilities);
   service.preview.mockResolvedValue(preview);
-  service.create.mockResolvedValue(snapshot());
-  service.batch.mockResolvedValue(snapshot());
+  service.execute.mockImplementation(async (_scope, input) => ({
+    itemId: input.itemId, flowId: input.flowId, state: 'received', auditPending: false,
+    ...terminalMetadata.find((item) => item.runStatus === input.itemId), httpStatus: 204,
+  }));
 });
 async function scan() {
   render(<CallbackCompensation workflowId={capabilities.workflowId} />);
@@ -77,7 +67,7 @@ it.each(['failed', 'cancelled'])('permits a server-eligible %s run without a wor
   expect(within(row).getByRole('checkbox')).toBeEnabled();
   fireEvent.click(within(row).getByRole('checkbox'));
   expect(screen.getByRole('button', { name: '下一步：确认补偿' })).toBeEnabled();
-  expect(service.create).not.toHaveBeenCalled();
+  expect(service.execute).not.toHaveBeenCalled();
 });
 
 it('selects a mixed terminal preview and keeps workflow failure/cancellation separate from live HTTP progress and results', async () => {
@@ -102,20 +92,8 @@ it('selects a mixed terminal preview and keeps workflow failure/cancellation sep
   fireEvent.change(screen.getByRole('textbox', { name: '补偿原因' }), { target: { value: '核实各终态运行缺失回调记录后补发通知' } });
   fireEvent.click(screen.getByRole('checkbox', { name: /只补发通知/ }));
   fireEvent.click(screen.getByRole('checkbox', { name: /我理解结果未知/ }));
-  fireEvent.click(screen.getByRole('button', { name: '确认创建补偿批次' }));
-  expect(await screen.findByRole('progressbar', { name: '补偿处理进度' })).toHaveAttribute('aria-valuenow', '33');
-  const details = screen.getByRole('region', { name: '补偿逐项明细' });
-  const failedWorkflow = within(details).getByRole('row', { name: /run-failed/ });
-  expect(failedWorkflow).toHaveTextContent('运行失败（failed）');
-  expect(within(failedWorkflow).getByText('workflow_failed')).toBeInTheDocument();
-  expect(within(failedWorkflow).getByText('HTTP 已接收')).toBeInTheDocument();
-  expect(within(failedWorkflow).queryByText('发送失败')).not.toBeInTheDocument();
-  expect(within(details).getByRole('row', { name: /run-cancelled/ })).toHaveTextContent('等待发送');
-  expect(screen.getByRole('button', { name: '新建补偿' })).toBeDisabled();
-  expect(service.create.mock.calls[0][1].itemIds).toEqual(terminalItems.map((item) => item.itemId));
-  service.batch.mockResolvedValue(snapshot(true));
-  fireEvent.click(screen.getByRole('button', { name: '刷新批次' }));
-  await waitFor(() => expect(screen.getByRole('heading', { name: '全部通知已获 HTTP 接收' })).toBeInTheDocument());
+  fireEvent.click(screen.getByRole('button', { name: '确认执行补偿' }));
+  await screen.findByRole('heading', { name: '全部通知已获 HTTP 接收' });
   expect(screen.getByRole('region', { name: '补偿最终结果' })).toHaveTextContent('不改变工作流自身的成功、失败或取消状态');
   for (const item of terminalItems) {
     const row = screen.getByRole('row', { name: new RegExp(`${item.flowId} `) });
@@ -123,7 +101,7 @@ it('selects a mixed terminal preview and keeps workflow failure/cancellation sep
     expect(within(row).getByText(item.notifyEvent)).toBeInTheDocument();
     expect(within(row).getByText('HTTP 已接收')).toBeInTheDocument();
   }
-  expect(service.create).toHaveBeenCalledTimes(1);
+  expect(service.execute.mock.calls.map((call) => call[1].itemId)).toEqual(terminalItems.map((item) => item.itemId));
 });
 
 it('shows historical preview metadata as unavailable rather than deriving an event from eligibility or payload', async () => {

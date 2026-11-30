@@ -14,47 +14,19 @@ import type { CallbackCompensationState } from '../../hooks/callback-compensatio
 const statuses = { queued: '等待执行', running: '执行中', stopped: '已停止', completed: '已完成' };
 
 export function CallbackCompensationBatchActions({ state }: { state: CallbackCompensationState }) {
-  const { batch, busy, canStop, stop, refresh } = state.batch;
-  const stopEnabled =
-    canStop && batch && ['queued', 'running'].includes(batch.status) &&
-    batch.items.some((item) => item.state === 'queued');
+  const { canStop, stop } = state.batch;
   return (
     <div className="flex flex-wrap gap-2">
-      <Button size="sm" disabled={!state.canStartNew} onClick={state.startNew}>
-        新建补偿
-      </Button>
-      <Button variant="outline" size="sm" loading={busy === 'read'} disabled={!!busy} onClick={refresh}>
-        刷新批次
-      </Button>
-      <Button
-        variant="outline"
-        size="sm"
-        loading={busy === 'stop'}
-        disabled={!stopEnabled || busy === 'stop'}
-        onClick={stop}
-      >
-        停止未发送项
-      </Button>
+      <Button size="sm" disabled={!state.canStartNew} onClick={state.startNew}>同一范围重新预览</Button>
+      <Button variant="outline" size="sm" disabled={!canStop} onClick={stop}>停止未发送项</Button>
     </div>
   );
 }
 
 export function CallbackCompensationBatchMessages({ state }: { state: CallbackCompensationState }) {
-  const { error, storageWarning } = state.batch;
-  return (
-    <>
-      {error && (
-        <p role="alert" className="rounded-lg border border-destructive/20 bg-destructive/5 p-3 text-xs leading-6 text-destructive">
-          {error}
-        </p>
-      )}
-      {storageWarning && (
-        <p role="status" className="text-xs leading-6 text-warning-foreground">
-          {storageWarning}
-        </p>
-      )}
-    </>
-  );
+  return state.batch.error ? <p role="alert" className="rounded-lg border border-destructive/20 bg-destructive/5 p-3 text-xs leading-6 text-destructive">
+    {state.batch.error}
+  </p> : null;
 }
 
 export function CallbackCompensationBatchSummary({ batch }: { batch: Batch }) {
@@ -71,7 +43,7 @@ export function CallbackCompensationBatchSummary({ batch }: { batch: Batch }) {
       </dl>
       <p className="text-xs text-muted-foreground">
         待补审计：<strong className={auditPending ? 'tabular-nums text-warning-foreground' : 'tabular-nums'}>{auditPending}</strong> 项
-        <span className="mx-2" aria-hidden>·</span>审计修复独立于投递结果，不会再次发送通知。
+        <span className="mx-2" aria-hidden>·</span>不自动修复或重发，请人工核实现有日志。
       </p>
     </div>
   );
@@ -134,7 +106,7 @@ export function CallbackCompensationBatchDetails({ batch }: { batch: Batch }) {
             );
           })}
           {!batch.items.length && (
-            <tr><td colSpan={6} className="p-5 text-center text-muted-foreground">服务端未返回投递项，不能据此确认补偿成功。</td></tr>
+            <tr><td colSpan={6} className="p-5 text-center text-muted-foreground">本页没有投递项，不能据此确认补偿成功。</td></tr>
           )}
         </tbody>
       </table>
@@ -143,7 +115,7 @@ export function CallbackCompensationBatchDetails({ batch }: { batch: Batch }) {
 }
 
 export function CallbackCompensationBatch({ state }: { state: CallbackCompensationState }) {
-  const { batch, batchId, error } = state.batch;
+  const { batch } = state.batch;
   const progress = callbackCompensationProgress(batch);
   return (
     <div className="space-y-4">
@@ -154,11 +126,10 @@ export function CallbackCompensationBatch({ state }: { state: CallbackCompensati
             <h3 className="mt-1 flex flex-wrap items-center gap-2 font-medium">
               补偿执行进度 {batch && <Badge tone="primary">{statuses[batch.status]}</Badge>}
             </h3>
-            <p className="mt-2 break-all font-mono text-xs text-muted-foreground">{batchId}</p>
+            <p className="mt-2 break-all font-mono text-xs text-muted-foreground">{batch?.batchId}</p>
           </div>
           <CallbackCompensationBatchActions state={state} />
         </div>
-        {!batch && !error && <p role="status" className="text-xs text-muted-foreground">正在验证并恢复同一批次…</p>}
         {batch && (
           <>
             <div className="grid gap-4 md:grid-cols-2">
@@ -180,25 +151,25 @@ export function CallbackCompensationBatch({ state }: { state: CallbackCompensati
                 </div>
                 <ProgressBar label="结果审计进度" value={progress.auditPercent} warning={progress.auditPending > 0}
                   description={`已终结且无待补审计 ${progress.auditSettled} / ${progress.total} 项（${progress.auditPercent}%）；待补审计 ${progress.auditPending} 项`} />
-                <p className="text-xs leading-5 text-muted-foreground">仅统计已终结且没有 auditPending 的项目。审计待补期间仍保留进度页，不判定全部成功。</p>
+                <p className="text-xs leading-5 text-muted-foreground">仅统计已终结且没有 auditPending 的项目。待补审计不阻止展示最终结果，但不能判定全部成功；请人工核实，不进行后台轮询。</p>
               </div>
             </div>
             <p role="status" aria-live="polite" aria-atomic="true" className="text-xs leading-6 text-muted-foreground">
               {progress.auditPending > 0
-                ? `仍有 ${progress.auditPending} 项审计待处理，仅修复审计，不会重发通知。`
+                ? `仍有 ${progress.auditPending} 项审计待处理，请人工核实，不会重发通知。`
                 : !progress.total
-                  ? '服务端尚未返回投递项，无法确认进度。'
+                  ? '本页尚无投递项，无法确认进度。'
                 : batch.status === 'stopped'
-                  ? '已停止排队投递；仍在途的请求需等待服务端确认结果。'
+                  ? '已停止后续发送；当前在途请求仍需等待本次响应。'
                   : progress.terminal === progress.total
-                    ? '逐项结果已返回，等待服务端确认批次结束。'
-                    : `已终结 ${progress.terminal} / ${progress.total} 项；其余项目等待服务端更新。`}
+                    ? '逐项结果已返回，本页执行即将结束。'
+                    : `已终结 ${progress.terminal} / ${progress.total} 项；浏览器正逐项顺序执行。`}
             </p>
             <CallbackCompensationBatchSummary batch={batch} />
           </>
         )}
         <p className="text-xs leading-6 text-muted-foreground">
-          关闭窗口不取消批次。停止只影响尚未发送的 queued 项；发送中与结果未知项不会重发。HTTP 已接收不代表业务成功。
+          进度仅属于当前页面会话，不是服务端任务。关闭弹窗可在本页继续；刷新或离开页面将停止后续发送，须重新预览。停止不能撤回在途请求；未知结果不会重发，HTTP 已接收不代表业务成功。
         </p>
       </section>
       <CallbackCompensationBatchMessages state={state} />

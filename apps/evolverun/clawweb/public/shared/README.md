@@ -4,6 +4,20 @@ This package provides cross-business ClawWeb capabilities and the existing
 SQLite/MySQL/ZDAS database abstraction. Business modules consume package exports;
 internal adapters and private configuration remain in the host.
 
+## Callback compensation and managed migrations
+
+The managed migration registry ends at approval consumption v159. Terminal
+callback compensation adds no schema or migration: it reuses the existing
+`http_callback_logs` audit path and keeps progress page-local. See the
+[workflow contract](../modules/workflow/docs/callback-compensation.md).
+
+The rejected compensation v160 registration and provisioning SQL are removed,
+without replacement or cleanup DDL. If an installation already recorded v160
+or created `workflow_callback_compensation_*` tables, normal startup leaves
+those ledger rows, table definitions and data untouched; it never automatically
+drops them. Shared migration regressions cover fresh databases, v158/v159
+upgrades, and pre-existing compensation tables with and without a v160 row.
+
 ## Distributed database leases
 
 `server/services/distributed-lock.ts` provides `DistributedLockService.withLease`

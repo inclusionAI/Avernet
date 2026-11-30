@@ -4,14 +4,14 @@ import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
-  capabilities: vi.fn(), preview: vi.fn(), create: vi.fn(), batch: vi.fn(), stop: vi.fn(),
+  capabilities: vi.fn(), preview: vi.fn(), execute: vi.fn(),
   identity: vi.fn(),
   user: { userId: 'admin', nickName: '显示用户', isAdmin: false },
   refetch: vi.fn(),
 }))
 vi.mock('../../../api/callback-compensation', () => ({
   callbackCompensationService: {
-    capabilities: mocks.capabilities, preview: mocks.preview, create: mocks.create, batch: mocks.batch, stop: mocks.stop,
+    capabilities: mocks.capabilities, preview: mocks.preview, execute: mocks.execute,
   },
 }))
 vi.mock('../../../hooks/callback-compensation/useCallbackCompensationIdentity', () => ({
@@ -65,8 +65,7 @@ function overview(selected = workflow) {
 }
 function expectNoMutations() {
   expect(mocks.preview).not.toHaveBeenCalled()
-  expect(mocks.create).not.toHaveBeenCalled()
-  expect(mocks.stop).not.toHaveBeenCalled()
+  expect(mocks.execute).not.toHaveBeenCalled()
 }
 
 beforeEach(() => {
@@ -115,7 +114,6 @@ describe('callback compensation in the native workflow run overview', () => {
     await act(async () => { render(overview({ ...workflow, workflow_id: '' })) })
     expect(screen.queryByRole('button', { name: '终态回调补偿' })).not.toBeInTheDocument()
     expect(mocks.capabilities).not.toHaveBeenCalled()
-    expect(mocks.batch).not.toHaveBeenCalled()
     expectNoMutations()
   })
 
@@ -182,7 +180,6 @@ describe('callback compensation in the native workflow run overview', () => {
       expect.objectContaining({ configId: 'cfg', from: expect.any(String), to: expect.any(String) }),
       expect.any(AbortSignal),
     )
-    expect(mocks.create).not.toHaveBeenCalled()
-    expect(mocks.stop).not.toHaveBeenCalled()
-  })
+    expect(mocks.execute).not.toHaveBeenCalled()
+    })
 })

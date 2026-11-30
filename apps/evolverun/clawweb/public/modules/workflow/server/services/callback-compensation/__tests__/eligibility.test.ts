@@ -13,12 +13,11 @@ describe('callback-log based compensation eligibility', () => {
     expect(p.items[0]).toMatchObject({ status: 'eligible', reasons: ['NO_TERMINAL_CALLBACK_LOG'] });
     const text = JSON.stringify(p); expect(text).not.toMatch(/SENSITIVE|TEST-TOKEN|fake|secret_param/);
     expect(text).not.toContain('https://cortex.example.test/exact');
-    const batch = await s.create('wf', 'admin', { previewId: p.previewId, itemIds: [p.items[0].itemId],
-      reason: 'Reviewed notification recovery', requestKey: 'request-without-extra-key' });
-    expect(f.calls).toHaveLength(0);
-    await s.tick();
+    const result = await s.execute('wf', 'admin', { configId: input.configId, flowId: 'flow-1', itemId: p.items[0].itemId,
+      reason: 'Reviewed notification recovery' });
     expect(f.calls).toHaveLength(1);
-    expect((await s.get('wf', 'admin', batch.batchId)).items[0].state).toBe('received');
+    expect(result).toMatchObject({ state: 'received', auditPending: false });
+    await s.tick(); expect(f.calls).toHaveLength(1);
   });
   it.each(['running', 'waiting', 'blocked', 'queued', 'pending', 'timed_out', 'rejected', 'Succeeded', 'succeeded '])('rejects unsupported/nonterminal status %j', async status => {
     f.raw.prepare('UPDATE flow_runs SET status=?').run(status);
@@ -28,9 +27,12 @@ describe('callback-log based compensation eligibility', () => {
     f.raw.exec("INSERT INTO workflow_repair_release_records VALUES ('flow-1','trial_run')");
     expect((await f.service().preview('wf', 'admin', input)).items[0]).toMatchObject({ status: 'ineligible', reasons: ['TRIAL_RUN'] });
   });
-  it.each([null, 'prod', 'prepub'])('does not guess environment %s', async env => {
+  it.each([null, 'prod', 'test', 'custom', 'prepub'])('treats run label %j as neither deployment provenance nor authorization proof', async env => {
     f.raw.prepare('UPDATE flow_runs SET env=?').run(env);
-    expect((await f.service().preview('wf', 'admin', input)).items[0].reasons).toContain('RUN_ENVIRONMENT_UNVERIFIED');
+    const preview = await f.service().preview('wf', 'admin', input);
+    expect(preview.environment).toBe('pre');
+    expect(preview.items[0]).toMatchObject({ status: 'eligible', reasons: ['NO_TERMINAL_CALLBACK_LOG'] });
+    expect(f.calls).toHaveLength(0);
   });
   it.each(['delivered', 'failed', 'sent', 'skipped', 'suppressed', 'unknown', 'pending', '', 'DELIVERED'])
     ('any workflow_succeeded log with status %j is already recorded, regardless of receiver/config', async status => {
@@ -68,17 +70,16 @@ describe('callback-log based compensation eligibility', () => {
   it('database read failure is not treated as a missing callback log', async () => {
     f.raw.exec('DROP TABLE http_callback_logs');
     await expect(f.service().preview('wf', 'admin', input)).rejects.toThrow(/no such table/);
-    expect(f.raw.prepare('SELECT COUNT(*) n FROM workflow_callback_compensation_previews').get()).toEqual({ n: 0 });
     expect(f.calls).toHaveLength(0);
   });
-  it('enforces bounded ISO completion-time scan; >100 explicitly rejected', async () => {
+  it('enforces completion-time and explicit selection bounds, without a range-wide count', async () => {
     const s = f.service();
     await expect(s.preview('wf', 'admin', { configId: 'callback-string-id', from: '2026-10-01T00:00:00Z', to: '2026-11-28T00:00:00Z' }))
       .rejects.toMatchObject({ code: 'INVALID_COMPLETION_RANGE' });
     await expect(s.preview('wf', 'admin', { ...input, flowIds: Array.from({ length: 101 }, (_, i) => `run-${i}`) }))
       .rejects.toMatchObject({ code: 'INVALID_FLOW_SELECTION' });
     for (let i = 0; i < 100; i++) f.run(`another-${i}`);
-    await expect(s.preview('wf', 'admin', { configId: 'callback-string-id', from: new Date(NOW - 86_400_000).toISOString(), to: new Date(NOW).toISOString() }))
-      .rejects.toMatchObject({ code: 'RANGE_TOO_LARGE' });
+    const page = await s.preview('wf', 'admin', { configId: 'callback-string-id', from: new Date(NOW - 86_400_000).toISOString(), to: new Date(NOW).toISOString() });
+    expect(page.items).toHaveLength(20); expect(page.nextCursor).toBeTypeOf('string');
   });
 });

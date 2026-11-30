@@ -120,7 +120,7 @@ export function CallbackCompensationScope({
         {state.busy === 'preview' && <div role="status" className="rounded-lg border border-primary/20 bg-primary/5 p-3 text-xs leading-6 text-primary">
           正在生成所选范围的数据预览…请稍候，窗口不会关闭，也不会发送 HTTP 回调。
         </div>}
-        <Button loading={state.busy === 'preview'} disabled={!!state.busy || !receiver} onClick={state.generatePreview}>
+        <Button loading={state.busy === 'preview'} disabled={!capabilities.canPreview || !!state.busy || !receiver} onClick={state.generatePreview}>
           生成预览
         </Button>
       </section>

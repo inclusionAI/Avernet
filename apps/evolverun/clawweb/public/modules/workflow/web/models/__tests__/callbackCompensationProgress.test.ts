@@ -13,7 +13,7 @@ function batch(states: CallbackCompensationItemState[], status: CallbackCompensa
 }
 
 describe('callbackCompensationProgress', () => {
-  it('uses actual server items, not potentially inconsistent aggregate counts', () => {
+  it('uses actual page-local items, not potentially inconsistent aggregate counts', () => {
     const snapshot = batch(['queued', 'sending', 'received', 'failed', 'unknown', 'skipped'], 'running');
     snapshot.items[2].auditPending = true;
     expect(callbackCompensationProgress(snapshot)).toEqual({
@@ -44,7 +44,7 @@ describe('callbackCompensationProgress', () => {
     snapshot.items[1].auditPending = true;
     expect(callbackCompensationProgress(snapshot)).toMatchObject({
       terminal: 3, percent: 100, auditPending: 2, auditSettled: 1, auditPercent: 33,
-      resolved: false, allReceived: false,
+      resolved: true, allReceived: false,
     });
     snapshot.items.forEach((item) => { item.auditPending = false; });
     expect(callbackCompensationProgress(snapshot)).toMatchObject({

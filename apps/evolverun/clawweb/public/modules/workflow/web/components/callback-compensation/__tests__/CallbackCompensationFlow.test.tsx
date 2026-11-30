@@ -1,146 +1,233 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { CallbackCompensation } from '../CallbackCompensation';
-import { callbackCompensationService } from '../../../api/callback-compensation';
-import type { CallbackCompensationBatch } from '../../../models/callbackCompensationTypes';
 import {
   callbackCompensationCapabilities as capabilities,
   callbackCompensationDeferred as deferred,
-  callbackCompensationPreview as preview,
+  callbackCompensationPreview as basePreview,
 } from './fixtures';
 
-const identity = vi.hoisted(() => ({ actorId: 'flow-admin', scopeKey: 'flow-test', generation: 1 }));
+// Exercise the actual entry, hooks, parser, native transport and dialog; only HTTP is simulated.
 vi.mock('../../../hooks/callback-compensation/useCallbackCompensationIdentity', () => ({
-  useCallbackCompensationIdentity: () => identity,
+  useCallbackCompensationIdentity: () => ({ actorId: 'admin', scopeKey: 'flow', generation: 1 }),
 }));
-vi.mock('../../../api/callback-compensation', () => ({
-  callbackCompensationService: { capabilities: vi.fn(), preview: vi.fn(), create: vi.fn(), batch: vi.fn(), stop: vi.fn() },
-}));
-const service = vi.mocked(callbackCompensationService);
-const selectedPreview = {
-  ...preview,
-  items: [...preview.items, { ...preview.items[0], itemId: 'eligible-2', flowId: 'run-2' },
-    { ...preview.items[0], itemId: 'eligible-3', flowId: 'run-3' }],
-  summary: { ...preview.summary, eligible: 3 },
+vi.mock('@avernet/clawweb-shared/web/hooks/useClientUser', () => ({ getClientUser: () => ({ userId: 'display-user' }) }));
+const base = `/api/workflows/${encodeURIComponent(capabilities.workflowId)}/callback-compensations`;
+const preview = {
+  ...basePreview,
+  items: [0, 1, 2].map((i) => ({ ...basePreview.items[0], itemId: `fingerprint-${i}`, flowId: `run-${i}`,
+    runStatus: i === 0 ? 'failed' : 'cancelled', notifyEvent: i === 0 ? 'workflow_failed' : 'workflow_cancelled' })),
+  summary: { eligible: 3, delivered: 0, review: 0, ineligible: 0 },
 };
-function batch(states: CallbackCompensationBatch['items'][number]['state'][], auditPending = false): CallbackCompensationBatch {
-  return {
-    batchId: 'flow-batch', workflowId: capabilities.workflowId, environment: capabilities.environment,
-    status: states.includes('queued') || states.includes('sending') ? 'running' : 'completed',
-    counts: {}, // Progress must be derived from the actual per-item results, not an optimistic counter.
-    items: states.map((state, index) => ({
-      itemId: `item-${index}`, flowId: `run-${index}`, state, auditPending,
-      ...(state === 'received' ? { httpStatus: 204 } : {}),
-    })),
-  };
-}
-function currentStep() {
-  return screen.getByRole('list', { name: '补偿步骤' }).querySelector('[aria-current="step"]')!;
-}
-async function open() {
-  fireEvent.click(await screen.findByRole('button', { name: '终态回调补偿' }));
-  return screen.getByRole('dialog');
+let page: unknown;
+let execute: (body: Record<string, string>) => Response | Promise<Response>;
+const http = vi.fn<typeof fetch>();
+const response = (value: unknown, status = 200) => new Response(JSON.stringify(value), {
+  status, headers: { 'Content-Type': 'application/json' },
+});
+const result = (index: number, state = 'received', auditPending = false) => ({
+  itemId: `fingerprint-${index}`, flowId: `run-${index}`, state, auditPending,
+  ...(state === 'received' ? { httpStatus: 204 } : {}),
+});
+const posts = (suffix: string) => http.mock.calls.filter(([url, init]) => url === `${base}/${suffix}` && init?.method === 'POST');
+const step = () => screen.getByRole('list', { name: '补偿步骤' }).querySelector('[aria-current="step"]');
+async function click(name: string) { await act(async () => { fireEvent.click(screen.getByRole('button', { name })); }); }
+async function open() { await click('终态回调补偿'); return screen.getByRole('dialog'); }
+async function ready() {
+  render(<CallbackCompensation workflowId={capabilities.workflowId} />);
+  await screen.findByRole('button', { name: '终态回调补偿' });
+  const dialog = await open();
+  await click('生成预览');
+  return dialog;
 }
 async function confirm() {
-  await open();
-  fireEvent.click(screen.getByRole('button', { name: '生成预览' }));
-  fireEvent.click(await screen.findByRole('checkbox', { name: '全选可补偿记录' }));
-  fireEvent.click(screen.getByRole('button', { name: '下一步：确认补偿' }));
-  fireEvent.change(screen.getByRole('textbox', { name: '补偿原因' }), { target: { value: '核实完成记录后补发成功通知' } });
+  fireEvent.click(screen.getByRole('checkbox', { name: '全选可补偿记录' }));
+  await click('下一步：确认补偿');
+  fireEvent.change(screen.getByRole('textbox', { name: '补偿原因' }), { target: { value: '  核实终态记录缺失后补发通知消息  ' } });
   fireEvent.click(screen.getByRole('checkbox', { name: /只补发通知/ }));
+  expect(screen.getByRole('button', { name: '确认执行补偿' })).toBeDisabled();
   fireEvent.click(screen.getByRole('checkbox', { name: /我理解结果未知/ }));
 }
 beforeEach(() => {
-  vi.resetAllMocks();
-  sessionStorage.clear();
-  identity.scopeKey = `flow-test-${++identity.generation}`;
-  service.capabilities.mockResolvedValue(capabilities);
-  service.preview.mockResolvedValue(selectedPreview);
-  service.create.mockResolvedValue(batch(['queued', 'queued', 'queued']));
-  service.batch.mockResolvedValue(batch(['queued', 'queued', 'queued']));
+  page = preview;
+  execute = (body) => response({ itemId: body.itemId, flowId: body.flowId, state: 'received', auditPending: false, httpStatus: 204 });
+  http.mockReset();
+  http.mockImplementation(async (url, init) => {
+    if (url === `${base}/capabilities`) return response(capabilities);
+    if (url === `${base}/preview`) return response(page);
+    if (url === `${base}/execute`) return execute(JSON.parse(init?.body as string));
+    throw new Error(`Obsolete or unexpected endpoint: ${url}`);
+  });
+  vi.stubGlobal('fetch', http);
+  sessionStorage.clear(); localStorage.clear();
 });
+afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 
-it('keeps the same dialog through preview loading, failure/retry and the corresponding data view', async () => {
-  const read = deferred<typeof preview>();
-  service.preview.mockReturnValueOnce(read.promise);
-  render(<CallbackCompensation workflowId={capabilities.workflowId} />);
-  const dialog = await open();
-  expect(currentStep()).toHaveTextContent('选择范围');
-  fireEvent.click(screen.getByRole('button', { name: '生成预览' }));
-  expect(screen.getByRole('status')).toHaveTextContent('正在生成所选范围的数据预览');
-  expect(screen.getByRole('button', { name: '生成预览' })).toBeDisabled();
-  expect(screen.getByRole('dialog')).toBe(dialog);
-  await act(async () => read.reject(new Error('raw private server failure')));
-  expect(screen.getByRole('alert')).toHaveTextContent('预览暂时不可用');
-  expect(screen.queryByText(/raw private/)).not.toBeInTheDocument();
-  expect(screen.getByRole('dialog')).toBe(dialog);
-  fireEvent.click(screen.getByRole('button', { name: '生成预览' }));
-  expect(await screen.findByText('run-2')).toBeInTheDocument();
-  expect(currentStep()).toHaveTextContent('数据预览');
-  expect(screen.getByRole('dialog')).toBe(dialog);
-  expect(screen.getByText(/共 6 条记录/)).toBeInTheDocument();
-  expect(service.create).not.toHaveBeenCalled();
-});
-
-it('selects only eligible records and requires both acknowledgements before starting', async () => {
-  render(<CallbackCompensation workflowId={capabilities.workflowId} />);
-  await open();
-  fireEvent.click(screen.getByRole('button', { name: '生成预览' }));
-  const selectAll = await screen.findByRole('checkbox', { name: '全选可补偿记录' });
-  expect(selectAll).not.toBeChecked();
-  fireEvent.click(screen.getByRole('checkbox', { name: '选择 run-eligible' }));
-  expect((selectAll as HTMLInputElement).indeterminate).toBe(true);
-  fireEvent.click(selectAll);
-  expect(screen.getByRole('checkbox', { name: '选择 run-2' })).toBeChecked();
-  expect(screen.getByRole('checkbox', { name: '选择 run-delivered' })).not.toBeChecked();
-  fireEvent.click(screen.getByRole('button', { name: '下一步：确认补偿' }));
-  expect(currentStep()).toHaveTextContent('数据预览');
-  fireEvent.change(screen.getByRole('textbox', { name: '补偿原因' }), { target: { value: '核实完成记录后补发成功通知' } });
-  fireEvent.click(screen.getByRole('checkbox', { name: /只补发通知/ }));
-  expect(screen.getByRole('button', { name: '确认创建补偿批次' })).toBeDisabled();
-  fireEvent.click(screen.getByRole('checkbox', { name: /我理解结果未知/ }));
-  expect(screen.getByRole('button', { name: '确认创建补偿批次' })).toBeEnabled();
-});
-
-it('shows real processed progress, waits for audit repair and then enters a separate HTTP-success result', async () => {
-  render(<CallbackCompensation workflowId={capabilities.workflowId} />);
+it('keeps all four steps in one dialog and executes selected preview fingerprints sequentially with live progress', async () => {
+  const one = deferred<Response>(), two = deferred<Response>(), three = deferred<Response>();
+  execute = (body) => body.itemId === 'fingerprint-0' ? one.promise : body.itemId === 'fingerprint-1' ? two.promise : three.promise;
+  const dialog = await ready();
+  expect(step()).toHaveTextContent('数据预览');
+  expect(screen.getByText(/当前批次 3 条记录，不是范围总数/)).toBeInTheDocument();
   await confirm();
-  const dialog = screen.getByRole('dialog');
-  const created = deferred<CallbackCompensationBatch>();
-  service.create.mockReturnValueOnce(created.promise);
-  fireEvent.click(screen.getByRole('button', { name: '确认创建补偿批次' }));
-  expect(currentStep()).toHaveTextContent('补偿进度');
-  expect(screen.getByText('正在创建补偿批次…')).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: '使用同一请求重试' })).toBeDisabled();
-  await act(async () => created.resolve(batch(['received', 'sending', 'queued'])));
-  const progress = screen.getByRole('progressbar', { name: '补偿处理进度' });
-  expect(progress).toHaveAttribute('aria-valuenow', '33');
+  const send = screen.getByRole('button', { name: '确认执行补偿' });
+  act(() => { fireEvent.click(send); fireEvent.click(send); });
+  expect(step()).toHaveTextContent('补偿进度');
+  expect(posts('execute')).toHaveLength(1);
+  expect(screen.getByRole('progressbar', { name: '补偿处理进度' })).toHaveAttribute('aria-valuenow', '0');
+  expect(screen.getByRole('row', { name: /run-0/ })).toHaveTextContent('发送中');
+  expect(screen.getByRole('row', { name: /run-1/ })).toHaveTextContent('等待发送');
+  await act(async () => one.resolve(response({ ...result(0), runStatus: 'failed', notifyEvent: 'workflow_failed' })));
+  expect(posts('execute')).toHaveLength(2);
+  expect(screen.getByRole('progressbar', { name: '补偿处理进度' })).toHaveAttribute('aria-valuenow', '33');
+  const failedRun = screen.getByRole('row', { name: /run-0/ });
+  expect(failedRun).toHaveTextContent('运行失败（failed）');
+  expect(failedRun).toHaveTextContent('HTTP 已接收');
+  expect(failedRun).not.toHaveTextContent('发送失败');
+  await act(async () => two.resolve(response(result(1))));
+  expect(posts('execute')).toHaveLength(3);
+  expect(screen.getByRole('progressbar', { name: '补偿处理进度' })).toHaveAttribute('aria-valuenow', '66');
+  await act(async () => three.resolve(response(result(2))));
+  expect(step()).toHaveTextContent('最终结果');
+  expect(screen.getByRole('heading', { name: '全部通知已获 HTTP 接收' })).toBeInTheDocument();
   expect(screen.getByRole('dialog')).toBe(dialog);
-  service.batch.mockResolvedValueOnce(batch(['received', 'received', 'received'], true));
-  fireEvent.click(screen.getByRole('button', { name: '刷新批次' }));
-  await waitFor(() => expect(progress).toHaveAttribute('aria-valuenow', '100'));
-  expect(currentStep()).toHaveTextContent('补偿进度');
-  expect(screen.getByRole('button', { name: '新建补偿' })).toBeDisabled();
-  service.batch.mockResolvedValueOnce(batch(['received', 'received', 'received']));
-  fireEvent.click(screen.getByRole('button', { name: '刷新批次' }));
-  await waitFor(() => expect(currentStep()).toHaveTextContent('最终结果'));
-  expect(screen.getByRole('dialog')).toBe(dialog);
-  expect(screen.getByRole('button', { name: '完成，返回运行概览' })).toBeEnabled();
-  expect(service.create).toHaveBeenCalledTimes(1);
-  expect(service.create.mock.calls[0][1].itemIds).toEqual(['eligible', 'eligible-2', 'eligible-3']);
-  fireEvent.click(screen.getByRole('button', { name: '完成，返回运行概览' }));
+  expect(screen.getByRole('region', { name: '补偿最终结果' })).toHaveTextContent('HTTP 已接收不代表业务成功');
+  for (const [index, [, init]] of posts('execute').entries()) expect(JSON.parse(init?.body as string)).toEqual({
+    configId: 'cfg', itemId: `fingerprint-${index}`, flowId: `run-${index}`, reason: '核实终态记录缺失后补发通知消息',
+  });
+  await click('完成，返回运行概览');
   await open();
-  expect(currentStep()).toHaveTextContent('最终结果');
-  expect(service.create).toHaveBeenCalledTimes(1);
+  expect(step()).toHaveTextContent('最终结果');
+  expect(posts('execute')).toHaveLength(3);
+  expect(sessionStorage.length).toBe(0); expect(localStorage.length).toBe(0);
 });
 
-it('keeps an empty preview visible without enabling compensation', async () => {
-  service.preview.mockResolvedValue({ ...preview, items: [], summary: { eligible: 0, delivered: 0, review: 0, ineligible: 0 } });
+it('stops only subsequent items locally and waits for the in-flight POST without issuing a stop request', async () => {
+  const pending = deferred<Response>(); execute = () => pending.promise;
+  await ready(); await confirm(); await click('确认执行补偿');
+  const signal = posts('execute')[0][1]?.signal;
+  await click('停止未发送项');
+  expect(signal?.aborted).toBe(false);
+  expect(step()).toHaveTextContent('补偿进度');
+  expect(screen.getByRole('row', { name: /run-1/ })).toHaveTextContent('已跳过');
+  expect(screen.getByRole('row', { name: /run-2/ })).toHaveTextContent('已跳过');
+  expect(screen.getByRole('button', { name: '停止未发送项' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: '同一范围重新预览' })).toBeDisabled();
+  await act(async () => pending.resolve(response(result(0, 'unknown'))));
+  expect(step()).toHaveTextContent('最终结果');
+  expect(screen.getByRole('heading', { name: '本页补偿已停止' })).toBeInTheDocument();
+  expect(posts('execute')).toHaveLength(1);
+  expect(http.mock.calls.every(([url]) => ['/capabilities', '/preview', '/execute'].some((suffix) => url === base + suffix))).toBe(true);
+});
+
+it.each(['network', 'protocol'] as const)('marks an ambiguous %s POST unknown, stops next sends and never offers replay', async (failure) => {
+  execute = () => failure === 'network' ? Promise.reject(new Error('private-token')) : response({ ...result(0), itemId: 'wrong-scope-fingerprint' });
+  await ready(); await confirm(); await click('确认执行补偿');
+  expect(step()).toHaveTextContent('最终结果');
+  expect(screen.getByRole('row', { name: /run-0/ })).toHaveTextContent('结果未知');
+  expect(screen.getByRole('row', { name: /run-1/ })).toHaveTextContent('已跳过');
+  expect(screen.getByRole('alert')).toHaveTextContent('不会重试');
+  expect(document.body.textContent).not.toContain('private-token');
+  expect(screen.queryByRole('button', { name: /重试|重发|刷新批次/ })).not.toBeInTheDocument();
+  vi.useFakeTimers(); await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
+  expect(posts('execute')).toHaveLength(1);
+  await click('完成，返回运行概览'); await open();
+  expect(posts('execute')).toHaveLength(1);
+});
+
+it('shows final results with auditPending instead of polling indefinitely or claiming all delivered', async () => {
+  execute = (body) => response({ itemId: body.itemId, flowId: body.flowId, state: 'received', httpStatus: 200, auditPending: true });
+  await ready(); await confirm(); await click('确认执行补偿');
+  expect(step()).toHaveTextContent('最终结果');
+  expect(screen.queryByRole('heading', { name: '全部通知已获 HTTP 接收' })).not.toBeInTheDocument();
+  expect(screen.getAllByText('审计待落库')).toHaveLength(1);
+  expect(screen.getByText(/不自动修复或重发/)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '同一范围重新预览' })).toBeDisabled();
+  vi.useFakeTimers(); await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
+  expect(posts('execute')).toHaveLength(1);
+});
+
+it('pages in the same dialog using the SAME range + cursor, clearing selection and preserving input for another preview', async () => {
+  page = { ...basePreview, nextCursor: 'server-cursor-page-2' };
   render(<CallbackCompensation workflowId={capabilities.workflowId} />);
-  await open();
-  fireEvent.click(screen.getByRole('button', { name: '生成预览' }));
-  expect(await screen.findByText('所选范围没有预览项')).toBeInTheDocument();
-  expect(currentStep()).toHaveTextContent('数据预览');
-  expect(within(screen.getByRole('dialog')).getByRole('button', { name: '下一步：确认补偿' })).toBeDisabled();
-  expect(service.create).not.toHaveBeenCalled();
+  await screen.findByRole('button', { name: '终态回调补偿' });
+  const dialog = await open();
+  const from = '2026-11-27T10:30', to = '2026-11-28T12:45';
+  fireEvent.change(screen.getByLabelText('开始时间'), { target: { value: from } });
+  fireEvent.change(screen.getByLabelText('结束时间'), { target: { value: to } });
+  await click('生成预览');
+  fireEvent.click(screen.getByRole('checkbox', { name: '选择 run-eligible' }));
+  expect(screen.getByText('已选择 1 项')).toBeInTheDocument();
+  const original = JSON.parse(posts('preview')[0][1]?.body as string);
+  page = { ...basePreview, items: [{ ...basePreview.items[0], itemId: 'next-fingerprint', flowId: 'next-run' }],
+    summary: { eligible: 1, delivered: 0, review: 0, ineligible: 0 } };
+  await click('下一批');
+  expect(screen.getByRole('dialog')).toBe(dialog);
+  expect(JSON.parse(posts('preview')[1][1]?.body as string)).toEqual({ ...original, cursor: 'server-cursor-page-2' });
+  expect(screen.queryByText('run-eligible')).not.toBeInTheDocument();
+  expect(screen.getByRole('checkbox', { name: '选择 next-run' })).not.toBeChecked();
+  expect(screen.getByText('已选择 0 项')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '下一步：确认补偿' })).toBeDisabled();
+  expect(screen.queryByRole('button', { name: '下一批' })).not.toBeInTheDocument();
+  expect(posts('execute')).toHaveLength(0);
+  await confirm(); await click('确认执行补偿');
+  expect(JSON.parse(posts('execute')[0][1]?.body as string).itemId).toBe('next-fingerprint');
+  await click('同一范围重新预览');
+  expect(screen.getByLabelText('开始时间')).toHaveValue(from);
+  expect(screen.getByLabelText('结束时间')).toHaveValue(to);
+  expect(posts('preview')).toHaveLength(2); // Explicit generation still required.
+  page = { ...basePreview, items: [], summary: { eligible: 0, delivered: 0, review: 0, ineligible: 0 } };
+  await click('生成预览');
+  expect(JSON.parse(posts('preview')[2][1]?.body as string)).toEqual(original); // Cursor resets after execution.
+  expect(screen.getByText('所选范围没有预览项')).toBeInTheDocument();
+  expect(posts('execute')).toHaveLength(1);
+});
+
+it('remount/refresh never restores a job or replays an ambiguous POST, even with a stale storage pointer', async () => {
+  execute = () => Promise.reject(new Error('ambiguous'));
+  const view = render(<CallbackCompensation workflowId={capabilities.workflowId} />);
+  await screen.findByRole('button', { name: '终态回调补偿' }); await open(); await click('生成预览');
+  await confirm(); await click('确认执行补偿');
+  expect(screen.getByRole('region', { name: '补偿最终结果' })).toBeInTheDocument();
+  view.unmount();
+  sessionStorage.setItem('callback-compensation:batch:legacy', 'obsolete-server-batch');
+  render(<CallbackCompensation workflowId={capabilities.workflowId} />);
+  await screen.findByRole('button', { name: '终态回调补偿' }); await open();
+  expect(step()).toHaveTextContent('选择范围');
+  expect(posts('execute')).toHaveLength(1);
+  expect(posts('preview')).toHaveLength(1);
+  expect(screen.getByText(/刷新或离开页面后须重新预览/)).toBeInTheDocument();
+});
+
+it('sends explicit IDs JSON without stale time bounds, limit or cursor', async () => {
+  render(<CallbackCompensation workflowId={capabilities.workflowId} />);
+  await screen.findByRole('button', { name: '终态回调补偿' }); await open();
+  await click('按运行 ID');
+  fireEvent.change(screen.getByRole('textbox', { name: '运行 IDs（可选）' }), { target: { value: 'run-0,run-1,run-0' } });
+  await click('生成预览');
+  expect(JSON.parse(posts('preview')[0][1]?.body as string)).toEqual({ configId: 'cfg', flowIds: ['run-0', 'run-1'] });
+  expect(posts('execute')).toHaveLength(0);
+});
+it.each(['CALLBACK_LOG_EXISTS', 'ITEM_SNAPSHOT_DRIFT'])(
+  'treats a structured 409 %s as pre-HTTP skipped with no audit pending, not possible delivery', async (code) => {
+    execute = () => response({ code, message: 'private-token' }, 409);
+    await ready(); await confirm(); await click('确认执行补偿');
+    expect(screen.getByRole('region', { name: '补偿最终结果' })).toBeInTheDocument();
+    expect(screen.getByRole('row', { name: /run-0/ })).toHaveTextContent('已跳过');
+    expect(screen.getByRole('row', { name: /run-0/ })).not.toHaveTextContent('审计待落库');
+    expect(screen.queryByText('结果未知（不可重发）')).not.toBeInTheDocument();
+    expect(screen.getByRole('alert')).not.toHaveTextContent('可能已发送');
+    expect(document.body.textContent).not.toContain('private-token');
+    expect(posts('execute')).toHaveLength(1);
+  },
+);
+it('treats structured audit failure as unknown audit pending and blocks a new send without polling repair', async () => {
+  execute = () => response({ code: 'COMPENSATION_AUDIT_FAILED', message: 'private-sql' }, 503);
+  await ready(); await confirm(); await click('确认执行补偿');
+  expect(screen.getByRole('region', { name: '补偿最终结果' })).toBeInTheDocument();
+  expect(screen.getByRole('row', { name: /run-0/ })).toHaveTextContent('结果未知');
+  expect(screen.getByRole('row', { name: /run-0/ })).toHaveTextContent('审计待落库');
+  expect(screen.getByRole('button', { name: '同一范围重新预览' })).toBeDisabled();
+  expect(screen.getByRole('alert')).toHaveTextContent('补偿审计未确认落库');
+  expect(posts('execute')).toHaveLength(1);
 });

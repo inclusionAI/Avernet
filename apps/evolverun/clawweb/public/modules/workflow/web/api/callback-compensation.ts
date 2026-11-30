@@ -1,11 +1,11 @@
 import type {
-  CallbackCompensationCreate,
+  CallbackCompensationExecute,
   CallbackCompensationRange,
   CallbackCompensationScope,
 } from '../models/callbackCompensationTypes';
 import { fetchJson } from '@avernet/clawweb-shared/web/api/client';
 import {
-  parseCallbackCompensationBatch,
+  parseCallbackCompensationExecution,
   parseCallbackCompensationCapabilities,
   parseCallbackCompensationPreview,
 } from './callback-compensation-protocol';
@@ -14,12 +14,12 @@ const path = (workflowId: string) =>
   `/api/workflows/${encodeURIComponent(workflowId)}/callback-compensations`;
 /** Native transport: cookies and shared auth headers follow fetchJson; display headers never grant access.
  * No retry, especially after an ambiguous POST. Strip raw gateway/error bodies before they reach UI state. */
-async function request(workflowId: string, suffix: string, method: 'GET' | 'POST', data: unknown, signal?: AbortSignal) {
+async function request(workflowId: string, suffix: string, method: 'GET' | 'POST', data: unknown, signal?: AbortSignal, timeoutMs = 30_000) {
   const controller = new AbortController();
   const abort = () => controller.abort(signal?.reason);
   if (signal?.aborted) abort();
   else signal?.addEventListener('abort', abort, { once: true });
-  const timer = setTimeout(() => controller.abort(), 30_000);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     return await fetchJson<unknown>(`${path(workflowId)}${suffix}`, {
       method, signal: controller.signal, credentials: 'include',
@@ -58,6 +58,8 @@ export const callbackCompensationService = {
       ...(input.from !== undefined ? { from: input.from } : {}),
       ...(input.to !== undefined ? { to: input.to } : {}),
       ...(input.flowIds ? { flowIds: [...input.flowIds] } : {}),
+      ...(input.limit === undefined ? {} : { limit: input.limit }),
+      ...(input.cursor === undefined ? {} : { cursor: input.cursor }),
     };
     return parseCallbackCompensationPreview(
       await request(scope.workflowId, '/preview', 'POST', data, signal),
@@ -65,27 +67,13 @@ export const callbackCompensationService = {
       input.configId,
     );
   },
-  async create(scope: CallbackCompensationScope, input: CallbackCompensationCreate, signal?: AbortSignal) {
-    const data = {
-      previewId: input.previewId,
-      itemIds: [...input.itemIds],
-      reason: input.reason,
-      requestKey: input.requestKey,
-    };
-    return parseCallbackCompensationBatch(await request(scope.workflowId, '', 'POST', data, signal), scope);
-  },
-  async batch(scope: CallbackCompensationScope, batchId: string, signal?: AbortSignal) {
-    return parseCallbackCompensationBatch(
-      await request(scope.workflowId, `/${encodeURIComponent(batchId)}`, 'GET', undefined, signal),
-      scope,
-      batchId,
-    );
-  },
-  async stop(scope: CallbackCompensationScope, batchId: string, signal?: AbortSignal) {
-    return parseCallbackCompensationBatch(
-      await request(scope.workflowId, `/${encodeURIComponent(batchId)}/stop`, 'POST', {}, signal),
-      scope,
-      batchId,
+  async execute(scope: CallbackCompensationScope, input: CallbackCompensationExecute, signal?: AbortSignal) {
+    const data = { configId: input.configId, flowId: input.flowId, itemId: input.itemId, reason: input.reason };
+    // Callback compensation policy caps the callback itself at 30s. Allow another 30s
+    // for validation, existing-log audit and transport overhead; timeout is still ambiguous.
+    return parseCallbackCompensationExecution(
+      await request(scope.workflowId, '/execute', 'POST', data, signal, 60_000),
+      input,
     );
   },
 };

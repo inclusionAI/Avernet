@@ -5,7 +5,6 @@ import {
   callbackCompensationDefaultRange,
   callbackCompensationRange,
   callbackCompensationRunStatusLabel,
-  callbackCompensationStorageKey,
 } from '../callbackCompensation';
 import {
   callbackCompensationBatch as batch,
@@ -67,13 +66,6 @@ it('uses server log eligibility without requiring receiver identity or idempoten
   expect(callbackCompensationCanExecute({ ...valid, itemIds: ['eligible', 'delivered'] })).toBe(false);
 });
 
-it('partitions the batch-only storage key by environment/scope/user/workflow without separator collisions', () => {
-  const scope = { environment: 'PRE', scopeKey: 'space:a', userId: 'alice', workflowId: 'wf/a' };
-  const key = callbackCompensationStorageKey(scope);
-  for (const patch of [{ environment: 'PROD' }, { scopeKey: 'space:b' }, { userId: 'bob' }, { workflowId: 'other' }])
-    expect(callbackCompensationStorageKey({ ...scope, ...patch })).not.toBe(key);
-});
-
 it('supports mutually exclusive flowIds-only selection, without sending stale time inputs', () => {
   expect(callbackCompensationRange('cfg', '', '', 'r1,r2\nr1', 'ids')).toEqual({
     configId: 'cfg',
@@ -99,7 +91,7 @@ it('matches the service reason length contract for multi-unit Unicode, not just 
   ).toBe(false);
 });
 
-it('permits a new compensation only when a verified terminal batch has no work or audit still pending', () => {
+it('resolves page-local execution after terminal responses even with audit pending', () => {
   const resolved = {
     ...batch,
     status: 'completed' as const,
@@ -117,7 +109,7 @@ it('permits a new compensation only when a verified terminal batch has no work o
     ).toBe(false);
   expect(
     callbackCompensationBatchResolved({ ...resolved, items: [{ ...resolved.items[0], auditPending: true }] }),
-  ).toBe(false);
+  ).toBe(true);
 });
 
 it('defaults to the previous 24 hours at minute precision with local absolute date inputs', () => {
