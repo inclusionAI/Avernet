@@ -39,6 +39,36 @@ function setup(callbackFails = false, now = () => 100) {
 }
 
 describe("self-healing task orchestration", () => {
+  it("enriches a page from its verified directory scope without confusing equal IDs across owners or environments", async () => {
+    const { service, deps } = setup();
+    const item = { taskId: 'SR-name', botId: 'default', entityId: 'owner', env: 'prod', sessionKey: 'original',
+      status: 'completed' as const, phase: 'verify' as const, effect: 'recovered' as const, createdAt: 1 };
+    deps.tasks.listTasks = vi.fn().mockResolvedValue({ items: [item], total: 1, page: 1, pageSize: 20 });
+    deps.resolveSpaceTaskTargets = vi.fn().mockResolvedValue([
+      { bot_id: 'default', entity_id: 'owner', env: 'pre', botName: 'Pre Bot' },
+      { bot_id: 'default', entity_id: 'other', env: 'prod', botName: 'Other Owner Bot' },
+      { bot_id: 'default', entity_id: 'owner', env: 'prod', botName: 'Directory Bot' },
+    ]);
+    deps.resolveBotName = vi.fn();
+    expect((await service.listTasks({ spaceId: '97' }, actor)).items[0]).toEqual({ ...item, botName: 'Directory Bot' });
+    expect(deps.resolveSpaceTaskTargets).toHaveBeenCalledOnce();
+    expect(deps.resolveBotName).not.toHaveBeenCalled();
+    expect((await service.listTasks({}, actor)).items[0]).toEqual(item);
+  });
+  it("looks up a detail name only after authorization and never persists it into the recovery request", async () => {
+    const { service, deps, records } = setup();
+    const { task_id } = await service.create(request, actor); await flush();
+    deps.resolveBotName = vi.fn().mockResolvedValue('Directory Bot');
+    await expect(service.detail(task_id, { userId: 'stranger', isAdmin: false })).rejects.toMatchObject({ status: 403 });
+    expect(deps.resolveBotName).not.toHaveBeenCalled();
+    expect(await service.detail(task_id, actor)).toMatchObject({ botName: 'Directory Bot' });
+    expect(deps.resolveBotName).toHaveBeenCalledExactlyOnceWith(request.target);
+    expect(records.get(task_id)!.request).not.toHaveProperty('botName');
+    expect(records.get(task_id)!).not.toHaveProperty('botName');
+    deps.resolveBotName = vi.fn().mockRejectedValue(new Error('directory unavailable'));
+    expect(await service.detail(task_id, actor)).not.toHaveProperty('botName');
+  });
+
   it("resolves an authenticated space scope and keeps unscoped legacy reads unchanged", async () => {
     const { service, deps } = setup();
     const page = { items: [], total: 0, page: 1, pageSize: 20 };

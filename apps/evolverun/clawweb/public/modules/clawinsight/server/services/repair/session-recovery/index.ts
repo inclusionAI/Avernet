@@ -35,6 +35,7 @@ export function createSessionRecoveryRuntime(options: {
   resolveModelApiKey?: (reference: string) => Promise<string>;
   canReadAsBotCollaborator?: ConstructorParameters<typeof SessionRecoveryTaskService>[0]["canReadAsBotCollaborator"];
   resolveSpaceTaskTargets?: ConstructorParameters<typeof SessionRecoveryTaskService>[0]["resolveSpaceTaskTargets"];
+  resolveBotName?: ConstructorParameters<typeof SessionRecoveryTaskService>[0]["resolveBotName"];
 }): SessionRecoveryRuntime | undefined {
   if (options.db.dbType === "noop") {
     logRepairEvent("session-recovery", "session_recovery_runtime", "unavailable", { reason: "task database is not configured" });
@@ -62,7 +63,7 @@ export function createSessionRecoveryRuntime(options: {
     launchGraceSeconds: options.launchGraceSeconds ?? 1800, observationMs, resolveModelApiKey: options.resolveModelApiKey, actionNotifier });
   tasks = new SessionRecoveryTaskService({ controlPlaneEnvironment, tasks: store, agent, notifier, reporter, observationMs, actionNotifier,
     handbookConfig: notificationConfig, botConfigurations, canReadAsBotCollaborator: options.canReadAsBotCollaborator,
-    resolveSpaceTaskTargets: options.resolveSpaceTaskTargets,
+    resolveSpaceTaskTargets: options.resolveSpaceTaskTargets, resolveBotName: options.resolveBotName,
     authorizeCreation: request => requireRecoveryEnabled(botConfigurations, request, notificationConfig),
     resolveTarget: async request => {
       const expected = { OC: "openclaw", CC: "claude_code", TE: "teclaw" }[request.target.engine];

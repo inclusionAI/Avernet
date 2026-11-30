@@ -73,6 +73,7 @@ export class SessionRecoveryTaskService implements SessionRecoveryTaskApi {
     botConfigurations?: BotDiagnosisRecoveryConfigStore;
     canReadAsBotCollaborator?: (userId: string, target: RecoveryRequest["target"]) => Promise<boolean>;
     resolveSpaceTaskTargets?: (userId: string, spaceId: string) => Promise<readonly RecoveryTaskListTarget[]>;
+    resolveBotName?: (target: RecoveryRequest["target"]) => Promise<string | undefined>;
   }) {
     this.now = deps.now ?? Date.now;
     this.resultDelivery = new RecoveryResultDelivery({ reporter: deps.reporter, tasks: deps.tasks,
@@ -425,7 +426,14 @@ export class SessionRecoveryTaskService implements SessionRecoveryTaskApi {
         throw new SessionRecoveryError(503, 'recovery_not_ready', '空间任务范围暂不可用');
       }
     }
-    return this.deps.tasks.listTasks(parsed, actor.userId, targets);
+    const page = await this.deps.tasks.listTasks(parsed, actor.userId, targets);
+    if (!targets) return page;
+    const names = new Map(targets.flatMap(target => target.botName?.trim()
+      ? [[JSON.stringify([target.bot_id, target.entity_id, target.env]), target.botName.trim()] as const] : []));
+    return { ...page, items: page.items.map(item => {
+      const botName = names.get(JSON.stringify([item.botId, item.entityId, item.env]));
+      return botName ? { ...item, botName } : item;
+    }) };
   }
   async detail(taskId: string, actor: RecoveryActor): Promise<RecoveryTaskView> {
     const task = await this.required(taskId);
@@ -436,7 +444,11 @@ export class SessionRecoveryTaskService implements SessionRecoveryTaskApi {
     }
     const { execution: _execution, authorizationScopeDigest: _scope, aisExecution: _ais, interventionStatus, interventionAuditComplete: _auditCoverage, effectWait, effectResumeSlot, trajectoryIndexReads: _indexReads, ...view } = task;
     const executions = await this.deps.agent.listExecutions(taskId);
-    return { ...view, shared: task.shared === true, canOperate, canManageShare: canOperate,
+    const botName = await this.deps.resolveBotName?.(task.request.target).catch(error => {
+      logRepairEvent("session-recovery", "session_recovery_bot_name", "unavailable", { taskId, ...repairLogError(error) });
+      return undefined;
+    });
+    return { ...view, ...(botName?.trim() ? { botName: botName.trim() } : {}), shared: task.shared === true, canOperate, canManageShare: canOperate,
       ...(canOperate ? { effectRecheckFacts: { interventionStatus, effectWait, hasResumeReservation: Boolean(effectResumeSlot),
         executionActive: Boolean(task.execution && task.execution.state !== "ended") } } : {}),
       executions, ...(task.status === "canceled" ? { termination: this.taskTermination(executions) } : {}) };
