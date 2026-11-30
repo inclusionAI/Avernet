@@ -56,6 +56,9 @@ pub struct ScriptedAgent {
     pub calls: Mutex<Vec<String>>,
     pub caps: Mutex<Option<DownstreamCapabilities>>,
     pub starts: Mutex<VecDeque<Reply>>,
+    /// Optional downstream admission ledger for testing a lost first response.
+    pub dedup_store: Option<Arc<bcs_test_support::store_model::Model>>,
+    pub admissions: std::sync::atomic::AtomicUsize,
     pub inputs: Mutex<VecDeque<Reply>>,
     /// Answers to `query(ByTask)`; the last one repeats.
     pub tasks: Mutex<VecDeque<QueryOutcome>>,
@@ -183,6 +186,21 @@ impl DistAgentClientPort for ScriptedAgent {
         let gate = self.start_gate.lock().unwrap().take();
         if let Some(gate) = gate {
             let _ = gate.await;
+        }
+        if let Some(store) = &self.dedup_store {
+            use bcs_store_api::{WriteOutcome, document::DocumentStorePlugin};
+            let key = format!("remote:{}:{}", target.0, request.request_id.0);
+            let content = json!({"context": request.context_id, "payload": request.payload});
+            match store.create_document(&key, &content).await.unwrap() {
+                WriteOutcome::Applied { .. } => {
+                    self.admissions.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    return SendOutcome::OutcomeUnknown { code: "lost_admission_reply".into() };
+                }
+                WriteOutcome::ConditionNotMet => {
+                    assert_eq!(store.read_document(&key).await.unwrap().unwrap().value, content);
+                    return SendOutcome::Completed { result: Payload::Inline(json!({"state":"completed"})) };
+                }
+            }
         }
         let reply = self.starts.lock().unwrap().pop_front();
         Self::outcome(reply)

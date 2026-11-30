@@ -11,7 +11,7 @@
 //! Where this sits: the Worker writes a `disp` document and appends a hint to
 //! the command stream. This engine reads hints, claims the dispatch, and hands
 //! each held call to one actor (`crate::call::Call`), a spawned task that does
-//! all the work with the agent. The engine itself never talks to the agent.
+//! the remote sends. The engine only probes capabilities for a potential first claim.
 //!
 //! Glossary:
 //! - hint: a command-stream entry naming one dispatch (`did`); "go look at
@@ -48,7 +48,7 @@ use bcs_dist_model::*;
 use bcs_service_api::port::dist_runtime::DistRuntimeControlPort;
 use bcs_service_api::port::repo::distributed::common::StoreError;
 use bcs_service_api::port::repo::distributed::dispatch::{
-    ClaimOutcome, CommandDelivery, CommandFeedPort, DispatchClaimRequest, HeldDispatchPort,
+    ClaimOutcome, CommandDelivery, CommandFeedPort, DispatchClaimRequest, FirstStartCheck, HeldDispatchPort,
     ResumeOwnedDispatch,
 };
 use bcs_service_api::port::repo::distributed::ownership::{
@@ -151,6 +151,25 @@ struct Inner {
 #[derive(Clone)]
 pub struct ConnectorEngine {
     inner: Arc<Inner>,
+}
+
+#[async_trait]
+impl FirstStartCheck for ConnectorEngine {
+    async fn ready(&self, spec: &DispatchSpec) -> Option<RequestId> {
+        let inner = &self.inner;
+        let id = inner.ports.rules.start_request_id(&spec.did);
+        if spec.pool != inner.config.pool
+            || (inner.ports.now)() >= spec.deadline
+            || !crate::identity::dedup_covers(&id)
+            || !matches!(spec.request, Payload::Inline(_))
+        {
+            return None;
+        }
+        // An unavailable or slow capability lookup falls back to Claimed.
+        let caps = tokio::time::timeout(inner.config.peer_timeout, inner.ports.agent.capabilities(&spec.agent))
+            .await.ok()?.ok()?;
+        (caps.idempotent_start && (inner.ports.now)() < spec.deadline).then_some(id)
+    }
 }
 
 fn failed(code: &str) -> RuntimeError {
@@ -380,7 +399,7 @@ impl ConnectorEngine {
             request_id: self.claim_request_id(did),
             partition: Some(proof),
         };
-        match inner.ports.queue.claim(request).await? {
+        match inner.ports.queue.claim_with_start(request, self).await? {
             ClaimOutcome::Acquired(held) => self.spawn(held).await,
             ClaimOutcome::OwnedByMe(holder) => {
                 if !self.poke(did) {

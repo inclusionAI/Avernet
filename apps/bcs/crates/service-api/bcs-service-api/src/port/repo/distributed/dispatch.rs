@@ -123,6 +123,14 @@ pub struct ResumeOwnedDispatch {
     pub request_id: RequestId,
 }
 
+/// Read-only preflight for the exact immutable spec observed by the queue.
+/// Return its stable start ID only for a ready request and a target that
+/// guarantees durable deduplication of that request, including after restart.
+#[async_trait]
+pub trait FirstStartCheck: Send + Sync {
+    async fn ready(&self, spec: &DispatchSpec) -> Option<RequestId>;
+}
+
 #[async_trait]
 pub trait DispatchQueuePort: Send + Sync {
     /// Number of command partitions of a pool (the same for every pool).
@@ -130,6 +138,14 @@ pub trait DispatchQueuePort: Send + Sync {
     /// The command partition a dispatch's hints are posted to, `0..N`.
     fn partition_of(&self, did: &Did) -> u32;
     async fn claim(&self, request: DispatchClaimRequest) -> Result<ClaimOutcome, StoreError>;
+    /// Optional one-write first claim. Older adapters use the two-step path.
+    async fn claim_with_start(
+        &self,
+        request: DispatchClaimRequest,
+        _check: &dyn FirstStartCheck,
+    ) -> Result<ClaimOutcome, StoreError> {
+        self.claim(request).await
+    }
     /// Only after the local actor is stopped/joined. Atomically advances generation.
     async fn resume_owned(&self, request: ResumeOwnedDispatch) -> Result<ClaimOutcome, StoreError>;
     async fn notifications(
@@ -209,6 +225,11 @@ pub struct AcceptanceEvidence {
 pub trait HeldDispatchPort: Send {
     fn view(&self) -> &DispatchView;
     fn holder(&self) -> &Holder;
+    /// A one-use, process-local permit from a definitely successful combined
+    /// claim. Never reconstruct this from a Sending read or an unknown reply.
+    fn take_first_start(&mut self) -> Option<SendPermit> {
+        None
+    }
     async fn refresh(&mut self) -> Result<DispatchView, HolderError>;
     /// Persist possible-send intent before any network call. Every write fences holder.
     /// For Start, reject an expired deadline before granting a permit, including
