@@ -459,7 +459,12 @@ from agentclaw.community.core.task.context_collab.l6_products.artifact_object_fi
 )
 
 
+from agentclaw.community.api.bot_retirement import BotRetirementProtocol
+from agentclaw.community.core.service_bot.services.bot_retirement import BotRetirementService
+
+
 _PAIRS = [
+    (BotRetirementProtocol, BotRetirementService),
     (ContextCollabArtifactObjectFileServiceProtocol, ContextCollabArtifactObjectFileService),
     (RolloutProgressServiceProtocol, RolloutEngine),
     (ProductProfileServiceProtocol, ProductProfileService),

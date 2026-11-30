@@ -10,6 +10,16 @@ legacy owner/entity lookup; service-source mismatches fail closed.
 
 Service-bot domain — bot publication facade, BAAS service binding, sub-resource management.
 
+## Administrator retirement
+
+`BotRetirementProtocol` is an additive super-admin-only Service API, consumed by
+the management HTTP adapter. Its lazy lifecycle registers one durable task type;
+ordinary product lifecycle calls do not perform new queries. Personal deletion
+and service offline/approval/release/deletion reuse their existing domain paths.
+Admission, queue deduplication, polling bounds, protected states and provider
+acceptance versus physical destruction are specified in the
+[retirement contract](../../../../../docs/openapi-v1/admin-bot-retirement.md).
+
 ## Container-list request scheduling
 
 `GET /openapi/v1/bots/{bot_id}/containers` awaits the synchronous publication
@@ -47,6 +57,8 @@ success; the existing workflow progress and callback results remain authoritativ
 ```yaml
 purpose: "Service-bot domain — bot publication facade, BAAS service binding, sub-resource management."
 provides:
+  - "BotRetirementProtocol"
+  - "BotRetirementService"
   - "FileCountService"
   - "BuildIgnoreService"
   - "PublishIgnoreService"
@@ -80,6 +92,8 @@ consumes:
   - "PassportPlugin"
   - "UserListRepositoryProtocol"
 internal_dependencies:
+  - agentclaw.community.core.access.admin_scopes  # administrator retirement admission
+  - agentclaw.community.core.repository.protocols.platform  # durable retirement status
   - agentclaw.community.plugin_api.database
   - agentclaw.community.plugin_api.service_bot_release_audit
   - agentclaw.community.core.bot_knowledge.protocols    # optional best-effort stage selection Service API
