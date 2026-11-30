@@ -197,11 +197,17 @@ Historical unversioned successors remain readable and keep fresh-session behavio
 
 An inherited session on a `CREATE` Stage is a **pending continuation**, not a
 bound execution route. Reconstruction validates it against the actual predecessor.
-Reservation fills the assignee and freezes text before IO; its reconciliation
-reuses the same session, new deterministic key and exact reserved payload after a
-timeout. Only a successful new delivery attaches the new run and marks the Stage
-running. The dispatched audit is written even when the session was inherited;
-receipt replay does not send another message.
+Reservation fills the assignee and freezes text before IO. Every actual send
+omits `message_id`, so the provider generates a fresh UUID even when
+`metadata.session_id` continues the original conversation. The Stage-derived key
+remains business correlation metadata, not the provider run ID. Unknown delivery
+is not automatically resent; the host must reconcile any possible prior delivery
+before an explicit resend with the same validated session and frozen payload.
+Only a successful new delivery attaches the new run and marks the Stage running.
+The dispatched audit stores the actual returned run ID even when the session was
+inherited; reads distinguish pending continuation from a delivered run and
+restore its identity after process reconstruction. Receipt replay does not send
+another message.
 
 ## Verification
 

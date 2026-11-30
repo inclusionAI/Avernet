@@ -309,9 +309,13 @@ profile with installed seams. The five-table path synchronously dispatches the f
 ready stage during Collet admission and the next ready stage after a verified
 successful progress report. `RolloutIntentWorker` provides the explicit host pump for
 its durable Event intent ledger: claims are lease-fenced child Events, unknown delivery
-is retried after a delayed eligibility time with the same deterministic provider key,
-and cancellation closes only after a real terminal observation. The public app still
-does not silently start this scheduler.
+requires explicit reconciliation and is not automatically resent, and cancellation
+closes only after a real terminal observation. OpenAPI stage sends omit `message_id`
+and let BaaS generate a fresh UUID. Sessions are fresh unless an authorized
+OPTIMIZE explicitly targets the validated predecessor session. The business execution key stays in
+correlation metadata, while the actual returned run ID is saved in the dispatch
+audit and restored for observation/cancellation. The public app still does not
+silently start this scheduler.
 
 The shared Avernet composition root installs the neutral
 [OpenAPI config reader](../../../../../di/modules/openapi_bot_config_module.py) and
@@ -401,8 +405,9 @@ five-table business graph; it does not bypass the later storage boundary below.
 > tables and the removed runtime control columns. The L5 execution key is derived from
 > the immutable stage ID; operation results replay from deterministic receipt audit
 > events. Product runtime intents are also Event rows: the worker's claim/lease and
-> finish outcomes are auditable child Events, so the delayed form of the same static
-> dispatch path, reconcile and cancellation can recover after process death. Human
+> finish outcomes are auditable child Events. Delivered routes and cancellation
+> can recover after process death; an unknown dispatch is not automatically resent
+> because each actual OpenAPI send creates a fresh provider run. Human
 > RE_DO/OPTIMIZE feedback creates a bounded successor rollout and dispatches its
 > first stage. Full MultiRollout budget/deadline control remains an explicit remaining
 > boundary; no automatic host scheduler is installed by profile creation.
@@ -413,7 +418,13 @@ creation and business history. The adapter reconstructs frozen method declaratio
 and the static stage graph from immutable configuration for current query views.
 It does not store a second complete snapshot or extra runtime control columns: repository
 saves update stage/rollout/Collet business fields, use the existing Collet CAS revision,
-and append dispatch/late-delivery/receipt audit events.
+and append dispatch/late-delivery/receipt audit events. Dispatch audits carry the
+actual provider `run_id`, separate from the business stage key; reads validate it
+against the stored session and restore it without parsing engine-specific session
+formats. Historical dispatches without a stored provider ID retain their original
+`stage-execution:<stage_id>` run identity. No SQL migration is required. Deploy
+compatible readers before new writers and retain them on rollback: old readers
+would incorrectly reconstruct a business key for a provider-generated run.
 The older [v2 runtime DDL](../../sql/2026_11_26_product_runtime_v2.sql) and
 [MultiRollout upgrade](../../sql/2026_11_27_multi_rollout.sql) are retained only for
 historical deployments and unit fixtures; the new service DI does not call
@@ -443,8 +454,8 @@ v2 writes and validating readers, not overwriting newer facts with a v1 snapshot
 The focused SQLite/DI suites use real isolated transactions and real
 execution/message adapter code with recording external Protocol doubles. They cover
 models/YAML, governance, atomic rollback, receipts, CAS, late delivery, shutdown,
-next-stage dispatch, Event intent claims, lease recovery, deterministic unknown-delivery
-reconcile, cancellation terminal observation and human successor rollouts. They are
+next-stage dispatch, Event intent claims, lease recovery, explicitly authorized
+unknown-delivery resend, cancellation terminal observation and human successor rollouts. They are
 **not** evidence of a live Bot/provider, target MySQL/OceanBase migration or locking
 behavior, enterprise deployment, or remote cancellation.
 The change's actual commands/results and remaining migration work belong in its

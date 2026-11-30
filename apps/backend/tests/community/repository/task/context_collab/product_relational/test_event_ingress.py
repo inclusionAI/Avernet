@@ -5,6 +5,7 @@ import json
 import logging
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
+from uuid import uuid4
 
 import pytest
 from fastapi import FastAPI
@@ -73,11 +74,11 @@ def ingress(business, replanning_configs):
     runs = {}
 
     async def send(**kwargs):
-        session_id = (
-            kwargs["metadata"].get("session_id") or f"session-{kwargs['message_id']}"
-        )
-        runs[session_id] = kwargs["message_id"]
-        return BotSendResult(kwargs["message_id"], session_id)
+        assert "message_id" not in kwargs
+        run_id = str(uuid4())
+        session_id = kwargs["metadata"].get("session_id") or f"session-{run_id}"
+        runs[session_id] = run_id
+        return BotSendResult(run_id, session_id)
 
     async def observe(session_id, **kwargs):
         return BotSessionRuntimeStatus(

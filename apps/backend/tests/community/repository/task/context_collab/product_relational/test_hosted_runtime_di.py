@@ -4,6 +4,7 @@ import asyncio
 import json
 from types import SimpleNamespace
 from unittest.mock import Mock
+from uuid import uuid4
 
 import pytest
 from injector import Injector
@@ -553,12 +554,13 @@ async def test_avernet_assembles_named_delivery_and_creates_real_collet(
         requests.append(request)
         assert request.url.path == "/openapi/v1/messages"
         assert request.headers["authorization"] == "Bearer resolved-product-key"
+        assert "message_id" not in json.loads(request.content)
         return httpx.Response(
             200,
             json={
                 "code": 0,
                 "data": {
-                    "message_id": json.loads(request.content)["message_id"],
+                    "message_id": str(uuid4()),
                     "session_id": "actual-session",
                 },
             },

@@ -194,7 +194,8 @@ async def test_unknown_dispatch_reuses_legacy_frozen_json_input(created):
     await h.engine.advance(h.collet.id, h.owner, retry_unknown_delivery=True)
 
     assert h.calls[0]["message"] == legacy_input
-    assert h.calls[0]["message_id"] == record.attempt
+    assert "message_id" not in h.calls[0]
+    assert h.calls[0]["metadata"]["product_stage_attempt"] == record.attempt
     assert (
         h.repository.get_collet(h.collet.id).current().stages[0].input == legacy_input
     )

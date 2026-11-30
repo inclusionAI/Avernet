@@ -85,11 +85,18 @@ for artifact reporting, including file artifact uploads, instead of instructing
 it to call the event endpoint directly. This prompt does not install or activate
 the skill.
 
-This format applies to newly reserved dispatches. Stored history is not migrated;
-explicit unknown-delivery reconciliation sends the original frozen input bytes
-(including legacy JSON) with the same deterministic provider message key. Bot
-consumers must read task text, not require a JSON envelope. Allocation, leases,
-progress validation and the event-report API body are unchanged.
+This format applies to newly reserved dispatches. Stored history is not migrated.
+OpenAPI stage dispatch omits `message_id`, so BaaS generates a fresh UUID for each
+actual send. It omits `metadata.session_id` for fresh execution, but explicitly
+passes the validated predecessor session for an authorized OPTIMIZE continuation.
+`stage-execution:<stage_id>` remains only the internal allocation/report correlation
+key and `product_stage_attempt` metadata; it is not the provider run ID. The
+returned provider run/session handles are authoritative. Unknown delivery is not
+automatically resent: the host must reconcile any possible earlier delivery
+before explicitly retrying the frozen input bytes (including legacy JSON). Such
+a resend creates a new provider run, not an idempotent replay. Bot consumers must
+read task text, not require a JSON envelope. Allocation, leases, progress
+validation and the event-report API body are unchanged.
 
 Owner: Backend `core/task/context_collab/l5_methods`. L5 composes L4 primitives
 into Methods and owns their profiles, bindings, composition, publication and

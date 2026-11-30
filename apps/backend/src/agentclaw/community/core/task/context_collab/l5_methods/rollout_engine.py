@@ -167,7 +167,7 @@ class RolloutEngine:
             if record.dispatch_state == "unknown" and record.route is None:
                 # Reconcile is an explicit host intent admitted after the delayed
                 # outbox eligibility time. It remains restricted to an unbound
-                # CREATE stage and reuses the immutable deterministic provider key.
+                # CREATE stage; the caller must reconcile any prior provider delivery.
                 if not (retry_unknown_delivery and stage.status is S.CREATE):
                     raise Conflict(
                         "dispatch outcome unknown; explicit reconciliation required"
@@ -299,7 +299,7 @@ class RolloutEngine:
                 self.isolation, snapshot, rollout, selected, instruction, context
             )
         # A reconciliation must reuse the originally reserved provider payload,
-        # including legacy JSON input, under the same immutable message key.
+        # including legacy JSON input and its business correlation identity.
         task_content = rollout.content
         if str(rollout.rollout_id) in snapshot.parents:
             iteration = decode_replanning_context(rollout.content)
