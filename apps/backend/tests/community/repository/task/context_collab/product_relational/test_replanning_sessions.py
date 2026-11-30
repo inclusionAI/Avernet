@@ -90,7 +90,8 @@ async def runtime(business, replanning_configs):
 
 
 def plan(h, action="OPTIMIZE", second="OPTIMIZE"):
-    h.bot.send_and_wait_async.return_value = {
+    h.bot.get_run.return_value = {
+        "status": "COMPLETED",
         "result": {
             "content": {
                 "schema_version": "todo-replan@1",
@@ -269,6 +270,17 @@ async def test_redo_after_multiple_iterations_uses_original_collet_and_latest_fe
         assert_text(call["message"])
 
 
+def fail_only_worker_send(h):
+    send = h.bot.send_message.side_effect
+
+    async def dispatch(**kwargs):
+        if kwargs["metadata"].get("product_capability") == "stage-improvement-agent@1":
+            return await send(**kwargs)
+        raise TimeoutError("worker response lost")
+
+    h.bot.send_message.side_effect = dispatch
+
+
 @pytest.mark.asyncio
 async def test_unknown_continuation_reconstructs_and_reconciles_same_session_and_payload(
     runtime, replanning_configs
@@ -278,7 +290,7 @@ async def test_unknown_continuation_reconstructs_and_reconciles_same_session_and
         old = h.adapter.get_collet(h.collet.id).current()
         terminal(h, old, S.RUN_FAILED)
         plan(h)
-        h.bot.send_message.side_effect = TimeoutError("response lost")
+        fail_only_worker_send(h)
         with pytest.raises(TimeoutError):
             await h.service.interactive(old.rollout_id, "lost-reply", "继续改进")
         first = h.bot.send_message.await_args.kwargs.copy()
@@ -312,7 +324,7 @@ async def test_inherited_session_is_validated_against_real_predecessor(runtime):
         old = h.adapter.get_collet(h.collet.id).current()
         terminal(h, old, S.RUN_FAILED)
         plan(h)
-        h.bot.send_message.side_effect = TimeoutError()
+        fail_only_worker_send(h)
         with pytest.raises(TimeoutError):
             await h.service.interactive(old.rollout_id, "reserve", "继续改进")
         with h.db.orm_session() as session:

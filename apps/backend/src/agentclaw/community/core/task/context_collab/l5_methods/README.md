@@ -63,12 +63,14 @@ checks remain separate from operation access.
 ### Human-feedback replanning
 
 The [replanning contract](REPLANNING.md) owns dedicated planning-Bot configuration
-(`to_do_task_re_plan_bot`, `single_string`), readable full-rollout feedback
-requests and the strict `todo-replan@1` overall/per-Stage decision schema. New
+(`to_do_task_re_plan_bot`, `single_string`), durable per-Collet planning sessions,
+three-field handoffs (Collet ID, original content, current feedback) and the strict
+`todo-replan@1` overall/per-Stage decision schema. New
 feedback on the current non-stopped rollout invokes the dedicated planner even
 in `CREATE`, `RUNNING` or `RUN_FINISHED`; explicit user stop commands still take
-the direct shutdown path. Failed tasks require non-no-op decisions; active and
-successfully accepted tasks may remain unchanged at the planner's discretion.
+the direct shutdown path. The installed `context-collab-replan` skill owns context
+retrieval and intent classification. Consultations/chat answer in `reason` with
+`DO_NOTHING`, including on failed tasks; failure does not force a replan.
 Overall and each Stage distinguish `DO_NOTHING`, `OPTIMIZE`, `RE_DO` and
 `SHUTDOWN`; typed intent survives executable projection and durable receipts.
 Overall or per-Stage `SHUTDOWN` requires an explicit stop command in the current
@@ -113,7 +115,9 @@ predecessor file artifacts when present; rendering itself never fetches files.
 When a file carries the upload record's `content.artifact_id`, the handoff also
 includes that exact ID and `download-artifact --artifact-id <ID>`. Historical
 files without an ID retain their existing metadata; no download ID is invented
-from the filename, object key or Stage ID. The
+from the filename, object key or Stage ID. New progress facts require a nonempty
+file `content.artifact_id` before verification or writes; only exact previously
+committed receipts replay with the old shape. The
 [Product file-report contract](../l6_products/product_profile_service/README.md#runtime-and-authority)
 owns serialization and compatibility.
 The completion reminder directs the Bot to use the same skill
@@ -181,6 +185,7 @@ consumes:
   - StageExecutionService
   - SwarmInteractionPlanner
   - OpenApiBotDeliveryPort
+  - ReplanningConversationRepository
   - TaskConfigRepositoryProtocol
 internal_dependencies:
   - agentclaw.community.core.task.domain

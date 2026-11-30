@@ -17,6 +17,25 @@ not the Collet creator. New dispatched Events retain the complete provider route
 (Bot/owner/lifecycle/session/run), independently of business ownership. Repository saves update only
 the business columns, their aggregate statuses and append product audit/receipt events.
 
+## Planning conversation storage
+
+[`replanning_conversations.py`](replanning_conversations.py) implements the L5
+`ReplanningConversationRepository` over the existing Event table. Append-only
+`product_runtime.replanning.reserved` and `.bound` facts carry the first message
+UUID/request digest and actual Bot/owner/lifecycle/session, scoped to the root
+Collet rather than a rollout or Stage. The reservation serializes on the root
+row; no SQL transaction spans provider IO. Binding is idempotent and immutable.
+An unresolved first send can only retry the original request with its reserved
+provider UUID; it cannot silently open another session for different feedback.
+Once bound, new feedback uses new provider messages in that same session.
+
+These technical facts do not change Collet/rollout status or CAS revision, and do
+not count as an accepted interaction receipt. Provider/persistence failures remain
+errors; they do not fabricate an accepted no-op. Existing feedback receipts and
+successor UoWs are unchanged. No DDL or historical session migration is needed.
+See [planner lifecycle and recovery](../../l5_methods/REPLANNING.md#one-planning-conversation-per-collet)
+and [SQL/DI regression evidence](../../../../../../../../tests/community/repository/task/context_collab/product_relational/test_planner_conversations.py).
+
 ## Implemented responsibilities
 
 - [Models](product_relational_models.py) define the integer-ID Profile, rollout

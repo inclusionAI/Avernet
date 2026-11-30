@@ -17,6 +17,9 @@ from agentclaw.community.core.task.context_collab.g1_secure_govern.actor_context
 from agentclaw.community.core.task.context_collab.l2_agent_network.network_refs import (
     PrincipalRef,
 )
+from agentclaw.community.core.task.context_collab.l4_context_primitives.artifact import (
+    ArtifactContentFile,
+)
 from agentclaw.community.core.task.context_collab.l4_context_primitives.progress_event import (
     ProgressEvent,
 )
@@ -642,6 +645,16 @@ class RolloutEngine:
                 event.stage_rollout_id,
             )
             return replay
+        # Historical files/receipts remain decodable, but no new progress fact
+        # may introduce a file that downstream workers cannot download by ID.
+        for artifact in event.artifacts:
+            if (
+                isinstance(artifact.content, ArtifactContentFile)
+                and not artifact.content.artifact_id
+            ):
+                raise Invalid(
+                    "file artifact content.artifact_id is required; upload the file first"
+                )
         if snapshot.multi and int(time()) >= snapshot.multi.deadline:
             raise Conflict(
                 "controller deadline expired; progress cannot revive execution"

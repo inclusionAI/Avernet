@@ -68,13 +68,16 @@ existing login/relay and graph/attempt contracts. No public `/openapi/v1` alias
 is added. Uploading a file does not submit a context-collab Event, report Stage
 acceptance or advance a rollout.
 
-File progress reports can retain the upload's `data.artifact_id` as
+New file progress reports must include the upload's `data.artifact_id` as
 `event.artifacts[].content.artifact_id`, alongside `storage_path` copied from
 `data.content.storage_id`. The Product runtime persists that ID and includes it
 in subsequent Stage handoffs, so the downstream Bot can call this download route
 without recovering an earlier upload response. See the
 [Product file-report contract](../../../../core/task/context_collab/l6_products/product_profile_service/README.md#runtime-and-authority)
-for historical-shape compatibility. Upload response fields and download lookup
+for historical-shape compatibility and exact receipt replay. Missing/empty IDs
+in a new report return a validation error (HTTP 422), without saving evidence or
+advancing work; the same requirement applies to library callers. Reads do not
+invent IDs for historical rows. Upload response fields and download lookup
 semantics are unchanged; downloading still resolves `artifact_id` through
 `task_artifact`, not the reported `storage_path`.
 
@@ -199,6 +202,16 @@ paths remain supported. `collet_id` and `rollout_id` are positive integers.
 ```http
 GET /api/v1/collaboration/task/context_collab/collets/3/rollouts?all_rollout=true
 ```
+
+`all_rollout` defaults to `true` for execution-history consumers. For replanning
+or a current-state question, request only the current rollout:
+
+```http
+GET /api/v1/collaboration/task/context_collab/collets/3/rollouts?all_rollout=false
+```
+
+This follows the persisted `current_rollout_id`, not the last array element or
+largest rollout ID. It does not remove the full-history query capability.
 
 The rollout query returns `rollouts`, the aggregate `revision`,
 `current_rollout_id` and `stopped`; `multi_rollout_control` is present only for
