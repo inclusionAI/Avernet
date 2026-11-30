@@ -3,7 +3,6 @@ import { RoutineExecutionEnvironment } from '@/components/BotWorkshop/Editor/Rou
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Modal, ModalContent, ModalFooter, ModalHeader, ModalTitle } from '@/components/ui/Modal';
-import { Segmented } from '@/components/ui/Segmented';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/Select';
 import { Textarea } from '@/components/ui/Textarea';
 import type { BotEditorModel } from '@/domain/botEditor';
@@ -17,13 +16,9 @@ import {
   type RoutineForm,
   type RoutineStage,
 } from '@/services/botScheduledTasks/types';
-import {
-  DEFAULT_ROUTINE_CRON,
-  isRoutineSchedulePreset,
-  ROUTINE_SCHEDULE_PRESETS,
-} from '@/services/botWorkshop/routineSchedule';
+import { DEFAULT_ROUTINE_CRON } from '@/services/botWorkshop/routineSchedule';
 import { useEffect, useRef, useState } from 'react';
-import { RoutineCronPreview } from './RoutineCronPreview';
+import { RoutineScheduleFields } from './RoutineScheduleFields';
 import { RoutineInstanceFixedSelect, RoutineInstanceMultiSelect } from './RoutineInstanceMultiSelect';
 import { useRoutineModels } from './useRoutineModels';
 
@@ -62,7 +57,6 @@ export function RoutineFormDialog({
         };
     return extension?.initialize(initial, Boolean(original)) ?? initial;
   });
-  const [customCron, setCustomCron] = useState(!isRoutineSchedulePreset(form.cron));
   const { models, error: modelsError, loading: modelsLoading } = useRoutineModels(onLoadModels);
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
@@ -200,56 +194,13 @@ export function RoutineFormDialog({
             )}
           </div>
           {extension?.renderConfiguration?.(extensionProps)}
-          <div className="space-y-5">
-            <SectionLabel>执行频率</SectionLabel>
-            <Segmented
-              aria-label="执行频率输入方式"
-              className="w-fit"
-              value={customCron ? 'custom' : 'preset'}
-              options={[
-                { value: 'preset', label: '常用频率' },
-                { value: 'custom', label: '自定义 Cron' },
-              ]}
-              onChange={(value) => {
-                const next = value === 'custom';
-                setCustomCron(next);
-                if (!next && !isRoutineSchedulePreset(form.cron)) setForm({ ...form, cron: DEFAULT_ROUTINE_CRON });
-              }}
-            />
-            {customCron ? (
-              <div className="space-y-2">
-                <Input
-                  aria-label="Cron 表达式"
-                  className="font-mono"
-                  value={form.cron}
-                  onChange={(e) => setForm({ ...form, cron: e.target.value })}
-                />
-                <p className="m-0 text-xs text-muted-foreground">依次为分钟、小时、日期、月份、星期，不支持秒。</p>
-              </div>
-            ) : (
-              <Select
-                value={form.cron}
-                disabled={!editable || saving}
-                onValueChange={(cron) => setForm({ ...form, cron })}
-              >
-                <SelectTrigger aria-label="常用执行频率">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {ROUTINE_SCHEDULE_PRESETS.map((item) => (
-                    <SelectItem key={item.value} value={item.value}>
-                      {item.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )}
-            <RoutineCronPreview
-              cron={form.cron}
-              timezone={form.timezone || 'Asia/Shanghai'}
-              enabled={form.enabled !== false}
-            />
-          </div>
+          <RoutineScheduleFields
+            cron={form.cron}
+            timezone={form.timezone || 'Asia/Shanghai'}
+            enabled={form.enabled !== false}
+            disabled={!editable || saving}
+            onChange={(cron) => setForm({ ...form, cron })}
+          />
           <div className="space-y-5">
             {!extension && <SectionLabel>执行指令</SectionLabel>}
             {extension ? (
