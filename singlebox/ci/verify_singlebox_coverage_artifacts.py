@@ -189,7 +189,7 @@ def validate_oauth_e2e(reports_dir: Path, errors: list[str]) -> None:
     if report.get("status") != "passed":
         errors.append("BCS OAuth E2E did not pass")
     required = {
-        "mixed-sqlite", "mixed-memory", "compatibility-and-chain-selection",
+        "mixed-sqlite", "mixed-memory", "explicit-chain-selection",
         "pending-capacity", "startup-validation",
     }
     scenarios = report.get("scenarios")

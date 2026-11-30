@@ -166,13 +166,13 @@ the existing strict-session snapshot, and `/openapi/v1/auth/user` forwards it
 without another credential-chain run or database query. Sources constructed
 with `pin` keep a null avatar unless they explicitly supply one.
 
-## Compatibility current-user selection
+## Current-user selection
 
-Bootstrap may inject `ApiState.auth_user_verifier` for the legacy-configured
-OAuth facade when `[api.auth]` is absent. Only `GET /openapi/v1/auth/user`
-uses it; protected V1 routes retain `principal_verifier`. The adapter selects
-one verifier before authentication, never retries another source on failure.
-Explicit chains do not install this override.
+`GET /openapi/v1/auth/user` uses the single unified V1 verifier built from the
+explicit `[api.auth]` chain, exactly like the protected V1 routes. There is no
+separate compatibility verifier and no `ApiState.auth_user_verifier` field.
+The legacy native router (`/collaboration/user/**`) keeps its own independent
+legacy chain and is never switched to this V1 verifier.
 
 ## Invite-code issuance
 

@@ -39,6 +39,12 @@ fn config_with_auth(bots_dir: &PathBuf, auth: Value) -> BcsConfig {
         "strict_container_validation": false,
         "bcs_endpoint": null,
         "default_visibility": null,
+        "api": {
+            "auth": {
+                "chain": ["gateway"],
+                "gateway": { "signing_key_secret": "bcs-api-principal-signing-key" }
+            }
+        },
         "auth": auth,
         "logging": {
             "default_level": "info",
