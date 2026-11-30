@@ -35,8 +35,8 @@ from .helpers import persist_profile
 
 
 REMINDER = (
-    "注意：任务完成之后一定要调用"
-    "/api/v1/collaboration/task/context_collab/events上报产物信息"
+    "注意：任务完成之后一定要使用 context-collab-report skill "
+    "上报产物信息（包含上传文件产物）。"
 )
 
 
@@ -112,6 +112,7 @@ def test_predecessors_keep_all_artifact_content_shapes_and_dependency_order():
     assert "你的产物验收标准：\n1、代码可运行\n2、回归测试通过\n包括中文场景" in result
     assert_report_stage_id(result, stage.stage_rollout_id)
     assert result.endswith(REMINDER)
+    assert "/api/v1/collaboration/task/context_collab/events" not in result
 
 
 @pytest.mark.asyncio

@@ -71,7 +71,7 @@ def render_stage_task_input(
                 "上报结果时必须将该值填入请求体的 event.stage_rollout_id 字段，"
                 "不要使用其他节点或历史执行的 ID。"
             ),
-            "注意：任务完成之后一定要调用/api/v1/collaboration/task/context_collab/events上报产物信息",
+            "注意：任务完成之后一定要使用 context-collab-report skill 上报产物信息（包含上传文件产物）。",
         ]
     )
     return "\n".join(lines)
