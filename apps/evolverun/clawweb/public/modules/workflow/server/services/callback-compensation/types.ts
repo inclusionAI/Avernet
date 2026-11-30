@@ -23,7 +23,8 @@ export interface PreviewDto {
   previewId: string; workflowId: string; environment: string; receiver: ReceiverDto; expiresAt: string;
   items: PreviewItemDto[]; summary: Record<Eligibility, number>; nextCursor?: string;
 }
-export interface ExecuteInput { configId: string; flowId: string; itemId: string; reason: string }
+/** Operator reason is optional, capped at 500 trimmed UTF-16 units, and neither sent nor persisted. */
+export interface ExecuteInput { configId: string; flowId: string; itemId: string; reason?: string }
 export type ItemState = 'queued' | 'sending' | 'received' | 'failed' | 'unknown' | 'skipped';
 export interface BatchItemDto {
   itemId: string; flowId: string; runStatus?: string; notifyEvent?: TerminalNotifyEvent; state: ItemState; reason?: string; httpStatus?: number; auditPending: boolean;

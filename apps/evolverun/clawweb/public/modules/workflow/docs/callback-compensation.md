@@ -110,7 +110,11 @@ The server's library-style
 `capabilities`, `preview` and synchronous single-item `execute`. The
 [HTTP adapter](../server/routes/callback-compensations.ts) exposes these under
 `/api/workflows/:workflowId/callback-compensations`. Execution accepts only the
-configuration ID, run ID, preview fingerprint and operator reason. Browser-local
+configuration ID, run ID, preview fingerprint and an optional operator reason.
+The reason may be omitted, empty, whitespace-only or shorter than 10 characters;
+when supplied it must be a string of at most 500 UTF-16 code units after trimming.
+It is not forwarded to the receiver or persisted as callback audit data. Both
+browser safety acknowledgements remain required before execution. Browser-local
 batch IDs and counts are display state, never server authorization.
 
 Every request uses a trusted host-provided administrator principal. Display
@@ -144,13 +148,23 @@ reuse `HMAC-SHA256(secret, timestamp + '.' + rawBody)` with `Content-Type`,
 `X-Callback-Signature-256`. There is one attempt, no redirect following and no
 transport retry. The configured timeout bounds the attempt. Response bodies and
 headers are not collected; logs omit request body and signature/secret values,
-and record only the target origin rather than a sensitive path/query.
+and record only the target origin rather than a sensitive path/query. The
+`request_body`, `request_headers`, `response_body` and `duration_ms` log columns
+are intentionally `NULL` for compensation attempts; they are not evidence of a
+missing HTTP request or a receiver error.
 
 The actual attempt outcome is written to existing `http_callback_logs` using
-that run's mapped terminal event. Successful HTTP receipt and uncertain or failed
-outcomes remain distinct. A logging failure propagates as an error, never as a
-successful audit; the UI must stop rather than automatically resend. There is no
-audit-repair worker or durable record of an unlogged network attempt.
+that run's mapped terminal event. A received HTTP 2xx response records
+`status = delivered`, the actual `response_status_code` and
+`error_message = NULL`. The UI-only receipt warning
+`HTTP_RECEIVED_NOT_BUSINESS_CONFIRMATION` is not an error and must not be written
+to `error_message`. Non-2xx or uncertain outcomes retain `status = unknown` and
+a sanitized outcome code in `error_message`, with the actual HTTP status when
+available. Successful HTTP receipt and uncertain or failed outcomes remain
+distinct; HTTP 200 alone does not establish receiver business completion. A logging
+failure propagates as an error, never as a successful audit; the UI must stop rather
+than automatically resend. There is no audit-repair worker or durable record of an
+unlogged network attempt.
 
 ## Change propagation and verification
 

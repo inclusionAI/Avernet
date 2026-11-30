@@ -64,9 +64,8 @@ export function callbackCompensationRange(
   if (end.getTime() - start.getTime() > 31 * 86400000) throw new Error('单次时间范围最多 31 天');
   return { configId, from: start.toISOString(), to: end.toISOString() };
 }
-export function callbackCompensationReasonValid(reason: string) {
-  const length = reason.trim().length;
-  return length >= 10 && length <= 500;
+export function callbackCompensationReasonValid(reason?: string) {
+  return (reason?.trim().length ?? 0) <= 500;
 }
 export function callbackCompensationExecutionReady(capabilities: CallbackCompensationCapabilities | null) {
   return (
@@ -79,7 +78,7 @@ export function callbackCompensationCanExecute(input: {
   capabilities: CallbackCompensationCapabilities | null;
   preview: CallbackCompensationPreview | null;
   itemIds: string[];
-  reason: string;
+  reason?: string;
   acknowledged: boolean;
   now: number;
 }) {

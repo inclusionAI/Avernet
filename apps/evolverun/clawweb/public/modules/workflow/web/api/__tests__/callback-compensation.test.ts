@@ -68,6 +68,26 @@ describe('native compensation transport', () => {
     expect(JSON.parse(http.mock.calls[1][1]?.body as string)).toEqual(previewInput);
     expect(JSON.parse(http.mock.calls[2][1]?.body as string)).toEqual(executeInput);
   });
+  it('submits without a reason and preserves a provided short reason with the same write protection', async () => {
+    const { reason: _reason, ...input } = executeInput;
+    http.mockImplementation(async () => json(result));
+    await expect(service.execute(scope, input)).resolves.toEqual(result);
+    await expect(service.execute(scope, { ...input, reason: '短' })).resolves.toEqual(result);
+    expect(http.mock.calls.map(([, init]) => JSON.parse(init?.body as string))).toEqual([input, { ...input, reason: '短' }]);
+    for (const [, init] of http.mock.calls) {
+      expect(init).toMatchObject({ method: 'POST', credentials: 'include' });
+      expect(new Headers(init?.headers).get('X-Callback-Compensation-CSRF')).toBe('1');
+    }
+    expect(http).toHaveBeenCalledTimes(2);
+  });
+  it('retains only the structured REASON_TOO_LONG rejection without retries or raw input', async () => {
+    http.mockResolvedValue(json({ code: 'REASON_TOO_LONG', message: 'private-input' }, 400));
+    const error = await rejection(service.execute(scope, { ...executeInput, reason: 'x'.repeat(501) }));
+    expect(error.status).toBe(400);
+    expect(error.data).toEqual({ code: 'REASON_TOO_LONG' });
+    expectRedacted(error, 'private-input');
+    expect(http).toHaveBeenCalledOnce();
+  });
   it('copies absolute range, bounded page limit and opaque cursor without execution overrides', async () => {
     const input = { configId: 'cfg', from: '2026-11-27T00:00:00+08:00', to: '2026-11-28T00:00:00+08:00', limit: 20, cursor: 'opaque-next' };
     http.mockResolvedValue(json({ ...preview, nextCursor: 'next' }));

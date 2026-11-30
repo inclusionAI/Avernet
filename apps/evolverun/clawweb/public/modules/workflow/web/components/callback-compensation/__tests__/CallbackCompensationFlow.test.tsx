@@ -102,6 +102,56 @@ it('keeps all four steps in one dialog and executes selected preview fingerprint
   expect(sessionStorage.length).toBe(0); expect(localStorage.length).toBe(0);
 });
 
+it('labels the reason optional but still requires each security acknowledgement before sending without it', async () => {
+  await ready();
+  fireEvent.click(screen.getByRole('checkbox', { name: '选择 run-0' }));
+  await click('下一步：确认补偿');
+  expect(screen.getByText('补偿原因（可选）')).toBeInTheDocument();
+  const reason = screen.getByRole('textbox', { name: '补偿原因' });
+  expect(reason).toHaveValue('');
+  expect(reason.getAttribute('placeholder')).not.toMatch(/10|审计/);
+  const send = screen.getByRole('button', { name: '确认执行补偿' });
+  const notification = screen.getByRole('checkbox', { name: /只补发通知/ });
+  const receipt = screen.getByRole('checkbox', { name: /我理解结果未知/ });
+  expect(send).toBeDisabled();
+  fireEvent.click(notification);
+  expect(send).toBeDisabled();
+  await click('确认执行补偿');
+  fireEvent.click(notification);
+  fireEvent.click(receipt);
+  expect(send).toBeDisabled();
+  await click('确认执行补偿');
+  expect(posts('execute')).toHaveLength(0);
+  fireEvent.click(notification);
+  expect(send).toBeEnabled();
+  await click('确认执行补偿');
+  expect(posts('execute')).toHaveLength(1);
+  expect(JSON.parse(posts('execute')[0][1]?.body as string)).toEqual({
+    configId: 'cfg', itemId: 'fingerprint-0', flowId: 'run-0',
+  });
+});
+
+it('accepts whitespace and short reasons, blocks over 500 UTF-16 units, and submits the trimmed maximum', async () => {
+  await ready(); await confirm();
+  const reason = screen.getByRole('textbox', { name: '补偿原因' });
+  const send = screen.getByRole('button', { name: '确认执行补偿' });
+  fireEvent.change(reason, { target: { value: ' \t\n ' } });
+  expect(send).toBeEnabled();
+  fireEvent.change(reason, { target: { value: ' 短 ' } });
+  expect(send).toBeEnabled();
+  const maximum = '😀'.repeat(250);
+  fireEvent.change(reason, { target: { value: `${maximum}a` } });
+  expect(send).toBeDisabled();
+  await click('确认执行补偿');
+  expect(posts('execute')).toHaveLength(0);
+  fireEvent.change(reason, { target: { value: ` ${maximum}\n` } });
+  expect(send).toBeEnabled();
+  expect(screen.getByText(/500 \/ 500/)).toBeInTheDocument();
+  await click('确认执行补偿');
+  expect(posts('execute')).toHaveLength(3);
+  expect(JSON.parse(posts('execute')[0][1]?.body as string).reason).toBe(maximum);
+});
+
 it('stops only subsequent items locally and waits for the in-flight POST without issuing a stop request', async () => {
   const pending = deferred<Response>(); execute = () => pending.promise;
   await ready(); await confirm(); await click('确认执行补偿');

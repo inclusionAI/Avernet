@@ -80,10 +80,30 @@ describe('stateless synchronous single-attempt execution', () => {
     await gate.entered; f.log({ notify_event: notifyEvent, status: 'unknown', config_id: 'other' }); gate.release(); await rejection;
     expect(f.calls).toHaveLength(0); expect(f.raw.prepare('SELECT COUNT(*) n FROM http_callback_logs').get()).toEqual({ n: 1 });
   });
-  it.each(['short', 'x'.repeat(501), '          '])('requires a bounded recovery reason (%j)', async reason => {
+  it.each([
+    ['omitted', {}], ['empty', { reason: '' }], ['whitespace', { reason: ' \t\n'.repeat(200) }],
+    ['short', { reason: 'ok' }], ['500 trimmed UTF-16 units', { reason: ` \t${'😀'.repeat(250)}\n ` }],
+  ])('accepts an optional reason: %s', async (_label, reasonInput) => {
     const { input, service } = await f.selected();
-    await expect(service.execute('wf', 'admin', { ...input, reason })).rejects.toMatchObject({ code: 'REASON_REQUIRED_10_500' });
-    expect(f.calls).toHaveLength(0);
+    const { configId, flowId, itemId } = input;
+    await expect(service.execute('wf', 'admin', { configId, flowId, itemId, ...reasonInput }))
+      .resolves.toMatchObject({ state: 'received', auditPending: false });
+    expect(f.calls).toHaveLength(1);
+    expect(f.raw.prepare('SELECT COUNT(*) n FROM http_callback_logs').get()).toEqual({ n: 1 });
+  });
+  it.each([null, 1, false, [], {}].map(reason => [reason]))('rejects a provided non-string reason (%j) before sending or writing', async reason => {
+    const { input, service } = await f.selected();
+    const writes = vi.spyOn(f.db, 'exec');
+    await expect(service.execute('wf', 'admin', { ...input, reason: reason as never }))
+      .rejects.toMatchObject({ code: 'INVALID_INPUT', status: 400 });
+    expect(f.calls).toHaveLength(0); expect(writes).not.toHaveBeenCalled();
+  });
+  it.each(['x'.repeat(501), ` \t${'😀'.repeat(250)}x\n `])('rejects more than 500 trimmed UTF-16 units before sending or writing', async reason => {
+    const { input, service } = await f.selected();
+    const writes = vi.spyOn(f.db, 'exec');
+    await expect(service.execute('wf', 'admin', { ...input, reason }))
+      .rejects.toMatchObject({ code: 'REASON_TOO_LONG', status: 400 });
+    expect(f.calls).toHaveLength(0); expect(writes).not.toHaveBeenCalled();
   });
   it('rejects unknown/cross-workflow/config/run/fingerprint and missing actor', async () => {
     const { input, service } = await f.selected();

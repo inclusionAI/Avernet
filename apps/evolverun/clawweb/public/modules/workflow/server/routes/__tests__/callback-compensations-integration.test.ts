@@ -39,7 +39,7 @@ describe('real SQLite existing schema -> security/router -> service -> existing 
     expect(previewResponse.headers.get('cache-control')).toBe('no-store');
     const preview = await previewResponse.json() as PreviewDto;
     expect(preview.items).toHaveLength(1); expect(preview.items[0].status).toBe('eligible'); expect(f.calls).toHaveLength(0);
-    const input = { configId: range.configId, flowId: preview.items[0].flowId, itemId: preview.items[0].itemId, reason: 'Reviewed real isolated notification recovery' };
+    const input = { configId: range.configId, flowId: preview.items[0].flowId, itemId: preview.items[0].itemId };
     const response = await post('execute', input); expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ itemId: input.itemId, flowId: input.flowId, state: 'received', httpStatus: 204, auditPending: false });
     expect(f.calls).toHaveLength(1);
@@ -52,10 +52,35 @@ describe('real SQLite existing schema -> security/router -> service -> existing 
     expect(f.raw.prepare('SELECT * FROM flow_runs').all()).toEqual(beforeRuns); expect(f.raw.prepare('SELECT * FROM node_executions').all()).toEqual(beforeNodes);
     expect(JSON.stringify(preview)).not.toMatch(/SENSITIVE|TEST-TOKEN|fake/);
   });
+  it('rejects invalid reasons without side effects, then accepts a short reason for the same preview', async () => {
+    const { post } = await start();
+    const preview = await (await post('preview', range)).json() as PreviewDto;
+    const input = { configId: range.configId, flowId: 'flow-1', itemId: preview.items[0].itemId };
+    const writes = vi.spyOn(f.db, 'exec');
+    for (const reason of [null, 1, false, [], {}, 'x'.repeat(501), ` ${'😀'.repeat(250)}x `]) {
+      const response = await post('execute', { ...input, reason });
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ code: typeof reason === 'string' ? 'REASON_TOO_LONG' : 'INVALID_INPUT' });
+    }
+    expect(f.calls).toHaveLength(0); expect(writes).not.toHaveBeenCalled();
+    expect(f.raw.prepare('SELECT COUNT(*) n FROM http_callback_logs').get()).toEqual({ n: 0 });
+    const response = await post('execute', { ...input, reason: 'ok' });
+    expect(response.status).toBe(200); expect(await response.json()).toMatchObject({ state: 'received', auditPending: false });
+    expect(f.calls).toHaveLength(1); expect(writes).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(f.calls[0].rawBody)).not.toHaveProperty('reason');
+  });
+  it('accepts a whitespace-only reason longer than the untrimmed cap', async () => {
+    const { post } = await start();
+    const preview = await (await post('preview', range)).json() as PreviewDto;
+    const response = await post('execute', { configId: range.configId, flowId: 'flow-1', itemId: preview.items[0].itemId,
+      reason: ' \t\n'.repeat(200) });
+    expect(response.status).toBe(200); expect(await response.json()).toMatchObject({ state: 'received', auditPending: false });
+    expect(f.calls).toHaveLength(1);
+  });
   it('returns a non-2xx error with unknown/auditPending after audit failure and never re-POSTs in tick/close/restart', async () => {
     const { post, service } = await start(); const preview = await (await post('preview', range)).json() as PreviewDto;
     f.raw.exec("CREATE TRIGGER fail_audit BEFORE INSERT ON http_callback_logs BEGIN SELECT RAISE(ABORT, 'SENSITIVE audit database details'); END");
-    const response = await post('execute', { configId: range.configId, flowId: 'flow-1', itemId: preview.items[0].itemId, reason: 'Reviewed isolated audit failure scenario' });
+    const response = await post('execute', { configId: range.configId, flowId: 'flow-1', itemId: preview.items[0].itemId });
     expect(response.status).toBe(503); const error = await response.json() as { code: string; item: BatchItemDto };
     expect(error).toMatchObject({ code: 'COMPENSATION_AUDIT_FAILED', item: { state: 'unknown', httpStatus: 204, auditPending: true } });
     expect(JSON.stringify(error)).not.toMatch(/SENSITIVE|database details/); expect(f.calls).toHaveLength(1);

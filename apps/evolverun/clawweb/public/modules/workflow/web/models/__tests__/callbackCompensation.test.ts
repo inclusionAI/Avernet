@@ -41,7 +41,6 @@ it('binds execution to current server eligibility, capability, preview TTL and r
     { itemIds: ['forged'] },
     { itemIds: [] },
     { itemIds: ['eligible', 'eligible'] },
-    { reason: '过短' },
     { reason: 'a'.repeat(501) },
     { acknowledged: false },
     { now: Date.parse('2100-01-01T00:00:00Z') },
@@ -78,17 +77,14 @@ it('supports mutually exclusive flowIds-only selection, without sending stale ti
   expect(() => callbackCompensationRange('cfg', '2026-09-01T00:00', '2026-11-28T00:00', '', 'time')).toThrow(/31/);
 });
 
-it('matches the service reason length contract for multi-unit Unicode, not just ASCII', () => {
-  expect(
-    callbackCompensationCanExecute({
-      capabilities,
-      preview,
-      itemIds: ['eligible'],
-      reason: '😀'.repeat(251),
-      acknowledged: true,
-      now: Date.now(),
-    }),
-  ).toBe(false);
+it('allows an omitted, blank or short reason and caps trimmed text at 500 UTF-16 code units', () => {
+  const input = { capabilities, preview, itemIds: ['eligible'], acknowledged: true, now: Date.now() };
+  expect(callbackCompensationCanExecute(input)).toBe(true);
+  expect(callbackCompensationCanExecute({ ...input, reason: '' })).toBe(true);
+  expect(callbackCompensationCanExecute({ ...input, reason: ' \n\t ' })).toBe(true);
+  expect(callbackCompensationCanExecute({ ...input, reason: ' 短 ' })).toBe(true);
+  expect(callbackCompensationCanExecute({ ...input, reason: ` ${'😀'.repeat(250)}\n` })).toBe(true);
+  expect(callbackCompensationCanExecute({ ...input, reason: `${'😀'.repeat(250)}a` })).toBe(false);
 });
 
 it('resolves page-local execution after terminal responses even with audit pending', () => {

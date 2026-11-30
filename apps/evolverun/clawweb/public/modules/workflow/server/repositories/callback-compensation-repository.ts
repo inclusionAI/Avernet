@@ -24,7 +24,7 @@ export class CallbackCompensationRepository {
       VALUES (?, ?, ?, ?, ?, ?, NULL, 1, 1, NULL, NULL, ?, NULL, NULL, ?, ?, 'workflow-level', ?, ?)`,
     [metadata.flowId, metadata.workflowId, metadata.configId, metadata.configName,
       new URL(metadata.url).origin, metadata.notifyEvent, item.httpStatus ?? null,
-      item.state === 'received' ? 'delivered' : 'unknown', item.reason,
+      item.state === 'received' ? 'delivered' : 'unknown', item.state === 'received' ? null : item.reason,
       this.db.dialect.now(), this.db.dialect.now()]);
     if (inserted.affectedRows !== 1) throw new Error('Callback audit insert was not confirmed');
   }

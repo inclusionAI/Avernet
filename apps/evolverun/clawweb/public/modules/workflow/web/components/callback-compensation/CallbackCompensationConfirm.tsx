@@ -30,15 +30,15 @@ export function CallbackCompensationConfirm({ state }: { state: CallbackCompensa
         仅补偿已处于终态且没有同一工作流 / 运行的任何终态回调记录的所选项；所选配置须订阅逐项实际目标事件，以预览为准。已有记录均阻止补偿，与日志状态、配置 ID 或回调地址无关。
       </p>
       <label className="block space-y-2 text-xs">
-        补偿原因
+        补偿原因（可选）
         <Textarea
           aria-label="补偿原因"
           value={state.reason}
           disabled={!!state.busy}
-          placeholder="请输入 10–500 字补偿原因，用于审计"
+          placeholder="选填，最多 500 字"
           onChange={(event) => state.setReason(event.target.value)}
         />
-        <span className="text-muted-foreground">{state.reason.trim().length} / 500 字，至少 10 字</span>
+        <span className="text-muted-foreground">{state.reason.trim().length} / 500 字</span>
       </label>
       <label className="flex items-start gap-2 text-xs leading-6 text-muted-foreground">
         <input
