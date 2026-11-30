@@ -279,3 +279,16 @@ async def test_concurrent_duplicate_replays_after_losing_internal_revision_cas(
         # Do not remove an SQLAlchemy listener while its callback is running.
         await asyncio.gather(duplicate, return_exceptions=True)
         sql_event.remove(engine, "before_cursor_execute", delay_loser)
+
+
+@pytest.mark.parametrize("action", [A.RE_DO, A.OPTIMIZE])
+async def test_new_adjustment_cannot_restart_stopped_runtime(created, action):
+    h = created
+    rid = h.repository.get_collet(h.collet.id).current_rollout_id
+    h.interaction.propose.return_value = Adjustment(A.SHUTDOWN, "stop requested")
+    await h.service.interactive(rid, "stop-first", "stop")
+    saved = persisted(h)
+    h.interaction.propose.return_value = Adjustment(action, "restart", ("analysis",))
+    with pytest.raises(Conflict, match="stopped"):
+        await h.service.interactive(rid, "restart-after-stop", "restart")
+    assert persisted(h) == saved

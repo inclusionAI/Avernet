@@ -2,10 +2,76 @@
 
 This package provides the existing context collaboration routes, two product
 creation routes, stage rollout detail queries and user-authenticated product-event
-reporting.
+reporting, plus internal stage object-file upload and download.
 The HTTP composition root mounts its exported `router` through
 [collaboration registration](../collaboration_registration.py). The former
 `task.context_collab` module import and its public handler exports remain valid.
+
+## Object-file upload and download
+
+The [object-file handlers](artifact_object_files.py) expose a stage-only copy of
+the existing Task file transport, without login or execution credentials:
+
+| Method and path | Request | Response |
+| --- | --- | --- |
+| `POST /api/v1/collaboration/task/context_collab/artifacts/object-file` | Multipart fields below | HTTP 200 Envelope with `ContextCollabArtifactDescriptor` |
+| `GET /api/v1/collaboration/task/context_collab/artifacts/{artifact_id}/content` | Stored artifact ID | Original bytes, MIME type, attachment filename and content length |
+
+Neither route resolves a user login or checks a `relay_token`. There is no
+`X-Relay-Token` credential branch, execution token, caller-supplied creator or
+application-level IP allowlist. These internal endpoints must be restricted at
+deployment ingress; their URL prefix does not itself establish network protection.
+
+Upload fields are:
+
+| Field | Required | Meaning |
+| --- | --- | --- |
+| `stage_rollout_id` | Yes | Positive integer identifying the producing Stage rollout scope |
+| `file` | Yes | Uploaded file bytes and filename |
+| `artifact_name` | No | Display name, at most 255 characters; defaults to the uploaded filename |
+| `is_final_artifact` | No | String enum `true` / `false`, default `false` |
+
+There is no `task_id`, `node_id` or `attempt` request field. The response includes
+`artifact_id`, `artifact_name`, fixed `task_id="000000_todo_task"`, `stage_rollout_id`,
+`kind="file"`, `content` and `created_at`; it contains no `node_id`, `attempt` or
+credential. Removed/unknown multipart fields cannot override the service's scope.
+
+The injected `ContextCollabArtifactObjectFileServiceProtocol` is owned by
+[L6 stage file storage](../../../../core/task/context_collab/l6_products/artifact_object_file_service.py).
+It shares `task_artifact_storage`, the object-storage plugin and the existing
+`task_artifact` table, but does not call the old graph/relay service. Stored
+`task_id` is always `000000_todo_task`, `node_id` stores the decimal `stage_rollout_id`,
+`attempt` stays SQL NULL and `creator` is `system` (not an authenticated person).
+No legacy Task graph, node lookup or retry snapshot is required. The Stage ID is
+an object scope, not evidence that a Stage exists or has completed.
+
+The server derives `{key_prefix}/000000_todo_task/{stage_rollout_id}/{basename(file_name)}`
+and validates file metadata and the configured byte limit before writing. Bytes
+are stored before the artifact row; object-store failure leaves no new row and
+database failure propagates. Reuploading the same filename in the same Stage
+retains the named object key and appends a new artifact row with no invented
+attempt; previously issued IDs for that key see its latest bytes, as with the
+original named-key storage. Blocking storage calls run outside the HTTP loop.
+
+The fixed namespace is now `000000_todo_task`. No historical rows or object keys
+are migrated automatically; rows still scoped to the former `todo_task` namespace
+do not pass the new download namespace check.
+
+Download checks the fixed namespace, stage-only row scope, file kind and exact
+deployment/Stage key prefix on every call. **It cannot expose protected legacy
+Task artifacts from other task namespaces.** It then reads the object with the
+existing FOUND/NOT_FOUND/FAILED semantics. It does not cache download credentials.
+
+The original `POST /api/v1/collaboration/tasks/artifacts/object-file` and
+`GET /api/v1/collaboration/tasks/artifacts/{artifact_id}/content` retain their
+existing login/relay and graph/attempt contracts. No public `/openapi/v1` alias
+is added. Uploading a file does not submit a context-collab Event, report Stage
+acceptance or advance a rollout.
+
+Existing storage errors retain their mapping: 404 for unknown/out-of-namespace
+artifacts or missing objects, 422 for invalid IDs/content/key scope, 413 for the
+configured upload limit, 502 for object-store failures and 503 for unconfigured
+object storage.
 
 ## Product creation
 
@@ -282,3 +348,13 @@ a normally authenticated user report; a Bot principal alone cannot replace login
 Stage detail tests additionally cover shared route registration, OpenAPI limit
 bounds, authenticated actor restoration, actual message serialization, unbound
 sessions, domain/provider failures and real-service SQL not-found and non-owner access.
+
+Object-file verification covers credential-free upload/download, fixed Task
+scope, Stage ID validation, removed legacy/credential inputs, binary download
+headers and failure mapping in the
+[adapter tests](../../../../../../../tests/community/adapters/http/task/test_context_collab_artifact_object_files.py).
+[Core service tests](../../../../../../../tests/community/core/task/context_collab/test_artifact_object_file_service.py)
+cover namespace/key isolation, byte limits and storage/database failures. The
+[registered endpoint cases](../../../../../../../tests/community/endpoints/test_task_artifact_object_file_endpoints.py)
+exercise real DI/SQLite/local object storage without creating a legacy graph,
+and prove the new download route cannot expose an old protected Task artifact.

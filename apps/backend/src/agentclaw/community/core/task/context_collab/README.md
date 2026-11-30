@@ -66,6 +66,40 @@ commission adapters/authorization and G3 telemetry. The existing
 fragments; [`TaskPersistenceModule`](../../../di/modules/task_persistence_module.py)
 remains the persistence entrypoint. Core does not import these assembly modules.
 
+## Internal Stage object files
+
+[L6 artifact object-file storage](l6_products/artifact_object_file_service.py)
+owns `ContextCollabArtifactObjectFileServiceProtocol` and its implementation;
+the [HTTP contract](../../../adapters/http/task/context_collab/README.md#object-file-upload-and-download)
+owns the upload/download wire shape. Both internal routes deliberately require
+neither login nor Relay/execution credentials; deployment ingress must restrict
+them. No application-level network protection is implied.
+
+This service reuses the Task object-store capability/configuration and artifact
+repository, not the legacy graph engine. It fixes `task_id` to `000000_todo_task`, stores
+the positive `stage_rollout_id` in `node_id`, leaves `attempt` NULL and records
+`creator=system`. There is no graph/attempt lookup and no fabricated user identity.
+Download is restricted to this fixed namespace and the exact Stage key prefix,
+so the credential-free route cannot expose unrelated protected Task files.
+The Stage ID scopes file storage; it does not itself prove Stage existence,
+complete a Stage or append an Event. Changing this service affects internal
+file consumers and shared artifact storage, not G4 acceptance or rollout state.
+There is no DDL change; existing nullable artifact fields are reused.
+
+## Event audit clock
+
+The shared L4 [`ContextCollabEventModel`](l4_context_primitives/persistence/models.py)
+stores `ac_context_collab_event.gmt_create` and `gmt_modified` as **Beijing (UTC+8)
+naive DATETIME wall time**. Its Event-only SQL binding converts aware instants to
+UTC+8 once; naive values already mean Beijing time. Application defaults and
+updates use the explicit UTC+8 clock, not the host or database session timezone.
+This covers L4 Event writes and L6 product audits, receipts and intent children
+through the same model. `occurred_at` retains its occurrence-instant convention;
+other tables' GMT fields are unchanged. There is no historical timestamp rewrite
+or DDL migration. Existing server defaults are retained for schema compatibility.
+Direct SQL writers bypassing the model must supply Beijing GMT values themselves;
+server timezone/defaults are not a substitute for this contract.
+
 ## Published ProductProfiles and managed Swarm DAGs
 
 Production configuration is read through the exact-version, current-scope

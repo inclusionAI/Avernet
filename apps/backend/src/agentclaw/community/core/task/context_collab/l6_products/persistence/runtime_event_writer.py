@@ -151,6 +151,8 @@ def append_receipt_event(
         _append_progress_event(
             session, axes, collet, context, request_id, payload, revision
         )
+    if operation == "interactive" and result.get("type") == "SHUTDOWN":
+        _append_stop_event(session, axes, collet, context, revision)
     now = datetime.now(timezone.utc)
     session.add(
         ContextCollabEventModel(
@@ -226,6 +228,49 @@ def _append_progress_event(
                     "revision": revision - 1,
                 }
             ),
+            primitive_type=None,
+            parent_event=None,
+            context_version_after=revision,
+            occurred_at=now,
+            gmt_create=now,
+            gmt_modified=now,
+        )
+    )
+
+
+def _stop_event_id(collet) -> str:
+    return f"product-stop-v1:{collet.id}:{collet.current_rollout_id}"
+
+
+def product_stopped(session, axes: dict, collet) -> bool:
+    """Reconstruct a stop without scanning receipts or changing lifecycle statuses."""
+    return (
+        session.query(ContextCollabEventModel.id)
+        .filter_by(
+            **axes,
+            collab_context_id=collet.collab_context_id,
+            collet_rollout_id=collet.current_rollout_id,
+            event_id=_stop_event_id(collet),
+            event_kind="product_runtime.stopped",
+        )
+        .first()
+        is not None
+    )
+
+
+def _append_stop_event(session, axes, collet, context, revision) -> None:
+    now = datetime.now(timezone.utc)
+    session.add(
+        ContextCollabEventModel(
+            **axes,
+            collab_context_id=collet.collab_context_id,
+            event_id=_stop_event_id(collet),
+            event_kind="product_runtime.stopped",
+            collet_rollout_id=collet.current_rollout_id,
+            collet_stage_rollout_id=None,
+            actor_ref=canonical(context.actor.to_dict()),
+            visibility="private",
+            payload=canonical({"schema": "product-runtime-stop@1"}),
             primitive_type=None,
             parent_event=None,
             context_version_after=revision,

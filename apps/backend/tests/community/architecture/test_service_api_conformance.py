@@ -451,7 +451,16 @@ from agentclaw.community.core.task.context_collab.l6_products.product_profile_se
 from agentclaw.community.api.task.rollout_progress_service import RolloutProgressServiceProtocol
 from agentclaw.community.core.task.context_collab.l5_methods.rollout_engine import RolloutEngine
 
+from agentclaw.community.api.task.context_collab_artifact_object_file_service import (
+    ContextCollabArtifactObjectFileServiceProtocol,
+)
+from agentclaw.community.core.task.context_collab.l6_products.artifact_object_file_service import (
+    ContextCollabArtifactObjectFileService,
+)
+
+
 _PAIRS = [
+    (ContextCollabArtifactObjectFileServiceProtocol, ContextCollabArtifactObjectFileService),
     (RolloutProgressServiceProtocol, RolloutEngine),
     (ProductProfileServiceProtocol, ProductProfileService),
     (TodoProductCreationServiceProtocol, TodoProductCreationService),

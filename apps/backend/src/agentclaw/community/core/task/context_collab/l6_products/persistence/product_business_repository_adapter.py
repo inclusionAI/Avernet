@@ -42,6 +42,8 @@ from agentclaw.community.core.task.context_collab.l6_products.product_profile_se
     compile_configuration,
     encode_composition,
 )
+from ...l4_context_primitives.product_status import StatusEnum as S
+from ...l5_methods.replanning_context import decode_replanning_context
 from .product_relational_repository import SqlProductBusinessRepository
 from ..product_profile_service.snapshot_codec import canonical
 
@@ -117,15 +119,34 @@ class ProductBusinessRepositoryAdapter:
         return self._snapshot(profile, history)
 
     @staticmethod
-    def _stage_record(stage, owner) -> StageRecord:
+    def _stage_record(
+        stage, owner, continuation: SessionRoute | None = None
+    ) -> StageRecord:
         stage_id = stage.stage_rollout_id
         execution_key = f"stage-execution:{stage_id}"
         complete_assignee = bool(stage.assignee_type) and bool(stage.assignee_uuid)
         if not complete_assignee and (stage.assignee_type or stage.assignee_uuid):
             raise Invalid("stored stage has an incomplete assignee")
+        if continuation is not None:
+            if stage.session_id != continuation.session_id:
+                raise Invalid("inherited session differs from the predecessor")
+            if complete_assignee and (
+                stage.assignee_type != "bot"
+                or stage.assignee_uuid != continuation.bot_id
+            ):
+                raise Invalid("inherited session belongs to a different worker")
+            return StageRecord(
+                stage_id,
+                execution_key,
+                int(time.time()) + (900 if complete_assignee else 0),
+                dispatch_state="unknown" if complete_assignee else "pending",
+                continuation=continuation,
+            )
         if stage.session_id:
-            if not complete_assignee:
-                raise Invalid("stored session has no complete assignee")
+            if stage.status is S.CREATE:
+                raise Invalid("CREATE session lacks validated predecessor inheritance")
+            if not complete_assignee or stage.assignee_type != "bot":
+                raise Invalid("stored session has no complete Bot assignee")
             return StageRecord(
                 stage_id,
                 execution_key,
@@ -193,11 +214,35 @@ class ProductBusinessRepositoryAdapter:
             str(rollout_id): predecessor
             for rollout_id, predecessor in history.predecessors.items()
         }
-        records = [
-            self._stage_record(stage, history.owner)
-            for rollout in history.rollouts
-            for stage in rollout.stages
-        ]
+        records = []
+        by_id = {rollout.rollout_id: rollout for rollout in history.rollouts}
+        records_by_stage = {}
+        for rollout in history.rollouts:
+            parent_id = history.predecessors.get(rollout.rollout_id)
+            iteration = (
+                decode_replanning_context(rollout.content) if parent_id else None
+            )
+            previous = {s.name: s for s in by_id[parent_id].stages} if parent_id else {}
+            for stage in rollout.stages:
+                continuation = None
+                if stage.status is S.CREATE and stage.session_id:
+                    if iteration is None or not iteration.reuses_session(stage.name):
+                        raise Invalid(
+                            "stored stage cannot inherit a session without OPTIMIZE"
+                        )
+                    predecessor = previous[stage.name]
+                    prior = records_by_stage[predecessor.stage_rollout_id]
+                    continuation = prior.route or prior.continuation
+                    if (
+                        continuation is None
+                        or predecessor.session_id != stage.session_id
+                    ):
+                        raise Invalid(
+                            "stored session has no corresponding predecessor route"
+                        )
+                record = self._stage_record(stage, history.owner, continuation)
+                records.append(record)
+                records_by_stage[stage.stage_rollout_id] = record
         return RuntimeSnapshot(
             history.collet,
             history.owner,
@@ -211,7 +256,7 @@ class ProductBusinessRepositoryAdapter:
             policy.execution_ref,
             policy.acceptance_ref,
             policy.overall_acceptance,
-            stopped=False,
+            stopped=history.stopped,
             parents=parents,
         )
 

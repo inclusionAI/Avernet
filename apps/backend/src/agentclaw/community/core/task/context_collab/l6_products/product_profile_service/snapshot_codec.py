@@ -77,6 +77,10 @@ def load(value: str) -> dict:
 
 def encode_snapshot(snapshot: RuntimeSnapshot) -> str:
     data = asdict(snapshot)
+    # Preserve legacy snapshot bytes/shape when no continuation is present.
+    for record in data["records"]:
+        if record["continuation"] is None:
+            del record["continuation"]
     data["owner"] = snapshot.owner.to_dict()
     data["bindings"] = [b.to_dict() for b in snapshot.bindings]
     data["relations"] = [e.to_dict() for e in snapshot.relations]
@@ -161,11 +165,17 @@ def decode_snapshot(value: str) -> RuntimeSnapshot:
         )
     records = []
     for item in data["records"]:
+        if type(item) is not dict:
+            raise Invalid("stored stage record must be an object")
+        item = {"continuation": None, **item}
         shape(item, {f.name for f in fields(StageRecord)})
         item = dict(item)
         if item["route"] is not None:
             shape(item["route"], {f.name for f in fields(SessionRoute)})
             item["route"] = SessionRoute(**item["route"])
+        if item["continuation"] is not None:
+            shape(item["continuation"], {f.name for f in fields(SessionRoute)})
+            item["continuation"] = SessionRoute(**item["continuation"])
         records.append(StageRecord(**item))
     specs = []
     for item in data["specs"]:
@@ -211,7 +221,8 @@ def decode_snapshot(value: str) -> RuntimeSnapshot:
             raise Invalid("runtime stage/collet scope mismatch")
         for s in r.stages:
             record = next(v for v in records if v.stage_id == s.stage_rollout_id)
-            if (record.route.session_id if record.route else "") != s.session_id:
+            bound = record.route or record.continuation
+            if (bound.session_id if bound else "") != s.session_id:
                 raise Invalid("session route does not match the persisted stage")
     if snapshot.multi:
         validate_control(snapshot)

@@ -1,9 +1,13 @@
 """Real SQLite with FK checking enabled; the five business tables define no FKs."""
 
 from contextlib import contextmanager
+import json
 from types import SimpleNamespace
 
 import pytest
+from agentclaw.community.core.task.task_config.orm import TaskConfigModel
+from agentclaw.community.core.task.task_config.repository import TaskConfigRepository
+from agentclaw.community.utils.env_utils import get_current_env
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker
 
@@ -112,3 +116,16 @@ def online(business):
         "coding", h.composition, h.stages, h.owner, description="配置描述"
     )
     return h
+
+
+@pytest.fixture
+def replanning_configs(business):
+    TaskConfigModel.__table__.create(business.engine)
+    repository = TaskConfigRepository(business.db)
+    repository.upsert(
+        env=get_current_env(),
+        config_name="to_do_task_re_plan_bot",
+        config_type="single_string",
+        config_value=json.dumps("todo-planner"),
+    )
+    return repository

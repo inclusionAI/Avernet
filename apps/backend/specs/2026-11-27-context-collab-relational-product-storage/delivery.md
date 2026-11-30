@@ -584,3 +584,338 @@ DEPLOY_PROFILE=test uv run --no-sync pytest -q \
 
 本轮未执行完整 Backend CI/coverage、真实 SSO/BaaS/部署验证，也未 commit/push。
 单元/路由测试不证明线上已更新，仓库外旧调用方的迁移仍需对应部署协调。
+
+## 2026-11-29 follow-up: dedicated Todo replanning Bot
+
+Implemented in the working tree; not committed, pushed, merged or deployed.
+The owning reusable contract is [human-feedback replanning](../../src/agentclaw/community/core/task/context_collab/l5_methods/REPLANNING.md),
+linked from the [L5 boundary](../../src/agentclaw/community/core/task/context_collab/l5_methods/README.md#human-feedback-replanning)
+and [Product service guide](../../src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/README.md#human-feedback-replanning).
+
+### Verified behavior
+
+- `stage-improvement-agent@1` reads `task_config` by normalized environment and
+  `config_name=to_do_task_re_plan_bot`, requires `config_type=single_string`,
+  decodes the configured Bot runtime identity, and resolves its owner. It never
+  selects the failed Stage's execution candidate as a fallback. Configuration
+  reads happen for each proposal, outside the async event loop/SQL transaction.
+  Missing, malformed or incorrectly typed config and unavailable/ambiguous Bots
+  fail closed. No deployment Bot identity or real configuration row is added.
+- The request is readable task/history text, not a serialized JSON request. It
+  includes the actual current rollout content, every Stage's execution/status,
+  inputs, evidence/acceptance/error, current human feedback and failure details.
+- Strict `todo-replan@1` output validation covers overall and every Stage's
+  `needs_adjustment` and executable `adjustment`. Unknown/missing/duplicate Stage
+  names, inconsistent flags, non-boolean flags, empty changes and unauthorized
+  extra fields are rejected before receipt/successor persistence. Failed planning
+  runs cannot publish even an otherwise valid decision.
+- `ACCEPTANCE_FAILED` and `RUN_FAILED` force actual adjustment, including every
+  failed Stage. For the current five-table path, authenticated feedback on
+  `ACCEPTANCE_SUCCEED` calls the planner and honors either `OPTIMIZE` or
+  `DO_NOTHING`. Active comments and explicit human shutdown preserve their
+  separate behavior; legacy terminal MultiRollout controllers are not reopened.
+- Overall rationale/plan and named Stage instructions survive adaptation into the
+  successor context. A no-change successful task creates no successor. Existing
+  five-table successors still restart the workflow with fresh Stage rows; a
+  per-Stage no-change flag is not a runtime evidence-reuse guarantee. Existing
+  UUID replay still avoids another planner call or dispatch. No public HTTP
+  signature, status enum, graph contract or DDL is changed.
+
+### Verification performed
+
+Commands run from `apps/backend/` on the working tree:
+
+```bash
+DEPLOY_PROFILE=test uv run --no-sync pytest \
+  tests/community/core/task/context_collab/test_stage_replanning.py \
+  tests/community/repository/task/context_collab/product_relational/test_hosted_runtime_di.py \
+  tests/community/repository/task/context_collab/product_relational/test_event_ingress.py \
+  -q --tb=short --disable-warnings
+```
+
+Result: **97 passed**, 19 warnings. Uses real isolated SQLite/DI and recording
+external Bot doubles; includes failed Stage rollout ID `15`, distinct planner
+and worker owners, success/no-op, required fixes, malformed configuration/output,
+receipt replay and invalid-output rollback/retry.
+
+```bash
+DEPLOY_PROFILE=test uv run --no-sync pytest -n 4 --dist loadfile \
+  tests/community/architecture \
+  tests/community/core/task/context_collab \
+  tests/community/repository/task/context_collab \
+  tests/community/core/task/todos \
+  tests/community/adapters/http/task/test_context_collab_products.py \
+  -q --tb=short --disable-warnings
+```
+
+Result: **2528 passed, 2 failed**, 120 warnings. All architecture, affected
+ContextCollab/runtime/HTTP tests pass. The two failures are the existing
+`test_consumer_contract.py` Todo tests whose `FakeTodoRepository` lacks
+`get_source_binding`; they occur before the changed replanning path.
+
+The additional HTTP fast checks (targeted tests plus `test_coverage_gate.py`,
+`test_explicit_user_id.py`, `test_schema_docs.py`, and
+`test_no_handler_only_checks.py`) produced **127 passed, 1 failed**. The failing
+coverage gate reports missing happy/error cases for the existing
+`context_collab/collets/{collet_id}/rollouts` and
+`context_collab/rollouts/{rollout_id}/interactive` routes.
+
+Both Todo failures and that coverage-gate failure were reproduced against an
+isolated unmodified archive of HEAD
+`6ea4c30ee2e634b6024dfa1d3570ce6fdb005b4c`: **16 passed, 3 failed** when running
+`test_consumer_contract.py` plus `test_coverage_gate.py`. No gates or baseline
+entries were weakened, and unrelated mocks/routes were not changed.
+
+The first expanded run exposed the new required config binding in the existing
+HTTP ingress fixture and an incorrect new test assumption about partial runtime
+reuse. These were corrected by sharing the real config fixture, migrating the
+recording Bot response to the new schema, and asserting the existing full-restart
+contract; the final expanded run above has no change-related failure.
+
+Ruff check/format, changed Python file line counts (<1000), newly added Markdown
+link targets and `git diff --check` pass. The L5 README still has eight unrelated
+pre-existing broken historical test links; they were not rewritten in this task.
+
+### Remaining gaps
+
+No live BaaS/planning Bot, deployed `task_config` row, target database migration,
+enterprise host/deployment, or full Backend CI/coverage execution was verified.
+An operator must provision the dedicated planning Bot and environment-specific
+configuration before invoking the new replanning path. The known baseline tests
+and endpoint coverage gaps above remain outstanding.
+
+## 2026-11-29 follow-up: four-way overall and Stage decisions
+
+This supersedes the boolean-only output and forced instruction-edit descriptions
+in the dedicated-replanning follow-up above. The owning
+[replanning contract](../../src/agentclaw/community/core/task/context_collab/l5_methods/REPLANNING.md)
+now defines explicit `action` at both levels: `DO_NOTHING`, `OPTIMIZE`, `RE_DO`,
+`SHUTDOWN`, with an overall rationale/plan and a complete list of Stage decisions.
+The dedicated Bot configuration and readable request remain unchanged.
+
+### Implementation outcome
+
+- Strict parsing validates the closed actions, complete unique Stage coverage,
+  text bounds and overall consistency. Overall priority is SHUTDOWN > OPTIMIZE >
+  RE_DO > DO_NOTHING. Failure requires a non-no-op overall action and non-no-op
+  intent for every failed Stage; successful tasks may choose any valid action.
+- Immutable `StageAdjustment` values survive proposal validation and the
+  five-table interaction adapter. Only optimized Stages produce instruction
+  patches; mixed optimize/redo preserves both rerun targets. A pure redo carries
+  no new instruction. Structured Stage decisions persist in the receipt and
+  successor content; readable messages retain overall and Stage explanations.
+- The frozen graph cannot skip a node. Any Stage shutdown requires explicit
+  overall shutdown; lower-priority suggestions are retained as intent, not
+  executed. Shutdown creates no successor. Full-workflow successor restart
+  remains unchanged; no selective evidence/session reuse is claimed.
+- Exercising shutdown exposed the existing five-table adapter's unconditional
+  `stopped=False` reconstruction. A deterministic `product_runtime.stopped` Event
+  now commits atomically with the receipt and cancellation intents. Scoped reads
+  reconstruct the stopped flag; engine advance and hosted replanning cannot
+  resume the Todo after service reconstruction. Previously committed UUIDs still
+  replay. No new table, column, public HTTP field or lifecycle enum was added.
+- Generic legacy no-op/redundant-stop audit behavior remains compatible; attempted
+  RE_DO/OPTIMIZE after stopping is rejected. Existing strategy implementations
+  without per-Stage metadata retain their prior contract. Legacy controller
+  decisions retain the new typed Stage intent through real SQL snapshot reloads.
+- The storage contract documents that pre-change shutdown receipts are not
+  automatically backfilled. Remote provider cancellation still requires actual
+  terminal observation; a committed stop is not evidence of a killed Bot run.
+
+Owning knowledge updated: the replanning contract, L5 navigation/MultiRollout
+contract, ProductProfileService guide and
+[relational storage boundary](../../src/agentclaw/community/core/task/context_collab/l6_products/persistence/RELATIONAL-STORAGE.md).
+
+### Verification performed
+
+Final focused run from `apps/backend/`:
+
+```bash
+DEPLOY_PROFILE=test uv run --no-sync pytest \
+  tests/community/core/task/context_collab/test_stage_replanning.py \
+  tests/community/core/task/context_collab/product_profile_service/test_interactive_idempotency.py \
+  tests/community/core/task/context_collab/multi_rollout/test_adaptive.py \
+  tests/community/repository/task/context_collab/product_relational/test_hosted_runtime_di.py \
+  tests/community/repository/task/context_collab/product_relational/test_event_ingress.py \
+  -q --tb=short --disable-warnings
+```
+
+Result: **204 passed**, 19 warnings. Includes all 16 two-Stage action combinations,
+three legal failure actions for both failure statuses, success/no-op, invalid
+outputs, mixed optimize/redo projection, receipt replay, fresh-service stop
+reconstruction, real SQLite stop-write failure/transaction rollback/retry, and
+legacy controller decision/plan round trips. External Bots remain recording
+Protocol doubles.
+
+The expanded architecture/ContextCollab/repository/Todo/Product HTTP command
+recorded above was rerun against the completed source changes: **2593 passed,
+2 failed**, 120 warnings. This run preceded three additional legacy decision
+round-trip test cases, which all pass in the final focused run. The only expanded
+failures remain the two baseline `FakeTodoRepository.get_source_binding` cases
+already reproduced on unmodified HEAD above. No gates or unrelated mocks were
+weakened. An earlier expanded run exposed an overbroad stop guard that rejected
+legacy redundant-stop auditing; the guard was narrowed to preserve that contract
+while preventing execution restart, and its regression now passes.
+
+Ruff check/format, modified/new Python line counts (all <=1000), added Markdown
+link targets and `git diff --check` pass. No commit, push, live Bot invocation,
+deployment configuration write, target database migration or full Backend
+CI/coverage run was performed. Live/enterprise integration and the earlier
+baseline endpoint-coverage gaps remain unverified/outstanding as described above.
+
+## 2026-11-29 follow-up: shutdown only on an explicit current-user request
+
+This supersedes the preceding unconditional allowance for a planning Bot to
+choose `SHUTDOWN` on failed or successful tasks. The four-way `todo-replan@1`
+schema remains unchanged, but **overall and every Stage shutdown now require an
+explicit stop request in the current authenticated user's feedback**. Failure,
+impossibility/risk judgments, historical feedback, task content and Bot-generated
+rationales never grant that consent.
+
+### Implementation outcome
+
+- A shared, fail-closed stop-command recognizer drives direct interaction,
+  readable-prompt authorization and output validation. It retains the original
+  stop vocabulary and accepts bounded, standalone Chinese/English imperatives
+  such as `请停止这个任务` and `please stop this task`. Negations, questions,
+  quotations, historical references, conditional requests and other ambiguous
+  free-form feedback are not stop authorization; the owning contract documents
+  this recognition limit and the option to submit a separate explicit command.
+- The prompt states the actual authorization for this request. Without stop
+  authorization, failed Stages must choose `OPTIMIZE` or `RE_DO`; successful tasks
+  may also choose `DO_NOTHING`, but cannot be stopped at the planner's discretion.
+- The parser now requires the original current feedback as a keyword argument
+  and rejects unauthorized overall or per-Stage `SHUTDOWN`, including mixed
+  decisions. The hosted interaction adapter repeats the guard for substituted
+  strategy implementations that bypass JSON parsing. Invalid decisions are
+  errors, not silent no-ops or accepted receipts.
+- Explicit user stop retains the direct path and bypasses the planning Bot. It
+  does not fabricate per-Stage planning metadata. Stop Event/receipt atomicity,
+  reconstruction, replay and cancellation intent semantics remain unchanged.
+  No schema/HTTP/DDL changes or new configuration are introduced by this follow-up.
+- Updated the owning [replanning contract](../../src/agentclaw/community/core/task/context_collab/l5_methods/REPLANNING.md),
+  L5 navigation/MultiRollout guide and ProductProfileService documentation. The
+  latter also removes stale descriptions of calling the failed worker Bot and
+  treating successfully accepted task feedback as an active-task comment.
+
+### Verification performed
+
+Final focused run from `apps/backend/`:
+
+```bash
+DEPLOY_PROFILE=test uv run --no-sync pytest \
+  tests/community/core/task/context_collab/test_stage_replanning.py \
+  tests/community/core/task/context_collab/test_feedback_shutdown.py \
+  tests/community/core/task/context_collab/product_profile_service/test_interactive_idempotency.py \
+  tests/community/core/task/context_collab/multi_rollout/test_adaptive.py \
+  tests/community/repository/task/context_collab/product_relational/test_hosted_runtime_di.py \
+  tests/community/repository/task/context_collab/product_relational/test_event_ingress.py \
+  -q --tb=short --disable-warnings
+```
+
+Result: **296 passed**, 19 warnings. Covers explicit stop recognition and negative
+cases; authorized/unauthorized prompt rules; overall, Stage-only and mixed
+unsolicited shutdown; custom-strategy bypass rejection; failure/success behavior;
+direct-stop planner bypass; and the existing action/config/storage/legacy suites.
+Real SQLite/DI tests reject unsolicited shutdown for both failure statuses and
+success, leaving the revision, stop flag and receipt unchanged, and accept a valid
+plan retried with the same UUID. Explicit-stop transaction failure/rollback/retry
+and fresh-service stopped-state reconstruction still pass.
+
+The expanded architecture/ContextCollab/repository/Todo/Product HTTP command
+recorded above was rerun on the final source/tests: **2688 passed, 2 failed**,
+120 warnings. Both failures remain the previously baseline-confirmed Todo
+`test_consumer_contract.py` cases where `FakeTodoRepository` lacks
+`get_source_binding`. There are no new failures in the affected suites; no gate
+or unrelated mock was weakened.
+
+Ruff check/format for all 19 changed/new Python files, <=1000-line source checks,
+added/updated Markdown link targets and `git diff --check` pass.
+
+### Remaining gaps
+
+Changes remain uncommitted on `todo-product-protocol-separation-1125-jj`. No live
+Bot, deployment configuration write, target database operation, commit, push, PR,
+full Backend CI/coverage or enterprise integration was performed. The previously
+recorded baseline Todo failures and endpoint-coverage gaps remain outstanding;
+no deployment or production behavior is inferred from local tests.
+
+## 2026-11-29 — Beijing Event audit clock and action-specific worker sessions
+
+This increment supersedes earlier **fresh worker session for every successor**
+wording for five-table `OPTIMIZE` only. Fresh Stage IDs, new execution/message
+keys, frozen DAG/acceptance, authorization, CAS, receipts and isolated legacy
+MultiRollout behavior remain in force. The existing base commit is
+`d113306c6107335869202407c91298c9535600ee`; this increment is not committed or
+pushed.
+
+### Implemented behavior
+
+- The shared L4 Event model normalizes aware `gmt_create` / `gmt_modified`
+  bindings to Beijing naive wall time and uses an explicit UTC+8 application
+  clock for defaults/updates. All L4 and product Event aliases share the binding,
+  including receipt/audit/progress/stop and intent claim/finish writers. Physical
+  DATETIME types and server defaults are preserved; `occurred_at`, other tables
+  and historical rows are not rewritten. Raw SQL bypassing the model must supply
+  Beijing GMT explicitly.
+- `todo-iteration@1` successor context records overall action, original Collet
+  content, current feedback and typed per-Stage adjustments. Stored structured
+  history is not sent as the worker message.
+- `OPTIMIZE` inherits corresponding predecessor sessions at Stage creation,
+  including waiting downstream Stages. Explicit per-Stage `RE_DO` still starts
+  fresh; a never-executed Stage cannot inherit a nonexistent session. Continued
+  messages contain readable current feedback and only that Stage's adjustment.
+- Overall/per-Stage `RE_DO` sends readable original Collet content and latest
+  feedback in a fresh session, without escaped historical iteration JSON.
+- An inherited CREATE session is a validated pending target, not a delivered old
+  run. Reconstruction validates lineage and original Bot ownership. Reservation
+  persists the immutable text; unknown-delivery reconciliation uses the same
+  target, new deterministic key and identical payload. Attachment writes the new
+  run and dispatch audit. Candidate authorization, worker/runtime pinning,
+  provider-session validation and receipt replay prevent silent retargeting or
+  duplicate feedback sends.
+
+Owning knowledge updated: [Event audit clock](../../src/agentclaw/community/core/task/context_collab/README.md#event-audit-clock),
+[worker/session contracts](../../src/agentclaw/community/core/task/context_collab/l5_methods/REPLANNING.md#successor-execution-and-worker-messages),
+[L5 input navigation](../../src/agentclaw/community/core/task/context_collab/l5_methods/README.md#stage-dispatch-input),
+[product service](../../src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/README.md)
+and [storage/recovery](../../src/agentclaw/community/core/task/context_collab/l6_products/persistence/RELATIONAL-STORAGE.md).
+
+### Verification
+
+No CI script or remote pipeline was run, as requested. Local checks only:
+
+```bash
+cd apps/backend
+DEPLOY_PROFILE=test uv run --no-sync pytest -q \
+  tests/community/architecture/test_context_collab_l1_boundaries.py \
+  tests/community/architecture/test_context_collab_l4_dependencies.py \
+  tests/community/architecture/test_context_collab_l5_dependencies.py \
+  tests/community/architecture/test_context_collab_compatibility_imports.py \
+  tests/community/architecture/test_module_boundaries.py \
+  tests/community/core/task/context_collab \
+  tests/community/repository/task/context_collab
+```
+
+Result: **1899 passed**, 19 warnings. Includes real SQLite storage, public DI,
+worker/session behavior, HTTP ingress, legacy controllers and applicable layer
+boundaries. The final focused run passed **195 tests**, 18 warnings (overlaps with
+the domain run; do not add the counts). It additionally verifies the final planning prompt,
+wire-level `metadata.session_id`, identity/runtime mismatch rejection, fresh redo,
+mixed per-Stage actions, unexecuted-stage fallback, repeated iterations, pending
+reconstruction, timeout reconciliation, receipt replay and Beijing GMT defaults,
+updates, L4 encoding and product intent children.
+
+Ruff check/format pass for all 23 changed/new Python files; all are <=1000 lines.
+The 11 added/updated local Markdown link targets and `git diff --check` pass. Logs are
+local temporary evidence, not repository artifacts:
+`/tmp/avernet-continuation-domains.log` and
+`/tmp/avernet-continuation-final-focused.log`.
+
+### Remaining boundaries
+
+No target MySQL/OceanBase operation, live Bot/provider call, deployed configuration
+write, migration, full Backend CI/coverage, commit, push or PR was performed for
+this increment. Local recording Bot tests do not establish deployed continuation
+behavior. Previously recorded unrelated Todo consumer-test gaps are unchanged;
+those separate Todo adapter tests are not part of the command above.

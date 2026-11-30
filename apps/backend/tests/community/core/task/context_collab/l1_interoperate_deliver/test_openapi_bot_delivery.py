@@ -1,5 +1,7 @@
 """Direct L1 BaaS Open-API delivery contract tests."""
 
+import json
+
 import httpx
 import pytest
 
@@ -200,3 +202,37 @@ async def test_invalid_lazy_credentials_never_reach_transport_or_error_text(valu
         await client.get_run("run")
     assert requests == []
     assert "private-value" not in str(caught.value)
+
+
+@pytest.mark.asyncio
+async def test_continuation_forwards_old_session_with_new_key_and_readable_text():
+    def handler(request):
+        assert request.url.path == "/openapi/v1/messages"
+        body = json.loads(request.content)
+        assert body["bot_id"] == "worker:owner"
+        assert body["message_id"] == "stage-execution:next"
+        assert body["metadata"]["session_id"] == "original-session"
+        assert body["metadata"]["sender_options"]["from"] == "owner"
+        assert body["message"] == "当前用户反馈：补齐遗漏\n本阶段调整：补充边界测试"
+        return httpx.Response(
+            200,
+            json={
+                "code": 0,
+                "data": {
+                    "message_id": "stage-execution:next",
+                    "session_id": "original-session",
+                },
+            },
+        )
+
+    result = await delivery(handler).send_message(
+        bot_id="worker:owner",
+        message="当前用户反馈：补齐遗漏\n本阶段调整：补充边界测试",
+        metadata={
+            "sender_options": {"from": "owner"},
+            "session_id": "original-session",
+        },
+        message_id="stage-execution:next",
+    )
+    assert result.session_id == "original-session"
+    assert result.run_id == "stage-execution:next"
