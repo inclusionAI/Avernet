@@ -49,6 +49,7 @@ async fn runner_harness_detects_nondeterministic_decisions() -> ContractResult {
         now: TimestampMillis(500),
     };
     let inputs = vec![RunnerInput::Start {
+        deadline: TimestampMillis(1100),
         tid: input().tid,
         payload: payload(),
     }];
@@ -98,6 +99,7 @@ async fn runner_harness_detects_nondeterministic_decisions() -> ContractResult {
 #[tokio::test]
 async fn gateway_core_harness_checks_duplicate_receipt() -> ContractResult {
     let request = AdmitTaskCommand {
+        received_at: None,
         input: input(),
         create_session: Some(FrozenSessionProposal {
             target: spec().target,

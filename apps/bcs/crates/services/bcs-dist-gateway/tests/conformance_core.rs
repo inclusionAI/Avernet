@@ -22,6 +22,7 @@ fn core(p: &Ports) -> DistGatewayCore {
 
 fn new_session(input_id: &str, text: &str) -> AdmitTaskCommand {
     AdmitTaskCommand {
+        received_at: None,
         input: envelope(TID, input_id, user_body(text)),
         create_session: Some(group_definition()),
         start_task: true,
@@ -30,6 +31,7 @@ fn new_session(input_id: &str, text: &str) -> AdmitTaskCommand {
 
 fn reply(input_id: &str, interaction: &str) -> AdmitTaskCommand {
     AdmitTaskCommand {
+        received_at: None,
         input: envelope(
             TID,
             input_id,
@@ -46,6 +48,7 @@ fn reply(input_id: &str, interaction: &str) -> AdmitTaskCommand {
 
 fn cancel(input_id: &str) -> AdmitTaskCommand {
     AdmitTaskCommand {
+        received_at: None,
         input: envelope(TID, input_id, InputBody::Cancel { reason: None }),
         create_session: None,
         start_task: false,
@@ -96,6 +99,7 @@ async fn a_new_task_needs_an_existing_session_of_the_caller() {
     let c = core(&p);
     let second_task = |_scope: TaskScope| {
         AdmitTaskCommand {
+            received_at: None,
             input: envelope(OTHER_TID, "in-2", user_body("next")),
             create_session: None,
             start_task: true,
@@ -131,6 +135,7 @@ async fn a_reply_needs_an_open_interaction_on_a_waiting_task() {
     assert!(c.admit(&scope(), reply("in-r", "i-3")).await.is_ok());
     // A plain user message cannot target an existing task.
     let follow_up = AdmitTaskCommand {
+        received_at: None,
         input: envelope(TID, "in-u", user_body("more")),
         create_session: None,
         start_task: false,

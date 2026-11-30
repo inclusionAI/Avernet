@@ -50,7 +50,7 @@ pub(super) fn validate_decision(
         return Err(DecisionFailure::OutputQuota);
     }
     if encoded_size(&decision.next_state, limits.max_runner_state_bytes as usize).is_none() {
-        return Err(DecisionFailure::UnsafeState("runner_state_bound"));
+        return Err(DecisionFailure::Invalid("runner_state_bound"));
     }
     if decision.next_deadlines.len() > limits.max_actions as usize {
         return Err(DecisionFailure::Invalid("deadline_count"));
@@ -120,7 +120,7 @@ pub(super) fn validate_decision(
                 });
                 status_change = Some((status, interactions));
             }
-            ActionIntent::StartDispatch(request) => {
+            ActionIntent::StartDispatch(mut request) => {
                 task_identity(&context, &request.tid)?;
                 identity(&request.did.0, limits)?;
                 if request.schema_version != DISPATCH_SCHEMA_VERSION
@@ -144,6 +144,13 @@ pub(super) fn validate_decision(
                 }
                 identity(&context.dispatch_pool.0, limits)?;
                 payload(&request.request, limits)?;
+                // The Worker is the authority even for a plugin that proposes a
+                // later deadline. Freeze the actual Task timer into every call.
+                let id = super::lifecycle::task_timeout_id(&request.tid);
+                let deadline = context.registered_deadlines.iter().find(|d| d.id == id
+                    && matches!(&d.kind, DeadlineKind::Task { tid } if tid == &request.tid))
+                    .ok_or(DecisionFailure::UnsafeState("task_deadline_missing"))?;
+                request.deadline = deadline.at;
                 effects.push(EffectKind::CreateDispatch {
                     spec: request.route(context.dispatch_pool.clone()),
                 });

@@ -123,6 +123,7 @@ pub fn task_view() -> TaskView {
 
 pub fn snapshot() -> TaskSnapshot {
     TaskSnapshot {
+        deadline: None,
         schema_version: 1,
         scope: scope(),
         sid: owner().sid,

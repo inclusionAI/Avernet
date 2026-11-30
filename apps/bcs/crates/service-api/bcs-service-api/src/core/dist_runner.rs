@@ -16,6 +16,8 @@ pub struct EvaluationContext<'a> {
 pub enum RunnerInput {
     Start {
         tid: Tid,
+        /// Absolute admission deadline; queueing and replay do not renew it.
+        deadline: TimestampMillis,
         payload: Payload,
     },
     HumanReply {

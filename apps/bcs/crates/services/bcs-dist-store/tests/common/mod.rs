@@ -424,6 +424,7 @@ pub fn spec(group: &str) -> SessionSpec {
 
 pub fn task() -> TaskSnapshot {
     TaskSnapshot {
+        deadline: None,
         schema_version: 1,
         scope: scope(),
         sid: Sid(SID.into()),

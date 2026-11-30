@@ -55,6 +55,7 @@ pub fn eid(commit: u64, index: u32) -> EventId {
 
 pub fn snapshot(tid: &str, status: TaskStatus, covered: Option<EventId>, created_at: i64) -> TaskSnapshot {
     TaskSnapshot {
+        deadline: None,
         schema_version: 1,
         scope: scope(),
         sid: Sid(SID.into()),

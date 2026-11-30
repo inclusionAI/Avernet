@@ -383,6 +383,9 @@ impl Fixture {
         );
         let consumer = Arc::new(FaultConsumer {
             inner: inbox.clone(),
+            event_driven: AtomicBool::new(false),
+            discard_wakes: AtomicBool::new(false),
+            targeted_reads: Arc::new(std::sync::Mutex::new(vec![])),
             fail: Arc::new(AtomicBool::new(false)),
             opens: Arc::new(AtomicUsize::new(0)),
             failed_watch: Arc::new(std::sync::Mutex::new(None)),
@@ -454,7 +457,12 @@ impl Fixture {
         self.admit_for(spec(), name).await
     }
     pub async fn admit_for(&self, definition: SessionSpec, name: &str) -> Tid {
+        self.admit_for_at(definition, name, TimestampMillis(0)).await
+    }
+    pub async fn admit_for_at(&self, definition: SessionSpec, name: &str, at: TimestampMillis) -> Tid {
         let mut metadata = metadata();
+        metadata.created_at = at;
+        metadata.updated_at = at;
         metadata.sid = definition.sid.clone();
         metadata.scope = definition.scope.clone();
         metadata.tid = Tid(format!("{}.{}", definition.sid.0, name));
@@ -535,6 +543,7 @@ pub fn spec() -> SessionSpec {
 }
 pub fn metadata() -> TaskSnapshot {
     TaskSnapshot {
+        deadline: None,
         schema_version: 1,
         scope: spec().scope,
         sid: spec().sid,

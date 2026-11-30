@@ -114,7 +114,7 @@ fn large_output_is_accepted_while_private_runner_state_remains_bounded() {
     candidate.next_state.value = serde_json::json!("x".repeat(65_536));
     assert!(matches!(
         check(candidate),
-        Err(DecisionFailure::UnsafeState("runner_state_bound"))
+        Err(DecisionFailure::Invalid("runner_state_bound"))
     ));
 }
 
@@ -254,6 +254,7 @@ fn initial() -> Checkpoint {
 }
 fn metadata(status: TaskStatus) -> TaskSnapshot {
     TaskSnapshot {
+        deadline: None,
         schema_version: 1,
         scope: spec().scope,
         sid: spec().sid,
@@ -342,6 +343,11 @@ fn finish_requires_archive_confirmation_and_a_separate_terminal_commit() {
             digest: Digest("archive-digest".into()),
         },
     );
+    let mut mismatched = first.clone();
+    mismatched.tasks[0].finalization.as_mut().unwrap().record.result =
+        Payload::Inline(serde_json::json!("other result"));
+    assert!(archive_confirmed(&mismatched, &metadata, TimestampMillis(11), &proof).is_err(),
+        "the archive receipt must match the frozen record, not just its tid");
     let second = archive_confirmed(&first, &metadata, TimestampMillis(11), &proof).unwrap();
     assert_eq!(second.commit_seq, CommitSeq(2));
     assert_eq!(second.tasks[0].phase, TaskPhase::Done);
@@ -357,6 +363,15 @@ fn finish_requires_archive_confirmation_and_a_separate_terminal_commit() {
             .terminal_published
     );
     assert!(next_checkpoint(&second, None).is_err());
+    for missing in 0..2 {
+        let mut partial = second.clone();
+        partial.outbox.as_mut().unwrap().effects.remove(missing);
+        assert!(super::lifecycle::business_base(&partial, Some(&completed(&partial))).is_err(),
+            "both terminal append and snapshot publication must be proven");
+    }
+    let clean = super::lifecycle::business_base(&second, Some(&completed(&second))).unwrap();
+    assert!(clean.tasks.is_empty());
+    assert_eq!(clean.commit_seq, second.commit_seq, "planning cleanup is not a CAS");
 }
 
 #[test]
@@ -685,7 +700,8 @@ fn check_dispatch(agent: &str, pool: &str) -> Result<ValidatedDecision, Decision
             task: &task(),
             display: &DisplaySnapshot { format_version: 1, units: vec![] },
             dispatches: &BTreeMap::new(),
-            registered_deadlines: &[],
+            registered_deadlines: &[Deadline { id: super::lifecycle::task_timeout_id(&task().tid), at: TimestampMillis(750),
+                kind: DeadlineKind::Task { tid: task().tid } }],
             deadline_history: &BTreeMap::new(),
             dispatch_pool: &PoolId(pool.into()),
         },
@@ -710,6 +726,7 @@ fn the_worker_fixes_the_pool_of_each_new_dispatch_from_its_own_configuration() {
             panic!("expected one CreateDispatch effect")
         };
         assert_eq!(spec.pool, PoolId(pool.into()));
+        assert_eq!(spec.deadline, TimestampMillis(750));
         assert_eq!(spec.agent, AgentId("agent-a".into()));
     }
 }
@@ -720,4 +737,24 @@ fn an_unusable_worker_pool_fails_the_decision_instead_of_committing_a_dispatch()
         check_dispatch("agent-a", "").err(),
         Some(DecisionFailure::Invalid("action_identity"))
     );
+}
+
+#[test]
+fn first_working_is_one_covered_effect_but_a_later_round_keeps_the_prior_head() {
+    let make = |base: &Checkpoint| super::transitions::apply_decision(
+        base, &metadata(TaskStatus::Submitted), check(decision(vec![])).unwrap(),
+        TimestampMillis(10), None,
+    ).unwrap();
+    let first = make(&initial());
+    let effects = first.outbox.unwrap().effects;
+    assert_eq!(effects.len(), 1);
+    let body = serde_json::to_value(&effects[0].kind).unwrap();
+    assert_eq!(body["kind"], "publish_working_v2");
+    assert_eq!(body["event"]["id"], body["snapshot"]["snapshot_event_id"]);
+    let mut later = initial();
+    later.commit_seq = CommitSeq(4);
+    later.last_event_id = Some(EventId { commit: CommitSeq(3), index: std::num::NonZeroU32::MIN });
+    let effects = make(&later).outbox.unwrap().effects;
+    assert!(matches!(&effects[..], [Effect {kind: EffectKind::AppendEvents {previous, ..}, ..},
+        Effect {kind: EffectKind::PublishSnapshot {..}, ..}] if *previous == later.last_event_id));
 }

@@ -82,7 +82,10 @@ fn app(f: &Fixture, groups: Arc<Groups>) -> Router {
         groups,
         bcs_app_dist_gateway::DistGatewayConfig::new(1),
     )
-    .unwrap();
+    .unwrap().with_clock({
+        let clock = f.clock.clone();
+        Arc::new(move || bcs_dist_store::inbox::Clock::now(clock.as_ref()))
+    });
     bcs_dist_gateway_http::router(
         Arc::new(gateway),
         bcs_dist_gateway_http::GatewayHttpConfig::new("http://localhost"),
@@ -140,6 +143,9 @@ async fn gateway_retries_survive_clock_config_and_lost_response_without_reexecut
         .unwrap()
         .into());
     let frozen = f.coordination.get_spec(&sid).await.unwrap().unwrap();
+    let task = f.feed.load_snapshot(&scope(), &tid).await.unwrap().unwrap();
+    assert_eq!(task.created_at, TimestampMillis(1000));
+    assert_eq!(task.deadline, Some(TimestampMillis(61000)));
     assert_eq!(frozen.mode_envelope.revision, "1");
     let conflict = json_response(&app, send("same", "changed")).await;
     assert!(conflict.get("error").is_some());

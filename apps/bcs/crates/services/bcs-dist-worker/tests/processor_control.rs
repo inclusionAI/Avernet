@@ -17,8 +17,7 @@ use std::{
 };
 
 #[tokio::test(start_paused = true)]
-async fn first_invalid_decision_closes_admission_and_finishes_every_accepted_task_without_rerunning()
- {
+async fn existing_quarantine_closes_admission_and_finishes_accepted_tasks_without_running() {
     let runner = Arc::new(InvalidRunner {
         calls: AtomicUsize::new(0),
         corrupt: false,
@@ -27,6 +26,7 @@ async fn first_invalid_decision_closes_admission_and_finishes_every_accepted_tas
     let first = f.admit("bad").await;
     let second = f.admit("unconsumed").await;
     f.warm().await;
+    quarantine(&f, "legacy-seeded").await;
     for _ in 0..120 {
         let _ = f.step().await;
         tokio::time::sleep(Duration::from_millis(5)).await;
@@ -46,7 +46,7 @@ async fn first_invalid_decision_closes_admission_and_finishes_every_accepted_tas
         matches!(control.control.mode,ControlMode::Quarantined { ref isolation } if isolation.completion.is_some()),
         "{control:?}"
     );
-    assert_eq!(runner.calls.load(Ordering::SeqCst), 1);
+    assert_eq!(runner.calls.load(Ordering::SeqCst), 0);
     for tid in [&first, &second] {
         assert_eq!(f.snapshot(tid).await.content.status, TaskStatus::Rejected);
         assert!(
@@ -90,7 +90,7 @@ async fn first_invalid_decision_closes_admission_and_finishes_every_accepted_tas
     );
 }
 #[tokio::test(start_paused = true)]
-async fn unsupported_runner_state_is_blocked_without_fabricating_task_failure() {
+async fn unsupported_runner_state_yields_slot_without_closing_admission_or_consuming_input() {
     let runner = Arc::new(InvalidRunner {
         calls: AtomicUsize::new(0),
         corrupt: true,
@@ -98,8 +98,9 @@ async fn unsupported_runner_state_is_blocked_without_fabricating_task_failure() 
     let f = Fixture::new(runner.clone()).await;
     let tid = f.admit("blocked").await;
     f.warm().await;
+    let mut diagnosed = false;
     for _ in 0..45 {
-        let _ = f.step().await;
+        diagnosed |= f.step().await.is_err_and(|e| e.code == "runner_unsupported_format");
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
     let control = f
@@ -109,10 +110,13 @@ async fn unsupported_runner_state_is_blocked_without_fabricating_task_failure() 
         .unwrap()
         .unwrap();
     assert!(
-        matches!(control.control.mode, ControlMode::Blocked { .. }),
+        diagnosed && matches!(control.control.mode, ControlMode::Normal) && control.control.active_attempt.is_none(),
         "{control:?}"
     );
     assert_eq!(runner.calls.load(Ordering::SeqCst), 1);
+    assert!(f.checkpoint().await.consumed.is_none());
+    assert!(f.sessions.release_calls.load(Ordering::SeqCst) > 0);
+    f.admit("still-open").await;
     assert_eq!(f.snapshot(&tid).await.content.status, TaskStatus::Submitted);
     assert!(
         f.archive
@@ -124,7 +128,7 @@ async fn unsupported_runner_state_is_blocked_without_fabricating_task_failure() 
 }
 
 #[tokio::test(start_paused = true)]
-async fn undecodable_checkpoint_is_blocked_by_successor_without_replacing_business_body() {
+async fn undecodable_checkpoint_is_reported_by_successor_without_mutating_control_or_body() {
     use bcs_store_api::document::DocumentStorePlugin;
     let runner = Arc::new(FinishingRunner::default());
     let f = Fixture::new(runner.clone()).await;
@@ -140,13 +144,14 @@ async fn undecodable_checkpoint_is_blocked_by_successor_without_replacing_busine
         .unwrap();
     f.model.advance(Duration::from_secs(10));
     let (replacement, processor) = f.replacement(runner.clone()).await;
+    let mut diagnosed = false;
     for _ in 0..4 {
         tokio::time::sleep(Duration::from_secs(1)).await;
-        let _ = replacement.tick().await;
+        diagnosed |= replacement.tick().await.is_err();
     }
     for _ in 0..12 {
-        let _ = processor.tick().await;
-        let _ = replacement.tick().await;
+        diagnosed |= processor.tick().await.is_err();
+        diagnosed |= replacement.tick().await.is_err();
     }
     let control = f
         .coordination
@@ -155,7 +160,7 @@ async fn undecodable_checkpoint_is_blocked_by_successor_without_replacing_busine
         .unwrap()
         .unwrap();
     assert!(
-        matches!(control.control.mode,ControlMode::Blocked { ref isolation } if isolation.closure.is_some()),
+        diagnosed && matches!(control.control.mode, ControlMode::Normal) && control.control.active_attempt.is_none(),
         "{control:?}"
     );
     assert_eq!(
@@ -166,69 +171,31 @@ async fn undecodable_checkpoint_is_blocked_by_successor_without_replacing_busine
 }
 
 #[tokio::test(start_paused = true)]
-async fn lost_failure_reply_and_takeover_keep_the_same_isolation_and_do_not_rerun_runner() {
-    let runner = Arc::new(InvalidRunner {
-        calls: AtomicUsize::new(0),
-        corrupt: false,
-    });
+async fn lost_task_failure_commit_is_recovered_without_quarantine_or_rerunning() {
+    let runner = Arc::new(InvalidRunner { calls: AtomicUsize::new(0), corrupt: false });
     let f = Fixture::new(runner.clone()).await;
-    let tid = f.admit("lost-failure").await;
+    let tid = f.admit("bad").await;
     f.warm().await;
-    for _ in 0..25 {
-        if f.step().await.is_err() && runner.calls.load(Ordering::SeqCst) == 1 {
-            break;
-        }
+    f.sessions.lose_commit.store(true, Ordering::SeqCst);
+    for _ in 0..30 {
+        if f.step().await.is_err_and(|e| e.code == "store_outcome_unknown") { break; }
     }
-    tokio::time::sleep(Duration::from_millis(210)).await;
-    f.model.lose_next_response();
-    assert_eq!(
-        f.processor.tick().await.unwrap_err().code,
-        "store_outcome_unknown"
-    );
-    let control = f
-        .coordination
-        .load_control(&spec().sid)
-        .await
-        .unwrap()
-        .unwrap();
-    let ControlMode::Quarantined {
-        isolation: original,
-    } = control.control.mode
-    else {
-        panic!("failure was not persisted")
-    };
+    let committed = f.sessions.lost.lock().unwrap()[0].candidate.clone();
+    assert_eq!(committed.consumed, f.checkpoint().await.consumed);
+    let expected = committed.tasks[0].finalization.as_ref().unwrap().record.clone();
+    assert_eq!(expected.result, Payload::Inline(serde_json::json!({"code":"RunnerInvalidDecision"})));
     f.model.advance(Duration::from_secs(10));
     let (runtime, processor) = f.replacement(runner.clone()).await;
-    for _ in 0..4 {
-        tokio::time::sleep(Duration::from_secs(1)).await;
-        runtime.tick().await.unwrap();
+    for _ in 0..120 {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        runtime.tick().await.unwrap(); processor.tick().await.unwrap();
+        if f.snapshot(&tid).await.content.status == TaskStatus::Failed { break; }
     }
-    for _ in 0..100 {
-        runtime.tick().await.unwrap();
-        processor.tick().await.unwrap();
-        let control = f
-            .coordination
-            .load_control(&spec().sid)
-            .await
-            .unwrap()
-            .unwrap();
-        if matches!(control.control.mode,ControlMode::Quarantined {ref isolation} if isolation.completion.is_some())
-        {
-            break;
-        }
-    }
-    let control = f
-        .coordination
-        .load_control(&spec().sid)
-        .await
-        .unwrap()
-        .unwrap();
-    assert!(
-        matches!(control.control.mode,ControlMode::Quarantined {ref isolation} if isolation.operation_id==original.operation_id && isolation.completion.is_some()),
-        "{control:?}"
-    );
+    assert_eq!(f.snapshot(&tid).await.content.status, TaskStatus::Failed);
+    assert_eq!(f.archive.get_final(&spec().scope, &tid).await.unwrap().unwrap(), expected);
     assert_eq!(runner.calls.load(Ordering::SeqCst), 1);
-    assert_eq!(f.snapshot(&tid).await.content.status, TaskStatus::Rejected);
+    assert!(matches!(f.coordination.load_control(&spec().sid).await.unwrap().unwrap().control.mode, ControlMode::Normal));
+    f.admit("following-task").await;
 }
 
 #[tokio::test(start_paused = true)]
@@ -299,7 +266,7 @@ async fn a_registered_deadline_occurrence_cannot_be_rearmed_by_returning_its_sam
 }
 
 #[tokio::test(start_paused = true)]
-async fn changed_business_body_at_the_same_head_is_blocked_without_overwriting_evidence() {
+async fn changed_business_body_at_the_same_head_is_reported_without_overwriting_evidence() {
     use bcs_store_api::document::DocumentStorePlugin;
     let runner = Arc::new(FinishingRunner::default());
     let f = Fixture::new(runner.clone()).await;
@@ -320,20 +287,14 @@ async fn changed_business_body_at_the_same_head_is_blocked_without_overwriting_e
         .replace_document(&key, raw.version, &raw.value)
         .await
         .unwrap();
+    let mut diagnosed = false;
     for _ in 0..12 {
-        let _ = f.step().await;
+        diagnosed |= f.step().await.is_err_and(|e| e.code == "checkpoint_content_changed");
     }
-    let control = f
-        .coordination
-        .load_control(&spec().sid)
-        .await
-        .unwrap()
-        .unwrap();
-    assert!(
-        matches!(control.control.mode,ControlMode::Blocked {ref isolation} if isolation.closure.is_some()),
-        "{control:?}"
-    );
-    assert_eq!(runner.calls.load(Ordering::SeqCst), 0);
+    assert!(diagnosed);
+    let control = f.coordination.load_control(&spec().sid).await.unwrap().unwrap().control;
+    assert!(matches!(control.mode, ControlMode::Normal) && control.active_attempt.is_none());
+    assert_eq!(runner.calls.load(Ordering::SeqCst), 1);
     assert_eq!(
         f.model.read_document(&key).await.unwrap().unwrap().value["checkpoint"],
         body
@@ -363,71 +324,27 @@ async fn successful_effect_history_does_not_freeze_the_clock_for_a_future_deadli
     assert_eq!(f.snapshot(&tid).await.content.status, TaskStatus::Completed);
 }
 #[tokio::test(start_paused = true)]
-async fn takeover_of_a_pending_replay_after_transient_failure_keeps_the_episode_identity() {
+async fn takeover_replays_the_committed_effect_identity_without_attempt_writes() {
     let runner = Arc::new(FinishingRunner::default());
     let f = Fixture::new(runner.clone()).await;
     let tid = f.admit("transient-replay").await;
     f.warm().await;
     f.publisher.lose_append.store(true, Ordering::SeqCst);
-    for _ in 0..40 {
-        if f.step().await.is_err() {
-            break;
-        }
-    }
-    let prior = f
-        .coordination
-        .load_control(&spec().sid)
-        .await
-        .unwrap()
-        .unwrap()
-        .control
-        .active_attempt
-        .unwrap();
-    assert!(
-        matches!(prior.outcome, Some(AttemptOutcome::Transient { .. })),
-        "{prior:?}"
-    );
-    // Confirmed replay now yields its local slot, including the runtime's
-    // 500 ms reacquisition cooldown, before starting the next replay episode.
-    tokio::time::sleep(Duration::from_millis(550)).await;
-    f.step().await.unwrap();
-    let pending = f
-        .coordination
-        .load_control(&spec().sid)
-        .await
-        .unwrap()
-        .unwrap()
-        .control
-        .active_attempt
-        .unwrap();
-    assert!(pending.outcome.is_none());
-    assert_ne!(pending.identity.id, prior.identity.id);
+    for _ in 0..40 { if f.step().await.is_err() { break; } }
+    let original = f.publisher.append_requests.lock().unwrap().last().unwrap().clone();
+    assert_eq!(original.source.commit.sequence, f.checkpoint().await.commit_seq);
+    assert!(f.coordination.load_control(&spec().sid).await.unwrap().unwrap().control.active_attempt.is_none());
     f.model.advance(Duration::from_secs(10));
     let (runtime, processor) = f.replacement(runner.clone()).await;
-    for _ in 0..4 {
-        tokio::time::sleep(Duration::from_secs(1)).await;
-        runtime.tick().await.unwrap();
-    }
-    for _ in 0..65 {
-        runtime.tick().await.unwrap();
-        processor.tick().await.unwrap();
-        if f.snapshot(&tid).await.content.status == TaskStatus::Completed {
-            break;
-        }
+    for _ in 0..150 {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        runtime.tick().await.unwrap(); processor.tick().await.unwrap();
+        if f.snapshot(&tid).await.content.status == TaskStatus::Completed { break; }
     }
     assert_eq!(runner.calls.load(Ordering::SeqCst), 1);
     assert_eq!(f.snapshot(&tid).await.content.status, TaskStatus::Completed);
-    let attempt = f
-        .coordination
-        .get_attempt(&spec().sid, &pending.identity.id)
-        .await
-        .unwrap()
-        .unwrap();
-    assert!(matches!(
-        attempt.outcome,
-        Some(AttemptOutcome::Succeeded { .. })
-    ));
-    assert_eq!(attempt.identity, pending.identity);
+    assert!(f.publisher.append_requests.lock().unwrap().iter().filter(|req| req.source.effect_id == original.source.effect_id && req.source.content_digest == original.source.content_digest && req.events == original.events).count() >= 2);
+    assert!(f.coordination.load_control(&spec().sid).await.unwrap().unwrap().control.active_attempt.is_none());
 }
 
 #[tokio::test(start_paused = true)]
@@ -563,7 +480,7 @@ async fn quarantine_and_takeover_after_archive_preserve_the_first_frozen_complet
 }
 
 #[tokio::test(start_paused = true)]
-async fn succeeded_uncommitted_runner_keeps_its_frozen_time_across_old_outbox_replay() {
+async fn uncommitted_pure_runner_is_recomputed_after_takeover_using_current_time() {
     let runner = Arc::new(FutureDeadlineRunner(AtomicUsize::new(0)));
     let f = Fixture::new(runner.clone()).await;
     let tid = f.admit("frozen-time").await;
@@ -582,20 +499,7 @@ async fn succeeded_uncommitted_runner_keeps_its_frozen_time_across_old_outbox_re
     }
     let checkpoint = f.checkpoint().await;
     assert!(!checkpoint.outbox.as_ref().unwrap().effects.is_empty());
-    let attempt = f
-        .coordination
-        .load_control(&spec().sid)
-        .await
-        .unwrap()
-        .unwrap()
-        .control
-        .active_attempt
-        .unwrap();
-    assert!(
-        matches!(attempt.outcome, Some(AttemptOutcome::Succeeded { .. }))
-            && attempt.replay.is_none()
-    );
-    assert_eq!(attempt.identity.frozen_now, TimestampMillis(3000));
+    assert!(f.coordination.load_control(&spec().sid).await.unwrap().unwrap().control.active_attempt.is_none());
     f.model.advance(Duration::from_secs(10));
     f.clock.0.store(9000, Ordering::SeqCst);
     let (runtime, processor) = f.replacement(runner.clone()).await;
@@ -618,131 +522,52 @@ async fn succeeded_uncommitted_runner_keeps_its_frozen_time_across_old_outbox_re
             .unwrap()
             .unwrap()
             .finalized_at,
-        TimestampMillis(3000)
+        TimestampMillis(9000)
     );
-    assert_eq!(
-        f.coordination
-            .get_attempt(&spec().sid, &attempt.identity.id)
-            .await
-            .unwrap()
-            .unwrap()
-            .identity,
-        attempt.identity
-    );
+    assert_eq!(runner.0.load(Ordering::SeqCst), 3);
 }
 #[tokio::test(start_paused = true)]
-async fn unknown_replay_begin_superseded_by_isolation_uses_a_fresh_authorized_episode() {
-    let runner = Arc::new(FinishingRunner::default());
-    let f = Fixture::new(runner).await;
-    let tid = f.admit("begin-unknown-isolate").await;
+async fn recovering_legacy_quarantine_reuses_the_pending_replay_episode() {
+    let f = Fixture::new(Arc::new(FinishingRunner::default())).await;
+    let tid = f.admit("legacy-replay").await;
     f.warm().await;
-    for _ in 0..30 {
-        f.step().await.unwrap();
-        if f.checkpoint().await.commit_seq == CommitSeq(2) {
-            break;
-        }
-    }
-    let mut begun = None;
-    for _ in 0..4 {
-        f.model.lose_next_response();
-        assert_eq!(
-            f.processor.tick().await.unwrap_err().code,
-            "store_outcome_unknown"
-        );
-        let active = f
-            .coordination
-            .load_control(&spec().sid)
-            .await
-            .unwrap()
-            .unwrap()
-            .control
-            .active_attempt
-            .unwrap();
-        if active.replay.is_some() && active.outcome.is_none() {
-            begun = Some(active);
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(210)).await;
-    }
-    let begun = begun.expect("durable replay begin with lost reply");
-    quarantine(&f, "supersede-begin").await;
-    tokio::time::sleep(Duration::from_millis(210)).await;
-    for _ in 0..90 {
-        f.step().await.unwrap();
-        let c = f
-            .coordination
-            .load_control(&spec().sid)
-            .await
-            .unwrap()
-            .unwrap();
-        if matches!(c.control.mode,ControlMode::Quarantined {ref isolation} if isolation.completion.is_some())
-        {
-            break;
-        }
-    }
-    let control = f
-        .coordination
-        .load_control(&spec().sid)
-        .await
-        .unwrap()
-        .unwrap();
-    assert!(
-        matches!(control.control.mode,ControlMode::Quarantined {ref isolation} if isolation.operation_id.0=="supersede-begin" && isolation.completion.is_some()),
-        "{control:?}"
-    );
-    assert_eq!(f.snapshot(&tid).await.content.status, TaskStatus::Completed);
-    assert!(
-        f.coordination
-            .get_attempt(&spec().sid, &begun.identity.id)
-            .await
-            .unwrap()
-            .is_some()
-    );
-}
-
-#[tokio::test(start_paused = true)]
-async fn historical_success_after_a_racing_isolation_never_authorizes_the_ordinary_candidate() {
-    let runner = Arc::new(FinishingRunner::default());
-    let f = Fixture::new(runner.clone()).await;
-    let tid = f.admit("success-isolation-race").await;
-    f.warm().await;
-    f.control
-        .isolate_after_runner_success
-        .store(true, Ordering::SeqCst);
-    for _ in 0..95 {
+    for _ in 0..40 { f.step().await.unwrap(); if f.checkpoint().await.commit_seq == CommitSeq(1) { break; } }
+    quarantine(&f, "legacy-replay").await;
+    let mut pending = None;
+    for _ in 0..15 {
         let _ = f.step().await;
-        tokio::time::sleep(Duration::from_millis(5)).await;
-        let c = f
-            .coordination
-            .load_control(&spec().sid)
-            .await
-            .unwrap()
-            .unwrap();
-        if matches!(c.control.mode,ControlMode::Quarantined {ref isolation} if isolation.completion.is_some())
-        {
-            break;
-        }
+        if let Some(attempt) = f.coordination.load_control(&spec().sid).await.unwrap().unwrap().control.active_attempt
+            && attempt.replay.is_some() && attempt.outcome.is_none() { pending = Some(attempt.identity); break; }
     }
-    assert_eq!(f.snapshot(&tid).await.content.status, TaskStatus::Rejected);
-    assert_eq!(runner.calls.load(Ordering::SeqCst), 1);
+    let pending = pending.expect("pending legacy replay");
+    f.model.advance(Duration::from_secs(10));
+    let (runtime, processor) = f.replacement(Arc::new(FinishingRunner::default())).await;
+    for _ in 0..180 {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        runtime.tick().await.unwrap(); processor.tick().await.unwrap();
+        if f.snapshot(&tid).await.content.status == TaskStatus::Completed { break; }
+    }
+    let proved = f.coordination.get_attempt(&spec().sid, &pending.id).await.unwrap().unwrap();
+    assert_eq!(proved.identity, pending);
+    assert!(matches!(proved.outcome, Some(AttemptOutcome::Succeeded { .. })));
+    assert_eq!(f.snapshot(&tid).await.content.status, TaskStatus::Completed);
 }
 
 #[tokio::test(start_paused = true)]
-async fn historical_begin_reply_after_isolation_does_not_call_runner() {
+async fn ordinary_execution_never_calls_runner_attempt_hooks() {
     let runner = Arc::new(FinishingRunner::default());
     let f = Fixture::new(runner.clone()).await;
-    let tid = f.admit("begin-authorization-race").await;
+    let tid = f.admit("no-attempt-hooks").await;
     f.warm().await;
     f.control.isolate_after_begin.store(true, Ordering::SeqCst);
-    for _ in 0..95 {
-        let _ = f.step().await;
-        tokio::time::sleep(Duration::from_millis(5)).await;
-        if f.snapshot(&tid).await.content.status == TaskStatus::Rejected {
-            break;
-        }
-    }
-    assert_eq!(runner.calls.load(Ordering::SeqCst), 0);
-    assert_eq!(f.snapshot(&tid).await.content.status, TaskStatus::Rejected);
+    f.control.isolate_after_runner_success.store(true, Ordering::SeqCst);
+    f.control.block_after_replay_begin.store(true, Ordering::SeqCst);
+    for _ in 0..60 { f.step().await.unwrap(); if f.snapshot(&tid).await.content.status == TaskStatus::Completed { break; } }
+    assert_eq!(runner.calls.load(Ordering::SeqCst), 1);
+    assert_eq!(f.snapshot(&tid).await.content.status, TaskStatus::Completed);
+    assert!(f.control.isolate_after_begin.load(Ordering::SeqCst));
+    assert!(f.control.isolate_after_runner_success.load(Ordering::SeqCst));
+    assert!(f.control.block_after_replay_begin.load(Ordering::SeqCst));
 }
 #[tokio::test(start_paused = true)]
 async fn historical_replay_begin_reply_after_blocking_does_not_call_effect_ports() {
@@ -750,6 +575,8 @@ async fn historical_replay_begin_reply_after_blocking_does_not_call_effect_ports
     let f = Fixture::new(runner).await;
     let tid = f.admit("replay-authorization-race").await;
     f.warm().await;
+    for _ in 0..40 { f.step().await.unwrap(); if f.checkpoint().await.commit_seq == CommitSeq(1) { break; } }
+    quarantine(&f, "legacy-block-race").await;
     f.control
         .block_after_replay_begin
         .store(true, Ordering::SeqCst);
