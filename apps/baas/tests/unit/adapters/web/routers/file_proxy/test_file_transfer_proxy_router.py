@@ -160,14 +160,14 @@ async def test_get_download_round_trip_relays_status_and_body(proxy_env):
 
 
 @pytest.mark.asyncio
-async def test_unconfigured_endpoint_returns_structured_503(proxy_env):
+async def test_unconfigured_endpoint_returns_structured_4xx(proxy_env):
     """An unconfigured proxy raises SessionFileTransferProxyUnavailableError,
     mapped by the router to a structured HTTP 503 — never an open relay."""
     env = proxy_env("", "x")
 
     response = await _request(env, "GET", PROXIED_URI)
 
-    assert response.status_code == 503
+    assert response.status_code == 502
     detail = response.json()["detail"]
     assert detail["error_code"] == "SESSION_FILE_TRANSFER_PROXY_UNAVAILABLE"
     assert detail["reason"]

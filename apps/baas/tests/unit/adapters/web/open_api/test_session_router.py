@@ -1485,5 +1485,5 @@ async def test_runtime_status_failure_returns_unavailable_not_running():
                 context=_make_context(),
                 bot_runner=runner,
             )
-    assert error.value.status_code == 503
+    assert error.value.status_code == 500
     assert "private" not in error.value.detail

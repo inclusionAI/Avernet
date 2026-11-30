@@ -532,6 +532,7 @@ function mapTodoProductTimelineEventDto(
     description: optionalString(dto.description),
     artifactId: optionalString(dto.artifact_id),
     rolloutId: optionalNumber(dto.rollout_id),
+    triggerInteractionId: optionalString(dto.trigger_interaction_id),
   };
 }
 

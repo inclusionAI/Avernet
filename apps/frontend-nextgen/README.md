@@ -601,3 +601,34 @@ and a “确认通过” button. The button calls the existing Todo stage-comple
 with the hidden approval stage instance ID and a stable retry idempotency key;
 Backend notifies the Product protocol explicitly, then the UI refreshes progress
 and Todo state.
+
+## Single-chat run completion and silent periods
+
+The [WS lifecycle guard](src/services/workspace/botChatRunLifecycle.ts) keeps a
+request busy across tool, item, command-output and lifecycle `end` events. Only
+the matching chat terminal ends the run; SDK versions that skip empty
+error/aborted frames are reconciled at that boundary. The guard synchronizes
+inner Provider and outer Chat completion/error callbacks and discards foreign
+run/session terminals. A2A keeps its own recovery and cancellation implementation.
+
+WS requests opt into the existing `resumeEnabled` protocol. A server-issued
+read ticket stays in memory and enables `chat.status` after a 15-second event
+silence. Running status does not complete the UI. Reconnection waits for the
+protocol handshake, then uses `chat.resume`; replay sequence numbers prevent
+duplicate content. Neither status checks nor reconnect resend the user message.
+Older runtimes without tickets receive no status probes; they still require a
+chat terminal or explicit stop. Exhausted reconnect or failed recovery reports
+an error rather than pretending the engine finished successfully. A missing or
+expired recovery record does not prove the underlying work stopped.
+
+The [run indicator](src/components/Workspace/ChatPanel/ChatRunIndicator.tsx)
+provides animated dots, elapsed wait time and a stop action independently of
+message blocks, including before the first assistant output. Its timer updates
+only that small component. Read-only history has no run controls. There is no
+text-based completion inference or per-token polling.
+
+Regression coverage: [lifecycle](test/services/workspace/botChatRunLifecycle.test.ts),
+[real SDK state transitions](test/services/workspace/botChatRunLifecycle.sdk.test.ts)
+and [silent-run controls](test/components/Workspace/ChatRunIndicator.test.tsx).
+Production diagnosis still requires matching run IDs, receive times and UI state;
+these tests do not establish the cause of an individual deployed incident.

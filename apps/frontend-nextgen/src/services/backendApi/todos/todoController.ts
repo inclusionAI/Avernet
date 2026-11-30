@@ -177,6 +177,7 @@ export interface TodoProductInteractionTimelineEventDto extends BackendUnknownRe
   description?: string | null;
   artifact_id?: string | null;
   rollout_id?: number | string | null;
+  trigger_interaction_id?: string | null;
 }
 
 export interface TodoProductInteractionSessionDto extends BackendUnknownRecord {

@@ -194,8 +194,8 @@ export function RecoveryList({
   const { botId, env, page, pageSize } = filters;
   const taskStatus = filters.status;
   const load = useCallback(
-    () => recoveryService.list({ botId, env, status: taskStatus, page, pageSize }),
-    [botId, env, taskStatus, page, pageSize],
+    () => recoveryService.list({ spaceId, botId, env, status: taskStatus, page, pageSize }),
+    [spaceId, botId, env, taskStatus, page, pageSize],
   );
   const result = useResource(load);
   const items = result.data?.items ?? [];

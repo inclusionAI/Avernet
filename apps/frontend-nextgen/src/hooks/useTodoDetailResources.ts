@@ -61,6 +61,12 @@ export function useTodoDetailResources(todoId: string | null, hasCurrentDetail: 
     }
   }, [setArtifacts, setArtifactsError, setArtifactsLoading, todoId]);
 
+  const invalidateArtifacts = useCallback(() => {
+    artifactRequestRef.current += 1;
+    setArtifacts([]);
+    setArtifactsError(null);
+  }, [setArtifacts, setArtifactsError]);
+
   const readArtifactContent = useCallback(
     async (artifactId: string, disposition: 'inline' | 'attachment') => {
       if (!todoId) throw new Error('待办不存在');
@@ -86,6 +92,7 @@ export function useTodoDetailResources(todoId: string | null, hasCurrentDetail: 
     artifactsError,
     refreshEvents,
     refreshArtifacts,
+    invalidateArtifacts,
     readArtifactContent,
   };
 }

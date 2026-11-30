@@ -513,6 +513,10 @@ test('Product 待办消息发送后立即显示本地发送中消息', async () 
   expect(localItem?.interactionId).toMatch(/^local-interaction-/);
   expect(localItem?.requestMessage).toBe('请补充价格来源');
   expect(localItem?.deliveryState).toBe('sending');
+  expect(result.current.productInteractionPage?.canSend).toBe(false);
+  expect(result.current.productInteractionPage?.blockingInteractionId).toBe(
+    localItem?.interactionId,
+  );
 
   await act(async () => {
     deferred.resolve(productInteraction({ interactionId: 'pi-2', requestMessage: '请补充价格来源' }));
@@ -542,6 +546,73 @@ test('Product 待办提交互动后刷新互动页和进度', async () => {
   expect(mockedService.addTodoInteraction).not.toHaveBeenCalled();
   expect(result.current.productInteractionPage?.items[0]?.interactionId).toBe('pi-1');
   expect(mockedService.loadTodoProgress).toHaveBeenCalledTimes(2);
+});
+
+test('Product 互动触发重跑后隐藏旧产物并轮询到新 rollout', async () => {
+  jest.useFakeTimers();
+  const oldArtifact: TodoArtifact = {
+    artifactId: 'artifact-old',
+    todoId: 'todo-1',
+    executionId: 'execution-old',
+    artifactName: '旧分析报告',
+    kind: 'text',
+    content: { text: '旧产物', isFinalArtifact: true },
+    createdAt: '2026-11-27T09:00:00Z',
+  };
+  const newArtifact: TodoArtifact = {
+    ...oldArtifact,
+    artifactId: 'artifact-new',
+    executionId: 'execution-new',
+    artifactName: '新分析报告',
+    content: { text: '新产物', isFinalArtifact: true },
+    createdAt: '2026-11-27T10:00:00Z',
+  };
+  const nextProgress: TodoProgress = {
+    ...todoProgress,
+    rolloutRevision: 4,
+    stages: todoProgress.stages.map((stage) => ({
+      ...stage,
+      summary: '已按补充要求重新分析',
+    })),
+  };
+  mockedService.loadTodo
+    .mockResolvedValueOnce(awaitingAcceptanceTodo)
+    .mockResolvedValue(runningTodo);
+  mockedService.loadTodoArtifacts
+    .mockResolvedValueOnce([oldArtifact])
+    .mockResolvedValueOnce([oldArtifact])
+    .mockResolvedValue([newArtifact]);
+  mockedService.loadTodoProgress
+    .mockResolvedValueOnce(todoProgress)
+    .mockResolvedValueOnce(todoProgress)
+    .mockResolvedValue(nextProgress);
+  mockedService.addTodoProductInteraction.mockResolvedValue(productInteraction());
+
+  const { result, unmount } = renderHook(() => useTodoDetail('todo-1'));
+  await waitFor(() => expect(result.current.artifacts).toEqual([oldArtifact]));
+  await waitFor(() => expect(result.current.progress?.rolloutRevision).toBe(3));
+
+  await act(async () => {
+    expect(await result.current.productInteract({ message: '请按补充要求重跑' })).toBe(true);
+  });
+
+  expect(result.current.selectedTodo?.status).toBe('in_progress');
+  expect(result.current.artifacts).toEqual([]);
+  expect(result.current.artifactsLoading).toBe(true);
+
+  await act(async () => {
+    jest.advanceTimersByTime(5_100);
+    await Promise.resolve();
+  });
+
+  await waitFor(() => expect(result.current.progress?.rolloutRevision).toBe(4));
+  await waitFor(() => expect(result.current.artifacts).toEqual([newArtifact]));
+  expect(result.current.artifactsLoading).toBe(false);
+  expect(mockedService.loadTodo.mock.calls.length).toBeGreaterThanOrEqual(3);
+  expect(
+    mockedService.loadTodoProductInteractionPage.mock.calls.length,
+  ).toBeGreaterThanOrEqual(3);
+  unmount();
 });
 
 test('Product 停止互动复用当前运行上下文并刷新互动页', async () => {

@@ -89,6 +89,7 @@ class TodoProductInteractionTimelineEvent:
     description: str | None = None
     artifact_id: str | None = None
     rollout_id: int | None = None
+    trigger_interaction_id: str | None = None
 
 
 class TodoProductInteractionSessionSpeaker(StrEnum):

@@ -56,38 +56,17 @@ export function TodoProductInteractionPanel({
     const text = replyMessage.trim();
     if (!text || !latestInteraction || sendDisabled) return;
 
-    const submission = onSubmit({
+    // 乐观提交：先清空输入，避免新互动轮次同步挂载时带回旧文本；失败后恢复供重试。
+    setReplyMessage('');
+    const accepted = await onSubmit({
       message: text,
       replyToInteractionId: latestInteraction.interactionId,
     });
-    // 乐观提交：输入立即清空，失败后再恢复原文本供用户重试。
-    setReplyMessage('');
-    const accepted = await submission;
     if (!accepted) setReplyMessage(text);
   };
 
   return (
     <section role="region" aria-label="Product 待办互动" className="flex flex-col gap-3">
-      <TodoProductInteractionTimelineView
-        timeline={timeline ?? { events: [], sessions: [] }}
-        interactions={interactions}
-        blockingInteractionId={blockingInteractionId}
-        loading={loading}
-        humanName={humanName}
-        onCancel={onCancel}
-        renderReply={(interaction) =>
-          interaction ? (
-            <ConversationReply
-              value={replyMessage}
-              disabled={sendDisabled}
-              loading={loading}
-              onChange={setReplyMessage}
-              onSend={() => void submitReply()}
-            />
-          ) : null
-        }
-      />
-
       {reviewStage?.status === 'reviewing' && reviewStage.reviewStageInstanceId ? (
         <Card className="rounded-xl border-warning/40 bg-warning/5 p-4 shadow-none">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
@@ -109,6 +88,26 @@ export function TodoProductInteractionPanel({
           </div>
         </Card>
       ) : null}
+
+      <TodoProductInteractionTimelineView
+        timeline={timeline ?? { events: [], sessions: [] }}
+        interactions={interactions}
+        blockingInteractionId={blockingInteractionId}
+        loading={loading}
+        humanName={humanName}
+        onCancel={onCancel}
+        renderReply={(interaction) =>
+          interaction ? (
+            <ConversationReply
+              value={replyMessage}
+              disabled={sendDisabled}
+              loading={loading}
+              onChange={setReplyMessage}
+              onSend={() => void submitReply()}
+            />
+          ) : null
+        }
+      />
 
       {error ? (
         <p className="m-0 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive">

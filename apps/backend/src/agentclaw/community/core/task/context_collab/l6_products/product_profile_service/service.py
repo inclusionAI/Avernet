@@ -72,7 +72,7 @@ from agentclaw.community.core.task.context_collab.l6_products.product_profile_se
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.snapshot_codec import (
     canonical,
 )
-
+from .candidate_skills import ProductProfileCandidateSkills
 
 from ...l5_methods.replanning_context import SCHEMA as ITERATION_SCHEMA
 from ...l5_methods.stage_replanning import validate_stage_adjustments
@@ -98,6 +98,8 @@ class ProductProfileService(ProductProfileServiceProtocol):
         interaction: RolloutInteractionPort,
         messages: StageSessionMessagesPort,
         multi_rollout: MultiRolloutController | None = None,
+        *,
+        candidate_skills: ProductProfileCandidateSkills,
     ) -> None:
         self._repository = repository
         self._authorization = authorization
@@ -105,6 +107,7 @@ class ProductProfileService(ProductProfileServiceProtocol):
         self._interaction = interaction
         self._messages = messages
         self._multi_rollout = multi_rollout
+        self._candidate_skills = candidate_skills
         self._engine = RolloutEngine(repository, execution, authorization)
 
     async def create_product_profile(
@@ -141,6 +144,8 @@ class ProductProfileService(ProductProfileServiceProtocol):
                 existing_profile is not None,
             )
             if existing_profile is not None:
+                step = "candidate-skill-instructions"
+                await self._candidate_skills.notify(existing_profile, context)
                 logger.info(
                     "CONTEXT_COLLAB， product_profile.create.complete operation_id=%s profile_id=%d existing=true",
                     operation_id,
@@ -179,6 +184,8 @@ class ProductProfileService(ProductProfileServiceProtocol):
                 context,
                 operation_id,
             )
+            step = "candidate-skill-instructions"
+            await self._candidate_skills.notify(profile, context)
             logger.info(
                 "CONTEXT_COLLAB， product_profile.create.complete operation_id=%s profile_id=%d stage_count=%d",
                 operation_id,

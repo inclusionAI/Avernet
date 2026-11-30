@@ -49,19 +49,28 @@ class ChatDispatch:
         self.message = message
         self.sent = False
         self.confirmed = False
+        self.settled = False
         self.cached_confirmed = False
         self.started = False
-        self.unresolved_children = False
+        self._socket = client._ws
+        self._connection_lost = False
         self.terminal_seen = asyncio.Event()
-        self.finished = asyncio.Event()
         self.terminal: EventFrame | None = None
         self.lifecycle: EventFrame | None = None
         self.answer: dict[str, Any] | None = None
         self.task: asyncio.Task[None] | None = None
 
+    def begin(self) -> None:
+        # Queued clients may reconnect before sending; only the actual
+        # execution's transport continuity matters.
+        self._socket = self.client._ws
+        self._connection_lost = False
+        self.sent = True
+
     def accept(self, response: ResponseFrame) -> None:
         if not response.ok:
             self.confirmed = True  # The gateway rejected this dispatch.
+            self.settled = True
             return
         run = (response.payload or {}).get("runId")
         if isinstance(run, str) and run:
@@ -98,33 +107,42 @@ class ChatDispatch:
             return True
         return False
 
-    async def watch(self, publish: Callable[[EventFrame], None], timeout: float) -> None:
+    def connection_intact(self) -> bool:
+        # A replacement socket cannot prove which child events were missed.
+        self._connection_lost |= not self.client._connected or self.client._ws is not self._socket
+        return not self._connection_lost
+
+    async def watch(self, publish: Callable[[EventFrame], None]) -> None:
         try:
-            async with asyncio.timeout(timeout):
-                await self.terminal_seen.wait()
-                while True:
-                    await asyncio.sleep(POLL_SECONDS)
-                    # A positive wait races the intermediate lifecycle snapshot.
-                    # In 2026.5.12, zero waits use chat dedupe while the chat is active.
-                    try:
+            await self.terminal_seen.wait()
+            while True:
+                await asyncio.sleep(POLL_SECONDS)
+                if not self.connection_intact():
+                    raise ConnectionError("OpenClaw dispatch observation interrupted")
+                # A positive wait races the intermediate lifecycle snapshot.
+                # In 2026.5.12, zero waits use chat dedupe while the chat is active.
+                try:
+                    async with asyncio.timeout(QUERY_TIMEOUT):
                         response = await self.client.send_request(
                             "agent.wait", {"runId": self.run, "timeoutMs": 0}, timeout=QUERY_TIMEOUT,
                         )
-                    except (TimeoutError, ConnectionError):
-                        # A busy/reconnecting Gateway can delay this read-only
-                        # probe. Keep the slot, bounded by the dispatch deadline.
-                        continue
-                    status = completion_status(response, self.run)
-                    if status is None:
-                        continue
-                    # Empty queued dispatches also enter chat dedupe as 'ok'.
-                    # Never attach an arbitrary subsequent run on the same session.
-                    command_reply = self.message.lstrip().startswith("/") and self.terminal is not None
-                    if not self.started and status == "ok" and not (command_reply and self.answer):
-                        raise RuntimeError("OpenClaw request completed without a correlated execution")
-                    self.confirmed = True
-                    self._publish_terminal(publish, status)
-                    return
+                except (TimeoutError, ConnectionError):
+                    # A delayed read does not end the observation. Transport
+                    # continuity is checked separately, including after await.
+                    continue
+                if not self.connection_intact():
+                    raise ConnectionError("OpenClaw dispatch observation interrupted")
+                status = completion_status(response, self.run)
+                if status is None:
+                    continue
+                # Empty queued dispatches also enter chat dedupe as 'ok'.
+                # Never attach an arbitrary subsequent run on the same session.
+                command_reply = self.message.lstrip().startswith("/") and self.terminal is not None
+                if not self.started and status == "ok" and not (command_reply and self.answer):
+                    raise RuntimeError("OpenClaw request completed without a correlated execution")
+                self.confirmed = True
+                self._publish_terminal(publish, status)
+                return
         except Exception as exc:
             log.warning("[chat_stream][dispatch_unconfirmed] runId=%s reason=%s", self.run, type(exc).__name__)
             publish(EventFrame(event="chat", payload={
@@ -132,8 +150,6 @@ class ChatDispatch:
                 "errorCode": "DISPATCH_UNCONFIRMED",
                 "errorMessage": "OpenClaw execution completion could not be confirmed; do not automatically retry.",
             }))
-        finally:
-            self.finished.set()
 
     def _publish_terminal(self, publish: Callable[[EventFrame], None], status: str) -> None:
         if self.lifecycle is not None and status == "ok":

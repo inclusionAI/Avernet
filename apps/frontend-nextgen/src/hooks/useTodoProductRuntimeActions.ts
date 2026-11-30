@@ -2,6 +2,7 @@ import { notifySuccess } from '@/components/ui/notify';
 import type {
   CreateTodoProductInteractionInput,
   TodoProductInteraction,
+  TodoProductInteractionResponseType,
   TodoRecord,
   TodoStageProgress,
 } from '@/domain/todos/models';
@@ -24,6 +25,11 @@ interface TodoProductRuntimeActionsOptions {
   selectedTodo: TodoRecord | null;
   isProductInteractionRuntime: boolean;
   onListRefresh?: () => Promise<void> | void;
+  rolloutRevision?: number;
+  onExecutionRefreshRequested?: (input: {
+    previousRolloutRevision?: number;
+    responseType: TodoProductInteractionResponseType;
+  }) => Promise<void> | void;
   refreshProgress: (expandedStageCode?: string) => Promise<void>;
   refreshProductInteractions: () => Promise<void>;
 }
@@ -33,6 +39,8 @@ export function useTodoProductRuntimeActions({
   selectedTodo,
   isProductInteractionRuntime,
   onListRefresh,
+  rolloutRevision,
+  onExecutionRefreshRequested,
   refreshProgress,
   refreshProductInteractions,
 }: TodoProductRuntimeActionsOptions) {
@@ -111,14 +119,25 @@ export function useTodoProductRuntimeActions({
 
       setMutationLoading(true);
       try {
-        await addTodoProductInteraction(todoId, {
+        const interaction = await addTodoProductInteraction(todoId, {
           message: text,
           replyToInteractionId: input.replyToInteractionId,
         });
         setDraftInteractions((current) => current.filter((item) => item.interactionId !== draftId));
         notifySuccess('互动已提交');
-        await refreshProductInteractions();
-        void refreshProgress();
+        const responseType = interaction.response?.type;
+        const executionRefresh =
+          responseType === 'OPTIMIZE' || responseType === 'RE_DO'
+            ? onExecutionRefreshRequested?.({
+                previousRolloutRevision: rolloutRevision,
+                responseType,
+              })
+            : undefined;
+        await Promise.all([
+          refreshProductInteractions(),
+          refreshProgress(),
+          executionRefresh,
+        ]);
         await onListRefresh?.();
         return true;
       } catch (cause) {
@@ -138,9 +157,11 @@ export function useTodoProductRuntimeActions({
     },
     [
       isProductInteractionRuntime,
+      onExecutionRefreshRequested,
       onListRefresh,
       refreshProductInteractions,
       refreshProgress,
+      rolloutRevision,
       selectedTodo,
       setMutationLoading,
       todoId,

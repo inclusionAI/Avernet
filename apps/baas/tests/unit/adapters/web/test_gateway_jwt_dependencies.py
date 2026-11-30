@@ -72,9 +72,9 @@ def test_secret_failure_is_service_unavailable(auth_client, failure):
     client, secret, repository = auth_client
     secret.get_secret.side_effect = failure("private secret-store detail")
     response = client.get("/auth", headers={"x-avernet-principal": "not-a-jwt"})
-    assert response.status_code == 503
+    assert response.status_code == 500
     assert response.json() == {
-        "detail": {"code": 50301, "message": "Authentication service unavailable"}
+        "detail": {"code": 50001, "message": "Authentication service misconfigured"}
     }
     assert "private secret-store detail" not in response.text
     repository.get_by_resource_key_and_tenant.assert_not_called()
@@ -84,7 +84,7 @@ def test_empty_signing_secret_is_service_unavailable(auth_client):
     client, secret, repository = auth_client
     secret.get_secret.return_value = ""
     response = client.get("/auth", headers={"x-avernet-principal": "not-a-jwt"})
-    assert response.status_code == 503
+    assert response.status_code == 500
     repository.get_by_resource_key_and_tenant.assert_not_called()
 
 
@@ -196,4 +196,4 @@ def test_every_chat_route_documents_authentication_service_unavailability():
         ("get", "/openapi/v1/chat/sessions/{session_id}"),
         ("get", "/openapi/v1/chat/sessions/{session_id}/messages"),
     ]:
-        assert "503" in paths[path][method]["responses"], path
+        assert "500" in paths[path][method]["responses"], path

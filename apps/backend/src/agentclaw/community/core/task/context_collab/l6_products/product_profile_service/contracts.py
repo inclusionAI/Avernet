@@ -62,7 +62,15 @@ class ProductProfileServiceProtocol(Protocol):
 
     Profile creation is name-idempotent within the authoritative tenant/env
     scope: a scoped name that already exists returns that Profile unchanged
-    and never creates, updates, or validates/overwrites its configuration.
+    and never creates a second Profile, updates its configuration, or validates
+    replacement stages supplied by the caller.
+    After persistence, creation sends the environment-scoped task_config
+    to_do_task_pre_install_skill instruction to each distinct resolved Bot in
+    the stored stages. Missing/blank configuration disables this notification;
+    configured instructions require single_string JSON and installed delivery.
+    Delivery errors fail the call without undoing the saved Profile. A same-name
+    retry uses the stored candidates and stable provider message IDs; this sends
+    installation instructions, not proof of installation or task execution.
     Interactive writes replay the result
     for the same actor/scoped interactive_uuid and identical rollout/content;
     changed content or rollout under that UUID conflicts. Revision CAS is internal.

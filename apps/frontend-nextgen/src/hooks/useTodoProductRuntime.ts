@@ -1,4 +1,7 @@
-import type { TodoRecord } from '@/domain/todos/models';
+import type {
+  TodoProductInteractionResponseType,
+  TodoRecord,
+} from '@/domain/todos/models';
 import { EMPTY_PRODUCT_INTERACTION_PAGE } from '@/domain/todos/productInteractionDrafts';
 import {
   loadTodoProductInteractionPage,
@@ -13,6 +16,10 @@ interface TodoProductRuntimeOptions {
   selectedTodo: TodoRecord | null;
   hasCurrentDetail: boolean;
   onListRefresh?: () => Promise<void> | void;
+  onExecutionRefreshRequested?: (input: {
+    previousRolloutRevision?: number;
+    responseType: TodoProductInteractionResponseType;
+  }) => Promise<void> | void;
 }
 
 export function useTodoProductRuntime({
@@ -20,6 +27,7 @@ export function useTodoProductRuntime({
   selectedTodo,
   hasCurrentDetail,
   onListRefresh,
+  onExecutionRefreshRequested,
 }: TodoProductRuntimeOptions) {
   const storedProgress = useTodoStore((state) => state.progress);
   const storedPage = useTodoStore((state) => state.productInteractionPage);
@@ -119,6 +127,8 @@ export function useTodoProductRuntime({
     selectedTodo,
     isProductInteractionRuntime,
     onListRefresh,
+    rolloutRevision: progress?.rolloutRevision,
+    onExecutionRefreshRequested,
     refreshProgress,
     refreshProductInteractions,
   });
@@ -126,9 +136,19 @@ export function useTodoProductRuntime({
   const productInteractionPage = useMemo(() => {
     if (actions.draftInteractions.length === 0) return baseProductInteractionPage;
     const basePage = baseProductInteractionPage ?? EMPTY_PRODUCT_INTERACTION_PAGE;
+    const blockingDraft = [...actions.draftInteractions]
+      .reverse()
+      .find((interaction) =>
+        ['sending', 'delivery_unknown', 'cancel_requested'].includes(
+          interaction.deliveryState,
+        ),
+      );
     return {
       ...basePage,
       items: [...basePage.items, ...actions.draftInteractions],
+      canSend: blockingDraft ? false : basePage.canSend,
+      blockingInteractionId:
+        blockingDraft?.interactionId ?? basePage.blockingInteractionId,
     };
   }, [actions.draftInteractions, baseProductInteractionPage]);
 

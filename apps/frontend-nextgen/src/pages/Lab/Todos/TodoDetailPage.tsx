@@ -80,28 +80,6 @@ export default function TodoDetailPage() {
       return [...current, target];
     });
   };
-  const readProgressArtifact = async (
-    artifactId: string,
-    disposition: 'inline' | 'attachment'
-  ): Promise<Blob> => {
-    const blob = await detail.readArtifactContent(artifactId, disposition);
-    if (disposition === 'attachment') {
-      const artifact = detail.artifacts.find((item) => item.artifactId === artifactId);
-      const objectUrl = URL.createObjectURL(blob);
-      const anchor = document.createElement('a');
-      anchor.href = objectUrl;
-      anchor.download =
-        artifact?.kind === 'file'
-          ? artifact.content.fileName || artifact.artifactName
-          : artifact?.artifactName || artifactId;
-      document.body.appendChild(anchor);
-      anchor.click();
-      anchor.remove();
-      URL.revokeObjectURL(objectUrl);
-    }
-    return blob;
-  };
-
   const submitRejection = async () => {
     const decisionId = rejectionDecisionId || createDecisionId();
     if (!rejectionDecisionId) setRejectionDecisionId(decisionId);
@@ -119,6 +97,9 @@ export default function TodoDetailPage() {
     const success = await detail.accept({ decisionId, verdict: 'approved', targets: [] });
     if (success) approvalDecisionId.current = null;
   };
+
+  // 仅 Context 待办使用旧验收语义；Product 待办的审核入口由互动页的 review 卡片处理。
+  const isLegacyAcceptanceRuntime = detail.progress?.runtimeKind === 'legacy_context';
 
   return (
     <main className="app-scrollbar h-full min-h-0 overflow-y-auto bg-background">
@@ -171,14 +152,12 @@ export default function TodoDetailPage() {
                       <TodoProgressPanel
                         progress={detail.progress}
                         ownerBotUserIdMap={ownerBotUserIdMap}
-                        artifacts={detail.artifacts}
                         loading={detail.progressLoading}
                         error={detail.progressError}
                         onRetry={() => void detail.refreshProgress()}
                         onExpandStage={(stageCode) => void detail.refreshProgress(stageCode)}
-                        onReadArtifact={readProgressArtifact}
                       />
-                      {todo.status === 'pending_action' ? (
+                      {todo.status === 'pending_action' && isLegacyAcceptanceRuntime ? (
                         <TodoAcceptanceActions
                           loading={detail.mutationLoading}
                           rejecting={rejectionMode}

@@ -8,8 +8,6 @@ from pydantic import BaseModel, Field
 
 from agentclaw.community.core.task.todos.product_interaction_models import (
     TodoProductInteraction,
-    TodoProductInteractionDeliveryState,
-    TodoProductInteractionKind,
     TodoProductInteractionSession,
     TodoProductInteractionTimeline,
     TodoProductInteractionTimelineEvent,
@@ -157,6 +155,10 @@ class TodoProductInteractionTimelineEventSchema(BaseModel):
         default=None,
         description="Product rollout version owning this event.",
     )
+    trigger_interaction_id: str | None = Field(
+        default=None,
+        description="Human interaction that triggered this rollout event.",
+    )
 
     @classmethod
     def from_record(
@@ -173,6 +175,7 @@ class TodoProductInteractionTimelineEventSchema(BaseModel):
             description=record.description,
             artifact_id=record.artifact_id,
             rollout_id=record.rollout_id,
+            trigger_interaction_id=record.trigger_interaction_id,
         )
 
 

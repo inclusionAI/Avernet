@@ -115,6 +115,16 @@ generated composition. Use the returned Profile `id` to create a Collet:
 }
 ```
 
+Profile creation also submits the configured prerequisite-skill instruction to
+its distinct candidate Bots. The message comes from the environment-scoped
+`task_config` key `to_do_task_pre_install_skill` (`single_string`, JSON-encoded
+text). Missing/blank values disable notification. A delivery/configuration error
+can fail the request **after the Profile has been saved**; retry with the same
+name to resume delivery using stable provider message IDs and the stored
+candidate list. This neither starts a Collet nor waits for skill installation.
+The [owning contract](../../../../core/task/context_collab/l6_products/product_profile_service/README.md#candidate-prerequisite-skill-instructions)
+describes retry, identity and failure semantics.
+
 Successful responses use the existing HTTP 200 Envelope. Profile data contains
 `id`, `name`, `composition`, `stages`; Collet data contains `id`, `profile_id`,
 `content`, `status`. `profile_id` is a positive integer, not a boolean or numeric

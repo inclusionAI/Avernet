@@ -229,6 +229,7 @@ def multi(runtime, tmp_path):  # noqa: F811
         h.interaction,
         OpenApiStageSessionMessages(h.bot),
         h.controller,
+        candidate_skills=h.candidate_skills,
     )
     h.engine = RolloutEngine(h.repository, h.execution, h.authorization, h.isolation)
     h.worker = RolloutIntentWorker(h.repository, h.engine, h.execution, h.controller)

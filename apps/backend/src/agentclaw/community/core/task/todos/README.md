@@ -61,15 +61,21 @@ versions triggered within that dialog until the next outer dialog begins. Events
 carry the owning `rollout_id`; grouping uses the rollout version captured before
 each request as the previous card boundary, so an artifact from an earlier
 rollout is never displayed in the later Human card. A reply in the current dialog
-moves its newly produced rollout or its timeline facts to the same card;
-a new outer Human message opens the next card. Product Bot, team, template, and
-runtime route identities are never used as user-facing speaker names, and this
-display session is not a runtime session identity. Runtime-derived timeline facts are best effort; if they are
-unavailable, the interaction page still returns local Historical values and local
-interactions rather than becoming empty. Raw runtime session messages are not
-part of the interaction contract. Progress remains the latest-state view and may
-continue to link directly to a real Product runtime session; the interaction
-view owns historical summaries and Human dialogs.
+stays in that card together with any rollout facts it triggers; a Human message
+from the outer composer opens the next card. A later `DO_NOTHING` reply does not
+hide rollout facts already produced within the same dialog. Timeline events from
+a successor rollout expose the `trigger_interaction_id` of the latest preceding
+`RE_DO` or `OPTIMIZE` interaction. `DO_NOTHING` and `SHUTDOWN` never replace that
+execution attribution, so delayed progress and artifacts remain rendered under
+the interaction that caused the rollout. Product Bot, team, template, and runtime
+route identities are never used as user-facing speaker names, and this display
+session is not a runtime session identity.
+Runtime-derived timeline facts are best effort; if they are unavailable, the
+interaction page still returns local Historical values and local interactions
+rather than becoming empty. Raw runtime session messages are not part of the
+interaction contract. Progress remains the latest-state view and may continue to
+link directly to a real Product runtime session; the interaction view owns
+historical summaries and Human dialogs.
 
 `ac_todo_product_interaction` is the local authoritative record for Product-Todo
 Human dialogs. Each row is created under the owning Todo row lock and only one
@@ -101,14 +107,18 @@ adapter first maps bounded Todo events to the existing WorkOrder/Inbox infrastru
 which is the authoritative notification record, and uses `delivery_key` (hashed as
 the inbox group ID) for idempotency. The recipient is the Todo owner, with the
 creator retained as the fallback for rows that predate owner bindings; a missing
-recipient is recorded as skipped. After the Inbox record succeeds, the adapter makes
-one best-effort external attempt through the BBS-owned DingTalk sender
-(`QUALIFIER_BBS_DIGEST`), not the task-discovery sender. An unavailable or
-unconfigured external channel does not change the Inbox publish result. Inbox
-failures do not roll back a persisted Todo fact. Product runtime state is
-synchronized by the distributed `TodoProductStateSyncScheduler`: it scans active
-Product Todos, persists terminal runtime facts to the six Todo states with
-compare-and-set semantics, and then publishes the bounded notification facts.
+recipient is recorded as skipped. Inbox content and the external card render the
+bounded event facts: Todo title, notification type, current stage, state message,
+requested action, Todo ID, Space ID, rollout revision, and stage rollout ID. After
+the Inbox record succeeds, the adapter makes a best-effort external attempt through
+the BBS-owned DingTalk sender (`QUALIFIER_BBS_DIGEST`), not the task-discovery
+sender, only when the Inbox aggregate is new, its content changed, or a previously
+read aggregate was reopened; an identical still-open aggregate does not repeat the
+external card. An unavailable or unconfigured external channel does not change the
+Inbox publish result. Inbox failures do not roll back a persisted Todo fact. Product
+runtime state is synchronized by the distributed `TodoProductStateSyncScheduler`: it
+scans active Product Todos, persists terminal runtime facts to the six Todo states
+with compare-and-set semantics, and then publishes the bounded notification facts.
 Stable delivery keys make repeated Inbox notification retries idempotent. A failed
 Inbox write does not roll back the persisted Todo fact and the next synchronization
 tick retries the same delivery key.

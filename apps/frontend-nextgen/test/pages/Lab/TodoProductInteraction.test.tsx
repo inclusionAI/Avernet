@@ -425,9 +425,8 @@ describe('Todo Product interaction', () => {
     fireEvent.change(within(interactionView).getByLabelText('继续当前互动'), {
       target: { value: ' 补充价格来源 ' },
     });
-    const replyInput = within(interactionView).getByLabelText('继续当前互动');
     fireEvent.click(within(interactionView).getByRole('button', { name: '发送回复' }));
-    expect(replyInput).toHaveValue('');
+    expect(within(interactionView).getByLabelText('继续当前互动')).toHaveValue('');
     expect(within(interactionView).getByText('发送中')).toBeInTheDocument();
 
     await waitFor(() =>

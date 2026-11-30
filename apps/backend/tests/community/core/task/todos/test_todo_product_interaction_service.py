@@ -439,7 +439,7 @@ def _stage() -> TodoStageRecord:
 def _rollout(rollout_id: int = 501) -> ColletRollout:
     stage = StageRollout(
         name="stage_1",
-        stage_rollout_id=1001 if rollout_id == 501 else 1002,
+        stage_rollout_id=rollout_id + 500,
         status=StatusEnum.RUNNING,
         assignee_type="bot",
         assignee_uuid="bot_1",
@@ -573,6 +573,126 @@ def test_timeline_sessions_group_events_by_product_rollout_versions() -> None:
     )
     assert human_session.interaction_ids == ("tpi_10",)
     assert "timeline_artifact_501_1001_1" not in human_session.event_ids
+
+
+def test_replies_stay_in_root_session_and_outer_message_starts_new_session() -> None:
+    first = TodoProductInteraction(
+        interaction_id="tpi_10",
+        todo_id="todo_1",
+        kind=TodoProductInteractionKind.HUMAN_MESSAGE,
+        actor_id="human_1",
+        actor_name="Human One",
+        request_message="请重新执行",
+        delivery_state=TodoProductInteractionDeliveryState.SUCCEEDED,
+        product_collet_id=22,
+        created_at="2026-11-28T11:00:00+00:00",
+        updated_at="2026-11-28T11:00:01+00:00",
+        collet_rollout_id=501,
+        expected_revision=7,
+        response=TodoProductInteractionResponse("RE_DO", "已重新执行"),
+    )
+    second = TodoProductInteraction(
+        interaction_id="tpi_11",
+        todo_id="todo_1",
+        kind=TodoProductInteractionKind.HUMAN_MESSAGE,
+        actor_id="human_1",
+        actor_name="Human One",
+        request_message="再补充价格变化",
+        delivery_state=TodoProductInteractionDeliveryState.SUCCEEDED,
+        product_collet_id=22,
+        created_at="2026-11-28T12:00:00+00:00",
+        updated_at="2026-11-28T12:00:01+00:00",
+        collet_rollout_id=502,
+        expected_revision=8,
+        target_interaction_id="tpi_10",
+        response=TodoProductInteractionResponse("RE_DO", "已再次执行"),
+    )
+    third = TodoProductInteraction(
+        interaction_id="tpi_12",
+        todo_id="todo_1",
+        kind=TodoProductInteractionKind.HUMAN_MESSAGE,
+        actor_id="human_1",
+        actor_name="Human One",
+        request_message="不用回复，我测试下",
+        delivery_state=TodoProductInteractionDeliveryState.SUCCEEDED,
+        product_collet_id=22,
+        created_at="2026-11-28T13:00:00+00:00",
+        updated_at="2026-11-28T13:00:01+00:00",
+        collet_rollout_id=503,
+        expected_revision=9,
+        target_interaction_id="tpi_11",
+        response=TodoProductInteractionResponse("DO_NOTHING", "不用调整方案"),
+    )
+    outer = TodoProductInteraction(
+        interaction_id="tpi_20",
+        todo_id="todo_1",
+        kind=TodoProductInteractionKind.HUMAN_MESSAGE,
+        actor_id="human_1",
+        actor_name="Human One",
+        request_message="开启另一项分析",
+        delivery_state=TodoProductInteractionDeliveryState.SUCCEEDED,
+        product_collet_id=22,
+        created_at="2026-11-28T14:00:00+00:00",
+        updated_at="2026-11-28T14:00:01+00:00",
+        collet_rollout_id=503,
+        expected_revision=9,
+        response=TodoProductInteractionResponse("RE_DO", "已开启另一项分析"),
+    )
+    repository = _Repository(
+        {
+            "tpi_10": first,
+            "tpi_11": second,
+            "tpi_12": third,
+            "tpi_20": outer,
+        }
+    )
+    service, _repository, _products, _stages, _projection = _service(
+        product=_ProductProfiles(
+            rollouts=(
+                _rollout(501),
+                _rollout(502),
+                _rollout(503),
+                _rollout(504),
+            ),
+        ),
+        repository=repository,
+    )
+
+    result = asyncio.run(
+        service.list_interactions(
+            todo_id="todo_1", actor_id="human_1", page=1, page_size=20
+        )
+    )
+
+    human_sessions = result.timeline.sessions[1:]
+    assert [session.interaction_ids for session in human_sessions] == [
+        ("tpi_10", "tpi_11", "tpi_12"),
+        ("tpi_20",),
+    ]
+    assert set(human_sessions[0].event_ids) == {
+        "timeline_stage_502_1002",
+        "timeline_progress_step_1002",
+        "timeline_artifact_502_1002_1",
+        "timeline_stage_503_1003",
+        "timeline_progress_step_1003",
+        "timeline_artifact_503_1003_1",
+    }
+    assert set(human_sessions[1].event_ids) == {
+        "timeline_stage_504_1004",
+        "timeline_progress_step_1004",
+        "timeline_artifact_504_1004_1",
+    }
+    trigger_by_rollout = {
+        event.rollout_id: event.trigger_interaction_id
+        for event in result.timeline.events
+        if event.rollout_id is not None
+    }
+    assert trigger_by_rollout == {
+        501: None,
+        502: "tpi_10",
+        503: "tpi_11",
+        504: "tpi_20",
+    }
 
 
 def test_list_timeline_keeps_local_history_when_runtime_is_unavailable() -> None:

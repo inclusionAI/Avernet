@@ -497,6 +497,7 @@ describe('BotTable management actions', () => {
     expect(screen.queryByText('变更归属空间')).not.toBeInTheDocument();
   });
 
+
   test('shows a red lock and confirms stealing another editor lock', async () => {
     const onClaimLock = jest.fn().mockResolvedValue(undefined);
     const bot = {
@@ -1300,5 +1301,40 @@ describe('BotTable copy 态操作列收敛 + owner 门控', () => {
     expect(screen.queryByRole('button', { name: '管理 他人复制失败 Bot' })).not.toBeInTheDocument();
     expect(screen.queryByText('重试')).not.toBeInTheDocument();
     expect(screen.queryByText('删除')).not.toBeInTheDocument();
+  });
+});
+
+describe('编辑锁 standing 门控接线（fix-edit-lock-steal-permission-ux）', () => {
+  const lockedByOther = (actions: string[]) => ({
+    ...mapBotDto({
+      bot_id: 'b-lock-1',
+      bot_name: '锁定协作机器人',
+      engine: 'openclaw',
+      bot_type: 'service',
+      display_state: 'service_draft',
+      actions,
+      edit_lock: { locked: true, need_lock: true, has_collaborators: true, holder_user_id: 'u-1' },
+    }).item,
+    lock: { status: 'other' as const, holderUserId: 'u-1', holderName: '持锁人' },
+  });
+
+  test('仅 view/chat 的成员看到禁用态锁指示，而非可点抢锁', () => {
+    renderTable(lockedByOther(['view', 'chat']), { currentUserId: 'u-2' });
+    const disabled = screen.getByRole('button', { name: '持锁人 正在编辑：锁定协作机器人（你尚无协作权限）' });
+    expect(disabled).toBeDisabled();
+    fireEvent.click(disabled as HTMLElement);
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  });
+
+  test('有 standing（含 edit action）的成员仍可抢锁', () => {
+    renderTable(lockedByOther(['view', 'edit']), { currentUserId: 'u-2', onClaimLock: jest.fn(), onReleaseLock: jest.fn() });
+    expect(screen.getByRole('button', { name: '抢占 锁定协作机器人 的编辑锁' })).toBeEnabled();
+  });
+
+  test('Owner（currentUserId 命中 ownerId）直判有 standing', () => {
+    const bot = lockedByOther(['view', 'chat']);
+    const ownBot = { ...bot, ownerId: 'u-owner', lock: { status: 'mine' as const, holderUserId: 'u-owner', holderName: '我' } };
+    renderTable(ownBot, { currentUserId: 'u-owner', onClaimLock: jest.fn(), onReleaseLock: jest.fn() });
+    expect(screen.getByRole('button', { name: '释放锁：锁定协作机器人' })).toBeEnabled();
   });
 });
