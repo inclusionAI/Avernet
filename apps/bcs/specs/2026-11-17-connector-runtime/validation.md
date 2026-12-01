@@ -51,7 +51,7 @@ provider or agent resolver exists yet. Not deployed.
 | B21 capabilities | `claim.rs`: `startup_fails_without_a_required_capability` |
 | every `disp` write with a lost response and a definite failure | `held.rs`: `every_write_survives_a_lost_response`, `every_write_reports_a_definite_failure`, `a_write_that_did_not_land_is_made_again`; `claim.rs`: the claim equivalents |
 | port harnesses | `conformance_dispatch_board.rs`, `conformance_rules.rs`, `conformance_runtime_control.rs`, `conformance_dist_agent_client.rs`, `conformance_connector_runtime.rs` |
-| stubs return `need_contract_not_implemented` | D2 `recovery.rs`; membership `claim.rs` (D3 and D8 resolved, see "Follow-up: drain and recovery") |
+| stubs return `need_contract_not_implemented` | membership `claim.rs` (D3 and D8 resolved, see "Follow-up: drain and recovery"; D2 dropped, see spec) |
 
 ## Deviations from the plan
 
@@ -78,7 +78,8 @@ provider or agent resolver exists yet. Not deployed.
    As planned.
 6. **A call the agent offers no way to follow** (no subscribe, no task query)
    is not "unresolved": replies and cancels are still carried out; it is
-   reported through the D2 stub and counted as a pending effect.
+   logged and counted as a pending effect (originally reported through the
+   D2 stub; D2 was dropped).
 7. **A call waiting on a question keeps looking at its remote task** (by task
    query, or a re-subscribe every few ticks), because the agent can move on
    without a reply through the Connector.
