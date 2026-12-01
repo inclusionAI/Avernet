@@ -254,6 +254,22 @@ class RateLimitConfig(BaseModel):
         return self
 
 
+class ForwarderPluginConfig(BaseModel):
+    """Forwarder HTTP timeout configuration (``user_config.plugins.forwarder_config``).
+
+    Defaults match the HttpxForwarder's current hard-coded values so existing
+    deployments are unchanged. Raise ``read_timeout`` for endpoints that take
+    >120 s to send response headers (e.g. agentswarm runs/events long-polling, or
+    ``resources/download-dir`` which builds the whole zip before responding).
+    """
+
+    model_config = {"extra": "allow"}
+    connect_timeout: float = 5.0
+    read_timeout: float = 120.0
+    write_timeout: float = 5.0
+    pool_timeout: float = 5.0
+
+
 class PluginConfig(BaseSettings):
     """Plugin selection config for gateway DI container.
 
@@ -279,6 +295,9 @@ class PluginConfig(BaseSettings):
     # (``redis`` here, or an enterprise option registered via plugin_registry).
     rate_limiter: str = Field(default="noop", min_length=1)
     secret_aliyun_kms: dict[str, Any] = Field(default_factory=dict)
+    forwarder_config: ForwarderPluginConfig = Field(
+        default_factory=ForwarderPluginConfig
+    )
 
 
 class UserConfig(BaseModel):
