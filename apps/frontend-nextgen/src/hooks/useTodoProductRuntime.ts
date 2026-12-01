@@ -2,6 +2,7 @@ import type {
   TodoProductInteractionResponseType,
   TodoRecord,
 } from '@/domain/todos/models';
+import { mergeTodoProgressDetails } from '@/domain/todos/progressMerge';
 import { EMPTY_PRODUCT_INTERACTION_PAGE } from '@/domain/todos/productInteractionDrafts';
 import {
   loadTodoProductInteractionPage,
@@ -81,7 +82,8 @@ export function useTodoProductRuntime({
           });
           if (requestId !== progressRequestRef.current) return;
 
-          setProgress(todoProgress);
+          const previousProgress = useTodoStore.getState().progress;
+          setProgress(mergeTodoProgressDetails(previousProgress, todoProgress));
           if (
             todoProgress.runtimeKind === 'product_collet' ||
             todoProgress.runtimeKind === 'product_runtime_pending'

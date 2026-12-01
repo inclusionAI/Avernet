@@ -360,6 +360,44 @@ def test_service_queries_current_rollout_and_only_the_current_stage_details() ->
     assert progress.stages[0].steps == ()
 
 
+def test_expanding_historical_stage_keeps_actual_current_stage() -> None:
+    class _HistoricalTodos(_Todos):
+        def list_stages(self, **kwargs: Any) -> tuple[TodoStageRecord, ...]:
+            self.calls.append({"op": "list_stages", **kwargs})
+            return (
+                _stage(0, status=TodoStageStatus.COMPLETED),
+                _stage(1),
+            )
+
+    details = StageRolloutDetails(
+        stage_rollout_id=1000,
+        session_id="session_0",
+        messages=[],
+        bound=True,
+        limit=200,
+        complete=True,
+    )
+    service = TodoProductProgressService(
+        todos=_HistoricalTodos(_todo()),
+        bot_teams=_BotTeams(),
+        product_profiles=RecordingProductProfiles(details=details),
+        projection=RecordingProjection(),
+    )
+
+    progress = asyncio_run(
+        service.get_progress(
+            todo_id="todo_1",
+            actor_id="human_1",
+            expanded_stage_code="stage_0",
+            limit=200,
+        )
+    )
+
+    assert progress.current_stage_code == "stage_1"
+    assert progress.stages[0].details_loaded is True
+    assert progress.stages[1].details_loaded is False
+
+
 def test_progress_uses_only_persisted_summary_steps() -> None:
     first_step = TodoProgressProjectionStepRecord(
         progress_step_id="summary_1",

@@ -29,6 +29,12 @@ from agentclaw.community.core.task.todos.models import TodoRecord, TodoStatus
 from agentclaw.community.core.task.todos.progress_models import (
     TodoProgressStageStatus,
 )
+from agentclaw.community.core.task.todos.progress_projection_models import (
+    TodoProgressPhase,
+    current_projection_phase,
+    phase_model_version,
+    visible_projection_steps,
+)
 from agentclaw.community.core.task.todos.progress_summary import (
     TodoProgressLLMProtocol,
     message_digest,
@@ -145,8 +151,11 @@ class TodoProgressProjectionService:
             todo_id=todo.todo_id,
             stage_rollout_id=stage.stage_rollout_id,
         )
-        if rows:
-            initial_summary = rows[-1].title
+        visible_rows = visible_projection_steps(rows)
+        previous_phase = current_projection_phase(rows)
+        milestones = tuple(row.title for row in visible_rows)
+        if visible_rows:
+            initial_summary = visible_rows[-1].title
         initial_ongoing = "正在执行当前阶段"
         cursor = self._projection.get_cursor(
             todo_id=todo.todo_id,
@@ -194,8 +203,10 @@ class TodoProgressProjectionService:
         increment = await self._llm.summarize_progress(
             stage_name=stage.name,
             stage_status=stage.status.value,
+            previous_phase=previous_phase,
             previous_summary=previous_summary,
             previous_ongoing=previous_ongoing,
+            milestones=milestones,
             messages=details.messages,
             now=now,
         )
@@ -214,8 +225,12 @@ class TodoProgressProjectionService:
             return True
 
         occurred_at = _occurred_at(details.messages, now)
-        self._projection.append_step(
-            progress_step_id=f"tps_{hashlib.sha256(digest.encode()).hexdigest()[:32]}",
+        self._projection.upsert_step(
+            progress_step_id=_phase_progress_step_id(
+                todo_id=todo.todo_id,
+                stage_rollout_id=stage.stage_rollout_id,
+                phase=increment.phase,
+            ),
             todo_id=todo.todo_id,
             stage_rollout_id=stage.stage_rollout_id,
             stage_code=stage.name,
@@ -223,7 +238,7 @@ class TodoProgressProjectionService:
             title=increment.summary,
             detail="",
             occurred_at=occurred_at,
-            model_version=increment.model_version,
+            model_version=phase_model_version(increment.model_version, increment.phase),
             last_message_id=last_message_id,
             last_message_digest=digest,
             previous_summary=increment.summary,
@@ -241,6 +256,18 @@ def _log_projection_failure(todo_id: str, exc: BaseException) -> None:
         type(exc).__name__,
         runtime_error_site(exc),
     )
+
+
+def _phase_progress_step_id(
+    *,
+    todo_id: str,
+    stage_rollout_id: int,
+    phase: TodoProgressPhase,
+) -> str:
+    digest = hashlib.sha256(
+        f"{todo_id}:{stage_rollout_id}:{phase.value}".encode()
+    ).hexdigest()[:32]
+    return f"tps_{phase.value}_{digest}"
 
 
 def _last_message_id(messages: list[Any]) -> str:
