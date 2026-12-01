@@ -50,7 +50,10 @@ def test_progress_summary_reserves_a_reasoning_model_completion_budget() -> None
     assert max_tokens == 8192
     assert "需求分析" in prompt
     assert "同一工作阶段持续更新同一张子步骤卡" in prompt
-    assert "只有工作目标切换时才能切换 phase" in prompt
+    assert "只有主要工作性质或生命周期阶段发生变化时才能切换 phase" in prompt
+    assert "analysis→planning" in prompt
+    assert "在同一 phase 内" in prompt
+    assert "只有工作目标切换时才能切换 phase" not in prompt
     assert "禁止写时间戳" in prompt
     assert "禁止用分号串联多条事件" in prompt
     assert "当前动作只写入 ongoing" in prompt
