@@ -94,7 +94,12 @@ runtime line coverage of at least 54%, method coverage of at least 48%,
 100% HTTP endpoint and bcs-cli leaf-command coverage, and E2E changed-line
 coverage above 65% for changes with at least 20 instrumentable changed lines in
 the BCS E2E scope (no exemption; smaller or out-of-scope changes are reported
-only). BCS reports merge with `--failure-mode all`: one truncated runtime
+only). Within measured Rust files, the [item classifier](../../apps/bcs/scripts/rust_test_cfg.py)
+excludes complete lines of recognized items only when their `cfg` requires
+`test` or a BCS test feature (`test-utils`, `test-support`). For example,
+`any(test, unix)` remains in scope because it also builds on production Unix.
+Unrecognized conditions and uncertain item boundaries do not justify an exclusion.
+BCS reports merge with `--failure-mode all`: one truncated runtime
 profile does not poison the remaining valid profiles, and the report still
 fails closed when aggregation produces no valid coverage. Its canonical
 artifacts are copied to `singlebox/.dependencies/coverage/singlebox/reports/bcs/`

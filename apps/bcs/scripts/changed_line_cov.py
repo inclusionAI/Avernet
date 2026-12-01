@@ -21,7 +21,7 @@ than silently dropped, so a reader can tell "not applicable" from "not run":
   unmapped  - any other Rust source missing from the report
 
 Within measured files, lines whose enclosing item is gated to test code by
-``#[cfg(test)]`` or a cfg mentioning a `test` feature (e.g.
+``#[cfg(test)]`` or a cfg requiring test-only compilation (e.g.
 ``#[cfg(any(test, feature = "test-utils"))]``) are classified like
 ``test_code`` files: they may be compiled into instrumented builds, but the
 production E2E stack never executes them, so they are excluded from the
@@ -35,141 +35,12 @@ import subprocess
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 
+from rust_test_cfg import cfg_test_lines
+
 BCS_PREFIX = "apps/bcs/"
 _HUNK = re.compile(r"\+(\d+)(?:,(\d+))?")
 _TEST_PATH = re.compile(r"(^|/)(tests|benches|examples)/|_tests?\.rs$")
 _C_ESCAPES = {"a": 7, "b": 8, "t": 9, "n": 10, "v": 11, "f": 12, "r": 13, '"': 34, "\\": 92}
-_CFG_ATTR = re.compile(r"^\s*#\[\s*cfg\s*\((?P<body>[^\]]*)\]\s*$")
-_ATTR_ANY = re.compile(r"^\s*#\[")
-_ITEM_START = re.compile(
-    r"^\s*(?:pub(?:\s*\([^)]*\))?\s+)?(?:crate\s+|async\s+|unsafe\s+|extern\s+|"
-    r"const\s+|static\s+|fn\s+|struct\s+|enum\s+|impl\s*|trait\s+|mod\s+|use\s+|type\s+)"
-)
-
-
-def _scrub_strings(text):
-    """Blank out string/char literals and comments so brace counting is safe.
-
-    Output keeps EXACTLY the same newlines as the input (literals/comments are
-    replaced by spaces) so 1-based line numbers stay aligned with the source.
-    """
-    out = []
-    i, n = 0, len(text)
-    while i < n:
-        ch = text[i]
-        if text.startswith("//", i):
-            end = text.find("\n", i)
-            if end < 0:
-                break
-            out.append(" " * (end - i))
-            i = end  # newline is emitted by the generic branch below
-        elif text.startswith("/*", i):
-            end = text.find("*/", i)
-            end = len(text) - 2 if end < 0 else end
-            out.append("".join(
-                c if c == "\n" else " " for c in text[i:end + 2]))
-            i = end + 2
-        elif ch == 'r' and i + 1 < n and text[i + 1] == '#':
-            # raw string r#"..."# or r##"..."## (only these two depths used here)
-            hashes = 2 if text.startswith('r##"', i) else 1
-            opener = 'r' + '#' * hashes + '"'
-            if text.startswith(opener, i):
-                closer = '"' + '#' * hashes
-                end = text.find(closer, i + len(opener))
-                end = len(text) - 1 if end < 0 else end
-                out.append("".join(
-                    c if c == "\n" else " " for c in text[i:end + 1]))
-                i = end + 1
-            else:
-                out.append(ch)
-                i += 1
-        elif ch == '"':
-            j = i + 1
-            while j < n and (text[j] != '"' or text[j - 1] == "\\"):
-                j += 1
-            end = min(j + 1, n)  # include the closing quote
-            out.append("".join(
-                c if c == "\n" else " " for c in text[i:end]))
-            i = end
-        elif ch == "'":
-            # Rust char literal ('x', '\n') vs lifetime ('static): only a
-            # short quoted token counts as a literal.
-            match = re.match(r"'(\\.|[^\\'])'", text[i:i + 8])
-            if match:
-                end = i + match.end()
-                out.append("".join(
-                    c if c == "\n" else " " for c in text[i:end]))
-                i = end
-            else:
-                out.append(ch)
-                i += 1
-        else:
-            out.append(ch)
-            i += 1
-    return "".join(out)
-
-
-def _is_test_cfg_attribute(line):
-    match = _CFG_ATTR.match(line)
-    if not match:
-        return False
-    body = match.group("body")
-    if body.strip().startswith("not"):
-        return False
-    return re.search(r"\btest\b", body) is not None
-
-
-def cfg_test_lines(source_text):
-    """Line numbers (1-based) inside items gated to test-only compilation.
-
-    An item is gated when a ``#[cfg(...)]`` attribute whose body mentions a
-    `test` token (e.g. ``cfg(test)`` or ``cfg(any(test, feature = "test-utils"))``)
-    directly precedes it (other attributes/doc comments may sit between). The
-    item's body is found by brace balancing over a string-scrubbed copy of the
-    source; declaration-style items (``const``/``use``/``type``…) end at their
-    ``;``. The gating attribute line itself is included so changed lines there
-    are excluded together with the item.
-    """
-    lines = source_text.splitlines()
-    scrubbed = _scrub_strings(source_text).splitlines()
-    gated = set()
-    index = 0
-    pending_attr = None
-    while index < len(lines):
-        line = lines[index]
-        if pending_attr is None and _is_test_cfg_attribute(line):
-            pending_attr = index
-            index += 1
-            continue
-        if pending_attr is not None:
-            stripped = line.strip()
-            if not stripped or _ATTR_ANY.match(line) or stripped.startswith(("///", "//!")):
-                index += 1
-                continue
-            if not _ITEM_START.match(line):
-                pending_attr = None  # attribute applied to a non-item; ignore it
-                continue
-            start = index
-            depth = 0
-            seen_open = False
-            end = start
-            while end < len(scrubbed):
-                depth += scrubbed[end].count("{") - scrubbed[end].count("}")
-                if "{" in scrubbed[end]:
-                    seen_open = True
-                if seen_open:
-                    if depth == 0:
-                        break
-                elif depth == 0 and scrubbed[end].rstrip().endswith(";"):
-                    break
-                end += 1
-            last = min(end, len(lines) - 1)
-            gated.update(range(pending_attr + 1, last + 2))
-            pending_attr = None
-            index = end + 1
-            continue
-        index += 1
-    return gated
 
 
 def _decode_git_path(token):

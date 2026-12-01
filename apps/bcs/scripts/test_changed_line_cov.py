@@ -426,6 +426,49 @@ class CfgTestLinesTest(unittest.TestCase):
         ])
         self.assertEqual(changed_line_cov.cfg_test_lines(source), set())
 
+    def test_production_cfg_alternatives_stay_measured(self):
+        for condition in ('any(test, unix)', 'all(unix, not(test))',
+                          'any(all(test, unix), feature = "metrics")',
+                          'feature = "test-mode"'):
+            with self.subTest(condition=condition):
+                source = f'#[cfg({condition})]\nfn production() {{}}'
+                self.assertEqual(changed_line_cov.cfg_test_lines(source), set())
+
+    def test_multiline_test_cfg_with_nested_predicates(self):
+        source = '''#[cfg(all(
+    unix,
+    any(feature = "test-utils", test,),
+))]
+// Fixture for the companion.
+#[allow(dead_code)]
+pub fn fixture() {}
+fn production() {}'''
+        self.assertEqual(changed_line_cov.cfg_test_lines(source), set(range(1, 8)))
+
+    def test_escaped_backslash_does_not_swallow_next_function(self):
+        source = r'''#[cfg(test)]
+fn fixture() {
+    let _ = "\\";
+}
+fn production() {}'''
+        self.assertEqual(changed_line_cov.cfg_test_lines(source), {1, 2, 3, 4})
+
+    def test_examples_in_literals_and_comments_are_not_attributes(self):
+        example = '\n#[cfg(test)]\nfn example() {}\n'
+        for wrapper in ('/* nested /* comment */%s*/', 'const DOC: &str = r###"%s"###;'):
+            with self.subTest(wrapper=wrapper):
+                source = wrapper % example + '\nfn production() {}'
+                self.assertEqual(changed_line_cov.cfg_test_lines(source), set())
+
+    def test_uncertain_or_shared_item_end_keeps_production_lines(self):
+        for end in ('fn unfinished() {', 'fn fixture() {} fn production() {}'):
+            with self.subTest(end=end):
+                self.assertNotIn(2, changed_line_cov.cfg_test_lines('#[cfg(test)]\n' + end))
+
+    def test_const_function_ends_before_next_declaration(self):
+        source = '#[cfg(test)]\nconst unsafe fn fixture() {}\nfn production() {}\nconst PROD: u8 = 1;'
+        self.assertEqual(changed_line_cov.cfg_test_lines(source), {1, 2})
+
     def test_measure_excludes_gated_lines_from_denominator(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
