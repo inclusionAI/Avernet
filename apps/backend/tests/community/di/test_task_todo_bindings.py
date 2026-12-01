@@ -53,6 +53,9 @@ from agentclaw.community.plugin_api.notify_sender import (
     NotifySenderPlugin,
     QUALIFIER_BBS_DIGEST,
 )
+from agentclaw.community.core.task.todos.bot_team_template_lifecycle_protocol import (
+    TodoBotTeamTemplateLifecycleProtocol,
+)
 from agentclaw.community.core.task.todos.template_management_protocol import (
     TodoTemplateManagementServiceProtocol,
 )
@@ -315,9 +318,11 @@ def test_task_todo_bindings_resolve_template_repository_and_service():
     )
     service_injector = Injector([TaskTodoBindings(), repository_module])
     service = service_injector.get(TodoTemplateManagementServiceProtocol)
+    bot_team_lifecycle = service_injector.get(TodoBotTeamTemplateLifecycleProtocol)
 
     assert service._repository is repository
     assert service._space_access is not None
+    assert bot_team_lifecycle._repository is repository
 
 
 def test_task_todo_bindings_resolve_product_state_sync_service():
