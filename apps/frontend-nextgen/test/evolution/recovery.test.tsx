@@ -197,10 +197,6 @@ it.each([
   });
   render(<RecoveryWorkspace spaceId={42} loading={false} ready />);
   const badges = await screen.findAllByText(expected);
-  if (expected === '无需自愈') {
-    badges.forEach((badge) => expect(badge).toHaveClass('bg-muted'));
-  }
-  if (expected !== '尚未确认') {
-    expect(screen.queryByText('尚未确认')).not.toBeInTheDocument();
-  }
+  expect(badges.every((badge) => badge.classList.contains('bg-muted'))).toBe(expected === '无需自愈');
+  expect(screen.queryAllByText('尚未确认')).toHaveLength(expected === '尚未确认' ? badges.length : 0);
 });
