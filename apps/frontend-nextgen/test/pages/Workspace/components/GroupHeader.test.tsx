@@ -1,11 +1,12 @@
 /** @jest-environment jsdom */
-import type { GroupView, SessionView } from '@/domain/collaboration';
+import type { GroupView, IdentityView, SessionView } from '@/domain/collaboration';
 import { GroupHeader, type GroupHeaderProps } from '@/pages/Workspace/components/GroupHeader';
 import { PrimaryNavContext, type PrimaryNavApi } from '@/components/Workspace/PrimaryNav';
 import { expect, it, jest } from '@jest/globals';
 import '@testing-library/jest-dom';
 import '@testing-library/jest-dom/jest-globals';
 import { fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 
 // 历史消息入口由 HISTORY_SEARCH_ENABLED 控制(默认 false 隐藏,后端检索就绪后置 true 恢复):
 // 本套件按「开关开」态覆盖图标顺序/面板开合行为,开关默认值由 featureFlags 单测守护。
@@ -29,6 +30,16 @@ const group: GroupView = {
   deliveryPolicy: 'send_to_driver',
 };
 
+const summaryGroup: GroupView = {
+  ...group,
+  participants: [],
+  participantSummaries: [
+    { actorId: 'me', kind: 'human', name: '我', avatarUrl: '/me.png' },
+    { actorId: 'user2', kind: 'human', name: '同事' },
+    { actorId: 'bot1', kind: 'bot', name: '协作 Bot' },
+  ],
+};
+
 const session: SessionView = {
   sessionId: 'sess-key-x1',
   groupId: 'g1',
@@ -41,9 +52,13 @@ const session: SessionView = {
   favorite: false,
 };
 
+const memberIdentity: IdentityView = { id: 'me', kind: 'user', displayName: '我', online: true };
+const nonMemberIdentity: IdentityView = { id: 'bot2', kind: 'bot', displayName: '其他 Bot', online: true };
+
 const buildProps = (partial: Partial<GroupHeaderProps> = {}): GroupHeaderProps => ({
   selectedGroup: group,
   selectedSession: session,
+  activeIdentity: memberIdentity,
   connectionStatus: 'connected',
   onOpenSessionList: jest.fn(),
   canManageGroup: { allowed: true },
@@ -129,21 +144,49 @@ it('未选会话时会话 ID 胶囊与会话级图标钮隐藏，群名/计数�
   expect(screen.getByRole('button', { name: '副屏' })).toBeInTheDocument();
 });
 
+it('右上角分享协作群保留入口，但非群成员不可点击且悬停可见原因', async () => {
+  const props = buildProps({
+    selectedGroup: { ...group, isPublic: true, membership: 'session_only' },
+    selectedSession: null,
+    activeIdentity: nonMemberIdentity,
+    activePanel: 'manage',
+  });
+  render(<GroupHeader {...props} />);
+
+  const shareButton = screen.getByRole('button', { name: '分享协作群' });
+  expect(shareButton).toBeDisabled();
+  await userEvent.hover(shareButton.parentElement!);
+  expect(await screen.findByRole('tooltip')).toHaveTextContent('当前角色不是协作群成员');
+  fireEvent.click(shareButton);
+  expect(screen.queryByRole('button', { name: '生成链接' })).not.toBeInTheDocument();
+  expect(props.onRequestShareGroup).not.toHaveBeenCalled();
+});
+
+it('群成员可通过摘要确认，切换非成员会关闭已打开的群分享气泡且不影响会话分享', async () => {
+  const props = buildProps({ selectedGroup: summaryGroup, selectedSession: null });
+  const { rerender } = render(<GroupHeader {...props} />);
+
+  const shareButton = screen.getByRole('button', { name: '分享协作群' });
+  expect(shareButton).toBeEnabled();
+  await userEvent.click(shareButton);
+  expect(screen.getByRole('button', { name: '生成链接' })).toBeVisible();
+
+  rerender(<GroupHeader {...props} activeIdentity={nonMemberIdentity} />);
+  expect(screen.queryByRole('button', { name: '生成链接' })).not.toBeInTheDocument();
+
+  rerender(<GroupHeader {...props} />);
+  expect(screen.getByRole('button', { name: '分享协作群' })).toBeEnabled();
+  expect(screen.queryByRole('button', { name: '生成链接' })).not.toBeInTheDocument();
+
+  rerender(<GroupHeader {...props} activeIdentity={nonMemberIdentity} selectedSession={session} />);
+  expect(screen.getByRole('button', { name: '分享会话' })).toBeEnabled();
+});
+
 it('participants 缺失时计数回退 participantCount 单计数', () => {
   render(<GroupHeader {...buildProps({ selectedGroup: { ...group, participants: [] } })} />);
   expect(screen.getByLabelText('3 用户')).toBeInTheDocument();
   expect(screen.queryByLabelText(/ Bot$/)).not.toBeInTheDocument();
 });
-
-const summaryGroup: GroupView = {
-  ...group,
-  participants: [],
-  participantSummaries: [
-    { actorId: 'me', kind: 'human', name: '我', avatarUrl: '/me.png' },
-    { actorId: 'user2', kind: 'human', name: '同事' },
-    { actorId: 'bot1', kind: 'bot', name: '协作 Bot' },
-  ],
-};
 
 it('摘要驱动成员头像与 Humans/Bots 计数，选中会话加入状态仍看会话完整 participants', () => {
   const { rerender } = render(
