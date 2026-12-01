@@ -1,0 +1,43 @@
+apps/bcs/crates/service-api/bcs-service-api/src/port/repo/distributed/inbox.rs
+  s_05e170128f2170::t_7cf489a37438f0 77-81
+apps/bcs/crates/services/bcs-dist-connector/src/call.rs
+  s_05e170128f2170::t_53ec61c3f986d1 126-127,244
+apps/bcs/crates/services/bcs-dist-connector/src/report.rs
+  s_05e170128f2170::t_fb39ff5bc12f6a 16-18,185-195
+apps/bcs/crates/services/bcs-dist-connector/tests/streaming_return.rs
+  s_05e170128f2170::t_323a59f3583241 1-99
+apps/bcs/crates/services/bcs-dist-store/src/inbox/README.md
+  s_05e170128f2170::t_c5cf7b04e9b92d 128-161
+apps/bcs/crates/services/bcs-dist-store/src/inbox/admission.rs
+  s_05e170128f2170::t_b8563519aa816e 31-36
+apps/bcs/crates/services/bcs-dist-store/src/inbox/consumer.rs
+  s_05e170128f2170::t_de9ec32d970c10 130,140,168
+apps/bcs/crates/services/bcs-dist-store/src/inbox/mod.rs
+  s_05e170128f2170::t_f13aee3d3d1dbc 19
+apps/bcs/crates/services/bcs-dist-store/src/inbox/producer.rs
+  s_05e170128f2170::t_2823f2a777588a 85,127,221,225,228,238-241
+apps/bcs/crates/services/bcs-dist-store/src/inbox/scheduling.rs
+  s_05e170128f2170::t_d747ea886a6a29 35-36
+apps/bcs/crates/services/bcs-dist-store/src/inbox/streaming.rs
+  s_05e170128f2170::t_218576ad1bae09 1-152
+apps/bcs/crates/services/bcs-dist-store/src/inbox/validation.rs
+  s_05e170128f2170::t_4ce9bb655ea423 76,78,86
+apps/bcs/crates/services/bcs-dist-store/tests/streaming_wake.rs
+  s_05e170128f2170::t_86faa8db88a348 1-584
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "56994a8d161c282feadcfd41f556a869591d1a2e",
+  "prompts": {},
+  "sessions": {
+    "s_05e170128f2170": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22778-4727-7621-97af-0569bab82951",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "元歌 <yuange.zjy@antgroup.com>"
+    }
+  }
+}
