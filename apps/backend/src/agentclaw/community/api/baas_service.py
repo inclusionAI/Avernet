@@ -134,6 +134,16 @@ class BaasServiceProtocol(Protocol):
         """Query publish progress for a workflow id."""
         ...
 
+    def read_arca_probe_status(
+        self, sandbox_id: str, *, timeout: float,
+    ) -> Literal["unreachable", "starting", "ready", "auth", "route_or_tenant", "unknown"]:
+        """Return bounded physical provider evidence for this exact ARCA route.
+
+        A present sandbox is probed via a fixed, read-only loopback request.
+        Generic proxy and platform failures never prove physical loss.
+        """
+        ...
+
     def get_publish_request_id(self, publish_id: int, *, timeout: float) -> str | None:
         """Read a workflow's request correlation ID without logging its payload."""
         ...
