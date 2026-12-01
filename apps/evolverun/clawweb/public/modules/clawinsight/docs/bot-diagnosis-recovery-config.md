@@ -109,8 +109,10 @@ Existing paused ordinary Owner notices remain paused.
   another Owner or space membership is insufficient. `ownerVerified: false`
   identifies a legacy entity fallback that must not be labelled as a verified
   Owner staff ID. Omitted metadata keeps older hosts compatible. These fields
-  never grant configuration authority. Non-production space options show the
-  environment restriction before Bot-type or engine restrictions.
+  never grant configuration authority. Space options first verify the live
+  configuration permission. A missing grant shows the permission restriction,
+  including for non-production, service and desktop Bots. For authorized users,
+  the environment restriction takes priority over Bot-type or engine restrictions.
   This settings scope does not include diagnosis history or monitoring counters.
   Only the Bot Owner and explicit Bot collaborators who currently belong
   to the space can change a supported Bot's switches. Membership alone,

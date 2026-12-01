@@ -400,7 +400,7 @@ it('scopes options, versions and writes to the space and the current Bot grant',
     roster.filter(row => spaceId === '123' ? row.botId !== 'outside' : row.botId === 'outside'));
   let retainedGrant = true;
   const configurableBot = vi.fn(async (_principal, _spaceId, row: typeof roster[number]) =>
-    row.botId === 'own' || (row.botId === 'collaborating' && retainedGrant) ? row : null);
+    row.ownerId === member.staffId || (row.botId === 'collaborating' && retainedGrant) ? row : null);
   const browser = createMonitoringBrowserService(new MonitoringRepository(db), directory, refs, scope, Date.now,
     configs, undefined, undefined, { listBots, configurableBot });
   const get = (botId: string) => roster.find(row => row.botId === botId)!;
@@ -465,5 +465,23 @@ it.each(['service', 'desktop'])('prioritizes unsupported environment over %s res
   expect((await browser.options(principal, { spaceId: '123' })).items[0]).toMatchObject({
     canConfigure: false, configurationDisabledReason: '仅支持生产环境 Bot 的诊断自愈配置',
   });
-  expect(configurableBot).not.toHaveBeenCalled();
+  expect(configurableBot).toHaveBeenCalledWith(principal, '123', roster[0]);
+});
+
+
+it.each([
+  ['pre', 'personal'], ['pre', 'service'], ['pre', 'desktop'],
+  ['prod', 'personal'], ['prod', 'service'], ['prod', 'desktop'],
+])('reports missing configuration permission before %s / %s eligibility', async (env, botType) => {
+  await bot('view-only-bot', env, '002');
+  await db.exec('UPDATE ac_bots SET bot_type = ?', [botType]);
+  const roster = (await directory.search({ principal, scope: 'all', q: '', limit: 50, after: null })).items;
+  const configurableBot = vi.fn(async () => null);
+  const browser = createMonitoringBrowserService(new MonitoringRepository(db), directory, refs, scope, Date.now,
+    configs, undefined, undefined, { listBots: async () => roster, configurableBot });
+  const [option] = (await browser.options(principal, { spaceId: '123' })).items;
+  expect(option).toMatchObject({ canConfigure: false,
+    configurationDisabledReason: '仅 Bot 所有者和已获编辑权限的协作者可以修改配置' });
+  expect(configurableBot).toHaveBeenCalledWith(principal, '123', roster[0]);
+  expect(await configs.find(roster[0])).toBeNull();
 });
