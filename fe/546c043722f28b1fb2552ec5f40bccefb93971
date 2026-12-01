@@ -1,0 +1,23 @@
+apps/bcs/crates/application/bcs-app-a2a-bot/Cargo.toml
+  s_e9c932e3d56fd6::t_3eb018cb25c936 27
+apps/bcs/crates/application/bcs-app-a2a-bot/tests/support/catalog_notifications.rs
+  s_e9c932e3d56fd6::t_4fa75f25f79b07 42
+apps/bcs/crates/service-api/bcs-service-api/src/core/a2a_bot.rs
+  s_e9c932e3d56fd6::t_e17b94234ae27c 39-40
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fe546c043722f28b1fb2552ec5f40bccefb93971",
+  "prompts": {},
+  "sessions": {
+    "s_e9c932e3d56fd6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a230d8-405e-7012-a67a-377759bbfe21",
+        "model": "gpt-6-sol"
+      },
+      "human_author": "lifang-yangwang <lifang.shen@antgroup.com>"
+    }
+  }
+}
