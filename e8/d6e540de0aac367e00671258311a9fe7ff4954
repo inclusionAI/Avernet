@@ -1,0 +1,36 @@
+apps/backend/tests/community/core/devices/services/test_device_service.py
+  s_75f6c098b60728::t_f13384b1c87cd4 2849-2866
+  s_75f6c098b60728::t_b4e6bc22b9c710 2867-2869
+apps/backend/src/agentclaw/community/core/devices/errors.py
+  s_dba8d60578801d::t_a647e8285fcbf9 34-37
+apps/backend/src/agentclaw/community/core/devices/services/device_service_router.py
+  s_dba8d60578801d::t_630def9811a612 288,307-310
+apps/backend/src/agentclaw/community/core/repository/implementations/devices/guarded_restart.py
+  s_dba8d60578801d::t_0ad4cca296acfc 18-33,83-99
+apps/backend/src/agentclaw/community/core/repository/protocols/devices.py
+  s_dba8d60578801d::t_f38f18662bcdcc 96-102
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e8d6e540de0aac367e00671258311a9fe7ff4954",
+  "prompts": {},
+  "sessions": {
+    "s_75f6c098b60728": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a232c6-daf7-73f1-8a40-95fbb7546b64",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    },
+    "s_dba8d60578801d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a232b4-5651-7a21-91d8-8c6500caf5b7",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}
