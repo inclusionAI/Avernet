@@ -466,6 +466,8 @@ class OperatorCliRunner:
                 raise OperatorCliRunnerError(
                     "product CLI list output is not a well-formed roster page")
             for actor_role in OPERATOR_CLI_ACTOR_ROLES:
+                if actor_role == role:
+                    continue  # discover excludes caller self; caller exists by definition
                 fixture_id = self.actor_ids[actor_role]
                 query = fixture_id.split(":")[0]
                 raw_d, _, step_d, credential_kind = self._invoke(
@@ -582,6 +584,8 @@ class OperatorCliRunner:
                 raise OperatorCliRunnerError(
                     "product CLI post-web list is not a well-formed roster page")
             for actor_role in OPERATOR_CLI_ACTOR_ROLES:
+                if actor_role == role:
+                    continue
                 fixture_id = self.actor_ids[actor_role]
                 query = fixture_id.split(":")[0]
                 raw_d, _, step_d, credential_kind = self._invoke(
