@@ -32,17 +32,21 @@ jest.mock('@/pages/Workspace/hooks/useOwnedBots', () => ({
   useOwnedBots: () => ({ chatBots: [], isLoading: false, error: null, hasAgentCodingBots: false, reload: jest.fn() }),
 }));
 
-jest.mock('@/hooks/useRunPolling', () => ({
-  useRunPolling: () => ({
+// The page seeds its summary from `polling.run` / `detail.detail` in effects, so
+// the mocked hooks must return stable references like the real ones do; a fresh
+// object per render re-triggers those effects forever.
+jest.mock('@/hooks/useRunPolling', () => {
+  const polling = {
     run: {
       run_id: 'run-goal', status: 'COMPLETED', goal_excerpt: `整理${'z'.repeat(2000)}`,
       started_at: 1795771900000, ended_at: 1795771960000,
     },
-  }),
-}));
+  };
+  return { useRunPolling: () => polling };
+});
 
-jest.mock('@/hooks/useRunDetail', () => ({
-  useRunDetail: () => ({
+jest.mock('@/hooks/useRunDetail', () => {
+  const detail = {
     detail: {
       run_id: 'run-goal', status: 'COMPLETED', goal: `整理${'z'.repeat(2000)}`,
       rounds: [], agents: [], agent_catalog: [], guards: [],
@@ -50,8 +54,9 @@ jest.mock('@/hooks/useRunDetail', () => ({
     phase: 'ready',
     error: null,
     reload: jest.fn(),
-  }),
-}));
+  };
+  return { useRunDetail: () => detail };
+});
 
 describe('运行详情状态条：长目标', () => {
   test('目标换行显示且不撑宽卡片', async () => {
