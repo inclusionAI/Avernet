@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Button } from '@/components/ui/Button';
+import { CodeBlock } from './CodeBlock';
 import { JsonBlock } from './JsonBlock';
 
 /**
@@ -56,10 +57,14 @@ export function ValueBlock({ value, empty, label }: ValueBlockProps) {
   const prose = asProse(value);
   const raw = typeof value === 'string' ? value : JSON.stringify(value, null, 2);
 
+  // The final answer is data the reader takes elsewhere, so it renders as a code
+  // block whatever its shape: prose stays verbatim text, structure stays JSON.
+  // The old prose paragraph made an answer look like page copy, and a reader who
+  // wanted the exact Markdown had no way to take it.
   if (prose !== null) {
     return (
       <div className="flex flex-col gap-1">
-        <p className="m-0 whitespace-pre-wrap break-words text-sm leading-6">{prose}</p>
+        <CodeBlock value={prose} maxHeight="20rem" />
         {/* The same text, but only offer the raw view when it adds something. */}
         {raw !== prose ? (
           <details className="group">
@@ -89,7 +94,7 @@ export function ValueBlock({ value, empty, label }: ValueBlockProps) {
         {showRaw ? '收起结构' : `查看${label}结构`}
       </Button>
       {showRaw ? (
-        <JsonBlock value={raw} maxHeight="18rem" />
+        <CodeBlock value={raw} maxHeight="20rem" />
       ) : (
         <p className="m-0 text-sm text-muted-foreground">
           该{label}是结构化数据，展开查看字段。

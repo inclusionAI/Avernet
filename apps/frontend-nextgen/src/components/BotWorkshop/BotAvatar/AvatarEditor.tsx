@@ -118,10 +118,12 @@ export default function AvatarEditor({ value, onChange, seed, disabled, hideUplo
         {renderTab('custom', '自定义')}
       </div>
       {/* 稿 node 2074:9168:候选面板 = 灰底(#F8F8F8→--page-canvas)圆角 16 +
-          1px 分割线描边(#EEEEEE→--divider) + 6px 内边距,槽间距 8,单行不换行。 */}
+          1px 分割线描边(#EEEEEE→--divider) + 6px 内边距,槽间距 8。
+          宽宿主(创建 Bot 弹窗、编辑信息 Popover 默认 42rem)天然单行;
+          宿主被视口收窄装不下时允许折行兜底,避免候选行溢出浮层。 */}
       <div
         data-testid="bot-avatar-candidates"
-        className="flex w-full items-center gap-2 rounded-2xl border border-divider bg-page-canvas p-1.5"
+        className="flex w-full flex-wrap items-center gap-2 rounded-2xl border border-divider bg-page-canvas p-1.5"
       >
         {!isCustomTab ? (
           <>

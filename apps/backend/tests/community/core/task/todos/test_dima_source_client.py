@@ -73,7 +73,6 @@ def _request(
     return AuthRequestContext(
         cookies={"IAM_TOKEN": "iam-cookie"} if cookies is None else cookies,
         verified_actor_user_id=actor_id,
-        base_url="https://caller.example.com",
     )
 
 

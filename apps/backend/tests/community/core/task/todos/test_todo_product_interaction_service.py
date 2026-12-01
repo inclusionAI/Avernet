@@ -233,14 +233,17 @@ class _RepositoryUnknownWriteFailure(_Repository):
 
 
 class _Todos:
-    def __init__(self) -> None:
+    def __init__(
+        self, stages: tuple[TodoStageRecord, ...] | None = None
+    ) -> None:
         self.todo = _todo()
+        self.stages = stages or (_stage(),)
 
     def get_todo(self, **kwargs: Any) -> TodoRecord:
         return self.todo
 
     def list_stages(self, **kwargs: Any) -> tuple[TodoStageRecord, ...]:
-        return (_stage(),)
+        return self.stages
 
 
 class _BotTeams:
@@ -347,11 +350,19 @@ class _ProductProfiles:
 
 
 class _Projection:
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        steps_by_stage: (
+            dict[int, tuple[TodoProgressProjectionStepRecord, ...]] | None
+        ) = None,
+    ) -> None:
         self.calls: list[dict[str, Any]] = []
+        self.steps_by_stage = steps_by_stage
 
     def list_steps(self, *, todo_id: str, stage_rollout_id: int):
         self.calls.append({"todo_id": todo_id, "stage_rollout_id": stage_rollout_id})
+        if self.steps_by_stage is not None:
+            return self.steps_by_stage.get(stage_rollout_id, ())
         return (
             TodoProgressProjectionStepRecord(
                 progress_step_id=f"step_{stage_rollout_id}",
@@ -406,16 +417,26 @@ def _todo(status: TodoStatus = TodoStatus.IN_PROGRESS) -> TodoRecord:
     )
 
 
-def _stage() -> TodoStageRecord:
+def _stage_record(
+    *,
+    stage_instance_id: str,
+    stage_key: str,
+    stage_order_value: int,
+    stage_name: str,
+    purpose: str,
+    status: TodoStageStatus,
+    started_at: datetime,
+    completed_at: datetime | None,
+) -> TodoStageRecord:
     return TodoStageRecord(
-        stage_instance_id="todo_st_1",
+        stage_instance_id=stage_instance_id,
         todo_id="todo_1",
         template_version_id="todo_tplv_1",
-        stage_key="stage_1",
-        stage_order=1,
+        stage_key=stage_key,
+        stage_order=stage_order_value,
         collab_context_id=None,
-        stage_name="需求分析",
-        purpose="分析需求",
+        stage_name=stage_name,
+        purpose=purpose,
         stage_kind="bot",
         executor_binding_key="bot",
         executor_subject_type="bot",
@@ -425,14 +446,27 @@ def _stage() -> TodoStageRecord:
         owner_user_id="owner_1",
         owner_user_name="Owner One",
         completion_gate_json="{}",
-        status=TodoStageStatus.IN_PROGRESS,
+        status=status,
         pending_action_kind=None,
         state_reason=None,
         requested_action=None,
-        started_at=NOW,
-        completed_at=None,
+        started_at=started_at,
+        completed_at=completed_at,
         created_at=NOW,
         updated_at=NOW,
+    )
+
+
+def _stage() -> TodoStageRecord:
+    return _stage_record(
+        stage_instance_id="todo_st_1",
+        stage_key="stage_1",
+        stage_order_value=1,
+        stage_name="需求分析",
+        purpose="分析需求",
+        status=TodoStageStatus.IN_PROGRESS,
+        started_at=NOW,
+        completed_at=None,
     )
 
 
@@ -495,6 +529,114 @@ def _service(
         projection,
     )
 
+
+
+def test_timeline_keeps_completed_stage_artifact_before_the_next_stage() -> None:
+    stage_started = datetime(2026, 11, 28, 10, 0, tzinfo=timezone.utc)
+    stage_completed = datetime(2026, 11, 28, 11, 0, tzinfo=timezone.utc)
+    next_stage_started = datetime(2026, 11, 28, 11, 0, tzinfo=timezone.utc)
+    first = _stage_record(
+        stage_instance_id="todo_st_1",
+        stage_key="stage_1",
+        stage_order_value=1,
+        stage_name="需求分析",
+        purpose="分析需求",
+        status=TodoStageStatus.COMPLETED,
+        started_at=stage_started,
+        completed_at=stage_completed,
+    )
+    second = _stage_record(
+        stage_instance_id="todo_st_2",
+        stage_key="stage_2",
+        stage_order_value=2,
+        stage_name="代码开发",
+        purpose="开发代码",
+        status=TodoStageStatus.IN_PROGRESS,
+        started_at=next_stage_started,
+        completed_at=None,
+    )
+    first_runtime_stage = StageRollout(
+        name="stage_1",
+        stage_rollout_id=1001,
+        status=StatusEnum.ACCEPTANCE_SUCCEED,
+        assignee_type="bot",
+        assignee_uuid="bot_1",
+        input="input",
+        session_id="session_1",
+        artifacts=[
+            Artifact(
+                type="text",
+                name="需求分析.md",
+                content=ArtifactContentText("需求已完成"),
+            )
+        ],
+        acceptances=[],
+        error_msg="",
+    )
+    second_runtime_stage = StageRollout(
+        name="stage_2",
+        stage_rollout_id=2002,
+        status=StatusEnum.RUNNING,
+        assignee_type="bot",
+        assignee_uuid="bot_2",
+        input="input",
+        session_id="session_2",
+        artifacts=[],
+        acceptances=[],
+        error_msg="",
+    )
+    rollout = ColletRollout(
+        collet_id=22,
+        rollout_id=501,
+        stages=[first_runtime_stage, second_runtime_stage],
+        content="todo snapshot",
+        status=StatusEnum.RUNNING,
+    )
+    projection = _Projection(
+        steps_by_stage={
+            1001: (
+                TodoProgressProjectionStepRecord(
+                    progress_step_id="step_1001",
+                    todo_id="todo_1",
+                    stage_rollout_id=1001,
+                    stage_code="stage_1",
+                    status=TodoProgressStageStatus.COMPLETED,
+                    title="分析需求",
+                    detail="已完成需求梳理",
+                    occurred_at="2026-11-28T10:30:00+00:00",
+                    model_version="test",
+                    created_at=NOW,
+                    updated_at=NOW,
+                ),
+            )
+        }
+    )
+    product = _ProductProfiles(rollouts=(rollout,))
+    service = TodoProductInteractionService(
+        todos=_Todos(stages=(first, second)),
+        bot_teams=_BotTeams(),
+        product_profiles=product,
+        repository=_Repository({}),
+        stages=_Stages(),
+        projection=projection,
+    )
+
+    result = asyncio.run(
+        service.list_interactions(
+            todo_id="todo_1", actor_id="human_1", page=1, page_size=20
+        )
+    )
+
+    assert [
+        (event.event_type.value, event.stage_code)
+        for event in result.timeline.events
+    ] == [
+        ("todo_started", None),
+        ("stage_started", "stage_1"),
+        ("progress", "stage_1"),
+        ("artifact", "stage_1"),
+        ("stage_started", "stage_2"),
+    ]
 
 def test_list_interactions_returns_timeline_without_raw_runtime_session() -> None:
     service, _repository, products, _stages, projection = _service()

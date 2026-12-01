@@ -427,6 +427,24 @@ describe('LabTodosPage（产品待办工作台）', () => {
     expect(within(automationDialog).getByText('每 1800 秒执行一次。')).toBeInTheDocument();
   });
 
+  it('当前空间没有可选 Bot 或小队时仍可进入自动化创建', async () => {
+    mockedService.loadTodoBots.mockResolvedValue([]);
+    mockedService.loadBotTeams.mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 100 });
+
+    render(<LabTodosPage />);
+    await screen.findByText('编写实施方案');
+    fireEvent.click(screen.getByRole('button', { name: '自动化' }));
+
+    const createAutomation = await screen.findByRole('button', { name: '创建自动化' });
+    expect(createAutomation).toBeEnabled();
+    fireEvent.click(createAutomation);
+
+    const automationDialog = await screen.findByRole('dialog');
+    expect(within(automationDialog).getByRole('combobox', { name: '选择待办执行小队' })).toBeDisabled();
+    expect(within(automationDialog).getByRole('combobox', { name: '选择定时任务执行者' })).toBeDisabled();
+    expect(within(automationDialog).getByRole('button', { name: '保存' })).toBeDisabled();
+  });
+
   it('点击表格行进入独立待办详情页', async () => {
     render(<LabTodosPage />);
     const row = await screen.findByRole('row', { name: /编写实施方案/ });

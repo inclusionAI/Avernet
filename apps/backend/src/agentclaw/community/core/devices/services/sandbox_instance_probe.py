@@ -1,5 +1,8 @@
 """Probe a fixed runtime endpoint on an exact sandbox; never resolve a Bot."""
 
+import json
+import re
+
 from dataclasses import replace
 from typing import Any, Literal
 from uuid import uuid4
@@ -9,11 +12,6 @@ from agentclaw.community.core.devices.sandbox_instance_probe_protocol import (
     SandboxInstanceProbe,
 )
 from agentclaw.community.log import get_logger
-from agentclaw.community.plugin_api.http_client import (
-    HttpClient,
-    HttpClientRequestError,
-    HttpClientTimeoutError,
-)
 from agentclaw.community.plugin_api.sandbox_runtime import (
     BOLT_PORT,
     RELAY_PORT,
@@ -24,23 +22,25 @@ from agentclaw.community.plugin_api.tracer import TracerPlugin
 
 _STATUS_PATH = "/api/engine/status"
 _CLAUDE_CODE_HEALTH_PATH = "/health"
-_TIMEOUT_SECONDS = 5.0
+_TIMEOUT_SECONDS = 5
+_EXEC_TIMEOUT_MS = 10_000
+_SANDBOX_PATTERN = re.compile(r"^(ARCA-SANDBOX-[a-zA-Z0-9-]+)(?:@([0-9]+))?$")
 logger = get_logger()
 
 
 class _ProbeFailure(Exception):
-    def __init__(self, reason: str, http_status: int | None = None) -> None:
+    def __init__(
+        self, reason: str, http_status: int | None = None, *, stage: str
+    ) -> None:
         super().__init__(reason)
         self.reason = reason
+        self.stage = stage
         self.http_status = http_status
 
 
 class RuntimeSandboxInstanceProbe(SandboxInstanceProbe):
-    def __init__(
-        self, runtime: SandboxRuntimeClient, http: HttpClient, tracer: TracerPlugin
-    ) -> None:
+    def __init__(self, runtime: SandboxRuntimeClient, tracer: TracerPlugin) -> None:
         self._runtime = runtime
-        self._http = http
         self._tracer = tracer
 
     def probe(self, *, sandbox_id: str) -> SandboxEngineObservation:
@@ -108,7 +108,10 @@ class RuntimeSandboxInstanceProbe(SandboxInstanceProbe):
             process = status.get("process")
             if not isinstance(process, dict) or process.get("running") is not True:
                 return SandboxEngineObservation(
-                    "unknown", "claude_code_running_unconfirmed", engine, "adapter_engine_status"
+                    "unknown",
+                    "claude_code_running_unconfirmed",
+                    engine,
+                    "adapter_engine_status",
                 )
             return self._probe_claude_code_gateway(sandbox_id)
         except _ProbeFailure as exc:
@@ -144,58 +147,132 @@ class RuntimeSandboxInstanceProbe(SandboxInstanceProbe):
         self, sandbox_id: str, path: str, *, port: int = BOLT_PORT
     ) -> dict[str, Any]:
         try:
-            request = self._runtime.build_proxy_request(
-                sandbox_id=sandbox_id, api_path=path, port=port
+            return self._read_checked(sandbox_id, path, port=port)
+        except _ProbeFailure as exc:
+            logger.warning(
+                "sandbox_probe.validation_failed sandbox_id=%s port=%s path=%s "
+                "stage=%s outcome=failed reason=%s http_status=%s",
+                sandbox_id,
+                port,
+                path,
+                exc.stage,
+                exc.reason,
+                exc.http_status,
+            )
+            raise
+
+    def _read_checked(
+        self, sandbox_id: str, path: str, *, port: int = BOLT_PORT
+    ) -> dict[str, Any]:
+        # Validate internal callers too; no caller input is interpolated into shell.
+        match = _SANDBOX_PATTERN.fullmatch(sandbox_id)
+        if match is None:
+            raise _ProbeFailure("invalid_sandbox_id", stage="target_validation")
+        if (port, path) not in (
+            (BOLT_PORT, _STATUS_PATH),
+            (RELAY_PORT, _CLAUDE_CODE_HEALTH_PATH),
+        ):
+            raise _ProbeFailure("invalid_probe_target", stage="target_validation")
+        raw_id, tenant = match.groups()
+        logger.info(
+            "sandbox_probe.validation sandbox_id=%s raw_sandbox_id=%s tenant_idx=%s "
+            "port=%s path=%s stage=target_validation outcome=passed transport=sdk",
+            sandbox_id,
+            raw_id,
+            int(tenant or 0),
+            port,
+            path,
+        )
+        # No redirects or HTTP proxy environment; preserve HTTP status separately.
+        command = (
+            f"curl --silent --show-error --noproxy '*' --max-time {_TIMEOUT_SECONDS} "
+            f"--write-out '\\n%{{http_code}}' 'http://127.0.0.1:{port}{path}'"
+        )
+        try:
+            result = self._runtime.exec_command(
+                sandbox_id=raw_id,
+                tenant_idx=int(tenant or 0),
+                cmd=command,
+                timeout_ms=_EXEC_TIMEOUT_MS,
             )
         except SandboxRuntimeUnavailableError as exc:
-            raise _ProbeFailure("runtime_not_supported") from exc
+            raise _ProbeFailure("runtime_not_supported", stage="sdk_execute") from exc
         except Exception as exc:
-            # Signing/configuration errors can include sensitive material.
+            # SDK exceptions may include credentials; log type, never raw text.
             logger.warning(
-                "sandbox_probe.proxy_setup_failed sandbox_id=%s port=%s path=%s exception_type=%s",
+                "sandbox_probe.sdk_execution_failed sandbox_id=%s port=%s path=%s exception_type=%s",
                 sandbox_id,
                 port,
                 path,
                 type(exc).__name__,
             )
-            raise _ProbeFailure("proxy_setup_failed") from exc
-
-        try:
-            response = self._http.get(
-                request.url, headers=request.headers, timeout=_TIMEOUT_SECONDS
+            raise _ProbeFailure("sdk_execution_failed", stage="sdk_execute") from exc
+        logger.info(
+            "sandbox_probe.execution_result sandbox_id=%s port=%s path=%s "
+            "exit_code=%s sdk_error_present=%s stdout_present=%s stderr_present=%s",
+            sandbox_id,
+            port,
+            path,
+            result.exit_code,
+            bool(result.error),
+            bool(result.stdout),
+            bool(result.stderr),
+        )
+        if result.error or result.status.upper() in {
+            "FAILED",
+            "ERROR",
+            "TIMEOUT",
+            "TIMED_OUT",
+        }:
+            raise _ProbeFailure("sdk_execution_failed", stage="sdk_execute")
+        if result.exit_code != 0:
+            raise _ProbeFailure(
+                "timeout" if result.exit_code == 28 else "request_failed",
+                stage="command_exit",
             )
-        except HttpClientTimeoutError as exc:
-            raise _ProbeFailure("timeout") from exc
-        except HttpClientRequestError as exc:
-            raise _ProbeFailure("request_failed") from exc
-        except RuntimeError as exc:
-            # The HTTP seam is unavailable (for example, a closed pool).
-            raise _ProbeFailure("transport_unavailable") from exc
-        if response.status_code != 200:
-            raise _ProbeFailure("http_error", response.status_code)
         try:
-            payload = response.json()
+            body, status_text = result.stdout.rsplit("\n", 1)
+            if (
+                len(status_text) != 3
+                or not status_text.isascii()
+                or not status_text.isdigit()
+            ):
+                raise ValueError("invalid HTTP status")
+            http_status = int(status_text)
+            if not 100 <= http_status <= 599:
+                raise ValueError("invalid HTTP status")
+        except (ValueError, AttributeError) as exc:
+            raise _ProbeFailure("invalid_response", stage="http_status_parse") from exc
+        if http_status != 200:
+            raise _ProbeFailure("http_error", http_status, stage="http_status")
+        try:
+            payload = json.loads(body)
         except ValueError as exc:
-            raise _ProbeFailure("invalid_response", response.status_code) from exc
+            raise _ProbeFailure(
+                "invalid_response", http_status, stage="json_decode"
+            ) from exc
         if not isinstance(payload, dict):
-            raise _ProbeFailure("invalid_response", response.status_code)
+            raise _ProbeFailure("invalid_response", http_status, stage="json_object")
+        logger.info(
+            "sandbox_probe.validation sandbox_id=%s port=%s path=%s "
+            "stage=response_validation outcome=passed http_status=%s json_object=true",
+            sandbox_id,
+            port,
+            path,
+            http_status,
+        )
         return payload
 
 
 def _observe_aicoding(status: dict[str, Any]) -> SandboxEngineObservation:
     process = status.get("process")
-    if (
-        status.get("ready") is True
-        and status.get("status") == "ready"
-        and isinstance(process, dict)
-        and process.get("engine") == "aicoding"
-        and process.get("running") is True
-    ):
+    # The caller already identifies AICoding from the top-level engine field.
+    # Deployed status responses need not repeat it or expose ready/status fields.
+    if isinstance(process, dict) and process.get("running") is True:
         return SandboxEngineObservation(
             "ready", "relay_reports_ready", "aicoding", "aicoding_relay"
         )
-    # The deployed non-ready Relay response has not been verified. Never
-    # promote absence of readiness to a confirmed engine failure.
+    # Keep unconfirmed running reports conservative; this is not recovery policy.
     return SandboxEngineObservation(
         "unknown", "relay_readiness_unconfirmed", "aicoding", "aicoding_relay"
     )
