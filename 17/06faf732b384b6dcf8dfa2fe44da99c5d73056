@@ -1,0 +1,50 @@
+apps/bcs/scripts/bcs_bots/config_checks.sh
+  h_79ce6ccbd9fd24 1-181
+apps/bcs/scripts/bcs_bots/model_config.sh
+  h_79ce6ccbd9fd24 1-148
+apps/bcs/scripts/bcs_bots/plugin.sh
+  h_79ce6ccbd9fd24 1-128
+apps/bcs/scripts/bcs_bots/profiles.sh
+  h_79ce6ccbd9fd24 1-273
+apps/bcs/scripts/bcs_bots/runtime.sh
+  h_79ce6ccbd9fd24 1-401
+apps/bcs/scripts/e2e_coverage.sh
+  h_79ce6ccbd9fd24 55-58
+apps/bcs/scripts/local_principal_env.py
+  h_79ce6ccbd9fd24 1-26
+apps/bcs/scripts/local_principal_env.sh
+  h_79ce6ccbd9fd24 1-14
+apps/bcs/scripts/start_bcs_bots.sh
+  h_79ce6ccbd9fd24 260,355,406,412-413,424,431
+apps/bcs/scripts/test_local_principal_env.py
+  h_79ce6ccbd9fd24 1-50
+apps/bcs/scripts/test_local_principal_env.sh
+  h_79ce6ccbd9fd24 1-26
+apps/gateway/scripts/test_live_bcs_forwarding.sh
+  h_79ce6ccbd9fd24 6,8-12,65-66
+apps/gateway/tests/integration/test_live_bcs_forwarding.py
+  h_79ce6ccbd9fd24 31-34
+singlebox/ci/tests/test_singlebox_e2e_phases.py
+  h_79ce6ccbd9fd24 18,58-60,121-131
+singlebox/modules/bcs.sh
+  h_79ce6ccbd9fd24 6-10,665-671
+singlebox/verity/test_bcn_plugin_source.sh
+  h_79ce6ccbd9fd24 225-227,286-294
+singlebox/verity/test_singlebox_bcs_runtime_config.sh
+  h_79ce6ccbd9fd24 32-38
+singlebox/verity/test_singlebox_principal_env_wiring.sh
+  h_79ce6ccbd9fd24 1-219
+singlebox/verity/test_singlebox_service_guards.sh
+  h_79ce6ccbd9fd24 610,612,616-618,620-622,624,627,630,632-642,646,648,650-658,664-665,670-671,917-921
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1706faf732b384b6dcf8dfa2fe44da99c5d73056",
+  "prompts": {},
+  "humans": {
+    "h_79ce6ccbd9fd24": {
+      "author": "章梧 <zhangwu.zh@antgroup.com>"
+    }
+  }
+}
