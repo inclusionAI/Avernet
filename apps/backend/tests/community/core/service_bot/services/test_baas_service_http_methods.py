@@ -457,3 +457,48 @@ def test_workflow_correlation_is_read_from_existing_publish_detail():
     call = http.calls_to("get")[0]
     assert call.args == ("/api/v1/publishes/9",)
     assert call.kwargs["timeout"] == 4
+
+
+@pytest.mark.unit
+def test_arca_probe_requires_the_provider_to_attest_the_exact_missing_target():
+    service, http = _make_service()
+    routed = "physical@8"
+    response = MagicMock()
+    response.status_code = 404
+    response.json.return_value = {"detail": {"error_code": "DEVICE_NOT_FOUND", "context": {
+        "operation": "get_device_info", "platform_type": "ARCA",
+        "paas_device_id": "different@8",
+    }}}
+    http.set_response("get", response)
+
+    assert service.read_arca_probe_status(routed, timeout=3) == "unknown"
+    response.json.return_value["detail"]["context"]["paas_device_id"] = routed
+    assert service.read_arca_probe_status(routed, timeout=3) == "unreachable"
+    assert http.calls_to("get")[-1].args == ("/api/v1/paas/devices/physical@8/info",)
+
+    response.status_code = 401
+    assert service.read_arca_probe_status(routed, timeout=3) == "auth"
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(("command_result", "expected"), [
+    ({"exit_code": 0, "stdout": '{"state":"ready"}\n200'}, "ready"),
+    ({"exit_code": 0, "stdout": '{"state":"starting"}\n200'}, "starting"),
+    ({"exit_code": 0, "stdout": 'invalid-json\n200'}, "unreachable"),
+    ({"exit_code": 7, "stdout": "000"}, "unreachable"),
+    ({"exit_code": 28, "stdout": "000"}, "unreachable"),
+    ({"exit_code": 127, "stdout": ""}, "unknown"),
+])
+def test_present_arca_sandbox_uses_read_only_physical_readiness(command_result, expected):
+    service, http = _make_service()
+    info = _resp({"platform": "arca", "sandbox_id": "physical", "status": "RUNNING"})
+    info.status_code = 200
+    command = _resp(command_result)
+    command.status_code = 200
+    http.set_response("get", info)
+    http.set_response("post", command)
+    assert service.read_arca_probe_status("physical@8", timeout=3) == expected
+    call = http.calls_to("post")[-1]
+    assert call.args == ("/api/v1/paas/devices/physical@8/commands",)
+    assert "--max-time 2" in call.kwargs["json"]["cmd"]
+    assert "http://127.0.0.1:20003/readiness" in call.kwargs["json"]["cmd"]

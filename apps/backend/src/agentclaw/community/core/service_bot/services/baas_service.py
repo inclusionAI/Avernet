@@ -21,6 +21,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Dict, List, Literal, Optional
 import base64
+import json
 import re
 import time
 import uuid
@@ -1402,6 +1403,102 @@ class BaasService:  # pragma: no cover
                     return True
             raise
         return False
+
+    def read_arca_probe_status(
+        self, sandbox_id: str, *, timeout: float,
+    ) -> Literal["unreachable", "starting", "ready", "auth", "route_or_tenant", "unknown"]:
+        """Resolve an exact physical target through the PaaS device-info contract."""
+        path = f"/api/v1/paas/devices/{quote(sandbox_id, safe='@')}"
+        try:
+            response = self._http.get(f"{path}/info", timeout=timeout)
+            if response.status_code in {401, 403, 407}:
+                return "auth"
+            body = response.json()
+        except (httpx.HTTPError, ValueError):
+            return "unknown"
+        if not isinstance(body, dict):
+            return "unknown"
+        if response.status_code == 200 and body.get("code") == 0:
+            data = body.get("data")
+            if (
+                not isinstance(data, dict)
+                or str(data.get("platform", "")).lower() != "arca"
+                or data.get("sandbox_id") != sandbox_id.split("@", 1)[0]
+            ):
+                return "route_or_tenant"
+            status = str(data.get("status", "")).upper().rsplit(".", 1)[-1]
+            if status in {"CREATING", "INITIALIZING", "PENDING", "STARTING"}:
+                return "starting"
+            if status in {"DESTROYED", "EXPIRED", "FAILED", "STOPPED"}:
+                return "unreachable"
+            if status in {"ACTIVE", "RUNNING", "READY"}:
+                return self._probe_arca_loopback(path, timeout=timeout)
+            return "unknown"
+        detail = body.get("detail")
+        if not isinstance(detail, dict):
+            return "unknown"
+        context = detail.get("context")
+        code = detail.get("error_code")
+        if code in {"TEMPLATE_NOT_FOUND", "CONFIG_INVALID"}:
+            return "route_or_tenant"
+        if (
+            response.status_code == 404
+            and code == "DEVICE_NOT_FOUND"
+            and isinstance(context, dict)
+            and context.get("operation") == "get_device_info"
+            and context.get("platform_type") == "ARCA"
+            and context.get("paas_device_id") == sandbox_id
+        ):
+            return "unreachable"
+        return "unknown"
+
+    def _probe_arca_loopback(
+        self, path: str, *, timeout: float,
+    ) -> Literal["unreachable", "starting", "ready", "auth", "route_or_tenant", "unknown"]:
+        # Keep the command fixed and read-only. The HTTP request has its own
+        # timeout, and curl has an independent timeout inside the sandbox.
+        cmd = (
+            "curl --silent --show-error --max-time 2 --max-filesize 8192 "
+            "--write-out '\\n%{http_code}' http://127.0.0.1:20003/readiness"
+        )
+        try:
+            response = self._http.post(f"{path}/commands", json={"cmd": cmd}, timeout=timeout)
+            if response.status_code in {401, 403, 407}:
+                return "auth"
+            if response.status_code != 200:
+                return "unknown"
+            body = response.json()
+            if not isinstance(body, dict) or body.get("code") != 0:
+                return "unknown"
+            result = body.get("data")
+            if not isinstance(result, dict):
+                return "unknown"
+            exit_code = result.get("exit_code")
+            if exit_code in (7, 28):
+                return "unreachable"
+            if exit_code != 0 or not isinstance(result.get("stdout"), str):
+                return "unknown"
+            readiness, _, status = result["stdout"].rstrip().rpartition("\n")
+            if status in {"401", "403", "407"}:
+                return "auth"
+            if status in {"408", "502", "503", "504"}:
+                return "unreachable"
+            if status != "200":
+                return "unknown"
+            try:
+                state = json.loads(readiness)
+            except ValueError:
+                return "unreachable"
+            if isinstance(state, dict):
+                if state.get("state") == "ready":
+                    return "ready"
+                if state.get("state") == "starting":
+                    return "starting"
+                if state.get("state") in ("failed", "engine_unavailable"):
+                    return "unknown"
+            return "unreachable"
+        except (httpx.HTTPError, ValueError):
+            return "unknown"
 
     def get_publish_request_id(self, publish_id: int, *, timeout: float) -> str | None:
         try:
