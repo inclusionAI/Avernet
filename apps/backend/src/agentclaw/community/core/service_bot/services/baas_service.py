@@ -3100,7 +3100,12 @@ class BaasService:  # pragma: no cover
                     or not isinstance(items[0], dict)
                 ):
                     raise BaasServiceError("BaaS did not confirm exclusive restart inventory")
-                return items
+                item = dict(items[0])
+                item.pop("exclusive_update_publish_id", None)
+                publish_id = response.headers.get("x-baas-exclusive-update-publish-id", "")
+                if re.fullmatch(r"[1-9][0-9]{0,18}", publish_id):
+                    item["exclusive_update_publish_id"] = int(publish_id)
+                return [item]
             if response_data.get("code") != 0:
                 raise BaasServiceError(
                     f"BaaS API error: {response_data.get('message', 'Unknown error')}"

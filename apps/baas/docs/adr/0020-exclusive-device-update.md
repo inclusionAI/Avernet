@@ -26,7 +26,10 @@ Extend the existing devices read with the optional `require_exclusive=true`
 query. A response carries `X-BaaS-Exclusive-Device-Inventory: 1` only when
 the current update target has one active ARCA device, one live owning
 relation, and one physical route across the environment. The proof response
-returns only the caller's inventory. Any alias vetoes the proof.
+returns only the caller's inventory. Any alias vetoes the proof. An exclusive
+active replacement also carries `X-BaaS-Exclusive-Update-Publish-Id` when its
+stored guarded publish and sandbox match the current physical route. Provider
+properties remain masked in the response body.
 
 `POST /api/v1/bots/{bot_uuid}/update-exclusive-device` runs the existing UPDATE
 workflow and requires `expected_recovery_target` with the device UUID and

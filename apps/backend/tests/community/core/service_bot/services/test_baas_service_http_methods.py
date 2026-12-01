@@ -529,3 +529,30 @@ def test_arca_loopback_pre_exec_loss_requires_exact_physical_provider_evidence(
     http.set_response("get", info)
     http.set_response("post", command)
     assert service.read_arca_probe_status("physical@8", timeout=3) == expected
+
+
+@pytest.mark.parametrize(
+    ("header", "expected"),
+    [("24", 24), (None, None), ("0", None), ("-24", None), ("²", None), ("24.1", None)],
+)
+def test_exclusive_inventory_uses_only_the_guarded_publish_header(header, expected):
+    service, http = _make_service()
+    target = {
+        "device_uuid": "fixture-device",
+        "provider_device_id": "physical@1",
+        "exclusive_update_publish_id": 999,
+    }
+    response = _resp([{"items": [target], "total": 1}])
+    response.headers = {"x-baas-exclusive-device-inventory": "1"}
+    if header is not None:
+        response.headers["x-baas-exclusive-update-publish-id"] = header
+    http.set_response("get", response)
+
+    strict = service.list_devices_by_bot_uuid("fixture-bot", require_exclusive=True)[0]
+    if expected is None:
+        assert "exclusive_update_publish_id" not in strict
+    else:
+        assert strict["exclusive_update_publish_id"] == expected
+    assert strict["provider_device_id"] == "physical@1"
+    assert service.list_devices_by_bot_uuid("fixture-bot") == [target]
+    assert target["exclusive_update_publish_id"] == 999
