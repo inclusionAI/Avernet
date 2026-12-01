@@ -45,10 +45,12 @@ def _runtime_stage(
     *,
     status: StatusEnum = StatusEnum.RUNNING,
     session_id: str = "session_1",
+    name: str = "stage_1",
+    stage_rollout_id: int = 101,
 ) -> StageRollout:
     return StageRollout(
-        name="stage_1",
-        stage_rollout_id=101,
+        name=name,
+        stage_rollout_id=stage_rollout_id,
         status=status,
         assignee_type="bot",
         assignee_uuid="bot_1",
@@ -118,6 +120,7 @@ class _Products:
     ) -> None:
         self.rollouts = rollouts
         self.messages = messages
+        self.queried_stage_rollout_ids: list[int] = []
 
     async def query_collet_rollout(
         self, collet_id: int, all_rollout: bool = True
@@ -129,10 +132,16 @@ class _Products:
     async def query_stage_rollout_details(
         self, stage_rollout_id: int, *, limit: int = 50
     ) -> StageRolloutDetails:
-        assert stage_rollout_id == 101
+        self.queried_stage_rollout_ids.append(stage_rollout_id)
+        stage = next(
+            stage
+            for rollout in self.rollouts
+            for stage in rollout.stages
+            if stage.stage_rollout_id == stage_rollout_id
+        )
         return StageRolloutDetails(
             stage_rollout_id=stage_rollout_id,
-            session_id=self.rollouts[0].stages[0].session_id,
+            session_id=stage.session_id,
             messages=list(self.messages),
             bound=True,
             limit=limit,
@@ -361,6 +370,76 @@ def test_projection_appends_one_differential_summary_step(caplog) -> None:
         in record.getMessage()
         for record in caplog.records
     )
+
+
+def test_projection_prefers_running_stage_over_earlier_finished_stage() -> None:
+    rollout = ColletRollout(
+        collet_id=22,
+        rollout_id=301,
+        stages=[
+            _runtime_stage(status=StatusEnum.RUN_FINISHED),
+            _runtime_stage(
+                status=StatusEnum.RUNNING,
+                session_id="session_2",
+                name="stage_2",
+                stage_rollout_id=202,
+            ),
+        ],
+        content="work",
+        status=StatusEnum.RUNNING,
+    )
+    products = _Products(
+        RolloutList([rollout], revision=1, current_rollout_id=301, stopped=False),
+        [{"message_id": "m2", "text": "第二阶段正在执行"}],
+    )
+    llm = _LLM()
+    service, projection = _service(products, llm)
+
+    summary, failures = _render(
+        service.execute_once(now=NOW, batch_size=10, message_limit=20)
+    )
+
+    assert summary == {"inspected": 1, "updated": 1, "failed": 0}
+    assert failures == ()
+    assert products.queried_stage_rollout_ids == [202]
+    assert len(projection.steps) == 1
+    assert projection.steps[0].stage_rollout_id == 202
+    assert projection.steps[0].stage_code == "stage_2"
+
+
+def test_projection_falls_back_to_latest_finished_stage_without_live_stage() -> None:
+    rollout = ColletRollout(
+        collet_id=22,
+        rollout_id=301,
+        stages=[
+            _runtime_stage(status=StatusEnum.RUN_FINISHED),
+            _runtime_stage(
+                status=StatusEnum.RUN_FINISHED,
+                session_id="session_2",
+                name="stage_2",
+                stage_rollout_id=202,
+            ),
+        ],
+        content="work",
+        status=StatusEnum.RUN_FINISHED,
+    )
+    products = _Products(
+        RolloutList([rollout], revision=1, current_rollout_id=301, stopped=False),
+        [{"message_id": "m1", "text": "阶段执行完成"}],
+    )
+    llm = _LLM()
+    service, projection = _service(products, llm)
+
+    summary, failures = _render(
+        service.execute_once(now=NOW, batch_size=10, message_limit=20)
+    )
+
+    assert summary == {"inspected": 1, "updated": 1, "failed": 0}
+    assert failures == ()
+    assert products.queried_stage_rollout_ids == [202]
+    assert len(projection.steps) == 1
+    assert projection.steps[0].stage_code == "stage_2"
+    assert projection.steps[0].status is TodoProgressStageStatus.PENDING_ACTION
 
 
 def test_projection_updates_the_same_phase_instead_of_appending_a_log() -> None:
