@@ -501,7 +501,7 @@ impl ConnectorEngine {
                 tracing::debug!(did = %did.0, pool = %self.inner.config.pool.0, holder_epoch = holder.epoch.0, "resume already landed; retrying that generation");
                 lock(&self.inner.orphans).push((did, holder));
             }
-            Ok(other) => tracing::info!(did = %did.0, pool = %self.inner.config.pool.0, outcome = claim_outcome(&other), "resume not needed"),
+            Ok(_) => tracing::info!(did = %did.0, pool = %self.inner.config.pool.0, "resume not needed: the call ended, is missing or is held elsewhere"),
             // A permanent refusal (the document cannot be resumed as asked)
             // is not retried; the call is left to its dispatch document.
             Err(error @ (StoreError::Invalid { .. } | StoreError::UnsupportedFormat { .. })) => {
@@ -932,17 +932,5 @@ impl ConnectorEngine {
         Ok(DrainOutcome::DeadlineReached {
             remaining: remaining as u64,
         })
-    }
-}
-
-/// A claim outcome's name for logs.
-fn claim_outcome(outcome: &ClaimOutcome) -> &'static str {
-    match outcome {
-        ClaimOutcome::Acquired(_) => "acquired",
-        ClaimOutcome::OwnedByMe(_) => "owned_by_me",
-        ClaimOutcome::HeldByOther(_) => "held_by_other",
-        ClaimOutcome::NotOwner => "not_owner",
-        ClaimOutcome::Ended => "ended",
-        ClaimOutcome::NotFound => "not_found",
     }
 }

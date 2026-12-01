@@ -137,3 +137,24 @@ async fn a_resume_names_its_reason_and_the_generation_it_replaces() {
     has(&events.find("Connector dispatch resuming"), &["INFO", &did, "previous_epoch=1", "reason=no_live_actor"]);
     has(&events.find("Connector dispatch started"), &["INFO", &did, "via=resume", "holder_epoch=2"]);
 }
+
+#[tokio::test]
+async fn a_partition_taken_by_a_peer_is_logged_as_lost_once() {
+    let events = Events::default();
+    let _guard = tracing::subscriber::set_default(events.clone());
+    let rig = Rig::new().await;
+    let _running = rig.start();
+    until("owns the partition", || async { rig.owners.owner(0) == Some(instance("conn-03")) }).await;
+    // Another Connector now holds the partition record.
+    rig.owners.set(0, &instance("conn-07"), 5);
+    until("the loss is logged", || async {
+        events.0.lock().unwrap().iter().any(|l| l.contains("partition lost to another Connector"))
+    })
+    .await;
+    settle().await;
+    events.print();
+    let lost = events.find("partition lost to another Connector");
+    has(&lost, &["INFO", &format!("pool={}", rig.config.pool.0), "partition=0", "owner=conn-07", "epoch=5"]);
+    let count = events.0.lock().unwrap().iter().filter(|l| l.contains("partition lost to another Connector")).count();
+    assert_eq!(count, 1, "a loss is logged once, not on every ownership round");
+}

@@ -250,6 +250,7 @@ impl ConnectorEngine {
             }
             let previous_owner = current.as_ref().map(|r| r.claim.owner.instance.node.clone());
             let expected = current.map(|r| r.claim.owner.epoch);
+            let previous_epoch = expected.map(|e| e.0);
             let request = ClaimShard {
                 shard,
                 me: me.clone(),
@@ -266,7 +267,7 @@ impl ConnectorEngine {
                 Ok(Ok(LeaseClaim::Claimed(claim) | LeaseClaim::AlreadyClaimed(claim))) => {
                     // `previous_*` names the owner this claim replaced (failover), if any.
                     tracing::info!(partition, pool = %inner.config.pool.0, epoch = claim.owner.epoch.0,
-                        previous_owner = previous_owner.as_deref(), previous_epoch = expected.map(|e| e.0), "partition claimed");
+                        previous_owner = previous_owner.as_deref(), previous_epoch, "partition claimed");
                     lock(&inner.ownership).keep(partition, claim);
                 }
                 Ok(Ok(LeaseClaim::Conflict)) => {}
