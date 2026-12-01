@@ -1046,6 +1046,8 @@ class DefaultBotManagementService(BotManageService):
                     stored_config.publish_max_retry_times = (
                         bot_config.publish_max_retry_times
                     )
+                if bot_config.publish_stage is not None:
+                    stored_config.publish_stage = bot_config.publish_stage
                 stored_config.callback_timeout_seconds = (
                     bot_config.callback_timeout_seconds
                 )
@@ -1172,11 +1174,21 @@ class DefaultBotManagementService(BotManageService):
             raise ValueError("Cannot restart bot in DESTROYING status")
 
         # Build config via PublishConfig
+        # Carry the stored publish_stage so RESTART publishes that target an
+        # online bot also feed the ChangeFlow observe-only audit (W2). RESTART
+        # does not change config — read the existing stage, do not default it.
+        stored_record = self._get_bot_record_by_uuid(bot_uuid, tenant)
+        stored_config = (
+            BotConfig.model_validate(stored_record.extra_config)
+            if stored_record and stored_record.extra_config
+            else BotConfig()
+        )
         restart_config = PublishConfig(
             restart_scope=scope,
             restart_reason="user_initiated",
             auto_approve=auto_approve_publish,
             publish_max_retry_times=publish_max_retry_times or 0,
+            publish_stage=stored_config.publish_stage,
         )
 
         # Create publish via PublishService

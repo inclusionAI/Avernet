@@ -123,11 +123,13 @@ class TestCfReadChangeId:
 # ---------------------------------------------------------------------------
 class TestCfBuildStages:
     def test_two_batches_ordered_by_index_with_targets(self):
-        """Two batches → stages ordered 第N批 by batch_index, targets from records."""
+        """Two batches → stages ordered by batch_index (FIRST/SECOND), targets from records."""
         svc = _make_service()
 
-        batch_a = SimpleNamespace(id=11, batch_index=2)
-        batch_b = SimpleNamespace(id=10, batch_index=1)
+        # BaaS persists batch_index 0-based; ChangeFlow sees 1-based (0→1/FIRST,
+        # 1→2/SECOND). batch_b (index 0) precedes batch_a (index 1) after sort.
+        batch_a = SimpleNamespace(id=11, batch_index=1)
+        batch_b = SimpleNamespace(id=10, batch_index=0)
         svc._publish_batch_repo.list_by_publish_id.return_value = [batch_a, batch_b]
 
         rec_b1 = SimpleNamespace(extra_config={"device_uuid": "dev-1"})
@@ -143,8 +145,8 @@ class TestCfBuildStages:
         stages = svc._cf_build_stages(tenant=TENANT, env=ENV, publish_id=PUBLISH_ID)
 
         assert stages == [
-            {"name": "第1批", "batches": [{"index": 1, "targets": ["dev-1"]}]},
-            {"name": "第2批", "batches": [{"index": 2, "targets": ["dev-2"]}]},
+            {"name": "FIRST", "batches": [{"index": 1, "targets": ["dev-1"]}]},
+            {"name": "SECOND", "batches": [{"index": 2, "targets": ["dev-2"]}]},
         ]
 
     def test_filters_records_without_device_uuid(self):
@@ -192,7 +194,7 @@ class TestCfOnRegisterPersist:
             env=ENV,
             publish_record=pub_rec,
             publish_type_str="CREATE",
-            stages=[{"name": "第1批", "batches": [{"index": 1, "targets": ["d1"]}]}],
+            stages=[{"name": "FIRST", "batches": [{"index": 1, "targets": ["d1"]}]}],
             operator=OPERATOR,
         )
 
@@ -203,7 +205,7 @@ class TestCfOnRegisterPersist:
         assert ctx.publish_type == "CREATE"
         assert ctx.bot_id == BOT_ID
         assert ctx.stages == [
-            {"name": "第1批", "batches": [{"index": 1, "targets": ["d1"]}]}
+            {"name": "FIRST", "batches": [{"index": 1, "targets": ["d1"]}]}
         ]
         assert ctx.candidate_version == f"v{PUBLISH_ID}"
         # previous_version empty when last_publish_id is None
@@ -353,7 +355,7 @@ class TestCfNonBlocking:
         ctx = BatchCtx(
             publish_id=PUBLISH_ID,
             change_id="extp-p",
-            stage="第1批",
+            stage="FIRST",
             batch_index=1,
             targets=[],
             candidate_version=f"v{PUBLISH_ID}",
@@ -643,7 +645,8 @@ class TestCfFirePreCheck:
         observer.on_pre_check = AsyncMock()
         svc = _make_service(cf_observer=observer)
         pub_rec = _publish_record(extra_config={"cf": {"change_id": "extp-p"}})
-        batch = SimpleNamespace(id=5, batch_index=1)
+        # BaaS 0-based → CF 1-based; batch_index=0 surfaces as CF batch_index 1.
+        batch = SimpleNamespace(id=5, batch_index=0)
         svc._publish_record_repo.list_by_publish_id_and_batch_id.return_value = [
             _make_batch_record(
                 device_uuid="dev-1",
@@ -827,7 +830,7 @@ class TestRegisterTriggerCondition:
             patched_register.assert_awaited_once()
 
     @pytest.mark.asyncio
-    async def test_online_restart_does_not_call_on_register(self):
+    async def test_online_restart_calls_on_register(self):
         svc = _make_service()
         on_register_mock = AsyncMock()
         with (
@@ -847,7 +850,7 @@ class TestRegisterTriggerCondition:
                 request_id="req-trigger-restart",
             )
 
-            patched_register.assert_not_called()
+            patched_register.assert_called_once()
 
     @pytest.mark.asyncio
     async def test_verify_create_does_not_call_on_register(self):
@@ -933,7 +936,7 @@ class TestNoopChangeFlowObserverDebug:
         ctx = BatchCtx(
             publish_id=PUBLISH_ID,
             change_id="extp-x",
-            stage="第1批",
+            stage="FIRST",
             batch_index=1,
             targets=["dev-1"],
             candidate_version=f"v{PUBLISH_ID}",
@@ -947,7 +950,7 @@ class TestNoopChangeFlowObserverDebug:
         ctx = BatchCtx(
             publish_id=PUBLISH_ID,
             change_id="extp-x",
-            stage="第1批",
+            stage="FIRST",
             batch_index=1,
             targets=["dev-1"],
             candidate_version=f"v{PUBLISH_ID}",
@@ -1100,22 +1103,35 @@ class TestCfReportTerminalCfNonDictReset:
 
 
 # ===========================================================================
-# Coverage: stage_display_name except branch (_publish_service.py L103-104)
+# Coverage: stage_display_name / batch_ordinal_name exceptional inputs.
 # batch_index that can't be int() coerced hits the except → idx=0 fallback.
 # ===========================================================================
 class TestStageDisplayNameExceptional:
-    def test_non_int_batch_index_falls_back_to_batch_zero(self):
+    def test_non_int_batch_index_falls_back_to_first(self):
+        # non-int → cf_batch_index 1 → FIRST
         batch = SimpleNamespace(batch_index="not-int")
-        assert stage_display_name(batch) == "第0批"
+        assert stage_display_name(batch) == "FIRST"
 
-    def test_none_batch_index_falls_back_to_batch_zero(self):
+    def test_none_batch_index_falls_back_to_first(self):
+        # None → cf_batch_index 1 → FIRST
         batch = SimpleNamespace(batch_index=None)
-        assert stage_display_name(batch) == "第0批"
+        assert stage_display_name(batch) == "FIRST"
 
-    def test_int_zero_idx_returns_first(self):
-        # idx == 0 or fallback: int(0) or 0 = 0 → "第0批"
+    def test_zero_idx_is_first(self):
+        # BaaS 0-based index 0 → CF 1-based 1 → FIRST
         batch = SimpleNamespace(batch_index=0)
-        assert stage_display_name(batch) == "第0批"
+        assert stage_display_name(batch) == "FIRST"
+
+    def test_known_ordinals(self):
+        # BaaS 0-based: 0→FIRST, 1→SECOND, 2→THIRD
+        assert stage_display_name(SimpleNamespace(batch_index=0)) == "FIRST"
+        assert stage_display_name(SimpleNamespace(batch_index=1)) == "SECOND"
+        assert stage_display_name(SimpleNamespace(batch_index=2)) == "THIRD"
+
+    def test_high_index_uses_cf_batch_n(self):
+        # BaaS 99 → CF 100 → BATCH_100
+        batch = SimpleNamespace(batch_index=99)
+        assert stage_display_name(batch) == "BATCH_100"
 
 
 # ===========================================================================

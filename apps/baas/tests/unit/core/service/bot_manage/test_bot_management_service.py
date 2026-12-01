@@ -3562,6 +3562,7 @@ class TestUpdateBotConfigUpdate:
             bot_config.callback_timeout_seconds = None
             bot_config.auto_approve_publish = False
             bot_config.publish_max_retry_times = None
+            bot_config.publish_stage = None
 
             result = await service.update_bot(
                 tenant="test_tenant",
@@ -3609,6 +3610,7 @@ class TestUpdateBotConfigUpdate:
                 bot_config.callback_timeout_seconds = None
                 bot_config.auto_approve_publish = False
                 bot_config.publish_max_retry_times = None
+                bot_config.publish_stage = None
 
                 await service.update_bot(
                     tenant="test_tenant",
@@ -3896,6 +3898,7 @@ class TestUpdateBotConfigUpdate:
             bot_config.callback_timeout_seconds = None
             bot_config.auto_approve_publish = False
             bot_config.publish_max_retry_times = None
+            bot_config.publish_stage = None
 
             result = await service.update_bot(
                 tenant="test_tenant",
@@ -4071,6 +4074,7 @@ class TestUpdateBotConfigUpdate:
             bot_config.callback_timeout_seconds = None
             bot_config.auto_approve_publish = False
             bot_config.publish_max_retry_times = None
+            bot_config.publish_stage = None
 
             result = await service.update_bot(
                 tenant="test_tenant",
@@ -4151,6 +4155,7 @@ class TestUpdateBotConfigUpdate:
             bot_config.callback_timeout_seconds = None
             bot_config.auto_approve_publish = False
             bot_config.publish_max_retry_times = None
+            bot_config.publish_stage = None
 
             result = await service.update_bot(
                 tenant="test_tenant",
@@ -4602,6 +4607,7 @@ class TestUpdateBotConfigMerges:
             bot_config.callback_timeout_seconds = None
             bot_config.auto_approve_publish = False
             bot_config.publish_max_retry_times = None
+            bot_config.publish_stage = None
 
             result = await service.update_bot(
                 tenant="test_tenant",
@@ -4678,6 +4684,7 @@ class TestUpdateBotConfigMerges:
             bot_config.callback_timeout_seconds = None
             bot_config.auto_approve_publish = False
             bot_config.publish_max_retry_times = None
+            bot_config.publish_stage = None
 
             result = await service.update_bot(
                 tenant="test_tenant",
@@ -4754,6 +4761,7 @@ class TestUpdateBotConfigMerges:
             bot_config.callback_timeout_seconds = None
             bot_config.auto_approve_publish = False
             bot_config.publish_max_retry_times = None
+            bot_config.publish_stage = None
 
             result = await service.update_bot(
                 tenant="test_tenant",
@@ -4830,6 +4838,7 @@ class TestUpdateBotConfigMerges:
             bot_config.callback_timeout_seconds = 600
             bot_config.auto_approve_publish = False
             bot_config.publish_max_retry_times = None
+            bot_config.publish_stage = None
 
             result = await service.update_bot(
                 tenant="test_tenant",
@@ -4906,6 +4915,7 @@ class TestUpdateBotConfigMerges:
             bot_config.callback_timeout_seconds = None
             bot_config.auto_approve_publish = False
             bot_config.publish_max_retry_times = None
+            bot_config.publish_stage = None
 
             result = await service.update_bot(
                 tenant="test_tenant",
@@ -5249,6 +5259,7 @@ class TestAutoApprovePublish:
             bot_config.callback_timeout_seconds = None
             bot_config.auto_approve_publish = True
             bot_config.publish_max_retry_times = None
+            bot_config.publish_stage = None
 
             result = await service.update_bot(
                 tenant="test_tenant",
@@ -5334,6 +5345,7 @@ class TestAutoApprovePublish:
             bot_config.callback_timeout_seconds = None
             bot_config.auto_approve_publish = False
             bot_config.publish_max_retry_times = None
+            bot_config.publish_stage = None
 
             result = await service.update_bot(
                 tenant="test_tenant",
@@ -5418,6 +5430,7 @@ class TestAutoApprovePublish:
             bot_config.callback_timeout_seconds = None
             bot_config.auto_approve_publish = True
             bot_config.publish_max_retry_times = None
+            bot_config.publish_stage = None
 
             await service.update_bot(
                 tenant="test_tenant",

@@ -93,17 +93,65 @@ _BOT_PUBLISH_LOCK_EXPIRE_SECONDS = 300
 _CF_PRE_CHECK_TASKS: set[Any] = set()
 
 
-def stage_display_name(batch: Any) -> str:
-    """Simplified ChangeFlow stage name for a batch (第N批, N=batch_index).
+_ORDINALS = (
+    "FIRST",
+    "SECOND",
+    "THIRD",
+    "FOURTH",
+    "FIFTH",
+    "SIXTH",
+    "SEVENTH",
+    "EIGHTH",
+    "NINTH",
+    "TENTH",
+    "ELEVENTH",
+    "TWELFTH",
+)
 
-    ChangeFlow observes batches by index; the internal stage key (PREPUB,
-    GRAY, PROD_FIRST_BATCH, …) is irrelevant to the change review.
+
+def cf_batch_index(batch: Any) -> int:
+    """Return the 1-based batch index ChangeFlow expects.
+
+    BaaS persists ``batch_index`` 0-based, but ChangeFlow's ``BatchInput.index``
+    (and the check/report ``batch_index`` validated against the frozen plan)
+    requires ``minimum: 1``. All three CF surfaces — ``plan.stages[].batches[]
+    .index``, check ``batch_index``, report ``batch_index`` — must use this same
+    value so the plan and the later callbacks line up.
     """
     try:
         idx = int(getattr(batch, "batch_index", 0)) or 0
     except Exception:
         idx = 0
-    return f"第{idx}批"
+    return idx + 1
+
+
+def batch_ordinal_name(cf_idx: int) -> str:
+    """Map a 1-based ChangeFlow batch index to an ASCII stage name.
+
+    ChangeFlow's ``StageInput.name`` (and the check/report ``stage`` field,
+    which is validated against the frozen plan) only accept ASCII matching
+    ``^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$``. BaaS exposes one batch per
+    ChangeFlow stage, so each batch becomes a stage named by its English
+    ordinal (1→FIRST, 2→SECOND, …). Indices past the spelled-out set fall back
+    to ``BATCH_{N}``, still a legal CF name.
+    """
+    if isinstance(cf_idx, bool) or not isinstance(cf_idx, int):
+        cf_idx = 1
+    if 1 <= cf_idx <= len(_ORDINALS):
+        return _ORDINALS[cf_idx - 1]
+    if cf_idx >= 1:
+        return f"BATCH_{cf_idx}"
+    return "BATCH_1"
+
+
+def batch_stage_key(batch: Any) -> str:
+    """ChangeFlow stage name for a batch: its English ordinal (ASCII)."""
+    return batch_ordinal_name(cf_batch_index(batch))
+
+
+def stage_display_name(batch: Any) -> str:
+    """ChangeFlow stage name for a batch (ASCII English ordinal)."""
+    return batch_stage_key(batch)
 
 
 @runtime_checkable
@@ -467,10 +515,14 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
     ) -> list[dict[str, Any]]:
         """Build the ChangeFlow release plan from persisted batch + record rows.
 
-        Returns a list of ``{"name": "第N批", "batches": [{"index": N,
-        "targets": [device_uuid, ...]}]}`` entries, one per batch, ordered by
-        ``batch_index``. Best-effort: any read failure yields an empty list so
-        register never blocks the publish.
+        Returns a list of ``{"name": <English ordinal>, "batches": [{"index": N,
+        "targets": [device_uuid, ...]}]}`` entries, one per batch in
+        ``batch_index`` order. ChangeFlow's ``StageInput.name`` only accepts
+        ASCII (pattern ``^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$``; upper-cased),
+        so each batch becomes a stage named by its English ordinal
+        (1→FIRST, 2→SECOND); the check/report ``stage`` field is derived from
+        the same ordinal so it matches the frozen plan. Best-effort: any read
+        failure yields an empty list so register never blocks the publish.
         """
         stages: list[dict[str, Any]] = []
         try:
@@ -490,10 +542,10 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                 ]
                 stages.append(
                     {
-                        "name": f"第{b.batch_index}批",
+                        "name": batch_stage_key(b),
                         "batches": [
                             {
-                                "index": b.batch_index,
+                                "index": cf_batch_index(b),
                                 "targets": targets,
                             }
                         ],
@@ -609,7 +661,7 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                 publish_id=publish_id,
                 change_id=change_id,
                 stage=stage_display_name(batch),
-                batch_index=batch.batch_index,
+                batch_index=cf_batch_index(batch),
                 targets=targets,
                 candidate_version=f"v{publish_id}",
                 bot_name=publish_record.name,
@@ -692,7 +744,7 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                 publish_id=publish_id,
                 change_id=change_id,
                 stage=stage_display_name(batch),
-                batch_index=batch.batch_index,
+                batch_index=cf_batch_index(batch),
                 targets=[d["device_uuid"] for d in device_states if d["device_uuid"]],
                 candidate_version=f"v{publish_id}",
                 bot_name=publish_record.name,
@@ -1380,6 +1432,7 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
             if publish_stage == "online" and publish_type.value in (
                 "CREATE",
                 "UPDATE",
+                "RESTART",
             ):
                 # Build the frozen release plan (stages/batches/targets) from
                 # the just-persisted batch + record rows so ChangeFlow sees the
