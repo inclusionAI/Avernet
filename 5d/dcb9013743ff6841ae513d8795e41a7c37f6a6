@@ -1,0 +1,110 @@
+apps/bcs/crates/adapters/http/bcs-api-http/CONTEXT.md
+  h_79ce6ccbd9fd24 161,163-167
+apps/bcs/crates/adapters/http/bcs-api-http/src/v1/openapi/routes/auth.rs
+  h_79ce6ccbd9fd24 204-207
+apps/bcs/crates/bootstrap/bcs/CONTEXT.md
+  h_79ce6ccbd9fd24 258-272
+apps/bcs/crates/bootstrap/bcs/src/api_auth_wiring.rs
+  h_79ce6ccbd9fd24 71-72,78-90,558-561,568-569,585,594-624
+apps/bcs/crates/bootstrap/bcs/src/config/root.rs
+  h_79ce6ccbd9fd24 259-265
+apps/bcs/crates/bootstrap/bcs/src/http_adapter.rs
+  h_79ce6ccbd9fd24 751,793
+apps/bcs/crates/bootstrap/bcs/src/lib.rs
+  h_79ce6ccbd9fd24 204,211
+apps/bcs/crates/bootstrap/bcs/src/server.rs
+  h_79ce6ccbd9fd24 42,81,376,390-393,399-400,403,409,740,796,822
+apps/bcs/crates/bootstrap/bcs/src/server/auth_resources.rs
+  h_79ce6ccbd9fd24 8-12,91-92,95-97,112-116,118-119,123-129,131-133,137-140,154,160,174-175,181-182
+apps/bcs/crates/bootstrap/bcs/src/server/resource_builders.rs
+  h_79ce6ccbd9fd24 283-298
+apps/bcs/crates/bootstrap/bcs/src/server/resource_builders/gateway_principal_tests.rs
+  h_79ce6ccbd9fd24 218-221,223-227,230-231,241-252,257,259,264,266,269-285
+apps/bcs/crates/bootstrap/bcs/src/server/server_construct.rs
+  h_79ce6ccbd9fd24 4-16,21,37,45-69,83,556-559,570,572
+apps/bcs/crates/bootstrap/bcs/src/server/server_infrastructure.rs
+  h_79ce6ccbd9fd24 8,24,761-763
+apps/bcs/crates/bootstrap/bcs/src/server/server_run.rs
+  h_79ce6ccbd9fd24 4-6,88-91,142,240-249
+apps/bcs/crates/bootstrap/bcs/src/server/state.rs
+  h_79ce6ccbd9fd24 88-90,93-97,196-200,202-207,215
+apps/bcs/crates/bootstrap/bcs/tests/api_auth_config.rs
+  h_79ce6ccbd9fd24 320,330-331,337-361
+apps/bcs/crates/bootstrap/bcs/tests/api_auth_inventory.rs
+  h_79ce6ccbd9fd24 22-24,153
+apps/bcs/crates/bootstrap/bcs/tests/api_auth_required.rs
+  h_79ce6ccbd9fd24 1-9,13-18,20-24,26-55,59-62,64-66,69-74,76,78-81,83-267
+apps/bcs/crates/bootstrap/bcs/tests/api_auth_session_keys.rs
+  h_79ce6ccbd9fd24 3,10
+apps/bcs/crates/bootstrap/bcs/tests/e2e_ws_messaging.rs
+  h_79ce6ccbd9fd24 39,89-91
+apps/bcs/crates/bootstrap/bcs/tests/helpers/mod.rs
+  h_79ce6ccbd9fd24 29,97-104
+apps/bcs/crates/bootstrap/bcs/tests/integration_auth_user.rs
+  h_79ce6ccbd9fd24 42-47
+apps/bcs/crates/bootstrap/bcs/tests/integration_bcsfuse.rs
+  h_79ce6ccbd9fd24 18,77-79
+apps/bcs/crates/bootstrap/bcs/tests/integration_discover_fuse.rs
+  h_79ce6ccbd9fd24 26,85-87
+apps/bcs/crates/bootstrap/bcs/tests/integration_friend_cutover.rs
+  h_79ce6ccbd9fd24 16-21
+apps/bcs/crates/bootstrap/bcs/tests/integration_friendship.rs
+  h_79ce6ccbd9fd24 59-64
+apps/bcs/crates/bootstrap/bcs/tests/integration_fuse_cards.rs
+  h_79ce6ccbd9fd24 60,266
+apps/bcs/crates/bootstrap/bcs/tests/integration_group_visibility.rs
+  h_79ce6ccbd9fd24 61-66,1909-1914
+apps/bcs/crates/bootstrap/bcs/tests/integration_oauth_routes.rs
+  h_79ce6ccbd9fd24 14,17,25-32,62-72,110-162,270-293,309-310,312,338,340-342,344,363,365-367,369,388,390-392,394,422,424-426,428,452,454-456,458,490-492,496-502,657-662,668,670-672,674
+apps/bcs/crates/bootstrap/bcs/tests/integration_oauth_routes/compat_origins.rs
+  h_79ce6ccbd9fd24 1-4,12,16,18-19,70,74,76,108,112,122-132,138-172,198-200,202,204,207-208,210,228-232,234-239
+apps/bcs/crates/bootstrap/bcs/tests/integration_oauth_routes/explicit_origins.rs
+  h_79ce6ccbd9fd24 1-96
+apps/bcs/crates/bootstrap/bcs/tests/integration_oauth_routes/legacy_login_routes.rs
+  h_79ce6ccbd9fd24 1-281
+apps/bcs/crates/bootstrap/bcs/tests/integration_onboarding.rs
+  h_79ce6ccbd9fd24 44,94-96
+apps/bcs/crates/bootstrap/bcs/tests/integration_ownership.rs
+  h_79ce6ccbd9fd24 42,92-94
+apps/bcs/crates/bootstrap/bcs/tests/provider_downlink/fixed_loop_live.rs
+  h_79ce6ccbd9fd24 125-131
+apps/bcs/crates/bootstrap/bcs/tests/provider_registration_openapi.rs
+  h_79ce6ccbd9fd24 47-52
+apps/bcs/crates/bootstrap/bcs/tests/support/e2e_helpers.rs
+  h_79ce6ccbd9fd24 111-119,153-158
+apps/bcs/crates/service-api/bcs-config-api/CONTEXT.md
+  h_79ce6ccbd9fd24 96-99
+apps/bcs/crates/service-api/bcs-config-api/src/api_auth.rs
+  h_79ce6ccbd9fd24 4-9,34-38
+apps/bcs/crates/service-api/bcs-config-api/tests/api_auth.rs
+  h_79ce6ccbd9fd24 10-18
+apps/bcs/scripts/e2e-test/oauth/README.md
+  h_79ce6ccbd9fd24 44-46,50-51
+apps/bcs/scripts/e2e-test/oauth/config_cases.py
+  h_79ce6ccbd9fd24 34-42
+apps/bcs/scripts/e2e-test/oauth/flows.py
+  h_79ce6ccbd9fd24 147
+apps/bcs/scripts/e2e-test/oauth/harness.py
+  h_79ce6ccbd9fd24 131-145,161-164
+apps/bcs/scripts/e2e-test/oauth/regressions.py
+  h_79ce6ccbd9fd24 2-4,39-41,47-49,59-60
+apps/bcs/scripts/e2e-test/oauth/story.py
+  h_79ce6ccbd9fd24 11,14-15,48-49,56-57
+singlebox/ci/tests/test_verify_singlebox_coverage_artifacts.py
+  h_79ce6ccbd9fd24 30
+singlebox/ci/verify_singlebox_coverage_artifacts.py
+  h_79ce6ccbd9fd24 192
+singlebox/verity/test_singlebox_coverage_gate.sh
+  h_79ce6ccbd9fd24 196
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5ddcb9013743ff6841ae513d8795e41a7c37f6a6",
+  "prompts": {},
+  "humans": {
+    "h_79ce6ccbd9fd24": {
+      "author": "章梧 <zhangwu.zh@antgroup.com>"
+    }
+  }
+}
