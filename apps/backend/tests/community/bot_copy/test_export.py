@@ -238,6 +238,97 @@ def test_skill_sets_carry_member_origins():
     assert origins == {"c": "center", "r": "repo", "l": "local"}
 
 
+def test_a_stale_skill_member_is_skipped_rather_than_failing_the_export():
+    """A member id with no backing asset is a legacy row the source no longer
+    resolves. Skipping keeps an export working on a bot that still runs; the
+    member simply does not appear in the document.
+    """
+    from agentclaw.community.core.skill_center.skill_set_apply import (
+        BotCapabilityScope,
+        SkillSetApplySnapshot,
+        SkillSetSnapshot,
+    )
+
+    snapshot = SkillSetApplySnapshot(
+        scope=BotCapabilityScope(
+            bot_id=_BOT_ID,
+            owner_id=_OWNER,
+            engine_type="openclaw",
+            default_engine_types=("openclaw",),
+            tenant="teamclaw",
+            env="dev",
+        ),
+        sets=(
+            SkillSetSnapshot(
+                id=1,
+                name="mixed",
+                description=None,
+                is_default=False,
+                is_active=True,
+                # 11 resolves; 99 has no asset behind it.
+                skill_ids=(11, 99),
+                mcp_codes=(),
+                skill_references=(),
+            ),
+        ),
+        skill_exclusions=frozenset(),
+        mcp_exclusions=frozenset(),
+        installed_skill_ids=frozenset(),
+        installed_mcp_codes=frozenset(),
+        platform_default_codes=frozenset(),
+        skills=(
+            {"id": 11, "name": "kept", "git_path": "center://x", "skill_uuid": "u1"},
+        ),
+    )
+    parsed = yaml.safe_load(_render(skill_snapshot=snapshot).document)
+    members = parsed["manifest"]["skill_sets"][0]["skills"]
+    assert [m["name"] for m in members] == ["kept"]
+
+
+def test_a_member_resolved_by_skill_reference_uuid_is_kept():
+    """The id->uuid reference road: a member whose asset is only reachable by
+    ``skill_references`` still exports."""
+    from agentclaw.community.core.skill_center.skill_set_apply import (
+        BotCapabilityScope,
+        SkillSetApplySnapshot,
+        SkillSetSnapshot,
+    )
+
+    snapshot = SkillSetApplySnapshot(
+        scope=BotCapabilityScope(
+            bot_id=_BOT_ID,
+            owner_id=_OWNER,
+            engine_type="openclaw",
+            default_engine_types=("openclaw",),
+            tenant="teamclaw",
+            env="dev",
+        ),
+        sets=(
+            SkillSetSnapshot(
+                id=1,
+                name="byUUID",
+                description=None,
+                is_default=False,
+                is_active=True,
+                skill_ids=(77,),
+                mcp_codes=(),
+                skill_references={77: "uuid-77"},
+            ),
+        ),
+        skill_exclusions=frozenset(),
+        mcp_exclusions=frozenset(),
+        installed_skill_ids=frozenset(),
+        installed_mcp_codes=frozenset(),
+        platform_default_codes=frozenset(),
+        skills=(
+            {"id": 5, "name": "uuid-skill", "git_path": "center://y", "skill_uuid": "uuid-77"},
+        ),
+    )
+    parsed = yaml.safe_load(_render(skill_snapshot=snapshot).document)
+    members = parsed["manifest"]["skill_sets"][0]["skills"]
+    assert [m["name"] for m in members] == ["uuid-skill"]
+
+
 def test_skill_set_section_is_absent_when_the_source_has_none():
     parsed = yaml.safe_load(_render(skill_snapshot=None).document)
     assert "skill_sets" not in parsed["manifest"]
