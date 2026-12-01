@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from typing import Annotated, Any, Mapping, Protocol
 
 from injector import inject
@@ -23,6 +24,7 @@ from agentclaw.community.plugin_api.mcp_auth import MCPAuthPlugin
 from agentclaw.community.plugin_api.mcp_center import MCPCenterPlugin
 
 _DIMA_SERVER_CODE = "mcp.ant.arkai.dimamcpserver"
+_logger = logging.getLogger(__name__)
 _ALLOWED_NETWORK_TYPES = frozenset({"INTERNET", "OFFICE"})
 _STREAMABLE_HTTP = "STREAMABLE_HTTP"
 
@@ -110,9 +112,32 @@ class DimaSourceClient(TodoSourceClientProtocol):
             timeout=30.0,
         )
         envelope = _parse_response(response)
-        if envelope is None or envelope.get("error") is not None:
+        if envelope is None:
+            _logger.error(
+                "[todo][dima-source] tools/call returned no JSON-RPC envelope "
+                "tool=%s status=%s content_type=%s",
+                tool_name,
+                response.status_code,
+                _header(response.headers, "Content-Type") or "",
+            )
+            raise TodoSourceUnavailableError("Dima MCP call failed")
+        rpc_error = envelope.get("error")
+        if rpc_error is not None:
+            _logger.error(
+                "[todo][dima-source] tools/call returned a JSON-RPC error "
+                "tool=%s error_code=%r error_message=%r",
+                tool_name,
+                _rpc_error_code(rpc_error),
+                _rpc_error_message(rpc_error),
+            )
             raise TodoSourceUnavailableError("Dima MCP call failed")
         if "result" not in envelope or envelope["result"] is None:
+            _logger.error(
+                "[todo][dima-source] tools/call returned no result "
+                "tool=%s envelope=%s",
+                tool_name,
+                tuple(envelope),
+            )
             raise TodoSourceUnavailableError("Dima MCP call failed")
         return envelope["result"]
 
@@ -216,6 +241,20 @@ def _header(headers: Mapping[str, str], name: str) -> str | None:
         if key.casefold() == target:
             return value
     return None
+
+
+def _rpc_error_code(error: object) -> object | None:
+    if isinstance(error, Mapping):
+        return error.get("code")
+    return None
+
+
+def _rpc_error_message(error: object) -> str | None:
+    if not isinstance(error, Mapping):
+        return None
+    message = error.get("message")
+    value = message if isinstance(message, str) and message else None
+    return value[:512] if value else value
 
 
 def _parse_response(response: _HttpResponse) -> dict[str, Any] | None:
