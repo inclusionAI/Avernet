@@ -37,6 +37,7 @@ from agentclaw.community.core.task.context_collab.l2_agent_network.network_refs 
 )
 from agentclaw.community.core.task.context_collab.l4_context_primitives.product_status import (
     AdjustTypeEnum as A,
+    StatusEnum as S,
 )
 from agentclaw.community.core.task.context_collab.l5_methods.multi_rollout_contracts import (
     AdjustmentProposal,
@@ -59,13 +60,16 @@ from agentclaw.community.core.task.context_collab.l1_interoperate_deliver.openap
 )
 
 from agentclaw.community.log import get_logger
-from .runtime_logging import runtime_logged
+from .runtime_logging import runtime_logged, runtime_span
 from .multi_rollout_state import validate_proposal
 from .feedback_shutdown import is_explicit_shutdown_request, require_shutdown_request
+from .replanning_conversation import (
+    ReplanningConversationRepository,
+    wait_for_replanning_run,
+)
 from .stage_replanning import (
-    FAILURE_STATUSES,
     parse_replanning_result,
-    render_replanning_prompt,
+    render_replanning_request,
 )
 
 
@@ -156,11 +160,13 @@ class AdaptiveStageImprovementStrategy:
         identities: BotRepositoryRolloutIdentity,
         configs: TaskConfigRepositoryProtocol,
         env: str,
+        conversations: ReplanningConversationRepository,
     ) -> None:
         self._bot = bot
         self._identities = identities
         self._configs = configs
         self._env = env
+        self._conversations = conversations
 
     def require(self, policy, stages, context) -> StrategyDescriptor:
         del context
@@ -195,32 +201,103 @@ class AdaptiveStageImprovementStrategy:
         if reference != self._REFERENCE:
             raise Invalid("stage improvement capability reference changed")
         identity = await asyncio.to_thread(self._planning_identity, context)
-        prompt = render_replanning_prompt(snapshot, feedback)
+        prompt = render_replanning_request(snapshot, feedback)
         logger.info(
             "CONTEXT_COLLAB， multi_rollout.improvement.dispatch collet_id=%d rollout_id=%d status=%s",
             snapshot.collet.id,
             snapshot.current_rollout_id,
             snapshot.current().status.value,
         )
-        run = await self._bot.send_and_wait_async(
-            bot_id=f"{identity.bot_id}:{identity.owner_id}",
-            message=prompt,
-            metadata={
-                "product_collet_id": snapshot.collet.id,
-                "product_rollout_id": snapshot.current_rollout_id,
-                "product_capability": self._REFERENCE,
-                "lifecycle_stage": identity.lifecycle_stage,
-            },
-            timeout=180,
+        # Keep the loaded rollout in bootstrap idempotency, not the skill message.
+        request_digest = sha256(
+            json.dumps(
+                {
+                    "message": prompt,
+                    "actor": context.actor.to_dict(),
+                    "rollout_id": snapshot.current_rollout_id,
+                },
+                sort_keys=True,
+                ensure_ascii=False,
+            ).encode()
+        ).hexdigest()
+        conversation = await asyncio.to_thread(
+            self._conversations.reserve,
+            snapshot.collet.id,
+            identity,
+            request_digest,
+            context,
         )
-        proposal = parse_replanning_result(run, snapshot, feedback=feedback)
-        logger.info(
-            "CONTEXT_COLLAB， multi_rollout.improvement.parsed collet_id=%d rollout_id=%d action=%s patch_count=%d rerun_count=%d",
+        metadata = {
+            "product_collet_id": snapshot.collet.id,
+            "product_rollout_id": snapshot.current_rollout_id,
+            "product_capability": self._REFERENCE,
+            "lifecycle_stage": identity.lifecycle_stage,
+        }
+        send_options = {}
+        if conversation.session_id is not None:
+            metadata["session_id"] = conversation.session_id
+            # The bound conversation already has the task context. Follow-ups
+            # contain only the user's original text, even after reconstruction.
+            prompt = feedback
+        else:
+            send_options["message_id"] = conversation.first_message_id
+        with runtime_span(
+            "replanning.bot.call",
+            snapshot=snapshot,
+            bot_id=identity.bot_id,
+            metadata=metadata,
+        ):
+            sent = await self._bot.send_message(
+                bot_id=f"{identity.bot_id}:{identity.owner_id}",
+                message=prompt,
+                metadata=metadata,
+                **send_options,
+            )
+            if type(sent.session_id) is not str or not sent.session_id.strip():
+                raise Invalid("replanning Bot returned no real session")
+            if (
+                conversation.session_id is not None
+                and sent.session_id != conversation.session_id
+            ):
+                raise Invalid("replanning Bot changed the Collet conversation session")
+            if type(sent.run_id) is not str or not sent.run_id.strip():
+                raise Invalid("replanning Bot returned no real run")
+            await asyncio.to_thread(
+                self._conversations.bind, conversation, sent.session_id
+            )
+            run = await wait_for_replanning_run(self._bot, sent.run_id)
+        # The provider result is untrusted. Log its shape/status before parsing,
+        # then only validated action enums/counts, never its prose or credentials.
+        status = run["status"].upper()
+        log = logger.info if status == "COMPLETED" else logger.error
+        prefix = (
+            "CONTEXT_COLLAB， " if status == "COMPLETED" else "CONTEXT_COLLAB_ERROR, "
+        )
+        log(
+            "%sreplanning.bot.result collet_id=%d rollout_id=%d run_id=%r status=%s result_type=%s",
+            prefix,
             snapshot.collet.id,
             snapshot.current_rollout_id,
-            proposal.type.value,
-            len(proposal.patches),
-            len(proposal.rerun),
+            sent.run_id,
+            status,
+            type(run.get("result")).__name__,
+        )
+        proposal = parse_replanning_result(run, snapshot, feedback=feedback)
+        result_summary = {
+            "action": proposal.type.value,
+            "patch_count": len(proposal.patches),
+            "rerun_count": len(proposal.rerun),
+            "stage_actions": [
+                {"stage_index": index, "action": stage.type.value}
+                for index, stage in enumerate(proposal.stage_adjustments)
+            ],
+        }
+        logger.info(
+            "CONTEXT_COLLAB， multi_rollout.improvement.parsed collet_id=%d rollout_id=%d run_id=%r result=%s",
+            snapshot.collet.id,
+            snapshot.current_rollout_id,
+            sent.run_id,
+            json.dumps(result_summary, sort_keys=True),
         )
         return proposal
 
@@ -359,7 +436,7 @@ class AdaptiveProductFeedbackInteraction:
         failed = tuple(
             stage.name
             for stage in snapshot.current().stages
-            if stage.status in FAILURE_STATUSES
+            if stage.status in {S.ACCEPTANCE_FAILED, S.RUN_FAILED}
         )
         shutdown = await FeedbackShutdownInteraction().propose(
             snapshot, content, context

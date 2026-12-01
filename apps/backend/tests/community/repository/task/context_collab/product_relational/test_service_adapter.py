@@ -111,7 +111,9 @@ def candidate_skills(business):
     TaskConfigModel.__table__.create(business.engine, checkfirst=True)
     configs = TaskConfigRepository(business.db)
     business.configs = configs
-    business.candidate_skills = ProductProfileCandidateSkills(configs, "pre", None, None)
+    business.candidate_skills = ProductProfileCandidateSkills(
+        configs, "pre", None, None
+    )
 
 
 class CandidateAuthorization(OwnerProductRuntimeAuthorization):
@@ -558,7 +560,7 @@ async def test_verified_progress_dispatches_the_next_stage(business):
         event = ProgressEvent(
             EventTypeEnum.ACCEPTANCE_SUCCEED,
             first.stage_rollout_id,
-            [Artifact("doc", "result", ArtifactContentText("design"))],
+            [Artifact("text", "result", ArtifactContentText("design"))],
             [AcceptanceResult("design accepted", True, "verified")],
             "",
         )
@@ -749,7 +751,7 @@ async def test_progress_survives_independent_next_stage_dispatch_failure(busines
         event = ProgressEvent(
             EventTypeEnum.ACCEPTANCE_SUCCEED,
             first.stage_rollout_id,
-            [Artifact("doc", "result", ArtifactContentText("design"))],
+            [Artifact("text", "result", ArtifactContentText("design"))],
             [AcceptanceResult("design accepted", True, "verified")],
             "",
         )

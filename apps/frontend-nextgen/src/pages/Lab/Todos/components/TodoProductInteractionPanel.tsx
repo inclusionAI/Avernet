@@ -60,14 +60,17 @@ export function TodoProductInteractionPanel({
 
   const submitReply = async () => {
     const text = replyMessage.trim();
-    if (!text || !latestInteraction || sendDisabled) return;
+    if (!text || sendDisabled) return;
 
     // 乐观提交：先清空输入，避免新互动轮次同步挂载时带回旧文本；失败后恢复供重试。
+    // Assistant-only session has no root human interaction yet: submit a first
+    // human message instead of silently dropping it for lack of a reply target.
     setReplyMessage('');
-    const accepted = await onSubmit({
-      message: text,
-      replyToInteractionId: latestInteraction.interactionId,
-    });
+    const accepted = await onSubmit(
+      latestInteraction
+        ? { message: text, replyToInteractionId: latestInteraction.interactionId }
+        : { message: text },
+    );
     if (!accepted) setReplyMessage(text);
   };
 
@@ -112,17 +115,15 @@ export function TodoProductInteractionPanel({
         loading={loading}
         humanName={humanName}
         onCancel={onCancel}
-        renderReply={(interaction) =>
-          interaction ? (
-            <ConversationReply
-              value={replyMessage}
-              disabled={sendDisabled}
-              loading={loading}
-              onChange={setReplyMessage}
-              onSend={() => void submitReply()}
-            />
-          ) : null
-        }
+        renderReply={() => (
+          <ConversationReply
+            value={replyMessage}
+            disabled={sendDisabled}
+            loading={loading}
+            onChange={setReplyMessage}
+            onSend={() => void submitReply()}
+          />
+        )}
       />
 
       {error ? (

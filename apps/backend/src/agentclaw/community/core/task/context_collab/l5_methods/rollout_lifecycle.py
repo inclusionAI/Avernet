@@ -173,7 +173,9 @@ def apply_progress(
         replace(
             stage,
             status=status,
-            artifacts=event.artifacts,
+            # Review/follow-up reports may omit replacement output. Keep the
+            # original event untouched for evidence, audit and receipt identity.
+            artifacts=event.artifacts or stage.artifacts,
             acceptances=event.acceptances,
             error_msg=event.error_msg,
         ),

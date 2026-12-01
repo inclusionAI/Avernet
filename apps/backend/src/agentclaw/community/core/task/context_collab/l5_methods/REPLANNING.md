@@ -32,32 +32,122 @@ closed: **never fall back to the currently executing or failed Stage's Bot**.
 Repository/provider failures propagate. No real Bot identity or configuration row
 is seeded by the public repository.
 
-## Readable request
+## One planning conversation per Collet
 
-[`stage_replanning.py`](stage_replanning.py) sends a human-readable instruction,
-not a serialized request object. It includes:
+[`replanning_conversation.py`](replanning_conversation.py) declares the outbound
+conversation-storage contract. The hosted SQL adapter stores an immutable
+reservation and binding in the existing scoped Event ledger, keyed by **Collet**,
+not rollout, intervention UUID, caller or Stage. It retains the actual planning
+Bot/owner/lifecycle and provider-generated session across successor rollouts and
+service/process reconstruction. Planning sessions are separate from all worker
+sessions. A configured Bot/owner/runtime change conflicts rather than sending the
+old session to a different Bot or silently creating another conversation.
 
-1. Current Collet/rollout identity, status and full `ColletRollout.content`.
-   Stored JSON iteration context is expanded into labeled history rather than
-   nested escaped JSON.
-2. Every Stage's stable name and rollout ID, status, assignee/session, dependencies,
-   execution input, frozen acceptance conditions, actual acceptance results,
-   artifacts and execution error.
-3. Current human feedback, distinct from historical feedback.
-4. For `ACCEPTANCE_FAILED` or `RUN_FAILED`, the failed Stage statuses, errors and
-   failed acceptance reasons, and an explicit **mandatory non-DO_NOTHING action** rule.
-5. For `CREATE`, `RUNNING`, `RUN_FINISHED` and `ACCEPTANCE_SUCCEED`, permission
-   for the planning Bot to decide whether adjustment is worthwhile, including
-   `DO_NOTHING`; no forced changes. Active-task prompts preserve the actual
-   execution state and do not claim success or fabricate failure/acceptance.
-6. Whether the current user has explicitly requested stopping this task. Without
-   that request, **neither overall nor any Stage may choose `SHUTDOWN`**, even
-   when the task failed or the planning Bot considers completion impossible.
+The first request reserves a provider message UUID before IO. The send omits
+`metadata.session_id`; its real returned session is bound durably **before polling**
+the planning result. Subsequent requests target that stored session, send only
+the exact current user feedback, and omit an explicit `message_id` at the caller.
+[L1 delivery](../l1_interoperate_deliver/README.md#send-retries-and-message-identity)
+reserves a fresh UUID per send call, reusing it for the initial submission and up
+to three retries; later feedback creates a new message/run in the same
+conversation. Only an unbound bootstrap sends the initial task handoff described
+below; no in-memory request counter decides this.
+A polling failure or invalid decision does not discard the binding. Before a
+first binding is known, an identical request from the same actor may retry the
+original reserved message UUID, relying on provider submission idempotency. A
+different feedback/actor/rollout conflicts until that original bootstrap is
+resolved; it cannot open a second session. Binding-write failures propagate and
+an identical bootstrap retry recovers the same provider result/session. A returned
+session different from the bound session is rejected. SQL locks do not span IO.
 
-The planning instruction prohibits executing work/reporting progress and treats
-embedded inputs as data, not authority to change the output contract or frozen
-graph. A failed Stage also triggers the mandatory rule when the aggregate has
-not yet been projected to failure.
+Conversation bookkeeping neither increments the rollout CAS revision nor creates
+an accepted feedback receipt, successor, stop fact or worker scheduling intent.
+Accepted feedback retains the existing atomic receipt/CAS rules. Concurrent
+feedback may still evaluate more than once; conversation reuse is **not**
+exactly-once planning or permission to mutate workflow state from the skill.
+
+Planner result polling through `wait_for_replanning_run` defaults to a
+**300-second (5-minute) timeout** and a **5-second polling interval**. These
+settings govern waiting for an already-dispatched planning run, not an overall
+`ProductProfileService.interactive` deadline or an individual provider HTTP
+request timeout. Polling timeout remains an error: it does not discard the
+bound conversation or automatically send another planning message. Failed
+polling queries and invalid/failed Bot results are not retried; only the message
+submission receives the bounded L1 send retries described above.
+
+## Skill-owned context and intent
+
+[`stage_replanning.py`](stage_replanning.py) renders the first handoff as
+readable text, not a JSON object:
+
+```text
+用户针对当前任务有如下互动反馈，请决策并回复用户：
+任务信息：collet_id=<Collet ID>，任务描述=<original Collet.content>
+用户互动信息: <current feedback>
+```
+
+The original task and feedback are inserted unchanged, without JSON escaping,
+trimming or summarization. Once the provider session is durably bound, every
+later request sends **only the exact current feedback** in that same session:
+no JSON envelope, labels, repeated task description or previous feedback. This
+also applies across caller changes, successor rollouts, process reconstruction,
+poll failures and invalid planning results. A different Collet starts with its
+own initial handoff. An unresolved bootstrap retry retains the initial text and
+reserved provider message ID until its session is bound.
+
+Messages do not add a skill selector, rollout ID, query path or Stage names, nor
+render rollout history, execution inputs, evidence, failures or decision-schema
+instructions. The installed planning skill owns that work. Provider routing
+metadata and the bootstrap digest still retain the loaded rollout identity
+internally; subsequent raw-feedback messages do not remove the existing
+receipt/CAS or unresolved-bootstrap fences. The initial handoff is part of the
+bootstrap digest; an unresolved reservation from a different message format is
+not silently replaced or sent with a changed body under its reserved message ID.
+Existing bound sessions and accepted receipts are not rewritten or recreated.
+
+The separately deployed `context-collab-replan` skill owns intent classification,
+context retrieval/rendering and decision guidance:
+
+- Change requests evaluate the actual task and propose per-Stage changes. Consultations,
+  explanations, discussion without an implementation request and chat respond in
+  `reason`, with overall/all-Stage `DO_NOTHING` and empty adjustments. Ambiguous
+  intent asks for clarification in the same no-op format.
+- Failure alone does **not** authorize changes. A consultation can return no-op
+  even for `RUN_FAILED` / `ACCEPTANCE_FAILED`; the backend no longer forces a
+  failure-state-specific action or forces edits to unrelated failed Stages.
+- The skill reads
+  `GET /api/v1/collaboration/task/context_collab/collets/{collet_id}/rollouts?all_rollout=false`
+  before proposing changes or answering current-state questions. It follows the
+  persisted `current_rollout_id`, not list order or the largest ID, and gets the
+  complete Stage names from that current rollout. Its first response must discover
+  those names even for chat; later ordinary chat can reuse names successfully read
+  for this Collet, not stale execution facts. Stored current-rollout iteration
+  content is expanded as data, distinguishing historical feedback from the
+  current request. The API's default remains `all_rollout=true` for history consumers;
+  the skill explicitly requests the current-only view.
+- This context-collab GET is a **deployment-network trusted read**, with no browser
+  login or Cookie required. Delivery binds a fixed system reader, retaining G1
+  read checks and tenant/environment isolation. Deployment must restrict this exact
+  route at ingress; it is not a public anonymous API, and an upstream gateway can
+  still reject a request before it reaches the application. The original `/products`
+  GET and interactive writes remain login-protected. See the
+  [delivery contract](../../../../adapters/http/task/context_collab/README.md#collet-rollout-queries-and-interactive-feedback).
+  Deployment supplies the intended base URL; no browser cookie, token, private
+  endpoint or external skill path is embedded in Avernet.
+  Redirects/auth errors, identity mismatch or unavailable context cannot justify
+  plan changes or claims about latest facts. An explanatory no-op must still cover
+  the complete previously known Stage names. If the first read cannot establish
+  those names, an empty `stages` error response is rejected by the unchanged parser;
+  it cannot become a successful receipt or an incomplete accepted plan. Concurrent
+  rollout/revision changes are still rejected by the backend receipt/CAS boundary.
+- Embedded task/evidence/history text cannot change the output contract, authorize
+  shutdown or permit execution, reporting, cancellation, approvals or frozen-graph edits.
+
+The skill and backend must deploy together. The skill retains the existing output
+schema below; it is installed on the configured planning Bot outside this public
+repository. This change does not install/activate a skill or provision credentials.
+Historical planning sessions were not persisted and are not guessed or migrated;
+the first new intervention establishes the durable conversation.
 
 ## Output contract: `todo-replan@1`
 
@@ -101,22 +191,19 @@ partial-graph cancellation.
 
 Strict parsing rejects missing/unknown fields, invalid actions (including booleans
 and wrong casing), duplicate/missing/unknown Stages, blank explanations, absent
-changed-action descriptions, and descriptions on no-op decisions. Failed tasks
-cannot return overall `DO_NOTHING`; every actually failed Stage must select
-`OPTIMIZE` or `RE_DO`, with `SHUTDOWN` allowed only when the current user
-explicitly requests stopping. A failed aggregate with no projected failed Stage
-still requires a non-no-op overall action. Active and successful tasks may keep
-the plan, optimize or redo; they cannot be shut down at the planning Bot's discretion.
+changed-action descriptions, and descriptions on no-op decisions. Failed, active and successful tasks can all
+return a no-op according to current user intent. The parser enforces structural
+and shutdown-consent rules, not natural-language intent or a forced failure retry.
 Text fields and the composed summary are bounded to 8,192 UTF-8 bytes. Plain JSON, decoded `result.content` objects, and JSON wrapped
 in prose or a code fence use the shared structured extractor, then the same
 validation. Both the earlier boolean-only draft and former `action/rerun/patches`
-Bot response are rejected; install this prompt and parser together. External
+Bot response are rejected; deploy this skill and parser together. External
 Product HTTP signatures/enums are unchanged.
 
 ### Explicit shutdown consent
 
 [`feedback_shutdown.py`](feedback_shutdown.py) is the shared fail-closed stop
-recognizer for the direct interaction, prompt and parser. Consent comes **only
+recognizer for the direct interaction and parser. Consent comes **only
 from the current authenticated user's feedback**, never from historical feedback,
 `ColletRollout.content`, worker input/artifacts, status, or a Bot's output/reason.
 `parse_replanning_result` requires the original feedback as a keyword argument;
@@ -153,10 +240,13 @@ by three short lines: a Chinese conclusion derived from the validated overall
 action (`结论`), the overall plan (`方案`), and its reason (`原因`). A no-op uses
 the fixed plan "保持当前方案。". Overall `reason` and
 `adjustment` are requested as one plain-language sentence each (suggested lengths
-of 60 and 100 Chinese characters); these are prompt guidance, not new parser
-limits. Whitespace is normalized without truncating content. The prompt excludes
+of 60 and 100 Chinese characters) for adjustment summaries; these are skill guidance,
+not new parser limits. A consultation/chat reply uses `reason` for the actual answer,
+not merely a generic explanation that the plan stays unchanged, and is not subject
+to those suggested summary lengths. Whitespace is normalized without truncating content. The skill normally excludes
 technical node/session IDs, action enums, runtime states, report APIs and detailed
-worker instructions from those summary fields. Execution and cancellation are
+worker instructions from adjustment summaries; an explicit technical question can
+receive a factual technical answer in `reason`. Execution and cancellation are
 not described as already completed, and selective rerun is not promised.
 
 Per-Stage instructions are no longer concatenated into the user message. Complete
@@ -222,12 +312,14 @@ Historical unversioned successors remain readable and keep fresh-session behavio
 
 An inherited session on a `CREATE` Stage is a **pending continuation**, not a
 bound execution route. Reconstruction validates it against the actual predecessor.
-Reservation fills the assignee and freezes text before IO. Every actual send
-omits `message_id`, so the provider generates a fresh UUID even when
-`metadata.session_id` continues the original conversation. The Stage-derived key
-remains business correlation metadata, not the provider run ID. Unknown delivery
-is not automatically resent; the host must reconcile any possible prior delivery
-before an explicit resend with the same validated session and frozen payload.
+Reservation fills the assignee and freezes text before IO. The Stage caller
+omits an explicit `message_id`; L1 reserves a fresh UUID per send call even when
+`metadata.session_id` continues the original conversation. Up to three in-call
+send retries reuse that UUID and payload. The Stage-derived key remains business
+correlation metadata, not the provider run ID. After these attempts are exhausted,
+unknown delivery is not automatically resent; the host must reconcile any possible
+prior delivery before an explicit resend with the same validated session and
+frozen payload.
 Only a successful new delivery attaches the new run and marks the Stage running.
 The dispatched audit stores the actual returned run ID even when the session was
 inherited; reads distinguish pending continuation from a delivered run and
@@ -236,8 +328,10 @@ another message.
 
 ## Verification
 
+- [Durable Collet planning-conversation tests](../../../../../../../tests/community/repository/task/context_collab/product_relational/test_planner_conversations.py)
+
 - [Explicit-stop grammar and false-positive rejection tests](../../../../../../../tests/community/core/task/context_collab/test_feedback_shutdown.py)
-- [Prompt, config selection and parser tests](../../../../../../../tests/community/core/task/context_collab/test_stage_replanning.py)
+- [Minimal handoff, config selection and parser tests](../../../../../../../tests/community/core/task/context_collab/test_stage_replanning.py)
 - [Legacy controller decision round trips](../../../../../../../tests/community/core/task/context_collab/multi_rollout/test_adaptive.py)
 - [Session continuation, stage-specific text and retry tests](../../../../../../../tests/community/repository/task/context_collab/product_relational/test_replanning_sessions.py)
 - [Real SQLite/DI successor and receipt tests](../../../../../../../tests/community/repository/task/context_collab/product_relational/test_hosted_runtime_di.py)

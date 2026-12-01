@@ -41,6 +41,27 @@ class RolloutProgressServiceProtocol(Protocol):
         its successor. Receipt identity still includes the event and stored
         attempt, not the server revision; existing revision-free receipts and
         identical retries replay the original result even after other writes.
+        New facts accept only artifact.type = text, link or file, matching the
+        exact ArtifactContentText, ArtifactContentLink or ArtifactContentFile
+        shape respectively. Unknown labels (including document) and mismatches
+        fail before evidence verification or state/receipt writes; no display-only
+        normalization substitutes for ingress validation. Historical labels remain
+        readable and exact already-committed receipts replay unchanged.
+        Every file-content artifact in a new fact must carry the upload's nonempty
+        content.artifact_id, regardless of its display type or event type. This
+        is enforced before evidence verification or state/receipt writes, including
+        for library callers. Historical stored files remain readable, and an exact
+        already-committed receipt replays before the new-fact requirement; no ID is
+        invented from a filename, Stage ID or storage path. This requirement checks
+        presence/shape, not whether a reported locator matches an upload record.
+        For every accepted progress event, an empty artifacts list preserves
+        the Stage's existing artifacts; a nonempty list fully replaces them,
+        never merges or appends. Empty reports cannot clear existing output.
+        This includes human acceptance after RUN_FINISHED. Evidence validation,
+        audit and receipt identity retain the originally submitted event, not
+        a rewritten event containing the preserved output; identical retries
+        replay without reapplying the update. Acceptance/error fields retain
+        their existing update semantics.
         RUN_FINISHED records execution completion and artifacts with empty
         acceptances. It requires a trusted human or the allocated executor,
         persists no approval and never queues successor advancement. A Stage

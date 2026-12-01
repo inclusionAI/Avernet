@@ -26,6 +26,7 @@ from agentclaw.community.core.task.task_config.repository_protocol import (
     TaskConfigRepositoryProtocol,
 )
 from agentclaw.community.core.task.task_runner.client.ports import OpenApiBotError
+from agentclaw.community.core.task.context_collab.runtime_logging import runtime_span
 from agentclaw.community.log import get_logger
 from agentclaw.community.utils.avernet_tenant import get_current_avernet_tenant
 
@@ -110,21 +111,27 @@ class ProductProfileCandidateSkills:
             )
             message_id = "profile-skills-" + sha256(key.encode("utf-8")).hexdigest()
             try:
-                await self._bot.send_message(
-                    bot_id=f"{identity.bot_id}:{identity.owner_id}",
-                    message=message,
-                    metadata={
-                        "sender_options": {"from": identity.owner_id},
-                        "lifecycle_stage": identity.lifecycle_stage,
-                        "product_profile_id": profile.id,
-                        "product_capability": "pre-install-skills",
-                    },
+                with runtime_span(
+                    "product_profile.skills.dispatch.api",
+                    profile_id=profile.id,
+                    bot_id=identity.bot_id,
                     message_id=message_id,
-                )
+                ):
+                    await self._bot.send_message(
+                        bot_id=f"{identity.bot_id}:{identity.owner_id}",
+                        message=message,
+                        metadata={
+                            "sender_options": {"from": identity.owner_id},
+                            "lifecycle_stage": identity.lifecycle_stage,
+                            "product_profile_id": profile.id,
+                            "product_capability": "pre-install-skills",
+                        },
+                        message_id=message_id,
+                    )
             except OpenApiBotError as exc:
                 failures += 1
-                logger.info(
-                    "CONTEXT_COLLAB， product_profile.skills.failed profile_id=%d message_id=%s error_type=%s",
+                logger.error(
+                    "CONTEXT_COLLAB_ERROR, product_profile.skills.failed profile_id=%d message_id=%s error_type=%s",
                     profile.id,
                     message_id,
                     type(exc).__name__,

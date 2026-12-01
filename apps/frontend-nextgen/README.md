@@ -603,6 +603,15 @@ stage instance ID, a stable retry idempotency key, and the boolean human verdict
 Backend wraps the verdict into the Product protocol progress event, then the UI
 refreshes progress and Todo state.
 
+## Todo progress child details
+
+Progress stage details are loaded for one stage at a time. The UI merges the
+returned snapshot with previously loaded details by stable `stageRolloutId`, so
+polling the current stage does not erase already loaded historical step cards,
+and expanding an older stage does not replace the current stage's displayed
+details. A loaded historical stage with no persisted step cards shows an explicit
+“暂无子步骤记录” empty state instead of looking like a failed request.
+
 ## Single-chat run completion and silent periods
 
 The [WS lifecycle guard](src/services/workspace/botChatRunLifecycle.ts) keeps a

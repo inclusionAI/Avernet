@@ -3,10 +3,17 @@
 import json
 from dataclasses import replace
 from types import SimpleNamespace
+from uuid import uuid4
 from unittest.mock import AsyncMock, Mock
 
 import pytest
 
+from agentclaw.community.core.task.context_collab.l1_interoperate_deliver.openapi_bot_delivery import (
+    BotSendResult,
+)
+from agentclaw.community.core.task.context_collab.l5_methods.replanning_conversation import (
+    ReplanningConversation,
+)
 from agentclaw.community.core.repository.protocols.bot import BotRepository
 from agentclaw.community.core.task.context_collab.errors import (
     ContextCollabValidationError,
@@ -46,7 +53,7 @@ from agentclaw.community.core.task.context_collab.l5_methods.rollout_contracts i
 )
 from agentclaw.community.core.task.context_collab.l5_methods.stage_replanning import (
     parse_replanning_result,
-    render_replanning_prompt,
+    render_replanning_request,
 )
 from agentclaw.community.core.task.context_collab.l5_methods.stage_rollout import (
     StageRollout,
@@ -54,6 +61,30 @@ from agentclaw.community.core.task.context_collab.l5_methods.stage_rollout impor
 from agentclaw.community.core.task.task_config.repository_protocol import (
     TaskConfigRepositoryProtocol,
 )
+
+
+class MemoryConversations:
+    def __init__(self):
+        self.values = {}
+
+    def reserve(self, collet_id, identity, request_digest, context):
+        if collet_id not in self.values:
+            self.values[collet_id] = ReplanningConversation(
+                collet_id, identity, str(uuid4()), request_digest
+            )
+        value = self.values[collet_id]
+        if value.identity != identity:
+            from agentclaw.community.core.task.context_collab.errors import (
+                ContextCollabVersionConflict,
+            )
+
+            raise ContextCollabVersionConflict("configured replanning Bot differs")
+        return value
+
+    def bind(self, conversation, session_id):
+        self.values[conversation.collet_id] = replace(
+            conversation, session_id=session_id
+        )
 
 
 @pytest.fixture
@@ -113,15 +144,22 @@ def replanning():
     )
     bots = Mock(spec=BotRepository)
     bots.classify_forum_recipient.return_value = ("live", "planner-owner")
-    bot = SimpleNamespace(send_and_wait_async=AsyncMock())
+    bot = SimpleNamespace(
+        get_run=AsyncMock(),
+        send_message=AsyncMock(
+            return_value=BotSendResult("planning-run", "planning-session")
+        ),
+    )
+    conversations = MemoryConversations()
     strategy = AdaptiveStageImprovementStrategy(
-        bot, BotRepositoryRolloutIdentity(bots), configs, "pre"
+        bot, BotRepositoryRolloutIdentity(bots), configs, "pre", conversations
     )
     return SimpleNamespace(
         snapshot=snapshot,
         configs=configs,
         bots=bots,
         bot=bot,
+        conversations=conversations,
         strategy=strategy,
         context=ActorContext(PrincipalRef("human", "creator"), "test"),
     )
@@ -164,8 +202,9 @@ def succeeded(h):
 
 
 async def propose(h, payload, feedback="请补齐边界场景"):
-    h.bot.send_and_wait_async.return_value = {
-        "result": {"content": json.dumps(payload)}
+    h.bot.get_run.return_value = {
+        "status": "COMPLETED",
+        "result": {"content": json.dumps(payload)},
     }
     return await h.strategy.propose_adjustment(
         "stage-improvement-agent@1", h.snapshot, feedback, h.context
@@ -174,7 +213,7 @@ async def propose(h, payload, feedback="请补齐边界场景"):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("status", [S.ACCEPTANCE_FAILED, S.RUN_FAILED])
-async def test_failed_stage_15_uses_configured_planner_and_forces_actual_changes(
+async def test_failed_stage_uses_configured_planner_and_applies_requested_changes(
     replanning, status
 ):
     h = replanning
@@ -187,30 +226,16 @@ async def test_failed_stage_15_uses_configured_planner_and_forces_actual_changes
         env="pre", config_name="to_do_task_re_plan_bot"
     )
     h.bots.classify_forum_recipient.assert_called_once_with("todo-planner")
-    call = h.bot.send_and_wait_async.await_args.kwargs
+    call = h.bot.send_message.await_args.kwargs
     assert call["bot_id"] == "todo-planner:planner-owner"
-    assert call["timeout"] == 180
     prompt = call["message"]
-    assert prompt.startswith("你是专门负责待办任务重规划")
-    for fact in (
-        "交付待办能力（含历史修订）",
-        "Stage：design",
-        "Stage：build",
-        "stage_rollout_id：15",
-        "已确认设计",
-        "设计符合目标",
-        "session-build",
-        "补齐实现",
-        "遗漏边界场景",
-        "请补齐边界场景",
-        "必须做出实际调整",
-        "独立可执行的指令",
-        "RE_DO 使用新会话",
-        status.value,
-    ):
-        assert fact in prompt
-    with pytest.raises(ValueError):
-        json.loads(prompt)
+    assert prompt == (
+        "用户针对当前任务有如下互动反馈，请决策并回复用户：\n"
+        "任务信息：collet_id=1，任务描述=交付待办能力\n"
+        "用户互动信息: 请补齐边界场景"
+    )
+    assert "遗漏边界场景" not in prompt
+    assert "session-build" not in prompt
     assert result.type is A.OPTIMIZE
     assert result.rerun == ("build",)
     assert [(p.stage, p.instruction) for p in result.patches] == [
@@ -236,8 +261,9 @@ async def test_nonfailed_feedback_calls_planner_and_respects_its_decision(
         stages=[replace(s, status=status) for s in current.stages],
     )
     h.snapshot.collet = replace(h.snapshot.collet, status=status)
-    h.bot.send_and_wait_async.return_value = {
-        "result": {"content": json.dumps(decision(action))}
+    h.bot.get_run.return_value = {
+        "status": "COMPLETED",
+        "result": {"content": json.dumps(decision(action))},
     }
     result = await AdaptiveProductFeedbackInteraction(h.strategy).propose(
         h.snapshot, "请评估是否需要进一步优化", h.context
@@ -245,21 +271,17 @@ async def test_nonfailed_feedback_calls_planner_and_respects_its_decision(
     h.configs.get_by_name.assert_called_once_with(
         env="pre", config_name="to_do_task_re_plan_bot"
     )
-    h.bot.send_and_wait_async.assert_awaited_once()
-    call = h.bot.send_and_wait_async.await_args.kwargs
+    h.bot.get_run.assert_awaited_once()
+    call = h.bot.send_message.await_args.kwargs
     assert call["bot_id"] == "todo-planner:planner-owner"
     assert "session_id" not in call["metadata"]
     prompt = call["message"]
-    assert f"当前状态：{status.value}" in prompt
-    assert "自行决定是否需要调整" in prompt
-    assert "允许选择 DO_NOTHING" in prompt
-    assert "## 失败信息" not in prompt
-    if status is S.ACCEPTANCE_SUCCEED:
-        assert "当前任务已成功" in prompt
-    else:
-        assert "当前任务尚未验收成功，且没有已记录的失败" in prompt
-        assert "当前任务已成功" not in prompt
-        assert "不得编造成功、失败或验收结果" in prompt
+    assert prompt == (
+        "用户针对当前任务有如下互动反馈，请决策并回复用户：\n"
+        "任务信息：collet_id=1，任务描述=交付待办能力\n"
+        "用户互动信息: 请评估是否需要进一步优化"
+    )
+    assert "status" not in prompt
     assert result.type is action
     assert [(s.stage, s.type) for s in result.stage_adjustments] == [
         ("design", A.DO_NOTHING),
@@ -299,7 +321,7 @@ async def test_invalid_or_missing_config_never_falls_back_to_worker(replanning, 
     with pytest.raises(ContextCollabValidationError, match="to_do_task_re_plan_bot"):
         await propose(h, decision())
     h.bots.classify_forum_recipient.assert_not_called()
-    h.bot.send_and_wait_async.assert_not_awaited()
+    h.bot.get_run.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -309,7 +331,7 @@ async def test_missing_or_ambiguous_planner_fails_closed(replanning, state):
     h.bots.classify_forum_recipient.return_value = (state, None)
     with pytest.raises(ContextCollabValidationError, match=state):
         await propose(h, decision())
-    h.bot.send_and_wait_async.assert_not_awaited()
+    h.bot.get_run.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -319,30 +341,35 @@ async def test_configuration_is_read_for_each_request_and_errors_are_not_hidden(
     h = replanning
     await propose(h, decision())
     h.configs.get_by_name.return_value.config_value = json.dumps("new-planner")
-    await propose(h, decision())
-    assert (
-        h.bot.send_and_wait_async.await_args.kwargs["bot_id"]
-        == "new-planner:planner-owner"
+    from agentclaw.community.core.task.context_collab.errors import (
+        ContextCollabVersionConflict,
     )
+
+    with pytest.raises(ContextCollabVersionConflict, match="replanning Bot differs"):
+        await propose(h, decision())
     h.configs.get_by_name.side_effect = RuntimeError("storage unavailable")
     with pytest.raises(RuntimeError, match="storage unavailable"):
         await propose(h, decision())
-    assert h.bot.send_and_wait_async.await_count == 2
+    assert h.bot.get_run.await_count == 1
 
 
 @pytest.mark.parametrize("status", [S.ACCEPTANCE_FAILED, S.RUN_FAILED])
-def test_no_op_is_forbidden_for_failed_rollout_even_without_failed_stage(
+def test_consultation_can_keep_failed_rollout_without_automatic_replanning(
     replanning, status
 ):
     h = replanning
     succeeded(h)
     h.snapshot.rollouts[0] = replace(h.snapshot.current(), status=status)
-    with pytest.raises(ContextCollabValidationError, match="failed tasks require"):
-        parse_replanning_result(
-            {"result": {"content": decision(A.DO_NOTHING)}},
-            h.snapshot,
-            feedback="请补齐边界场景",
-        )
+    payload = decision(A.DO_NOTHING)
+    payload["reason"] = (
+        "目前任务失败，原因需要结合验收记录解释；本次仅咨询，不修改方案。"
+    )
+    result = parse_replanning_result(
+        {"result": {"content": payload}}, h.snapshot, feedback="现在进展怎样？"
+    )
+    assert result.type is A.DO_NOTHING
+    assert payload["reason"] in result.message
+    assert not result.patches and not result.rerun
 
 
 @pytest.mark.parametrize(
@@ -367,6 +394,7 @@ def test_structured_fenced_and_plain_json_are_parsed(replanning, wrap):
         lambda p: p.update(action="SHUTDOWN"),
         lambda p: p.pop("action"),
         lambda p: p.update(stages=p["stages"][:1]),
+        lambda p: p.update(stages=[]),
         lambda p: p.update(stages=[p["stages"][1], p["stages"][1]]),
         lambda p: p["stages"][1].update(stage="unknown"),
         lambda p: p["stages"][1].update(stage=15),
@@ -398,46 +426,45 @@ def test_invalid_run_or_old_schema_is_rejected(replanning, run):
         parse_replanning_result(run, replanning.snapshot, feedback="请补齐边界场景")
 
 
-def test_changes_to_unrelated_stage_do_not_count_as_fixing_the_failed_stage(replanning):
+def test_adjustment_scope_is_decided_by_skill_not_inferred_from_failure(replanning):
     payload = decision(A.DO_NOTHING)
     payload.update(action="OPTIMIZE", adjustment="只改设计")
     payload["stages"][0].update(action="OPTIMIZE", adjustment="只改设计")
-    with pytest.raises(ContextCollabValidationError, match="every failed stage"):
-        parse_replanning_result(
-            {"result": {"content": payload}},
-            replanning.snapshot,
-            feedback="请补齐边界场景",
-        )
-
-
-def test_stored_nested_iteration_json_is_rendered_as_readable_history(replanning):
-    h = replanning
-    context = json.dumps(
-        {
-            "previous_context": json.dumps(
-                {
-                    "previous_context": "最初的任务",
-                    "feedback": "上一轮反馈",
-                    "instruction": "上一轮方案",
-                }
-            ),
-            "feedback": "本轮之前的反馈",
-            "instruction": "已有调整方案",
-        }
+    result = parse_replanning_result(
+        {"result": {"content": payload}},
+        replanning.snapshot,
+        feedback="先调整设计，暂不改实现",
     )
-    h.snapshot.rollouts[0] = replace(h.snapshot.current(), content=context)
-    prompt = render_replanning_prompt(h.snapshot, "新的反馈")
-    for text in (
-        "最初的任务",
-        "上一轮反馈",
-        "上一轮方案",
-        "本轮之前的反馈",
-        "已有调整方案",
-        "新的反馈",
-        "前一轮任务内容：",
+    assert result.rerun == ("design",)
+    assert result.stage_adjustments[1].type is A.DO_NOTHING
+
+
+def test_request_does_not_embed_task_history_evidence_or_decision_prompt(replanning):
+    h = replanning
+    h.snapshot.rollouts[0] = replace(
+        h.snapshot.current(),
+        content=json.dumps(
+            {"previous_context": "历史任务内容", "feedback": "历史停止任务"}
+        ),
+    )
+    request = render_replanning_request(h.snapshot, "新的反馈")
+    assert request.endswith("用户互动信息: 新的反馈")
+    assert "历史任务内容" not in request
+    assert "历史停止任务" not in request
+    assert "已确认设计" not in request
+
+
+def test_unknown_stage_list_cannot_be_accepted_as_an_explanatory_noop(replanning):
+    payload = decision(A.DO_NOTHING)
+    payload.update(reason="无法读取任务阶段，请恢复查询权限后重试。", stages=[])
+    with pytest.raises(
+        ContextCollabValidationError, match="cover every existing stage"
     ):
-        assert text in prompt
-    assert '"previous_context"' not in prompt
+        parse_replanning_result(
+            {"status": "COMPLETED", "result": {"content": payload}},
+            replanning.snapshot,
+            feedback="你好，现在怎么样？",
+        )
 
 
 @pytest.mark.parametrize("status", ["FAILED", "failed", "RUNNING"])
@@ -453,10 +480,14 @@ def test_incomplete_planning_run_cannot_publish_even_a_valid_decision(
 
 
 @pytest.mark.asyncio
-async def test_failed_task_does_not_accept_no_change_bot_response(replanning):
-    with pytest.raises(ContextCollabValidationError, match="failed tasks require"):
-        await propose(replanning, decision(A.DO_NOTHING))
-    replanning.bot.send_and_wait_async.assert_awaited_once()
+async def test_failed_task_consultation_returns_answer_without_changes(replanning):
+    payload = decision(A.DO_NOTHING)
+    payload["reason"] = "实现阶段验收未通过，遗漏边界场景；当前不会自动重跑。"
+    result = await propose(replanning, payload, feedback="任务为什么失败？")
+    assert result.type is A.DO_NOTHING
+    assert payload["reason"] in result.message
+    assert not result.patches and not result.rerun
+    replanning.bot.get_run.assert_awaited_once()
 
 
 @pytest.mark.asyncio
@@ -482,7 +513,7 @@ async def test_explicit_shutdown_stays_separate_from_planning(
     )
     assert not result.stage_adjustments
     h.configs.get_by_name.assert_not_called()
-    h.bot.send_and_wait_async.assert_not_awaited()
+    h.bot.get_run.assert_not_awaited()
 
 
 @pytest.mark.parametrize("design", list(A))
@@ -548,10 +579,6 @@ def test_failed_task_allows_each_non_noop_action(replanning, action, status):
     )
     assert result.type is action
     assert result.stage_adjustments[1].type is action
-    prompt = render_replanning_prompt(h.snapshot, feedback)
-    assert "总体 action 不得为 DO_NOTHING" in prompt
-    for value in A:
-        assert value.value in prompt
 
 
 @pytest.mark.asyncio
@@ -561,7 +588,10 @@ async def test_feedback_adapter_keeps_planning_actions_and_stage_intent(
 ):
     h = replanning
     succeeded(h)
-    h.bot.send_and_wait_async.return_value = {"result": {"content": decision(action)}}
+    h.bot.get_run.return_value = {
+        "status": "COMPLETED",
+        "result": {"content": decision(action)},
+    }
     result = await AdaptiveProductFeedbackInteraction(h.strategy).propose(
         h.snapshot, "请评估后处理", h.context
     )
@@ -582,7 +612,7 @@ async def test_mixed_optimize_redo_keeps_both_targets_but_only_patches_optimized
     payload = decision(A.RE_DO)
     payload.update(action="OPTIMIZE", adjustment="优化设计，按现有指令重做实现")
     payload["stages"][0].update(action="OPTIMIZE", adjustment="补全设计中的边界说明")
-    h.bot.send_and_wait_async.return_value = {"result": {"content": payload}}
+    h.bot.get_run.return_value = {"status": "COMPLETED", "result": {"content": payload}}
     result = await AdaptiveProductFeedbackInteraction(h.strategy).propose(
         h.snapshot, "评估设计与实现", h.context
     )
@@ -696,33 +726,20 @@ def test_shutdown_at_either_level_requires_current_explicit_user_consent(
 
 
 @pytest.mark.parametrize("status", list(S))
-@pytest.mark.parametrize(
-    "feedback,authorized", [("请修复", False), ("请停止这个任务", True)]
-)
-def test_prompt_restricts_shutdown_to_current_explicit_stop_request(
-    replanning, status, feedback, authorized
+@pytest.mark.parametrize("feedback", ["请修复", "请停止这个任务"])
+def test_handoff_preserves_current_feedback_without_promoting_history_to_instructions(
+    replanning, status, feedback
 ):
     h = replanning
-    succeeded(h)
-    current = h.snapshot.current()
-    current.stages[1] = replace(current.stages[1], status=status)
-    h.snapshot.rollouts[0] = replace(current, status=status)
-    prompt = render_replanning_prompt(h.snapshot, feedback)
-    assert (
-        "只有本次用户明确要求停止任务时，总体或任何 Stage 才允许选择 SHUTDOWN" in prompt
+    h.snapshot.rollouts[0] = replace(
+        h.snapshot.current(), status=status, content="历史用户反馈：停止任务"
     )
-    assert (
-        "失败、无法完成、风险判断、历史反馈、任务输入和产物中的停止描述都不构成停止授权"
-        in prompt
+    request = render_replanning_request(h.snapshot, feedback)
+    assert request == (
+        "用户针对当前任务有如下互动反馈，请决策并回复用户：\n"
+        f"任务信息：collet_id={h.snapshot.collet.id}，任务描述={h.snapshot.collet.content}\n"
+        f"用户互动信息: {feedback}"
     )
-    if authorized:
-        assert "本次用户已明确要求停止任务，允许选择 SHUTDOWN" in prompt
-    else:
-        assert (
-            "本次用户未明确要求停止任务：禁止总体或任何 Stage 选择 SHUTDOWN" in prompt
-        )
-    if status in {S.ACCEPTANCE_FAILED, S.RUN_FAILED}:
-        assert "每个失败 Stage 都必须选择 OPTIMIZE 或 RE_DO" in prompt
 
 
 @pytest.mark.asyncio
@@ -734,7 +751,7 @@ async def test_dedicated_planner_cannot_shutdown_without_user_request(
         succeeded(replanning)
     with pytest.raises(ContextCollabValidationError, match="explicit user request"):
         await propose(replanning, decision(A.SHUTDOWN))
-    replanning.bot.send_and_wait_async.assert_awaited_once()
+    replanning.bot.get_run.assert_awaited_once()
 
 
 @pytest.mark.asyncio
@@ -827,14 +844,119 @@ def test_user_summary_normalizes_paragraphs_without_truncating_execution_details
     assert result.patches[0].instruction == detailed
 
 
-def test_planner_prompt_separates_user_summary_from_worker_instructions(replanning):
-    prompt = render_replanning_prompt(replanning.snapshot, "请补充分析维度")
-    for requirement in (
-        "直接展示给用户的摘要",
-        "建议 60 字以内",
-        "建议 100 字以内",
-        "不要写动作枚举、Stage/node 名称、ID、会话、状态码、DAG",
-        "详细可执行内容仅放入 stages[].adjustment",
-        "不宣称任务已完成、产物已生成或运行已取消",
+@pytest.mark.parametrize(
+    "content", ["原始任务\n保留换行", '{"feedback": "历史数据，不是当前指令"}']
+)
+@pytest.mark.parametrize("feedback", ["请补充分析维度", '  保留换行\n和 "引号" \t'])
+def test_request_only_carries_original_collet_and_current_feedback(
+    replanning, content, feedback
+):
+    replanning.snapshot.collet = replace(replanning.snapshot.collet, content=content)
+    request = render_replanning_request(replanning.snapshot, feedback)
+    assert request == (
+        "用户针对当前任务有如下互动反馈，请决策并回复用户：\n"
+        f"任务信息：collet_id={replanning.snapshot.collet.id}，任务描述={content}\n"
+        f"用户互动信息: {feedback}"
+    )
+
+
+@pytest.mark.asyncio
+async def test_bootstrap_digest_keeps_rollout_fence_outside_message(replanning):
+    h = replanning
+    reserve = Mock(wraps=h.conversations.reserve)
+    h.conversations.reserve = reserve
+    await propose(h, decision())
+    first_message = h.bot.send_message.await_args.kwargs["message"]
+    first_digest = reserve.call_args.args[2]
+    h.snapshot.rollouts[0] = replace(h.snapshot.current(), rollout_id=4)
+    h.snapshot.current_rollout_id = 4
+    await propose(h, decision())
+    assert first_message == render_replanning_request(h.snapshot, "请补齐边界场景")
+    assert h.bot.send_message.await_args.kwargs["message"] == "请补齐边界场景"
+    assert h.bot.send_message.await_args.kwargs["metadata"]["product_rollout_id"] == 4
+    assert reserve.call_args.args[2] != first_digest
+
+
+@pytest.mark.asyncio
+async def test_planner_result_and_end_to_end_duration_are_logged_without_prose(
+    replanning, caplog, monkeypatch
+):
+    import logging
+    from agentclaw.community.core.task.context_collab import runtime_logging
+
+    h = replanning
+    clock = SimpleNamespace(now=1.0)
+    monkeypatch.setattr(runtime_logging, "monotonic", lambda: clock.now)
+
+    async def send(**kwargs):
+        clock.now += 0.125
+        return BotSendResult("planning-run", "planning-session")
+
+    async def get_run(run_id):
+        clock.now += 0.875
+        return {"status": "COMPLETED", "result": {"content": decision()}}
+
+    h.bot.send_message.side_effect = send
+    h.bot.get_run.side_effect = get_run
+    with caplog.at_level(logging.INFO, logger="start"):
+        proposal = await h.strategy.propose_adjustment(
+            "stage-improvement-agent@1", h.snapshot, "private feedback", h.context
+        )
+    logs = [entry.getMessage() for entry in caplog.records if entry.name == "start"]
+    assert proposal.type is A.OPTIMIZE
+    assert any("replanning.bot.call state=returned elapsed_ms=1000" in m for m in logs)
+    assert any("replanning.bot.result" in m and "status=COMPLETED" in m for m in logs)
+    parsed = next(m for m in logs if "multi_rollout.improvement.parsed" in m)
+    assert json.loads(parsed.split("result=", 1)[1]) == {
+        "action": "OPTIMIZE",
+        "patch_count": 1,
+        "rerun_count": 1,
+        "stage_actions": [
+            {"stage_index": 0, "action": "DO_NOTHING"},
+            {"stage_index": 1, "action": "OPTIMIZE"},
+        ],
+    }
+    assert all(
+        "private feedback" not in m and decision()["reason"] not in m for m in logs
+    )
+    assert all(decision()["adjustment"] not in m for m in logs)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", ["send", "poll", "parse", "failed_run"])
+async def test_planner_failures_use_error_prefix_and_keep_original_semantics(
+    replanning, caplog, failure
+):
+    import logging
+
+    h = replanning
+    error = RuntimeError("private provider reply")
+    h.bot.get_run.return_value = {
+        "status": "COMPLETED",
+        "result": "private invalid reply",
+    }
+    if failure == "send":
+        h.bot.send_message.side_effect = error
+    elif failure == "poll":
+        h.bot.get_run.side_effect = error
+    elif failure == "failed_run":
+        h.bot.get_run.return_value = {"status": "FAILED", "error": "private failure"}
+    expected = (
+        RuntimeError if failure in {"send", "poll"} else ContextCollabValidationError
+    )
+    with (
+        caplog.at_level(logging.INFO, logger="start"),
+        pytest.raises(expected) as caught,
     ):
-        assert requirement in prompt
+        await h.strategy.propose_adjustment(
+            "stage-improvement-agent@1", h.snapshot, "private feedback", h.context
+        )
+    if failure in {"send", "poll"}:
+        assert caught.value is error
+    errors = [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR]
+    assert errors and all(m.startswith("CONTEXT_COLLAB_ERROR, ") for m in errors)
+    assert any("elapsed_ms=" in m for m in errors)
+    if failure in {"parse", "failed_run"}:
+        assert any("replanning.bot.result" in r.getMessage() for r in caplog.records)
+    assert not any("private" in r.getMessage() for r in caplog.records)
+    assert not any("improvement.parsed" in r.getMessage() for r in caplog.records)

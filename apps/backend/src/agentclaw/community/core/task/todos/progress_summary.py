@@ -8,19 +8,25 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Protocol, runtime_checkable
 
-_PROMPT_VERSION = "todo-progress-diff-v2"
+from agentclaw.community.core.task.todos.progress_projection_models import (
+    TODO_PROGRESS_PHASE_MODEL_VERSION,
+    TodoProgressPhase,
+)
+
 _DISABLED_SENTINEL = "[bbs llm disabled]"
 _MAX_PROMPT_MESSAGES = 200
 _MAX_PROMPT_TEXT = 500
 _MAX_COMPLETION_TOKENS = 8192
 _MAX_SUMMARY_LENGTH = 80
 _MAX_ONGOING_LENGTH = 80
+_MAX_MILESTONES = 6
 
 
 @dataclass(frozen=True)
 class TodoProgressIncrement:
     """The newest material progress point and the currently ongoing work."""
 
+    phase: TodoProgressPhase
     summary: str
     ongoing: str
     model_version: str
@@ -33,8 +39,10 @@ class TodoProgressLLMProtocol(Protocol):
         *,
         stage_name: str,
         stage_status: str,
+        previous_phase: TodoProgressPhase | None,
         previous_summary: str,
         previous_ongoing: str,
+        milestones: tuple[str, ...],
         messages: list[Any],
         now: datetime,
     ) -> TodoProgressIncrement: ...
@@ -54,45 +62,63 @@ class TodoProgressLLMService(TodoProgressLLMProtocol):
         *,
         stage_name: str,
         stage_status: str,
+        previous_phase: TodoProgressPhase | None,
         previous_summary: str,
         previous_ongoing: str,
+        milestones: tuple[str, ...],
         messages: list[Any],
         now: datetime,
     ) -> TodoProgressIncrement:
         rendered = _render_messages(messages[:_MAX_PROMPT_MESSAGES])
+        rendered_milestones = _render_milestones(milestones)
         prompt = "\n".join(
             (
-                "你负责生成待办阶段的增量进度，不做状态机决策。",
-                "请基于上一条摘要和新增运行消息，只提炼本周期真正出现的新信息。",
-                "输出必须是 JSON，字段：summary、ongoing。",
-                "summary 是不超过 80 字的增量结论，只写本周期最重要的一个已验证结果或状态变化；没有实质进展时必须为空字符串。",
+                "你负责把待办运行流水归并成少量、稳定、面向用户的子步骤，不做状态机决策。",
+                "输出必须是 JSON，字段：phase、summary、ongoing。",
+                "phase 只能是 analysis、planning、execution、verification、delivery。",
+                "phase 含义：analysis=理解需求/调查现状/定位根因；planning=形成方案和验收口径；execution=编码、配置、数据处理或产物制作；verification=测试、复核和质量检查；delivery=提交、推送、PR、发布或交付。",
+                "同一工作阶段持续更新同一张子步骤卡，不得把读取文件、搜索代码、发现一条证据、执行命令或修复一个小问题拆成新子步骤。",
+                "只有主要工作性质或生命周期阶段发生变化时才能切换 phase，例如 analysis→planning、planning→execution、execution→verification、verification→delivery。",
+                "在同一 phase 内，连续读取文件、搜索证据、修改多个文件或运行多轮测试都必须保持原 phase。",
+                "summary 不超过 80 字，描述当前 phase 已形成的最新用户可见结论；它会覆盖该 phase 的旧标题，而不是追加流水。",
+                "没有新的用户可见结论时 summary 必须为空字符串，只更新 ongoing。",
                 "summary 禁止写时间戳、禁止用分号串联多条事件、禁止罗列执行过程；当前动作只写入 ongoing。",
-                "若运行消息包含多个动作，应合并为一个面向用户的关键结果，舍弃安装、写脚本、启动命令等低价值实现细节。",
-                "ongoing 是当前正在做的一个事项，不超过 80 字，不重复已完成历史；没有新信息时沿用 previous_ongoing。",
-                "禁止编造完成、禁止重复 previous_summary、禁止把状态仍在运行的同一件事写成完成。",
-                '正例：{"summary":"已生成分析图表。","ongoing":"正在检查图表质量并编写报告。"}',
-                "反例 summary：09:28执行脚本；09:29生成图表；开始自查并准备写报告。",
+                "ongoing 是当前正在做的一个事项，不超过 80 字，不重复历史结论；没有新信息时沿用 previous_ongoing。",
+                "禁止编造完成，禁止仅因多读了文件、多跑了命令或发现中间问题就切换 phase。",
+                '正例：{"phase":"analysis","summary":"已定位时间显示错误源于后端 UTC 时间缺少时区标记。","ongoing":"正在确认兼容修复方案。"}',
+                '反例：{"phase":"analysis","summary":"已读 schemas.py；已查 mapper；已验证 Pydantic。","ongoing":"继续调查。"}',
                 "",
                 f"现在时间：{now.isoformat()}",
                 f"阶段名称：{stage_name}",
                 f"阶段状态：{stage_status}",
+                f"上一工作阶段：{previous_phase.value if previous_phase else '<无>'}",
                 f"上一条摘要：{previous_summary or '<无>'}",
                 f"上一次正在进行：{previous_ongoing or '<无>'}",
+                "已有可见子步骤：",
+                rendered_milestones,
                 "运行消息：",
                 rendered,
                 "",
-                '只输出 JSON，例如：{"summary":"","ongoing":"上一状态"}',
+                '只输出 JSON，例如：{"phase":"execution","summary":"","ongoing":"正在实现修复。"}',
             )
         )
         response = await self._summarize(prompt, max_tokens=_MAX_COMPLETION_TOKENS)
         if not isinstance(response, str) or response.strip() == _DISABLED_SENTINEL:
             raise ValueError("progress summarizer is unavailable")
-        summary, ongoing = _parse_response(response)
+        phase, summary, ongoing = _parse_response(response)
         return TodoProgressIncrement(
+            phase=phase,
             summary=summary,
             ongoing=ongoing,
-            model_version=_PROMPT_VERSION,
+            model_version=TODO_PROGRESS_PHASE_MODEL_VERSION,
         )
+
+
+def _render_milestones(milestones: tuple[str, ...]) -> str:
+    visible = tuple(item for item in milestones if item.strip())[-_MAX_MILESTONES:]
+    if not visible:
+        return "<无>"
+    return "\n".join(f"{index}. {item}" for index, item in enumerate(visible, 1))
 
 
 def _render_messages(messages: list[Any]) -> str:
@@ -127,7 +153,7 @@ def _prompt_text(message: dict[str, Any], *, keys: tuple[str, ...] = ()) -> str:
     return ""
 
 
-def _parse_response(value: str) -> tuple[str, str]:
+def _parse_response(value: str) -> tuple[TodoProgressPhase, str, str]:
     normalized = value.strip()
     if normalized.startswith("```"):
         normalized = normalized.strip("`")
@@ -139,11 +165,15 @@ def _parse_response(value: str) -> tuple[str, str]:
         raise ValueError("progress summarizer response is not valid JSON") from exc
     if not isinstance(payload, dict):
         raise ValueError("progress summarizer response is not a JSON object")
+    try:
+        phase = TodoProgressPhase(payload.get("phase"))
+    except (TypeError, ValueError) as exc:
+        raise ValueError("unsupported progress phase") from exc
     summary = _bounded_text(payload.get("summary"), _MAX_SUMMARY_LENGTH)
     ongoing = _bounded_text(payload.get("ongoing"), _MAX_ONGOING_LENGTH)
     if not ongoing:
         raise ValueError("progress summary ongoing work is required")
-    return summary, ongoing
+    return phase, summary, ongoing
 
 
 def _bounded_text(value: object, maximum: int) -> str:
@@ -189,6 +219,7 @@ def _normalizable_message(message: Any) -> Any:
 
 __all__ = [
     "TodoProgressIncrement",
+    "TodoProgressPhase",
     "TodoProgressLLMProtocol",
     "TodoProgressLLMService",
     "message_digest",

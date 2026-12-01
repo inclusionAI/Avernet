@@ -9,17 +9,25 @@ outside the layer and is supplied by the composition root.
 from __future__ import annotations
 
 import asyncio
-import logging
 import time
 from collections.abc import Callable
+from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol, runtime_checkable
 from urllib.parse import quote
+from uuid import uuid4
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-logger = logging.getLogger(__name__)
+from agentclaw.community.log import get_logger
+
+from ..runtime_logging import runtime_error_site, runtime_logged
+
+logger = get_logger()
+
+_SEND_RETRIES = 3
+_SEND_RETRY_DELAY = 1.0
 
 
 @dataclass(frozen=True)
@@ -79,6 +87,8 @@ class OpenApiBotDeliveryPort(Protocol):
 
         Omitting session_id requests a fresh session. A continuation still uses a
         new message/run identity; provider idempotency retains the reserved key.
+        When the caller omits message_id, delivery reserves a fresh key for this
+        call. All in-call send retries must reuse that key and the same payload.
         """
         ...
 
@@ -225,6 +235,7 @@ class L1OpenApiBotDelivery(OpenApiBotDeliveryPort):
             raise OpenApiBotError(f"{operation} response data must be a JSON object")
         return data
 
+    @runtime_logged
     async def send_message(
         self,
         *,
@@ -233,25 +244,52 @@ class L1OpenApiBotDelivery(OpenApiBotDeliveryPort):
         metadata: dict[str, Any],
         message_id: str | None = None,
     ) -> BotSendResult:
-        """Send one Bot message through ``POST /openapi/v1/messages``."""
+        """Submit one keyed message, with at most three retries on send errors."""
 
         if not bot_id.strip() or not message.strip():
             raise OpenApiBotError("Bot delivery requires bot_id and message")
         body: dict[str, Any] = {
             "bot_id": bot_id,
             "message": message,
-            "metadata": metadata,
+            "metadata": deepcopy(metadata),
         }
-        if message_id is not None:
-            if not message_id.strip():
-                raise OpenApiBotError("Bot delivery message_id must be non-empty")
-            body["message_id"] = message_id
+        if message_id is not None and not message_id.strip():
+            raise OpenApiBotError("Bot delivery message_id must be non-empty")
+        # Reserve once, before IO: a lost response must not create a second run.
+        message_id = message_id if message_id is not None else str(uuid4())
+        body["message_id"] = message_id
         logger.info(
             "l1.openapi_bot.delivery.start bot_id=%s base_url=%s message_id=%s",
             bot_id,
             self._base_url,
             message_id,
         )
+        attempt = 0
+        while True:
+            attempt += 1
+            started = time.monotonic()
+            try:
+                return await self._send_message_once(body)
+            except OpenApiBotError as error:
+                retrying = attempt <= _SEND_RETRIES
+                logger.error(
+                    "CONTEXT_COLLAB_ERROR, l1.openapi_bot.delivery.failed "
+                    "bot_id=%s message_id=%s attempt=%d max_attempts=%d "
+                    "retrying=%s elapsed_ms=%d error_type=%s error_site=%s",
+                    bot_id,
+                    message_id,
+                    attempt,
+                    _SEND_RETRIES + 1,
+                    retrying,
+                    int((time.monotonic() - started) * 1000),
+                    type(error).__name__,
+                    runtime_error_site(error),
+                )
+                if not retrying:
+                    raise
+                await asyncio.sleep(_SEND_RETRY_DELAY)
+
+    async def _send_message_once(self, body: dict[str, Any]) -> BotSendResult:
         response = await self._request(
             "POST",
             "/openapi/v1/messages",
@@ -278,6 +316,7 @@ class L1OpenApiBotDelivery(OpenApiBotDeliveryPort):
             session_id=session_id,
         )
 
+    @runtime_logged
     async def get_run(self, run_id: str) -> dict[str, Any]:
         """Read one BaaS run through ``GET /openapi/v1/messages/{run_id}```."""
 
@@ -290,6 +329,7 @@ class L1OpenApiBotDelivery(OpenApiBotDeliveryPort):
         payload = self._json_object(response)
         return self._data_object(payload, "get_run")
 
+    @runtime_logged
     async def get_session_runtime_status(
         self,
         session_id: str,
@@ -328,6 +368,7 @@ class L1OpenApiBotDelivery(OpenApiBotDeliveryPort):
         )
         return observation
 
+    @runtime_logged
     async def get_session_messages(
         self,
         session_id: str,
@@ -359,6 +400,7 @@ class L1OpenApiBotDelivery(OpenApiBotDeliveryPort):
             raise OpenApiBotError("BaaS session messages must be a JSON array")
         return messages
 
+    @runtime_logged
     async def cancel_run(self, run_id: str) -> None:
         """Request termination through ``POST /openapi/v1/runs/{run_id}/abort``."""
 

@@ -65,8 +65,8 @@ async def report_progress(
             private_body.request_id,
         )
     except Exception as exc:
-        logger.info(
-            "CONTEXT_COLLAB， http.progress.failed request_id=%r error_type=%s",
+        logger.error(
+            "CONTEXT_COLLAB_ERROR, http.progress.failed request_id=%r error_type=%s",
             private_body.request_id,
             type(exc).__name__,
         )
