@@ -4,8 +4,11 @@
 
 mod rig;
 
+use bcs_dist_model::HolderEpoch;
+use bcs_service_api::port::repo::distributed::ownership::{MembershipPort, RuntimeRole};
 use rig::*;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use tracing::{Event, Metadata, Subscriber, field::{Field, Visit}, span::{Attributes, Id, Record}};
 
 #[derive(Clone, Default)]
@@ -30,6 +33,26 @@ impl Subscriber for Events {
         let mut fields = Fields(String::new());
         event.record(&mut fields);
         self.0.lock().unwrap().push(format!("{} {}", event.metadata().level(), fields.0));
+    }
+}
+
+impl Events {
+    fn find(&self, message: &str) -> String {
+        self.0.lock().unwrap().iter().find(|l| l.contains(message)).cloned()
+            .unwrap_or_else(|| panic!("missing {message}"))
+    }
+    fn print(&self) {
+        for line in self.0.lock().unwrap().iter() {
+            if !line.starts_with("TRACE") {
+                println!("{line}");
+            }
+        }
+    }
+}
+
+fn has(line: &str, fields: &[&str]) {
+    for field in fields {
+        assert!(line.contains(field), "missing {field}: {line}");
     }
 }
 
@@ -62,4 +85,55 @@ async fn a_call_is_traced_from_receipt_to_completion_by_dispatch_id_and_pool() {
     }
     assert!(started.contains("holder_epoch=") && started.contains("attempt="));
     assert!(finished.contains("outcome=Completed") && finished.contains("evidence=final_admitted"));
+}
+
+#[tokio::test]
+async fn a_failover_names_the_previous_owner_and_how_each_call_was_taken() {
+    let events = Events::default();
+    let _guard = tracing::subscriber::set_default(events.clone());
+    let mut rig = Rig::new().await;
+    let members = Arc::new(Members::default());
+    rig.membership = members.clone();
+    rig.owners.set(0, &instance("conn-07"), 1);
+    members
+        .register(instance("conn-07"), RuntimeRole::Connector, "http://conn-07.example.test:8080".into(), Duration::from_secs(3))
+        .await
+        .unwrap();
+    rig.worker.create().await;
+    let _old = acquire(&queue(&rig.store), &instance("conn-07")).await;
+    let _stream = rig.agent.start_stream();
+    rig.worker.notify().await;
+    let _running = rig.start();
+    settle().await;
+    members.kill("conn-07");
+    until("started by the new owner", || async { rig.agent.count("start") == 1 }).await;
+    events.print();
+
+    let pool = format!("pool={}", rig.config.pool.0);
+    let did = format!("did={}", did().0);
+    has(&events.find("partition claimed"), &["INFO", &pool, "partition=0", "previous_owner=conn-07", "previous_epoch=1"]);
+    has(&events.find("recovering an acquired partition"), &["INFO", &pool, "calls=1"]);
+    has(&events.find("Connector dispatch started"), &["INFO", &did, &pool, "via=partition_recovery", "holder_epoch=2"]);
+    // The re-posted hint that follows finds the call already running here.
+    has(&events.find("claim: held here; actor poked"), &["DEBUG", &did, &pool, "via=hint", "partition=0"]);
+}
+
+#[tokio::test]
+async fn a_resume_names_its_reason_and_the_generation_it_replaces() {
+    let events = Events::default();
+    let _guard = tracing::subscriber::set_default(events.clone());
+    let rig = Rig::new().await;
+    rig.worker.create().await;
+    // Held here, but no actor runs it (a lost claim answer).
+    let orphan = acquire(&queue(&rig.store), &instance("conn-03")).await;
+    assert_eq!(orphan.holder().epoch, HolderEpoch(1));
+    let _stream = rig.agent.start_stream();
+    rig.worker.notify().await;
+    let _running = rig.start();
+    until("accepted", || async { rig.phase().await == "accepted" }).await;
+    events.print();
+
+    let did = format!("did={}", did().0);
+    has(&events.find("Connector dispatch resuming"), &["INFO", &did, "previous_epoch=1", "reason=no_live_actor"]);
+    has(&events.find("Connector dispatch started"), &["INFO", &did, "via=resume", "holder_epoch=2"]);
 }
