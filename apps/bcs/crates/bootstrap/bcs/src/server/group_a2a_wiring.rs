@@ -482,6 +482,7 @@ pub async fn assemble_inprocess(
     let connector = bcs_dist_connector::ConnectorEngine::with_group_delivery(
         connector_config,
         bcs_dist_connector::config::ConnectorPorts {
+            now: Arc::new(now_ms),
             queue: queue.clone(),
             inbox: inbox.clone(),
             agent: host.direct,

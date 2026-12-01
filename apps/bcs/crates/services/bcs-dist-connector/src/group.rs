@@ -191,7 +191,20 @@ impl Call {
                         SendOutcome::Completed { result } => {
                             return self.group_sync_result(&result).await;
                         }
-                        SendOutcome::Accepted { remote, .. } => {
+                        SendOutcome::Accepted { remote, events } => {
+                            use futures::{FutureExt, StreamExt};
+                            if let Some(mut events) = events
+                                && let Some(Some(Ok(event))) = events.next().now_or_never()
+                                && !remote.task_id.is_empty() && event.remote == remote
+                                && event.kind == AgentEventKind::Final
+                                && let Ok(product) = completed_result(&event.payload, ResultSource::TaskQuery)
+                            {
+                                // The peer need not retain this product for GetTask. Persist the
+                                // evidence before the acceptance write can divert takeover to query.
+                                let product = self.remember_node_response(&AgentEventKind::Final, product).await?;
+                                self.group_accept(&request_id, remote).await?;
+                                return self.report_group_final(product).await;
+                            }
                             self.group_accept(&request_id, remote).await?;
                             continue;
                         }
@@ -441,13 +454,13 @@ impl Call {
                     "node delivery",
                     self.held.record_node_start(DeliveryState::Delivered, false)
                 );
-                self.end_with_error(
-                    "failed",
-                    code,
-                    FinalDispatchOutcome::Failed,
-                    "node_result_invalid",
-                )
-                .await
+                let payload = Payload::Inline(serde_json::json!({
+                    "state": "failed", "code": "node_result_incomplete", "reason": code,
+                }));
+                if self.report(AgentEventKind::Error, None, payload).await? == Admitted::Yes {
+                    self.finish(FinalDispatchOutcome::Failed, "node_result_invalid").await?;
+                }
+                Ok(())
             }
         }
     }
@@ -455,6 +468,9 @@ impl Call {
         let result = self
             .remember_node_response(&AgentEventKind::Final, result)
             .await?;
+        self.report_group_final(result).await
+    }
+    async fn report_group_final(&mut self, result: Payload) -> Flow {
         if self.report(AgentEventKind::Final, None, result).await? == Admitted::Yes {
             self.finish(FinalDispatchOutcome::Completed, "sync_result")
                 .await?;

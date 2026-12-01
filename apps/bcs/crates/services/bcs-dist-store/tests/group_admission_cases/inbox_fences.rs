@@ -250,6 +250,125 @@ async fn successive_rounds_do_not_consume_the_56_start_slots() {
 }
 
 #[tokio::test]
+async fn interrupted_stages_at_one_checkpoint_do_not_block_the_next_request() {
+    let rig = Rig::new().await;
+    let gateway = rig.gateway();
+    for index in 0..56 {
+        interrupt_start(&rig, &gateway, &round(&format!("interrupted-{index}"), 1)).await;
+    }
+    let checkpoint = rig.store.read_document(&rig.ckpt_key()).await.unwrap().unwrap();
+    assert_eq!(checkpoint.value["checkpoint"]["commit_seq"], 0);
+    let staged = round("interrupted-0", 1);
+    assert_eq!(rig.feed.restore(&scope(), &staged.input.key.tid).await.unwrap(), None);
+    assert!(matches!(gateway.producer.admit(legacy_start("generic-after-stage")).await,
+        Err(StoreError::NotApplied { ref code }) if code == "strict_claim_source"));
+    let winner = round("winner-after-interruptions", 1);
+    assert_eq!(gateway.rounds.admit(&winner).await.unwrap(), Admission::New { accepted: winner });
+    assert_eq!(strict_slots(&rig).await, (0, 0), "pre-license stages need no working slots");
+    assert_eq!(rig.inbox_entries(&gateway).await, 1);
+}
+
+async fn interrupt_start(rig: &Rig, gateway: &Gateway, request: &AcceptedRound) {
+    let pause = rig.store.pause_after("before.document.replace", &rig.ckpt_key(), 1);
+    let pending = tokio::spawn({
+        let rounds = gateway.rounds.clone();
+        let request = request.clone();
+        async move { rounds.admit(&request).await }
+    });
+    tokio::time::timeout(Duration::from_secs(5), pause.reached()).await.unwrap();
+    pending.abort();
+    let _ = pending.await;
+}
+
+/// Reproduce the persisted pre-fix shape without depending on new preparation
+/// continuing to allocate slots. The record and slot identities are unchanged.
+async fn retain_legacy_slot(rig: &Rig, request: &AcceptedRound) {
+    let input = bcs_dist_store::group_admission::strict_round_input_id(request).unwrap();
+    let key = rig.layout.admission(&scope(), &input).unwrap();
+    let mut record = rig.store.read_document(&key).await.unwrap().unwrap();
+    record.value["registered"] = true.into();
+    assert!(matches!(rig.store.replace_document(&key, record.version, &record.value).await.unwrap(),
+        bcs_store_api::WriteOutcome::Applied { .. }));
+    let key = rig.layout.schedule(&request.input.key.sid).unwrap();
+    let mut schedule = rig.store.read_document(&key).await.unwrap().unwrap();
+    schedule.value["slots"][rig.layout.admission(&scope(), &input).unwrap()] = serde_json::json!({
+        "generation": 1, "start": true, "decision": null,
+        "strict": true, "strict_generation": 1,
+    });
+    assert!(matches!(rig.store.replace_document(&key, schedule.version, &schedule.value).await.unwrap(),
+        bcs_store_api::WriteOutcome::Applied { .. }));
+}
+
+#[tokio::test]
+async fn slotless_stage_persists_a_concurrent_task_identity_conflict() {
+    let rig = Rig::new().await;
+    let gateway = rig.gateway();
+    let request = round("stage-task-conflict", 1);
+    let task_key = rig.layout.task(&request.input.key.tid).unwrap();
+    let pause = rig.store.pause_after("before.document.create", &task_key, 1);
+    let pending = tokio::spawn({
+        let rounds = gateway.rounds.clone();
+        let request = request.clone();
+        async move { rounds.admit(&request).await }
+    });
+    tokio::time::timeout(Duration::from_secs(5), pause.reached()).await.unwrap();
+    let mut conflicting = task();
+    conflicting.tid = request.input.key.tid.clone();
+    conflicting.sid = Sid("00042.other-session".into());
+    rig.store.create_document(&task_key, &serde_json::to_value(conflicting).unwrap()).await.unwrap();
+    pause.resume();
+    assert_eq!(pending.await.unwrap().unwrap(), Admission::Conflict);
+    let input = bcs_dist_store::group_admission::strict_round_input_id(&request).unwrap();
+    assert_eq!(gateway.producer.admission_decision(&scope(), &input).await.unwrap(),
+        Some(AdmitOutcome::ContentConflict));
+    assert_eq!(strict_slots(&rig).await, (0, 0));
+    assert_eq!(rig.inbox_entries(&gateway).await, 0);
+}
+
+#[tokio::test]
+async fn full_legacy_stages_allow_a_winner_before_reclaiming_delayed_installers() {
+    let rig = Rig::new().await;
+    let gateway = rig.gateway();
+    let delayed = round("legacy-delayed", 1);
+    let pause = rig.store.pause_after("before.document.replace", &rig.ckpt_key(), 1);
+    let pending = tokio::spawn({
+        let rounds = gateway.rounds.clone();
+        let request = delayed.clone();
+        async move { rounds.admit(&request).await }
+    });
+    tokio::time::timeout(Duration::from_secs(5), pause.reached()).await.unwrap();
+    retain_legacy_slot(&rig, &delayed).await;
+    for index in 0..55 {
+        let request = round(&format!("legacy-interrupted-{index}"), 1);
+        interrupt_start(&rig, &gateway, &request).await;
+        retain_legacy_slot(&rig, &request).await;
+    }
+    assert_eq!(strict_slots(&rig).await, (56, 56));
+    let winner = round("legacy-pressure-winner", 1);
+    let winner_pause = rig.store.pause_after("before.document.replace", &rig.ckpt_key(), 1);
+    let winner_task = tokio::spawn({
+        let rounds = gateway.rounds.clone();
+        let request = winner.clone();
+        async move { rounds.admit(&request).await }
+    });
+    tokio::time::timeout(Duration::from_secs(5), winner_pause.reached()).await.unwrap();
+    assert_eq!(strict_slots(&rig).await, (56, 56), "no pre-license reclamation");
+    let delayed_id = bcs_dist_store::group_admission::strict_round_input_id(&delayed).unwrap();
+    assert_eq!(gateway.producer.admission_decision(&scope(), &delayed_id).await.unwrap(), None);
+    winner_pause.resume();
+    let result = winner_task.await.unwrap();
+    pause.resume();
+    assert_eq!(result.unwrap(), Admission::New { accepted: winner.clone() });
+    assert_eq!(pending.await.unwrap().unwrap(), Admission::Busy);
+    assert_eq!(rig.inbox_entries(&gateway).await, 1);
+    assert!(strict_slots(&rig).await.0 < 56);
+    assert_eq!(rig.feed.restore(&scope(), &delayed.input.key.tid).await.unwrap(), None);
+    assert_eq!(gateway.producer.admission_decision(&scope(), &delayed_id).await.unwrap(),
+        Some(AdmitOutcome::Quarantined));
+    assert_eq!(gateway.rounds.admit(&winner).await.unwrap(), Admission::Replay { accepted: winner });
+}
+
+#[tokio::test]
 async fn takeover_repairs_license_before_first_hint_without_client_replay() {
     let rig = Rig::new().await;
     let one = rig.gateway();
@@ -320,6 +439,7 @@ async fn crashed_competitors(scan: bool) {
         // Without a takeover scan the next registrations must make progress
         // by helping old slots in place, including on reaching the cap.
         if !scan { continue; }
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
         let mut after = None;
         loop {
             let pg = gateway
@@ -327,12 +447,21 @@ async fn crashed_competitors(scan: bool) {
                 .enumerate_pending(
                     rig.claim.shard,
                     PageRequest {
-                        after,
+                        after: after.clone(),
                         limit: NonZeroU32::new(8).unwrap(),
                     },
                 )
-                .await
-                .unwrap();
+                .await;
+            let pg = match pg {
+                Err(StoreError::NotApplied { code }) if code == PENDING_SCAN_DEFERRED => {
+                    // Quota exhaustion did not read a page: retain the cursor
+                    // and allow the shared discovery budget to refill.
+                    assert!(tokio::time::Instant::now() < deadline, "discovery quota did not recover");
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                    continue;
+                }
+                result => result.unwrap(),
+            };
             after = pg.next;
             if after.is_none() {
                 break;

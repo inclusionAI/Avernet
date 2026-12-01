@@ -82,6 +82,7 @@ impl StoreInboxProducer {
         &self,
         shard: ShardId,
         member: &str,
+        deadline: tokio::time::Instant,
     ) -> Result<Option<Sid>, StoreError> {
         let backoff = || {
             self.inner
@@ -89,22 +90,25 @@ impl StoreInboxProducer {
                 .lock()
                 .map_err(|_| invalid("strict_marker_backoff"))
         };
-        if backoff()?
-            .get(member)
-            .is_some_and(|t| *t > std::time::Instant::now())
         {
-            return Ok(None);
-        }
-        let result = self.repair_license_marker(shard, member).await;
-        if result.is_err() {
             let now = std::time::Instant::now();
             let mut retries = backoff()?;
-            retries.retain(|_, t| *t > now);
-            if retries.len() >= 128 {
-                retries.pop_first();
+            if let Some(until) = retries.get(member) {
+                // Even the first visit AFTER expiry yields the cursor. An outer
+                // cancellation may have dropped the repair before it returned.
+                if now >= *until { retries.remove(member); }
+                return Ok(None);
+            }
+            if retries.len() >= 128
+                && let Some(oldest) = retries.iter().min_by_key(|(_, until)| **until).map(|(key, _)| key.clone())
+            {
+                retries.remove(&oldest);
             }
             retries.insert(member.to_owned(), now + std::time::Duration::from_secs(1));
         }
+        let result = tokio::time::timeout_at(deadline, self.repair_license_marker(shard, member))
+            .await.map_err(|_| unknown("strict_marker_repair"))?;
+        if result.is_ok() { backoff()?.remove(member); }
         result
     }
     async fn repair_license_marker(

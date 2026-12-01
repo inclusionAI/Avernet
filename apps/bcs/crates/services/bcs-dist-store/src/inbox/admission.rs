@@ -6,6 +6,8 @@ use std::{sync::atomic::Ordering, time::Duration};
 
 pub(super) enum Registration {
     Ready(Option<Decision>),
+    /// Strict preparation has source isolation but no working slot yet.
+    Staged,
     Full(OccupiedSlot),
 }
 
@@ -82,6 +84,8 @@ impl StoreInboxProducer {
     ) -> Result<Registration, StoreError> {
         let sid = c.sid();
         let sk = self.inner.layout.schedule(sid)?;
+        // TaskReady is reached through the exact license check in progress().
+        let prepare_only = c.phase == Phase::Created && c.start() && c.strict.is_some();
         let mut budget = EqBudget::new();
         loop {
             budget.attempt(key).await?;
@@ -106,6 +110,20 @@ impl StoreInboxProducer {
             }
             if c.start() && (s.closed.is_some() || s.generation != c.generation) {
                 return Ok(Registration::Ready(Some(Decision::Rejected)));
+            }
+            if prepare_only {
+                // Pre-license work must not consume the bounded working slots:
+                // arbitrarily many interrupted contenders can share one head.
+                // Keep source/visibility isolation before any task pre-write.
+                // Legacy slots above remain until a real winning license fences
+                // their installers; no checkpoint or rejection is fabricated.
+                if !s.strict_claimed {
+                    s.strict_claimed = true;
+                    if !budget.io(key, self.save(&sk, v, &s, key)).await? {
+                        continue;
+                    }
+                }
+                return Ok(Registration::Staged);
             }
             let starts_full = c.start() && s.slots.values().filter(|s| s.start).count() >= 56;
             if s.slots.len() >= 64 || starts_full {

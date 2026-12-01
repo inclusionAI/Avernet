@@ -2,6 +2,12 @@
 use bcs_dist_model::*;
 pub(super) enum ResultSource { DirectAnswer, TaskQuery }
 
+fn complete_parts(parts: &[serde_json::Value]) -> bool {
+    !parts.is_empty() && parts.iter().all(|part| part.as_object().is_some_and(|fields| {
+        fields.len() == 1 && (part.get("text").is_some_and(|v| v.is_string()) || fields.contains_key("data"))
+    }))
+}
+
 pub(super) fn completed_result(snapshot: &Payload, source: ResultSource) -> Result<Payload, &'static str> {
     let Payload::Inline(value) = snapshot else {
         return Err("result_body_by_reference");
@@ -26,7 +32,7 @@ pub(super) fn completed_result(snapshot: &Payload, source: ResultSource) -> Resu
             if !seen.insert(id.to_owned()) {
                 return Err("result_artifact_duplicated");
             }
-            if !artifact.get("parts").and_then(|p| p.as_array()).is_some_and(|p| !p.is_empty()) {
+            if !artifact.get("parts").and_then(|p| p.as_array()).is_some_and(|p| complete_parts(p)) {
                 return Err("result_artifact_parts_invalid");
             }
         }
@@ -38,7 +44,7 @@ pub(super) fn completed_result(snapshot: &Payload, source: ResultSource) -> Resu
         let parts = message
             .get("parts")
             .and_then(|parts| parts.as_array())
-            .filter(|parts| !parts.is_empty())
+            .filter(|parts| complete_parts(parts))
             .ok_or("result_message_parts_absent")?;
         (
             "message",

@@ -1,5 +1,14 @@
 # T1 验证记录
 
+## 2026-12-01：严格轮次的恢复回归（基线 `572f1a3d41`）
+
+- 在 [REST/Worker/Connector 联测](../../crates/services/bcs-dist-worker/tests/group_rest_dispatch.rs) 中，把工作流设为允许两次尝试，下游用真实 HTTP 返回空 parts 的同步 Message。原版本对同一节点发送两次；修复后群任务失败，远端只收到一次 `SendMessage`。Connector 以 `node_result_incomplete` 告知 FSM 执行已完成，具体产物错误保留在 `reason` 中。普通节点执行失败仍可按工作流重试。
+- 同一联测让两个节点在 `SendMessage` 首次响应中返回完整 Task，不保留可查询快照。原版本无法封终态；修复后不调用 `GetTask`，群 GET 和实时 SSE 交付相同的 `review-first` Artifact 与原有 parts。[Connector 首响应测试](../../crates/services/bcs-dist-connector/tests/group_initial_response.rs)另覆盖流不关闭、首帧不完整、身份不匹配，以及持久化最终证据时的暂时或永久失败。
+- [预写竞争回归](../../crates/services/bcs-dist-store/tests/group_admission_cases/inbox_fences.rs)：同一 checkpoint 连续中断 56 个请求后，第 57 个新请求能受理；已有 56 个旧格式槽位时，新请求也能先取得许可，恢复的旧写者返回 Busy，Inbox 只有一个 Start。预写不可见，通用入口不能绕过；并发任务身份冲突持久返回 ContentConflict。
+- [慢标记回归](../../crates/services/bcs-dist-store/tests/group_admission_cases/marker_pagination.rs)：覆盖标准页预算、较短的调用方超时及显式取消。慢标记保留，下一个标记的合法 Start 得以修复，解除阻塞后原 Session 也收到且只收到一个 Start。扫描额度不足是正常延后，接管测试在有界时间内保留原游标重试，不放宽持久化断言。
+
+本次在最终工作树运行 `bcs-dist-connector`、`bcs-dist-worker`、`bcs-dist-store`、`bcs-dist-runner-fsm`、`bcs-a2a-http` 五个 crate 的 nextest 套件（含 `dist-agent`）：917 项通过；默认跳过的两个 Worker 延时测试单独运行也通过。另有 3 项挂载 `group_a2a_rest_sdk` 通过。未运行整个 workspace、真实 MySQL、外部 provider 或跨进程故障矩阵。
+
 ## 2026-11-30：适配 `dev` 的独立复验
 
 BCS 接口基线 `5f7fac0744`，已整合到 `dev` `20f81b48e1`（两者间没有 BCS 改动）；**本节记录整合分支，以下 11 月 27 日及以前的结果属于旧分支，不是本次 CI。D0 未冻结。**

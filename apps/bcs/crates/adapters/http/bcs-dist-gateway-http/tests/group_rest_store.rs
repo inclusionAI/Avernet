@@ -316,6 +316,7 @@ async fn install_checkpoint(
 
 fn group_snapshot(sid: &Sid, tid: &Tid, status: TaskStatus, created_at: i64, updated_at: i64) -> TaskSnapshot {
     TaskSnapshot {
+        deadline: None,
         schema_version: 1,
         scope: scope(),
         sid: sid.clone(),

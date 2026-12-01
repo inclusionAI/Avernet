@@ -293,7 +293,7 @@ async fn drive_round(world: &GroupHost, expect_paused_terminal: bool) {
             // This test intentionally corrupted closure evidence. Keep the
             // reader observing the refused terminal; no other fault is expected.
             let paused = error.downcast_ref::<bcs_service_api::types::dist_runtime::RuntimeError>()
-                .is_some_and(|e| e.code == "session_control_paused");
+                .is_some_and(|e| matches!(e.code.as_str(), "terminal_closure_digest" | "session_control_paused"));
             assert!(expect_paused_terminal && paused, "unexpected tick: {error}");
             tokio::time::sleep(Duration::from_millis(10)).await;
         }

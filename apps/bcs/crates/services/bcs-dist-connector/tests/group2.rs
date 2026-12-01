@@ -282,11 +282,13 @@ async fn a_synchronous_node_answer_must_be_a_complete_bounded_result() {
         Complete,
         ByReference,
         Empty,
+        Oversized,
     }
     let cases = [
         ("a complete answer", Case::Complete),
         ("an answer by reference", Case::ByReference),
         ("an answer without content", Case::Empty),
+        ("an answer above the input budget", Case::Oversized),
     ];
     for (case, kind) in cases {
         let group = GroupRig::new(GroupPlan::default()).await;
@@ -299,6 +301,9 @@ async fn a_synchronous_node_answer_must_be_a_complete_bounded_result() {
                 br#"{"state":"completed"}"#,
             ))),
             Case::Empty => GroupReply::Completed(Payload::Inline(json!({"state": "completed"}))),
+            Case::Oversized => GroupReply::Completed(Payload::Inline(json!({
+                "state": "completed", "message": {"parts": [{"text": "a".repeat(PHASE_ONE_MAX_INPUT_PAYLOAD_BYTES)}]}
+            }))),
         });
         group.create().await;
         group.notify().await;
@@ -323,11 +328,12 @@ async fn a_synchronous_node_answer_must_be_a_complete_bounded_result() {
                 assert_eq!(group.kinds().await, vec!["final"], "{case}");
                 assert_eq!(state_of(&events[0].1), "completed", "{case}");
             }
-            Case::ByReference | Case::Empty => {
-                let code = if let Case::ByReference = kind {
-                    "result_body_by_reference"
-                } else {
-                    "result_artifacts_absent"
+            Case::ByReference | Case::Empty | Case::Oversized => {
+                let code = match kind {
+                    Case::ByReference => "result_body_by_reference",
+                    Case::Empty => "result_artifacts_absent",
+                    Case::Oversized => "result_over_input_budget",
+                    Case::Complete => unreachable!(),
                 };
                 assert_eq!(doc["execution"]["outcome"], "failed", "{case}");
                 assert_eq!(doc["connector"]["finish_evidence"], "node_result_invalid", "{case}");
@@ -339,7 +345,7 @@ async fn a_synchronous_node_answer_must_be_a_complete_bounded_result() {
                 assert_eq!(group.kinds().await, vec!["error"], "{case}");
                 assert_eq!(
                     events[0].1.payload,
-                    Payload::Inline(json!({"state": "failed", "code": code})),
+                    Payload::Inline(json!({"state": "failed", "code": "node_result_incomplete", "reason": code})),
                     "{case}"
                 );
             }

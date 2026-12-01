@@ -23,6 +23,8 @@ pub struct Nodes {
     pub starts: Mutex<Vec<GroupCallAuthority>>,
     pub reads: Mutex<Vec<GroupCallAuthority>>,
     pub wire: Mutex<Vec<Value>>,
+    pub empty_answer: AtomicBool,
+    pub initial_task: AtomicBool,
     pub indexed: AtomicBool,
     pub allow_index: tokio::sync::Notify,
     pub index_attempts: std::sync::atomic::AtomicUsize,
@@ -93,9 +95,20 @@ async fn rpc(
         "SendMessage" => {
             let msg = &params["message"];
             nodes.wire.lock().unwrap().push(msg.clone());
+            if nodes.empty_answer.load(Ordering::SeqCst) {
+                return Json(json!({"jsonrpc":"2.0","id":r["id"],"result":{"message":{
+                    "messageId":"done","role":"ROLE_AGENT","parts":[]
+                }}}));
+            }
             let mid = msg["messageId"].as_str().unwrap();
             let did = mid.strip_suffix(":start").unwrap();
             assert_eq!(msg["contextId"], format!("fsm-node:{mid}"));
+            if nodes.initial_task.load(Ordering::SeqCst) {
+                return Json(json!({"jsonrpc":"2.0","id":r["id"],"result":{"task":{
+                    "id":did,"contextId":msg["contextId"],"status":{"state":"TASK_STATE_COMPLETED"},
+                    "artifacts":[{"artifactId":format!("{node}-first"),"parts":[{"text":format!("original {node}")}]}]
+                }}}));
+            }
             let hold = nodes
                 .block_start
                 .lock()
@@ -136,6 +149,9 @@ async fn rpc(
             json!({"id":did})
         }
         "GetTask" => {
+            if nodes.initial_task.load(Ordering::SeqCst) {
+                return Json(json!({"jsonrpc":"2.0","id":r["id"],"error":{"code":-32001,"message":"not retained"}}));
+            }
             let did = params["id"].as_str().unwrap();
             let mut artifacts = vec![json!({"artifactId":"answer","parts":[{"text":product(&node)}]})];
             if node == "review" && did.contains(".fsm:1:") {
@@ -221,6 +237,7 @@ pub fn connector(
     ConnectorEngine::with_group_delivery(
         config,
         ConnectorPorts {
+            now: { let clock = f.clock.clone(); Arc::new(move || clock.now()) },
             queue: Arc::new(f.queue.clone()),
             membership: f.coordination.clone(),
             partitions: f.partitions.clone(),

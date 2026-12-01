@@ -860,6 +860,7 @@ pub(crate) fn store_error(error: StoreError) -> RuntimeError {
             "session_control_paused"
         }
         StoreError::NotApplied { .. } => "store_not_applied",
+        StoreError::Invalid { ref code } if code == "terminal_closure_digest" => "terminal_closure_digest",
         StoreError::Invalid { .. } => "store_invalid",
         StoreError::UnsupportedFormat { .. } => "store_format",
     })

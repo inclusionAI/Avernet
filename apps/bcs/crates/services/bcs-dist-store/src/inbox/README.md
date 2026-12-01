@@ -226,9 +226,16 @@ belong to task finalization and remain independent of admission.
 
 ## Strict round discovery and stored identities
 
-The strict Start slot fences unlicensed staging. Once the license and accepted
-admission are durable, its release CAS retains one session source bit rather
-than one slot per round. Closed-generation slots still require closure proof.
+Strict preparation sets the session source bit before writing private task
+scaffolding, but occupies no working slot until its exact checkpoint license
+exists. The source bit fences generic admission and hides unlicensed pre-writes.
+Thus interruptions at one unchanged checkpoint cannot exhaust the 56 Start slots.
+After licensing, Start registration and delivery use the normal bounded slots;
+release retains the source bit. Closed-generation slots still require closure proof.
+Legacy unlicensed slots are not reclaimed speculatively: even when all slots are
+full, a new contender can stage and commit its license without one. Only then may
+bounded registration help reject a loser whose acceptance CAS is fenced by that
+winning license. Delayed installers cannot commit against the old checkpoint head.
 Before the license CAS, the writer inserts a recovery marker naming the expected
 head and exact request/round. Ordinary scheduling never treats a marker as a
 wake. A takeover page inspects at most one marker, checks the checkpoint, and
@@ -240,6 +247,11 @@ When a competing license has won its generation, discovery rejects the exact
 staged admission, releases its slot, and abandons the matching request row by
 version before removing the marker. Full schedules can also help an older
 unindexed staged slot. An unreadable record remains available for retry.
+Marker repair has a 450 ms deadline measured from page entry, including time
+already spent reading the page. A bounded per-process retry table is updated before repair I/O: a
+canceled visit cannot lose its skip. On revisit, the scanner may return the
+marker as its cursor without acknowledging it, so later markers can progress.
+A retry after backoff rechecks the checkpoint; it cannot grant a license.
 Strict admission adds two single-member operations around normal schedule
 publication: insert and remove the marker. It never publishes a plain Sid,
 and Direct admission does no marker IO. See the [crash and

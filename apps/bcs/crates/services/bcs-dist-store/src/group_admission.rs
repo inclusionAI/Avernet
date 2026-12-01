@@ -121,9 +121,8 @@ pub enum StrictOutcome {
     Delivered(AdmitOutcome),
 }
 
-/// True when the session holds a staged (not yet licensed) strict admission
-/// slot. One bounded document read; used by the visual cut before a license
-/// exists.
+/// True when the session is strictly claimed, including private preparation
+/// before any license exists. One bounded document read; used by the visual cut.
 pub(crate) async fn probe_strict_staging(
     documents: &Arc<dyn DocumentStorePlugin>,
     layout: &KeyLayout,
@@ -133,13 +132,12 @@ pub(crate) async fn probe_strict_staging(
         .read_document(&layout.schedule(sid)?)
         .await
         .map_err(|e| crate::error::from_read(&e))?;
-    Ok(raw
-        .and_then(|v| {
-            v.value["slots"]
-                .as_object()
-                .map(|slots| slots.values().any(|slot| slot["strict"] == true))
-        })
-        .unwrap_or(false))
+    Ok(raw.is_some_and(|v| {
+        v.value["strict_claimed"] == true
+            || v.value["slots"].as_object().is_some_and(|slots| {
+                slots.values().any(|slot| slot["strict"] == true)
+            })
+    }))
 }
 
 /// Stable strict-round inbox identity: the same message key always repairs

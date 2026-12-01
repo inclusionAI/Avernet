@@ -138,6 +138,8 @@ pub struct A2aDistAgentClient {
     grpc: Option<GrpcMeshConfig>,
 }
 
+enum AcceptedEvents { InitialTask, FollowStream }
+
 /// The agent's responses as the bindings return them.
 type Responses = BoxStream<'static, Result<a2a::StreamResponse, A2AError>>;
 
@@ -317,10 +319,10 @@ impl A2aDistAgentClient {
             Ok(client) => client,
             Err(code) => return SendOutcome::NotSent { code },
         };
-        Self::send_resolved(client, tools, mode, remote, &request).await
+        Self::send_resolved(client, tools, mode, remote, &request, AcceptedEvents::FollowStream).await
     }
 
-    async fn send_resolved(client: BindingClient, tools: (bool, bool), mode: A2aUpdateMode, remote: Option<&RemoteTaskRef>, request: &StableSendRequest) -> SendOutcome {
+    async fn send_resolved(client: BindingClient, tools: (bool, bool), mode: A2aUpdateMode, remote: Option<&RemoteTaskRef>, request: &StableSendRequest, accepted_events: AcceptedEvents) -> SendOutcome {
         let unary = mode == A2aUpdateMode::Poll;
         let message = match build_message(remote, request, unary) {
             Ok(message) => message,
@@ -380,13 +382,23 @@ impl A2aDistAgentClient {
         if remote.task_id.is_empty() {
             return SendOutcome::OutcomeUnknown { code: "invalid_agent_response".into() };
         }
-        // The first event is put back in front, so the caller reports it too.
-        // For a unary send the stream holds only that answer.
-        let rest = futures::stream::once(async move { Ok(first) }).chain(responses).boxed();
-        SendOutcome::Accepted {
-            remote,
-            events: Some(remote_events(rest, tools)),
-        }
+        let events = match accepted_events {
+            AcceptedEvents::InitialTask => match first {
+                a2a::StreamResponse::Task(task) if task.status.state == a2a::TaskState::Completed => {
+                    let (kind, payload) = events::task_event(&task);
+                    Some(futures::stream::iter([Ok(RemoteEvent {
+                        remote: remote.clone(), kind, payload: Payload::Inline(payload),
+                        event_id: None, cursor: None,
+                    })]).boxed())
+                }
+                _ => None,
+            },
+            AcceptedEvents::FollowStream => {
+                let rest = futures::stream::once(async move { Ok(first) }).chain(responses).boxed();
+                Some(remote_events(rest, tools))
+            }
+        };
+        SendOutcome::Accepted { remote, events }
     }
 
     /// One `GetTask` read of a remote task.

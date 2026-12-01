@@ -184,7 +184,7 @@ impl super::WorkerProcessor {
         {
             match view {
                 ArchivedTaskView::Committed { archive, .. }
-                    if archive.round == license.round_key() && archive.record == record
+                    if archive.round == license.round_key() && &archive.record == record
                         && archive.result_digest == result_reference.digest => return Ok(()),
                 ArchivedTaskView::Expired { .. } => return Err(err("round_archive_tombstoned")),
                 ArchivedTaskView::Preparing(_) if completed.saved.contains_key(tid) => {}

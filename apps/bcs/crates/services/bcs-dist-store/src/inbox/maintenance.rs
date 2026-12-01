@@ -61,8 +61,10 @@ impl StoreInboxProducer {
         let examined = entries.iter().position(|e| e.member.starts_with(super::strict_discovery::PREFIX))
             .map_or(entries.len(), |i| i + 1);
         let mut items = self.discovery_items(shard, &entries[..examined])?;
-        if let Some(marker) = entries[..examined].last().filter(|e| e.member.starts_with(super::strict_discovery::PREFIX))
-            && let Some(sid) = self.visit_license_marker(shard, &marker.member).await?
+        let marker = entries[..examined].last().filter(|e| e.member.starts_with(super::strict_discovery::PREFIX));
+        let page_deadline = started + std::time::Duration::from_millis(450);
+        if let Some(marker) = marker
+            && let Some(sid) = self.visit_license_marker(shard, &marker.member, page_deadline).await?
             && !items.contains(&sid)
         { items.push(sid); }
         let next = entries[..examined]
@@ -80,9 +82,8 @@ impl StoreInboxProducer {
         drop(_scan_io);
         // Leave a margin inside the standard 500ms Worker page timeout.
         // A slow or canceled best-effort removal is safe to retry by exact member.
-        let cleanup_deadline = started + std::time::Duration::from_millis(450);
-        if tokio::time::Instant::now() < cleanup_deadline {
-            match tokio::time::timeout_at(cleanup_deadline, self.cleanup_discovery(shard)).await {
+        if marker.is_none() && tokio::time::Instant::now() < page_deadline {
+            match tokio::time::timeout_at(page_deadline, self.cleanup_discovery(shard)).await {
                 Ok(Ok(_)) => {}
                 Ok(Err(error)) => tracing::warn!(%error, shard=shard.0, "Deferred retired discovery cleanup"),
                 Err(_) => tracing::warn!(shard=shard.0, "Retired discovery cleanup exceeded page budget"),

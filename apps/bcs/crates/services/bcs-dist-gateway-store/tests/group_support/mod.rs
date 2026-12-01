@@ -332,6 +332,7 @@ pub fn group_snapshot(
     payload: serde_json::Value,
 ) -> TaskSnapshot {
     TaskSnapshot {
+        deadline: None,
         schema_version: 1,
         scope: scope(),
         sid: sid.clone(),

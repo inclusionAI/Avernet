@@ -78,7 +78,12 @@ impl StoreDispatch {
             // Recheck after reading the reservation root. A completed retry need not
             // consume quota even if the original root slot was already released.
             let entry = root.directory.iter().position(|d| d.did == *did);
-            let retained_dispatch = budget.io(&key, self.document(did)).await?;
+            // Sequence numbers are never reused. If all allocated rows remain,
+            // a missing directory entry cannot have a retained dispatch.
+            let may_have_reclaimed = root.next_seq.saturating_sub(1) > root.directory.len() as u64;
+            let retained_dispatch = if entry.is_some() || may_have_reclaimed {
+                budget.io(&key, self.document(did)).await?
+            } else { None };
             if let Some(receipt) = retained_dispatch.as_ref().and_then(|d| d.value.receipt(intent)) {
                 return Ok(Reservation::Completed(receipt));
             }

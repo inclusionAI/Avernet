@@ -281,6 +281,7 @@ async fn rig_with_budget(hiding: bool, profile: RoundBudgetProfile) -> Rig {
     let sid = Sid("s0001.g0123456789abcdef".into());
     let tid = Tid(format!("{}.task-1", sid.0));
     let command = TaskAdmissionCommand {
+        received_at: None,
         input: InputEnvelope {
             schema_version: 1,
             sid: sid.clone(),

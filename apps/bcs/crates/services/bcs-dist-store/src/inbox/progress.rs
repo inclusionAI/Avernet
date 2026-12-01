@@ -97,6 +97,7 @@ impl StoreInboxProducer {
         match c.phase {
             Phase::Created => match self.register(key, &c).await? {
                 Registration::Full(slot) => return Ok(Progress::Full(slot)),
+                Registration::Staged => c.phase = Phase::Registered,
                 Registration::Ready(Some(decision)) => c.decision = Some(decision),
                 Registration::Ready(None) => {
                     c.registered = true;
@@ -180,6 +181,17 @@ impl StoreInboxProducer {
                 // Visibility and execution ride the checkpoint license alone.
                 return Ok(Progress::Staged);
             }
+            Phase::TaskReady if c.start() && c.strict.is_some() && !c.registered => {
+                // The checkpoint license is installed before this registration.
+                // Under legacy slot pressure it fences a loser, so bounded help
+                // can free capacity without ever rejecting a possible winner.
+                match self.register(key, &c).await? {
+                    Registration::Full(slot) => return Ok(Progress::Full(slot)),
+                    Registration::Staged => return Ok(Progress::Staged),
+                    Registration::Ready(Some(decision)) => c.decision = Some(decision),
+                    Registration::Ready(None) => c.registered = true,
+                }
+            }
             Phase::TaskReady if !c.start() && c.strict.is_some()
                 && self.strict_cancel_round(&c.request).await? != c.strict => {
                 // Recheck before both append and decision, including when a
@@ -200,9 +212,14 @@ impl StoreInboxProducer {
         mut c: AdmissionRecord,
         key: &str,
     ) -> Result<Progress, StoreError> {
-        // These identity fields are frozen. After an interrupted write, the
-        // same phase finds the conflict again and copies the existing slot decision.
-        c.decision = Some(self.decide_slot(key, &c, Decision::ContentConflict).await?);
+        // These identity fields are frozen. Slotless strict preparation has
+        // no schedule decision to copy. Its exact admission-version CAS fences
+        // a concurrent helper that progressed to licensed registration instead.
+        c.decision = Some(if c.start() && c.strict.is_some() && !c.registered {
+            Decision::ContentConflict
+        } else {
+            self.decide_slot(key, &c, Decision::ContentConflict).await?
+        });
         self.save_progress(v, &c, key).await
     }
     async fn save_progress(

@@ -126,7 +126,7 @@ async fn conformance_frozen_target_selects_one_mode_and_republishing_does_not_ch
     let ctx=EvaluationContext{spec:&s,config:config.as_ref(),tid:&tid,downstream_generation:0,now:TimestampMillis(10)};
     let state=r.init(&ctx).await.unwrap();
     dist_runner_core_service_contract_tests(&r,&ctx,&state,&[start(&s,&tid)]).await.unwrap();
-    assert!(r.reduce(&ctx,&state,&[RunnerInput::Start{tid:tid.clone(),payload:Payload::Inline(json!({"parts":[{"text":"not a license"}]}))}]).await.is_err());
+    assert!(r.reduce(&ctx,&state,&[RunnerInput::Start{deadline:TimestampMillis(60_010),tid:tid.clone(),payload:Payload::Inline(json!({"parts":[{"text":"not a license"}]}))}]).await.is_err());
     let mut forged=start(&s,&tid); if let RunnerInput::GroupStart{input}=&mut forged { input.key.group=GroupId("other".into()); } assert!(r.reduce(&ctx,&state,&[forged]).await.is_err());
     let first=r.reduce(&ctx,&state,&[start(&s,&tid)]).await.unwrap();let research=dispatch(&first);assert_eq!(research.agent,binding("research").agent); assert_eq!(research.downstream_context,None);
     let second=r.reduce(&ctx,&first.next_state,&[final_event(&tid,&research.did,"research product")]).await.unwrap();let review=dispatch(&second);assert_eq!(review.agent,binding("review").agent);assert!(!serde_json::to_string(&review.request).unwrap().contains("private"));
@@ -139,6 +139,6 @@ async fn conformance_frozen_target_selects_one_mode_and_republishing_does_not_ch
         authorized_agents:vec![AuthorizedAgent{agent:AgentId("solo".into())}],limits:limits()});
     let cfg=r.validate_session(&direct,&direct_raw).unwrap();let direct_ctx=EvaluationContext{spec:&direct,config:cfg.as_ref(),..ctx};let state=r.init(&direct_ctx).await.unwrap();
     assert!(r.shares_session_downstream_context(&direct));
-    let answer=r.reduce(&direct_ctx,&state,&[RunnerInput::Start{tid:tid.clone(),payload:Payload::Inline(json!({"parts":[{"text":"direct"}]}))}]).await.unwrap();
+    let answer=r.reduce(&direct_ctx,&state,&[RunnerInput::Start{deadline:TimestampMillis(60_010),tid:tid.clone(),payload:Payload::Inline(json!({"parts":[{"text":"direct"}]}))}]).await.unwrap();
     assert_eq!(dispatch(&answer).agent,AgentId("solo".into()));assert!(dispatch(&answer).downstream_context.is_some());
 }

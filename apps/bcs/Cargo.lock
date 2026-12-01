@@ -1548,12 +1548,15 @@ name = "bcs-dist-connector"
 version = "0.1.4-beta.3"
 dependencies = [
  "async-trait",
+ "axum",
+ "bcs-a2a-http",
  "bcs-dist-connector-store",
  "bcs-dist-encoding",
  "bcs-dist-model",
  "bcs-dist-projection",
  "bcs-dist-store",
  "bcs-dist-test-runner",
+ "bcs-route-security",
  "bcs-service-api",
  "bcs-store-api",
  "bcs-test-support",

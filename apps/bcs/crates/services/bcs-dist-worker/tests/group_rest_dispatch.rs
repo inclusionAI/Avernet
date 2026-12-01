@@ -116,12 +116,24 @@ fn message(id: &str, sid: Option<&str>) -> Value {
     json!({"message":message,"configuration":{"blocking":false}})
 }
 #[tokio::test]
-async fn published_group_runs_over_loopback_and_keeps_node_history_private() { public_group_story(false).await; }
+async fn published_group_runs_over_loopback_and_keeps_node_history_private() { public_group_story(Story::History).await; }
 
 #[tokio::test]
-async fn one_public_context_serves_more_than_56_terminal_rounds() { public_group_story(true).await; }
+async fn one_public_context_serves_more_than_56_terminal_rounds() { public_group_story(Story::Deadlines).await; }
 
-async fn public_group_story(repeat_deadlines: bool) {
+#[tokio::test]
+async fn unusable_synchronous_answer_does_not_repeat_a_remote_side_effect() {
+    public_group_story(Story::InvalidAnswer).await;
+}
+
+#[tokio::test]
+async fn initial_completed_task_is_published_to_get_and_sse_without_a_remote_read() {
+    public_group_story(Story::InitialTask).await;
+}
+
+enum Story { History, Deadlines, InvalidAnswer, InitialTask }
+
+async fn public_group_story(story: Story) {
     let both = TargetRunners::new(
         Arc::new(RunnerRegistry::new(DirectA2aRunner)),
         Arc::new(RunnerRegistry::new(FsmReducerRunner::d0())),
@@ -148,7 +160,8 @@ async fn public_group_story(repeat_deadlines: bool) {
         .unwrap(),
     );
     let group = GroupId("editors".into());
-    let graph=serde_json::from_value(json!({"defaults":{"node_timeout_ms":30000},"nodes":{"research":{"kind":"bot_task","display_name":"Research","instruction":"research","transitions":{"complete":{"targets":["review"]}}},"review":{"kind":"bot_task","display_name":"Review","instruction":"review","final_output":true}}})).unwrap();
+    let attempts = if matches!(story, Story::InvalidAnswer) { 2 } else { 1 };
+    let graph=serde_json::from_value(json!({"defaults":{"node_timeout_ms":30000,"max_attempts":attempts},"nodes":{"research":{"kind":"bot_task","display_name":"Research","instruction":"research","transitions":{"complete":{"targets":["review"]}}},"review":{"kind":"bot_task","display_name":"Review","instruction":"review","final_output":true}}})).unwrap();
     let binds = ["research", "review"].map(|n| FsmNodeBinding {
         node: CorrelationKey(n.into()),
         agent: AgentId(format!("bot-{n}")),
@@ -265,7 +278,52 @@ async fn public_group_story(repeat_deadlines: bool) {
         }));
     let root = format!("{GROUPS_PREFIX}/editors");
     let route = format!("{root}/message:send");
-    if repeat_deadlines {
+    if matches!(story, Story::InvalidAnswer | Story::InitialTask) {
+        let invalid = matches!(story, Story::InvalidAnswer);
+        let nodes = Arc::new(group_dispatch_support::Nodes::default());
+        nodes.empty_answer.store(invalid, Ordering::SeqCst);
+        nodes.initial_task.store(!invalid, Ordering::SeqCst);
+        let (client, server) = group_dispatch_support::loopback(nodes.clone()).await;
+        let connector = group_dispatch_support::connector(&f, history, client);
+        let process = tokio::spawn(async move { connector.run().await });
+        let (status, response) = request(&app, Method::POST, &route, message("terminal-answer", None)).await;
+        assert_eq!(status, StatusCode::OK, "{response}");
+        let tid = response["task"]["id"].as_str().unwrap();
+        let get = format!("{root}/tasks/{tid}");
+        let (receive, expected) = if invalid { (None, "TASK_STATE_FAILED") } else {
+            let subscription = app.clone().oneshot(Request::post(format!("{get}:subscribe"))
+                .body(Body::empty()).unwrap()).await.unwrap();
+            assert_eq!(subscription.status(), StatusCode::OK);
+            (Some(tokio::spawn(axum::body::to_bytes(subscription.into_body(), 1 << 20))), "TASK_STATE_COMPLETED")
+        };
+        let terminal = tokio::time::timeout(std::time::Duration::from_secs(12), async {
+            loop {
+                f.step().await.unwrap();
+                let (status, task) = request(&app, Method::GET, &get, Value::Null).await;
+                assert_eq!(status, StatusCode::OK, "{task}");
+                if task["status"]["state"] == expected { break task; }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        }).await.expect("the original synchronous response must settle the round");
+        if let Some(receive) = receive {
+            let artifacts = terminal["artifacts"].as_array().unwrap();
+            assert_eq!(artifacts.len(), 1);
+            let artifact = &artifacts[0];
+            assert_eq!(artifact["artifactId"], "review-first");
+            assert_eq!(artifact["parts"], json!([{"text":"original review"}]));
+            let body = tokio::time::timeout(std::time::Duration::from_secs(6), receive).await.unwrap().unwrap().unwrap();
+            let frames: Vec<Value> = std::str::from_utf8(&body).unwrap().lines()
+                .filter_map(|l| l.strip_prefix("data:")).map(|s| serde_json::from_str(s.trim()).unwrap()).collect();
+            assert!(frames.iter().any(|f| &f["artifactUpdate"]["artifact"] == artifact), "{frames:?}");
+            assert_eq!(frames.last().unwrap()["statusUpdate"]["status"]["state"], expected);
+            assert!(nodes.reads.lock().unwrap().is_empty());
+        }
+        assert_eq!(nodes.wire.lock().unwrap().len(), if invalid { 1 } else { 2 });
+        process.abort();
+        server.abort();
+        return;
+    }
+    if matches!(story, Story::Deadlines) {
         let mut context = None;
         for generation in 1..=58 {
             let (code, answer) = request(&app, Method::POST, &route, message(&format!("repeat-{generation}"), context.as_deref())).await;

@@ -221,7 +221,7 @@ impl DistGroupAgentClientPort for A2aGroupAgentClient {
                 code: "group_input_budget".into(),
             };
         }
-        A2aDistAgentClient::send_resolved(client, tools, mode, None, &request).await
+        A2aDistAgentClient::send_resolved(client, tools, mode, None, &request, AcceptedEvents::InitialTask).await
     }
     async fn query(&self, authority: &GroupCallAuthority, query: RemoteQuery) -> QueryOutcome {
         self.lookup(authority, query).await

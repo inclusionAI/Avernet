@@ -236,6 +236,7 @@ fn strict_spec(sid: &Sid) -> SessionSpec {
 
 fn strict_task(tid: &Tid) -> TaskSnapshot {
     TaskSnapshot {
+        deadline: None,
         schema_version: 1,
         scope: scope(),
         sid: Sid(GROUP_SID.into()),

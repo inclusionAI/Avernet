@@ -230,6 +230,7 @@ pub fn envelope(license: Option<StrictLicense>, quarantined: bool) -> Checkpoint
 
 pub fn canceled(sid: &Sid) -> TaskAdmissionCommand {
     TaskAdmissionCommand {
+        received_at: None,
         input: InputEnvelope {
             schema_version: 1,
             sid: sid.clone(),
@@ -248,6 +249,7 @@ pub fn canceled(sid: &Sid) -> TaskAdmissionCommand {
 pub fn command(payload: Payload) -> TaskAdmissionCommand {
     let sid = strict_sid(42);
     TaskAdmissionCommand {
+        received_at: None,
         input: InputEnvelope {
             schema_version: 1,
             sid: sid.clone(),

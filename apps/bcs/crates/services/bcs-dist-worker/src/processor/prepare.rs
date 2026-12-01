@@ -669,7 +669,7 @@ impl WorkerProcessor {
         // and use the ordinary failed-task stop barrier. Stored state and
         // untrusted/corrupt runner errors retain their isolation semantics.
         let validation = match validation {
-            Err(DecisionFailure::UnsafeState("runner_state_bound"))
+            Err(DecisionFailure::Invalid("runner_state_bound"))
                 if task_license(&frozen.base, &task.tid).is_some() => Err(DecisionFailure::OutputQuota),
             other => other,
         };
