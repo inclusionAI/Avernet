@@ -80,7 +80,8 @@ export function createMonitoringRecoveryTrigger(input: {
       }
       if (!input.service) {
         logRepairEvent("session-recovery", "session_recovery_task", "CREATE_FAILED", { eventId: event.eventId,
-          botId: event.botId, targetEnvironment: event.env, phase: "create", outcome: "failed", count: 1, errorCode: "recovery_not_ready" });
+          botId: event.botId, ownerId: request.target.entity_id, pool: "unknown",
+          targetEnvironment: event.env, phase: "create", outcome: "failed", count: 1, errorCode: "recovery_not_ready" });
         throw new MonitoringError("NOT_READY", "自愈服务尚未就绪。");
       }
       try {

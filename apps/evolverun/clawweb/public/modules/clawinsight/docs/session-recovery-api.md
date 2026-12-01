@@ -448,7 +448,9 @@ Owner/Bot/任务标识；容量配置缺失或关闭时也记录。重复投递�
 
 内部 Host 的采集路径为 `/home/admin/logs/clawweb/clawweb-session-recovery.log`，已有 `clawweb/*.log` 的 logrotate 规则覆盖此文件。AntMonitor 和日志查询平台需采集这个文件，并确认预发与生产机器覆盖范围。时间戳解析从第 0 位开始，格式为 `yyyy-MM-dd HH:mm:ss.SSS`，与容器本地时区一致；不要使用 JSON 内位置不固定的 UTC `ts` 作为采集时间。
 
-分钟统计仅筛选 `job=session_recovery_task` 且 `event` 为下表两个值，对 `count` 求和；按事件类型和控制面环境分组。失败语义在 `event` / `outcome` 中，不按日志级别筛选。
+分钟统计仅筛选 `job=session_recovery_task` 且 `event` 为下表两个值，对 `count` 求和；按事件类型、控制面环境和任务池分组。失败语义在 `event` / `outcome` 中，不按日志级别筛选。
+
+创建失败复用本次创建已解析的 `teamKey` / `pool`；执行失败使用任务保存的分池结果，同时记录 `ownerId`。尚未完成团队解析、服务未装配或历史任务未保存分池时，`pool=unknown`，不归入普通池；日志不为补齐这些字段额外查询数据库。历史缺少池子的失败只能计入整体，不能据当前团队配置改写历史归属。
 
 | event | count | 计数边界 |
 | --- | --- | --- |

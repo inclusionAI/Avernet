@@ -1,4 +1,5 @@
 import { recoveryTargetSnapshot } from "../agent-service.js";
+import { notificationBotConfig } from "./bot-config-fixture.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SessionRecoveryError } from "../errors.js";
 import { DingTalkCardNotDispatchedError } from "../../../notifications/dingtalk-sender.js";
@@ -291,9 +292,61 @@ describe("self-healing task orchestration", () => {
     const allEvents = output.mock.calls.map(([_scope, job, event, fields]) => ({ job, event, ...fields }));
     const events = allEvents.filter(event => event.job === "session_recovery_task");
     expect(events).toEqual([expect.objectContaining({ job: "session_recovery_task", event: "CREATE_FAILED", outcome: "failed",
-      count: 1, eventId: "evt", botId: "default", environment: "pre", targetEnvironment: "prod", errorCode: "TARGET_LOOKUP_FAILED" })]);
+      count: 1, eventId: "evt", botId: "default", ownerId: "owner", teamKey: "default", pool: "normal",
+      environment: "pre", targetEnvironment: "prod", errorCode: "TARGET_LOOKUP_FAILED" })]);
     expect(events[0].reason).toContain("target resolution failed");
     expect(JSON.stringify(allEvents)).not.toMatch(/PRIVATE_DIAGNOSIS|private-value/);
+  });
+
+  it.each(["high", "normal"] as const)("keeps the resolved %s pool on failed creation without another configuration read", async pool => {
+    const output = vi.mocked(logRepairEvent).mockClear();
+    const { service, deps } = setup();
+    const teamKey = pool === "high" ? "97" : "default";
+    const bots = notificationBotConfig(JSON.stringify({ team_key: teamKey }));
+    const find = vi.spyOn(bots, "find");
+    const app = { findByKey: vi.fn(async (key: string) => key === "session_recovery_teams"
+      ? { enabled: 1, config_json: JSON.stringify({ teams: { "97": { high_protection: true }, default: {} } }) } : null) };
+    deps.botConfigurations = bots; deps.handbookConfig = app;
+    const error = new Error("target lookup unavailable");
+    deps.resolveTarget = vi.fn().mockRejectedValue(error);
+    await expect(service.create(request, actor)).rejects.toBe(error);
+    const failures = output.mock.calls.filter(([, , event]) => event === "CREATE_FAILED");
+    expect(failures).toHaveLength(1);
+    expect(failures[0][3]).toMatchObject({ pool, teamKey, ownerId: "owner", count: 1 });
+    expect(find).toHaveBeenCalledOnce();
+    expect(app.findByKey.mock.calls.filter(([key]) => key === "session_recovery_teams")).toHaveLength(1);
+  });
+
+  it("marks creation failures before team resolution as unknown without doing a logging lookup", async () => {
+    const output = vi.mocked(logRepairEvent).mockClear();
+    const { service, deps } = setup();
+    const unavailable = new Error("admission unavailable");
+    const findByKey = vi.fn();
+    deps.handbookConfig = { findByKey };
+    deps.authorizeCreation = async () => { throw unavailable; };
+    await expect(service.create(request, actor)).rejects.toBe(unavailable);
+    const failures = output.mock.calls.filter(([, , event]) => event === "CREATE_FAILED");
+    expect(failures).toHaveLength(1);
+    expect(failures[0][3]).toMatchObject({ pool: "unknown", ownerId: "owner", count: 1 });
+    expect(findByKey).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { pool: "high", teamKey: "97" }, { pool: "normal", teamKey: "default" }, { pool: undefined, teamKey: undefined },
+  ] as const)("logs execution failure from the saved pool $pool without resolving current policy", async metadata => {
+    const output = vi.mocked(logRepairEvent).mockClear();
+    const { service, deps, records } = setup();
+    const { task_id } = await service.create(request, actor); await flush();
+    const saved = records.get(task_id)!;
+    saved.quotaPool = metadata.pool; saved.teamKey = metadata.teamKey;
+    const findByKey = vi.fn().mockRejectedValue(new Error("policy offline"));
+    deps.handbookConfig = { findByKey };
+    await service.executionFailure(task_id, "execution unavailable", undefined, false, undefined, "AIS_EXECUTION_FAILED");
+    const failures = output.mock.calls.filter(([, , event]) => event === "EXECUTION_FAILED");
+    expect(failures).toHaveLength(1);
+    expect(failures[0][3]).toMatchObject({ pool: metadata.pool ?? "unknown", ownerId: "owner", count: 1 });
+    expect(failures[0][3]?.teamKey).toBe(metadata.teamKey);
+    expect(findByKey).not.toHaveBeenCalled();
   });
 
   it("does not count accepted duplicates, invalid inputs or expected conflicts as creation failures", async () => {

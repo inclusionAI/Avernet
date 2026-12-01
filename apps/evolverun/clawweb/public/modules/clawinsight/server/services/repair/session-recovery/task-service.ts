@@ -75,12 +75,14 @@ export class SessionRecoveryTaskService implements SessionRecoveryTaskApi {
   async create(raw: unknown, actor: RecoveryActor, signal?: AbortSignal): Promise<RecoveryAcknowledgment & { task_id: string }> {
     const request = parseRequest(raw);
     const level = this.level(raw);
-    try { return await this.createTask(request, actor, level, undefined, signal); }
+    const creationLogContext: Pick<RecoveryStoredTask, "teamKey" | "quotaPool"> = {};
+    try { return await this.createTask(request, actor, level, undefined, signal, creationLogContext); }
     catch (error) {
       if (!(error instanceof SessionRecoveryError && ['recovery_quota_busy', 'recovery_creation_canceled'].includes(error.code))
         && (!(error instanceof SessionRecoveryError || error instanceof BotRuntimeError) || error.status >= 500)) {
         logRepairEvent("session-recovery", "session_recovery_task", level === "debug" ? "creation_failed" : "CREATE_FAILED", {
           environment: this.deps.controlPlaneEnvironment, eventId: request.event_id, botId: request.target.bot_id,
+          ownerId: request.target.entity_id, teamKey: creationLogContext.teamKey, pool: creationLogContext.quotaPool ?? "unknown",
           targetEnvironment: request.target.env, phase: "create", outcome: "failed", ...(level !== "debug" ? { count: 1 } : {}),
           ...repairLogError(error) });
       }
@@ -100,7 +102,8 @@ export class SessionRecoveryTaskService implements SessionRecoveryTaskApi {
     return { batch_id: batch.batch_id, items };
   }
 
-  private async createTask(request: RecoveryRequest, actor: RecoveryActor, level: RecoveryLevel, simulation?: RecoverySimulation, signal?: AbortSignal): Promise<RecoveryAcknowledgment & { task_id: string }> {
+  private async createTask(request: RecoveryRequest, actor: RecoveryActor, level: RecoveryLevel, simulation?: RecoverySimulation, signal?: AbortSignal,
+    creationLogContext: Pick<RecoveryStoredTask, "teamKey" | "quotaPool"> = {}): Promise<RecoveryAcknowledgment & { task_id: string }> {
     if (actor.userId !== request.target.entity_id && !actor.isAdmin) this.fail(403, "无权发起目标自愈");
     const taskId = `SR-${createHash("sha256").update(JSON.stringify(simulation
       ? ["simulation", simulation.batchId, request.event_id, request.delivery_key] : [request.event_id, request.delivery_key])).digest("hex").slice(0, 48)}`;
@@ -111,6 +114,7 @@ export class SessionRecoveryTaskService implements SessionRecoveryTaskApi {
     }
     if (level !== 'debug' && !simulation) await this.deps.authorizeCreation?.(request);
     const { handbook, modelApiKeyRef, teamKey, quotaPool } = await recoveryExecutionConfiguration(request, this.deps.handbookConfig, this.deps.botConfigurations);
+    Object.assign(creationLogContext, { teamKey, quotaPool });
     const task: RecoveryStoredTask = { schemaVersion: "session-recovery-task/v1", taskId, request, level, modelApiKeyRef, teamKey, quotaPool, controlPlaneEnvironment: this.deps.controlPlaneEnvironment,
       status: "running", phase: "assess", version: 1, shared: false, observationDeadlineAt: null, ownerDeadlineAt: null,
       ...(simulation ? { simulation, authorizationScopeDigest: createHash("sha256").update(JSON.stringify({ simulation: simulation.inputDigest, taskId })).digest("hex"), current: { stepId: `${taskId}-1` } } : {}),
@@ -621,6 +625,7 @@ export class SessionRecoveryTaskService implements SessionRecoveryTaskApi {
     logRepairEvent("session-recovery", "session_recovery_task", retrying ? "retry_scheduled"
       : failureCode && !task.simulation && task.level !== "debug" ? "EXECUTION_FAILED" : "execution_ended", {
       environment: this.deps.controlPlaneEnvironment, taskId, eventId: task.request.event_id,
+      ownerId: task.request.target.entity_id, teamKey: task.teamKey, pool: task.quotaPool ?? "unknown",
       botId: task.request.target.bot_id, targetEnvironment: task.request.target.env, phase: task.phase, status: task.status,
       executionId: task.execution?.executionId, jobId: task.execution?.jobId ?? undefined, attempt: task.executionNo ?? task.executionRetry?.failures,
       ...(retrying ? { retryAtMs: task.executionRetry!.retryAt }
