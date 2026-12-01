@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections import defaultdict
+from itertools import batched
 from typing import Any, Mapping
 
 from agentclaw.community.core.models.skill import Skill, SkillSet, SkillSetSkill
@@ -56,18 +58,21 @@ def require_apply_scope(scope: BotCapabilityScope) -> None:
 
 class ApplySkillSetCommands:
     def _apply_facts(self, session, rows):
+        skills_by_set = defaultdict(list)
+        mcps_by_set = defaultdict(list)
+        for ids in batched((row.id for row in rows), 500):
+            for member in self._scope(session.query(SkillSetSkill), SkillSetSkill).filter(
+                SkillSetSkill.skill_set_id.in_(ids)
+            ):
+                skills_by_set[member.skill_set_id].append(member)
+            for member in self._scope(session.query(SkillSetMCPServer), SkillSetMCPServer).filter(
+                SkillSetMCPServer.skill_set_id.in_(ids)
+            ):
+                mcps_by_set[member.skill_set_id].append(member)
         result = []
         for row in rows:
-            skills = (
-                self._scope(session.query(SkillSetSkill), SkillSetSkill)
-                .filter(SkillSetSkill.skill_set_id == row.id)
-                .all()
-            )
-            mcps = (
-                self._scope(session.query(SkillSetMCPServer), SkillSetMCPServer)
-                .filter(SkillSetMCPServer.skill_set_id == row.id)
-                .all()
-            )
+            skills = skills_by_set[row.id]
+            mcps = mcps_by_set[row.id]
             result.append(
                 SkillSetSnapshot(
                     int(row.id),
@@ -86,6 +91,25 @@ class ApplySkillSetCommands:
                 )
             )
         return tuple(result)
+
+    def _apply_reference_sets(self, session, assets):
+        """Include memberships anywhere in scope, including historical UUID aliases."""
+        references = defaultdict(set)
+        for batch in batched(assets, 500):
+            ids = [asset.id for asset in batch]
+            by_id = self._scope(
+                session.query(SkillSetSkill.skill_id, SkillSetSkill.skill_set_id), SkillSetSkill
+            ).filter(SkillSetSkill.skill_id.in_(ids))
+            for skill_id, set_id in by_id:
+                references[skill_id].add(set_id)
+            uuid_ids = [asset.id for asset in batch if asset.skill_uuid]
+            if uuid_ids:
+                by_uuid = session.query(Skill.id, SkillSetSkill.skill_set_id).join(
+                    SkillSetSkill, SkillSetSkill.skill_uuid == Skill.skill_uuid
+                ).filter(Skill.id.in_(uuid_ids))
+                for skill_id, set_id in self._scope(by_uuid, SkillSetSkill):
+                    references[skill_id].add(set_id)
+        return {int(asset.id): frozenset(references[asset.id]) for asset in assets}
 
     def read_apply_snapshot(
         self, *, scope: BotCapabilityScope, platform_default_codes: frozenset[str]
@@ -153,16 +177,7 @@ class ApplySkillSetCommands:
                     _, skipped = effective_default_members(item.skill_references, skills)
                     for raw_id, reason in skipped.items():
                         logger.info("default_member_skipped set_id=%s raw_skill_id=%s reason=%s", item.id, raw_id, reason)
-            references_by_id = {
-                int(asset.id): frozenset(
-                    self._skill_referencing_set_ids(
-                        session,
-                        skill_id=int(asset.id),
-                        skill_uuid=asset.skill_uuid,
-                    )
-                )
-                for asset in assets
-            }
+            references_by_id = self._apply_reference_sets(session, assets)
             return SkillSetApplySnapshot(
                 scope,
                 sets,

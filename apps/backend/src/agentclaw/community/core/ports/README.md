@@ -57,7 +57,8 @@ Here, both sides can import it and neither owns it.
 - `skill_package_upload_port.py` — `SkillPackageUploadPort`: installing one
   local skill package, without the directory-upload route's method.
 - `identity_file_port.py` — `IdentityFilePort`: listing, reading and writing a
-  bot's identity files — three of `IdentityService`'s fifteen public methods.
+  bot's identity files. Its device extension, `IdentityFileSnapshotPort`, reads
+  the file bodies together for one plan.
 - `resource_rows_port.py` — `ResourceRowsPort`: replacing a bot's resource rows
   under the resources root — one of `ResourceService`'s many.
 - `resource_file_port.py` — `ResourceFilePort`: uploading, deleting and probing
@@ -96,7 +97,7 @@ rather than binding the service raw:
 
 | Port | service surface | port surface |
 |---|---|---|
-| `IdentityFilePort` | `IdentityService`, 15 public methods | 3 |
+| `IdentityFileSnapshotPort` | `IdentityService` | 3 base operations and one bulk content read |
 | `ResourceFilePort` | `ResourceFileService`, 7 public methods | 3 |
 | `SkillPackageUploadPort` | `LocalSkillUploadServiceProtocol`, 3 | 2 |
 | `ActivationPort` | `DirectActivationServiceProtocol`, 6 + `project` | 6, no `project` |
@@ -121,6 +122,7 @@ provides:
   - SkillPackageUploadPort
   - RuntimeBindingTarget
   - IdentityFilePort
+  - IdentityFileSnapshotPort
   - ResourceFilePort
   - SharedSkillPort  # and SharedSkillNotFound, SharedSkillAmbiguous; implemented by core.skill_center SkillQueryService
   - BotFileSyncPort  # and BotFileSyncTarget, BotFileSyncResult; the BOT_FILE_SYNC materialiser hands a copy's source bot, literal path and excludes here — never the content store

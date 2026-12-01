@@ -59,7 +59,7 @@ from agentclaw.community.core.apply_engine.managed_files.ports import (
     PlatformSkillPackageUpload,
 )
 from agentclaw.community.core.ports.activation_port import ActivationPort
-from agentclaw.community.core.ports.identity_file_port import IdentityFilePort
+from agentclaw.community.core.ports.identity_file_port import IdentityFilePort, IdentityFileSnapshotPort
 from agentclaw.community.core.ports.resource_file_port import ResourceFilePort
 from agentclaw.community.core.ports.resource_rows_port import ResourceRowsPort
 from agentclaw.community.core.resources.service import ResourceService
@@ -77,6 +77,7 @@ _PORT_IMPLEMENTERS = [
     (SkillPackageUploadPort, DeviceSkillPackageUpload),
     (SkillPackageUploadPort, PlatformSkillPackageUpload),
     (IdentityFilePort, DeviceIdentity),
+    (IdentityFileSnapshotPort, DeviceIdentity),
     (IdentityFilePort, PlatformIdentity),
     (ResourceFilePort, DeviceResource),
     (ResourceFilePort, PlatformResource),
@@ -88,6 +89,7 @@ _PORTS = [
     ActivationPort,
     SkillPackageUploadPort,
     IdentityFilePort,
+    IdentityFileSnapshotPort,
     ResourceFilePort,
     ResourceRowsPort,
 ]

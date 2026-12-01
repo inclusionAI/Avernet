@@ -64,6 +64,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any, Optional, Sequence
 
+from agentclaw.community.core.ports.identity_file_port import IdentityFileSnapshotPort
 from agentclaw.community.core.content_store import ContentReader
 from agentclaw.community.core.apply_engine.context import ApplyContext
 from agentclaw.community.core.apply_engine.desired_state import DesiredIdentityFile
@@ -186,20 +187,22 @@ class IdentityMaterialiser(Materialiser):
     ) -> CategoryPlan:
         """Classify each intent against the file set; compute removals."""
         entity_type, entity_id = _coords(ctx)
-        presence = dict(
-            await self._identity.list_bot_files(
-                entity_type, entity_id, ctx.bot_id, ctx.owner_id
-            )
-        )
+        coords = (entity_type, entity_id, ctx.bot_id)
         declared = {intent.identity for intent in intents}
+        if isinstance(self._identity, IdentityFileSnapshotPort):
+            contents = await self._identity.read_bot_file_contents(*coords, ctx.owner_id)
+            present = {name for name, body in contents.items() if body}
+        else:
+            presence = await self._identity.list_bot_files(*coords, ctx.owner_id)
+            present = {name for name, exists in presence if exists}
+            contents = {
+                name: await self._identity.read_identity_file(*coords, name, ctx.owner_id)
+                for name, exists in presence if exists and name in declared
+            }
 
         planned = []
         for intent in intents:
-            current = ""
-            if presence.get(intent.identity):
-                current = await self._identity.read_identity_file(
-                    entity_type, entity_id, ctx.bot_id, intent.identity, ctx.owner_id
-                )
+            current = contents.get(intent.identity, "")
             # Absent and empty are the same domain state for every identity file.
             if current == intent.value:
                 outcome = EntryOutcome.UNCHANGED.value
@@ -210,12 +213,7 @@ class IdentityMaterialiser(Materialiser):
             planned.append(PlannedEntry(intent, outcome))
 
         # A declared category replaces all configurable files; memory is engine-owned.
-        existing = {
-            file_type
-            for file_type, exists in presence.items()
-            if exists and file_type not in RESERVED_IDENTITY_FILES
-        }
-        removals = tuple(sorted(existing - declared))
+        removals = tuple(sorted(present - RESERVED_IDENTITY_FILES - declared))
         return CategoryPlan(entries=tuple(planned), removals=removals)
 
     async def write(

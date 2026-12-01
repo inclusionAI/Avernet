@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+
+import pytest
 from datetime import datetime
 from types import SimpleNamespace
 
@@ -110,3 +112,39 @@ def test_the_compiler_reads_the_bots_recent_reports_through_the_codec() -> None:
     ctx = make_context(bot_id="b_1", entity_id="u_owner")
     assert compiler._baselines(ctx) == {(URL, "main", "strict"): "f" * 40}
     assert applies.calls == [{"env": "dev", "entity_id": "u_owner", "bot_id": "b_1", "limit": BASELINE_HISTORY_APPLIES}]
+
+
+@pytest.mark.asyncio
+async def test_inline_oss_and_script_only_compiles_skip_history():
+    from agentclaw.community.core.apply_engine.constructs import Section
+
+    from agentclaw.community.core.bot_config_manifest.sources.source_resolver import DeclaredSourceResolver
+    from tests.community.core.apply_engine._fakes import FakeObjectCredentials, oss_source, seeded_object_store
+
+    applies = _Applies([])
+    content = FakeManifestContent()
+    objects = seeded_object_store({"soul.md": b"stored"})
+    resolver = DeclaredSourceResolver(content, FakeObjectCredentials(), objects)
+    compiler = manifest_compiler(content=content, resolver=resolver, applies=applies)
+    ctx = make_context(engine_type="openclaw")
+    for entry in ({"content": "inline"}, {"source": oss_source("soul.md")}):
+        compiled = await compiler.compile_document(ctx, {"manifest": {"identity": [{"type": "SOUL.md", **entry}]}})
+        assert len(compiled.state.identity.entries) == 1
+    assert objects.calls
+    await compiler.compile_document(ctx, {
+        "sources": {"repo": {"protocol": "git", "url": URL, "ref": "main"}},
+        "manifest": {"identity": [{"type": "SOUL.md", "from": "repo", "subpath": "soul.md"}]},
+    }, only={Section.SCRIPT})
+    assert applies.calls == []
+
+
+@pytest.mark.parametrize("recorded", [{}, {(URL, "main", "strict"): "f" * 40}])
+def test_git_history_is_loaded_once_per_source_session(recorded):
+    from unittest.mock import Mock
+    from agentclaw.community.core.bot_config_manifest.sources.source_session import SourceSession
+
+    load = Mock(return_value=recorded)
+    session = SourceSession(sources={}, baselines=load, git=Mock())
+    assert session.baseline(URL, "main", "strict") == recorded.get((URL, "main", "strict"))
+    assert session.baseline(URL, "v2", "strict") is None
+    load.assert_called_once_with()

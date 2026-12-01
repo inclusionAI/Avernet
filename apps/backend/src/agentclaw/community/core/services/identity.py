@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 from agentclaw.community.core.workspace.protected_entries import IDENTITY_FILE_NAMES
 from agentclaw.community.core.bot_config_surface.coords import BotConfigCoords
 from agentclaw.community.core.errors import InternalError
-from agentclaw.community.core.ports.identity_file_port import IdentityFilePort
+from agentclaw.community.core.ports.identity_file_port import IdentityFileSnapshotPort
 from agentclaw.community.core.workspace.path_factory import WorkspacePathFactory
 from agentclaw.community.core.workspace.constants import DEFAULT_ENGINE_TYPE
 from agentclaw.community.core.repository.protocols.bot import BotRepository
@@ -215,7 +215,7 @@ def identity_coords_from_spec(bot_id: str, owner_id: str) -> BotConfigCoords:
     return identity_coords_from_record(bot_id, owner_id)
 
 
-class IdentityService(IdentityFilePort):
+class IdentityService(IdentityFileSnapshotPort):
     """Business service for identity file management.
 
     Inherits :class:`~agentclaw.community.core.ports.identity_file_port.IdentityFilePort`
@@ -808,15 +808,25 @@ class IdentityService(IdentityFilePort):
         ``stage`` names which runtime is probed, and the whole list comes from
         that one runtime — a caller never sees a draft row beside a verify row.
         """
+        contents = await self.read_bot_file_contents(
+            entity_type, entity_id, bot_id, owner_id, engine_type=engine_type, stage=stage
+        )
+        return [(name, bool(body)) for name, body in contents.items()]
+
+    async def read_bot_file_contents(
+        self,
+        entity_type: str,
+        entity_id: str,
+        bot_id: str,
+        owner_id: str,
+        *,
+        engine_type: str | None = None,
+        stage: str = STAGE_DRAFT,
+    ) -> dict[str, str]:
+        """Read every whitelisted file from the same resolved device."""
         self.validate_entity_type(entity_type)
 
-        # The runtime is resolved **once**, not once per file. Every resolution
-        # step is synchronous — the engine lookup, and on a published stage a
-        # bot-row read, a publish-record scan, a binding read and a provider
-        # call with a 30-second timeout — and synchronous work in a coroutine
-        # runs before its first ``await``, so ``gather`` would execute sixteen
-        # of them back to back on the event loop rather than concurrently. One
-        # resolution, sixteen reads through it.
+        # Resolve once: the published-stage binding lookup is synchronous.
         eng = resolve_runtime_engine_for_bot(
             bot_id, entity_id, override=engine_type, bot_repo=self._bot_repo
         )
@@ -832,7 +842,6 @@ class IdentityService(IdentityFilePort):
         # Probe all 16 identity files concurrently: each read is a device
         # round-trip (baas/arca = a network hop), so gathering instead of a
         # serial loop cuts this list endpoint's tail latency from 16× to ~1×.
-        # Only bool(content) is needed; VALID_IDENTITY_FILES order is preserved.
         #
         # ⚠️ PUBLIC-READINESS GATE: openapi_v1 is NOT PUBLIC-READY today
         # (require_principal=None → 401, zero real traffic). This is a 16-way
@@ -845,7 +854,7 @@ class IdentityService(IdentityFilePort):
         contents = await asyncio.gather(
             *(self._read_through(device_fs, ft) for ft in ordered)
         )
-        return list(zip(ordered, [bool(c) for c in contents]))
+        return dict(zip(ordered, contents, strict=True))
 
     async def _read_from_publish_device(
         self,

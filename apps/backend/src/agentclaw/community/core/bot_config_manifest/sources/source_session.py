@@ -46,7 +46,7 @@ from __future__ import annotations
 
 import shutil
 from dataclasses import dataclass, field
-from typing import Any, Mapping, Optional
+from typing import Any, Callable, Mapping, Optional
 
 from agentclaw.community.core.apply_engine.outcomes import (
     SourceMode,
@@ -61,6 +61,9 @@ from agentclaw.community.core.bot_config_manifest.fetch.git_source import (
 #: The seam ``close()`` goes through, so its test can observe the removals
 #: without creating trees a real apply would have made through the client.
 _rmtree = shutil.rmtree
+
+
+BaselineMap = Mapping[tuple[str, str, SourceMode], str]
 
 
 @dataclass
@@ -124,7 +127,7 @@ class SourceSession:
     #: its first resolution and ``keep_last`` has no baseline receipt to reuse —
     #: which is exactly what an edited ``ref`` produces, and why re-pinning the
     #: document is how a strict source is advanced.
-    baselines: Mapping[tuple[str, str, SourceMode], str]
+    baselines: BaselineMap | Callable[[], BaselineMap]
     #: The git transport; injected so tests script it and production gets the
     #: subprocess client via the DI provider.
     git: GitSourceClient
@@ -294,6 +297,8 @@ class SourceSession:
         this document reads at one mode and the last apply recorded at the
         other.
         """
+        if callable(self.baselines):
+            self.baselines = self.baselines()
         return self.baselines.get((url, ref, mode))
 
     def close(self) -> None:
