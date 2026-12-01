@@ -17,8 +17,10 @@ from agentclaw.community.core.task.task_harness.runtime_probe import (
 class _FakeOpenApiBot:
     def __init__(self):
         self.calls = []
+        self.run_calls = []
         self.cancel_calls = []
         self.events = []
+        self.runs = {"old-run": {"status": "RUNNING"}}
         self.messages = [
             {"id": "new", "created_at": "2026-10-20T18:17:26Z", "content": "new"},
             {
@@ -32,6 +34,10 @@ class _FakeOpenApiBot:
         self, session_id, limit=20, bot_id=None, lifecycle_stage=None
     ):
         return list(self.messages)
+
+    async def get_run(self, run_id):
+        self.run_calls.append(run_id)
+        return self.runs[run_id]
 
     async def send_message(self, *, bot_id, message, metadata, message_id=None):
         self.calls.append({"bot_id": bot_id, "message": message, "metadata": metadata})
@@ -125,16 +131,50 @@ class RelaySessionRecoveryTest(unittest.IsolatedAsyncioTestCase):
             node, abort_before_resume_run_id="old-run"
         )
 
+        self.assertEqual(bot.run_calls, ["old-run"])
         self.assertEqual(bot.cancel_calls, ["old-run"])
         self.assertEqual(len(bot.calls), 1)
         self.assertEqual(bot.events[0], ("abort", "old-run"))
         self.assertEqual(bot.events[1][0], "send")
 
-    async def test_openapi_resume_does_not_send_after_pre_resume_abort_failure(self):
-        from agentclaw.community.core.task.task_harness.relay_session_recovery import (
-            RelaySessionRecoveryError,
+    async def test_openapi_resume_skips_abort_when_persisted_run_is_terminal(self):
+        bot = _FakeOpenApiBot()
+        bot.runs = {"old-run": {"status": "COMPLETED"}}
+        recovery = RelaySessionRecovery(bot=bot)
+        node = _Node(assignee="bot1", owner_id="146836", session_id="engine-session")
+
+        result = await recovery.resume(
+            node, abort_before_resume_run_id="old-run"
         )
 
+        self.assertEqual(bot.run_calls, ["old-run"])
+        self.assertEqual(bot.cancel_calls, [])
+        self.assertEqual(result.dispatch_handle, "resume-run")
+
+    async def test_openapi_resume_continues_when_pre_abort_run_cannot_be_found(self):
+        class _RunNotFound(_FakeOpenApiBot):
+            async def get_run(self, run_id):
+                self.run_calls.append(run_id)
+                raise RuntimeError("run not found")
+
+        bot = _RunNotFound()
+        recovery = RelaySessionRecovery(bot=bot)
+        node = _Node(assignee="bot1", owner_id="146836", session_id="engine-session")
+
+        with self.assertLogs("task.harness.relay", level="ERROR") as captured:
+            result = await recovery.resume(
+                node, abort_before_resume_run_id="old-run"
+            )
+
+        self.assertEqual(bot.run_calls, ["old-run"])
+        self.assertEqual(bot.cancel_calls, [])
+        self.assertEqual(len(bot.calls), 1)
+        self.assertEqual(result.dispatch_handle, "resume-run")
+        self.assertTrue(any(
+            "pre-abort failed; continue resume" in line for line in captured.output
+        ))
+
+    async def test_openapi_resume_continues_after_pre_abort_failure(self):
         class _AbortFailed(_FakeOpenApiBot):
             async def cancel_run(self, run_id):
                 self.cancel_calls.append(run_id)
@@ -145,11 +185,18 @@ class RelaySessionRecoveryTest(unittest.IsolatedAsyncioTestCase):
         recovery = RelaySessionRecovery(bot=bot)
         node = _Node(assignee="bot1", owner_id="146836", session_id="engine-session")
 
-        with self.assertRaisesRegex(RelaySessionRecoveryError, "engine unreachable"):
-            await recovery.resume(node, abort_before_resume_run_id="old-run")
+        with self.assertLogs("task.harness.relay", level="ERROR") as captured:
+            result = await recovery.resume(
+                node, abort_before_resume_run_id="old-run"
+            )
 
         self.assertEqual(bot.cancel_calls, ["old-run"])
-        self.assertEqual(bot.calls, [])
+        self.assertEqual(bot.events[0], ("abort", "old-run"))
+        self.assertEqual(len(bot.calls), 1)
+        self.assertEqual(result.dispatch_handle, "resume-run")
+        self.assertTrue(any(
+            "pre-abort failed; continue resume" in line for line in captured.output
+        ))
 
     async def test_openapi_resume_preserves_draft_lifecycle_stage(self):
         bot = _FakeOpenApiBot()

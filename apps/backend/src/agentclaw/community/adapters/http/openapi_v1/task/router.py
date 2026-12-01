@@ -73,6 +73,7 @@ from agentclaw.community.adapters.http.task.schemas_task_session import (
     BySessionDTO,
     by_session_refs_to_dto,
 )
+from agentclaw.community.adapters.http.task.task_list_filters import parse_task_ids_filter
 from agentclaw.community.api.task.bot_grant_reconciliation_service import (
     BotGrantReconciliationServiceProtocol,
 )
@@ -291,6 +292,10 @@ async def list_tasks(
         str | None,
         Query(description="可选关键字过滤:task_id/owner_bot_id/task_spec.context.title/task_spec.goal.objective"),
     ] = None,
+    task_ids: Annotated[
+        str | None,
+        Query(description="可选 task_id 精确过滤:逗号分隔,最多 50 个去重后的 ID;未知 ID 省略"),
+    ] = None,
     page: Annotated[
         int | None,
         Query(ge=1, description="分页页码(1-based);不传则不分页,返回全量(列表契约不变)。"),
@@ -308,7 +313,8 @@ async def list_tasks(
     """列持久化 task_info 记录,按更新时间降序,并按查询参数 user_id 过滤。
 
     user_id 是直接的筛选条件,不要求与认证主体一致,也不执行 owner 作用域校验。
-    返回完整任务记录字段。非法 status 返回 400,而不是服务器内部错误。
+    task_ids 传参时按 task_id 精确 IN 过滤;不传保持历史全量行为,未知 ID 静默省略。
+    返回完整任务记录字段。非法 status 或非法 task_ids 返回 400,而不是服务器内部错误。
     keyword 空白时不过滤;非空时服务端按大小写不敏感 substring 匹配
     task_id/owner_bot_id/task_spec.context.title/task_spec.goal.objective,分页前完成过滤。
 
@@ -317,6 +323,7 @@ async def list_tasks(
     Page(total, items)(1-based,page_size 最大 100)。仅传其一视为入参错误(400)。"""
     del principal  # Authentication remains mandatory; user_id is only a query filter.
     _validate_status_filter(status)
+    parsed_task_ids = parse_task_ids_filter(task_ids)
     if (page is None) != (page_size is None):
         raise HTTPException(
             status_code=400,
@@ -328,6 +335,7 @@ async def list_tasks(
             status,
             owner_user_id=user_id,
             keyword=keyword,
+            task_ids=parsed_task_ids,
         )
         return envelope([task_info_record_to_dto(item) for item in items], request)
     items, total = await run_in_threadpool(
@@ -337,6 +345,7 @@ async def list_tasks(
         page=page or 1,
         page_size=page_size,
         keyword=keyword,
+        task_ids=parsed_task_ids,
     )
     return page_envelope(
         total,

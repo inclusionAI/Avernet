@@ -10,6 +10,7 @@ export type RecoveryCompletionReason =
 
 export interface RecoveryListItem {
   taskId: string;
+  botName?: string;
   botId: string;
   entityId: string;
   env: string;
@@ -99,6 +100,7 @@ export interface RecoveryPlan {
 
 export interface RecoveryTask {
   taskId: string;
+  botName?: string;
   status: RecoveryStatus;
   phase: RecoveryPhase;
   completionReason?: RecoveryCompletionReason;

@@ -225,7 +225,7 @@ class TodoProgressProjectionService:
             return True
 
         occurred_at = _occurred_at(details.messages, now)
-        self._projection.upsert_step(
+        record = self._projection.upsert_step(
             progress_step_id=_phase_progress_step_id(
                 todo_id=todo.todo_id,
                 stage_rollout_id=stage.stage_rollout_id,
@@ -244,6 +244,17 @@ class TodoProgressProjectionService:
             previous_summary=increment.summary,
             previous_ongoing=increment.ongoing,
             last_seen_at=now,
+        )
+        logger.info(
+            "[todo][progress-projection] appended summary step "
+            "todo_id=%s stage_rollout_id=%s step_id=%s stage_code=%s "
+            "status=%s occurred_at=%s",
+            todo.todo_id,
+            stage.stage_rollout_id,
+            record.progress_step_id,
+            record.stage_code,
+            record.status.value,
+            record.occurred_at,
         )
         return True
 

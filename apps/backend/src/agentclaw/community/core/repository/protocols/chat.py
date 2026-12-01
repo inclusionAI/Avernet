@@ -229,7 +229,7 @@ class ExpertChatInstanceRepository(Protocol):
 
     @abstractmethod
     def list_caller_token_refresh_candidates(
-        self, *, expires_before: datetime, after_id: int = 0, limit: int = 20,
+        self, *, expires_before: datetime, after_id: int = 0, limit: int = 50,
     ) -> list[dict[str, Any]]:
         """Page current-environment serving instances with unknown/due expiry.
 

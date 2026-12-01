@@ -263,8 +263,10 @@ async def monitor_relay_runtime(
                     )
                     abort_before_resume_run_id = str(raw_run_id or "").strip() or None
                     if not abort_before_resume_run_id:
-                        raise RelaySessionPreconditionError(
-                            "relay active-run recovery has no old run_id to abort"
+                        logger.warning(
+                            "[task][harness] relay pre-abort skipped; no persisted "
+                            "BaaS run handle task=%s node=%s session=%s",
+                            task_id, node.node_id, props.get("session_id"),
                         )
             resumed = await self._relay_recovery.resume(
                 node,
