@@ -47,8 +47,8 @@ async def wait_for_replanning_run(
     bot: OpenApiBotDeliveryPort,
     run_id: str,
     *,
-    timeout: float = 180,
-    poll_interval: float = 2,
+    timeout: float = 300,
+    poll_interval: float = 5,
 ) -> dict:
     """Poll an already-bound message without sending another planning request."""
     deadline = monotonic() + timeout

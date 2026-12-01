@@ -63,6 +63,13 @@ Accepted feedback retains the existing atomic receipt/CAS rules. Concurrent
 feedback may still evaluate more than once; conversation reuse is **not**
 exactly-once planning or permission to mutate workflow state from the skill.
 
+Planner result polling through `wait_for_replanning_run` defaults to a
+**300-second (5-minute) timeout** and a **5-second polling interval**. These
+settings govern waiting for an already-dispatched planning run, not an overall
+`ProductProfileService.interactive` deadline or an individual provider HTTP
+request timeout. Polling timeout remains an error: it does not discard the
+bound conversation or automatically send another planning message.
+
 ## Skill-owned context and intent
 
 [`stage_replanning.py`](stage_replanning.py) renders the first handoff as
