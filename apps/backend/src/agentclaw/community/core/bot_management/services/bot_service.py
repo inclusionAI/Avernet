@@ -21,6 +21,7 @@ from agentclaw.community.core.bot_management.errors import DeviceRestartDeferred
 from agentclaw.community.core.bot_management.passport_device_update import (
     PassportDeviceUpdate,
     observe_passport_device_update,
+    replacement_apply_reason,
 )
 from agentclaw.community.core.bot_management.engines.registry import assert_lifecycle_mutable
 from agentclaw.community.core.bot_management.engines.provisioning import held_resource_lock, serialize_resource_release
@@ -2232,6 +2233,8 @@ class BotService(BotServiceProtocol):
         restart_lock_key: Optional[Tuple[str, str, str, str]] = None,
         bot_ext_override: Optional[Dict[str, Any]] = None,
         extra_configs: Optional[Dict[str, Any]] = None,
+        *,
+        recovery_operation_id: str | None = None,
     ):
         """
         Allocate device asynchronously in background thread.
@@ -2379,7 +2382,11 @@ class BotService(BotServiceProtocol):
                     f"force_nas={resolved_force_nas}"
                 )
                 apply_kwargs = {
-                    "apply_reason": f"Create bot: {bot_name or bot_id}",
+                    "apply_reason": (
+                        replacement_apply_reason(recovery_operation_id)
+                        if recovery_operation_id
+                        else f"Create bot: {bot_name or bot_id}"
+                    ),
                     "entity_id": entity_id,
                     "entity_type": entity_type,
                     "operator": operator,
@@ -4797,6 +4804,8 @@ class BotService(BotServiceProtocol):
         restart_lock_key: Optional[Tuple[str, str, str, str]] = None,
         bot_ext_override: Optional[Dict[str, Any]] = None,
         extra_configs: Optional[Dict[str, Any]] = None,
+        *,
+        recovery_operation_id: str | None = None,
     ) -> Dict[str, Any]:
         """Start a bot by triggering async device allocation.
 
@@ -4883,6 +4892,7 @@ class BotService(BotServiceProtocol):
             restart_lock_key=restart_lock_key,
             bot_ext_override=bot_ext_override,
             extra_configs=extra_configs,
+            **({"recovery_operation_id": recovery_operation_id} if recovery_operation_id else {}),
         )
 
         # The allocation thread is now spawned and (for the restart flow) owns
@@ -5309,6 +5319,7 @@ class BotService(BotServiceProtocol):
                     else None
                 ),
                 extra_configs=extra_configs,
+                **({"recovery_operation_id": recovery_operation_id} if recovery_operation_id else {}),
             )
             handed_off = True
 
@@ -5619,6 +5630,7 @@ class BotService(BotServiceProtocol):
                     image_policy_on_success=image_policy_on_success,
                     request_id=request_id,
                     workflow_baseline=workflow_baseline,
+                    require_request_match=recovery_operation_id is not None,
                 ),
                 deadline_seconds=86400,
                 delay_seconds=2,

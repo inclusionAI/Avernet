@@ -27,6 +27,11 @@ class PassportDeviceUpdate:
     failure_reason: str | None
 
 
+def replacement_apply_reason(operation_id: str) -> str:
+    """Correlate the allocation actually made by a guarded device restart."""
+    return f"Automatic device recovery [recovery:{operation_id}]"
+
+
 def observe_passport_device_update(
     observer: Callable[[PassportDeviceUpdate], None],
     bot_id: str,

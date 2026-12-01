@@ -2635,3 +2635,44 @@ def test_restart_old_active_does_not_finalize_while_current_publish_is_pending()
     baas_device_service.poll_publish_once.assert_called_once_with(publish_id=1002)
     persist.assert_not_called()
     repo.update_status.assert_not_called()
+
+
+def test_guarded_restart_adopts_only_its_remote_request_after_lost_reply():
+    repo = MagicMock()
+    request_id = "automatic-fault-1"
+    repo.get_by_id.return_value = _make_binding(
+        status=DeviceBindingStatus.PENDING.value,
+        device_props={
+            "restart_request_id": request_id,
+            "restart_workflow_baseline": 1000,
+            "restart_publish_id": None,
+        },
+    )
+    baas_service = MagicMock()
+    baas_device_service = MagicMock()
+    baas_device_service.poll_publish_once.return_value = DeviceBindingStatus.PENDING.value
+    handler, _ = _make_restart_handler(
+        repo=repo,
+        bot_repository=MagicMock(),
+        baas_service=baas_service,
+        baas_device_service=baas_device_service,
+    )
+    payload = build_restart_publish_poll_payload(
+        binding_id=42, bot_id="bot-001", owner_id="owner-001", publish_id=None,
+        started_at_epoch_s=190.0, bot_uuid="uuid-001", request_id=request_id,
+        workflow_baseline=1000, require_request_match=True,
+    )
+    unrelated = {"id": 1001, "publish_type": "UPDATE", "request_id": "different-request"}
+    baas_service.list_bot_publishes.return_value = [unrelated]
+    assert handler.handle(payload) == Reschedule(10.0)
+    repo.adopt_baas_restart_publish_if_matches.assert_not_called()
+    baas_device_service.poll_publish_once.assert_not_called()
+
+    baas_service.list_bot_publishes.return_value.append(
+        {"id": 1002, "publish_type": "UPDATE", "request_id": request_id}
+    )
+    assert handler.handle(payload) == Reschedule(10.0)
+    repo.adopt_baas_restart_publish_if_matches.assert_called_once_with(
+        binding_id=42, request_id=request_id, workflow_baseline=1000, publish_id=1002
+    )
+    baas_device_service.poll_publish_once.assert_called_once_with(publish_id=1002)
