@@ -302,6 +302,7 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
         history: tuple[TodoProductInteraction, ...],
     ) -> TodoProductInteractionTimeline:
         events = list(_local_events(todo, todo_stages))
+        stage_by_code = _visible_stage_by_code(todo_stages)
         error_code: str | None = None
         runtime = None
         try:
@@ -327,7 +328,7 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
                 history,
             )
         )
-        events.sort(key=_timeline_sort_key)
+        events.sort(key=lambda event: _timeline_sort_key(event, stage_by_code))
         sessions = _timeline_sessions(
             todo=todo,
             interactions=history,
@@ -371,9 +372,7 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
                             visible_stage,
                             rollout.rollout_id,
                             runtime_stage,
-                            progress_rows[0].occurred_at
-                            if progress_rows
-                            else stage_time,
+                            stage_time,
                         )
                     )
                 events.extend(
@@ -386,7 +385,12 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
                     for row in progress_rows
                 )
                 artifact_time = (
-                    progress_rows[-1].occurred_at if progress_rows else stage_time
+                    _stage_completion_occurred_at(visible_stage)
+                    or (
+                        progress_rows[-1].occurred_at
+                        if progress_rows
+                        else stage_time
+                    )
                 )
                 for index, artifact in enumerate(runtime_stage.artifacts, start=1):
                     event = _artifact_event(
@@ -793,9 +797,12 @@ def _timeline_sessions(
 
 def _timeline_sort_key(
     event: TodoProductInteractionTimelineEvent,
-) -> tuple[str, int, str]:
+    stages_by_code: dict[str, TodoStageRecord],
+) -> tuple[str, int, int, str]:
+    stage = stages_by_code.get(event.stage_code or "")
     return (
         event.occurred_at,
+        stage.stage_order if stage is not None else 0,
         _EVENT_SORT_ORDER[event.event_type],
         event.event_id,
     )
@@ -804,6 +811,12 @@ def _timeline_sort_key(
 def _stage_occurred_at(stage: TodoStageRecord) -> str:
     value = stage.started_at or stage.updated_at or stage.created_at
     return value.isoformat()
+
+
+def _stage_completion_occurred_at(stage: TodoStageRecord) -> str | None:
+    if stage.completed_at is None:
+        return None
+    return stage.completed_at.isoformat()
 
 
 def _safe_text(value: object) -> str:

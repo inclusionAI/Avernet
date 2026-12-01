@@ -8,6 +8,7 @@ import { recoveryService } from '@/services/recovery/recoveryService';
 import { Bot, ChevronDown } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { ErrorBox } from '../shared';
+import { RecoveryBotIdentity } from './RecoveryBotIdentity';
 
 function useBotOptions(spaceId: string, visible: boolean) {
   const [search, setSearch] = useState('');
@@ -135,10 +136,7 @@ export function RecoveryBotFilter({
               key={bot.botRef}
               onClick={() => pick(bot)}
             >
-              <span className="block truncate text-sm font-medium">{bot.botName}</span>
-              <span className="block truncate text-xs text-muted-foreground">
-                {bot.botId} · {bot.ownerId} · {bot.env}
-              </span>
+              <RecoveryBotIdentity bot={bot} insideButton />
             </Button>
           ))}
         </div>
@@ -241,24 +239,11 @@ export function RecoverySettings({
             const enabled = Boolean(config?.diagnosisEnabled && config.recoveryEnabled);
             const unavailable =
               bot.configurationDisabledReason || (bot.canConfigure === false ? '当前 Bot 不可自行设置' : '');
-            const engine = bot.activeEngine?.toLowerCase();
-            const engineLabel = engine === 'openclaw' ? 'OpenClaw' : engine === 'teclaw' ? 'TE' : bot.activeEngine;
-            const typeLabel =
-              bot.botType === 'personal'
-                ? '个人 Bot'
-                : bot.botType === 'service'
-                ? '服务 Bot'
-                : bot.botType === 'desktop'
-                ? '桌面 Bot'
-                : bot.botType;
             return (
               <li className="flex items-center gap-3 py-3" key={bot.botRef}>
                 <Bot className="size-4 shrink-0 text-muted-foreground" aria-hidden />
                 <div className="min-w-0 flex-1">
-                  <p className="m-0 break-words text-sm font-medium">{bot.botName}</p>
-                  <p className="m-0 break-words text-xs text-muted-foreground">
-                    {[bot.botId, engineLabel, typeLabel, bot.env].filter(Boolean).join(' · ')}
-                  </p>
+                  <RecoveryBotIdentity bot={bot} />
                   {unavailable && <p className="m-0 mt-1 text-xs text-muted-foreground">{unavailable}</p>}
                 </div>
                 <span className="shrink-0 text-xs text-muted-foreground">{enabled ? '已开启' : '已关闭'}</span>
