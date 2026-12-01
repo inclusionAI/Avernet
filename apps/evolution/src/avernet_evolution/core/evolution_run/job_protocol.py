@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from avernet_evolution.core.evolution_strategy.errors import CapabilityNotGranted
@@ -125,14 +125,30 @@ class JobChannel:
     operations: Any = None
     budget: Any = None
 
+    snapshot_lane: Any = None
+    snapshot_permits: dict[str, tuple[str, dict]] = field(default_factory=dict, repr=False)
+
     async def claim(self, worker_id: str, token: str, strategy_refs: list[str]) -> dict[str, Any] | None:
         if self.tokens is None or not self.tokens.verify(worker_id, token):
+            raise JobUnauthorized(worker_id)
+        snapshot = None
+        if worker_id.startswith("snapshot_"):
+            if self.snapshot_lane is None or strategy_refs:
+                raise JobUnauthorized(worker_id)
+            # Only a live, host-issued permit can claim, once, for one exact ref.
+            permit = self.snapshot_permits.pop(worker_id, None)
+            if permit is None:
+                raise JobUnauthorized(worker_id)
+            ref, snapshot = permit
+            strategy_refs = [ref]
+        elif self.snapshot_lane and any(self.snapshot_lane.owns(ref) for ref in strategy_refs):
             raise JobUnauthorized(worker_id)
         claimed = await self.jobs.claim(worker_id, list(strategy_refs))
         if claimed is None:
             return None
         job, run = claimed.job, claimed.run
         return {
+            **({"snapshot": snapshot} if snapshot is not None else {}),
             "job_id": job.id,
             "fencing_token": job.fencing_token,
             "run_id": run.id,
@@ -140,6 +156,9 @@ class JobChannel:
             "attempt": job.attempt,
             "parent_revision": run.parent_revision,
             "allowed_genes": list(run.allowed_genes),
+            "mutation_scope": run.mutation_scope.model_dump(mode="json")
+            if run.mutation_scope is not None
+            else None,
             "params": dict(run.params),
             "granted": list(run.granted),
             "budget": dict(run.budget_max),
@@ -272,7 +291,8 @@ class JobChannel:
         provider = self.models
         if provider is None:
             raise NotImplementedError("no models provider configured")
-        completion = await provider.complete(messages=messages, model=model, max_tokens=max_tokens)
+        with data_scope(run_data_scope(run)):
+            completion = await provider.complete(messages=messages, model=model, max_tokens=max_tokens)
         usage = BudgetUsage.of(
             usd=completion.cost_usd,
             tokens=getattr(completion, "tokens", 0),

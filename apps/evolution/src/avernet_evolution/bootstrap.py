@@ -8,6 +8,7 @@ from fastapi import FastAPI
 
 from .adapters.control import build_control_router, install_errors
 from .adapters.jobs import PREFIX, build_job_router
+from .adapters.strategy_registration import registration_router
 from .composition import compose
 from .config import Settings
 from .process_lock import ProcessLock
@@ -47,6 +48,7 @@ def create_app(settings: Settings, *, platform_factory=load_platform) -> FastAPI
             # Startup of an already-used app is intentionally unsupported.
             app.include_router(build_control_router(runtime, backend_access=access))
             app.include_router(build_job_router(lambda: runtime.channel, prefix=PREFIX))
+            app.include_router(registration_router(platform.strategy_publisher, settings.registration_token))
             app.openapi_schema = None
             await runtime.runner.startup()
             yield

@@ -161,7 +161,6 @@ export function ConversationInteractiveStage(props: {
                     useAgentComputePanelStore.getState().close();
                     useRsiPanelStore.getState().open(rsiScope);
                   } : undefined}
-
                 />
               ) : undefined
             }

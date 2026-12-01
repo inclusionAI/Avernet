@@ -2,6 +2,7 @@
 
 from .authorization_rules_evolution import ADMISSION as EVOLUTION_ADMISSION
 from .admission_modes import AdmissionMode
+from .authorization_rules_routines import ADMISSION as ROUTINE_ADMISSION
 from .admission_account_routes import ACCOUNT_ADMISSION
 from .admission_genome_routes import GENOME_ADMISSION
 from .admission_task_routes import (
@@ -402,16 +403,6 @@ ADMISSION: dict[tuple[str, str], AdmissionMode] = {
         "POST",
         "/openapi/v1/bots/{bot_id}/resources/mkdir",
     ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
-    # routines — query ``bot_id``, except the create, which carries it in the
-    # path, so the shared dependency checks it like every other operation.
-    (
-        "GET",
-        "/openapi/v1/bots/{bot_id}/routines",
-    ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
-    (
-        "POST",
-        "/openapi/v1/bots/{bot_id}/routines",
-    ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
     # The Coding work-items snapshot is a human self-service UI aggregate. It
     # would be unsafe to let an app name the signed user and indirectly read
     # every Bot it did not receive a grant for.
@@ -419,29 +410,7 @@ ADMISSION: dict[tuple[str, str], AdmissionMode] = {
         "GET",
         "/openapi/v1/bots/aicoding/work-items",
     ): AdmissionMode.REFUSED,
-    # The owner-level aggregate lists the named user's fleet, not one bot —
-    # gated on a live delegation like the ceiling (see owner_router).
-    ("GET", "/openapi/v1/bots/routines/all"): AdmissionMode.USER_GATED,
-    (
-        "GET",
-        "/openapi/v1/bots/{bot_id}/routines/{routine_id}",
-    ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
-    (
-        "PATCH",
-        "/openapi/v1/bots/{bot_id}/routines/{routine_id}",
-    ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
-    (
-        "DELETE",
-        "/openapi/v1/bots/{bot_id}/routines/{routine_id}",
-    ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
-    (
-        "POST",
-        "/openapi/v1/bots/{bot_id}/routines/{routine_id}/run",
-    ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
-    (
-        "GET",
-        "/openapi/v1/bots/{bot_id}/routines/{routine_id}/runs",
-    ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
+    **ROUTINE_ADMISSION,
     # Skills consistently receive an owner-addressed Bot target.  The owner is
     # resolved at the HTTP boundary and all downstream reads use that same pair.
     (

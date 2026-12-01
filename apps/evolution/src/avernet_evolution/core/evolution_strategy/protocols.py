@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Protocol, runtime_checkable
 
+from avernet_genome.mutation_scope import FrozenMutationScope
 from avernet_genome.patch_models import GenomePatch
 
 from avernet_evolution.core.evolution_strategy.models import (
@@ -25,6 +26,9 @@ class GenomeRevisionView(Protocol):
     id: str
     seq: str
     spec: dict[str, Any]
+
+    @property
+    def paths(self) -> tuple[str, ...]: ...
 
     async def read(self, path: str) -> bytes: ...
     async def lineage(self, depth: int = 10) -> list[str]: ...
@@ -112,6 +116,7 @@ class StrategyContext(Protocol):
     params: dict[str, Any]
     attempt: int
     granted: list[str]
+    mutation_scope: FrozenMutationScope | None
 
     parent: GenomeRevisionView
     workspace: WorkspaceFactory

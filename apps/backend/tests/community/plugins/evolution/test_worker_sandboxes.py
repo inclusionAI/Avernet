@@ -12,7 +12,7 @@ IMAGE = "registry.example/worker@sha256:" + "a" * 64
 
 def spec(**kwargs):
     return job_worker_spec(worker_id="w1", image=IMAGE, job_endpoint="http://10.42.0.1:12345",
-                           job_token="worker-scoped-only", **kwargs)
+                           job_token="test-token", **kwargs)
 
 
 @pytest.mark.asyncio
@@ -31,5 +31,3 @@ async def test_platform_units_and_destroy_failure():
     with pytest.raises(RuntimeError, match="confirm destruction"):
         await adapter.destroy("s1")
     runtime.destroy_sandbox.assert_called_once()
-
-

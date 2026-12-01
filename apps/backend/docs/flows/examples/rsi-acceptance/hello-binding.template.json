@@ -1,0 +1,13 @@
+[
+  {
+    "id": "hello-manual",
+    "strategy": "REPLACE_WITH_HELLO_REF",
+    "trigger": {"manual": true},
+    "parent": "active",
+    "allowed_genes": ["persona/SOUL.md"],
+    "verification_profile": "behavior-quality@1",
+    "budget": {"max_usd": 0.1, "max_wall_clock_s": 60},
+    "params": {},
+    "auto_promote_ceiling": null
+  }
+]

@@ -7,6 +7,7 @@ are fixture ports; the JobChannel, jobs, operations, budget and SQLite are real.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from types import SimpleNamespace
 from typing import Any
 
 import httpx
@@ -301,6 +302,7 @@ async def test_worker_route(channel_factory, method, suffix, payload, kind, expe
 @pytest.mark.parametrize("valid", [True, False], ids=["worker-token", "invalid-token"])
 async def test_claim(channel_factory, valid):
     channel = channel_factory(queued=True)
+    worker_id = "endpoint-worker"
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=build_job_app(channel, prefix=PREFIX)),
         base_url="http://worker.test",
@@ -308,9 +310,9 @@ async def test_claim(channel_factory, valid):
         response = await client.post(
             f"{PREFIX}/jobs:claim",
             json={
-                "worker_id": "endpoint-worker",
+                "worker_id": worker_id,
                 "strategy_refs": [STRATEGY],
-                "token": TOKENS.issue("endpoint-worker") if valid else "invalid",
+                "token": TOKENS.issue(worker_id) if valid else "invalid",
             },
         )
     expected = (
@@ -320,6 +322,52 @@ async def test_claim(channel_factory, valid):
     )
     expected.check(response)
     _assert_effect("claim" if valid else "rejected-claim")(response, channel)
+
+
+async def test_snapshot_claim_is_single_use_and_not_worker_selected(channel_factory):
+    channel = channel_factory(queued=True)
+    channel.snapshot_lane = SimpleNamespace(owns=lambda ref: ref == STRATEGY)
+    worker = "snapshot_fixture"
+    snapshot = {"test": "only after claim"}
+    channel.snapshot_permits[worker] = (STRATEGY, snapshot)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=build_job_app(channel, prefix=PREFIX)),
+        base_url="http://worker.test",
+    ) as client:
+
+        async def claim(who, refs, token):
+            return await client.post(
+                f"{PREFIX}/jobs:claim", json={"worker_id": who, "strategy_refs": refs, "token": token}
+            )
+
+        assert (await claim("legacy", [STRATEGY], TOKENS.issue("legacy"))).status_code == 401
+        assert (await claim(worker, [], "invalid")).status_code == 401
+        assert (await claim(worker, [STRATEGY], TOKENS.issue(worker))).status_code == 401
+        granted = await claim(worker, [], TOKENS.issue(worker))
+        Expected(json_contains={"job_id": JOB_ID, "strategy_ref": STRATEGY, "snapshot": snapshot}).check(
+            granted
+        )
+        assert (await claim(worker, [], TOKENS.issue(worker))).status_code == 401
+
+
+async def test_snapshot_identity_requires_enabled_lane(channel_factory):
+    channel = channel_factory(queued=True)
+    worker = "snapshot_fixture"
+    channel.snapshot_permits[worker] = (STRATEGY, {"stale": True})
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=build_job_app(channel, prefix=PREFIX)),
+        base_url="http://worker.test",
+    ) as client:
+
+        async def claim(who, refs):
+            return await client.post(
+                f"{PREFIX}/jobs:claim",
+                json={"worker_id": who, "strategy_refs": refs, "token": TOKENS.issue(who)},
+            )
+
+        for refs in ([], [STRATEGY]):
+            assert (await claim(worker, refs)).status_code == 401
+        Expected(json_contains={"job_id": JOB_ID}).check(await claim("static-worker", [STRATEGY]))
 
 
 _CAPABILITY_ROUTES = [

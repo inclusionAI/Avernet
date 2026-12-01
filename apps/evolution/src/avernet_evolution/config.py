@@ -3,7 +3,7 @@
 import os
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
 
 
 class Settings(BaseModel):
@@ -13,6 +13,7 @@ class Settings(BaseModel):
     database: Path
     signing_key_file: Path
     local_token_file: Path | None = None
+    registration_token: SecretStr | None = Field(default=None, min_length=32)
     platform_factory: str = ""
     backend_principal_key_file: Path | None = None
     backend_tenant: str = ""

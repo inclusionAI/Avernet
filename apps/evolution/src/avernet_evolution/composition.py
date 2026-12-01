@@ -21,7 +21,7 @@ from .core.evolution_run.container_host import ContainerHost
 from .core.evolution_run.context import build_run_context
 from .core.evolution_run.data_scope import data_scope, run_data_scope
 from .core.evolution_run.host import InProcessHost
-from .core.evolution_run.host_pool import HostPool
+from .core.evolution_run.host_pool import DispatchHost, HostPool
 from .core.evolution_run.job_protocol import JobChannel, JobTokenIssuer
 from .core.evolution_run.job_service import JobService
 from .core.evolution_run.operation_service import OperationService
@@ -99,12 +99,21 @@ async def compose(settings: Settings, platform: Platform) -> Runtime:
         raise ValueError("production requires an isolated sandbox and pinned worker image")
     settings.signing_key()
     image_groups: dict[str, list[str]] = {}
+    lane = platform.snapshot_lane
+    if platform.strategy_publisher is not None and lane is None:
+        raise ValueError("strategy registration requires an isolated snapshot lane")
+    if lane is not None and platform.sandbox is None:
+        raise ValueError("snapshot strategies require an isolated sandbox")
     if platform.sandbox is not None:
         from .core.evolution_run.sandbox import job_worker_spec
 
         for record in await platform.registry.list():
             registration = record.registration
             ref = f"{registration.id}@{registration.version}"
+            if lane is not None and lane.owns(ref):
+                if ref in platform.strategies or registration.runtime.kind != "job_worker":
+                    raise ValueError("snapshot ref conflicts with a static factory or runtime")
+                continue
             if registration.runtime.kind != "job_worker" or ref not in platform.strategies:
                 raise ValueError("isolated strategy requires a registered Worker image and factory")
             image = registration.runtime.image
@@ -238,6 +247,8 @@ async def compose(settings: Settings, platform: Platform) -> Runtime:
             budget=budget,
             ledger=ledger,
             verifier=verifier,
+            models=platform.models,
+            snapshot_lane=lane,
         )
 
         async def context(run, **kwargs):
@@ -247,21 +258,34 @@ async def compose(settings: Settings, platform: Platform) -> Runtime:
             )
 
         if platform.sandbox is not None:
-            host: Any = HostPool(
-                tuple(
-                    ContainerHost(
-                        sandbox=platform.sandbox,
+            hosts: list[DispatchHost] = [
+                ContainerHost(
+                    sandbox=platform.sandbox,
+                    store=store,
+                    jobs=jobs,
+                    runs=runs,
+                    image_of=lambda _, image=image: image,
+                    job_endpoint=settings.job_endpoint,
+                    tokens=issuer,
+                    strategy_refs=tuple(refs),
+                )
+                for image, refs in image_groups.items()
+            ]
+            if lane is not None:
+                from .core.evolution_run.snapshot_host import SnapshotHost
+
+                hosts.append(
+                    SnapshotHost(
+                        lane,
+                        channel,
                         store=store,
                         jobs=jobs,
                         runs=runs,
-                        image_of=lambda _, image=image: image,
                         job_endpoint=settings.job_endpoint,
                         tokens=issuer,
-                        strategy_refs=tuple(refs),
                     )
-                    for image, refs in image_groups.items()
                 )
-            )
+            host: Any = HostPool(tuple(hosts))
         else:
             host = InProcessHost(
                 strategies=platform.strategies,
@@ -276,6 +300,20 @@ async def compose(settings: Settings, platform: Platform) -> Runtime:
                 verifier=verifier,
                 heartbeat_s=settings.heartbeat_s,
                 experience_provider=None,
+                models_provider=platform.models,
+            )
+        manual = None
+        if platform.manual_delivery is not None:
+            from .core.evolution_promote.manual import ManualPromotionService
+            from .core.evolution_promote.manual_store import ManualAuthorizationStore
+
+            manual = ManualPromotionService(
+                store=ManualAuthorizationStore(store.conn),
+                runs=runs,
+                genome=platform.genome,
+                delivery=platform.manual_delivery,
+                checks=promotion,
+                kills=platform.kills,
             )
         scheduler = TriggerScheduler(store=store, runs=runs, genome=platform.genome, kills=platform.kills)
         runner = EvolutionRunner(
@@ -303,6 +341,7 @@ async def compose(settings: Settings, platform: Platform) -> Runtime:
                 verification=verifier,
                 promotion=promotion,
                 genome=platform.genome,
+                manual=manual,
             ),
             channel,
             runner,

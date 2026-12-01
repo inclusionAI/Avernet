@@ -11,6 +11,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+from avernet_genome.mutation_scope import FrozenMutationScope
+
 from avernet_evolution.core.evolution_run.errors import CandidateRejected
 from avernet_evolution.core.evolution_strategy import (
     Budget,
@@ -228,6 +230,8 @@ class Worker:
     last_error: str | None = None
     _stop: asyncio.Event = field(default_factory=asyncio.Event, repr=False)
 
+    factory_from_grant: Callable[[dict[str, Any]], Any] | None = None
+
     async def run_once(self, token: str) -> bool:
         grant = await self.transport.claim(self.worker_id, token, list(self.strategies))
         if grant is None:
@@ -244,7 +248,11 @@ class Worker:
     async def _execute(self, grant: dict[str, Any]) -> None:
         job_id, fencing = grant["job_id"], grant["fencing_token"]
         try:
-            strategy = self.strategies[grant["strategy_ref"]]
+            strategy = (
+                self.factory_from_grant(grant)
+                if self.factory_from_grant is not None
+                else self.strategies[grant["strategy_ref"]]
+            )
             instance = strategy if not isinstance(strategy, type) and hasattr(strategy, "run") else strategy()
             files = await self.transport.files(job_id, fencing)
             parent = StaticRevision(
@@ -257,6 +265,9 @@ class Worker:
                 parent=parent,
                 run_id=grant["run_id"],
                 params=grant.get("params") or {},
+                mutation_scope=FrozenMutationScope.model_validate(grant["mutation_scope"])
+                if grant.get("mutation_scope") is not None
+                else None,
                 attempt=grant.get("attempt", 1),
                 granted=grant.get("granted") or [],
                 budget=Budget(
