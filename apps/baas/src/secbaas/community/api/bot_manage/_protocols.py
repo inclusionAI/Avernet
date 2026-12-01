@@ -9,11 +9,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 from secbaas.community.api.device_manage import DeviceListResponse
-from secbaas.community.api.publish_manage import RestartScope
+from secbaas.community.api.publish_manage import ExclusiveUpdateTarget, RestartScope
 
 if TYPE_CHECKING:
-    from secbaas.community.api.publish_manage import ExclusiveUpdateTarget
-
     from ._models import BotClusterCreate, BotRecord, BotStatus
 
 from ._models import (

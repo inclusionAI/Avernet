@@ -980,9 +980,12 @@ class DefaultBotManagementService(BotManageService):
         if expected_recovery_target is not None and (
             record.status != BotStatus.ACTIVE.value
             or (bot_config is None and template_uuid is None)
-            or bot_name is not None or bot_desc is not None
+            or bot_name is not None
+            or bot_desc is not None
         ):
-            raise ValueError("Exclusive UPDATE requires an active Bot and a config mutation")
+            raise ValueError(
+                "Exclusive UPDATE requires an active Bot and a config mutation"
+            )
 
         bot_id = record.id
         bot_repo = self._bot_repo
@@ -1091,7 +1094,9 @@ class DefaultBotManagementService(BotManageService):
                 or DEFAULT_CALLBACK_TIMEOUT_SECONDS,
                 auto_approve=stored_config.auto_approve_publish,
                 publish_max_retry_times=(
-                    0 if expected_recovery_target is not None else stored_config.publish_max_retry_times or 0
+                    0
+                    if expected_recovery_target is not None
+                    else stored_config.publish_max_retry_times or 0
                 ),
                 template_uuid=template_uuid,
                 expected_recovery_target=expected_recovery_target,
@@ -1658,17 +1663,29 @@ class DefaultBotManagementService(BotManageService):
         """
         env = get_current_env()
         if require_exclusive:
-            record = self._get_operational_bot_record_by_uuid_for_update(bot_uuid, tenant)
+            record = self._get_operational_bot_record_by_uuid_for_update(
+                bot_uuid, tenant
+            )
             if record is None or record.status != BotStatus.ACTIVE.value:
                 return []
-            devices = self._device_repo.list_by_bot_id(bot_id=record.id, tenant=tenant, env=env)
+            devices = self._device_repo.list_by_bot_id(
+                bot_id=record.id, tenant=tenant, env=env
+            )
             if len(devices) != 1 or not self._device_repo.is_exclusive_arca_device(
-                bot_id=record.id, tenant=tenant, env=env, device=devices[0],
+                bot_id=record.id,
+                tenant=tenant,
+                env=env,
+                device=devices[0],
             ):
                 return []
-            return [DeviceListResponse(
-                items=[device_record_to_response(devices[0])], total=1, page=1, page_size=1,
-            )]
+            return [
+                DeviceListResponse(
+                    items=[device_record_to_response(devices[0])],
+                    total=1,
+                    page=1,
+                    page_size=1,
+                )
+            ]
         logger.info(
             f"Listing devices by bot_uuid: tenant={tenant}, bot_uuid={bot_uuid}"
         )

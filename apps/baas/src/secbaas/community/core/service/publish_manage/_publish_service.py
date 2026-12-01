@@ -830,19 +830,27 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
     ) -> PublishResponse:
         pinned_update = config.expected_recovery_target if config is not None else None
         if pinned_update is not None:
-            devices = self._device_repo.list_by_bot_id(bot_id=bot_id, tenant=tenant, env=env)
+            devices = self._device_repo.list_by_bot_id(
+                bot_id=bot_id, tenant=tenant, env=env
+            )
             if (
                 publish_type != PublishType.UPDATE
                 or bot.replica_desired != 1
                 or len(devices) != 1
                 or not pinned_update.matches(
-                    device_uuid=devices[0].device_uuid, sandbox_id=devices[0].provider_device_id,
+                    device_uuid=devices[0].device_uuid,
+                    sandbox_id=devices[0].provider_device_id,
                 )
                 or not self._device_repo.is_exclusive_arca_device(
-                    bot_id=bot_id, tenant=tenant, env=env, device=devices[0],
+                    bot_id=bot_id,
+                    tenant=tenant,
+                    env=env,
+                    device=devices[0],
                 )
             ):
-                raise ValueError("Exclusive UPDATE target is no longer active and exclusive")
+                raise ValueError(
+                    "Exclusive UPDATE target is no longer active and exclusive"
+                )
             config.publish_max_retry_times = 0
 
         # Step 2: Check for concurrent active publish (SVC-PUB-15).
@@ -876,7 +884,9 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                 break
             active_publish = actives[0]
             if pinned_update is not None:
-                raise PublishConflictError("An active publish already owns the exclusive UPDATE target")
+                raise PublishConflictError(
+                    "An active publish already owns the exclusive UPDATE target"
+                )
             processed_active_ids.add(active_publish.id)
             # Check if active publish is an orphan (has no batch records),
             # which indicates the previous create_publish call was interrupted
@@ -1399,7 +1409,9 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
             modifier=publish_record.modifier,
             gmt_create=publish_record.gmt_create,
             gmt_modified=publish_record.gmt_modified,
-            request_id=(publish_record.extra_config or {}).get("recovery_request_id", ""),
+            request_id=(publish_record.extra_config or {}).get(
+                "recovery_request_id", ""
+            ),
         )
 
     def _generate_batches(
@@ -1700,12 +1712,16 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                     DeviceStatus.STOPPED.value,
                 )
             ]
-            pinned_update = publish_config.expected_recovery_target if publish_config else None
+            pinned_update = (
+                publish_config.expected_recovery_target if publish_config else None
+            )
             if pinned_update is not None:
                 eligible_devices = [
-                    device for device in eligible_devices
+                    device
+                    for device in eligible_devices
                     if pinned_update.matches(
-                        device_uuid=device.device_uuid, sandbox_id=device.provider_device_id,
+                        device_uuid=device.device_uuid,
+                        sandbox_id=device.provider_device_id,
                     )
                 ]
             event_type = PublishEventType.UPDATE.value
@@ -2208,7 +2224,9 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
             modifier=publish_record.modifier,
             gmt_create=publish_record.gmt_create,
             gmt_modified=publish_record.gmt_modified,
-            request_id=(publish_record.extra_config or {}).get("recovery_request_id", ""),
+            request_id=(publish_record.extra_config or {}).get(
+                "recovery_request_id", ""
+            ),
         )
 
     async def _refresh_publish_response(
@@ -2252,7 +2270,9 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
             modifier=publish_record.modifier,
             gmt_create=publish_record.gmt_create,
             gmt_modified=publish_record.gmt_modified,
-            request_id=(publish_record.extra_config or {}).get("recovery_request_id", ""),
+            request_id=(publish_record.extra_config or {}).get(
+                "recovery_request_id", ""
+            ),
         )
 
     async def approve_stage(
@@ -4023,7 +4043,9 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
             device_repo.get_by_ids(device_ids, tenant, env) if device_ids else {}
         )
 
-        pinned_update = (publish_record.extra_config or {}).get("expected_recovery_target")
+        pinned_update = (publish_record.extra_config or {}).get(
+            "expected_recovery_target"
+        )
         if pinned_update is not None:
             device = device_map.get(pending_records[0].device_id)
             if (
@@ -4032,11 +4054,16 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                 or device.device_uuid != pinned_update.get("device_uuid")
                 or device.provider_device_id != pinned_update.get("sandbox_id")
                 or not device_repo.is_exclusive_arca_device(
-                    bot_id=bot_record.id, tenant=tenant, env=env, device=device,
+                    bot_id=bot_record.id,
+                    tenant=tenant,
+                    env=env,
+                    device=device,
                 )
             ):
                 return BatchResult(
-                    success=False, processed_count=0, failed_count=len(pending_records),
+                    success=False,
+                    processed_count=0,
+                    failed_count=len(pending_records),
                     error_message="Exclusive UPDATE target no longer matches",
                 )
 

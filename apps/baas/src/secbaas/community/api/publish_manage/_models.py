@@ -99,7 +99,9 @@ class ExclusiveUpdateTarget(BaseModel):
     """Physical and logical identity of the only device an update may affect."""
 
     device_uuid: str = Field(min_length=1, max_length=128)
-    sandbox_id: str = Field(min_length=1, max_length=128, pattern=r"^[a-zA-Z0-9_-]+(?:@[0-9]+)?$")
+    sandbox_id: str = Field(
+        min_length=1, max_length=128, pattern=r"^[a-zA-Z0-9_-]+(?:@[0-9]+)?$"
+    )
 
     def matches(self, *, device_uuid: str, sandbox_id: str | None) -> bool:
         return self.device_uuid == device_uuid and self.sandbox_id == sandbox_id

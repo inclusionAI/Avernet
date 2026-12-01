@@ -456,7 +456,8 @@ async def update_bot(
 
 
 @router.post(
-    "/{bot_uuid}/update-exclusive-device", response_model=ApiResponse[UpdateBotResponse],
+    "/{bot_uuid}/update-exclusive-device",
+    response_model=ApiResponse[UpdateBotResponse],
 )
 @inject
 async def update_bot_exclusive_device(
@@ -484,6 +485,7 @@ async def update_bot_exclusive_device(
             detail={"error_code": "EXCLUSIVE_UPDATE_CONFLICT", "message": str(exc)},
         ) from exc
     return ApiResponse(data=bot)
+
 
 @router.post("/{bot_uuid}/scale", response_model=ApiResponse[ScaleBotResponse])
 @inject
@@ -596,7 +598,9 @@ async def get_bot_devices_by_uuid(
     response: Response,
     bot_uuid: Annotated[str, Path(description="Bot UUID")],
     tenant: Annotated[str, Query(description="Tenant name")] = ...,  # type: ignore[assignment]
-    require_exclusive: Annotated[bool, Query(description="Require proof of one exclusive active ARCA device")] = False,
+    require_exclusive: Annotated[
+        bool, Query(description="Require proof of one exclusive active ARCA device")
+    ] = False,
     service: BotManageService = Depends(
         Provide[ApplicationContainer.services.bot_management_service]
     ),
@@ -608,12 +612,16 @@ async def get_bot_devices_by_uuid(
     """
     if require_exclusive:
         result = await service.list_devices_by_bot_uuid(
-            tenant=tenant, bot_uuid=bot_uuid, require_exclusive=True,
+            tenant=tenant,
+            bot_uuid=bot_uuid,
+            require_exclusive=True,
         )
         if result:
             response.headers["x-baas-exclusive-device-inventory"] = "1"
     else:
-        result = await service.list_devices_by_bot_uuid(tenant=tenant, bot_uuid=bot_uuid)
+        result = await service.list_devices_by_bot_uuid(
+            tenant=tenant, bot_uuid=bot_uuid
+        )
     for batch in result:
         batch.items = [to_public_device_response(d) for d in batch.items]
     return ApiResponse(data=result)

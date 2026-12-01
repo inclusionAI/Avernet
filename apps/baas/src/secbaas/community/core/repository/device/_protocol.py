@@ -237,7 +237,12 @@ class DeviceRepository(Protocol):
         ...
 
     def is_exclusive_arca_device(
-        self, *, bot_id: int, tenant: str, env: str, device: DeviceRecord,
+        self,
+        *,
+        bot_id: int,
+        tenant: str,
+        env: str,
+        device: DeviceRecord,
         expected_status: str = "ACTIVE",
     ) -> bool:
         """Check that the expected ARCA physical device has exactly this live owner."""
