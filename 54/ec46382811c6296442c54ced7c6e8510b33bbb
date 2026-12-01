@@ -1,0 +1,20 @@
+engine/docker/arca-openclaw/Dockerfile
+  h_a129abc57ede46 347-353
+engine/installer/install/01_install_mcporter.sh
+  h_a129abc57ede46 11-19,28-35
+engine/installer/install_deps.sh
+  h_a129abc57ede46 64-71
+simulator/scripts/build.sh
+  h_a129abc57ede46 266-272
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "54ec46382811c6296442c54ced7c6e8510b33bbb",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}
