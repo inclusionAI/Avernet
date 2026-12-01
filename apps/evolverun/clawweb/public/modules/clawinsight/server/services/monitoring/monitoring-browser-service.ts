@@ -51,10 +51,11 @@ export function createMonitoringBrowserService(store: MonitoringStore, directory
     return (await spaceSettings.listBots(p, spaceId)).filter(bot => p.allowedTargetEnvs.includes(bot.env));
   }
   async function spaceOption(bot: DirectoryBot, info: BotOption, p: MonitoringPrincipal, spaceId: string): Promise<BotOption> {
-    const disabledReason = bot.env !== 'prod' ? '仅支持生产环境 Bot 的诊断自愈配置' : info.configurationDisabledReason;
-    const canConfigure = !disabledReason && Boolean(await spaceSettings!.configurableBot(p, spaceId, bot));
-    return { ...info, canConfigure, configurationDisabledReason: disabledReason
-      ?? (canConfigure ? undefined : '仅 Bot 所有者和已获编辑权限的协作者可以修改配置') };
+    const hasPermission = Boolean(await spaceSettings!.configurableBot(p, spaceId, bot));
+    const disabledReason = !hasPermission
+      ? '仅 Bot 所有者和已获编辑权限的协作者可以修改配置'
+      : bot.env !== 'prod' ? '仅支持生产环境 Bot 的诊断自愈配置' : info.configurationDisabledReason;
+    return { ...info, canConfigure: hasPermission && !disabledReason, configurationDisabledReason: disabledReason };
   }
   function directoryIdBefore(left: string, right: string): boolean {
     return left.length < right.length || (left.length === right.length && left < right);
