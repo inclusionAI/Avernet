@@ -11375,3 +11375,34 @@ class TestGetPublishBotUuid:
         # Verify get_by_id_including_deleted is used (not get_by_id)
         _publish_service_instance._bot_repo.get_by_id_including_deleted.assert_called_once()
         _publish_service_instance._bot_repo.get_by_id.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("changed_scope", ["shared", "additional_device", "rerouted"])
+async def test_guarded_update_rejects_changed_scope_before_any_publish_write(
+    changed_scope, mock_bot_service, mock_publish_repo, mock_device_service,
+):
+    service = _publish_service_instance
+    mock_bot_service.get_bot = AsyncMock(return_value=SimpleNamespace(
+        id=1, bot_uuid="BOT-fixture", replica_desired=1,
+    ))
+    device = SimpleNamespace(
+        device_uuid="device-1",
+        provider_device_id="changed@1" if changed_scope == "rerouted" else "physical@1",
+    )
+    service._device_repo.list_by_bot_id.return_value = [device]
+    if changed_scope == "additional_device":
+        service._device_repo.list_by_bot_id.return_value.append(SimpleNamespace(device_uuid="second"))
+    service._device_repo.is_exclusive_arca_device.return_value = changed_scope != "shared"
+
+    with pytest.raises(ValueError, match="no longer active and exclusive"):
+        await service.create_publish(
+            tenant="fixture", bot_id=1, publish_type=PublishType.UPDATE, operator="owner",
+            request_id="fixture-operation",
+            config=PublishConfig(expected_recovery_target={
+                "device_uuid": "device-1", "sandbox_id": "physical@1",
+            }),
+        )
+
+    mock_publish_repo.insert_publish.assert_not_called()
+    mock_device_service.update_device.assert_not_called()

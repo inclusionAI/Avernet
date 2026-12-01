@@ -134,6 +134,10 @@ class BaasServiceProtocol(Protocol):
         """Query publish progress for a workflow id."""
         ...
 
+    def get_publish_request_id(self, publish_id: int, *, timeout: float) -> str | None:
+        """Read a workflow's request correlation ID without logging its payload."""
+        ...
+
     def get_bot(
         self,
         bot_uuid: str,
@@ -233,8 +237,14 @@ class BaasServiceProtocol(Protocol):
         tenant: str = "",
         *,
         timeout: float = 30.0,
+        require_exclusive: bool = False,
     ) -> list[dict[str, Any]]:
-        """List BaaS devices under a logical bot uuid."""
+        """List BaaS devices under a logical bot uuid.
+
+        With require_exclusive, return only a provider-confirmed single active
+        device owned exclusively by the Bot selected by its update operation.
+        Unavailable, legacy, or ambiguous proofs raise BaasServiceError.
+        """
         ...
 
     def restart_devices(
@@ -258,8 +268,10 @@ class BaasServiceProtocol(Protocol):
         device_count: int = 1,
         stage: str = PublishStage.ONLINE.value,
         version: str = "1",
+        *,
+        expected_recovery_target: tuple[str, str] | None = None,
     ) -> Dict[str, Any]:
-        """Upgrade an existing BaaS bot (POST /bots/{uuid}/update)."""
+        """Upgrade a BaaS Bot; a recovery tuple pins the BaaS device UUID and physical route."""
         ...
 
     def update_device_outbound_rule(
