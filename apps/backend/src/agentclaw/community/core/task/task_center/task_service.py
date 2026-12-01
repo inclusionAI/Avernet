@@ -8,6 +8,7 @@ engine 对调用方不可见(无 engine property)。测试可经 facade/engine �
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 import asyncio
 import logging
 import time
@@ -65,9 +66,11 @@ from agentclaw.community.core.task.task_runner.callback_adapter import (
 )
 from agentclaw.community.core.task.task_center import task_service_queries
 from agentclaw.community.core.task.task_center.task_service_support import (
+    HarnessLeaseCoordinator,
     STATIC_PLAN_TEMPLATES,
     build_submit_trajectory_event_kwargs,
     normalize_owner_bot_id,
+    recover_harness_registration,
 )
 
 from agentclaw.community.core.task.task_center.task_service_execution import (
@@ -135,6 +138,7 @@ class TaskService(TaskServiceControlMixin, TaskServiceIntakeMixin, TaskServiceDe
         旁路采集的外部入口(spec 2026-09-18 重构);``None`` 时 ``_log_trajectory`` 静默 no-op(与 ``task_action_log`` 解耦,不读不写 action log)。"""
         self._graph = graph
         self._harness = harness
+        self._harness_registry: HarnessLeaseCoordinator | None = None
         self._bcn = bcn
         self._bcs_identity = bcs_identity
         self._task_info_repo = task_info_repo
@@ -202,9 +206,15 @@ class TaskService(TaskServiceControlMixin, TaskServiceIntakeMixin, TaskServiceDe
             callback_repo=callback_repo,
             task_context_service=self._task_context_service,
         )
-        # harness 复位重投入口回填(编排核已建,harness 才能拿到 on_harness)+ 启动旁路巡检 daemon 线程
+        # harness 复位重投入口回填(编排核已建,harness 才能拿到 on_harness);
+        # 启动先恢复 RUNNING Relay 注册态,再启动旁路巡检 daemon 线程。
         if self._harness is not None:
             self._harness.set_on_harness(self._recovery.recover)
+            self._harness_registry = recover_harness_registration(
+                harness=self._harness,
+                lease_repo=self._delivery_intents,
+                task_info_repo=self._task_info_repo,
+            )
             import threading as _t
 
             _t.Thread(
@@ -213,6 +223,19 @@ class TaskService(TaskServiceControlMixin, TaskServiceIntakeMixin, TaskServiceDe
             logger.info(
                 "[task][task-service] harness 旁路巡检线程已启动(SLA 超时/FAILED 重派/PENDING 派发超时重搜推)"
             )
+
+    def _register_harness_task(self, task_id: str) -> None:
+        """Register one task only on the worker that owns its durable lease."""
+        coordinator = self._harness_registry
+        if coordinator is not None:
+            if not coordinator.register(task_id):
+                logger.info(
+                    "[task][harness] registration left to lease owner task=%s",
+                    task_id,
+                )
+            return
+        if self._harness is not None:
+            self._harness.register(task_id)
 
     def _wire_semantic_dispatcher(self) -> None:
         """Bind semantic handlers to the currently composed centralized adapter."""
@@ -563,7 +586,7 @@ class TaskService(TaskServiceControlMixin, TaskServiceIntakeMixin, TaskServiceDe
                 },
             )
             if self._harness is not None:
-                self._harness.register(task_id)
+                self._register_harness_task(task_id)
             return result
         if task_type == TaskType.WORKFLOW:
             return await self._run_workflow(task_id, request, task_info, graph.run_id)
@@ -576,7 +599,7 @@ class TaskService(TaskServiceControlMixin, TaskServiceIntakeMixin, TaskServiceDe
         # The adapter consumes the durable PLAN_REQUESTED event and invokes the
         # existing Planner/Dispatcher/Runner compatibility lifecycle.
         if self._harness is not None:
-            self._harness.register(task_id)
+            self._register_harness_task(task_id)
         self._graph.emit_semantic_event(
             task_id,
             TaskSemanticEventType.PLAN_REQUESTED.value,
@@ -842,9 +865,10 @@ class TaskService(TaskServiceControlMixin, TaskServiceIntakeMixin, TaskServiceDe
         owner_user_id: str | None = None,
         *,
         keyword: str | None = None,
+        task_ids: Sequence[str] | None = None,
     ) -> list[TaskInfoRecord]:
         return task_service_queries.list_tasks(
-            self, status, owner_user_id, keyword=keyword
+            self, status, owner_user_id, keyword=keyword, task_ids=task_ids
         )
 
     def list_tasks_page(
@@ -855,6 +879,7 @@ class TaskService(TaskServiceControlMixin, TaskServiceIntakeMixin, TaskServiceDe
         page_size: int = 20,
         *,
         keyword: str | None = None,
+        task_ids: Sequence[str] | None = None,
     ) -> tuple[list[TaskInfoRecord], int]:
         return task_service_queries.list_tasks_page(
             self,
@@ -863,6 +888,7 @@ class TaskService(TaskServiceControlMixin, TaskServiceIntakeMixin, TaskServiceDe
             page,
             page_size,
             keyword=keyword,
+            task_ids=task_ids,
         )
 
     def list_bbs_tasks(

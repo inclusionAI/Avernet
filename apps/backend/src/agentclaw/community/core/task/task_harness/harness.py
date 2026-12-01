@@ -48,7 +48,8 @@ class TaskHarness:
     """旁路常驻巡检器。
 
     驱动口:``on_harness_fn``=编排核 ``CentralizedExecutionAdapter.on_harness``(复位 PENDING + 正常重投)。
-    时钟/阈值为可注入 seam(单测定确定性);``register(task_id)`` 登记巡检集(facade.execute 调),
+    时钟/阈值为可注入 seam(单测定确定性);``register(task_id)`` 登记巡检集(facade.execute 调;
+    进程启动时 TaskService 亦会恢复当前 env/app 的 RUNNING Relay 注册态),
     不依赖 TaskGraphService 暴露"列出全部 task"。
     """
 
@@ -109,6 +110,11 @@ class TaskHarness:
         """登记巡检任务(facade.execute 后调;未登记不巡检,避免越权巡检非本 harness 的任务)。"""
         with self._lock:
             self._registered.add(task_id)
+
+    def unregister(self, task_id: str) -> None:
+        """移除巡检登记;失去任务归属权后停止本进程巡检。"""
+        with self._lock:
+            self._registered.discard(task_id)
 
     def set_on_harness(self, fn: Callable[[TaskNodePatch], object]) -> None:
         """组合根(facade)在构造完编排核后回填复位重投入口(编排核 ``on_harness``)。"""
