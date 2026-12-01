@@ -39,9 +39,16 @@ class ClawEvolve:
         if result["parent_revision"] != ctx.parent.id or result["task_id"] != view["task_id"]:
             raise ValueError("ClawEvolve result does not match the task and frozen parent")
         if result["outcome"] == "native_report":
-            message = f"ClawEvolve {result['task_id']} · Bench {result['bench_decision']} · {result['effect']}"
-            await ctx.log.info(message, task_id=result["task_id"], step_id=result["step_id"],
-                               bench_decision=result["bench_decision"], effect=result["effect"])
+            message = (
+                f"ClawEvolve {result['task_id']} · Bench {result['bench_decision']} · {result['effect']}"
+            )
+            await ctx.log.info(
+                message,
+                task_id=result["task_id"],
+                step_id=result["step_id"],
+                bench_decision=result["bench_decision"],
+                effect=result["effect"],
+            )
             return RunSummary(message, {"candidates_submitted": 0})
         if result["outcome"] == "no_change" and not result["changes"]:
             return RunSummary(str(result["reason"]), {"candidates_submitted": 0})

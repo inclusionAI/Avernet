@@ -92,8 +92,10 @@ def build_job_router(get_channel: Callable[[], Any], *, prefix: str = "") -> API
     @router.post("/jobs/{job_id}/native-task/{operation}")
     @_guarded
     async def native_task(
-        job_id: str, operation: Literal["ensure", "observe", "result"],
-        payload: dict[str, Any], channel: Any = channel_dependency,
+        job_id: str,
+        operation: Literal["ensure", "observe", "result"],
+        payload: dict[str, Any],
+        channel: Any = channel_dependency,
     ) -> JSONResponse:
         return JSONResponse(await channel.native_task(job_id, payload["fencing_token"], operation))
 

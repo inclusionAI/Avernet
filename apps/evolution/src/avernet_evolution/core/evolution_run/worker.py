@@ -264,7 +264,8 @@ class Worker:
                     max_wall_clock_s=int(budget.get("max_wall_clock_s") or 0),
                 ),
                 native_task=RemoteNativeTask(self.transport, job_id, fencing)
-                if "native_task@1" in grant.get("granted", []) else None,
+                if "native_task@1" in grant.get("granted", [])
+                else None,
                 models=RemoteModels(self.transport, job_id, fencing),
                 experience=RemoteExperience(self.transport, job_id, fencing),
                 agents=RemoteAgents(self.transport, job_id, fencing),

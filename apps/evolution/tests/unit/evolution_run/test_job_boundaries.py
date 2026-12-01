@@ -272,6 +272,7 @@ async def test_no_verifier_preserves_rejection_but_never_fabricates_acceptance(s
     )
     assert (await ctx.candidates.verdict("candidate")).status.value == expected
 
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("operation", ["ensure", "observe", "result"])
 async def test_native_task_forwards_persisted_operator_scope(services, monkeypatch, operation):
@@ -288,8 +289,9 @@ async def test_native_task_forwards_persisted_operator_scope(services, monkeypat
 
     def operator_run(run_id):
         run = original(run_id)
-        return replace(run, granted=["native_task@1"],
-                       trigger=replace(run.trigger, operator_user_id="test-operator"))
+        return replace(
+            run, granted=["native_task@1"], trigger=replace(run.trigger, operator_user_id="test-operator")
+        )
 
     monkeypatch.setattr(services.store, "get_run", operator_run)
     assert await channel.native_task(job_id, fence, operation) == {"task_id": "test-task"}
