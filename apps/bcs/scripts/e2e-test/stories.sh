@@ -1749,8 +1749,10 @@ print("1" if any(item.get("bot_uuid") == target for item in json.load(sys.stdin)
 story_user_validates_external_channel_setup() {
     info "Story: user validates channel setup before a provider is installed"
 
+    # ding_talk is a synthetic fake channel_type: no provider with this name
+    # is ever registered in any environment, so the bind must be rejected.
     api_post "/channels/bindings" \
-        "{\"channel_type\":\"e2e-uninstalled-channel\",\"account_ref\":\"account-$$\",\"target\":{\"bot\":{\"bot_id\":\"${BOT_CEO_UUID}\"}},\"outbound_visibility\":\"full_transcript\",\"env\":\"local\",\"config\":{\"mode\":\"story\"}}"
+        "{\"channel_type\":\"ding_talk\",\"account_ref\":\"account-$$\",\"target\":{\"bot\":{\"bot_id\":\"${BOT_CEO_UUID}\"}},\"outbound_visibility\":\"full_transcript\",\"env\":\"local\",\"config\":{\"mode\":\"story\"}}"
     require_status "binding an uninstalled channel provider is rejected" "400" || return
     assert_json_eq "disabled channel setup returns bad_request" "$RESPONSE" "code" "bad_request"
     # Accept both the fully-disabled bridge and the enabled-bridge-missing-provider
@@ -1769,7 +1771,7 @@ story_user_validates_external_channel_setup() {
 
     local encoded_bot_id
     encoded_bot_id=$(urlencode "$BOT_CEO_UUID")
-    api_get "/channels/bindings/by-target?target_type=bot&target_id=${encoded_bot_id}&channel_type=e2e-uninstalled-channel"
+    api_get "/channels/bindings/by-target?target_type=bot&target_id=${encoded_bot_id}&channel_type=ding_talk"
     require_status "user can inspect bindings for one bot target" "200" || return
     assert_json_eq "target-scoped channel binding list remains empty" "$RESPONSE" "items" "[]"
 
