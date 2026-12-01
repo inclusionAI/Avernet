@@ -1,6 +1,5 @@
 """Minimal skill handoffs and strictly validated per-stage plan decisions."""
 
-import json
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, ValidationError
@@ -38,14 +37,11 @@ class _ReplanDecision(BaseModel):
 
 
 def render_replanning_request(snapshot: RuntimeSnapshot, feedback: str) -> str:
-    """Send only original Collet content and current feedback, not runtime context."""
-    return json.dumps(
-        {
-            "collet_id": snapshot.collet.id,
-            "collet_content": snapshot.collet.content,
-            "feedback": feedback,
-        },
-        ensure_ascii=False,
+    """Render the first planner handoff without embedding runtime history."""
+    return (
+        "用户针对当前任务有如下互动反馈，请决策并回复用户：\n"
+        f"任务信息：collet_id={snapshot.collet.id}，任务描述={snapshot.collet.content}\n"
+        f"用户互动信息: {feedback}"
     )
 
 

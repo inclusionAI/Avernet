@@ -45,8 +45,10 @@ old session to a different Bot or silently creating another conversation.
 
 The first request reserves a provider message UUID before IO. The send omits
 `metadata.session_id`; its real returned session is bound durably **before polling**
-the planning result. Subsequent requests target that stored session and omit
-`message_id` so the provider creates a new message/run in the same conversation.
+the planning result. Subsequent requests target that stored session, send only
+the exact current user feedback, and omit `message_id` so the provider creates a
+new message/run in the same conversation. Only an unbound bootstrap sends the
+initial task handoff described below; no in-memory request counter decides this.
 A polling failure or invalid decision does not discard the binding. Before a
 first binding is known, an identical request from the same actor may retry the
 original reserved message UUID, relying on provider submission idempotency. A
@@ -63,14 +65,33 @@ exactly-once planning or permission to mutate workflow state from the skill.
 
 ## Skill-owned context and intent
 
-[`stage_replanning.py`](stage_replanning.py) sends exactly three JSON fields:
-`collet_id`, `collet_content` (the original `Collet.content`, unchanged), and the
-exact current `feedback`. It does not include a skill selector, rollout ID, query
-path or Stage names, nor render rollout history, execution inputs, evidence,
-failures or planning instructions. The installed planning skill owns that work.
-Provider routing metadata and the bootstrap digest still retain the loaded
-rollout identity internally; message simplification does not remove the existing
-receipt/CAS or unresolved-bootstrap fences.
+[`stage_replanning.py`](stage_replanning.py) renders the first handoff as
+readable text, not a JSON object:
+
+```text
+用户针对当前任务有如下互动反馈，请决策并回复用户：
+任务信息：collet_id=<Collet ID>，任务描述=<original Collet.content>
+用户互动信息: <current feedback>
+```
+
+The original task and feedback are inserted unchanged, without JSON escaping,
+trimming or summarization. Once the provider session is durably bound, every
+later request sends **only the exact current feedback** in that same session:
+no JSON envelope, labels, repeated task description or previous feedback. This
+also applies across caller changes, successor rollouts, process reconstruction,
+poll failures and invalid planning results. A different Collet starts with its
+own initial handoff. An unresolved bootstrap retry retains the initial text and
+reserved provider message ID until its session is bound.
+
+Messages do not add a skill selector, rollout ID, query path or Stage names, nor
+render rollout history, execution inputs, evidence, failures or decision-schema
+instructions. The installed planning skill owns that work. Provider routing
+metadata and the bootstrap digest still retain the loaded rollout identity
+internally; subsequent raw-feedback messages do not remove the existing
+receipt/CAS or unresolved-bootstrap fences. The initial handoff is part of the
+bootstrap digest; an unresolved reservation from a different message format is
+not silently replaced or sent with a changed body under its reserved message ID.
+Existing bound sessions and accepted receipts are not rewritten or recreated.
 
 The separately deployed `context-collab-replan` skill owns intent classification,
 context retrieval/rendering and decision guidance:

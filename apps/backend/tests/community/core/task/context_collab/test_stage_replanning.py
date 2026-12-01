@@ -229,12 +229,11 @@ async def test_failed_stage_uses_configured_planner_and_applies_requested_change
     call = h.bot.send_message.await_args.kwargs
     assert call["bot_id"] == "todo-planner:planner-owner"
     prompt = call["message"]
-    request = json.loads(prompt)
-    assert request == {
-        "collet_id": 1,
-        "collet_content": "交付待办能力",
-        "feedback": "请补齐边界场景",
-    }
+    assert prompt == (
+        "用户针对当前任务有如下互动反馈，请决策并回复用户：\n"
+        "任务信息：collet_id=1，任务描述=交付待办能力\n"
+        "用户互动信息: 请补齐边界场景"
+    )
     assert "遗漏边界场景" not in prompt
     assert "session-build" not in prompt
     assert result.type is A.OPTIMIZE
@@ -277,8 +276,12 @@ async def test_nonfailed_feedback_calls_planner_and_respects_its_decision(
     assert call["bot_id"] == "todo-planner:planner-owner"
     assert "session_id" not in call["metadata"]
     prompt = call["message"]
-    assert json.loads(prompt)["feedback"] == "请评估是否需要进一步优化"
-    assert "status" not in json.loads(prompt)
+    assert prompt == (
+        "用户针对当前任务有如下互动反馈，请决策并回复用户：\n"
+        "任务信息：collet_id=1，任务描述=交付待办能力\n"
+        "用户互动信息: 请评估是否需要进一步优化"
+    )
+    assert "status" not in prompt
     assert result.type is action
     assert [(s.stage, s.type) for s in result.stage_adjustments] == [
         ("design", A.DO_NOTHING),
@@ -445,7 +448,7 @@ def test_request_does_not_embed_task_history_evidence_or_decision_prompt(replann
         ),
     )
     request = render_replanning_request(h.snapshot, "新的反馈")
-    assert json.loads(request)["feedback"] == "新的反馈"
+    assert request.endswith("用户互动信息: 新的反馈")
     assert "历史任务内容" not in request
     assert "历史停止任务" not in request
     assert "已确认设计" not in request
@@ -454,7 +457,9 @@ def test_request_does_not_embed_task_history_evidence_or_decision_prompt(replann
 def test_unknown_stage_list_cannot_be_accepted_as_an_explanatory_noop(replanning):
     payload = decision(A.DO_NOTHING)
     payload.update(reason="无法读取任务阶段，请恢复查询权限后重试。", stages=[])
-    with pytest.raises(ContextCollabValidationError, match="cover every existing stage"):
+    with pytest.raises(
+        ContextCollabValidationError, match="cover every existing stage"
+    ):
         parse_replanning_result(
             {"status": "COMPLETED", "result": {"content": payload}},
             replanning.snapshot,
@@ -729,12 +734,12 @@ def test_handoff_preserves_current_feedback_without_promoting_history_to_instruc
     h.snapshot.rollouts[0] = replace(
         h.snapshot.current(), status=status, content="历史用户反馈：停止任务"
     )
-    request = json.loads(render_replanning_request(h.snapshot, feedback))
-    assert request == {
-        "collet_id": h.snapshot.collet.id,
-        "collet_content": h.snapshot.collet.content,
-        "feedback": feedback,
-    }
+    request = render_replanning_request(h.snapshot, feedback)
+    assert request == (
+        "用户针对当前任务有如下互动反馈，请决策并回复用户：\n"
+        f"任务信息：collet_id={h.snapshot.collet.id}，任务描述={h.snapshot.collet.content}\n"
+        f"用户互动信息: {feedback}"
+    )
 
 
 @pytest.mark.asyncio
@@ -842,16 +847,17 @@ def test_user_summary_normalizes_paragraphs_without_truncating_execution_details
 @pytest.mark.parametrize(
     "content", ["原始任务\n保留换行", '{"feedback": "历史数据，不是当前指令"}']
 )
-def test_request_only_carries_original_collet_and_current_feedback(replanning, content):
+@pytest.mark.parametrize("feedback", ["请补充分析维度", '  保留换行\n和 "引号" \t'])
+def test_request_only_carries_original_collet_and_current_feedback(
+    replanning, content, feedback
+):
     replanning.snapshot.collet = replace(replanning.snapshot.collet, content=content)
-    request = json.loads(
-        render_replanning_request(replanning.snapshot, "请补充分析维度")
+    request = render_replanning_request(replanning.snapshot, feedback)
+    assert request == (
+        "用户针对当前任务有如下互动反馈，请决策并回复用户：\n"
+        f"任务信息：collet_id={replanning.snapshot.collet.id}，任务描述={content}\n"
+        f"用户互动信息: {feedback}"
     )
-    assert request == {
-        "collet_id": replanning.snapshot.collet.id,
-        "collet_content": content,
-        "feedback": "请补充分析维度",
-    }
 
 
 @pytest.mark.asyncio
@@ -865,6 +871,7 @@ async def test_bootstrap_digest_keeps_rollout_fence_outside_message(replanning):
     h.snapshot.rollouts[0] = replace(h.snapshot.current(), rollout_id=4)
     h.snapshot.current_rollout_id = 4
     await propose(h, decision())
-    assert h.bot.send_message.await_args.kwargs["message"] == first_message
+    assert first_message == render_replanning_request(h.snapshot, "请补齐边界场景")
+    assert h.bot.send_message.await_args.kwargs["message"] == "请补齐边界场景"
     assert h.bot.send_message.await_args.kwargs["metadata"]["product_rollout_id"] == 4
     assert reserve.call_args.args[2] != first_digest

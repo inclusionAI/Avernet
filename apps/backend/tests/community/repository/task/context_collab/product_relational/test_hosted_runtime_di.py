@@ -105,7 +105,10 @@ async def test_hosted_replan_feedback_creates_and_dispatches_a_successor(
         output["stages"][1].update(
             action="RE_DO", adjustment="repeat build under unchanged instructions"
         )
-        bot.get_run.return_value = {"status": "COMPLETED", "result": {"content": output}}
+        bot.get_run.return_value = {
+            "status": "COMPLETED",
+            "result": {"content": output},
+        }
     injector = Injector([ProductProfileRuntimeModule()], auto_bind=False)
     injector.binder.bind(BotRepository, to=LiveBots())
     injector.binder.bind(TaskConfigRepositoryProtocol, to=replanning_configs)
@@ -137,10 +140,7 @@ async def test_hosted_replan_feedback_creates_and_dispatches_a_successor(
 
     assert result.type.value == "OPTIMIZE"
     bot.get_run.assert_awaited_once()
-    assert (
-        bot.planning_requests[-1]["bot_id"]
-        == "todo-planner:planner-owner"
-    )
+    assert bot.planning_requests[-1]["bot_id"] == "todo-planner:planner-owner"
     assert len(after) == 2
     assert after.current_rollout_id != rollouts[0].rollout_id
     assert after[1].stages[0].status is StatusEnum.RUNNING
@@ -254,7 +254,9 @@ async def test_product_replanning_actions_commit_stage_intent_and_replay(
     rerun = action in {"OPTIMIZE", "RE_DO"}
     assert len(after) == (2 if rerun else 1)
     assert after[0].status is status
-    assert bot.send_message.await_count - len(bot.planning_requests) == (2 if rerun else 1)
+    assert bot.send_message.await_count - len(bot.planning_requests) == (
+        2 if rerun else 1
+    )
     if rerun:
         # Fresh workflow, not unsupported selective evidence reuse.
         assert after[1].stages[0].status is StatusEnum.RUNNING
@@ -343,11 +345,11 @@ async def test_active_product_feedback_uses_planner_for_noop_and_replays_receipt
     call = bot.planning_requests[-1]
     assert call["bot_id"] == "todo-planner:planner-owner"
     assert "请注意补充新回归测试" in call["message"]
-    assert json.loads(call["message"]) == {
-        "collet_id": collet.id,
-        "collet_content": "build a feature",
-        "feedback": "请注意补充新回归测试",
-    }
+    assert call["message"] == (
+        "用户针对当前任务有如下互动反馈，请决策并回复用户：\n"
+        f"任务信息：collet_id={collet.id}，任务描述=build a feature\n"
+        "用户互动信息: 请注意补充新回归测试"
+    )
     assert len(unchanged) == 1
     assert unchanged.current_rollout_id == rollouts[0].rollout_id
     assert unchanged[0].stages == rollouts[0].stages
@@ -407,15 +409,14 @@ async def test_active_product_feedback_can_replan_and_dispatch_a_successor(
     assert result.type.value == action
     assert replay == result
     bot.get_run.assert_awaited_once()
-    assert (
-        bot.planning_requests[-1]["bot_id"]
-        == "todo-planner:planner-owner"
-    )
+    assert bot.planning_requests[-1]["bot_id"] == "todo-planner:planner-owner"
     assert len(after) == 2
     assert after.current_rollout_id != before.current_rollout_id
     assert after[1].stages[0].stage_rollout_id != stage.stage_rollout_id
     assert after[1].stages[0].status is StatusEnum.RUNNING
-    assert bot.send_message.await_count - len(bot.planning_requests) == (1 if status is StatusEnum.CREATE else 2)
+    assert bot.send_message.await_count - len(bot.planning_requests) == (
+        1 if status is StatusEnum.CREATE else 2
+    )
     call = bot.send_message.await_args.kwargs
     assert "message_id" not in call
     assert "请补充新的回归测试" in call["message"]
@@ -446,7 +447,9 @@ async def test_stage_improvement_requires_a_typed_bot_proposal(business):
     profile = business.repo.create_profile(
         "planner-direct", business.composition, business.stages, business.owner
     )
-    persisted = business.repo.create_collet(profile.id, "build a feature", business.owner)
+    persisted = business.repo.create_collet(
+        profile.id, "build a feature", business.owner
+    )
     strategy = AdaptiveStageImprovementStrategy(
         bot, identities, configs, "pre", SqlReplanningConversations(business.repo)
     )
@@ -487,10 +490,7 @@ async def test_stage_improvement_requires_a_typed_bot_proposal(business):
     )
     assert proposal.type.value == "OPTIMIZE"
     assert proposal.rerun == ("build",)
-    assert (
-        bot.planning_requests[-1]["bot_id"]
-        == "todo-planner:planner-owner"
-    )
+    assert bot.planning_requests[-1]["bot_id"] == "todo-planner:planner-owner"
     configs.get_by_name.assert_called_once_with(
         env="pre", config_name="to_do_task_re_plan_bot"
     )
@@ -697,11 +697,10 @@ async def test_unauthorized_planner_shutdown_writes_no_receipt_or_successor(
     invalid.update(
         action="SHUTDOWN", adjustment="planner thinks completion is impossible"
     )
-    invalid["stages"][0].update(
-        action="SHUTDOWN", adjustment="planner elects to stop"
-    )
+    invalid["stages"][0].update(action="SHUTDOWN", adjustment="planner elects to stop")
     bot.get_run.return_value = {
-        "status": "COMPLETED", "result": {"content": json.dumps(invalid)}
+        "status": "COMPLETED",
+        "result": {"content": json.dumps(invalid)},
     }
     injector = Injector([ProductProfileRuntimeModule()], auto_bind=False)
     injector.binder.bind(BotRepository, to=LiveBots())

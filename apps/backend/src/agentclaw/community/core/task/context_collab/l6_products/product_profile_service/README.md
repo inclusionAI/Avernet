@@ -276,8 +276,10 @@ With `true`, the executor uses `context-collab-report report
 artifacts and empty `acceptances`. It does not decide approval. The engine saves
 that completion without scheduling the next Stage; queued worker ticks leave the
 review wait intact. A trusted human review then reports `ACCEPTANCE_SUCCEED` or
-`ACCEPTANCE_FAILED` using the same Stage ID and a **new** `request_id`. Only
-successful acceptance enables dependents. The existing trusted ingress and
+`ACCEPTANCE_FAILED` using the same Stage ID and a **new** `request_id`. It can
+send `artifacts: []` to retain the executor's existing output and file IDs; a
+nonempty list fully replaces that output, not merges it. The original review
+event/receipt remains unchanged. Only successful acceptance enables dependents. The existing trusted ingress and
 reporter authorization are unchanged; the flag is not a new identity boundary or
 an additional review endpoint. With `false`, the Bot retains self-acceptance
 reporting. Actual execution failures remain `RUN_FAILED` in both modes.
@@ -320,9 +322,13 @@ rollout in any execution/acceptance status, including `CREATE`, `RUNNING` and
 `RUN_FINISHED`. It reads the dedicated Bot from `task_config.to_do_task_re_plan_bot`
 (`single_string`), never from a failed Stage's candidate list. One durable planning
 session is retained per Collet across interventions, callers, successor rollouts
-and process reconstruction; it is not a worker session. The backend sends only
-`collet_id`, original `collet_content` and current `feedback` to the installed
-`context-collab-replan` skill. The skill retrieves current task context and complete
+and process reconstruction; it is not a worker session. The backend's first
+message is labeled readable text containing the Collet ID, original task and
+current feedback. Once the planning session is bound, all later messages contain
+only the verbatim current user feedback in that same session; they repeat neither
+the task nor a JSON envelope. Unresolved first-delivery retries retain the initial
+handoff and reserved message ID. The installed `context-collab-replan` skill
+retrieves current task context and complete
 Stage names through the deployment-network trusted context-collab rollout-query
 API (no browser login required) with `all_rollout=false`
 and distinguishes plan changes from
@@ -490,7 +496,12 @@ requested-but-unconfirmed cancellation remain distinguishable durable facts.
 
 Progress checks the current rollout, persisted allocation, lease, revision and
 trusted validator. Both successful and failed acceptance persist the caller's
-reported artifacts and acceptance results before provider completion is observed.
+acceptance results before provider completion is observed. For every accepted
+progress event, a nonempty artifact list replaces the complete stored list, while
+an empty list preserves it (including text/link/file contents and file IDs).
+Validation, Event audit and receipt identity use the original submitted evidence;
+no saved output is inserted into a retry's payload. Acceptance/error-field updates
+are unchanged.
 Success may advance a dispatched Stage; failure follows the configured failure
 or feedback policy. A stage with `review_required: true` instead enters
 `REVIEWING` after successful acceptance and produces no automatic advance intent.

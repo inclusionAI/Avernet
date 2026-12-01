@@ -815,7 +815,10 @@ def test_attempt_free_report_cannot_invent_a_session_binding(ingress):
 
 @pytest.mark.parametrize("ingress", [True], indirect=True)
 @pytest.mark.parametrize("passed", [True, False])
-def test_manual_review_reports_completion_without_automatic_dispatch(ingress, passed):
+@pytest.mark.parametrize("replace_artifacts", [False, True])
+def test_manual_review_reports_completion_without_automatic_dispatch(
+    ingress, passed, replace_artifacts
+):
     h = ingress
     first_id = h.body["event"]["stage_rollout_id"]
     task_message = h.bot.send_message.await_args.kwargs["message"]
@@ -858,11 +861,20 @@ def test_manual_review_reports_completion_without_automatic_dispatch(ingress, pa
     h.bot.get_session_runtime_status.assert_not_awaited()
     assert h.bot.send_message.await_count - len(h.bot.planning_requests) == 1
 
+    replacement = {
+        "type": "text",
+        "name": "reviewed-design",
+        "content": {"text": "human amended the output"},
+    }
+    expected_artifacts = (
+        [replacement] if replace_artifacts else h.body["event"]["artifacts"]
+    )
     review = {
         "request_id": "human-review",
         "event": {
             **h.body["event"],
             "type": "ACCEPTANCE_SUCCEED" if passed else "ACCEPTANCE_FAILED",
+            "artifacts": [replacement] if replace_artifacts else [],
             "acceptances": [
                 {
                     "condition": "design accepted",
@@ -890,3 +902,44 @@ def test_manual_review_reports_completion_without_automatic_dispatch(ingress, pa
             for s in session.query(StageRolloutRow).order_by(StageRolloutRow.id)
         ]
         assert states == [review["event"]["type"], "RUNNING" if passed else "CREATE"]
+        assert (
+            json.loads(session.get(StageRolloutRow, first_id).artifacts)
+            == expected_artifacts
+        )
+        progress = (
+            session.query(EventRow)
+            .filter_by(event_kind="product_runtime.stage.progress")
+            .all()
+        )
+        assert len(progress) == 2
+        assert any(
+            json.loads(fact.payload)["event"] == review["event"] for fact in progress
+        )
+        event_count = session.query(EventRow).count()
+        revision = session.get(ColletRow, h.snapshot.collet.id).context_version
+    if passed:
+        handoff = h.bot.send_message.await_args.kwargs["message"]
+        assert f"产物名称：{expected_artifacts[0]['name']}" in handoff
+        assert expected_artifacts[0]["content"]["text"] in handoff
+    query = h.client.get(
+        f"/api/v1/collaboration/task/context_collab/collets/{h.snapshot.collet.id}/rollouts",
+        params={"all_rollout": "false"},
+    )
+    assert query.status_code == 200, query.text
+    assert (
+        query.json()["data"]["rollouts"][0]["stages"][0]["artifacts"]
+        == expected_artifacts
+    )
+    replay = h.client.post(h.path, json=review)
+    assert replay.status_code == 200, replay.text
+    assert replay.json()["data"]["revision"] == accepted.json()["data"]["revision"]
+    with h.business.db.orm_session() as session:
+        assert session.query(EventRow).count() == event_count
+        assert session.get(ColletRow, h.snapshot.collet.id).context_version == revision
+        assert (
+            json.loads(session.get(StageRolloutRow, first_id).artifacts)
+            == expected_artifacts
+        )
+    assert h.bot.send_message.await_count - len(h.bot.planning_requests) == (
+        2 if passed else 1
+    )
