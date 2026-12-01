@@ -160,6 +160,45 @@ GET /openapi/v1/bots/aicoding/work-items
 新 Relay 会尽量在源头过滤；旧 Relay 可能忽略过滤参数并返回最近一段列表。OCB 无论收到
 新/旧结果，都执行同一套分类、过滤、去重和排序，因此不需要先探测 Relay 版本。
 
+### 5.4 运行目标与消息数
+
+`data.items[]` 从本合同扩展起新增两个 additive 字段：
+
+```text
+runtime_target: {
+  kind: "personal" | "service"
+  stage: "draft" | "online"
+  publish_id?: number | null
+  device_uuid?: string | null
+}
+message_count?: number | null
+```
+
+`runtime_target` 是 OCB 在聚合时选择出的运行环境快照：
+
+- 普通 Coding Bot 固定为 `kind=personal, stage=draft, publish_id=null`；
+- Service Coding Bot 固定为 `kind=service, stage=online`，并且必须返回本次实际选中的成功发布记录 `publish_id`；
+- `device_uuid` 只在目标已被实际固定到具体实例时返回；不得为了前端跳转凭空生成。
+- 字段语义是“本条工作项所属 runtime”，不是新的跳转目标校验协议。点击方应直接消费该快照构造宿主 URL，不得在点击时重新把最新发布替换进来。
+
+Service Bot 的查询边界：
+
+1. 只查询当前环境中由统一发布选择规则选出的 `success` 线上发布，以及该发布记录中的 `ext.binding.online`。
+2. `validating`、`draft`、`released` 等其他状态不是线上运行环境；没有线上发布或线上 binding 时不得回退到 Bot 主记录 binding。
+3. Bot 主记录中的 binding 可能是草稿运行环境，服务 Bot fan-out 禁止把它当作 online target。
+4. 枚举、发布选择和 runtime 选择都使用不可变主键/owner 归属，不按共享的 `bot_id` 猜测目标。
+5. 该字段只约束 runtime 归属；source、since、run_status 和每 Bot 扫描 limit 仍以第 5 节请求参数为准，产品消费者继续按既有合同传递自己的视图。
+6. 发布记录选择顺序与单 Bot resolver 保持一致：最新 `gmt_create`，相同时间按 `id` 倒序，再由权威 stage 规则取 `success/online`。
+
+`message_count` 是 Relay session list 已有的会话消息数快照：
+
+- Relay 明确返回 `0` 时必须原样返回 `0`；
+- 字段缺失、类型非法或不小于 0 的约束不满足时返回 `null`；
+- `null` 表示未知，不得在前端或文档中解释成 0；
+- 它不是对话轮数、DevFlow run 数，也不能用 `bots[].count` 替代。
+
+新增字段是 additive response 扩展。旧消费者可以忽略这两个字段；新前端兼容旧 OCB 时若缺少 `runtime_target`，只能把打开会话视为暂不可用，不得猜测 draft/online。
+
 ## 6. Relay 兼容与聚合语义
 
 Service 对每个目标 Bot 调用现有：
@@ -185,18 +224,35 @@ GET /api/aicoding/sessions?user_id=<signed-human>&session_kind=user&limit=<scan_
 6. 聚合排序使用 `updated_at_ms` desc，再按 Bot/owner/session key 稳定排序。
 7. 不新增 `until_ms`。
 8. OCB 的跨 Bot fan-out 有并发上限；这不截断 Bot 数量，也不改变最终聚合语义，
-   只限制同一请求内同时探测的 Bot 数。
-9. 会话详情不在本列表返回。用户点开任务后走既有 DDF 详情查询，避免列表接口被大量详情查询放大。
+   只限制同一请求内同时探测的 Bot 数。当前每个请求并发上限为 24。
+9. 进程内还有一个默认 24 的 work-items in-flight 总量保护：多个请求同时到达时，
+   share 的执行槽保证 resolver/transport 真实在执行的任务有界；它是单进程回滚点，
+   不是多副本、多 worker 的全局限流。排队本身计入分段观测，不截断结果。
+10. 会话详情不在本列表返回。用户点开任务后走既有 DDF 详情查询，避免列表接口被大量详情查询放大。
+
+分段性能日志至少记录 request id、Bot/返回项数量、状态与 provider 分布、
+`enumerate_ms/publish_select_ms/queue_ms/resolve_ms/transport_ms/merge_ms/total_ms`
+和超时数量。日志不得包含 token、会话正文或高基数敏感标签。
 
 Partial 语义：
 
 - 每个 Bot 总是有 `WorkItemBotSummary`。
 - `status=ok`：Relay 返回可用结果；
-- `status=unavailable`：没有活动绑定，不算接口 partial；
+- `status=unavailable`：目标没有可用 runtime，不算接口 partial；
 - `status=error`：绑定解析失败、HTTP 失败、超时或响应形状非法。
 - 任何一个 Bot `error` 时 `partial=true`，但整个 HTTP 响应仍为 200+Envelope，
   其他 Bot 的数据照常返回。
 - 用户的 typo/token 错误是请求级 400，不是 partial。
+
+不可用 reason code：
+
+| error_code | 语义 |
+|---|---|
+| `NO_ONLINE_RELEASE` | Service Bot 当前没有可选择的 `success` 线上发布，或线上 binding 缺失；不会查询 draft。 |
+| `ONLINE_RUNTIME_UNAVAILABLE` | 已选中线上发布，但对应 binding/runtime 当前不可用。 |
+| 其他 machine-readable code | 继续沿用解析或 Relay 错误的现有封闭/开放策略；消息必须经过安全和文案映射。 |
+
+`unavailable` 不是空结果成功语义，也不是 `partial`。调用方必须通过该 Bot 的摘要展示不可用原因；不能用“返回空列表”隐藏服务 Bot 未上线。
 
 ## 7. 测试规范
 
@@ -260,7 +316,10 @@ Partial 语义：
 | OCB-owned 产品契约，非 Engine passthrough | 通过 |
 | Service Protocol / api re-export / DI | 通过 |
 | partial Bot 聚合 | 通过 |
+| service Bot 线上唯一 runtime / runtime_target | 通过 |
+| message_count 0/正数/null 透传 | 通过 |
 | old/new Relay fallback | 通过 |
+| 受控 fan-out 与进程级 in-flight 保护 | 通过 |
 | 可选参数与 no-filter 默认语义 | 通过 |
 | OpenAPI 目录演进性 | 已优化：收敛为 `openapi_v1/aicoding/` 域包 |
 | public/internal token 解析重复 | 已优化：收敛到 `work_items_models.parse_optional_token_filter` |
