@@ -1,6 +1,6 @@
 import {
   CHECK_VERSION, DIAGNOSIS_VERSION, DIAGNOSIS_V3_VERSION, DIAGNOSIS_V4_VERSION, MonitoringError,
-  type BotCheck, type DiagnosisEvent, type DiagnosisQuery, type RuntimeIdentity,
+  type BotCheck, type DiagnosticExt, type DiagnosisEvent, type DiagnosisQuery, type RuntimeIdentity,
 } from "./contracts.js";
 import { validActionEvent } from "./action-policy.js";
 import { id, target } from "./target.js";
@@ -66,8 +66,18 @@ export function parseRuntimeIdentity(input: unknown): RuntimeIdentity | null {
   }
   return result;
 }
+function parseDiagnosticExt(input: unknown): DiagnosticExt {
+  const { usage } = record(input, ["usage"]);
+  const { input_tokens, output_tokens } = record(usage, ["input_tokens", "output_tokens"]);
+  const tokenCount = (value: unknown): number | null => {
+    if (value === null) return null;
+    if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) invalid("诊断 Token 用量必须是非负整数或 null。");
+    return value;
+  };
+  return { usage: { input_tokens: tokenCount(input_tokens), output_tokens: tokenCount(output_tokens) } };
+}
 export function parseDiagnosis(input: unknown, key: string | undefined): DiagnosisEvent {
-  const v = record(input, [...diagnosisKeys, "runtimeIdentity", "sessionNasPath"]);
+  const v = record(input, [...diagnosisKeys, "runtimeIdentity", "sessionNasPath", "diagnosticExt"]);
   const version = v.schemaVersion === DIAGNOSIS_V4_VERSION ? DIAGNOSIS_V4_VERSION : v.schemaVersion === DIAGNOSIS_V3_VERSION ? DIAGNOSIS_V3_VERSION : DIAGNOSIS_VERSION;
   const identity = reportIdentity(v, version);
   if (version === DIAGNOSIS_V4_VERSION && [...diagnosisKeys, "runtimeIdentity"].some(k => !(k in v))) invalid("v4 必须包含完整标签及身份字段。");
@@ -95,6 +105,7 @@ export function parseDiagnosis(input: unknown, key: string | undefined): Diagnos
     eventId, diagnosisId: eventId, ...identity, engine,
     sessionKey, sessionId, traceId, occurredAt: v.occurredAt == null ? null : timestamp(v.occurredAt),
     ...(sessionNasPath !== null ? { sessionNasPath } : {}),
+    ...("diagnosticExt" in v ? { diagnosticExt: parseDiagnosticExt(v.diagnosticExt) } : {}),
     diagnosedAt: timestamp(v.diagnosedAt), decision, tcFaultLabel, confidence,
     businessProblemCategory: nullableText(v.businessProblemCategory, 128),
     businessProblemSubtype: nullableText(v.businessProblemSubtype, 128),
