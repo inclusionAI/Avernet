@@ -76,6 +76,40 @@ If isolation is impossible, do not deploy this check-removal server independentl
 Nginx emergency filtering remains off by default; no built-in runtime feature
 flag is introduced. Follow the [release gate](../../../../docs/workflow-timeout-write-policy.md#release-gate-and-rollback).
 
+## Initial workflow registration compatibility
+
+Ordinary startup can `POST /runs` with status `pending`, persist its ready
+checkpoint through `PUT /runs/:flowId/state`, confirm its native engine
+transition, and acknowledge it through `PUT /runs/:flowId/status` with
+`{ "status": "running", "retry_epoch": 0 }`. Initial records with stored epoch
+zero or legacy `NULL` accept this acknowledgement while `completed_at IS NULL`.
+Repeated acknowledgements preserve the epoch, start time, checkpoint and node
+history. The response remains `{ "success": true, "data": true }`.
+
+Omitting `retry_epoch` means legacy generation zero, not the latest stored
+generation. Older plugins can still promote an initial pending record or
+acknowledge an already-running generation-zero record without a new required
+field; the existing running `POST /runs` response remains unchanged. Explicit
+epochs must match the stored generation (`NULL` matches zero). The nonterminal
+status mirror also accepts matching positive generations, including pending
+records; it does not impose a universal stored-zero restriction on promotions.
+
+A mismatched generation, any non-null `completed_at` (including timestamp zero),
+or a terminal status (`failed`, `succeeded`, `cancelled`, `canceled`, or historical
+`completed`) prevents reopening through `/status`, even for omitted or explicit
+zero epochs. Rejected writes to existing records return HTTP 409 without
+mutating the run or node history; absent records return HTTP 404. These are
+terminal and generation guards, not an ordinary startup compatibility failure.
+
+The status API mirrors a shared run record; it does not launch workflow nodes,
+choose retry nodes, clear a completion timestamp, or advance a generation. The
+coordinated `retry-resume` contract below remains unchanged. This section and its
+regression tests describe existing behavior, not a production implementation or
+schema change.
+
+Coverage uses the actual [SQLite repository](../server/repositories/__tests__/run-registration-promotion.test.ts)
+and [HTTP startup routes](../server/routes/internal/__tests__/run-registration-promotion.test.ts).
+
 ## Restart recovery retry compatibility
 
 Execution generations are part of the terminal-closeout contract. Current ClawMind and
