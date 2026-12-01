@@ -291,7 +291,8 @@ def _service(
     )
 
 
-def test_projection_appends_one_differential_summary_step() -> None:
+def test_projection_appends_one_differential_summary_step(caplog) -> None:
+    caplog.set_level(logging.INFO, logger="start")
     products = _Products(_rollout(), [{"message_id": "m1", "text": "完成 X"}])
     llm = _LLM()
     service, projection = _service(products, llm)
@@ -310,6 +311,17 @@ def test_projection_appends_one_differential_summary_step() -> None:
     assert projection.cursor is not None
     assert projection.cursor.previous_summary == "完成新增步骤 1"
     assert projection.cursor.previous_ongoing == "正在等待下一批消息"
+    assert any(
+        (
+            "[todo][progress-projection] appended summary step "
+            "todo_id=todo_1 stage_rollout_id=101 step_id=tps_"
+            f"{projection.steps[0].progress_step_id.removeprefix('tps_')} "
+            f"stage_code=stage_1 status={TodoProgressStageStatus.IN_PROGRESS.value} "
+            f"occurred_at={projection.steps[0].occurred_at}"
+        )
+        in record.getMessage()
+        for record in caplog.records
+    )
 
 
 def test_unchanged_message_set_skips_llm_and_touches_cursor_only() -> None:
