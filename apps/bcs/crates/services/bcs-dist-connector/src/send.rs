@@ -78,7 +78,7 @@ impl Call {
                 // cannot authorize this retry. Check the original target and ID.
                 let Ok(mut capabilities) = self.ports.agent.capabilities(&target).await else {
                     if capability_retries >= retries {
-                        self.mark_unresolved(UnresolvedKind::Uncertain, "agent_capabilities_unavailable");
+                        self.mark_unresolved(UnresolvedKind::Uncertain, "agent_capabilities_unavailable").await;
                         return Ok(());
                     }
                     capability_retries += 1;
@@ -90,7 +90,7 @@ impl Call {
                 match self.ports.rules.uncertain_start(&capabilities) {
                     UncertainSend::Resend if resends < retries => resends += 1,
                     UncertainSend::Resend => {
-                        self.mark_unresolved(UnresolvedKind::Uncertain, "resend_exhausted");
+                        self.mark_unresolved(UnresolvedKind::Uncertain, "resend_exhausted").await;
                         return Ok(());
                     }
                     UncertainSend::AskAgent => {
@@ -101,7 +101,7 @@ impl Call {
                         return self.ask_agent(operation, request_id).await;
                     }
                     UncertainSend::Unresolved => {
-                        self.mark_unresolved(UnresolvedKind::Uncertain, "start_outcome_unknown");
+                        self.mark_unresolved(UnresolvedKind::Uncertain, "start_outcome_unknown").await;
                         return Ok(());
                     }
                 }
@@ -118,7 +118,7 @@ impl Call {
             let Some(payload) = self.load(&request).await? else {
                 if uncertain {
                     // It may have been sent earlier and cannot be sent again.
-                    self.mark_unresolved(UnresolvedKind::Uncertain, "request_unavailable");
+                    self.mark_unresolved(UnresolvedKind::Uncertain, "request_unavailable").await;
                     return Ok(());
                 }
                 return self
@@ -166,7 +166,7 @@ impl Call {
                 // that proves nothing about the earlier send, whose task may
                 // be running.
                 SendOutcome::Rejected { code } if uncertain => {
-                    self.mark_unresolved(UnresolvedKind::Uncertain, &code);
+                    self.mark_unresolved(UnresolvedKind::Uncertain, &code).await;
                     return Ok(());
                 }
                 SendOutcome::Rejected { code } => {
@@ -183,7 +183,7 @@ impl Call {
                         } else {
                             UnresolvedKind::NotSent
                         };
-                        self.mark_unresolved(kind, &code);
+                        self.mark_unresolved(kind, &code).await;
                         return Ok(());
                     }
                     backoff.wait().await;
@@ -217,7 +217,7 @@ impl Call {
                 if self.capabilities().await.is_some_and(|caps| caps.query_by_request) {
                     return self.ask_agent(operation, request_id).await;
                 }
-                self.mark_unresolved(UnresolvedKind::Uncertain, START_DEADLINE_EXPIRED);
+                self.mark_unresolved(UnresolvedKind::Uncertain, START_DEADLINE_EXPIRED).await;
                 Ok(())
             }
             _ => Err(crate::call::Stop::Invalid),
@@ -250,7 +250,7 @@ impl Call {
                     return Ok(());
                 }
                 QueryOutcome::Unsupported => {
-                    self.mark_unresolved(UnresolvedKind::Uncertain, "query_by_request_unsupported");
+                    self.mark_unresolved(UnresolvedKind::Uncertain, "query_by_request_unsupported").await;
                     return Ok(());
                 }
                 // "Not found" may only mean "not registered yet": ask a few
@@ -263,7 +263,7 @@ impl Call {
                             QueryOutcome::Unavailable { code } => code,
                             _ => "not_found_by_request".to_owned(),
                         };
-                        self.mark_unresolved(UnresolvedKind::Uncertain, &code);
+                        self.mark_unresolved(UnresolvedKind::Uncertain, &code).await;
                         return Ok(());
                     }
                     backoff.wait().await;
@@ -314,7 +314,7 @@ impl Call {
         self.reattach_due = false;
         let target = self.spec().agent.clone();
         let Some(remote) = self.held.view().execution.remote.clone() else {
-            self.mark_unresolved(UnresolvedKind::Uncertain, "no_remote_task");
+            self.mark_unresolved(UnresolvedKind::Uncertain, "no_remote_task").await;
             return Ok(());
         };
         let Some(capabilities) = self.capabilities().await else {
@@ -340,7 +340,7 @@ impl Call {
                 }
             }
             Reattach::Poll => self.polling = true,
-            Reattach::Unresolved => self.mark_blind("cannot_observe_remote_task"),
+            Reattach::Unresolved => self.mark_blind("cannot_observe_remote_task").await,
         }
         Ok(())
     }
@@ -398,7 +398,7 @@ impl Call {
                 Ok(RemoteRead::Found)
             }
             QueryOutcome::Unsupported if self.polling => {
-                self.mark_blind("query_unsupported");
+                self.mark_blind("query_unsupported").await;
                 Ok(RemoteRead::Gone)
             }
             QueryOutcome::NotFound | QueryOutcome::Unsupported => {

@@ -69,7 +69,7 @@ impl Call {
             // through and resends it).
             Err(HolderError::InvalidTransition { code }) if code == INPUT_MAYBE_SENT => {
                 if !resend_allowed {
-                    return self.block_input(UnresolvedKind::Uncertain, "input_maybe_sent");
+                    return self.block_input(UnresolvedKind::Uncertain, "input_maybe_sent").await;
                 }
             }
             // A temporary store error or another refusal: nothing was sent,
@@ -80,7 +80,7 @@ impl Call {
             }
         }
         let Some(payload) = self.load(&input.payload).await? else {
-            return self.block_input(UnresolvedKind::NotSent, "input_unavailable");
+            return self.block_input(UnresolvedKind::NotSent, "input_unavailable").await;
         };
         let send = StableSendRequest {
             request_id,
@@ -104,23 +104,23 @@ impl Call {
                 Ok(())
             }
             // The agent definitely did not take it: not confirmed.
-            SendOutcome::Rejected { code } => self.block_input(UnresolvedKind::NotSent, &code),
+            SendOutcome::Rejected { code } => self.block_input(UnresolvedKind::NotSent, &code).await,
             SendOutcome::NotSent { code } => {
                 self.input_not_sent += 1;
                 if self.input_not_sent > self.config.not_sent_retries {
-                    return self.block_input(UnresolvedKind::NotSent, &code);
+                    return self.block_input(UnresolvedKind::NotSent, &code).await;
                 }
                 Ok(()) // retried on the next tick
             }
             SendOutcome::OutcomeUnknown { code } => {
                 if !resend_allowed {
-                    return self.block_input(UnresolvedKind::Uncertain, &code);
+                    return self.block_input(UnresolvedKind::Uncertain, &code).await;
                 }
                 // An idempotent input is sent again, with backoff and a bound
                 // like the start's resend.
                 self.input_resends += 1;
                 if self.input_resends > self.config.not_sent_retries {
-                    return self.block_input(UnresolvedKind::Uncertain, "resend_exhausted");
+                    return self.block_input(UnresolvedKind::Uncertain, "resend_exhausted").await;
                 }
                 tracing::warn!(did = %did.0, code, "input outcome unknown; resending after a backoff");
                 self.back_off();
@@ -152,7 +152,7 @@ impl Call {
     /// It is logged; the Worker is not told. Unlike `mark_unresolved` the
     /// call keeps being followed and canceled, and `Call::unresolved` is not
     /// set.
-    fn block_input(&mut self, kind: UnresolvedKind, code: &str) -> Flow {
+    async fn block_input(&mut self, kind: UnresolvedKind, code: &str) -> Flow {
         self.input_blocked = true;
         self.log_unresolved(kind, code);
         Ok(())

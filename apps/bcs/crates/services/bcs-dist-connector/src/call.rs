@@ -524,7 +524,7 @@ impl Call {
     /// The remote task is known but cannot be followed: log it and keep
     /// serving replies and cancels. The call stays in `accepted` and counts
     /// as a pending effect; the tick no longer re-attaches or polls.
-    pub fn mark_blind(&mut self, code: &str) {
+    pub async fn mark_blind(&mut self, code: &str) {
         self.blind = true;
         self.polling = false;
         self.status.pending_effect.store(true, Ordering::SeqCst);
@@ -534,7 +534,7 @@ impl Call {
     /// The call cannot be resolved here: log it and keep it held. The Worker
     /// is not told; `disp` keeps the truth and the Worker's deadline becomes
     /// a cancel.
-    pub fn mark_unresolved(&mut self, kind: UnresolvedKind, code: &str) {
+    pub async fn mark_unresolved(&mut self, kind: UnresolvedKind, code: &str) {
         self.unresolved = Some(kind);
         self.status.pending_effect.store(true, Ordering::SeqCst);
         self.log_unresolved(kind, code);
