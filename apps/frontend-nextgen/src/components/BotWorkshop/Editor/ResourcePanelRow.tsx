@@ -30,16 +30,20 @@ interface ResourcePanelRowProps {
   selected: boolean;
   editable: boolean;
   desktop: boolean;
+  /** 只读态（会话资源目录 Tab，openspec add-chat-drawer-bot-resource-tab）：
+   *  加文件/新建子目录/删除入口不渲染（editable=false 仍渲染禁用态，留给 workshop 查看模式）。 */
+  readOnly?: boolean;
   onToggleDirectory: (path: string) => void;
-  /** 上传目标目录（复用面板隐藏 file input）。 */
-  onAddFileTo: (path: string) => void;
-  /** 打开「新建子目录」弹窗并预填父路径。 */
-  onCreateSubdirectory: (path: string) => void;
+  /** 上传目标目录（复用面板隐藏 file input）；readOnly 态缺省。 */
+  onAddFileTo?: (path: string) => void;
+  /** 打开「新建子目录」弹窗并预填父路径；readOnly 态缺省。 */
+  onCreateSubdirectory?: (path: string) => void;
   /** 打开预览抽屉（结果回写由面板持有）。 */
   onPreviewFile: (path: string) => void;
   onCopyPath: (path: string) => Promise<void>;
   onDownload: (path: string, type: BotEditorResource['type']) => Promise<void>;
-  onDelete: (path: string) => Promise<void>;
+  /** 递归删除入口；readOnly 态缺省。 */
+  onDelete?: (path: string) => Promise<void>;
 }
 
 /** 资源目录单行：祖先导轨 + 行主体（悬停 Tooltip 补全路径）+ 悬停操作簇。 */
@@ -51,6 +55,7 @@ export function ResourcePanelRow({
   selected,
   editable,
   desktop,
+  readOnly = false,
   onToggleDirectory,
   onAddFileTo,
   onCreateSubdirectory,
@@ -146,7 +151,7 @@ export function ResourcePanelRow({
           selected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'
         }`}
       >
-        {item.type === 'folder' ? (
+        {readOnly ? null : item.type === 'folder' ? (
           <>
             <Button
               variant="ghost"
@@ -155,7 +160,7 @@ export function ResourcePanelRow({
               disabled={!editable}
               aria-label={`向${item.name}添加文件`}
               leftIcon={<FilePlus className="size-4" />}
-              onClick={() => onAddFileTo(item.path)}
+              onClick={() => onAddFileTo?.(item.path)}
             />
             <Button
               variant="ghost"
@@ -164,7 +169,7 @@ export function ResourcePanelRow({
               disabled={!editable}
               aria-label={`在${item.name}中新建子目录`}
               leftIcon={<FolderPlus className="size-4" />}
-              onClick={() => onCreateSubdirectory(item.path)}
+              onClick={() => onCreateSubdirectory?.(item.path)}
             />
           </>
         ) : null}
@@ -185,11 +190,12 @@ export function ResourcePanelRow({
           leftIcon={<Download className="size-4" />}
           onClick={() => void onDownload(item.path, item.type)}
         />
+        {readOnly ? null : (
         <ConfirmDialog
           title="删除资源"
           description={`确认递归删除「${item.path}」？`}
           confirmVariant="destructive"
-          onConfirm={() => onDelete(item.path)}
+          onConfirm={() => onDelete?.(item.path)}
           disabled={!editable}
         >
           <Button
@@ -200,6 +206,7 @@ export function ResourcePanelRow({
             leftIcon={<Trash2 className="size-4" />}
           />
         </ConfirmDialog>
+        )}
       </div>
     </div>
   );

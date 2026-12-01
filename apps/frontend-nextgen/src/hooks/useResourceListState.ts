@@ -1,12 +1,14 @@
 import type { BotEditorResource } from '@/domain/botEditor';
 import { useEffect, useRef, useState } from 'react';
 
-export function useResourceListState(botId: string | null, ownerId?: string) {
+/** 会话侧只读资源目录（openspec add-chat-drawer-bot-resource-tab）会把 stage/device_uuid
+ *  拼进 identity：切换运行阶段或选中实例等价于换一个目录树，懒加载状态整体复位。 */
+export function useResourceListState(botId: string | null, ownerId?: string, scopeIdentity?: string) {
   const [resources, setResources] = useState<BotEditorResource[]>([]);
   const [resourceLoadingPaths, setResourceLoadingPaths] = useState<string[]>([]);
   const [resourceErrors, setResourceErrors] = useState<Record<string, string>>({});
   const [resourceLoadedPaths, setResourceLoadedPaths] = useState<string[]>([]);
-  const resourceIdentity = `${botId ?? ''}:${ownerId ?? ''}`;
+  const resourceIdentity = `${botId ?? ''}:${ownerId ?? ''}:${scopeIdentity ?? ''}`;
   const resourceRequests = useRef({ identity: resourceIdentity, sequence: 0, versions: {} as Record<string, number> });
   if (resourceRequests.current.identity !== resourceIdentity) {
     resourceRequests.current = { identity: resourceIdentity, sequence: resourceRequests.current.sequence + 1, versions: {} };

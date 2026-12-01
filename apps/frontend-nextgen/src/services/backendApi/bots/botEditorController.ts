@@ -1,5 +1,5 @@
 import { backendRequest } from '../httpClient';
-import type { BotRuntimeStage } from '@/domain/botWorkshop';
+import type { BotRuntimeStage, ResourceRuntimeScope } from '@/domain/botWorkshop';
 import type { BackendApiEnvelope, BackendApiPage, BackendUnknownRecord } from '../types';
 import { userScopedParams } from './botController';
 import type { ChannelDto } from './botEditorChannelDtos';
@@ -175,6 +175,18 @@ export interface IdentityFileDto {
   file_path: string;
 }
 const path = (botId: string, group: string) => `/openapi/v1/bots/${botId}/${group}`;
+/**
+ * 会话侧只读资源目录的运行环境寻址（openspec add-chat-drawer-bot-resource-tab）：
+ * workshop 编辑面不传时条件展开不落键，请求形态与既有逐字节一致。
+ * 类型本体在 @/domain/botWorkshop（分层：Controller/Service/Hook 均自 Domain 取型）。
+ */
+const resourceScopeParams = (scope?: ResourceRuntimeScope): BackendUnknownRecord =>
+  scope?.stage || scope?.deviceUuid
+    ? {
+        ...(scope.stage ? { stage: scope.stage } : {}),
+        ...(scope.deviceUuid ? { device_uuid: scope.deviceUuid } : {}),
+      }
+    : {};
 /** 锁操作专属请求选项：锁失败由 useBotWorkshopLocks 的 loading→error toast 单独呈现，抑制全局默认错误投递。 */
 export interface EditLockRequestOptions {
   suppressErrorNotification?: boolean;
@@ -320,10 +332,10 @@ export const botEditorController = {
     ),
   setSkillSetMcp: (botId: string, setId: string, serverCode: string, active: boolean, ownerId?: string) =>
     request(path(botId, `skill-sets/${setId}/mcps/${encodeURIComponent(serverCode)}`), active ? 'PUT' : 'DELETE', { owner_id: ownerId }),
-  listResources: (botId: string, directory = '', ownerId?: string, suppressErrorNotification = false) =>
+  listResources: (botId: string, directory = '', ownerId?: string, suppressErrorNotification = false, scope?: ResourceRuntimeScope) =>
     backendRequest<BackendApiEnvelope<BackendApiPage<ResourceDto>>>(path(botId, 'resources'), {
       method: 'GET',
-      params: userScopedParams({ path: directory, page: 1, page_size: 100, owner_id: ownerId }),
+      params: userScopedParams({ path: directory, page: 1, page_size: 100, owner_id: ownerId, ...resourceScopeParams(scope) }),
       suppressErrorNotification,
     }),
   createDirectory: (botId: string, resourcePath: string, ownerId?: string) =>
@@ -337,21 +349,22 @@ export const botEditorController = {
       rawBody: content,
       headers: { 'Content-Type': 'application/octet-stream' },
     }),
-  previewResource: (botId: string, resourcePath: string, ownerId?: string) =>
+  previewResource: (botId: string, resourcePath: string, ownerId?: string, scope?: ResourceRuntimeScope) =>
     request<{ path: string; content_type: string; content: string }>(path(botId, 'resources/preview'), 'GET', {
       path: resourcePath,
       owner_id: ownerId,
+      ...resourceScopeParams(scope),
     }),
-  downloadResource: (botId: string, resourcePath: string, ownerId?: string) =>
+  downloadResource: (botId: string, resourcePath: string, ownerId?: string, scope?: ResourceRuntimeScope) =>
     backendRequest<Blob>(path(botId, 'resources/download'), {
       method: 'GET',
-      params: userScopedParams({ path: resourcePath, owner_id: ownerId }),
+      params: userScopedParams({ path: resourcePath, owner_id: ownerId, ...resourceScopeParams(scope) }),
       responseType: 'blob',
     }),
-  downloadResourceDirectory: (botId: string, resourcePath: string, ownerId?: string) =>
+  downloadResourceDirectory: (botId: string, resourcePath: string, ownerId?: string, scope?: ResourceRuntimeScope) =>
     backendRequest<Blob>(path(botId, 'resources/download-dir'), {
       method: 'GET',
-      params: userScopedParams({ path: resourcePath, owner_id: ownerId }),
+      params: userScopedParams({ path: resourcePath, owner_id: ownerId, ...resourceScopeParams(scope) }),
       responseType: 'blob',
     }),
   listRoutines: (botId: string, ownerId?: string) =>

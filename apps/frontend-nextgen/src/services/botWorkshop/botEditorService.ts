@@ -8,6 +8,7 @@ import type {
   BotEngineConfig,
   BotRenderScreenInput,
 } from '@/domain/botEditor';
+import type { ResourceRuntimeScope } from '@/domain/botWorkshop';
 import { botEditorController, type SkillDto, type SpaceSkillDto } from '@/services/backendApi/bots/botEditorController';
 import { isEnvelopeFailure } from '@/services/backendApi/types';
 import { clearBotCdnConfig, splitScopedBotId, storeBotCdnConfigs } from '@/services/bcs/libraryCdnInjector';
@@ -323,12 +324,10 @@ export const botEditorService = {
   },
   createDirectory: (botId: string, path: string, ownerId?: string) =>
     botEditorController.createDirectory(botId, path, ownerId),
-  async listResources(botId: string, directory = '', ownerId?: string, suppressErrorNotification = false) {
+  async listResources(botId: string, directory = '', ownerId?: string, suppressErrorNotification = false, scope?: ResourceRuntimeScope) {
     return (
-      (await (suppressErrorNotification
-        ? botEditorController.listResources(botId, directory, ownerId, true)
-        : botEditorController.listResources(botId, directory, ownerId))).data?.items?.map((item) =>
-        mapResource(item, directory),
+      (await botEditorController.listResources(botId, directory, ownerId, suppressErrorNotification, scope)).data?.items?.map(
+        (item) => mapResource(item, directory),
       ) ?? []
     );
   },
@@ -336,22 +335,22 @@ export const botEditorService = {
     botEditorController.deleteResource(botId, path, ownerId),
   uploadResource: (botId: string, path: string, file: File, overwrite = false, ownerId?: string) =>
     file.arrayBuffer().then((body) => botEditorController.uploadResource(botId, path, body, overwrite, ownerId)),
-  async previewResource(botId: string, path: string, ownerId?: string) {
+  async previewResource(botId: string, path: string, ownerId?: string, scope?: ResourceRuntimeScope) {
     if (isImageResourcePath(path)) {
-      const blob = await botEditorController.downloadResource(botId, path, ownerId);
+      const blob = await botEditorController.downloadResource(botId, path, ownerId, scope);
       return { kind: 'image' as const, blob, contentType: blob.type || 'application/octet-stream' };
     }
-    const preview = (await botEditorController.previewResource(botId, path, ownerId)).data;
+    const preview = (await botEditorController.previewResource(botId, path, ownerId, scope)).data;
     return {
       kind: 'text' as const,
       content: preview?.content ?? '',
       contentType: preview?.content_type ?? 'text/plain',
     };
   },
-  downloadResource: (botId: string, path: string, ownerId?: string) =>
-    botEditorController.downloadResource(botId, path, ownerId),
-  downloadResourceDirectory: (botId: string, path: string, ownerId?: string) =>
-    botEditorController.downloadResourceDirectory(botId, path, ownerId),
+  downloadResource: (botId: string, path: string, ownerId?: string, scope?: ResourceRuntimeScope) =>
+    botEditorController.downloadResource(botId, path, ownerId, scope),
+  downloadResourceDirectory: (botId: string, path: string, ownerId?: string, scope?: ResourceRuntimeScope) =>
+    botEditorController.downloadResourceDirectory(botId, path, ownerId, scope),
   createScreen: (botId: string, input: BotRenderScreenInput, ownerId?: string) =>
     botEditorController.createRenderScreen(botId, { name: input.name, cdn_url: input.cdnUrl }, ownerId),
   updateScreen: (botId: string, id: number, input: BotRenderScreenInput, ownerId?: string) =>
