@@ -1,0 +1,22 @@
+{
+  "sdk": 1,
+  "id": "dev/skill-edit",
+  "needs": {
+    "experience.sessions@1": {},
+    "models@1": {}
+  },
+  "mutation_capability": [
+    {
+      "gene": "skills",
+      "origin": "local",
+      "include": "all",
+      "operations": [
+        "update"
+      ]
+    }
+  ],
+  "params_schema": {
+    "type": "object",
+    "additionalProperties": false
+  }
+}

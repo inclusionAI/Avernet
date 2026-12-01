@@ -2,10 +2,12 @@
 
 from agentclaw.community.core.bot_collaborator.models import PermissionLevel
 from .authorization_rules_bot_mcp import BOT_MCP_AUTHORIZATION
+from .authorization_rules_evolution import AUTHORIZATION as EVOLUTION_AUTHORIZATION
 from .authorization_rules_catalog import CATALOG_AUTHORIZATION
 from .authorization_rules_genome import GENOME_AUTHORIZATION
 from .authorization_rules_metadata import METADATA_AUTHORIZATION
 from .authorization_rules_retiring import RETIRING_AUTHORIZATION
+from .authorization_rules_routines import AUTHORIZATION as ROUTINE_AUTHORIZATION
 from .authorization_rules_service_eval import SERVICE_EVAL_AUTHORIZATION
 from .authorization_rules_task import (
     TASK_BBS_AUTHORIZATION,
@@ -409,29 +411,7 @@ AUTHORIZATION: dict[tuple[str, str], Authorization] = {
     ("POST", "/openapi/v1/bots/{bot_id}/restart"): Check(
         PermissionLevel.MEMBER, EDIT_LOCK, explicit=True
     ),
-    # Routines are scheduled bot behaviour: reading them (and the run log) is
-    # member work, defining and reshaping them is ADMIN behind the lock, and
-    # firing one is an operational command — MEMBER behind the lock, the bar
-    # the lifecycle commands take.
-    ("GET", "/openapi/v1/bots/{bot_id}/routines"): Check(PermissionLevel.MEMBER),
-    ("POST", "/openapi/v1/bots/{bot_id}/routines"): Check(
-        PermissionLevel.ADMIN, EDIT_LOCK
-    ),
-    ("DELETE", "/openapi/v1/bots/{bot_id}/routines/{routine_id}"): Check(
-        PermissionLevel.ADMIN, EDIT_LOCK
-    ),
-    ("GET", "/openapi/v1/bots/{bot_id}/routines/{routine_id}"): Check(
-        PermissionLevel.MEMBER
-    ),
-    ("PATCH", "/openapi/v1/bots/{bot_id}/routines/{routine_id}"): Check(
-        PermissionLevel.ADMIN, EDIT_LOCK
-    ),
-    ("POST", "/openapi/v1/bots/{bot_id}/routines/{routine_id}/run"): Check(
-        PermissionLevel.MEMBER, EDIT_LOCK, explicit=True
-    ),
-    ("GET", "/openapi/v1/bots/{bot_id}/routines/{routine_id}/runs"): Check(
-        PermissionLevel.MEMBER
-    ),
+    **ROUTINE_AUTHORIZATION,
     ("GET", "/openapi/v1/bots/{bot_id}/sessions"): ServiceChecked(
         PermissionLevel.MEMBER, "…openapi_v1.engine_runtime.sessions.router"
     ),
@@ -649,9 +629,6 @@ AUTHORIZATION: dict[tuple[str, str], Authorization] = {
     ),
     ("GET", "/openapi/v1/bots/aicoding/work-items"): NoCheck(
         "the signed human's own work-item aggregate, not one addressed bot"
-    ),
-    ("GET", "/openapi/v1/bots/routines/all"): NoCheck(
-        "a collection, not one addressed bot"
     ),
     **CATALOG_AUTHORIZATION,
     ("GET", "/openapi/v1/bots/ceiling"): NoCheck(
@@ -991,6 +968,7 @@ AUTHORIZATION: dict[tuple[str, str], Authorization] = {
     **RETIRING_AUTHORIZATION,
     **TASK_BBS_AUTHORIZATION,
     **GENOME_AUTHORIZATION,
+    **EVOLUTION_AUTHORIZATION,
 }
 
 # The table asserts its own shape while it imports (Instruction #2551): a

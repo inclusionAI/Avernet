@@ -1,0 +1,6 @@
+{
+  "sdk": 1,
+  "id": "dev/hello",
+  "needs": {},
+  "params_schema": {"type": "object", "additionalProperties": false}
+}

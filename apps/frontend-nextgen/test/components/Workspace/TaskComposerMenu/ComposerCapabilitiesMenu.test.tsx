@@ -44,6 +44,49 @@ function capabilitySets(overrides: Partial<ComposerCapabilitySetsState> = {}): C
 }
 
 describe('ComposerCapabilitiesMenu（胶囊双区拆分）', () => {
+  it('保留 RSI 入口和附件/任务/工作流入口，不恢复已迁走的计算任务入口', async () => {
+    const onEvolution = jest.fn();
+    const user = userEvent.setup();
+    render(
+      <ComposerCapabilitiesMenu
+        execution={execution()}
+        enableWorkflow
+        onUpload={jest.fn()}
+        onEvolution={onEvolution}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: '添加附件' }));
+    for (const name of ['上传文件', '任务', '工作流任务', 'RSI任务']) {
+      expect(screen.getByRole('button', { name })).toBeEnabled();
+    }
+    expect(screen.queryByRole('button', { name: '计算任务' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'RSI任务' }));
+    expect(onEvolution).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: '添加附件' })).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('未装配 RSI 回调时不显示 RSI 入口', async () => {
+    const user = userEvent.setup();
+    render(<ComposerCapabilitiesMenu execution={execution()} />);
+    await user.click(screen.getByRole('button', { name: '添加附件' }));
+    expect(screen.queryByRole('button', { name: 'RSI任务' })).not.toBeInTheDocument();
+  });
+
+  it.each([{ disabled: true }, { showTaskEntries: false }])(
+    '整体禁用或调试会话不允许启动 RSI：%o',
+    async (gate) => {
+      const onEvolution = jest.fn();
+      const user = userEvent.setup();
+      render(<ComposerCapabilitiesMenu execution={execution()} onEvolution={onEvolution} {...gate} />);
+      await user.click(screen.getByRole('button', { name: '添加附件' }));
+      const entry = screen.getByRole('button', { name: 'RSI任务' });
+      expect(entry).toBeDisabled();
+      await user.click(entry);
+      expect(onEvolution).not.toHaveBeenCalled();
+    },
+  );
+
   it('可供调试会话仅复用附件和能力集入口，不显示任务创建项', async () => {
     const user = userEvent.setup();
     render(
