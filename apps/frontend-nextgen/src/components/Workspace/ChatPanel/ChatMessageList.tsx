@@ -205,7 +205,7 @@ export function ChatMessageList({
           />
         </div>
       )}
-      {!readOnly && isRequesting ? <ChatRunIndicator onStop={onStop} /> : null}
+      {!readOnly && isRequesting ? <ChatRunIndicator /> : null}
       <MessageSelectionToolbar
         selection={interactions.selection}
         onCopy={(text) => interactions.copyText(text, '选中文本')}

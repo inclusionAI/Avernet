@@ -4,11 +4,13 @@ import { beforeEach, expect, it, jest } from '@jest/globals';
 
 import EvolutionFactory from '@/pages/EvolutionFactory';
 import RecoveryWorkspace from '@/pages/EvolutionFactory/Recovery';
+import { RecoveryDetail } from '@/pages/EvolutionFactory/Recovery/RecoveryDetail';
+import type { RecoveryListItem, RecoveryTask } from '@/domain/recovery/types';
 import { EvolutionModeSwitch, EvolutionTabs } from '@/pages/EvolutionFactory/shared';
 import { useEvolutionContext } from '@/pages/EvolutionFactory/useEvolutionContext';
 import { recoveryApi } from '@/services/backendApi/clawinsight/recoveryController';
 import '@testing-library/jest-dom/jest-globals';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { history, useLocation } from '@umijs/max';
 
 jest.mock('@/capabilities', () => ({
@@ -16,6 +18,9 @@ jest.mock('@/capabilities', () => ({
   getCapabilities: () => ({
     ...jest.requireActual<typeof import('@/capabilities')>('@/capabilities').getCapabilities(),
     getSessionRecoveryEnabled: () => ({ value: true }),
+    getSessionRecoveryConversationOrigin: (env: string) => ({
+      status: 'available', value: env === 'prod' ? 'https://production.example' : 'https://pre.example',
+    }),
   }),
 }));
 jest.mock('@umijs/max', () => ({
@@ -49,10 +54,10 @@ it('opens recovery under intelligent evolution and does not load settings or tas
       <RecoveryWorkspace loading={false} ready={false} />
     </>,
   );
-  const tab = screen.getByRole('button', { name: '自愈' });
+  const tab = screen.getByRole('button', { name: 'Bot自愈' });
   expect(tab).toHaveAttribute('aria-pressed', 'true');
   expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
-  expect(screen.getByRole('region', { name: '自愈' })).toHaveTextContent('请先选择可访问的空间');
+  expect(screen.getByRole('region', { name: 'Bot自愈' })).toHaveTextContent('请先选择可访问的空间');
   expect(screen.queryByRole('button', { name: '自愈设置' })).not.toBeInTheDocument();
   expect(recoveryApi.list).not.toHaveBeenCalled();
   expect(recoveryApi.bots).not.toHaveBeenCalled();
@@ -125,4 +130,41 @@ it('keeps the three Bot evolution tabs together and underlined in TeamClaw', () 
   expect(screen.getByRole('tablist', { name: 'Bot进化入口' })).toHaveClass('border-b');
   expect(screen.getByRole('tab', { name: '评测模板' })).toHaveClass('border-primary');
   expect(screen.getAllByRole('tab')).toHaveLength(3);
+});
+
+
+const namedRecovery: RecoveryListItem = {
+  taskId: 'SR-directory-name', botName: 'Directory Bot', botId: 'full-bot-identifier-2026', entityId: 'owner',
+  env: 'prod', sessionKey: 'agent:main:session:original:user:owner', status: 'completed', phase: 'verify',
+  effect: 'recovered', createdAt: 1,
+};
+
+it.each(['prod', 'pre'])('shows the directory name and full Bot ID and opens the %s conversation host', async (env) => {
+  jest.mocked(recoveryApi.list).mockResolvedValue({ items: [{ ...namedRecovery, env }], page: 1, pageSize: 20, total: 1 });
+  render(<RecoveryWorkspace spaceId="42" ready loading={false} />);
+  const table = await screen.findByRole('table', { name: '自愈任务列表' });
+  expect(within(table).getByText(namedRecovery.botName!)).toBeInTheDocument();
+  expect(within(table).getByText(namedRecovery.botId)).toBeInTheDocument();
+  const link = within(table).getByRole('link', { name: '查看原会话' });
+  const url = new URL(link.getAttribute('href')!);
+  expect(url.origin).toBe(env === 'prod' ? 'https://production.example' : 'https://pre.example');
+  expect(url.searchParams.get('bot')).toBe(`${namedRecovery.botId}:owner`);
+  expect(url.searchParams.get('session')).toBe(namedRecovery.sessionKey);
+});
+
+it('shows the real Bot name in task information and preserves the production conversation host in details', async () => {
+  const task: RecoveryTask = {
+    taskId: namedRecovery.taskId, botName: namedRecovery.botName, status: 'completed', phase: 'verify', canOperate: false,
+    request: { target: { bot_id: namedRecovery.botId, entity_id: 'owner', env: 'prod', engine: 'OC' },
+      session_key: namedRecovery.sessionKey, event_id: 'diagnosis', diagnosis: 'Recorded diagnostic' },
+    plan: null, judgment: null, timeline: [],
+  };
+  jest.mocked(recoveryApi.detail).mockResolvedValue(task);
+  render(<RecoveryDetail taskId={task.taskId} onBack={() => {}} />);
+  await screen.findAllByText(namedRecovery.botName!);
+  const label = screen.getByText('Bot 名称');
+  expect(label.parentElement).toHaveTextContent(namedRecovery.botName!);
+  expect(screen.getByText('Bot ID').parentElement).toHaveTextContent(namedRecovery.botId);
+  expect(screen.getByRole('link', { name: '查看原会话' })).toHaveAttribute('href',
+    expect.stringContaining('https://production.example/workspace/chat?'));
 });

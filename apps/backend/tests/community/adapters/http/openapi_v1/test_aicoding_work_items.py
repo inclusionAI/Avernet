@@ -23,6 +23,7 @@ from agentclaw.community.core.aicoding.work_item_bots import (
 )
 from agentclaw.community.core.aicoding.services.work_items_service import (
     AICodingWorkItemsService,
+    WorkItemsProcessInflightLimiter,
 )
 from agentclaw.community.core.devices.services.device_context_resolver import (
     DeviceContextResolver,
@@ -57,6 +58,8 @@ def _transport(response: dict) -> MagicMock:
 def _build_client(*, principal: dict, response: dict, targets=None) -> TestClient:
     lister = MagicMock()
     lister.list_bot_targets.return_value = targets or []
+    lister.enumerate_bot_targets.return_value = targets or []
+    lister.select_online_targets.side_effect = lambda selected: selected
     resolver = _resolver()
     transport = _transport(response)
     app = FastAPI()
@@ -66,7 +69,12 @@ def _build_client(*, principal: dict, response: dict, targets=None) -> TestClien
         def configure(self, binder):
             binder.bind(
                 AICodingWorkItemsServiceProtocol,
-                to=AICodingWorkItemsService(lister, resolver, transport),
+                to=AICodingWorkItemsService(
+                    lister,
+                    resolver,
+                    transport,
+                    WorkItemsProcessInflightLimiter(24),
+                ),
             )
 
     attach_injector(app, Injector([_Module()]))
@@ -95,6 +103,7 @@ def test_public_route_uses_signed_user_and_standard_envelope():
                 "title": "s1",
                 "gmt_modified": "1794000000000Z",
                 "run_status": "running",
+                "message_count": 0,
                 "ext_info": {"dimaItemId": "internal-item-id"},
             }
         ],
@@ -121,6 +130,13 @@ def test_public_route_uses_signed_user_and_standard_envelope():
     assert payload["message"] == "OK"
     assert payload["data"]["items"][0]["session_key"] == ("user:315629:s1:agent:bot-1")
     assert "ext_info" not in payload["data"]["items"][0]
+    assert payload["data"]["items"][0]["message_count"] == 0
+    assert payload["data"]["items"][0]["runtime_target"] == {
+        "kind": "personal",
+        "stage": "draft",
+        "publish_id": None,
+        "device_uuid": None,
+    }
     assert payload["data"]["bots"][0]["status"] == "ok"
     assert payload["data"]["scan_limit"] == 50
     assert payload["data"]["filters"] == {

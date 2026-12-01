@@ -12,6 +12,11 @@ on this same durable authority, not the process-local MethodStore. Its isolation
 trusted strategy/evidence, tenant admission and explicit worker/deadline capabilities
 are required; new Profile creation defaults to its human-feedback strategy over
 a static Swarm YAML workflow, while uninstalled public host capabilities fail closed.
+The [Collet runtime harness](harness/README.md) supervises idle CREATE/RUNNING
+executions with durable, deduplicated 15-minute / 2-hour / 6-hour interventions.
+It is installed by the Product runtime lifecycle, uses genuine human-input
+activity and never bypasses Product transition or manual-review authority.
+
 The remaining sections describe the retained **legacy v1** collaboration path;
 its Event-backed logical sessions are not v2 runtime sessions.
 
@@ -65,6 +70,17 @@ commission adapters/authorization and G3 telemetry. The existing
 [`TaskModule`](../../../di/modules/task_module.py) installs these runtime
 fragments; [`TaskPersistenceModule`](../../../di/modules/task_persistence_module.py)
 remains the persistence entrypoint. Core does not import these assembly modules.
+
+## Runtime diagnostics
+
+The [runtime diagnostics guide](l5_methods/README.md#runtime-diagnostics) owns
+normal/error prefixes, payload-free correlation fields, replanning result
+summaries and per-Bot API timing. The [shared logger](runtime_logging.py) is
+layer-neutral; its existing L5 import path remains supported. Errors use the
+exact prefix `CONTEXT_COLLAB_ERROR, ` for cross-path searches. The
+[L1 send retry contract](l1_interoperate_deliver/README.md#send-retries-and-message-identity)
+owns the three send retries, stable per-call message key and per-attempt errors;
+queries and planner polling remain non-retrying.
 
 ## Internal Stage object files
 

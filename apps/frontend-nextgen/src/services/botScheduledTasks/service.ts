@@ -1,26 +1,27 @@
+import { getCapabilities } from '@/capabilities';
 import type { EditLockDto } from '@/services/backendApi/bots/botEditorController';
 import { sendRoutineRequest } from './http';
-import { loadRoutineContext } from './metadata';
 import { loadRoutineLock } from './locks';
+import { loadRoutineContext } from './metadata';
 import { batchOutcome, isBatch, runOutcome } from './results';
 import {
   createRequestTargets,
-  routineKey,
   routineIdentityParams,
+  routineKey,
   targetParams,
-  type RoutineAddress,
-  type RoutineStage,
   type ManagedRoutine,
-  type RoutineContext,
-  type RoutineForm,
-  type RoutineRun,
-  type RoutineScope,
-  type RoutineDto,
-  type RoutineRunDto,
-  type RuntimePage,
-  type RoutineTarget,
   type OperationResult,
+  type RoutineAddress,
+  type RoutineContext,
+  type RoutineDto,
+  type RoutineForm,
   type RoutineOperationBatch,
+  type RoutineRun,
+  type RoutineRunDto,
+  type RoutineScope,
+  type RoutineStage,
+  type RoutineTarget,
+  type RuntimePage,
 } from './types';
 export type RoutineLock = EditLockDto;
 function retainTarget<T extends RoutineTarget>(row: T, addressed: RoutineTarget): T {
@@ -47,6 +48,8 @@ export function mapManagedRoutine(row: RoutineDto, scope: RoutineScope): Managed
     enabled: row.enabled,
     timezone: row.timezone ?? '',
     model: row.model ?? undefined,
+    ...(row.runtime ? { runtime: row.runtime } : {}),
+    ...(row.engine_properties ? { engine_properties: row.engine_properties } : {}),
     timeoutSecs: row.timeout_secs ?? 86400,
     createdAt: row.gmt_create,
     modifiedAt: row.gmt_modified,
@@ -120,10 +123,14 @@ export function createRoutineClient(
       );
     },
     async save(context: RoutineContext, form: RoutineForm, original?: ManagedRoutine): Promise<OperationResult> {
+      const extension = getCapabilities().resolveRoutineExtension?.(context);
+      const extra = extension?.serialize(form);
       const content = {
         name: form.name.trim(),
         trigger: { type: 'schedule' as const, cron: form.cron.trim() },
-        command: form.command.trim(),
+        command: (extra?.command ?? form.command).trim(),
+        ...(extra?.runtime ? { runtime: extra.runtime } : {}),
+        ...(extra?.engine_properties ? { engine_properties: extra.engine_properties } : {}),
         enabled: form.enabled,
         timezone: form.timezone,
         model: form.model || undefined,

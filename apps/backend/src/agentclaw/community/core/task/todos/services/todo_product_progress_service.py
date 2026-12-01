@@ -57,6 +57,7 @@ from agentclaw.community.core.task.todos.progress_models import (
 )
 from agentclaw.community.core.task.todos.progress_projection_models import (
     TodoProgressProjectionStepRecord,
+    visible_projection_steps,
 )
 from agentclaw.community.core.task.todos.product_progress_protocol import (
     TodoProductProgressServiceProtocol,
@@ -302,10 +303,11 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
                 runtime_kind=TodoRuntimeKind.PRODUCT_COLLET,
             )
 
+        actual_current_stage_code = _current_stage_code(projected)
         selected_stage_code = (
             normalized_expanded_stage
             if normalized_expanded_stage is not None
-            else _current_stage_code(projected)
+            else actual_current_stage_code
         )
         selected = None
         if selected_stage_code is not None:
@@ -355,7 +357,7 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
             runtime_kind=runtime_kind,
             runtime_unavailable=False,
             runtime_error_code=details_failure,
-            current_stage_code=selected_stage_code,
+            current_stage_code=actual_current_stage_code,
             rollout_revision=runtime.revision,
             stopped=runtime.stopped,
             stages=projected,
@@ -592,9 +594,10 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
                         stage_rollout_id=stage_rollout_id,
                     ),
                 )
+                visible_rows = visible_projection_steps(rows)
                 persisted_steps = tuple(
                     _projected_step(record)
-                    for record in rows
+                    for record in visible_rows
                     if record.stage_code == stage_code
                 )
                 if cursor is not None and cursor.stage_code != stage_code:

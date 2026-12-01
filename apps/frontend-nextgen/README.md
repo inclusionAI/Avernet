@@ -603,6 +603,15 @@ stage instance ID, a stable retry idempotency key, and the boolean human verdict
 Backend wraps the verdict into the Product protocol progress event, then the UI
 refreshes progress and Todo state.
 
+## Todo progress child details
+
+Progress stage details are loaded for one stage at a time. The UI merges the
+returned snapshot with previously loaded details by stable `stageRolloutId`, so
+polling the current stage does not erase already loaded historical step cards,
+and expanding an older stage does not replace the current stage's displayed
+details. A loaded historical stage with no persisted step cards shows an explicit
+“暂无子步骤记录” empty state instead of looking like a failed request.
+
 ## Single-chat run completion and silent periods
 
 The [WS lifecycle guard](src/services/workspace/botChatRunLifecycle.ts) keeps a
@@ -623,8 +632,10 @@ an error rather than pretending the engine finished successfully. A missing or
 expired recovery record does not prove the underlying work stopped.
 
 The [run indicator](src/components/Workspace/ChatPanel/ChatRunIndicator.tsx)
-provides animated dots, elapsed wait time and a stop action independently of
-message blocks, including before the first assistant output. Its timer updates
+provides animated dots and elapsed wait time independently of message blocks,
+including before the first assistant output. The composer shows an icon-only
+stop button beside the disabled send button during a run; both use the existing
+request state and stop callback. The indicator timer updates
 only that small component. Read-only history has no run controls. There is no
 text-based completion inference or per-token polling.
 
@@ -633,3 +644,19 @@ Regression coverage: [lifecycle](test/services/workspace/botChatRunLifecycle.tes
 and [silent-run controls](test/components/Workspace/ChatRunIndicator.test.tsx).
 Production diagnosis still requires matching run IDs, receive times and UI state;
 these tests do not establish the cause of an individual deployed incident.
+
+## Scheduled-task extensions
+
+The optional [RoutineExtension](src/capabilities/routines.ts) resolves from the
+Bot routine context. Without a registered extension, generic editor, list and
+save behavior remain unchanged. Extensions may initialize form state, render
+fields/model choices/details, provide readable commands and filter loaded rows.
+Filtering does not rewrite server pagination totals. Serialization explicitly
+picks command, runtime and engine properties; extensions cannot replace target,
+Caller, permissions or lock checks.
+
+The [Routine API schemas](../backend/src/agentclaw/community/adapters/http/openapi_v1/routines/schemas.py)
+add optional runtime and typed, allowlisted business engine properties. Omitted
+or null update fields preserve existing runtime policy. Model metadata may carry
+runtime and supported engines; the host does not infer runtime from labels.
+Deploy compatible backend support before an extension that sends these fields.

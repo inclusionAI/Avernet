@@ -11,11 +11,13 @@ import type {
   TodoAutoImportRuleStatus,
   UpdateTodoAutoImportRuleInput,
 } from '@/domain/todos/models';
+import { TASK_READ_API_BASE } from '@/services/tasks/taskConfig';
 import { userScopedParams as buildUserScopedParams } from '../bots/botController';
 import { backendRequest } from '../httpClient';
 import type { BackendApiEnvelope, BackendApiPage, BackendUnknownRecord } from '../types';
 
-// Todo 工作台统一使用 Engine 登录态契约，不复用 OpenAPI。
+// Todo 产品界面默认走产品公开 OpenAPI；仅在本地 direct-Engine 排障时跟随
+// /api/v1/collaboration/tasks 配置使用内面镜像。
 
 /**
  * Todo 域请求必须携带显式 user_id。
@@ -29,10 +31,16 @@ function userScopedParams(params: BackendUnknownRecord = {}) {
   }
   return scoped;
 }
-const TODO_INTERNAL_API_BASE = '/api/v1/collaboration/tasks';
-const TODO_API_BASE = `${TODO_INTERNAL_API_BASE}/todos`;
-const BOT_TEAM_API_BASE = `${TODO_INTERNAL_API_BASE}/bot-teams`;
-const TODO_SPACES_API_PATH = `${TODO_INTERNAL_API_BASE}/spaces`;
+const INTERNAL_TASK_API_BASE = '/api/v1/collaboration/tasks';
+const INTERNAL_DIRECT_ENGINE = TASK_READ_API_BASE === INTERNAL_TASK_API_BASE;
+const TODO_API_BASE = `${TASK_READ_API_BASE}/todos`;
+const BOT_TEAM_API_BASE = `${TASK_READ_API_BASE}/bot-teams`;
+const TODO_SPACES_API_PATH = INTERNAL_DIRECT_ENGINE
+  ? `${TASK_READ_API_BASE}/spaces`
+  : '/openapi/v1/bots/spaces';
+const TODO_BOTS_API_PATH = INTERNAL_DIRECT_ENGINE
+  ? `${TASK_READ_API_BASE}/bots`
+  : '/openapi/v1/bots/all';
 
 
 export interface BotTeamNodeDto extends BackendUnknownRecord {
@@ -276,7 +284,7 @@ export interface TodoAutoImportRuleDto extends BackendUnknownRecord {
 export const TODO_ENDPOINTS = {
   spaces: TODO_SPACES_API_PATH,
   spaceMembers: (spaceId: number | string) => `${TODO_SPACES_API_PATH}/${encodeURIComponent(String(spaceId))}/members`,
-  bots: `${TODO_INTERNAL_API_BASE}/bots`,
+  bots: TODO_BOTS_API_PATH,
   list: TODO_API_BASE,
   detail: (todoId: string) => `${TODO_API_BASE}/${encodeURIComponent(todoId)}`,
   progress: (todoId: string) => `${TODO_API_BASE}/${encodeURIComponent(todoId)}/progress`,

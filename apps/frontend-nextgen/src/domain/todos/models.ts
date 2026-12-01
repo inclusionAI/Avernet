@@ -375,6 +375,7 @@ export interface TodoStageProgress {
   messagesComplete?: boolean;
   ignoredMessageCount: number;
   updatedAt?: string;
+  stageRolloutId?: number;
   sessionId?: string;
   reviewRequired: boolean;
   reviewStageInstanceId?: string;

@@ -1,8 +1,8 @@
 # Internal context collaboration HTTP adapter
 
 This package provides the existing context collaboration routes, two product
-creation routes, stage rollout detail queries and user-authenticated product-event
-reporting, plus internal stage object-file upload and download.
+creation routes, stage rollout detail queries, Collet rollout queries, interactive
+feedback and internal product-event reporting, plus stage object-file upload and download.
 The HTTP composition root mounts its exported `router` through
 [collaboration registration](../collaboration_registration.py). The former
 `task.context_collab` module import and its public handler exports remain valid.
@@ -68,13 +68,16 @@ existing login/relay and graph/attempt contracts. No public `/openapi/v1` alias
 is added. Uploading a file does not submit a context-collab Event, report Stage
 acceptance or advance a rollout.
 
-File progress reports can retain the upload's `data.artifact_id` as
+New file progress reports must include the upload's `data.artifact_id` as
 `event.artifacts[].content.artifact_id`, alongside `storage_path` copied from
 `data.content.storage_id`. The Product runtime persists that ID and includes it
 in subsequent Stage handoffs, so the downstream Bot can call this download route
 without recovering an earlier upload response. See the
 [Product file-report contract](../../../../core/task/context_collab/l6_products/product_profile_service/README.md#runtime-and-authority)
-for historical-shape compatibility. Upload response fields and download lookup
+for historical-shape compatibility and exact receipt replay. Missing/empty IDs
+in a new report return a validation error (HTTP 422), without saving evidence or
+advancing work; the same requirement applies to library callers. Reads do not
+invent IDs for historical rows. Upload response fields and download lookup
 semantics are unchanged; downloading still resolves `artifact_id` through
 `task_artifact`, not the reported `storage_path`.
 
@@ -190,15 +193,43 @@ Event history. This query does not write state, advance stages or start a worker
 exposes `ProductProfileServiceProtocol.query_collet_rollout` and
 `POST /api/v1/collaboration/task/context_collab/rollouts/{rollout_id}/interactive`
 exposes `ProductProfileServiceProtocol.interactive`. Both reuse the
-[existing product handlers](../product_profiles.py), the same authenticated human
-actor dependency and body guard as creation; the original
-`GET /api/v1/collaboration/task/products/collets/{collet_id}/rollouts` and
-`POST /api/v1/collaboration/task/products/rollouts/{rollout_id}/interactive`
-paths remain supported. `collet_id` and `rollout_id` are positive integers.
+[existing product handlers](../product_profiles.py) and body guard, but their
+identity boundaries differ:
+
+- The **context-collab rollout GET only** does not resolve browser login or require
+  a Cookie. It is reserved for deployment-network trusted callers, including
+  planning Bots. Delivery binds the fixed
+  `ActorContext(PrincipalRef("system", "product-runtime-ingress"), "product_query")`
+  for the read, never a supplied identity or the persisted owner. Caller headers,
+  cookies, query claims and ambient actors do not select the read principal.
+  Service/repository G1 read authorization and tenant/environment isolation remain
+  enforced; the task-local actor is restored on success and failure.
+- Interactive feedback, Profile/Collet creation and Stage-message queries retain
+  their authenticated human dependency. All original `/products` routes, including
+  `GET /api/v1/collaboration/task/products/collets/{collet_id}/rollouts` and
+  `POST /api/v1/collaboration/task/products/rollouts/{rollout_id}/interactive`,
+  remain login-protected and supported.
+
+**Deployment ingress must restrict this no-login GET.** The route returns task
+content, execution inputs, evidence and errors; it must not be exposed as a public
+anonymous API. Its URL prefix is not a network ACL, and the application does not
+implement one. If an upstream gateway still requires login, its deployment rule
+must also be updated for this exact read route; removing the application dependency
+cannot bypass an upstream redirect. `collet_id` and `rollout_id` are positive integers.
 
 ```http
 GET /api/v1/collaboration/task/context_collab/collets/3/rollouts?all_rollout=true
 ```
+
+`all_rollout` defaults to `true` for execution-history consumers. For replanning
+or a current-state question, request only the current rollout:
+
+```http
+GET /api/v1/collaboration/task/context_collab/collets/3/rollouts?all_rollout=false
+```
+
+This follows the persisted `current_rollout_id`, not the last array element or
+largest rollout ID. It does not remove the full-history query capability.
 
 The rollout query returns `rollouts`, the aggregate `revision`,
 `current_rollout_id` and `stopped`; `multi_rollout_control` is present only for
@@ -269,7 +300,7 @@ reported; the service resolves its persisted attempt, not a caller claim):
     "type": "ACCEPTANCE_SUCCEED",
     "stage_rollout_id": 3,
     "artifacts": [
-      {"type": "document", "name": "design", "content": {"text": "Reviewed design"}}
+      {"type": "text", "name": "design", "content": {"text": "Reviewed design"}}
     ],
     "acceptances": [
       {"condition": "design accepted", "passed": true, "reason": "Verified"}
@@ -278,6 +309,25 @@ reported; the service resolves its persisted attempt, not a caller claim):
   }
 }
 ```
+
+New reports accept only artifact `type` values `text`, `link` and `file`,
+matching their exact content shape. `document`, other arbitrary labels and
+mismatches return HTTP 422 before evidence verification, persistence or successor
+dispatch, including `RUN_FINISHED` in manual-review mode. The reporting skill
+must validate the same constraints before sending, not silently relabel content.
+File content must also include the uploaded `artifact_id` as described above.
+Historical labels remain readable and exact committed receipts replay unchanged;
+a new request ID does not exempt a legacy payload from the new-report rules.
+
+For every accepted event, `event.artifacts: []` means **keep the Stage's current
+artifacts**, not clear them. A nonempty list fully replaces the previous list;
+artifacts are not merged or appended. Thus a human acceptance report for a
+`RUN_FINISHED` Stage can send `[]` without losing the executor's files/text/links
+or file `artifact_id`; successful downstream dispatch uses the retained output.
+If no output existed, `[]` leaves it empty. The event log and receipt identity
+still contain the original submitted event (including `[]`), not a rewritten copy
+of the retained output. Evidence checks and acceptance/error-field updates remain
+unchanged. Existing receipts replay without reapplying or repairing historical state.
 
 Only `RUN_FAILED`, `RUN_FINISHED`, `ACCEPTANCE_SUCCEED` and `ACCEPTANCE_FAILED`
 are valid event types. Acceptance content is trusted caller input: it does not have to exactly
@@ -352,7 +402,8 @@ budget or deadline-control gaps described in the
 
 ### Report diagnostics
 
-The report route emits INFO messages prefixed `CONTEXT_COLLAB， `.
+The report route emits normal INFO messages prefixed `CONTEXT_COLLAB， `.
+Failures are ERROR messages prefixed `CONTEXT_COLLAB_ERROR, `.
 `http.progress.entered` includes the route, authenticated user ID/middleware
 tenant and request ID; `rollout.report.loaded` adds the server-loaded CAS revision.
 `http.progress.returned` includes the stage, event type, committed revision and
@@ -366,8 +417,9 @@ for commit, replay, stage dispatch, Worker recovery and MultiRollout decisions.
 The original `POST /api/v1/collaboration/task/products/profiles` and
 `POST /api/v1/collaboration/task/products/collets` paths remain supported. The
 original rollout query, interactive and stage-detail product paths also remain
-supported. All path pairs use the same handlers, schemas, authentication scope
-and body limits.
+supported. All path pairs use the same handlers, schemas and body limits. Only
+the context-collab rollout GET replaces login with a fixed deployment-network
+reader; its original `/products` counterpart remains login-protected.
 The original legacy context create/event/status routes are unchanged. The canonical
 product adapter also exposes `PATCH /products/profiles/{profile_id}` for
 Profile updates; it is not duplicated under this alias in this phase. There are
@@ -386,14 +438,17 @@ unconfigured capabilities still fail closed; example Bot IDs are not grants.
 Consumers can use the new context-collab paths without changing the creation
 payload, query rollouts, deliver interactive feedback and query stage messages
 through either HTTP alias. Future changes to
-shared handlers affect both surfaces and must keep their authentication, request
-guards, serialization and error behavior aligned.
+shared handlers affect both surfaces and must preserve their documented
+route-specific identity boundaries, request guards, serialization and error behavior.
 Tests cover injected service calls and server-derived actor provenance, strict request schemas,
 tenant and domain failures, size guards and original route registration;
 registered endpoint cases exercise real services. Rollout-query and interactive
-tests cover shared route registration on both faces, authenticated actor
+tests cover shared route registration on both faces, route-specific actor
 provenance, view-flag forwarding and strict-schema rejection before any service
-call. Event-ingress tests use normal
+call. The [internal rollout-query integration tests](../../../../../../../tests/community/repository/task/context_collab/product_relational/test_internal_rollout_query.py)
+exercise real DI/service/five-table SQL without login, including tenant/environment
+isolation, unchanged legacy login, G1 denial, validation/not-found errors and the
+absence of persistence/provider side effects. Event-ingress tests use normal
 user authentication, real DI and the five-table SQLite repository, checking full
 event persistence, actual human caller provenance, same-caller replay, next-stage dispatch,
 failed-report rollback, non-owner access and tenant isolation, CAS, failure-without-automatic-retry

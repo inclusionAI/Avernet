@@ -1,4 +1,4 @@
-import { Badge, Button } from '@/components/ui';
+import { Badge, Button, Spin } from '@/components/ui';
 import type { TodoProgressStageStatus, TodoStageProgress } from '@/domain/todos/models';
 import { resolveSingleConversationBotTarget } from '@/pages/internal/taskTodoSessionNavigation';
 import { getCollaborationBotConversationUrl } from '@/utils/collaborationSquare';
@@ -81,7 +81,7 @@ export function TodoProgressStageItem({
           className={cn(
             'relative z-10 flex size-7 shrink-0 items-center justify-center rounded-full',
             completed && 'bg-success/15 text-success',
-            running && 'animate-pulse bg-primary/10 text-primary',
+            running && 'bg-primary/10 text-primary',
             attention && 'bg-warning/10 text-warning',
             !completed && !running && !attention && 'bg-muted/60 text-muted-foreground/50',
           )}
@@ -89,7 +89,7 @@ export function TodoProgressStageItem({
           {completed ? (
             <CheckCircle2 className="size-4" aria-hidden />
           ) : running ? (
-            <Loader2 className="size-4 animate-spin" aria-hidden />
+            <Spin className="gap-0 py-0 [&>svg]:size-4 [&>svg]:motion-reduce:animate-none" />
           ) : attention ? (
             <AlertTriangle className="size-3.5" aria-hidden />
           ) : (
@@ -223,6 +223,10 @@ export function TodoProgressStageItem({
           <p className="mt-2 m-0 text-xs text-muted-foreground">当前进度详情暂不可用</p>
         ) : null}
 
+        {!isCurrent && stage.detailsLoaded && stage.steps.length === 0 ? (
+          <p className="mt-2 m-0 text-xs text-muted-foreground">暂无子步骤记录</p>
+        ) : null}
+
         {!isCurrent && !stage.detailsLoaded ? (
           <Button
             type="button"
@@ -230,7 +234,10 @@ export function TodoProgressStageItem({
             size="sm"
             className="mt-2 h-7 px-0 text-xs text-muted-foreground hover:bg-transparent hover:text-foreground"
             leftIcon={<RefreshCw className="size-3.5" aria-hidden />}
-            onClick={() => onExpandStage(stage.code)}
+            onClick={() => {
+              setStepsExpanded(true);
+              onExpandStage(stage.code);
+            }}
           >
             查看子步骤
           </Button>

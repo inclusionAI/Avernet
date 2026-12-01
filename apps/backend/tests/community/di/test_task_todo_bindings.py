@@ -34,6 +34,15 @@ from agentclaw.community.core.task.todos.notification_publisher_protocol import 
 from agentclaw.community.core.task.todos.services.todo_notification_publisher import (
     TodoNotificationPublisher,
 )
+from agentclaw.community.core.task.task_config.repository_protocol import (
+    TaskConfigRepositoryProtocol,
+)
+from agentclaw.community.core.task.todos.product_creation_protocol import (
+    TodoProductCreationServiceProtocol,
+)
+from agentclaw.community.core.task.todos.resource_control import TodoResourceControl
+from agentclaw.community.core.task.todos.scheduler import TodoScheduler
+from agentclaw.community.plugin_api.cache import CachePlugin
 from agentclaw.community.core.task.task_discovery.frontend_url import (
     ConfigFrontendUrlProvider,
 )
@@ -43,6 +52,9 @@ from agentclaw.community.core.repository.protocols.work_orders import (
 from agentclaw.community.plugin_api.notify_sender import (
     NotifySenderPlugin,
     QUALIFIER_BBS_DIGEST,
+)
+from agentclaw.community.core.task.todos.bot_team_template_lifecycle_protocol import (
+    TodoBotTeamTemplateLifecycleProtocol,
 )
 from agentclaw.community.core.task.todos.template_management_protocol import (
     TodoTemplateManagementServiceProtocol,
@@ -306,9 +318,11 @@ def test_task_todo_bindings_resolve_template_repository_and_service():
     )
     service_injector = Injector([TaskTodoBindings(), repository_module])
     service = service_injector.get(TodoTemplateManagementServiceProtocol)
+    bot_team_lifecycle = service_injector.get(TodoBotTeamTemplateLifecycleProtocol)
 
     assert service._repository is repository
     assert service._space_access is not None
+    assert bot_team_lifecycle._repository is repository
 
 
 def test_task_todo_bindings_resolve_product_state_sync_service():
@@ -396,3 +410,27 @@ def test_task_todo_bindings_resolve_source_client_and_service():
     assert client._center is center
     assert client._http is http
     assert service._client is client
+
+
+def test_task_todo_bindings_wire_scheduler_resource_control(monkeypatch):
+    monkeypatch.setattr(todo_bindings, "get_current_env", lambda: "test")
+    todos, creation, cache, configs = object(), object(), object(), object()
+    injector = Injector([
+        TaskTodoBindings(),
+        _InstanceModule({
+            TodoRepositoryProtocol: todos,
+            TodoProductCreationServiceProtocol: creation,
+            CachePlugin: cache,
+            TaskConfigRepositoryProtocol: configs,
+            TodoSchedulerConfig: TodoSchedulerConfig(enabled=False),
+        }),
+    ])
+
+    scheduler = injector.get(TodoScheduler)
+
+    assert isinstance(scheduler._resources, TodoResourceControl)
+    assert scheduler._resources._repository is todos
+    assert scheduler._resources._configs is configs
+    assert scheduler._resources._env == "test"
+    assert scheduler._creation is creation
+    assert scheduler._cache is cache

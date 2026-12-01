@@ -1,4 +1,10 @@
-from injector import Binder, Module, provider, singleton
+from injector import Binder, Injector, Module, provider, singleton
+
+from agentclaw.community.core.service_bot.bot_retirement_protocol import BotRetirementProtocol
+from agentclaw.community.core.service_bot.services.bot_retirement import (
+    BotRetirementLifecycle, BotRetirementService,
+)
+from agentclaw.community.core.task_queue.services.registry import HandlerRegistry
 
 from agentclaw.community.core.bot_management.managed_bots import ManagedBotService
 from agentclaw.community.core.bot_management.managed_bots_protocol import (
@@ -20,6 +26,14 @@ class ManagedBotsModule(Module):
     def configure(self, binder: Binder) -> None:
         binder.bind(TemplateBotRepositoryProtocol, to=TemplateBotRepository, scope=singleton)
         binder.bind(ManagedBotServiceProtocol, to=ManagedBotService, scope=singleton)
+        binder.bind(BotRetirementProtocol, to=BotRetirementService, scope=singleton)
+
+    @singleton
+    @provider
+    def retirement_lifecycle(
+        self, registry: HandlerRegistry, injector: Injector,
+    ) -> BotRetirementLifecycle:
+        return BotRetirementLifecycle(registry, lambda: injector.get(BotRetirementProtocol))
 
     @singleton
     @provider

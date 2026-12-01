@@ -1,4 +1,4 @@
-"""Durable controller facts and side-effect-free outbound strategy contracts.
+"""Durable controller facts and proposal-only outbound strategy contracts.
 
 All identities and decisions are local L5 records, never fabricated L4 Tasks.
 """
@@ -147,7 +147,14 @@ class MultiRolloutStrategyPort(Protocol):
 
     async def propose_adjustment(
         self, reference, snapshot, feedback, context
-    ) -> AdjustmentProposal: ...
+    ) -> AdjustmentProposal:
+        """Propose without workflow effects; planner session bookkeeping is allowed.
+
+        Hosted planning uses one durable Collet conversation and an installed
+        skill for context/intent. A no-op consultation is valid even after failure.
+        Controller admission, quotas and accepted decisions remain caller-owned.
+        """
+        ...
 
 
 @runtime_checkable

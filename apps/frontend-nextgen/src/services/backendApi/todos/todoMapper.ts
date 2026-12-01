@@ -48,6 +48,10 @@ function numberValue(value: unknown, fallback = 0): number {
   return Number.isFinite(parsed) ? parsed : fallback;
 }
 
+function optionalNumber(value: unknown): number | undefined {
+  return value === undefined || value === null ? undefined : numberValue(value);
+}
+
 function recordValue(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
 }
@@ -406,6 +410,7 @@ function mapTodoProgressStageDto(dto: Record<string, unknown>): TodoStageProgres
     messagesComplete: optionalBoolean(dto.messages_complete),
     ignoredMessageCount: numberValue(dto.ignored_message_count),
     updatedAt: optionalString(dto.updated_at),
+    stageRolloutId: optionalNumber(dto.stage_rollout_id),
     sessionId: optionalString(dto.session_id),
     reviewRequired: Boolean(dto.review_required),
     reviewStageInstanceId: optionalString(dto.review_stage_instance_id),
@@ -447,10 +452,6 @@ function productInteractionState(value: unknown): TodoProductInteractionDelivery
     throw new Error(`Unsupported Todo Product interaction state: ${JSON.stringify(value)}`);
   }
   return value as TodoProductInteractionDeliveryState;
-}
-
-function optionalNumber(value: unknown): number | undefined {
-  return value === undefined || value === null ? undefined : numberValue(value);
 }
 
 function productInteractionResponse(value: unknown): TodoProductInteraction['response'] {

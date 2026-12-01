@@ -49,6 +49,9 @@ from agentclaw.community.core.task.context_collab.l6_products.product_profile_se
     ProductProfileServiceProtocol,
 )
 from agentclaw.community.core.task.forum.shared.protocols import BbsLLMProtocol
+from agentclaw.community.core.task.task_config.repository_protocol import (
+    TaskConfigRepositoryProtocol,
+)
 from agentclaw.community.core.task.task_runner.client.ports import (
     OpenApiBotPort,
     BcsClientPort,
@@ -90,6 +93,9 @@ from agentclaw.community.core.task.todos.auto_import_service_protocol import (
 from agentclaw.community.core.task.todos.bot_team_service_protocol import (
     TodoBotTeamServiceProtocol,
 )
+from agentclaw.community.core.task.todos.bot_team_template_lifecycle_protocol import (
+    TodoBotTeamTemplateLifecycleProtocol,
+)
 from agentclaw.community.core.task.todos.collaboration.in_process import (
     InProcessTodoCollaborationAdapter,
 )
@@ -130,6 +136,7 @@ from agentclaw.community.core.task.todos.product_state_sync_service import (
 from agentclaw.community.core.task.todos.product_progress_protocol import (
     TodoProductProgressServiceProtocol,
 )
+from agentclaw.community.core.task.todos.resource_control import TodoResourceControl
 from agentclaw.community.core.task.todos.scheduler import TodoScheduler
 from agentclaw.community.core.task.todos.stage_outcome_protocol import (
     TodoStageServiceProtocol,
@@ -205,6 +212,7 @@ from agentclaw.community.di.todo_config import (
     TodoStateSyncConfig,
 )
 from agentclaw.community.plugin_api.cache import CachePlugin
+from agentclaw.community.utils.env_utils import get_current_env
 
 logger = logging.getLogger("task.todo")
 
@@ -285,6 +293,11 @@ class TaskTodoBindings(Module):
         )
         binder.bind(
             TodoTemplateManagementServiceProtocol,
+            to=TodoTemplateService,
+            scope=singleton,
+        )
+        binder.bind(
+            TodoBotTeamTemplateLifecycleProtocol,
             to=TodoTemplateService,
             scope=singleton,
         )
@@ -742,8 +755,10 @@ class TaskTodoBindings(Module):
         creation: TodoProductCreationServiceProtocol,
         cache: CachePlugin,
         config: TodoSchedulerConfig,
+        configs: TaskConfigRepositoryProtocol,
     ) -> TodoScheduler:
-        return TodoScheduler(repository, creation, cache, config)
+        resources = TodoResourceControl(repository, configs, get_current_env())
+        return TodoScheduler(repository, creation, cache, config, resources)
 
 
 def _mapping(value: Any, *, where: str) -> dict[str, Any]:
