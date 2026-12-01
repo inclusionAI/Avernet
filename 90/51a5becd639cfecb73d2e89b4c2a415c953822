@@ -1,0 +1,28 @@
+apps/backend/src/agentclaw/community/adapters/http/task/context_collab/README.md
+  h_059e888e5e4e82 322-331
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/README.md
+  h_059e888e5e4e82 37-44
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/rollout_lifecycle.py
+  h_059e888e5e4e82 176-178
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/rollout_progress_protocol.py
+  h_059e888e5e4e82 57-64
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/README.md
+  h_059e888e5e4e82 279-282,495-500
+apps/backend/tests/community/core/task/context_collab/product_profile_service/test_progress_artifact_updates.py
+  h_059e888e5e4e82 1-129
+apps/backend/tests/community/repository/task/context_collab/product_relational/test_event_ingress.py
+  h_059e888e5e4e82 818-821,864-871,877,905-945
+apps/backend/tests/community/repository/task/context_collab/product_relational/test_file_artifact_handoff.py
+  h_059e888e5e4e82 200,209-218
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9051a5becd639cfecb73d2e89b4c2a415c953822",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}
