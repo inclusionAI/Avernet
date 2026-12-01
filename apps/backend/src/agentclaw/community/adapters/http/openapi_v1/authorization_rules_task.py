@@ -304,7 +304,7 @@ TASK_TODO_AUTHORIZATION: dict[tuple[str, str], Authorization] = {
     (
         "POST",
         "/openapi/v1/collaboration/tasks/todos/sources/dima/auto-import-rules",
-    ): NoCheck("Human-owned rule creation validates Space membership and Bot scope"),
+    ): NoCheck("Any Space member may create after Space and Bot scope validation"),
     (
         "GET",
         "/openapi/v1/collaboration/tasks/todos/sources/dima/auto-import-rules",
