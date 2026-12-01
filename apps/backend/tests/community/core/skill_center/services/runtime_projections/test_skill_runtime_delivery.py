@@ -133,9 +133,14 @@ async def test_legacy_center_restart_depends_on_verified_recovery(
 
     class LegacyRuntime(_UnusedPoolRuntime):
         async def apply_mappings(self, **kwargs):
+            self.apply_context = kwargs["context"]
             raise LegacyMappingApplyRequired(route_missing=route_missing)
 
         async def probe(self, **kwargs):
+            if route_missing:
+                assert kwargs["context"] is self.apply_context
+            else:
+                assert "context" not in kwargs
             return RuntimeLayoutProbeResult(
                 status=layout_status,
                 engine="openclaw",

@@ -463,11 +463,17 @@ class SkillRuntimeDelivery:
             contract_mappings = [*mappings, *retired_mappings]
             supported_versions: object = None
             if any(mapping.corpus == "center" for mapping in contract_mappings):
+                legacy_restart_probe = (
+                    self._legacy_center_restart
+                    if route_missing and layout_engine == "openclaw"
+                    else None
+                )
+                probe_target = {"context": context} if legacy_restart_probe is not None else {}
                 probe = await self._pool_runtime.probe(
                     bot_id=bot_id,
                     user_id=owner_id,
                     engine=layout_engine,
-                    context=context,
+                    **probe_target,
                 )
                 supported_versions = probe.evidence.get(
                     "supported_mapping_contract_versions"
@@ -484,13 +490,11 @@ class SkillRuntimeDelivery:
                 if not supports_v3 and (
                     mount_needs_restart
                     or (
-                        route_missing
-                        and self._legacy_center_restart is not None
-                        and layout_engine == "openclaw"
+                        legacy_restart_probe is not None
                         and center_mount is None
                         and probe.status == RuntimeLayoutProbeStatus.READY
                         and probe.evidence.get("mapping_contract_version") == MAPPING_CONTRACT_V2
-                        and await self._legacy_center_restart(context)
+                        and await legacy_restart_probe(context)
                     )
                 ):
                     return RuntimeProjectionResult.pending(
