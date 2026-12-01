@@ -198,7 +198,7 @@ export function RecoverySettings({
           </DrawerDescription>
         </DrawerHeader>
         <p className="mb-4 rounded-lg bg-muted/50 p-3 text-sm text-muted-foreground">
-          展示当前空间的 Bot。批量设置覆盖此空间内所有可自行设置的生产 Bot，包含当前搜索和分页之外的 Bot。 桌面
+          批量设置覆盖当前空间内所有可自行设置的生产 Bot，包含当前搜索和分页之外的 Bot。跨空间展示的 Bot 仅供查看。桌面
           Bot 暂不支持诊断自愈。
         </p>
         <div className="mb-4 flex flex-wrap items-center gap-2">
