@@ -33,13 +33,14 @@ injector.
 """
 from __future__ import annotations
 
-from typing import cast  # noqa: UP035 - injector binding key must match provider side
+from typing import Annotated, cast  # noqa: UP035 - injector binding key must match provider side
 
 from injector import Module, inject, provider, singleton
 
 from agentclaw.community.api.device_service import DeviceServiceProtocol
 from agentclaw.community.api.oss_to_nas_migration_service import OssToNasMigrationServiceProtocol
 from agentclaw.community.api.oss_to_nas_switch_service import OssToNasSwitchServiceProtocol
+from agentclaw.community.api.sandbox_instance_probe import SandboxInstanceProbe
 from agentclaw.community.core.bot_management.token_vault import TokenVault
 from agentclaw.community.core.repository.protocols.bot import BotRepository
 from agentclaw.community.core.bot_management.services.bot_service import BotService
@@ -95,6 +96,9 @@ from agentclaw.community.core.devices.services.oss_to_nas_migration_service impo
 from agentclaw.community.core.devices.services.oss_to_nas_switch_service import (
     OssToNasSwitchService,
 )
+from agentclaw.community.core.devices.services.sandbox_instance_probe import (
+    RuntimeSandboxInstanceProbe,
+)
 from agentclaw.community.core.mcp.services.sync_service import MCPSyncService
 from agentclaw.community.core.notify.bot_lister import RepositoryNotifyBotLister
 from agentclaw.community.core.notify.protocol import NotifyBotLister
@@ -108,7 +112,9 @@ from agentclaw.community.core.task_queue.services.task_queue_service import Task
 from agentclaw.community.core.task_queue.services.registry import HandlerRegistry
 from agentclaw.community.log import get_logger
 from agentclaw.community.plugin_api.drm import DRMReaderPlugin
+from agentclaw.community.plugin_api.http_client import QUALIFIER_GENERAL, HttpClient
 from agentclaw.community.plugin_api.sandbox_runtime import SandboxRuntimeClient
+from agentclaw.community.plugin_api.tracer import TracerPlugin
 from agentclaw.community.core.repository.implementations.devices.device import DeviceRepository as UnifiedDeviceRepository
 from agentclaw.community.plugins.local.process_manager import LocalProcessManager
 
@@ -118,6 +124,16 @@ logger = get_logger()
 
 class DevicesModule(Module):
     """Neutral, profile-independent bindings for the devices module."""
+
+    @singleton
+    @provider
+    def provide_sandbox_instance_probe(
+        self,
+        runtime: SandboxRuntimeClient,
+        http: Annotated[HttpClient, QUALIFIER_GENERAL],
+        tracer: TracerPlugin,
+    ) -> SandboxInstanceProbe:
+        return RuntimeSandboxInstanceProbe(runtime, http, tracer)
 
     def configure(self, binder) -> None:
         from agentclaw.community.core.repository.implementations.devices.oss_to_nas_record import OssToNasRecordRepository as UnifiedOssToNasRecordRepository

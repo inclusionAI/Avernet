@@ -302,6 +302,7 @@ internal_dependencies:
   - agentclaw.community.core.devices.device_service_protocol  # Protocol defined in its owning core module, re-exported here
   - agentclaw.community.core.devices.oss_to_nas_migration_service_protocol  # Protocol defined in its owning core module, re-exported here
   - agentclaw.community.core.devices.oss_to_nas_switch_service_protocol  # Protocol defined in its owning core module, re-exported here
+  - agentclaw.community.core.devices.sandbox_instance_probe_protocol
   - agentclaw.community.core.economy.governance_service_protocol  # Protocol defined in its owning core module, re-exported here
   - agentclaw.community.core.engine_runtime.engine_connection_service_protocol  # Protocol defined in its owning core module, re-exported here
   - agentclaw.community.core.engine_runtime.engine_runtime_service_protocol  # Protocol defined in its owning core module, re-exported here
