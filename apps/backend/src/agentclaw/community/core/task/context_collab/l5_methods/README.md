@@ -154,13 +154,16 @@ it to call the event endpoint directly. This prompt does not install or activate
 the skill.
 
 This format applies to newly reserved dispatches. Stored history is not migrated.
-OpenAPI stage dispatch omits `message_id`, so BaaS generates a fresh UUID for each
-actual send. It omits `metadata.session_id` for fresh execution, but explicitly
+OpenAPI Stage callers omit an explicit `message_id`;
+[L1 delivery](../l1_interoperate_deliver/README.md#send-retries-and-message-identity)
+allocates a fresh UUID per send call and reuses it for an initial submission plus
+at most three retries. Independent calls still create new runs. The caller omits
+`metadata.session_id` for fresh execution, but explicitly
 passes the validated predecessor session for an authorized OPTIMIZE continuation.
 `stage-execution:<stage_id>` remains only the internal allocation/report correlation
 key and `product_stage_attempt` metadata; it is not the provider run ID. The
-returned provider run/session handles are authoritative. Unknown delivery is not
-automatically resent: the host must reconcile any possible earlier delivery
+returned provider run/session handles are authoritative. After send retries are
+exhausted, unknown delivery is not automatically resent: the host must reconcile any possible earlier delivery
 before explicitly retrying the frozen input bytes (including legacy JSON). Such
 a resend creates a new provider run, not an idempotent replay. Bot consumers must
 read task text, not require a JSON envelope. Allocation and progress validation
@@ -253,23 +256,42 @@ completion acceptance returns false; this is not simulated successful execution.
 
 ## Runtime diagnostics
 
-Method runtime diagnostics use the exact message prefix `CONTEXT_COLLAB， `
-(full-width comma followed by a space) through the shared logger factory.
-[`runtime_logging.py`](runtime_logging.py) records synchronous/asynchronous
-entrypoint entry, return, failure/cancellation and elapsed milliseconds. Covered
-paths include MultiRollout strategy reservation/selection/adaptation, nested
+Normal Method runtime diagnostics use the exact message prefix `CONTEXT_COLLAB， `
+(full-width comma followed by a space). Errors and handled failures instead use
+`CONTEXT_COLLAB_ERROR, ` (ASCII comma followed by a space), including Product
+creation, candidate validation, failed advance-after-report, worker retry, harness
+and artifact failures. Unexpected entrypoint exceptions are ERROR, while existing
+recoverable WARNING cases retain their severity. Cancellation remains a separate
+INFO state and is rethrown, not classified as a failed task.
+
+The shared [layer-neutral logger](../runtime_logging.py) supplies
+`runtime_logged` and `runtime_span`; [`runtime_logging.py`](runtime_logging.py)
+retains the L5 import aliases. It records sync/async entrypoint and individual
+Bot API boundary entry, return, failure/cancellation and `elapsed_ms`. Moving the
+helper outside L5 lets the L1 delivery implementation reuse it without an upward
+business-layer dependency. Covered paths include Product queries/review,
+MultiRollout strategy reservation/selection/adaptation, nested
 `DurableSwarmMethodRun`, `RolloutEngine`, the explicit intent worker, hosted Bot
-execution/improvement and the legacy process-local Swarm driver/report service and execution controls.
-Existing ProductProfile/Collet creation diagnostics use the same prefix.
+execution/improvement and the retained legacy Swarm/A2A/Todo dispatch paths.
+Prerequisite-skill and harness Bot sends also have API timing spans. A returned
+API span proves only that the call returned, not that the Stage completed.
 
 Correlate the available `collet_id`, `rollout_id`, `stage_id` (or
-`stage_rollout_id`), `request_id`, `attempt`, `revision`, `intent_id` and
-`generation`. Entry metadata is a bounded JSON allowlist; it is captured per
-invocation, not retained on singleton services. Runtime errors record their
-exception class and innermost code filename/line, not exception text, because
-provider and validation errors can embed private input. Content, YAML, human
-feedback, proposals, artifact bodies, signed headers and claim fences are not
-serialized. Existing creation failure WARNING/ERROR severity is retained.
+`stage_rollout_id`), `request_id`, `attempt`, `revision`, `intent_id`, `generation`,
+`bot_id`, `session_id`, `message_id` and `run_id`. Entry metadata is a bounded JSON
+allowlist, captured per invocation, never retained on singleton services. Errors
+record exception class and innermost code filename/line, not exception text or
+traceback locals. Content, YAML, human feedback, proposal prose, artifact bodies,
+signed headers and claim fences are not serialized.
+
+`replanning.bot.call` measures dispatch through terminal-run polling, including
+failed sends, polling failures and timeout. `replanning.bot.result` records the
+terminal status and result shape **before** parsing, so malformed/FAILED results
+remain diagnosable. `multi_rollout.improvement.parsed` records the validated result
+summary: overall action, patch/rerun counts and per-stage action enums indexed in
+frozen workflow order. It never logs the full untrusted model reply or generated
+instructions; parsing is not adoption of the decision. The outer strategy
+entrypoint logs total duration and parsing/configuration failures as well.
 
 Useful progression markers:
 
@@ -283,7 +305,7 @@ Useful progression markers:
 | `rollout.candidate.skipped` | A configured Bot was excluded by identity validation; logs only Stage ID and exception type, not provider payloads. |
 | `worker.intent.claimed` / `retry` / `finished` | Intent lease acquired, contention retry requested, or outcome persisted. `superseded` and `not_claimable` are distinguishable from work done. |
 | `multi_rollout.transition.committed` / `strategy.reserved` / `selection.committed` / `adjustment.committed` | Controller phase changes, charged strategy operation, winner selection and governed adjustments. |
-| `multi_rollout.improvement.dispatch` / `improvement.parsed` | Hosted stage-improvement Bot call and typed response parsing; parsing is not adjustment adoption. |
+| `multi_rollout.improvement.dispatch` / `replanning.bot.call` / `replanning.bot.result` / `multi_rollout.improvement.parsed` | Hosted replanning Bot dispatch/wait duration, terminal result shape and validated decision summary; parsing is not adjustment adoption. |
 | `swarm.control.event_committed` | Legacy execution-control request/decision/result journal committed without printing its payload. |
 | `swarm.planning.*` / `swarm.stage.dispatch.*` / `swarm.report.committed` | Legacy planner, dispatch and accepted worker report; dispatch return alone never completes a Stage. |
 

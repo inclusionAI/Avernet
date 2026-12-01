@@ -157,7 +157,7 @@ export function BotTeamWorkflow({
                 className="border-dashed"
                 leftIcon={<Plus className="size-3.5" aria-hidden />}
                 onClick={() => {
-                  const node = emptyBotTeamNode([], bots[0]?.botId);
+                  const node = emptyBotTeamNode([]);
                   onChange({ ...editor, nodes: [node] });
                   onSelectNode(0);
                 }}

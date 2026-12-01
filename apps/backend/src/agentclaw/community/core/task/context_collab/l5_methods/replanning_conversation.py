@@ -12,6 +12,7 @@ from ..l1_interoperate_deliver.openapi_bot_delivery import (
     OpenApiBotError,
 )
 from .rollout_contracts import ExecutionIdentity
+from .runtime_logging import runtime_logged
 
 
 @dataclass(frozen=True)
@@ -43,6 +44,7 @@ class ReplanningConversationRepository(Protocol):
     def bind(self, conversation: ReplanningConversation, session_id: str) -> None: ...
 
 
+@runtime_logged
 async def wait_for_replanning_run(
     bot: OpenApiBotDeliveryPort,
     run_id: str,

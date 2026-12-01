@@ -19,6 +19,8 @@ consumes:
   - pydantic
 internal_dependencies:
   - agentclaw.community.core.task.context_collab.errors
+  - agentclaw.community.core.task.context_collab.runtime_logging
+  - agentclaw.community.log
 ```
 
 `A2aDeliveryPort` remains the generic A2A/ACCS envelope port.  Product Runtime
@@ -36,3 +38,53 @@ Empty, non-string, non-ASCII or whitespace/control-containing tokens fail before
 without echoing their value. Suppliers must raise credential-safe exceptions;
 the Avernet DI supplier redacts backend errors. This changes no delivery-port
 method signatures and gives this layer no knowledge of any secret backend.
+
+## Send retries and message identity
+
+`L1OpenApiBotDelivery.send_message` makes one initial submission and at most
+**three retries** (four attempts total), waiting one second between failed
+attempts. An `OpenApiBotError` raised during credential lookup, HTTP submission
+or response validation triggers a retry, including HTTP errors, nonzero business
+codes and malformed responses. Local argument validation fails before the retry
+loop. Cancellation and unexpected non-delivery exceptions propagate immediately.
+The last delivery error is re-raised unchanged once attempts are exhausted.
+
+A caller-supplied `message_id` is preserved. When omitted, L1 reserves a fresh
+UUID once before the first HTTP request. Every attempt reuses that same key,
+message and metadata, relying on BaaS submission idempotency to recover a lost
+response without starting another run. Independent send calls still allocate
+new keys; this includes Stage executions and bound planner follow-ups. An
+unbound planner bootstrap keeps its existing durably reserved key. Session
+routing and returned-handle validation are unchanged.
+
+This policy applies to the shared task-dispatch, planner and other L1 message
+send consumers. It does not wrap `get_run`, session queries, cancellation,
+planner result parsing or polling. A polling error still propagates after one
+failed query and never triggers another send. Once all send attempts fail,
+Stage delivery remains `unknown`: a later worker invocation must not silently
+open another retry cycle with a new key. There is no durable retry scheduler or
+new exactly-once guarantee across independent calls or process restarts.
+
+[Send-only boundary tests](../../../../../../../tests/community/core/task/context_collab/l1_interoperate_deliver/test_openapi_bot_send_retries.py)
+and [SQL/DI dispatch and planner tests](../../../../../../../tests/community/repository/task/context_collab/product_relational/test_bot_send_retries.py)
+cover retry limits, lost acknowledgements, stable message identity, cancellation,
+error propagation and unchanged polling behavior without a live BaaS dependency.
+
+## Delivery diagnostics
+
+The [layer-neutral runtime logger](../runtime_logging.py) records every direct
+Bot send, query and cancellation boundary. The `L1OpenApiBotDelivery.send_message`
+return/failure marker includes `elapsed_ms`, covering credential lookup, HTTP I/O
+and response validation. Safe Bot/session/message and Product Collet/rollout/
+attempt identifiers are extracted from a bounded allowlist, not arbitrary metadata.
+Successes are INFO; exceptions are ERROR with the exact prefix
+`CONTEXT_COLLAB_ERROR, `. Cancellation is rethrown and logged separately as INFO.
+Request bodies, credentials, provider response bodies and exception text are not
+serialized. The legacy L5 logger import remains a compatibility alias; L1 never
+imports L5 to obtain diagnostics.
+
+Every failed send attempt, including failures followed by a successful retry,
+also emits an ERROR prefixed `CONTEXT_COLLAB_ERROR, ` with its attempt number,
+maximum attempts, retry disposition, per-attempt `elapsed_ms`, message/Bot ID
+and redacted exception type/site. The public send boundary records total time
+including backoff and emits its final error only when the call ultimately fails.

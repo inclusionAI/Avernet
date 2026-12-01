@@ -13,6 +13,7 @@ from agentclaw.community.core.task.context_collab.l5_methods.runtime_logging imp
 )
 
 PREFIX = "CONTEXT_COLLAB， "
+ERROR_PREFIX = "CONTEXT_COLLAB_ERROR, "
 
 
 class Runtime:
@@ -40,12 +41,11 @@ class Runtime:
 
 def messages(caplog):
     result = [entry.getMessage() for entry in caplog.records if entry.name == "start"]
-    assert result and all(message.startswith(PREFIX) for message in result)
-    assert all(
-        entry.levelno == logging.INFO
-        for entry in caplog.records
-        if entry.name == "start"
-    )
+    assert result
+    for entry in caplog.records:
+        if entry.name == "start":
+            expected = ERROR_PREFIX if entry.levelno >= logging.ERROR else PREFIX
+            assert entry.getMessage().startswith(expected)
     return result
 
 
@@ -97,6 +97,10 @@ async def test_error_and_cancellation_rethrow_original_without_success_or_secret
         with pytest.raises(type(error)) as raised:
             await Runtime().advance(31, "private feedback", failure=error)
     assert raised.value is error
+    record = [entry for entry in caplog.records if entry.name == "start"][-1]
+    assert record.levelno == (
+        logging.INFO if isinstance(error, asyncio.CancelledError) else logging.ERROR
+    )
     logs = messages(caplog)
     assert len(logs) == 2
     assert f"error_type={type(error).__name__}" in logs[-1]
@@ -173,3 +177,54 @@ def test_partial_capability_snapshot_does_not_require_full_runtime_state(caplog)
         assert Runtime().commit(snapshot, {"id": 29}, {}, "private fence") is snapshot
     metadata = json.loads(messages(caplog)[0].split("fields=", 1)[1])
     assert metadata == {"collet_id": 12, "rollout_id": 23, "intent_id": 29}
+
+
+@pytest.mark.parametrize("failure", [False, True])
+def test_boundary_span_times_calls_and_allowlists_metadata(
+    caplog, monkeypatch, failure
+):
+    from agentclaw.community.core.task.context_collab import runtime_logging
+
+    ticks = iter([1.0, 1.125])
+    monkeypatch.setattr(runtime_logging, "monotonic", lambda: next(ticks))
+    error = RuntimeError("private provider exception")
+    with caplog.at_level(logging.INFO, logger="start"):
+        try:
+            with runtime_logging.runtime_span(
+                "dispatch.api",
+                bot_id="worker",
+                metadata={
+                    "product_collet_id": 17,
+                    "product_rollout_id": 23,
+                    "product_stage_attempt": "attempt-42",
+                    "session_id": "existing-session",
+                    "Authorization": "private credential",
+                    "message": "private prompt",
+                },
+            ):
+                if failure:
+                    raise error
+        except RuntimeError as caught:
+            assert caught is error
+    logs = messages(caplog)
+    assert len(logs) == 2
+    assert "elapsed_ms=125" in logs[-1]
+    fields = json.loads(logs[-1].split("fields=", 1)[1])
+    assert fields == {
+        "bot_id": "worker",
+        "collet_id": 17,
+        "rollout_id": 23,
+        "attempt": "attempt-42",
+        "session_id": "existing-session",
+    }
+    assert logs[-1].startswith(ERROR_PREFIX if failure else PREFIX)
+    assert "private" not in "\n".join(logs)
+
+
+def test_failures_remain_visible_when_info_logs_are_disabled(caplog):
+    with caplog.at_level(logging.ERROR, logger="start"):
+        with pytest.raises(ValueError):
+            Runtime().report(SimpleNamespace(stage_rollout_id=19), None)
+    logs = messages(caplog)
+    assert len(logs) == 1 and logs[0].startswith(ERROR_PREFIX)
+    assert "state=failed" in logs[0] and "elapsed_ms=" in logs[0]

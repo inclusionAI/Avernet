@@ -17,6 +17,40 @@ to call `start_product_todo()` and compensate a missing Product Collet. A
 not-started Todo is transitioned to `in_progress` only after that Collet is
 bound. It never calls the legacy Context acceptance/reconciliation paths.
 
+## Automatic scheduler resource admission
+
+[`TodoResourceControl`](resource_control.py) gates only `not_started` admissions
+inside the existing distributed `TodoScheduler` lease. For each nonempty
+`template_id` (the BotTeam identity), it reads the current environment's
+`task_config` row named `todo_max_run_nums_{template_id}`. Use `single_string` with a
+non-negative decimal value (for example `config_value: "3"` through the Task
+Config API; the database stores the JSON string `"3"`). A missing row defaults
+to **10**; zero pauses new automatic starts. An invalid row or read failure
+fails that team's admission closed for the tick and is retried on later ticks,
+not treated as an absent configuration. Limits are not cached across ticks.
+
+Occupancy is the full SQL count of that team's `in_progress` **plus**
+`pending_action` Todos in the current tenant/environment, across revisions and
+regardless of Collet binding. It is not limited to a scheduler batch. Before
+each admission the scheduler rechecks this count; a successfully started Todo
+is persisted before the next candidate is checked. Existing active runtime
+compensation and direct-Bot Todos without `template_id` are not resource-gated.
+The policy is an automatic-scheduler admission check, not a database constraint
+on manual `/run`, resume, or other status writers, and lowering a limit does not
+cancel existing tasks.
+
+Candidates are ordered by creation time, then database row ID. Full teams are
+excluded before subsequent batch limits, so their old queue cannot starve
+another team. Deferred Todos keep `not_started` and no new Collet is created for
+them. All tick-local exclusions are discarded on the next scan: freed capacity
+or an increased limit makes the oldest waiting tasks eligible again, subject to
+the normal batch size. Failed starts are not retried repeatedly within a tick.
+This consumes existing `ac_todo` and `task_config` rows; no schema change or
+persistent capacity counter is introduced. SQL and scheduler behavior are covered
+by the [resource scheduling tests](../../../../../../tests/community/repository/task/todos/test_todo_resource_scheduling.py).
+
+## Product creation and runtime
+
 The Bot team product surface is a compatibility facade over the existing Todo
 template model. `TodoBotTeamServiceProtocol` and `TodoBotTeamService` expose
 Bot-team names, linear Bot nodes, immutable published revisions, and archive
@@ -40,7 +74,7 @@ preparation creates the name-idempotent one-stage Profile
 Creation or Dima import never rolls back the persisted Todo because runtime
 preparation failed; the scheduler retries the missing Collet.
 
-`TodoProductProgressServiceProtocol` and `TodoProductProgressService` project the user-facing progress view. The persisted Todo stage snapshot is the product skeleton: it owns stage identity, order, Bot, and acceptance criteria. The Product runtime rollout adds authoritative node status, retry and blocker facts; session messages are evidence for persisted model-generated sub-step summaries. Each summary records one user-relevant verified result or state change rather than timestamped execution logs; the separate ongoing text owns the current action. Material summaries are sparse: an unchanged scan appends no empty step. New summary rows keep `detail` empty because the result is already stored in `title`; projection suppresses only the known duplicated title/ongoing format from historical rows without rewriting them. All persisted summary rows for the current `stage_rollout_id` form the displayed history of that latest stage version, while `ac_todo_progress_cursor.previous_ongoing` describes the current activity and `last_seen_at` reports probe freshness even when no new material row is added. A successful details projection is independent from the runtime's nullable `complete` flag, which only controls `messages_complete`. Raw session messages are not returned to clients, and runtime facts do not rename, reorder, or introduce user-visible stages.
+`TodoProductProgressServiceProtocol` and `TodoProductProgressService` project the user-facing progress view. The persisted Todo stage snapshot is the product skeleton: it owns stage identity, order, Bot, and acceptance criteria. The Product runtime rollout adds authoritative node status, retry and blocker facts; session messages are evidence for persisted model-generated sub-step summaries. Summaries are grouped into the stable work phases `analysis`, `planning`, `execution`, `verification`, and `delivery`. Within one phase the LLM writes only the latest user-visible conclusion, and a phase switch creates one new phase card; earlier cards are marked completed. The separate ongoing text still owns the current action. New summary rows keep `detail` empty because the result is already stored in `title`. All persisted summary rows for the current `stage_rollout_id` form the displayed history of that latest stage version, while `ac_todo_progress_cursor.previous_ongoing` describes the current activity and `last_seen_at` reports probe freshness even when no new material row is added. A successful details projection is independent from the runtime's nullable `complete` flag, which only controls `messages_complete`. Raw session messages are not returned to clients, and runtime facts do not rename, reorder, or introduce user-visible stages.
 For a BotTeam, the visible skeleton is only the user-configured nodes. The
 compatibility approval stage is hidden from Progress and is not a top-level node.
 When an owning Product runtime stage is `RUN_FINISHED` because the node requires
@@ -363,6 +397,7 @@ provides:
   - TodoExecutionServiceProtocol
   - TodoExecutionService
   - TodoScheduler
+  - TodoResourceControl
   - TodoRecord
   - TodoPage
   - TodoEventRecord
@@ -396,6 +431,7 @@ provides:
   - InProcessTodoCollaborationAdapter
 consumes:
   - TodoRepositoryProtocol
+  - TaskConfigRepositoryProtocol
   - TodoAutoImportRepositoryProtocol
   - TodoProductInteractionRepositoryProtocol
   - ProductProfileServiceProtocol
@@ -418,6 +454,7 @@ internal_dependencies:
   - agentclaw.community.core.spaces
   - agentclaw.community.core.task.context_collab
   - agentclaw.community.core.task.task_discovery
+  - agentclaw.community.core.task.task_config
   - agentclaw.community.core.task.todos
   - agentclaw.community.di.todo_config
   - agentclaw.community.kernel.lifecycle

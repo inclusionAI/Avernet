@@ -65,6 +65,9 @@ from agentclaw.community.core.task.todos.product_interaction_models import (
 from agentclaw.community.core.task.todos.product_interaction_protocol import (
     TodoProductInteractionServiceProtocol,
 )
+from agentclaw.community.core.task.todos.progress_projection_models import (
+    visible_projection_steps,
+)
 from agentclaw.community.core.task.todos.services.todo_product_progress_service import (
     parse_product_rollouts,
 )
@@ -356,7 +359,9 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
                     stage_rollout_id=runtime_stage.stage_rollout_id,
                 )
                 progress_rows = tuple(
-                    row for row in rows if row.stage_code == runtime_stage.name
+                    row
+                    for row in visible_projection_steps(rows)
+                    if row.stage_code == runtime_stage.name
                 )
                 stage_time = _stage_occurred_at(visible_stage)
                 if runtime_stage.status is not StatusEnum.CREATE:
@@ -381,9 +386,7 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
                     for row in progress_rows
                 )
                 artifact_time = (
-                    progress_rows[-1].occurred_at
-                    if progress_rows
-                    else stage_time
+                    progress_rows[-1].occurred_at if progress_rows else stage_time
                 )
                 for index, artifact in enumerate(runtime_stage.artifacts, start=1):
                     event = _artifact_event(
@@ -427,13 +430,9 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
             reason="Product runtime confirmed shutdown",
         )
 
-    def _require_product_runtime(
-        self, todo: TodoRecord, actor_id: str
-    ) -> None:
+    def _require_product_runtime(self, todo: TodoRecord, actor_id: str) -> None:
         if not todo.template_id or not todo.template_version_id:
-            runtime = resolve_todo_runtime_kind(
-                todo, product_profile_id=None
-            )
+            runtime = resolve_todo_runtime_kind(todo, product_profile_id=None)
         else:
             detail = self._bot_teams.get_bot_team(
                 bot_team_id=todo.template_id,
@@ -617,9 +616,7 @@ def _artifact_event(
         stage_code=runtime_stage.name,
         stage_name=stage.stage_name,
         description=kind or None,
-        artifact_id=(
-            f"todoartifact_product_{runtime_stage.stage_rollout_id}_{index}"
-        ),
+        artifact_id=(f"todoartifact_product_{runtime_stage.stage_rollout_id}_{index}"),
         rollout_id=rollout_id,
     )
 
@@ -681,8 +678,7 @@ def _session_event_ids(
     interaction_sessions: tuple[_InteractionSessionDraft, ...],
 ) -> tuple[tuple[str, ...], ...]:
     rollout_positions = {
-        rollout.rollout_id: position
-        for position, rollout in enumerate(rollouts)
+        rollout.rollout_id: position for position, rollout in enumerate(rollouts)
     }
     session_positions: list[int | None] = []
     for session in interaction_sessions:
@@ -795,7 +791,9 @@ def _timeline_sessions(
     return tuple(sessions)
 
 
-def _timeline_sort_key(event: TodoProductInteractionTimelineEvent) -> tuple[str, int, str]:
+def _timeline_sort_key(
+    event: TodoProductInteractionTimelineEvent,
+) -> tuple[str, int, str]:
     return (
         event.occurred_at,
         _EVENT_SORT_ORDER[event.event_type],

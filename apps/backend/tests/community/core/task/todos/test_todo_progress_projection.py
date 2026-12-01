@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from dataclasses import replace
 from datetime import datetime, timezone
 from typing import Any
 
@@ -21,13 +22,17 @@ from agentclaw.community.core.task.context_collab.l6_products.product_profile_se
 from agentclaw.community.core.task.todos.models import TodoRecord, TodoStatus
 from agentclaw.community.core.task.todos.progress_models import TodoProgressStageStatus
 from agentclaw.community.core.task.todos.progress_projection_models import (
+    TODO_PROGRESS_PHASE_MODEL_VERSION,
     TodoProgressCursorRecord,
     TodoProgressProjectionStepRecord,
 )
 from agentclaw.community.core.task.todos.progress_projection_service import (
     TodoProgressProjectionService,
 )
-from agentclaw.community.core.task.todos.progress_summary import TodoProgressIncrement
+from agentclaw.community.core.task.todos.progress_summary import (
+    TodoProgressIncrement,
+    TodoProgressPhase,
+)
 
 NOW = datetime(2026, 11, 27, 12, 0, tzinfo=timezone.utc)
 
@@ -151,7 +156,7 @@ class _Projection:
     ) -> tuple[TodoProgressProjectionStepRecord, ...]:
         return tuple(self.steps)
 
-    def append_step(
+    def upsert_step(
         self,
         *,
         progress_step_id: str,
@@ -169,20 +174,41 @@ class _Projection:
         previous_ongoing: str,
         last_seen_at: datetime,
     ) -> TodoProgressProjectionStepRecord:
-        record = TodoProgressProjectionStepRecord(
-            progress_step_id=progress_step_id,
-            todo_id=todo_id,
-            stage_rollout_id=stage_rollout_id,
-            stage_code=stage_code,
-            status=status,
-            title=title,
-            detail=detail,
-            occurred_at=occurred_at,
-            model_version=model_version,
-            created_at=NOW,
-            updated_at=NOW,
-        )
-        self.steps.append(record)
+        for index, existing in enumerate(self.steps):
+            if existing.progress_step_id != progress_step_id:
+                if existing.status is not TodoProgressStageStatus.COMPLETED:
+                    self.steps[index] = replace(
+                        existing,
+                        status=TodoProgressStageStatus.COMPLETED,
+                    )
+                continue
+            record = replace(
+                existing,
+                stage_code=stage_code,
+                status=status,
+                title=title,
+                detail=detail,
+                occurred_at=occurred_at,
+                model_version=model_version,
+                updated_at=NOW,
+            )
+            self.steps[index] = record
+            break
+        else:
+            record = TodoProgressProjectionStepRecord(
+                progress_step_id=progress_step_id,
+                todo_id=todo_id,
+                stage_rollout_id=stage_rollout_id,
+                stage_code=stage_code,
+                status=status,
+                title=title,
+                detail=detail,
+                occurred_at=occurred_at,
+                model_version=model_version,
+                created_at=NOW,
+                updated_at=NOW,
+            )
+            self.steps.append(record)
         self.cursor = TodoProgressCursorRecord(
             todo_id=todo_id,
             stage_rollout_id=stage_rollout_id,
@@ -224,24 +250,34 @@ class _Projection:
 
 
 class _LLM:
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        phases: tuple[TodoProgressPhase, ...] = (TodoProgressPhase.EXECUTION,),
+    ) -> None:
         self.calls = 0
+        self.phases = phases
+        self.contexts: list[tuple[TodoProgressPhase | None, tuple[str, ...]]] = []
 
     async def summarize_progress(
         self,
         *,
         stage_name: str,
         stage_status: str,
+        previous_phase: TodoProgressPhase | None,
         previous_summary: str,
         previous_ongoing: str,
+        milestones: tuple[str, ...],
         messages: list[Any],
         now: datetime,
     ) -> TodoProgressIncrement:
+        self.contexts.append((previous_phase, milestones))
+        phase = self.phases[min(self.calls, len(self.phases) - 1)]
         self.calls += 1
         return TodoProgressIncrement(
+            phase=phase,
             summary=f"完成新增步骤 {len(messages)}",
             ongoing="正在等待下一批消息",
-            model_version="todo-progress-test",
+            model_version=TODO_PROGRESS_PHASE_MODEL_VERSION,
         )
 
 
@@ -261,16 +297,19 @@ class _NoopLLM:
         *,
         stage_name: str,
         stage_status: str,
+        previous_phase: TodoProgressPhase | None,
         previous_summary: str,
         previous_ongoing: str,
+        milestones: tuple[str, ...],
         messages: list[Any],
         now: datetime,
     ) -> TodoProgressIncrement:
         self.calls += 1
         return TodoProgressIncrement(
+            phase=previous_phase or TodoProgressPhase.ANALYSIS,
             summary="",
             ongoing=previous_ongoing or "暂无新增信息",
-            model_version="todo-progress-test",
+            model_version=TODO_PROGRESS_PHASE_MODEL_VERSION,
         )
 
 
@@ -310,6 +349,44 @@ def test_projection_appends_one_differential_summary_step() -> None:
     assert projection.cursor is not None
     assert projection.cursor.previous_summary == "完成新增步骤 1"
     assert projection.cursor.previous_ongoing == "正在等待下一批消息"
+
+
+def test_projection_updates_the_same_phase_instead_of_appending_a_log() -> None:
+    products = _Products(_rollout(), [{"message_id": "m1", "text": "开始编码"}])
+    llm = _LLM((TodoProgressPhase.EXECUTION, TodoProgressPhase.EXECUTION))
+    service, projection = _service(products, llm)
+
+    _render(service.execute_once(now=NOW, batch_size=10, message_limit=20))
+    products.messages.append({"message_id": "m2", "text": "完成核心实现"})
+    _render(service.execute_once(now=NOW, batch_size=10, message_limit=20))
+
+    assert len(projection.steps) == 1
+    assert projection.steps[0].title == "完成新增步骤 2"
+    assert projection.steps[0].status is TodoProgressStageStatus.IN_PROGRESS
+    assert llm.contexts[1] == (
+        TodoProgressPhase.EXECUTION,
+        ("完成新增步骤 1",),
+    )
+
+
+def test_projection_creates_a_new_step_only_when_phase_changes() -> None:
+    products = _Products(_rollout(), [{"message_id": "m1", "text": "定位问题"}])
+    llm = _LLM((TodoProgressPhase.ANALYSIS, TodoProgressPhase.EXECUTION))
+    service, projection = _service(products, llm)
+
+    _render(service.execute_once(now=NOW, batch_size=10, message_limit=20))
+    products.messages.append({"message_id": "m2", "text": "开始开发"})
+    _render(service.execute_once(now=NOW, batch_size=10, message_limit=20))
+
+    assert len(projection.steps) == 2
+    assert [step.status for step in projection.steps] == [
+        TodoProgressStageStatus.COMPLETED,
+        TodoProgressStageStatus.IN_PROGRESS,
+    ]
+    assert [step.model_version for step in projection.steps] == [
+        "todo-progress-phase-v1:analysis",
+        "todo-progress-phase-v1:execution",
+    ]
 
 
 def test_unchanged_message_set_skips_llm_and_touches_cursor_only() -> None:

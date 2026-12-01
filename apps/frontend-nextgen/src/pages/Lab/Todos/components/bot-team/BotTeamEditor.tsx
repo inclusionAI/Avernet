@@ -94,7 +94,7 @@ export function BotTeamEditor({ editor, bots, loading, onChange, onBack, onEdit,
   const addNodeAfter = (index: number) => {
     const nodes = [...editor.nodes];
     const insertAt = Math.min(index + 1, nodes.length);
-    nodes.splice(insertAt, 0, emptyBotTeamNode(nodes, bots[0]?.botId));
+    nodes.splice(insertAt, 0, emptyBotTeamNode(nodes));
     onChange({ ...editor, nodes });
     setSelectedNodeIndex(insertAt);
   };

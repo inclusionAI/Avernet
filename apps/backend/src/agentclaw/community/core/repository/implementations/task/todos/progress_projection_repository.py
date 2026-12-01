@@ -1,4 +1,4 @@
-"""SQLAlchemy persistence for incremental Todo Product progress projections."""
+"""SQLAlchemy persistence for phase-stable Todo Product progress projections."""
 
 from __future__ import annotations
 
@@ -21,14 +21,13 @@ from agentclaw.community.core.task.todos.progress_projection_models import (
     TodoProgressCursorRecord,
     TodoProgressProjectionStepRecord,
 )
-from agentclaw.community.core.task.todos.errors import TodoStateConflictError
 from agentclaw.community.plugin_api.database import DatabasePlugin
 from agentclaw.community.utils.avernet_tenant import get_current_avernet_tenant
 from agentclaw.community.utils.env_utils import get_current_env
 
 
 class TodoProgressProjectionRepository(TodoProgressProjectionRepositoryProtocol):
-    """Persist session scan cursors and append-only summarized child steps."""
+    """Persist session scan cursors and phase-stable summarized child steps."""
 
     @inject
     def __init__(self, db: DatabasePlugin) -> None:
@@ -85,7 +84,7 @@ class TodoProgressProjectionRepository(TodoProgressProjectionRepositoryProtocol)
             )
             return tuple(row.to_record() for row in rows)
 
-    def append_step(
+    def upsert_step(
         self,
         *,
         progress_step_id: str,
@@ -122,33 +121,35 @@ class TodoProgressProjectionRepository(TodoProgressProjectionRepositoryProtocol)
                 previous_ongoing=previous_ongoing,
                 last_seen_at=last_seen_at,
             )
-            existing = (
-                self._scope(
-                    db.query(TodoProgressProjectionStepModel),
-                    TodoProgressProjectionStepModel,
-                )
-                .filter(
-                    TodoProgressProjectionStepModel.progress_step_id
-                    == normalized["progress_step_id"]
-                )
-                .one_or_none()
-            )
-            if existing is not None:
-                raise TodoStateConflictError("Todo progress step already exists")
-            step = TodoProgressProjectionStepModel(
-                progress_step_id=normalized["progress_step_id"],
+            step = self._get_step(db, progress_step_id=normalized["progress_step_id"])
+            self._complete_previous_steps(
+                db,
                 todo_id=normalized["todo_id"],
                 stage_rollout_id=normalized["stage_rollout_id"],
-                stage_code=normalized["stage_code"],
-                status=normalized["status"].value,
-                title=normalized["title"],
-                detail=normalized["detail"],
-                occurred_at=normalized["occurred_at"],
-                model_version=normalized["model_version"],
-                env=get_current_env(),
-                avernet_tenant=get_current_avernet_tenant(),
+                current_progress_step_id=normalized["progress_step_id"],
             )
-            db.add(step)
+            if step is not None:
+                step.stage_code = normalized["stage_code"]
+                step.status = normalized["status"].value
+                step.title = normalized["title"]
+                step.detail = normalized["detail"]
+                step.occurred_at = normalized["occurred_at"]
+                step.model_version = normalized["model_version"]
+            else:
+                step = TodoProgressProjectionStepModel(
+                    progress_step_id=normalized["progress_step_id"],
+                    todo_id=normalized["todo_id"],
+                    stage_rollout_id=normalized["stage_rollout_id"],
+                    stage_code=normalized["stage_code"],
+                    status=normalized["status"].value,
+                    title=normalized["title"],
+                    detail=normalized["detail"],
+                    occurred_at=normalized["occurred_at"],
+                    model_version=normalized["model_version"],
+                    env=get_current_env(),
+                    avernet_tenant=get_current_avernet_tenant(),
+                )
+                db.add(step)
             self._upsert_cursor(
                 db,
                 todo_id=normalized["todo_id"],
@@ -163,6 +164,45 @@ class TodoProgressProjectionRepository(TodoProgressProjectionRepositoryProtocol)
             db.flush()
             db.refresh(step)
             return step.to_record()
+
+    @classmethod
+    def _get_step(cls, db, *, progress_step_id: str):
+        return (
+            cls._scope(
+                db.query(TodoProgressProjectionStepModel),
+                TodoProgressProjectionStepModel,
+            )
+            .filter(
+                TodoProgressProjectionStepModel.progress_step_id == progress_step_id
+            )
+            .one_or_none()
+        )
+
+    @classmethod
+    def _complete_previous_steps(
+        cls,
+        db,
+        *,
+        todo_id: str,
+        stage_rollout_id: int,
+        current_progress_step_id: str,
+    ) -> None:
+        cls._scope(
+            db.query(TodoProgressProjectionStepModel),
+            TodoProgressProjectionStepModel,
+        ).filter(
+            TodoProgressProjectionStepModel.todo_id == todo_id,
+            TodoProgressProjectionStepModel.stage_rollout_id == stage_rollout_id,
+            TodoProgressProjectionStepModel.progress_step_id
+            != current_progress_step_id,
+            TodoProgressProjectionStepModel.status
+            != TodoProgressStageStatus.COMPLETED.value,
+        ).update(
+            {
+                TodoProgressProjectionStepModel.status: TodoProgressStageStatus.COMPLETED.value
+            },
+            synchronize_session=False,
+        )
 
     def touch_cursor(
         self,
@@ -212,9 +252,8 @@ class TodoProgressProjectionRepository(TodoProgressProjectionRepositoryProtocol)
         last_seen_at: datetime,
     ) -> TodoProgressCursorRecord:
         row = (
-            cls._cursor_query(
-                db, todo_id=todo_id, stage_rollout_id=stage_rollout_id
-            ).with_for_update()
+            cls._cursor_query(db, todo_id=todo_id, stage_rollout_id=stage_rollout_id)
+            .with_for_update()
             .order_by(TodoProgressCursorModel.id)
             .one_or_none()
         )

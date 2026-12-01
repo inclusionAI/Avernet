@@ -223,6 +223,10 @@ export function TodoProgressStageItem({
           <p className="mt-2 m-0 text-xs text-muted-foreground">当前进度详情暂不可用</p>
         ) : null}
 
+        {!isCurrent && stage.detailsLoaded && stage.steps.length === 0 ? (
+          <p className="mt-2 m-0 text-xs text-muted-foreground">暂无子步骤记录</p>
+        ) : null}
+
         {!isCurrent && !stage.detailsLoaded ? (
           <Button
             type="button"
@@ -230,7 +234,10 @@ export function TodoProgressStageItem({
             size="sm"
             className="mt-2 h-7 px-0 text-xs text-muted-foreground hover:bg-transparent hover:text-foreground"
             leftIcon={<RefreshCw className="size-3.5" aria-hidden />}
-            onClick={() => onExpandStage(stage.code)}
+            onClick={() => {
+              setStepsExpanded(true);
+              onExpandStage(stage.code);
+            }}
           >
             查看子步骤
           </Button>

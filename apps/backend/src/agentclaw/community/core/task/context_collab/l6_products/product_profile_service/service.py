@@ -469,7 +469,7 @@ class ProductProfileService(ProductProfileServiceProtocol):
             else logger.error
         )
         log(
-            "CONTEXT_COLLAB， %s.error operation_id=%s step=%s error_type=%s error_site=%s",
+            "CONTEXT_COLLAB_ERROR, %s.error operation_id=%s step=%s error_type=%s error_site=%s",
             operation_name,
             operation_id,
             step,
@@ -491,6 +491,7 @@ class ProductProfileService(ProductProfileServiceProtocol):
             context,
         )
 
+    @runtime_logged
     async def query_collet_rollout(
         self, collet_id: int, all_rollout: bool = True
     ) -> list[ColletRollout]:
@@ -513,6 +514,7 @@ class ProductProfileService(ProductProfileServiceProtocol):
             multi_rollout_control=control_metadata(snapshot),
         )
 
+    @runtime_logged
     async def approve_stage_review(
         self,
         stage_rollout_id: int,
@@ -735,6 +737,7 @@ class ProductProfileService(ProductProfileServiceProtocol):
             await self._engine.advance(snapshot.collet.id, context)
         return InteractiveResult(A(committed["type"]), committed["message"])
 
+    @runtime_logged
     async def query_stage_rollout_details(
         self, stage_rollout_id: int, *, limit: int = 50
     ) -> StageRolloutDetails:

@@ -402,7 +402,8 @@ budget or deadline-control gaps described in the
 
 ### Report diagnostics
 
-The report route emits INFO messages prefixed `CONTEXT_COLLAB， `.
+The report route emits normal INFO messages prefixed `CONTEXT_COLLAB， `.
+Failures are ERROR messages prefixed `CONTEXT_COLLAB_ERROR, `.
 `http.progress.entered` includes the route, authenticated user ID/middleware
 tenant and request ID; `rollout.report.loaded` adds the server-loaded CAS revision.
 `http.progress.returned` includes the stage, event type, committed revision and

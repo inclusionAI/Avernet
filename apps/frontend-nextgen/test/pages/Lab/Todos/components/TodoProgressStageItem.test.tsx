@@ -130,6 +130,51 @@ test('历史阶段详情未加载时可按需查看子步骤', () => {
   expect(onExpandStage).toHaveBeenCalledWith('stage_1');
 });
 
+test('点击历史阶段后详情返回时立即展开子步骤', () => {
+  const onExpandStage = jest.fn();
+  const { rerenderStage } = renderStage(
+    stage({
+      status: 'completed',
+      detailsLoaded: false,
+      currentStep: undefined,
+      steps: [],
+    }),
+    { isCurrent: false, onExpandStage },
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: '查看子步骤' }));
+  rerenderStage(
+    stage({
+      status: 'completed',
+      detailsLoaded: true,
+      currentStep: undefined,
+      steps: [
+        {
+          stepId: 'step-history',
+          name: '历史阶段已完成',
+          status: 'completed',
+          detail: '',
+        },
+      ],
+    }),
+  );
+
+  expect(screen.getByText('历史阶段已完成')).toBeInTheDocument();
+});
+
+test('历史阶段详情已加载但没有投影记录时展示空态', () => {
+  renderStage(
+    stage({
+      status: 'completed',
+      detailsLoaded: true,
+      currentStep: undefined,
+      steps: [],
+    }),
+    { isCurrent: false },
+  );
+
+  expect(screen.getByText('暂无子步骤记录')).toBeInTheDocument();
+});
 
 test('进度产物只展示名称和摘要，不提供预览下载入口', () => {
   renderStage(

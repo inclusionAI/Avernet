@@ -36,6 +36,6 @@ class ColletHarnessScheduler(LifecycleBase):
                 logger.info("CONTEXT_COLLAB harness.tick result=%s", result)
             except Exception as exc:  # noqa: BLE001 - one bad scan must not stop supervision
                 logger.warning(
-                    "CONTEXT_COLLAB harness.tick_failed error_type=%s",
+                    "CONTEXT_COLLAB_ERROR, harness.tick_failed error_type=%s",
                     type(exc).__name__,
                 )

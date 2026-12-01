@@ -360,6 +360,44 @@ def test_service_queries_current_rollout_and_only_the_current_stage_details() ->
     assert progress.stages[0].steps == ()
 
 
+def test_expanding_historical_stage_keeps_actual_current_stage() -> None:
+    class _HistoricalTodos(_Todos):
+        def list_stages(self, **kwargs: Any) -> tuple[TodoStageRecord, ...]:
+            self.calls.append({"op": "list_stages", **kwargs})
+            return (
+                _stage(0, status=TodoStageStatus.COMPLETED),
+                _stage(1),
+            )
+
+    details = StageRolloutDetails(
+        stage_rollout_id=1000,
+        session_id="session_0",
+        messages=[],
+        bound=True,
+        limit=200,
+        complete=True,
+    )
+    service = TodoProductProgressService(
+        todos=_HistoricalTodos(_todo()),
+        bot_teams=_BotTeams(),
+        product_profiles=RecordingProductProfiles(details=details),
+        projection=RecordingProjection(),
+    )
+
+    progress = asyncio_run(
+        service.get_progress(
+            todo_id="todo_1",
+            actor_id="human_1",
+            expanded_stage_code="stage_0",
+            limit=200,
+        )
+    )
+
+    assert progress.current_stage_code == "stage_1"
+    assert progress.stages[0].details_loaded is True
+    assert progress.stages[1].details_loaded is False
+
+
 def test_progress_uses_only_persisted_summary_steps() -> None:
     first_step = TodoProgressProjectionStepRecord(
         progress_step_id="summary_1",
@@ -424,6 +462,40 @@ def test_progress_uses_only_persisted_summary_steps() -> None:
     assert progress.stages[0].summary == "完成核心代码编写"
     assert progress.stages[0].current_step == "正在运行测试"
     assert all("执行失败" not in step.detail for step in progress.stages[0].steps)
+
+
+def test_progress_prefers_phase_steps_over_legacy_runtime_logs() -> None:
+    legacy_step = TodoProgressProjectionStepRecord(
+        progress_step_id="legacy_1",
+        todo_id="todo_1",
+        stage_rollout_id=1001,
+        stage_code="stage_1",
+        status=TodoProgressStageStatus.COMPLETED,
+        title="已读取配置并定位调用链",
+        detail="",
+        occurred_at="2026-11-27T10:00:00Z",
+        model_version="todo-progress-diff-v2",
+        created_at=NOW,
+        updated_at=NOW,
+    )
+    phase_step = replace(
+        legacy_step,
+        progress_step_id="phase_analysis",
+        status=TodoProgressStageStatus.IN_PROGRESS,
+        title="已定位时间显示错误的根因",
+        model_version="todo-progress-phase-v1:analysis",
+    )
+    service = TodoProductProgressService(
+        todos=_Todos(_todo()),
+        bot_teams=_BotTeams(),
+        product_profiles=RecordingProductProfiles(),
+        projection=RecordingProjection(steps=(legacy_step, phase_step)),
+    )
+
+    progress = asyncio_run(service.get_progress(todo_id="todo_1", actor_id="human_1"))
+
+    assert [step.step_id for step in progress.stages[0].steps] == ["phase_analysis"]
+    assert progress.stages[0].summary == "已定位时间显示错误的根因"
 
 
 def test_progress_preserves_meaningful_step_detail() -> None:
