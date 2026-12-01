@@ -128,6 +128,7 @@ def build_restart_publish_poll_payload(
     image_policy_on_success: str | None = None,
     request_id: str | None = None,
     workflow_baseline: int | None = None,
+    require_request_match: bool = False,
 ) -> dict:
     payload = {
         "binding_id": binding_id,
@@ -144,6 +145,8 @@ def build_restart_publish_poll_payload(
         payload["request_id"] = request_id
     if workflow_baseline is not None:
         payload["workflow_baseline"] = workflow_baseline
+    if require_request_match:
+        payload["require_request_match"] = True
     return payload
 
 
@@ -405,6 +408,7 @@ class BaasRestartPublishPollHandler:
             image_policy_on_success,
             request_id,
             workflow_baseline,
+            require_request_match,
         ) = parsed
 
         binding = self._binding_repository.get_by_id(binding_id)
@@ -434,6 +438,7 @@ class BaasRestartPublishPollHandler:
                 bot_uuid=bot_uuid,
                 request_id=request_id,
                 workflow_baseline=workflow_baseline,
+                require_request_match=require_request_match,
             )
             if isinstance(publish_id, Fail):
                 persisted = self._persist_failed(
@@ -560,8 +565,14 @@ class BaasRestartPublishPollHandler:
         str | None,
         str | None,
         int | None,
+        bool,
     ] | Fail:
         try:
+            require_request_match = (
+                payload.get("require_request_match", False) if isinstance(payload, dict) else False
+            )
+            if type(require_request_match) is not bool:
+                raise ValueError("require_request_match must be boolean")
             return (
                 _require_int(payload, "binding_id"),
                 _require_str(payload, "bot_id"),
@@ -572,6 +583,7 @@ class BaasRestartPublishPollHandler:
                 _optional_str(payload, "image_policy_on_success"),
                 _optional_str(payload, "request_id"),
                 _optional_int(payload, "workflow_baseline"),
+                require_request_match,
             )
         except (KeyError, ValueError) as exc:
             return Fail(f"invalid payload: {exc}")
@@ -584,6 +596,7 @@ class BaasRestartPublishPollHandler:
         bot_uuid: str | None,
         request_id: str | None,
         workflow_baseline: int | None,
+        require_request_match: bool,
     ) -> int | TaskOutcome:
         """Resolve the stored workflow id or adopt the one issued after baseline."""
         if binding is None:
@@ -610,6 +623,13 @@ class BaasRestartPublishPollHandler:
             and str(workflow.get("id", "")).isdigit()
             and int(workflow["id"]) > workflow_baseline
             and workflow.get("publish_type") in {"UPDATE", "RESTART", "CREATE"}
+            and (
+                not require_request_match
+                or (
+                    workflow.get("publish_type") == "UPDATE"
+                    and workflow.get("request_id") == request_id
+                )
+            )
         ]
         if not candidates:
             return Reschedule(self._poll_delay_seconds)
