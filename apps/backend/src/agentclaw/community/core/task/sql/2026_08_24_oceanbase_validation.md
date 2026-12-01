@@ -4,6 +4,7 @@
 - **Migration files:**
   - `2026_08_24_task_graph_shared_persistence.sql` — additive `task_info` graph metadata/version/lease columns, `task_callback` event-idempotency columns, `task_node`/`task_node_relation` natural-key uniqueness, recovery indexes, and the new `task_action_log` table.
   - `2026_08_24_task_action_log.sql` — standalone operator DDL for the append-only action log (identical table definition; bundled inside the combined migration as well).
+  - `2026_12_01_task_info_harness_owner.sql` — separates the durable harness lease owner from the latest graph-writer column.
 - **ORM parity:** `Base.metadata.create_all` (used by singlebox SQLite bootstrapping) is the canonical fresh-install shape. **Keep the DDL and the ORM models in sync** when changing either: column names/types, unique indexes (`uk_task_node_identity (task_id,node_id)`, `uk_src_dst (task_id,src_node_id,dst_node_id)`, `uk_task_callback_event (event_id)`, `uk_task_action_event (event_id)`, `uk_task_node_action_seq (task_id,node_id,seq)`), and the recovery/version indexes.
 
 ## Deployment steps (dev → pre → prod)

@@ -103,6 +103,7 @@ ALTER TABLE task_info
     ADD COLUMN graph_extend_props TEXT NULL,
     ADD COLUMN graph_version BIGINT NOT NULL DEFAULT 0,
     ADD COLUMN lease_owner VARCHAR(256) NULL,
+    ADD COLUMN harness_owner VARCHAR(256) NULL,
     ADD COLUMN lease_until BIGINT NULL,
     ADD COLUMN heartbeat_at BIGINT NULL;
 
@@ -364,13 +365,17 @@ changing the graph repository contract.
 
 ## 13. Recovery worker
 
-Use the new lease fields on `task_info`:
+Use the durable execution lease fields on `task_info`:
 
 ```text
-lease_owner
+harness_owner
 lease_until
 heartbeat_at
 ```
+
+`lease_owner` records the last graph writer and does not participate in lease
+acquire/heartbeat/release ownership. Keeping the two fields separate prevents
+graph saves from taking over worker registration.
 
 The worker scans runtime statuses:
 
