@@ -154,9 +154,12 @@ class CatalogSearchApplication:
                         elapsed_ms=round((time.monotonic() - started) * 1000, 2),
                     )
                     raise
+                # Request-specific denials must never be stored in the shared result cache.
+                denials = snapshot.emergency_reasons if snapshot is not None else ()
+                reasons = result.reasons + denials
                 failures = tuple(
                     reason
-                    for reason in result.reasons
+                    for reason in reasons
                     if reason
                     not in {
                         "keyword_disabled",
@@ -166,9 +169,11 @@ class CatalogSearchApplication:
                     }
                 )
                 outcome = result.status
-                if result.status == "degraded" and result.reasons and not failures:
+                if denials:
+                    outcome = "degraded"
+                elif outcome == "degraded" and reasons and not failures:
                     outcome = "ok"
-                if result.status == "degraded":
+                if outcome == "degraded":
                     for reason in failures:
                         # Detail codes explain the same failure, not another event.
                         if (
@@ -186,7 +191,7 @@ class CatalogSearchApplication:
                 timing.update(
                     outcome=outcome,
                     result_count=len(result.items),
-                    reasons=result.reasons,
+                    reasons=reasons,
                 )
                 if logger.isEnabledFor(logging.INFO):
                     timing["results"] = [
@@ -207,6 +212,8 @@ class CatalogSearchApplication:
                 # Enabled switches describe policy, not model execution or success.
                 return replace(
                     result,
+                    status=outcome,
+                    reasons=reasons,
                     effective=EffectiveSearch(
                         limit=command.limit,
                         retrieval=(

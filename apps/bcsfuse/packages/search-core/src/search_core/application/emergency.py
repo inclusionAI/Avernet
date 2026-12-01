@@ -99,6 +99,7 @@ class EmergencySnapshot:
     variants: dict[tuple[bool, bool, bool], RetrievalService] = field(
         default_factory=dict
     )
+    emergency_reasons: tuple[str, ...] = ()
 
 
 class EmergencyControl:
@@ -165,24 +166,33 @@ class EmergencyControl:
         defaults = (
             snapshot.request_defaults.pipeline_switches()
             if snapshot.request_defaults is not None
-            else dict.fromkeys(configured, True)
+            else configured
         )
-        switches = {
-            name: enabled and overrides.get(name, defaults[name])
-            for name, enabled in configured.items()
-        }
-        # No recall means default TopK; there is nothing to rerank.
+        requested = {name: overrides.get(name, value) for name, value in defaults.items()}
+        switches = {name: allowed and requested[name] for name, allowed in configured.items()}
+        # Default TopK has no recall candidates to rerank.
         if not switches["keyword_enabled"] and not switches["vector_enabled"]:
-            switches["rerank_enabled"] = False
+            requested["rerank_enabled"] = switches["rerank_enabled"] = False
+        denials = tuple(
+            reason
+            for name, reason in (
+                ("keyword_enabled", "keyword_disabled_by_emergency"),
+                ("vector_enabled", "vector_disabled_by_emergency"),
+                ("rerank_enabled", "reranker_disabled_by_emergency"),
+            )
+            if requested[name] and not configured[name]
+        )
         if switches == configured:
-            return snapshot
+            if denials == snapshot.emergency_reasons:
+                return snapshot
+            return replace(snapshot, emergency_reasons=denials)
         retrieval = snapshot.variants.get(tuple(switches.values()))
         if retrieval is None:
             raise UnsupportedSearchOption("request retrieval switches unavailable")
         policy = snapshot.policy.model_copy(
             update={"retrieval": snapshot.policy.retrieval.model_copy(update=switches)}
         )
-        return replace(snapshot, policy=policy, retrieval=retrieval)
+        return replace(snapshot, policy=policy, retrieval=retrieval, emergency_reasons=denials)
 
     def update(self, raw):
         if self._startup_request_defaults is not None:
