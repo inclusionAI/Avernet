@@ -1,0 +1,83 @@
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/tests/cli.rs
+  s_41b424a3da71db::t_669023949c8697 272-273,290,317-318
+  s_41b424a3da71db::t_2bca489f5b2ff8 377-378
+  s_cdf9feb0ccc474::t_b91bf043670f5c 25,39,339-376
+apps/bcs-internal/crates/bootstrap/bcs-dist-archive-internal/src/lib.rs
+  s_41b424a3da71db::t_a9b97a2c599d24 19-20,22-55,74-75,87-91
+  s_41b424a3da71db::t_86285f393b643e 1-18,21,56-66,68-73,76-78,80-83,85-86,92-96
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/config.rs
+  s_41b424a3da71db::t_a9b97a2c599d24 55-56,257
+  s_cdf9feb0ccc474::t_175a740976a7ec 8-12,54,59,91-92,202-211,215,228
+apps/bcs-internal/crates/bootstrap/bcs-connector-internal/tests/cli.rs
+  s_41b424a3da71db::t_669023949c8697 18,257,297-306
+  s_41b424a3da71db::t_bfbb29fd77b0c5 312-313
+  s_cdf9feb0ccc474::t_b91bf043670f5c 19,296,307-310
+apps/bcs-internal/crates/bootstrap/bcs-dist-archive-internal/README.md
+  s_41b424a3da71db::t_86285f393b643e 2,8,33,35-36,38-41,43-44,50
+  s_41b424a3da71db::t_1968f58c6e726b 52
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/dev_execution.rs
+  s_41b424a3da71db::t_669023949c8697 9,67-68,71,73
+  s_cdf9feb0ccc474::t_175a740976a7ec 1,11,44,52,55,61-66,69-70,72,74-85,89,115,162,164-165,182-184
+apps/bcs-internal/crates/bootstrap/bcs-dist-archive-internal/tests/ob_archive.rs
+  s_41b424a3da71db::t_a9b97a2c599d24 25-85
+  s_41b424a3da71db::t_5862c6a8caec31 1-24,86-98
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/config/profile.rs
+  s_41b424a3da71db::t_a9b97a2c599d24 42
+apps/bcs-internal/Cargo.lock
+  s_41b424a3da71db::t_8f6755ec5f1451 1622,1729-1738,1740-1741,1743,1745-1749,2042,3066,3070
+apps/bcs-internal/Cargo.toml
+  s_41b424a3da71db::t_0d2a7bc0593e17 5,148-149
+apps/bcs-internal/crates/bootstrap/bcs-connector-internal/Cargo.toml
+  s_41b424a3da71db::t_ca4b8e4f6ae8d5 33-34
+  s_cdf9feb0ccc474::t_175a740976a7ec 18
+apps/bcs-internal/crates/bootstrap/bcs-connector-internal/src/config.rs
+  s_41b424a3da71db::t_77ccb2593022b4 33,35-36,156
+apps/bcs-internal/crates/bootstrap/bcs-connector-internal/src/stores.rs
+  s_41b424a3da71db::t_c462cb3aa16538 3
+  s_cdf9feb0ccc474::t_175a740976a7ec 78-79
+apps/bcs-internal/crates/bootstrap/bcs-dist-archive-internal/Cargo.toml
+  s_41b424a3da71db::t_4147d9a628717a 1-23,25-26,28,30-31
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/Cargo.toml
+  s_41b424a3da71db::t_687bd92dbecf97 13
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/src/main.rs
+  s_41b424a3da71db::t_c5fbb63fe15604 54,56-57
+  s_cdf9feb0ccc474::t_175a740976a7ec 8,29,55,59,116-117,119-124,158-159
+apps/bcs-internal/crates/bootstrap/bcs-internal/Cargo.toml
+  s_41b424a3da71db::t_382af8aa159dac 28
+apps/bcs-internal/crates/plugins/bcs-db-zdas/Cargo.toml
+  s_41b424a3da71db::t_85e359ed72bf61 12-15,17,23
+apps/bcs-internal/crates/plugins/bcs-db-zdas/src/lib.rs
+  s_41b424a3da71db::t_43a94aba5942fa 8,52,54-58,64,71,74,95,108
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/Cargo.toml
+  s_cdf9feb0ccc474::t_175a740976a7ec 16,29-30
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/bin/dev_driver.rs
+  s_cdf9feb0ccc474::t_175a740976a7ec 33,193,313,344,352
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/lifecycle.rs
+  s_cdf9feb0ccc474::t_175a740976a7ec 16,29,60-63,65
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/tests/dev_process.rs
+  s_cdf9feb0ccc474::t_b91bf043670f5c 166-184
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "bbf62acd5db83391d450311e12a10a666fe4164c",
+  "prompts": {},
+  "sessions": {
+    "s_41b424a3da71db": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2178e-3dc2-7ec0-a5e8-964322c00d4c",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    },
+    "s_cdf9feb0ccc474": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2309b-e266-7da2-99d4-7106f1e4135f",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "元歌 <yuange.zjy@antgroup.com>"
+    }
+  }
+}

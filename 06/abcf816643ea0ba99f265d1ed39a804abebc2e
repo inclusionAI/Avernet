@@ -1,0 +1,21 @@
+apps/backend/src/agentclaw/corp/core/aicoding/related_bot/extension.py
+  s_d23d2dd74fff18::t_5bc7acf9a51957 10,31,52-92,128,141,192,222,261,298,356
+submodules/avernet
+  s_d23d2dd74fff18::t_32f0387a154dc0 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "06abcf816643ea0ba99f265d1ed39a804abebc2e",
+  "prompts": {},
+  "sessions": {
+    "s_d23d2dd74fff18": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a13a79-4a70-7a40-84da-33a34fa4f69f",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  }
+}
