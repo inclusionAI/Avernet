@@ -525,11 +525,11 @@ class TestUpdateBot:
 
     def test_invalid_name_too_long_rejected(self, client):
         tc, svc, _ = client
-        resp = tc.put("/api/bots/default", json={"bot_name": "x" * 33})
+        resp = tc.put("/api/bots/default", json={"bot_name": "x" * 129})
         body = resp.json()
         assert body["success"] is False
         assert body["error_code"] == 400
-        assert "32" in body["message"]
+        assert "128" in body["message"]
         svc.update_bot.assert_not_called()
 
     def test_no_bot_name_skips_validation(self, client):
