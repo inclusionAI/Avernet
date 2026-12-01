@@ -1844,6 +1844,35 @@ routes (`GET|POST /todos`, `/run`, `/events`, `/interactions`, `/acceptance`,
 `/artifacts`) retain their wire contracts; template Todos never use the legacy
 acceptance-reconciliation path.
 
+Bot teams, Dima auto-import and single-Todo product-state reconciliation add
+the following public groups. Paths are relative to
+`/openapi/v1/collaboration/tasks`; ownership, Space eligibility, runtime
+preparation and notification semantics are in
+[core/task/todos](../../src/agentclaw/community/core/task/todos/README.md).
+
+| Method | Path | Purpose | Access |
+|---|---|---|---|
+| POST | `/bot-teams` | Create a Bot team and publish its first revision | User; Space Admin |
+| GET | `/bot-teams?space_id=` | List Bot teams visible to the caller | User; Space member |
+| GET | `/bot-teams/{bot_team_id}` | Bot-team metadata and published revisions | User; Space member |
+| PUT | `/bot-teams/{bot_team_id}` | Publish a new immutable revision | User; Space Admin |
+| POST | `/bot-teams/{bot_team_id}/archive` | Block new Todos from the team | User; Space Admin |
+| GET | `/todos/sources/dima/auto-import-rules/active` | List enabled Dima import rules (`space_id` optional) | Tenant caller, app-only allowed |
+| GET | `/todos/sources/dima/auto-import-rules/{rule_id}` | Read one rule | Tenant caller, app-only allowed |
+| GET | `/todos/sources/dima/auto-import-rules/{rule_id}/progress` | Read persisted import checkpoints | Tenant caller, app-only allowed |
+| POST | `/todos/sources/dima/auto-import-rules/{rule_id}/todos` | Create a Todo with Space, Bot and owner fixed by the rule | Tenant caller, app-only allowed |
+| POST | `/todos/sources/dima/auto-import-rules/{rule_id}/checkpoints` | Record one item outcome and advance the monotonic cursor | Tenant caller, app-only allowed |
+| POST | `/todos/{todo_id}/product-state/sync` | Reconcile one visible Product Todo and publish its notification | User; `user_id` required |
+
+The BotTeam routes are a compatibility facade over the Template/Version/Stage
+services: they add no BotTeam tables and retain the physical `template_id` /
+`template_version_id` fields. Rule-bound creation ignores caller-supplied
+`space_id`, `bot_id` and `created_by`; an import conflict returns `409` with
+`data.existing_todo_id`. The external Agent drives the scan and calls the
+checkpoint route, not a Backend scheduler. The product-state route is a
+reconciliation trigger, not a send API: inactive or unbound Todos return a
+no-op result, and repeated calls are idempotent through stable delivery keys.
+
 ### ✅ totalfrank · P1 — mcp (8 endpoints) · `openapi_v1/mcp/router.py` — **IMPLEMENTED**
 Marketplace + tenants + the caller's unified per-server config. All 6 wired to
 the internal MCP services through the shared `core/mcp/` flow (extracted from the
