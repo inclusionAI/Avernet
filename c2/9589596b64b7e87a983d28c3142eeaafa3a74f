@@ -1,0 +1,29 @@
+apps/bcs-internal/Cargo.lock
+  s_f095cb43ebe6bc::t_c3f52cd14d552d 2119
+apps/bcs-internal/crates/bootstrap/bcs-internal/tests/v1_cookie_http.rs
+  s_f095cb43ebe6bc::t_c29d2aefc97a22 803,826-837,844-849,859,863
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "c29589596b64b7e87a983d28c3142eeaafa3a74f",
+  "prompts": {},
+  "sessions": {
+    "s_701d80c7ae6107": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22a49-db76-7981-862c-ce1e800beaa5",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Zimin Zhang <zhangzimin.zzm@antgroup.com>"
+    },
+    "s_f095cb43ebe6bc": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22a8c-741a-72e0-b31d-efdd1f922e11",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Zimin Zhang <zhangzimin.zzm@antgroup.com>"
+    }
+  }
+}

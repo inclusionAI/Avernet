@@ -1,0 +1,21 @@
+apps/backend/src/agentclaw/corp/core/default_env_bot/default_env_bot_service.py
+  s_e2a7b5caff956e::t_3e6fc03bf818b8 75-79,103-117,323-335,337,339,1503-1758,1864-1867,1877,1882-1887,1904,1913,1916-1917,1921-1940,1947-1949,1957
+apps/backend/tests/corp/core/default_env_bot/test_eval_region_policy.py
+  s_e2a7b5caff956e::t_a675e060a8c25c 1-379
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "862afba19e8a57af5d8e621073012564bda5d769",
+  "prompts": {},
+  "sessions": {
+    "s_e2a7b5caff956e": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "5ab3f8cf-c31b-4e00-9f50-31661c000f29",
+        "model": "glink/GLM-5.3:glink_domestic"
+      },
+      "human_author": "david.zj <david.zj@antgroup.com>"
+    }
+  }
+}

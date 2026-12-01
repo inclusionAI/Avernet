@@ -1,0 +1,31 @@
+apps/bcsfuse/configs/zbcsfuse/application-gray.yaml
+  s_eee8d55fd2c2cc::t_b4cd2c657ab38e 20
+apps/bcsfuse/docs/deployment/zbcsfuse-platform-setup.md
+  s_eee8d55fd2c2cc::t_7bed1c7db9a503 53-54
+apps/bcsfuse/internal/bcsfuse_internal/bootstrap/rebuild_index.py
+  s_eee8d55fd2c2cc::t_0e7c1aa612cae3 35,51,59,63
+apps/bcsfuse/internal/bcsfuse_internal/bootstrap/zbcsfuse.py
+  s_eee8d55fd2c2cc::t_aad3990443839a 98,135,145,150,164,217
+apps/bcsfuse/internal/bcsfuse_internal/config/zbcsfuse.py
+  s_eee8d55fd2c2cc::t_9a6517916c140e 89-92
+apps/bcsfuse/tests/deployment/test_zbcsfuse_config.py
+  s_eee8d55fd2c2cc::t_b89080a60404c1 302-303
+apps/bcsfuse/tests/deployment/test_zbcsfuse_runtime.py
+  s_eee8d55fd2c2cc::t_ff9406c7c03c17 91-97,100,138-139,202-203,220,232,288-291,293,347-349,351
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "38d511348f1d6ec41af233a97ebfc2f08eab6fd2",
+  "prompts": {},
+  "sessions": {
+    "s_eee8d55fd2c2cc": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2180f-a1cb-71d3-87b6-475a7c1305c2",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "墨馠 <mohan.wy@antgroup.com>"
+    }
+  }
+}

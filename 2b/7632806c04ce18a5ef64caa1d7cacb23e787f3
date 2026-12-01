@@ -1,0 +1,16 @@
+apps/frontend-nextgen/src/extensions/internal.ts
+  h_b601d8706f5d44 398-403
+apps/frontend-nextgen/test/internal/recoveryConversationOrigin.test.ts
+  h_b601d8706f5d44 1-13
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "2b7632806c04ce18a5ef64caa1d7cacb23e787f3",
+  "prompts": {},
+  "humans": {
+    "h_b601d8706f5d44": {
+      "author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}

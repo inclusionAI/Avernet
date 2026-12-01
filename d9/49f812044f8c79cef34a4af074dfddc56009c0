@@ -1,0 +1,20 @@
+apps/bcsfuse/docs/architecture/alipay-discover-tr.md
+  h_d4a0e6dd5fd9c5 252,256-257,288-289,294-299,316-317,322-323
+apps/bcsfuse/docs/deployment/zbcsfuse-logging-monitoring.md
+  h_d4a0e6dd5fd9c5 138,141-142
+apps/bcsfuse/docs/deployment/zbcsfuse-platform-setup.md
+  h_d4a0e6dd5fd9c5 236-244
+apps/bcsfuse/docs/deployment/zbcsfuse-sre-tr-load-test.md
+  h_d4a0e6dd5fd9c5 242-244,254-255
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "d949f812044f8c79cef34a4af074dfddc56009c0",
+  "prompts": {},
+  "humans": {
+    "h_d4a0e6dd5fd9c5": {
+      "author": "墨馠 <mohan.wy@antgroup.com>"
+    }
+  }
+}

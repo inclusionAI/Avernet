@@ -1,0 +1,21 @@
+apps/bcsfuse/configs/zbcsfuse/application-gray.yaml
+  s_eee8d55fd2c2cc::t_90f135fd36a271 1-28
+apps/bcsfuse/tests/deployment/test_zbcsfuse_config.py
+  s_eee8d55fd2c2cc::t_2798cef62d8df3 293-306
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "43bbbde21ba9ad3a1efe7c443b534bfd921cb46e",
+  "prompts": {},
+  "sessions": {
+    "s_eee8d55fd2c2cc": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2180f-a1cb-71d3-87b6-475a7c1305c2",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "墨馠 <mohan.wy@antgroup.com>"
+    }
+  }
+}

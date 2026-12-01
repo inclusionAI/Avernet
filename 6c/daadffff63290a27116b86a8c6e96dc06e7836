@@ -1,0 +1,39 @@
+apps/agentclawscs/docker/bcn/validate-bcs-artifact.sh
+  s_eb6bd30f028bec::t_ec6c076868ed23 35,49-56
+apps/agentclawscs/docker/bcs/validate-bcs-artifact.sh
+  s_eb6bd30f028bec::t_76d905c691a0b3 35,49-56
+apps/bcs-internal/README.md
+  s_eb6bd30f028bec::t_4a8cb7bb6958f0 24
+apps/bcs-internal/crates/plugins/bcs-sofa-services/proto/README.md
+  s_eb6bd30f028bec::t_f1fce2aad501a8 290-305
+apps/bcs-internal/crates/plugins/bcs-sofa-services/proto/bcs/rpc/agent_card_management/v1/agent_card_management.proto
+  s_eb6bd30f028bec::t_402fa360fcb7dc 258-270,319-322,352-354,356-360,397-399
+apps/bcs-internal/docs/sofa-rpc/agent-card-management-service-spec.md
+  s_eb6bd30f028bec::t_1240895ddc664c 30-73
+apps/bcs-internal/scripts/run_dingtalk_openclaw_lab.sh
+  s_eb6bd30f028bec::t_8afa370362bdba 139-140
+apps/bcs-internal/scripts/test_run_dingtalk_openclaw_lab.sh
+  s_eb6bd30f028bec::t_b6e7a77ef8a80e 71-72
+apps/bcs-internal/specs/README.md
+  s_eb6bd30f028bec::t_d59e9a860ade74 23-24
+apps/bcs-internal/tests/test_sofa_rpc_packaging.py
+  s_eb6bd30f028bec::t_18684921f43136 39-40,44
+apps/bcs-internal/tests/test_sofa_rpc_process.py
+  s_eb6bd30f028bec::t_fda7c56df5f8d5 117-119
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "6cdaadffff63290a27116b86a8c6e96dc06e7836",
+  "prompts": {},
+  "sessions": {
+    "s_eb6bd30f028bec": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1f293-4675-7482-9279-64ba3e6e1384",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "仰望 <lifang.shen@antgroup.com>"
+    }
+  }
+}
