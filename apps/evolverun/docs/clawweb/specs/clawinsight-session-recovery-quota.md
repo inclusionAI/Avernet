@@ -218,11 +218,13 @@ SQL 的三个参数依次为 Owner、Bot、目标环境：
 
 ```sql
 SELECT pool,
-    CASE WHEN pool IS NULL THEN user_id END AS legacy_owner,
-    CASE WHEN pool IS NULL THEN bot_id END AS legacy_bot,
-    CASE WHEN pool IS NULL THEN target_env END AS legacy_env,
+    CONVERT(CASE WHEN pool IS NULL THEN user_id END USING utf8mb4) COLLATE utf8mb4_bin AS legacy_owner,
+    CONVERT(CASE WHEN pool IS NULL THEN bot_id END USING utf8mb4) COLLATE utf8mb4_bin AS legacy_bot,
+    CONVERT(CASE WHEN pool IS NULL THEN target_env END USING utf8mb4) COLLATE utf8mb4_bin AS legacy_env,
     COUNT(*) AS pool_used,
-    SUM(CASE WHEN user_id = ? AND bot_id = ? AND target_env = ?
+    SUM(CASE WHEN CONVERT(user_id USING utf8mb4) COLLATE utf8mb4_bin = ?
+         AND CONVERT(bot_id USING utf8mb4) COLLATE utf8mb4_bin = ?
+         AND CONVERT(target_env USING utf8mb4) COLLATE utf8mb4_bin = ?
         THEN 1 ELSE 0 END) AS bot_used
 FROM (
     SELECT user_id, bot_id,
@@ -240,7 +242,7 @@ GROUP BY pool, legacy_owner, legacy_bot, legacy_env;
 
 返回后，先解析缺字段旧任务的池归属，再将各组 `bot_used` 相加，与该 Bot 上限比较；将新任务所属池各组的 `pool_used` 相加，与该池总上限比较。正常池分组不存在时占用为 0。`pending` 覆盖刚创建的任务；业务已经结束、仅执行资源清理的 `settling` 不计任务配额。
 
-旧任务没有 `quotaPool` 时，统计仍包含它们：SQL 先按 Owner＋Bot＋目标环境合并数量，再批量读取 Bot 的真实配置实体和团队。沿用创建入口的配置优先顺序：新 Bot 团队配置 → 旧团队配置兼容 → 内置普通默认团队。明确配置的团队资源必须有效；读取失败或配置非法不能当作普通池放行。
+旧任务没有 `quotaPool` 时，统计仍包含它们：SQL 先按 Owner＋Bot＋目标环境精确区分大小写合并数量，再批量读取 Bot 的真实配置实体和团队。沿用创建入口的配置优先顺序：新 Bot 团队配置 → 旧团队配置兼容 → 内置普通默认团队。明确配置的团队资源必须有效；读取失败或配置非法不能当作普通池放行。
 
 已有合法 `quotaPool` 的任务继续使用冻结归属，不查询当前团队，也不随 Bot 改组迁移。只有字段缺失或 JSON null 的旧任务使用上述兼容；已保存非法池值或缺少目标身份仍报错。兼容统计不回写任务，不增加版本、不加载 OSS，无需先批量修改存量任务。
 

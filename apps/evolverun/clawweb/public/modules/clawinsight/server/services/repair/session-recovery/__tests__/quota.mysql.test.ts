@@ -5,6 +5,7 @@ import type { IDatabase } from '@avernet/clawweb-shared/server/db';
 import { MysqlDatabase } from '@avernet/clawweb-shared/server/db/mysql-database';
 import { SessionRecoveryAdmissionRepository } from '../../../../repositories/repair/session-recovery-admission-repository.js';
 import { RecoveryCreationQueue } from '../creation-queue.js';
+import { readRecoveryQuotaUsage } from '../../../../repositories/repair/session-recovery-quota-usage.js';
 import { logRepairEvent } from '../../common/logging.js';
 import type { RecoveryStoredTask } from '../task-contracts.js';
 
@@ -86,6 +87,27 @@ describe.skipIf(!socketPath)('recovery quota MySQL concurrency', () => {
     const incoming = task('incoming', true); incoming.request.target.bot_id = 'incoming';
     await expect(new SessionRecoveryAdmissionRepository(db).create(incoming, tx => insert(tx, incoming)))
       .rejects.toMatchObject({ reason: 'pool_full' });
+  });
+
+  it('keeps Bot identities and counts exact with case-insensitive MySQL columns', async () => {
+    await db.exec(`ALTER TABLE ce_tasks MODIFY bot_id VARCHAR(128) COLLATE utf8mb4_general_ci,
+      MODIFY user_id VARCHAR(128) COLLATE utf8mb4_general_ci`);
+    try {
+      for (const [id, team] of [['bot', '97'], ['BOT', 'default']]) {
+        const old = task(id); delete old.quotaPool; old.request.target.bot_id = id; await insert(db, old);
+        await db.exec('INSERT INTO ac_bots VALUES (?, ?, ?, ?, 0)', [id, 'owner', id + '-entity', 'prod']);
+        await db.exec('INSERT INTO ce_bot_diagnosis_recovery_config VALUES (?, ?, ?, 1, 1, ?, 1)',
+          [id, id + '-entity', 'prod', JSON.stringify({ team_key: team })]);
+      }
+      await db.exec('INSERT INTO ce_app_config (config_key, config_json, enabled) VALUES (?, ?, 1)',
+        ['session_recovery_teams', JSON.stringify({ teams: { '97': { high_protection: true }, default: {} } })]);
+      for (const [bot, pool] of [['bot', 'high'], ['BOT', 'normal']] as const)
+        expect(await readRecoveryQuotaUsage(db, { entity_id: 'owner', bot_id: bot, env: 'prod' }, pool))
+          .toEqual({ botUsed: 1, poolUsed: 1 });
+    } finally {
+      await db.exec(`ALTER TABLE ce_tasks MODIFY bot_id VARCHAR(128) COLLATE utf8mb4_bin,
+        MODIFY user_id VARCHAR(128) COLLATE utf8mb4_bin`);
+    }
   });
 
   it('shares the default process worker across stores and pre/prod without a lease table', async () => {
