@@ -1,0 +1,14 @@
+simulator/docs/rsi-clawevolve-v3/README.md
+  h_7a798d84ef6599 127
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d02b0890858a9192e6151b406934e0ada8a26a57",
+  "prompts": {},
+  "humans": {
+    "h_7a798d84ef6599": {
+      "author": "chongwen.zcw <chongwen.zcw@antfin.com>"
+    }
+  }
+}
