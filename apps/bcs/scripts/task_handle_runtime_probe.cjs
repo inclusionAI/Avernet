@@ -126,7 +126,7 @@ class Bot {
     const e=await dispatch('cancel live run'),er=ref(e);await until(async()=>await status(er)==='running','cancel probe running');assert.equal((await cancel(er)).status,'cancelled');assert.equal(worker.aborts,1);
     const f=await dispatch('timeout live run',1),fr=ref(f);await until(async()=>await status(fr)==='timed_out','custom timeout',8000);assert.equal(worker.aborts,2);
     assert.equal((await manager.request('task.status',{task_refs:[fr]})).tasks[0].status,'timed_out');
-    await require('./task_handle_scenarios.cjs')({api, until, manager, worker, dispatch, ref, status, cancel, policy, newSession});
+    await require('./task_handle_scenarios.cjs')({base, api, until, manager, worker, dispatch, ref, status, cancel, policy, newSession, sessionId: () => sid, groupId: gid});
     console.log('PASS: signed public HTTP status/cancel; auth and validation failures; internal MCP compatibility; native WS assign; HTTP/WS status; FIFO; completed/failed; queued and running cancel; duplicate cancel; custom timeout; Manager result refs');
     console.log('TASK_REFS='+JSON.stringify([ar,br,cr,dr,er,fr]));
     console.log('NOT PROVEN: real model/plugin history continuation (probe peers are scripted)');

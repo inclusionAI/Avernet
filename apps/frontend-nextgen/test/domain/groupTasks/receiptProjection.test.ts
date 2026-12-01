@@ -117,7 +117,8 @@ it('does not treat a shell command reading old receipt text as a new assignment'
 it.each(['direct', 'legacy'])('replaces a %s receipt with its authoritative delivery', (mode) => {
   const taskId = '04485427-1234-4123-8123-123456789abc';
   const message = mode === 'direct' ? toolMessage(JSON.stringify({task_id: taskId, task_ref: 'T-04485427', status: 'queued'})) : toolMessage();
-  if (mode === 'direct') expect(projectTaskReceipts([message], [])[0]).toMatchObject({taskId, status: 'queued'});
+  const expectedReceipt = mode === 'direct' ? { taskId, status: 'queued' } : { intentId: receipt.intent_id, status: 'unknown' };
+  expect(projectTaskReceipts([message], [])[0]).toMatchObject(expectedReceipt);
   const tasks = projectGroupTasks([{
     delivery_id: 'd1', message_id: 'dispatch', target_bot_id: 'worker-ray', kind: 'send', flow_kind: 'task', status: 'running',
     state_version: 1, run_id: 'run-1', admission_error: null, wait_reason: null,
