@@ -1,0 +1,72 @@
+apps/frontend-nextgen/src/internal/knowledge/hooks/useKnowledgeContent.ts
+  s_d23d2dd74fff18::t_a960f6691c1163 1,3-5,8,11,14-24
+apps/frontend-nextgen/test/internal/knowledge/dialogInteractions.test.tsx
+  s_d23d2dd74fff18::t_a960f6691c1163 15,20-21,103
+apps/frontend-nextgen/src/internal/knowledge/README.md
+  s_d23d2dd74fff18::t_a960f6691c1163 79-101
+apps/frontend-nextgen/test/internal/knowledge/pageScroll.test.tsx
+  s_d23d2dd74fff18::t_a960f6691c1163 9,21,36,46-49,55-56
+apps/frontend-nextgen/test/internal/knowledge/sourceListContinuity.test.tsx
+  s_d23d2dd74fff18::t_a960f6691c1163 3,9,20-21,53,67,122,124-128,135,148-149,157-160,166
+apps/backend/src/agentclaw/corp/plugins/prod/README.md
+  s_d23d2dd74fff18::t_a960f6691c1163 146-157
+apps/backend/tests/corp/di/test_token_exchange_adapters.py
+  s_d23d2dd74fff18::t_a960f6691c1163 1,3,7-8,10-14,16-19,22-27,31-35,37-57,59-64
+apps/frontend-nextgen/src/internal/knowledge/domain.ts
+  s_d23d2dd74fff18::t_a960f6691c1163 214-224
+apps/backend/src/agentclaw/corp/di/token_exchange.py
+  s_d23d2dd74fff18::t_a960f6691c1163 6,8-9,40,45,47,49,54-63,65-69,73-74,78,80,83-86,88-95,97-98,100-113
+apps/frontend-nextgen/test/internal/knowledge/sourceSyncFeedback.test.tsx
+  s_d23d2dd74fff18::t_a960f6691c1163 7,10,13,21,26,59-60,70,74,88,96,106
+apps/gateway-cli/teamclawgw-apigw-verified.openapi.json
+  s_d23d2dd74fff18::t_a960f6691c1163 30264,30266,30277-30316
+apps/frontend-nextgen/test/internal/knowledge/uiLayout.test.tsx
+  s_d23d2dd74fff18::t_a960f6691c1163 12,15,47
+apps/frontend-nextgen/test/internal/knowledge/bookRefreshFeedback.test.tsx
+  s_d23d2dd74fff18::t_a960f6691c1163 3,7,14,20,24-30,34-35,38,40,42,44,47,59,64,70,72,76-78,81-86,88-116
+apps/backend/tests/corp/di/test_jit_teclaw_eligibility.py
+  s_d23d2dd74fff18::t_a960f6691c1163 1,8,17,20-33,35-39,41-42,44,55-63,65,67-80,82-102,106-112,116-121,125-143,147-150,152-159,162-168,172-180,184-188,192-199,201
+  s_d23d2dd74fff18::t_eaa96cd4a8e237 151
+apps/frontend-nextgen/src/internal/knowledge/api/contentController.ts
+  s_d23d2dd74fff18::t_a960f6691c1163 1,10-11
+apps/backend/tests/corp/di/test_jit_runtime_selection.py
+  s_d23d2dd74fff18::t_eaa96cd4a8e237 85
+  s_d23d2dd74fff18::t_a960f6691c1163 1,6-9,14,17-18,24-27,29-48,51-54,56-59,62-67,70-74,77-84,86-92,96-98,100,104,106-107,110-116,119-124,126-132,135-138,141-147
+apps/frontend-nextgen/src/internal/knowledge/components/SourcesPanel.tsx
+  s_d23d2dd74fff18::t_a960f6691c1163 7,10,37-39,49-50,85-86,103-105,115,189,191-193,198,222
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/corp/identity.py
+  s_d23d2dd74fff18::t_86100d62d79e34 9
+  s_d23d2dd74fff18::t_a960f6691c1163 13,189,192
+apps/gateway-cli/src/api/operations.rs
+  s_d23d2dd74fff18::t_a960f6691c1163 335-345
+apps/gateway-cli/tests/bot_iam_token.rs
+  s_d23d2dd74fff18::t_a960f6691c1163 12,14,19-24
+apps/frontend-nextgen/test/internal/knowledge/detailSpaceSwitch.test.tsx
+  s_d23d2dd74fff18::t_a960f6691c1163 10,34
+apps/frontend-nextgen/test/internal/knowledge/creationLoading.test.tsx
+  s_d23d2dd74fff18::t_a960f6691c1163 9,20,40,46,66,81,106
+apps/frontend-nextgen/src/extensions/internal.ts
+  s_d23d2dd74fff18::t_a960f6691c1163 37-49,58,60-61,75-77,170-178,592-593,598,603,645-648,652-654,735-737
+apps/frontend-nextgen/test/internal/knowledge/yuqueBookInteractions.test.tsx
+  s_d23d2dd74fff18::t_a960f6691c1163 7,11,25,100-103,111-112,174-179,189,192,196-203,218,224,226
+apps/gateway/configs/schemas/bots.openapi.json
+  s_d23d2dd74fff18::t_845f2e5f214109 101042,101055
+submodules/avernet
+  s_d23d2dd74fff18::t_4fea0040e12d72 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "7cff808c02fb0553ddb577855eaba39b54c8006b",
+  "prompts": {},
+  "sessions": {
+    "s_d23d2dd74fff18": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a13a79-4a70-7a40-84da-33a34fa4f69f",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  }
+}

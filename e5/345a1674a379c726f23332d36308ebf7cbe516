@@ -1,0 +1,99 @@
+apps/agentclawscs/docker/bcn/validate-bcs-artifact.sh
+  s_eb6bd30f028bec::t_ec6c076868ed23 35,49-56
+apps/agentclawscs/docker/bcs/validate-bcs-artifact.sh
+  s_eb6bd30f028bec::t_76d905c691a0b3 35,49-56
+apps/bcs-internal/crates/plugins/bcs-sofa-services/proto/README.md
+  s_eb6bd30f028bec::t_f1fce2aad501a8 290-302,304-305
+  s_eb6bd30f028bec::t_998b47ce940c72 303
+apps/bcs-internal/crates/plugins/bcs-sofa-services/proto/bcs/rpc/agent_card_management/v1/agent_card_management.proto
+  s_eb6bd30f028bec::t_402fa360fcb7dc 258-270,319-322,352-354,356-357,359-360,397-399
+  s_eb6bd30f028bec::t_7c4811f1cd1e38 358
+apps/bcs-internal/docs/sofa-rpc/agent-card-management-service-spec.md
+  s_eb6bd30f028bec::t_1240895ddc664c 31-43,47,49-53,57-74,76
+  s_eb6bd30f028bec::t_2a3f2b38163171 54-56
+  s_eb6bd30f028bec::t_65c917b558a7f8 30,44-46,48,75
+apps/bcs-internal/scripts/run_dingtalk_openclaw_lab.sh
+  s_eb6bd30f028bec::t_8afa370362bdba 139-140
+apps/bcs-internal/scripts/test_run_dingtalk_openclaw_lab.sh
+  s_eb6bd30f028bec::t_b6e7a77ef8a80e 71-72
+apps/bcs-internal/specs/README.md
+  s_eb6bd30f028bec::t_d59e9a860ade74 23
+  s_eb6bd30f028bec::t_a557999a5f840e 24
+apps/bcs-internal/tests/test_sofa_rpc_packaging.py
+  s_eb6bd30f028bec::t_18684921f43136 39-40,44
+apps/bcs-internal/tests/test_sofa_rpc_process.py
+  s_eb6bd30f028bec::t_fda7c56df5f8d5 117-119
+apps/bcs-internal/crates/plugins/bcs-sofa-services/src/agent_card_management/assembly.rs
+  s_eb6bd30f028bec::t_79127860a1d4c6 135,155,180,188
+apps/bcs-internal/crates/plugins/bcs-sofa-services/src/agent_card_management/mapping.rs
+  s_eb6bd30f028bec::t_9298c7340264d6 9,17,623,638-639,642,651-653,655-657,660-673,690,1000,1195,1218,1231,1246,1253,1259,1276,1283,1290,1294-1296,1301
+apps/bcs-internal/crates/plugins/bcs-sofa-services/src/agent_card_management/provider.rs
+  s_eb6bd30f028bec::t_69b055ead9a408 266-267,270
+apps/bcs-internal/crates/plugins/bcs-sofa-services/src/agent_card_management/provider_registration.rs
+  s_eb6bd30f028bec::t_8fe2faed3dde25 15,35,44,51,119-121,173,209-225
+apps/bcs-internal/crates/plugins/bcs-sofa-services/tests/a2a.rs
+  s_eb6bd30f028bec::t_6f922cbe305994 243-244,261,422,509,572,689,711,731,748,768,795,853,910,952,995
+  s_eb6bd30f028bec::t_b812820e4bc799 80-87,154,295-296,408-409,414,1008-1010
+apps/bcs-internal/crates/plugins/bcs-sofa-services/tests/a2a/catalog_sync.rs
+  s_eb6bd30f028bec::t_a6f5ca11e9c631 60
+  s_eb6bd30f028bec::t_e248bdfe73d8c5 3,27,30,42,46,58,68,73-100
+apps/bcs-internal/scripts/check-catalog-label-preparation.py
+  s_eb6bd30f028bec::t_7293946e04bdb3 1-106
+apps/bcs-internal/specs/2026-11-19-configured-catalog-labels/README.md
+  s_eb6bd30f028bec::t_715516b390317a 9-14,37,50
+  s_eb6bd30f028bec::t_1c5c313847dc84 1-8,17,19,28
+apps/bcs-internal/specs/2026-11-19-configured-catalog-labels/bcngw-catalog-labels.patch
+  s_eb6bd30f028bec::t_1a2aaf4f7289d8 3,17,22,29,32,35
+apps/bcs-internal/specs/2026-11-19-configured-catalog-labels/bcngw-handoff.md
+  s_eb6bd30f028bec::t_0164ba0340977a 9-23,30,107-108,152
+  s_eb6bd30f028bec::t_1971546916d175 1-8
+apps/bcs-internal/specs/2026-11-19-configured-catalog-labels/design.md
+  s_eb6bd30f028bec::t_3c65018bd2decd 9-14,67,73,102,132,134,141
+  s_eb6bd30f028bec::t_57833aaf97a463 1-8
+apps/bcs-internal/specs/2026-11-19-configured-catalog-labels/proposal.md
+  s_eb6bd30f028bec::t_05938a12918c86 9-15,26
+  s_eb6bd30f028bec::t_3e915f50cb2aff 1-8
+apps/bcs-internal/specs/2026-11-19-configured-catalog-labels/requirements/ordered-catalog-label-integration/spec.md
+  s_eb6bd30f028bec::t_b6dda794958016 26,37
+apps/bcs-internal/specs/2026-11-19-configured-catalog-labels/requirements/typed-agent-catalog-label-management/spec.md
+  s_eb6bd30f028bec::t_bc6a15a53428fd 15,22-23
+apps/bcs-internal/specs/2026-11-19-configured-catalog-labels/tasks.md
+  s_eb6bd30f028bec::t_2122bba431d64e 10,33,43,58-71
+  s_eb6bd30f028bec::t_9705a39ecac092 3-5,16-19,25,31,35,72-84
+apps/bcs-internal/specs/2026-11-19-configured-catalog-labels/validation.md
+  s_eb6bd30f028bec::t_ac08ff5bf0e4c2 9-13,228-363
+  s_eb6bd30f028bec::t_36f2d147b80785 1-8,364-480
+apps/bcs-internal/tests/catalog_labels/preparation.rs
+  s_eb6bd30f028bec::t_b0e960fc22affe 1-276
+apps/bcs-internal/tests/test_sofa_rpc_catalog_label_preparation.py
+  s_eb6bd30f028bec::t_12c347a1e1af67 1-43,45-85
+  s_eb6bd30f028bec::t_73f21b53a3869e 44
+apps/bcs-internal/Cargo.lock
+  s_eb6bd30f028bec::t_9cdc212cad2c9b 1858
+apps/bcs-internal/README.md
+  s_eb6bd30f028bec::t_17dfd56fcdf334 24
+apps/bcs-internal/crates/bootstrap/bcs-internal/tests/v1_cookie_config.rs
+  s_eb6bd30f028bec::t_5cc07849d6f0b9 311-314,332-335
+apps/bcs-internal/crates/bootstrap/bcs-internal/tests/v1_cookie_rollback.rs
+  s_eb6bd30f028bec::t_cfe5b16b15f0da 28-29
+apps/bcs-internal/crates/plugins/bcs-sofa-services/tests/a2a/catalog_labels.rs
+  s_eb6bd30f028bec::t_b9d506906c7d6e 1-201
+submodules/avernet
+  s_eb6bd30f028bec::t_30b5c4c9a7914e 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "e5345a1674a379c726f23332d36308ebf7cbe516",
+  "prompts": {},
+  "sessions": {
+    "s_eb6bd30f028bec": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1f293-4675-7482-9279-64ba3e6e1384",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "仰望 <lifang.shen@antgroup.com>"
+    }
+  }
+}

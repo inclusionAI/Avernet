@@ -1,0 +1,29 @@
+apps/bcsfuse/docs/deployment/zbcsfuse-logging-monitoring.md
+  s_f9448a67993c61::t_42b6fa16715ed0 56-59
+apps/bcsfuse/internal/zbcsfuse_internal/adapters/tr_discover.py
+  s_f9448a67993c61::t_5ae1b561c514df 10,28,255-259,286
+apps/bcsfuse/pyproject.toml
+  s_f9448a67993c61::t_7827d12fe571b0 27
+apps/bcsfuse/requirements.txt
+  s_f9448a67993c61::t_299301168dc5c7 11
+apps/bcsfuse/tests/alipay/test_tr_discover.py
+  s_f9448a67993c61::t_b461d7633c79be 93-141,344-345,364,381-392
+apps/bcsfuse/uv.lock
+  s_f9448a67993c61::t_e0662d45a65b4f 313
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "28c54192bf4dd2d50cacea0bd8e91c143f1043c3",
+  "prompts": {},
+  "sessions": {
+    "s_f9448a67993c61": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1c37b-a948-7d12-8346-7160e12ca8b0",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "墨馠 <mohan.wy@antgroup.com>"
+    }
+  }
+}
