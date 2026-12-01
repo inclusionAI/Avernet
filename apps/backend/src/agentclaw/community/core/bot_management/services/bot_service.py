@@ -5666,6 +5666,31 @@ class BotService(BotServiceProtocol):
                 f"could not be persisted: {e}"
             ) from e
 
+        restart_intent_props = {
+            RESTART_REQUEST_ID_KEY: request_id,
+            RESTART_WORKFLOW_BASELINE_KEY: workflow_baseline,
+            "restart_publish_id": None,
+            RESTART_IMAGE_POLICY_ON_SUCCESS_KEY: image_policy_on_success,
+        }
+        if recovery_operation_id is not None:
+            # Keep the live status while the strict provider endpoint can still
+            # reject the request. Only its confirmed workflow owns the terminal update.
+            self._device_binding_repo.update_device_props(
+                binding_id=binding_id, props=restart_intent_props,
+            )
+            result = baas_service.upgrade_bot(**upgrade_kwargs)
+            publish_id = result.get("publish_id") if isinstance(result, dict) else None
+            current = dict(self._repository.get_by_id_and_owner(bot_id, user_id) or {})
+            if str(publish_id or "").isdecimal() and int(publish_id) > 0:
+                self._device_binding_repo.adopt_baas_restart_publish_if_matches(
+                    binding_id=binding_id,
+                    request_id=request_id,
+                    workflow_baseline=workflow_baseline,
+                    publish_id=int(publish_id),
+                )
+                current["status"] = DeviceBindingStatus.PENDING.value
+            return current
+
         previous_binding_status = (
             binding.get("status")
             if isinstance(binding, dict)
@@ -5675,13 +5700,7 @@ class BotService(BotServiceProtocol):
         try:
             self._device_binding_repo.update_device_props(
                 binding_id=binding_id,
-                props={
-                    RESTART_REQUEST_ID_KEY: request_id,
-                    RESTART_WORKFLOW_BASELINE_KEY: workflow_baseline,
-                    "restart_publish_id": None,
-                    RESTART_IMAGE_POLICY_ON_SUCCESS_KEY: image_policy_on_success,
-                    "envs": extra_envs,
-                },
+                props={**restart_intent_props, "envs": extra_envs},
             )
             self._device_binding_repo.update_status(
                 binding_id=binding_id, status=DeviceBindingStatus.PENDING
