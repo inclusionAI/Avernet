@@ -115,11 +115,138 @@ it('aggregates different Caller/instance sessions under the same Bot capacity', 
   await f.create(one); await expect(f.create(two)).rejects.toMatchObject({ status: 429 });
 });
 
-it('does not ignore or guess a missing historical pool when quotas are enabled', async () => {
+async function botTeam(f: Awaited<ReturnType<typeof fixture>>, bot = 'bot', owner = 'owner', entity = owner, env = 'prod', team = '97') {
+  await f.db.exec('CREATE TABLE IF NOT EXISTS ac_bots (bot_id TEXT, owner_id TEXT, entity_id TEXT, env TEXT, is_delete INTEGER)');
+  await f.db.exec('INSERT INTO ac_bots VALUES (?, ?, ?, ?, 0)', [bot, owner, entity, env]);
+  await f.db.exec(`INSERT INTO ce_bot_diagnosis_recovery_config
+    (bot_id, entity_id, env, diagnosis_enabled, recovery_enabled, config_json, version, updated_by)
+    VALUES (?, ?, ?, 1, 1, ?, 1, 'test')`, [bot, entity, env, JSON.stringify({ team_key: team })]);
+  await f.db.exec(`INSERT OR REPLACE INTO ce_app_config (config_key, config_json, enabled, version)
+    VALUES ('session_recovery_teams', ?, 1, 1)`, [JSON.stringify({ teams: { '97': { high_protection: true }, default: {} } })]);
+}
+
+it('resolves a legacy task from its current trusted Bot team without rewriting it', async () => {
+  const f = await fixture(); const old = task('legacy'); delete old.quotaPool; delete old.teamKey;
+  await f.create(old); await botTeam(f);
+  const before = await f.db.query('SELECT config_json FROM ce_tasks WHERE task_id = ?', [old.taskId]);
+  await f.configure();
+  await expect(f.create(task('new', 'high'))).resolves.toBeUndefined();
+  expect(await f.count()).toBe(2);
+  expect(await f.db.query('SELECT config_json FROM ce_tasks WHERE task_id = ?', [old.taskId])).toEqual(before);
+});
+
+it('counts legacy tasks in their resolved pool and never borrows the other pool', async () => {
   const f = await fixture(); const old = task('legacy'); delete old.quotaPool;
-  await f.create(old); await f.configure();
-  await expect(f.create(task('new'))).rejects.toMatchObject({ status: 503, code: 'recovery_quota_pool_unclassified' });
-  expect(await f.count()).toBe(1);
+  await f.create(old); await botTeam(f);
+  await f.configure({ normal: { bot: 10, total: 1 }, high: { bot: 10, total: 1 } });
+  await expect(f.create(task('high-full', 'high', 'other'))).rejects.toMatchObject({ status: 429, reason: 'pool_full' });
+  await expect(f.create(task('normal-free', 'normal', 'other'))).resolves.toBeUndefined();
+});
+
+it('counts the same Bot across frozen and legacy assignments', async () => {
+  const f = await fixture(); await f.create(task('frozen-normal'));
+  const old = task('legacy'); delete old.quotaPool; await f.create(old); await botTeam(f);
+  await f.configure();
+  await expect(f.create(task('third', 'high'))).rejects.toMatchObject({ status: 429, reason: 'bot_full' });
+});
+
+it('resolves service directory entities and separates default Bots by Owner and target environment', async () => {
+  const f = await fixture();
+  await botTeam(f, 'default', 'owner', 'service-entity');
+  await botTeam(f, 'default', 'other-owner', 'other-owner', 'prod', 'default');
+  await botTeam(f, 'default', 'owner', 'pre-entity', 'pre', 'default');
+  const one = task('legacy-service', undefined, 'default'); delete one.quotaPool;
+  const two = task('legacy-other-owner', undefined, 'default'); delete two.quotaPool; two.request.target.entity_id = 'other-owner';
+  const pre = task('legacy-pre', undefined, 'default'); delete pre.quotaPool; pre.request.target.env = 'pre';
+  for (const value of [one, two, pre]) await f.create(value);
+  await f.configure({ normal: { bot: 10, total: 2 }, high: { bot: 10, total: 2 } });
+  await expect(f.create(task('normal-full', 'normal', 'different'))).rejects.toMatchObject({ reason: 'pool_full' });
+  await expect(f.create(task('high-free', 'high', 'different'))).resolves.toBeUndefined();
+});
+
+it('keeps exact identity when a case-insensitive index returns a differently cased Bot', async () => {
+  const f = await fixture();
+  await f.db.exec('CREATE TABLE ac_bots (bot_id TEXT COLLATE NOCASE, owner_id TEXT COLLATE NOCASE, entity_id TEXT, env TEXT COLLATE NOCASE, is_delete INTEGER)');
+  await botTeam(f, 'BOT'); const old = task('legacy'); delete old.quotaPool; await f.create(old);
+  await f.configure({ normal: { bot: 10, total: 1 }, high: limits.high });
+  await expect(f.create(task('normal-full', 'normal', 'other'))).rejects.toMatchObject({ reason: 'pool_full' });
+});
+
+it('rechecks current legacy Bot teams without moving already frozen task assignments', async () => {
+  const f = await fixture(); const old = task('legacy'); delete old.quotaPool; await f.create(old); await botTeam(f);
+  await f.configure({ normal: { bot: 10, total: 1 }, high: { bot: 10, total: 1 } });
+  await expect(f.create(task('high-full', 'high', 'other'))).rejects.toMatchObject({ reason: 'pool_full' });
+  await f.db.exec(`UPDATE ce_bot_diagnosis_recovery_config SET config_json = ?`, [JSON.stringify({ team_key: 'default' })]);
+  await expect(f.create(task('normal-full', 'normal', 'other'))).rejects.toMatchObject({ reason: 'pool_full' });
+  await expect(f.create(task('now-high-free', 'high', 'other'))).resolves.toBeUndefined();
+});
+
+it('preserves frozen pools even when current team configuration is unavailable', async () => {
+  const f = await fixture(); await f.create(task('frozen')); await f.configure();
+  const query = vi.spyOn(f.db, 'query');
+  await expect(f.create(task('other', 'normal', 'other'))).resolves.toBeUndefined();
+  expect(query.mock.calls.some(([sql]) => sql.includes('ac_bots') || sql.includes('ce_bot_diagnosis_recovery_config'))).toBe(false);
+});
+
+it('uses the existing legacy team roster only when new Bot team configuration is absent', async () => {
+  const f = await fixture(); const old = task('legacy'); delete old.quotaPool; await f.create(old);
+  await botTeam(f); await f.db.exec('DELETE FROM ce_bot_diagnosis_recovery_config');
+  await f.db.exec(`INSERT INTO ce_app_config (config_key, config_json, enabled, version)
+    VALUES ('session_recovery_handbooks', ?, 1, 1)`, [JSON.stringify({ bot_teams: [
+      { env: 'prod', bot_id: 'bot', owner_id: 'owner', team_key: '97' }], team_routes: { '97': {} } })]);
+  await f.configure({ normal: { bot: 10, total: 1 }, high: { bot: 10, total: 1 } });
+  await expect(f.create(task('high-full', 'high', 'other'))).rejects.toMatchObject({ reason: 'pool_full' });
+  await expect(f.create(task('normal-free', 'normal', 'other'))).resolves.toBeUndefined();
+});
+
+it('uses the built-in default team for an unconfigured legacy Bot', async () => {
+  const f = await fixture(); const old = task('legacy'); delete old.quotaPool; await f.create(old);
+  await f.db.exec('CREATE TABLE ac_bots (bot_id TEXT, owner_id TEXT, entity_id TEXT, env TEXT, is_delete INTEGER)');
+  await f.configure({ normal: { bot: 10, total: 1 }, high: limits.high });
+  await expect(f.create(task('normal-full', 'normal', 'other'))).rejects.toMatchObject({ reason: 'pool_full' });
+});
+
+it('treats an explicit JSON null as an absent legacy pool', async () => {
+  const f = await fixture(); await f.create(task('legacy'));
+  await f.db.exec("UPDATE ce_tasks SET config_json = JSON_SET(config_json, '$.quotaPool', NULL) WHERE task_id = 'legacy'");
+  await botTeam(f); await f.configure();
+  await expect(f.create(task('high-free', 'high'))).resolves.toBeUndefined();
+});
+
+it('does not reinterpret an invalid frozen pool as a legacy task', async () => {
+  const f = await fixture(); await f.create(task('invalid-pool'));
+  await f.db.exec("UPDATE ce_tasks SET config_json = JSON_SET(config_json, '$.quotaPool', 'unknown') WHERE task_id = 'invalid-pool'");
+  await f.configure(); const query = vi.spyOn(f.db, 'query');
+  await expect(f.create(task('new'))).rejects.toMatchObject({ code: 'recovery_quota_pool_unclassified' });
+  expect(query.mock.calls.some(([sql]) => sql.includes('ac_bots'))).toBe(false);
+});
+
+it('propagates legacy team reads and invalid policy instead of silently assigning normal', async () => {
+  const f = await fixture(); const old = task('legacy'); delete old.quotaPool; await f.create(old);
+  await botTeam(f); await f.configure();
+  await f.db.exec(`UPDATE ce_app_config SET config_json = ? WHERE config_key = 'session_recovery_teams'`,
+    [JSON.stringify({ teams: { '97': { high_protection: 'true' } } })]);
+  await expect(f.create(task('invalid-policy'))).rejects.toMatchObject({ code: 'recovery_configuration_invalid' });
+  const original = f.db.query.bind(f.db), unavailable = new Error('Bot configuration unavailable');
+  vi.spyOn(f.db, 'query').mockImplementation((sql, params) => sql.includes('ac_bots') ? Promise.reject(unavailable) : original(sql, params));
+  await expect(f.create(task('unavailable'))).rejects.toBe(unavailable);
+  expect(await f.count()).toBe(1); expect(f.artifacts.putObject).toHaveBeenCalledTimes(2);
+});
+
+it('batches distinct legacy Bots and reads each shared policy once per check', async () => {
+  const f = await fixture();
+  for (let i = 0; i < 101; i++) {
+    const bot = 'legacy-' + i, old = task(bot, 'normal', bot); delete old.quotaPool;
+    await f.create(old); await botTeam(f, bot);
+  }
+  await f.configure({ normal: { bot: 9999, total: 9999 }, high: { bot: 9999, total: 101 } });
+  const query = vi.spyOn(f.db, 'query');
+  await expect(f.create(task('full', 'high', 'new-bot'))).rejects.toMatchObject({ reason: 'pool_full' });
+  expect(query.mock.calls.filter(([sql]) => sql.includes('FROM ac_bots'))).toHaveLength(2);
+  expect(query.mock.calls.filter(([sql]) => sql.includes('FROM ce_bot_diagnosis_recovery_config'))).toHaveLength(2);
+  for (const key of ['session_recovery_teams', 'session_recovery_handbooks'])
+    expect(query.mock.calls.filter(([sql, params]) => sql.includes('FROM ce_app_config') && params?.[0] === key)).toHaveLength(1);
+  expect(await f.count()).toBe(101);
 });
 
 it('refuses new tasks for invalid enabled quota configuration and supports zero capacity', async () => {

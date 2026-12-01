@@ -26,11 +26,19 @@ describe.skipIf(!socketPath)('recovery quota MySQL concurrency', () => {
     await db.exec(`CREATE TABLE ce_tasks (id BIGINT AUTO_INCREMENT PRIMARY KEY, task_id VARCHAR(128) NOT NULL,
       task_type VARCHAR(64) NOT NULL, user_id VARCHAR(128), bot_id VARCHAR(128), status VARCHAR(32), config_json LONGTEXT,
       UNIQUE KEY uk_ce_tasks_task_id(task_id), KEY idx_ce_tasks_type_task_id_status(task_type, task_id, status)) ENGINE=InnoDB`);
-    await db.exec('CREATE TABLE ce_app_config (config_key VARCHAR(128) PRIMARY KEY, config_json LONGTEXT, enabled INT) ENGINE=InnoDB');
+    await db.exec(`CREATE TABLE ce_app_config (config_key VARCHAR(128) PRIMARY KEY, config_json LONGTEXT, enabled INT,
+      id BIGINT DEFAULT 0, version INT DEFAULT 1, description TEXT, updated_by VARCHAR(128),
+      gmt_create TIMESTAMP NULL, gmt_modified TIMESTAMP NULL) ENGINE=InnoDB`);
+    await db.exec(`CREATE TABLE ac_bots (bot_id VARCHAR(128), owner_id VARCHAR(128), entity_id VARCHAR(128),
+      env VARCHAR(16), is_delete INT, KEY idx_bot_owner_env(bot_id, owner_id, env)) ENGINE=InnoDB`);
+    await db.exec(`CREATE TABLE ce_bot_diagnosis_recovery_config (bot_id VARCHAR(128), entity_id VARCHAR(128),
+      env VARCHAR(16), diagnosis_enabled INT, recovery_enabled INT, config_json LONGTEXT, version INT,
+      PRIMARY KEY(bot_id, entity_id, env)) ENGINE=InnoDB`);
   });
   beforeEach(async () => {
     await db.exec('DELETE FROM ce_tasks'); await db.exec('DELETE FROM ce_app_config');
-    await db.exec('INSERT INTO ce_app_config VALUES (?, ?, 1)', ['session_recovery_quota', JSON.stringify({
+    await db.exec('DELETE FROM ac_bots'); await db.exec('DELETE FROM ce_bot_diagnosis_recovery_config');
+    await db.exec('INSERT INTO ce_app_config (config_key, config_json, enabled) VALUES (?, ?, 1)', ['session_recovery_quota', JSON.stringify({
       normal: { bot: 1, total: 1 }, high: { bot: 2, total: 1 }, admission: admissionConfig })]);
   });
   afterAll(async () => {
@@ -45,6 +53,40 @@ describe.skipIf(!socketPath)('recovery quota MySQL concurrency', () => {
     await tx.exec('INSERT INTO ce_tasks (task_id, task_type, user_id, bot_id, status, config_json) VALUES (?, ?, ?, ?, ?, ?)',
       [value.taskId, 'session_recovery', value.request.target.entity_id, value.request.target.bot_id, 'running', JSON.stringify(value)]);
   }
+
+  it.each(['absent', 'json-null'])('classifies %s legacy pools with MySQL JSON grouping and current Bot ownership', async mode => {
+    const old = task('legacy'); delete old.quotaPool; await insert(db, old);
+    if (mode === 'json-null') await db.exec("UPDATE ce_tasks SET config_json = JSON_SET(config_json, '$.quotaPool', NULL)");
+    await db.exec("INSERT INTO ac_bots VALUES ('bot', 'owner', 'service-entity', 'prod', 0)");
+    await db.exec(`INSERT INTO ce_bot_diagnosis_recovery_config VALUES
+      ('bot', 'service-entity', 'prod', 1, 1, '{"team_key":"97"}', 1)`);
+    await db.exec('INSERT INTO ce_app_config (config_key, config_json, enabled) VALUES (?, ?, 1)',
+      ['session_recovery_teams', JSON.stringify({ teams: { '97': { high_protection: true } } })]);
+    const before = await db.query('SELECT config_json FROM ce_tasks WHERE task_id = ?', [old.taskId]);
+    const admission = new SessionRecoveryAdmissionRepository(db);
+    const high = task('high', true); high.request.target.bot_id = 'other';
+    await expect(admission.create(high, tx => insert(tx, high))).rejects.toMatchObject({ status: 429, reason: 'pool_full' });
+    const normal = task('normal'); normal.request.target.bot_id = 'other';
+    await expect(admission.create(normal, tx => insert(tx, normal))).resolves.toBe(true);
+    expect(await db.query('SELECT config_json FROM ce_tasks WHERE task_id = ?', [old.taskId])).toEqual(before);
+  });
+
+  it('sums multiple legacy groups with frozen tasks in the same pool', async () => {
+    await db.exec('UPDATE ce_app_config SET config_json = ?', [JSON.stringify({ normal: { bot: 9, total: 9 },
+      high: { bot: 9, total: 3 }, admission: admissionConfig })]);
+    for (const id of ['one', 'two']) {
+      const old = task(id); delete old.quotaPool; old.request.target.bot_id = id; await insert(db, old);
+      await db.exec('INSERT INTO ac_bots VALUES (?, ?, ?, ?, 0)', [id, 'owner', 'owner', 'prod']);
+      await db.exec('INSERT INTO ce_bot_diagnosis_recovery_config VALUES (?, ?, ?, 1, 1, ?, 1)',
+        [id, 'owner', 'prod', JSON.stringify({ team_key: '97' })]);
+    }
+    await db.exec('INSERT INTO ce_app_config (config_key, config_json, enabled) VALUES (?, ?, 1)',
+      ['session_recovery_teams', JSON.stringify({ teams: { '97': { high_protection: true } } })]);
+    const frozen = task('frozen', true); frozen.request.target.bot_id = 'frozen'; await insert(db, frozen);
+    const incoming = task('incoming', true); incoming.request.target.bot_id = 'incoming';
+    await expect(new SessionRecoveryAdmissionRepository(db).create(incoming, tx => insert(tx, incoming)))
+      .rejects.toMatchObject({ reason: 'pool_full' });
+  });
 
   it('shares the default process worker across stores and pre/prod without a lease table', async () => {
     const a = new SessionRecoveryAdmissionRepository(db), b = new SessionRecoveryAdmissionRepository(other);
