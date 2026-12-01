@@ -168,3 +168,39 @@ it('shows the real Bot name in task information and preserves the production con
   expect(screen.getByRole('link', { name: '查看原会话' })).toHaveAttribute('href',
     expect.stringContaining('https://production.example/workspace/chat?'));
 });
+
+it.each([
+  ['completed', 'no_recovery_needed', 'unknown', '无需自愈'],
+  ['completed', undefined, 'unknown', '尚未确认'],
+  ['canceled', undefined, 'unknown', '尚未确认'],
+  ['completed', 'no_recovery_needed', 'recovered', '已恢复'],
+  ['completed', 'no_recovery_needed', 'not_recovered', '未恢复'],
+] as const)('shows %s / %s / %s as %s in the list', async (status, completionReason, effect, expected) => {
+  jest.mocked(recoveryApi.list).mockResolvedValue({
+    items: [
+      {
+        taskId: 'result-display',
+        botId: 'test-bot',
+        entityId: 'test-owner',
+        env: 'prod',
+        sessionKey: 'agent:main:test',
+        status,
+        phase: 'assess',
+        effect,
+        completionReason,
+        createdAt: 1,
+      },
+    ],
+    page: 1,
+    pageSize: 20,
+    total: 1,
+  });
+  render(<RecoveryWorkspace spaceId={42} loading={false} ready />);
+  const badges = await screen.findAllByText(expected);
+  if (expected === '无需自愈') {
+    badges.forEach((badge) => expect(badge).toHaveClass('bg-muted'));
+  }
+  if (expected !== '尚未确认') {
+    expect(screen.queryByText('尚未确认')).not.toBeInTheDocument();
+  }
+});
