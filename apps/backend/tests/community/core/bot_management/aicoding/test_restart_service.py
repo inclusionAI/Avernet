@@ -87,8 +87,30 @@ def lifecycle():
     def update_status(*, binding_id, status):
         binding["status"] = str(status.value if hasattr(status, "value") else status)
 
+    def clear_intent(*, binding_id, publish_id, request_id, keys):
+        if binding["device_props"].get("restart_request_id") != request_id:
+            return False
+        update_props(binding_id=binding_id, props=dict.fromkeys(keys))
+        return True
+
+    def adopt_publish(*, binding_id, request_id, workflow_baseline, publish_id):
+        props = binding["device_props"]
+        if (
+            props.get("restart_request_id") != request_id
+            or props.get("restart_workflow_baseline") != workflow_baseline
+            or props.get("restart_publish_id") is not None
+        ):
+            return False
+        update_props(
+            binding_id=binding_id,
+            props={"publish_id": str(publish_id), "restart_publish_id": str(publish_id)},
+        )
+        return True
+
     binding_repo.update_device_props.side_effect = update_props
     binding_repo.update_status.side_effect = update_status
+    binding_repo.clear_baas_restart_intent_if_matches.side_effect = clear_intent
+    binding_repo.adopt_baas_restart_publish_if_matches.side_effect = adopt_publish
     platform = Mock()
     platform.list_bot_publishes.return_value = [{"id": 10}]
     platform.upgrade_bot.return_value = {"publish_id": 12}  # unchanged other engines
@@ -753,6 +775,7 @@ async def test_guarded_coding_baas_restart_uses_real_backup_boundary(lifecycle, 
     from agentclaw.community.core.bot_management.passport_device_update import GuardedAicodingRecovery
 
     s = lifecycle
+    s.repo.bot["ext"].update(start_status="SUCCEEDED", start_message="serving")
     recovery = GuardedAicodingRecovery("fault-1", "sandbox-7", "device-7")
     result = await s.service.restart_bot_async(bot_id="b", user_id="o", device_recovery=recovery)
 
@@ -781,6 +804,14 @@ async def test_guarded_coding_baas_restart_uses_real_backup_boundary(lifecycle, 
         repository=s.repo, task_queue=s.queue, bot_service_provider=lambda: s.service,
         publish_progress=s.progress, recovery_port=lambda: SimpleNamespace(claim=claim),
     )
+    def submit(**kwargs):
+        assert s.repo.bot["status"] == s.binding["status"] == "ACTIVE"
+        assert s.repo.bot["ext"]["start_status"] == "SUCCEEDED"
+        assert s.repo.bot["ext"]["start_message"] == "serving"
+        assert s.binding["device_props"]["restart_request_id"] == "fault-1"
+        return {"publish_id": 12}
+
+    s.platform.post_bots_api.side_effect = submit
     with patch.object(AicodingRestartBackupMixin, "_prepare_restart", side_effect=remember_verify):
         outcome = handler.handle(task.payload)
 
@@ -794,7 +825,8 @@ async def test_guarded_coding_baas_restart_uses_real_backup_boundary(lifecycle, 
         return
 
     assert isinstance(outcome, Reschedule)
-    assert s.repo.bot["status"] == s.binding["status"] == "PENDING"
+    assert s.repo.bot["status"] == s.binding["status"] == "ACTIVE"
+    assert s.repo.bot["ext"]["start_status"] == "SUCCEEDED"
     assert s.platform._build_create_bot_payload.call_args.kwargs["request_id"] == "fault-1"
     assert s.platform.post_bots_api.call_args.kwargs["path"].endswith("/update-exclusive-device")
     assert s.platform.post_bots_api.call_args.kwargs["payload"]["expected_recovery_target"] == {
@@ -804,6 +836,7 @@ async def test_guarded_coding_baas_restart_uses_real_backup_boundary(lifecycle, 
     assert observation["require_request_match"] is True
     assert observation["request_id"] == "fault-1"
     assert journal(s.repo.bot)["handoff"]["restart_request_id"] == "fault-1"
+    assert journal(s.repo.bot)["handoff"]["publish_id"] == "12"
     assert isinstance(handler.handle(task.payload), Reschedule)
     s.platform.post_bots_api.assert_called_once()
 
@@ -926,3 +959,77 @@ async def test_guarded_coding_timeout_cannot_mark_reused_binding_failed(lifecycl
     assert s.repo.bot["ext"]["start_status"] == "SUCCEEDED"
     s.service.stop_bot.assert_called_once()
     assert s.service.start_bot.call_count == int(handoff)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("explicit_rejection", [False, True])
+async def test_guarded_coding_baas_inexact_result_preserves_serving_state(lifecycle, explicit_rejection):
+    import httpx
+    from agentclaw.community.core.bot_management.engines.aicoding.restart_state import (
+        BUSINESS_TIMEOUT,
+        GUARDED_TASK_TYPE,
+    )
+    from agentclaw.community.core.bot_management.engines.aicoding.restart_task import GuardedAicodingRestartHandler
+    from agentclaw.community.core.bot_management.passport_device_update import GuardedAicodingRecovery
+
+    s = lifecycle
+    s.repo.bot["ext"].update(start_status="SUCCEEDED", start_message="serving")
+    request = httpx.Request("POST", "https://provider.invalid/update-exclusive-device")
+    response = httpx.Response(
+        409, request=request, json={"detail": {"error_code": "EXCLUSIVE_UPDATE_CONFLICT"}},
+    )
+    s.platform.post_bots_api.side_effect = (
+        httpx.HTTPStatusError("scope changed", request=request, response=response)
+        if explicit_rejection else httpx.ReadTimeout("receipt lost", request=request)
+    )
+    await s.service.restart_bot_async(
+        bot_id="b", user_id="o", device_recovery=GuardedAicodingRecovery("fault-1", "sandbox-7", "device-7"),
+    )
+    task = s.queue.find_by_idempotency_key(GUARDED_TASK_TYPE, task_key("b", "o"))
+    handler = GuardedAicodingRestartHandler(
+        repository=s.repo, task_queue=s.queue, bot_service_provider=lambda: s.service,
+        publish_progress=s.progress, recovery_port=lambda: SimpleNamespace(claim=lambda *a, **kw: True),
+    )
+    with patch.object(AicodingRestartBackupMixin, "_prepare_restart", return_value=lambda: None):
+        outcome = handler.handle(task.payload)
+    if explicit_rejection:
+        assert isinstance(outcome, Fail)
+        assert s.binding["device_props"].get("restart_request_id") is None
+    else:
+        assert isinstance(outcome, Reschedule)
+        assert s.binding["device_props"]["restart_request_id"] == "fault-1"
+        handler.clock = lambda: task.payload["started_at"] + BUSINESS_TIMEOUT
+        assert isinstance(handler.handle(task.payload), Fail)
+    assert s.repo.bot["status"] == s.binding["status"] == "ACTIVE"
+    assert s.repo.bot["ext"]["start_status"] == "SUCCEEDED"
+    assert s.repo.bot["ext"]["start_message"] == "serving"
+    s.platform.post_bots_api.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_guarded_coding_arca_deferring_exact_release_keeps_serving_state(lifecycle):
+    from agentclaw.community.core.bot_management.engines.aicoding.restart_state import GUARDED_TASK_TYPE
+    from agentclaw.community.core.bot_management.engines.aicoding.restart_task import GuardedAicodingRestartHandler
+    from agentclaw.community.core.bot_management.errors import DeviceRestartDeferred
+    from agentclaw.community.core.bot_management.passport_device_update import GuardedAicodingRecovery
+
+    s = lifecycle
+    s.repo.bot["ext"].update(start_status="SUCCEEDED", start_message="serving")
+    s.binding.update(device_provider="arca", device_props={"sandbox_id": "sandbox-old"})
+    s.service._resolve_restart_target_provider = Mock(return_value="arca")
+    s.service.stop_bot = Mock(side_effect=DeviceRestartDeferred("target_changed"))
+    s.service.start_bot = Mock()
+    await s.service.restart_bot_async(
+        bot_id="b", user_id="o", device_recovery=GuardedAicodingRecovery("fault-1", "sandbox-old"),
+    )
+    task = s.queue.find_by_idempotency_key(GUARDED_TASK_TYPE, task_key("b", "o"))
+    handler = GuardedAicodingRestartHandler(
+        repository=s.repo, task_queue=s.queue, bot_service_provider=lambda: s.service,
+        publish_progress=s.progress, recovery_port=lambda: SimpleNamespace(claim=lambda *a, **kw: True),
+    )
+    with patch.object(AicodingRestartBackupMixin, "_prepare_restart", return_value=lambda: None):
+        assert isinstance(handler.handle(task.payload), Reschedule)
+    assert s.repo.bot["status"] == s.binding["status"] == "ACTIVE"
+    assert s.repo.bot["ext"]["start_status"] == "SUCCEEDED"
+    assert s.repo.bot["ext"]["start_message"] == "serving"
+    s.service.start_bot.assert_not_called()

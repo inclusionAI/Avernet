@@ -235,6 +235,12 @@ and Bot repository provide dedup and ext CAS primitives. Repository contracts an
 writes are separate; lifecycle-field CAS is not provided. No table migration is needed; frontend consumers must distinguish restart progress from runtime readiness.
 See the 2026-10-08 durable-restart spec for recovery and query limitations.
 
+Passport auto-recovery reuses the coding backup and journal with a separate
+guarded task. Claiming a fault advances the journal and keeps the current
+serving state. Exact ARCA release owns the detach transition. BaaS persists its
+request identity before submission and lets the matched provider workflow own
+the terminal transition.
+
 ### Restart backup scope
 
 Only explicit `aicoding` / `claude_code` restart strategies run the guard. Direct

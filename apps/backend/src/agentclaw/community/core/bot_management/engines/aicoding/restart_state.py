@@ -173,7 +173,7 @@ class RestartState:
                 # Monotone across concurrent deliveries and CAS retries.
                 ext[KEY]['fastdisk_targets'] = sorted(set(old.get('fastdisk_targets', []))
                                                     | set(changes['fastdisk_targets']))
-            if changes.get('phase') == 'RESTARTING':
+            if changes.get('phase') == 'RESTARTING' and not old.get('recovery_fault_id'):
                 # Startup markers belong to the replacement only after mutation
                 # is authorized; backup-only failures preserve the old markers.
                 ext.pop('start_status', None)
@@ -384,11 +384,12 @@ class RestartExecution:
                 raise GuardedAicodingAdmissionDenied("Passport recovery guard declined")
         self.state.update({"BACKING_UP"}, phase="RESTARTING")
         self.fenced = True
-        # The old runtime is retained through backup. Only the mutation owner
-        # enters the existing deployment state, immediately before provider I/O.
+        if self.recovery is not None:
+            # The exact ARCA release and the BaaS workflow own serving state.
+            # A journal claim authorizes the attempt but proves no effect yet.
+            return
         if self.state.repository.update_by_owner(
             self.state.bot_id, self.state.owner_id, {'status': 'PENDING'},
-            **({"expected_binding_id": self.payload["binding_id"]} if self.recovery is not None else {}),
         ) is None:
             raise RestartSuperseded('Bot disappeared before restart submission')
 
