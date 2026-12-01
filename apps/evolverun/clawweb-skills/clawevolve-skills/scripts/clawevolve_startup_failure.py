@@ -1,6 +1,7 @@
 """Report a failed Runner startup through the existing Step result endpoint."""
 import argparse
 import json
+import os
 import re
 import sys
 import time
@@ -24,8 +25,9 @@ def main() -> int:
     args = parser.parse_args()
     base = args.clawweb_url.rstrip("/")
     url = urllib.parse.urlsplit(base)
-    local = url.hostname in {"localhost", "127.0.0.1"}
-    if (url.scheme not in ({"http", "https"} if local else {"https"})
+    allow_http = (url.hostname in {"localhost", "127.0.0.1"}
+                  or base == os.environ.get("CLAWEVOLVE_SIMULATOR_CLAWWEB_ORIGIN"))
+    if (url.scheme not in ({"http", "https"} if allow_http else {"https"})
         or not url.hostname or url.username or url.password
         or url.path or url.query or url.fragment
         or not all(re.fullmatch(r"[A-Za-z0-9._:-]{1,256}", value)

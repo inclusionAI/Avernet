@@ -4817,13 +4817,15 @@ def _prepare_source_plan(args, workspace: Path) -> None:
     import urllib.request
     base = str(args.clawweb_url or "").rstrip("/")
     # Use only the dispatcher-provided ClawWeb endpoint, never a source URL
-    # from model output. Deployed ClawWeb uses HTTPS; local HTTP stays loopback.
+    # from model output. The simulator pins its HTTP origin at deployment.
     parsed = urllib.parse.urlsplit(base)
+    allow_http = (parsed.hostname in {"127.0.0.1", "localhost"}
+                  or base == os.environ.get("CLAWEVOLVE_SIMULATOR_CLAWWEB_ORIGIN"))
     if (not parsed.hostname or parsed.username is not None or parsed.password is not None
         or parsed.query or parsed.fragment
         or not (parsed.scheme == "https" or (
-            parsed.scheme == "http" and parsed.hostname in {"127.0.0.1", "localhost"}))):
-        raise ValueError("ClawWeb URL must use HTTPS or loopback HTTP")
+            parsed.scheme == "http" and allow_http))):
+        raise ValueError("ClawWeb URL must use HTTPS or a permitted HTTP origin")
     task_id, step_id = str(args.task_id), str(args.step_id)
     for value in (task_id, step_id):
         if not re.fullmatch(r"[A-Za-z0-9_.-]+", value) or ".." in value:

@@ -39,16 +39,17 @@ done
   exit 2
 }
 CLAWWEB_URL="$(python3 - "$CLAWWEB_URL" <<'PY'
+import os
 import sys
 from urllib.parse import urlsplit
 
 raw = sys.argv[1].strip().rstrip("/")
 parsed = urlsplit(raw)
-local = parsed.hostname in {"localhost", "127.0.0.1"}
+allow_http = (parsed.hostname in {"localhost", "127.0.0.1"}
+              or raw == os.environ.get("CLAWEVOLVE_SIMULATOR_CLAWWEB_ORIGIN"))
 valid = (
-    parsed.scheme in ({"http", "https"} if local else {"https"})
+    parsed.scheme in ({"http", "https"} if allow_http else {"https"})
     and parsed.hostname is not None
-    and (local or parsed.scheme == "https")
     and parsed.username is None and parsed.password is None
     and parsed.path in {"", "/"} and not parsed.query and not parsed.fragment
 )

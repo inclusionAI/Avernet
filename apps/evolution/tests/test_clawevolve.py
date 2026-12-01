@@ -38,3 +38,11 @@ async def test_mismatched_parent_fails_before_submit():
     with pytest.raises(ValueError, match="frozen parent"):
         await ClawEvolve(poll_seconds=0).run(ctx)
     assert not ctx.candidates.submitted
+
+
+async def test_native_report_completes_with_task_and_bench_decision():
+    ctx = context({"outcome": "native_report", "step_id": "STEP-1",
+                   "bench_decision": "passed", "effect": "保留本轮改动"})
+    summary = await ClawEvolve(poll_seconds=0).run(ctx)
+    assert summary.summary == "ClawEvolve EV-1 · Bench passed · 保留本轮改动"
+    assert not ctx.candidates.submitted
