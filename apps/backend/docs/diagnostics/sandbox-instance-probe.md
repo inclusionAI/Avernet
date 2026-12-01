@@ -8,7 +8,7 @@
 GET /api/system/health/sandbox-instance?sandbox_id=ARCA-SANDBOX-11111111-2222-3333-4444-555555555555%402&env=prod
 ```
 
-只有这个手工 HTTP 入口需要超级管理员权限。将示例 ID 换成实际 `sandbox_id`，保留 `@2` 等路由后缀；`env` 必须与当前 Backend 的环境一致（`dev`、`pre` 或 `prod`）。企业版 Backend 通过 Arca 代理探测指定沙箱，不走 BaaS，不按 Bot 查找实例，也不会触发重启。
+只有这个手工 HTTP 入口需要超级管理员权限。将示例 ID 换成实际 `sandbox_id`，保留 `@2` 等路由后缀；`env` 必须与当前 Backend 的环境一致（`dev`、`pre` 或 `prod`）。企业版 Backend 通过 SandboxRuntimeClient 的 Arca SDK 命令执行能力，在指定沙箱内调用固定的本地 HTTP 接口，不走 BaaS，不按 Bot 查找实例，也不会触发重启。
 
 | 引擎 | 探测方式 |
 | --- | --- |
@@ -26,4 +26,19 @@ Backend 不使用 `transition` 判断健康；即使切换或重启中，也只�
 
 看结果时，以 `engine.state` 和 `engine.reason` 为准，不要把接口 HTTP 200 当成引擎健康。上游返回非 200、请求超时或回包无法确认时，返回 `unknown`；若收到上游 HTTP 错误，可看 `engine.upstream_http_status`。不支持的探测返回 `unsupported`。这条接口不判断沙箱是否已销毁，也不验证消息能否正常收发。
 
-返回的 `engine.trace_id` 是 Backend 当前链路的 Trace ID；内部定时任务没有链路上下文时为 `null`。每次探测仍会返回单独的 `engine.probe_id`。每次非 `ready` 探测记录 `sandbox_probe.non_ready`，包含 `sandbox_id`、`reason`、请求端口和路径、上游 HTTP 状态以及这两个关联 ID。代理准备、Trace 获取及未预期异常也记录 `sandbox_id` 和异常类型，不打印异常正文、签名头或上游原始回包。
+返回的 `engine.trace_id` 是 Backend 当前链路的 Trace ID；内部定时任务没有链路上下文时为 `null`。每次探测仍会返回单独的 `engine.probe_id`。每次非 `ready` 探测记录 `sandbox_probe.non_ready`，包含 `sandbox_id`、`reason`、请求端口和路径、上游 HTTP 状态以及这两个关联 ID。SDK 执行失败、Trace 获取及未预期异常也记录 `sandbox_id` 和异常类型，不打印异常正文、签名头或上游原始回包。
+
+## SDK 探测链路
+
+`Backend → SandboxRuntimeClient.exec_command → Arca SDK → 沙箱内 curl → 本地探活接口`。不经过 HTTP 代理，不生成代理 token；SDK 继续使用既有运行时凭证及租户配置。完整 ID 的 `@N` 后缀拆为 `tenant_idx=N`，SDK 接收不带后缀的原始沙箱 ID，无后缀默认租户 0。
+
+只执行固定只读命令，不接受自定义 URL 或命令；curl 不读取默认配置文件，禁用代理环境，不跟随重定向，单次 HTTP 最长 5 秒，SDK 命令超时参数为 10 秒（不保证包含 SDK 连接阶段的总耗时）。分别校验 SDK 返回错误、命令退出码、HTTP 状态和 JSON；curl 退出码 28 为 `timeout`，其他非零退出码为 `request_failed`，SDK 异常为 `sdk_execution_failed`。这些失败均不能作为沙箱已销毁的依据。原始输出与 stderr 不写日志。
+
+本次只替换探活传输，不增加生命周期查询、调度或重启行为；生命周期查询应由后续巡检编排按需调用。
+
+### 校验日志
+
+- `sandbox_probe.validation`：目标校验通过时记录完整/原始沙箱 ID、租户编号、端口、路径及 `transport=sdk`；响应校验通过时记录 HTTP 状态和 JSON 对象校验结果。此日志为 INFO。
+- `sandbox_probe.execution_result`：记录命令退出码、SDK 是否返回错误、stdout/stderr 是否存在，不记录实际输出。此日志为 INFO。
+- `sandbox_probe.validation_failed`：WARNING，包含 `sandbox_id`、端口、路径、失败阶段 `stage`、`reason` 和 HTTP 状态（未取得时为 null/None）。阶段区分 `target_validation`、`sdk_execute`、`command_exit`、`http_status_parse`、`http_status`、`json_decode`、`json_object`。
+- 原有 `sandbox_probe.non_ready` 保留，带 Backend `trace_id` 和每次探测的 `probe_id`。SDK 调用失败不等同于鉴权失败；没有明确证据时不记录“鉴权失败”或“鉴权已通过”。
