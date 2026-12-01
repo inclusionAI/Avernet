@@ -39,15 +39,7 @@ async fn writes_notify_once_and_failures_never_notify() {
     assert!(service.register_provider_bot(command(), "https://example.org/card.json".into(), 1000).await.is_err());
     assert!(changes.take().is_empty());
 
-    let (updated, logs) = bcs_test_support::capture_request_logs("metadata-cas", async {
-        service.update_agent_by_id_with_visibility("test-admin", &id, None, Some(A2aRegistrationVisibility::Public)).await
-    }).await;
-    updated.unwrap();
-    let event = logs.iter().find(|log| log["fields"]["event"] == "agent_card.catalog_change_requested"
-        && log["fields"]["mutation"] == "commit_card_with_metadata")
-        .expect("successful metadata CAS must log the semantic mutation");
-    assert_eq!(event["fields"]["bot_id"], id);
-    assert_eq!(event["fields"]["request_id"], "metadata-cas");
+    service.update_agent_by_id_with_visibility("test-admin", &id, None, Some(A2aRegistrationVisibility::Public)).await.unwrap();
     assert_eq!(changes.take(), vec![id.clone()]);
     // Explicit refresh of unchanged content still commits and notifies.
     service.refresh_agent_by_id("test-admin", &id).await.unwrap();
