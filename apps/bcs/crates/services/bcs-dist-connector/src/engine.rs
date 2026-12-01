@@ -361,9 +361,9 @@ impl ConnectorEngine {
     /// A hint that fails every time is therefore retried forever.
     async fn handle(&self, feed: &mut dyn CommandFeedPort, delivery: CommandDelivery) {
         let did = delivery.did.clone();
-        if let Err(error) = self.claim_and_run(&did).await {
+        if let Err(error) = self.claim_and_run(&did, "hint").await {
             // No decision, no ack: the hint stays pending and comes back.
-            tracing::warn!(did = %did.0, ?error, "claim failed; hint left pending");
+            tracing::warn!(did = %did.0, pool = %self.inner.config.pool.0, ?error, "claim failed; hint left pending");
             return;
         }
         // A failed ack only means the hint comes back later; the claim
@@ -379,17 +379,25 @@ impl ConnectorEngine {
     /// left alone: its owner reads its hints (a read started before the
     /// partition moved can still deliver one here). `NotOwner` means the
     /// partition moved meanwhile: it is dropped until the next round.
-    async fn claim_and_run(&self, did: &Did) -> Result<(), StoreError> {
+    ///
+    /// `via` names what asked for the claim (`hint`, `partition_recovery`)
+    /// in the logs. Each decision is one debug line; a partition lost
+    /// mid-claim, a change of ownership, is one info line.
+    async fn claim_and_run(&self, did: &Did, via: &'static str) -> Result<(), StoreError> {
         let inner = &self.inner;
+        let pool = &inner.config.pool.0;
         // Read after the gate, so a drain that handed the partition over
         // (holding the gate) leaves no proof behind for this claim.
         let _claiming = inner.claim_gate.read().await;
         if inner.draining.load(Ordering::SeqCst) {
             // Nothing new is taken on while draining; the partition's next
             // owner gets the re-posted hint.
+            tracing::debug!(did = %did.0, pool = %pool, via, "claim skipped: draining");
             return Ok(());
         }
         let Some(proof) = self.proof_for(did) else {
+            tracing::debug!(did = %did.0, pool = %pool, via, partition = inner.ports.queue.partition_of(did),
+                "claim skipped: partition not owned here");
             return Ok(());
         };
         let partition = proof.shard.0;
@@ -400,16 +408,24 @@ impl ConnectorEngine {
             partition: Some(proof),
         };
         match inner.ports.queue.claim_with_start(request, self).await? {
-            ClaimOutcome::Acquired(held) => self.spawn(held).await,
+            ClaimOutcome::Acquired(held) => self.spawn(held, via).await,
             ClaimOutcome::OwnedByMe(holder) => {
-                if !self.poke(did) {
+                if self.poke(did) {
+                    tracing::debug!(did = %did.0, pool = %pool, via, partition, "claim: held here; actor poked");
+                } else {
                     // Held by this process but no actor runs it (it died, or
                     // a claim answer was lost): take a new generation.
-                    self.resume(did.clone(), holder).await;
+                    self.resume(did.clone(), holder, "no_live_actor").await;
                 }
             }
-            ClaimOutcome::NotOwner => lock(&inner.ownership).lose(partition),
-            ClaimOutcome::HeldByOther(_) | ClaimOutcome::Ended | ClaimOutcome::NotFound => {}
+            ClaimOutcome::NotOwner => {
+                tracing::info!(did = %did.0, pool = %pool, via, partition, "claim refused: partition moved; ownership dropped");
+                lock(&inner.ownership).lose(partition);
+            }
+            ClaimOutcome::HeldByOther(holder) => tracing::debug!(did = %did.0, pool = %pool, via, partition,
+                holder = %holder.instance.node, holder_epoch = holder.epoch.0, "claim: held by another Connector"),
+            ClaimOutcome::Ended => tracing::debug!(did = %did.0, pool = %pool, via, partition, "claim: dispatch already ended"),
+            ClaimOutcome::NotFound => tracing::debug!(did = %did.0, pool = %pool, via, partition, "claim: dispatch not found"),
         }
         Ok(())
     }
@@ -458,7 +474,10 @@ impl ConnectorEngine {
     ///   left to do here;
     /// - a permanent store error: give up, logged;
     /// - any other error: remember `previous` as an orphan and retry.
-    async fn resume(&self, did: Did, previous: Holder) {
+    /// `reason` (`no_live_actor`, `actor_died`, `retry`) is logged once per
+    /// attempt; the new generation then logs "Connector dispatch started".
+    async fn resume(&self, did: Did, previous: Holder, reason: &'static str) {
+        tracing::info!(did = %did.0, pool = %self.inner.config.pool.0, previous_epoch = previous.epoch.0, reason, "Connector dispatch resuming");
         // Only after the old actor is gone: stop and join it first.
         // `abort` only requests cancellation (at the task's next `.await`);
         // awaiting the handle waits until the task is really gone, so the old
@@ -475,18 +494,18 @@ impl ConnectorEngine {
             request_id: self.claim_request_id(&did),
         };
         match self.inner.ports.queue.resume_owned(request.clone()).await {
-            Ok(ClaimOutcome::Acquired(held)) => self.spawn(held).await,
+            Ok(ClaimOutcome::Acquired(held)) => self.spawn(held, "resume").await,
             // Held by this process under a generation no actor runs: an
             // earlier resume landed but its answer was lost. Resume that one.
             Ok(ClaimOutcome::OwnedByMe(holder)) => lock(&self.inner.orphans).push((did, holder)),
-            Ok(_) => {}
+            Ok(_) => tracing::info!(did = %did.0, pool = %self.inner.config.pool.0, "resume not needed: the call ended, is missing or is held elsewhere"),
             // A permanent refusal (the document cannot be resumed as asked)
             // is not retried; the call is left to its dispatch document.
             Err(error @ (StoreError::Invalid { .. } | StoreError::UnsupportedFormat { .. })) => {
-                tracing::error!(did = %did.0, ?error, "resume refused; giving the call up");
+                tracing::error!(did = %did.0, pool = %self.inner.config.pool.0, ?error, "resume refused; giving the call up");
             }
             Err(error) => {
-                tracing::warn!(did = %did.0, ?error, "resume failed; retrying");
+                tracing::warn!(did = %did.0, pool = %self.inner.config.pool.0, ?error, "resume failed; retrying");
                 lock(&self.inner.orphans).push((did, request.previous));
             }
         }
@@ -494,7 +513,7 @@ impl ConnectorEngine {
 
     /// Starts the actor of a freshly claimed call (`held` proves the claim)
     /// and records it in `actors`.
-    async fn spawn(&self, held: Box<dyn HeldDispatchPort>) {
+    async fn spawn(&self, held: Box<dyn HeldDispatchPort>, via: &'static str) {
         let inner = self.inner.clone();
         let did = held.view().spec.did.clone();
         // An older actor of this process for the same call is fenced in the
@@ -506,6 +525,11 @@ impl ConnectorEngine {
             let _ = older.task.await;
         }
         let holder = held.holder().clone();
+        // Only the ids the log needs: the spec also carries the inline request.
+        let (pool, tid, sid, attempt) = {
+            let spec = &held.view().spec;
+            (spec.pool.clone(), spec.tid.clone(), spec.sid.clone(), spec.attempt)
+        };
         let status = Arc::new(CallStatus::default());
         let poke = Arc::new(Notify::new());
         let call = Call::new(
@@ -526,9 +550,12 @@ impl ConnectorEngine {
         // calls of the actors `drain` stops.
         let mut actors = lock(&self.inner.actors);
         if self.inner.draining.load(Ordering::SeqCst) {
-            tracing::info!(did = %did.0, "draining; the call is left held for another Connector");
+            tracing::info!(did = %did.0, pool = %pool.0, via, "draining; the call is left held for another Connector");
             return;
         }
+        // Once per held generation: the receipt side of "Worker dispatch created".
+        tracing::info!(did = %did.0, pool = %pool.0, tid = %tid.0, sid = %sid.0,
+            attempt, holder_epoch = holder.epoch.0, via, "Connector dispatch started");
         // The `wake` is sent inside the task, after `run` returned: it tells a
         // main loop waiting at capacity, or a drain, that an actor ended. A
         // task that is aborted or panics never reaches it; those waiters time
@@ -573,20 +600,20 @@ impl ConnectorEngine {
             });
         }
         for (did, holder) in &crashed {
-            tracing::error!(did = %did.0, "call actor died; resuming under a new generation");
-            // No effect: a leftover that only marks `holder` as used.
-            let _ = holder;
+            tracing::error!(did = %did.0, pool = %self.inner.config.pool.0, holder_epoch = holder.epoch.0, "call actor died; resuming under a new generation");
         }
         // Earlier failed resumes are tried again together with the new ones.
-        let mut pending = std::mem::take(&mut *lock(&self.inner.orphans));
-        pending.extend(crashed);
-        for (did, holder) in pending {
+        let pending = std::mem::take(&mut *lock(&self.inner.orphans))
+            .into_iter()
+            .map(|(did, holder)| (did, holder, "retry"))
+            .chain(crashed.into_iter().map(|(did, holder)| (did, holder, "actor_died")));
+        for (did, holder, reason) in pending {
             // Stale: the call was resumed meanwhile (a hint, or an earlier
             // entry of this list). A running actor is never replaced here.
             if self.running(&did) {
                 continue;
             }
-            self.resume(did, holder).await;
+            self.resume(did, holder, reason).await;
         }
     }
 

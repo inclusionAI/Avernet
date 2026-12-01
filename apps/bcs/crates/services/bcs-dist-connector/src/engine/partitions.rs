@@ -107,11 +107,14 @@ impl Ownership {
     /// is recorded, a claim answered `NotOwner`, or it was handed over):
     /// drops the proof and any pending recovery, and bumps `version` if it
     /// was owned.
-    pub(super) fn lose(&mut self, partition: u32) {
-        if self.owned.remove(&partition).is_some() {
+    /// `true` when the partition was owned here until now.
+    pub(super) fn lose(&mut self, partition: u32) -> bool {
+        let owned = self.owned.remove(&partition).is_some();
+        if owned {
             self.version += 1;
         }
         self.recover.retain(|p| *p != partition);
+        owned
     }
 }
 
@@ -210,7 +213,10 @@ impl ConnectorEngine {
                     }
                     continue;
                 }
-                lock(&inner.ownership).lose(partition);
+                if lock(&inner.ownership).lose(partition) {
+                    tracing::info!(partition, pool = %inner.config.pool.0, owner = %record.claim.owner.instance.node,
+                        epoch = record.claim.owner.epoch.0, "partition lost to another Connector");
+                }
                 let owner = &record.claim.owner.instance;
                 let key = (owner.node.clone(), owner.incarnation.clone());
                 let live = match liveness.get(&key) {
@@ -242,7 +248,9 @@ impl ConnectorEngine {
             if since.elapsed() < inner.config.candidate_backoff.saturating_mul(u32::try_from(rank).unwrap_or(u32::MAX)) {
                 continue;
             }
+            let previous_owner = current.as_ref().map(|r| r.claim.owner.instance.node.clone());
             let expected = current.map(|r| r.claim.owner.epoch);
+            let previous_epoch = expected.map(|e| e.0);
             let request = ClaimShard {
                 shard,
                 me: me.clone(),
@@ -257,7 +265,9 @@ impl ConnectorEngine {
             };
             match timeout(inner.config.peer_timeout, inner.ports.partitions.claim(request)).await {
                 Ok(Ok(LeaseClaim::Claimed(claim) | LeaseClaim::AlreadyClaimed(claim))) => {
-                    tracing::info!(partition, epoch = claim.owner.epoch.0, "partition claimed");
+                    // `previous_*` names the owner this claim replaced (failover), if any.
+                    tracing::info!(partition, pool = %inner.config.pool.0, epoch = claim.owner.epoch.0,
+                        previous_owner = previous_owner.as_deref(), previous_epoch, "partition claimed");
                     lock(&inner.ownership).keep(partition, claim);
                 }
                 Ok(Ok(LeaseClaim::Conflict)) => {}
@@ -281,13 +291,13 @@ impl ConnectorEngine {
             let listed = inner.ports.queue.held_in(&inner.config.pool, partition, limit).await;
             match listed {
                 Ok(dids) => {
-                    tracing::info!(partition, calls = dids.len(), "recovering an acquired partition");
+                    tracing::info!(partition, pool = %inner.config.pool.0, calls = dids.len(), "recovering an acquired partition");
                     for did in dids {
                         if inner.draining.load(Ordering::SeqCst) {
                             return;
                         }
                         // A failure is left to the re-posted hints.
-                        let _ = self.claim_and_run(&did).await;
+                        let _ = self.claim_and_run(&did, "partition_recovery").await;
                     }
                 }
                 Err(error) => tracing::warn!(partition, ?error, "held index of an acquired partition unreadable"),
@@ -489,7 +499,7 @@ impl ConnectorEngine {
                 failed("partition_handoff_failed")
             })?;
         if let HandoffOutcome::Accepted(record) = &outcome {
-            tracing::info!(partition, epoch = record.claim.owner.epoch.0, "partition taken over by handoff");
+            tracing::info!(partition, pool = %inner.config.pool.0, epoch = record.claim.owner.epoch.0, "partition taken over by handoff");
             lock(&inner.ownership).keep(partition, record.claim.clone());
         }
         Ok(outcome)
