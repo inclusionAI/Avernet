@@ -860,6 +860,7 @@ class TaskQueueRepository(
         worker_id: str,
         delay_seconds: float,
         error: Optional[str] = None,
+        business_ext: dict | None = None,
     ) -> bool:
         with self._db.orm_session() as db:
             next_run = self._now_plus(db, delay_seconds)
@@ -871,6 +872,8 @@ class TaskQueueRepository(
                 self.Model.claimed_by: None,
                 self.Model.lease_expires_at: None,
             }
+            if business_ext is not None:
+                values[self.Model.business_ext] = json.dumps(business_ext, ensure_ascii=False)
             if error is not None:
                 values[self.Model.last_error] = error
             rescheduled = (
@@ -882,6 +885,9 @@ class TaskQueueRepository(
                 .update(values, synchronize_session=False)
             )
             if rescheduled == 1:
+                if business_ext is not None:
+                    logger.info("[task_queue.checkpoint] task_id=%s worker_id=%s business_ext_update_requested=True",
+                                task_id, worker_id)
                 return True
 
             # The retry/poll would land past the deadline → give up DB-side.
