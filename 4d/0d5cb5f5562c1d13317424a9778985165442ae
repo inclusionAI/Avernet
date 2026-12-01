@@ -1,0 +1,22 @@
+apps/bcs/crates/bootstrap/bcs/src/server/network_tracing_tests.rs
+  h_79ce6ccbd9fd24 22-23
+apps/bcs/crates/bootstrap/bcs/tests/api_auth_required.rs
+  h_79ce6ccbd9fd24 170-171,249-250,268-269
+apps/bcs/crates/bootstrap/bcs/tests/human_friend_group_creation.rs
+  h_79ce6ccbd9fd24 133-136
+apps/bcs/crates/bootstrap/bcs/tests/integration_catalog_labels.rs
+  h_79ce6ccbd9fd24 36-38,47-50
+apps/bcs/scripts/e2e-test/fixtures/print-config-default.json
+  h_79ce6ccbd9fd24 126,183-194
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4d0d5cb5f5562c1d13317424a9778985165442ae",
+  "prompts": {},
+  "humans": {
+    "h_79ce6ccbd9fd24": {
+      "author": "章梧 <zhangwu.zh@antgroup.com>"
+    }
+  }
+}
