@@ -502,3 +502,30 @@ def test_present_arca_sandbox_uses_read_only_physical_readiness(command_result, 
     assert call.args == ("/api/v1/paas/devices/physical@8/commands",)
     assert "--max-time 2" in call.kwargs["json"]["cmd"]
     assert "http://127.0.0.1:20003/readiness" in call.kwargs["json"]["cmd"]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(("status_code", "error_code", "operation", "platform", "route", "expected"), [
+    (502, "DEVICE_CONNECTION_FAILED", "execute_command", "ARCA", "physical@8", "unreachable"),
+    (404, "DEVICE_NOT_FOUND", "execute_command", "ARCA", "physical@8", "unknown"),
+    (502, "DEVICE_CONNECTION_FAILED", "execute_command", "ARCA", "different@8", "unknown"),
+    (502, "DEVICE_CONNECTION_FAILED", "get_device_info", "ARCA", "physical@8", "unknown"),
+    (502, "DEVICE_CONNECTION_FAILED", "execute_command", "OTHER", "physical@8", "unknown"),
+    (502, "PLATFORM_UNAVAILABLE", "execute_command", "ARCA", "physical@8", "unknown"),
+    (504, "COMMAND_TIMEOUT", "execute_command", "ARCA", "physical@8", "unknown"),
+    (401, "AUTH_FAILED", "execute_command", "ARCA", "physical@8", "auth"),
+])
+def test_arca_loopback_pre_exec_loss_requires_exact_physical_provider_evidence(
+    status_code, error_code, operation, platform, route, expected,
+):
+    service, http = _make_service()
+    info = _resp({"platform": "arca", "sandbox_id": "physical", "status": "RUNNING"})
+    info.status_code = 200
+    command = MagicMock()
+    command.status_code = status_code
+    command.json.return_value = {"detail": {"error_code": error_code, "context": {
+        "operation": operation, "platform_type": platform, "paas_device_id": route,
+    }}}
+    http.set_response("get", info)
+    http.set_response("post", command)
+    assert service.read_arca_probe_status("physical@8", timeout=3) == expected

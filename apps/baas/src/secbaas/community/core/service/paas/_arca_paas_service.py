@@ -28,6 +28,7 @@ from secbaas.community.api.tenant_manage import TenantType
 from secbaas.community.core.utils.time_utils import format_ttl_expiration_time
 from secbaas.community.logger import get_logger
 from secbaas.community.spi.sandbox.arca import (
+    ArcaSandboxConnectionError,
     ArcaSandboxError,
     ArcaSandboxNotFoundError,
     ArcaSandboxPlugin,
@@ -607,6 +608,18 @@ class ArcaPaasService(PaasService):
             self._execute_command_sync, paas_device_id, cmd, env, timeout_seconds
         )
 
+    def _connect_for_inspection(self, paas_device_id: str) -> ArcaSandbox:
+        try:
+            return self._arca_sandbox_plugin.connect_sync_sandbox(paas_device_id)
+        except ArcaSandboxConnectionError as exc:
+            if exc.sandbox_id != paas_device_id:
+                raise
+            raise PaasError(
+                ErrorCode.DEVICE_CONNECTION_FAILED,
+                "Physical provider confirmed this sandbox could not be connected",
+                exc,
+            ) from exc
+
     def _execute_command_sync(
         self,
         paas_device_id: str,
@@ -616,7 +629,7 @@ class ArcaPaasService(PaasService):
     ) -> CommandResult:
         """Synchronous implementation of execute_command for use in to_thread()."""
         try:
-            sandbox = self._arca_sandbox_plugin.connect_sync_sandbox(paas_device_id)
+            sandbox = self._connect_for_inspection(paas_device_id)
             result = sandbox.exec_command(
                 cmd=cmd,
                 timeout_in_millis=timeout_seconds * 1000,
@@ -632,6 +645,8 @@ class ArcaPaasService(PaasService):
                 command=cmd,
                 env=env,
             )
+        except PaasError:
+            raise
         except ArcaSandboxTimeoutError as e:
             raise PaasError(ErrorCode.COMMAND_TIMEOUT, str(e), e)
         except Exception as e:
@@ -657,7 +672,7 @@ class ArcaPaasService(PaasService):
         """Synchronous implementation of get_device_info for use in to_thread()."""
         try:
             self._logger.info(f"Getting device info: {paas_device_id}")
-            sandbox = self._arca_sandbox_plugin.connect_sync_sandbox(paas_device_id)
+            sandbox = self._connect_for_inspection(paas_device_id)
             info = sandbox.get_info()
 
             # Convert SDK status enum to string if needed
@@ -681,6 +696,8 @@ class ArcaPaasService(PaasService):
                 envs=getattr(info, "envs", None),
                 storage=getattr(info, "storage", None),
             )
+        except PaasError:
+            raise
         except ArcaSandboxNotFoundError:
             raise PaasError(
                 ErrorCode.DEVICE_NOT_FOUND,

@@ -15,3 +15,11 @@ class ArcaSandboxNotFoundError(ArcaSandboxError):
 
 class ArcaSandboxTimeoutError(ArcaSandboxError):
     """Raised when a sandbox operation times out."""
+
+
+class ArcaSandboxConnectionError(ArcaSandboxError):
+    """Authenticated physical evidence confirms this sandbox cannot be connected."""
+
+    def __init__(self, sandbox_id: str) -> None:
+        self.sandbox_id = sandbox_id
+        super().__init__("ARCA sandbox connection failed")
