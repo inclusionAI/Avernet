@@ -54,10 +54,10 @@ it('opens recovery under intelligent evolution and does not load settings or tas
       <RecoveryWorkspace loading={false} ready={false} />
     </>,
   );
-  const tab = screen.getByRole('button', { name: '自愈' });
+  const tab = screen.getByRole('button', { name: 'Bot自愈' });
   expect(tab).toHaveAttribute('aria-pressed', 'true');
   expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
-  expect(screen.getByRole('region', { name: '自愈' })).toHaveTextContent('请先选择可访问的空间');
+  expect(screen.getByRole('region', { name: 'Bot自愈' })).toHaveTextContent('请先选择可访问的空间');
   expect(screen.queryByRole('button', { name: '自愈设置' })).not.toBeInTheDocument();
   expect(recoveryApi.list).not.toHaveBeenCalled();
   expect(recoveryApi.bots).not.toHaveBeenCalled();
