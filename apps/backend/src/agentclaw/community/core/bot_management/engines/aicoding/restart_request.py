@@ -8,12 +8,13 @@ configuration repositories and revalidate before submission.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Dict, Optional
+from typing import Any, Callable, Dict, Optional
 
 from agentclaw.community.core.bot_management.bcn_identity import provider_address_kwargs
 from agentclaw.community.core.bot_management.collaboration_repair.profile import (
     outbound_avatar_from_record,
 )
+from agentclaw.community.core.bot_management.passport_device_update import GuardedAicodingRecovery
 from agentclaw.community.core.bot_management.services.default_image_policy_listener import (
     DEFAULT_IMAGE_POLICY_VALUE,
 )
@@ -39,6 +40,7 @@ class PreparedBaasRestart:
     workflow_baseline: int
     request_payload: dict
     image_policy_on_success: str | None
+    register_provider: Callable[[], None] | None = None
 
 
 class AicodingBaasPreparation:
@@ -53,7 +55,8 @@ class AicodingBaasPreparation:
         self.service = service
 
     def prepare(
-        self, *, bot_id: str, user_id: str, binding_id: int, bot: Dict[str, Any]
+        self, *, bot_id: str, user_id: str, binding_id: int, bot: Dict[str, Any],
+        recovery: GuardedAicodingRecovery | None = None,
     ):
         from ...services.bot_service import BotServiceError
 
@@ -145,19 +148,23 @@ class AicodingBaasPreparation:
             bot_template_type,
             connection_mode,
         )
-        service._register_bot_to_bcn_as_provider(
-            bot_id=bot_id,
-            user_id=user_id,
-            owner_workno=bot.get("owner_id") or user_id,
-            bot_name=bot.get("bot_name") or bot_id,
-            bot_summary=bot.get("bot_desc") or "",
-            connection_mode=connection_mode,
-            avatar_url=outbound_avatar_from_record(
-                bot, log_context="[bot_service._restart_bot_baas]"
-            ),
-            **provider_address_kwargs(bot),
-            respect_drm=False,
-        )
+        def register_provider():
+            service._register_bot_to_bcn_as_provider(
+                bot_id=bot_id,
+                user_id=user_id,
+                owner_workno=bot.get("owner_id") or user_id,
+                bot_name=bot.get("bot_name") or bot_id,
+                bot_summary=bot.get("bot_desc") or "",
+                connection_mode=connection_mode,
+                avatar_url=outbound_avatar_from_record(
+                    bot, log_context="[bot_service._restart_bot_baas]"
+                ),
+                **provider_address_kwargs(bot),
+                respect_drm=False,
+            )
+
+        if recovery is None:
+            register_provider()
 
         # 普通 restart 入口只重启当前 bot，不使用发布态 build 产物目录。
         # 发布态 verify/online 的重启由 PublishFlowService.restart_bot(publish_id) 处理。
@@ -208,7 +215,7 @@ class AicodingBaasPreparation:
 
         import uuid as _uuid
 
-        request_id = _uuid.uuid4().hex
+        request_id = recovery.fault_id if recovery is not None else _uuid.uuid4().hex
         template_uuid = service._resolve_baas_restart_template_uuid(
             bot_id=bot_id,
             user_id=user_id,
@@ -267,6 +274,11 @@ class AicodingBaasPreparation:
             in_place=False,
         )
         request_payload = baas_service._build_create_bot_payload(**request_kwargs)
+        if recovery is not None:
+            request_payload["expected_recovery_target"] = {
+                "device_uuid": recovery.baas_device_uuid,
+                "sandbox_id": recovery.sandbox_id,
+            }
         return PreparedBaasRestart(
             binding=binding,
             bot_uuid=bot_uuid,
@@ -274,4 +286,5 @@ class AicodingBaasPreparation:
             workflow_baseline=workflow_baseline,
             request_payload=request_payload,
             image_policy_on_success=image_policy_on_success,
+            register_provider=register_provider if recovery is not None else None,
         )

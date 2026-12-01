@@ -65,7 +65,9 @@ def lifecycle():
         engine_types=["aicoding"],
     )
 
-    def update(_bot_id, _owner, values):
+    def update(_bot_id, _owner, values, *, expected_binding_id=None):
+        if expected_binding_id is not None and repo.bot.get("binding_id") != expected_binding_id:
+            return None
         repo.bot.update(deepcopy(values))
         return deepcopy(repo.bot)
 
@@ -741,3 +743,136 @@ async def test_other_engines_arca_restart_never_resolves_backup_transport(lifecy
     device.exec_shell_new.assert_not_called()
     device._exec_shell_new.assert_not_called()
     s.platform.post_bots_api.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("allow", [False, True])
+async def test_guarded_coding_baas_restart_uses_real_backup_boundary(lifecycle, allow):
+    from agentclaw.community.core.bot_management.engines.aicoding.restart_state import GUARDED_TASK_TYPE
+    from agentclaw.community.core.bot_management.engines.aicoding.restart_task import GuardedAicodingRestartHandler
+    from agentclaw.community.core.bot_management.passport_device_update import GuardedAicodingRecovery
+
+    s = lifecycle
+    recovery = GuardedAicodingRecovery("fault-1", "sandbox-7", "device-7")
+    result = await s.service.restart_bot_async(bot_id="b", user_id="o", device_recovery=recovery)
+
+    assert result["status"] == "ACTIVE"
+    assert result["recovery_fault_id"] == "fault-1"
+    task = s.queue.find_by_idempotency_key(GUARDED_TASK_TYPE, task_key("b", "o"))
+    events = []
+
+    def remember_verify(*args, **kwargs):
+        events.append("prepare")
+        return lambda: events.append("verify")
+
+    def claim(target, *, bot, owner_id, provider, target_provider):
+        assert target == recovery
+        assert bot["status"] == "ACTIVE"
+        assert s.binding["status"] == "ACTIVE"
+        assert journal(bot)["phase"] == "BACKING_UP"
+        assert owner_id == "o"
+        assert provider == target_provider == "baas"
+        assert not s.queue.provider_tasks
+        assert events == ["prepare", "verify", "verify"]
+        events.append("claim")
+        return allow
+
+    handler = GuardedAicodingRestartHandler(
+        repository=s.repo, task_queue=s.queue, bot_service_provider=lambda: s.service,
+        publish_progress=s.progress, recovery_port=lambda: SimpleNamespace(claim=claim),
+    )
+    with patch.object(AicodingRestartBackupMixin, "_prepare_restart", side_effect=remember_verify):
+        outcome = handler.handle(task.payload)
+
+    assert events[-1] == "claim"
+    if not allow:
+        assert isinstance(outcome, Complete)
+        assert s.repo.bot["status"] == s.binding["status"] == "ACTIVE"
+        assert not s.binding["device_props"]
+        assert not s.queue.provider_tasks
+        s.platform.post_bots_api.assert_not_called()
+        return
+
+    assert isinstance(outcome, Reschedule)
+    assert s.repo.bot["status"] == s.binding["status"] == "PENDING"
+    assert s.platform._build_create_bot_payload.call_args.kwargs["request_id"] == "fault-1"
+    assert s.platform.post_bots_api.call_args.kwargs["path"].endswith("/update-exclusive-device")
+    assert s.platform.post_bots_api.call_args.kwargs["payload"]["expected_recovery_target"] == {
+        "sandbox_id": "sandbox-7", "device_uuid": "device-7",
+    }
+    _, observation = s.queue.provider_tasks[0]
+    assert observation["require_request_match"] is True
+    assert observation["request_id"] == "fault-1"
+    assert journal(s.repo.bot)["handoff"]["restart_request_id"] == "fault-1"
+    assert isinstance(handler.handle(task.payload), Reschedule)
+    s.platform.post_bots_api.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_passport_recovery_cannot_replace_live_manual_coding_restart(lifecycle):
+    from agentclaw.community.core.bot_management.engines.aicoding.restart_state import GUARDED_TASK_TYPE
+    from agentclaw.community.core.bot_management.passport_device_update import GuardedAicodingRecovery
+
+    s = lifecycle
+    manual = await s.service.restart_bot_async(bot_id="b", user_id="o")
+    result = await s.service.restart_bot_async(
+        bot_id="b", user_id="o", device_recovery=GuardedAicodingRecovery("fault-1", "sandbox-7", "device-7"),
+    )
+    assert "recovery_fault_id" not in result
+    assert result["restart_operation_id"] == manual["restart_operation_id"]
+    assert s.queue.find_by_idempotency_key(GUARDED_TASK_TYPE, task_key("b", "o")) is None
+
+
+@pytest.mark.asyncio
+async def test_guarded_coding_arca_observes_only_its_exact_replacement(lifecycle):
+    from agentclaw.community.core.bot_management.engines.aicoding.restart_state import GUARDED_TASK_TYPE
+    from agentclaw.community.core.bot_management.engines.aicoding.restart_task import GuardedAicodingRestartHandler
+    from agentclaw.community.core.bot_management.passport_device_update import (
+        GuardedAicodingRecovery,
+        replacement_apply_reason,
+    )
+
+    s = lifecycle
+    s.binding.update(device_provider="arca", device_props={"sandbox_id": "sandbox-old"})
+    s.service._resolve_restart_target_provider = Mock(return_value="arca")
+    s.service.stop_bot = Mock(return_value=True)
+    s.service.start_bot = Mock(return_value={"status": "PENDING"})
+    recovery = GuardedAicodingRecovery("fault-1", "sandbox-old")
+    events = []
+
+    def claim(target, *, bot, owner_id, provider, target_provider):
+        assert target == recovery
+        assert bot["status"] == "ACTIVE"
+        assert journal(bot)["phase"] == "BACKING_UP"
+        assert owner_id == "o"
+        assert provider == target_provider == "arca"
+        assert events == ["verified"]
+        events.append("claim")
+        return True
+
+    handler = GuardedAicodingRestartHandler(
+        repository=s.repo, task_queue=s.queue, bot_service_provider=lambda: s.service,
+        publish_progress=s.progress, recovery_port=lambda: SimpleNamespace(claim=claim),
+    )
+    await s.service.restart_bot_async(bot_id="b", user_id="o", device_recovery=recovery)
+    task = s.queue.find_by_idempotency_key(GUARDED_TASK_TYPE, task_key("b", "o"))
+    with patch.object(
+        AicodingRestartBackupMixin, "_prepare_restart", return_value=lambda: events.append("verified"),
+    ):
+        assert isinstance(handler.handle(task.payload), Reschedule)
+
+    assert events == ["verified", "claim"]
+    released = s.service.stop_bot.call_args.kwargs
+    assert released["expected_binding_id"] == 7
+    assert released["expected_arca_sandbox_id"] == "sandbox-old"
+    assert "[recovery:fault-1]" in released["release_reason"]
+    assert s.service.start_bot.call_args.kwargs["recovery_operation_id"] == "fault-1"
+
+    s.repo.bot["status"] = "ACTIVE"
+    s.binding["apply_reason"] = replacement_apply_reason("fault-1")
+    assert isinstance(handler.handle(task.payload), Reschedule)
+    # The actual allocation can reuse the source binding row.
+    s.binding.update(device_props={"sandbox_id": "sandbox-new"})
+    assert isinstance(handler.handle(task.payload), Complete)
+    s.service.stop_bot.assert_called_once()
+    s.service.start_bot.assert_called_once()

@@ -33,6 +33,10 @@ class AicodingArcaRestart:
             bot_id=state.bot_id, user_id=state.owner_id, bot=bot,
             source_provider="arca",
         )
+        recovery = execution.recovery
+        execution.target_provider = target_provider
+        if recovery is not None and target_provider != "arca":
+            raise RestartBackupTargetChanged("Passport recovery cannot change provider")
         # Wait outside the short-lived restart lock. The returned verifier
         # rechecks the old binding/sandbox and fences mutation under the lock.
         verify = strategy.prepare_restart(
@@ -53,10 +57,19 @@ class AicodingArcaRestart:
             verify()
             if bot.get("bot_type") == "service":
                 bot = service._mark_service_bot_default_image(bot)
+            release_reason = f"Bot {state.bot_id} restarted"
+            stop_options = {}
+            if recovery is not None:
+                release_reason += f" [recovery:{recovery.fault_id}]"
+                stop_options = {
+                    "expected_binding_id": execution.payload["binding_id"],
+                    "expected_arca_sandbox_id": recovery.sandbox_id,
+                }
             release_ok = service.stop_bot(
                 bot_id=state.bot_id, user_id=state.owner_id,
                 nick_name=execution.payload.get("nick_name"),
-                release_reason=f"Bot {state.bot_id} restarted",
+                release_reason=release_reason,
+                **stop_options,
             )
             result = service.start_bot(
                 bot_id=state.bot_id, user_id=state.owner_id,
@@ -71,6 +84,7 @@ class AicodingArcaRestart:
                 ),
                 # Admission already applied engine-owned restart configuration.
                 extra_configs=None,
+                **({"recovery_operation_id": recovery.fault_id} if recovery is not None else {}),
             )
             handed_off = True
             if not release_ok:

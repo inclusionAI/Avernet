@@ -4937,6 +4937,8 @@ class BotService(BotServiceProtocol):
         bot = self.get_bot(kwargs['bot_id'], kwargs['user_id'])
         assert_lifecycle_mutable(bot)
         ctx, strategy = resolve_restart_strategy(bot)
+        if kwargs.get("device_recovery") is not None and strategy.supports_guarded_device_restart:
+            raise DeviceRestartDeferred("target_changed")
         from agentclaw.community.core.bot_management.engines.restart_contract import RestartServices
 
         return await strategy.execute_restart(

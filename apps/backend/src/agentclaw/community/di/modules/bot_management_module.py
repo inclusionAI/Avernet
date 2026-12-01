@@ -201,8 +201,12 @@ from agentclaw.community.core.service_bot.services.bot_publish_service import (
 from agentclaw.community.core.service_bot.services.deploy.producer import (
     DeployArtifactProducerRouter,
 )
+from agentclaw.community.core.bot_management.passport_device_update import (
+    DisabledGuardedAicodingRestartPort,
+    GuardedAicodingRestartPort,
+)
 from agentclaw.community.core.bot_management.engines.aicoding.restart_task import (
-    AicodingRestartHandler, AicodingRestartLifecycle,
+    AicodingRestartHandler, AicodingRestartLifecycle, GuardedAicodingRestartHandler,
 )
 from agentclaw.community.core.task_queue.services.registry import HandlerRegistry
 from agentclaw.community.core.task_queue.services.task_queue_service import (
@@ -384,6 +388,11 @@ class BotManagementModule(Module):
             to=BotConfigManifestApplyLockRepository,
             scope=singleton,
         )
+        binder.bind(
+            GuardedAicodingRestartPort,
+            to=DisabledGuardedAicodingRestartPort(),
+            scope=singleton,
+        )
         # TemplateService: constructed with injected TemplateRepository.
         binder.bind(TemplateService, to=TemplateService, scope=singleton)
         # CronAutoSetupService: constructed with injected dependencies.
@@ -407,13 +416,21 @@ class BotManagementModule(Module):
         self, registry: HandlerRegistry, repository: BotRepository,
         task_queue: TaskQueueService, injector: Injector,
     ) -> AicodingRestartLifecycle:
-        return AicodingRestartLifecycle(registry, AicodingRestartHandler(
+        dependencies = dict(
             repository=repository, task_queue=task_queue,
             bot_service_provider=lambda: injector.get(BotServiceProtocol),
             publish_progress=lambda publish_id: injector.get(BaasService).get_publish_progress(
                 publish_id=publish_id, include_devices=False,
             ),
-        ))
+        )
+        return AicodingRestartLifecycle(
+            registry,
+            AicodingRestartHandler(**dependencies),
+            GuardedAicodingRestartHandler(
+                **dependencies,
+                recovery_port=lambda: injector.get(GuardedAicodingRestartPort),
+            ),
+        )
 
     @singleton
     @provider

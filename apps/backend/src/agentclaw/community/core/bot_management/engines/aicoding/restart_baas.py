@@ -156,6 +156,7 @@ class AicodingBaasRestart:
 
         service = self.service
         state = execution.state
+        execution.target_provider = "baas"
         self._validate_binding(bot)
         ctx, strategy = resolve_restart_strategy(bot)
         execution.check_target(ctx, bot["binding_id"])
@@ -183,6 +184,7 @@ class AicodingBaasRestart:
                 user_id=state.owner_id,
                 binding_id=bot["binding_id"],
                 bot=bot,
+                **({"recovery": execution.recovery} if execution.recovery is not None else {}),
             )
             if isinstance(prepared, BaasRestartInProgress):
                 return prepared.bot
@@ -229,6 +231,12 @@ class AicodingBaasRestart:
         )
         service, state = self.service, execution.state
         binding_id = execution.payload["binding_id"]
+        guarded = execution.recovery is not None
+        if guarded:
+            self._check_current_binding(execution)
+            strategy.before_restart_submission(ctx)
+            if prepared.register_provider is not None:
+                prepared.register_provider()
         try:
             service._task_queue_service.enqueue(
                 BAAS_RESTART_PUBLISH_POLL_TASK,
@@ -242,11 +250,13 @@ class AicodingBaasRestart:
                     image_policy_on_success=prepared.image_policy_on_success,
                     request_id=prepared.request_id,
                     workflow_baseline=prepared.workflow_baseline,
+                    **({"require_request_match": True} if guarded else {}),
                 ),
                 deadline_seconds=86400,
                 delay_seconds=2,
             )
-            execution.check_target(ctx, binding_id)
+            if not guarded:
+                execution.check_target(ctx, binding_id)
             service._device_binding_repo.update_device_props(
                 binding_id=binding_id,
                 props={
@@ -258,14 +268,16 @@ class AicodingBaasRestart:
             )
             # Keep both serving states intact until the FINAL receipt/target check.
             # The coding mutation fence changes Bot.PENDING only after it passes.
-            self._check_current_binding(execution)
-            strategy.before_restart_submission(ctx)
+            if not guarded:
+                self._check_current_binding(execution)
+                strategy.before_restart_submission(ctx)
             service._device_binding_repo.update_status(
                 binding_id=binding_id,
                 status=DeviceBindingStatus.PENDING,
             )
+            operation = "update-exclusive-device" if guarded else "update"
             result = service._baas_service_provider().post_bots_api(
-                path=f"/api/v1/bots/{prepared.bot_uuid}/update",
+                path=f"/api/v1/bots/{prepared.bot_uuid}/{operation}",
                 payload=prepared.request_payload,
                 action="coding_restart",
             )

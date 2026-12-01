@@ -2,7 +2,7 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, Protocol, runtime_checkable
 
 import httpx
 
@@ -25,6 +25,58 @@ class PassportDeviceUpdate:
     role: Literal["personal", "draft"]
     sandbox_id: str
     failure_reason: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class GuardedAicodingRecovery:
+    """One persisted fingerprint for a queued Passport restart."""
+
+    fault_id: str
+    sandbox_id: str
+    baas_device_uuid: str | None = None
+
+    def __post_init__(self) -> None:
+        if (
+            not isinstance(self.fault_id, str)
+            or not self.fault_id
+            or len(self.fault_id) > 64
+            or not all(char.isascii() and (char.isalnum() or char in "-_") for char in self.fault_id)
+            or not isinstance(self.sandbox_id, str)
+            or not self.sandbox_id
+            or (
+                self.baas_device_uuid is not None
+                and (not isinstance(self.baas_device_uuid, str) or not self.baas_device_uuid)
+            )
+        ):
+            raise ValueError("Invalid guarded recovery target")
+
+
+@runtime_checkable
+class GuardedAicodingRestartPort(Protocol):
+    """Late admission after backup verification and under the Bot restart lock."""
+
+    def claim(
+        self,
+        recovery: GuardedAicodingRecovery,
+        *,
+        bot: dict,
+        owner_id: str,
+        provider: str,
+        target_provider: str | None,
+    ) -> bool: ...
+
+
+class DisabledGuardedAicodingRestartPort:
+    def claim(
+        self,
+        recovery: GuardedAicodingRecovery,
+        *,
+        bot: dict,
+        owner_id: str,
+        provider: str,
+        target_provider: str | None,
+    ) -> bool:
+        return False
 
 
 def replacement_apply_reason(operation_id: str) -> str:
