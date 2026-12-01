@@ -22,6 +22,13 @@ a handler that reschedules itself until done, bounded by a wall-clock deadline.
 - `services/worker.py` — `TaskWorker`, the Lifecycle that polls, claims, runs handlers, and applies outcomes. It also re-establishes each task's enqueuing trace around its execution (see "Request correlation").
 - `examples.py` — `NoopTaskHandler` + `PollUntilTerminalExampleHandler` (not wired in prod).
 
+## Execution diagnostics
+
+Before dispatching a registered handler, the worker emits
+`task_execution_started worker_id=<host:pid:random> task_id=<id> task_type=<type>`.
+Use this event to correlate a task execution with its worker across hosts and
+processes. It excludes the payload and does not imply completion or success.
+
 ## App scoping
 
 The `ac_task_queue` table is shared with a second, independently deployed

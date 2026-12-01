@@ -323,6 +323,10 @@ class TaskWorker(LifecycleBase):
         # the handler returns (or the lease is lost to another worker).
         heartbeat = asyncio.create_task(self._heartbeat(task.id))
         try:
+            logger.info(
+                "task_execution_started worker_id=%s task_id=%s task_type=%s",
+                self._worker_id, task.id, task.task_type,
+            )
             outcome = await asyncio.to_thread(handler.handle, task.payload)
         except Exception as exc:  # handler raising == implicit Retry with backoff
             logger.warning(

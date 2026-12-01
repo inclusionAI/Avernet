@@ -137,13 +137,42 @@ def test_noop_handler_completes_in_one_tick():
     assert w.status_of(rec.id) == TaskStatus.SUCCEEDED
 
 
-def test_missing_handler_marks_failed():
+
+def test_execution_start_log_identifies_worker_and_task_without_payload(caplog):
+    world = _world()
+    observed = []
+
+    class Handler:
+        task_type = "example_scan"
+
+        def handle(self, payload):
+            observed.extend(
+                record.getMessage() for record in caplog.records
+                if record.getMessage().startswith("task_execution_started ")
+            )
+            return Complete()
+
+    world.registry.register(Handler())
+    task = world.enqueue("example_scan", {"token": "test-token"})
+    with caplog.at_level("INFO"):
+        assert asyncio.run(world.worker.run_once()) == 1
+    stored = world.repo.get_by_id(task.id)
+    assert len(observed) == 1
+    assert f"worker_id={world.worker._worker_id}" in observed[0]
+    assert f"task_id={task.id} " in observed[0]
+    assert "task_type=example_scan" in observed[0]
+    assert "test-token" not in observed[0]
+    assert stored.status == TaskStatus.SUCCEEDED
+
+def test_missing_handler_marks_failed(caplog):
+    caplog.set_level("INFO")
     w = _world()
     rec = w.enqueue("no_such_type")
     asyncio.run(w.worker.run_once())
     stored = w.repo.get_by_id(rec.id)
     assert stored.status == TaskStatus.FAILED
     assert "no handler registered" in stored.last_error
+    assert "task_execution_started" not in caplog.text
 
 
 def test_worker_leaves_another_apps_task_alone():
