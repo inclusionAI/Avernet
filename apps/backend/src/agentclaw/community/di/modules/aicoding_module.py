@@ -56,6 +56,7 @@ from agentclaw.community.core.aicoding.work_item_bots import (
 )
 from agentclaw.community.core.aicoding.services.work_items_service import (
     AICodingWorkItemsService,
+    WorkItemsProcessInflightLimiter,
 )
 from agentclaw.community.core.aicoding.work_items_service_protocol import (
     AICodingWorkItemsServiceProtocol,
@@ -105,6 +106,11 @@ class AICodingModule(Module):
         binder.bind(
             WorkItemsBotLister,
             to=RepositoryWorkItemsBotLister,
+            scope=singleton,
+        )
+        binder.bind(
+            WorkItemsProcessInflightLimiter,
+            to=WorkItemsProcessInflightLimiter,
             scope=singleton,
         )
         binder.bind(

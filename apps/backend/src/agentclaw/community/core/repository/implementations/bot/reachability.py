@@ -30,6 +30,22 @@ from sqlalchemy import or_, tuple_
 class BotReachabilityQueries:
     """Liveness and reach queries for :class:`BotRepository`."""
 
+    def get_live_bots_by_pks(self, bot_pks: list[int]) -> list[dict]:
+        """Read all live Bots addressed by immutable primary keys, in one query."""
+        if not bot_pks:
+            return []
+        with self._db.orm_session() as db:
+            rows = (
+                db.query(self.Model)
+                .filter(
+                    self.Model.id.in_(set(bot_pks)),
+                    self.Model.is_delete == 0,
+                    self._env(),
+                )
+                .all()
+            )
+            return [row.to_dict() for row in rows]
+
     def page_live_bots_by_pks(
         self, bot_pks: List[int], *, exclude_owner_id: str, entity_pairs: List[tuple[str, str]] | None,
         page: int, page_size: int, stage: str | None = None,

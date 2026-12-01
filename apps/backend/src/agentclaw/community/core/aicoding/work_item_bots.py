@@ -3,14 +3,25 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Protocol, runtime_checkable
 
 from injector import inject
 
+from agentclaw.community.core.engine_runtime.stage import (
+    EngineStageNotLiveError,
+    published_stage_record,
+    STAGE_ONLINE,
+)
+from agentclaw.community.core.devices.services.device_context import (
+    DeviceNotBoundError,
+)
 from agentclaw.community.core.repository.protocols.bot import (
     BotRepository,
     CollaboratorRepositoryProtocol,
+)
+from agentclaw.community.core.repository.protocols.publishing import (
+    BotPublishRepositoryProtocol,
 )
 from agentclaw.community.log import get_logger
 from agentclaw.community.utils.env_utils import get_current_env
@@ -21,22 +32,48 @@ _WORK_ITEM_BOT_PAGE_SIZE = 100
 _AICODING_ENGINES = {"aicoding", "applicationcoding"}
 _NORMAL_CLAUDE_CODE_TEMPLATES = {"normal", "normalcc"}
 _LEGACY_CODING_TEMPLATES = {"personalcoding", "applicationcoding"}
+_SERVICE_BOT_TYPE = "service"
+
+
+@dataclass(frozen=True)
+class WorkItemsOnlineTarget:
+    """The current successful online publication selected during enumeration."""
+
+    publish_id: int
+    binding_id: int
 
 
 @dataclass(frozen=True)
 class WorkItemsBotTarget:
-    """A Coding bot that may have a user-visible DevFlow session."""
+    """A Coding bot that may have a user-visible DevFlow session.
+
+    ``draft_binding_id`` is only the Bot row's draft binding. Service bots also
+    carry an ``online_target`` from the batched publish-record selection; they
+    must never fall back to their draft binding.
+    """
 
     bot_id: str
     bot_name: str
     owner_id: str
+    bot_pk: int = 0
+    bot_type: str = "personal"
+    draft_binding_id: int = 0
+    online_target: WorkItemsOnlineTarget | None = None
 
 
 @runtime_checkable
 class WorkItemsBotLister(Protocol):
     """Service API for owner + collaborator Coding-bot enumeration."""
 
-    def list_bot_targets(self, user_id: str) -> list[WorkItemsBotTarget]: ...
+    def enumerate_bot_targets(self, user_id: str) -> list[WorkItemsBotTarget]: ...
+
+    def select_online_targets(
+        self, targets: list[WorkItemsBotTarget]
+    ) -> list[WorkItemsBotTarget]: ...
+
+    def list_bot_targets(self, user_id: str) -> list[WorkItemsBotTarget]:
+        """Convenience composition retained for callers outside the hot path."""
+        return self.select_online_targets(self.enumerate_bot_targets(user_id))
 
 
 def is_coding_session_list_bot(bot: dict[str, Any] | None) -> bool:
@@ -83,47 +120,143 @@ def is_coding_session_list_bot(bot: dict[str, Any] | None) -> bool:
 
 
 class RepositoryWorkItemsBotLister:
-    """Enumerate every owner/collaborator Coding bot without single-page truncation."""
+    """Enumerate reachable Coding bots and select service online publications.
+
+    Enumeration is split from online selection so the aggregate service can time
+    and offload each database phase independently. Collaborator rows are read
+    by immutable Bot primary keys in one query, avoiding a per-record Bot lookup.
+    """
 
     @inject
     def __init__(
         self,
         bot_repository: BotRepository,
         collaborator_repository: CollaboratorRepositoryProtocol,
+        publish_repository: BotPublishRepositoryProtocol,
     ) -> None:
         self._bot_repository = bot_repository
         self._collaborator_repository = collaborator_repository
+        self._publish_repository = publish_repository
 
     def list_bot_targets(self, user_id: str) -> list[WorkItemsBotTarget]:
+        return self.select_online_targets(self.enumerate_bot_targets(user_id))
+
+    def enumerate_bot_targets(self, user_id: str) -> list[WorkItemsBotTarget]:
         targets: list[WorkItemsBotTarget] = []
         seen: set[tuple[str, str]] = set()
 
-        bots = self._list_all_owned_bots(user_id)
-        for bot in bots:
+        for bot in self._list_all_owned_bots(user_id):
             target = self._target_from_bot(bot, user_id)
             if target and (target.bot_id, target.owner_id) not in seen:
                 targets.append(target)
                 seen.add((target.bot_id, target.owner_id))
 
-        collaborators = self._collaborator_repository.list_by_user(
-            user_id, get_current_env()
-        )
-        for record in collaborators:
-            bot_id = str(record.bot_id or "")
-            owner_id = str(record.owner_id or "")
-            if not bot_id or not owner_id or (bot_id, owner_id) in seen:
-                continue
-            bot = self._bot_repository.get_by_id_and_owner(bot_id, owner_id)
-            target = self._target_from_bot(bot, owner_id)
-            if target:
-                targets.append(target)
-                seen.add((bot_id, owner_id))
-
+        targets.extend(self._collaborator_targets(user_id, seen))
         targets.sort(key=lambda target: (target.bot_id, target.owner_id))
         if len(targets) > 40:
             logger.info(
-                "[work_items_bot_lister] user=%s targets=%s", user_id, len(targets)
+                "[work_items_bot_lister] user=%s targets=%s",
+                user_id,
+                len(targets),
             )
+        return targets
+
+    def select_online_targets(
+        self, targets: list[WorkItemsBotTarget]
+    ) -> list[WorkItemsBotTarget]:
+        service_pks = sorted(
+            {
+                target.bot_pk
+                for target in targets
+                if target.bot_type == _SERVICE_BOT_TYPE and target.bot_pk > 0
+            }
+        )
+        if not service_pks:
+            return targets
+
+        env = get_current_env()
+        records = self._publish_repository.list_by_source_bots(
+            service_pks, env, resolve_artifacts=False
+        )
+        records_by_pk: dict[int, list[Any]] = {}
+        for record in records:
+            records_by_pk.setdefault(int(record.source_bot_pk), []).append(record)
+        for values in records_by_pk.values():
+            values.sort(
+                key=lambda record: (
+                    record.gmt_create,
+                    record.id,
+                ),
+                reverse=True,
+            )
+
+        selected: list[WorkItemsBotTarget] = []
+        for target in targets:
+            if target.bot_type != _SERVICE_BOT_TYPE or target.bot_pk <= 0:
+                selected.append(target)
+                continue
+            try:
+                record, binding_id = published_stage_record(
+                    records_by_pk.get(target.bot_pk, []),
+                    bot_id=target.bot_id,
+                    stage=STAGE_ONLINE,
+                    env=env,
+                    binding_is_active=lambda _binding_id: True,
+                )
+                selected.append(
+                    replace(
+                        target,
+                        online_target=WorkItemsOnlineTarget(
+                            publish_id=int(record.id),
+                            binding_id=int(binding_id),
+                        ),
+                    )
+                )
+            except (EngineStageNotLiveError, DeviceNotBoundError, ValueError, TypeError):
+                logger.warning(
+                    "[work_items_bot_lister] no online target "
+                    "bot=%s owner=%s bot_pk=%s",
+                    target.bot_id,
+                    target.owner_id,
+                    target.bot_pk,
+                )
+                selected.append(target)
+        return selected
+
+    def _collaborator_targets(
+        self, user_id: str, seen: set[tuple[str, str]]
+    ) -> list[WorkItemsBotTarget]:
+        collaborators = self._collaborator_repository.list_by_user(
+            user_id, get_current_env()
+        )
+        collaborator_by_pk: dict[int, Any] = {}
+        for record in collaborators:
+            bot_pk = int(getattr(record, "bot_pk", 0) or 0)
+            if bot_pk > 0:
+                collaborator_by_pk.setdefault(bot_pk, record)
+
+        if not collaborator_by_pk:
+            return []
+
+        bots = self._bot_repository.get_live_bots_by_pks(
+            list(collaborator_by_pk.keys())
+        )
+        targets: list[WorkItemsBotTarget] = []
+        for bot in bots:
+            bot_pk = int(bot.get("id") or 0)
+            record = collaborator_by_pk.get(bot_pk)
+            if record is None:
+                continue
+            expected_bot_id = str(getattr(record, "bot_id", "") or "")
+            expected_owner_id = str(getattr(record, "owner_id", "") or "")
+            if str(bot.get("bot_id") or "") != expected_bot_id:
+                continue
+            if str(bot.get("owner_id") or "") != expected_owner_id:
+                continue
+            target = self._target_from_bot(bot, expected_owner_id)
+            if target and (target.bot_id, target.owner_id) not in seen:
+                targets.append(target)
+                seen.add((target.bot_id, target.owner_id))
         return targets
 
     def _list_all_owned_bots(self, owner_id: str) -> list[dict[str, Any]]:
@@ -147,10 +280,19 @@ class RepositoryWorkItemsBotLister:
         bot_id = str(bot.get("bot_id") or "")
         if not bot_id:
             return None
+        try:
+            bot_pk = int(bot.get("id") or 0)
+            draft_binding_id = int(bot.get("binding_id") or 0)
+        except (TypeError, ValueError):
+            bot_pk = 0
+            draft_binding_id = 0
         return WorkItemsBotTarget(
             bot_id=bot_id,
             bot_name=str(bot.get("bot_name") or bot_id),
             owner_id=owner_id,
+            bot_pk=bot_pk,
+            bot_type=str(bot.get("bot_type") or "personal"),
+            draft_binding_id=draft_binding_id,
         )
 
 
