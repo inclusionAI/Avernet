@@ -76,7 +76,6 @@ function renderTimeline(currentTimeline = timeline) {
     <TodoProductInteractionTimelineView
       timeline={currentTimeline}
       interactions={[interaction]}
-      loading={false}
       humanName="风太"
       onCancel={jest.fn()}
     />
@@ -221,7 +220,6 @@ describe('TodoProductInteractionTimelineView', () => {
           thirdInteraction,
           outerInteraction,
         ]}
-        loading={false}
         humanName="风太"
         onCancel={jest.fn()}
       />,

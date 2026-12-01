@@ -2,6 +2,7 @@ import { Badge, Button } from '@/components/ui';
 import type { TodoProductInteraction } from '@/domain/todos/models';
 import { cn } from '@/utils/cn';
 import { Bot, CircleStop, LoaderCircle, User } from 'lucide-react';
+import { useState } from 'react';
 import {
   formatInteractionTime,
   INTERACTION_STATE_CLASSES,
@@ -12,7 +13,6 @@ import {
 interface InteractionMessageProps {
   interaction: TodoProductInteraction;
   blocking: boolean;
-  loading: boolean;
   humanName: string;
   onCancel: (interactionId: string) => Promise<boolean> | boolean;
 }
@@ -20,11 +20,21 @@ interface InteractionMessageProps {
 export function InteractionMessage({
   interaction,
   blocking,
-  loading,
   humanName,
   onCancel,
 }: InteractionMessageProps) {
   const isStopRequest = interaction.kind === 'stop_request';
+  const [canceling, setCanceling] = useState(false);
+
+  const cancelInteraction = async () => {
+    if (canceling) return;
+    setCanceling(true);
+    try {
+      await onCancel(interaction.interactionId);
+    } finally {
+      setCanceling(false);
+    }
+  };
 
   return (
     <div className="space-y-3">
@@ -113,9 +123,9 @@ export function InteractionMessage({
                 type="button"
                 variant="outline"
                 className="h-6 rounded-md border-destructive px-2 text-[11px] text-destructive hover:bg-destructive hover:text-destructive-foreground"
-                loading={loading}
+                loading={canceling}
                 leftIcon={<CircleStop className="size-3" aria-hidden />}
-                onClick={() => void onCancel(interaction.interactionId)}
+                onClick={() => void cancelInteraction()}
               >
                 终止
               </Button>
