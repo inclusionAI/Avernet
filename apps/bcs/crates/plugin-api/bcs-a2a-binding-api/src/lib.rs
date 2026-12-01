@@ -28,6 +28,11 @@ pub trait Binding: Send + Sync {
     fn fingerprint(&self, key: &str) -> Result<String, String>;
     fn client(&self, key: &str, tenant: Option<&str>, bearer: Option<&str>, extensions: &str,
         timeout: Duration) -> Result<Arc<dyn Client>, String>;
+    /// A safe identifier of where `key` sends requests, for the outbound call
+    /// log: a service or cluster name an owner can search for. Never a URL,
+    /// query, header, credential or the routing key itself. `None` (the
+    /// default) logs only the binding name.
+    fn destination(&self, _key: &str) -> Option<String> { None }
 }
 
 #[derive(Default)]
@@ -76,6 +81,12 @@ impl Registry {
         let [name, key]: [String; 2] = serde_json::from_slice(&bytes).map_err(|_| "INVALID_CUSTOM_ROUTE")?;
         let binding = self.bindings.iter().find(|b| b.name() == name).ok_or("BINDING_UNAVAILABLE")?;
         Ok((binding, key))
+    }
+    /// The registered binding name of `url` and its safe destination, if the
+    /// binding exposes one; `None` when no installed binding owns the URL.
+    pub fn describe(&self, url: &str) -> Option<(String, Option<String>)> {
+        let (binding, key) = self.route(url).ok()?;
+        Some((binding.name().to_owned(), binding.destination(&key)))
     }
     pub fn fingerprint(&self, url: &str) -> Result<String, String> {
         let (binding, key) = self.route(url)?;

@@ -631,3 +631,141 @@ async fn the_credential_is_not_in_debug_output() {
     assert!(!debug.contains("test-fixture-token"), "{debug}");
     assert!(debug.contains("<redacted>"));
 }
+
+/// Captures the client's log lines, formatted like the Connector's text logs.
+#[derive(Clone, Default)]
+struct Logs(Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for Logs {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Logs {
+    fn install(&self) -> tracing::subscriber::DefaultGuard {
+        let logs = self.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .with_ansi(false)
+            .with_target(false)
+            .without_time()
+            .with_max_level(tracing::Level::INFO)
+            .with_writer(move || logs.clone())
+            .finish();
+        tracing::subscriber::set_default(subscriber)
+    }
+    /// The client's own lines (not the HTTP client's), printed for review.
+    fn lines(&self) -> Vec<String> {
+        let text = String::from_utf8(self.0.lock().unwrap().clone()).unwrap();
+        let lines: Vec<String> = text.lines().filter(|line| line.contains("A2A send")).map(str::to_owned).collect();
+        for line in &lines {
+            println!("{line}");
+        }
+        lines
+    }
+}
+
+/// Nothing a log line may carry: body, path, credential, peer text.
+fn assert_safe(lines: &[String]) {
+    for line in lines {
+        for secret in ["compare the quarters", "test-fixture-token", "Bearer", "/rpc", "private diagnostic", "http://"] {
+            assert!(!line.contains(secret), "{secret} leaked: {line}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn an_empty_stream_logs_the_route_and_the_eof_before_any_event() {
+    let logs = Logs::default();
+    let _guard = logs.install();
+    let (client, agent) = fixture().await;
+    agent.on("SendStreamingMessage", Answer::Sse(Vec::new()));
+    let mut send = request("s0042.d1:start");
+    send.context_id = Some("ctx-gw-7".into());
+    let outcome = client.start(&target(), send).await;
+    assert_eq!(name(&outcome), "unknown:stream_ended_before_first_event");
+
+    let lines = logs.lines();
+    assert_eq!(lines.len(), 2, "one line at the call, one for the first result");
+    let started = &lines[0];
+    assert!(started.contains("A2A send started"), "{started}");
+    for field in ["agent=agent-analyst", "request_id=s0042.d1:start", "context_id=\"ctx-gw-7\"",
+        "binding=JSONRPC", "method=\"SendStreamingMessage\"", "destination=\"127.0.0.1:"] {
+        assert!(started.contains(field), "{field} missing: {started}");
+    }
+    let first = &lines[1];
+    assert!(first.starts_with(" WARN") && first.contains("A2A send first result"), "{first}");
+    for field in ["agent=agent-analyst", "request_id=s0042.d1:start", "method=\"SendStreamingMessage\"",
+        "first=\"eof_before_first_event\"", "outcome=\"outcome_unknown\"",
+        "code=\"stream_ended_before_first_event\"", "elapsed_ms="] {
+        assert!(first.contains(field), "{field} missing: {first}");
+    }
+    assert!(!first.contains("remote_task_id"), "{first}");
+    assert_safe(&lines);
+}
+
+#[tokio::test]
+async fn a_unary_task_reply_logs_the_method_and_the_remote_task() {
+    let logs = Logs::default();
+    let _guard = logs.install();
+    let agent = Arc::new(Agent::default());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let app = Router::new().route("/rpc", post(rpc)).with_state(agent.clone());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let resolver = Arc::new(Unary { url: format!("http://{address}/rpc"), bearer: Mutex::new(None) });
+    let client = A2aDistAgentClient::new(resolver, OutboundUrlGuard::new(false, true), None);
+
+    agent.on("SendMessage", Answer::Result(json!({"task": task("TASK_STATE_WORKING")})));
+    let outcome = client.start(&target(), request("s0042.d1:start")).await;
+    assert_eq!(name(&outcome), "accepted");
+    agent.on("SendMessage", Answer::Result(json!({"message": agent_message("42")})));
+    let outcome = client.send_input(&target(), &remote(), request("s0042.d1:in:1")).await;
+    assert_eq!(name(&outcome), "completed");
+    agent.on("SendMessage", Answer::Http(503));
+    let failed = name(&client.start(&target(), request("s0043.d1:start")).await);
+    assert!(failed.starts_with("unknown:"), "{failed}");
+
+    let lines = logs.lines();
+    assert_eq!(lines.len(), 6);
+    assert!(lines[0].contains("method=\"SendMessage\"") && lines[0].contains("binding=JSONRPC"), "{}", lines[0]);
+    for field in ["first=\"task_reply\"", "remote_task_id=\"rt-1\"", "outcome=\"accepted\"", "elapsed_ms="] {
+        assert!(lines[1].starts_with(" INFO") && lines[1].contains(field), "{field}: {}", lines[1]);
+    }
+    // A reply names the remote task and its context.
+    assert!(lines[2].contains("task_id=\"rt-1\"") && lines[2].contains("context_id=\"ctx-1\""), "{}", lines[2]);
+    assert!(lines[3].contains("first=\"message_reply\"") && lines[3].contains("outcome=\"completed\""), "{}", lines[3]);
+    let code = format!("code=\"{}\"", failed.trim_start_matches("unknown:"));
+    for field in ["first=\"call_error\"", "outcome=\"outcome_unknown\"", code.as_str()] {
+        assert!(lines[5].contains(field), "{field}: {}", lines[5]);
+    }
+    assert_safe(&lines);
+}
+
+#[tokio::test]
+async fn sends_that_fail_early_or_on_the_first_event_keep_agent_and_request_id() {
+    let logs = Logs::default();
+    let _guard = logs.install();
+    let (client, agent) = fixture().await;
+    agent.on("SendStreamingMessage", Answer::SseError(-32602));
+    assert_eq!(name(&client.start(&target(), request("d-err:start")).await), "unknown:a2a_invalid_params");
+    let unresolvable = client_for("http://127.0.0.1:9/rpc".into(), Vec::new(), 1);
+    assert_eq!(name(&unresolvable.start(&target(), request("d-res:start")).await), "not_sent:target_unresolved");
+    let mut by_ref = request("d-ref:start");
+    by_ref.payload = Payload::Ref(BlobRef { key: "k".into(), digest: Digest("d".into()) });
+    let outcome = client.start(&target(), by_ref).await;
+    assert_eq!(name(&outcome), "rejected:request_by_reference");
+
+    let lines = logs.lines();
+    assert!(lines[1].contains("first=\"first_event_error\"") && lines[1].contains("code=\"a2a_invalid_params\""), "{}", lines[1]);
+    for (line, id, code) in [(&lines[2], "d-res:start", "target_unresolved"), (&lines[3], "d-ref:start", "request_by_reference")] {
+        assert!(line.contains("A2A send not attempted") && line.contains("agent=agent-analyst"), "{line}");
+        assert!(line.contains(&format!("request_id={id}")) && line.contains(code), "{line}");
+    }
+    assert!(lines[3].contains("binding=\"JSONRPC\""), "{}", lines[3]);
+    assert_safe(&lines);
+}

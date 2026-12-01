@@ -178,6 +178,11 @@ pub(crate) struct Call {
     /// Also set when the call was accepted but no remote task id is stored.
     /// A failed reply uses `input_blocked` instead.
     pub unresolved: Option<UnresolvedKind>,
+    /// The specific code of the last start whose outcome was unknown (say
+    /// `stream_ended_before_first_event`), kept for the `call unresolved` log
+    /// whose own code is the policy's (`start_outcome_unknown`). Cleared
+    /// once an acceptance is recorded.
+    pub start_cause: Option<String>,
     /// The remote task is known but the agent offers no way to follow it.
     /// Replies and cancels are still carried out.
     pub blind: bool,
@@ -263,6 +268,7 @@ impl Call {
             retry_after: None,
             retry_backoff: std::time::Duration::ZERO,
             unresolved: None,
+            start_cause: None,
             blind: false,
             conflicted: false,
             waiting_ticks: 0,
@@ -544,7 +550,7 @@ impl Call {
     /// of it outside `disp` and `pending_effects`.
     pub fn log_unresolved(&self, kind: UnresolvedKind, code: &str) {
         tracing::warn!(
-            did = %self.did().0, ?kind, code,
+            did = %self.did().0, ?kind, code, cause = self.start_cause.as_deref(),
             "call unresolved; it stays in its phase until the Worker acts"
         );
     }

@@ -189,7 +189,8 @@ impl Call {
                     backoff.wait().await;
                 }
                 SendOutcome::OutcomeUnknown { code } => {
-                    tracing::warn!(did = %did.0, code, "start outcome unknown");
+                    tracing::warn!(did = %did.0, request_id = %request_id.0, code, "start outcome unknown");
+                    self.start_cause = Some(code);
                     if !uncertain {
                         uncertain = true;
                     } else {
@@ -239,6 +240,7 @@ impl Call {
                 QueryOutcome::Found { remote, status, snapshot } => {
                     let evidence = AcceptanceEvidence { operation, remote };
                     let cancel = held_write!(self, "acceptance", self.held.record_acceptance(evidence.clone()));
+                    self.start_cause = None;
                     self.report_task_state(status, snapshot).await?;
                     if !self.ended && !self.awaiting_input {
                         self.reattach().await?;
@@ -287,6 +289,7 @@ impl Call {
     ) -> Flow {
         let evidence = AcceptanceEvidence { operation, remote };
         let cancel = held_write!(self, "acceptance", self.held.record_acceptance(evidence.clone()));
+        self.start_cause = None;
         match events {
             Some(stream) => self.events = Some(stream),
             None => self.reattach().await?,
