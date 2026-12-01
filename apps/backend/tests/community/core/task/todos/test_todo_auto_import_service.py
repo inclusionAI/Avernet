@@ -322,24 +322,6 @@ def test_create_update_and_active_list_validate_space_and_bot_scope() -> None:
     assert repository.rules[rule.rule_id].bot_id == "team_1"
 
 
-def test_space_member_can_create_rule_with_another_owners_space_bot() -> None:
-    service, _, access, _ = _service()
-
-    assert access.get_space_role(space_id=7, user_id="member_user") is SpaceRole.MEMBER
-
-    rule = service.create_rule(
-        space_id=7,
-        actor_id="member_user",
-        source_container_ids=("W1",),
-        filter_text="all",
-        bot_id="team_1",
-        scheduler_bot_id="scheduler_bot",
-    )
-
-    assert rule.created_by == "member_user"
-    assert rule.scheduler_bot_id == "scheduler_bot"
-
-
 @pytest.mark.parametrize(
     ("field", "value", "message"),
     [

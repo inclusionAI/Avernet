@@ -426,7 +426,7 @@ async def create_dima_auto_import_rule(
     user_id: str = Query(min_length=1, description=USER_ID_DESCRIPTION),
     service: TodoAutoImportServiceProtocol = Injected(TodoAutoImportServiceProtocol),
 ) -> Envelope[TodoAutoImportRuleResponse]:
-    """Let any current Space member save a Dima auto-import rule."""
+    """Save one Dima auto-import rule for an external Agent to execute."""
     actor_id = call_user(user_id=user_id, principal=principal)
     rule = await run_in_threadpool(
         service.create_rule,

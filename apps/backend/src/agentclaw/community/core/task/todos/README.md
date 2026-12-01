@@ -269,11 +269,10 @@ unique constraint closes concurrent-import races; an import conflict returns
 does not introduce Dima status write-back.
 
 Automatic Dima import is configuration and progress persistence, not an
-in-process scheduler. Backend stores Human-created rules, one monotonic
+in-process scheduler. Backend stores Human-owned rules, one monotonic
 `cursor_updated_at`, and an idempotent checkpoint for each
-`(rule, container, item, source_updated_at)` source version. Any current Space
-member may create a rule and select any eligible Bot in that Space; rule listing
-and updates remain isolated to the rule creator. Execution is tenant-scoped: any
+`(rule, container, item, source_updated_at)` source version. Rule creation, owner
+listing, and updates remain Human owner-scoped. Execution is tenant-scoped: any
 authenticated caller, including an application-only Bot caller, may list enabled
 rules, read rule detail and progress, create a Todo through a rule, and write a
 checkpoint. `created_by` is audit and imported-Todo ownership, not an execution
