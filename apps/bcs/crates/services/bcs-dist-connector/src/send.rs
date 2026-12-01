@@ -24,8 +24,7 @@
 //! (best effort, ordered per epoch); key events are deduplicated by their
 //! stable id.
 
-use crate::call::{Call, Flow, held_write};
-use crate::delayed::UnresolvedKind;
+use crate::call::{Call, Flow, UnresolvedKind, held_write};
 use crate::report::Admitted;
 use bcs_dist_model::*;
 use bcs_service_api::core::dist_connector::{Reattach, START_DEADLINE_EXPIRED, UncertainSend};

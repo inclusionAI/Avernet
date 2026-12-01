@@ -25,8 +25,7 @@
 //! still followed and can still be canceled. That differs from an unresolved
 //! START (`Call::unresolved`), where only a cancel is acted on.
 
-use crate::call::{Call, Flow, Stop, held_write};
-use crate::delayed::UnresolvedKind;
+use crate::call::{Call, Flow, Stop, UnresolvedKind, held_write};
 use crate::report::Admitted;
 use crate::send::RemoteRead;
 use bcs_dist_model::*;
@@ -150,12 +149,12 @@ impl Call {
     }
 
     /// The input stays pending and unconfirmed; later inputs wait behind it.
-    /// Reports it through the D2 stub (the Worker is not told today). Unlike
-    /// `mark_unresolved` the call keeps being followed and canceled, and
-    /// `Call::unresolved` is not set.
+    /// It is logged; the Worker is not told. Unlike `mark_unresolved` the
+    /// call keeps being followed and canceled, and `Call::unresolved` is not
+    /// set.
     async fn block_input(&mut self, kind: UnresolvedKind, code: &str) -> Flow {
         self.input_blocked = true;
-        self.report_unresolved(kind, code).await;
+        self.log_unresolved(kind, code);
         Ok(())
     }
 

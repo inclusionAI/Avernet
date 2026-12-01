@@ -3,10 +3,8 @@
 
 mod rig;
 
-use bcs_dist_connector::delayed::{self, NEED_CONTRACT, UnresolvedKind};
 use bcs_dist_model::*;
 use bcs_service_api::core::dist_connector::{DistConnectorCoreService, Report, ReportCursor};
-use bcs_service_api::port::repo::distributed::common::StoreError;
 use bcs_service_api::port::repo::distributed::dispatch::*;
 use bcs_service_api::port::repo::distributed::inbox::InboxProducerPort;
 use bcs_service_api::port::repo::distributed::ownership::Liveness;
@@ -513,17 +511,6 @@ async fn a_takeover_of_a_call_whose_request_is_gone_fails_it_cleanly() {
     assert_eq!(rig.agent.count("start"), 0);
     assert_eq!(rig.doc().await["execution"]["outcome"], "failed");
     assert_eq!(rig.doc().await["connector"]["finish_evidence"], "request_unavailable");
-}
-
-#[tokio::test]
-async fn report_unresolved_needs_contract_d2() {
-    for kind in [UnresolvedKind::Uncertain, UnresolvedKind::NotSent] {
-        assert_eq!(
-            delayed::report_unresolved(&did(), kind).await,
-            Err(StoreError::NotApplied { code: NEED_CONTRACT.into() })
-        );
-    }
-    assert_eq!(NEED_CONTRACT, "need_contract_not_implemented");
 }
 
 #[tokio::test]

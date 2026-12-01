@@ -122,7 +122,7 @@ Each is a method with its intended signature that returns the code
 
 | Item | Stub | Meanwhile |
 | --- | --- | --- |
-| D2 | report an unresolved / not-sent call to the Worker | log; the call stays in its phase; `disp` keeps the truth |
+| D2 | dropped, no stub: the Worker is not told that a call is unresolved or not sent, and none is planned (2026-12-01). The Connector logs it; the call stays in its phase, `disp` keeps the truth and the Worker's deadline becomes a cancel (B13, B17) | — |
 | D3 | resolved, no stub: the Worker's supervisor re-posts a hint for every open dispatch (`recheck_interval`, 1 s); a Connector receiving it takes the call over once membership answers `Dead` | — |
 | D8 | resolved, no stub: `drain` stops leftover actors and retires the registration (B20); the D3 path then takes the calls over | — |
 | Membership | register / renew / liveness provider (executor team) | provided by `CoordinationStore`, injected by the composition outside this repository; `PendingMembership` remains for tests and setups without it |
