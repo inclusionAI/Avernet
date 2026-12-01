@@ -4,12 +4,14 @@ import type { GroupUpdatePatch, GroupView, IdentityView } from '@/domain/collabo
 import type { DingTalkBindingState } from '@/services/workspace/channelBindingService';
 import type { PolicyResult } from '@/services/workspace/groupService';
 import type { DomainResult } from '@/services/workspace/identityService';
-import { Link as LinkIcon, LogOut, Trash2 } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { LogOut, Trash2 } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import { getGroupShareDisabledReason } from '../groupSharing';
 import type { GroupDingTalkConfig } from './DingTalkConfigPanel';
 import { DingTalkConfigPanel } from './DingTalkConfigPanel';
 import { GroupPresetPanel } from './GroupPresetPanel';
+import { GroupShareButton } from './GroupShareButton';
 import { SharedInfoList } from './SharedInfoList';
 import { EditableName } from './EditableName';
 import { HumanNotifyModeField } from './HumanNotifyModeField';
@@ -65,6 +67,12 @@ export function GroupManagePanel(props: GroupManagePanelProps) {
   const [shareOpen, setShareOpen] = useState(false);
   const shareAnchorRef = useRef<HTMLButtonElement | null>(null);
 
+  const shareDisabledReason = getGroupShareDisabledReason(group, activeIdentity?.id);
+
+  useEffect(() => {
+    if (shareDisabledReason) setShareOpen(false);
+  }, [shareDisabledReason]);
+
   const canManageGroup = canManage.allowed;
   // 当前身份是否为该群的直属成员（在 participants 名单中）。仅直属成员可「退出协作群」；
   // 非成员（仅可查看的访客/会话成员）不展示退出按钮，避免误以为自己是群成员。
@@ -77,9 +85,6 @@ export function GroupManagePanel(props: GroupManagePanelProps) {
     }
     return success;
   };
-
-  // 打开即止：生成流程收敛在 SharePopover 气泡（有效期 → 生成链接），气泡锚在分享操作钮下。
-  const handleShare = () => setShareOpen(true);
 
   const handleVisibilityChange = (checked: boolean) => {
     if (!canManageGroup) return;
@@ -190,18 +195,11 @@ export function GroupManagePanel(props: GroupManagePanelProps) {
             <Card className="rounded-lg bg-card p-3">
               <p className="m-0 mb-1 text-sm font-medium text-foreground">操作</p>
               <div className="flex flex-col divide-y divide-divider">
-                <Button
-                  ref={shareAnchorRef}
-                  variant="ghost"
-                  onClick={() => void handleShare()}
-                  className="h-auto w-full justify-start px-2 py-2 text-left text-xs text-primary hover:bg-primary/10 hover:text-primary"
-                >
-                  <LinkIcon className="h-4 w-4 shrink-0" />
-                  <span className="flex flex-col items-start">
-                    <span>分享协作群</span>
-                    <span className="text-xs font-normal text-muted-foreground">人类角色可以通过链接加入协作群</span>
-                  </span>
-                </Button>
+                <GroupShareButton
+                  anchorRef={shareAnchorRef}
+                  disabledReason={shareDisabledReason}
+                  onClick={() => setShareOpen(true)}
+                />
                 {canManageGroup ? (
                   <ConfirmDialog
                     title="删除协作群"
@@ -278,14 +276,16 @@ export function GroupManagePanel(props: GroupManagePanelProps) {
         )}
       </div>
 
-      <SharePopover
-        open={shareOpen}
-        anchorRef={shareAnchorRef}
-        align="start"
-        title="协作群"
-        onCreate={(expiresInSeconds) => props.onShare(expiresInSeconds)}
-        onClose={() => setShareOpen(false)}
-      />
+      {!shareDisabledReason ? (
+        <SharePopover
+          open={shareOpen}
+          anchorRef={shareAnchorRef}
+          align="start"
+          title="协作群"
+          onCreate={props.onShare}
+          onClose={() => setShareOpen(false)}
+        />
+      ) : null}
     </aside>
   );
 }

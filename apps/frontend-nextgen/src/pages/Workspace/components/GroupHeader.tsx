@@ -1,7 +1,7 @@
 import { IconButton } from '@/components/ui';
 import { ChatConnectionStatus } from '@/components/Workspace/ChatConnectionStatus';
 import { PrimaryNavToggle } from '@/components/Workspace/PrimaryNav';
-import type { GroupView, SessionView } from '@/domain/collaboration';
+import type { GroupView, IdentityView, SessionView } from '@/domain/collaboration';
 import { getDisplayParticipants, getParticipantDisplayCount } from '@/domain/collaboration/participantPresentation';
 import { HISTORY_SEARCH_ENABLED } from '@/domain/conversation/featureFlags';
 import type { GroupChatFavoritesModel } from '@/pages/Workspace/hooks/useGroupChatHeaderPanels';
@@ -22,10 +22,11 @@ import {
   Star,
   Users,
 } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { GroupAvatarStack } from './GroupSidebar/GroupItem';
 import { GroupHeaderIcon } from './GroupHeaderIcon';
 import { GroupSessionIdPill } from './GroupSessionIdPill';
+import { getGroupShareDisabledReason } from './groupSharing';
 import { SharePopover } from './ManagePanel/SharePopover';
 import { Points } from '@/tracking/points';
 import { Tracert } from '@/utils/tracert';
@@ -43,6 +44,7 @@ const CONNECTION_COPY = {
 export interface GroupHeaderProps {
   selectedGroup: GroupView | null;
   selectedSession: SessionView | null;
+  activeIdentity: IdentityView | null;
   connectionStatus: ProviderConnectionStatus;
   historyOnly?: boolean;
   onOpenSessionList?: () => void;
@@ -80,6 +82,7 @@ export function GroupHeader({
   historyOnly = false,
   selectedGroup,
   selectedSession,
+  activeIdentity,
   connectionStatus,
   onOpenSessionList,
   onLocateSession,
@@ -97,6 +100,12 @@ export function GroupHeader({
   const [shareOpen, setShareOpen] = useState(false);
   const [shareTarget, setShareTarget] = useState<'session' | 'group'>('session');
   const shareAnchorRef = useRef<HTMLSpanElement | null>(null);
+  const groupShareDisabledReason = getGroupShareDisabledReason(selectedGroup, activeIdentity?.id);
+  const groupShareBlocked = shareTarget === 'group' && Boolean(groupShareDisabledReason);
+
+  useEffect(() => {
+    if (groupShareBlocked) setShareOpen(false);
+  }, [groupShareBlocked]);
 
   // 展示口径：优先列表成员摘要（缺省回退完整明细），人数用接口权威计数并保留显式 0。
   const participants = selectedGroup ? getDisplayParticipants(selectedGroup) : [];
@@ -199,11 +208,12 @@ export function GroupHeader({
             ) : null}
             {selectedSession || selectedGroup ? (
               /* 气泡锚点：包住分享图标的空 span（SharePopover 经 virtualRef 定位其下）。 */
-              <span ref={shareAnchorRef} className="flex shrink-0">
+              <span ref={shareAnchorRef} className="flex shrink-0" data-workspace-panel-trigger>
                 <GroupHeaderIcon
                   label={selectedSession ? '分享会话' : '分享协作群'}
                   icon={<Share2 className="size-4" aria-hidden />}
-                  active={shareOpen}
+                  active={shareOpen && !groupShareBlocked}
+                  disabledReason={selectedSession ? undefined : groupShareDisabledReason}
                   onClick={() => {
                     if (!selectedSession) {
                       // 协作群分享=邀请入口(add-spm-tracking:协作群聚焦页-邀请成员)
@@ -264,15 +274,17 @@ export function GroupHeader({
           </div>
         </header>
       </div>
-      <SharePopover
-        open={shareOpen}
-        anchorRef={shareAnchorRef}
-        title={shareTarget === 'session' ? '会话' : '协作群'}
-        onCreate={(expiresInSeconds) =>
-          shareTarget === 'session' ? onRequestShareSession(expiresInSeconds) : onRequestShareGroup(expiresInSeconds)
-        }
-        onClose={() => setShareOpen(false)}
-      />
+      {!groupShareBlocked ? (
+        <SharePopover
+          open={shareOpen}
+          anchorRef={shareAnchorRef}
+          title={shareTarget === 'session' ? '会话' : '协作群'}
+          onCreate={(expiresInSeconds) =>
+            shareTarget === 'session' ? onRequestShareSession(expiresInSeconds) : onRequestShareGroup(expiresInSeconds)
+          }
+          onClose={() => setShareOpen(false)}
+        />
+      ) : null}
     </>
   );
 }
