@@ -55,13 +55,15 @@ _ACTIVE_PRODUCT_STATUSES = (
     TodoStatus.PENDING_ACTION,
     TodoStatus.INTERRUPTED,
 )
-_ACTIVE_RUNTIME_STATUSES = {
+_LIVE_RUNTIME_STATUSES = {
     StatusEnum.CREATE,
     StatusEnum.RUNNING,
+    StatusEnum.REVIEWING,
+}
+_FINALIZABLE_RUNTIME_STATUSES = {
     StatusEnum.RUN_FINISHED,
     StatusEnum.RUN_FAILED,
     StatusEnum.ACCEPTANCE_FAILED,
-    StatusEnum.REVIEWING,
 }
 
 
@@ -136,14 +138,7 @@ class TodoProgressProjectionService:
                 True,
             )
         runtime = parse_product_rollouts(rollouts)
-        stage = next(
-            (
-                item
-                for item in runtime.current.stages
-                if item.status in _ACTIVE_RUNTIME_STATUSES and bool(item.session_id)
-            ),
-            None,
-        )
+        stage = _select_projection_stage(runtime.current.stages)
         if stage is None or not stage.session_id:
             return False
         initial_summary = "阶段开始执行" if stage.status is StatusEnum.CREATE else ""
@@ -266,6 +261,27 @@ def _log_projection_failure(todo_id: str, exc: BaseException) -> None:
         todo_id,
         type(exc).__name__,
         runtime_error_site(exc),
+    )
+
+
+def _select_projection_stage(stages: list[Any]) -> Any | None:
+    live_stage = next(
+        (
+            item
+            for item in stages
+            if item.status in _LIVE_RUNTIME_STATUSES and bool(item.session_id)
+        ),
+        None,
+    )
+    if live_stage is not None:
+        return live_stage
+    return next(
+        (
+            item
+            for item in reversed(stages)
+            if item.status in _FINALIZABLE_RUNTIME_STATUSES and bool(item.session_id)
+        ),
+        None,
     )
 
 
