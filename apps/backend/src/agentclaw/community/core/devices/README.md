@@ -21,7 +21,8 @@ A background caller can supply a restart guard when it already knows the
 target binding and needs to reject a stale decision. The existing restart
 path verifies its backup and current Bot and binding under the Bot lifecycle
 lock. The guard receives the current Bot and the effective provider before
-device mutation. A deferred attempt has its own outcome, so a manual
+device mutation. Engines with a separate durable restart workflow defer
+a synchronous guarded attempt. A deferred attempt has its own outcome, so a manual
 operation's PENDING result cannot be mistaken for an admitted automatic
 restart. A supplied correlation ID follows the replacement release reason or
 the BaaS in-place request.

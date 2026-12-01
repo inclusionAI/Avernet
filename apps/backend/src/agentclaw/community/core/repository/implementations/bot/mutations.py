@@ -49,7 +49,8 @@ class BotMutationRepositoryMixin:
             assert_bot_mutable({"ext": bot.ext})
 
     def update_by_owner(
-        self, bot_id: str, owner_id: str, update_data: Dict[str, Any]
+        self, bot_id: str, owner_id: str, update_data: Dict[str, Any],
+        *, expected_binding_id: int | None = None,
     ) -> Optional[Dict[str, Any]]:
         values: dict = {}
         for field in _UPDATE_ALLOWED_FIELDS:
@@ -60,21 +61,25 @@ class BotMutationRepositoryMixin:
                 values[getattr(self.Model, field)] = v
 
         if not values:
-            return self.get_by_id_and_owner(bot_id, owner_id)
+            current = self.get_by_id_and_owner(bot_id, owner_id)
+            if expected_binding_id is not None and (
+                current is None or current.get("binding_id") != expected_binding_id
+            ):
+                return None
+            return current
 
         values[self.Model.gmt_modified] = func.now()
         with self._db.orm_session() as db:
             self._assert_mutable_rows(db, bot_id=bot_id, owner_id=owner_id)
-            rowcount = (
-                db.query(self.Model)
-                .filter(
-                    self.Model.bot_id == bot_id,
-                    self.Model.owner_id == owner_id,
-                    self.Model.is_delete == 0,
-                    self._env(),
-                )
-                .update(values, synchronize_session=False)
+            query = db.query(self.Model).filter(
+                self.Model.bot_id == bot_id,
+                self.Model.owner_id == owner_id,
+                self.Model.is_delete == 0,
+                self._env(),
             )
+            if expected_binding_id is not None:
+                query = query.filter(self.Model.binding_id == expected_binding_id)
+            rowcount = query.update(values, synchronize_session=False)
         if rowcount == 0:
             return None
         return self.get_by_id_and_owner(bot_id, owner_id)

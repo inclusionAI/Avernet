@@ -4583,6 +4583,8 @@ class BotService(BotServiceProtocol):
         user_id: str,
         nick_name: Optional[str] = None,
         release_reason: Optional[str] = None,
+        *,
+        expected_binding_id: int | None = None,
     ) -> bool:
         """Stop a bot by releasing its current device and resetting status to PENDING.
 
@@ -4622,6 +4624,8 @@ class BotService(BotServiceProtocol):
 
         # Release current device if binding exists
         binding_id = bot.get("binding_id")
+        if expected_binding_id is not None and binding_id != expected_binding_id:
+            raise DeviceRestartDeferred("target_changed")
         release_failed = False
         if binding_id:
             try:
@@ -4649,11 +4653,16 @@ class BotService(BotServiceProtocol):
                 release_failed = True
 
         # Reset bot status to PENDING and clear binding info
-        self._repository.update_by_owner(bot_id, user_id, {
-            "status": "PENDING",
-            "binding_id": None,
-            "device_id": None,
-        })
+        updated = self._repository.update_by_owner(
+            bot_id, user_id, {
+                "status": "PENDING",
+                "binding_id": None,
+                "device_id": None,
+            },
+            **({"expected_binding_id": expected_binding_id} if expected_binding_id is not None else {}),
+        )
+        if expected_binding_id is not None and updated is None:
+            raise DeviceRestartDeferred("target_changed")
         logger.info(f"[bot_service.stop_bot] Bot {bot_id} status reset to PENDING")
 
         return not release_failed
@@ -5270,6 +5279,7 @@ class BotService(BotServiceProtocol):
                     user_id=user_id,
                     nick_name=nick_name,
                     release_reason=release_reason,
+                    **({"expected_binding_id": binding_id} if before_device_restart is not None else {}),
                 )
             else:
                 # There is no current binding to release, but the asynchronous
@@ -5640,7 +5650,8 @@ class BotService(BotServiceProtocol):
                 binding_id=binding_id, status=DeviceBindingStatus.PENDING
             )
             if self._repository.update_by_owner(
-                bot_id, user_id, {"status": DeviceBindingStatus.PENDING.value}
+                bot_id, user_id, {"status": DeviceBindingStatus.PENDING.value},
+                **({"expected_binding_id": binding_id} if before_device_mutation is not None else {}),
             ) is None:
                 raise BotServiceError(f"Bot not found while preparing restart: {bot_id}")
         except Exception as e:
@@ -5660,7 +5671,8 @@ class BotService(BotServiceProtocol):
                     status=previous_binding_status or DeviceBindingStatus.ACTIVE.value,
                 )
                 self._repository.update_by_owner(
-                    bot_id, user_id, {"status": previous_bot_status}
+                    bot_id, user_id, {"status": previous_bot_status},
+                    **({"expected_binding_id": binding_id} if before_device_mutation is not None else {}),
                 )
             except Exception:
                 logger.exception(
