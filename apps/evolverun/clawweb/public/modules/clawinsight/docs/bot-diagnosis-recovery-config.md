@@ -287,8 +287,7 @@ The administrator PUT validates the team before writing any switches or JSON.
   before runtime lookup/OSS, then writes Task/Step atomically. High tasks use only the
   high pool; normal tasks use only the normal pool. Concurrent processes may overshoot;
   this is capacity protection, not strict per-Bot exclusion. The spec defines the N-1 bound
-  and its assumptions. Existing unfinished tasks need trusted frozen pools before enabling;
-  if all unassigned historical tasks have ended, no backfill is necessary.
+  and its assumptions. Existing frozen pools are preserved. Tasks with an absent/JSON-null pool resolve the current trusted Bot team during quota checks; no Task backfill is required.
   Owner/effect/retry waits retain their task occupancy.
   See the [quota and HTTP observation spec](../../../../../docs/clawweb/specs/clawinsight-session-recovery-quota.md)
   from the Evolverun root, or the API contract for rejection/logging details.
@@ -380,29 +379,20 @@ This proves credential resolution, not completion of the later model invocation.
 API key values, webhook URLs, template/callback values and config bodies are never
 logged. Use the existing notification audit to confirm actual delivery.
 
-## Backfilling unfinished Task pools before enabling quota
+## Legacy Task pools during quota checks
 
-Keep `session_recovery_quota` disabled until every Task writer has the compatible
-code. Read only unfinished `session_recovery` Tasks and resolve each target's
-trusted team using the same new/legacy configuration precedence as admission.
-Review the proposed Task ID, team, pool and current Task version before applying.
-Do not infer the pool from Caller, instance, or a team name.
+Tasks with valid frozen `quotaPool` retain that assignment. An absent field or
+JSON null is resolved read-only from the target Bot's current trusted team,
+using the same new/legacy/default configuration precedence as task creation.
+There is no Task rewrite, version change, OSS hydration or required backfill.
 
-For each reviewed MySQL Task, update only the two frozen fields and its version:
+The aggregate groups legacy Tasks by Owner, Bot and target environment. Current
+Owner-to-directory resolution and Bot configuration reads are batched in groups
+of at most 100 distinct targets; each shared team/legacy policy is read once per
+check. With no missing pools, no Bot/team lookup is added. Legacy pool counts
+may change when Bot teams change; frozen assignments remain unchanged.
 
-```sql
-UPDATE ce_tasks
-SET config_json = JSON_SET(config_json, '$.teamKey', ?, '$.quotaPool', ?, '$.version', ?),
-    gmt_modified = CURRENT_TIMESTAMP
-WHERE task_id = ? AND task_type = 'session_recovery'
-  AND status IN ('pending','running','waiting_owner','waiting_effect')
-  AND JSON_EXTRACT(config_json, '$.version') = ?
-  AND (JSON_EXTRACT(config_json, '$.quotaPool') IS NULL
-       OR JSON_UNQUOTE(JSON_EXTRACT(config_json, '$.quotaPool')) NOT IN ('high','normal'));
-```
-
-Parameters are team key, `high|normal`, old version + 1, Task ID, old version.
-A zero-row update must be reread: skip a finished/already assigned Task; recompute
-an unfinished changed Task. Never replace the whole config from an earlier read.
-Repeat the unfinished-pool check before enabling; any missing/invalid pool blocks
-new admission. This is a reviewed maintenance operation, not startup migration.
+Invalid stored pool values, missing target identities and configuration/read
+failures still reject new creation rather than discard occupancy. An absent
+optional team configuration follows the existing built-in default-team policy;
+it is distinct from a failed or malformed configuration read.

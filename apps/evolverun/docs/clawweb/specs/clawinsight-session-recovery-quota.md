@@ -217,29 +217,38 @@ sequenceDiagram
 SQL 的三个参数依次为 Owner、Bot、目标环境：
 
 ```sql
-SELECT
-    JSON_UNQUOTE(JSON_EXTRACT(config_json, '$.quotaPool')) AS pool,
+SELECT pool,
+    CASE WHEN pool IS NULL THEN user_id END AS legacy_owner,
+    CASE WHEN pool IS NULL THEN bot_id END AS legacy_bot,
+    CASE WHEN pool IS NULL THEN target_env END AS legacy_env,
     COUNT(*) AS pool_used,
-    SUM(CASE
-        WHEN user_id = ? AND bot_id = ?
-         AND JSON_UNQUOTE(
-             JSON_EXTRACT(config_json, '$.request.target.env')
-         ) = ?
-        THEN 1 ELSE 0
-    END) AS bot_used
-FROM ce_tasks
-WHERE task_type = 'session_recovery'
-  AND status IN ('pending', 'running', 'waiting_owner', 'waiting_effect')
-GROUP BY pool;
+    SUM(CASE WHEN user_id = ? AND bot_id = ? AND target_env = ?
+        THEN 1 ELSE 0 END) AS bot_used
+FROM (
+    SELECT user_id, bot_id,
+        CASE WHEN JSON_TYPE(JSON_EXTRACT(config_json, '$.quotaPool')) = 'NULL'
+            THEN NULL
+            ELSE JSON_UNQUOTE(JSON_EXTRACT(config_json, '$.quotaPool'))
+        END AS pool,
+        JSON_UNQUOTE(JSON_EXTRACT(config_json, '$.request.target.env')) AS target_env
+    FROM ce_tasks
+    WHERE task_type = 'session_recovery'
+      AND status IN ('pending', 'running', 'waiting_owner', 'waiting_effect')
+) AS unfinished
+GROUP BY pool, legacy_owner, legacy_bot, legacy_env;
 ```
 
-返回后，将各组 `bot_used` 相加，与该 Bot 上限比较；取新任务所属池的 `pool_used`，与该池总上限比较。正常池分组不存在时占用为 0。`pending` 覆盖刚创建的任务；业务已经结束、仅执行资源清理的 `settling` 不计任务配额。
+返回后，先解析缺字段旧任务的池归属，再将各组 `bot_used` 相加，与该 Bot 上限比较；将新任务所属池各组的 `pool_used` 相加，与该池总上限比较。正常池分组不存在时占用为 0。`pending` 覆盖刚创建的任务；业务已经结束、仅执行资源清理的 `settling` 不计任务配额。
 
-若未结束任务的 `quotaPool` 缺失或非法，不能丢弃这些占用或默认归普通池，应拒绝新增并报告数据问题。配额关闭时无需补存量；准备开启时才检查仍未结束的旧任务，补齐池归属。若这些旧任务已自然结束，就无需回填。
+旧任务没有 `quotaPool` 时，统计仍包含它们：SQL 先按 Owner＋Bot＋目标环境合并数量，再批量读取 Bot 的真实配置实体和团队。沿用创建入口的配置优先顺序：新 Bot 团队配置 → 旧团队配置兼容 → 内置普通默认团队。明确配置的团队资源必须有效；读取失败或配置非法不能当作普通池放行。
+
+已有合法 `quotaPool` 的任务继续使用冻结归属，不查询当前团队，也不随 Bot 改组迁移。只有字段缺失或 JSON null 的旧任务使用上述兼容；已保存非法池值或缺少目标身份仍报错。兼容统计不回写任务，不增加版本、不加载 OSS，无需先批量修改存量任务。
+
+批量查询以不同 Bot 数量为单位，每批最多 100 个目标；每次统计最多各读取一次团队表和旧团队配置。没有缺字段旧任务时，不增加这些查询。旧任务使用当前团队解析，因此调整 Bot 团队可能改变其池计数；新任务及已有冻结归属不受影响。
 
 ### 4.2 现有索引能做什么，是否需要新增
 
-相关的现有索引如下：
+仓库默认的相关索引如下；实际数据库可能已有额外优化索引，执行前以真实表结构和计划为准：
 
 | 索引 | 列顺序 |
 | --- | --- |
@@ -249,9 +258,9 @@ GROUP BY pool;
 | `idx_ce_tasks_status` | `status, gmt_create` |
 | `idx_ce_tasks_type_task_id_status` | `task_type, task_id, status` |
 
-**上面这条聚合 SQL 已命中现有的类型索引，不是全表扫描。** 执行计划先在索引中定位 `session_recovery`，过滤未结束状态后，再读取这些任务行中的 Owner、Bot 和配置 JSON；读取对应任务行的步骤称为“回表”。它不需要回表读取其他业务的任务。
+聚合只读取“自愈＋未结束状态”的任务，并复用现有索引。若数据库已有以 `task_type, status` 开头的索引，可直接定位这两项范围，再读取所需字段；批量 Bot 查询也按目标键定位，并在结果映射时校验精确身份。
 
-现有索引中，`task_id` 位于类型和状态之间，所以状态没有直接缩小索引范围：数据库访问自愈历史索引，过滤状态后才读取未结束任务的数据。历史增长仍会增加索引访问量，实际容量验证需覆盖这一成本。
+如果数据库只有仓库默认的 `task_type, task_id, status` 索引，`task_id` 位于类型和状态之间，状态不能直接缩小索引范围：数据库仍需访问自愈历史索引，过滤状态后才读取未结束任务。实际容量验证要按目标库现有索引评估，不能把默认索引的成本套到已有优化索引的库上。
 
 **评审建议：第一版先复用现有索引，新增索引由容量验证决定，不作为已确定的必做项。** 若固定未结束数量、增加历史数据后，历史索引访问成为受理瓶颈，再新增以下索引：
 
@@ -390,7 +399,7 @@ HTTP 指标统一筛选 `job=session_recovery_http`：调用量只对 `request_s
 1. 完成本方案的队列、配置解析和日志调整，部署到所有相关实例；配额保持关闭，确认所有任务写入入口均使用新代码。
 2. 配置团队高保标记，先观察两池实际创建量和下游调用量。不开启容量限制也能采集这些数据。
 3. 在隔离的同类数据库、多进程下验证第 4 节 SQL、完整创建耗时和突发流量；据此确定两池额度、排队长度和等待期限，决定是否需要候选索引。当前未实测创建耗时，不预设它一定很短。
-4. 开启前核实全部未结束任务的池归属；仍缺字段的旧任务按可信团队配置和任务版本补齐。若旧任务已全部结束，无需回填。现有占用已超额度时，只停止新增，不终止已接收任务。
+4. 开启前确认缺字段旧任务能按可信 Bot 配置解析归属，验证批量查询成本；无需修改这些旧任务。非法池值、缺少目标身份字段或读取失败仍需处理。现有占用已超额度时，只停止新增，不终止已接收任务。
 5. 确认所有实例、配置及在途创建情况后，再开启同库共同开关。该开关同时影响 pre／prod，不能把它当作单 Bot 灰度开关。开启或调整额度后分别观察两池占用、超额量、创建成功率和队列拒绝情况。
 
 准备阶段可保持容量记录缺失或关闭；开启时必须填齐有效参数。发生回退时关闭配额，恢复原创建行为，已保存池字段和任务生命周期继续保留。
@@ -399,7 +408,7 @@ HTTP 指标统一筛选 `job=session_recovery_http`：调用量只对 `request_s
 
 | 验证项 | 要看到的结果 |
 | --- | --- |
-| 配额与分池 | Bot 满和池满分别拒绝；高保／普通只使用自己的池；跨 Caller／实例和历史池归属合计 Bot 占用 |
+| 配额与分池 | Bot 满和池满分别拒绝；高保／普通只使用自己的池；跨 Caller／实例和历史池归属合计 Bot 占用；缺字段旧任务按可信团队计数且不回写 |
 | 生命周期 | Owner／效果／AIS 重试等待继续占用；终态退出；同一任务续接不重新计数 |
 | 本地连续处理 | 所有入口共用唯一队列；前一个成功或拒绝后立即处理下一个；不等待 AIS 或池名额释放 |
 | 多进程竞争 | 名额充足时请求可以并行创建；满足第 2.3 节前提时，单 Bot／单池超额不超过 N−1；重复投递仍只有一个 Task |

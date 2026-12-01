@@ -1,10 +1,11 @@
 import type { IDatabase } from '@avernet/clawweb-shared/server/db';
 import type { RecoveryStoredTask, RecoveryTaskDuplicate } from '../../services/repair/session-recovery/task-contracts.js';
 import { SessionRecoveryError } from '../../services/repair/session-recovery/errors.js';
-import { SESSION_RECOVERY_QUOTA_KEY, invalidQuotaConfiguration, parseRecoveryQuota, recoveryQuotaUsage,
-  RecoveryAdmissionError, type RecoveryQuotaCounts } from '../../services/repair/session-recovery/quota.js';
+import { SESSION_RECOVERY_QUOTA_KEY, invalidQuotaConfiguration, parseRecoveryQuota,
+  RecoveryAdmissionError } from '../../services/repair/session-recovery/quota.js';
 import { recoveryCreationQueue, type RecoveryCreationQueue } from '../../services/repair/session-recovery/creation-queue.js';
 import { sameRecoveryCreation } from '../../services/repair/session-recovery/task-identity.js';
+import { readRecoveryQuotaUsage } from './session-recovery-quota-usage.js';
 import { logRepairEvent } from '../../services/repair/common/logging.js';
 
 /** One process worker covers checking, preparation, persistence and uncertain-result verification. */
@@ -55,16 +56,9 @@ export class SessionRecoveryAdmissionRepository {
             const current = await this.configuration();
             if (current) {
               if (task.quotaPool !== 'high' && task.quotaPool !== 'normal') return invalidQuotaConfiguration();
-              const text = (path: string) => this.db.dbType === 'sqlite'
-                ? `JSON_EXTRACT(config_json, '${path}')` : `JSON_UNQUOTE(JSON_EXTRACT(config_json, '${path}'))`;
               const queryStarted = performance.now();
-              // Autocommit SELECT on the primary: no stale transaction snapshot or held connection during OSS.
-              const rows = await this.db.query<RecoveryQuotaCounts>(`SELECT ${text('$.quotaPool')} AS pool, COUNT(*) AS pool_used,
-                SUM(CASE WHEN user_id = ? AND bot_id = ? AND ${text('$.request.target.env')} = ? THEN 1 ELSE 0 END) AS bot_used
-                FROM ce_tasks WHERE task_type = 'session_recovery'
-                AND status IN ('pending','running','waiting_owner','waiting_effect') GROUP BY pool`,
-              [task.request.target.entity_id, task.request.target.bot_id, task.request.target.env]);
-              const usage = recoveryQuotaUsage(rows, task.quotaPool), limits = current[task.quotaPool];
+              const usage = await readRecoveryQuotaUsage(this.db, task.request.target, task.quotaPool);
+              const limits = current[task.quotaPool];
               const reason = usage.botUsed >= limits.bot ? 'bot_full' : usage.poolUsed >= limits.total ? 'pool_full' : undefined;
               check = { ...usage, botLimit: limits.bot, poolLimit: limits.total, reason,
                 elapsedMs: Math.round(performance.now() - queryStarted) };

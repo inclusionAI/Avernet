@@ -34,11 +34,11 @@ export function recoveryQuotaUsage(rows: RecoveryQuotaCounts[], pool: RecoveryQu
   let botUsed = 0, poolUsed = 0;
   for (const row of rows) {
     if (!['high', 'normal'].includes(row.pool ?? ''))
-      throw new SessionRecoveryError(503, 'recovery_quota_pool_unclassified', '仍有未结束任务尚未分池，暂不接收新任务');
+      throw new SessionRecoveryError(503, 'recovery_quota_pool_unclassified', '未结束任务的分池归属无效，暂不接收新任务');
     const bots = Number(row.bot_used), total = Number(row.pool_used);
     if (![bots, total].every(value => Number.isSafeInteger(value) && value >= 0)) return invalidQuotaConfiguration();
     botUsed += bots;
-    if (row.pool === pool) poolUsed = total;
+    if (row.pool === pool) poolUsed += total;
   }
   return { botUsed, poolUsed };
 }

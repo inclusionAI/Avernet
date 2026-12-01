@@ -166,7 +166,7 @@ export async function legacyRecoveryCardConfiguration(app: RecoveryAppConfigStor
   return row?.enabled === 1 ? cardConfiguration(JSON.parse(row.config_json).card)[environment] ?? null : null;
 }
 
-export function legacyRecoveryHandbookConfiguration(raw: string, target: RecoveryRequest['target']) {
+export function legacyRecoveryHandbookConfiguration(raw: string, target: Pick<RecoveryRequest['target'], 'bot_id' | 'entity_id' | 'env'>) {
   const legacy = parseLegacyRecoveryHandbooks(raw);
   return { teamKey: legacy.bot_teams.find(item => item.env === target.env && item.bot_id === target.bot_id
     && item.owner_id === target.entity_id)?.team_key, routes: legacy.team_routes };
