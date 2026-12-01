@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useDingTalkNotifications } from '../../api/dingtalk-notifications'
+import { notificationIdentity, useDingTalkNotifications } from '../../api/dingtalk-notifications'
 import NotificationCard from './NotificationCard'
 import { buttonClass, inputClass } from './evidence'
 
@@ -31,7 +31,7 @@ export default function DingTalkNotificationPanel({ flowId, nodeId, readOnly = f
       {query.isError && <div role="alert" className="rounded-md border border-border bg-card p-3 text-xs text-destructive">通知证据读取失败，不能推断没有通知。请点击“刷新通知记录”重试。</div>}
       {!query.isLoading && !query.isError && items.length === 0 && <p className="rounded-md border border-border bg-muted p-4 text-xs text-muted-foreground">暂无钉钉通知证据。旧运行可能未采集发送审计，不代表未发送或未读。</p>}
       {items.length > 0 && visible.length === 0 && <p className="text-xs text-muted-foreground">没有匹配的通知，请调整搜索或筛选。</p>}
-      {visible.map((item) => <NotificationCard key={item.notificationId} flowId={flowId} notification={item} readOnly={readOnly} />)}
+      {visible.map((item) => <NotificationCard key={notificationIdentity(item)} flowId={flowId} notification={item} readOnly={readOnly} />)}
     </section>
   )
 }
