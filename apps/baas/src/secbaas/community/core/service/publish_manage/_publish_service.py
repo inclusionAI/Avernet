@@ -3227,7 +3227,9 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
             for publish_record in self._publish_repo.list_by_bot_id(
                 bot_id=bot_record.id, tenant=tenant, env=env
             ):
-                recovery_request = (publish_record.extra_config or {}).get("recovery_request_id")
+                recovery_request = (getattr(publish_record, "extra_config", None) or {}).get(
+                    "recovery_request_id"
+                )
                 summaries.append(
                     BotPublishSummary(
                         id=publish_record.id,
