@@ -258,16 +258,27 @@ class ForwarderPluginConfig(BaseModel):
     """Forwarder HTTP timeout configuration (``user_config.plugins.forwarder_config``).
 
     Defaults match the HttpxForwarder's current hard-coded values so existing
-    deployments are unchanged. Raise ``read_timeout`` for endpoints that take
-    >120 s to send response headers (e.g. agentswarm runs/events long-polling, or
-    ``resources/download-dir`` which builds the whole zip before responding).
+    deployments are unchanged. All four timeouts must be positive: a zero or
+    negative value is a config error (rejected at load) rather than a silently
+    degraded "immediate timeout".
+
+    Raise ``read_timeout`` for endpoints that legitimately take >120 s to send
+    response headers, e.g. the ``agentswarm runs/events`` long-polling stream.
+
+    This setting does NOT cover ``resources/download-dir``. That path's gateway
+    failure root cause is still unconfirmed; the backend builds the whole zip on
+    disk before responding and answers oversized directories with 413
+    ``DirectoryTooLargeError`` (``resources/router.py::download_directory`` and
+    ``responses.py``). Raising the gateway read timeout changes neither the
+    packing time nor that 413 outcome, so it must not be presented as a fix for
+    the download-dir error.
     """
 
     model_config = {"extra": "allow"}
-    connect_timeout: float = 5.0
-    read_timeout: float = 120.0
-    write_timeout: float = 5.0
-    pool_timeout: float = 5.0
+    connect_timeout: float = Field(default=5.0, gt=0)
+    read_timeout: float = Field(default=120.0, gt=0)
+    write_timeout: float = Field(default=5.0, gt=0)
+    pool_timeout: float = Field(default=5.0, gt=0)
 
 
 class PluginConfig(BaseSettings):
