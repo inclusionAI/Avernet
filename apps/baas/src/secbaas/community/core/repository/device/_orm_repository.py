@@ -729,14 +729,25 @@ class OrmDeviceRepository(OrmConnectionMixin, DeviceRepository):
 
     @with_orm_session
     def is_exclusive_arca_device(
-        self, *, bot_id: int, tenant: str, env: str, device: DeviceRecord,
+        self,
+        *,
+        bot_id: int,
+        tenant: str,
+        env: str,
+        device: DeviceRecord,
         expected_status: str = DeviceStatus.ACTIVE.value,
     ) -> bool:
         from sqlalchemy import or_
+
         from secbaas.community.core.repository.bot_device_rel import BotDeviceRelModel
 
-        if (device.tenant != tenant or device.env != env or device.status != expected_status
-                or (device.provider_type or "").upper() != "ARCA" or not device.provider_device_id):
+        if (
+            device.tenant != tenant
+            or device.env != env
+            or device.status != expected_status
+            or (device.provider_type or "").upper() != "ARCA"
+            or not device.provider_device_id
+        ):
             return False
         physical_id = device.provider_device_id.split("@", 1)[0]
         if not physical_id:
@@ -746,9 +757,14 @@ class OrmDeviceRepository(OrmConnectionMixin, DeviceRepository):
         # in any tenant vetoes exclusivity without returning another tenant's data.
         owners = (
             self._session.query(
-                DeviceModel.id, DeviceModel.device_uuid, DeviceModel.tenant,
-                DeviceModel.status, DeviceModel.provider_type, DeviceModel.provider_device_id,
-                BotDeviceRelModel.bot_id, BotDeviceRelModel.tenant,
+                DeviceModel.id,
+                DeviceModel.device_uuid,
+                DeviceModel.tenant,
+                DeviceModel.status,
+                DeviceModel.provider_type,
+                DeviceModel.provider_device_id,
+                BotDeviceRelModel.bot_id,
+                BotDeviceRelModel.tenant,
             )
             .select_from(DeviceModel)
             .outerjoin(
@@ -762,16 +778,26 @@ class OrmDeviceRepository(OrmConnectionMixin, DeviceRepository):
                 DeviceModel.is_deleted == 0,
                 or_(
                     DeviceModel.provider_device_id == physical_id,
-                    DeviceModel.provider_device_id.startswith(physical_id + "@", autoescape=True),
+                    DeviceModel.provider_device_id.startswith(
+                        physical_id + "@", autoescape=True
+                    ),
                 ),
             )
             .limit(2)
             .all()
         )
-        return owners == [(
-            device.id, device.device_uuid, tenant, expected_status,
-            device.provider_type, device.provider_device_id, bot_id, tenant,
-        )]
+        return owners == [
+            (
+                device.id,
+                device.device_uuid,
+                tenant,
+                expected_status,
+                device.provider_type,
+                device.provider_device_id,
+                bot_id,
+                tenant,
+            )
+        ]
 
     @with_orm_session
     def list_active_devices_by_bot_id(self, *, bot_id: int) -> list[DeviceRecord]:

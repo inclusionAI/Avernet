@@ -1117,24 +1117,37 @@ def test_exclusive_arca_device_requires_one_live_relation_and_current_physical_i
     from secbaas.community.spi.database import Base
 
     engine = create_engine("sqlite://")
-    Base.metadata.create_all(engine, tables=[DeviceModel.__table__, BotDeviceRelModel.__table__])
+    Base.metadata.create_all(
+        engine, tables=[DeviceModel.__table__, BotDeviceRelModel.__table__]
+    )
     sessions = sessionmaker(bind=engine)
     repository = OrmDeviceRepository(database=SimpleNamespace(orm_session=sessions))
     scope = {"tenant": "fixture", "env": "dev", "creator": "user", "modifier": "user"}
 
     with sessions.begin() as session:
-        session.add_all([
-            DeviceModel(
-                id=1, device_uuid="exclusive-device", status="ACTIVE", provider_type="ARCA",
-                provider_device_id="physical_id@8", **scope,
-            ),
-            BotDeviceRelModel(id=1, bot_id=10, device_uuid="exclusive-device", **scope),
-        ])
+        session.add_all(
+            [
+                DeviceModel(
+                    id=1,
+                    device_uuid="exclusive-device",
+                    status="ACTIVE",
+                    provider_type="ARCA",
+                    provider_device_id="physical_id@8",
+                    **scope,
+                ),
+                BotDeviceRelModel(
+                    id=1, bot_id=10, device_uuid="exclusive-device", **scope
+                ),
+            ]
+        )
     candidate = repository.get_by_id(1, "fixture", "dev")
 
     def proven():
         return repository.is_exclusive_arca_device(
-            bot_id=10, tenant="fixture", env="dev", device=candidate,
+            bot_id=10,
+            tenant="fixture",
+            env="dev",
+            device=candidate,
         )
 
     assert proven()
@@ -1146,10 +1159,16 @@ def test_exclusive_arca_device_requires_one_live_relation_and_current_physical_i
 
     with sessions.begin() as session:
         session.get(BotDeviceRelModel, 2).is_deleted = 2
-        session.add(DeviceModel(
-            id=2, device_uuid="other-device", status="ACTIVE", provider_type="ARCA",
-            provider_device_id="physical_id@1", **{**scope, "tenant": "other"},
-        ))
+        session.add(
+            DeviceModel(
+                id=2,
+                device_uuid="other-device",
+                status="ACTIVE",
+                provider_type="ARCA",
+                provider_device_id="physical_id@1",
+                **{**scope, "tenant": "other"},
+            )
+        )
     assert not proven()
 
     with sessions.begin() as session:
