@@ -1,0 +1,18 @@
+apps/bcs/scripts/changed_line_cov.py
+  h_79ce6ccbd9fd24 22-29,42-172,210,244,319,341-350
+apps/bcs/scripts/e2e_cov_gate.py
+  h_79ce6ccbd9fd24 171,214-216
+apps/bcs/scripts/test_changed_line_cov.py
+  h_79ce6ccbd9fd24 383-461
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e067dbf7fa5d6a231aa2f2d9702267a616264938",
+  "prompts": {},
+  "humans": {
+    "h_79ce6ccbd9fd24": {
+      "author": "章梧 <zhangwu.zh@antgroup.com>"
+    }
+  }
+}

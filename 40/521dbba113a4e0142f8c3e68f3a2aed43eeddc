@@ -1,0 +1,20 @@
+apps/bcs/crates/adapters/http/bcs-http/tests/cases/provider_webhook_routes_contract.rs
+  s_978a86bff9f838::t_f1330c5ce6a8fc 140-171
+  s_978a86bff9f838::t_4f8a512a481064 139
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "40521dbba113a4e0142f8c3e68f3a2aed43eeddc",
+  "prompts": {},
+  "sessions": {
+    "s_978a86bff9f838": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2278a-6c29-7a90-a8a4-d63de5c9f7b1",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "元歌 <yuange.zjy@antgroup.com>"
+    }
+  }
+}

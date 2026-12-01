@@ -1,0 +1,41 @@
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/quota.ts
+  s_4e73bf4c8ae726::t_11cf94d3ced4dc 37,41
+apps/evolverun/clawweb/public/modules/clawinsight/server/repositories/bot-diagnosis-recovery-config-repository.ts
+  s_4e73bf4c8ae726::t_11cf94d3ced4dc 29-33,36-37,39-42,45-55
+  s_4e73bf4c8ae726::t_0a9d1b9f2a4925 34-35,38,43-44
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/bot-configuration.ts
+  s_4e73bf4c8ae726::t_11cf94d3ced4dc 4,171-202,212-214,219
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/quota.test.ts
+  s_4e73bf4c8ae726::t_8e1fad12e445ba 130,132,136,138,140-249
+  s_4e73bf4c8ae726::t_c746725ec4df7b 127-129
+  s_4e73bf4c8ae726::t_871fbe0235ee25 131
+  s_4e73bf4c8ae726::t_13777752400de7 133-135
+  s_4e73bf4c8ae726::t_417299fc4c1cfb 137
+apps/evolverun/clawweb/public/modules/clawinsight/server/repositories/repair/session-recovery-admission-repository.ts
+  s_4e73bf4c8ae726::t_11cf94d3ced4dc 4-5,8,60-61
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/legacy-configuration.ts
+  s_4e73bf4c8ae726::t_11cf94d3ced4dc 169
+apps/evolverun/clawweb/public/modules/clawinsight/server/repositories/repair/session-recovery-quota-usage.ts
+  s_4e73bf4c8ae726::t_11cf94d3ced4dc 1-17,22,25,27-30,33-46
+  s_4e73bf4c8ae726::t_c68983965db63a 18-21,23-24,26,31-32
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/quota.mysql.test.ts
+  s_4e73bf4c8ae726::t_9de4ff62bf51ec 29-36,40-41,57-90
+apps/evolverun/docs/clawweb/specs/clawinsight-session-recovery-quota.md
+  s_4e73bf4c8ae726::t_17544f5abd6d06 220-223,225-238,241-245,247,251,261,263,402,411
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "d74ec25af565f68ceacfc562401fbad2b349ca5a",
+  "prompts": {},
+  "sessions": {
+    "s_4e73bf4c8ae726": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22fa0-a663-7f70-b031-ad45da927886",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}

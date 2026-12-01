@@ -1,0 +1,16 @@
+apps/backend/src/agentclaw/community/core/repository/implementations/task/todos/todo_repository.py
+  h_7d0b9a8bece088 400
+apps/backend/src/agentclaw/community/core/repository/protocols/task/todos.py
+  h_7d0b9a8bece088 63
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ce83424efe7dfdc07aad74f76b0db22b469a826c",
+  "prompts": {},
+  "humans": {
+    "h_7d0b9a8bece088": {
+      "author": "guoke.gk <guoke.gk@antgroup.com>"
+    }
+  }
+}
