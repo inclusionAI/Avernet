@@ -11,27 +11,51 @@ impl StoreTaskFeed {
             .map_err(|_| unknown("output_trim_budget"))?
             .map_err(|error| after_write(error, "output_trim"))
     }
+    pub(super) async fn stream_removed_through(
+        &self,
+        sid: &Sid,
+    ) -> Result<Option<EventId>, StoreError> {
+        Ok(self
+            .read::<TrimProgress>(&self.layout.output_trim(sid)?)
+            .await?
+            .and_then(|progress| progress.value.stream_cut?.removed_through))
+    }
+
     async fn trim_round(&self, request: &RetentionRequest) -> Result<TrimOutcome, StoreError> {
-        let (_, head) = self.head(&request.sid).await?;
-        if let Some(boundary) = head.keep_from
-            && boundary >= request.keep_from
-        {
-            self.trim_stream(&self.layout.ev(&request.sid)?, boundary)
-                .await?;
-            return Ok(TrimOutcome::AlreadyTrimmed);
-        }
-        let Some(fixed_head) = head.completed_head else {
-            return Ok(TrimOutcome::NotCovered);
-        };
-        if request.keep_from > fixed_head {
-            return Ok(TrimOutcome::NotCovered);
-        }
         let key = self.layout.output_trim(&request.sid)?;
+        let main_stream = self.layout.ev(&request.sid)?;
         let mut budget = CasBudget::new();
         let mut progress;
         loop {
             budget.attempt(&key).await?;
             let existing = budget.io(&key, self.read::<TrimProgress>(&key)).await?;
+            let previous_cut = existing
+                .as_ref()
+                .and_then(|row| row.value.stream_cut.clone());
+            let (boundary, removed, legacy_head) = if self.config.stream_output {
+                (
+                    previous_cut.as_ref().map(|cut| cut.keep_from),
+                    previous_cut.as_ref().and_then(|cut| cut.removed_through),
+                    None,
+                )
+            } else {
+                let (_, head) = self.head(&request.sid).await?;
+                (head.keep_from, head.removed_through, head.completed_head)
+            };
+            if let Some(boundary) = boundary
+                && boundary >= request.keep_from
+            {
+                self.trim_stream(&main_stream, boundary).await?;
+                return Ok(TrimOutcome::AlreadyTrimmed);
+            }
+            let head = if self.config.stream_output {
+                self.stream_tail(&main_stream).await?
+            } else {
+                legacy_head
+            };
+            let Some(fixed_head) = head.filter(|id| *id >= request.keep_from) else {
+                return Ok(TrimOutcome::NotCovered);
+            };
             if let Some(existing) = &existing
                 && !existing.value.complete
             {
@@ -42,8 +66,9 @@ impl StoreTaskFeed {
                 schema_version: 1,
                 keep_from: request.keep_from,
                 fixed_head,
-                after: head.removed_through,
-                verified_through: head.removed_through,
+                after: removed,
+                verified_through: removed,
+                stream_cut: previous_cut,
                 complete: false,
             };
             if budget
@@ -84,22 +109,38 @@ impl StoreTaskFeed {
                 .into_iter()
                 .take_while(|stored| stored.event.id < target)
             {
-                let proof_key = self.layout.effect_completion(&stored.effect)?;
-                if !completions.contains_key(&proof_key) {
-                    let Some(proof) = self.completion(&stored.effect).await? else {
-                        return Ok(TrimOutcome::NotCovered);
+                if let Some(body) = &stored.final_body {
+                    if body.effect.sid != request.sid {
+                        return Err(invalid("trim_final_body_session"));
+                    }
+                    match self.retained_body(&body.tid, &body.effect).await? {
+                        None => return Ok(TrimOutcome::NotCovered),
+                        Some(confirmed) if confirmed == *body => {}
+                        Some(_) => return Err(invalid("trim_final_body_receipt")),
+                    }
+                } else {
+                    let proof_key = self.layout.effect_completion(&stored.effect)?;
+                    if !completions.contains_key(&proof_key) {
+                        let proof = if self.config.stream_output {
+                            self.stream_event_completion(&stored.effect, &stored.event).await?
+                        } else {
+                            self.completion(&stored.effect).await?
+                        };
+                        let Some(proof) = proof else {
+                            return Ok(TrimOutcome::NotCovered);
+                        };
+                        completions.insert(proof_key.clone(), proof);
+                    }
+                    let covered = match completions.get(&proof_key).map(|proof| &proof.operation) {
+                        Some(CompletedOperation::Append { first, last, .. }) =>
+                            (*first..=*last).contains(&stored.event.id),
+                        Some(CompletedOperation::WorkingV2 { event, tid }) =>
+                            *event == stored.event.id && *tid == stored.event.tid,
+                        _ => false,
                     };
-                    completions.insert(proof_key.clone(), proof);
-                }
-                let covered = match completions.get(&proof_key).map(|proof| &proof.operation) {
-                    Some(CompletedOperation::Append { first, last, .. }) =>
-                        (*first..=*last).contains(&stored.event.id),
-                    Some(CompletedOperation::WorkingV2 { event, tid }) =>
-                        *event == stored.event.id && *tid == stored.event.tid,
-                    _ => false,
-                };
-                if stored.effect.sid != request.sid || !covered {
-                    return Err(invalid("trim_append_proof"));
+                    if stored.effect.sid != request.sid || !covered {
+                        return Err(invalid("trim_append_proof"));
+                    }
                 }
                 let event = stored.event;
                 if let Some((last, _)) = tasks.get_mut(&event.tid) {
@@ -132,17 +173,23 @@ impl StoreTaskFeed {
                 // Each display stream has its own already-persisted boundary;
                 // failure leaves extra bytes and a safe logical Gap. Main-stream
                 // deletion waits for the entire fixed cut below.
-                self.trim_display_through(&self.layout.task_display_ev(tid)?, *last)
-                    .await?;
+                if !self.config.stream_output {
+                    self.trim_display_through(&self.layout.task_display_ev(tid)?, *last).await?;
+                }
             }
             let mut candidate = progress.value.clone();
             candidate.after = through;
             candidate.verified_through = through;
             if finished {
-                self.advance_session_retention(&request.sid, target, through)
-                    .await?;
-                self.trim_stream(&self.layout.ev(&request.sid)?, target)
-                    .await?;
+                if self.config.stream_output {
+                    candidate.stream_cut = Some(SessionTrimCut {
+                        keep_from: target,
+                        removed_through: through,
+                    });
+                } else {
+                    self.advance_session_retention(&request.sid, target, through).await?;
+                    self.trim_stream(&main_stream, target).await?;
+                }
                 candidate.complete = true;
             }
             if !self
@@ -152,6 +199,10 @@ impl StoreTaskFeed {
                 return Err(unknown(&key));
             }
             if finished {
+                if self.config.stream_output {
+                    // Persist the logical cut first. A retry can safely repeat native trim.
+                    self.trim_stream(&main_stream, target).await?;
+                }
                 return Ok(if target == request.keep_from {
                     TrimOutcome::Trimmed
                 } else {

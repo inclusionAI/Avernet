@@ -10,7 +10,39 @@ namespace when switching from the earlier experimental encoding. The owning cont
 with [phase-one SPEC](../../../../../specs/2026-11-18-worker-runtime-phase1/spec.md)
 §5.1, §7.1 and §8.2.
 
-## Persistence and recovery
+## Journal-free POC
+
+For a fresh namespace, configure all Workers and Supervisors with
+`DispatchConfig::journal_free = true`. The default keeps the journal format.
+The Connector uses the same dispatch document and command stream in either mode.
+The modes have different schedule members and recovery cursors. Switching a
+populated namespace requires draining or migrating it first.
+
+In this mode the committed checkpoint outbox owns recovery until dispatch creation
+and its schedule registration have both succeeded. A create-only write records
+the dispatch and receipt; a second write adds its generation to the shard's
+`sched`. The Worker then appends the Connector command using the confirmed
+pool. A lost reply at either boundary replays the same effect. A lost command
+is recovered by supervision. There is no shard-wide history or pending quota;
+the individual dispatch CAS enforces receipt count, byte budget and reserved
+cancel headroom. The immutable receipt also proves replays after outbox advance.
+
+The Supervisor traverses the active schedule by a stable hashed score and
+member. It reads the authoritative due time from each dispatch so a Connector
+finish immediately makes even a backed-off dispatch eligible for the next scan.
+Each member contains its receipt generation; terminal settlement only removes
+the generation it observed. Old entries are removed after the latest due
+generation is registered. The durable cursor resumes after process restart.
+A page reads one cursor and one bounded index range, then at most eight dispatch
+documents (also limited by the requested page size and shared scan budget).
+A multi-page sweep saves its continuation once per page. Completed index pages
+allow the Supervisor to rotate shards; an in-flight native operation resumes
+first. One-page sweeps skip cursor writes. After reaching the end, a provider
+waits one second before scanning the same shard again, including empty shards.
+A dispatch that becomes due during that interval is seen on a later sweep.
+The sweep still reads active dispatches with a future due time once per visit.
+
+## Journal-backed persistence and recovery
 
 A shard journal atomically reserves retained bytes/count and stores the complete
 committed intent before any dispatch mutation. It retains a bounded immutable did
@@ -21,8 +53,14 @@ completion identity and effect body, never an opaque proof. A failed verifier is
 followed by another receipt read to cover concurrent completion/outbox advance.
 Only the successful reservation of a new directory entry skips the dispatch
 probe. The write is create-only. A rejected create probes for the receipt;
-unknown writes are reconciled on replay. Cleanup always reads the current
-shared journal and conditionally removes only the matching intent.
+unknown writes are reconciled on replay. For a new dispatch, cleanup reuses the reserved journal and the exact version
+returned by its successful write. A conflicting replacement reloads the journal
+and removes only the matching intent. The provider keeps one confirmed immutable
+notification route and its clean journal in memory. A new did in the same shard
+may reserve against that version. A mismatch reloads the durable directory.
+Fresh creation registers a due dispatch in the directory and dispatch record;
+the directory scanner can discover it even if the command notification is lost.
+Repair and rescheduling still maintain the optional schedule index.
 
 The document's version, due and execution/control state are authoritative. `sched`
 and `held` are hints. `scan_due` independently traverses the retained directory

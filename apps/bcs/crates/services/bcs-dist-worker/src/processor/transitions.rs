@@ -183,9 +183,9 @@ pub(super) fn apply_decision(
             .flush_deadline
             .as_ref()
             .is_some_and(|deadline| deadline.at <= now);
-    // A fresh Task is not necessarily the Session's first output. The provider
-    // additionally verifies the physical head and streams before any append.
-    let first_working = publish && before.last_event_id.is_none()
+    // A fresh Task may follow an existing Session output. The merged effect
+    // binds the exact predecessor and covers the new task's initial status.
+    let first_working = publish
         && metadata.source_commit == CommitSeq(0) && metadata.snapshot_event_id.is_none()
         && old_status == TaskStatus::Submitted && content.status == TaskStatus::Working
         && matches!(outputs.as_slice(), [OutputEvent { body: OutputBody::Status { status: TaskStatus::Working, .. }, .. }]);
@@ -204,7 +204,7 @@ pub(super) fn apply_decision(
         let snapshot = published(metadata, content.clone(), task.output_usage, candidate.commit_seq,
             candidate.last_event_id, now);
         if let Some(event) = outputs.pop() {
-            kinds.push(EffectKind::PublishWorkingV2 { event, snapshot });
+            kinds.push(EffectKind::PublishWorkingV2 { previous: before.last_event_id, event, snapshot });
         } else {
             kinds.push(EffectKind::PublishSnapshot { snapshot });
         }

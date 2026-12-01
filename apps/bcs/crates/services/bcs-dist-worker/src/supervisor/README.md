@@ -70,7 +70,9 @@ most one temporary phase copy per concurrent job adds 192 KiB at the default
 concurrency. Up to 1,024 shard cursors retain at most 1 KiB each, separately
 from pending-job reservations. Returned provider documents have their separate provider byte caps;
 the concurrency bound also bounds simultaneous reads. Discovery asks for no more
-than the free entry and byte reservations, at most 128 dids. An incomplete page
+than the free entry and byte reservations, at most 128 dids. A journal-free index scan rotates shards after each completed physical page. The
+next turn on that shard starts at its saved continuation. With an outstanding
+native operation, or with the legacy provider, an incomplete page
 is resumed on the next discovery turn: its provider may retain a native IO
 future and shared permit across 100ms slices. Switching across all shards before
 resuming can exhaust the shared IO pool. A completed fixed-cut round, failed call

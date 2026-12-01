@@ -40,8 +40,8 @@ impl WorkerProcessor {
             }
             return Ok(());
         }
-        // Reuse control for local work under the next checkpoint CAS. Acquisition,
-        // isolation and every externally visible effect still check current control.
+        // Reuse control for local work under the next checkpoint CAS. The
+        // provider applies the authorization rule for each committed effect.
         let combined_control = if Self::has_normal_control(slot) && !slot.recovering
             && slot.effects_pending
             && let Some(batch) = &slot.acquired.envelope.checkpoint.outbox
@@ -240,7 +240,7 @@ impl WorkerProcessor {
             }
         }
     }
-    fn has_normal_control(slot: &Slot) -> bool {
+    pub(super) fn has_normal_control(slot: &Slot) -> bool {
         slot.control.as_ref().is_some_and(|control| {
             control.owner == slot.acquired.ownership
                 && control.head == slot.acquired.envelope.checkpoint.commit_seq
@@ -318,6 +318,7 @@ impl WorkerProcessor {
         slot.acquired.envelope = envelope;
         slot.commits_since_yield = slot.commits_since_yield.saturating_add(1);
         slot.acquired.last_commit = Some(receipt.clone());
+        slot.blocked_dispatch_next = 0;
         slot.pending = None;
         slot.pending_since = None;
         slot.completed = if effects == 0 {

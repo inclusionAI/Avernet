@@ -1,5 +1,5 @@
 use super::*;
-use bcs_service_api::port::repo::distributed::{ownership::ShardLeasePort, session::{SessionStorePort, TaskPhase}};
+use bcs_service_api::port::repo::distributed::{admission::TerminalTaskEvidencePort, ownership::ShardLeasePort, session::{SessionStorePort, TaskPhase}};
 use bcs_test_support::store_model::IO_MEASUREMENT_STAGE;
 use tokio::sync::Notify;
 
@@ -43,7 +43,7 @@ async fn stream_agent(
     ([("content-type", "text/event-stream")], Body::from(wire))
 }
 
-async fn drive(worker: &Fixture, app: &Router, id: &str, want: &str, stage: &'static str) -> Value {
+async fn drive(worker: &Fixture, app: &Router, id: &str, want: &str, stage: &'static str, allow_unknown: bool) -> Value {
     tokio::time::timeout(Duration::from_secs(180), async {
         loop {
             IO_MEASUREMENT_STAGE
@@ -52,7 +52,7 @@ async fn drive(worker: &Fixture, app: &Router, id: &str, want: &str, stage: &'st
                 .unwrap();
             if let Err(error) = IO_MEASUREMENT_STAGE.scope(stage, worker.processor.tick()).await {
                 assert!(
-                    (std::env::var_os("PROBE_LOSE_BATCH_REPLY").is_some() || std::env::var_os("PROBE_LOSE_WORKING_REPLY").is_some())
+                    (allow_unknown || std::env::var_os("PROBE_LOSE_BATCH_REPLY").is_some() || std::env::var_os("PROBE_LOSE_WORKING_REPLY").is_some())
                         && error.code == "store_outcome_unknown",
                     "{error:?}"
                 );
@@ -63,18 +63,25 @@ async fn drive(worker: &Fixture, app: &Router, id: &str, want: &str, stage: &'st
                 .scope("probe", rpc(app, "GetTask", json!({"id":id})))
                 .await;
             assert_ne!(r["result"]["status"]["state"], "TASK_STATE_FAILED", "{r}");
-            let required_key = if want == "TASK_STATE_WORKING" {
-                format!(":task:{id}")
-            } else {
-                format!(":task-terminal-publish:{id}")
-            };
+            let required_key = format!(":task:{id}");
             let published = worker.model.store_operations.lock().unwrap().iter().any(|row| {
                 row.starts_with(stage)
                     && row.contains("|w|json.mutate_json|")
                     && row.ends_with(&required_key)
             });
             if published && r["result"]["status"]["state"] == want {
-                return r["result"].clone();
+                if want == "TASK_STATE_WORKING" {
+                    return r["result"].clone();
+                }
+                // A stream row alone can make GetTask appear terminal. Finish
+                // the measurement only when the same durable evidence used by
+                // admission is recoverable, including the archived answer.
+                let scope = TaskScope { tenant: TenantId("t".into()), principal: PrincipalId("bot:caller".into()) };
+                let evidence = IO_MEASUREMENT_STAGE.scope("probe",
+                    worker.feed.terminal_evidence(&scope, &Tid(id.to_owned()))).await.unwrap();
+                if evidence.is_some() {
+                    return r["result"].clone();
+                }
             }
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
@@ -85,6 +92,23 @@ async fn drive(worker: &Fixture, app: &Router, id: &str, want: &str, stage: &'st
 
 #[tokio::test]
 async fn measure_stream_io() {
+    let count = std::env::var("PROBE_DELTAS").unwrap_or_else(|_| "0".into()).parse().unwrap();
+    run_probe(std::env::var_os("PROBE_STREAM_OUTPUT").is_some(), count, false).await;
+}
+
+#[tokio::test]
+async fn zero_delta_worker_write_and_replay() {
+    run_probe(true, 0, false).await;
+    run_probe(true, 0, true).await;
+}
+
+#[tokio::test]
+async fn one_text_delta_uses_the_committed_checkpoint_and_replays_a_lost_reply() {
+    run_probe(true, 1, false).await;
+    run_probe(true, 1, true).await;
+}
+
+async fn run_probe(stream_output: bool, count: usize, lose_append: bool) {
     let f = Fixture::with_coordination_documents(
         Arc::new(RunnerRegistry::new(DirectA2aRunner)),
         64,
@@ -93,6 +117,7 @@ async fn measure_stream_io() {
         vec![ShardId(0)],
         |model| model,
         bcs_dist_store::task_feed::TaskFeedConfig {
+            stream_output,
             defer_append_head_update: std::env::var_os("PROBE_DEFER_HEAD").is_some(),
             compact_terminal_publication: std::env::var_os("PROBE_COMPACT_PUBLICATION").is_some(),
             ..Default::default()
@@ -107,10 +132,6 @@ async fn measure_stream_io() {
         .await
         .unwrap();
     let addr = listener.local_addr().unwrap();
-    let count: usize = std::env::var("PROBE_DELTAS")
-        .unwrap_or_else(|_| "0".into())
-        .parse()
-        .unwrap();
     let route = Router::new()
         .route("/rpc", post(stream_agent))
         .with_state((gate.clone(), count));
@@ -159,13 +180,21 @@ async fn measure_stream_io() {
             .scope("gateway", send(&app, text, context.as_deref(), None))
             .await;
         let tid = r["result"]["task"]["id"].as_str().unwrap();
+        if stream_output && count == 0 && text == "measure" {
+            let view = IO_MEASUREMENT_STAGE.scope("queued_get", rpc(&app, "GetTask", json!({"id":tid}))).await;
+            assert_eq!(view["result"]["status"]["state"], "TASK_STATE_SUBMITTED", "{view}");
+            let log = f.model.store_operations.lock().unwrap();
+            let reads: Vec<_> = log.iter().filter(|op| op.starts_with("queued_get|")).collect();
+            assert!(reads.iter().any(|op| op.contains(":task:")), "{reads:?}");
+            assert!(reads.iter().all(|op| !op.contains("|stream.")), "{reads:?}");
+        }
         context = Some(
             r["result"]["task"]["contextId"]
                 .as_str()
                 .unwrap()
                 .to_owned(),
         );
-        drive(&f, &app, tid, "TASK_STATE_WORKING", "worker_start").await;
+        drive(&f, &app, tid, "TASK_STATE_WORKING", "worker_start", false).await;
         gate.notify_one();
         tokio::time::timeout(Duration::from_secs(15), async {
             loop {
@@ -188,7 +217,17 @@ async fn measure_stream_io() {
         if lose_working {
             f.sessions.lose_commit.store(true, Ordering::SeqCst);
         }
-        let done = drive(&f, &app, tid, "TASK_STATE_COMPLETED", "worker_final").await;
+        let inject_append = lose_append && text == "measure";
+        if inject_append {
+            f.publisher.lose_append.store(true, Ordering::SeqCst);
+        }
+        let done = drive(&f, &app, tid, "TASK_STATE_COMPLETED", "worker_final", inject_append).await;
+        if inject_append {
+            let requests = f.publisher.append_requests.lock().unwrap();
+            let first_output = requests.iter().find(|r| r.events.iter().any(|e| e.tid.0 == tid)).unwrap();
+            let same_effect = requests.iter().filter(|r| r.source.effect_id == first_output.source.effect_id).count();
+            assert!(same_effect >= 2, "lost output reply must replay the same effect");
+        }
         if lose_working {
             let lost = f.sessions.lost.lock().unwrap();
             assert_eq!(lost.len(), 1);
@@ -222,12 +261,12 @@ async fn measure_stream_io() {
             assert_eq!(current.claim.owner, ownership);
             let mut groups = std::collections::BTreeMap::<u64, usize>::new();
             let mut fragments = Vec::new();
-            for row in f.model.probe_display_events.lock().unwrap().iter() {
+            for row in f.model.probe_output_events.lock().unwrap().iter() {
                 let event: OutputEvent = serde_json::from_value(row.clone()).unwrap();
                 if event.tid.0 != tid {
                     continue;
                 }
-                if let OutputBody::Artifact { update, .. } = event.body {
+                if let OutputBody::Artifact { class: OutputClass::Output, update, .. } = event.body {
                     *groups.entry(event.id.commit.0).or_default() += 1;
                     let payload = match update {
                         ArtifactUpdate::Upsert { content } => content,
@@ -245,6 +284,55 @@ async fn measure_stream_io() {
             let lengths = groups.values().copied().collect::<Vec<_>>();
             println!("BATCHES|{lengths:?}");
             let log = f.model.store_operations.lock().unwrap().clone();
+            if stream_output && count == 1 && !inject_append {
+                let before_delta_output: Vec<_> = log.iter()
+                    .filter(|op| op.starts_with("worker_final|"))
+                    .take_while(|op| !(op.contains("|stream.append|") && op.contains(":ev:")))
+                    .collect();
+                let commit = before_delta_output.iter().rposition(|op|
+                    op.contains("|w|") && op.contains(":ckpt:")).expect("Delta checkpoint write");
+                assert!(before_delta_output[commit + 1..].iter().all(|op| !op.contains(":ckpt:")),
+                    "unexpected checkpoint read before publishing the committed Delta: {before_delta_output:?}");
+            }
+            if count == 0 && !lose_working && stream_output {
+                // The tick may first replay the preceding task. Start the count
+                // when the Worker fetches this task's Start from the inbox.
+                let start: Vec<_> = log.iter().filter(|op| op.starts_with("worker_start|"))
+                    .skip_while(|op| !op.contains("|stream.range|") || !op.contains(":inbox:"))
+                    .collect();
+                assert_eq!(start.iter().filter(|op| op.contains("|r|")).count(), 4, "{start:?}");
+                assert_eq!(start.iter().filter(|op| op.contains("|w|")).count(), 6, "{start:?}");
+                assert!(start.iter().all(|op| !op.contains(":effect-completion:")));
+                assert!(log.iter().all(|op| !op.contains(":task-display-ev:")));
+                assert!(log.iter().all(|op| !op.contains(":output-head:") && !op.contains(":dispatch-journal:")));
+                if !inject_append {
+                    let final_ops: Vec<_> = log.iter().filter(|op| op.starts_with("worker_final|")).collect();
+                    let reads: Vec<_> = final_ops.iter().filter(|op| op.contains("|r|")).collect();
+                    assert_eq!(reads.len(), 8, "{final_ops:?}");
+                    assert_eq!(reads.iter().filter(|op| op.contains(":ckpt:")).count(), 4);
+                    assert_eq!(reads.iter().filter(|op| op.contains(":inbox:")).count(), 3);
+                    assert_eq!(reads.iter().filter(|op| op.contains(":admission:")).count(), 1);
+                    assert_eq!(final_ops.iter().filter(|op| op.contains("|w|")).count(), 7);
+                    assert!(final_ops.iter().all(|op| !op.contains(":effect-completion:")));
+                    assert!(final_ops.iter().all(|op| !op.contains(":task-terminal-publish:")));
+                }
+            }
+            if count == 0 && !lose_working {
+                let mut start = log.iter().skip_while(|op| {
+                    !op.starts_with("worker_start|w|json.mutate_json|") || !op.contains(":ckpt:")
+                });
+                assert!(start.next().is_some(), "Start must commit a checkpoint");
+                let checkpoint_reads: Vec<_> = start
+                    .take_while(|op| {
+                        !op.starts_with("worker_final|w|json.mutate_json|") || !op.contains(":ckpt:")
+                    })
+                    .filter(|op| {
+                        (op.starts_with("worker_start|r|") || op.starts_with("worker_final|r|"))
+                            && op.contains(":ckpt:")
+                    })
+                    .collect();
+                assert!(checkpoint_reads.is_empty(), "Start checkpoint rereads: {checkpoint_reads:?}");
+            }
             for event in log {
                 println!("TRACE|{event}");
             }

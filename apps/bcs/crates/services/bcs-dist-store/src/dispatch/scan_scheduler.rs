@@ -41,14 +41,20 @@ impl StoreDispatch {
             stores: self.stores.clone(),
             layout: self.layout.clone(),
             verifier: self.verifier.clone(),
+            sessions: None,
+            last_create: self.last_create.clone(),
             config: self.config.clone(),
             io_slots: self.io_slots.clone(),
             command_trims: self.command_trims.clone(),
+            indexed_sweeps: self.indexed_sweeps.clone(),
             scans: ScanHandle::Execution,
         }
     }
 }
 impl Scheduler {
+    pub fn can_yield(&self, shard: ShardId) -> bool {
+        self.jobs.lock().is_ok_and(|jobs| !jobs.contains_key(&shard))
+    }
     pub fn reserve(
         &self,
         shard: ShardId,
@@ -115,7 +121,7 @@ impl Scheduler {
                     break;
                 }
                 let runner = board.scan_execution();
-                guard.future = Some(Box::pin(async move { runner.scan_step(shard, now).await }));
+                guard.future = Some(Box::pin(async move { runner.scan_step(shard, now, limit).await }));
             }
             let Some(future) = guard.future.as_mut() else {
                 break;
@@ -128,10 +134,10 @@ impl Scheduler {
                 Ok(step) => {
                     guard.round = step.round;
                     guard.finished = step.finished;
-                    if let Some(item) = step.item
-                        && !guard.items.contains(&item)
-                    {
-                        guard.items.push(item);
+                    for item in step.items {
+                        if !guard.items.contains(&item) {
+                            guard.items.push(item);
+                        }
                     }
                 }
                 Err(error) => {
@@ -141,7 +147,7 @@ impl Scheduler {
             }
             // Give another shard the bounded job slot once a delayed phase
             // completes, even if this shard has an arbitrarily long directory.
-            if resuming {
+            if resuming || board.config.journal_free {
                 break;
             }
         }

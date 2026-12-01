@@ -22,14 +22,10 @@ impl EffectVerifier {
     /// Once an effect leaves the outbox, its provider's immutable completion
     /// evidence must authorize retries instead of this current-head lookup.
     pub async fn verify(&self, source: &EffectSource, kind: &EffectKind) -> Result<(), StoreError> {
-        validate_source(source)?;
-        if source.effect_id.sid != source.commit.sid
-            || source.effect_id.commit != source.commit.sequence
-            || digest_json(&serde_json::to_value(kind).map_err(|_| invalid())?)
-                != source.content_digest
-        {
-            return Err(invalid());
-        }
+        self.verified_checkpoint(source, kind).await.map(drop)
+    }
+    pub(crate) async fn verified_checkpoint(&self, source: &EffectSource, kind: &EffectKind) -> Result<Checkpoint, StoreError> {
+        verify_effect_content(source, kind)?;
         let document = self
             .documents
             .read_document(&self.layout.ckpt(&source.commit.sid)?)
@@ -54,33 +50,50 @@ impl EffectVerifier {
                 return Err(StoreError::NotApplied { code: "effect_control_changed".into() });
             }
         }
-        if envelope.checkpoint.format_version != 1 {
-            return Err(StoreError::UnsupportedFormat {
-                format: envelope.checkpoint.format_version,
-            });
-        }
-        let batch = envelope.checkpoint.outbox.as_ref().ok_or_else(invalid)?;
-        if envelope.checkpoint.commit_seq != source.commit.sequence
-            || envelope.checkpoint.consumed != source.commit.consumed
-            || batch.source_commit != source.commit.sequence
-            || batch.commit_id != source.commit.commit_id
-            || batch.content_digest != source.commit.content_digest
-        {
-            return Err(invalid());
-        }
-        let mut effects = batch
-            .effects
-            .iter()
-            .filter(|effect| effect.id == source.effect_id);
-        let effect = effects.next().ok_or_else(invalid)?;
-        if effects.next().is_some()
-            || effect.content_digest != source.content_digest
-            || effect.kind != *kind
-        {
-            return Err(invalid());
-        }
-        Ok(())
+        verify_outbox(source, kind, &envelope.checkpoint)?;
+        Ok(envelope.checkpoint)
     }
+}
+
+pub(crate) fn verify_effect_content(source: &EffectSource, kind: &EffectKind) -> Result<(), StoreError> {
+    validate_source(source)?;
+    if source.effect_id.sid != source.commit.sid
+        || source.effect_id.commit != source.commit.sequence
+        || digest_json(&serde_json::to_value(kind).map_err(|_| invalid())?)
+            != source.content_digest
+    {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
+pub(crate) fn verify_outbox(source: &EffectSource, kind: &EffectKind, checkpoint: &Checkpoint) -> Result<(), StoreError> {
+    if checkpoint.format_version != 1 {
+        return Err(StoreError::UnsupportedFormat {
+            format: checkpoint.format_version,
+        });
+    }
+    let batch = checkpoint.outbox.as_ref().ok_or_else(invalid)?;
+    if checkpoint.commit_seq != source.commit.sequence
+        || checkpoint.consumed != source.commit.consumed
+        || batch.source_commit != source.commit.sequence
+        || batch.commit_id != source.commit.commit_id
+        || batch.content_digest != source.commit.content_digest
+    {
+        return Err(invalid());
+    }
+    let mut effects = batch
+        .effects
+        .iter()
+        .filter(|effect| effect.id == source.effect_id);
+    let effect = effects.next().ok_or_else(invalid)?;
+    if effects.next().is_some()
+        || effect.content_digest != source.content_digest
+        || effect.kind != *kind
+    {
+        return Err(invalid());
+    }
+    Ok(())
 }
 
 /// Stable provenance retained with a completed effect. Owner and proof strings

@@ -63,6 +63,10 @@ impl DistGatewayCoreService for DistGatewayCore {
         }
     }
 
+    async fn get_task(&self, scope: &TaskScope, tid: &Tid) -> Result<TaskView, DistGatewayCoreError> {
+        self.tasks.get_view(scope, tid).await.map_err(read_error)?.ok_or(DistGatewayCoreError::NotFound)
+    }
+
     async fn restore_task(
         &self,
         scope: &TaskScope,

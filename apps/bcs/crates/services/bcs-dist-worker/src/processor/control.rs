@@ -199,6 +199,9 @@ impl WorkerProcessor {
             }
             return Ok(true);
         }
+        if blocked && self.replay_blocked_dispatch(slot).await? {
+            return Ok(true);
+        }
         if blocked || isolation.completion.is_some() {
             // The gate and evidence are durable. Keep remote obligations there,
             // not in a resident slot that can prevent healthy Session admission.
@@ -221,7 +224,7 @@ impl WorkerProcessor {
             .iter()
             .find(|t| matches!(t.phase, TaskPhase::AwaitingResult { .. }))
         {
-            let metadata = self.metadata(spec, &task.tid).await?;
+            let metadata = self.metadata(slot, spec, &task.tid).await?;
             Some(
                 archive_confirmed(
                     before,
@@ -236,7 +239,7 @@ impl WorkerProcessor {
         } else if before.tasks.iter().any(|t| t.phase == TaskPhase::Done) {
             Some(retire_published(before, slot.completed.as_ref()).map_err(store_error)?)
         } else if let Some(task) = before.tasks.front() {
-            let metadata = self.metadata(spec, &task.tid).await?;
+            let metadata = self.metadata(slot, spec, &task.tid).await?;
             let status = if task.phase == TaskPhase::Running {
                 TerminalStatus::Failed
             } else {
@@ -276,7 +279,7 @@ impl WorkerProcessor {
             }
             if let Some(obligation) = work.obligation {
                 let input = obligation.request.input;
-                let metadata = self.metadata(spec, &input.tid).await?;
+                let metadata = self.metadata(slot, spec, &input.tid).await?;
                 let mut base = before.clone();
                 base.tasks.push_back(TaskProgress {
                     tid: input.tid,

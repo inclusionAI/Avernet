@@ -120,12 +120,13 @@ impl StoreTaskFeed {
         if verified {
             self.io(self.verifier.verify(source, &kind)).await?;
         }
-        if terminal && self.config.compact_terminal_publication
+        let first_terminal = terminal && self.take_first_output_attempt(source);
+        if !first_terminal && terminal && (self.config.compact_terminal_publication || self.config.stream_output)
             && let Some(outcome) = self.replay_compact_publication(source, snapshot, &kind, &completion).await?
         {
             return Ok(outcome);
         }
-        if let Some(existing) = self.completion(&source.effect_id).await? {
+        if !first_terminal && let Some(existing) = self.completion(&source.effect_id).await? {
             return self.replay_snapshot(source, snapshot, kind, completion, existing).await;
         }
         if source.content_digest != completion.digest {
@@ -165,25 +166,36 @@ impl StoreTaskFeed {
         } else if snapshot.content.result_ref.is_some() {
             return Err(invalid("nonterminal_result_ref"));
         }
-        let (_, head) = self.head(&snapshot.sid).await?;
-        if snapshot.snapshot_event_id > head.completed_head {
+        let covered = if self.config.stream_output {
+            if let Some(status) = terminal_status(snapshot.content.status) {
+                self.stream_terminal_covers(snapshot, status).await?
+            } else {
+                self.stream_covers(&snapshot.sid, snapshot.snapshot_event_id).await?
+            }
+        } else {
+            snapshot.snapshot_event_id <= self.head(&snapshot.sid).await?.1.completed_head
+        };
+        if !covered {
             return Err(unavailable("snapshot_append_incomplete"));
         }
         let mut budget = CasBudget::new();
+        let mut cached = self.prior_published_task(source, &snapshot.tid)
+            .filter(|row| row.value.snapshot.scope == snapshot.scope);
         loop {
             budget.attempt(&key).await?;
-            let current = budget
-                .io(&key, self.task(&snapshot.scope, &snapshot.tid))
-                .await?
-                .ok_or_else(|| unavailable("snapshot_task_missing"))?;
+            let current = match cached.take() {
+                Some(row) => row,
+                None => budget.io(&key, self.scoped_stored_task(&snapshot.scope, &snapshot.tid))
+                    .await?.ok_or_else(|| unavailable("snapshot_task_missing"))?,
+            };
             self.projection
-                .validate_task_limits(snapshot, &current.value.output_limits)
+                .validate_task_limits(snapshot, &current.value.snapshot.output_limits)
                 .map_err(|_| invalid("snapshot_frozen_limits"))?;
-            if snapshot.sid != current.value.sid || snapshot.created_at != current.value.created_at
+            if snapshot.sid != current.value.snapshot.sid || snapshot.created_at != current.value.snapshot.created_at
             {
                 return Err(invalid("snapshot_frozen_identity"));
             }
-            if current.value.source_commit > snapshot.source_commit {
+            if current.value.snapshot.source_commit > snapshot.source_commit {
                 // Supersession is sufficient for a diagnostic snapshot, never
                 // for terminal publication: cleanup requires this exact proof.
                 if terminal_status(snapshot.content.status).is_some() {
@@ -191,12 +203,22 @@ impl StoreTaskFeed {
                 }
                 self.complete(&source.effect_id, &completion).await?;
                 return Ok(PublishOutcome::Superseded {
-                    source_commit: current.value.source_commit,
+                    source_commit: current.value.snapshot.source_commit,
                 });
             }
-            if current.value.source_commit == snapshot.source_commit {
-                if current.value != *snapshot {
+            if current.value.snapshot.source_commit == snapshot.source_commit {
+                if current.value.snapshot != *snapshot {
                     return Ok(PublishOutcome::ContentConflict);
+                }
+                if terminal && self.config.stream_output
+                    && let Some(marker) = terminal::TerminalMarker::publication(&current.value)
+                {
+                    self.verify_marker(&marker).await?;
+                    return Ok(if marker.effect == source.effect_id && marker.completion == completion {
+                        PublishOutcome::AlreadyApplied
+                    } else {
+                        PublishOutcome::ContentConflict
+                    });
                 }
                 if terminal && !self.config.compact_terminal_publication
                     && let Some(outcome) = self.replay_compact_publication(source, snapshot, &kind, &completion).await?
@@ -206,21 +228,30 @@ impl StoreTaskFeed {
                 self.complete_publication(source, kind, completion, terminal).await?;
                 return Ok(PublishOutcome::AlreadyApplied);
             }
-            if snapshot.snapshot_event_id < current.value.snapshot_event_id
+            if snapshot.snapshot_event_id < current.value.snapshot.snapshot_event_id
                 || snapshot.output_usage.cumulative_bytes
-                    < current.value.output_usage.cumulative_bytes
-                || terminal_status(current.value.content.status).is_some()
+                    < current.value.snapshot.output_usage.cumulative_bytes
+                || terminal_status(current.value.snapshot.content.status).is_some()
             {
                 return Err(invalid("snapshot_regression"));
             }
+            let updated = StoredTask {
+                snapshot: snapshot.clone(),
+                first_working_receipt: current.value.first_working_receipt,
+                terminal_publication: (terminal && self.config.stream_output).then(|| StoredEffectReceipt {
+                    effect: source.effect_id.clone(), completion: completion.clone(),
+                }),
+            };
             if budget
                 .io(
                     &key,
-                    self.write(&key, Some(current.version), snapshot, &key),
+                    self.write_task(&key, current.version, updated, source),
                 )
                 .await?
             {
-                self.complete_publication(source, kind, completion, terminal).await?;
+                if !(terminal && self.config.stream_output) {
+                    self.complete_publication(source, kind, completion, terminal).await?;
+                }
                 return Ok(PublishOutcome::Published);
             }
         }
@@ -251,6 +282,19 @@ impl StoreTaskFeed {
         kind: &EffectKind,
         completion: &Completion,
     ) -> Result<Option<PublishOutcome>, StoreError> {
+        if self.config.stream_output
+            && let Some(task) = self.scoped_stored_task(&snapshot.scope, &snapshot.tid).await?
+            && let Some(marker) = terminal::TerminalMarker::publication(&task.value)
+        {
+            self.verify_marker(&marker).await?;
+            return Ok(Some(if marker.effect == source.effect_id && marker.kind == *kind
+                && marker.completion == *completion
+            {
+                PublishOutcome::AlreadyApplied
+            } else {
+                PublishOutcome::ContentConflict
+            }));
+        }
         let key = self.layout.task_terminal_publish(&snapshot.tid)?;
         let Some(marker) = self.read::<terminal::TerminalMarker>(&key).await?.map(|stored| stored.value)
             .filter(|marker| marker.publication_is_completion)

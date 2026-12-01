@@ -47,12 +47,12 @@ impl StoreDispatch {
         )
         .await
     }
-    pub(super) async fn write<T: Serialize>(
+    pub(super) async fn write_version<T: Serialize>(
         &self,
         key: &str,
         expected: Option<Version>,
         value: &T,
-    ) -> Result<bool, StoreError> {
+    ) -> Result<Option<Version>, StoreError> {
         if bytes(value)? > 960 * 1024 {
             return Err(invalid("dispatch_document_capacity"));
         }
@@ -64,7 +64,10 @@ impl StoreDispatch {
                     None => self.stores.documents.create_document(key, &value).await,
                 }
                 .map_err(|e| crate::error::from_write(&e, key))?;
-                Ok(matches!(result, WriteOutcome::Applied { .. }))
+                Ok(match result {
+                    WriteOutcome::Applied { version } => Some(version),
+                    WriteOutcome::ConditionNotMet => None,
+                })
             },
             true,
             key,

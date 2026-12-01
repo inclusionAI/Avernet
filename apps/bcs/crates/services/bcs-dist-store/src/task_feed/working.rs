@@ -9,11 +9,13 @@ impl StoreTaskFeed {
     ) -> Result<IdempotentWrite, StoreError> {
         let PublishCommittedWorkingV2 {
             source,
+            previous,
             event,
             snapshot,
         } = &request;
         let identity = completion_identity(source)?;
         let kind = EffectKind::PublishWorkingV2 {
+            previous: *previous,
             event: event.clone(),
             snapshot: snapshot.clone(),
         };
@@ -38,14 +40,27 @@ impl StoreTaskFeed {
             }
         };
         let verified = source.control_revision.is_some();
-        if verified {
-            if !verified {
-                self.io(self.verifier.verify(source, &kind)).await?;
+        if verified && !self.working_commits.as_ref().is_some_and(|sessions| {
+            sessions.has_local_output_commit(source, &kind)
+        }) {
+            self.io(self.verifier.verify(source, &kind)).await?;
+        }
+        let initial = if self.config.stream_output {
+            let stored = self.submitted_or_read(&snapshot.scope, &snapshot.tid).await?;
+            if let Some(receipt) = &stored.value.first_working_receipt {
+                return Ok(if receipt.effect == source.effect_id {
+                    classify(receipt.completion.clone())
+                } else {
+                    IdempotentWrite::ContentConflict
+                });
             }
-        }
-        if let Some(stored) = self.completion(&source.effect_id).await? {
-            return Ok(classify(stored));
-        }
+            Some(Versioned { value: stored.value.snapshot, version: stored.version })
+        } else {
+            if let Some(stored) = self.completion(&source.effect_id).await? {
+                return Ok(classify(stored));
+            }
+            None
+        };
         let result = async {
             if !verified {
                 self.io(self.verifier.verify(source, &kind)).await?;
@@ -54,6 +69,7 @@ impl StoreTaskFeed {
                 if interactions == &snapshot.content.interactions)
                 || snapshot.content.status != TaskStatus::Working || snapshot.content.result_ref.is_some()
                 || event.id.commit != source.commit.sequence || event.id.index != NonZeroU32::MIN
+                || previous.is_some_and(|id| id >= event.id)
                 || snapshot.source_commit != event.id.commit || snapshot.snapshot_event_id != Some(event.id)
                 || event.tid != snapshot.tid || snapshot.sid != source.commit.sid
                 || !event.tid.0.starts_with(&format!("{}.", snapshot.sid.0))
@@ -62,8 +78,11 @@ impl StoreTaskFeed {
             }
             self.validate_event(event, snapshot).await?;
             let display = self.display(&snapshot.content.snapshot, &snapshot.output_limits).await?;
-            let current = self.task(&snapshot.scope, &snapshot.tid).await?
-                .ok_or_else(|| unavailable("snapshot_task_missing"))?;
+            let current = match initial {
+                Some(stored) => stored,
+                None => self.task(&snapshot.scope, &snapshot.tid).await?
+                    .ok_or_else(|| unavailable("snapshot_task_missing"))?,
+            };
             self.projection.validate_task_limits(snapshot, &current.value.output_limits)
                 .map_err(|_| invalid("snapshot_frozen_limits"))?;
             if current.value != *snapshot && (current.value.source_commit != CommitSeq(0)
@@ -81,7 +100,14 @@ impl StoreTaskFeed {
             {
                 return Err(invalid("first_working_display_conflict"));
             }
-            self.first_working_append(source, event, &completion, current.value == *snapshot).await?;
+            if self.config.stream_output {
+                if current.value == *snapshot {
+                    return Err(invalid("first_working_receipt_missing"));
+                }
+                self.stream_working(&request, &completion, current.version).await?;
+                return Ok(IdempotentWrite::Applied);
+            }
+            self.working_append(source, *previous, event, &completion, current.value == *snapshot).await?;
             if current.value != *snapshot {
                 let key = self.layout.task(&snapshot.tid)?;
                 if !self.write(&key, Some(current.version), snapshot, &key).await?
@@ -98,11 +124,12 @@ impl StoreTaskFeed {
             Err(error) => {
                 // Another replay can complete (and advance the checkpoint) at
                 // any boundary. A newer head by itself is never proof.
-                match self
-                    .completion(&source.effect_id)
-                    .await
-                    .map_err(|e| after_write(e, &source.commit.commit_id.0))?
-                {
+                let receipt = if self.config.stream_output {
+                    self.working_completion_for(&snapshot.tid, &source.effect_id).await
+                } else {
+                    self.completion(&source.effect_id).await
+                };
+                match receipt.map_err(|e| after_write(e, &source.commit.commit_id.0))? {
                     Some(stored) => Ok(classify(stored)),
                     None => Err(after_write(error, &source.commit.commit_id.0)),
                 }
@@ -110,9 +137,40 @@ impl StoreTaskFeed {
         }
     }
 
-    async fn first_working_append(
+    async fn stream_working(
+        &self,
+        request: &PublishCommittedWorkingV2,
+        completion: &Completion,
+        task_version: Version,
+    ) -> Result<(), StoreError> {
+        let PublishCommittedWorkingV2 { source, previous, event, snapshot } = request;
+        if !self.stream_predecessor(&snapshot.sid, *previous, event.id).await? {
+            return Err(invalid("first_working_predecessor"));
+        }
+        let bytes = bounded_bytes(event, MAX_EVENT_BYTES)?;
+        let session_key = self.layout.ev(&snapshot.sid)?;
+        self.append_one(&session_key, event.id, &source.effect_id, bytes).await?;
+        let key = self.layout.task(&snapshot.tid)?;
+        let stored = StoredTask {
+            snapshot: snapshot.clone(),
+            terminal_publication: None,
+            first_working_receipt: Some(StoredEffectReceipt {
+                effect: source.effect_id.clone(), completion: completion.clone(),
+            }),
+        };
+        if !self.write_task(&key, task_version, stored, source).await? {
+            // Both stream entries are durable. The losing version alone cannot
+            // tell whether another worker completed the CAS or just advanced it.
+            return Err(unknown(&key));
+        }
+        self.remember_stream_output(&snapshot.sid, event.id, None);
+        Ok(())
+    }
+
+    async fn working_append(
         &self,
         source: &EffectSource,
+        previous: Option<EventId>,
         event: &OutputEvent,
         completion: &Completion,
         snapshot_already_published: bool,
@@ -121,7 +179,7 @@ impl StoreTaskFeed {
             identity: completion.identity.clone(),
             digest: completion.digest.clone(),
             effect: source.effect_id.clone(),
-            previous: None,
+            previous,
             first: event.id,
             last: event.id,
             visible_on_completion: false,
@@ -135,7 +193,7 @@ impl StoreTaskFeed {
         ];
         let bytes = bounded_bytes(event, MAX_EVENT_BYTES)?;
         let (mut version, mut head) = self.head(sid).await?;
-        if version.is_none() && !snapshot_already_published {
+        if version.is_none() && previous.is_none() && !snapshot_already_published {
             let mut empty = true;
             for stream in &streams {
                 let page = self
@@ -168,6 +226,18 @@ impl StoreTaskFeed {
                 (version, head) = self.head(sid).await?;
             }
         }
+        if previous.is_some() && head.completed_head == previous
+            && head.pending.is_none() && !snapshot_already_published
+            && let Some(expected) = version
+        {
+            head.first_working = None;
+            head.pending = Some(reservation.clone());
+            if let Some(written) = self.write_version(&key, Some(expected), &head, &key).await? {
+                version = Some(written);
+            } else {
+                (version, head) = self.head(sid).await?;
+            }
+        }
         let appended = |head: &OutputHead| {
             head.completed_head == Some(event.id) && head.first_working.as_ref() == Some(&proof)
         };
@@ -179,7 +249,7 @@ impl StoreTaskFeed {
         };
         if snapshot_already_published
             || head.pending.as_ref() != Some(&reservation)
-            || head.completed_head.is_some()
+            || head.completed_head != previous
         {
             return Err(invalid("first_working_head_conflict"));
         }

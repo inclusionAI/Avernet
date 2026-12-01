@@ -57,7 +57,7 @@ impl PendingWake {
         // Close the batch before issuing IO: the reader could drain this wake
         // while its write reply is still in flight.
         drop(self);
-        let _ = StoreInboxProducer { inner }.wake(&sid).await;
+        let _ = StoreInboxProducer { inner, sessions: None }.wake(&sid).await;
     }
 }
 

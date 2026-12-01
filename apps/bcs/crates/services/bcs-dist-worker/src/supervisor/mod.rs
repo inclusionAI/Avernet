@@ -233,11 +233,9 @@ impl DispatchSupervisor {
             report.failures = 1;
             return report;
         }
-        // An incomplete page may retain a native IO future and its shared
-        // permit. Resume it on the next discovery turn, not after visiting all
-        // other shards. The provider fixes the round cut; a completed round or
-        // failed call yields to the next shard, while processing still alternates.
-        if page.next.is_none() {
+        // Finish retained native IO promptly. An indexed page with a saved
+        // continuation yields its turn even if more entries remain on this shard.
+        if page.next.is_none() || self.ports.dispatch.scan_can_yield(cursor.shard) {
             self.next_shard = (index + 1) % shard_count;
         }
         cursor.after = page.next;

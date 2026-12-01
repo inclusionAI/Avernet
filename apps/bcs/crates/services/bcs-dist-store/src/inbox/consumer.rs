@@ -365,18 +365,22 @@ impl ShardFeedPort for Feed {
         &mut self, proof: &CommitReceipt, delivery: Option<&DeliveryReceipt>,
     ) -> Result<bool, StoreError> {
         self.check_watch(&proof.sid)?;
-        // This provider retains the log. This single live proof also covers
-        // the validation performed by trim_committed on the standalone path.
-        let head = self.store.validate_proof(proof).await?;
-        if let Some(pos) = &head.checkpoint.consumed {
+        if delivery.is_some_and(|receipt| receipt.consumer_generation != self.generation) {
+            return Err(invalid("receipt_scope"));
+        }
+        // The retained log is unchanged. An exact same-reader delivery can use
+        // the committed cursor we observed locally. Recovery validates it live.
+        let committed = if delivery.is_some()
+            && self.store.sessions.as_ref().is_some_and(|s| s.has_commit_receipt(proof))
+        {
+            proof.consumed.clone()
+        } else {
+            self.store.validate_proof(proof).await?.checkpoint.consumed
+        };
+        if let Some(pos) = &committed {
             self.store.cursor(&proof.sid, pos)?;
         }
-        if let Some(receipt) = delivery {
-            if receipt.consumer_generation != self.generation {
-                return Err(invalid("receipt_scope"));
-            }
-        }
-        self.install_watch(proof.sid.clone(), head.checkpoint.consumed, delivery.map(|r| (r, proof)))?;
+        self.install_watch(proof.sid.clone(), committed, delivery.map(|r| (r, proof)))?;
         Ok(true)
     }
     async fn unwatch(&mut self, sid: &Sid) -> Result<(), StoreError> {

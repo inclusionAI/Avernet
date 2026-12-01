@@ -1,9 +1,10 @@
 //! One proven committed effect per visit. Only legacy isolation needs attempt records.
 use super::{commit::verify_checkpoint, effects::*, engine::*};
 use crate::runtime::{err, store_error};
+use bcs_dist_model::{AgentEventKind, InputBody};
 use bcs_dist_encoding::digest_json;
 use bcs_service_api::{
-    port::repo::distributed::{common::*, control::*, session::CommittedBatch},
+    port::repo::distributed::{common::*, control::*, dispatch::CreateCommittedDispatch, session::{CommittedBatch, EffectKind}},
     types::dist_runtime::RuntimeError,
 };
 impl WorkerProcessor {
@@ -33,6 +34,16 @@ impl WorkerProcessor {
             }
             _ => return Err(err("session_control_paused")),
         };
+        let delta_tid = slot.input.as_ref().and_then(|input| {
+            if combined_control.is_none() || receipt.consumed.as_ref() != Some(&input.read_through) {
+                return None;
+            }
+            match input.entries.as_slice() {
+                [entry] if matches!(&entry.body, InputBody::Agent { event }
+                    if event.kind == AgentEventKind::Delta) => Some(&entry.tid),
+                _ => None,
+            }
+        });
         let result = self
             .effects
             .replay(
@@ -41,7 +52,9 @@ impl WorkerProcessor {
                 self.config.request_timeout,
                 &mut slot.replay,
                 &mut slot.dispatch_specs,
+                &mut slot.last_publication,
                 combined_control,
+                delta_tid,
                 || self.runtime.may_continue_round(&owner).unwrap_or(false),
             )
             .await;
@@ -97,6 +110,41 @@ impl WorkerProcessor {
             Err(EffectFailure::Blocked(code)) => Err(err(code)),
             Err(EffectFailure::Stopped) => Err(err("worker_not_ready")),
         }
+    }
+
+    /// After closing admission, only finish creating Dispatch records proven by
+    /// the already-committed outbox. Leave every other effect for recovery.
+    pub(super) async fn replay_blocked_dispatch(&self, slot: &mut Slot) -> Result<bool, RuntimeError> {
+        let checkpoint = &slot.acquired.envelope.checkpoint;
+        let Some(batch) = &checkpoint.outbox else { return Ok(false) };
+        let index = slot.blocked_dispatch_next;
+        if index >= committed_dispatch_prefix(batch) {
+            return Ok(false);
+        }
+        let effect = &batch.effects[index];
+        let EffectKind::CreateDispatch { spec } = &effect.kind else {
+            return Err(err("outbox_blocked_invalid"));
+        };
+        let receipt = slot.acquired.last_commit.as_ref().ok_or_else(|| err("checkpoint_proof_missing"))?;
+        if slot.blocked_dispatch_next == 0 {
+            verify_checkpoint(checkpoint, receipt).map_err(store_error)?;
+            validate_batch(batch, receipt).map_err(|_| err("outbox_blocked_invalid"))?;
+        }
+        let request = CreateCommittedDispatch {
+            source: EffectSource {
+                control_revision: None,
+                commit: receipt.clone(),
+                effect_id: effect.id.clone(),
+                content_digest: effect.content_digest.clone(),
+            },
+            spec: spec.clone(),
+        };
+        if self.io(self.ports.dispatch.create(request)).await? == IdempotentWrite::ContentConflict {
+            return Err(err("dispatch_creation_conflict"));
+        }
+        slot.blocked_dispatch_next = index + 1;
+        let _ = self.io(self.ports.dispatch.notify(&spec.pool, &spec.did)).await;
+        Ok(true)
     }
 
     pub(super) async fn park_replay(&self, slot: &mut Slot) -> Result<(), RuntimeError> {

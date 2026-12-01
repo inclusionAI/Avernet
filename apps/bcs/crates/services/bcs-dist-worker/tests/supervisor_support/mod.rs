@@ -99,6 +99,9 @@ pub struct Board {
 }
 #[async_trait]
 impl DispatchControlPort for Board {
+    fn scan_can_yield(&self, shard: ShardId) -> bool {
+        self.inner.scan_can_yield(shard)
+    }
     fn scan_budget_profile(&self) -> Option<ScanBudgetProfile> {
         self.inner.scan_budget_profile()
     }

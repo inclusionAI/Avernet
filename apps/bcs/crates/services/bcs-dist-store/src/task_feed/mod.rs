@@ -1,15 +1,21 @@
 //! Committed TaskFeed with explicit append evidence and logical retention.
 mod append;
+mod final_body;
+use final_body::{FinalBodyReceipt, FinalBodyStamp, StreamSource};
 mod follow;
 mod publish;
 mod reader;
 mod retention;
 mod storage;
+mod stream_output;
 mod terminal;
 mod working;
+mod working_receipt;
+use working_receipt::{StoredTask, StoredEffectReceipt};
 
 use crate::{
     codec::{decode_json, encode_json},
+    coordination::CoordinationStore,
     evidence::{EffectVerifier, completion_identity},
     identity::{digest_fields, digest_json, hex_of},
     layout::KeyLayout,
@@ -51,6 +57,8 @@ pub struct TaskFeedConfig {
     pub io_timeout: Duration,
     pub poll_interval: Duration,
     pub max_followers: usize,
+    /// Read and publish by actual stream positions in a dedicated namespace.
+    pub stream_output: bool,
     /// Use the durable append completion to advance the visible head.
     pub defer_append_head_update: bool,
     /// Store terminal publication completion in the per-task marker.
@@ -66,20 +74,28 @@ impl Default for TaskFeedConfig {
             io_timeout: Duration::from_secs(2),
             poll_interval: Duration::from_millis(250),
             max_followers: 128,
+            stream_output: false,
             defer_append_head_update: false,
             compact_terminal_publication: false,
         }
     }
 }
 
+struct StreamTip { sid: Sid, event: EventId, body: Option<FinalBodyReceipt> }
+
 #[derive(Clone)]
 pub struct StoreTaskFeed {
     stores: TaskFeedStores,
     projection: Arc<dyn OutputProjectionCoreService>,
     verifier: EffectVerifier,
+    working_commits: Option<Arc<CoordinationStore>>,
+    terminal_output: Arc<std::sync::Mutex<Option<(Sid, OutputEvent)>>>,
+    submitted_task: Arc<std::sync::Mutex<Option<Versioned<StoredTask>>>>,
+    published_task: Arc<std::sync::Mutex<Option<(ShardOwner, Versioned<StoredTask>)>>>,
     layout: KeyLayout,
     config: TaskFeedConfig,
     followers: Arc<tokio::sync::Semaphore>,
+    stream_tip: Arc<std::sync::Mutex<Option<StreamTip>>>,
 }
 impl StoreTaskFeed {
     pub fn new(
@@ -111,13 +127,33 @@ impl StoreTaskFeed {
             return Err(unavailable("task_feed_capabilities"));
         }
         Ok(Self {
+            stream_tip: Arc::default(),
             verifier: EffectVerifier::new(stores.documents.clone(), layout.clone()),
+            working_commits: None,
+            terminal_output: Arc::new(std::sync::Mutex::new(None)),
+            submitted_task: Arc::new(std::sync::Mutex::new(None)),
+            published_task: Arc::default(),
             stores,
             projection,
             layout,
             followers: Arc::new(tokio::sync::Semaphore::new(config.max_followers)),
             config,
         })
+    }
+
+    fn take_first_output_attempt(&self, source: &EffectSource) -> bool {
+        self.config.stream_output && source.control_revision.is_some()
+            && self.working_commits.as_ref().is_some_and(|sessions| sessions.take_first_output_attempt(source))
+    }
+
+    /// Locally confirmed normal commits for the initial Working projection and
+    /// first publication of a text Delta. Cold recovery verifies storage.
+    pub fn with_confirmed_working_commits(mut self, sessions: Arc<CoordinationStore>) -> Result<Self, StoreError> {
+        if !sessions.shares_document_backend(&self.layout, self.stores.documents.as_ref()) {
+            return Err(invalid("task_feed_session_backend"));
+        }
+        self.working_commits = Some(sessions);
+        Ok(self)
     }
 }
 
@@ -204,7 +240,16 @@ struct TrimProgress {
     fixed_head: EventId,
     after: Option<EventId>,
     verified_through: Option<EventId>,
+    /// The last published cut remains valid while checking the next one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    stream_cut: Option<SessionTrimCut>,
     complete: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct SessionTrimCut {
+    keep_from: EventId,
+    removed_through: Option<EventId>,
 }
 
 #[async_trait]
@@ -215,7 +260,10 @@ impl TaskPublisherPort for StoreTaskFeed {
         self.first_working(request).await
     }
     async fn append(&self, request: AppendCommittedEvents) -> Result<AppendOutcome, StoreError> {
-        self.append_batch(request).await
+        self.append_batch(request, false).await
+    }
+    async fn append_delta(&self, request: AppendCommittedEvents) -> Result<AppendOutcome, StoreError> {
+        self.append_batch(request, true).await
     }
     async fn publish(
         &self,

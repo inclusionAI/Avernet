@@ -1,11 +1,13 @@
 //! Durable DispatchBoard over public document, index and stream plugins.
 mod control;
+mod indexed;
 mod journal;
 mod scan;
 mod scan_scheduler;
 mod storage;
 use crate::{
     codec::{decode_json, encode_json},
+    coordination::CoordinationStore,
     evidence::{EffectVerifier, completion_identity},
     layout::KeyLayout,
 };
@@ -40,6 +42,8 @@ pub struct DispatchStores {
 }
 #[derive(Debug, Clone)]
 pub struct DispatchConfig {
+    /// Select at namespace creation. Every Worker and Supervisor must agree.
+    pub journal_free: bool,
     pub command_streams: crate::command::CommandStreams,
     pub max_dispatches: usize,
     pub max_receipts: usize,
@@ -53,6 +57,7 @@ pub struct DispatchConfig {
 impl Default for DispatchConfig {
     fn default() -> Self {
         Self {
+            journal_free: false,
             command_streams: crate::command::CommandStreams::new(NonZeroU32::MIN),
             max_dispatches: 1024,
             max_receipts: 256,
@@ -70,10 +75,13 @@ pub struct StoreDispatch {
     stores: DispatchStores,
     layout: KeyLayout,
     verifier: EffectVerifier,
+    sessions: Option<Arc<CoordinationStore>>,
+    last_create: Arc<std::sync::Mutex<Option<ConfirmedCreate>>>,
     config: DispatchConfig,
     io_slots: Arc<tokio::sync::Semaphore>,
     scans: scan_scheduler::ScanHandle,
     command_trims: Arc<crate::command::TrimCadence>,
+    indexed_sweeps: Arc<indexed::SweepCadence>,
 }
 impl StoreDispatch {
     pub fn new(
@@ -109,13 +117,26 @@ impl StoreDispatch {
         }
         Ok(Self {
             verifier: EffectVerifier::new(stores.documents.clone(), layout.clone()),
+            sessions: None,
+            last_create: Arc::default(),
             stores,
             layout,
             io_slots: Arc::new(tokio::sync::Semaphore::new(config.local_io)),
             scans: scan_scheduler::ScanHandle::new(),
             command_trims: Arc::default(),
+            indexed_sweeps: Arc::default(),
             config,
         })
+    }
+
+    /// Share confirmed outbox evidence with the colocated Worker. A cache miss
+    /// still verifies the durable checkpoint through the normal provider path.
+    pub fn with_session_store(mut self, sessions: Arc<CoordinationStore>) -> Result<Self, StoreError> {
+        if !sessions.shares_document_backend(&self.layout, self.stores.documents.as_ref()) {
+            return Err(invalid("dispatch_session_backend"));
+        }
+        self.sessions = Some(sessions);
+        Ok(self)
     }
 }
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -155,6 +176,14 @@ struct Directory {
     did: Did,
     receipts: usize,
     bytes: usize,
+}
+// One immutable notification route and at most one clean directory snapshot
+// per provider. Only an exact-version replacement can consume the snapshot.
+struct ConfirmedCreate {
+    did: Did,
+    pool: PoolId,
+    shard: ShardId,
+    journal: Option<Versioned<Journal>>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Journal {

@@ -45,7 +45,7 @@ impl WorkerProcessor {
             .iter()
             .find(|t| matches!(t.phase, TaskPhase::AwaitingResult { .. }))
         {
-            let metadata = self.metadata(spec, &task.tid).await?;
+            let metadata = self.metadata(slot, spec, &task.tid).await?;
             let completed = slot
                 .completed
                 .as_ref()
@@ -91,7 +91,7 @@ impl WorkerProcessor {
             if deadline.id == task_timeout_id(tid)
                 && before.tasks.iter().any(|t| t.tid == *tid && t.phase == TaskPhase::Queued)
             {
-                let metadata = self.metadata(spec, tid).await?;
+                let metadata = self.metadata(slot, spec, tid).await?;
                 return self.expire_task(before, &metadata, now, slot);
             }
             if before
@@ -99,7 +99,7 @@ impl WorkerProcessor {
                 .iter()
                 .any(|t| t.tid == *tid && t.phase == TaskPhase::Running)
             {
-                let metadata = self.metadata(spec, tid).await?;
+                let metadata = self.metadata(slot, spec, tid).await?;
                 if deadline.id == task_timeout_id(tid) {
                     return finalize_independently(
                         before,
@@ -150,7 +150,7 @@ impl WorkerProcessor {
             && !before.tasks.iter().any(|t| t.phase == TaskPhase::Running)
             && let Some(task) = before.tasks.iter().find(|t| t.phase == TaskPhase::Queued)
         {
-            let metadata = self.metadata(spec, &task.tid).await?;
+            let metadata = self.metadata(slot, spec, &task.tid).await?;
             return self.start_task(slot, before.clone(), metadata, now).await;
         }
         let Some(batch) = &slot.input else {
@@ -171,7 +171,7 @@ impl WorkerProcessor {
         }
         if let InputBody::User { payload } = &input.body {
             if !base.tasks.iter().any(|t| t.tid == input.tid) {
-                let metadata = self.metadata(spec, &input.tid).await?;
+                let metadata = self.metadata(slot, spec, &input.tid).await?;
                 if matches!(
                     metadata.content.status,
                     TaskStatus::Completed
@@ -237,7 +237,7 @@ impl WorkerProcessor {
                 .map(|c| Some((c, false)))
                 .map_err(store_error);
         };
-        let metadata = self.metadata(spec, &input.tid).await?;
+        let metadata = self.metadata(slot, spec, &input.tid).await?;
         if matches!(input.body, InputBody::Cancel { .. }) {
             return finalize_independently(
                 &base,
@@ -373,13 +373,20 @@ impl WorkerProcessor {
     }
     pub(super) async fn metadata(
         &self,
+        slot: &Slot,
         spec: &SessionSpec,
         tid: &Tid,
     ) -> Result<TaskSnapshot, RuntimeError> {
-        let metadata = self
-            .io(self.ports.tasks.load_snapshot(&spec.scope, tid))
-            .await?
-            .ok_or_else(|| err("task_snapshot_missing"))?;
+        let cached = slot.last_publication.as_ref()
+            .filter(|(published_tid, _)| published_tid == tid && !slot.recovering && Self::has_normal_control(slot))
+            .and_then(|(_, seq)| self.ports.tasks.locally_published_snapshot(
+                &spec.scope, tid, &slot.acquired.ownership, *seq,
+            ));
+        let metadata = match cached {
+            Some(metadata) => metadata,
+            None => self.io(self.ports.tasks.load_snapshot(&spec.scope, tid)).await?
+                .ok_or_else(|| err("task_snapshot_missing"))?,
+        };
         if metadata.sid != spec.sid || metadata.tid != *tid || metadata.scope != spec.scope {
             return Err(err("task_snapshot_identity"));
         }

@@ -49,6 +49,9 @@ impl std::ops::DerefMut for StoredCheckpoint {
 struct CachedSession {
     holder: ShardOwner,
     checkpoint: Option<Versioned<StoredCheckpoint>>,
+    locally_committed: bool,
+    // Highest output effect attempted from this locally confirmed commit.
+    last_output_attempt: u32,
     uncertain_acquisition: bool,
     known_checkpoint: bool,
 }
@@ -87,8 +90,15 @@ pub struct CoordinationStore {
     /// Whose owner records `ShardLeasePort` manages: the Worker's shards
     /// (`None`) or the Connector partitions of one pool.
     partitions: Option<PoolId>,
+    validate_stream_output: bool,
 }
 impl CoordinationStore {
+    /// The checkpoint CAS also fixes a single sequence of stream output IDs.
+    pub fn with_stream_output(mut self, enabled: bool) -> Self {
+        self.validate_stream_output = enabled;
+        self
+    }
+
     /// Makes `ShardLeasePort` manage the Connector partitions of `pool`
     /// instead of the Worker's shards: a `ShardId` is then a partition
     /// number and the owner record is `bcn:v1:<c>:<ns>:<pool>:p<nnnn>:owner`.
@@ -162,6 +172,7 @@ impl CoordinationStore {
             cache: Mutex::new(HashMap::new()),
             timers: Mutex::new(HashMap::new()),
             partitions: None,
+            validate_stream_output: false,
         })
     }
     async fn read<T: DeserializeOwned>(
@@ -232,6 +243,11 @@ impl CoordinationStore {
             .and_then(|entry| entry.checkpoint.clone()))
     }
     fn remember(&self, sid: &Sid, value: Versioned<StoredCheckpoint>) -> Result<(), StoreError> {
+        self.remember_checkpoint(sid, value, false)
+    }
+    fn remember_checkpoint(
+        &self, sid: &Sid, value: Versioned<StoredCheckpoint>, locally_committed: bool,
+    ) -> Result<(), StoreError> {
         let mut cache = self
             .cache
             .lock()
@@ -246,6 +262,8 @@ impl CoordinationStore {
         {
             entry.known_checkpoint = true;
             entry.checkpoint = Some(value);
+            entry.locally_committed = locally_committed;
+            entry.last_output_attempt = 0;
         }
         Ok(())
     }
@@ -267,6 +285,7 @@ impl CoordinationStore {
             entry.known_checkpoint = true;
             if invalidate {
                 entry.checkpoint = None;
+                entry.locally_committed = false;
             }
         }
         Ok(())
@@ -284,6 +303,7 @@ impl CoordinationStore {
                 return Ok(false);
             }
             entry.holder = holder.clone();
+            entry.locally_committed = false;
         } else {
             if cache.len() >= self.config.max_cached_sessions {
                 return Err(not_applied("session_cache_capacity"));
@@ -293,6 +313,8 @@ impl CoordinationStore {
                 CachedSession {
                     holder: holder.clone(),
                     checkpoint: None,
+                    locally_committed: false,
+                    last_output_attempt: 0,
                     uncertain_acquisition: false,
                     known_checkpoint: false,
                 },

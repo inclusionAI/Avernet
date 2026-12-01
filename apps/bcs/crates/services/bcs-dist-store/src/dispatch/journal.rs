@@ -1,12 +1,25 @@
 use super::*;
 
 enum Reservation {
-    NewDispatch,
+    NewDispatch(Versioned<Journal>),
     Pending,
     Completed(ReceiptResult),
 }
 
 impl StoreDispatch {
+    async fn confirmed_receipt(&self, intent: &Intent) -> Result<Option<ReceiptResult>, StoreError> {
+        let did = intent.did()?;
+        let Some(doc) = self.document(did).await? else {
+            return Ok(None);
+        };
+        let result = doc.value.receipt(intent);
+        if result.is_some() && self.config.journal_free && doc.value.due.is_some() {
+            let shard = KeyLayout::shard_of(&doc.value.view.spec.sid)?;
+            self.register_generation(shard, did, doc.value.receipts.len()).await?;
+        }
+        Ok(result)
+    }
+
     pub(super) async fn authorize(
         &self,
         source: &EffectSource,
@@ -35,21 +48,21 @@ impl StoreDispatch {
             return Ok((intent, None));
         }
         if !matches!(intent.kind, EffectKind::CreateDispatch { .. })
-            && let Some(receipt) = self
-                .document(did)
-                .await?
-                .and_then(|d| d.value.receipt(&intent))
+            && let Some(receipt) = self.confirmed_receipt(&intent).await?
         {
             return Ok((intent, Some(receipt)));
+        }
+        if matches!(intent.kind, EffectKind::CreateDispatch { .. })
+            && self.sessions.as_ref().is_some_and(|s| s.has_committed_dispatch(source, &intent.kind))
+        {
+            crate::evidence::verify_effect_content(source, &intent.kind)?;
+            return Ok((intent, None));
         }
         // For create, check the outbox first. A completed replay can instead
         // prove itself by the immutable receipt even after the outbox advanced.
         if let Err(error) = verify().await
         {
-            if let Some(receipt) = self
-                .document(did)
-                .await?
-                .and_then(|d| d.value.receipt(&intent))
+            if let Some(receipt) = self.confirmed_receipt(&intent).await?
             {
                 return Ok((intent, Some(receipt)));
             }
@@ -61,10 +74,22 @@ impl StoreDispatch {
         let did = intent.did()?;
         let shard = KeyLayout::shard_of(&Sid(did.0.clone()))?;
         let key = self.layout.dispatch_journal(shard);
+        let mut cached = if matches!(intent.kind, EffectKind::CreateDispatch { .. }) {
+            self.last_create.try_lock().ok().and_then(|mut slot| {
+                let last = slot.as_mut().filter(|last| last.shard == shard)?;
+                last.journal.take().filter(|j| !j.value.directory.iter().any(|d| d.did == *did))
+            })
+        } else {
+            None
+        };
         let mut budget = Budget::new();
         loop {
             budget.next(&key).await?;
-            let (version, mut root) = budget.io(&key, self.journal(shard)).await?;
+            let from_cache = cached.is_some();
+            let (version, mut root) = match cached.take() {
+                Some(j) => (Some(j.version), j.value),
+                None => budget.io(&key, self.journal(shard)).await?,
+            };
             if let Some(existing) = root.pending.iter().find(|p| p.effect == intent.effect) {
                 return if existing == intent {
                     Ok(Reservation::Pending)
@@ -101,6 +126,7 @@ impl StoreDispatch {
                     return Err(unavailable("dispatch_missing"));
                 }
                 if root.directory.len() >= self.config.max_dispatches {
+                    if from_cache { continue; }
                     return Err(unavailable("dispatch_history_capacity"));
                 }
                 root.directory.push(Directory {
@@ -120,10 +146,15 @@ impl StoreDispatch {
             d.bytes += retained;
             root.pending.push(intent.clone());
             if bytes(&root.directory)? > 256 * 1024 {
+                if from_cache { continue; }
                 return Err(unavailable("dispatch_directory_capacity"));
             }
-            if budget.io(&key, self.write(&key, version, &root)).await? {
-                return Ok(if new_did { Reservation::NewDispatch } else { Reservation::Pending });
+            if let Some(written) = budget.io(&key, self.write_version(&key, version, &root)).await? {
+                return Ok(if new_did {
+                    Reservation::NewDispatch(Versioned { version: written, value: root })
+                } else {
+                    Reservation::Pending
+                });
             }
         }
     }
@@ -139,19 +170,19 @@ impl StoreDispatch {
             if root.pending.len() == before {
                 return Ok(());
             }
-            if budget.io(&key, self.write(&key, version, &root)).await? {
+            if budget.io(&key, self.write_version(&key, version, &root)).await?.is_some() {
                 return Ok(());
             }
         }
     }
-    pub(super) async fn apply(&self, intent: &Intent, mut fresh_create: bool) -> Result<(ReceiptResult, bool), StoreError> {
+    pub(super) async fn apply(&self, intent: &Intent, mut fresh_create: bool) -> Result<(ReceiptResult, bool, usize), StoreError> {
         let did = intent.did()?;
         let key = self.layout.disp(did)?;
         let mut budget = Budget::new();
         loop {
             budget.next(&key).await?;
-            // Only the winner of a new directory reservation can skip the first
-            // probe. Absent+Replace still arbitrates with a concurrent helper.
+            // On first create, Absent+Replace arbitrates with concurrent helpers.
+            // A conflict retries against the actual document and its receipts.
             let current = if std::mem::take(&mut fresh_create) {
                 None
             } else {
@@ -160,7 +191,7 @@ impl StoreDispatch {
             if let Some(d) = &current
                 && let Some(receipt) = d.value.receipt(intent)
             {
-                return Ok((receipt, false));
+                return Ok((receipt, false, d.value.receipts.len()));
             }
             let (version, mut doc, result) = match current {
                 None => {
@@ -198,6 +229,9 @@ impl StoreDispatch {
                     (Some(stored.version), doc, result)
                 }
             };
+            if self.config.journal_free {
+                self.check_receipt_capacity(&doc, intent)?;
+            }
             doc.receipts.push(Receipt {
                 intent: intent.clone(),
                 result: result.clone(),
@@ -214,7 +248,7 @@ impl StoreDispatch {
                 .io(&key, self.mutate_disp(&key, version, &doc, patch))
                 .await?
             {
-                return Ok((result, true));
+                return Ok((result, true, doc.receipts.len()));
             }
         }
     }
@@ -222,26 +256,47 @@ impl StoreDispatch {
         &self,
         intent: &Intent,
     ) -> Result<(ReceiptResult, bool), StoreError> {
-        let fresh_create = match self.reserve(intent).await? {
+        if self.config.journal_free {
+            return self.execute_indexed(intent).await;
+        }
+        let reserved = match self.reserve(intent).await? {
             Reservation::Completed(receipt) => {
                 self.repair_existing(intent).await?;
                 return Ok((receipt, false));
             }
-            Reservation::NewDispatch => true,
-            Reservation::Pending => false,
+            Reservation::NewDispatch(journal) => Some(journal),
+            Reservation::Pending => None,
         };
-        let id = self.layout.disp(intent.did()?)?;
-        let result = self.apply(intent, fresh_create).await.map_err(|e| after_write(e, &id))?;
-        // Durable completion is already authoritative. Hint/notification outages do
-        // not invalidate it; the retained directory independently repairs both.
-        self.clear_pending(intent)
-            .await
-            .map_err(|e| after_write(e, &id))?;
-        if fresh_create && matches!(result, (ReceiptResult::Applied, true)) {
-            let did = intent.did()?;
-            let shard = KeyLayout::shard_of(&Sid(did.0.clone()))?;
-            let _ = self.hint_due(shard, did, Some(TimestampMillis(0))).await;
-        } else if let Some(doc) = self.document(intent.did()?).await.map_err(|e| after_write(e, &id))? {
+        let did = intent.did()?;
+        let id = self.layout.disp(did)?;
+        let (result, new, _) = self.apply(intent, reserved.is_some()).await.map_err(|e| after_write(e, &id))?;
+        let result = (result, new);
+        if let (Some(mut journal), EffectKind::CreateDispatch { spec }, (ReceiptResult::Applied, _)) =
+            (reserved, &intent.kind, &result)
+        {
+            let shard = KeyLayout::shard_of(&spec.sid)?;
+            let key = self.layout.dispatch_journal(shard);
+            journal.value.pending.retain(|p| p != intent);
+            let written = self.write_version(&key, Some(journal.version), &journal.value)
+                .await.map_err(|e| after_write(e, &id))?;
+            if written.is_none() {
+                // Another writer changed the shard. Remove only our own intent from the latest root.
+                self.clear_pending(intent).await.map_err(|e| after_write(e, &id))?;
+            }
+            if let Ok(mut slot) = self.last_create.lock() {
+                *slot = Some(ConfirmedCreate {
+                    did: did.clone(),
+                    pool: spec.pool.clone(),
+                    shard,
+                    journal: written.filter(|_| journal.value.pending.is_empty())
+                        .map(|version| Versioned { version, value: journal.value }),
+                });
+            }
+            // The directory and disp.due already register this creation with scan_due.
+            return Ok(result);
+        }
+        self.clear_pending(intent).await.map_err(|e| after_write(e, &id))?;
+        if let Some(doc) = self.document(did).await.map_err(|e| after_write(e, &id))? {
             let _ = self.hint(&doc.value).await;
         }
         Ok(result)

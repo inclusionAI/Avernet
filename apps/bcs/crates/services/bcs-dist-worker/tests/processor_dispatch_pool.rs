@@ -84,6 +84,15 @@ async fn a_created_dispatch_keeps_its_pool_when_a_worker_with_another_pool_takes
 
 #[tokio::test(start_paused = true)]
 async fn a_committed_outbox_is_replayed_into_its_recorded_pool_by_a_worker_configured_for_another() {
+    replay_unmaterialized_dispatch(false).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn blocked_session_still_replays_a_proven_dispatch_after_takeover() {
+    replay_unmaterialized_dispatch(true).await;
+}
+
+async fn replay_unmaterialized_dispatch(blocked: bool) {
     let runner = Runner::new(Mode::Wait);
     let f = Fixture::new(runner.clone()).await;
     let port = std::sync::Arc::new(FailingCreate {
@@ -106,6 +115,32 @@ async fn a_committed_outbox_is_replayed_into_its_recorded_pool_by_a_worker_confi
     );
     assert!(f.dispatch.get(&dispatch_id(&tid)).await.unwrap().is_none(), "create has not been applied yet");
 
+    if blocked {
+        use bcs_service_api::port::repo::distributed::control::*;
+        let control = f.coordination.load_control(&session().sid).await.unwrap().unwrap();
+        let blocked = f.coordination.isolate(
+            ControlGuard {
+                owner: control.owner,
+                expected_head: control.head,
+                expected_revision: control.control.revision,
+            },
+            AttemptIdentity {
+                id: RequestId("block-before-disp".into()),
+                head: control.head,
+                state_digest: control.checkpoint_digest,
+                input_digest: Digest("input".into()),
+                context_digest: Digest("context".into()),
+                frozen_now: TimestampMillis(1000),
+            },
+            AttemptOutcome::Uninterpretable {
+                code: "injected_isolation".into(),
+                isolation_id: RequestId("block-after-start-commit".into()),
+            },
+        ).await.unwrap();
+        assert!(matches!(blocked, ControlOutcome::Applied(snapshot)
+            if matches!(snapshot.control.mode, ControlMode::Blocked { .. })));
+    }
+
     // The first Worker is gone; a Worker configured for another pool takes over and replays.
     port.fail_create.store(false, std::sync::atomic::Ordering::SeqCst);
     f.model.advance(std::time::Duration::from_secs(10));
@@ -118,5 +153,15 @@ async fn a_committed_outbox_is_replayed_into_its_recorded_pool_by_a_worker_confi
             break;
         }
     }
-    assert_eq!(pool_of(&f, &dispatch_id(&tid)).await, PoolId("pool".into()));
+    let record = f.dispatch.get(&dispatch_id(&tid)).await.unwrap()
+        .expect("takeover should create the previously committed dispatch");
+    assert_eq!(record.view.spec.pool, PoolId("pool".into()));
+    if blocked {
+        use bcs_service_api::port::repo::distributed::control::{ControlMode, SessionControlPort};
+        let control = f.coordination.load_control(&session().sid).await.unwrap().unwrap();
+        assert!(matches!(control.control.mode, ControlMode::Blocked { isolation }
+            if isolation.closure.is_some()));
+        assert_eq!(control.head, outbox.source_commit);
+        assert_eq!(f.snapshot(&tid).await.content.status, TaskStatus::Submitted);
+    }
 }

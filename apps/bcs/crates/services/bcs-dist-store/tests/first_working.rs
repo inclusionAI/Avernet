@@ -9,6 +9,10 @@ use std::{collections::BTreeMap, num::NonZeroU32, ops::Bound};
 use task_feed_support::*;
 
 async fn working(f: &Fixture) -> PublishCommittedWorkingV2 {
+    working_after(f, None).await
+}
+
+async fn working_after(f: &Fixture, previous: Option<EventId>) -> PublishCommittedWorkingV2 {
     let mut snapshot = task();
     snapshot.source_commit = CommitSeq(3);
     snapshot.content.status = TaskStatus::Working;
@@ -22,12 +26,14 @@ async fn working(f: &Fixture) -> PublishCommittedWorkingV2 {
     };
     snapshot.snapshot_event_id = Some(event.id);
     let kind = EffectKind::PublishWorkingV2 {
+        previous,
         event: event.clone(),
         snapshot: snapshot.clone(),
     };
     let source = f.commit(3, vec![kind]).await.remove(0);
     PublishCommittedWorkingV2 {
         source,
+        previous,
         event,
         snapshot,
     }
@@ -178,6 +184,7 @@ async fn a_committed_but_uncovered_or_identity_changing_snapshot_cannot_start_ou
             _ => r.snapshot.content.snapshot = hello_snapshot(3, r.event.id).content.snapshot,
         }
         let kind = EffectKind::PublishWorkingV2 {
+            previous: None,
             event: r.event.clone(),
             snapshot: r.snapshot.clone(),
         };
@@ -192,5 +199,42 @@ async fn a_committed_but_uncovered_or_identity_changing_snapshot_cannot_start_ou
         ] {
             assert!(f.storage.read_document(&key).await.unwrap().is_none());
         }
+    }
+}
+
+#[tokio::test]
+async fn working_after_a_deferred_predecessor_recovers_every_interrupted_write() {
+    for fail_at in 1..=6 {
+        let f = Fixture::new().await;
+        let feed = f.with_config(bcs_dist_store::task_feed::TaskFeedConfig {
+            defer_append_head_update: true,
+            ..Default::default()
+        });
+        let previous = OutputEvent {
+            tid: task().tid,
+            id: event_id(2, 1),
+            body: OutputBody::Status { status: TaskStatus::Submitted, interactions: vec![] },
+        };
+        let source = f.commit(2, vec![EffectKind::AppendEvents {
+            previous: None,
+            events: vec![previous.clone()],
+        }]).await.remove(0);
+        assert_eq!(feed.append(AppendCommittedEvents {
+            source,
+            previous: None,
+            events: vec![previous.clone()],
+        }).await.unwrap(), AppendOutcome::Appended);
+        let working = working_after(&f, Some(previous.id)).await;
+        f.storage.clear();
+        f.storage.fail_write(fail_at);
+        assert!(feed.publish_working_v2(working.clone()).await.is_err());
+        assert!(matches!(f.reopen().publish_working_v2(working.clone()).await.unwrap(),
+            IdempotentWrite::Applied | IdempotentWrite::AlreadyApplied));
+        assert_eq!(f.feed.load_snapshot(&scope(), &working.event.tid).await.unwrap().unwrap(), working.snapshot);
+        let events = f.storage.range(
+            &f.layout.ev(&working.snapshot.sid).unwrap(),
+            Bound::Unbounded, Bound::Unbounded, NonZeroU32::new(3).unwrap(), false,
+        ).await.unwrap();
+        assert_eq!(events.entries.len(), 2);
     }
 }

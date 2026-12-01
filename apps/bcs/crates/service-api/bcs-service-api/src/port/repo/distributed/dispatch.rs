@@ -49,6 +49,10 @@ pub trait DispatchControlPort: Send + Sync {
     /// or repairing an effect, using the same read as outbox verification.
     fn verifies_live_control(&self) -> bool { false }
 
+    /// True if the last partial page has no outstanding IO on this shard.
+    /// A supervisor may then visit another shard before fetching its continuation.
+    fn scan_can_yield(&self, _shard: ShardId) -> bool { false }
+
     /// Unknown on legacy adapters; full phase-one assembly requires one shared identity.
     fn scan_budget_profile(&self) -> Option<super::budget::ScanBudgetProfile> {
         None

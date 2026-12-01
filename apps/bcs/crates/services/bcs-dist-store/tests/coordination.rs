@@ -119,6 +119,34 @@ fn commit(session: &AcquiredSession, seq: u64) -> CommitRequest {
     }
 }
 #[tokio::test]
+async fn stream_namespace_rejects_a_fork_and_an_unpublished_output_position() {
+    let (_, store) = setup();
+    let store = store.with_stream_output(true);
+    register(&store, "a").await;
+    let claim = claim(&store, "a", None).await;
+    let session = acquire(&store, &claim).await;
+    let first = EventId { commit: CommitSeq(1), index: std::num::NonZeroU32::MIN };
+    let mut request = commit(&session, 1);
+    request.candidate.last_event_id = Some(first);
+    assert!(store.commit(request.clone()).await.is_err());
+    let event = OutputEvent {
+        id: first,
+        tid: Tid("s0042.session.task".into()),
+        body: OutputBody::Status { status: TaskStatus::Working, interactions: vec![] },
+    };
+    let mut fork = Effect {
+        id: EffectId { sid: sid(), commit: CommitSeq(1), index: first.index },
+        content_digest: Digest("effect".into()),
+        kind: EffectKind::AppendEvents { previous: Some(first), events: vec![event.clone()] },
+    };
+    request.candidate.outbox.as_mut().unwrap().effects.push(fork.clone());
+    assert!(store.commit(request.clone()).await.is_err());
+    fork.kind = EffectKind::AppendEvents { previous: None, events: vec![event] };
+    request.candidate.outbox.as_mut().unwrap().effects = vec![fork];
+    assert!(matches!(store.commit(request).await.unwrap(), CommitOutcome::Committed(_)));
+}
+
+#[tokio::test]
 async fn competing_claims_have_one_winner_and_unknown_membership_is_not_dead() {
     let (_, s) = setup();
     register(&s, "a").await;

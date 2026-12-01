@@ -29,7 +29,7 @@ struct Token {
     round: u64,
 }
 pub(super) struct Step {
-    pub item: Option<Did>,
+    pub items: Vec<Did>,
     pub finished: bool,
     pub round: u64,
 }
@@ -51,6 +51,9 @@ impl StoreDispatch {
             }
         }
         let scheduler = self.scans.scheduler()?;
+        if self.config.journal_free && self.indexed_sweeps.cooling(shard) && scheduler.can_yield(shard) {
+            return self.scan_page(shard, vec![], true, 0);
+        }
         let Some(job) = scheduler.reserve(shard)? else {
             return self.scan_page(shard, vec![], false, 0);
         };
@@ -85,6 +88,7 @@ impl StoreDispatch {
         &self,
         shard: ShardId,
         now: TimestampMillis,
+        limit: u32,
     ) -> Result<Step, StoreError> {
         let key = self.layout.dispatch_scan(shard);
         // This permit belongs to the retained phase, not to one caller's poll.
@@ -93,6 +97,9 @@ impl StoreDispatch {
             .scan_budget
             .try_io()
             .ok_or_else(|| unavailable("scan_io_busy"))?;
+        if self.config.journal_free {
+            return self.indexed_scan_step(shard, now, &key, limit).await;
+        }
         let stored = self.read::<Scan>(&key).await?;
         let version = stored.as_ref().map(|s| s.version);
         let mut scan = stored.map(|s| s.value).unwrap_or_default();
@@ -148,7 +155,7 @@ impl StoreDispatch {
             let (_, root) = self.journal(shard).await?;
             if root.directory.is_empty() {
                 return Ok(Step {
-                    item: None,
+                    items: vec![],
                     finished: true,
                     round: scan.round,
                 });
@@ -188,15 +195,15 @@ impl StoreDispatch {
         }
         // The save remains inside the retained phase. Cancellation never restarts
         // its preceding reads; a new process recovers from this durable cursor.
-        if self.write(&key, version, &scan).await? {
+        if self.write_version(&key, version, &scan).await?.is_some() {
             Ok(Step {
-                item,
+                items: item.into_iter().collect(),
                 finished,
                 round: scan.round,
             })
         } else {
             Ok(Step {
-                item: None,
+                items: vec![],
                 finished: false,
                 round: scan.round,
             })

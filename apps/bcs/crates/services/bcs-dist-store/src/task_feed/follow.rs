@@ -43,7 +43,7 @@ impl StoreTaskFeed {
                     );
                 }
                 if state.task.is_none() {
-                    state.store.cursor_after(&state.cursor)?;
+                    let after = state.store.cursor_after(&state.cursor)?;
                     let task = state
                         .store
                         .task(&state.scope, &state.cursor.tid)
@@ -59,6 +59,9 @@ impl StoreTaskFeed {
                         .validate_limits(&task.output_limits)
                         .map_err(|_| invalid("follow_limits"))?;
                     bounded_bytes(&task, 256 * 1024)?;
+                    if state.store.config.stream_output {
+                        state.store.validate_stream_position(&task.sid, after).await?;
+                    }
                     state.task = Some(task);
                 }
                 state
@@ -95,21 +98,28 @@ impl StoreTaskFeed {
             if self.has_gap(task, position).await? {
                 return Ok(FollowItem::Gap);
             }
-            let (_, head) = self.head(&cursor.sid).await?;
-            if position > head.completed_head {
-                return Err(invalid("output_cursor_future"));
-            }
-            if let Some(through) = head.completed_head
-                && position < Some(through)
-            {
+            let through = if self.config.stream_output {
+                None
+            } else {
+                let (_, head) = self.head(&cursor.sid).await?;
+                if position > head.completed_head {
+                    return Err(invalid("output_cursor_future"));
+                }
+                head.completed_head
+            };
+            if self.config.stream_output || position < through {
                 let events = self
                     .page(&self.layout.ev(&cursor.sid)?, position, through)
                     .await?;
+                if self.config.stream_output && events.is_empty() {
+                    tokio::time::sleep(self.config.poll_interval).await;
+                    continue;
+                }
                 let mut scanned = position;
                 let mut bytes = 0usize;
                 let mut items = Vec::new();
                 if events.is_empty() {
-                    scanned = Some(through);
+                    scanned = through;
                 }
                 for mut event in events {
                     let id = event.id;

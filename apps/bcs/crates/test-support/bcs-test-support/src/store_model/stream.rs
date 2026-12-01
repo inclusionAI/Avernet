@@ -67,9 +67,9 @@ impl StreamStorePlugin for Model {
                 fields: fields.clone(),
             },
         );
-        if self.measure_io.load(Ordering::Relaxed) && key.contains(":task-display-ev:") && let Some(bytes) = fields.get("event")
+        if self.measure_io.load(Ordering::Relaxed) && key.contains(":ev:") && let Some(bytes) = fields.get("event")
             && let Ok(event) = serde_json::from_slice(bytes) {
-            self.probe_display_events.lock().unwrap().push(event);
+            self.probe_output_events.lock().unwrap().push(event);
         }
         log.last = Some(next);
         self.finish(next)

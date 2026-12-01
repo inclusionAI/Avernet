@@ -755,6 +755,6 @@ fn first_working_is_one_covered_effect_but_a_later_round_keeps_the_prior_head() 
     later.commit_seq = CommitSeq(4);
     later.last_event_id = Some(EventId { commit: CommitSeq(3), index: std::num::NonZeroU32::MIN });
     let effects = make(&later).outbox.unwrap().effects;
-    assert!(matches!(&effects[..], [Effect {kind: EffectKind::AppendEvents {previous, ..}, ..},
-        Effect {kind: EffectKind::PublishSnapshot {..}, ..}] if *previous == later.last_event_id));
+    assert!(matches!(&effects[..], [Effect { kind: EffectKind::PublishWorkingV2 { previous, event, snapshot }, .. }]
+        if *previous == later.last_event_id && snapshot.snapshot_event_id == Some(event.id)));
 }

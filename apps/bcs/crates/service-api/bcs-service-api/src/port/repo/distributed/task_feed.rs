@@ -6,6 +6,7 @@ use futures::stream::BoxStream;
 #[derive(Debug, Clone, PartialEq)]
 pub struct PublishCommittedWorkingV2 {
     pub source: EffectSource,
+    pub previous: Option<EventId>,
     pub event: OutputEvent,
     pub snapshot: TaskSnapshot,
 }
@@ -55,19 +56,26 @@ pub enum TrimOutcome {
 
 #[async_trait]
 pub trait TaskPublisherPort: Send + Sync {
-    /// The provider checks the optional live control revision in EffectSource
-    /// even for retries, against the same durable read as effect verification.
+    /// The provider checks the optional control revision in EffectSource along
+    /// with effect provenance, including on retries. The explicitly enabled
+    /// MVP initial Working and first-attempt text Delta publications can use
+    /// an exact, locally confirmed ordinary commit for both checks.
     fn verifies_live_control(&self) -> bool { false }
 
-
-    /// Reserve only an absent Session head with empty Session and Task streams,
-    /// or resume that exact reservation. Success proves both explicit appends,
-    /// the visible head, and the matching Task snapshot. No multi-key atomicity.
+    /// Reserve after the exact visible predecessor, or resume the matching
+    /// reservation. First output requires an absent head and empty streams.
+    /// Success proves both appends, the visible head, and the Task snapshot.
+    /// No multi-key atomicity.
     async fn publish_working_v2(&self, request: PublishCommittedWorkingV2)
         -> Result<IdempotentWrite, StoreError>;
     /// Older ID alone is NOT AlreadyApplied. Partial batches resume in order;
     /// compacted success needs evidence of a previously completed batch.
     async fn append(&self, request: AppendCommittedEvents) -> Result<AppendOutcome, StoreError>;
+    /// Output of the live Delta at the commit's consumed Inbox position.
+    /// The provider still verifies the exact committed effect before publishing.
+    async fn append_delta(&self, request: AppendCommittedEvents) -> Result<AppendOutcome, StoreError> {
+        self.append(request).await
+    }
     /// Atomically publish state/content/coverage, ordered by ORIGINAL source commit.
     async fn publish(
         &self,
@@ -83,6 +91,14 @@ pub trait TaskPublisherPort: Send + Sync {
 pub enum RestoredTask {
     Final(TaskView),
     Live { view: TaskView, cursor: TaskCursor },
+}
+
+impl RestoredTask {
+    pub fn into_view(self) -> TaskView {
+        match self {
+            Self::Final(view) | Self::Live { view, .. } => view,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -117,6 +133,19 @@ pub trait TaskReaderPort: Send + Sync {
         scope: &TaskScope,
         tid: &Tid,
     ) -> Result<Option<TaskSnapshot>, StoreError>;
+    /// Optional Worker hint for the exact publication completed in this session ownership.
+    /// Implementations return None on eviction or mismatch. Public reads still load current storage.
+    fn locally_published_snapshot(
+        &self,
+        _scope: &TaskScope,
+        _tid: &Tid,
+        _owner: &SessionOwnership,
+        _source_commit: CommitSeq,
+    ) -> Option<TaskSnapshot> { None }
+    /// Point lookup only. A subscription must use restore to establish its cursor.
+    async fn get_view(&self, scope: &TaskScope, tid: &Tid) -> Result<Option<TaskView>, StoreError> {
+        Ok(self.restore(scope, tid).await?.map(RestoredTask::into_view))
+    }
     /// Fold snapshot S and events (S,H] into one consistent view. Retry concurrent
     /// trimming; handle null initial coverage without silently skipping first events.
     async fn restore(

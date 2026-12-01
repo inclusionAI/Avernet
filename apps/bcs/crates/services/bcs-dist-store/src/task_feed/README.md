@@ -6,7 +6,7 @@ It uses public DocumentCas, Stream and ZSet plugins, immutable Result/Blob ports
 and the same pure projection used by the Worker. It does not require native
 StreamRecovery or infer deletion evidence from a basic Stream read.
 
-An append reserves one exact source effect in the Session output-head document.
+The default format reserves one exact source effect in the Session output-head document.
 Explicit EventIds are confirmed in the main event stream and a per-Task display
 stream before a persistent completion record advances the visible head. The
 display stream excludes Thinking and other Tasks, bounding restore independently
@@ -25,8 +25,8 @@ Two opt-in settings exercise lower-write formats. With
 `defer_append_head_update`, an ordinary append writes one reservation. Once its
 matching immutable completion exists, readers derive the visible head and the
 next append or retention CAS folds that position into the document. Each read
-of a head with such a reservation also reads its completion. First Working V2
-uses its existing head update before publishing the Task snapshot.
+of a head with such a reservation also reads its completion. Working V2
+advances the visible head before publishing the Task snapshot.
 
 With `compact_terminal_publication`, the immutable per-Task terminal publication
 marker contains the complete effect receipt. It is created after the exact
@@ -37,9 +37,65 @@ of that namespace before opt-in. Older TaskFeed versions depend on an explicitly
 advanced head and a separate terminal publication receipt.
 
 
-For a Session's first `Working` status, [`PublishWorkingV2`](working.rs) uses
-one outbox effect and one completion. A new reservation requires an absent
-output-head and empty Session and Task display streams. Both explicit-ID appends
+### Stream-based POC
+
+Enable `TaskFeedConfig::stream_output` on every reader and writer in a fresh
+namespace and `CoordinationStore::with_stream_output(true)` on its Worker. The
+checkpoint CAS checks the output predecessor and assigns a single chain of
+committed event IDs. Writers append each event once to the session stream. An exact ID-and-content read resolves a lost append reply.
+The first Working snapshot and its replay receipt share a versioned task write.
+Later snapshots carry that receipt forward. A Worker that confirmed a snapshot
+write can reuse its version and contents for the same owner and task. An update
+still compares the stored version. A failed comparison or an ambiguous write
+discards the cached version. For the first publication of a single text Delta,
+the Worker identifies the consumed Delta by its Inbox position and task. The
+provider checks the exact event against its own successful local checkpoint
+CAS and consumes its first-attempt hint before appending. This permits that
+committed fragment to finish if ownership or control changes after the CAS.
+Retries, cache misses, Final output, archive saves and terminal publications
+keep their existing durable verification. A freshly committed output effect
+tries its writes directly on the first local attempt. Replays consult durable
+receipts.
+
+For a batch containing a single terminal event, `task-terminal-append` stores
+the append receipt. The final task CAS stores the publication receipt alongside
+the snapshot. When a commit contains only a single output artifact append followed
+by that task's SaveResult, the stream row carries the predecessor, content digest
+and receipt digest alongside its effect ID. The terminal append marker takes
+over this evidence before trim. A cold retry verifies the exact row or the
+retained receipt. A single text output update (an inline string upsert or a
+text append) uses the same stream receipt, including the first Delta in a
+response. After a lost reply or restart, the exact row proves the append.
+The terminal marker can retain the immediately preceding body. Earlier Delta
+rows remain in the stream when trim lacks a retained receipt covering them.
+Multi-event appends continue to use the per-effect completion. Updated
+Workers also recognize the previous stream-format records with separate receipts
+and markers when resuming work or trimming history. Deploy the updated Workers
+together before writing the compact receipts in a shared namespace.
+
+For a point GetTask on an initial Submitted snapshot with empty event coverage,
+the reader returns the stored view immediately. Working can be in the stream
+before the task CAS, so GetTask can briefly return Submitted while follow can
+deliver Working. Subscriptions, admission and waits still restore their cuts.
+
+Restore reads the task snapshot. A published terminal snapshot is checked
+against its archive without scanning the session stream. For a live task,
+restore scans from snapshot coverage through a fixed session tail and folds
+only that task's display events. Follow starts at the last rendered position
+and delivers subsequent events, including trailing Thinking. Older tasks and
+Thinking consume the same scan budget. Exhaustion returns a retryable error.
+The trim progress document retains the session removal boundary across restarts.
+Upgrade readers, writers and the trim worker together before enabling compact
+Final body receipts in a shared namespace.
+[Working replay](../../tests/stream_first_working.rs) and
+[reader handoff](../../tests/stream_output_reader.rs) exercise these boundaries.
+
+### Default format
+
+For a fresh Task's first `Working` status, [`PublishWorkingV2`](working.rs)
+uses one outbox effect and one completion. In a reused Session, reservation
+requires the exact committed predecessor to be visible. For first Session
+output, reservation requires an absent output-head and empty streams. Both explicit-ID appends
 must succeed before the head advances; the covering Task snapshot must be
 confirmed before the completion is created. These are separate writes, not a
 cross-key transaction. An interrupted replay resumes its own reservation or

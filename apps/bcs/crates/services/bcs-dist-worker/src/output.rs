@@ -84,6 +84,12 @@ async fn format_event(
 
 #[async_trait]
 impl DistTaskOutputReaderPort for WorkerOutputReader {
+    async fn get_view(&self, scope: &TaskScope, tid: &Tid) -> Result<Option<TaskView>, StoreError> {
+        let Some(mut view) = self.reader.get_view(scope, tid).await? else { return Ok(None) };
+        format_view(self.blobs.as_ref(), self.output.as_ref(), &mut view).await?;
+        Ok(Some(view))
+    }
+
     async fn restore(&self, scope: &TaskScope, tid: &Tid) -> Result<Option<RestoredTask>, StoreError> {
         let Some(mut restored) = self.reader.restore(scope, tid).await? else { return Ok(None); };
         let view = match &mut restored {

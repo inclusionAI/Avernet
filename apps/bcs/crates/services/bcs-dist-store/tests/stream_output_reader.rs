@@ -1,0 +1,225 @@
+#![allow(clippy::unwrap_used, reason = "provider conformance assertions")]
+mod common;
+mod task_feed_support;
+
+use bcs_dist_model::*;
+use bcs_dist_store::task_feed::TaskFeedConfig;
+use bcs_service_api::port::repo::distributed::{session::EffectKind, task_feed::*};
+use bcs_store_api::document::DocumentStorePlugin;
+use common::*;
+use futures::StreamExt;
+use task_feed_support::*;
+
+fn config() -> TaskFeedConfig {
+    TaskFeedConfig {
+        stream_output: true,
+        page_entries: 1,
+        ..TaskFeedConfig::default()
+    }
+}
+
+#[tokio::test]
+async fn snapshot_hands_off_trailing_thinking_and_foreign_rows_in_the_session_stream() {
+    let f = Fixture::new().await;
+    let tid = Tid(TID.into());
+    let mut foreign = task();
+    foreign.tid = Tid(format!("{SID}.other"));
+    f.storage
+        .create_document(
+            &f.layout.task(&foreign.tid).unwrap(),
+            &serde_json::to_value(&foreign).unwrap(),
+        )
+        .await
+        .unwrap();
+    let output = text_events(1);
+    let mut thinking = output[0].clone();
+    thinking.id = event_id(1, 2);
+    let OutputBody::Artifact { class, .. } = &mut thinking.body else {
+        panic!("artifact")
+    };
+    *class = OutputClass::Thinking;
+    let mut other = output[0].clone();
+    other.tid = foreign.tid;
+    other.id = event_id(1, 3);
+    let mut next_answer = output[1].clone();
+    next_answer.id = event_id(1, 4);
+    let events = vec![
+        output[0].clone(),
+        thinking.clone(),
+        other,
+        next_answer.clone(),
+    ];
+    let request = f.append_request(1, None, events).await;
+    let writer = f.with_config(config());
+    let reader = f.with_config(config());
+    let pause = f
+        .storage
+        .pause_after("stream.append", &f.layout.ev(&Sid(SID.into())).unwrap(), 3);
+    let append = tokio::spawn(async move { writer.append(request).await });
+    pause.reached().await;
+    let RestoredTask::Live { view, cursor } =
+        reader.restore(&scope(), &tid).await.unwrap().unwrap()
+    else {
+        panic!("live")
+    };
+    assert_eq!(view.covered_through, Some(event_id(1, 1)));
+    assert_eq!(display(&view).units[0].content, "he");
+    let mut future = cursor.clone();
+    let mut token: serde_json::Value = serde_json::from_str(&future.token.value).unwrap();
+    token["after"] = serde_json::to_value(event_id(1, 5)).unwrap();
+    future.token.value = token.to_string();
+    assert!(reader.validate_resume(&scope(), &future).await.is_err());
+    assert!(
+        reader
+            .follow(scope(), future)
+            .next()
+            .await
+            .unwrap()
+            .is_err()
+    );
+    let mut follow = reader.follow(scope(), cursor);
+    for expected in [vec![thinking], vec![], vec![next_answer]] {
+        if !expected.is_empty() && expected[0].id == event_id(1, 4) {
+            pause.resume();
+        }
+        let FollowItem::Events { items, next } = follow.next().await.unwrap().unwrap() else {
+            panic!("events")
+        };
+        assert_eq!(items, expected);
+        assert_eq!(
+            reader.validate_resume(&scope(), &next).await.unwrap(),
+            ResumeCheck::Valid
+        );
+    }
+    assert_eq!(append.await.unwrap().unwrap(), AppendOutcome::Appended);
+    assert!(
+        f.storage
+            .calls()
+            .iter()
+            .all(|op| !op.contains("output-head"))
+    );
+}
+
+#[tokio::test]
+async fn logical_trim_survives_restart_without_head_and_rejects_an_old_cursor() {
+    let f = Fixture::new().await;
+    let feed = f.with_config(config());
+    let tid = Tid(TID.into());
+    let RestoredTask::Live { cursor, .. } = feed.restore(&scope(), &tid).await.unwrap().unwrap()
+    else {
+        panic!("live")
+    };
+    let events = text_events(1);
+    let snapshot = hello_snapshot(1, event_id(1, 2));
+    let sources = f
+        .commit(
+            1,
+            vec![
+                EffectKind::AppendEvents {
+                    previous: None,
+                    events: events.clone(),
+                },
+                EffectKind::PublishSnapshot {
+                    snapshot: snapshot.clone(),
+                },
+            ],
+        )
+        .await;
+    feed.append(AppendCommittedEvents {
+        source: sources[0].clone(),
+        previous: None,
+        events,
+    })
+    .await
+    .unwrap();
+    feed.publish(PublishCommittedSnapshot {
+        source: sources[1].clone(),
+        snapshot,
+    })
+    .await
+    .unwrap();
+    let cut = RetentionRequest {
+        sid: Sid(SID.into()),
+        keep_from: event_id(1, 2),
+    };
+    let pause = f
+        .storage
+        .pause_after("before.stream.trim", &f.layout.ev(&cut.sid).unwrap(), 1);
+    let trimmer = f.with_config(config());
+    let request = cut.clone();
+    let trimming = tokio::spawn(async move { trimmer.trim(request).await });
+    pause.reached().await;
+    let reader = f.with_config(config());
+    assert_eq!(
+        reader.validate_resume(&scope(), &cursor).await.unwrap(),
+        ResumeCheck::Gap
+    );
+    assert_eq!(
+        reader
+            .follow(scope(), cursor)
+            .next()
+            .await
+            .unwrap()
+            .unwrap(),
+        FollowItem::Gap
+    );
+    pause.resume();
+    assert_eq!(trimming.await.unwrap().unwrap(), TrimOutcome::Trimmed);
+    assert_eq!(reader.trim(cut).await.unwrap(), TrimOutcome::AlreadyTrimmed);
+    let RestoredTask::Live { view, cursor } =
+        reader.restore(&scope(), &tid).await.unwrap().unwrap()
+    else {
+        panic!("live")
+    };
+    assert_eq!(display(&view).units[0].content, "hello");
+    assert_eq!(
+        reader.validate_resume(&scope(), &cursor).await.unwrap(),
+        ResumeCheck::Valid
+    );
+    assert!(
+        f.storage
+            .calls()
+            .iter()
+            .all(|op| !op.contains("output-head"))
+    );
+}
+
+#[tokio::test]
+async fn queued_get_ignores_a_busy_sessions_history_and_subscribe_keeps_its_cursor_contract() {
+    let f = Fixture::new().await;
+    let mut waiting = task();
+    waiting.tid = Tid(format!("{SID}.queued"));
+    f.storage.create_document(&f.layout.task(&waiting.tid).unwrap(),
+        &serde_json::to_value(&waiting).unwrap()).await.unwrap();
+    let feed = f.with_config(TaskFeedConfig { stream_output: true, ..Default::default() });
+    let template = text_events(1).remove(0);
+    let mut previous = None;
+    for commit in 1..=7 {
+        let events: Vec<_> = (1..=32).map(|index| OutputEvent {
+            id: event_id(commit, index), ..template.clone()
+        }).collect();
+        let last = events.last().unwrap().id;
+        let request = f.append_request(commit, previous, events).await;
+        assert_eq!(feed.append(request).await.unwrap(), AppendOutcome::Appended);
+        previous = Some(last);
+    }
+    let Some(RestoredTask::Live { view, .. }) = feed.restore(&scope(), &waiting.tid).await.unwrap()
+        else { panic!("expected queued task") };
+    assert_eq!(view.content.status, TaskStatus::Submitted);
+    assert!(display(&view).units.is_empty());
+    let next = OutputEvent { id: event_id(8, 1), ..template };
+    let request = f.append_request(8, previous, vec![next]).await;
+    assert_eq!(feed.append(request).await.unwrap(), AppendOutcome::Appended);
+    let model = &f.storage.model;
+    model.measure_io.store(true, std::sync::atomic::Ordering::Relaxed);
+    model.store_operations.lock().unwrap().clear();
+    let view = feed.get_view(&scope(), &waiting.tid).await.unwrap().unwrap();
+    assert_eq!(view.content.status, TaskStatus::Submitted);
+    assert_eq!(view.covered_through, None);
+    assert!(display(&view).units.is_empty());
+    let ops = model.store_operations.lock().unwrap().clone();
+    assert!(ops.iter().all(|op| !op.contains("|stream.")), "{ops:?}");
+    assert!(matches!(feed.restore(&scope(), &waiting.tid).await,
+        Err(bcs_service_api::port::repo::distributed::common::StoreError::NotApplied { code })
+            if code == "restore_page_budget"));
+}

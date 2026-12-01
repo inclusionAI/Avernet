@@ -14,6 +14,11 @@ content digest and candidate survive timeout and cancellation until the provider
 confirms the outcome. Only a confirmed commit permits effect replay or Inbox ack.
 
 Effects replay one operation per visit with stable committed identities.
+After a fresh snapshot publication succeeds, the slot remembers its task and
+source commit. The next visit can reuse that exact local snapshot for the same
+owner and scope. Losing the slot, replaying the publication, or missing the
+cached version sends metadata reads back to the store. A snapshot update always
+uses a versioned write. See the [TaskFeed stream format](../../../bcs-dist-store/src/task_feed/README.md).
 A confirmed `CreateDispatch` seeds the resident immutable DispatchSpec cache;
 failed or uncertain creations do not. On handoff or a cache miss the Worker
 reads the durable Dispatch. The immediate Connector notification uses

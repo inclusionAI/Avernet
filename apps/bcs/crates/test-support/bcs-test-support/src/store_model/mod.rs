@@ -26,7 +26,7 @@ use std::{
 pub struct Model {
     pub measure_io: AtomicBool,
     pub store_operations: Mutex<Vec<String>>,
-    pub probe_display_events: Mutex<Vec<Value>>,
+    pub probe_output_events: Mutex<Vec<Value>>,
     state: Mutex<State>,
     now: AtomicU64,
     lose_response: AtomicBool,

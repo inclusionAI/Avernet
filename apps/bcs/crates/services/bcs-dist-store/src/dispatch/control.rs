@@ -3,6 +3,10 @@ use super::*;
 impl DispatchControlPort for StoreDispatch {
     fn verifies_live_control(&self) -> bool { true }
 
+    fn scan_can_yield(&self, shard: ShardId) -> bool {
+        self.config.journal_free && self.scans.scheduler().is_ok_and(|s| s.can_yield(shard))
+    }
+
     fn scan_budget_profile(
         &self,
     ) -> Option<bcs_service_api::port::repo::distributed::budget::ScanBudgetProfile> {
@@ -84,11 +88,14 @@ impl DispatchControlPort for StoreDispatch {
         Ok(control_result(result, new))
     }
     async fn notify(&self, pool: &PoolId, did: &Did) -> Result<(), StoreError> {
-        let doc = self
-            .document(did)
-            .await?
-            .ok_or_else(|| unavailable("dispatch_missing"))?;
-        if doc.value.view.spec.pool != *pool {
+        let confirmed_pool = self.last_create.try_lock().ok().and_then(|slot| {
+            slot.as_ref().filter(|last| &last.did == did).map(|last| last.pool.clone())
+        });
+        let actual_pool = match confirmed_pool {
+            Some(pool) => pool,
+            None => self.document(did).await?.ok_or_else(|| unavailable("dispatch_missing"))?.value.view.spec.pool,
+        };
+        if actual_pool != *pool {
             return Err(invalid("dispatch_pool"));
         }
         let key = self
@@ -112,7 +119,7 @@ impl DispatchControlPort for StoreDispatch {
         if !self.command_trims.after_append(&key) {
             return Ok(());
         }
-        // Only disposable hints are trimmed; the journal is the recovery source.
+        // Dispatch discovery remains durable when old command hints are trimmed.
         self.io(
             async {
                 self.stores
@@ -176,7 +183,13 @@ impl DispatchControlPort for StoreDispatch {
         {
             return Ok(RecheckOutcome::NeedsRecheck);
         }
-        let _ = self.hint(&doc.value).await;
+        if self.config.journal_free {
+            if ended {
+                self.remove_generation(KeyLayout::shard_of(&doc.value.view.spec.sid)?, did, doc.value.receipts.len()).await?;
+            }
+        } else {
+            let _ = self.hint(&doc.value).await;
+        }
         Ok(if ended {
             RecheckOutcome::Ended
         } else {
@@ -186,6 +199,10 @@ impl DispatchControlPort for StoreDispatch {
 }
 impl StoreDispatch {
     pub(super) async fn repair_existing(&self, intent: &Intent) -> Result<(), StoreError> {
+        if self.config.journal_free {
+            // The receipt read already repaired this exact generation.
+            return Ok(());
+        }
         // Normally the directory survives forever. A lost create reply still follows
         // this path and finishes the root slot before reporting success.
         self.clear_pending(intent).await?;

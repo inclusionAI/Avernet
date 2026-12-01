@@ -57,6 +57,39 @@ impl StoreTaskFeed {
         }
         Ok(value.after)
     }
+    pub(super) async fn stream_tail(&self, key: &str) -> Result<Option<EventId>, StoreError> {
+        let page = self
+            .io(async {
+                self.stores
+                    .streams
+                    .range(
+                        key,
+                        Bound::Unbounded,
+                        Bound::Unbounded,
+                        NonZeroU32::MIN,
+                        true,
+                    )
+                    .await
+                    .map_err(|error| crate::error::from_read(&error))
+            })
+            .await?;
+        page.entries
+            .first()
+            .map(|entry| event_id(entry.id))
+            .transpose()
+    }
+
+    pub(super) async fn validate_stream_position(
+        &self,
+        sid: &Sid,
+        after: Option<EventId>,
+    ) -> Result<(), StoreError> {
+        if after.is_some() && after > self.stream_tail(&self.layout.ev(sid)?).await? {
+            return Err(invalid("output_cursor_future"));
+        }
+        Ok(())
+    }
+
     pub(super) async fn has_gap(
         &self,
         task: &TaskSnapshot,
@@ -155,6 +188,7 @@ impl StoreTaskFeed {
         &self,
         scope: &TaskScope,
         tid: &Tid,
+        point_lookup: bool,
     ) -> Result<Option<RestoredTask>, StoreError> {
         for _ in 0..3 {
             let Some(stored) = self.task(scope, tid).await? else {
@@ -168,16 +202,38 @@ impl StoreTaskFeed {
                 .display(&task.content.snapshot, &task.output_limits)
                 .await?;
             let mut content = task.content.clone();
-            let (_, head) = self.head(&task.sid).await?;
-            if task.snapshot_event_id > head.completed_head {
-                return Err(invalid("snapshot_ahead_of_output"));
+            if point_lookup && self.config.stream_output && content.status == TaskStatus::Submitted
+                && task.source_commit == CommitSeq(0) && task.snapshot_event_id.is_none()
+            {
+                content.snapshot = Payload::Inline(encode_json(&display)?);
+                let view = TaskView { scope: scope.clone(), sid: task.sid.clone(), tid: tid.clone(),
+                    content, covered_through: None };
+                return Ok(Some(RestoredTask::Live { view, cursor: self.cursor(&task.sid, tid, None)? }));
             }
-            if self.has_gap(&task, task.snapshot_event_id).await? {
+            let stream_key = if self.config.stream_output {
+                self.layout.ev(&task.sid)?
+            } else {
+                self.layout.task_display_ev(tid)?
+            };
+            let final_snapshot = self.config.stream_output && terminal_status(content.status).is_some();
+            let through = if final_snapshot {
+                task.snapshot_event_id
+            } else if self.config.stream_output {
+                self.stream_tail(&stream_key).await?.max(task.snapshot_event_id)
+            } else {
+                let (_, head) = self.head(&task.sid).await?;
+                if task.snapshot_event_id > head.completed_head {
+                    return Err(invalid("snapshot_ahead_of_output"));
+                }
+                head.completed_head
+            };
+            if !final_snapshot && self.has_gap(&task, task.snapshot_event_id).await? {
                 continue;
             }
+            let mut covered = task.snapshot_event_id;
             let mut after = task.snapshot_event_id;
             let started = Instant::now();
-            if let Some(through) = head.completed_head {
+            if let Some(through) = through {
                 let mut finished = after.is_some_and(|position| position >= through);
                 for _ in 0..self.config.scan_pages {
                     if finished {
@@ -187,37 +243,52 @@ impl StoreTaskFeed {
                         return Err(unavailable("restore_budget"));
                     }
                     let events = self
-                        .page(&self.layout.task_display_ev(tid)?, after, through)
+                        .page(&stream_key, after, through)
                         .await?;
                     if events.is_empty() {
+                        // A concurrent trim can remove the display cut. Retry with the
+                        // current snapshot, rather than minting a cursor past unseen rows.
+                        if self.config.stream_output {
+                            break;
+                        }
                         finished = true;
                         break;
                     }
                     for event in events {
+                        after = Some(event.id);
+                        if self.config.stream_output && (event.tid != *tid || !storage::display_event(&event)) {
+                            continue;
+                        }
                         if event.tid != *tid {
                             return Err(invalid("display_stream_task"));
                         }
-                        after = Some(event.id);
+                        covered = after;
                         self.fold(&task, &mut content, &mut display, event).await?;
                     }
                     finished = after == Some(through);
                 }
                 if !finished {
+                    if self.config.stream_output && self.has_gap(&task, task.snapshot_event_id).await? {
+                        continue;
+                    }
                     return Err(unavailable("restore_page_budget"));
                 }
             }
             // A concurrent logical trim invalidates the old snapshot cut even
             // if native data is still physically present.
-            if self.has_gap(&task, task.snapshot_event_id).await? {
+            if !final_snapshot && self.has_gap(&task, task.snapshot_event_id).await? {
                 continue;
             }
+            // Follow must still deliver trailing Thinking for this task. The last
+            // scanned session row can be newer than this task's rendered view.
+            let covered_through = if self.config.stream_output { covered } else { through };
             content.snapshot = Payload::Inline(encode_json(&display)?);
             let view = TaskView {
                 scope: scope.clone(),
                 sid: task.sid.clone(),
                 tid: tid.clone(),
                 content,
-                covered_through: head.completed_head,
+                covered_through,
             };
             if let Some(status) = terminal_status(view.content.status) {
                 let reference = view
@@ -232,7 +303,7 @@ impl StoreTaskFeed {
                 return Ok(Some(RestoredTask::Final(view)));
             }
             return Ok(Some(RestoredTask::Live {
-                cursor: self.cursor(&task.sid, tid, head.completed_head)?,
+                cursor: self.cursor(&task.sid, tid, covered_through)?,
                 view,
             }));
         }
@@ -254,8 +325,9 @@ impl StoreTaskFeed {
         if self.has_gap(&task.value, after).await? {
             return Ok(ResumeCheck::Gap);
         }
-        let (_, head) = self.head(&cursor.sid).await?;
-        if after > head.completed_head {
+        if self.config.stream_output {
+            self.validate_stream_position(&cursor.sid, after).await?;
+        } else if after > self.head(&cursor.sid).await?.1.completed_head {
             return Err(invalid("output_cursor_future"));
         }
         Ok(ResumeCheck::Valid)
@@ -367,26 +439,42 @@ impl StoreTaskFeed {
 // deadline. A page-boundary check alone cannot stop a slow final read.
 #[async_trait]
 impl TaskReaderPort for StoreTaskFeed {
+    fn locally_published_snapshot(
+        &self, scope: &TaskScope, tid: &Tid, owner: &SessionOwnership, source_commit: CommitSeq,
+    ) -> Option<TaskSnapshot> {
+        self.cached_publication(&owner.owner, &owner.sid, tid, |task| {
+            task.scope == *scope && task.source_commit == source_commit
+        }).map(|row| row.value.snapshot)
+    }
     async fn load_snapshot(
         &self,
         scope: &TaskScope,
         tid: &Tid,
     ) -> Result<Option<TaskSnapshot>, StoreError> {
-        let stored = self.io(self.task(scope, tid)).await?;
+        let stored = self.io(self.scoped_stored_task(scope, tid)).await?;
         if let Some(stored) = &stored {
-            bounded_bytes(&stored.value, 256 * 1024)?;
+            let task = &stored.value.snapshot;
+            bounded_bytes(task, 256 * 1024)?;
             self.projection
-                .validate_task_limits(&stored.value, &stored.value.output_limits)
+                .validate_task_limits(task, &task.output_limits)
                 .map_err(|_| invalid("task_snapshot_limits"))?;
+            if self.config.stream_output {
+                self.remember_submitted(stored);
+            }
         }
-        Ok(stored.map(|stored| stored.value))
+        Ok(stored.map(|stored| stored.value.snapshot))
+    }
+    async fn get_view(&self, scope: &TaskScope, tid: &Tid) -> Result<Option<TaskView>, StoreError> {
+        let cut = tokio::time::timeout(self.config.scan_duration, self.restore_task(scope, tid, true))
+            .await.map_err(|_| unavailable("restore_budget"))??;
+        Ok(cut.map(RestoredTask::into_view))
     }
     async fn restore(
         &self,
         scope: &TaskScope,
         tid: &Tid,
     ) -> Result<Option<RestoredTask>, StoreError> {
-        tokio::time::timeout(self.config.scan_duration, self.restore_task(scope, tid))
+        tokio::time::timeout(self.config.scan_duration, self.restore_task(scope, tid, false))
             .await
             .map_err(|_| unavailable("restore_budget"))?
     }
