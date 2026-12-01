@@ -32,6 +32,16 @@ export const recoveryEffectTones = {
   not_intervened: 'neutral',
 } as const;
 
+export function recoveryListEffect(task: RecoveryListItem) {
+  if (task.effect === 'unknown' && task.completionReason === 'no_recovery_needed') {
+    return { label: '无需自愈', tone: 'neutral' as const };
+  }
+  return {
+    label: recoveryEffectLabels[task.effect] ?? '尚未确认',
+    tone: recoveryEffectTones[task.effect] ?? ('warning' as const),
+  };
+}
+
 export function recoveryListStatus(task: RecoveryListItem) {
   if (task.completionReason === 'user_continued') return { label: '已让路', tone: 'purple' as const };
   return { label: recoveryStatusLabels[task.status], tone: recoveryStatusTones[task.status] };

@@ -676,3 +676,11 @@ add optional runtime and typed, allowlisted business engine properties. Omitted
 or null update fields preserve existing runtime policy. Model metadata may carry
 runtime and supported engines; the host does not infer runtime from labels.
 Deploy compatible backend support before an extension that sends these fields.
+
+## Recovery list results
+
+When an assessment ends with `completionReason=no_recovery_needed` and an unknown
+recovery effect, the list shows the neutral “无需自愈” result in both table and
+compact views. Existing recovered or not-recovered conclusions remain visible.
+Stopping a task without a verified outcome still shows “尚未确认”. This is a
+presentation rule; stored effects and task lifecycle remain unchanged.

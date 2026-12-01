@@ -4,8 +4,7 @@ import { DataTable, type DataTableColumn } from '@/components/ui/DataTable';
 import { Empty } from '@/components/ui/Empty';
 import { Pagination } from '@/components/ui/Pagination';
 import {
-  recoveryEffectLabels,
-  recoveryEffectTones,
+  recoveryListEffect,
   recoveryListStatus,
   recoveryStatusLabels,
   recoveryTime,
@@ -32,9 +31,10 @@ function StatusBadge({ item }: { item: RecoveryListItem }) {
 }
 
 function EffectBadge({ item }: { item: RecoveryListItem }) {
+  const { label, tone } = recoveryListEffect(item);
   return (
-    <Badge tone={recoveryEffectTones[item.effect] ?? 'warning'} className="whitespace-nowrap">
-      {recoveryEffectLabels[item.effect] ?? '尚未确认'}
+    <Badge tone={tone} className="whitespace-nowrap">
+      {label}
     </Badge>
   );
 }
