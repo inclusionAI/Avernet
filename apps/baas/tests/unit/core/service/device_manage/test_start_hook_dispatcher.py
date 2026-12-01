@@ -526,3 +526,17 @@ class TestExecuteWrapperScriptAsync:
             assert mock_async.call_args[0] == ("provider-001", "echo test")
             assert "facade" in mock_async.call_args.kwargs
             assert result["exit_code"] == 0
+
+
+def test_guarded_start_hook_carries_exact_physical_callback_source():
+    from secbaas.community.core.service.paas._start_hook_dispatcher import (
+        _generate_wrapper_script,
+    )
+
+    script = _generate_wrapper_script(
+        device_uuid="device-1", publish_id=12, rendered_hook="echo ready",
+        callback_server="http://localhost", tenant="fixture",
+        callback_provider_device_id="expected route@1",
+    )
+    assert "export _HOOK_PROVIDER_DEVICE_ID='expected route@1'" in script
+    assert 'data["provider_device_id"] = provider_device_id' in script

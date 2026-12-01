@@ -11504,3 +11504,45 @@ async def test_publish_summaries_carry_only_the_guarded_request_id(mock_publish_
     ]
     summaries = await service.list_publishes_by_bot_uuid("fixture", "BOT-fixture")
     assert [(summary.id, summary.request_id) for summary in summaries] == [(3, ""), (2, "fault-id")]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("repointed", "updated_rows"),
+    [(True, 0), (False, 0), (False, 1)],
+)
+async def test_guarded_after_start_callback_cannot_update_a_repointed_device(
+    mock_record_repo, repointed, updated_rows,
+):
+    from secbaas.community.api.publish_manage import DeviceCallbackRequest
+
+    service = _publish_service_instance
+    repo = service._device_repo
+    repo.get_by_device_uuid.return_value = SimpleNamespace(
+        id=10, device_uuid="device-1", status="PENDING",
+        provider_device_id="another@1" if repointed else "replacement@1",
+        provider_device_props={"sandbox_id": "replacement@1", "exclusive_update_publish_id": 12},
+    )
+    # With an unchanged read, zero rows simulates a repoint immediately before the write.
+    repo.update_device.return_value = updated_rows
+    mock_record_repo.get_processing_record_by_device_and_publish.return_value = SimpleNamespace(
+        id=200, batch_id=None, result_status="PROCESSING",
+        extra_config={"exclusive_device_update": True},
+    )
+    callback = DeviceCallbackRequest(
+        device_uuid="device-1", publish_id=12, tenant="fixture",
+        event_type="start", result_status="SUCCESS", provider_device_id="replacement@1",
+    )
+
+    result = await service.handle_device_callback(callback)
+
+    if updated_rows:
+        assert result["status"] == "processed"
+        assert mock_record_repo.update_result_if_processing.call_args.kwargs["result_status"] == "SUCCESS"
+    else:
+        assert result["status"] == "ignored"
+        mock_record_repo.update_result_if_processing.assert_not_called()
+    if repointed:
+        repo.update_device.assert_not_called()
+    else:
+        assert repo.update_device.call_args.kwargs["expected_provider_device_id"] == "replacement@1"

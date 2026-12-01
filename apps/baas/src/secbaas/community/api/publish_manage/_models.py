@@ -600,6 +600,9 @@ class DeviceCallbackRequest(BaseModel):
     stdout: str | None = Field(default=None, description="Hook stdout")
     stderr: str | None = Field(default=None, description="Hook stderr")
     tenant: str = Field(..., description="Tenant name for isolation")
+    provider_device_id: str | None = Field(
+        default=None, description="Physical source of a guarded start hook"
+    )
 
     model_config = ConfigDict(populate_by_name=True)
 

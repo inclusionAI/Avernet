@@ -36,8 +36,9 @@ batch changes the device. The drain only reads session counts. The transition
 to UPDATING and its config write are conditional on the old sandbox, and the
 worker checks that exact sandbox again before provider calls after the drain.
 Result writes use the same physical identity, switching to the newly created
-sandbox once the replacement is persisted. This guarded workflow disables automatic device
-attempt retries and stores its request correlation in existing workflow
+sandbox once the replacement is persisted. A delayed start-hook callback
+carries that new physical route so an operator's later rebind cannot receive
+its status. This guarded workflow disables automatic device attempt retries and stores its request correlation in existing workflow
 metadata. The current publish-detail endpoint returns the recorded request
 ID for read-only reconciliation. The separate route lets mixed releases
 fail closed when an old server receives the guarded request.

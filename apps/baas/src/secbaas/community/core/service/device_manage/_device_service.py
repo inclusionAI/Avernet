@@ -60,7 +60,7 @@ from secbaas.community.spi.secret import SecretStorePlugin
 logger = get_logger("core-service")
 
 
-class _ExclusiveUpdateTargetChanged(ValueError):
+class _ExclusiveUpdateTargetChangedError(ValueError):
     """A conditional device update lost its pinned provider route."""
 
 
@@ -1630,6 +1630,7 @@ class DefaultDeviceService(DeviceService):
         pinned_sandbox = exclusive_target[1] if exclusive_target is not None else None
         if exclusive_target is not None and (
             not pinned_sandbox
+            or publish_id is None
             or provider_type != "ARCA"
             or record.provider_device_id != pinned_sandbox
         ):
@@ -1665,7 +1666,7 @@ class DefaultDeviceService(DeviceService):
                 modifier=modifier, status=status, **expected, **changes,
             )
             if exclusive_target is not None and rows != 1:
-                raise _ExclusiveUpdateTargetChanged("Exclusive UPDATE target changed before storing result")
+                raise _ExclusiveUpdateTargetChangedError("Exclusive UPDATE target changed before storing result")
 
         # ===================================================================
         # Platform-specific update handling
@@ -2077,6 +2078,9 @@ class DefaultDeviceService(DeviceService):
                     f"tenant={tenant}, template_uuid={template.template_uuid}"
                 )
 
+                if exclusive_target is not None:
+                    provider_device_props["exclusive_update_publish_id"] = publish_id
+
                 # Abort if an administrator changed the row while provision was in flight.
                 # The returned sandbox ID must never overwrite a newer binding.
                 persist_arca_state(
@@ -2086,7 +2090,7 @@ class DefaultDeviceService(DeviceService):
                     provider_device_props=provider_device_props,
                 )
 
-            except _ExclusiveUpdateTargetChanged:
+            except _ExclusiveUpdateTargetChangedError:
                 raise
             except Exception as e:
                 # PaaS creation failure: set FAILED and return DeviceResponse with errors
@@ -2134,6 +2138,13 @@ class DefaultDeviceService(DeviceService):
                     else 300
                 )
 
+                if exclusive_target is not None:
+                    current = repo.get_by_id(record.id, tenant, env)
+                    if current is None or current.provider_device_id != provider_device_id:
+                        raise _ExclusiveUpdateTargetChangedError(
+                            "Exclusive UPDATE target changed before launching start hook"
+                        )
+
                 # D-17: Platform-specific hook handling (ARCA only - LOCAL returns early)
                 # Arca: dispatch hook to container
                 logger.info(
@@ -2150,6 +2161,7 @@ class DefaultDeviceService(DeviceService):
                     publish_id=publish_id,
                     facade=self._paas_facade,
                     callback_handler=self._callback_handler,
+                    **({"pin_callback_target": True} if exclusive_target is not None else {}),
                 )
 
                 # Return with PENDING status - callback will update to ACTIVE/FAILED
@@ -2158,6 +2170,8 @@ class DefaultDeviceService(DeviceService):
                     raise ValueError(
                         f"Device record not found after hook dispatch: id={record.id}"
                     )
+                if exclusive_target is not None and updated_record.provider_device_id != provider_device_id:
+                    raise _ExclusiveUpdateTargetChangedError("Exclusive UPDATE target changed after launch")
                 if error_parts:
                     destroy_warnings = "; ".join(error_parts)
                     updated_record.err_msg = f"Update succeeded with destroy-phase warnings: {destroy_warnings}"
@@ -2182,6 +2196,8 @@ class DefaultDeviceService(DeviceService):
                 raise ValueError(
                     f"Device record not found after activation: id={record.id}"
                 )
+            if exclusive_target is not None and updated_record.provider_device_id != provider_device_id:
+                raise _ExclusiveUpdateTargetChangedError("Exclusive UPDATE target changed after activation")
             if error_parts:
                 destroy_warnings = "; ".join(error_parts)
                 updated_record.err_msg = (
