@@ -2387,3 +2387,28 @@ class TestRestartAuthorizationResyncWiring:
         # is dispatched by BaasPublishCompletedEvent after publish success, not
         # immediately after /update accepts the restart.
         refresh_strategy.refresh_restart_authorization.assert_not_called()
+
+
+def test_guarded_restart_defers_if_binding_changed_while_awaiting_lock():
+    from agentclaw.community.core.bot_management.errors import DeviceRestartDeferred
+
+    lock_repo = FakeRestartLockRepo()
+    original = _make_bot(binding_id=42)
+    device_service = MagicMock()
+    device_service.get_device.return_value = SimpleNamespace(
+        id=42, status="ACTIVE", device_provider="arca",
+    )
+    svc = _make_service(lock_repo, device_provider=device_service)
+    svc._repository.get_by_id_and_owner.side_effect = [
+        original,
+        {**original, "binding_id": 43},
+    ]
+    guard = MagicMock(return_value=True)
+    with patch.object(svc, "stop_bot") as stop, patch.object(svc, "start_bot") as start:
+        with pytest.raises(DeviceRestartDeferred, match="target_changed"):
+            svc.restart_bot("bot001", "user001", before_device_restart=guard)
+
+    guard.assert_not_called()
+    stop.assert_not_called()
+    start.assert_not_called()
+    assert not lock_repo.rows

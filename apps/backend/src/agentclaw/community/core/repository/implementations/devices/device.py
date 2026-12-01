@@ -23,8 +23,8 @@ reference):
   ``status='RELEASED'`` and writes ``release_reason``/``released_by``/
   ``released_at=func.now()`` — **soft-delete via status flip, never
   a DELETE**.
-- ``update_status`` / ``update_status_and_alive_at`` /
-  ``reuse_binding`` / ``batch_update_env`` are single bulk UPDATEs;
+- ``update_status`` / ``update_status_and_alive_at`` and
+  ``batch_update_env`` are single bulk UPDATEs;
   ``gmt_modified=func.now()`` is set DB-side on every values dict
   (S4 pattern; matches prod's ``ON UPDATE CURRENT_TIMESTAMP`` on
   OceanBase, fills the gap on SQLite where ON UPDATE doesn't fire).
@@ -75,13 +75,19 @@ Zero genuine upserts → zero dialect branches in S5.
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 from collections.abc import Callable
 from injector import inject
 from sqlalchemy import or_, func
 
-from agentclaw.community.core.devices.repository.record import DeviceBindingRecord
+from agentclaw.community.core.devices.repository.record import (
+    PASSPORT_RECOVERY_PROPERTY,
+    DeviceBindingRecord,
+    preserve_passport_recovery,
+)
+from agentclaw.community.core.service_bot.repository.models import BotPublishModel, PublishStatus
 from agentclaw.community.core.workspace.constants import DEFAULT_ENGINE_TYPE
 from agentclaw.community.log import get_logger
 from agentclaw.community.utils.runtime_list_timing import mark
@@ -183,7 +189,7 @@ class DeviceRepository(
                 device_provider=device_provider,
                 env=env,
                 device_props=json.dumps(
-                    device_props, ensure_ascii=False
+                    preserve_passport_recovery({}, device_props), ensure_ascii=False
                 ),
                 status=status,
                 apply_reason=apply_reason,
@@ -494,6 +500,8 @@ class DeviceRepository(
         self, *, binding_id: int, device_id: str, key: str,
         mutate: Callable[[Any], Any],
     ) -> None:
+        if key == PASSPORT_RECOVERY_PROPERTY:
+            raise ValueError("Passport recovery requires a device property compare and set")
         with self._db.orm_session() as db:
             begin_guarded_transaction(db, purpose="Device property mutation")
             binding = (
@@ -510,6 +518,118 @@ class DeviceRepository(
             if updated != previous:
                 props[key] = updated
                 binding.device_props = json.dumps(props, ensure_ascii=False)
+
+    def compare_and_set_device_property(
+        self, *, binding_id: int, device_id: str, device_provider: str, status: str,
+        key: str, expected: Any, value: Any, identity_props: dict[str, Any] | None = None,
+        entity_id: str | None = None,
+    ) -> bool:
+        with self._db.orm_session() as db:
+            begin_guarded_transaction(db, purpose="Device property compare and set")
+            binding = (
+                db.query(EntityDeviceBinding)
+                .filter(
+                    EntityDeviceBinding.id == binding_id,
+                    EntityDeviceBinding.device_id == device_id,
+                    EntityDeviceBinding.device_provider == device_provider,
+                    EntityDeviceBinding.status == status,
+                    self._binding_env(),
+                )
+                .with_for_update()
+                .one_or_none()
+            )
+            if binding is None or (entity_id is not None and entity_id != binding.entity_id):
+                return False
+            props = load_device_props(binding.device_props)
+            if props.get(key) != expected or any(
+                props.get(identity_key) != identity_value
+                for identity_key, identity_value in (identity_props or {}).items()
+            ):
+                return False
+            props[key] = value
+            binding.device_props = json.dumps(props, ensure_ascii=False)
+            return True
+
+    def has_exclusive_active_device_binding(
+        self, *, binding_id: int, env: str, device_id: str, sandbox_id: str,
+    ) -> bool:
+        raw_sandbox = re.sub(r"@[0-9]+$", "", sandbox_id)
+        if not device_id or not raw_sandbox:
+            return False
+        locators = {device_id, raw_sandbox, sandbox_id}
+
+        def matching_id(column):
+            return or_(
+                column.in_(locators),
+                column.startswith(f"{raw_sandbox}@", autoescape=True),
+            )
+
+        with self._db.orm_session() as db:
+            current = (
+                db.query(EntityDeviceBinding.apply_reason)
+                .filter_by(id=binding_id, env=env, device_id=device_id, status="ACTIVE")
+                .one_or_none()
+            )
+            if current is None or str(current[0] or "").startswith("caller_instance:"):
+                return False
+
+            # Scope counts across tenants, because provider identifiers and
+            # the binding table itself are not tenant-scoped.
+            bots = (
+                db.query(BotModel.binding_id)
+                .filter(
+                    BotModel.env == env,
+                    BotModel.is_delete == 0,
+                    or_(BotModel.binding_id == binding_id, matching_id(BotModel.device_id)),
+                )
+                .execution_options(skip_avernet_tenant_guard=True)
+                .limit(2)
+                .all()
+            )
+            if len(bots) != 1 or bots[0][0] != binding_id:
+                return False
+
+            aliases = db.query(
+                EntityDeviceBinding.device_id, EntityDeviceBinding.device_props
+            ).filter(
+                EntityDeviceBinding.env == env,
+                EntityDeviceBinding.id != binding_id,
+                EntityDeviceBinding.status.not_in(("RELEASED", "STOPPED")),
+                or_(
+                    matching_id(EntityDeviceBinding.device_id),
+                    EntityDeviceBinding.device_props.contains(raw_sandbox, autoescape=True),
+                    EntityDeviceBinding.device_props.contains(device_id, autoescape=True),
+                ),
+            )
+            for alias_id, raw_props in aliases.yield_per(50):
+                props = load_device_props(raw_props)
+                identifiers = (
+                    alias_id, props.get("sandbox_id"), props.get("device_uuid"), props.get("bot_uuid"),
+                )
+                if any(
+                    isinstance(identifier, str)
+                    and (identifier in locators or re.sub(r"@[0-9]+$", "", identifier) == raw_sandbox)
+                    for identifier in identifiers
+                ):
+                    return False
+
+            # Published and verification bindings are recorded by stage in
+            # publish metadata, and need not have their own ac_bots row.
+            publishes = db.query(BotPublishModel.ext).filter(
+                BotPublishModel.env == env,
+                BotPublishModel.status.in_((
+                    PublishStatus.VALIDATE_PUB, PublishStatus.VALIDATING,
+                    PublishStatus.ONLINE_PUB, PublishStatus.SUCCESS,
+                )),
+                BotPublishModel.ext.contains(str(binding_id), autoescape=True),
+            )
+            for (ext,) in publishes.yield_per(50):
+                bindings = load_device_props(ext).get("binding")
+                if isinstance(bindings, dict) and any(
+                    str(bindings.get(stage)) == str(binding_id) for stage in ("online", "verify")
+                ):
+                    return False
+            return True
 
     def update_device_props(
         self, *, binding_id: int, props: dict[str, Any]
@@ -532,7 +652,7 @@ class DeviceRepository(
                     current = {}
             except (TypeError, ValueError):
                 current = {}
-            current.update(props)
+            current.update(preserve_passport_recovery(current, props))
             db.query(EntityDeviceBinding).filter(
                 EntityDeviceBinding.id == binding_id
             ).update(
@@ -821,17 +941,26 @@ class DeviceRepository(
         status: str = "PENDING",
     ) -> None:
         # Service-layer reuse path for a previously-released
-        # device_id. Single bulk UPDATE by PK; NULLs out release-
-        # metadata + last_alive_at. Prod parity:
-        # prod/zdas_device_repo.py:355-387.
+        # device_id. Clear previous runtime properties, preserving only
+        # durable Passport recovery state on the same binding row.
         with self._db.orm_session() as db:
+            begin_guarded_transaction(db, purpose="Device binding reuse")
+            row = (
+                db.query(EntityDeviceBinding.device_props)
+                .filter(EntityDeviceBinding.id == binding_id)
+                .with_for_update()
+                .one_or_none()
+            )
+            if row is None:
+                return
+            props = preserve_passport_recovery(load_device_props(row[0]), device_props)
             db.query(EntityDeviceBinding).filter(
                 EntityDeviceBinding.id == binding_id
             ).update(
                 {
                     EntityDeviceBinding.status: status,
                     EntityDeviceBinding.device_props: json.dumps(
-                        device_props, ensure_ascii=False
+                        props, ensure_ascii=False
                     ),
                     EntityDeviceBinding.apply_reason: apply_reason,
                     EntityDeviceBinding.applied_by: applied_by,

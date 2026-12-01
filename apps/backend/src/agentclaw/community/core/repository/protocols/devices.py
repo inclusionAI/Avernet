@@ -112,6 +112,32 @@ class DeviceBindingRepository(Protocol):
         ...
 
     @abstractmethod
+    def compare_and_set_device_property(
+        self, *, binding_id: int, device_id: str, device_provider: str, status: str,
+        key: str, expected: Any, value: Any, identity_props: dict[str, Any] | None = None,
+        entity_id: str | None = None,
+    ) -> bool:
+        """Update one property under a row lock when its scoped identity still matches.
+
+        A missing property compares equal to None. The provider, status,
+        optional entity and identity properties are checked in the same
+        transaction as the merge. Bindings have no tenant column: authorizing
+        the owning Bot in its trusted tenant is the caller's responsibility.
+        """
+        ...
+
+    @abstractmethod
+    def has_exclusive_active_device_binding(
+        self, *, binding_id: int, env: str, device_id: str, sandbox_id: str,
+    ) -> bool:
+        """Check environment-wide live binding and Bot aliases before restart.
+
+        This deliberately checks all tenants for competing references. Provider
+        inventory and its restart scope must also be verified by the caller.
+        """
+        ...
+
+    @abstractmethod
     def update_device_props(self, *, binding_id: int, props: dict[str, Any]) -> None:
         """合并 ``props`` 到绑定的 device_props（保留其它键）。
 
