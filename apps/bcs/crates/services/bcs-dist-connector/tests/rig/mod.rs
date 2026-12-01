@@ -319,6 +319,8 @@ pub struct LocalPeers {
     pub offers: Mutex<Vec<String>>,
     /// While set, an offer never gets an answer.
     pub hang: std::sync::atomic::AtomicBool,
+    /// Nodes whose offers never get an answer (listed peers that hang).
+    pub silent: Mutex<Vec<String>>,
 }
 
 impl LocalPeers {
@@ -338,7 +340,8 @@ impl bcs_service_api::port::dist_runtime::DistWorkerPeerPort for LocalPeers {
             .lock()
             .unwrap()
             .push(format!("{} -> {}", request.from.shard.0, target.instance.node));
-        if self.hang.load(std::sync::atomic::Ordering::SeqCst) {
+        let silent = self.silent.lock().unwrap().contains(&target.instance.node);
+        if silent || self.hang.load(std::sync::atomic::Ordering::SeqCst) {
             std::future::pending::<()>().await;
         }
         let engine = self.engines.lock().unwrap().get(&target.instance.node).cloned();
@@ -369,6 +372,8 @@ pub struct Rig {
     pub owners: MemoryOwners,
     pub peers: Arc<LocalPeers>,
     pub config: ConnectorConfig,
+    /// Command partition count of the pool (1 unless a test sets more).
+    pub partitions: u32,
 }
 
 impl Rig {
@@ -416,12 +421,13 @@ impl Rig {
             owners: MemoryOwners::default(),
             peers: Arc::new(LocalPeers::default()),
             config,
+            partitions: 1,
             store,
         }
     }
 
     pub fn board_config(&self) -> bcs_dist_connector_store::DispatchBoardConfig {
-        let mut board = config(1);
+        let mut board = config(self.partitions);
         // This Connector also takes over its own unacked hints quickly.
         board.reclaim_every = Duration::from_millis(20);
         board.reclaim_min_idle = Duration::from_millis(20);

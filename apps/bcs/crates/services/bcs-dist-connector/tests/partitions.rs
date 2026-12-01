@@ -129,6 +129,42 @@ async fn a_peer_that_does_not_take_the_partition_is_skipped_for_the_next_one() {
 }
 
 #[tokio::test]
+async fn a_silent_peer_does_not_use_up_the_hand_off_time_of_the_other_partitions() {
+    use bcs_service_api::port::repo::distributed::ownership::{MembershipPort, RuntimeRole};
+    const PARTITIONS: u32 = 8;
+    let mut rig = Rig::new().await;
+    rig.partitions = PARTITIONS;
+    let members = members(&mut rig);
+    let source = rig.start();
+    until("owns every partition", || async {
+        (0..PARTITIONS).all(|p| rig.owners.owner(p) == Some(instance("conn-03")))
+    })
+    .await;
+    // Two live peers: one is listed but never answers, the other takes
+    // whatever it is offered.
+    let (silent, next) = (instance("conn-a"), instance("conn-b"));
+    members
+        .register(silent.clone(), RuntimeRole::Connector, "http://silent.example.test".into(), Duration::from_secs(3))
+        .await
+        .unwrap();
+    rig.peers.silent.lock().unwrap().push(silent.node.clone());
+    let peer = rig.start_as(&next.node);
+    until("peer ready", || async { peer.engine.snapshot().await.unwrap().ready }).await;
+    let pair = [silent.clone(), next.clone()];
+    let behind_silent = (0..PARTITIONS).filter(|p| rank_candidates(*p, &pair)[0] == silent).count();
+    assert!(behind_silent >= 3, "the silent peer must rank first for several partitions");
+
+    // The grace fits one wait for the silent peer (peer_timeout, 200 ms) and
+    // one offer to the next peer, not one such wait per partition: the
+    // partitions are offered side by side.
+    let outcome = source.engine.drain(Duration::from_millis(600)).await.unwrap();
+    assert_eq!(outcome, DrainOutcome::Drained);
+    for p in 0..PARTITIONS {
+        assert_eq!(rig.owners.owner(p), Some(next.clone()), "partition {p}");
+    }
+}
+
+#[tokio::test]
 async fn a_handoff_for_another_instance_or_while_draining_is_not_committed() {
     let rig = Rig::new().await;
     let running = rig.start();
