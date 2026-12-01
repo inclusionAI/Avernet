@@ -81,13 +81,13 @@ from agentclaw.community.di.modules.task.todo_bindings import (
 )
 from agentclaw.community.di.todo_config import (
     TodoAutoImportSchedulerConfig,
+    TodoDimaSourceConfig,
     TodoProgressProjectionConfig,
     TodoSchedulerConfig,
     TodoStateSyncConfig,
 )
 from agentclaw.community.plugin_api.database import DatabasePlugin
 from agentclaw.community.plugin_api.http_client import HttpClient, QUALIFIER_GENERAL
-from agentclaw.community.plugin_api.mcp_auth import MCPAuthPlugin
 from agentclaw.community.plugin_api.mcp_center import MCPCenterPlugin
 
 
@@ -115,6 +115,19 @@ def test_todo_scheduler_config_defaults_to_enabled():
         jitter=5,
         lock_ttl=240,
         heartbeat=45,
+    )
+
+
+def test_task_todo_bindings_parse_dima_source_config(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_block(
+        monkeypatch,
+        {"dima_source": {"gateway_referer": " https://console.example/ "}},
+    )
+
+    assert TaskTodoBindings().todo_dima_source_config() == TodoDimaSourceConfig(
+        gateway_referer="https://console.example/"
     )
 
 
@@ -293,7 +306,9 @@ def test_task_todo_bindings_wire_in_process_collaboration_adapter():
     context_collab = object.__new__(ContextCollabService)
 
     repository, executor = object(), object()
-    adapter = TaskTodoBindings().todo_collaboration_port(context_collab, repository, executor)
+    adapter = TaskTodoBindings().todo_collaboration_port(
+        context_collab, repository, executor
+    )
 
     assert isinstance(adapter, InProcessTodoCollaborationAdapter)
     assert adapter._service is context_collab
@@ -385,15 +400,15 @@ def test_todo_notification_publisher_uses_bbs_dingtalk_sender():
 
 def test_task_todo_bindings_resolve_source_client_and_service():
     """Source import bindings survive alongside the Todo collaboration runtime."""
-    auth, center, http = object(), object(), object()
+    center, http = object(), object()
     injector = Injector(
         [
             TaskTodoBindings(),
             _InstanceModule(
                 {
-                    MCPAuthPlugin: auth,
                     MCPCenterPlugin: center,
                     Annotated[HttpClient, QUALIFIER_GENERAL]: http,
+                    TodoDimaSourceConfig: TodoDimaSourceConfig(),
                 }
             ),
         ]
@@ -406,9 +421,9 @@ def test_task_todo_bindings_resolve_source_client_and_service():
     assert isinstance(service, TodoSourceService)
     assert client is injector.get(TodoSourceClientProtocol)
     assert service is injector.get(TodoSourceServiceProtocol)
-    assert client._auth is auth
     assert client._center is center
     assert client._http is http
+    assert client._config == TodoDimaSourceConfig()
     assert service._client is client
 
 
