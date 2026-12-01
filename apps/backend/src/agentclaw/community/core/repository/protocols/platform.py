@@ -215,11 +215,15 @@ class TaskQueueRepositoryProtocol(Protocol):
         worker_id: str,
         delay_seconds: float,
         error: Optional[str] = None,
+        business_ext: dict | None = None,
     ) -> bool:
         """Return a held task to ``PENDING`` with ``run_at = now() +
         delay_seconds``, clearing the claim. Records ``error`` in
         ``last_error`` when given (the Retry path; the Reschedule path passes
-        ``None``).
+        ``None``). ``business_ext=None`` preserves progress; a mapping replaces
+        it in the same guarded update, including ``{}`` to clear it. Failed
+        ownership or deadline retirement must not advance progress. The original
+        enqueue payload is never changed by rescheduling.
 
         If ``now() + delay_seconds >= deadline_at`` the task is marked
         ``TIMED_OUT`` instead of rescheduled (the deadline check is DB-side, so

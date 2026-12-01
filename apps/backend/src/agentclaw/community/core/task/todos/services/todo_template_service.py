@@ -10,6 +10,9 @@ from agentclaw.community.core.repository.protocols.task.todo_templates import (
 from agentclaw.community.core.spaces.errors import SpaceAccessDeniedError
 from agentclaw.community.core.spaces.models import SpaceRole
 from agentclaw.community.core.spaces.protocols import SpaceAccessServiceProtocol
+from agentclaw.community.core.task.todos.bot_team_template_lifecycle_protocol import (
+    TodoBotTeamTemplateLifecycleProtocol,
+)
 from agentclaw.community.core.task.todos.errors import TodoTemplateStateConflictError
 from agentclaw.community.core.task.todos.template_management_models import (
     TodoTemplateDetail,
@@ -26,7 +29,9 @@ from agentclaw.community.core.task.todos.template_validation import (
 )
 
 
-class TodoTemplateService(TodoTemplateManagementServiceProtocol):
+class TodoTemplateService(
+    TodoTemplateManagementServiceProtocol, TodoBotTeamTemplateLifecycleProtocol
+):
     """Enforce Space access and the mutable-draft template lifecycle."""
 
     @inject
@@ -52,6 +57,24 @@ class TodoTemplateService(TodoTemplateManagementServiceProtocol):
             space_id=space_id,
             actor_id=actor_id,
             env=env,
+        )
+        return self._repository.create_template(
+            space_id=space_id,
+            definition=normalized,
+            created_by=actor_id,
+        )
+
+    def create_template_as_member(
+        self,
+        *,
+        space_id: int,
+        actor_id: str,
+        definition: TodoTemplateDefinition,
+        env: str | None = None,
+    ) -> TodoTemplateDetail:
+        normalized = self._validator.validate(definition)
+        self._space_access.require_space_member(
+            space_id=space_id, user_id=actor_id, env=env
         )
         return self._repository.create_template(
             space_id=space_id,
@@ -138,6 +161,22 @@ class TodoTemplateService(TodoTemplateManagementServiceProtocol):
             created_by=actor_id,
         )
 
+    def create_draft_as_member(
+        self,
+        *,
+        template_id: str,
+        actor_id: str,
+        env: str | None = None,
+    ) -> TodoTemplateVersionRecord:
+        template = self._require_member(
+            template_id=template_id, actor_id=actor_id, env=env
+        )
+        self._require_active(template.status)
+        return self._repository.create_draft(
+            template_id=template_id,
+            created_by=actor_id,
+        )
+
     def update_draft(
         self,
         *,
@@ -149,6 +188,24 @@ class TodoTemplateService(TodoTemplateManagementServiceProtocol):
     ) -> TodoTemplateVersionRecord:
         normalized = self._validator.validate(definition)
         self._require_admin(template_id=template_id, actor_id=actor_id, env=env)
+        return self._repository.update_draft(
+            template_id=template_id,
+            template_version_id=template_version_id,
+            definition=normalized,
+            updated_by=actor_id,
+        )
+
+    def update_draft_as_member(
+        self,
+        *,
+        template_id: str,
+        template_version_id: str,
+        actor_id: str,
+        definition: TodoTemplateDefinition,
+        env: str | None = None,
+    ) -> TodoTemplateVersionRecord:
+        normalized = self._validator.validate(definition)
+        self._require_member(template_id=template_id, actor_id=actor_id, env=env)
         return self._repository.update_draft(
             template_id=template_id,
             template_version_id=template_version_id,
@@ -204,10 +261,28 @@ class TodoTemplateService(TodoTemplateManagementServiceProtocol):
             template_id=template_id, actor_id=actor_id, env=env
         )
         self._require_active(template.status)
-        if type(product_profile_id) is not int or product_profile_id < 1:
-            raise TodoTemplateStateConflictError(
-                "product_profile_id must be a positive integer"
-            )
+        self._validate_product_profile_id(product_profile_id)
+        return self._repository.publish_product_version(
+            template_id=template_id,
+            template_version_id=template_version_id,
+            product_profile_id=product_profile_id,
+            published_by=actor_id,
+        )
+
+    def publish_product_version_as_member(
+        self,
+        *,
+        template_id: str,
+        template_version_id: str,
+        product_profile_id: int,
+        actor_id: str,
+        env: str | None = None,
+    ) -> TodoTemplateVersionRecord:
+        template = self._require_member(
+            template_id=template_id, actor_id=actor_id, env=env
+        )
+        self._require_active(template.status)
+        self._validate_product_profile_id(product_profile_id)
         return self._repository.publish_product_version(
             template_id=template_id,
             template_version_id=template_version_id,
@@ -229,6 +304,20 @@ class TodoTemplateService(TodoTemplateManagementServiceProtocol):
             updated_by=actor_id,
         )
 
+    def archive_template_as_member(
+        self,
+        *,
+        template_id: str,
+        actor_id: str,
+        env: str | None = None,
+    ):
+        self._require_member(template_id=template_id, actor_id=actor_id, env=env)
+        return self._repository.set_template_status(
+            template_id=template_id,
+            status=TodoTemplateStatus.ARCHIVED,
+            updated_by=actor_id,
+        )
+
     def activate_template(
         self,
         *,
@@ -242,6 +331,15 @@ class TodoTemplateService(TodoTemplateManagementServiceProtocol):
             status=TodoTemplateStatus.ACTIVE,
             updated_by=actor_id,
         )
+
+    def _require_member(self, *, template_id: str, actor_id: str, env: str | None):
+        template = self._repository.get_template(template_id=template_id)
+        self._space_access.require_space_member(
+            space_id=template.space_id,
+            user_id=actor_id,
+            env=env,
+        )
+        return template
 
     def _require_admin(self, *, template_id: str, actor_id: str, env: str | None):
         template = self._repository.get_template(template_id=template_id)
@@ -268,6 +366,13 @@ class TodoTemplateService(TodoTemplateManagementServiceProtocol):
             SpaceRole.ADMINISTRATOR,
         ):
             raise SpaceAccessDeniedError("space administrator role required")
+
+    @staticmethod
+    def _validate_product_profile_id(product_profile_id: int) -> None:
+        if type(product_profile_id) is not int or product_profile_id < 1:
+            raise TodoTemplateStateConflictError(
+                "product_profile_id must be a positive integer"
+            )
 
     @staticmethod
     def _require_active(status: TodoTemplateStatus) -> None:

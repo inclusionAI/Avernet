@@ -330,7 +330,8 @@ def _service(
     )
 
 
-def test_projection_appends_one_differential_summary_step() -> None:
+def test_projection_appends_one_differential_summary_step(caplog) -> None:
+    caplog.set_level(logging.INFO, logger="start")
     products = _Products(_rollout(), [{"message_id": "m1", "text": "完成 X"}])
     llm = _LLM()
     service, projection = _service(products, llm)
@@ -349,6 +350,55 @@ def test_projection_appends_one_differential_summary_step() -> None:
     assert projection.cursor is not None
     assert projection.cursor.previous_summary == "完成新增步骤 1"
     assert projection.cursor.previous_ongoing == "正在等待下一批消息"
+    assert any(
+        (
+            "[todo][progress-projection] appended summary step "
+            "todo_id=todo_1 stage_rollout_id=101 step_id=tps_"
+            f"{projection.steps[0].progress_step_id.removeprefix('tps_')} "
+            f"stage_code=stage_1 status={TodoProgressStageStatus.IN_PROGRESS.value} "
+            f"occurred_at={projection.steps[0].occurred_at}"
+        )
+        in record.getMessage()
+        for record in caplog.records
+    )
+
+
+def test_projection_updates_the_same_phase_instead_of_appending_a_log() -> None:
+    products = _Products(_rollout(), [{"message_id": "m1", "text": "开始编码"}])
+    llm = _LLM((TodoProgressPhase.EXECUTION, TodoProgressPhase.EXECUTION))
+    service, projection = _service(products, llm)
+
+    _render(service.execute_once(now=NOW, batch_size=10, message_limit=20))
+    products.messages.append({"message_id": "m2", "text": "完成核心实现"})
+    _render(service.execute_once(now=NOW, batch_size=10, message_limit=20))
+
+    assert len(projection.steps) == 1
+    assert projection.steps[0].title == "完成新增步骤 2"
+    assert projection.steps[0].status is TodoProgressStageStatus.IN_PROGRESS
+    assert llm.contexts[1] == (
+        TodoProgressPhase.EXECUTION,
+        ("完成新增步骤 1",),
+    )
+
+
+def test_projection_creates_a_new_step_only_when_phase_changes() -> None:
+    products = _Products(_rollout(), [{"message_id": "m1", "text": "定位问题"}])
+    llm = _LLM((TodoProgressPhase.ANALYSIS, TodoProgressPhase.EXECUTION))
+    service, projection = _service(products, llm)
+
+    _render(service.execute_once(now=NOW, batch_size=10, message_limit=20))
+    products.messages.append({"message_id": "m2", "text": "开始开发"})
+    _render(service.execute_once(now=NOW, batch_size=10, message_limit=20))
+
+    assert len(projection.steps) == 2
+    assert [step.status for step in projection.steps] == [
+        TodoProgressStageStatus.COMPLETED,
+        TodoProgressStageStatus.IN_PROGRESS,
+    ]
+    assert [step.model_version for step in projection.steps] == [
+        "todo-progress-phase-v1:analysis",
+        "todo-progress-phase-v1:execution",
+    ]
 
 
 def test_projection_updates_the_same_phase_instead_of_appending_a_log() -> None:

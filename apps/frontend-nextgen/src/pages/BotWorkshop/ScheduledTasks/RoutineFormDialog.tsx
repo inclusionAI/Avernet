@@ -1,28 +1,24 @@
+import { getCapabilities } from '@/capabilities';
 import { RoutineExecutionEnvironment } from '@/components/BotWorkshop/Editor/RoutineExecutionEnvironment';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Modal, ModalContent, ModalFooter, ModalHeader, ModalTitle } from '@/components/ui/Modal';
-import { Segmented } from '@/components/ui/Segmented';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/Select';
 import { Textarea } from '@/components/ui/Textarea';
 import type { BotEditorModel } from '@/domain/botEditor';
 import {
-  DEFAULT_ROUTINE_CRON,
-  isRoutineSchedulePreset,
-  ROUTINE_SCHEDULE_PRESETS,
-} from '@/services/botWorkshop/routineSchedule';
-import {
+  routineInstanceIds,
+  routineInstanceMode,
   stageNames,
   validateCreateTarget,
-  routineInstanceMode,
-  routineInstanceIds,
   type ManagedRoutine,
   type RoutineContext,
   type RoutineForm,
   type RoutineStage,
 } from '@/services/botScheduledTasks/types';
+import { DEFAULT_ROUTINE_CRON } from '@/services/botWorkshop/routineSchedule';
 import { useEffect, useRef, useState } from 'react';
-import { RoutineCronPreview } from './RoutineCronPreview';
+import { RoutineScheduleFields } from './RoutineScheduleFields';
 import { RoutineInstanceFixedSelect, RoutineInstanceMultiSelect } from './RoutineInstanceMultiSelect';
 import { useRoutineModels } from './useRoutineModels';
 
@@ -46,8 +42,9 @@ export function RoutineFormDialog({
   onSave: (form: RoutineForm) => Promise<void>;
   onLoadModels: () => Promise<BotEditorModel[]>;
 }) {
-  const [form, setForm] = useState<RoutineForm>(() =>
-    original
+  const extension = getCapabilities().resolveRoutineExtension?.(context);
+  const [form, setForm] = useState<RoutineForm>(() => {
+    const initial: RoutineForm = original
       ? { ...original, timezone: original.timezone || 'Asia/Shanghai' }
       : {
           name: '',
@@ -57,9 +54,9 @@ export function RoutineFormDialog({
           timezone: 'Asia/Shanghai',
           timeoutSecs: 1800,
           runtime_stage: context.caller_mode ? 'online' : undefined,
-        },
-  );
-  const [customCron, setCustomCron] = useState(!isRoutineSchedulePreset(form.cron));
+        };
+    return extension?.initialize(initial, Boolean(original)) ?? initial;
+  });
   const { models, error: modelsError, loading: modelsLoading } = useRoutineModels(onLoadModels);
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
@@ -82,9 +79,18 @@ export function RoutineFormDialog({
   } catch (reason) {
     targetError = (reason as Error).message;
   }
+  let extensionError = '';
+  let command = form.command;
+  try {
+    command = extension?.serialize(form).command ?? command;
+  } catch (reason) {
+    extensionError = (reason as Error).message;
+  }
+  const extensionProps = { form, editing: Boolean(original), disabled: !editable || saving, onChange: setForm };
   const valid =
     form.name.trim() &&
-    form.command.trim() &&
+    command.trim() &&
+    !extensionError &&
     form.cron.trim() &&
     Number.isInteger(form.timeoutSecs) &&
     form.timeoutSecs > 0 &&
@@ -187,67 +193,40 @@ export function RoutineFormDialog({
               </div>
             )}
           </div>
+          {extension?.renderConfiguration?.(extensionProps)}
+          <RoutineScheduleFields
+            cron={form.cron}
+            timezone={form.timezone || 'Asia/Shanghai'}
+            enabled={form.enabled !== false}
+            disabled={!editable || saving}
+            onChange={(cron) => setForm({ ...form, cron })}
+          />
           <div className="space-y-5">
-            <SectionLabel>执行频率</SectionLabel>
-            <Segmented
-              aria-label="执行频率输入方式"
-              className="w-fit"
-              value={customCron ? 'custom' : 'preset'}
-              options={[
-                { value: 'preset', label: '常用频率' },
-                { value: 'custom', label: '自定义 Cron' },
-              ]}
-              onChange={(value) => {
-                const next = value === 'custom';
-                setCustomCron(next);
-                if (!next && !isRoutineSchedulePreset(form.cron)) setForm({ ...form, cron: DEFAULT_ROUTINE_CRON });
-              }}
-            />
-            {customCron ? (
-              <div className="space-y-2">
-                <Input
-                  aria-label="Cron 表达式"
-                  className="font-mono"
-                  value={form.cron}
-                  onChange={(e) => setForm({ ...form, cron: e.target.value })}
-                />
-                <p className="m-0 text-xs text-muted-foreground">依次为分钟、小时、日期、月份、星期，不支持秒。</p>
-              </div>
+            {!extension && <SectionLabel>执行指令</SectionLabel>}
+            {extension ? (
+              extension.renderFields(extensionProps)
             ) : (
-              <Select
-                value={form.cron}
-                disabled={!editable || saving}
-                onValueChange={(cron) => setForm({ ...form, cron })}
-              >
-                <SelectTrigger aria-label="常用执行频率">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {ROUTINE_SCHEDULE_PRESETS.map((item) => (
-                    <SelectItem key={item.value} value={item.value}>
-                      {item.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <Textarea
+                aria-label="执行指令"
+                className="min-h-28 font-mono text-[13px] leading-6"
+                placeholder={'到期后 Bot 将执行的指令，例如：\n总结今天群里的重点讨论，整理成一份日报'}
+                value={form.command}
+                onChange={(e) => setForm({ ...form, command: e.target.value })}
+              />
             )}
-            <RoutineCronPreview
-              cron={form.cron}
-              timezone={form.timezone || 'Asia/Shanghai'}
-              enabled={form.enabled !== false}
-            />
-          </div>
-          <div className="space-y-5">
-            <SectionLabel>执行指令</SectionLabel>
-            <Textarea
-              aria-label="执行指令"
-              className="min-h-28 font-mono text-[13px] leading-6"
-              placeholder={'到期后 Bot 将执行的指令，例如：\n总结今天群里的重点讨论，整理成一份日报'}
-              value={form.command}
-              onChange={(e) => setForm({ ...form, command: e.target.value })}
-            />
+            {extensionError && (
+              <p role="status" className="text-xs text-destructive">
+                {extensionError}
+              </p>
+            )}
           </div>
           <RoutineExecutionEnvironment
+            modelControl={extension?.renderModel?.({
+              ...extensionProps,
+              models,
+              loading: modelsLoading,
+              error: modelsError,
+            })}
             form={form}
             models={models}
             loading={modelsLoading}

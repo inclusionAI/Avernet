@@ -383,3 +383,49 @@ def test_archived_template_cannot_create_or_publish_versions() -> None:
         "get_template",
         "get_template",
     ]
+
+
+def test_bot_team_lifecycle_allows_regular_space_members() -> None:
+    service, repository, access = _service(role=SpaceRole.MEMBER)
+
+    created = service.create_template_as_member(
+        space_id=7,
+        actor_id="member_1",
+        definition=_definition(),
+        env="pre",
+    )
+    draft = service.create_draft_as_member(
+        template_id=created.template.template_id,
+        actor_id="member_1",
+    )
+    service.update_draft_as_member(
+        template_id=created.template.template_id,
+        template_version_id=draft.template_version_id,
+        actor_id="member_1",
+        definition=_definition("Changed"),
+    )
+    published = service.publish_product_version_as_member(
+        template_id=created.template.template_id,
+        template_version_id=draft.template_version_id,
+        product_profile_id=101,
+        actor_id="member_1",
+    )
+    archived = service.archive_template_as_member(
+        template_id=created.template.template_id,
+        actor_id="member_1",
+    )
+
+    assert published.product_profile_id == 101
+    assert archived.status is TodoTemplateStatus.ARCHIVED
+    assert all(call["user_id"] == "member_1" for call in access.member_calls)
+    assert [call["operation"] for call in repository.calls] == [
+        "create_template",
+        "get_template",
+        "create_draft",
+        "get_template",
+        "update_draft",
+        "get_template",
+        "publish_product_version",
+        "get_template",
+        "set_template_status",
+    ]

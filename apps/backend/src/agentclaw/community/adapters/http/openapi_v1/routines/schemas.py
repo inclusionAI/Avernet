@@ -13,14 +13,15 @@ from pydantic import BaseModel, ConfigDict, Field, StrictStr, model_validator
 
 from agentclaw.community.adapters.http.openapi_v1.contracts import Page
 from .params import validate_target
+from .schemas_engine_properties import RoutineEngineProperties
 
 # `command` is a natural-language instruction handed to the bot as the user
-# message of a fresh session at fire time — the name is legacy, it was never a
+# message at fire time (session policy is engine-specific) — it was never a
 # shell command. Stated once here and reused so create/read cannot drift.
 _COMMAND_DESC = (
     "The instruction the bot receives when the routine fires — free-form "
-    "natural language, delivered as the user message of a fresh session per "
-    "run. Not a shell command."
+    "natural language, delivered as a user message when the routine fires. "
+    "Session reuse depends on the engine and job policy. Not a shell command."
 )
 
 _TIMEZONE_DESC = (
@@ -84,6 +85,9 @@ class ScheduleTrigger(BaseModel):
 
 class Routine(BaseModel):
     """A scheduled task run by a bot."""
+
+    runtime: str | None = Field(default=None, description="Execution runtime paired with the model override; omit or null to leave engine behavior unchanged.")
+    engine_properties: RoutineEngineProperties | None = Field(default=None, description="Supported job policies only; omit or null to leave existing policies unchanged. Not authentication or runtime-target configuration.")
 
     model_config = ConfigDict(
         json_schema_extra={
@@ -184,6 +188,9 @@ class Routine(BaseModel):
 class RoutineSpec(BaseModel):
     """Create-a-routine request body."""
 
+    runtime: str | None = Field(default=None, description="Execution runtime paired with the model override; omit or null to leave engine behavior unchanged.")
+    engine_properties: RoutineEngineProperties | None = Field(default=None, description="Supported job policies only; omit or null to leave existing policies unchanged. Not authentication or runtime-target configuration.")
+
     model_config = ConfigDict(
         # No ``bot_id``: it moved to the path, and this model no longer declares
         # it. Pydantic ignores unknown fields rather than rejecting them, so an
@@ -236,6 +243,9 @@ class RoutineTargetSpec(RoutineSpec):
 
 class RoutineUpdate(BaseModel):
     """Partial update of a routine. Omitted fields are left unchanged."""
+
+    runtime: str | None = Field(default=None, description="Execution runtime paired with the model override; omit or null to leave engine behavior unchanged.")
+    engine_properties: RoutineEngineProperties | None = Field(default=None, description="Supported job policies only; omit or null to leave existing policies unchanged. Not authentication or runtime-target configuration.")
 
     model_config = ConfigDict(
         json_schema_extra={

@@ -94,6 +94,25 @@ async def observe(world, advance=120):
 
 
 @pytest.mark.asyncio
+async def test_missing_execution_start_recovers_same_group_session(world):
+    world.bcs.messages = [
+        {"id": "system-context", "timestamp": 1000, "message_type": "system",
+         "sender": "system", "content": "task"},
+    ]
+    world.bcs.deliveries = []
+    for _ in range(2):
+        await observe(world)
+        assert not world.bcs.sent
+    await observe(world)
+    assert len(world.bcs.sent) == 1
+    assert world.bcs.sent[0][1]["caller_bearer"] == "test"
+    props = world.node.run_info.extend_props
+    assert props["relay_harness_resume_attempts"] == 1
+    assert props["relay_harness_resume_run_id"] == "r2"
+    assert props["relay_harness_resume_message_id"] == "resume-source"
+
+
+@pytest.mark.asyncio
 async def test_two_rounds_resume_once_and_follow_admitted_run(world):
     await observe(world)
     assert not world.bcs.sent
@@ -300,6 +319,7 @@ async def test_history_search_is_bounded_when_source_is_not_retained(world):
     result = await world.probe.probe(world.node)
     assert len(calls) == 8
     assert result.state == "activity_unknown"
+    assert result.detail["reason"] == "missing_delivery_source"
     assert not world.bcs.sent
 
 

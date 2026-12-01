@@ -235,7 +235,7 @@ class _Templates:
     def _record(self, operation: str, **kwargs: Any) -> None:
         self.calls.append({"operation": operation, **kwargs})
 
-    def create_template(self, **kwargs):
+    def create_template_as_member(self, **kwargs):
         self._record("create_template", **kwargs)
         definition = kwargs["definition"]
         self.template = replace(
@@ -257,7 +257,7 @@ class _Templates:
         ]
         return TodoTemplateDetail(self.template, tuple(self.versions))
 
-    def publish_product_version(self, **kwargs):
+    def publish_product_version_as_member(self, **kwargs):
         self._record("publish_product_version", **kwargs)
         published = replace(
             next(
@@ -291,7 +291,7 @@ class _Templates:
         self._record("list_templates", **kwargs)
         return TodoTemplatePage(total=1, items=(self.template,))
 
-    def create_draft(self, **kwargs):
+    def create_draft_as_member(self, **kwargs):
         self._record("create_draft", **kwargs)
         source = self.versions[-1]
         draft = replace(
@@ -305,7 +305,7 @@ class _Templates:
         self.versions.append(draft)
         return draft
 
-    def update_draft(self, **kwargs):
+    def update_draft_as_member(self, **kwargs):
         self._record("update_draft", **kwargs)
         updated = replace(
             next(
@@ -327,7 +327,7 @@ class _Templates:
         )
         return updated
 
-    def archive_template(self, **kwargs):
+    def archive_template_as_member(self, **kwargs):
         self._record("archive_template", **kwargs)
         self.template = replace(
             self.template,

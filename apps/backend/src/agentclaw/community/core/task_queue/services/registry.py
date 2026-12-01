@@ -43,6 +43,18 @@ class TaskHandler(Protocol):
 
 
 @runtime_checkable
+class HandlesTaskRecord(Protocol):
+    """Optional handler capability for reading persisted business progress.
+
+    Registration still requires TaskHandler; existing handle(payload) dispatch
+    is unchanged for handlers that do not provide this capability.
+    """
+
+    def handle_task(self, task: TaskRecord) -> TaskOutcome:
+        ...
+
+
+@runtime_checkable
 class GivesUp(Protocol):
     """Optional: a handler that wants to know when the queue gives up on one of its tasks.
 

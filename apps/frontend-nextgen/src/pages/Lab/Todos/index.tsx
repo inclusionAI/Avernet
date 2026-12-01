@@ -7,7 +7,7 @@ import { loadBotTeams, loadTodoBots, loadTodoOwners } from '@/services/todos/tod
 import { safeReportError } from '@/utils/errorToast';
 import { history } from '@umijs/max';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { creatorOwnedTodoBots, eligibleTodoBots } from './botScope';
+import { eligibleTodoBots } from './botScope';
 import { BotTeamPage } from './components/BotTeamPage';
 import { TodoAutomationPage } from './components/TodoAutomationPage';
 import { TodoBoard } from './components/TodoBoard';
@@ -123,10 +123,7 @@ export default function LabTodosPage() {
       ),
     [botTeams],
   );
-  const schedulerBots = useMemo(
-    () => creatorOwnedTodoBots(bots, currentUserId),
-    [bots, currentUserId],
-  );
+  const schedulerBots = bots;
 
   const ownerNameMap = useMemo(() => {
     const result = new Map<string, string>();

@@ -63,6 +63,11 @@ export async function loadRoutineContext(scope: RoutineScope): Promise<RoutineCo
     owner_id: owner,
     bot_type: service ? 'service' : 'personal',
     engine,
+    template_type: string(bot.template_type) || undefined,
+    template_config:
+      bot.template_config && typeof bot.template_config === 'object' && !Array.isArray(bot.template_config)
+        ? (bot.template_config as Record<string, unknown>)
+        : undefined,
     caller_mode: caller,
     can_manage: canManage,
     supported: Boolean(engine && engine !== 'hermes' && (bot.bot_type !== 'desktop' || engine === 'openclaw')),

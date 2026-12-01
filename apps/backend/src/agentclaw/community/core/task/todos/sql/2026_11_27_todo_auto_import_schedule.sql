@@ -2,7 +2,7 @@
 
 ALTER TABLE `ac_todo_source_import_rule`
   ADD COLUMN `scheduler_bot_id` varchar(256) NULL
-    COMMENT '创建者名下用于执行定时自动化的 Bot 标识；历史规则可为空'
+    COMMENT '当前空间内用于执行定时自动化的 Bot 标识；历史规则可为空'
     AFTER `bot_id`,
   ADD COLUMN `trigger_interval_seconds` int NOT NULL DEFAULT 1800
     COMMENT '自动化触发间隔秒数'

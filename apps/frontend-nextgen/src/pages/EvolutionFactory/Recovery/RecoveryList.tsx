@@ -3,7 +3,6 @@ import { Button } from '@/components/ui/Button';
 import { DataTable, type DataTableColumn } from '@/components/ui/DataTable';
 import { Empty } from '@/components/ui/Empty';
 import { Pagination } from '@/components/ui/Pagination';
-import { recoveryOriginalSessionPath } from '@/domain/recovery/originalSession';
 import {
   recoveryEffectLabels,
   recoveryEffectTones,
@@ -13,14 +12,15 @@ import {
 } from '@/domain/recovery/presentation';
 import type { RecoveryListItem, RecoveryStatus } from '@/domain/recovery/types';
 import { recoveryService } from '@/services/recovery/recoveryService';
-import { ArrowUpRight, ChevronRight, RefreshCw } from 'lucide-react';
+import { ChevronRight, RefreshCw } from 'lucide-react';
 import { useCallback, useState } from 'react';
 import { ErrorBox, FilterSelect, Hint, ListSkeleton, TablePanel, useResource } from '../shared';
+import { OriginalSessionLink, RecoveryBotCell } from './RecoveryBot';
 import { RecoveryBotFilter, RecoverySettings } from './RecoveryBotOptions';
 
 const pageSizes = [10, 20, 50];
 const statuses = Object.entries(recoveryStatusLabels).map(([value, label]) => ({ value, label }));
-const listWidths = ['w-[140px]', 'w-[160px]', 'w-[108px]', 'w-[88px]', 'w-[198px]', ''];
+const listWidths = ['w-[220px]', 'w-[160px]', 'w-[108px]', 'w-[88px]', 'w-[198px]', ''];
 
 function StatusBadge({ item }: { item: RecoveryListItem }) {
   const { label, tone } = recoveryListStatus(item);
@@ -39,51 +39,13 @@ function EffectBadge({ item }: { item: RecoveryListItem }) {
   );
 }
 
-function BotCell({ item }: { item: RecoveryListItem }) {
-  return (
-    <>
-      <Hint content={item.botId}>
-        <strong className="block truncate text-sm font-medium">{item.botId}</strong>
-      </Hint>
-      <div className="truncate text-xs text-muted-foreground">
-        {item.entityId} · {item.env}
-      </div>
-    </>
-  );
-}
-
-export function OriginalSessionLink({
-  botId,
-  ownerId,
-  sessionKey,
-}: {
-  botId: string;
-  ownerId: string;
-  sessionKey: string;
-}) {
-  const path = recoveryOriginalSessionPath({ botId, ownerId, sessionKey });
-  if (!path) return null;
-  return (
-    <a
-      href={path}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="inline-flex items-center gap-1 whitespace-nowrap text-xs text-primary hover:underline"
-      onClick={(event) => event.stopPropagation()}
-      onKeyDown={(event) => event.stopPropagation()}
-    >
-      查看原会话 <ArrowUpRight size={12} aria-hidden />
-    </a>
-  );
-}
-
 function SessionCell({ item }: { item: RecoveryListItem }) {
   return (
     <>
       <Hint content={item.sessionKey}>
         <div className="truncate font-mono text-xs text-muted-foreground">{item.sessionKey || '—'}</div>
       </Hint>
-      <OriginalSessionLink botId={item.botId} ownerId={item.entityId} sessionKey={item.sessionKey} />
+      <OriginalSessionLink botId={item.botId} ownerId={item.entityId} sessionKey={item.sessionKey} env={item.env} />
     </>
   );
 }
@@ -98,7 +60,7 @@ function TimeCell({ item }: { item: RecoveryListItem }) {
 }
 
 const columns: DataTableColumn<RecoveryListItem>[] = [
-  { id: 'bot', header: 'Bot ID', width: listWidths[0], cell: (item) => <BotCell item={item} /> },
+  { id: 'bot', header: 'Bot', width: listWidths[0], cell: (item) => <RecoveryBotCell item={item} /> },
   { id: 'session', header: '会话标识', width: listWidths[1], cell: (item) => <SessionCell item={item} /> },
   { id: 'status', header: '任务状态', width: listWidths[2], cell: (item) => <StatusBadge item={item} /> },
   { id: 'effect', header: '恢复结果', width: listWidths[3], cell: (item) => <EffectBadge item={item} /> },
@@ -124,8 +86,8 @@ function CompactList({ items, onOpen }: { items: RecoveryListItem[]; onOpen(id: 
         <li key={item.taskId} className="p-4">
           <div className="grid grid-cols-2 gap-3">
             <div className="min-w-0">
-              <div className="text-xs text-muted-foreground">Bot ID</div>
-              <BotCell item={item} />
+              <div className="text-xs text-muted-foreground">Bot</div>
+              <RecoveryBotCell item={item} />
             </div>
             <div className="min-w-0">
               <div className="text-xs text-muted-foreground">会话标识</div>
@@ -258,7 +220,7 @@ export function RecoveryList({
                   rows={items}
                   getRowKey={(item) => item.taskId}
                   onRowClick={(item) => onOpen(item.taskId)}
-                  rowHeight="h-18"
+                  rowHeight="h-20"
                   ariaLabel="自愈任务列表"
                 />
               </div>

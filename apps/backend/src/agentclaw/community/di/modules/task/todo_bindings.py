@@ -93,6 +93,9 @@ from agentclaw.community.core.task.todos.auto_import_service_protocol import (
 from agentclaw.community.core.task.todos.bot_team_service_protocol import (
     TodoBotTeamServiceProtocol,
 )
+from agentclaw.community.core.task.todos.bot_team_template_lifecycle_protocol import (
+    TodoBotTeamTemplateLifecycleProtocol,
+)
 from agentclaw.community.core.task.todos.collaboration.in_process import (
     InProcessTodoCollaborationAdapter,
 )
@@ -290,6 +293,11 @@ class TaskTodoBindings(Module):
         )
         binder.bind(
             TodoTemplateManagementServiceProtocol,
+            to=TodoTemplateService,
+            scope=singleton,
+        )
+        binder.bind(
+            TodoBotTeamTemplateLifecycleProtocol,
             to=TodoTemplateService,
             scope=singleton,
         )

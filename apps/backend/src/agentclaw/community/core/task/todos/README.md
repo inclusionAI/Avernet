@@ -277,8 +277,8 @@ authenticated caller, including an application-only Bot caller, may list enabled
 rules, read rule detail and progress, create a Todo through a rule, and write a
 checkpoint. `created_by` is audit and imported-Todo ownership, not an execution
 permission. Each rule keeps two Bot roles separate: `bot_id` is the Space-eligible
-Bot assigned to imported Todos, while `scheduler_bot_id` is a Bot owned by the
-rule creator and selected to execute the scheduled automation. The service
+Bot assigned to imported Todos, while `scheduler_bot_id` is a Bot available in the
+current Space and selected to execute the scheduled automation. The service
 validates both scopes independently. `trigger_interval_seconds` is the interval
 between automation triggers, not a Todo or Bot execution timeout; the optional
 five-field `cron_expression` is an additional scheduling hint for the external

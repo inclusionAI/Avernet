@@ -174,7 +174,7 @@ class _Templates:
             updated_at=_NOW,
         )
 
-    def create_template(self, **kwargs):
+    def create_template_as_member(self, **kwargs):
         self.calls.append({"operation": "create_template", **kwargs})
         self.definition = kwargs["definition"]
         self.version = TodoTemplateVersionRecord(
@@ -194,7 +194,7 @@ class _Templates:
         )
         return TodoTemplateDetail(self.template, (self.version,))
 
-    def publish_product_version(self, **kwargs):
+    def publish_product_version_as_member(self, **kwargs):
         self.calls.append({"operation": "publish_product_version", **kwargs})
         self.version = replace(
             self.version,

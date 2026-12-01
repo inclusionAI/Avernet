@@ -20,6 +20,7 @@ modules that import it. Built from the actual import graph.
 - `agentclaw.community.core.cron`
 - `agentclaw.community.core.devices`
 - `agentclaw.community.core.repository`
+- `agentclaw.community.core.service_bot`
 - `agentclaw.community.core.skill_center`
 
 ## `agentclaw.community.core.acli_clis`
@@ -208,6 +209,7 @@ _No dependents in the boundary-significant set._
 ## `agentclaw.community.core.engine_runtime`
 
 - `agentclaw.community.api`
+- `agentclaw.community.core.aicoding`
 - `agentclaw.community.core.bot_management`
 - `agentclaw.community.core.bot_overview`
 - `agentclaw.community.core.cron`

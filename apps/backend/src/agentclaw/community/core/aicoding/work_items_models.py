@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 SessionSource = Literal["mine", "others", "collab"]
 WorkItemBotStatus = Literal["ok", "unavailable", "error"]
+WorkItemRuntimeKind = Literal["personal", "service"]
+WorkItemRuntimeStage = Literal["draft", "online"]
 
 SOURCE_TOKENS = frozenset({"mine", "others", "collab"})
 RUN_STATUS_TOKENS = frozenset(
@@ -53,6 +55,38 @@ def parse_optional_token_filter(
     return tokens or None
 
 
+class WorkItemRuntimeTarget(BaseModel):
+    """The immutable runtime snapshot that produced a work item.
+
+    Service items are always selected from the Bot's current online
+    publication. Personal items address the Bot's draft runtime. The
+    values are snapshot fields for navigation and must not be re-resolved on
+    click.
+    """
+
+    kind: WorkItemRuntimeKind = Field(description="Runtime family: personal or service.")
+    stage: WorkItemRuntimeStage = Field(
+        description="Runtime stage. Personal Bots are draft; service Bots are online."
+    )
+    publish_id: int | None = Field(
+        default=None,
+        description="Service publication id. Required for service targets.",
+    )
+    device_uuid: str | None = Field(
+        default=None,
+        description="Immutable device UUID when a concrete instance is pinned.",
+    )
+
+    @model_validator(mode="after")
+    def _validate_runtime_pair(self) -> "WorkItemRuntimeTarget":
+        if self.kind == "service":
+            if self.stage != "online" or self.publish_id is None:
+                raise ValueError("service runtime targets must name an online publication")
+        elif self.stage != "draft" or self.publish_id is not None:
+            raise ValueError("personal runtime targets must name the draft runtime")
+        return self
+
+
 class WorkItem(BaseModel):
     """One non-idle session surfaced by the user-level work-items card."""
 
@@ -88,6 +122,16 @@ class WorkItem(BaseModel):
         default=None, description="Workspace root used for DDF detail lookups."
     )
     model: str | None = Field(default=None, description="Session model name.")
+    message_count: int | None = Field(
+        default=None,
+        description=(
+            "Relay session message-count snapshot. Null means the upstream did "
+            "not provide the count; explicit zero is a valid count."
+        ),
+    )
+    runtime_target: WorkItemRuntimeTarget = Field(
+        description="Runtime identity used by the list, detail, and navigation."
+    )
 
 
 class WorkItemBotSummary(BaseModel):
@@ -161,6 +205,9 @@ __all__ = [
     "parse_optional_token_filter",
     "SessionSource",
     "WorkItem",
+    "WorkItemRuntimeKind",
+    "WorkItemRuntimeStage",
+    "WorkItemRuntimeTarget",
     "WorkItemBotStatus",
     "WorkItemBotSummary",
     "WorkItemsData",

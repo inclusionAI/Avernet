@@ -423,6 +423,9 @@ from agentclaw.community.api.task.todo_template_service import (
 from agentclaw.community.api.task.todo_bot_team_service import (
     TodoBotTeamServiceProtocol,
 )
+from agentclaw.community.core.task.todos.bot_team_template_lifecycle_protocol import (
+    TodoBotTeamTemplateLifecycleProtocol,
+)
 from agentclaw.community.api.task.todo_product_creation_service import (
     TodoProductCreationServiceProtocol,
 )
@@ -465,7 +468,12 @@ from agentclaw.community.core.task.context_collab.l6_products.artifact_object_fi
 )
 
 
+from agentclaw.community.api.bot_retirement import BotRetirementProtocol
+from agentclaw.community.core.service_bot.services.bot_retirement import BotRetirementService
+
+
 _PAIRS = [
+    (BotRetirementProtocol, BotRetirementService),
     (ContextCollabArtifactObjectFileServiceProtocol, ContextCollabArtifactObjectFileService),
     (RolloutProgressServiceProtocol, RolloutEngine),
     (TodoArtifactQueryServiceProtocol, TodoArtifactQueryService),
@@ -473,6 +481,7 @@ _PAIRS = [
     (TodoProductCreationServiceProtocol, TodoProductCreationService),
     (TodoProductStateSyncServiceProtocol, TodoProductStateSyncService),
     (TodoBotTeamServiceProtocol, TodoBotTeamService),
+    (TodoBotTeamTemplateLifecycleProtocol, TodoTemplateService),
     (TodoTemplateManagementServiceProtocol, TodoTemplateService),
     (TaskCommissionServiceProtocol, TaskCommissionService),
     (EngineSessionFilesProtocol, EngineSessionFilesService),
