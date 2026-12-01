@@ -1,0 +1,19 @@
+.github/CODEOWNERS
+  s_81aaf469a7a0fb::t_915af3d1145259 27-161,165-176
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "dc469ad612a50130faab1805e2a333dd69669fb7",
+  "prompts": {},
+  "sessions": {
+    "s_81aaf469a7a0fb": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a216e5-b704-7902-956c-6cd1ff8ecd7c",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}
