@@ -9,6 +9,12 @@ interactive MultiRollout NEST Swarm composition. YAML is the sole, static workfl
 DAG input; no planning Agent chooses or changes that graph. Required Methods are
 selected, optional Methods are validated and retained but never implicitly activated.
 
+The [Collet runtime harness](../../harness/README.md) is an automatically scheduled
+sidecar using this same `interactive` API under an explicit system identity.
+Human input is audited before planning through `ProductInteractionActivity`,
+so slow/failed calls count as activity; automated feedback does not. The harness
+guide owns its three strict timeout thresholds and durable delivery semantics.
+
 ## Context Boundary
 
 ```yaml
@@ -21,9 +27,11 @@ provides:
   - ReviewApprovalResult
   - StageRolloutDetails
   - ProductProfileRepository
+  - ProductInteractionActivity
   - default_composition
 consumes:
   - ProductRuntimeAuthorization
+  - ProductInteractionActivity
   - RolloutExecutionPort
   - RolloutInteractionPort
   - StageSessionMessagesPort
