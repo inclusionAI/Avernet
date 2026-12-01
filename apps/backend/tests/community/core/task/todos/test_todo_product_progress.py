@@ -464,6 +464,40 @@ def test_progress_uses_only_persisted_summary_steps() -> None:
     assert all("执行失败" not in step.detail for step in progress.stages[0].steps)
 
 
+def test_progress_prefers_phase_steps_over_legacy_runtime_logs() -> None:
+    legacy_step = TodoProgressProjectionStepRecord(
+        progress_step_id="legacy_1",
+        todo_id="todo_1",
+        stage_rollout_id=1001,
+        stage_code="stage_1",
+        status=TodoProgressStageStatus.COMPLETED,
+        title="已读取配置并定位调用链",
+        detail="",
+        occurred_at="2026-11-27T10:00:00Z",
+        model_version="todo-progress-diff-v2",
+        created_at=NOW,
+        updated_at=NOW,
+    )
+    phase_step = replace(
+        legacy_step,
+        progress_step_id="phase_analysis",
+        status=TodoProgressStageStatus.IN_PROGRESS,
+        title="已定位时间显示错误的根因",
+        model_version="todo-progress-phase-v1:analysis",
+    )
+    service = TodoProductProgressService(
+        todos=_Todos(_todo()),
+        bot_teams=_BotTeams(),
+        product_profiles=RecordingProductProfiles(),
+        projection=RecordingProjection(steps=(legacy_step, phase_step)),
+    )
+
+    progress = asyncio_run(service.get_progress(todo_id="todo_1", actor_id="human_1"))
+
+    assert [step.step_id for step in progress.stages[0].steps] == ["phase_analysis"]
+    assert progress.stages[0].summary == "已定位时间显示错误的根因"
+
+
 def test_progress_preserves_meaningful_step_detail() -> None:
     step = TodoProgressProjectionStepRecord(
         progress_step_id="summary_1",
