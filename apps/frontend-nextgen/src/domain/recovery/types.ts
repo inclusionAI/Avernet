@@ -37,6 +37,8 @@ export interface RecoveryBotOption {
   botName: string;
   botId: string;
   ownerId: string;
+  ownerVerified?: boolean;
+  isCollaborator?: boolean;
   env: string;
   activeEngine?: string;
   botType?: string | null;

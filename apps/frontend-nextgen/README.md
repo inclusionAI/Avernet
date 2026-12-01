@@ -466,6 +466,12 @@ sending onboarding instructions to the Bot.
 
 ## Evolution pages
 
+Recovery settings and the Bot filter share a Bot identity view: name, full Bot
+ID, Owner staff ID and engine/environment. Non-service Bots, service Bots and
+explicit collaborators use primary, warning and purple badges respectively.
+The collaboration badge uses host-verified metadata, never Owner inequality or
+configuration eligibility. An unverified or absent Owner verification displays a dash.
+
 The [evolution pages](src/pages/EvolutionFactory/index.tsx) keep the existing
 space-scoped API and task controls. Task filters expose only supported category
 and status values. Missing scores remain unassessed; missing deltas are not
