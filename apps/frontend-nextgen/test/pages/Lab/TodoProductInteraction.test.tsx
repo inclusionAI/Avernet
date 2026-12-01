@@ -234,6 +234,11 @@ const productTimeline: TodoProductInteractionPage['timeline'] = {
   ],
 };
 
+const assistantOnlyTimeline: TodoProductInteractionPage['timeline'] = {
+  events: productTimeline.events.filter((event) => event.eventId !== 'timeline-artifact-new'),
+  sessions: [productTimeline.sessions[0]],
+};
+
 function resetStore() {
   useTodoStore.setState({
     todos: [],
@@ -480,6 +485,30 @@ describe('Todo Product interaction', () => {
       }),
     );
     expect(mockedService.addTodoInteraction).not.toHaveBeenCalled();
+  });
+
+  it('还没有 human 介入时待办助手会话可以发起第一条评论', async () => {
+    mockedService.loadTodoProductInteractionPage.mockResolvedValue({
+      items: [],
+      canSend: true,
+      timeline: assistantOnlyTimeline,
+    });
+
+    render(<TodoDetailPage />);
+    await screen.findByRole('heading', { name: 'Q3 竞品分析' });
+    fireEvent.click(screen.getByRole('tab', { name: '互动' }));
+
+    const interactionView = await screen.findByRole('region', { name: 'Product 待办互动' });
+    const reply = within(interactionView).getByLabelText('继续当前互动');
+    expect(reply).toBeEnabled();
+    fireEvent.change(reply, { target: { value: ' 当前做到哪一步了 ' } });
+    fireEvent.click(within(interactionView).getByRole('button', { name: '发送回复' }));
+
+    await waitFor(() =>
+      expect(mockedService.addTodoProductInteraction).toHaveBeenCalledWith('todo-1', {
+        message: '当前做到哪一步了',
+      }),
+    );
   });
 
   it('最外层评论会发起新的 Product 互动会话', async () => {
