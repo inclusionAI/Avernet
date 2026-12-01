@@ -247,6 +247,11 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
         """Initialize with injected dependencies."""
         self._lock_service: PublishLockService = lock_service or _NoOpLockService()
         self._cf_observer: Any = cf_observer or _NoopChangeFlowObserver()
+        logger.info(
+            "[changeflow] ChangeFlowObserver loaded: %s (cf_observer=%s)",
+            type(self._cf_observer).__name__,
+            cf_observer is not None,
+        )
         self._bot_repo = bot_repo
         self._device_repo = device_repo
         self._rel_repo = rel_repo
