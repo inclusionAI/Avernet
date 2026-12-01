@@ -97,21 +97,22 @@ class Queue:
         self.fail = False
 
     def find_by_idempotency_key(self, kind, key):
-        return self.tasks.get(key)
+        return self.tasks.get((kind, key))
 
     def enqueue(self, kind, payload, deadline_seconds, *, idempotency_key):
         if self.fail:
             raise RuntimeError("queue unavailable")
         with self.lock:
-            old = self.tasks.get(idempotency_key)
+            old = self.tasks.get((kind, idempotency_key))
             if old and old.status in {TaskStatus.PENDING, TaskStatus.RUNNING}:
                 return EnqueueResult(old, False)
             task = SimpleNamespace(
-                id=(old.id + 1 if old else 1),
+                id=1 + max((task.id for task in self.tasks.values()), default=0),
+                kind=kind,
                 payload=deepcopy(payload),
                 status=TaskStatus.PENDING,
             )
-            self.tasks[idempotency_key] = task
+            self.tasks[kind, idempotency_key] = task
             return EnqueueResult(task, True)
 
 
@@ -934,3 +935,22 @@ async def test_arca_pre_rollout_task_without_sandbox_snapshot_can_recover(setup)
     mock_lifecycle(s)
     assert isinstance(s.handler.handle(task(s).payload), Reschedule)
     s.service.restart_bot.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_passport_recovery_admits_separate_guarded_task_without_mutating_runtime(setup):
+    from agentclaw.community.core.bot_management.passport_device_update import GuardedAicodingRecovery
+    from agentclaw.community.core.bot_management.engines.aicoding.restart_state import GUARDED_TASK_TYPE
+
+    s = setup
+    recovery = GuardedAicodingRecovery("fault-1", "sandbox-7", "device-7")
+    result = await BotService.restart_bot_async(s.service, bot_id="b", user_id="o", device_recovery=recovery)
+    queued = s.queue.find_by_idempotency_key(GUARDED_TASK_TYPE, task_key("b", "o"))
+
+    assert result["recovery_fault_id"] == "fault-1"
+    assert queued.kind == GUARDED_TASK_TYPE
+    assert queued.payload["device_recovery"] == {
+        "fault_id": "fault-1", "sandbox_id": "sandbox-7", "baas_device_uuid": "device-7",
+    }
+    assert s.repo.bot["status"] == "ACTIVE"
+    s.service.restart_bot.assert_not_called()
