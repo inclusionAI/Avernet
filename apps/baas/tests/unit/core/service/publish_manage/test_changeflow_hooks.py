@@ -1,25 +1,31 @@
 # mypy: disable-error-code="arg-type,attr-defined"
 """Unit tests for the ChangeFlow observe-only hooks in DefaultPublishService.
 
-Covers the P1 W2 community-side helpers:
-- ``_cf_read_change_id`` / ``_cf_persist`` (extra_config nested cf dict)
-- ``_cf_build_stages`` (frozen release plan from batch + record rows)
-- ``_cf_on_register`` (register hook + change_id persistence)
-- ``_cf_report_terminal`` (terminal hook + outcome mapping)
-- ``_cf_report_batch_result`` (batch-result hook + per-device states)
-- ``_cf_fire_pre_check`` / ``_cf_pre_check_safe`` (detached pre-check)
-- register trigger condition inside ``create_publish`` (online + CREATE/UPDATE)
+Covers the P1 W2 community-side helpers (renamed raw-ctx SPI):
+- ``_read_observer_change_id`` / ``_persist_observer_extra`` (extra_config nested cf dict)
+- ``_collect_publish_batches`` (frozen release plan from batch + record rows)
+- ``_fire_on_register`` (register hook + change_id persistence)
+- ``_fire_on_publish_terminal`` (terminal hook + raw outcome)
+- ``_fire_on_batch_result`` (batch-result hook + per-device raw states)
+- ``_fire_on_pre_check`` / ``_run_pre_check_safe`` (detached pre-check)
+- register trigger condition inside ``create_publish`` (online + CREATE/UPDATE/RESTART)
+
+The community SPI now carries raw BaaS-domain facts (raw PublishStage key on
+``batch.stage``, 0-based ``batch_index``, raw ``BatchStatus``/``PublishStatus``
+on ``outcome``, raw ``PublishRecordResult`` on ``device_states[].state``); the
+observer owns any protocol-specific mapping. ``candidate_version`` /
+``revision`` / ``previous_version`` / ``stages`` are gone.
 
 The ``create_publish`` integration path is heavy (it drives the full publish
 state machine). To keep these tests focused on ChangeFlow behavior we:
   * drive ``create_publish`` only for the register trigger-condition matrix
-    (point 1) with ``_cf_on_register`` / ``_cf_build_stages`` patched out;
+    (point 1) with ``_fire_on_register`` / ``_collect_publish_batches`` patched
+    out;
   * unit-test every other helper directly (points 2-8).
 """
 
 from __future__ import annotations
 
-from contextlib import contextmanager
 from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -36,8 +42,6 @@ from secbaas.community.api.publish_manage import (
 from secbaas.community.core.service.publish_manage import DefaultPublishService
 from secbaas.community.core.service.publish_manage._publish_service import (
     _NoopChangeFlowObserver,
-    batch_ordinal_name,
-    stage_display_name,
 )
 from secbaas.community.plugins.changeflow.noop._noop_observer import (
     NoopChangeFlowObserver,
@@ -91,46 +95,46 @@ def _publish_record(*, extra_config: dict | None = None, **kw) -> MagicMock:
 
 
 # ---------------------------------------------------------------------------
-# 8. _cf_read_change_id
+# 8. _read_observer_change_id
 # ---------------------------------------------------------------------------
 class TestCfReadChangeId:
     def test_none_when_extra_config_is_none(self):
         svc = _make_service()
-        assert svc._cf_read_change_id(None) is None
+        assert svc._read_observer_change_id(None) is None
 
     def test_none_when_no_cf_key(self):
         svc = _make_service()
-        assert svc._cf_read_change_id({"other": 1}) is None
+        assert svc._read_observer_change_id({"other": 1}) is None
 
     def test_none_when_cf_is_not_dict(self):
         svc = _make_service()
-        assert svc._cf_read_change_id({"cf": "not-a-dict"}) is None
+        assert svc._read_observer_change_id({"cf": "not-a-dict"}) is None
 
     def test_none_when_change_id_missing(self):
         svc = _make_service()
-        assert svc._cf_read_change_id({"cf": {}}) is None
+        assert svc._read_observer_change_id({"cf": {}}) is None
 
     def test_returns_change_id_when_present(self):
         svc = _make_service()
-        assert svc._cf_read_change_id({"cf": {"change_id": "extp-x"}}) == "extp-x"
+        assert svc._read_observer_change_id({"cf": {"change_id": "extp-x"}}) == "extp-x"
 
     def test_returns_none_for_falsy_change_id(self):
         svc = _make_service()
-        assert svc._cf_read_change_id({"cf": {"change_id": ""}}) is None
+        assert svc._read_observer_change_id({"cf": {"change_id": ""}}) is None
 
 
 # ---------------------------------------------------------------------------
-# 7. _cf_build_stages
+# 7. _collect_publish_batches
 # ---------------------------------------------------------------------------
-class TestCfBuildStages:
+class TestCollectPublishBatches:
     def test_two_batches_ordered_by_index_with_targets(self):
-        """Two batches → stages ordered by batch_index (FIRST/SECOND), targets from records."""
+        """Two batches → raw entries ordered by batch_index, targets from records."""
         svc = _make_service()
 
-        # BaaS persists batch_index 0-based; ChangeFlow sees 1-based (0→1/FIRST,
-        # 1→2/SECOND). batch_b (index 0) precedes batch_a (index 1) after sort.
-        batch_a = SimpleNamespace(id=11, batch_index=1)
-        batch_b = SimpleNamespace(id=10, batch_index=0)
+        # BaaS persists batch_index 0-based and a raw PublishStage key on
+        # ``stage``. batch_b (index 0) precedes batch_a (index 1) after sort.
+        batch_a = SimpleNamespace(id=11, batch_index=1, stage="PROD_FIRST_BATCH")
+        batch_b = SimpleNamespace(id=10, batch_index=0, stage="PROD_FIRST_BATCH")
         svc._publish_batch_repo.list_by_publish_id.return_value = [batch_a, batch_b]
 
         rec_b1 = SimpleNamespace(extra_config={"device_uuid": "dev-1"})
@@ -143,16 +147,18 @@ class TestCfBuildStages:
             _list_records
         )
 
-        stages = svc._cf_build_stages(tenant=TENANT, env=ENV, publish_id=PUBLISH_ID)
+        stages = svc._collect_publish_batches(
+            tenant=TENANT, env=ENV, publish_id=PUBLISH_ID
+        )
 
         assert stages == [
-            {"name": "FIRST", "batches": [{"index": 1, "targets": ["dev-1"]}]},
-            {"name": "SECOND", "batches": [{"index": 2, "targets": ["dev-2"]}]},
+            {"batch_index": 0, "stage": "PROD_FIRST_BATCH", "targets": ["dev-1"]},
+            {"batch_index": 1, "stage": "PROD_FIRST_BATCH", "targets": ["dev-2"]},
         ]
 
     def test_filters_records_without_device_uuid(self):
         svc = _make_service()
-        batch = SimpleNamespace(id=10, batch_index=1)
+        batch = SimpleNamespace(id=10, batch_index=1, stage="PROD_FIRST_BATCH")
         svc._publish_batch_repo.list_by_publish_id.return_value = [batch]
         svc._publish_record_repo.list_by_publish_id_and_batch_id.return_value = [
             SimpleNamespace(extra_config={"device_uuid": "dev-1"}),
@@ -161,23 +167,35 @@ class TestCfBuildStages:
             SimpleNamespace(extra_config={"device_uuid": "dev-2"}),
         ]
 
-        stages = svc._cf_build_stages(tenant=TENANT, env=ENV, publish_id=PUBLISH_ID)
-        assert stages[0]["batches"][0]["targets"] == ["dev-1", "dev-2"]
+        stages = svc._collect_publish_batches(
+            tenant=TENANT, env=ENV, publish_id=PUBLISH_ID
+        )
+        assert stages[0]["targets"] == ["dev-1", "dev-2"]
 
     def test_empty_when_no_batches(self):
         svc = _make_service()
         svc._publish_batch_repo.list_by_publish_id.return_value = []
-        assert svc._cf_build_stages(tenant=TENANT, env=ENV, publish_id=PUBLISH_ID) == []
+        assert (
+            svc._collect_publish_batches(
+                tenant=TENANT, env=ENV, publish_id=PUBLISH_ID
+            )
+            == []
+        )
 
     def test_returns_empty_on_repo_failure(self):
-        """Best-effort: a repo raise must not propagate out of _cf_build_stages."""
+        """Best-effort: a repo raise must not propagate out of _collect_publish_batches."""
         svc = _make_service()
         svc._publish_batch_repo.list_by_publish_id.side_effect = RuntimeError("db down")
-        assert svc._cf_build_stages(tenant=TENANT, env=ENV, publish_id=PUBLISH_ID) == []
+        assert (
+            svc._collect_publish_batches(
+                tenant=TENANT, env=ENV, publish_id=PUBLISH_ID
+            )
+            == []
+        )
 
 
 # ---------------------------------------------------------------------------
-# 2. _cf_on_register: cf nested write on success
+# 2. _fire_on_register: cf nested write on success
 # ---------------------------------------------------------------------------
 class TestCfOnRegisterPersist:
     @pytest.mark.asyncio
@@ -190,27 +208,27 @@ class TestCfOnRegisterPersist:
         original_extra = {"publish_stage": "online"}
         pub_rec = _publish_record(extra_config=original_extra)
 
-        await svc._cf_on_register(
+        batches = [
+            {"batch_index": 0, "stage": "PROD_FIRST_BATCH", "targets": ["d1"]}
+        ]
+        await svc._fire_on_register(
             tenant=TENANT,
             env=ENV,
             publish_record=pub_rec,
             publish_type_str="CREATE",
-            stages=[{"name": "FIRST", "batches": [{"index": 1, "targets": ["d1"]}]}],
+            batches=batches,
             operator=OPERATOR,
         )
 
-        # observer called once with a PublishCtx carrying the right fields
+        # observer called once with a PublishCtx carrying the right raw fields
         observer.on_register.assert_awaited_once()
         ctx = observer.on_register.call_args.args[0]
         assert ctx.publish_id == PUBLISH_ID
         assert ctx.publish_type == "CREATE"
         assert ctx.bot_id == BOT_ID
-        assert ctx.stages == [
-            {"name": "FIRST", "batches": [{"index": 1, "targets": ["d1"]}]}
-        ]
-        assert ctx.candidate_version == f"v{PUBLISH_ID}"
-        # previous_version empty when last_publish_id is None
-        assert ctx.previous_version == ""
+        assert ctx.batches == batches
+        # last_publish_id forwarded raw from the publish record (None here)
+        assert ctx.last_publish_id is None
 
         # cf sub-dict written into extra_config (nested, not flattened)
         update_call = svc._publish_repo.update_publish.call_args
@@ -225,7 +243,8 @@ class TestCfOnRegisterPersist:
         assert update_call.kwargs["modifier"] == OPERATOR
 
     @pytest.mark.asyncio
-    async def test_previous_version_derived_from_last_publish_id(self):
+    async def test_last_publish_id_forwarded_from_record(self):
+        """The community just forwards publish_record.last_publish_id (raw)."""
         observer = MagicMock()
         observer.on_register = AsyncMock(return_value="extp-y")
         svc = _make_service(cf_observer=observer)
@@ -233,17 +252,17 @@ class TestCfOnRegisterPersist:
             extra_config={"publish_stage": "online"}, last_publish_id=77
         )
 
-        await svc._cf_on_register(
+        await svc._fire_on_register(
             tenant=TENANT,
             env=ENV,
             publish_record=pub_rec,
             publish_type_str="UPDATE",
-            stages=[],
+            batches=[],
             operator=OPERATOR,
         )
 
         ctx = observer.on_register.call_args.args[0]
-        assert ctx.previous_version == "v77"
+        assert ctx.last_publish_id == 77
 
     @pytest.mark.asyncio
     async def test_no_persist_when_observer_returns_none(self):
@@ -253,12 +272,12 @@ class TestCfOnRegisterPersist:
         svc = _make_service(cf_observer=observer)
         pub_rec = _publish_record(extra_config={"publish_stage": "online"})
 
-        await svc._cf_on_register(
+        await svc._fire_on_register(
             tenant=TENANT,
             env=ENV,
             publish_record=pub_rec,
             publish_type_str="CREATE",
-            stages=[],
+            batches=[],
             operator=OPERATOR,
         )
 
@@ -272,12 +291,12 @@ class TestCfOnRegisterPersist:
         svc = _make_service(cf_observer=observer)
         pub_rec = _publish_record(extra_config={})
 
-        await svc._cf_on_register(
+        await svc._fire_on_register(
             tenant=TENANT,
             env=ENV,
             publish_record=pub_rec,
             publish_type_str="CREATE",
-            stages=[],
+            batches=[],
             operator=OPERATOR,
         )
 
@@ -296,12 +315,12 @@ class TestCfNonBlocking:
         pub_rec = _publish_record(extra_config={})
 
         # Must not raise
-        await svc._cf_on_register(
+        await svc._fire_on_register(
             tenant=TENANT,
             env=ENV,
             publish_record=pub_rec,
             publish_type_str="CREATE",
-            stages=[],
+            batches=[],
             operator=OPERATOR,
         )
         # No persist on failure
@@ -316,7 +335,7 @@ class TestCfNonBlocking:
             extra_config={"cf": {"change_id": "extp-t", "terminal_reported": False}}
         )
 
-        await svc._cf_report_terminal(
+        await svc._fire_on_publish_terminal(
             tenant=TENANT,
             env=ENV,
             publish_id=PUBLISH_ID,
@@ -333,11 +352,13 @@ class TestCfNonBlocking:
         svc = _make_service(cf_observer=observer)
         pub_rec = _publish_record(extra_config={"cf": {"change_id": "extp-b"}})
         svc._publish_repo.get_by_id.return_value = pub_rec
-        batch = SimpleNamespace(id=5, batch_index=1, gmt_complete=None)
+        batch = SimpleNamespace(
+            id=5, batch_index=1, stage="PROD_FIRST_BATCH", gmt_complete=None
+        )
         svc._publish_record_repo.list_by_publish_id_and_batch_id.return_value = []
 
         # Must not raise
-        await svc._cf_report_batch_result(
+        await svc._fire_on_batch_result(
             tenant=TENANT,
             env=ENV,
             publish_id=PUBLISH_ID,
@@ -351,17 +372,15 @@ class TestCfNonBlocking:
         observer = MagicMock()
         observer.on_pre_check = AsyncMock(side_effect=RuntimeError("cf down"))
         svc = _make_service(cf_observer=observer)
-        from secbaas.community.spi.changeflow import BatchCtx
 
         ctx = BatchCtx(
             publish_id=PUBLISH_ID,
             change_id="extp-p",
-            stage="FIRST",
-            batch_index=1,
+            stage="PROD_FIRST_BATCH",
+            batch_index=0,
             targets=[],
-            candidate_version=f"v{PUBLISH_ID}",
         )
-        await svc._cf_pre_check_safe(ctx)
+        await svc._run_pre_check_safe(ctx)
         observer.on_pre_check.assert_awaited_once()
 
 
@@ -376,7 +395,7 @@ class TestCfSkipWhenNoChangeId:
         svc = _make_service(cf_observer=observer)
         pub_rec = _publish_record(extra_config={})  # no cf
 
-        await svc._cf_report_terminal(
+        await svc._fire_on_publish_terminal(
             tenant=TENANT,
             env=ENV,
             publish_id=PUBLISH_ID,
@@ -392,9 +411,11 @@ class TestCfSkipWhenNoChangeId:
         observer.on_batch_result = AsyncMock()
         svc = _make_service(cf_observer=observer)
         svc._publish_repo.get_by_id.return_value = _publish_record(extra_config={})
-        batch = SimpleNamespace(id=5, batch_index=1, gmt_complete=None)
+        batch = SimpleNamespace(
+            id=5, batch_index=1, stage="PROD_FIRST_BATCH", gmt_complete=None
+        )
 
-        await svc._cf_report_batch_result(
+        await svc._fire_on_batch_result(
             tenant=TENANT,
             env=ENV,
             publish_id=PUBLISH_ID,
@@ -406,14 +427,16 @@ class TestCfSkipWhenNoChangeId:
 
     @pytest.mark.asyncio
     async def test_batch_result_skipped_when_publish_record_missing(self):
-        """publish_record is None → _cf_report_batch_result returns early."""
+        """publish_record is None → _fire_on_batch_result returns early."""
         observer = MagicMock()
         observer.on_batch_result = AsyncMock()
         svc = _make_service(cf_observer=observer)
         svc._publish_repo.get_by_id.return_value = None
-        batch = SimpleNamespace(id=5, batch_index=1, gmt_complete=None)
+        batch = SimpleNamespace(
+            id=5, batch_index=1, stage="PROD_FIRST_BATCH", gmt_complete=None
+        )
 
-        await svc._cf_report_batch_result(
+        await svc._fire_on_batch_result(
             tenant=TENANT,
             env=ENV,
             publish_id=PUBLISH_ID,
@@ -428,9 +451,11 @@ class TestCfSkipWhenNoChangeId:
         observer.on_pre_check = AsyncMock()
         svc = _make_service(cf_observer=observer)
         pub_rec = _publish_record(extra_config={})
-        batch = SimpleNamespace(id=5, batch_index=1)
+        batch = SimpleNamespace(
+            id=5, batch_index=1, stage="PROD_FIRST_BATCH"
+        )
 
-        svc._cf_fire_pre_check(
+        svc._fire_on_pre_check(
             tenant=TENANT,
             env=ENV,
             publish_id=PUBLISH_ID,
@@ -441,22 +466,20 @@ class TestCfSkipWhenNoChangeId:
 
 
 # ---------------------------------------------------------------------------
-# 5. _cf_report_terminal: outcome mapping + terminal_reported write
+# 5. _fire_on_publish_terminal: raw outcome + terminal_reported write
 # ---------------------------------------------------------------------------
 class TestCfReportTerminal:
     @pytest.mark.parametrize(
-        "status,expected_outcome",
+        "status",
         [
-            (PublishStatus.SUCCESS.value, "success"),
-            (PublishStatus.FAILED.value, "failed"),
-            (PublishStatus.REJECTED.value, "cancelled"),
-            (PublishStatus.REVOKED.value, "cancelled"),
+            PublishStatus.SUCCESS.value,
+            PublishStatus.FAILED.value,
+            PublishStatus.REJECTED.value,
+            PublishStatus.REVOKED.value,
         ],
     )
     @pytest.mark.asyncio
-    async def test_outcome_mapping_and_terminal_reported_write(
-        self, status, expected_outcome
-    ):
+    async def test_outcome_raw_and_terminal_reported_write(self, status):
         observer = MagicMock()
         observer.on_publish_terminal = AsyncMock()
         svc = _make_service(cf_observer=observer)
@@ -464,7 +487,7 @@ class TestCfReportTerminal:
             extra_config={"cf": {"change_id": "extp-t", "terminal_reported": False}}
         )
 
-        await svc._cf_report_terminal(
+        await svc._fire_on_publish_terminal(
             tenant=TENANT,
             env=ENV,
             publish_id=PUBLISH_ID,
@@ -476,7 +499,8 @@ class TestCfReportTerminal:
 
         observer.on_publish_terminal.assert_awaited_once()
         ctx = observer.on_publish_terminal.call_args.args[0]
-        assert ctx.outcome == expected_outcome
+        # No outcome mapping: raw PublishStatus is forwarded as-is.
+        assert ctx.outcome == status
         assert ctx.change_id == "extp-t"
         assert ctx.reason == "some reason"
         assert ctx.publish_id == PUBLISH_ID
@@ -496,7 +520,7 @@ class TestCfReportTerminal:
         pub_rec = _publish_record(extra_config={"cf": {"change_id": "extp-t"}})
         svc._publish_repo.get_by_id.return_value = pub_rec
 
-        await svc._cf_report_terminal(
+        await svc._fire_on_publish_terminal(
             tenant=TENANT,
             env=ENV,
             publish_id=PUBLISH_ID,
@@ -512,7 +536,7 @@ class TestCfReportTerminal:
         svc = _make_service(cf_observer=observer)
         svc._publish_repo.get_by_id.return_value = None
 
-        await svc._cf_report_terminal(
+        await svc._fire_on_publish_terminal(
             tenant=TENANT,
             env=ENV,
             publish_id=PUBLISH_ID,
@@ -528,7 +552,7 @@ class TestCfReportTerminal:
         svc = _make_service(cf_observer=observer)
         pub_rec = _publish_record(extra_config={"cf": {"terminal_reported": True}})
 
-        await svc._cf_report_terminal(
+        await svc._fire_on_publish_terminal(
             tenant=TENANT,
             env=ENV,
             publish_id=PUBLISH_ID,
@@ -539,7 +563,7 @@ class TestCfReportTerminal:
 
 
 # ---------------------------------------------------------------------------
-# 6. _cf_report_batch_result: outcome + per-device states
+# 6. _fire_on_batch_result: raw outcome + raw per-device states
 # ---------------------------------------------------------------------------
 def _make_batch_record(
     *, device_uuid: str, result_status: str, result_message: str | None = None
@@ -553,14 +577,16 @@ def _make_batch_record(
 
 class TestCfReportBatchResult:
     @pytest.mark.asyncio
-    async def test_completed_outcome_succeeded(self):
+    async def test_completed_outcome_uses_raw_batch_status(self):
         observer = MagicMock()
         observer.on_batch_result = AsyncMock()
         svc = _make_service(cf_observer=observer)
         svc._publish_repo.get_by_id.return_value = _publish_record(
             extra_config={"cf": {"change_id": "extp-b"}}
         )
-        batch = SimpleNamespace(id=5, batch_index=1, gmt_complete=None)
+        batch = SimpleNamespace(
+            id=5, batch_index=1, stage="PROD_FIRST_BATCH", gmt_complete=None
+        )
         svc._publish_record_repo.list_by_publish_id_and_batch_id.return_value = [
             _make_batch_record(
                 device_uuid="dev-1",
@@ -572,7 +598,7 @@ class TestCfReportBatchResult:
             ),
         ]
 
-        await svc._cf_report_batch_result(
+        await svc._fire_on_batch_result(
             tenant=TENANT,
             env=ENV,
             publish_id=PUBLISH_ID,
@@ -583,10 +609,12 @@ class TestCfReportBatchResult:
 
         observer.on_batch_result.assert_awaited_once()
         ctx = observer.on_batch_result.call_args.args[0]
-        assert ctx.outcome == "succeeded"
+        # Raw BatchStatus forwarded as outcome.
+        assert ctx.outcome == "COMPLETED"
+        # Raw PublishRecordResult forwarded as device_states[].state.
         assert ctx.device_states == [
-            {"device_uuid": "dev-1", "state": "succeeded"},
-            {"device_uuid": "dev-2", "state": "succeeded"},
+            {"device_uuid": "dev-1", "state": "SUCCESS"},
+            {"device_uuid": "dev-2", "state": "SUCCESS"},
         ]
         assert ctx.targets == ["dev-1", "dev-2"]
         assert ctx.error is None
@@ -599,7 +627,9 @@ class TestCfReportBatchResult:
         svc._publish_repo.get_by_id.return_value = _publish_record(
             extra_config={"cf": {"change_id": "extp-b"}}
         )
-        batch = SimpleNamespace(id=5, batch_index=2, gmt_complete=None)
+        batch = SimpleNamespace(
+            id=5, batch_index=2, stage="PROD_OTHER_BATCH", gmt_complete=None
+        )
         svc._publish_record_repo.list_by_publish_id_and_batch_id.return_value = [
             _make_batch_record(
                 device_uuid="dev-1",
@@ -616,7 +646,7 @@ class TestCfReportBatchResult:
             ),
         ]
 
-        await svc._cf_report_batch_result(
+        await svc._fire_on_batch_result(
             tenant=TENANT,
             env=ENV,
             publish_id=PUBLISH_ID,
@@ -626,28 +656,30 @@ class TestCfReportBatchResult:
         )
 
         ctx = observer.on_batch_result.call_args.args[0]
-        assert ctx.outcome == "failed"
+        # Raw BatchStatus.
+        assert ctx.outcome == "FAILED"
+        # Raw PublishRecordResult values, no mapping.
         assert ctx.device_states == [
-            {"device_uuid": "dev-1", "state": "succeeded"},
-            {"device_uuid": "dev-2", "state": "failed"},
-            {"device_uuid": "dev-3", "state": "unknown"},
+            {"device_uuid": "dev-1", "state": "SUCCESS"},
+            {"device_uuid": "dev-2", "state": "FAILED"},
+            {"device_uuid": "dev-3", "state": "PROCESSING"},
         ]
         # error is the first failed record's message, capped at 500 chars
         assert ctx.error == "boom"
 
 
 # ---------------------------------------------------------------------------
-# _cf_fire_pre_check: dispatch path (change_id present)
+# _fire_on_pre_check: dispatch path (change_id present)
 # ---------------------------------------------------------------------------
 class TestCfFirePreCheck:
     def test_dispatch_creates_task_and_calls_observer(self):
-        """When change_id is present _cf_fire_pre_check schedules on_pre_check."""
+        """When change_id is present _fire_on_pre_check schedules on_pre_check."""
         observer = MagicMock()
         observer.on_pre_check = AsyncMock()
         svc = _make_service(cf_observer=observer)
         pub_rec = _publish_record(extra_config={"cf": {"change_id": "extp-p"}})
-        # BaaS 0-based → CF 1-based; batch_index=0 surfaces as CF batch_index 1.
-        batch = SimpleNamespace(id=5, batch_index=0)
+        # Raw 0-based batch_index and raw PublishStage key on stage.
+        batch = SimpleNamespace(id=5, batch_index=0, stage="PROD_FIRST_BATCH")
         svc._publish_record_repo.list_by_publish_id_and_batch_id.return_value = [
             _make_batch_record(
                 device_uuid="dev-1",
@@ -659,7 +691,7 @@ class TestCfFirePreCheck:
         import asyncio
 
         async def _drive():
-            svc._cf_fire_pre_check(
+            svc._fire_on_pre_check(
                 tenant=TENANT,
                 env=ENV,
                 publish_id=PUBLISH_ID,
@@ -674,17 +706,19 @@ class TestCfFirePreCheck:
         observer.on_pre_check.assert_awaited_once()
         ctx = observer.on_pre_check.call_args.args[0]
         assert ctx.change_id == "extp-p"
-        assert ctx.batch_index == 1
+        # Raw 0-based batch_index and raw stage forwarded.
+        assert ctx.batch_index == 0
+        assert ctx.stage == "PROD_FIRST_BATCH"
         assert ctx.targets == ["dev-1"]
 
 
 # ===========================================================================
 # 1. Register trigger condition inside create_publish
 #
-# create_publish is heavy; we patch out _cf_on_register / _cf_build_stages so
-# only the *trigger condition* (publish_stage == "online" and publish_type in
-# CREATE/UPDATE) is exercised. The negative cases assert _cf_on_register is
-# NOT awaited.
+# create_publish is heavy; we patch out _fire_on_register /
+# _collect_publish_batches so only the *trigger condition* (publish_stage ==
+# "online" and publish_type in CREATE/UPDATE/RESTART) is exercised. The
+# negative cases assert _fire_on_register is NOT awaited.
 # ===========================================================================
 def _bot_stub(*, bot_uuid: str = "BOT-1", replica_desired: int = 1) -> MagicMock:
     bot = MagicMock()
@@ -768,7 +802,7 @@ def _wire_create_publish_min(
 
 
 class TestRegisterTriggerCondition:
-    """Point 1: register hook fires only for online + CREATE/UPDATE."""
+    """Point 1: register hook fires only for online + CREATE/UPDATE/RESTART."""
 
     @pytest.mark.asyncio
     async def test_online_create_calls_on_register(self):
@@ -777,9 +811,9 @@ class TestRegisterTriggerCondition:
         # Patch the helper so we only assert the trigger condition, not the
         # full register flow (which is covered by TestCfOnRegisterPersist).
         with (
-            patch.object(svc, "_cf_on_register", on_register_mock) as patched_register,
+            patch.object(svc, "_fire_on_register", on_register_mock) as patched_register,
             patch.object(
-                svc, "_cf_build_stages", MagicMock(return_value=[])
+                svc, "_collect_publish_batches", MagicMock(return_value=[])
             ) as _stages,
         ):
             pub = _publish_stub(extra_config={"publish_stage": "online"})
@@ -802,8 +836,8 @@ class TestRegisterTriggerCondition:
         svc = _make_service()
         on_register_mock = AsyncMock()
         with (
-            patch.object(svc, "_cf_on_register", on_register_mock) as patched_register,
-            patch.object(svc, "_cf_build_stages", MagicMock(return_value=[])),
+            patch.object(svc, "_fire_on_register", on_register_mock) as patched_register,
+            patch.object(svc, "_collect_publish_batches", MagicMock(return_value=[])),
         ):
             bot = _bot_stub(replica_desired=1)
             # UPDATE needs a config with deploy_config for the clone step.
@@ -835,8 +869,8 @@ class TestRegisterTriggerCondition:
         svc = _make_service()
         on_register_mock = AsyncMock()
         with (
-            patch.object(svc, "_cf_on_register", on_register_mock) as patched_register,
-            patch.object(svc, "_cf_build_stages", MagicMock(return_value=[])),
+            patch.object(svc, "_fire_on_register", on_register_mock) as patched_register,
+            patch.object(svc, "_collect_publish_batches", MagicMock(return_value=[])),
         ):
             pub = _publish_stub(extra_config={"publish_stage": "online"})
             _wire_create_publish_min(
@@ -858,8 +892,8 @@ class TestRegisterTriggerCondition:
         svc = _make_service()
         on_register_mock = AsyncMock()
         with (
-            patch.object(svc, "_cf_on_register", on_register_mock) as patched_register,
-            patch.object(svc, "_cf_build_stages", MagicMock(return_value=[])),
+            patch.object(svc, "_fire_on_register", on_register_mock) as patched_register,
+            patch.object(svc, "_collect_publish_batches", MagicMock(return_value=[])),
         ):
             pub = _publish_stub(extra_config={"publish_stage": "verify"})
             _wire_create_publish_min(
@@ -882,8 +916,8 @@ class TestRegisterTriggerCondition:
         svc = _make_service()
         on_register_mock = AsyncMock()
         with (
-            patch.object(svc, "_cf_on_register", on_register_mock) as patched_register,
-            patch.object(svc, "_cf_build_stages", MagicMock(return_value=[])),
+            patch.object(svc, "_fire_on_register", on_register_mock) as patched_register,
+            patch.object(svc, "_collect_publish_batches", MagicMock(return_value=[])),
         ):
             # extra_config missing publish_stage key entirely
             pub = _publish_stub(extra_config={"replica_desired": 1})
@@ -922,10 +956,8 @@ class TestNoopChangeFlowObserverDebug:
             bot_name="bot-name",
             instance_count=1,
             operator=OPERATOR,
-            candidate_version=f"v{PUBLISH_ID}",
-            previous_version="",
-            revision=f"pub-{PUBLISH_ID}",
-            stages=[],
+            last_publish_id=None,
+            batches=[],
         )
         with caplog.at_level("DEBUG", logger="core-service"):
             result = await observer.on_register(ctx)
@@ -937,10 +969,9 @@ class TestNoopChangeFlowObserverDebug:
         ctx = BatchCtx(
             publish_id=PUBLISH_ID,
             change_id="extp-x",
-            stage="FIRST",
-            batch_index=1,
+            stage="PROD_FIRST_BATCH",
+            batch_index=0,
             targets=["dev-1"],
-            candidate_version=f"v{PUBLISH_ID}",
         )
         with caplog.at_level("DEBUG", logger="core-service"):
             await observer.on_pre_check(ctx)
@@ -951,10 +982,9 @@ class TestNoopChangeFlowObserverDebug:
         ctx = BatchCtx(
             publish_id=PUBLISH_ID,
             change_id="extp-x",
-            stage="FIRST",
-            batch_index=1,
+            stage="PROD_FIRST_BATCH",
+            batch_index=0,
             targets=["dev-1"],
-            candidate_version=f"v{PUBLISH_ID}",
         )
         with caplog.at_level("DEBUG", logger="core-service"):
             await observer.on_batch_result(ctx)
@@ -965,7 +995,7 @@ class TestNoopChangeFlowObserverDebug:
         ctx = TerminalCtx(
             publish_id=PUBLISH_ID,
             change_id="extp-x",
-            outcome="success",
+            outcome="SUCCESS",
             reason=None,
             occurred_at=datetime.now(),
         )
@@ -1006,14 +1036,14 @@ class TestCoreNoopChangeFlowObserver:
 
 
 # ===========================================================================
-# Coverage: _cf_persist except branch (_publish_service.py L382,383)
+# Coverage: _persist_observer_extra except branch (_publish_service.py L382,383)
 # ===========================================================================
 class TestCfPersistFailure:
     def test_persist_failure_logs_warning_and_does_not_raise(self):
         svc = _make_service()
         svc._publish_repo.update_publish.side_effect = RuntimeError("db down")
         # Must not raise
-        svc._cf_persist(
+        svc._persist_observer_extra(
             tenant=TENANT,
             env=ENV,
             publish_id=PUBLISH_ID,
@@ -1024,19 +1054,19 @@ class TestCfPersistFailure:
 
 
 # ===========================================================================
-# Coverage: _cf_report_terminal cf-non-dict skip path (L438-440 is the reset
-# branch inside persist; the skip path is via _cf_read_change_id returning
-# None). We cover the reset branch explicitly below.
+# Coverage: _fire_on_publish_terminal cf-non-dict skip path (L438-440 is the
+# reset branch inside persist; the skip path is via _read_observer_change_id
+# returning None). We cover the reset branch explicitly below.
 # ===========================================================================
 class TestCfReportTerminalCfNonDictSkip:
     @pytest.mark.asyncio
     async def test_cf_non_dict_skips_terminal_hook(self):
-        """cf present but non-dict → _cf_read_change_id returns None → hook skips."""
+        """cf present but non-dict → _read_observer_change_id returns None → hook skips."""
         observer = MagicMock()
         observer.on_publish_terminal = AsyncMock()
         svc = _make_service(cf_observer=observer)
         pub_rec = _publish_record(extra_config={"cf": "not-a-dict", "other": 1})
-        await svc._cf_report_terminal(
+        await svc._fire_on_publish_terminal(
             tenant=TENANT,
             env=ENV,
             publish_id=PUBLISH_ID,
@@ -1058,12 +1088,12 @@ class TestCfOnRegisterCfNonDictReset:
         svc = _make_service(cf_observer=observer)
         pub_rec = _publish_record(extra_config={"cf": "not-a-dict"})
 
-        await svc._cf_on_register(
+        await svc._fire_on_register(
             tenant=TENANT,
             env=ENV,
             publish_record=pub_rec,
             publish_type_str="CREATE",
-            stages=[],
+            batches=[],
             operator=OPERATOR,
         )
 
@@ -1076,20 +1106,20 @@ class TestCfOnRegisterCfNonDictReset:
 class TestCfReportTerminalCfNonDictReset:
     @pytest.mark.asyncio
     async def test_terminal_resets_non_dict_cf_to_dict_before_persist(self):
-        """Cover the `if not isinstance(cf, dict)` reset inside _cf_report_terminal persist.
+        """Cover the `if not isinstance(cf, dict)` reset inside _fire_on_publish_terminal persist.
 
         Existing success tests use `cf: dict` (non-dict branch at L438-440 not
-        hit). Here we monkeypatch _cf_read_change_id to return a change_id even
-        though cf in extra_config is a non-dict, so the terminal flow proceeds
-        and hits the reset branch when writing terminal_reported.
+        hit). Here we monkeypatch _read_observer_change_id to return a
+        change_id even though cf in extra_config is a non-dict, so the terminal
+        flow proceeds and hits the reset branch when writing terminal_reported.
         """
         observer = MagicMock()
         observer.on_publish_terminal = AsyncMock()
         svc = _make_service(cf_observer=observer)
         pub_rec = _publish_record(extra_config={"cf": "not-a-dict"})
 
-        with patch.object(svc, "_cf_read_change_id", return_value="extp-t"):
-            await svc._cf_report_terminal(
+        with patch.object(svc, "_read_observer_change_id", return_value="extp-t"):
+            await svc._fire_on_publish_terminal(
                 tenant=TENANT,
                 env=ENV,
                 publish_id=PUBLISH_ID,
@@ -1104,51 +1134,7 @@ class TestCfReportTerminalCfNonDictReset:
 
 
 # ===========================================================================
-# Coverage: stage_display_name / batch_ordinal_name exceptional inputs.
-# batch_index that can't be int() coerced hits the except → idx=0 fallback.
-# ===========================================================================
-class TestStageDisplayNameExceptional:
-    def test_non_int_batch_index_falls_back_to_first(self):
-        # non-int → cf_batch_index 1 → FIRST
-        batch = SimpleNamespace(batch_index="not-int")
-        assert stage_display_name(batch) == "FIRST"
-
-    def test_none_batch_index_falls_back_to_first(self):
-        # None → cf_batch_index 1 → FIRST
-        batch = SimpleNamespace(batch_index=None)
-        assert stage_display_name(batch) == "FIRST"
-
-    def test_zero_idx_is_first(self):
-        # BaaS 0-based index 0 → CF 1-based 1 → FIRST
-        batch = SimpleNamespace(batch_index=0)
-        assert stage_display_name(batch) == "FIRST"
-
-    def test_known_ordinals(self):
-        # BaaS 0-based: 0→FIRST, 1→SECOND, 2→THIRD
-        assert stage_display_name(SimpleNamespace(batch_index=0)) == "FIRST"
-        assert stage_display_name(SimpleNamespace(batch_index=1)) == "SECOND"
-        assert stage_display_name(SimpleNamespace(batch_index=2)) == "THIRD"
-
-    def test_high_index_uses_cf_batch_n(self):
-        # BaaS 99 → CF 100 → BATCH_100
-        batch = SimpleNamespace(batch_index=99)
-        assert stage_display_name(batch) == "BATCH_100"
-
-    def test_ordinal_name_bool_falls_back_to_first(self):
-        # bool is rejected by batch_ordinal_name's int guard → cf_idx=1 → FIRST
-        assert batch_ordinal_name(True) == "FIRST"  # noqa: FBT003
-
-    def test_ordinal_name_non_int_falls_back_to_first(self):
-        # non-int cf_idx → cf_idx=1 → FIRST (line 139)
-        assert batch_ordinal_name("not-int") == "FIRST"
-
-    def test_ordinal_name_high_uses_batch_n(self):
-        # past the spelled-out set → BATCH_{N} (line 144)
-        assert batch_ordinal_name(20) == "BATCH_20"
-
-
-# ===========================================================================
-# Coverage: _cf_fire_pre_check — done_callback discard (L613)
+# Coverage: _fire_on_pre_check — done_callback discard (L613)
 # The discard callback runs only after the detached task finishes. We drive
 # the loop until the task completes so the done_callback fires.
 # ===========================================================================
@@ -1158,13 +1144,13 @@ class TestCfFirePreCheckTaskLifecycle:
         observer.on_pre_check = AsyncMock()
         svc = _make_service(cf_observer=observer)
         pub_rec = _publish_record(extra_config={"cf": {"change_id": "extp-p"}})
-        batch = SimpleNamespace(id=5, batch_index=1)
+        batch = SimpleNamespace(id=5, batch_index=1, stage="PROD_FIRST_BATCH")
         svc._publish_record_repo.list_by_publish_id_and_batch_id.return_value = []
 
         import asyncio
 
         async def _drive():
-            svc._cf_fire_pre_check(
+            svc._fire_on_pre_check(
                 tenant=TENANT,
                 env=ENV,
                 publish_id=PUBLISH_ID,
@@ -1187,7 +1173,7 @@ class TestCfFirePreCheckTaskLifecycle:
 
 
 # ===========================================================================
-# Coverage: _cf_fire_pre_check — except branch (L614-615)
+# Coverage: _fire_on_pre_check — except branch (L614-615)
 # A failure inside the dispatch try (record repo raise) hits the except →
 # warning, detaching pre-check never blocks the publish.
 # ===========================================================================
@@ -1197,7 +1183,7 @@ class TestCfFirePreCheckFailure:
         observer.on_pre_check = AsyncMock()
         svc = _make_service(cf_observer=observer)
         pub_rec = _publish_record(extra_config={"cf": {"change_id": "extp-p"}})
-        batch = SimpleNamespace(id=5, batch_index=1)
+        batch = SimpleNamespace(id=5, batch_index=1, stage="PROD_FIRST_BATCH")
         svc._publish_record_repo.list_by_publish_id_and_batch_id.side_effect = (
             RuntimeError("db down")
         )
@@ -1206,7 +1192,7 @@ class TestCfFirePreCheckFailure:
 
         async def _drive():
             # Must not raise
-            svc._cf_fire_pre_check(
+            svc._fire_on_pre_check(
                 tenant=TENANT,
                 env=ENV,
                 publish_id=PUBLISH_ID,
@@ -1221,18 +1207,18 @@ class TestCfFirePreCheckFailure:
 
 # ===========================================================================
 # Coverage: create_publish register hook except branch (L1392,1393)
-# _cf_build_stages / _cf_on_register raising inside the try triggers the
-# except → warning, publish still returns normally (non-blocking).
+# _collect_publish_batches / _fire_on_register raising inside the try triggers
+# the except → warning, publish still returns normally (non-blocking).
 # ===========================================================================
 class TestRegisterHookNonBlocking:
     @pytest.mark.asyncio
-    async def test_cf_build_stages_raise_does_not_block_publish(self):
+    async def test_collect_publish_batches_raise_does_not_block_publish(self):
         svc = _make_service()
         with (
             patch.object(
-                svc, "_cf_build_stages", side_effect=RuntimeError("stages boom")
+                svc, "_collect_publish_batches", side_effect=RuntimeError("stages boom")
             ),
-            patch.object(svc, "_cf_on_register", AsyncMock()),
+            patch.object(svc, "_fire_on_register", AsyncMock()),
         ):
             pub = _publish_stub(extra_config={"publish_stage": "online"})
             _wire_create_publish_min(
@@ -1249,19 +1235,19 @@ class TestRegisterHookNonBlocking:
             assert resp is not None
 
     @pytest.mark.asyncio
-    async def test_cf_on_register_raise_does_not_block_publish(self):
+    async def test_fire_on_register_raise_does_not_block_publish(self):
         """The except at L1392-1393 catches a register hook raise.
 
-        _cf_on_register itself swallows observer raises, but an unexpected
-        raise from inside _cf_on_register (e.g. attribute error building ctx)
+        _fire_on_register itself swallows observer raises, but an unexpected
+        raise from inside _fire_on_register (e.g. attribute error building ctx)
         is caught by the create_publish try/except at L1372-1396.
         """
         svc = _make_service()
         with (
-            patch.object(svc, "_cf_build_stages", MagicMock(return_value=[])),
+            patch.object(svc, "_collect_publish_batches", MagicMock(return_value=[])),
             patch.object(
                 svc,
-                "_cf_on_register",
+                "_fire_on_register",
                 AsyncMock(side_effect=RuntimeError("register boom")),
             ),
         ):
