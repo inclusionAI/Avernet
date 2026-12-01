@@ -1,0 +1,297 @@
+apps/frontend-nextgen/src/services/botWorkshop/botEditorService.ts
+  s_a341bfdde1d895::t_3499e6100804ff 401-402
+apps/backend/src/agentclaw/community/core/task_queue/sql/2026_12_01_task_queue_business_ext.sql
+  s_a341bfdde1d895::t_3499e6100804ff 1-6
+apps/backend/tests/community/api/aicoding/test_work_items_router.py
+  s_a341bfdde1d895::t_3499e6100804ff 23,76-77,87-92,101-103,111,156-162,331-332,337-339,358,364,370-378,388,399,422
+apps/backend/tests/community/core/service_bot/services/test_bot_retirement.py
+  s_a341bfdde1d895::t_3499e6100804ff 1-342
+apps/backend/src/agentclaw/community/core/task/todos/progress_projection_service.py
+  s_a341bfdde1d895::t_3499e6100804ff 228,248-257
+  s_a341bfdde1d895::t_c716edf31cfb34 258
+apps/backend/src/agentclaw/community/di/modules/aicoding_module.py
+  s_a341bfdde1d895::t_3499e6100804ff 59,111-113
+  s_a341bfdde1d895::t_e4ade8f9ef1766 114-115
+apps/backend/src/agentclaw/community/core/devices/services/sandbox_instance_probe.py
+  s_a341bfdde1d895::t_3499e6100804ff 1-229
+apps/frontend-nextgen/src/components/Workspace/ChatPanel/ChatMessageList.tsx
+  s_a341bfdde1d895::t_3499e6100804ff 208
+apps/backend/src/agentclaw/community/core/repository/implementations/bot/reachability.py
+  s_a341bfdde1d895::t_3499e6100804ff 33-48
+apps/frontend-nextgen/src/pages/EvolutionFactory/Recovery/recovery.css
+  s_a341bfdde1d895::t_3499e6100804ff 9
+apps/backend/docs/diagnostics/sandbox-instance-probe.md
+  s_a341bfdde1d895::t_3499e6100804ff 1-29
+apps/backend/src/agentclaw/community/core/service_bot/README.md
+  s_a341bfdde1d895::t_3499e6100804ff 13-25,63-64,98-99
+apps/frontend-nextgen/src/pages/BotWorkshop/ScheduledTasks/useScheduledTasks.ts
+  s_a341bfdde1d895::t_3499e6100804ff 1,4,13,184-189,191,194
+apps/backend/src/agentclaw/community/api/README.md
+  s_a341bfdde1d895::t_3499e6100804ff 157,306
+apps/backend/src/agentclaw/community/core/service_bot/bot_retirement_protocol.py
+  s_a341bfdde1d895::t_3499e6100804ff 1-23
+apps/backend/tests/community/adapters/http/openapi_v1/test_aicoding_work_items.py
+  s_a341bfdde1d895::t_3499e6100804ff 26,61-62,72-77,106,133-139
+apps/backend/tests/community/core/task/todos/test_todo_progress_projection.py
+  s_a341bfdde1d895::t_3499e6100804ff 333-334,353-401
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/routines/schemas.py
+  s_a341bfdde1d895::t_3499e6100804ff 16,19,23-24,89-91,191-193,247-248
+  s_a341bfdde1d895::t_5706e03cec17c5 249
+apps/backend/src/agentclaw/community/core/repository/implementations/publishing/bot_publish.py
+  s_a341bfdde1d895::t_3499e6100804ff 251-260
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/task/todos/bot_team_router.py
+  s_a341bfdde1d895::t_3499e6100804ff 70,150
+apps/backend/src/agentclaw/community/core/task_queue/services/registry.py
+  s_a341bfdde1d895::t_3499e6100804ff 46-56
+  s_a341bfdde1d895::t_97936ede766ece 45
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/engine_runtime/models/router.py
+  s_a341bfdde1d895::t_3499e6100804ff 80-81
+apps/backend/README.md
+  s_a341bfdde1d895::t_3499e6100804ff 141
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/routines/converter.py
+  s_a341bfdde1d895::t_3499e6100804ff 6,78-79
+apps/backend/src/agentclaw/community/core/repository/protocols/task/core.py
+  s_a341bfdde1d895::t_3499e6100804ff 420,431,436
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/engine_runtime/models/schemas.py
+  s_a341bfdde1d895::t_3499e6100804ff 28-29
+apps/backend/src/agentclaw/community/core/engine_runtime/stage.py
+  s_a341bfdde1d895::t_3499e6100804ff 236,239-240,242-245,257,268,280,286-298,445-446
+apps/frontend-nextgen/src/pages/BotWorkshop/ScheduledTasks/index.tsx
+  s_a341bfdde1d895::t_3499e6100804ff 4-5,7,13-14,164
+apps/backend/src/agentclaw/community/core/repository/implementations/platform/task_queue.py
+  s_a341bfdde1d895::t_3499e6100804ff 863,875-876,888-890
+apps/backend/tests/community/core/task/todos/test_todo_bot_team_service.py
+  s_a341bfdde1d895::t_3499e6100804ff 238,260,294,308,330
+apps/backend/src/agentclaw/community/adapters/http/system/router.py
+  s_a341bfdde1d895::t_3499e6100804ff 6-7,11,19,21,27-30,32-35,39,150-183
+  s_a341bfdde1d895::t_3479f3f27408e5 184-185
+apps/backend/src/agentclaw/community/core/task_queue/services/worker.py
+  s_a341bfdde1d895::t_3499e6100804ff 46,326-331,403-405,412
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/routines/router.py
+  s_a341bfdde1d895::t_3499e6100804ff 147-150,239-242
+apps/frontend-nextgen/test/components/ui/Pagination.test.tsx
+  s_a341bfdde1d895::t_3499e6100804ff 127-140
+apps/backend/src/agentclaw/community/adapters/http/system/__init__.py
+  s_a341bfdde1d895::t_3499e6100804ff 13-16
+apps/backend/src/agentclaw/community/core/devices/README.md
+  s_a341bfdde1d895::t_3499e6100804ff 36,46,86
+apps/frontend-nextgen/test/pages/BotWorkshop/Evaluation/evalFilesValidation.test.ts
+  s_a341bfdde1d895::t_3499e6100804ff 1-63
+apps/frontend-nextgen/test/components/Workspace/ChatRunActions.test.tsx
+  s_a341bfdde1d895::t_3499e6100804ff 1-13
+apps/backend/tests/community/endpoints/test_bot_retirement.py
+  s_a341bfdde1d895::t_3499e6100804ff 1-193
+apps/backend/tests/community/core/task/todos/test_todo_template_service.py
+  s_a341bfdde1d895::t_3499e6100804ff 386-431
+apps/backend/specs/2026-08-24-task-graph-shared-persistence/spec.md
+  s_a341bfdde1d895::t_3499e6100804ff 106,368,371,376-378
+  s_a341bfdde1d895::t_d5997c239e05d3 379
+apps/backend/tests/community/contracts/test_sandbox_instance_probe.py
+  s_a341bfdde1d895::t_3499e6100804ff 1-491
+apps/backend/src/agentclaw/community/core/task/todos/sql/2026_11_27_todo_auto_import_schedule.sql
+  s_a341bfdde1d895::t_3499e6100804ff 5
+apps/frontend-nextgen/src/capabilities/types.ts
+  s_a341bfdde1d895::t_3499e6100804ff 665,702-703
+apps/frontend-nextgen/src/domain/recovery/types.ts
+  s_a341bfdde1d895::t_3499e6100804ff 13,103
+apps/frontend-nextgen/src/hooks/useServiceBotEval.ts
+  s_a341bfdde1d895::t_3499e6100804ff 10,24-25,52-61,93-97,101,128
+apps/frontend-nextgen/src/services/botScheduledTasks/service.ts
+  s_a341bfdde1d895::t_3499e6100804ff 1,5,10,13-14,16,18,21-22,24,51-52,126-127,131-133
+apps/backend/src/agentclaw/community/core/aicoding/services/work_items_service.py
+  s_a341bfdde1d895::t_3499e6100804ff 4-7,14,16,18-19,30,35-37,41,59,68,73-91,99-103,109-112,124,129,141-155,158,166,168-175,179,198,200-201,212-221,228-229,231-241,243-244,246-277,285-289,292,301,313-315,331-333,355-361,363,366-370,372,377,384-386,400-402,404,406,411-417,419,421,430-432,435-452,517-526,540-541,583-593,653-690
+apps/backend/docs/openapi-v1/admin-bot-retirement.md
+  s_a341bfdde1d895::t_3499e6100804ff 1-121
+apps/backend/src/agentclaw/community/core/task/task_harness/group_delivery_probe.py
+  s_a341bfdde1d895::t_3499e6100804ff 82-88
+apps/frontend-nextgen/src/capabilities/routines.ts
+  s_a341bfdde1d895::t_3499e6100804ff 1-25
+apps/backend/src/agentclaw/community/di/modules/managed_bots_module.py
+  s_a341bfdde1d895::t_3499e6100804ff 1-7,29-36
+apps/frontend-nextgen/src/domain/botEditor.ts
+  s_a341bfdde1d895::t_3499e6100804ff 120-121
+apps/backend/src/agentclaw/community/core/repository/implementations/task/task_info_repository.py
+  s_a341bfdde1d895::t_3499e6100804ff 57
+apps/frontend-nextgen/test/evolution/recovery.test.tsx
+  s_a341bfdde1d895::t_3499e6100804ff 7-8,13,21-23,57,60,134-170
+apps/frontend-nextgen/src/components/BotWorkshop/ServiceBotEvaluation/EvalFileInput.tsx
+  s_a341bfdde1d895::t_3499e6100804ff 1-2,4-5,12-13,16,18,28-29,32,34,39-48,51-54,56-73,76,80,82-84,86,88,96-129
+apps/frontend-nextgen/src/pages/BotWorkshop/ScheduledTasks/RoutineDetail.tsx
+  s_a341bfdde1d895::t_3499e6100804ff 1,58,127-130,135,151,205-208,211-213
+apps/frontend-nextgen/src/pages/BotWorkshop/Evaluation/evalFilesValidation.ts
+  s_a341bfdde1d895::t_3499e6100804ff 1-92
+apps/backend/src/agentclaw/community/core/repository/protocols/platform.py
+  s_a341bfdde1d895::t_3499e6100804ff 218,223-226
+apps/backend/docs/openapi-v1/aicoding-openapi-guidelines.zh-CN.md
+  s_a341bfdde1d895::t_3499e6100804ff 163-201,227-235,241,247-256,319-320,322
+apps/backend/src/agentclaw/community/core/task/sql/2026_12_01_task_info_harness_owner.sql
+  s_a341bfdde1d895::t_3499e6100804ff 1-4
+apps/backend/src/agentclaw/community/di/modules/devices_module.py
+  s_a341bfdde1d895::t_3499e6100804ff 36,43,99-101,115,117,128-136
+  s_a341bfdde1d895::t_6a52f851d77e08 137
+apps/backend/tests/community/repository/task/test_task_graph_concurrency.py
+  s_a341bfdde1d895::t_3499e6100804ff 88-107
+apps/frontend-nextgen/src/pages/EvolutionFactory/Recovery/RecoveryBot.tsx
+  s_a341bfdde1d895::t_3499e6100804ff 1-51
+apps/frontend-nextgen/test/pages/BotWorkshop/RoutineFormDialog.targetError.test.tsx
+  s_a341bfdde1d895::t_3499e6100804ff 133-149
+apps/backend/tests/community/core/aicoding/services/test_work_items_service.py
+  s_a341bfdde1d895::t_3499e6100804ff 5-7,15-19,42-43,45,48-49,52,54,284-580
+apps/frontend-nextgen/src/components/Workspace/ChatPanel/ChatRunActions.tsx
+  s_a341bfdde1d895::t_3499e6100804ff 1-30
+apps/backend/src/agentclaw/community/core/repository/protocols/publishing.py
+  s_a341bfdde1d895::t_3499e6100804ff 174-183
+  s_a341bfdde1d895::t_a899b829fdd473 173
+apps/backend/src/agentclaw/community/core/task/repository/models.py
+  s_a341bfdde1d895::t_3499e6100804ff 93,128
+apps/frontend-nextgen/test/components/BotWorkshop/ServiceBotEvaluation/EvalFileInput.test.tsx
+  s_a341bfdde1d895::t_3499e6100804ff 3,34-53
+  s_a341bfdde1d895::t_8d2529ea5db5ba 54
+apps/backend/src/agentclaw/community/core/task_queue/repository/models.py
+  s_a341bfdde1d895::t_3499e6100804ff 94-95,303
+apps/backend/src/agentclaw/community/core/task/sql/2026_08_24_oceanbase_validation.md
+  s_a341bfdde1d895::t_3499e6100804ff 7
+apps/backend/src/agentclaw/community/core/task/todos/README.md
+  s_a341bfdde1d895::t_3499e6100804ff 280-281
+apps/backend/src/agentclaw/community/core/task/todos/services/todo_auto_import_service.py
+  s_a341bfdde1d895::t_3499e6100804ff 34,113,122,124,200,255,257
+apps/backend/src/agentclaw/community/core/task/todos/services/todo_template_service.py
+  s_a341bfdde1d895::t_3499e6100804ff 13-15,32-34,67-84,164-179,198-215,264-285,307-320,335-343,370-375
+  s_a341bfdde1d895::t_b8e5d57028d4c2 376
+apps/backend/tests/community/endpoints/test_sandbox_instance_health.py
+  s_a341bfdde1d895::t_3499e6100804ff 1-73
+apps/backend/src/agentclaw/community/core/aicoding/README.md
+  s_a341bfdde1d895::t_3499e6100804ff 25,27
+apps/backend/tests/community/core/aicoding/test_work_item_bot_lister.py
+  s_a341bfdde1d895::t_3499e6100804ff 3,14,20-22,86,93,96,102-107,109-139,141-142,145-246,248-255
+apps/backend/src/agentclaw/community/api/bot_retirement.py
+  s_a341bfdde1d895::t_3499e6100804ff 1-4
+apps/frontend-nextgen/README.md
+  s_a341bfdde1d895::t_3499e6100804ff 635-638,647-662
+apps/frontend-nextgen/src/services/backendApi/bots/botEditorController.ts
+  s_a341bfdde1d895::t_3499e6100804ff 83-84
+apps/backend/src/agentclaw/community/core/task_queue/types.py
+  s_a341bfdde1d895::t_3499e6100804ff 122-123,159-160,164
+apps/backend/src/agentclaw/community/core/task/todos/services/todo_bot_team_service.py
+  s_a341bfdde1d895::t_3499e6100804ff 40-42,160,189,294,301,332,389
+apps/backend/src/agentclaw/community/adapters/http/system/bot_retirement.py
+  s_a341bfdde1d895::t_3499e6100804ff 1-62
+apps/frontend-nextgen/src/pages/EvolutionFactory/Recovery/RecoveryList.tsx
+  s_a341bfdde1d895::t_3499e6100804ff 15,18,23,48,63,89-90,223
+apps/backend/src/agentclaw/community/core/repository/protocols/bot/bot.py
+  s_a341bfdde1d895::t_3499e6100804ff 191-199
+  s_a341bfdde1d895::t_4731616d6a043d 190
+apps/backend/tests/community/core/task/task_harness/test_group_delivery_recovery.py
+  s_a341bfdde1d895::t_3499e6100804ff 97-114,322
+  s_a341bfdde1d895::t_6be63b798471ac 96
+apps/frontend-nextgen/src/components/Workspace/ChatPanel/index.tsx
+  s_a341bfdde1d895::t_3499e6100804ff 25,239,256-259
+apps/frontend-nextgen/src/pages/BotWorkshop/ScheduledTasks/RoutineFormDialog.tsx
+  s_a341bfdde1d895::t_3499e6100804ff 1,10-11,19,21,45-47,57-59,82-89,92-93,196-203,205-207,209-220,224-229
+apps/frontend-nextgen/test/pages/Lab/Todos/botScope.test.ts
+  s_a341bfdde1d895::t_3499e6100804ff 2
+apps/frontend-nextgen/src/pages/Lab/Todos/components/TodoProgressStageItem.tsx
+  s_a341bfdde1d895::t_3499e6100804ff 1,84,92
+apps/backend/src/agentclaw/community/core/task/repository/types.py
+  s_a341bfdde1d895::t_3499e6100804ff 54
+apps/frontend-nextgen/test/pages/Lab/TodoProductInteraction.test.tsx
+  s_a341bfdde1d895::t_3499e6100804ff 514-543
+apps/backend/src/agentclaw/community/core/task/sql/2026_08_24_task_graph_shared_persistence.sql
+  s_a341bfdde1d895::t_3499e6100804ff 43-44
+apps/backend/specs/caller-batch-five-rel20261201/business-ext-plan.md
+  s_a341bfdde1d895::t_3499e6100804ff 1-18
+apps/backend/src/agentclaw/community/core/repository/implementations/task/task_graph_repository.py
+  s_a341bfdde1d895::t_3499e6100804ff 876,895,903,922
+apps/frontend-nextgen/src/pages/BotWorkshop/ScheduledTasks/RoutineScheduleFields.tsx
+  s_a341bfdde1d895::t_3499e6100804ff 1-70
+apps/backend/tests/community/adapters/http/openapi_v1/routines/test_routines_handlers.py
+  s_a341bfdde1d895::t_3499e6100804ff 1469-1522
+apps/frontend-nextgen/src/components/Workspace/ChatPanel/ChatRunIndicator.tsx
+  s_a341bfdde1d895::t_3499e6100804ff 1,5,14-15
+apps/frontend-nextgen/src/pages/EvolutionFactory/Recovery/RecoveryDetail.tsx
+  s_a341bfdde1d895::t_3499e6100804ff 12,88,117,124,159,161-162
+apps/backend/src/agentclaw/community/api/sandbox_instance_probe.py
+  s_a341bfdde1d895::t_3499e6100804ff 1-8
+apps/frontend-nextgen/src/pages/EvolutionFactory/shared.tsx
+  s_a341bfdde1d895::t_3499e6100804ff 60
+apps/backend/src/agentclaw/community/core/aicoding/work_items_models.py
+  s_a341bfdde1d895::t_3499e6100804ff 7,11-12,58-89,125-134,208-210
+apps/backend/tests/community/repository/publishing/test_bot_publish_retirement.py
+  s_a341bfdde1d895::t_3499e6100804ff 1-50
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/routines/schemas_engine_properties.py
+  s_a341bfdde1d895::t_3499e6100804ff 1-30
+apps/backend/src/agentclaw/community/di/modules/task/todo_bindings.py
+  s_a341bfdde1d895::t_3499e6100804ff 96-98,299-300
+  s_a341bfdde1d895::t_4bfd9fa276d8a1 301-303
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/RoutineExecutionEnvironment.tsx
+  s_a341bfdde1d895::t_3499e6100804ff 7,16,30-60
+apps/frontend-nextgen/test/components/Workspace/ChatMessageList.userCollapse.test.tsx
+  s_a341bfdde1d895::t_3499e6100804ff 18
+apps/backend/src/agentclaw/community/core/task_queue/README.md
+  s_a341bfdde1d895::t_3499e6100804ff 20,25-47,376-383,488
+apps/frontend-nextgen/src/pages/BotWorkshop/ScheduledTasks/RoutineList.tsx
+  s_a341bfdde1d895::t_3499e6100804ff 15,35,174
+apps/frontend-nextgen/src/pages/Lab/Todos/components/TodoAutomationEditor.tsx
+  s_a341bfdde1d895::t_3499e6100804ff 129,140
+apps/backend/tests/community/core/task/todos/test_todo_bot_team_product_profile.py
+  s_a341bfdde1d895::t_3499e6100804ff 177,197
+apps/backend/src/agentclaw/community/core/task_queue/sql/2026_09_06_task_queue.sql
+  s_a341bfdde1d895::t_3499e6100804ff 63
+apps/backend/src/agentclaw/community/core/service_bot/services/bot_retirement.py
+  s_a341bfdde1d895::t_3499e6100804ff 1-245
+apps/backend/tests/community/core/task/todos/test_todo_auto_import_service.py
+  s_a341bfdde1d895::t_3499e6100804ff 71-72,74-78,80-86,352,356
+apps/backend/tests/community/di/test_task_todo_bindings.py
+  s_a341bfdde1d895::t_3499e6100804ff 56-58,320,324
+  s_a341bfdde1d895::t_1f77394c54cc6a 387
+apps/backend/src/agentclaw/community/core/devices/sandbox_instance_probe_protocol.py
+  s_a341bfdde1d895::t_3499e6100804ff 1-37
+apps/backend/src/agentclaw/community/core/service_bot/errors.py
+  s_a341bfdde1d895::t_3499e6100804ff 59-66
+apps/frontend-nextgen/test/components/Workspace/ChatRunIndicator.test.tsx
+  s_a341bfdde1d895::t_3499e6100804ff 2,5,7,11
+apps/frontend-nextgen/src/components/ui/Pagination.tsx
+  s_a341bfdde1d895::t_3499e6100804ff 8-9,52,89-93
+apps/frontend-nextgen/src/pages/Lab/Todos/index.tsx
+  s_a341bfdde1d895::t_3499e6100804ff 10,126
+apps/frontend-nextgen/src/pages/BotWorkshop/Evaluation/index.tsx
+  s_a341bfdde1d895::t_3499e6100804ff 15-21,23,66-82,85-95,97-100,210-212,214,217,223-225,227,229-232,235-259
+apps/backend/tests/community/architecture/test_service_api_conformance.py
+  s_a341bfdde1d895::t_3499e6100804ff 426-428,471-474,476,484
+apps/backend/specs/caller-batch-five-rel20261201/001-spec-output.md
+  s_a341bfdde1d895::t_3499e6100804ff 1-15
+apps/frontend-nextgen/src/services/botScheduledTasks/metadata.ts
+  s_a341bfdde1d895::t_3499e6100804ff 66-70
+apps/backend/tests/community/core/task_queue/test_task_worker.py
+  s_a341bfdde1d895::t_3499e6100804ff 32,599-742
+apps/frontend-nextgen/test/hooks/useServiceBotEval.test.tsx
+  s_a341bfdde1d895::t_3499e6100804ff 1-67
+apps/frontend-nextgen/src/pages/Lab/Todos/components/product-interaction/TodoProductInteractionTimeline.tsx
+  s_a341bfdde1d895::t_3499e6100804ff 1,8,71-73,103-106,112-126,128-138,140-188
+apps/backend/docs/diagnostics/README.md
+  s_a341bfdde1d895::t_3499e6100804ff 13
+apps/backend/src/agentclaw/community/core/aicoding/work_item_bots.py
+  s_a341bfdde1d895::t_3499e6100804ff 6,11-18,23-25,35-43,48-53,58-61,68-76,123-128,135,139,142-144,148,154-228,232,234-252,254-257,259,283-288,293-295
+apps/frontend-nextgen/src/services/botScheduledTasks/types.ts
+  s_a341bfdde1d895::t_3499e6100804ff 2,22,37-38,46-47,73-75,106-107,180-185,188-191
+apps/backend/src/agentclaw/community/core/task/todos/bot_team_template_lifecycle_protocol.py
+  s_a341bfdde1d895::t_3499e6100804ff 1-93
+apps/backend/docs/arch/generated/dependents.md
+  s_a341bfdde1d895::t_5b425f04c7172a 23,212
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "e86cbbe91a079ad0086eec612266a2362f9f8a03",
+  "prompts": {},
+  "sessions": {
+    "s_a341bfdde1d895": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23062-a01a-7240-adab-107404f3146a",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  }
+}
