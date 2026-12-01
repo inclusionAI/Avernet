@@ -121,6 +121,7 @@ class _SkillsPortMixin:
         return result.to_data()
 
     async def probe_pool_layout(self, params: dict[str, Any]) -> dict[str, Any]:
+        for_service_build = params.get("for_service_build") is True
         result = await asyncio.to_thread(
             inspect_runtime_layout,
             engine="openclaw",
@@ -128,9 +129,10 @@ class _SkillsPortMixin:
             mapping_contract_version=MAPPING_CONTRACT_VERSION,
             home=self._skills_runtime_home(),
             layout_context=self._skills_runtime_context(),
+            for_service_build=for_service_build,
         )
         if (
-            params.get("for_service_build")
+            for_service_build
             and result.evidence.get("reason") == "pool_ready_marker_absent"
         ):
             legacy = await asyncio.to_thread(

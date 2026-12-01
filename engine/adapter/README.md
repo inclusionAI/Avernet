@@ -65,6 +65,14 @@ changes. The capability does not provide remote fencing for a timed-out
 request. An Engine exposing only `skills.local_package.apply.v1` supports
 whole-package publication without advertising that concurrency contract.
 
+### OpenClaw service Bot snapshots
+
+The layout probe for a service build can accept a missing target for a
+managed local Skill link in a prepared OpenClaw draft. It logs the link name
+and leaves the draft untouched so the snapshot can preserve the link as-is.
+A regular layout probe still reports the missing target as invalid. Layout
+markers, shared Skill storage and mount evidence retain their usual checks.
+
 ## Layout
 
 ```

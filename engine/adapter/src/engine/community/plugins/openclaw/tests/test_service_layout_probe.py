@@ -1,3 +1,4 @@
+from functools import partial
 from pathlib import Path
 from unittest.mock import patch
 
@@ -8,6 +9,63 @@ from engine.community.core.skills.layout_planner import (
     RuntimeLayoutContext,
 )
 from engine.community.plugins.openclaw._skills import _SkillsPortMixin
+from engine.community.plugins.openclaw.layout_probe import inspect_runtime_layout
+from engine.community.plugins.openclaw.tests.test_layout_probe import _ready_home
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("target", "build_status"),
+    [
+        ("skills-local/missing", "READY"),
+        ("skills-repo/missing", "INVALID"),
+        ("skills-local/file/child", "INVALID"),
+    ],
+)
+async def test_prepared_layout_checks_dangling_links_for_service_build(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    target: str,
+    build_status: str,
+) -> None:
+    home, active, pool_local, pool_repo = _ready_home(tmp_path)
+    local = active / "skills-local"
+    local.mkdir()
+    (local / "file").touch()
+    link = active / "test-skill"
+    link.symlink_to(target)
+    center = pool_local.parent / "skill-center"
+    center.mkdir()
+
+    class Port(_SkillsPortMixin):
+        _skills_layout_context = RuntimeLayoutContext(home=home)
+
+    monkeypatch.setattr(
+        "engine.community.plugins.openclaw._skills.inspect_runtime_layout",
+        partial(
+            inspect_runtime_layout,
+            repo_is_mounted=lambda path: path == pool_repo,
+            center_is_mounted=lambda path: path == center,
+        ),
+    )
+    port = Port()
+    request = {"layout_contract_version": LAYOUT_CONTRACT_VERSION}
+    pool_probe = await port.probe_pool_layout(request)
+    assert pool_probe["status"] == "INVALID"
+    assert pool_probe["evidence"]["reason"] == "managed_active_entry_invalid"
+
+    build_probe = await port.probe_pool_layout({**request, "for_service_build": True})
+    assert build_probe["status"] == build_status
+    if build_status == "READY":
+        assert build_probe["evidence"]["center_mount"]["status"] == "READY"
+        assert "skills-pool-mapping-v3" in (
+            build_probe["evidence"]["supported_mapping_contract_versions"]
+        )
+        assert "missing target for local Skill link 'test-skill'" in caplog.text
+    else:
+        assert build_probe["evidence"]["reason"] == "managed_active_entry_invalid"
+    assert link.readlink() == Path(target)
 
 
 @pytest.mark.asyncio
