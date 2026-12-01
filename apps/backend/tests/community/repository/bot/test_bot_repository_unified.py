@@ -1049,3 +1049,11 @@ def test_count_cloud_bots_in_personal_space_explicit_env(repo, db):
         repo.count_cloud_bots_in_personal_space(owner_id="emp1", personal_space_id=5)
         == 0
     )
+
+
+def test_update_by_owner_cannot_clear_replaced_binding(repo):
+    bot = repo.insert(_data(binding_id=42))
+    bot_id, owner_id = bot["bot_id"], bot["owner_id"]
+    assert repo.update_by_owner(bot_id, owner_id, {"binding_id": 43}, expected_binding_id=42)
+    assert repo.update_by_owner(bot_id, owner_id, {"binding_id": None}, expected_binding_id=42) is None
+    assert repo.get_by_id_and_owner(bot_id, owner_id)["binding_id"] == 43

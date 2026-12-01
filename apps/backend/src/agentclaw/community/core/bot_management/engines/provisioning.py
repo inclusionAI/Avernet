@@ -265,7 +265,7 @@ class EngineProvisioningStrategy(ABC):
         assert_not_recycling(bot)
 
     def execute_resource_release(self, ctx, bot, release, *, lifecycle):
-        if ctx.bot_type != "personal":
+        if ctx.bot_type not in {"personal", "service"}:
             return release()
         from agentclaw.community.core.bot_management.engines.restart_contract import assert_not_recycling
         from agentclaw.community.utils.env_utils import get_current_env

@@ -219,7 +219,9 @@ def _stateful_bot_repository(bot: dict) -> tuple[MagicMock, dict]:
         lambda _bot_id, _owner_id: dict(state)
     )
 
-    def update_bot(_bot_id, _owner_id, values):
+    def update_bot(_bot_id, _owner_id, values, *, expected_binding_id=None):
+        if expected_binding_id is not None and state.get("binding_id") != expected_binding_id:
+            return None
         state.update(values)
         return dict(state)
 
@@ -2463,3 +2465,27 @@ def test_guarded_baas_restart_claims_after_workflow_baseline_and_pins_scope():
     assert result["status"] == "PENDING"
     assert baas_service.upgrade_bot.call_args.kwargs["request_id"] == "fault-id"
     assert baas_service.upgrade_bot.call_args.kwargs["expected_recovery_target"] == ("physical", "sandbox")
+
+
+def test_guarded_replacement_does_not_stop_a_binding_swapped_after_admission():
+    from agentclaw.community.core.bot_management.errors import DeviceRestartDeferred
+
+    bot_repo, state = _stateful_bot_repository(_make_bot(binding_id=42))
+    lock_repo = FakeRestartLockRepo()
+    device_service = MagicMock()
+    device_service.get_device.return_value = SimpleNamespace(
+        id=42, status="ACTIVE", device_provider="arca",
+    )
+    svc = _make_service(lock_repo, bot_repository=bot_repo, device_provider=device_service)
+
+    def claim(_bot, _source, _destination):
+        state["binding_id"] = 43
+        return True
+
+    with patch.object(svc, "start_bot") as start:
+        with pytest.raises(DeviceRestartDeferred, match="target_changed"):
+            svc.restart_bot("bot001", "user001", before_device_restart=claim)
+
+    assert state["binding_id"] == 43
+    device_service.release_device.assert_not_called()
+    start.assert_not_called()
