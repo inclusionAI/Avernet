@@ -1403,6 +1403,19 @@ class BaasService:  # pragma: no cover
             raise
         return False
 
+    def get_publish_request_id(self, publish_id: int, *, timeout: float) -> str | None:
+        try:
+            detail = self._get_bots_api(
+                path=f"/api/v1/publishes/{publish_id}",
+                action="get_publish_request_id",
+                log_response=False,
+                timeout=timeout,
+            )
+        except (httpx.HTTPError, ValueError, BaasServiceError):
+            raise BaasServiceError("BaaS publish correlation unavailable") from None
+        request_id = detail.get("request_id") if isinstance(detail, dict) else None
+        return request_id if isinstance(request_id, str) and request_id else None
+
     def get_bot(
         self,
         bot_uuid: str,
@@ -2930,6 +2943,7 @@ class BaasService:  # pragma: no cover
         tenant: str = "",
         *,
         timeout: float = 30.0,
+        require_exclusive: bool = False,
     ) -> list[dict[str, Any]]:
         """根据 bot_uuid 查询该逻辑 Bot 下的所有 BaaS 设备。
 
@@ -2951,15 +2965,33 @@ class BaasService:  # pragma: no cover
             f"bot_uuid={bot_uuid}, tenant={effective_tenant}"
         )
 
+        params = {"tenant": effective_tenant}
+        if require_exclusive:
+            params["require_exclusive"] = "true"
         try:
             response = self._http.get(
                 f"/api/v1/bots/{bot_uuid}/devices",
-                params={"tenant": effective_tenant},
+                params=params,
                 timeout=timeout,
             )
             response.raise_for_status()
             response_data = response.json()
 
+            if require_exclusive:
+                devices = response_data.get("data")
+                if (
+                    response.headers.get("x-baas-exclusive-device-inventory") != "1"
+                    or response_data.get("code") != 0
+                    or not isinstance(devices, list)
+                    or len(devices) != 1
+                    or not isinstance(devices[0], dict)
+                    or devices[0].get("total") != 1
+                    or not isinstance(items := devices[0].get("items"), list)
+                    or len(items) != 1
+                    or not isinstance(items[0], dict)
+                ):
+                    raise BaasServiceError("BaaS did not confirm exclusive restart inventory")
+                return items
             if response_data.get("code") != 0:
                 raise BaasServiceError(
                     f"BaaS API error: {response_data.get('message', 'Unknown error')}"
@@ -2975,6 +3007,10 @@ class BaasService:  # pragma: no cover
             return items
 
         except httpx.HTTPStatusError as e:
+            if require_exclusive:
+                raise BaasServiceError(
+                    f"BaaS exclusive inventory failed with HTTP {e.response.status_code}"
+                ) from None
             logger.error(
                 f"[BaasService.list_devices_by_bot_uuid] HTTP error: "
                 f"{e.response.status_code} - {e.response.text}"
@@ -2983,6 +3019,8 @@ class BaasService:  # pragma: no cover
                 f"BaaS API error: {e.response.status_code} - {e.response.text}"
             )
         except Exception as e:
+            if require_exclusive:
+                raise BaasServiceError("BaaS exclusive inventory is unavailable") from None
             # Transport-layer errors (httpx.ConnectError/TimeoutException/...) are
             # not HTTPStatusError; normalize to BaasServiceError so callers (e.g.
             # resolve_container_provider) can fall back instead of leaking a raw
@@ -3118,6 +3156,8 @@ class BaasService:  # pragma: no cover
         extra_envs: Optional[Dict[str, Any]] = None,
         template_config: Optional[Dict[str, Any]] = None,
         in_place: bool = False,
+        *,
+        expected_recovery_target: tuple[str, str] | None = None,
     ) -> Dict[str, Any]:
         """调用 BaaS 层 API 升级 Bot。
 
@@ -3160,6 +3200,9 @@ class BaasService:  # pragma: no cover
         ):
             raise BaasServiceError("migration_path is required for upgrading bot")
 
+        operation = "update"
+        if expected_recovery_target is not None:
+            operation = "update-exclusive-device"
         logger.info(
             f"[BaasService.upgrade_bot] "
             f"Upgrading bot in BaaS: bot_uuid={bot_uuid}, operator={owner_id}, request_id={request_id}"
@@ -3183,6 +3226,9 @@ class BaasService:  # pragma: no cover
             in_place=in_place,
         )
 
+        if expected_recovery_target is not None:
+            device_uuid, sandbox_id = expected_recovery_target
+            payload["expected_recovery_target"] = {"device_uuid": device_uuid, "sandbox_id": sandbox_id}
         logger.info(
             f"[BaasService.upgrade_bot] "
             f"Upgrading bot in BaaS: bot_uuid={bot_uuid}, operator={owner_id}, "
@@ -3192,7 +3238,7 @@ class BaasService:  # pragma: no cover
         # 调用 BaaS 层 API
         try:
             return self._post_bots_api(
-                path=f"/api/v1/bots/{bot_uuid}/update",
+                path=f"/api/v1/bots/{bot_uuid}/{operation}",
                 payload=payload,
                 action="upgrade_bot",
             )

@@ -12,6 +12,8 @@ from secbaas.community.api.device_manage import DeviceListResponse
 from secbaas.community.api.publish_manage import RestartScope
 
 if TYPE_CHECKING:
+    from secbaas.community.api.publish_manage import ExclusiveUpdateTarget
+
     from ._models import BotClusterCreate, BotRecord, BotStatus
 
 from ._models import (
@@ -176,6 +178,8 @@ class BotManageService(Protocol):
         bot_config: BotConfig | None = None,
         request_id: str | None = None,
         template_uuid: str | None = None,
+        *,
+        expected_recovery_target: ExclusiveUpdateTarget | None = None,
     ) -> UpdateBotResponse:
         """Update Bot metadata and config."""
         ...
@@ -215,8 +219,10 @@ class BotManageService(Protocol):
         self,
         tenant: str,
         bot_uuid: str,
+        *,
+        require_exclusive: bool = False,
     ) -> list[DeviceListResponse]:
-        """List devices for all bot records matching a bot_uuid."""
+        """List devices for the Bot; an exclusive lookup is empty unless safe to update."""
         ...
 
     async def list_devices_by_bot_id(

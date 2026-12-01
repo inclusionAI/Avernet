@@ -95,6 +95,16 @@ class StageConfig(BaseModel):
     )
 
 
+class ExclusiveUpdateTarget(BaseModel):
+    """Physical and logical identity of the only device an update may affect."""
+
+    device_uuid: str = Field(min_length=1, max_length=128)
+    sandbox_id: str = Field(min_length=1, max_length=128, pattern=r"^[a-zA-Z0-9_-]+(?:@[0-9]+)?$")
+
+    def matches(self, *, device_uuid: str, sandbox_id: str | None) -> bool:
+        return self.device_uuid == device_uuid and self.sandbox_id == sandbox_id
+
+
 class PublishConfig(BaseModel):
     """Complete publish configuration for extra_config JSON field.
 
@@ -154,6 +164,7 @@ class PublishConfig(BaseModel):
 
     # UPDATE-specific: ID of the new PENDING bot record created during create_publish
     target_bot_id: int | None = None
+    expected_recovery_target: ExclusiveUpdateTarget | None = None
 
     # UPDATE_DEVICE and SCALE_DOWN: explicit list of device UUIDs targeted by this publish
     target_device_uuids: list[str] | None = None

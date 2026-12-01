@@ -2089,3 +2089,41 @@ async def test_list_bot_publishes_unknown_bot_404(mock_service):
 def test_router_has_publishes_endpoint():
     route_paths = [r.path for r in router.routes]
     assert "/api/v1/bots/{bot_uuid}/publishes" in route_paths
+
+
+@pytest.mark.asyncio
+async def test_exclusive_inventory_query_does_not_confirm_ambiguity(mock_service):
+    transport = ASGITransport(app=app)
+    url = "/api/v1/bots/BOT-001/devices?tenant=test_tenant&require_exclusive=true"
+
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        mock_service.list_devices_by_bot_uuid.return_value = []
+        ambiguous = await client.get(url)
+        assert ambiguous.status_code == 200
+        assert "x-baas-exclusive-device-inventory" not in ambiguous.headers
+        mock_service.list_devices_by_bot_uuid.return_value = [
+            DeviceListResponse(items=[_make_device_response()], total=1, page=1, page_size=1)
+        ]
+        exclusive = await client.get(url)
+    assert exclusive.status_code == 200
+    assert exclusive.headers["x-baas-exclusive-device-inventory"] == "1"
+    mock_service.list_devices_by_bot_uuid.assert_awaited_with(
+        tenant="test_tenant", bot_uuid="BOT-001", require_exclusive=True,
+    )
+
+
+@pytest.mark.asyncio
+async def test_exclusive_update_requires_the_device_identity(mock_service):
+    transport = ASGITransport(app=app)
+    url = "/api/v1/bots/BOT-001/update-exclusive-device?tenant=test_tenant"
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        missing = await client.post(url, json={"operator": "owner"})
+        mock_service.update_bot.side_effect = ValueError("Exclusive UPDATE target changed")
+        changed = await client.post(url, json={
+            "operator": "owner", "request_id": "fixture-operation", "config": {},
+            "expected_recovery_target": {"device_uuid": "fixture-device", "sandbox_id": "physical@8"},
+        })
+    assert missing.status_code == 422
+    assert changed.status_code == 409
+    assert changed.json()["detail"]["error_code"] == "EXCLUSIVE_UPDATE_CONFLICT"
+    assert mock_service.update_bot.await_count == 1

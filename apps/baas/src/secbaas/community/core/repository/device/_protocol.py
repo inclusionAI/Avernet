@@ -234,6 +234,12 @@ class DeviceRepository(Protocol):
         """Get devices associated with a bot via baas_bot_device_rel table with tenant+env isolation."""
         ...
 
+    def is_exclusive_arca_device(
+        self, *, bot_id: int, tenant: str, env: str, device: DeviceRecord,
+    ) -> bool:
+        """Check that the active ARCA physical device has exactly this live owner."""
+        ...
+
     def list_active_devices_by_bot_id(self, *, bot_id: int) -> list[DeviceRecord]:
         """Get ACTIVE devices associated with a bot via baas_bot_device_rel (no tenant/env filter).
 
