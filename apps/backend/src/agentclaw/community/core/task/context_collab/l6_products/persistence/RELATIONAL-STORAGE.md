@@ -8,9 +8,12 @@ Bot dispatch and the first progress→next-stage transition use `ac_context_coll
 The schema still deliberately has no separate runtime control tables or columns.
 `StageRecord.attempt`, lease and dispatch-state fields remain in-memory L5 protocol
 values only: the business execution key is deterministically derived from the immutable
-stage ID and remains correlation metadata, not the provider message ID. OpenAPI sends
-omit `message_id`, letting BaaS generate a fresh UUID for each actual send. A
-new session is the default; authorized OPTIMIZE continuations explicitly target
+stage ID and remains correlation metadata, not the provider message ID. OpenAPI
+callers omit an explicit `message_id`;
+[L1 delivery](../../l1_interoperate_deliver/README.md#send-retries-and-message-identity)
+reserves a fresh UUID per send call and reuses it for up to three send retries.
+Independent calls use new keys; exhausted unknown sends are not automatically
+resent. A new session is the default; authorized OPTIMIZE continuations explicitly target
 the validated predecessor session.
 The provider route and OpenAPI `sender_options.from` use the actual Bot owner,
 not the Collet creator. New dispatched Events retain the complete provider route
