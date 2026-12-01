@@ -363,6 +363,8 @@ def generate_bot_id(owner_id: str, bot_repository: BotRepository) -> str:
 class BotService(BotServiceProtocol):
     """Bot service for managing bot lifecycle."""
 
+    _passport_device_update_observer: Callable[[PassportDeviceUpdate], None] | None = None
+
     def __init__(
         self,
         repository: BotRepository,
