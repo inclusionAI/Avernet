@@ -208,6 +208,7 @@ _No dependents in the boundary-significant set._
 ## `agentclaw.community.core.engine_runtime`
 
 - `agentclaw.community.api`
+- `agentclaw.community.core.aicoding`
 - `agentclaw.community.core.bot_management`
 - `agentclaw.community.core.bot_overview`
 - `agentclaw.community.core.cron`

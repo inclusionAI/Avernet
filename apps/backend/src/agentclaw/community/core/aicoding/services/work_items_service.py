@@ -1,24 +1,25 @@
 """Aggregate Agent Coding work items across a user's reachable Bots.
 
 The HTTP adapters own authentication and wire parsing. This service owns the
-product invariant: enumerate owner/collaborator Coding Bots, fan out to each
-Relay concurrently, normalize session rows, apply fallback filters for old and
-new Relay versions, and never let one bad Bot fail the whole snapshot.
+product invariant: enumerate owner/collaborator Coding Bots, select only the
+current online publication for service Bots, fan out to each Relay with bounded
+process and request concurrency, normalize session rows, apply fallback filters
+for old/new Relay versions, and never let one bad Bot fail one snapshot.
 """
 
 from __future__ import annotations
 
 import asyncio
 import re
+import uuid
 from collections import Counter
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
-from typing import Any
+from time import monotonic
+from typing import Any, AsyncIterator
 
 from injector import inject
 
-from agentclaw.community.core.aicoding.work_items_service_protocol import (
-    AICodingWorkItemsServiceProtocol,
-)
 from agentclaw.community.core.aicoding.work_item_bots import (
     WorkItemsBotLister,
     WorkItemsBotTarget,
@@ -26,13 +27,18 @@ from agentclaw.community.core.aicoding.work_item_bots import (
 from agentclaw.community.core.aicoding.work_items_models import (
     SessionSource,
     WorkItem,
+    WorkItemRuntimeTarget,
     WorkItemBotStatus,
     WorkItemsData,
     WorkItemsFilters,
 )
+from agentclaw.community.core.aicoding.work_items_service_protocol import (
+    AICodingWorkItemsServiceProtocol,
+)
 from agentclaw.community.core.bot_management.errors import BotLookupAmbiguousError
 from agentclaw.community.core.devices.services.device_context import (
     ConnInfoBuildError,
+    DeviceContext,
     DeviceNotBoundError,
     UnknownProviderError,
 )
@@ -50,7 +56,7 @@ from agentclaw.community.plugin_api.device_adapter_transport import (
 _SESSIONS_PATH = "/api/aicoding/sessions"
 _WORK_ITEMS_TIMEOUT = 5.0
 _DEFAULT_SCAN_LIMIT = 50
-_WORK_ITEMS_FANOUT_CONCURRENCY = 12
+_WORK_ITEMS_FANOUT_CONCURRENCY = 24
 _ENGINE_ERROR_CODE = re.compile(r"[A-Z][A-Z0-9_]*")
 _SAFE_ERROR_MESSAGES = {
     "RESOLVE_ERROR": "Engine binding could not be resolved",
@@ -59,8 +65,28 @@ _SAFE_ERROR_MESSAGES = {
     "ENGINE_TIMEOUT": "Engine session list timed out",
     "ENGINE_SESSION_LIST_FAILED": "Engine session list failed",
 }
+_SERVICE_BOT_TYPE = "service"
 
 logger = get_logger()
+
+
+class WorkItemsProcessInflightLimiter:
+    """Bounded process-level executor slots shared by all work-items requests.
+
+    A per-request semaphore alone lets N simultaneous users each run 24 probes.
+    This process-wide gate keeps resolver/transport executor slots bounded.
+    Per-process configuration is intentionally absent in this first step so the
+    rollback is one constant; a later rollout can replace the constant through
+    the DI composition root without changing this service's contract.
+    """
+
+    def __init__(self, limit: int = _WORK_ITEMS_FANOUT_CONCURRENCY) -> None:
+        self._semaphore = asyncio.Semaphore(limit)
+
+    @asynccontextmanager
+    async def slot(self) -> AsyncIterator[None]:
+        async with self._semaphore:
+            yield
 
 
 class _ProbeResult:
@@ -70,11 +96,20 @@ class _ProbeResult:
         items: list[WorkItem],
         error_code: str | None = None,
         error_message: str | None = None,
+        *,
+        queue_ms: float = 0.0,
+        resolve_ms: float = 0.0,
+        transport_ms: float = 0.0,
+        provider: str | None = None,
     ) -> None:
         self.summary_status = summary_status
         self.items = items
         self.error_code = error_code
         self.error_message = error_message
+        self.queue_ms = queue_ms
+        self.resolve_ms = resolve_ms
+        self.transport_ms = transport_ms
+        self.provider = provider
 
 
 class AICodingWorkItemsService(AICodingWorkItemsServiceProtocol):
@@ -86,10 +121,12 @@ class AICodingWorkItemsService(AICodingWorkItemsServiceProtocol):
         bot_lister: WorkItemsBotLister,
         resolver: DeviceContextResolver,
         transport: DeviceAdapterTransport,
+        process_inflight_limiter: WorkItemsProcessInflightLimiter,
     ) -> None:
         self._bot_lister = bot_lister
         self._resolver = resolver
         self._transport = transport
+        self._process_inflight_limiter = process_inflight_limiter
 
     async def get_work_items(
         self,
@@ -101,24 +138,45 @@ class AICodingWorkItemsService(AICodingWorkItemsServiceProtocol):
         scan_limit: int | None,
     ) -> WorkItemsData:
         """Return one filtered work-items snapshot for ``current_user_id``."""
-        resolved_scan_limit = _DEFAULT_SCAN_LIMIT if scan_limit is None else scan_limit
-        targets = self._bot_lister.list_bot_targets(current_user_id)
+        request_id = uuid.uuid4().hex
+        total_started = monotonic()
+
+        enumerate_started = monotonic()
+        targets = await asyncio.to_thread(
+            self._bot_lister.enumerate_bot_targets, current_user_id
+        )
+        enumerate_ms = (monotonic() - enumerate_started) * 1000
+
+        publish_started = monotonic()
+        targets = await asyncio.to_thread(
+            self._bot_lister.select_online_targets, targets
+        )
+        publish_select_ms = (monotonic() - publish_started) * 1000
+
         relay_params = _relay_params(
             current_user_id=current_user_id,
-            scan_limit=resolved_scan_limit,
+            scan_limit=_DEFAULT_SCAN_LIMIT if scan_limit is None else scan_limit,
             source_filter=source_filter,
             since_ms=since_ms,
             run_status_filter=run_status_filter,
         )
-
         semaphore = asyncio.Semaphore(_WORK_ITEMS_FANOUT_CONCURRENCY)
 
         async def probe(target: WorkItemsBotTarget) -> _ProbeResult:
+            queue_started = monotonic()
             async with semaphore:
-                return await self._probe_bot(target, current_user_id, relay_params)
+                async with self._process_inflight_limiter.slot():
+                    queue_ms = (monotonic() - queue_started) * 1000
+                    return await self._probe_bot(
+                        target,
+                        current_user_id,
+                        relay_params,
+                        queue_ms=queue_ms,
+                    )
 
         probes = await asyncio.gather(*(probe(target) for target in targets))
 
+        merge_started = monotonic()
         items: list[WorkItem] = []
         for probe in probes:
             items.extend(probe.items)
@@ -137,8 +195,10 @@ class AICodingWorkItemsService(AICodingWorkItemsServiceProtocol):
             _bot_summary(target, probe, counts)
             for target, probe in zip(targets, probes, strict=True)
         ]
+        merge_ms = (monotonic() - merge_started) * 1000
 
-        return WorkItemsData(
+        resolved_scan_limit = _DEFAULT_SCAN_LIMIT if scan_limit is None else scan_limit
+        result = WorkItemsData(
             items=items,
             bots=bot_summaries,
             partial=any(summary.status == "error" for summary in bot_summaries),
@@ -149,22 +209,72 @@ class AICodingWorkItemsService(AICodingWorkItemsServiceProtocol):
                 run_status=run_status_filter,
             ),
         )
+        _log_timing(
+            request_id=request_id,
+            targets=targets,
+            probes=probes,
+            enumerate_ms=enumerate_ms,
+            publish_select_ms=publish_select_ms,
+            merge_ms=merge_ms,
+            total_ms=(monotonic() - total_started) * 1000,
+        )
+        return result
 
     async def _probe_bot(
         self,
         target: WorkItemsBotTarget,
         current_user_id: str,
         params: dict[str, Any],
+        *,
+        queue_ms: float,
     ) -> _ProbeResult:
+        if target.bot_type == _SERVICE_BOT_TYPE:
+            if target.online_target is None:
+                return _ProbeResult(
+                    "unavailable",
+                    [],
+                    "NO_ONLINE_RELEASE",
+                    "No available online release",
+                    queue_ms=queue_ms,
+                )
+
+        queue_started = monotonic()
         try:
-            ctx = self._resolver.resolve_for_bot(target.bot_id, target.owner_id)
+            ctx = await asyncio.to_thread(self._resolve_context, target)
+            resolve_ms = (monotonic() - queue_started) * 1000
         except DeviceNotBoundError:
-            return _ProbeResult("unavailable", [])
-        except (
-            UnknownProviderError,
-            ConnInfoBuildError,
-            BotLookupAmbiguousError,
-        ) as exc:
+            if target.bot_type == _SERVICE_BOT_TYPE:
+                return _ProbeResult(
+                    "unavailable",
+                    [],
+                    "ONLINE_RUNTIME_UNAVAILABLE",
+                    "Online runtime is unavailable",
+                    queue_ms=queue_ms,
+                )
+            return _ProbeResult("unavailable", [], queue_ms=queue_ms)
+        except ConnInfoBuildError:
+            if target.bot_type == _SERVICE_BOT_TYPE:
+                return _ProbeResult(
+                    "unavailable",
+                    [],
+                    "ONLINE_RUNTIME_UNAVAILABLE",
+                    "Online runtime is unavailable",
+                    queue_ms=queue_ms,
+                )
+            logger.warning(
+                "[work_items] resolve failed bot=%s owner=%s error_type=%s",
+                target.bot_id,
+                target.owner_id,
+                ConnInfoBuildError.__name__,
+            )
+            return _ProbeResult(
+                "error",
+                [],
+                "RESOLVE_ERROR",
+                _safe_error_message("RESOLVE_ERROR"),
+                queue_ms=queue_ms,
+            )
+        except (UnknownProviderError, BotLookupAmbiguousError) as exc:
             logger.warning(
                 "[work_items] resolve failed bot=%s owner=%s error_type=%s",
                 target.bot_id,
@@ -172,9 +282,14 @@ class AICodingWorkItemsService(AICodingWorkItemsServiceProtocol):
                 type(exc).__name__,
             )
             return _ProbeResult(
-                "error", [], "RESOLVE_ERROR", _safe_error_message("RESOLVE_ERROR")
+                "error",
+                [],
+                "RESOLVE_ERROR",
+                _safe_error_message("RESOLVE_ERROR"),
+                queue_ms=queue_ms,
             )
 
+        transport_started = monotonic()
         try:
             result = await self._transport.invoke(
                 ctx.conn_info,
@@ -183,6 +298,7 @@ class AICodingWorkItemsService(AICodingWorkItemsServiceProtocol):
                 params=params,
                 timeout=_WORK_ITEMS_TIMEOUT,
             )
+            transport_ms = (monotonic() - transport_started) * 1000
             if not isinstance(result, dict):
                 logger.warning(
                     "[work_items] malformed response bot=%s owner=%s",
@@ -194,6 +310,9 @@ class AICodingWorkItemsService(AICodingWorkItemsServiceProtocol):
                     [],
                     "ENGINE_MALFORMED_RESPONSE",
                     _safe_error_message("ENGINE_MALFORMED_RESPONSE"),
+                    queue_ms=queue_ms,
+                    resolve_ms=resolve_ms,
+                    provider=ctx.provider,
                 )
 
             success = result.get("success") is True
@@ -209,6 +328,9 @@ class AICodingWorkItemsService(AICodingWorkItemsServiceProtocol):
                     [],
                     "ENGINE_MALFORMED_RESPONSE",
                     _safe_error_message("ENGINE_MALFORMED_RESPONSE"),
+                    queue_ms=queue_ms,
+                    resolve_ms=resolve_ms,
+                    provider=ctx.provider,
                 )
             if not success:
                 message = str(
@@ -230,27 +352,38 @@ class AICodingWorkItemsService(AICodingWorkItemsServiceProtocol):
                     error_code,
                 )
                 return _ProbeResult(
-                    "error", [], error_code, _safe_error_message(error_code)
+                    "error",
+                    [],
+                    error_code,
+                    _safe_error_message(error_code),
+                    queue_ms=queue_ms,
+                    resolve_ms=resolve_ms,
+                    provider=ctx.provider,
                 )
-            sessions = [
-                _map_work_item(target, current_user_id, session) for session in data
-            ]
+            projected = [_map_work_item(target, current_user_id, session) for session in data]
             return _ProbeResult(
                 "ok",
-                [session for session in sessions if session is not None],
+                [session for session in projected if session is not None],
+                queue_ms=queue_ms,
+                resolve_ms=resolve_ms,
+                transport_ms=transport_ms,
+                provider=ctx.provider,
             )
-        except DeviceAdapterEndpointNotFoundError as exc:
+        except DeviceAdapterEndpointNotFoundError:
             logger.warning(
                 "[work_items] endpoint not found bot=%s owner=%s error_type=%s",
                 target.bot_id,
                 target.owner_id,
-                type(exc).__name__,
+                DeviceAdapterEndpointNotFoundError.__name__,
             )
             return _ProbeResult(
                 "error",
                 [],
                 "ENGINE_HTTP_404",
                 _safe_error_message("ENGINE_HTTP_404"),
+                queue_ms=queue_ms,
+                resolve_ms=resolve_ms,
+                provider=ctx.provider,
             )
         except DeviceAdapterHTTPStatusError as exc:
             logger.warning(
@@ -264,30 +397,58 @@ class AICodingWorkItemsService(AICodingWorkItemsServiceProtocol):
                 [],
                 f"ENGINE_HTTP_{exc.status_code}",
                 _safe_error_message(f"ENGINE_HTTP_{exc.status_code}"),
+                queue_ms=queue_ms,
+                resolve_ms=resolve_ms,
+                provider=ctx.provider,
             )
-        except DeviceAdapterTimeoutError as exc:
+        except DeviceAdapterTimeoutError:
             logger.warning(
-                "[work_items] timeout from relay bot=%s owner=%s error_type=%s",
+                "[work_items] timeout from relay bot=%s owner=%s",
                 target.bot_id,
                 target.owner_id,
-                type(exc).__name__,
             )
             return _ProbeResult(
-                "error", [], "ENGINE_TIMEOUT", _safe_error_message("ENGINE_TIMEOUT")
+                "error",
+                [],
+                "ENGINE_TIMEOUT",
+                _safe_error_message("ENGINE_TIMEOUT"),
+                queue_ms=queue_ms,
+                resolve_ms=resolve_ms,
+                provider=ctx.provider,
             )
-        except Exception as exc:
+        except Exception:
             logger.warning(
-                "[work_items] probe failed bot=%s owner=%s error_type=%s",
+                "[work_items] probe failed bot=%s owner=%s",
                 target.bot_id,
                 target.owner_id,
-                type(exc).__name__,
             )
             return _ProbeResult(
                 "error",
                 [],
                 "ENGINE_SESSION_LIST_FAILED",
                 _safe_error_message("ENGINE_SESSION_LIST_FAILED"),
+                queue_ms=queue_ms,
+                resolve_ms=resolve_ms,
+                provider=ctx.provider,
             )
+
+    def _resolve_context(self, target: WorkItemsBotTarget) -> DeviceContext:
+        if target.bot_type == _SERVICE_BOT_TYPE:
+            online = target.online_target
+            if online is None:
+                raise DeviceNotBoundError("service bot has no online target")
+            return self._resolver.resolve_for_binding_invoke(
+                online.binding_id,
+                target.owner_id,
+                bot_id=target.bot_id,
+            )
+        if target.draft_binding_id > 0:
+            return self._resolver.resolve_for_binding_invoke(
+                target.draft_binding_id,
+                target.owner_id,
+                bot_id=target.bot_id,
+            )
+        return self._resolver.resolve_for_bot(target.bot_id, target.owner_id)
 
 
 def _relay_params(
@@ -353,6 +514,16 @@ def _map_work_item(
         or session.get("updated_at")
         or ""
     )
+    if target.bot_type == _SERVICE_BOT_TYPE:
+        if target.online_target is None:
+            return None
+        runtime_target = WorkItemRuntimeTarget(
+            kind="service",
+            stage="online",
+            publish_id=target.online_target.publish_id,
+        )
+    else:
+        runtime_target = WorkItemRuntimeTarget(kind="personal", stage="draft")
     return WorkItem(
         bot_id=target.bot_id,
         bot_name=target.bot_name,
@@ -366,6 +537,8 @@ def _map_work_item(
         updated_at_ms=_timestamp_ms(updated_at),
         cwd=_optional_text(session.get("cwd")),
         model=_optional_text(session.get("model")),
+        message_count=_message_count(session.get("message_count")),
+        runtime_target=runtime_target,
     )
 
 
@@ -405,6 +578,17 @@ def _optional_text(value: Any) -> str | None:
         return None
     text = str(value).strip()
     return text or None
+
+
+def _message_count(value: Any) -> int | None:
+    """Pass through only explicit Relay counts; absence and invalid stay null."""
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value if value >= 0 else None
+    return None
 
 
 def _session_source(session_key: str, current_user_id: str) -> SessionSource:
@@ -466,4 +650,41 @@ def _safe_error_message(error_code: str) -> str:
     return _SAFE_ERROR_MESSAGES.get(error_code, "Engine session list failed")
 
 
-__all__ = ["AICodingWorkItemsService"]
+def _log_timing(
+    *,
+    request_id: str,
+    targets: list[WorkItemsBotTarget],
+    probes: list[_ProbeResult],
+    enumerate_ms: float,
+    publish_select_ms: float,
+    merge_ms: float,
+    total_ms: float,
+) -> None:
+    status_counts = Counter(probe.summary_status for probe in probes)
+    provider_counts = Counter(probe.provider for probe in probes if probe.provider)
+    logger.info(
+        "[work_items] request_id=%s bots=%d items=%d status_counts=%s "
+        "provider_counts=%s enumerate_ms=%.0f publish_select_ms=%.0f "
+        "queue_ms=%.0f resolve_ms=%.0f transport_ms=%.0f merge_ms=%.0f "
+        "not_started=%d timeouts=%d total_ms=%.0f",
+        request_id,
+        len(targets),
+        sum(len(probe.items) for probe in probes),
+        dict(status_counts),
+        dict(provider_counts),
+        enumerate_ms,
+        publish_select_ms,
+        sum(probe.queue_ms for probe in probes),
+        sum(probe.resolve_ms for probe in probes),
+        sum(probe.transport_ms for probe in probes),
+        merge_ms,
+        0,
+        sum(probe.error_code == "ENGINE_TIMEOUT" for probe in probes),
+        total_ms,
+    )
+
+
+__all__ = [
+    "AICodingWorkItemsService",
+    "WorkItemsProcessInflightLimiter",
+]
