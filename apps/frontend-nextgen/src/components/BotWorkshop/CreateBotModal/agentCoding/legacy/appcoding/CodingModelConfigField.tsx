@@ -82,12 +82,7 @@ export const CodingModelConfigField: React.FC<CodingModelConfigFieldProps> = ({
   useEffect(() => {
     let cancelled = false;
     const load = async () => {
-      if (usingExternalModelOptions || !allowCodefuseModels) {
-        setCfuseModels([]);
-        setCfuseModelsLoading(false);
-        return;
-      }
-      if (!userNo || !modelsUrl) {
+      if (usingExternalModelOptions || !allowCodefuseModels || !userNo || !modelsUrl) {
         setCfuseModels([]);
         setCfuseModelsLoading(false);
         return;
