@@ -1,0 +1,52 @@
+apps/baas/src/secbaas/community/core/repository/device/_orm_repository.py
+  s_75f6c098b60728::t_d28df31dcbbbc2 728-768
+  s_75f6c098b60728::t_3c753521c132cd 769-772
+apps/baas/src/secbaas/community/core/service/bot_manage/_bot_management_service.py
+  s_75f6c098b60728::t_d28df31dcbbbc2 980,984,1651-1652,1660-1671
+  s_75f6c098b60728::t_40962bb985ce1c 49,946-947,981-983,985,1093-1095,1097
+apps/baas/src/secbaas/community/adapters/web/routers/bot_service/management_router.py
+  s_75f6c098b60728::t_d28df31dcbbbc2 28,53,100-103,458-487,596,599,609-616
+apps/baas/src/secbaas/community/core/repository/device/_protocol.py
+  s_75f6c098b60728::t_d28df31dcbbbc2 237-242
+apps/backend/src/agentclaw/community/core/service_bot/services/baas_service.py
+  s_75f6c098b60728::t_d28df31dcbbbc2 1407,2946,2968-2970,2974,2980-2994,3010-3013,3022-3023
+  s_75f6c098b60728::t_da1bff18bc1a2c 1406,1408-1418,3159-3160,3203-3205,3229-3231,3241
+apps/baas/src/secbaas/community/api/bot_manage/_protocols.py
+  s_75f6c098b60728::t_d28df31dcbbbc2 181,222-223,225
+  s_75f6c098b60728::t_cdd8426cbe290c 15-16,182
+apps/backend/src/agentclaw/community/api/baas_service.py
+  s_75f6c098b60728::t_d28df31dcbbbc2 138,240,242-247
+  s_75f6c098b60728::t_c3d6b5c439f1e3 137,139-140,271-272,274
+apps/baas/docs/adr/0020-exclusive-device-update.md
+  s_75f6c098b60728::t_3dbedd5e433db5 1-56
+apps/baas/docs/adr/README.md
+  s_75f6c098b60728::t_37e671e0910f35 43-44,54
+apps/baas/src/secbaas/community/api/publish_manage/__init__.py
+  s_75f6c098b60728::t_60271666ad581a 30,67
+apps/baas/src/secbaas/community/api/publish_manage/_models.py
+  s_75f6c098b60728::t_a0d4e6b5a16f85 98-107,167
+apps/baas/src/secbaas/community/core/service/publish_manage/_publish_service.py
+  s_75f6c098b60728::t_8b13ddd3911f73 814,827,831-847,878-879,1202-1203,1402,1703-1710,2211,2255,4024-4040
+apps/baas/tests/unit/adapters/web/test_bot_management_router.py
+  s_75f6c098b60728::t_cbbfa56da0caff 2092-2129
+apps/baas/tests/unit/core/service/publish_manage/test_publish_service.py
+  s_75f6c098b60728::t_172dcbcd586194 11378-11408
+apps/backend/tests/community/core/service_bot/services/test_baas_service_http_methods.py
+  s_75f6c098b60728::t_d31e0cab665144 404-459
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "65972805309ffcc418f63df07208258f4ea90de7",
+  "prompts": {},
+  "sessions": {
+    "s_75f6c098b60728": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a232c6-daf7-73f1-8a40-95fbb7546b64",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}
