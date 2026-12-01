@@ -370,6 +370,44 @@ describe('Todo Product interaction', () => {
     );
   });
 
+  it('发送互动时不会把审核按钮误显示为提交中', async () => {
+    mockedService.loadTodoProgress.mockResolvedValue({
+      ...productProgress,
+      stages: [
+        {
+          ...productProgress.stages[0],
+          status: 'pending_action',
+          reviewRequired: true,
+          reviewStageInstanceId: 'approval-stage',
+        },
+      ],
+    });
+    let resolveInteraction: ((interaction: TodoProductInteraction) => void) | undefined;
+    mockedService.addTodoProductInteraction.mockImplementation(
+      () =>
+        new Promise<TodoProductInteraction>((resolve) => {
+          resolveInteraction = resolve;
+        }),
+    );
+
+    render(<TodoDetailPage />);
+    await screen.findByRole('heading', { name: 'Q3 竞品分析' });
+    fireEvent.click(screen.getByRole('tab', { name: '互动' }));
+
+    const interactionView = await screen.findByRole('region', { name: 'Product 待办互动' });
+    fireEvent.change(within(interactionView).getByLabelText('继续当前互动'), {
+      target: { value: '补充一个问题' },
+    });
+    fireEvent.click(within(interactionView).getByRole('button', { name: '发送回复' }));
+
+    await waitFor(() => expect(useTodoStore.getState().mutationLoading).toBe(true));
+    expect(within(interactionView).getByRole('button', { name: '确认通过' })).toBeEnabled();
+    expect(within(interactionView).queryByText('提交中...')).not.toBeInTheDocument();
+
+    resolveInteraction?.(productInteraction({ interactionId: 'pi-2' }));
+    await waitFor(() => expect(useTodoStore.getState().mutationLoading).toBe(false));
+  });
+
   it('Product 进度按小队节点名称展示完整节点骨架', async () => {
     render(<TodoDetailPage />);
     const progressView = await screen.findByRole('region', { name: '执行阶段进度' });
@@ -573,6 +611,7 @@ describe('Todo Product interaction', () => {
     mockedService.stopTodoProductInteraction.mockResolvedValue(
       productInteraction({ interactionId: 'pi-blocking', deliveryState: 'cancel_requested' }),
     );
+    useTodoStore.setState({ mutationLoading: true });
 
     render(<TodoDetailPage />);
     await screen.findByRole('heading', { name: 'Q3 竞品分析' });
@@ -586,7 +625,9 @@ describe('Todo Product interaction', () => {
     expect(within(interactionView).getByLabelText('继续当前互动')).toBeDisabled();
     expect(screen.getByLabelText('评论，与待办助手对话')).toBeDisabled();
 
-    fireEvent.click(within(interactionView).getByRole('button', { name: '终止' }));
+    const stopButton = within(interactionView).getByRole('button', { name: '终止' });
+    expect(stopButton).toBeEnabled();
+    fireEvent.click(stopButton);
     await waitFor(() =>
       expect(mockedService.stopTodoProductInteraction).toHaveBeenCalledWith('todo-1', 'pi-blocking'),
     );

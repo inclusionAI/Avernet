@@ -47,6 +47,7 @@ export function TodoProductInteractionPanel({
   onRejectReview,
 }: TodoProductInteractionPanelProps) {
   const [replyMessage, setReplyMessage] = useState('');
+  const [reviewAction, setReviewAction] = useState<'approve' | 'reject' | null>(null);
   const latestInteraction = interactions.at(-1);
   const sendDisabled = loading || !canSend || !canInteractWithProductTodo(todoStatus);
   const reviewPendingStage =
@@ -56,7 +57,22 @@ export function TodoProductInteractionPanel({
 
   useEffect(() => {
     setReplyMessage('');
+    setReviewAction(null);
   }, [todoId]);
+
+  const submitReview = async (action: 'approve' | 'reject', stage: TodoStageProgress) => {
+    if (reviewAction) return;
+    setReviewAction(action);
+    try {
+      if (action === 'approve') {
+        await onApproveReview(stage);
+      } else {
+        await onRejectReview(stage);
+      }
+    } finally {
+      setReviewAction(null);
+    }
+  };
 
   const submitReply = async () => {
     const text = replyMessage.trim();
@@ -91,17 +107,19 @@ export function TodoProductInteractionPanel({
               <Button
                 type="button"
                 variant="secondary"
-                disabled={loading}
-                onClick={() => void onRejectReview(reviewPendingStage)}
+                loading={reviewAction === 'reject'}
+                disabled={reviewAction !== null}
+                onClick={() => void submitReview('reject', reviewPendingStage)}
               >
                 审核不通过
               </Button>
               <Button
                 type="button"
-                disabled={loading}
-                onClick={() => void onApproveReview(reviewPendingStage)}
+                loading={reviewAction === 'approve'}
+                disabled={reviewAction !== null}
+                onClick={() => void submitReview('approve', reviewPendingStage)}
               >
-                {loading ? '提交中...' : '确认通过'}
+                {reviewAction === 'approve' ? '提交中...' : '确认通过'}
               </Button>
             </div>
           </div>
@@ -112,7 +130,6 @@ export function TodoProductInteractionPanel({
         timeline={timeline ?? { events: [], sessions: [] }}
         interactions={interactions}
         blockingInteractionId={blockingInteractionId}
-        loading={loading}
         humanName={humanName}
         onCancel={onCancel}
         renderReply={() => (
