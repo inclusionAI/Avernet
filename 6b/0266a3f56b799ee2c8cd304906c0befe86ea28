@@ -1,0 +1,20 @@
+apps/backend/src/agentclaw/community/adapters/http/task/context_collab/README.md
+  h_059e888e5e4e82 141-144,180-186
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/MULTI-ROLLOUT.md
+  h_059e888e5e4e82 91-94,114-120
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/rollout_progress_protocol.py
+  h_059e888e5e4e82 28-32
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/README.md
+  h_059e888e5e4e82 214-221,250-256
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "6b0266a3f56b799ee2c8cd304906c0befe86ea28",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}
