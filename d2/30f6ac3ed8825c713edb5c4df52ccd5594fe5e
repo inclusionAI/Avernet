@@ -1,0 +1,45 @@
+apps/baas/src/secbaas/community/adapters/web/routers/bot_service/management_router.py
+  s_dba8d60578801d::t_057c2aa6f8e272 459-460,489,601-603,615-617,622-624
+apps/baas/src/secbaas/community/api/bot_manage/_protocols.py
+  s_dba8d60578801d::t_9cf3edd5abc46a 12
+apps/baas/src/secbaas/community/api/publish_manage/_models.py
+  s_dba8d60578801d::t_868060bbd2a6f5 102-104
+apps/baas/src/secbaas/community/core/repository/device/_orm_repository.py
+  s_dba8d60578801d::t_dc9b224837cec6 730-735,738,741-747,757-764,778-780,786-797
+apps/baas/src/secbaas/community/core/repository/device/_protocol.py
+  s_dba8d60578801d::t_858ce70070252d 238-243
+apps/baas/src/secbaas/community/core/service/bot_manage/_bot_management_service.py
+  s_dba8d60578801d::t_04a0ed63a1805d 983-984,986-988,1097-1099,1666-1668,1671-1673,1675-1678,1681-1688
+apps/baas/src/secbaas/community/core/service/publish_manage/_publish_service.py
+  s_75f6c098b60728::t_9993af2e51d2be 833-835,841-842,845-848,851-853,887-889,1412-1414,1715-1717,1720-1721,1723-1724,2227-2229,2273-2275,4044-4046,4055-4058,4062-4064
+apps/baas/tests/unit/adapters/web/test_bot_management_router.py
+  s_dba8d60578801d::t_02df3cbddcedf5 2105-2107,2113-2115,2125-2139
+apps/baas/tests/unit/core/repository/device/test_orm_device_repository.py
+  s_dba8d60578801d::t_f47f7bbc83d547 1120-1122,1128-1142,1147-1150,1162-1171
+apps/baas/tests/unit/core/service/publish_manage/test_publish_service.py
+  s_dba8d60578801d::t_2d3b1cbefa1b61 11383-11386,11389-11395,11402-11407,11411-11414,11416-11421
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d230f6ac3ed8825c713edb5c4df52ccd5594fe5e",
+  "prompts": {},
+  "sessions": {
+    "s_75f6c098b60728": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a232c6-daf7-73f1-8a40-95fbb7546b64",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    },
+    "s_dba8d60578801d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a232b4-5651-7a21-91d8-8c6500caf5b7",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}
