@@ -1432,20 +1432,30 @@ class BaasService:  # pragma: no cover
             if status in {"DESTROYED", "EXPIRED", "FAILED", "STOPPED"}:
                 return "unreachable"
             if status in {"ACTIVE", "RUNNING", "READY"}:
-                return self._probe_arca_loopback(path, timeout=timeout)
+                return self._probe_arca_loopback(path, sandbox_id, timeout=timeout)
             return "unknown"
-        detail = body.get("detail")
+        return self._classify_arca_probe_error(
+            response.status_code, body, sandbox_id, operation="get_device_info",
+        )
+
+    @staticmethod
+    def _classify_arca_probe_error(
+        status_code: int, body: object, sandbox_id: str, *, operation: str,
+    ) -> Literal["unreachable", "route_or_tenant", "unknown"]:
+        detail = body.get("detail") if isinstance(body, dict) else None
         if not isinstance(detail, dict):
             return "unknown"
         context = detail.get("context")
         code = detail.get("error_code")
         if code in {"TEMPLATE_NOT_FOUND", "CONFIG_INVALID"}:
             return "route_or_tenant"
+        confirmed_loss = (status_code, code) == (502, "DEVICE_CONNECTION_FAILED") or (
+            operation == "get_device_info" and (status_code, code) == (404, "DEVICE_NOT_FOUND")
+        )
         if (
-            response.status_code == 404
-            and code == "DEVICE_NOT_FOUND"
+            confirmed_loss
             and isinstance(context, dict)
-            and context.get("operation") == "get_device_info"
+            and context.get("operation") == operation
             and context.get("platform_type") == "ARCA"
             and context.get("paas_device_id") == sandbox_id
         ):
@@ -1453,7 +1463,7 @@ class BaasService:  # pragma: no cover
         return "unknown"
 
     def _probe_arca_loopback(
-        self, path: str, *, timeout: float,
+        self, path: str, sandbox_id: str, *, timeout: float,
     ) -> Literal["unreachable", "starting", "ready", "auth", "route_or_tenant", "unknown"]:
         # Keep the command fixed and read-only. The HTTP request has its own
         # timeout, and curl has an independent timeout inside the sandbox.
@@ -1465,9 +1475,11 @@ class BaasService:  # pragma: no cover
             response = self._http.post(f"{path}/commands", json={"cmd": cmd}, timeout=timeout)
             if response.status_code in {401, 403, 407}:
                 return "auth"
-            if response.status_code != 200:
-                return "unknown"
             body = response.json()
+            if response.status_code != 200:
+                return self._classify_arca_probe_error(
+                    response.status_code, body, sandbox_id, operation="execute_command",
+                )
             if not isinstance(body, dict) or body.get("code") != 0:
                 return "unknown"
             result = body.get("data")
