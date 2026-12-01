@@ -85,12 +85,18 @@ async fn drive(worker: &Fixture, app: &Router, id: &str, want: &str, stage: &'st
 
 #[tokio::test]
 async fn measure_stream_io() {
-    let f = Fixture::with_shards(
+    let f = Fixture::with_coordination_documents(
         Arc::new(RunnerRegistry::new(DirectA2aRunner)),
         64,
         128,
         256,
         vec![ShardId(0)],
+        |model| model,
+        bcs_dist_store::task_feed::TaskFeedConfig {
+            defer_append_head_update: std::env::var_os("PROBE_DEFER_HEAD").is_some(),
+            compact_terminal_publication: std::env::var_os("PROBE_COMPACT_PUBLICATION").is_some(),
+            ..Default::default()
+        },
     )
     .await;
     f.model.measure_io.store(true, Ordering::Relaxed);

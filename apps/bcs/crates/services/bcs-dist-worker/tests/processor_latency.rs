@@ -58,6 +58,7 @@ async fn measure_finalization_with_slow_coordination_documents() {
                     let reads = reads.clone(); let writes = writes.clone(); let delay = delay.clone();
                     move |inner| Arc::new(Documents { inner, millis: delay, reads, writes })
                 },
+                Default::default(),
             ).await;
             let heartbeat = {
                 let runtime = f.runtime.clone();

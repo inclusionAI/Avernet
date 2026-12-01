@@ -51,6 +51,10 @@ pub struct TaskFeedConfig {
     pub io_timeout: Duration,
     pub poll_interval: Duration,
     pub max_followers: usize,
+    /// Use the durable append completion to advance the visible head.
+    pub defer_append_head_update: bool,
+    /// Store terminal publication completion in the per-task marker.
+    pub compact_terminal_publication: bool,
 }
 impl Default for TaskFeedConfig {
     fn default() -> Self {
@@ -62,6 +66,8 @@ impl Default for TaskFeedConfig {
             io_timeout: Duration::from_secs(2),
             poll_interval: Duration::from_millis(250),
             max_followers: 128,
+            defer_append_head_update: false,
+            compact_terminal_publication: false,
         }
     }
 }
@@ -123,6 +129,22 @@ struct AppendReservation {
     previous: Option<EventId>,
     first: EventId,
     last: EventId,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    visible_on_completion: bool,
+}
+impl AppendReservation {
+    fn append_completion(&self) -> Completion {
+        Completion {
+            schema_version: 1,
+            identity: self.identity.clone(),
+            digest: self.digest.clone(),
+            operation: CompletedOperation::Append {
+                previous: self.previous,
+                first: self.first,
+                last: self.last,
+            },
+        }
+    }
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct OutputHead {

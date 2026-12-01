@@ -189,3 +189,51 @@ async fn replay_does_not_repair_a_terminal_marker_against_a_different_task_snaps
     assert_eq!(f.reopen().publish(publish.clone()).await.unwrap(), PublishOutcome::ContentConflict);
     assert!(f.storage.read_document(&f.layout.task_terminal_publish(&publish.snapshot.tid).unwrap()).await.unwrap().is_none());
 }
+
+#[tokio::test]
+async fn compact_publication_retries_both_writes_without_a_second_receipt() {
+    use bcs_dist_store::task_feed::TaskFeedConfig;
+
+    for (write, lose_reply) in [(1, true), (2, true), (2, false)] {
+        let f = Fixture::new().await;
+        let (append, publish) = terminal(&f).await;
+        let writer = f.with_config(TaskFeedConfig {
+            compact_terminal_publication: true,
+            ..Default::default()
+        });
+        let receipt_key = f.layout.effect_completion(&publish.source.effect_id).unwrap();
+        let marker_key = f.layout.task_terminal_publish(&publish.snapshot.tid).unwrap();
+        writer.append(append).await.unwrap();
+        f.storage.clear();
+        if lose_reply {
+            f.storage.lose_write(write);
+        } else {
+            f.storage.fail_write(write);
+        }
+        let _ = writer.publish(publish.clone()).await;
+        if !lose_reply {
+            // Task CAS succeeded, yet the failed proof cannot authorize closure.
+            assert!(f.feed.terminal_evidence(&scope(), &publish.snapshot.tid).await.unwrap().is_none());
+        }
+        writer.publish(publish.clone()).await.unwrap();
+        assert!(f.storage.read_document(&receipt_key).await.unwrap().is_none());
+        let marker = f.storage.read_document(&marker_key).await.unwrap().unwrap();
+        assert_eq!(marker.value["publication_is_completion"], true);
+
+        f.commit(3, vec![]).await;
+        assert_eq!(f.reopen().publish(publish.clone()).await.unwrap(), PublishOutcome::AlreadyApplied);
+        let proof = f.reopen().terminal_evidence(&scope(), &publish.snapshot.tid).await.unwrap().unwrap();
+        assert_eq!(proof.terminal_event, event_id(2, 1));
+        f.feed.trim(RetentionRequest {
+            sid: Sid(SID.into()),
+            keep_from: event_id(3, 1),
+        }).await.unwrap();
+        assert_eq!(
+            f.reopen().terminal_evidence(&scope(), &publish.snapshot.tid).await.unwrap(),
+            Some(proof),
+        );
+        let mut changed = publish;
+        changed.snapshot.updated_at = TimestampMillis(91);
+        assert_eq!(f.reopen().publish(changed).await.unwrap(), PublishOutcome::ContentConflict);
+    }
+}

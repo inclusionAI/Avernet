@@ -21,6 +21,22 @@ Worker can supply the control revision so the provider verifies both current
 authority and the effect body in one checkpoint read. That authority check
 precedes repairs based on completion records.
 
+Two opt-in settings exercise lower-write formats. With
+`defer_append_head_update`, an ordinary append writes one reservation. Once its
+matching immutable completion exists, readers derive the visible head and the
+next append or retention CAS folds that position into the document. Each read
+of a head with such a reservation also reads its completion. First Working V2
+uses its existing head update before publishing the Task snapshot.
+
+With `compact_terminal_publication`, the immutable per-Task terminal publication
+marker contains the complete effect receipt. It is created after the exact
+terminal Task CAS and serves terminal verification and replay by itself.
+Readers also accept the existing marker-plus-receipt format. These settings
+default off. Enabling either format requires updating all readers and writers
+of that namespace before opt-in. Older TaskFeed versions depend on an explicitly
+advanced head and a separate terminal publication receipt.
+
+
 For a Session's first `Working` status, [`PublishWorkingV2`](working.rs) uses
 one outbox effect and one completion. A new reservation requires an absent
 output-head and empty Session and Task display streams. Both explicit-ID appends

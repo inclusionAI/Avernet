@@ -124,6 +124,7 @@ impl StoreTaskFeed {
             previous: None,
             first: event.id,
             last: event.id,
+            visible_on_completion: false,
         };
         let proof = digest_fields(&[b"first-working-append:v2", completion.identity.as_bytes()]);
         let sid = &source.commit.sid;

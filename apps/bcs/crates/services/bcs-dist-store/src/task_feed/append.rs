@@ -109,6 +109,7 @@ impl StoreTaskFeed {
             previous: request.previous,
             first,
             last,
+            visible_on_completion: self.config.defer_append_head_update,
         };
         let key = self.layout.output_head(&request.source.commit.sid)?;
         let mut budget = CasBudget::new();
@@ -118,12 +119,23 @@ impl StoreTaskFeed {
                 .io(&key, self.head(&request.source.commit.sid))
                 .await?;
             if let Some(pending) = &head.pending {
-                if pending != &reservation {
+                // A reopened writer follows the format of the existing reservation.
+                let mut expected = reservation.clone();
+                expected.visible_on_completion = pending.visible_on_completion;
+                if pending != &expected {
                     return Ok(AppendOutcome::OutOfOrder);
                 }
                 break (version, head);
             }
             if head.completed_head != request.previous {
+                // A same-effect writer may have completed after our first lookup.
+                if head.completed_head.is_some_and(|visible| visible >= last)
+                    && self.completion(&request.source.effect_id).await?.as_ref() == Some(&completion)
+                {
+                    self.retain_terminal(&request.source, kind, completion, true)
+                        .await.map_err(|error| after_write(error, "terminal_append_marker"))?;
+                    return self.append_replay_outcome(&request.source, last, &head);
+                }
                 return Ok(AppendOutcome::OutOfOrder);
             }
             if version.is_none() {
@@ -179,7 +191,9 @@ impl StoreTaskFeed {
         }
         self.complete(&request.source.effect_id, &completion)
             .await?;
-        self.finish_append(&request.source, &completion, Some(reserved)).await?;
+        if !reserved.1.pending.as_ref().is_some_and(|pending| pending.visible_on_completion) {
+            self.finish_append(&request.source, &completion, Some(reserved)).await?;
+        }
         self.retain_terminal(&request.source, kind, completion, false)
             .await.map_err(|error| after_write(error, "terminal_append_marker"))?;
         Ok(AppendOutcome::Appended)
@@ -263,7 +277,9 @@ impl StoreTaskFeed {
             budget.attempt(&key).await?;
             let (version, mut head) = match reserved.take() {
                 Some(confirmed) => confirmed,
-                None => budget.io(&key, self.head(&source.commit.sid)).await?,
+                None => budget.io(&key, self.head_with_completion(
+                    &source.commit.sid, Some((&source.effect_id, completion)),
+                )).await?,
             };
             if head.completed_head.is_some_and(|id| id >= last) {
                 return Ok(head);
@@ -275,6 +291,7 @@ impl StoreTaskFeed {
                 previous,
                 first,
                 last,
+                visible_on_completion: false,
             };
             if head.pending.as_ref() != Some(&expected) || head.completed_head != previous {
                 return Err(invalid("output_completion_head"));

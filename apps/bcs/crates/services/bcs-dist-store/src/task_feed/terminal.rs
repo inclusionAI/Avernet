@@ -5,11 +5,19 @@ use bcs_service_api::port::repo::distributed::admission::{
 };
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-struct TerminalMarker {
-    effect: EffectId,
-    completion: Completion,
-    kind: EffectKind,
+pub(super) struct TerminalMarker {
+    pub(super) effect: EffectId,
+    pub(super) completion: Completion,
+    pub(super) kind: EffectKind,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) publication_is_completion: bool,
 }
+impl TerminalMarker {
+    fn same_publication(&self, other: &Self) -> bool {
+        self.effect == other.effect && self.completion == other.completion && self.kind == other.kind
+    }
+}
+
 impl StoreTaskFeed {
     pub(super) async fn retain_terminal(
         &self,
@@ -17,6 +25,17 @@ impl StoreTaskFeed {
         kind: EffectKind,
         completion: Completion,
         replay: bool,
+    ) -> Result<(), StoreError> {
+        self.retain_terminal_marker(source, kind, completion, replay, false).await
+    }
+
+    pub(super) async fn retain_terminal_marker(
+        &self,
+        source: &EffectSource,
+        kind: EffectKind,
+        completion: Completion,
+        replay: bool,
+        publication_is_completion: bool,
     ) -> Result<(), StoreError> {
         let tids = match &kind {
             EffectKind::AppendEvents { events, .. } => events
@@ -43,6 +62,7 @@ impl StoreTaskFeed {
             effect: source.effect_id.clone(),
             completion,
             kind,
+            publication_is_completion,
         };
         for tid in tids {
             let key = match marker.kind {
@@ -52,7 +72,7 @@ impl StoreTaskFeed {
             if replay
                 && let Some(existing) = self.read::<TerminalMarker>(&key).await?
             {
-                if existing.value != marker {
+                if !marker.same_publication(&existing.value) {
                     return Err(invalid("terminal_marker_conflict"));
                 }
                 continue;
@@ -60,7 +80,7 @@ impl StoreTaskFeed {
             match self.write(&key, None, &marker, &key).await {
                 Ok(true) => {}
                 result => match self.read::<TerminalMarker>(&key).await {
-                    Ok(Some(stored)) if stored.value == marker => {}
+                    Ok(Some(stored)) if marker.same_publication(&stored.value) => {}
                     Ok(Some(_)) => return Err(invalid("terminal_marker_conflict")),
                     _ => {
                         return Err(match result {
@@ -73,12 +93,22 @@ impl StoreTaskFeed {
         }
         Ok(())
     }
-    async fn verify_marker(&self, marker: &TerminalMarker) -> Result<(), StoreError> {
-        let Some(completion) = self.completion(&marker.effect).await? else {
-            return Err(unavailable("terminal_completion_missing"));
-        };
-        if completion != marker.completion
-            || completion.schema_version != 1
+    pub(super) async fn verify_marker(&self, marker: &TerminalMarker) -> Result<(), StoreError> {
+        let completion = &marker.completion;
+        if marker.publication_is_completion {
+            if !matches!(&marker.kind, EffectKind::PublishSnapshot { snapshot }
+                if publish::terminal_status(snapshot.content.status).is_some())
+            {
+                return Err(invalid("terminal_publication_kind"));
+            }
+        } else {
+            let stored = self.completion(&marker.effect).await?
+                .ok_or_else(|| unavailable("terminal_completion_missing"))?;
+            if stored != *completion {
+                return Err(invalid("terminal_marker_digest"));
+            }
+        }
+        if completion.schema_version != 1
             || completion.digest != digest_json(&encode_json(&marker.kind)?)
         {
             return Err(invalid("terminal_marker_digest"));

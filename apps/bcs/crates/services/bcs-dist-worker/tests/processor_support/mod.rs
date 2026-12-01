@@ -254,7 +254,9 @@ impl Fixture {
         receipts: usize,
         shards: Vec<ShardId>,
     ) -> Self {
-        Self::with_coordination_documents(runner, readers, watches, receipts, shards, |model| model).await
+        Self::with_coordination_documents(
+            runner, readers, watches, receipts, shards, |model| model, TaskFeedConfig::default(),
+        ).await
     }
     pub async fn with_coordination_documents(
         runner: Arc<dyn DistRunnerCoreService>,
@@ -263,6 +265,7 @@ impl Fixture {
         receipts: usize,
         shards: Vec<ShardId>,
         documents: impl FnOnce(Arc<Model>) -> Arc<dyn bcs_store_api::document::DocumentStorePlugin>,
+        output_config: TaskFeedConfig,
     ) -> Self {
         let model = Arc::new(Model::default());
         let coordination_documents = documents(model.clone());
@@ -336,7 +339,7 @@ impl Fixture {
                 },
                 Arc::new(OutputProjectionService),
                 layout.clone(),
-                TaskFeedConfig::default(),
+                output_config,
             )
             .unwrap(),
         );
