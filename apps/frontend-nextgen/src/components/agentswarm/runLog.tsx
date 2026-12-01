@@ -52,11 +52,60 @@ export function outputAsText(value: unknown): string {
   }
 }
 
+/**
+ * An agent's output as one line of compact JSON.
+ *
+ * Only structured payloads are compacted: a string is prose and stays exactly as
+ * written. Pretty-printing an object and then taking its first line yielded the
+ * literal `{`, which is why a folded row read as "输出 {" — the preview has to be
+ * a compact rendering, not the first line of a layout.
+ */
+export function outputAsCompact(value: unknown): string {
+  if (typeof value === 'string') return value;
+  try {
+    return JSON.stringify(value);
+  } catch {
+    return String(value);
+  }
+}
+
+/**
+ * The first line of a payload that carries content, as the collapsed preview.
+ *
+ * Taking line 0 blindly showed an empty preview for any payload that opened with
+ * a blank line — the row then looked broken rather than hidden. A payload with no
+ * content at all yields `undefined`, so the caller renders the label alone.
+ */
+export function firstContentLine(text: string | null | undefined): string | undefined {
+  if (!text) return undefined;
+  for (const line of text.split('\n')) {
+    const trimmed = line.trim();
+    if (trimmed) return trimmed;
+  }
+  return undefined;
+}
+
+/** How much of a compact preview is kept before it is cut. */
+export const PREVIEW_MAX_CHARS = 200;
+
+/**
+ * The collapsed preview for any payload.
+ *
+ * Structured payloads are compacted first, so the preview starts at the first
+ * key rather than at `{`. The result is then bounded: a folded row is a glance,
+ * and an unbounded preview on a large object is the wall of text the fold exists
+ * to avoid. Cut text ends in an ellipsis so it never reads as a complete value.
+ */
+export function payloadPreview(value: unknown): string | undefined {
+  const line = firstContentLine(outputAsCompact(value));
+  if (!line) return undefined;
+  if (line.length <= PREVIEW_MAX_CHARS) return line;
+  return `${line.slice(0, PREVIEW_MAX_CHARS).trimEnd()}…`;
+}
+
 /** The prose an output carries, if it carries any. */
 export function outputPreview(value: unknown): string | undefined {
-  const text = outputAsText(value);
-  const first = text.split('\n')[0]?.trim();
-  return first || undefined;
+  return payloadPreview(value);
 }
 
 export function buildRunLog(detail: RunDetailDTO, runFinished: boolean): RunLogEvent[] {
