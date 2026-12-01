@@ -13,14 +13,16 @@ type Target = Pick<RecoveryRequest['target'], 'bot_id' | 'entity_id' | 'env'>;
 export async function readRecoveryQuotaUsage(db: IDatabase, target: Target, pool: RecoveryQuotaPool) {
   const extract = (path: string) => db.dbType === 'sqlite'
     ? `JSON_EXTRACT(config_json, '${path}')` : `JSON_UNQUOTE(JSON_EXTRACT(config_json, '${path}'))`;
+  const exact = (expression: string) => db.dbType === 'sqlite'
+    ? `(${expression}) COLLATE BINARY` : `CONVERT(${expression} USING utf8mb4) COLLATE utf8mb4_bin`;
   const frozenPool = db.dbType === 'sqlite' ? extract('$.quotaPool')
     : `CASE WHEN JSON_TYPE(JSON_EXTRACT(config_json, '$.quotaPool')) = 'NULL' THEN NULL ELSE ${extract('$.quotaPool')} END`;
   const rows = await db.query<Group>(`SELECT pool,
-    CASE WHEN pool IS NULL THEN user_id END AS legacy_owner,
-    CASE WHEN pool IS NULL THEN bot_id END AS legacy_bot,
-    CASE WHEN pool IS NULL THEN target_env END AS legacy_env,
+    ${exact('CASE WHEN pool IS NULL THEN user_id END')} AS legacy_owner,
+    ${exact('CASE WHEN pool IS NULL THEN bot_id END')} AS legacy_bot,
+    ${exact('CASE WHEN pool IS NULL THEN target_env END')} AS legacy_env,
     COUNT(*) AS pool_used,
-    SUM(CASE WHEN user_id = ? AND bot_id = ? AND target_env = ? THEN 1 ELSE 0 END) AS bot_used
+    SUM(CASE WHEN ${exact('user_id')} = ? AND ${exact('bot_id')} = ? AND ${exact('target_env')} = ? THEN 1 ELSE 0 END) AS bot_used
     FROM (SELECT user_id, bot_id, ${frozenPool} AS pool, ${extract('$.request.target.env')} AS target_env
       FROM ce_tasks WHERE task_type = 'session_recovery'
       AND status IN ('pending','running','waiting_owner','waiting_effect')) AS unfinished
