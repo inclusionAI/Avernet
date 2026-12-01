@@ -1961,7 +1961,7 @@ def test_check_name_rejects_names_create_would_reject(client, svc):
     came back ``exists: false`` — reported free, then rejected by the very next
     create call.
     """
-    for bad in ["bad@name", "   ", "x" * 33]:
+    for bad in ["bad@name", "   ", "x" * 129]:
         resp = client.get("/openapi/v1/bots/check-name", params={"name": bad})
         assert resp.status_code == 400, f"{bad!r} was accepted: {resp.json()}"
         assert resp.json()["code"] == 400000

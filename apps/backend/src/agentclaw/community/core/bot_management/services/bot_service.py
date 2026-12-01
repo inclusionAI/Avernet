@@ -271,7 +271,7 @@ class DefaultBotTeclawNotAllowedError(BotServiceError):
 
 
 # 仅允许中英文、数字、下划线、中划线、空格，以及产品名/版本说明所需的 +、(、) ；禁止 @ # / 等特殊字符。
-_BOT_NAME_MAX_LEN = 32
+_BOT_NAME_MAX_LEN = 128
 _BOT_NAME_ALLOWED_RE = re.compile(r"^[\w一-鿿 \-()+]+$", re.UNICODE)
 
 
@@ -280,7 +280,7 @@ def validate_bot_name(bot_name: Optional[str]) -> str:
 
     Rules:
     - must be non-empty after strip
-    - length <= 32 characters
+    - length <= 128 characters
     - only Chinese/letters/digits/underscore/hyphen/space and + ( ) allowed
     """
     if bot_name is None:
