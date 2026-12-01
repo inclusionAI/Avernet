@@ -119,7 +119,7 @@ fn service(state: &ApiState, request_id: &RequestId) -> Result<Arc<dyn Collabora
 /// model. `actor_id` follows the legacy `human_{staff_no}` convention. Returns
 /// `None` when no User principal is present (callers decide whether that is
 /// allowed).
-fn authenticated_human(caller: &AuthenticatedCaller) -> Option<AuthenticatedHumanCaller> {
+pub(super) fn authenticated_human(caller: &AuthenticatedCaller) -> Option<AuthenticatedHumanCaller> {
     caller.user.as_ref().map(
         |AuthenticatedUserIdentity { id, display_name, .. }| AuthenticatedHumanCaller {
             actor_id: format!("human_{id}"),

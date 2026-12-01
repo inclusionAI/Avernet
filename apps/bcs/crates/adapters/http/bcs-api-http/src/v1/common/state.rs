@@ -3,7 +3,7 @@ use std::sync::Arc;
 use bcs_config_api::ManifestConfig;
 use bcs_service_api::application::v1::{
     AuthService as ApplicationAuthService, BotService, CollaborationDefinitionService, CollaborationTemplateService, EventSubscriptionService, FriendConnectionService, FriendshipService, GroupService, InvitationService, InviteCodeService, RegisterService,
-    SessionFileApplicationService, SessionMessageService, SessionService,
+    GroupContextApplicationService, SessionFileApplicationService, SessionMessageService, SessionService,
 };
 use bcs_service_api::application::v1::bot_authority::BotAuthorityService;
 use bcs_service_api::application::channel::ChannelService;
@@ -40,6 +40,7 @@ pub struct ApiState {
     pub collaboration_template_service: Option<Arc<dyn CollaborationTemplateService>>,
     pub collaboration_definition_service: Option<Arc<dyn CollaborationDefinitionService>>,
     pub collaboration_runtime_service: Option<Arc<dyn CollaborationRuntimeService>>,
+    pub group_context_service: Option<Arc<dyn GroupContextApplicationService>>,
     pub collaboration_drafts: Option<Arc<dyn bcs_service_api::application::collaboration_draft::CollaborationDraftService>>,
     /// The unified `/api/v1/collaboration/` authority
     /// facade (manager set + ownership transfers,
@@ -84,6 +85,7 @@ impl ApiState {
             collaboration_template_service: None,
             collaboration_definition_service: None,
             collaboration_runtime_service: None,
+            group_context_service: None,
             collaboration_drafts: None,
             bot_authority_service: None,
             manifest: ManifestConfig::default(),

@@ -12,6 +12,7 @@ pub fn protected_router() -> Router<ApiState> {
             .merge(routes::collaboration_definition::router())
             .merge(routes::invite_code::router())
             .merge(routes::session_file::protected_router())
+            .merge(routes::group_context::router())
             .merge(routes::collaboration_run::protected_router()),
     )
 }

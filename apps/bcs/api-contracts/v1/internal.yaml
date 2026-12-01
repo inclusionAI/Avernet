@@ -44,6 +44,10 @@ paths:
     $ref: ./openapi/state-machine-runs.yaml#/RespondHumanNodePath
   /api/v1/collaboration/state-machine-runs/{run_id}/pending-human-nodes:
     $ref: ./openapi/state-machine-runs.yaml#/PendingHumanNodesPath
+  /api/v1/collaboration/groupcontext/me:
+    $ref: ./openapi/group-context.yaml#/GroupContextHumanPath
+  /api/v1/collaboration/groupcontext/session-entry:
+    $ref: ./openapi/group-context.yaml#/GroupContextSessionEntryPath
   /api/v1/collaboration/state-machine-runs/{run_id}/cancel:
     $ref: ./openapi/state-machine-runs.yaml#/CancelStateMachineRunPath
   /api/v1/collaboration/manifest:

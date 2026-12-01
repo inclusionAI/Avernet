@@ -22,6 +22,9 @@ use tower::ServiceExt;
 
 const RUN_ID: &str = "run-1";
 
+#[path = "collaboration_run_routes/group_context_private_entries.rs"]
+mod group_context_private_entries;
+
 struct HeaderVerifier;
 
 #[async_trait]
@@ -245,7 +248,7 @@ fn test_router(service: Arc<FakeRuntimeService>) -> axum::Router {
     router(
         ApiState::new(
             Arc::new(NoopGroupService),
-            Arc::new(NoopSessionService),
+            Arc::new(NoopSessionService(Vec::new())),
             Arc::new(NoopMessageService),
             Arc::new(NoopInvitationService),
             Arc::new(NoopRegisterService),
@@ -662,7 +665,7 @@ impl GroupService for NoopGroupService {
     }
 }
 
-struct NoopSessionService;
+struct NoopSessionService(Vec<SessionDetail>);
 
 #[async_trait]
 impl SessionService for NoopSessionService {
@@ -672,8 +675,9 @@ impl SessionService for NoopSessionService {
     async fn list(&self, _: ListSessions) -> Result<Page<SessionSummary>, ApplicationError> {
         Err(ApplicationError::internal("not configured"))
     }
-    async fn get(&self, _: GetSession) -> Result<SessionDetail, ApplicationError> {
-        Err(ApplicationError::internal("not configured"))
+    async fn get(&self, query: GetSession) -> Result<SessionDetail, ApplicationError> {
+        self.0.iter().find(|session| session.session_id == query.session_id).cloned()
+            .ok_or_else(|| ApplicationError::not_found("session_not_found", "Session not found"))
     }
     async fn update(&self, _: UpdateSession) -> Result<SessionDetail, ApplicationError> {
         Err(ApplicationError::internal("not configured"))
