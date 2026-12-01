@@ -12,6 +12,11 @@ on this same durable authority, not the process-local MethodStore. Its isolation
 trusted strategy/evidence, tenant admission and explicit worker/deadline capabilities
 are required; new Profile creation defaults to its human-feedback strategy over
 a static Swarm YAML workflow, while uninstalled public host capabilities fail closed.
+The [Collet runtime harness](harness/README.md) supervises idle CREATE/RUNNING
+executions with durable, deduplicated 15-minute / 2-hour / 6-hour interventions.
+It is installed by the Product runtime lifecycle, uses genuine human-input
+activity and never bypasses Product transition or manual-review authority.
+
 The remaining sections describe the retained **legacy v1** collaboration path;
 its Event-backed logical sessions are not v2 runtime sessions.
 

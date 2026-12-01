@@ -68,6 +68,7 @@ from agentclaw.community.core.task.context_collab.l6_products.product_profile_se
 )
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.ports import (
     ProductProfileRepository,
+    ProductInteractionActivity,
 )
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.snapshot_codec import (
     canonical,
@@ -100,6 +101,7 @@ class ProductProfileService(ProductProfileServiceProtocol):
         multi_rollout: MultiRolloutController | None = None,
         *,
         candidate_skills: ProductProfileCandidateSkills,
+        activity: ProductInteractionActivity | None = None,
     ) -> None:
         self._repository = repository
         self._authorization = authorization
@@ -108,6 +110,7 @@ class ProductProfileService(ProductProfileServiceProtocol):
         self._messages = messages
         self._multi_rollout = multi_rollout
         self._candidate_skills = candidate_skills
+        self._activity = activity
         self._engine = RolloutEngine(repository, execution, authorization)
 
     async def create_product_profile(
@@ -556,6 +559,29 @@ class ProductProfileService(ProductProfileServiceProtocol):
             return InteractiveResult(A(replay["type"]), replay["message"])
         if snapshot.current_rollout_id != collet_rollout_id:
             raise Conflict("stale rollout")
+        if self._activity is not None and context.actor.principal_type == "human":
+            try:
+                await asyncio.to_thread(
+                    self._activity.record,
+                    snapshot.collet.id,
+                    collet_rollout_id,
+                    interactive_uuid,
+                    interactive_context,
+                    context,
+                )
+            except Conflict:
+                # A concurrent identical call may have committed a successor
+                # between the replay read and the activity reservation.
+                accepted = await asyncio.to_thread(
+                    self._repository.replay,
+                    interactive_uuid,
+                    "interactive",
+                    payload,
+                    context,
+                )
+                if accepted is None:
+                    raise
+                return InteractiveResult(A(accepted["type"]), accepted["message"])
         if snapshot.multi:
             if self._multi_rollout is None:
                 raise Invalid("MultiRollout controller is not installed")

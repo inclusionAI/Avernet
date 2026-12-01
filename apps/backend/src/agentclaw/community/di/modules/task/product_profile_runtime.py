@@ -93,6 +93,7 @@ from agentclaw.community.core.task.context_collab.l6_products.persistence.produc
 )
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.ports import (
     ProductProfileRepository,
+    ProductInteractionActivity,
 )
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.candidate_skills import (
     ProductProfileCandidateSkills,
@@ -113,6 +114,11 @@ logger = get_logger()
 
 class ProductProfileRuntimeModule(Module):
     """Install the same product logic and resolve only installed host ports."""
+
+    def configure(self, binder):
+        from .collet_harness import ColletHarnessModule
+
+        binder.install(ColletHarnessModule())
 
     @staticmethod
     def _optional(injector: Injector, interface):
@@ -300,6 +306,7 @@ class ProductProfileRuntimeModule(Module):
         messages: StageSessionMessagesPort,
         multi_rollout: MultiRolloutController,
         candidate_skills: ProductProfileCandidateSkills,
+        activity: ProductInteractionActivity,
     ) -> ProductProfileServiceProtocol:
         return ProductProfileService(
             repository,
@@ -309,6 +316,7 @@ class ProductProfileRuntimeModule(Module):
             messages,
             multi_rollout,
             candidate_skills=candidate_skills,
+            activity=activity,
         )
 
     @singleton
