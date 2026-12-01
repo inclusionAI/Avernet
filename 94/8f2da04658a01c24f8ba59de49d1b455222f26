@@ -1,0 +1,16 @@
+apps/evolverun/docs/clawinsight/README.md
+  h_6e282997fdde87 26
+apps/evolverun/docs/clawinsight/reports/tc-stability-analysis-20261201.html
+  h_6e282997fdde87 1-1292
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "948f2da04658a01c24f8ba59de49d1b455222f26",
+  "prompts": {},
+  "humans": {
+    "h_6e282997fdde87": {
+      "author": "江绅 <zhaosen.lzs@antgroup.com>"
+    }
+  }
+}
