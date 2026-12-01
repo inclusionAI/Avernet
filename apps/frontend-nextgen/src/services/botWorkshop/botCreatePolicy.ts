@@ -1,4 +1,5 @@
 import { getCapabilities } from '@/capabilities';
+import { BOT_NAME_MAX_LEN } from '@/utils/botName';
 import { agentCodingTemplateService, supportsServiceBot, type AgentCodingTemplate } from './agentCodingTemplateService';
 import type { AvernetBotCreateRequest, BotCreateInput, BotCreateSpace } from './types';
 
@@ -29,7 +30,7 @@ export function validateBotCreate(input: BotCreateInput) {
   const name = input.name.trim();
   if (!name) throw new Error('请输入 Bot 名称');
   if (name.includes('@')) throw new Error('Bot 名称不能包含 @');
-  if (name.length > 40) throw new Error('Bot 名称不能超过 40 个字符');
+  if (name.length > BOT_NAME_MAX_LEN) throw new Error(`Bot 名称不能超过 ${BOT_NAME_MAX_LEN} 个字符`);
   if (!PUBLIC_ENGINES.has(input.engine)) throw new Error('请选择可用的公开引擎');
   if (input.scenario === 'cloud' && input.serviceMode === 'service') {
     if (input.engine === 'aicoding') {
