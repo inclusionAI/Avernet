@@ -8,6 +8,10 @@ from __future__ import annotations
 
 
 import dataclasses
+
+from agentclaw.community.core.skill_center.services.runtime_projections.legacy_center_restart import (
+    LegacyCenterRestartCheck,
+)
 from typing import Callable
 
 from injector import Binder, Injector, Module, inject, provider, singleton
@@ -583,6 +587,7 @@ class SkillCenterModule(
         pool_layouts: SkillsPoolLayoutRepositoryProtocol,
         device_contexts: DeviceContextResolver,
         center_content: CenterContentDistribution,
+        legacy_center_restart: LegacyCenterRestartCheck,
     ) -> EngineRuntimeProjectionRegistry:
         """Wire per-domain delivery; Teclaw keeps whole-artifact delivery."""
         from agentclaw.community.core.skill_center.services.runtime_projections.per_domain import (
@@ -602,6 +607,7 @@ class SkillCenterModule(
                     pool_layouts=pool_layouts,
                     device_contexts=device_contexts,
                     center_content=center_content,
+                    legacy_center_restart=legacy_center_restart,
                 ),
             ),
             by_engine={"teclaw": WholeArtifactRuntimeProjection()},

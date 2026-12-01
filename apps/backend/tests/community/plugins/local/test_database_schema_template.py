@@ -71,6 +71,28 @@ def test_bootstrap_never_overwrites_existing_tables():
         assert session.execute(text("SELECT id FROM keep_me")).scalar() == 7
 
 
+def test_bootstrap_adds_runtime_notice_to_retained_sqlite_references(monkeypatch, tmp_path):
+    monkeypatch.setattr(db_mod, "_DATABASE_URL", f"sqlite:///{tmp_path / 'retained.db'}")
+    _fresh_bootstrap()
+    plugin = db_mod.SqliteDB()
+    with plugin.orm_session() as session:
+        session.execute(text("ALTER TABLE ac_skill_center_reference_item DROP COLUMN runtime_notice_code"))
+        session.execute(text(
+            "INSERT INTO ac_skill_center_reference_item "
+            "(reference_id, request_id, bot_id, owner_id, skill_set_id, actor_id, skill_code, env, status) "
+            "VALUES ('ref', 'request', 'bot', 'owner', 'set', 'actor', 'skill', 'dev', 'COMPLETED')"
+        ))
+
+    asyncio.run(plugin.bootstrap())
+    asyncio.run(plugin.bootstrap())
+
+    with plugin.session() as session:
+        row = session.execute(text(
+            "SELECT status, runtime_notice_code FROM ac_skill_center_reference_item WHERE reference_id='ref'"
+        )).one()
+    assert tuple(row) == ("COMPLETED", None)
+
+
 def test_a_changed_table_layout_runs_the_real_create_all(monkeypatch):
     _fresh_bootstrap()
     monkeypatch.setattr(schema, "schema_signature", lambda: ("changed",))

@@ -28,6 +28,10 @@ from agentclaw.community.core.repository.protocols.skills_pool import SkillsPool
 class LegacyMappingApplyRequired(RuntimeError):
     """The verified target is an older Engine without the daily apply route."""
 
+    def __init__(self, *, route_missing: bool = False) -> None:
+        super().__init__()
+        self.route_missing = route_missing
+
 
 class CenterContentContractUnsupported(RuntimeError):
     """The target explicitly rejected the additive Center content contract."""
@@ -43,6 +47,7 @@ class SkillsPoolRuntimeProtocol(Protocol):
         bot_id: str,
         user_id: str,
         engine: str,
+        context: DeviceContext | None = None,
     ) -> RuntimeLayoutProbeResult: ...
 
     async def apply_mappings(

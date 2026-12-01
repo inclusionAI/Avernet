@@ -88,6 +88,7 @@ class SkillSetManagementServiceProtocol(Protocol):
         user_id: str,
         set_id: str,
         skill_ids: Sequence[str],
+        reconcile_existing: bool = False,
     ) -> list[SkillSetSkillOutcome]: ...
 
     async def remove_skills(

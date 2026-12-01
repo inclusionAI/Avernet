@@ -123,6 +123,18 @@ def _bootstrap_schema(engine) -> None:
 
     if not _is_in_memory(engine):
         create_all(engine)
+        # Existing local databases need the additive column; create_all
+        # only creates missing tables. Lock between the read and the ALTER.
+        with engine.begin() as conn:
+            conn.exec_driver_sql("BEGIN IMMEDIATE")
+            columns = conn.exec_driver_sql(
+                "PRAGMA table_info(ac_skill_center_reference_item)"
+            ).fetchall()
+            if not any(row[1] == "runtime_notice_code" for row in columns):
+                conn.exec_driver_sql(
+                    "ALTER TABLE ac_skill_center_reference_item "
+                    "ADD COLUMN runtime_notice_code VARCHAR(128) NULL"
+                )
         return
 
     signature = schema_signature()

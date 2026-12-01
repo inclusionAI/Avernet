@@ -224,6 +224,17 @@ def test_target_is_loaded_once_from_the_backend_environment(monkeypatch):
     )
 
 
+def test_verified_center_restart_bindings_are_validated_at_boot(monkeypatch):
+    from agentclaw.community.di.modules.engine_version_module import EngineVersionModule
+
+    monkeypatch.setenv("CENTER_SKILL_VERIFIED_RESTART_BINDINGS", "19,42")
+    module = EngineVersionModule()
+    assert module.config().verified_center_restart_bindings == frozenset({19, 42})
+    monkeypatch.setenv("CENTER_SKILL_VERIFIED_RESTART_BINDINGS", "0,42")
+    with pytest.raises(ValueError, match="positive binding IDs"):
+        EngineVersionModule()
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "engine", ["teclaw", "aicoding", "claude_code", "mystery", "", None]

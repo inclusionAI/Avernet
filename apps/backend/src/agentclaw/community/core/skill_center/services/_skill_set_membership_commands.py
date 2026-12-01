@@ -46,6 +46,7 @@ class _SkillSetMembershipCommands:
         user_id: str,
         set_id: str,
         skill_ids: Sequence[str],
+        reconcile_existing: bool = False,
     ) -> list[SkillSetSkillOutcome]:
         """Add one or more members, then project their final combined state.
 
@@ -69,6 +70,7 @@ class _SkillSetMembershipCommands:
             action="skill_set_add_skill",
             runtime_required=bool(target.get("is_active") or target["is_default"]),
             scope_from_result=skill_claim_scope,
+            reconcile_existing=reconcile_existing,
             partial_conflict_codes=frozenset(
                 {
                     "RESOURCE_DIRECT_ACTIVE",
@@ -192,6 +194,7 @@ class _SkillSetMembershipCommands:
         scope_from_result: Callable[[DesiredStateMutation], ProjectionScope],
         partial_conflict_codes: frozenset[str],
         mutation_for_skill: Callable[[str], DesiredStateMutation],
+        reconcile_existing: bool = False,
     ) -> list[SkillSetSkillOutcome]:
         if not skill_ids:
             return []
@@ -256,7 +259,7 @@ class _SkillSetMembershipCommands:
             runtime_required=runtime_required,
             scope_from_result=scope_from_result,
             mutation=mutation,
-            skip_projection_when_unchanged=True,
+            skip_projection_when_unchanged=not reconcile_existing,
         )
         runtime_projection = mutation_result["runtime_projection"]
         return [

@@ -21,6 +21,7 @@ class SkillCenterReferenceWorkItem:
     attempt_count: int
     error_code: str | None = None
     error_message: str | None = None
+    runtime_notice_code: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

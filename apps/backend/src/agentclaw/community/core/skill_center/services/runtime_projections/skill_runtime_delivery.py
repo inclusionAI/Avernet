@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
+
+from agentclaw.community.core.devices.services.device_context import DeviceContext
 
 from agentclaw.community.core.devices.services.device_context_resolver import (
     DeviceContextResolver,
@@ -21,6 +23,9 @@ from agentclaw.community.core.skill_center.errors import (
     SkillSetRuntimeReconcileError,
 )
 from agentclaw.community.core.skill_center.runtime_projection_contract import (
+    CENTER_RUNTIME_RESTART_ACTION,
+    CENTER_RUNTIME_RESTART_REASON,
+    CENTER_RUNTIME_RESTART_REQUIRED,
     ENGINE_SKILL_MAPPING_UNSUPPORTED_CODE,
     ResolvedSkillPlan,
     RuntimeProjectionIssue,
@@ -28,10 +33,14 @@ from agentclaw.community.core.skill_center.runtime_projection_contract import (
     RuntimeProjectionStatus,
     RuntimeServiceFactoryBoundary,
 )
+from agentclaw.community.core.skill_center.services.runtime_layout_probe import (
+    RuntimeLayoutProbeStatus,
+)
 from agentclaw.community.core.skill_center.runtime_resolver import (
     RuntimeSkillProjection,
 )
 from agentclaw.community.core.skills_pool.mapping_intent import (
+    MAPPING_CONTRACT_V2,
     MAPPING_CONTRACT_V3,
     mapping_contract_for,
 )
@@ -77,11 +86,13 @@ class SkillRuntimeDelivery:
         pool_layouts: SkillsPoolLayoutRepositoryProtocol,
         device_contexts: DeviceContextResolver,
         center_content: CenterContentDistribution,
+        legacy_center_restart: Callable[[DeviceContext], Awaitable[bool]] | None = None,
     ) -> None:
         self._pool_runtime = pool_runtime
         self._pool_layouts = pool_layouts
         self._device_contexts = device_contexts
         self._center_content = center_content
+        self._legacy_center_restart = legacy_center_restart
 
     async def deliver(
         self,
@@ -141,7 +152,7 @@ class SkillRuntimeDelivery:
             )
         except CenterContentContractUnsupported:
             return self._unsupported_center_content_result()
-        except LegacyMappingApplyRequired:
+        except LegacyMappingApplyRequired as fallback:
             if content_request is not None:
                 return self._unsupported_center_content_result()
             if uses_legacy_mapping:
@@ -152,6 +163,8 @@ class SkillRuntimeDelivery:
                     mappings=mappings,
                     retired_mappings=retired,
                     source_layout=source_layout,
+                    context=context,
+                    route_missing=fallback.route_missing,
                 )
             return await self._apply_legacy_device_sync(plan, service_factory)
         return self._logical_mapping_result(
@@ -443,6 +456,8 @@ class SkillRuntimeDelivery:
         mappings: list[PoolSkillMapping],
         retired_mappings: list[PoolSkillMapping],
         source_layout: SkillMappingSourceLayout,
+        context: DeviceContext,
+        route_missing: bool,
     ) -> RuntimeProjectionResult:
         try:
             contract_mappings = [*mappings, *retired_mappings]
@@ -452,22 +467,36 @@ class SkillRuntimeDelivery:
                     bot_id=bot_id,
                     user_id=owner_id,
                     engine=layout_engine,
+                    context=context,
                 )
                 supported_versions = probe.evidence.get(
                     "supported_mapping_contract_versions"
                 )
                 center_mount = probe.evidence.get("center_mount")
-                if (
+                supports_v3 = (
+                    isinstance(supported_versions, list)
+                    and MAPPING_CONTRACT_V3 in supported_versions
+                )
+                mount_needs_restart = (
                     isinstance(center_mount, dict)
                     and center_mount.get("restart_required") is True
-                    and (
-                        not isinstance(supported_versions, list)
-                        or MAPPING_CONTRACT_V3 not in supported_versions
+                )
+                if not supports_v3 and (
+                    mount_needs_restart
+                    or (
+                        route_missing
+                        and self._legacy_center_restart is not None
+                        and layout_engine == "openclaw"
+                        and center_mount is None
+                        and probe.status == RuntimeLayoutProbeStatus.READY
+                        and probe.evidence.get("mapping_contract_version") == MAPPING_CONTRACT_V2
+                        and await self._legacy_center_restart(context)
                     )
                 ):
                     return RuntimeProjectionResult.pending(
-                        code="CENTER_RUNTIME_RESTART_REQUIRED",
-                        reason="Bot 尚未加载 Skill Center 目录，请重启 Bot 后重试",
+                        code=CENTER_RUNTIME_RESTART_REQUIRED,
+                        reason=CENTER_RUNTIME_RESTART_REASON,
+                        suggested_action=CENTER_RUNTIME_RESTART_ACTION,
                     )
             contract = mapping_contract_for(contract_mappings, supported_versions)
             raw_published = await self._pool_runtime.publish_mappings(

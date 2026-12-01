@@ -519,6 +519,32 @@ without restoring runtime files, so this flow is not a cross-storage atomic
 transaction. The exact trade-off and Teclaw adapter semantics are recorded in
 `docs/adr/0014-engine-owned-package-deletion.md`.
 
+### Center Skill restart notice
+
+Older OpenClaw Adapters can accept a health check while lacking the daily
+mapping route and the Center mount field. On the legacy fallback, a snapshot
+containing a Center mapping needs v3, including when the Center mapping is
+being retired. A probe that explicitly reports a restart-required Center mount
+continues to return `CENTER_RUNTIME_RESTART_REQUIRED`.
+
+An older personal Bot with a missing route, a ready v2 layout and no Center
+mount field can receive the same notice after the fixed image probe confirms
+the historical `0.1.153` marker. Deployments supply the comma-separated
+`CENTER_SKILL_VERIFIED_RESTART_BINDINGS` allowlist only for current bindings
+whose product restart has been verified to select a compatible image and make
+Center mappings converge. Verify BaaS recovery for the Bot's routed instance
+before including its binding. The allowlist is empty by default. Remove an
+entry if its template, image or provider restart policy changes.
+
+Synchronous commands report the notice in `runtime_projection.issues`.
+Public Reference polling preserves the completed membership and supplies the
+same pending runtime notice separately from the failure fields. Apply the
+[nullable notice migration](sql/2026_12_02_skill_center_reference_runtime_notice.sql)
+before deploying the new Backend reader or worker. Old readers continue to
+observe the original successful membership and error fields.
+Local SQLite bootstrap and the OCB simulator schema initialization apply
+the additive column to retained stores.
+
 ### Stable references for Apply
 
 Direct Skills and SkillSet members share `SkillReferenceServiceProtocol`.

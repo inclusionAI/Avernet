@@ -26,18 +26,42 @@ from agentclaw.community.core.repository.protocols.bot import (
 from agentclaw.community.core.repository.protocols.devices import (
     DeviceBindingRepository,
 )
+from agentclaw.community.core.skill_center.services.runtime_projections.legacy_center_restart import (
+    LegacyCenterRestartCheck,
+)
 from agentclaw.community.plugin_api.device_adapter_transport import (
     DeviceAdapterTransport,
 )
 
 
 class EngineVersionModule(Module):
+    def __init__(self) -> None:
+        configured = os.environ.get("CENTER_SKILL_VERIFIED_RESTART_BINDINGS", "").strip()
+        try:
+            verified_bindings = frozenset(map(int, configured.split(","))) if configured else frozenset()
+        except ValueError:
+            raise ValueError(
+                "CENTER_SKILL_VERIFIED_RESTART_BINDINGS requires comma-separated binding IDs"
+            ) from None
+        self._config = EngineVersionConfig(
+            target_release=os.environ.get("TARGET_ENGINE_VERSION", ""),
+            verified_center_restart_bindings=verified_bindings,
+        )
+
     @singleton
     @provider
     def config(self) -> EngineVersionConfig:
         # Absence remains unavailable; no guessed release or development default.
-        return EngineVersionConfig(
-            target_release=os.environ.get("TARGET_ENGINE_VERSION", "")
+        return self._config
+
+    @singleton
+    @provider
+    def legacy_center_restart(
+        self, transport: DeviceAdapterTransport, config: EngineVersionConfig,
+    ) -> LegacyCenterRestartCheck:
+        return LegacyCenterRestartCheck(
+            verified_bindings=config.verified_center_restart_bindings,
+            probe=partial(probe_engine_release, transport),
         )
 
     @singleton

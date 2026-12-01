@@ -118,6 +118,7 @@ class SkillCenterReferenceItemModel(Base):
     attempt_count = Column(Integer, nullable=False, server_default="0")
     error_code = Column(String(128), nullable=True)
     error_message = Column(Text, nullable=True)
+    runtime_notice_code = Column(String(128), nullable=True)
     env = Column(String(20), nullable=False)
     avernet_tenant = Column(String(64), nullable=False, server_default="teamclaw")
     gmt_created = Column(DateTime, server_default=func.now(), nullable=False)

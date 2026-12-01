@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime
 
 from fastapi import FastAPI
@@ -125,6 +126,31 @@ def test_collection_and_detail_use_frozen_bot_skill_set_scope() -> None:
     assert detail.json()["data"]["reference_id"] == "reference-a"
     assert service.listed["skill_set_id"] == "42"
     assert service.gotten["reference_id"] == "reference-a"
+
+
+def test_completed_reference_reports_restart_as_a_runtime_notice() -> None:
+    class RestartPendingService(_Service):
+        def get(self, **kwargs):
+            return replace(
+                super().get(**kwargs),
+                status=SkillCenterReferenceStatus.COMPLETED,
+                skill_id="1",
+                runtime_notice_code="CENTER_RUNTIME_RESTART_REQUIRED",
+            )
+
+    client, _service = _client(RestartPendingService())
+    response = client.get(
+        "/openapi/v1/bots/bot-a/skill-sets/42/skill-center-references/reference-a"
+    )
+
+    assert response.status_code == 200
+    item = response.json()["data"]
+    assert item["status"] == "COMPLETED"
+    assert item["error_code"] is None
+    assert item["runtime_projection"]["status"] == "PENDING"
+    issue, = item["runtime_projection"]["issues"]
+    assert issue["code"] == "CENTER_RUNTIME_RESTART_REQUIRED"
+    assert issue["suggested_action"] == "本次升级引入了 Skill Center 技能，请重启 Bot 一次"
 
 
 def test_reference_validation_error_uses_stable_422_envelope() -> None:

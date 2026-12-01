@@ -17,6 +17,14 @@ from agentclaw.community.core.skill_center.runtime_projection_contract import (
     ResolvedSkillPlan,
     RuntimeProjectionStatus,
 )
+from agentclaw.community.core.skill_center.errors import SkillSetRuntimeReconcileError
+from agentclaw.community.core.skill_center.services.runtime_layout_probe import (
+    RuntimeLayoutProbeResult,
+    RuntimeLayoutProbeStatus,
+)
+from agentclaw.community.core.skill_center.services.runtime_projections.legacy_center_restart import (
+    LegacyCenterRestartCheck,
+)
 from agentclaw.community.core.skill_center.runtime_resolver import (
     RuntimeProjectionResolver,
 )
@@ -101,6 +109,77 @@ class _CenterContent:
         raise AssertionError("foreground delivery must not prepare packages")
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("route_missing", "layout_status", "verified", "expects_restart"),
+    [
+        (True, RuntimeLayoutProbeStatus.READY, True, True),
+        (False, RuntimeLayoutProbeStatus.READY, True, False),
+        (True, RuntimeLayoutProbeStatus.INVALID, True, False),
+        (True, RuntimeLayoutProbeStatus.READY, False, False),
+    ],
+)
+async def test_legacy_center_restart_depends_on_verified_recovery(
+    route_missing, layout_status, verified, expects_restart,
+) -> None:
+    class PersonalDeviceContexts:
+        def resolve_for_bot(self, bot_id: str, owner_id: str) -> DeviceContext:
+            return DeviceContext(
+                provider="baas",
+                conn_info={"binding_id": 19, "device_affinity": "fixture"},
+                binding_id=19,
+                bot_id=bot_id, user_id=owner_id, bot_type="personal",
+            )
+
+    class LegacyRuntime(_UnusedPoolRuntime):
+        async def apply_mappings(self, **kwargs):
+            raise LegacyMappingApplyRequired(route_missing=route_missing)
+
+        async def probe(self, **kwargs):
+            return RuntimeLayoutProbeResult(
+                status=layout_status,
+                engine="openclaw",
+                layout_contract_version="skills-pool-p3-v1",
+                preparation_id=None,
+                evidence={"mapping_contract_version": "skills-pool-mapping-v2"},
+            )
+
+    async def probe_release(conn_info):
+        assert conn_info["device_affinity"] == "fixture"
+        return {"status": "legacy"}, {"raw_version": "0.1.153"}
+
+    delivery = SkillRuntimeDelivery(
+        pool_runtime=LegacyRuntime(),
+        pool_layouts=_MissingLayoutRepository(),
+        device_contexts=PersonalDeviceContexts(),
+        center_content=_CenterContent(),
+        legacy_center_restart=LegacyCenterRestartCheck(
+            verified_bindings=frozenset({19}) if verified else frozenset(),
+            probe=probe_release,
+        ),
+    )
+    plan = _plan(
+        RegisteredSkillAsset(
+            skill_id=9,
+            name="writer",
+            git_path="center://external-code",
+            skill_uuid="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+            sc_version_number="17",
+        ),
+        bot_type="personal",
+    )
+    factory = _Factory(_LegacyRuntimeService())
+    if not expects_restart:
+        with pytest.raises(SkillSetRuntimeReconcileError):
+            await delivery.deliver(plan=plan, service_factory=factory)
+        return
+
+    result = await delivery.deliver(plan=plan, service_factory=factory)
+    assert result.status is RuntimeProjectionStatus.PENDING
+    assert result.issues[0].code == "CENTER_RUNTIME_RESTART_REQUIRED"
+    assert result.issues[0].suggested_action == "本次升级引入了 Skill Center 技能，请重启 Bot 一次"
+
+
 class _RecordingPoolRuntime:
     def __init__(self, *, fallback: bool = False) -> None:
         self.calls: list[tuple[str, dict]] = []
@@ -171,6 +250,7 @@ class _Factory:
 
 def _plan(
     *assets: RegisteredSkillAsset,
+    bot_type: str = "desktop",
 ) -> ResolvedSkillPlan:
     return ResolvedSkillPlan(
         bot_id="bot-1",
@@ -179,7 +259,7 @@ def _plan(
             "env": "pre",
             "entity_id": "owner-1",
             "active_engine": "openclaw",
-            "bot_type": "desktop",
+            "bot_type": bot_type,
         },
         engine="openclaw",
         projection=RuntimeProjectionResolver().resolve_skills(tuple(assets)),

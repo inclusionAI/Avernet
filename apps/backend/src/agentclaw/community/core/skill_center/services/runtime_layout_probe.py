@@ -13,6 +13,7 @@ from agentclaw.community.core.devices.services.device_context_resolver import (
     DeviceContextResolver,
 )
 from agentclaw.community.core.devices.services.device_context import (
+    DeviceContext,
     DeviceNotBoundError,
     UnknownProviderError,
 )
@@ -45,14 +46,17 @@ class RuntimeLayoutProbeResult:
     evidence: dict[str, Any]
 
 
-class _ResolvedFilesystemLayoutEvidence(BaseModel):
+class _V2ResolvedFilesystemLayoutEvidence(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    engine: str
-    layout_contract_version: str
     active_root: str
     local_root: str
     repo_root: str
+
+
+class _ResolvedFilesystemLayoutEvidence(_V2ResolvedFilesystemLayoutEvidence):
+    engine: str
+    layout_contract_version: str
     pool_center: str
 
 
@@ -68,7 +72,7 @@ class _RuntimeLayoutProbeEvidence(BaseModel):
     model_config = ConfigDict(extra="allow")
 
     source_layout: Literal["legacy"] | None = None
-    resolved_layout: _ResolvedFilesystemLayoutEvidence | None = None
+    resolved_layout: _ResolvedFilesystemLayoutEvidence | _V2ResolvedFilesystemLayoutEvidence | None = None
     center_mount: _CenterMountEvidence | None = None
 
 
@@ -107,6 +111,7 @@ class CurrentRuntimeLayoutProbeService:
         user_id: str,
         engine: str,
         for_service_build: bool = False,
+        context: DeviceContext | None = None,
     ) -> RuntimeLayoutProbeResult:
         if engine == "teclaw":
             return self._not_capable(
@@ -116,7 +121,7 @@ class CurrentRuntimeLayoutProbeService:
         if engine not in {"openclaw", "claude_code", "aicoding", "hermes"}:
             return self._not_capable(engine, "engine_pool_probe_not_implemented")
         try:
-            context = self._resolver.resolve_for_bot(bot_id, user_id)
+            context = context or self._resolver.resolve_for_bot(bot_id, user_id)
             response = await self._transport.invoke(
                 context.conn_info,
                 "POST",
@@ -209,6 +214,14 @@ class CurrentRuntimeLayoutProbeService:
             return CurrentRuntimeLayoutProbeService._invalid_response(engine)
         data = envelope.data
         evidence = data.evidence.model_dump(exclude_none=True)
+        if type(data.evidence.resolved_layout) is _V2ResolvedFilesystemLayoutEvidence and not (
+            engine == "openclaw"
+            and data.status is RuntimeLayoutProbeStatus.READY
+            and data.evidence.center_mount is None
+            and evidence.get("mapping_contract_version") == MAPPING_CONTRACT_VERSION
+            and evidence.get("supported_mapping_contract_versions") in (None, [MAPPING_CONTRACT_VERSION])
+        ):
+            return CurrentRuntimeLayoutProbeService._invalid_response(engine)
         steady_active = (
             engine == "openclaw"
             and evidence.get("activation_state") == "active"

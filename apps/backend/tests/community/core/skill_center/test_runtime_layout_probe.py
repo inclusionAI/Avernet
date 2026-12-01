@@ -94,6 +94,54 @@ async def test_ready_is_taken_from_current_runtime_inspection():
 
 
 @pytest.mark.asyncio
+async def test_layout_probe_uses_the_already_selected_mapping_target():
+    service, resolver, transport, _ = _service()
+    selected = Mock(conn_info={"url": "http://selected-runtime"})
+
+    result = await service.probe_bot(
+        bot_id="bot-1", user_id="user-1", engine="openclaw", context=selected,
+    )
+
+    assert result.status is RuntimeLayoutProbeStatus.READY
+    resolver.resolve_for_bot.assert_not_called()
+    assert transport.invoke.await_args.args[0] == selected.conn_info
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("versions", "status"),
+    [
+        ([], RuntimeLayoutProbeStatus.READY),
+        (["skills-pool-mapping-v3"], RuntimeLayoutProbeStatus.INVALID),
+    ],
+)
+async def test_legacy_openclaw_ready_probe_recognizes_v2_only_layout(versions, status):
+    service, *_ = _service(response={
+        "success": True,
+        "data": {
+            "status": "READY",
+            "engine": "openclaw",
+            "layout_contract_version": "skills-pool-p3-v1",
+            "preparation_id": "legacy-preparation",
+            "evidence": {
+                "mapping_contract_version": "skills-pool-mapping-v2",
+                **({"supported_mapping_contract_versions": versions} if versions else {}),
+                "resolved_layout": {
+                    "active_root": "/workspace/skills",
+                    "local_root": "/workspace/skills-pool/skills-local",
+                    "repo_root": "/workspace/skills-pool/skills-repo",
+                },
+            },
+        },
+    })
+
+    result = await service.probe_bot(bot_id="bot-1", user_id="user-1", engine="openclaw")
+
+    assert result.status is status
+    assert "center_mount" not in result.evidence
+
+
+@pytest.mark.asyncio
 async def test_openclaw_steady_active_ready_does_not_require_migration_identity():
     service, *_ = _service(
         response={

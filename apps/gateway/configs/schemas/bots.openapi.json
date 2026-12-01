@@ -27314,6 +27314,17 @@
             "title": "Request Id",
             "type": "string"
           },
+          "runtime_projection": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RuntimeProjectionResult"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Runtime notice after the SkillSet member was saved, when available."
+          },
           "sc_version_number": {
             "anyOf": [
               {

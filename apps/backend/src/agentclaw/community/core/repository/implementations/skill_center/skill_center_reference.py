@@ -211,6 +211,7 @@ class SkillCenterReferenceRepository(SkillCenterReferenceRepositoryProtocol):
             "attempt_count",
             "error_code",
             "error_message",
+            "runtime_notice_code",
         }
         unknown = set(fields) - allowed
         if unknown:
@@ -686,6 +687,7 @@ class SkillCenterReferenceRepository(SkillCenterReferenceRepositoryProtocol):
             ),
             error_code=row.error_code,
             error_message=row.error_message,
+            runtime_notice_code=row.runtime_notice_code,
             gmt_created=row.gmt_created,
             gmt_modified=row.gmt_modified,
         )
@@ -708,6 +710,7 @@ class SkillCenterReferenceRepository(SkillCenterReferenceRepositoryProtocol):
             attempt_count=int(row.attempt_count),
             error_code=row.error_code,
             error_message=row.error_message,
+            runtime_notice_code=row.runtime_notice_code,
         )
 
 
