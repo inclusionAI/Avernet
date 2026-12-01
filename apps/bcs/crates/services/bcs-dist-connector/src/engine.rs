@@ -497,10 +497,7 @@ impl ConnectorEngine {
             Ok(ClaimOutcome::Acquired(held)) => self.spawn(held, "resume").await,
             // Held by this process under a generation no actor runs: an
             // earlier resume landed but its answer was lost. Resume that one.
-            Ok(ClaimOutcome::OwnedByMe(holder)) => {
-                tracing::debug!(did = %did.0, pool = %self.inner.config.pool.0, holder_epoch = holder.epoch.0, "resume already landed; retrying that generation");
-                lock(&self.inner.orphans).push((did, holder));
-            }
+            Ok(ClaimOutcome::OwnedByMe(holder)) => lock(&self.inner.orphans).push((did, holder)),
             Ok(_) => tracing::info!(did = %did.0, pool = %self.inner.config.pool.0, "resume not needed: the call ended, is missing or is held elsewhere"),
             // A permanent refusal (the document cannot be resumed as asked)
             // is not retried; the call is left to its dispatch document.
