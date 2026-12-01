@@ -618,6 +618,19 @@ async def get_bot_devices_by_uuid(
         )
         if result:
             response.headers["x-baas-exclusive-device-inventory"] = "1"
+        if len(result) == 1 and result[0].total == 1 and len(result[0].items) == 1:
+            device = result[0].items[0]
+            props = device.provider_device_props or {}
+            publish_id = props.get("exclusive_update_publish_id")
+            if (
+                type(publish_id) is int
+                and publish_id > 0
+                and device.status == "ACTIVE"
+                and (device.provider_type or "").upper() == "ARCA"
+                and device.provider_device_id
+                and props.get("sandbox_id") == device.provider_device_id
+            ):
+                response.headers["x-baas-exclusive-update-publish-id"] = str(publish_id)
     else:
         result = await service.list_devices_by_bot_uuid(
             tenant=tenant, bot_uuid=bot_uuid

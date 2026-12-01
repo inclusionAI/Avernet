@@ -2141,3 +2141,51 @@ async def test_exclusive_update_requires_the_device_identity(mock_service):
     assert changed.status_code == 409
     assert changed.json()["detail"]["error_code"] == "EXCLUSIVE_UPDATE_CONFLICT"
     assert mock_service.update_bot.await_count == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("require_exclusive", "status", "provider", "route", "marker", "expected"),
+    [
+        (True, "ACTIVE", "ARCA", "sandbox-DEV-001", 24, "24"),
+        (False, "ACTIVE", "ARCA", "sandbox-DEV-001", 24, None),
+        (True, "ACTIVE", "ARCA", "older-sandbox", 24, None),
+        (True, "ACTIVE", "ARCA", "sandbox-DEV-001", True, None),
+        (True, "ACTIVE", "ARCA", "sandbox-DEV-001", "24", None),
+        (True, "ACTIVE", "ARCA", "sandbox-DEV-001", 0, None),
+        (True, "ACTIVE", "LOCAL", "sandbox-DEV-001", 24, None),
+        (True, "PENDING", "ARCA", "sandbox-DEV-001", 24, None),
+    ],
+)
+async def test_inventory_exposes_guarded_publish_id_only_with_matching_physical_result(
+    mock_service,
+    require_exclusive,
+    status,
+    provider,
+    route,
+    marker,
+    expected,
+):
+    device = _make_device_response(status=status)
+    device.provider_type = provider
+    device.provider_device_props = {
+        "sandbox_id": route,
+        "exclusive_update_publish_id": marker,
+        "envs": {"PRIVATE": "fixture-secret"},
+    }
+    mock_service.list_devices_by_bot_uuid.return_value = [
+        DeviceListResponse(items=[device], total=1, page=1, page_size=1)
+    ]
+    transport = ASGITransport(app=app)
+    url = "/api/v1/bots/BOT-001/devices?tenant=test_tenant"
+    if require_exclusive:
+        url += "&require_exclusive=true"
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        response = await client.get(url)
+
+    assert response.status_code == 200
+    assert response.headers.get("x-baas-exclusive-update-publish-id") == expected
+    item = response.json()["data"][0]["items"][0]
+    assert item["provider_device_props"] is None
+    assert item["provider_device_id"] == "sandbox-DEV-001"
+    assert "exclusive_update_publish_id" not in item
