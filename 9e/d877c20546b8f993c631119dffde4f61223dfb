@@ -1,0 +1,28 @@
+engine/adapter/src/engine/community/plugins/skills_pool/layout_probe.py
+  s_5b807bd1fe65a7::t_11301ffaa33151 33-36,180,859
+  s_5b807bd1fe65a7::t_da8e945b656a7d 320,633,802,825-829
+engine/adapter/src/engine/community/plugins/skills_pool/active_marker_validation.py
+  s_5b807bd1fe65a7::t_f0b19e49e9c37c 1,5,9-11,25,143,158-225
+engine/adapter/src/engine/community/plugins/openclaw/tests/test_service_layout_probe.py
+  s_5b807bd1fe65a7::t_6b58cee60a3233 1,12-68
+engine/adapter/src/engine/community/plugins/openclaw/_skills.py
+  s_5b807bd1fe65a7::t_da8e945b656a7d 124,132,135
+engine/adapter/README.md
+  s_5b807bd1fe65a7::t_d984003d15fd5f 68-75
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9ed877c20546b8f993c631119dffde4f61223dfb",
+  "prompts": {},
+  "sessions": {
+    "s_5b807bd1fe65a7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a231a0-00fa-7233-bb03-78cbee977afb",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}
