@@ -413,17 +413,8 @@ class GitSyncService(GitSyncSubtreeIO, GitSyncStorageIO, LifecycleBase, GitSyncS
                 from agentclaw.community.core.expert_market.git_sync import sync_git_experts
                 await self._run_sync(sync_git_experts, self, fetch_result.get("fetch_head"))
 
-            # Upload to OSS so desktop VMs can download the initial tar.gz immediately.
-            # singlebox/offline 无 OSS（mock:// storage）→ enable_oss_sync=false 时跳过，
-            # 否则上传失败会误判整个 bootstrap 失败（clone 其实已成功）。
-            if self.config.enable_oss_sync:
-                logger.info("[GitSyncService] Bootstrap: uploading skills repo to OSS...")
-                await self._run_sync(self._sync_upload_skills_repo_to_oss)
-                logger.info("[GitSyncService] Bootstrap: OSS upload completed")
-                await self._run_sync(self._sync_refresh_meta_to_oss)
-                logger.info("[GitSyncService] Bootstrap: meta JSON refreshed")
-            else:
-                logger.info("[GitSyncService] Bootstrap: OSS sync disabled, skip upload/meta")
+            # The full sync publishes after database reconciliation, including
+            # when this clone is called to repair a worker's missing bare repo.
 
             return {"success": True, "method": "clone"}
         except Exception as e:
@@ -594,9 +585,9 @@ class GitSyncService(GitSyncSubtreeIO, GitSyncStorageIO, LifecycleBase, GitSyncS
                 # up-to-date Git tree must re-scan DB facts and rebuild cache.
                 # Otherwise a partial prior scan or a lost cache looks like a
                 # successful sync and the caller cannot self-heal it.
-                db_result = await self._update_database(git_renames=skill_renames)
+                db_result, discovered_git_paths = await self._update_database(git_renames=skill_renames)
                 result["database"] = db_result
-                if int(db_result.get("failed", 0)) > 0:
+                if db_result.get("failed", 0) or db_result.get("errors"):
                     result["error"] = "Database scan failed"
                     return result
 
@@ -609,16 +600,18 @@ class GitSyncService(GitSyncSubtreeIO, GitSyncStorageIO, LifecycleBase, GitSyncS
                     return result
                 result["cache_refreshed"] = True
 
-                # 7. Upload skills-repo tar.gz to OSS for VM download
-                # singlebox/offline 无 OSS → enable_oss_sync=false 时跳过。
                 if self.config.enable_oss_sync:
-                    await self._run_sync(self._sync_upload_skills_repo_to_oss)
-
-                # 8. Always refresh meta JSON URL so new VMs can download
-                # even when the code hasn't changed (presigned URLs expire).
-                # singlebox 同样跳过（无 OSS，meta 刷新必失败）。
-                if self.config.enable_oss_sync:
-                    await self._run_sync(self._sync_refresh_meta_to_oss)
+                    try:
+                        retained_paths = [
+                            entry["git_path"] for entry in db_result.get("blocked", [])
+                        ]
+                        await self._run_sync(
+                            self._sync_publish_skills_repo, retained_paths, discovered_git_paths
+                        )
+                    except (OSError, RuntimeError) as exc:
+                        logger.warning("[GitSyncService] Skills publication failed: %s", exc)
+                        result["error"] = "Skills publication failed"
+                        return result
 
                 result["success"] = True
 
@@ -629,10 +622,6 @@ class GitSyncService(GitSyncSubtreeIO, GitSyncStorageIO, LifecycleBase, GitSyncS
 
         finally:
             GlobalSyncLock.release()
-
-        # Background OSS sync (non-blocking)
-        if result["success"] and self.config.enable_oss_sync:
-            asyncio.create_task(self._sync_to_oss_async())
 
         return result
 
@@ -658,8 +647,8 @@ class GitSyncService(GitSyncSubtreeIO, GitSyncStorageIO, LifecycleBase, GitSyncS
 
         from agentclaw.community.core.expert_market.git_sync import sync_local_experts
         result["experts"] = await self._run_sync(sync_local_experts, self)
-        result["database"] = await self._update_database(git_renames={})
-        if int(result["database"].get("failed", 0)) > 0:
+        result["database"], _ = await self._update_database(git_renames={})
+        if result["database"].get("failed", 0) or result["database"].get("errors"):
             result["error"] = "Database scan failed"
             return result
         cache_result = await self._refresh_cache_async()
@@ -693,18 +682,25 @@ class GitSyncService(GitSyncSubtreeIO, GitSyncStorageIO, LifecycleBase, GitSyncS
                 return False
         return await self._run_sync(_check)
 
-    async def _update_database(self, git_renames: dict[str, str] | None = None) -> dict[str, Any]:
+    async def _update_database(
+        self, git_renames: dict[str, str] | None = None
+    ) -> tuple[dict[str, Any], set[str]]:
         """Update database from skills repo."""
         return await self._run_sync(self._sync_update_database, git_renames)
 
-    def _sync_update_database(self, git_renames: dict[str, str] | None = None) -> dict[str, Any]:
+    def _sync_update_database(
+        self, git_renames: dict[str, str] | None = None
+    ) -> tuple[dict[str, Any], set[str]]:
         """Call existing sync logic from skill_service."""
         service = self._skill_service_factory.create(
             repo_dir=self.config.skills_target,
             global_repo_dir=self.config.skills_target,
         )
-        result = service.sync_skills_from_git(git_renames=git_renames or {})
-        return result
+        discovered_git_paths: set[str] = set()
+        result = service.sync_skills_from_git(
+            git_renames=git_renames or {}, discovered_git_paths=discovered_git_paths
+        )
+        return result, discovered_git_paths
 
     async def _refresh_cache_async(self):
         """Refresh market cache atomically (overwrite, not invalidate)."""

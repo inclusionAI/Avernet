@@ -326,7 +326,7 @@ Runtime probe 的 `READY` 通常必须携带迁移 `preparation_id`。OpenClaw �
 - Manifest `skills` 全量替换是显式的组合命令：它先通过 Manifest 专用 UoW 移除目标 Bot 的 Installation/Membership 或建立 Default exclusion，再调用同一 Local package delete seam；不放宽普通 Asset Deletion 的零引用前置条件。
 - 所有硬删除 primitive 必须先锁 exact Skill，再在同一事务内重检 blocker；不能依赖 Router 或 Service 的一次性预检查，也不能顺手删除 Membership/Installation。
 - Bot 删除是独立生命周期：按 exact `owner_id + bot_id + env` 先清 Skill/MCP Installation，再删 SkillSet，最后删 Bot-owned Skill。`bot_id=default` 不能单独作为删除范围。
-- Git 源消失且存在 blocker 时保留 Skill 和 Desired State，返回 `SOURCE_MISSING_IN_USE`；Runtime 继续使用既有 `MANAGED_SOURCE_MISSING` / `PENDING`，不要新增同义状态。
+- Git 源消失且存在 blocker 时保留 Skill 和 Desired State，记录 `SOURCE_MISSING_IN_USE` 并继续发布其他包。若共享仓库仍有该包，散目录和下载归档沿用可用文件。共享仓库的 `.retained-skills` 保存原包快照。本轮 Git 扫描识别的 Skill 拥有整个包目录。恢复旧父包时跳过当前子 Skill 的目录。旧包路径落在当前 Git Skill 内，或与当前 Git Skill 使用的软链接冲突时，旧包留在快照中。快照不进入下载归档，Git 扫描目录保持原样，引用解除后清理快照。Runtime 在包仍缺失时继续使用 `MANAGED_SOURCE_MISSING` / `PENDING`。仓库同步接口在共享目录发布后才确认成功，保留项随结果返回，数据库扫描或发布失败返回同步未完成。
 - Service Artifact 当前只引用 exact Center Version；硬删除由 `SkillVersion` 作为 dominant blocker，Offline 影响展示才扫描 Artifact。新增无 Version 的 Artifact Skill 引用前，必须先补可事务校验的 lineage fact。
 
 ## 9. DI 与 Legacy 兼容入口

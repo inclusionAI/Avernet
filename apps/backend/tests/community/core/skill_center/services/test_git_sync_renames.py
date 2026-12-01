@@ -95,7 +95,7 @@ def test_sync_update_database_passes_git_renames_to_skill_service():
     svc._skill_service_factory.create.return_value = skill_service
 
     renames = {"git://legacy/demo": "git://infra/demo"}
-    result = svc._sync_update_database(git_renames=renames)
+    result, discovered_git_paths = svc._sync_update_database(git_renames=renames)
 
     assert result == {"updated": 1}
     svc._skill_service_factory.create.assert_called_once_with(
@@ -103,7 +103,7 @@ def test_sync_update_database_passes_git_renames_to_skill_service():
         global_repo_dir="/skills-target",
     )
     skill_service.sync_skills_from_git.assert_called_once_with(
-        git_renames=renames
+        git_renames=renames, discovered_git_paths=discovered_git_paths
     )
 
 
@@ -126,7 +126,7 @@ def _make_sync_service_for_sync():
     svc._cache_plugin.release_lock.return_value = None
     svc._run_sync = _run_sync_inline
     svc._git_fetch = AsyncMock(return_value={"success": True})
-    svc._update_database = AsyncMock(return_value={"updated": 1})
+    svc._update_database = AsyncMock(return_value=({"updated": 1}, set()))
     svc._refresh_cache_async = AsyncMock(return_value={"cache_refreshed": True})
     svc._sync_upload_skills_repo_to_oss = MagicMock()
     svc._sync_refresh_meta_to_oss = MagicMock()
@@ -191,7 +191,7 @@ async def test_sync_fails_stably_when_database_scan_reports_failed_rows():
             {"success": True, "updated": False, "renames": {}},
         ]
     )
-    svc._update_database = AsyncMock(return_value={"created": 1, "failed": 1})
+    svc._update_database = AsyncMock(return_value=({"created": 1, "failed": 1}, set()))
 
     with patch.object(GlobalSyncLock, "acquire", return_value=True), patch.object(
         GlobalSyncLock, "release"
@@ -233,7 +233,7 @@ async def test_unchanged_sync_does_not_hide_database_scan_failure():
             {"success": True, "updated": False, "renames": {}},
         ]
     )
-    svc._update_database = AsyncMock(return_value={"failed": 1})
+    svc._update_database = AsyncMock(return_value=({"failed": 1}, set()))
 
     with patch.object(GlobalSyncLock, "acquire", return_value=True), patch.object(
         GlobalSyncLock, "release"
@@ -288,25 +288,19 @@ async def test_sync_runs_database_update_when_every_subtree_is_unchanged():
 
 
 @pytest.mark.asyncio
-async def test_sync_schedules_background_oss_sync_when_enabled():
-    """sync() 末尾在 enable_oss_sync=True + success 时 fire-and-forget 提交后台 rsync。"""
+@pytest.mark.parametrize("publish_error", [None, RuntimeError("rsync failed")])
+async def test_sync_publishes_despite_blocked_orphan_and_reports_oss_failure(publish_error):
     svc = _make_sync_service_for_sync()
-    svc.config.enable_oss_sync = True  # 关键：让 sync() 末尾分支命中
-    svc._sync_subtree = AsyncMock(
-        side_effect=[
-            {"success": True, "updated": False, "renames": {}},
-            {"success": True, "updated": False, "renames": {}},
-        ]
-    )
-    # _sync_to_oss_async 是 async 的，不能 mock 成 MagicMock（asyncio.create_task 会拒绝）
-    # 用 AsyncMock 让 create_task 拿到的是 coroutine
-    svc._sync_to_oss_async = AsyncMock()
+    svc.config.enable_oss_sync = True
+    svc._sync_subtree = AsyncMock(return_value={"success": True, "updated": False})
+    blocked = [{"code": "SOURCE_MISSING_IN_USE", "git_path": "git://old/removed"}]
+    git_paths = {"git://old/removed/child"}
+    svc._update_database.return_value = ({"failed": 0, "blocked": blocked}, git_paths)
+    svc._sync_publish_skills_repo = MagicMock(side_effect=publish_error)
 
-    with patch.object(GlobalSyncLock, "acquire", return_value=True), patch.object(
-        GlobalSyncLock, "release"
-    ):
-        result = await svc.sync()
+    result = await svc.sync()
 
-    assert result["success"] is True
-    # 命中 asyncio.create_task(self._sync_to_oss_async()) 这一行
-    svc._sync_to_oss_async.assert_called_once()
+    svc._sync_publish_skills_repo.assert_called_once_with(["git://old/removed"], git_paths)
+    assert result["database"]["blocked"] == blocked
+    assert result["success"] is (publish_error is None)
+    assert result["error"] == ("Skills publication failed" if publish_error else None)
