@@ -1,5 +1,5 @@
 import { getCapabilities } from '@/capabilities';
-import { Button, Empty } from '@/components/ui';
+import { Empty } from '@/components/ui';
 import { ChatMessageSkeleton } from '@/components/Workspace/ChatPanel/ChatMessageSkeleton';
 import { ChatPanelHeader } from '@/components/Workspace/ChatPanel/ChatPanelHeader';
 import './ChatPanel.css';
@@ -20,8 +20,9 @@ import { ChatLayout } from '@tc-chat/ui/es/ChatLayout';
 import type { SubmitContext } from '@tc-chat/ui/es/Sender';
 import type { SenderRef } from '@tc-chat/ui/es/Sender';
 import { Sender, ToolbarButton } from '@tc-chat/ui/es/Sender';
-import { Headphones, RefreshCw, Send, Sparkles, Square } from 'lucide-react';
+import { Headphones, RefreshCw, Sparkles } from 'lucide-react';
 import { useCallback, useEffect } from 'react';
+import { ChatRunActions } from './ChatRunActions';
 import { ChatEmptyState } from './ChatEmptyState';
 import { ChatMessageList } from './ChatMessageList';
 import type { ChatPanelProps } from './chatPanelContracts';
@@ -203,7 +204,6 @@ export function ChatPanel({
           onManageFiles={onManageFiles}
           actions={headerActions}
         />
-
         {/* 单聊 HTTP 历史就绪即展示；未提供独立就绪信号的场景保留原骨架策略。 */}
         {resolvedMode !== 'demo' && messageAreaSkeleton ? (
           <ChatMessageSkeleton />
@@ -236,9 +236,7 @@ export function ChatPanel({
           />
         )}
 
-        {/* 单聊输入框用原生 <Sender>(forwardRef,暴露 SenderRef)替代 <ChatLayout.Sender>(普通函数组件,非 forwardRef,
-            ref 恒 null)。ref={senderRef} 经 useChatBridge.setInputRef 注册到全局桥,使 aixcore 卡片
-            bridge.getInputRef().insert(text) 填入主屏输入框(根因 5 修复,对齐 open-claw ChatInputArea)。 */}
+
         <div className="flex shrink-0 flex-col gap-2 bg-background px-3 py-1.5 sm:px-6 sm:py-2">
           {editingMessageId ? <MessageEditBar onCancel={cancelEdit} /> : null}
           <MessageQuoteBar quote={messageInteractions.quote} onClear={messageInteractions.clearQuote} />
@@ -257,23 +255,7 @@ export function ChatPanel({
             command={command}
             slots={{
               header: composerHeader,
-              suffix: isRequesting ? (
-                <div className="flex items-center gap-2">
-                  <Button
-                    variant="secondary"
-                    size="icon"
-                    className="rounded-full"
-                    title="停止本轮回复"
-                    aria-label="停止本轮回复"
-                    onClick={onStop}
-                  >
-                    <Square className="size-3.5" fill="currentColor" strokeWidth={0} aria-hidden="true" />
-                  </Button>
-                  <Button size="icon" title="发送消息" aria-label="发送消息" disabled>
-                    <Send className="size-4" aria-hidden="true" />
-                  </Button>
-                </div>
-              ) : undefined,
+              suffix: isRequesting ? <ChatRunActions onStop={onStop} /> : undefined,
             }}
             toolbar={{
               left:
@@ -299,7 +281,6 @@ export function ChatPanel({
         </div>
           </>
         )}
-
         {sidePaneEnabled ? (
           <ChatLayoutPanelSlot
             ref={panelRef}
