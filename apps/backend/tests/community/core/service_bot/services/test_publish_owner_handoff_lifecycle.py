@@ -10,6 +10,7 @@ from agentclaw.community.core.bot_management.services.bot_service import (
     BotService, BotNotFoundError, BotOperationNotAllowedError,
 )
 from agentclaw.community.core.bot_management.services.cleanup_service import BotCleanupService
+from agentclaw.community.core.repository.implementations.bot.restart_lock import BotRestartLockRepository
 from agentclaw.community.core.repository.implementations.skill_center.skill import (
     SkillRepository, SkillSetRepository,
 )
@@ -44,6 +45,7 @@ def lifecycle(publication):
     bot_service = BotService.__new__(BotService)
     bot_service._scheduled_caller_refresh = None
     bot_service._repository = repo
+    bot_service._restart_lock_repo = BotRestartLockRepository(publication.database)
     bot_service._template_service = Mock()
     bot_service._template_service.get_template.return_value = None
     bot_service._passport_plugin = Mock()
@@ -88,6 +90,7 @@ def test_delete_after_handoff_removes_stable_assets_and_preserves_personal_bot(l
         bot_id="service", owner_id="A", env="dev",
     )
     assert value.record.owner_id == "A"
+    assert value.bot_service._restart_lock_repo.acquire("dev", "A", "service", "B") is not None
 
 
 def test_old_locator_resolves_resource_but_does_not_authorize_old_owner_delete(lifecycle):
