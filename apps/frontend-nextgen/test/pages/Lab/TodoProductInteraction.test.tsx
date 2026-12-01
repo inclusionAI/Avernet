@@ -511,6 +511,36 @@ describe('Todo Product interaction', () => {
     );
   });
 
+  it('待办助手会话可以收起并再次展开', async () => {
+    mockedService.loadTodoProductInteractionPage.mockResolvedValue({
+      items: [],
+      canSend: true,
+      timeline: assistantOnlyTimeline,
+    });
+
+    render(<TodoDetailPage />);
+    await screen.findByRole('heading', { name: 'Q3 竞品分析' });
+    fireEvent.click(screen.getByRole('tab', { name: '互动' }));
+
+    const interactionView = await screen.findByRole('region', { name: 'Product 待办互动' });
+    const collapseButton = within(interactionView).getByRole('button', {
+      name: '收起待办助手会话',
+    });
+    expect(collapseButton).toHaveAttribute('aria-expanded', 'true');
+
+    fireEvent.click(collapseButton);
+    const expandButton = await within(interactionView).findByRole('button', {
+      name: '展开待办助手会话',
+    });
+    expect(expandButton).toHaveAttribute('aria-expanded', 'false');
+    expect(within(interactionView).queryByText('进度：已完成需求澄清')).not.toBeInTheDocument();
+    expect(within(interactionView).queryByLabelText('继续当前互动')).not.toBeInTheDocument();
+
+    fireEvent.click(expandButton);
+    expect(within(interactionView).getByText('进度：已完成需求澄清')).toBeInTheDocument();
+    expect(within(interactionView).getByLabelText('继续当前互动')).toBeEnabled();
+  });
+
   it('最外层评论会发起新的 Product 互动会话', async () => {
     render(<TodoDetailPage />);
     await screen.findByRole('heading', { name: 'Q3 竞品分析' });

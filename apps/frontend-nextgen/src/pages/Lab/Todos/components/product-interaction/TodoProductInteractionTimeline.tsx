@@ -1,10 +1,11 @@
-import { Card } from '@/components/ui';
+import { Button, Card } from '@/components/ui';
 import type {
   TodoProductInteraction,
   TodoProductInteractionTimeline,
 } from '@/domain/todos/models';
 import type { ReactNode } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronDown, ChevronRight } from 'lucide-react';
 import { InteractionMessage } from './InteractionMessage';
 import { TODO_ASSISTANT_NAME } from './interactionConversation';
 import { buildProductInteractionSessionViews } from './productInteractionSessions';
@@ -67,6 +68,9 @@ export function TodoProductInteractionTimelineView({
   const latestExecutionId = executionIds.at(-1);
   const manuallyToggled = useRef(new Set<string>());
   const [expandedExecutions, setExpandedExecutions] = useState<Record<string, boolean>>({});
+  const [collapsedAssistantSessions, setCollapsedAssistantSessions] = useState<
+    Record<string, boolean>
+  >({});
 
   useEffect(() => {
     setExpandedExecutions((current) => {
@@ -96,60 +100,93 @@ export function TodoProductInteractionTimelineView({
         const latestInteraction = session.interactions.at(-1);
         const hasVisibleContent =
           session.speaker === 'todo_assistant' || content.length > 0;
+        const sessionContentId = `todo-product-session-${session.sessionId}-content`;
+        const isAssistantSession = session.speaker === 'todo_assistant';
+        const isSessionExpanded =
+          !isAssistantSession || !collapsedAssistantSessions[session.sessionId];
 
         return (
           <li key={session.sessionId}>
             <Card className="rounded-xl border-border bg-background p-3 shadow-none">
               <div className="space-y-4">
-                {session.speaker === 'todo_assistant' ? (
-                  <AssistantIntroMessage event={intro} startedAt={session.startedAt} />
-                ) : null}
-                {content.map((block) => {
-                  if (block.kind === 'interaction') {
-                    return (
-                      <InteractionMessage
-                        key={`interaction-${block.interaction.interactionId}`}
-                        interaction={block.interaction}
-                        blocking={
-                          block.interaction.kind === 'human_message' &&
-                          block.interaction.interactionId === blockingInteractionId
-                        }
-                        loading={loading}
-                        humanName={humanName}
-                        onCancel={onCancel}
-                      />
-                    );
-                  }
-
-                  const isExpanded =
-                    expandedExecutions[block.execution.id] ??
-                    block.execution.id === latestExecutionId;
-                  return (
-                    <ExecutionSection
-                      key={block.execution.id}
-                      execution={block.execution}
-                      expanded={isExpanded}
-                      onToggle={() => {
-                        manuallyToggled.current.add(block.execution.id);
-                        setExpandedExecutions((current) => ({
+                {isAssistantSession ? (
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <AssistantIntroMessage event={intro} startedAt={session.startedAt} />
+                    </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="size-7 shrink-0 rounded-md text-muted-foreground"
+                      aria-label={`${isSessionExpanded ? '收起' : '展开'}${TODO_ASSISTANT_NAME}会话`}
+                      aria-expanded={isSessionExpanded}
+                      aria-controls={sessionContentId}
+                      onClick={() =>
+                        setCollapsedAssistantSessions((current) => ({
                           ...current,
-                          [block.execution.id]: !isExpanded,
-                        }));
-                      }}
-                    />
-                  );
-                })}
-                {!hasVisibleContent ? (
-                  <p className="m-0 text-sm text-muted-foreground">{EMPTY_MESSAGE}</p>
+                          [session.sessionId]: isSessionExpanded,
+                        }))
+                      }
+                    >
+                      {isSessionExpanded ? (
+                        <ChevronDown className="size-4" aria-hidden />
+                      ) : (
+                        <ChevronRight className="size-4" aria-hidden />
+                      )}
+                    </Button>
+                  </div>
                 ) : null}
-                {timeline.errorCode && session.speaker === 'todo_assistant' ? (
-                  <p className="m-0 text-xs text-warning">
-                    部分运行历史暂不可用，已展示待办本地事实。
-                  </p>
+                {isSessionExpanded ? (
+                  <div id={sessionContentId} className="space-y-4">
+                    {content.map((block) => {
+                      if (block.kind === 'interaction') {
+                        return (
+                          <InteractionMessage
+                            key={`interaction-${block.interaction.interactionId}`}
+                            interaction={block.interaction}
+                            blocking={
+                              block.interaction.kind === 'human_message' &&
+                              block.interaction.interactionId === blockingInteractionId
+                            }
+                            loading={loading}
+                            humanName={humanName}
+                            onCancel={onCancel}
+                          />
+                        );
+                      }
+
+                      const isExpanded =
+                        expandedExecutions[block.execution.id] ??
+                        block.execution.id === latestExecutionId;
+                      return (
+                        <ExecutionSection
+                          key={block.execution.id}
+                          execution={block.execution}
+                          expanded={isExpanded}
+                          onToggle={() => {
+                            manuallyToggled.current.add(block.execution.id);
+                            setExpandedExecutions((current) => ({
+                              ...current,
+                              [block.execution.id]: !isExpanded,
+                            }));
+                          }}
+                        />
+                      );
+                    })}
+                    {!hasVisibleContent ? (
+                      <p className="m-0 text-sm text-muted-foreground">{EMPTY_MESSAGE}</p>
+                    ) : null}
+                    {timeline.errorCode && session.speaker === 'todo_assistant' ? (
+                      <p className="m-0 text-xs text-warning">
+                        部分运行历史暂不可用，已展示待办本地事实。
+                      </p>
+                    ) : null}
+                    {sessionIndex === sessionViews.length - 1 && renderReply
+                      ? renderReply(latestInteraction)
+                      : null}
+                  </div>
                 ) : null}
-                {sessionIndex === sessionViews.length - 1 && renderReply
-                  ? renderReply(latestInteraction)
-                  : null}
               </div>
             </Card>
           </li>
