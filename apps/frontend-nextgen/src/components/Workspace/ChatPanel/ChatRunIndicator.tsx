@@ -1,8 +1,8 @@
-import { Button, Spin } from '@/components/ui';
+import { Spin } from '@/components/ui';
 import { useEffect, useState } from 'react';
 
 /** 计时只更新此小组件，不重渲染长消息列表；无助手块时也保持可见。 */
-export function ChatRunIndicator({ onStop }: { onStop: () => void }) {
+export function ChatRunIndicator() {
   const [startedAt] = useState(() => Date.now());
   const [seconds, setSeconds] = useState(0);
   useEffect(() => {
@@ -16,7 +16,6 @@ export function ChatRunIndicator({ onStop }: { onStop: () => void }) {
       </span>
       <span role="status">正在处理</span>
       <span aria-label="本轮已等待">{seconds} 秒</span>
-      <Button variant="ghost" size="sm" className="ml-auto h-7 text-xs" onClick={onStop} aria-label="停止本轮回复">停止</Button>
     </div>
   );
 }
