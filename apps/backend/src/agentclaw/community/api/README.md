@@ -154,6 +154,7 @@ consumes:
   - "No service impls at import time — Protocols only declare shape, they don't depend on concrete services"
   - "A small number of core dataclass / schema types used to type Protocol method signatures (see internal_dependencies)"
 internal_dependencies:
+  - agentclaw.community.core.service_bot.bot_retirement_protocol
   - agentclaw.community.core.task.context_collab.l6_products.artifact_object_file_service
   - agentclaw.community.core.task.todos.auto_import_service_protocol  # External-Agent Dima auto-import configuration and checkpoint Service API re-export
   - agentclaw.community.core.task.context_collab.l5_methods.rollout_progress_protocol
