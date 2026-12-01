@@ -1,0 +1,28 @@
+.gitignore
+  h_a129abc57ede46 209,232
+autocoding/AGENTS.md
+  h_a129abc57ede46 17
+autocoding/scripts/installer/manifest.json
+  h_a129abc57ede46 34-35
+autocoding/README.md
+  h_a129abc57ede46 24,64
+.agents/skills/teamclaw-simulator-feature
+  h_a129abc57ede46 1
+.claude/skills/teamclaw-simulator-feature
+  h_a129abc57ede46 1
+autocoding/skills/teamclaw-simulator-feature/SKILL.md
+  h_a129abc57ede46 1-43
+submodules/avernet
+  h_a129abc57ede46 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "98e340021f635ff7364338191de6c4ea26fad2d5",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

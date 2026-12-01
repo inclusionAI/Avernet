@@ -1,0 +1,61 @@
+apps/bcs-internal/README.md
+  s_eb6bd30f028bec::t_f90e4430a32590 24
+apps/bcs-internal/crates/plugins/bcs-sofa-services/proto/README.md
+  s_eb6bd30f028bec::t_998b47ce940c72 303
+apps/bcs-internal/crates/plugins/bcs-sofa-services/proto/bcs/rpc/agent_card_management/v1/agent_card_management.proto
+  s_eb6bd30f028bec::t_7c4811f1cd1e38 358
+apps/bcs-internal/crates/plugins/bcs-sofa-services/src/agent_card_management/assembly.rs
+  s_eb6bd30f028bec::t_79127860a1d4c6 135,155,180,188
+apps/bcs-internal/crates/plugins/bcs-sofa-services/src/agent_card_management/mapping.rs
+  s_eb6bd30f028bec::t_9298c7340264d6 9,17,623,638-639,642,651-653,655-657,660-673,690,1000,1195,1218,1231,1246,1253,1259,1276,1283,1290,1294-1296,1301
+apps/bcs-internal/crates/plugins/bcs-sofa-services/src/agent_card_management/provider.rs
+  s_eb6bd30f028bec::t_69b055ead9a408 266-267,270
+apps/bcs-internal/crates/plugins/bcs-sofa-services/src/agent_card_management/provider_registration.rs
+  s_eb6bd30f028bec::t_8fe2faed3dde25 15,35,44,51,119-121,173,209-225
+apps/bcs-internal/crates/plugins/bcs-sofa-services/tests/a2a.rs
+  s_eb6bd30f028bec::t_6f922cbe305994 146,235-236,253,412,499,562,679,701,721,738,758,785,843,900,942,985
+apps/bcs-internal/crates/plugins/bcs-sofa-services/tests/a2a/catalog_sync.rs
+  s_eb6bd30f028bec::t_a6f5ca11e9c631 44,57
+apps/bcs-internal/docs/sofa-rpc/agent-card-management-service-spec.md
+  s_eb6bd30f028bec::t_2a3f2b38163171 52-54
+apps/bcs-internal/scripts/check-catalog-label-preparation.py
+  s_eb6bd30f028bec::t_7293946e04bdb3 1-106
+apps/bcs-internal/specs/2026-11-19-configured-catalog-labels/README.md
+  s_eb6bd30f028bec::t_715516b390317a 1-6,20,29,42
+apps/bcs-internal/specs/2026-11-19-configured-catalog-labels/bcngw-catalog-labels.patch
+  s_eb6bd30f028bec::t_1a2aaf4f7289d8 3,17,22,29,32,35
+apps/bcs-internal/specs/2026-11-19-configured-catalog-labels/bcngw-handoff.md
+  s_eb6bd30f028bec::t_0164ba0340977a 1-15,22,99-100,144
+apps/bcs-internal/specs/2026-11-19-configured-catalog-labels/design.md
+  s_eb6bd30f028bec::t_3c65018bd2decd 1-6,59,65,94,124,126,133
+apps/bcs-internal/specs/2026-11-19-configured-catalog-labels/proposal.md
+  s_eb6bd30f028bec::t_05938a12918c86 1-7,18
+apps/bcs-internal/specs/2026-11-19-configured-catalog-labels/requirements/ordered-catalog-label-integration/spec.md
+  s_eb6bd30f028bec::t_b6dda794958016 26,37
+apps/bcs-internal/specs/2026-11-19-configured-catalog-labels/requirements/typed-agent-catalog-label-management/spec.md
+  s_eb6bd30f028bec::t_bc6a15a53428fd 15,22-23
+apps/bcs-internal/specs/2026-11-19-configured-catalog-labels/tasks.md
+  s_eb6bd30f028bec::t_2122bba431d64e 10,33,43,58-71
+apps/bcs-internal/specs/2026-11-19-configured-catalog-labels/validation.md
+  s_eb6bd30f028bec::t_ac08ff5bf0e4c2 1-5,220-355
+apps/bcs-internal/tests/catalog_labels/preparation.rs
+  s_eb6bd30f028bec::t_b0e960fc22affe 1-276
+apps/bcs-internal/tests/test_sofa_rpc_catalog_label_preparation.py
+  s_eb6bd30f028bec::t_12c347a1e1af67 1-85
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "ac2c5dbee4feebda595e8b62e0c3ae4bffe6017d",
+  "prompts": {},
+  "sessions": {
+    "s_eb6bd30f028bec": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1f293-4675-7482-9279-64ba3e6e1384",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "仰望 <lifang.shen@antgroup.com>"
+    }
+  }
+}
