@@ -2,7 +2,7 @@
 
 import json
 from types import SimpleNamespace
-from uuid import UUID, uuid4
+from uuid import UUID
 
 import httpx
 import pytest
@@ -241,7 +241,7 @@ async def test_continuation_forwards_old_session_with_new_key_and_readable_text(
 
 
 @pytest.mark.asyncio
-async def test_stage_dispatch_omits_message_id_and_uses_fresh_provider_handles():
+async def test_stage_dispatch_reserves_fresh_message_ids_for_independent_sends():
     from agentclaw.community.core.task.context_collab.g1_secure_govern.actor_context import (
         ActorContext,
     )
@@ -261,9 +261,8 @@ async def test_stage_dispatch_omits_message_id_and_uses_fresh_provider_handles()
     def handler(request):
         body = json.loads(request.content)
         requests.append(body)
-        assert "message_id" not in body
         assert "session_id" not in body["metadata"]
-        run_id = str(uuid4())
+        run_id = body["message_id"]
         return httpx.Response(
             200,
             json={
@@ -293,7 +292,8 @@ async def test_stage_dispatch_omits_message_id_and_uses_fresh_provider_handles()
     first = await execution.start(*args)
     second = await execution.start(*args)
 
-    assert requests[0] == requests[1]
+    assert requests[0]["metadata"] == requests[1]["metadata"]
+    assert requests[0]["message_id"] != requests[1]["message_id"]
     assert requests[0]["metadata"]["product_stage_attempt"] == "stage-execution:93"
     assert first.run_id != second.run_id
     assert first.session_id != second.session_id
@@ -350,9 +350,15 @@ async def test_bot_dispatch_logs_api_duration_and_safe_correlation(caplog, monke
     "failure", ["http", "transport", "business", "invalid_json", "missing_run"]
 )
 async def test_bot_dispatch_failure_logs_use_prefix_and_duration_without_payload(
-    caplog, failure
+    caplog, failure, monkeypatch
 ):
     import logging
+    from unittest.mock import AsyncMock
+    from agentclaw.community.core.task.context_collab.l1_interoperate_deliver import (
+        openapi_bot_delivery,
+    )
+
+    monkeypatch.setattr(openapi_bot_delivery.asyncio, "sleep", AsyncMock())
 
     def handler(request):
         if failure == "transport":
@@ -370,9 +376,22 @@ async def test_bot_dispatch_failure_logs_use_prefix_and_duration_without_payload
             bot_id="worker:owner", message="private prompt", metadata={}
         )
     errors = [r for r in caplog.records if r.levelno >= logging.ERROR]
-    assert len(errors) == 1
-    message = errors[0].getMessage()
-    assert message.startswith("CONTEXT_COLLAB_ERROR, L1OpenApiBotDelivery.send_message")
-    assert "state=failed" in message and "elapsed_ms=" in message
-    assert "error_type=OpenApiBotError" in message and "error_site=" in message
-    assert "private" not in message and "secret-key" not in message
+    assert len(errors) == 5  # Four send failures and the final boundary error.
+    for index, record in enumerate(errors[:-1], start=1):
+        message = record.getMessage()
+        assert message.startswith(
+            "CONTEXT_COLLAB_ERROR, l1.openapi_bot.delivery.failed"
+        )
+        assert f"attempt={index} max_attempts=4" in message
+        assert f"retrying={index < 4}" in message
+    assert (
+        errors[-1]
+        .getMessage()
+        .startswith("CONTEXT_COLLAB_ERROR, L1OpenApiBotDelivery.send_message")
+    )
+    assert "state=failed" in errors[-1].getMessage()
+    for record in errors:
+        message = record.getMessage()
+        assert "elapsed_ms=" in message
+        assert "error_type=OpenApiBotError" in message and "error_site=" in message
+        assert "private" not in message and "secret-key" not in message

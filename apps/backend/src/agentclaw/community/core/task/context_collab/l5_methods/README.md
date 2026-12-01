@@ -154,13 +154,16 @@ it to call the event endpoint directly. This prompt does not install or activate
 the skill.
 
 This format applies to newly reserved dispatches. Stored history is not migrated.
-OpenAPI stage dispatch omits `message_id`, so BaaS generates a fresh UUID for each
-actual send. It omits `metadata.session_id` for fresh execution, but explicitly
+OpenAPI Stage callers omit an explicit `message_id`;
+[L1 delivery](../l1_interoperate_deliver/README.md#send-retries-and-message-identity)
+allocates a fresh UUID per send call and reuses it for an initial submission plus
+at most three retries. Independent calls still create new runs. The caller omits
+`metadata.session_id` for fresh execution, but explicitly
 passes the validated predecessor session for an authorized OPTIMIZE continuation.
 `stage-execution:<stage_id>` remains only the internal allocation/report correlation
 key and `product_stage_attempt` metadata; it is not the provider run ID. The
-returned provider run/session handles are authoritative. Unknown delivery is not
-automatically resent: the host must reconcile any possible earlier delivery
+returned provider run/session handles are authoritative. After send retries are
+exhausted, unknown delivery is not automatically resent: the host must reconcile any possible earlier delivery
 before explicitly retrying the frozen input bytes (including legacy JSON). Such
 a resend creates a new provider run, not an idempotent replay. Bot consumers must
 read task text, not require a JSON envelope. Allocation and progress validation

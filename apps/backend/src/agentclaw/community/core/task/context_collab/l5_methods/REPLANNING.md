@@ -46,9 +46,12 @@ old session to a different Bot or silently creating another conversation.
 The first request reserves a provider message UUID before IO. The send omits
 `metadata.session_id`; its real returned session is bound durably **before polling**
 the planning result. Subsequent requests target that stored session, send only
-the exact current user feedback, and omit `message_id` so the provider creates a
-new message/run in the same conversation. Only an unbound bootstrap sends the
-initial task handoff described below; no in-memory request counter decides this.
+the exact current user feedback, and omit an explicit `message_id` at the caller.
+[L1 delivery](../l1_interoperate_deliver/README.md#send-retries-and-message-identity)
+reserves a fresh UUID per send call, reusing it for the initial submission and up
+to three retries; later feedback creates a new message/run in the same
+conversation. Only an unbound bootstrap sends the initial task handoff described
+below; no in-memory request counter decides this.
 A polling failure or invalid decision does not discard the binding. Before a
 first binding is known, an identical request from the same actor may retry the
 original reserved message UUID, relying on provider submission idempotency. A
@@ -68,7 +71,9 @@ Planner result polling through `wait_for_replanning_run` defaults to a
 settings govern waiting for an already-dispatched planning run, not an overall
 `ProductProfileService.interactive` deadline or an individual provider HTTP
 request timeout. Polling timeout remains an error: it does not discard the
-bound conversation or automatically send another planning message.
+bound conversation or automatically send another planning message. Failed
+polling queries and invalid/failed Bot results are not retried; only the message
+submission receives the bounded L1 send retries described above.
 
 ## Skill-owned context and intent
 
@@ -307,12 +312,14 @@ Historical unversioned successors remain readable and keep fresh-session behavio
 
 An inherited session on a `CREATE` Stage is a **pending continuation**, not a
 bound execution route. Reconstruction validates it against the actual predecessor.
-Reservation fills the assignee and freezes text before IO. Every actual send
-omits `message_id`, so the provider generates a fresh UUID even when
-`metadata.session_id` continues the original conversation. The Stage-derived key
-remains business correlation metadata, not the provider run ID. Unknown delivery
-is not automatically resent; the host must reconcile any possible prior delivery
-before an explicit resend with the same validated session and frozen payload.
+Reservation fills the assignee and freezes text before IO. The Stage caller
+omits an explicit `message_id`; L1 reserves a fresh UUID per send call even when
+`metadata.session_id` continues the original conversation. Up to three in-call
+send retries reuse that UUID and payload. The Stage-derived key remains business
+correlation metadata, not the provider run ID. After these attempts are exhausted,
+unknown delivery is not automatically resent; the host must reconcile any possible
+prior delivery before an explicit resend with the same validated session and
+frozen payload.
 Only a successful new delivery attaches the new run and marks the Stage running.
 The dispatched audit stores the actual returned run ID even when the session was
 inherited; reads distinguish pending continuation from a delivered run and

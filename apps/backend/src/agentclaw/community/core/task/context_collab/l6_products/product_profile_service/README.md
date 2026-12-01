@@ -498,7 +498,9 @@ The driver commits the actual allocation, attempt/lease and unknown-delivery fen
 binds a real session; RUNNING comes from runtime observation (or the five-table
 delivery attachment), while RUN_FINISHED can come from observation or an explicit
 validated completion report.
-Unknown delivery is not blindly retried. Late dispatch after stop/replan is
+[L1 message submission](../../l1_interoperate_deliver/README.md#send-retries-and-message-identity)
+retries send errors up to three times with one fixed provider key. After exhaustion,
+unknown delivery is not blindly resent with a new key. Late dispatch after stop/replan is
 recorded as a cancellation reconciliation intent. Pending/claimed/unknown and
 requested-but-unconfirmed cancellation remain distinguishable durable facts.
 
@@ -537,8 +539,10 @@ ready stage during Collet admission and the next ready stage after a verified
 successful progress report. `RolloutIntentWorker` provides the explicit host pump for
 its durable Event intent ledger: claims are lease-fenced child Events, unknown delivery
 requires explicit reconciliation and is not automatically resent, and cancellation
-closes only after a real terminal observation. OpenAPI stage sends omit `message_id`
-and let BaaS generate a fresh UUID. Sessions are fresh unless an authorized
+closes only after a real terminal observation. OpenAPI Stage callers omit an
+explicit `message_id`; L1 allocates a fresh UUID per send call and reuses it for
+its initial submission and at most three retries. Independent calls use new keys.
+Query/polling failures are not retried. Sessions are fresh unless an authorized
 OPTIMIZE explicitly targets the validated predecessor session. The business execution key stays in
 correlation metadata, while the actual returned run ID is saved in the dispatch
 audit and restored for observation/cancellation. The public app still does not

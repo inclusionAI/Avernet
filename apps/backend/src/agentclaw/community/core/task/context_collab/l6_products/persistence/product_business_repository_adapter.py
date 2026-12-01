@@ -56,8 +56,9 @@ class ProductBusinessRepositoryAdapter:
     dispatches_on_create = True
     dispatches_on_progress = True
     dispatches_on_successor = True
-    # BaaS generates a fresh message ID for every send; unknown delivery must
-    # not be automatically resent without provider-side reconciliation.
+    # In-call send retries reuse one provider key. Once they are exhausted,
+    # a new send call would reserve a fresh key, so unknown delivery must not
+    # be automatically resent without provider-side reconciliation.
     reconciles_unknown_delivery = False
 
     def __init__(self, business: SqlProductBusinessRepository) -> None:
