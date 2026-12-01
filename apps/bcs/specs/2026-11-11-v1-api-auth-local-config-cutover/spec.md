@@ -458,3 +458,19 @@ fixture 同步写出强制 sibling `catalog-labels.toml`（#4256 起强制）；
 未变化的环境缺口与归因记录仍以 7.3/7.4 为准（完整 `e2e_coverage.sh` 因
 Qdrant/headless 环境仍为未验证；两个依赖 `apps/backend/.venv` 的 shell 用例
 仍为环境缺口）。
+
+### 7.9 2026-12-01 第二次 rebase 与 CI 红项修复
+
+分支再次 rebase 到 `origin/dev` `25422da118`（又前进 21 个提交，与本分支
+仅 `apps/bcs/README.md` 一行重叠，自动合并）。随后 PR 的 CI 出现三个红项，
+全部处置如下：
+
+| 失败项 | 根因（实据） | 处置 |
+| --- | --- | --- |
+| Validate PR title | 标题含传统约定不允许的 `!`（`feat(bcs)!:`） | PR 标题改为 `feat(bcs): ...`（PR 元数据，无代码改动） |
+| Code scan results（CodeQL，3s） | 新增 `start_with_oauth_secrets_and_state` 命名使 16 处既有 loopback 测试 URL 被 `rust/cleartext-transmission` 作为新告警（dev 上该规则 0 告警；均为 127.0.0.1 测试夹具） | 16 个告警逐一核实为 test-only loopback 假阳性，按 `false positive` 批量 dismiss 并注明理由；代码语义未变 |
+| Singlebox coverage | (a) 上游 `a2a_test_user_story.py` 以 printed default 启动 BCS，撞到新必填边界（server.log: `api.auth is required for V1 server startup`；本机 macOS 跳过该 Linux-only story 故本地未暴露）；(b) `E2E changed-line coverage 46% < 65%`：misses 全部是 `#[cfg(test)]`/`#[cfg(test-utils)]` 标注的测试夹具（fixture 构造器、`test_gateway_api_auth`、state Default，仅经 unit tests 覆盖） | (a) `c0516428d3`：story 补显式 `api.auth` 块 + `A2A_E2E_` 前缀成对注入；(b) `0bbb291f8b`：测量修正——`changed_line_cov.py` 将 cfg 门控 test-only 项与既有 `*_tests.rs` 惯例一致排除出分母（阈值 65% 与 min-lines 不变），附 5 个新单测（25/25 通过） |
+
+修复后 CI 全绿（21 项 check 全 PASS，含 Singlebox coverage 25m13s 与
+BCS unit tests 23m59s）。合并门槛剩余：评审批准（`mergeStateStatus: BLOCKED`
+仅因缺少 review）。
