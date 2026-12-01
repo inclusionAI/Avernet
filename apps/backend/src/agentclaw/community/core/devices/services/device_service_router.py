@@ -285,6 +285,7 @@ class DeviceServiceRouter(DeviceProviderRouterMixin, DeviceService):
         release_reason: str | None,
         reset: bool = False,
         operator: OperatorContext,
+        expected_arca_sandbox_id: str | None = None,
     ):
         """释放设备 - 根据 binding_id 路由到对应 Provider.
 
@@ -303,6 +304,10 @@ class DeviceServiceRouter(DeviceProviderRouterMixin, DeviceService):
             release_reason=release_reason,
             reset=reset,
             operator=operator,
+            **(
+                {"expected_arca_sandbox_id": expected_arca_sandbox_id}
+                if expected_arca_sandbox_id is not None else {}
+            ),
         )
 
     @override

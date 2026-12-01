@@ -94,6 +94,13 @@ class DeviceBindingRepository(Protocol):
         ...
 
     @abstractmethod
+    def release_arca_binding_if_current(
+        self, *, binding_id: int, sandbox_id: str, release_reason: str | None, released_by: str,
+    ) -> bool:
+        """Release only the current active ARCA binding for the exact sandbox."""
+        ...
+
+    @abstractmethod
     def update_status(self, *, binding_id: int, status: str) -> None:
         """更新设备绑定状态."""
         ...

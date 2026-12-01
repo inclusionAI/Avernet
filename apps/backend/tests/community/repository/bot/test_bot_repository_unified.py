@@ -1057,3 +1057,44 @@ def test_update_by_owner_cannot_clear_replaced_binding(repo):
     assert repo.update_by_owner(bot_id, owner_id, {"binding_id": 43}, expected_binding_id=42)
     assert repo.update_by_owner(bot_id, owner_id, {"binding_id": None}, expected_binding_id=42) is None
     assert repo.get_by_id_and_owner(bot_id, owner_id)["binding_id"] == 43
+
+
+def test_arca_release_and_bot_reset_are_fenced_to_the_physical_device(repo, db):
+    from agentclaw.community.core.repository.implementations.devices.device import DeviceRepository
+
+    bindings = DeviceRepository(db)
+    binding_id = bindings.insert_binding(
+        entity_id="staff_x", entity_type="staff", device_id="logical-device", device_provider="arca",
+        env=get_current_env(), status="ACTIVE", device_props={"sandbox_id": "old-sandbox"},
+        apply_reason=None, applied_by="emp1",
+    )
+    repo.insert(_data(binding_id=binding_id))
+    clear_bot = {"binding_id": None, "device_id": None, "status": "PENDING"}
+    expected = {
+        "expected_binding_id": binding_id,
+        "expected_released_arca_sandbox_id": "old-sandbox",
+    }
+
+    assert repo.update_by_owner("bot-1", "emp1", clear_bot, **expected) is None
+    assert bindings.release_arca_binding_if_current(
+        binding_id=binding_id, sandbox_id="old-sandbox", release_reason="recovery", released_by="emp1",
+    )
+    bindings.reuse_binding(
+        binding_id=binding_id, device_props={"sandbox_id": "new-sandbox"},
+        apply_reason=None, applied_by="emp1", status="ACTIVE",
+    )
+
+    assert not bindings.release_arca_binding_if_current(
+        binding_id=binding_id, sandbox_id="old-sandbox", release_reason="stale", released_by="emp1",
+    )
+    assert repo.update_by_owner("bot-1", "emp1", clear_bot, **expected) is None
+    assert repo.get_by_id_and_owner("bot-1", "emp1")["binding_id"] == binding_id
+    assert bindings.get_by_id(binding_id).status == "ACTIVE"
+    assert bindings.release_arca_binding_if_current(
+        binding_id=binding_id, sandbox_id="new-sandbox", release_reason="current", released_by="emp1",
+    )
+    updated = repo.update_by_owner(
+        "bot-1", "emp1", clear_bot, expected_binding_id=binding_id,
+        expected_released_arca_sandbox_id="new-sandbox",
+    )
+    assert updated["binding_id"] is None

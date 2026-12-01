@@ -46,10 +46,12 @@ from agentclaw.community.core.devices.errors import (
     DeviceServiceError,
     DeviceNotFoundError,
     InvalidDeviceStatusError,
+    GuardedDeviceReleaseTargetChanged,
 )
 from agentclaw.community.core.bot_management.token_vault import TokenVault
 from agentclaw.community.core.bot_management.engines import resolve_provisioning
 from agentclaw.community.utils.avernet_tenant import bind_current_avernet_tenant
+from agentclaw.community.utils.env_utils import get_current_env
 from agentclaw.community.core.devices.protocols import (
     BotQueryProtocol,
     BotSyncProtocol,
@@ -818,6 +820,7 @@ class DeviceService:
         release_reason: str | None,
         reset: bool = False,
         operator: OperatorContext,
+        expected_arca_sandbox_id: str | None = None,
     ) -> DeviceBindingRecord | None:
         """Release a device.
 
@@ -831,6 +834,14 @@ class DeviceService:
             Device binding response after release
         """
         current = self._repo.get_by_id(binding_id)
+        if expected_arca_sandbox_id is not None and (
+            current is None
+            or current.env != get_current_env()
+            or current.status != DeviceBindingStatus.ACTIVE.value
+            or current.device_provider != ARCA_DEVICE_PROVIDER
+            or current.device_props.get("sandbox_id") != expected_arca_sandbox_id
+        ):
+            raise GuardedDeviceReleaseTargetChanged("ARCA device changed before release")
         if current is None:
             raise DeviceNotFoundError(f"binding {binding_id} not found")
 
@@ -873,15 +884,25 @@ class DeviceService:
             except Exception as e:
                 logger.warning(f"[release_device] Reset openclaw config failed for binding {binding_id}: {e}")
 
-        self._repo.release_binding(
-            binding_id=binding_id,
-            release_reason=(
-                release_reason
-                if not physical_release_error
-                else f"{release_reason or ''} (physical release failed: {physical_release_error})"
-            ),
-            released_by=operator.staff,
+        persisted_reason = (
+            release_reason
+            if not physical_release_error
+            else f"{release_reason or ''} (physical release failed: {physical_release_error})"
         )
+        if expected_arca_sandbox_id is not None:
+            if not self._repo.release_arca_binding_if_current(
+                binding_id=binding_id,
+                sandbox_id=expected_arca_sandbox_id,
+                release_reason=persisted_reason,
+                released_by=operator.staff,
+            ):
+                raise GuardedDeviceReleaseTargetChanged("ARCA device changed while releasing")
+        else:
+            self._repo.release_binding(
+                binding_id=binding_id,
+                release_reason=persisted_reason,
+                released_by=operator.staff,
+            )
 
         record = self._repo.get_by_id(binding_id)
         if record is None:

@@ -136,6 +136,7 @@ from agentclaw.community.core.service_bot.services.publish_exceptions import (
 from agentclaw.community.utils.env_utils import get_current_env
 from agentclaw.community.core.devices.errors import (
     DeviceNotFoundError,
+    GuardedDeviceReleaseTargetChanged,
     InvalidDeviceStatusError,
     DeviceLimitExceededError,
     ResourceInsufficientError,
@@ -4592,6 +4593,7 @@ class BotService(BotServiceProtocol):
         release_reason: Optional[str] = None,
         *,
         expected_binding_id: int | None = None,
+        expected_arca_sandbox_id: str | None = None,
     ) -> bool:
         """Stop a bot by releasing its current device and resetting status to PENDING.
 
@@ -4637,20 +4639,29 @@ class BotService(BotServiceProtocol):
         if binding_id:
             try:
                 service = self._device_service_provider()
-                binding = service.get_device(binding_id=binding_id)
-                if binding and binding.status in [
+                binding = (
+                    service.get_device(binding_id=binding_id)
+                    if expected_arca_sandbox_id is None else None
+                )
+                if expected_arca_sandbox_id is not None or (binding and binding.status in [
                     DeviceBindingStatus.ACTIVE.value,
                     DeviceBindingStatus.PENDING.value,
                     DeviceBindingStatus.FAILED.value,
                     DeviceBindingStatus.STOPPED.value,
-                ]:
+                ]):
                     operator = _compose_operator_context(user_id, resolved_nick_name)
                     service.release_device(
                         binding_id=binding_id,
                         release_reason=reason,
                         operator=operator,
+                        **(
+                            {"expected_arca_sandbox_id": expected_arca_sandbox_id}
+                            if expected_arca_sandbox_id is not None else {}
+                        ),
                     )
                     logger.info(f"[bot_service.stop_bot] Released device for binding {binding_id}")
+            except GuardedDeviceReleaseTargetChanged as e:
+                raise DeviceRestartDeferred("target_changed") from e
             except BotNotFoundError:
                 logger.info(f"[bot_service.stop_bot] Device binding {binding_id} not found, treating as already released")
             except InvalidDeviceStatusError as e:
@@ -4667,6 +4678,10 @@ class BotService(BotServiceProtocol):
                 "device_id": None,
             },
             **({"expected_binding_id": expected_binding_id} if expected_binding_id is not None else {}),
+            **(
+                {"expected_released_arca_sandbox_id": expected_arca_sandbox_id}
+                if expected_arca_sandbox_id is not None else {}
+            ),
         )
         if expected_binding_id is not None and updated is None:
             raise DeviceRestartDeferred("target_changed")
@@ -4946,6 +4961,7 @@ class BotService(BotServiceProtocol):
         before_device_restart: Callable[[dict, str, str | None], bool] | None = None,
         recovery_operation_id: str | None = None,
         recovery_baas_target: tuple[str, str] | None = None,
+        recovery_arca_sandbox_id: str | None = None,
     ) -> Dict[str, Any]:
         """
         Restart a bot by releasing current device and allocating a new one.
@@ -4959,6 +4975,7 @@ class BotService(BotServiceProtocol):
                 verification. It receives the fresh Bot, the current provider,
                 and the effective restart provider, or raises DeviceRestartDeferred
                 when an existing operation prevents admission.
+            recovery_arca_sandbox_id: Exact physical target for guarded ARCA release.
             recovery_operation_id: Optional correlation ID for a guarded restart.
             recovery_baas_target: BaaS device UUID and sandbox ID for a guarded
                 in-place restart. BaaS must still verify the exact scope.
@@ -5243,6 +5260,8 @@ class BotService(BotServiceProtocol):
                     raise DeviceRestartDeferred("target_changed")
                 if bool(in_place) != (recovery_baas_target is not None):
                     raise DeviceRestartDeferred("physical_target_required")
+                if (current_device_provider == ARCA_DEVICE_PROVIDER) != bool(recovery_arca_sandbox_id):
+                    raise DeviceRestartDeferred("physical_target_required")
                 current_bot = self._read_guarded_restart_bot(
                     bot, current_bot, current_device_provider, bool(in_place),
                 )
@@ -5290,6 +5309,10 @@ class BotService(BotServiceProtocol):
                     nick_name=nick_name,
                     release_reason=release_reason,
                     **({"expected_binding_id": binding_id} if before_device_restart is not None else {}),
+                    **(
+                        {"expected_arca_sandbox_id": recovery_arca_sandbox_id}
+                        if before_device_restart is not None and recovery_arca_sandbox_id is not None else {}
+                    ),
                 )
             else:
                 # There is no current binding to release, but the asynchronous

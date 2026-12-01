@@ -2846,3 +2846,50 @@ def test_handoff_binding_entity_is_not_owner_authority(actor, allowed, monkeypat
     else:
         with pytest.raises(InvalidDeviceStatusError):
             service.get_device_connection(binding_id=1, operator=_make_operator(actor))
+
+
+def test_guarded_release_rejects_a_reused_binding_before_contacting_provider():
+    from agentclaw.community.core.devices.errors import DeviceReleaseError
+
+    repo = MagicMock()
+    service = _make_service(repo=repo)
+    repo.get_by_id.return_value = _make_record(
+        device_provider=ARCA_DEVICE_PROVIDER,
+        device_props={"sandbox_id": "new-sandbox"},
+    )
+    service._do_release = MagicMock()
+    with pytest.raises(DeviceReleaseError):
+        service.release_device(
+            binding_id=1, release_reason="test", operator=_make_operator(),
+            expected_arca_sandbox_id="old-sandbox",
+        )
+    service._do_release.assert_not_called()
+    repo.release_binding.assert_not_called()
+
+
+def test_guarded_release_does_not_mark_the_replacement_after_provider_call(monkeypatch):
+    from agentclaw.community.core.devices.errors import DeviceReleaseError
+
+    monkeypatch.setenv("SERVER_ENV", "dev")
+    repo = MagicMock()
+    service = _make_service(repo=repo)
+    repo.get_by_id.return_value = _make_record(
+        device_provider=ARCA_DEVICE_PROVIDER,
+        device_props={"sandbox_id": "old-sandbox"},
+    )
+    repo.release_arca_binding_if_current.return_value = False
+    service._do_release = MagicMock()
+
+    with pytest.raises(DeviceReleaseError, match="changed while releasing"):
+        service.release_device(
+            binding_id=1,
+            release_reason="test",
+            operator=_make_operator(),
+            expected_arca_sandbox_id="old-sandbox",
+        )
+
+    assert service._do_release.call_args.kwargs["device"].device_props["sandbox_id"] == "old-sandbox"
+    repo.release_arca_binding_if_current.assert_called_once_with(
+        binding_id=1, sandbox_id="old-sandbox", release_reason="test", released_by="u001",
+    )
+    repo.release_binding.assert_not_called()
