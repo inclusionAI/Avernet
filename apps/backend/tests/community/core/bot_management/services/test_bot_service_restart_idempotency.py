@@ -2408,7 +2408,10 @@ def test_guarded_restart_defers_if_binding_changed_while_awaiting_lock():
     guard = MagicMock(return_value=True)
     with patch.object(svc, "stop_bot") as stop, patch.object(svc, "start_bot") as start:
         with pytest.raises(DeviceRestartDeferred, match="target_changed"):
-            svc.restart_bot("bot001", "user001", before_device_restart=guard)
+            svc.restart_bot(
+                "bot001", "user001", before_device_restart=guard,
+                recovery_arca_sandbox_id="old-sandbox",
+            )
 
     guard.assert_not_called()
     stop.assert_not_called()
@@ -2484,8 +2487,34 @@ def test_guarded_replacement_does_not_stop_a_binding_swapped_after_admission():
 
     with patch.object(svc, "start_bot") as start:
         with pytest.raises(DeviceRestartDeferred, match="target_changed"):
-            svc.restart_bot("bot001", "user001", before_device_restart=claim)
+            svc.restart_bot(
+                "bot001", "user001", before_device_restart=claim,
+                recovery_arca_sandbox_id="old-sandbox",
+            )
 
     assert state["binding_id"] == 43
     device_service.release_device.assert_not_called()
+    start.assert_not_called()
+
+
+def test_guarded_arca_restart_pins_the_release_and_refuses_to_clear_a_reused_row():
+    from agentclaw.community.core.bot_management.errors import DeviceRestartDeferred
+
+    bot_repo, state = _stateful_bot_repository(_make_bot(binding_id=42))
+    service = MagicMock()
+    service.get_device.return_value = SimpleNamespace(id=42, status="ACTIVE", device_provider="arca")
+    bot_repo.update_by_owner.return_value = None
+    bot_repo.update_by_owner.side_effect = None
+    svc = _make_service(FakeRestartLockRepo(), bot_repository=bot_repo, device_provider=service)
+
+    with patch.object(svc, "start_bot") as start:
+        with pytest.raises(DeviceRestartDeferred, match="target_changed"):
+            svc.restart_bot(
+                "bot001", "user001", before_device_restart=MagicMock(return_value=True),
+                recovery_arca_sandbox_id="old-sandbox",
+            )
+
+    assert service.release_device.call_args.kwargs["expected_arca_sandbox_id"] == "old-sandbox"
+    assert bot_repo.update_by_owner.call_args.kwargs["expected_released_arca_sandbox_id"] == "old-sandbox"
+    assert state["binding_id"] == 42
     start.assert_not_called()

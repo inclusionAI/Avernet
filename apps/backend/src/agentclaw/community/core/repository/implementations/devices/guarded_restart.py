@@ -15,6 +15,22 @@ from agentclaw.community.core.repository.implementations.devices.guarded_lifecyc
 )
 from agentclaw.community.core.service_bot.repository.models import BotPublishModel, PublishStatus
 from agentclaw.community.plugin_api.models import BotModel
+from agentclaw.community.utils.env_utils import get_current_env
+
+
+def lock_arca_binding(
+    db: Any, *, binding_id: int, sandbox_id: str, status: str, env: str,
+) -> EntityDeviceBinding | None:
+    """Lock and verify the identity of the ARCA binding in a guarded transaction."""
+    binding = (
+        db.query(EntityDeviceBinding)
+        .filter_by(id=binding_id, env=env, device_provider="arca", status=status)
+        .with_for_update()
+        .one_or_none()
+    )
+    if binding is None or load_device_props(binding.device_props).get("sandbox_id") != sandbox_id:
+        return None
+    return binding
 
 
 class GuardedDeviceRestartRepositoryMixin:
@@ -62,6 +78,23 @@ class GuardedDeviceRestartRepositoryMixin:
                 return False
             props[key] = value
             binding.device_props = json.dumps(props, ensure_ascii=False)
+            return True
+
+    def release_arca_binding_if_current(
+        self, *, binding_id: int, sandbox_id: str, release_reason: str | None, released_by: str,
+    ) -> bool:
+        with self._db.orm_session() as db:
+            begin_guarded_transaction(db, purpose="Guarded ARCA device release")
+            binding = lock_arca_binding(
+                db, binding_id=binding_id, sandbox_id=sandbox_id, status="ACTIVE", env=get_current_env(),
+            )
+            if binding is None:
+                return False
+            binding.status = "RELEASED"
+            binding.release_reason = release_reason
+            binding.released_by = released_by
+            binding.released_at = func.now()
+            binding.gmt_modified = func.now()
             return True
 
     def has_exclusive_active_device_binding(
