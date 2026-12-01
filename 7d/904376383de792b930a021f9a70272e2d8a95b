@@ -1,0 +1,16 @@
+apps/backend/src/agentclaw/community/core/task/todos/services/todo_product_interaction_service.py
+  h_7d0b9a8bece088 7,321-323,352,355-357,360-361,376,387,393,397-411,583,589,748-765,781-787,848-858
+apps/backend/tests/community/core/task/todos/test_todo_product_interaction_service.py
+  h_7d0b9a8bece088 720-795
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7d904376383de792b930a021f9a70272e2d8a95b",
+  "prompts": {},
+  "humans": {
+    "h_7d0b9a8bece088": {
+      "author": "guoke.gk <guoke.gk@antgroup.com>"
+    }
+  }
+}

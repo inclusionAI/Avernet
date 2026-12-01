@@ -1,0 +1,22 @@
+apps/evolution/src/avernet_evolution/adapters/jobs.py
+  h_7a798d84ef6599 95-98
+apps/evolution/src/avernet_evolution/core/evolution_run/worker.py
+  h_7a798d84ef6599 267-268
+apps/evolution/src/avernet_evolution/core/evolution_strategy/strategies/clawevolve.py
+  h_7a798d84ef6599 42-51
+apps/evolution/tests/test_clawevolve.py
+  h_7a798d84ef6599 19-26,29,50-57
+apps/evolution/tests/unit/evolution_run/test_job_boundaries.py
+  h_7a798d84ef6599 275,292-294
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3afa30b1135f8026680761a20d6add5b17145769",
+  "prompts": {},
+  "humans": {
+    "h_7a798d84ef6599": {
+      "author": "chongwen.zcw <chongwen.zcw@antfin.com>"
+    }
+  }
+}
