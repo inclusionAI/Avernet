@@ -6,7 +6,7 @@
 //!
 //! | Id | Form | Derived from |
 //! | --- | --- | --- |
-//! | session | `s<shard:04>.<16 hex>` | tenant, principal, target kind and id, message id; shard = hash mod shard count |
+//! | session | `s<shard:04>.<16 hex>` | tenant, principal, target kind and id, message id; shard = hash mod shard count + 1 |
 //! | task | `<session>.<16 hex>` | session, message id |
 //! | input (user) | `in-<32 hex>` | tenant, principal, target kind and id, session, message id |
 //! | input (reply) | `in-<32 hex>` | principal, session, task, message id |
@@ -38,7 +38,9 @@ pub(crate) fn session_id(scope: &TaskScope, target: &SessionTarget, message: &Re
     let mut head = [0u8; 8];
     head.copy_from_slice(&digest[..8]);
     // The modulus is below the shard count, so the narrowing is lossless.
-    let shard = ShardId((u64::from_be_bytes(head) % u64::from(shards.max(1))) as u32);
+    // TODO(totalfrank): remove the `+ 1` once BCN workers number shards from 0;
+    // they currently own shards 1..=shard_count.
+    let shard = ShardId((u64::from_be_bytes(head) % u64::from(shards.max(1))) as u32 + 1);
     Sid(format!("{}.{}", shard.prefix(), hex::encode(&digest[8..16])))
 }
 
@@ -145,4 +147,22 @@ pub(crate) fn check_request_id(id: &RequestId) -> Result<(), GatewayError> {
         return Err(invalid("message_id_length"));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn session_shard_is_one_based_to_match_bcn_workers() {
+        let scope = TaskScope { tenant: TenantId("t".into()), principal: PrincipalId("p".into()) };
+        let target = SessionTarget::Group { group: GroupId("g".into()) };
+        for shards in [1u32, 4] {
+            for n in 0..64 {
+                let sid = session_id(&scope, &target, &RequestId(format!("m{n}")), shards);
+                let (shard, _, _) = sid.parts().expect("session id parses");
+                assert!((1..=shards).contains(&shard.0), "{sid:?} outside 1..={shards}");
+            }
+        }
+    }
 }
