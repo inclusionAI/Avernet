@@ -6,6 +6,13 @@ from dataclasses import dataclass
 
 
 @dataclass(frozen=True)
+class TodoDimaSourceConfig:
+    """Deployment-owned headers for the Dima MCP gateway."""
+
+    gateway_referer: str = ""
+
+
+@dataclass(frozen=True)
 class TodoSchedulerConfig:
     enabled: bool = True
     interval: int = 60
@@ -50,6 +57,7 @@ class TodoStateSyncConfig:
 
 
 __all__ = [
+    "TodoDimaSourceConfig",
     "TodoSchedulerConfig",
     "TodoAutoImportSchedulerConfig",
     "TodoProgressProjectionConfig",
