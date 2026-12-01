@@ -9,6 +9,7 @@ apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/dev_execution.rs
   s_5acef21790c935::t_a7c77a6c2dc2fb 210
 apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/src/main.rs
   s_5acef21790c935::t_439faf8bc53fe1 14,169
+  s_5acef21790c935::t_ce4f784a8e99cd 28
 apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/README.md
   s_5acef21790c935::t_9e1900fdfa2200 51-54
 ---
