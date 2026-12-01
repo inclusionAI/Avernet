@@ -1,6 +1,6 @@
 # Network tracing plugin contract
 
-Contract revision: 2026-11-16 (RPC server scopes and transport-terminal streams).
+Contract revision: 2026-11-30 (Call correlation trace ID exposure for response metadata).
 
 ## Provides
 
@@ -150,6 +150,20 @@ invalid pairs and collisions leave the original formatter output; no placeholder
 are generated. Raw output and `bcn_otel` events bypass enrichment. Network spans,
 wire propagation and existing OTel behavior are unchanged. Event selection is
 owned by callers, not inferred from severity or target names.
+
+`LogCorrelation::trace_id()` exposes the validated trace identifier from the
+pair, and `Call::log_correlation()` reads the correlation identity owned by that
+specific `Call` directly from its own started trace context and provider,
+independent of any ambient task context, captured log snapshot, or synchronous
+override. Transport adapters may surface this trace ID as external response
+metadata (for example, `traceId` in versioned HTTP JSON envelopes) when the
+request has a started server trace. Returning `Some(LogCorrelation)` indicates
+that the provider's validated trace ID is safe to expose as an opaque
+troubleshooting identifier. When an installed provider does not implement
+`log_correlation` (default `None`) or returns `None` for a call, callers must
+omit the response trace ID rather than fabricating a placeholder or falling back
+to another tracing system while that provider owns the deployment's trace
+identity.
 
 ## Consumers and tests
 

@@ -464,6 +464,7 @@ StateMachineRunViewEnvelope:
       type: string
     data:
       $ref: "#/StateMachineRunView"
+    traceId: {$ref: '../shared.yaml#/TraceId'}
     request_id:
       $ref: ../shared.yaml#/RequestId
 
@@ -498,6 +499,7 @@ RerunStateMachineRunEnvelope:
       type: string
     data:
       $ref: "#/RerunStateMachineRunResponse"
+    traceId: {$ref: '../shared.yaml#/TraceId'}
     request_id:
       $ref: ../shared.yaml#/RequestId
 
@@ -512,6 +514,7 @@ StateMachineRunGraphViewEnvelope:
       type: string
     data:
       $ref: "#/StateMachineRunGraphView"
+    traceId: {$ref: '../shared.yaml#/TraceId'}
     request_id:
       $ref: ../shared.yaml#/RequestId
 
@@ -526,6 +529,7 @@ StateMachineNodeRunViewEnvelope:
       type: string
     data:
       $ref: "#/StateMachineNodeRunView"
+    traceId: {$ref: '../shared.yaml#/TraceId'}
     request_id:
       $ref: ../shared.yaml#/RequestId
 
@@ -540,6 +544,7 @@ RespondHumanNodeOutcomeEnvelope:
       type: string
     data:
       $ref: "#/RespondHumanNodeOutcome"
+    traceId: {$ref: '../shared.yaml#/TraceId'}
     request_id:
       $ref: ../shared.yaml#/RequestId
 
@@ -556,6 +561,7 @@ PendingHumanNodesEnvelope:
       type: array
       items:
         $ref: "#/PendingHumanNodeView"
+    traceId: {$ref: '../shared.yaml#/TraceId'}
     request_id:
       $ref: ../shared.yaml#/RequestId
 

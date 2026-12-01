@@ -171,6 +171,7 @@ CreatedChannelBindingEnvelope:
     code: { const: 20100 }
     message: { type: string }
     data: { $ref: "#/ChannelBinding" }
+    traceId: {$ref: '../shared.yaml#/TraceId'}
     request_id: { type: string }
 
 ChannelBindingPageEnvelope:
@@ -181,6 +182,7 @@ ChannelBindingPageEnvelope:
     code: { const: 20000 }
     message: { type: string }
     data: { $ref: "#/ChannelBindingPage" }
+    traceId: {$ref: '../shared.yaml#/TraceId'}
     request_id: { type: string }
 
 # PATCH/DELETE success — data is null.
@@ -192,6 +194,7 @@ ChannelBindingOkEnvelope:
     code: { const: 20000 }
     message: { type: string }
     data: { type: "null" }
+    traceId: {$ref: '../shared.yaml#/TraceId'}
     request_id: { type: string }
 
 ChannelsBindingsCollectionPath:

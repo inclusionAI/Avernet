@@ -226,9 +226,21 @@ impl BcsServer {
         None
     }
 
-    /// Build the Axum router.
+    /// Use the host's exporting tracer and W3C Trace Context for V1 HTTP spans.
+    /// The host owns the tracer provider and its shutdown.
+    pub fn with_v1_tracer(mut self, tracer: opentelemetry_sdk::trace::SdkTracer) -> Self {
+        self.v1_tracer = Some((tracer, super::v1_http_tracing::Propagation::W3c));
+        self
+    }
+
+    /// Extract V1 HTTP parents with the process-global propagator configured by the host.
+    pub fn with_v1_tracer_and_global_propagator(mut self, tracer: opentelemetry_sdk::trace::SdkTracer) -> Self {
+        self.v1_tracer = Some((tracer, super::v1_http_tracing::Propagation::Global));
+        self
+    }
+
     pub(super) async fn build_router(&self) -> crate::Result<Router> {
-        let api_router = bcs_http::router::build_router(
+        let (api_router, message_deliveries) = bcs_http::router::split_router(
             crate::http_adapter::build_http_app_state(Arc::clone(&self.state)).await,
         );
         let group_session_connections = build_group_session_connection_service(
@@ -318,10 +330,8 @@ impl BcsServer {
             router = router.route(&metrics.endpoint_path, get(metrics_handler));
         }
 
-        let mut router = router
-            .with_state(Arc::clone(&self.state))
-            .merge(api_router)
-            .merge(bcs_api_http::router(openapi_v1))
+        let v1_rest = bcs_api_http::router(openapi_v1)
+            .merge(message_deliveries)
             .merge(bcs_api_http::v1::human::router(browser_v1))
             .merge(bcs_api_http::group_session_connection_router(
                 group_session_connections,
@@ -329,7 +339,10 @@ impl BcsServer {
                 // the per-actual-source CSRF origins travel with it.
                 self.state.gateway_principal_verifier.clone(),
                 self.state.openapi_v1.trusted_browser_origins.clone(),
-            ))
+            ));
+        let mut router = router
+            .with_state(Arc::clone(&self.state))
+            .merge(api_router)
             .merge(group_session_websocket_router);
 
         if let Some(oauth_router) = self.build_auth_router(oauth_state) {
@@ -362,22 +375,35 @@ impl BcsServer {
             untraced_routes.push(metrics.endpoint_path.clone());
         }
         let trace_filter = bcs_network_tracing::HttpServerFilter::new(untraced_routes);
+        let catch_panic = CatchPanicLayer::custom(|_: Box<dyn std::any::Any + Send>| {
+            (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({
+                "error": "Internal server error",
+                "status": 500
+            }))).into_response()
+        });
+        let v1_rest = if let Some((tracer, propagation)) = self.v1_tracer.clone() {
+            // Finish the V1 span with the same 500 that metrics and the client see.
+            v1_rest
+                .route_layer(catch_panic.clone())
+                .route_layer(middleware::from_fn_with_state(
+                    Arc::new(super::v1_http_tracing::V1HttpTracing {
+                        tracer,
+                        propagation,
+                        filter: trace_filter.clone(),
+                        trusted_proxy_ips: self.config.telemetry.trusted_proxy_ips.iter()
+                            .map(|ip| ip.to_canonical())
+                            .collect(),
+                    }),
+                    super::v1_http_tracing::trace_request,
+                ))
+        } else {
+            v1_rest
+        };
 
         Ok(router
+            .merge(v1_rest)
             .layer(middleware::from_fn(debug_middleware))
-            .layer(CatchPanicLayer::custom(
-                |_: Box<dyn std::any::Any + Send>| {
-                    let body = serde_json::json!({
-                        "error": "Internal server error",
-                        "status": 500
-                    });
-                    axum::response::Response::builder()
-                        .status(axum::http::StatusCode::INTERNAL_SERVER_ERROR)
-                        .header("content-type", "application/json")
-                        .body(axum::body::Body::from(body.to_string()))
-                        .unwrap()
-                },
-            ))
+            .layer(catch_panic)
             // Keep metrics outside panic handling so handler panics are
             // recorded as the generated 500 response, not as cancellations.
             .layer(middleware::from_fn_with_state(
@@ -443,7 +469,10 @@ impl BcsServer {
         self.run_with_listener(None).await
     }
 
-    pub(crate) async fn run_with_listener(self, listener: Option<tokio::net::TcpListener>) -> Result<()> {
+    pub(crate) async fn run_with_listener(
+        self,
+        listener: Option<tokio::net::TcpListener>,
+    ) -> Result<()> {
         // Also stop durable workers if address parsing, lifecycle setup or bind
         // fails before the normal graceful-shutdown path is installed.
         let _delivery_shutdown_guard = crate::message_delivery_wiring::StartupGuard(

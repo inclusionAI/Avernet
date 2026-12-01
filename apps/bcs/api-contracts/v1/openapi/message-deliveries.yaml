@@ -177,6 +177,13 @@ CancelMessageDeliveryResultList:
   items:
     $ref: "#/CancelMessageDeliveryResult"
 
+PayloadTooLargeResponse:
+  description: The delivery request body exceeds the size limit.
+  x-error-codes: [payload_too_large]
+  content:
+    application/json:
+      schema: { $ref: ../shared.yaml#/ErrorEnvelope }
+
 MessageDeliveriesPath:
   get:
     operationId: get_message_deliveries
@@ -289,6 +296,7 @@ SessionMessageDeliveriesQueryPath:
         content:
           application/json:
             schema: { $ref: ../shared.yaml#/ErrorEnvelope }
+      "413": { $ref: "#/PayloadTooLargeResponse" }
       "503":
         description: Message delivery state is temporarily unavailable.
         x-error-codes: [service_unavailable]
@@ -351,6 +359,7 @@ MessageDeliveryCancelPath:
         content:
           application/json:
             schema: { $ref: ../shared.yaml#/ErrorEnvelope }
+      "413": { $ref: "#/PayloadTooLargeResponse" }
       "503":
         description: Message delivery state is temporarily unavailable.
         x-error-codes: [service_unavailable]
@@ -412,6 +421,7 @@ MessageDeliveriesCancelPath:
         content:
           application/json:
             schema: { $ref: ../shared.yaml#/ErrorEnvelope }
+      "413": { $ref: "#/PayloadTooLargeResponse" }
       "503":
         description: Message delivery state is temporarily unavailable.
         x-error-codes: [service_unavailable]
@@ -474,6 +484,7 @@ MessageDeliveryResolvePath:
         content:
           application/json:
             schema: { $ref: ../shared.yaml#/ErrorEnvelope }
+      "413": { $ref: "#/PayloadTooLargeResponse" }
       "503":
         description: Message delivery state is temporarily unavailable.
         x-error-codes: [service_unavailable]

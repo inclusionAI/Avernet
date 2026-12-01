@@ -9,6 +9,10 @@ pub use bcs_tracing_api::in_current_context_blocking;
 #[derive(Clone)]
 pub struct HttpServerContext(pub axum::http::HeaderMap);
 
+/// Request extension containing the ID of the trace started for HTTP ingress.
+#[derive(Clone)]
+pub struct HttpServerTraceId(pub String);
+
 /// Composition supplies exact Axum route patterns, including configured probes.
 /// Unknown routes and CORS preflights never create a business trace.
 #[derive(Clone, Default)]
@@ -21,7 +25,7 @@ impl HttpServerFilter {
         Self { excluded_routes: excluded_routes.into_iter().collect() }
     }
 
-    fn includes(&self, request: &axum::extract::Request) -> bool {
+    pub fn includes(&self, request: &axum::extract::Request) -> bool {
         let Some(route) = request.extensions().get::<MatchedPath>() else { return false; };
         let preflight = request.method() == axum::http::Method::OPTIONS
             && request.headers().contains_key("origin")
@@ -54,6 +58,9 @@ pub async fn http_server(State(filter): State<HttpServerFilter>, mut request: ax
         }
     }
     request.extensions_mut().insert(HttpServerContext(headers));
+    if let Some(correlation) = call.log_correlation() {
+        request.extensions_mut().insert(HttpServerTraceId(correlation.trace_id().to_owned()));
+    }
     let response = with_context(call.context(), next.run(request)).await;
     let size = response.headers().get("content-length").and_then(|v| v.to_str().ok()).and_then(|v| v.parse().ok());
     call.finish(Outcome::Http(response.status().as_u16()), size);

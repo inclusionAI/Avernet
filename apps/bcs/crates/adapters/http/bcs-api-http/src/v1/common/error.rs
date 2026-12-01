@@ -48,14 +48,14 @@ impl IntoResponse for ErrorResponse {
     fn into_response(self) -> Response {
         (
             self.status,
-            Json(Envelope {
-                code: self.code,
-                message: self.message,
-                data: ErrorData {
+            Json(Envelope::new(
+                self.code,
+                self.message,
+                ErrorData {
                     error_code: self.error_code,
                 },
-                request_id: self.request_id,
-            }),
+                self.request_id,
+            )),
         )
             .into_response()
     }

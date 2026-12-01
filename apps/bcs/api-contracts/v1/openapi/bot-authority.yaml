@@ -81,6 +81,7 @@ managers_page_envelope:
       type: string
     data:
       $ref: '#/managers_page'
+    traceId: {$ref: '../shared.yaml#/TraceId'}
     request_id:
       $ref: ../shared.yaml#/RequestId
 
@@ -117,6 +118,7 @@ manager_change_envelope:
       type: string
     data:
       $ref: '#/manager_change'
+    traceId: {$ref: '../shared.yaml#/TraceId'}
     request_id:
       $ref: ../shared.yaml#/RequestId
 
@@ -179,6 +181,7 @@ ownership_change_envelope:
       type: string
     data:
       $ref: '#/ownership_change'
+    traceId: {$ref: '../shared.yaml#/TraceId'}
     request_id:
       $ref: ../shared.yaml#/RequestId
 
@@ -212,6 +215,7 @@ bot_ownership_envelope:
       type: string
     data:
       $ref: '#/bot_ownership'
+    traceId: {$ref: '../shared.yaml#/TraceId'}
     request_id:
       $ref: ../shared.yaml#/RequestId
 
@@ -302,6 +306,7 @@ transfer_view_envelope:
       type: string
     data:
       $ref: '#/transfer_view'
+    traceId: {$ref: '../shared.yaml#/TraceId'}
     request_id:
       $ref: ../shared.yaml#/RequestId
 
@@ -320,6 +325,7 @@ transfer_created_envelope:
       type: string
     data:
       $ref: '#/transfer_view'
+    traceId: {$ref: '../shared.yaml#/TraceId'}
     request_id:
       $ref: ../shared.yaml#/RequestId
 
@@ -353,6 +359,7 @@ transfer_page_envelope:
       type: string
     data:
       $ref: '#/transfer_page'
+    traceId: {$ref: '../shared.yaml#/TraceId'}
     request_id:
       $ref: ../shared.yaml#/RequestId
 

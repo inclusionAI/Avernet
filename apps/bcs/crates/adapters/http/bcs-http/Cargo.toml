@@ -11,6 +11,7 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+bcs-api-http.workspace = true
 bcs-tracing-api.workspace = true
 bcs-network-tracing.workspace = true
 bcs-domain      = { workspace = true }
