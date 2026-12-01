@@ -1,7 +1,6 @@
 """Real SQL/DI planning-session reuse, independent of worker and rollout identity."""
 
 import asyncio
-import json
 from dataclasses import replace
 
 import pytest
@@ -89,8 +88,12 @@ def noop(bot):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "followup",
+    ["谢谢，继续等结果", '  请保留换行\n和 "引号" \t', '{"feedback": "用户原文"}'],
+)
 async def test_same_collet_reuses_real_planner_session_across_callers_and_restart(
-    business, replanning_configs
+    business, replanning_configs, followup
 ):
     bot = FakeBot()
     noop(bot)
@@ -101,21 +104,23 @@ async def test_same_collet_reuses_real_planner_session_across_callers_and_restar
     restarted = assemble(business, replanning_configs, bot)
     other = ActorContext(PrincipalRef("human", "another-user"), "test")
     with actor_context_scope(other):
-        second = await restarted.interactive(
-            rollout_id, "question-2", "谢谢，继续等结果"
-        )
+        second = await restarted.interactive(rollout_id, "question-2", followup)
+        await restarted.interactive(rollout_id, "question-3", "第三次，继续交流")
     requests = bot.planning_requests
-    assert len(requests) == 2
+    assert len(requests) == 3
+    assert requests[0]["message"] == (
+        "用户针对当前任务有如下互动反馈，请决策并回复用户：\n"
+        f"任务信息：collet_id={collet_id}，任务描述=original Collet task\n"
+        "用户互动信息: 现在进展如何？"
+    )
     assert "session_id" not in requests[0]["metadata"]
     initial_run = requests[0]["message_id"]
     assert requests[1]["metadata"]["session_id"] == f"session-{initial_run}"
     assert requests[1]["message_id"] is None
-    request = json.loads(requests[1]["message"])
-    assert request == {
-        "collet_id": collet_id,
-        "collet_content": "original Collet task",
-        "feedback": "谢谢，继续等结果",
-    }
+    assert requests[1]["message"] == followup
+    assert requests[2]["metadata"]["session_id"] == f"session-{initial_run}"
+    assert requests[2]["message_id"] is None
+    assert requests[2]["message"] == "第三次，继续交流"
     assert first.type.value == second.type.value == "DO_NOTHING"
     assert "只回答进度" in second.message
     with actor_context_scope(business.owner):
@@ -132,6 +137,11 @@ async def test_same_collet_reuses_real_planner_session_across_callers_and_restar
     assert another_collet != collet_id
     assert "session_id" not in bot.planning_requests[-1]["metadata"]
     assert bot.planning_requests[-1]["message_id"] != initial_run
+    assert bot.planning_requests[-1]["message"] == (
+        "用户针对当前任务有如下互动反馈，请决策并回复用户：\n"
+        f"任务信息：collet_id={another_collet}，任务描述=original Collet task\n"
+        "用户互动信息: 进度？"
+    )
     with business.db.orm_session() as session:
         assert (
             session.query(EventRow)
@@ -166,13 +176,8 @@ async def test_successor_rollout_keeps_the_collet_planning_conversation(
     assert second["metadata"]["session_id"] == f"session-{first['message_id']}"
     assert second["metadata"]["product_rollout_id"] == history.current_rollout_id
     assert second["message_id"] is None
-    request = json.loads(second["message"])
-    assert request == {
-        "collet_id": collet_id,
-        "collet_content": "original Collet task",
-        "feedback": "调整后进展如何？",
-    }
-    assert history[-1].content != request["collet_content"]
+    assert second["message"] == "调整后进展如何？"
+    assert history[-1].content not in second["message"]
 
 
 @pytest.mark.asyncio
@@ -195,6 +200,7 @@ async def test_session_is_saved_before_poll_failure_and_retry_does_not_open_anot
         await restarted.interactive(rollout_id, "poll-retry", "进度？")
     first, second = bot.planning_requests
     assert second["metadata"]["session_id"] == f"session-{first['message_id']}"
+    assert second["message"] == "进度？"
 
 
 @pytest.mark.asyncio
@@ -218,6 +224,7 @@ async def test_invalid_decision_keeps_bound_session_for_the_next_question(
         )
     first, second = bot.planning_requests
     assert second["metadata"]["session_id"] == f"session-{first['message_id']}"
+    assert second["message"] == "请解释当前进度"
     assert result.type.value == "DO_NOTHING"
 
 
@@ -236,7 +243,11 @@ async def test_unresolved_first_delivery_retries_same_key_and_rejects_different_
         pytest.raises(RuntimeError, match="delivery outcome unknown"),
     ):
         await service.interactive(rollout_id, "first", "进度？")
-    reserved_key = bot.send_message.await_args.kwargs["message_id"]
+    first_request = bot.send_message.await_args.kwargs
+    reserved_key = first_request["message_id"]
+    assert first_request["message"].startswith(
+        "用户针对当前任务有如下互动反馈，请决策并回复用户：\n"
+    )
     with (
         actor_context_scope(business.owner),
         pytest.raises(Conflict, match="unresolved"),
@@ -246,6 +257,7 @@ async def test_unresolved_first_delivery_retries_same_key_and_rejects_different_
     with actor_context_scope(business.owner):
         await service.interactive(rollout_id, "first", "进度？")
     assert bot.planning_requests[-1]["message_id"] == reserved_key
+    assert bot.planning_requests[-1]["message"] == first_request["message"]
 
 
 @pytest.mark.asyncio

@@ -80,7 +80,8 @@ checks remain separate from operation access.
 
 The [replanning contract](REPLANNING.md) owns dedicated planning-Bot configuration
 (`to_do_task_re_plan_bot`, `single_string`), durable per-Collet planning sessions,
-three-field handoffs (Collet ID, original content, current feedback) and the strict
+an initial readable task/feedback handoff followed only by verbatim user feedback
+in the same session, and the strict
 `todo-replan@1` overall/per-Stage decision schema. New
 feedback on the current non-stopped rollout invokes the dedicated planner even
 in `CREATE`, `RUNNING` or `RUN_FINISHED`; explicit user stop commands still take

@@ -322,9 +322,13 @@ rollout in any execution/acceptance status, including `CREATE`, `RUNNING` and
 `RUN_FINISHED`. It reads the dedicated Bot from `task_config.to_do_task_re_plan_bot`
 (`single_string`), never from a failed Stage's candidate list. One durable planning
 session is retained per Collet across interventions, callers, successor rollouts
-and process reconstruction; it is not a worker session. The backend sends only
-`collet_id`, original `collet_content` and current `feedback` to the installed
-`context-collab-replan` skill. The skill retrieves current task context and complete
+and process reconstruction; it is not a worker session. The backend's first
+message is labeled readable text containing the Collet ID, original task and
+current feedback. Once the planning session is bound, all later messages contain
+only the verbatim current user feedback in that same session; they repeat neither
+the task nor a JSON envelope. Unresolved first-delivery retries retain the initial
+handoff and reserved message ID. The installed `context-collab-replan` skill
+retrieves current task context and complete
 Stage names through the deployment-network trusted context-collab rollout-query
 API (no browser login required) with `all_rollout=false`
 and distinguishes plan changes from

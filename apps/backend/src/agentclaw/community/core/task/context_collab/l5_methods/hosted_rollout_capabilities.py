@@ -236,6 +236,9 @@ class AdaptiveStageImprovementStrategy:
         send_options = {}
         if conversation.session_id is not None:
             metadata["session_id"] = conversation.session_id
+            # The bound conversation already has the task context. Follow-ups
+            # contain only the user's original text, even after reconstruction.
+            prompt = feedback
         else:
             send_options["message_id"] = conversation.first_message_id
         sent = await self._bot.send_message(
