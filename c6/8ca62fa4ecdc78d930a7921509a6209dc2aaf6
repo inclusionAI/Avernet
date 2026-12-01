@@ -1,0 +1,22 @@
+.gitignore
+  h_a129abc57ede46 209,232
+autocoding/AGENTS.md
+  h_a129abc57ede46 17
+autocoding/README.md
+  h_a129abc57ede46 24,64
+autocoding/scripts/installer/manifest.json
+  h_a129abc57ede46 34-35
+submodules/avernet
+  h_a129abc57ede46 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c68ca62fa4ecdc78d930a7921509a6209dc2aaf6",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}
