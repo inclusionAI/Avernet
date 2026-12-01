@@ -1,0 +1,30 @@
+apps/evolverun/clawweb-skills/LATEST_RELEASE_VERSION
+  h_7a798d84ef6599 1
+simulator/modules/clawweb/config/application-dev.yaml
+  h_7a798d84ef6599 75,77
+simulator/modules/evolution-worker/docker/Dockerfile
+  h_7a798d84ef6599 30,35
+simulator/modules/evolution/platform.example.json
+  h_7a798d84ef6599 3,7
+simulator/modules/evolution/simulator_platform.py
+  h_7a798d84ef6599 24,27,42,83-161,175,359-377,415-416
+simulator/modules/gateway/config/application-dev.yaml
+  h_7a798d84ef6599 129
+simulator/scripts/prepare-rsi-bot-skills.py
+  h_7a798d84ef6599 1-76
+simulator/tests/test_evolution_manifests.py
+  h_7a798d84ef6599 3,55-57
+simulator/tests/test_simulator_platform.py
+  h_7a798d84ef6599 80-89,225-266
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "50fe947ea78670dc8cb2acacda2d7e62f0766597",
+  "prompts": {},
+  "humans": {
+    "h_7a798d84ef6599": {
+      "author": "chongwen.zcw <chongwen.zcw@antfin.com>"
+    }
+  }
+}

@@ -1,0 +1,23 @@
+apps/evolverun/clawweb/internal/bootstrap/clawweb/vitest.config.ts
+  s_a6ab0759405a80::t_282b5f431587c6 17,21
+apps/evolverun/clawweb/docs/run-log-ingestion-compatibility.md
+  s_a6ab0759405a80::t_282b5f431587c6 86-95
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/run-log-body-parsers.test.ts
+  s_a6ab0759405a80::t_282b5f431587c6 8-12,20-21
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7d1a5e49e134f6e0ffbe0bdd123e76eb4c206cea",
+  "prompts": {},
+  "sessions": {
+    "s_a6ab0759405a80": {
+      "agent_id": {
+        "tool": "codefuse",
+        "id": "0389c412-8d35-4c52-8ad0-ac1f4a4d2c56",
+        "model": "codefuse_official_channel/GLM-5.3:glink_domestic"
+      },
+      "human_author": "fudp <dapeng.fdp@antgroup.com>"
+    }
+  }
+}
