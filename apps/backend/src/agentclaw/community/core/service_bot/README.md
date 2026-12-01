@@ -13,9 +13,12 @@ Service-bot domain — bot publication facade, BAAS service binding, sub-resourc
 ## Administrator retirement
 
 `BotRetirementProtocol` is an additive super-admin-only Service API, consumed by
-the management HTTP adapter. Its lazy lifecycle registers one durable task type;
+the management HTTP adapter. Its lazy lifecycle registers versioned durable handlers;
 ordinary product lifecycle calls do not perform new queries. Personal deletion
 and service offline/approval/release/deletion reuse their existing domain paths.
+Service Bots default to online offline only; `delete_after_offline=true` also
+cleans verification/evaluation resources and logically deletes the draft. Personal
+Bots still delete regardless of this service-specific flag.
 Admission, queue deduplication, polling bounds, protected states and provider
 acceptance versus physical destruction are specified in the
 [retirement contract](../../../../../docs/openapi-v1/admin-bot-retirement.md).

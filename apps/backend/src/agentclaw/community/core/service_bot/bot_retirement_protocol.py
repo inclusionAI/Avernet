@@ -8,8 +8,13 @@ class BotRetirementProtocol(Protocol):
     @abstractmethod
     def submit(
         self, *, actor_id: str, bot_id: str, owner_id: str, reason: str,
+        delete_after_offline: bool = False,
     ) -> dict[str, Any]:
-        """Authorize a super-admin and enqueue one exact Bot; never imply completion."""
+        """Service Bots default to offline only; explicit True also deletes.
+
+        Personal Bots always retain existing logical deletion behavior.
+        Acceptance is not completion; an active job's mode cannot change.
+        """
         ...
 
     @abstractmethod

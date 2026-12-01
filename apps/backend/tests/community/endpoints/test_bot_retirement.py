@@ -156,9 +156,38 @@ def assert_service_offline_then_deleted(response, world):
 
 @endpoint_test(
     method="POST", path=PATH, scenario="service_offlines_then_deletes_through_real_services",
-    seed=seed_service, input=CaseInput(headers={"x-user-id": ADMIN}, json_body=BODY),
+    seed=seed_service, input=CaseInput(headers={"x-user-id": ADMIN}, json_body=BODY | {"delete_after_offline": True}),
     expect=ExpectSuccess(status=202, json_contains={"status": "PENDING", "actor_id": ADMIN}),
     extra_assertions=(assert_service_offline_then_deleted,),
 )
 def service_offline_delete():
+    pass
+
+
+def assert_service_draft_preserved(response, world):
+    row = world.get(TaskQueueRepositoryProtocol).get_by_id(response.json()["operation_id"])
+    assert row.payload["delete_after_offline"] is False
+    assert isinstance(world.get(BotRetirementLifecycle).handle(row.payload), Complete)
+    bot = world.get(BotRepository).get_by_id_and_owner(BODY["bot_id"], "owner")
+    assert bot is not None
+    records = world.get(BotPublishRepositoryProtocol).list_retirement_candidates(bot["id"], get_current_env())
+    assert {r.status for r in records} == {"released", "draft"}
+
+
+@endpoint_test(
+    method="POST", path=PATH, scenario="service_defaults_to_offline_and_preserves_draft",
+    seed=seed_service, input=CaseInput(headers={"x-user-id": ADMIN}, json_body=BODY),
+    expect=ExpectSuccess(status=202, json_contains={"delete_after_offline": False}),
+    extra_assertions=(assert_service_draft_preserved,),
+)
+def service_default_only_offlines():
+    pass
+
+
+@endpoint_test(
+    method="POST", path=PATH, scenario="deletion_flag_must_be_a_json_boolean",
+    seed=seed, input=CaseInput(headers={"x-user-id": ADMIN}, json_body=BODY | {"delete_after_offline": "true"}),
+    expect=ExpectError(status=422),
+)
+def deletion_flag_is_strict():
     pass

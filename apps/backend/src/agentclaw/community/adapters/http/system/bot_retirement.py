@@ -16,6 +16,10 @@ class RetirementRequest(BaseModel):
     bot_id: str = Field(min_length=1, max_length=1024)
     owner_id: str = Field(min_length=1, max_length=128)
     reason: str = Field(min_length=1, max_length=1000)
+    delete_after_offline: bool = Field(
+        default=False, strict=True,
+        description="Service Bots: explicitly true to delete after offline; personal Bots always delete.",
+    )
 
 
 class RetirementResponse(BaseModel):
@@ -25,6 +29,7 @@ class RetirementResponse(BaseModel):
     owner_id: str
     actor_id: str
     reason: str
+    delete_after_offline: bool | None
     error: str | None
 
 
@@ -34,7 +39,7 @@ def retire_bot(
     user: AuthenticatedUser = Depends(require_super_admin),  # COSEC: only configured SSO admins.
     service: BotRetirementProtocol = Injected(BotRetirementProtocol),
 ) -> dict:
-    """Accept offline-and-delete (service) or delete (personal), not physical reclamation completion.
+    """Accept service offline (optionally delete) or personal logical deletion.
 
     Synchronous DB work runs in the bounded HTTP worker pool. Destructive work
     is durable and runs in the existing queue, never on the request event loop.

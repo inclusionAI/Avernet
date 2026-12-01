@@ -32,7 +32,8 @@ from agentclaw.community.utils.avernet_tenant import avernet_tenant_scope, get_c
 from agentclaw.community.utils.env_utils import get_current_env
 
 logger = logging.getLogger(__name__)
-RETIRE_TASK = "service_bot.admin.retire"
+RETIRE_TASK = "service_bot.admin.retire.v2"
+LEGACY_RETIRE_TASK = "service_bot.admin.retire"
 _SAFE_STATUSES = {PublishStatus.DRAFT, PublishStatus.VALIDATING, PublishStatus.SUCCESS,
                   PublishStatus.RELEASED, PublishStatus.UPGRADED, PublishStatus.FAILED}
 
@@ -56,10 +57,12 @@ class BotRetirementService(BotRetirementProtocol):
         if not actor_id or actor_id == "anonymous" or actor_id not in super_admin():
             raise BotRetirementError("Super administrator permission required", 403)
 
-    def _preflight(self, bot: dict, *, check_deletion: bool = True) -> list:
+    def _preflight(
+        self, bot: dict, *, delete_after_offline: bool = False, check_deletion: bool = True,
+    ) -> list:
         try:
             assert_bot_mutable(bot)
-            if check_deletion:
+            if check_deletion and (bot.get("bot_type") == "personal" or delete_after_offline):
                 self.lifecycle.validate_delete_bot(bot["bot_id"], str(bot["owner_id"]))
         except (BotOperationNotAllowedError, HandoffError) as exc:
             raise BotRetirementError(str(exc)) from exc
@@ -71,7 +74,7 @@ class BotRetirementService(BotRetirementProtocol):
         if bot["bot_type"] != "service":
             return []
         records = self.publications.list_retirement_candidates(bot["id"], get_current_env())
-        if not records or len(records) > 100:
+        if len(records) > 100:
             raise BotRetirementError("Publication history requires manual review")
         for record in records:
             ext = record.ext or {}
@@ -80,15 +83,20 @@ class BotRetirementService(BotRetirementProtocol):
             if ((ext.get("digital_employee_approval") or {}).get("status")) in {"SUBMITTING", "APPROVING"}:
                 raise BotRetirementError("Digital employee approval is in progress")
         # Do not take a Bot offline when the existing deletion contract cannot finish it.
-        if not any(r.status in {PublishStatus.DRAFT, PublishStatus.VALIDATING, PublishStatus.SUCCESS}
-                   for r in records):
+        if delete_after_offline and not any(
+            r.status in {PublishStatus.DRAFT, PublishStatus.VALIDATING, PublishStatus.SUCCESS}
+            for r in records
+        ):
             raise BotRetirementError("No deletable draft or offline-able publication")
         return records
 
     def submit(
         self, *, actor_id: str, bot_id: str, owner_id: str, reason: str,
+        delete_after_offline: bool = False,
     ) -> dict[str, Any]:
         self._authorize(actor_id)
+        if type(delete_after_offline) is not bool:
+            raise BotRetirementError("delete_after_offline must be a boolean", 400)
         if not reason.strip() or len(reason) > 1000:
             raise BotRetirementError("A reason of 1 to 1000 characters is required", 400)
         if not self.worker_config.enabled:
@@ -96,7 +104,7 @@ class BotRetirementService(BotRetirementProtocol):
         bot = self.bots.get_by_id_and_owner(bot_id, owner_id)
         if not bot:
             raise BotRetirementError("Bot not found", 404)
-        self._preflight(bot)
+        self._preflight(bot, delete_after_offline=delete_after_offline)
         tenant = get_current_avernet_tenant()
         # One retirement per tenant/deployment: even many administrator calls
         # cannot fill the shared worker pool with long destructive operations.
@@ -104,13 +112,17 @@ class BotRetirementService(BotRetirementProtocol):
         task, created = self.queue.enqueue(
             RETIRE_TASK,
             {"bot_id": bot_id, "owner_id": owner_id, "bot_pk": bot["id"],
-             "actor_id": actor_id, "reason": reason, "tenant": tenant},
+             "actor_id": actor_id, "reason": reason, "tenant": tenant,
+             "bot_type": bot["bot_type"],
+             "delete_after_offline": delete_after_offline},
             deadline_seconds=86400, idempotency_key=f"admin-retire:{key}",
         )
         if task.payload["bot_pk"] != bot["id"] or task.payload["owner_id"] != owner_id:
             raise BotRetirementError("Another Bot retirement is already active")
-        logger.warning("BOT_ADMIN_RETIRE actor_id=%r owner_id=%r bot_id=%r reason=%r operation_id=%s created=%s",
-                       actor_id, owner_id, bot_id, reason, task.id, created)
+        if bot["bot_type"] == "service" and task.payload.get("delete_after_offline", False) != delete_after_offline:
+            raise BotRetirementError("Active retirement has a different deletion mode")
+        logger.warning("BOT_ADMIN_RETIRE actor_id=%r owner_id=%r bot_id=%r reason=%r operation_id=%s created=%s delete_after_offline=%s",
+                       actor_id, owner_id, bot_id, reason, task.id, created, delete_after_offline)
         return self._view(task)
 
     @staticmethod
@@ -118,12 +130,13 @@ class BotRetirementService(BotRetirementProtocol):
         return {"operation_id": task.id, "status": task.status.value,
                 "bot_id": task.payload["bot_id"], "owner_id": task.payload["owner_id"],
                 "actor_id": task.payload["actor_id"], "reason": task.payload["reason"],
+                "delete_after_offline": task.payload.get("delete_after_offline"),
                 "error": task.last_error}
 
     def status(self, *, actor_id: str, operation_id: int) -> dict[str, Any]:
         self._authorize(actor_id)
         task = self.tasks.get_by_id(operation_id)
-        if (not task or task.task_type != RETIRE_TASK or task.env != get_current_env()
+        if (not task or task.task_type not in {RETIRE_TASK, LEGACY_RETIRE_TASK} or task.env != get_current_env()
                 or task.app != self.config.app
                 or task.payload.get("tenant") != get_current_avernet_tenant()):
             raise BotRetirementError("Operation not found", 404)
@@ -142,14 +155,20 @@ class BotRetirementService(BotRetirementProtocol):
                 return Complete()
             if bot["id"] != payload["bot_pk"]:
                 raise BotRetirementError("Bot identity changed")
-            records = self._preflight(bot, check_deletion=False)
+            if payload.get("bot_type", bot["bot_type"]) != bot["bot_type"]:
+                raise BotRetirementError("Bot type changed")
+            # Missing legacy flags must never authorize implicit service deletion.
+            delete_after_offline = payload.get("delete_after_offline", False)
+            if type(delete_after_offline) is not bool:
+                raise BotRetirementError("Invalid persisted deletion mode")
+            records = self._preflight(bot, delete_after_offline=delete_after_offline, check_deletion=False)
             if bot["bot_type"] == "personal":
                 if not self.lifecycle.delete_bot(bot["bot_id"], payload["owner_id"]):
                     raise BotRetirementError("Bot deletion was not acknowledged")
                 return Complete()
-            return asyncio.run(self._service_step(records, payload["actor_id"]))
+            return asyncio.run(self._service_step(records, payload["actor_id"], delete_after_offline))
 
-    async def _service_step(self, records: list, actor: str) -> TaskOutcome:
+    async def _service_step(self, records: list, actor: str, delete_after_offline: bool) -> TaskOutcome:
         for record in records:
             if record.status == PublishStatus.SUCCESS:
                 # Keep the real operator: never impersonate the Owner to skip approval.
@@ -167,14 +186,15 @@ class BotRetirementService(BotRetirementProtocol):
                     return Reschedule(30)
                 await self.publish.offline_publish(record.id, operator_id=actor)
                 return Reschedule(10)
-            if record.status == PublishStatus.VALIDATING:
+            if delete_after_offline and record.status == PublishStatus.VALIDATING:
                 await self.publish.offline_publish(record.id, operator_id=actor)
                 return Reschedule(10)
-        # The legacy delete helper is best-effort for verify cleanup. Explicitly
-        # use the strict, retryable destroy path first for every recorded stage.
+        # Offline-only releases online bindings, leaving draft/verify/eval intact.
+        # Deletion uses the strict path for every stage before the legacy delete
+        # helper, whose verify cleanup alone would otherwise be best-effort.
         for record in records:
             bindings = (record.ext or {}).get("binding") or {}
-            for stage in ("online", "verify", "eval"):
+            for stage in (("online", "verify", "eval") if delete_after_offline else ("online",)):
                 binding_id = bindings.get(stage)
                 if not binding_id:
                     continue
@@ -189,6 +209,8 @@ class BotRetirementService(BotRetirementProtocol):
                 if not result.get("success"):
                     raise BotRetirementError("Publication release was not acknowledged")
                 return Reschedule(10)
+        if not delete_after_offline:
+            return Complete()
         drafts = [r for r in records if r.status == PublishStatus.DRAFT]
         if not drafts:
             raise BotRetirementError("No deletable draft after offline")
@@ -207,6 +229,7 @@ class BotRetirementLifecycle(LifecycleBase):
 
     async def bootstrap(self) -> None:
         self.registry.register(self)
+        self.registry.register(_LegacyBotRetirementHandler(self.registry, self.service))
 
     def handle(self, payload: dict | None) -> TaskOutcome:
         if not isinstance(payload, dict):
@@ -215,3 +238,8 @@ class BotRetirementLifecycle(LifecycleBase):
             return self.service().step(payload)
         except (BotRetirementError, BotOperationNotAllowedError, HandoffError) as exc:
             return Fail(str(exc))
+
+
+class _LegacyBotRetirementHandler(BotRetirementLifecycle):
+    """Pre-flag jobs resume as service offline only, never implicit deletion."""
+    task_type = LEGACY_RETIRE_TASK
