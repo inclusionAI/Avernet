@@ -302,3 +302,16 @@ the production bundle, the five states, and phase privacy.
 [Tie-break](test/undercover-game/screenshots/seat-notebook/pk.png) ·
 [Elimination](test/undercover-game/screenshots/seat-notebook/out.png) ·
 [Final verdict](test/undercover-game/screenshots/seat-notebook/finished.png)
+
+### Recorded game
+
+The [44-second game recording](test/undercover-game/recordings/seat-notebook.mp4)
+follows one local BCS session in the Avernet client. The referee used the
+repository's game commands, five rule-based players supplied scripted replies,
+and a browser operated seat 5 through the panel's speech and vote forms.
+The first ballot tied 3–3. The tie-break eliminated seat 5, who watched round
+two from the same notebook. The referee then published the civilian victory.
+
+Across six runs, all 39 displayed node states checked against the server
+matched. The six first-round ballot nodes overlapped in time, and the tally
+started after the last ballot completed.
