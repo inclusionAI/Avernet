@@ -3,6 +3,7 @@
 mod registry;
 
 use super::assembly::Host;
+use bcs_a2a_http::grpc_mesh::{GrpcMeshConfig, GrpcMeshRoute};
 use bcs_app_dist_gateway::DistGatewayConfig;
 use bcs_dist_connector::ConnectorConfig;
 use bcs_dist_gateway_http::GatewayHttpConfig;
@@ -26,47 +27,84 @@ use std::{sync::Arc, time::Duration};
 
 /// A fixed fixture decision, not a production authorization policy.
 struct StoryAuthorizer {
-    agent: AgentId,
+    agents: Vec<AgentId>,
 }
 
 #[async_trait::async_trait]
 impl DistSessionAuthorizerPort for StoryAuthorizer {
     async fn authorize(&self, _: &TaskScope, target: &SessionTarget) -> Result<(), DirectoryError> {
-        if target == &(SessionTarget::DirectAgent { agent: self.agent.clone() }) {
-            Ok(())
-        } else {
-            Err(DirectoryError::AccessDenied)
+        match target {
+            SessionTarget::DirectAgent { agent } if self.agents.contains(agent) => Ok(()),
+            _ => Err(DirectoryError::AccessDenied),
         }
     }
+}
+
+/// The mesh interface URL of `analyst-grpc`: only a route key, never dialed.
+const GRPC_INTERFACE: &str = "http://analyst-grpc.mesh.example/a2a";
+
+/// The story's agents: each reaches a different branch of the outbound send.
+/// - `analyst`: streaming JSON-RPC (the main story).
+/// - `analyst-unary`: the same agent declared without streaming (`SendMessage`).
+/// - `analyst-blocked`: a private address the outbound guard refuses, so the
+///   send is never attempted.
+/// - `analyst-grpc`: a mesh route to a sidecar that is not running.
+fn agents(agent_url: &str) -> Vec<(&'static str, A2aInterface)> {
+    let interface = |url: &str, binding, update_mode| A2aInterface {
+        url: url.into(),
+        tenant: None,
+        protocol_version: "1.0".into(),
+        binding,
+        update_mode,
+    };
+    vec![
+        ("analyst", interface(agent_url, A2aBinding::JsonRpc, A2aUpdateMode::Stream)),
+        ("analyst-unary", interface(agent_url, A2aBinding::JsonRpc, A2aUpdateMode::Poll)),
+        ("analyst-blocked", interface("http://10.255.255.1/rpc", A2aBinding::JsonRpc, A2aUpdateMode::Stream)),
+        ("analyst-grpc", interface(GRPC_INTERFACE, A2aBinding::Grpc, A2aUpdateMode::Stream)),
+    ]
+}
+
+/// A mesh whose sidecar address has nothing listening on it.
+fn unreachable_mesh() -> anyhow::Result<GrpcMeshConfig> {
+    let port = std::net::TcpListener::bind("127.0.0.1:0")?.local_addr()?.port();
+    Ok(GrpcMeshConfig {
+        endpoint: format!("http://127.0.0.1:{port}/"),
+        routes: vec![GrpcMeshRoute {
+            interface_url: GRPC_INTERFACE.into(),
+            target_app: "story-app".into(),
+            service_name: "story.AnalystService".into(),
+            vip_address: None,
+        }],
+    })
 }
 
 pub async fn listen(host: &Host, agent_url: &str) -> anyhow::Result<String> {
     let registry = Arc::new(FakeRegistryService::default());
     let agent = "analyst";
-    registry.register(agent.into(), BotCapabilities {
-        name: Some(agent.into()),
-        visibility: "public".into(),
-        ..Default::default()
-    }).await?;
-    registry.set_delivery_target(agent, BotDeliveryTarget::A2a {
-        bot_id: agent.into(),
-        provider_id: "singlebox".into(),
-        provider_bot_ref: agent.into(),
-        interface: A2aInterface {
-            url: agent_url.into(),
-            tenant: None,
-            protocol_version: "1.0".into(),
-            binding: A2aBinding::JsonRpc,
-            update_mode: A2aUpdateMode::Stream,
-        },
-        credential_kind: "anonymous".into(),
-        bearer: RedactedToken::new(""),
-        card_revision: 1,
-        // A retry would normally be permitted after a lost reply, but not after expiry.
-        extensions: vec![A2aExtensionDeclaration {
-            uri: bcs_a2a_http::delivery::DEDUP_EXTENSION.into(), required: None, params: serde_json::Value::Null,
-        }],
-    }).await;
+    let mut authorized = Vec::new();
+    for (name, interface) in agents(agent_url) {
+        registry.register(name.into(), BotCapabilities {
+            name: Some(name.into()),
+            visibility: "public".into(),
+            ..Default::default()
+        }).await?;
+        registry.set_delivery_target(name, BotDeliveryTarget::A2a {
+            bot_id: name.into(),
+            provider_id: "singlebox".into(),
+            provider_bot_ref: name.into(),
+            interface,
+            credential_kind: "anonymous".into(),
+            bearer: RedactedToken::new(""),
+            card_revision: 1,
+            // A retry would normally be permitted after a lost reply, but not after expiry.
+            extensions: vec![A2aExtensionDeclaration {
+                uri: bcs_a2a_http::delivery::DEDUP_EXTENSION.into(), required: None, params: serde_json::Value::Null,
+            }],
+        }).await;
+        authorized.push(AgentId(name.into()));
+    }
+    let mesh = unreachable_mesh()?;
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let base = format!("http://{}", listener.local_addr()?);
@@ -78,7 +116,7 @@ pub async fn listen(host: &Host, agent_url: &str) -> anyhow::Result<String> {
         caller: CallerContext::Bot(BotActor { bot_uuid: "gateway-story".into() }),
     };
     let router = stores.gateway(
-        Arc::new(StoryAuthorizer { agent: AgentId(agent.into()) }),
+        Arc::new(StoryAuthorizer { agents: authorized }),
         tenant,
         SessionLimits {
             max_queued_tasks: 32,
@@ -107,7 +145,7 @@ pub async fn listen(host: &Host, agent_url: &str) -> anyhow::Result<String> {
             host.connectors.clone(),
             registry.clone(),
             OutboundUrlGuard::new(true, true),
-            None,
+            Some(mesh.clone()),
         )?;
         host.connectors.0.lock().unwrap().push(connector.clone());
         let running = connector.clone();
