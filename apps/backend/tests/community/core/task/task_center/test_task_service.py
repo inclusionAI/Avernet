@@ -628,3 +628,285 @@ class TestZeroCase:
         forbidden = ["N_overview", "N_market", "N_aggregate", "N_verify", "N_report", "N_practice", "n_root", "dim_"]
         hits = [f for f in forbidden if f in src]
         assert hits == [], f"harness 出现写死节点名: {hits}"
+
+
+class TestHarnessStartupRecovery:
+    def test_startup_registers_durable_running_relay_tasks(self, monkeypatch):
+        from contextlib import contextmanager
+
+        from sqlalchemy import create_engine
+        from sqlalchemy.orm import sessionmaker
+        from sqlalchemy.pool import StaticPool
+
+        from agentclaw.community.core.base import Base
+        import agentclaw.community.core.task.repository.models  # noqa: F401
+        from agentclaw.community.core.repository.implementations.task import task_info_repository
+        from agentclaw.community.core.task.repository.types import TaskInfoRecord
+        from agentclaw.community.core.task.task_harness.harness import TaskHarness
+        from agentclaw.community.core.task.task_context.task_graph_service import (
+            TaskGraphService,
+        )
+
+        def _record(task_id: str, status: Status) -> TaskInfoRecord:
+            return TaskInfoRecord(
+                id=0,
+                task_id=task_id,
+                source_type="bot",
+                owner_user_id="U-1",
+                owner_bot_id="B-1",
+                execution_config={"orchestration_mode": "relay"},
+                task_spec={"metadata": {"task_id": task_id}},
+                status=status,
+                env="pre",
+                executor_app="agentclawengine",
+            )
+
+        monkeypatch.setattr(task_info_repository, "get_current_env", lambda: "pre")
+        monkeypatch.setattr(
+            task_info_repository,
+            "get_current_executor_app",
+            lambda: "agentclawengine",
+        )
+
+        engine = create_engine(
+            "sqlite:///:memory:",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        Base.metadata.create_all(engine)
+        session_factory = sessionmaker(bind=engine, autoflush=False)
+
+        class _Database:
+            @contextmanager
+            def orm_session(self):
+                session = session_factory()
+                try:
+                    yield session
+                    session.commit()
+                except Exception:
+                    session.rollback()
+                    raise
+                finally:
+                    session.close()
+
+        repo = task_info_repository.TaskInfoRepository(_Database())
+        repo.insert(_record("T-RESTART-RUNNING", Status.RUNNING))
+        repo.insert(replace(
+            _record("T-RESTART-CENTRALIZED", Status.RUNNING),
+            execution_config={"orchestration_mode": "centralized"},
+        ))
+
+        import agentclaw.community.core.repository.implementations.task.task_graph_repository as graph_repo_module
+        monkeypatch.setattr(graph_repo_module, "get_current_env", lambda: "pre")
+        monkeypatch.setattr(
+            graph_repo_module,
+            "get_current_executor_app",
+            lambda: "agentclawengine",
+        )
+        lease_repo = graph_repo_module.TaskGraphRepository(_Database())
+
+        graph = TaskGraphService()
+        harness = TaskHarness(graph)
+        monkeypatch.setattr(harness, "run_poll_loop", lambda: None)
+        TaskService(
+            graph,
+            harness=harness,
+            task_info_repo=repo,
+            task_id_provider=lambda: "T-NEXT",
+            delivery_intents=lease_repo,
+        )
+
+        second_harness = TaskHarness(TaskGraphService())
+        monkeypatch.setattr(second_harness, "run_poll_loop", lambda: None)
+        TaskService(
+            TaskGraphService(),
+            harness=second_harness,
+            task_info_repo=repo,
+            task_id_provider=lambda: "T-NEXT",
+            delivery_intents=lease_repo,
+        )
+
+        assert "T-RESTART-RUNNING" in harness._registered
+        assert "T-RESTART-RUNNING" not in second_harness._registered
+        assert "T-RESTART-CENTRALIZED" not in harness._registered
+        assert "T-RESTART-CENTRALIZED" not in second_harness._registered
+
+    def test_registration_lease_heartbeat_renews_until_ownership_lost(self):
+        from agentclaw.community.core.task.task_center.task_service_support import (
+            HarnessLeaseCoordinator,
+        )
+
+        class _Harnes:
+            def __init__(self):
+                self.registered = {"task-1"}
+
+            def unregister(self, task_id):
+                self.registered.discard(task_id)
+
+        class _TaskInfoRepo:
+            def __init__(self, record):
+                self.record = record
+
+            def get(self, task_id):
+                return self.record
+
+        class _LeaseRepo:
+            def __init__(self):
+                self.calls = []
+                self.released = []
+                self.renew = True
+                self.owner = "worker-1"
+
+            def heartbeat(self, task_id, *, instance_id, lease_seconds):
+                self.calls.append((task_id, instance_id, lease_seconds))
+                if not self.renew:
+                    self.owner = None
+                    return False
+                return self.owner == instance_id
+
+            def release_lease(self, task_id, *, instance_id):
+                if self.owner != instance_id:
+                    return False
+                self.released.append((task_id, instance_id))
+                return True
+
+        harness = _Harnes()
+        lease_repo = _LeaseRepo()
+        record = replace(_scoped_task("task-1", "U-1"), status=Status.RUNNING)
+        keeper = HarnessLeaseCoordinator(
+            harness=harness,
+            task_info_repo=_TaskInfoRepo(record),
+            lease_repo=lease_repo,
+            owner_id="worker-1",
+            task_ids=["task-1"],
+        )
+
+        keeper.heartbeat_once()
+        assert harness.registered == {"task-1"}
+        assert lease_repo.calls == [("task-1", "worker-1", 300)]
+
+        lease_repo.renew = False
+        keeper.heartbeat_once()
+        assert harness.registered == set()
+        assert lease_repo.released == []
+
+        from dataclasses import replace as replace_record
+        lease_repo.renew = True
+        lease_repo.owner = "worker-1"
+        keeper._task_info_repo = _TaskInfoRepo(
+            replace_record(record, status=Status.SUCCESS)
+        )
+        keeper._task_ids = ["task-1"]
+        harness.registered = {"task-1"}
+        keeper.heartbeat_once()
+        assert harness.registered == set()
+        assert lease_repo.released == [("task-1", "worker-1")]
+
+    def test_registration_lease_allows_only_one_worker_owner(self):
+        from agentclaw.community.core.task.task_center.task_service_support import (
+            HarnessLeaseCoordinator,
+        )
+
+        class _Harness:
+            def __init__(self):
+                self.registered = set()
+
+            def register(self, task_id):
+                self.registered.add(task_id)
+
+            def unregister(self, task_id):
+                self.registered.discard(task_id)
+
+        class _TaskInfoRepo:
+            def get(self, task_id):
+                return _scoped_task(task_id, "U-1")
+
+        class _LeaseRepo:
+            def __init__(self):
+                self.owner = None
+                self.renew = True
+
+            def acquire_lease(self, task_id, *, instance_id, lease_seconds):
+                if self.owner is not None and self.renew:
+                    return False
+                self.owner = instance_id
+                return True
+
+            def heartbeat(self, task_id, *, instance_id, lease_seconds):
+                if not self.renew:
+                    self.owner = None
+                    return False
+                return self.owner == instance_id
+
+            def release_lease(self, task_id, *, instance_id):
+                if self.owner != instance_id:
+                    return False
+                self.owner = None
+                return True
+
+        first_harness = _Harness()
+        second_harness = _Harness()
+        lease_repo = _LeaseRepo()
+        first = HarnessLeaseCoordinator(
+            harness=first_harness,
+            task_info_repo=_TaskInfoRepo(),
+            lease_repo=lease_repo,
+            owner_id="worker-1",
+        )
+        second = HarnessLeaseCoordinator(
+            harness=second_harness,
+            task_info_repo=_TaskInfoRepo(),
+            lease_repo=lease_repo,
+            owner_id="worker-2",
+        )
+
+        assert first.register("task-1") is True
+        assert second.register("task-1") is False
+        assert first_harness.registered == {"task-1"}
+        assert second_harness.registered == set()
+
+        lease_repo.renew = False
+        first.heartbeat_once()
+
+        assert first_harness.registered == set()
+
+        assert second.register("task-1") is True
+        assert second_harness.registered == {"task-1"}
+
+    def test_dashboard_registration_uses_persistent_lease_owner(self, monkeypatch):
+        from types import SimpleNamespace
+
+        from agentclaw.community.core.task.task_center import task_service_queries
+        from agentclaw.community.core.task.task_context.task_graph_service import (
+            TaskGraphService,
+        )
+        from agentclaw.community.core.task.task_harness.harness import TaskHarness
+
+        class _LeaseCoordinator:
+            def __init__(self):
+                self.registered = set()
+
+            def register(self, task_id):
+                return task_id in self.registered
+
+        svc = TaskGraphService()
+        harness = TaskHarness(svc)
+        facade = _CaseTaskService(
+            svc,
+            planner_factory=lambda g: [_child("c1")],
+            harness=harness,
+            task_id_provider=lambda: "t1",
+        )
+        _exec(facade, _task_info_request())
+        harness._registered.clear()
+        facade._task_info_repo = SimpleNamespace(
+            get=lambda task_id: SimpleNamespace(executor_app="owned-app")
+        )
+        facade._harness_registry = _LeaseCoordinator()
+        monkeypatch.setattr(
+            task_service_queries, "get_current_executor_app", lambda: "owned-app"
+        )
+
+        facade.get_task_dashboard("t1")
+
+        assert "t1" not in harness._registered

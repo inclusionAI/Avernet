@@ -32,6 +32,8 @@ export function responseItems(value: unknown): unknown[] {
   if (isRecord(data) && Array.isArray(data.items)) return data.items;
   return invalidResponse('items', 'an array or an object containing an items array');
 }
+export const TASK_LIST_IDS_LIMIT = 50;
+
 function taskReference(value: unknown, index: number): { task_id: string } {
   if (!isRecord(value) || typeof value.task_id !== 'string' || !value.task_id.trim()) {
     invalidResponse(`items[${index}].task_id`, 'a non-empty string');
@@ -69,8 +71,18 @@ export function createTaskClient(host: TaskPanelHost) {
       return responseItems(await host.transport.requestJson(`${base}/by_session?session_id=${encodeURIComponent(sessionId)}`, signal))
         .map((value, index) => taskReference(value, index).task_id);
     },
-    async list(userId: string, signal: AbortSignal): Promise<TaskListRecord[]> {
-      const rows = responseItems(await host.transport.requestJson(`${base}/list?user_id=${encodeURIComponent(userId)}`, signal));
+    async list(
+      userId: string,
+      signal: AbortSignal,
+      taskIds?: readonly string[],
+    ): Promise<TaskListRecord[]> {
+      const query = new URLSearchParams({ user_id: userId });
+      if (taskIds !== undefined) {
+        const ids = [...new Set(taskIds.map(id => id.trim()).filter(Boolean))];
+        if (!ids.length) throw new Error('task id filter must contain at least one non-empty id');
+        query.set('task_ids', ids.slice(0, TASK_LIST_IDS_LIMIT).join(','));
+      }
+      const rows = responseItems(await host.transport.requestJson(`${base}/list?${query.toString()}`, signal));
       return rows.map((value, index) => {
         taskReference(value, index);
         validateMetadata(value as Record<string, unknown>, metadataShape, `items[${index}]`);

@@ -155,6 +155,7 @@ class TaskInfoRepository(TaskInfoRepositoryProtocol):
         *,
         owner_user_id: Optional[str] = None,
         keyword: Optional[str] = None,
+        task_ids: Optional[Sequence[str]] = None,
     ) -> list[TaskInfoRecord]:
         with self._db.orm_session() as db:
             keyword_filter = self._keyword_filter(keyword)
@@ -166,6 +167,8 @@ class TaskInfoRepository(TaskInfoRepositoryProtocol):
                 q = q.filter(self._model.status.in_([s.value for s in status]))
             if owner_user_id is not None:
                 q = q.filter(self._model.owner_user_id == owner_user_id)
+            if task_ids:
+                q = q.filter(self._model.task_id.in_(task_ids))
             if keyword_filter is not None:
                 q = q.filter(keyword_filter)
             rows = q.order_by(
@@ -180,6 +183,7 @@ class TaskInfoRepository(TaskInfoRepositoryProtocol):
         *,
         owner_user_id: Optional[str] = None,
         keyword: Optional[str] = None,
+        task_ids: Optional[Sequence[str]] = None,
         page: int = 1,
         page_size: int = 20,
     ) -> tuple[list[TaskInfoRecord], int]:
@@ -193,6 +197,8 @@ class TaskInfoRepository(TaskInfoRepositoryProtocol):
                 q = q.filter(self._model.status.in_([s.value for s in status]))
             if owner_user_id is not None:
                 q = q.filter(self._model.owner_user_id == owner_user_id)
+            if task_ids:
+                q = q.filter(self._model.task_id.in_(task_ids))
             if keyword_filter is not None:
                 q = q.filter(keyword_filter)
             total = q.count()
@@ -224,3 +230,30 @@ class TaskInfoRepository(TaskInfoRepositoryProtocol):
                 q = q.filter(self._model.gmt_modified >= gmt_modified_since)
             rows = q.order_by(self._model.gmt_modified.desc()).limit(limit).all()
             return [r.to_record() for r in rows]
+
+    def list_running_relay(
+        self,
+        *,
+        created_since: datetime,
+    ) -> list[TaskInfoRecord]:
+        """Return recoverable Relay tasks for the current environment and app.
+
+        The caller owns the persistence cutoff. Results are oldest-first so a
+        restart handles the longest-outstanding work first.
+        """
+        with self._db.orm_session() as db:
+            execution_config = SafeJsonDocument(self._model.execution_config)
+            orchestration_mode = JsonText(execution_config, "$.orchestration_mode")
+            rows = (
+                db.query(self._model)
+                .filter(
+                    self._model.env == get_current_env(),
+                    self._model.executor_app == get_current_executor_app(),
+                    self._model.status == Status.RUNNING.value,
+                    self._model.gmt_create >= created_since,
+                    orchestration_mode == "relay",
+                )
+                .order_by(self._model.gmt_create.asc(), self._model.id.asc())
+                .all()
+            )
+            return [row.to_record() for row in rows]

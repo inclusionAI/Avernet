@@ -28,7 +28,8 @@ const listCalls = (host: ReturnType<typeof makeHost>) => vi.mocked(host.transpor
 describe('TaskLoopView owns switcher UI, data and explicit selection', () => {
   it('queries the conversation owner and includes by_session relay associations, not unrelated tasks', async () => {
     const { host } = await mount([row('t1'), row('t2', 'relay'), row('foreign', 'elsewhere')], 'agent:main:session:sess:user:440718');
-    expect(listCalls(host).every(([path]) => path.endsWith('user_id=440718'))).toBe(true);
+    expect(listCalls(host).every(([path]) => path.includes('user_id=440718'))).toBe(true);
+    expect(listCalls(host).some(([path]) => path.includes('&task_ids=t1%2Ct2'))).toBe(true);
     expect(listCalls(host).length).toBeGreaterThan(0);
     expand(); const dropdown = screen.getByTestId('task-switcher-dropdown');
     expect(within(dropdown).getByText('Title t2')).toBeTruthy();

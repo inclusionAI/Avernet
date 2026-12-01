@@ -144,26 +144,43 @@ class RelaySessionRecovery:
                 "relay node has no valid assignee for the existing session"
             )
         lifecycle_stage = str(props.get("lifecycle_stage") or "").strip()
-        if abort_before_resume_run_id:
-            abort_run_id = str(abort_before_resume_run_id).strip()
-            if not abort_run_id:
-                raise RelaySessionPreconditionError(
-                    "relay node has no existing run_id to abort before resume"
-                )
+        abort_run_id = str(abort_before_resume_run_id or "").strip()
+        if abort_run_id:
             try:
-                await self._bot.cancel_run(abort_run_id)
+                run = await self._bot.get_run(abort_run_id)
+                status = str((run or {}).get("status") or "").upper()
+                if status not in {"PENDING", "RUNNING"}:
+                    logger.info(
+                        "[task][harness][relay-resume] pre-abort skipped; run is "
+                        "not active task=%s node=%s session=%s run=%s status=%s",
+                        node.task_id,
+                        node.node_id,
+                        session_id,
+                        abort_run_id,
+                        status or "unknown",
+                    )
+                else:
+                    await self._bot.cancel_run(abort_run_id)
+                    logger.info(
+                        "[task][harness][relay-resume] stale run aborted task=%s "
+                        "node=%s session=%s run=%s status=%s",
+                        node.task_id,
+                        node.node_id,
+                        session_id,
+                        abort_run_id,
+                        status,
+                    )
             except Exception as exc:
-                raise RelaySessionRecoveryError(
-                    f"abort before same-session resume failed: {exc}"
-                ) from exc
-            logger.info(
-                "[task][harness][relay-resume] stale run aborted task=%s node=%s "
-                "session=%s run=%s",
-                node.task_id,
-                node.node_id,
-                session_id,
-                abort_run_id,
-            )
+                logger.error(
+                    "[task][harness][relay-resume] pre-abort failed; continue resume "
+                    "task=%s node=%s session=%s run=%s error=%s: %s",
+                    node.task_id,
+                    node.node_id,
+                    session_id,
+                    abort_run_id,
+                    type(exc).__name__,
+                    exc,
+                )
         metadata: dict[str, Any] = {"session_id": session_id}
         if lifecycle_stage:
             metadata["bot_options"] = {"lifecycle_stage": lifecycle_stage}
