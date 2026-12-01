@@ -49,7 +49,14 @@ async def validate_identities(store, platform, signing_key: bytes, *, control_sc
         "SELECT DISTINCT strategy || '@' || strategy_version AS ref FROM evolution_run "
         "WHERE status IN ('queued', 'running')"
     ).fetchall()
-    if any(row["ref"] not in refs or row["ref"] not in platform.strategies for row in unresolved):
+    if any(
+        row["ref"] not in refs
+        or not (
+            row["ref"] in platform.strategies
+            or (platform.snapshot_lane and platform.snapshot_lane.owns(row["ref"]))
+        )
+        for row in unresolved
+    ):
         raise ValueError("outstanding run strategy is missing from the deployment")
     store.conn.execute(
         "CREATE TABLE IF NOT EXISTS evolution_identity (name TEXT PRIMARY KEY, digest TEXT NOT NULL)"

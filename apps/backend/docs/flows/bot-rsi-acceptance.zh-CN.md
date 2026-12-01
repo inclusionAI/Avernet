@@ -10,6 +10,8 @@
 → 单独 Apply → 核对新基线 / 文件 → 新会话验证
 ```
 
+如果只想确认新注册的 Hello 策略能在 Bot 上运行，用 [Hello Binding 模板](examples/rsi-acceptance/hello-binding.template.json)，把 `REPLACE_WITH_HELLO_REF` 换成注册返回的完整 ref。已有 Binding 的 Bot 只合并 `hello-manual` 这一条，保留其他条目。Hello 不产生候选，无需走下文的 Skill 上传、授权和 Apply。
+
 ## 0. 先确认环境（部署维护者配合）
 
 - Backend、Evolution、Worker、前端为兼容版本；策略已注册启用，模型与会话导出可用。

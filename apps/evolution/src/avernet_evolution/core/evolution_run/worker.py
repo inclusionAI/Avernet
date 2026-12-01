@@ -214,6 +214,8 @@ class Worker:
     last_error: str | None = None
     _stop: asyncio.Event = field(default_factory=asyncio.Event, repr=False)
 
+    factory_from_grant: Callable[[dict[str, Any]], Any] | None = None
+
     async def run_once(self, token: str) -> bool:
         grant = await self.transport.claim(self.worker_id, token, list(self.strategies))
         if grant is None:
@@ -230,7 +232,11 @@ class Worker:
     async def _execute(self, grant: dict[str, Any]) -> None:
         job_id, fencing = grant["job_id"], grant["fencing_token"]
         try:
-            strategy = self.strategies[grant["strategy_ref"]]
+            strategy = (
+                self.factory_from_grant(grant)
+                if self.factory_from_grant is not None
+                else self.strategies[grant["strategy_ref"]]
+            )
             instance = strategy if not isinstance(strategy, type) and hasattr(strategy, "run") else strategy()
             files = await self.transport.files(job_id, fencing)
             parent = StaticRevision(

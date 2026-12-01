@@ -18,6 +18,7 @@ from .core.evolution_run.ports import (
     GovernancePort,
     KillSwitchesPort,
 )
+from .core.evolution_run.snapshot_host import SnapshotLane
 from .core.evolution_strategy.protocols import Models
 
 
@@ -30,13 +31,24 @@ class AccessGrant:
 
 class AccessPort(Protocol):
     async def authorize(
-        self, *, bot_id: str, owner_hint: str, credentials: Mapping[str, str], write: bool
+        self,
+        *,
+        bot_id: str,
+        owner_hint: str,
+        credentials: Mapping[str, str],
+        write: bool,
     ) -> AccessGrant:
         """Reject missing/invalid proof and cross-Bot access with PermissionError.
 
         credentials are ephemeral request metadata; never persist or log them.
         Background providers must use scoped service delegation, not this cookie.
         """
+        ...
+
+
+class StrategyPublisher(Protocol):
+    async def publish(self, bundle: dict) -> str:
+        """Validate and persist an immutable release; never execute submitted code here."""
         ...
 
 
@@ -61,6 +73,10 @@ class Platform:
     # inside the trusted platform provider, never in a Worker environment.
     models: Models | None = None
     manual_delivery: ManualDelivery | None = None  # absent deployments remain read-only for promotion
+
+    snapshot_lane: SnapshotLane | None = None  # opt-in isolated, live registry
+
+    strategy_publisher: StrategyPublisher | None = None
 
     async def close(self) -> None:
         """Override to release provider resources after runner shutdown."""

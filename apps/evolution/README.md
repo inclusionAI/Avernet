@@ -5,6 +5,10 @@ Canonical Python 包为 `avernet_evolution`，不依赖 Backend 的 Python 包�
 历史规格仍在 [bot-evolution](../backend/docs/bot-evolution/README.zh-CN.md)；
 本次迁移记录和验收边界见 [migration report](../../docs/specs/2026-11-17-evolution-service-migration/report.md)。
 
+## 策略开发者入口
+
+**开发自己的策略从[策略 API / SPI 参考](docs/strategy-api-reference.zh-CN.md)开始。** §1–3 是实现、注册和在测试 Bot 上运行的最短流程；§4 给接入发布器的平台维护者；§5–7 供查询控制面和内部接口。可复制的 [HelloWorld、Persona 和 Skill 示例](examples/strategies/README.md)都包含源码和注册清单。
+
 **Source closeout (2026-11-26):** Bot-scoped model inference, frozen mutation
 scope, protected final strategy output and explicit human promotion authorization
 are implemented. Authorization records `basis=human`; a separate Backend Apply
@@ -152,6 +156,10 @@ Bearer <local-token 文件内容>`。夹具策略 `local/identity-hardening@1.0.
 
 Worker 镜像由 Platform 的每个策略注册版本提供，必须按 digest 固定；隔离宿主按注册版本
 分组派发，镜像自身应只声明对应的策略版本。旧版与新版可以共存，不可替换同版本镜像。
+可选的 `Platform.snapshot_lane` 允许多个不可变策略快照共用通用 Worker 镜像。平台负责实时目录、
+持久保存每个 ref 的原始快照与 digest，并提供隔离沙箱；控制面不导入快照中的代码。只有持有
+宿主一次性授权的 Worker 才能在认证 claim 时取得指定 ref 的快照，不接受 Worker 自选 ref；
+Worker 应验证快照身份后再加载。未提供此端口时继续使用上述静态注册，并不要求新协议。
 Worker 签名材料、控制面 profile/tenant 和策略注册定义/镜像摘要的身份存入数据库，冲突会拒绝启动；
 策略修改须提升版本。未记录 control-scope 的历史库首次升级前必须离线核对原租户；
 首次写入只能固定部署声明，不能反向证明历史数据属于该租户。不要把 local 夹具库
@@ -519,3 +527,9 @@ acceptance must be recorded separately from these isolated tests.
 
 正常 RSI 自动化仍需独立沙箱执行公共/业务 benchmark、得到真实反馈再走评测门禁。
 本入口不实现该评测，不把人工授权记录成 accept，也不以单测宣称真实 Bot 已验收。
+
+### Developer strategy registration (local deployments)
+
+`POST /openapi/v1/evolution/strategies` is the opt-in local author API. It publishes an immutable strategy ref, without running it or granting access to a Bot. Multiple refs can share one isolated Worker image. The SDK 1 JSON profile does not implement the proposed multipart agent-definition API.
+
+See the [strategy API / SPI reference](docs/strategy-api-reference.zh-CN.md) for request and response examples, the CLI, errors, deployment credentials and snapshot isolation. This section is retained as a stable link for existing callers.

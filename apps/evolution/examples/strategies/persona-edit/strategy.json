@@ -1,0 +1,21 @@
+{
+  "sdk": 1,
+  "id": "dev/persona-edit",
+  "needs": {
+    "experience.sessions@1": {},
+    "models@1": {}
+  },
+  "mutation_capability": [
+    {
+      "gene": "persona",
+      "include": "all",
+      "operations": [
+        "update"
+      ]
+    }
+  ],
+  "params_schema": {
+    "type": "object",
+    "additionalProperties": false
+  }
+}

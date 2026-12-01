@@ -171,7 +171,7 @@ skipped; the overall status is `pending` until every check can run.
 | §4.3 error set | done |
 | §8.4 conformance kit | done (local; provider contract tests belong to the platform) |
 | §9 `StrategyRegistry` protocol + in-memory reference | done |
-| §10 public API (`POST /evolution/strategies`, …) | **missing** — HTTP layer of `apps/evolution` |
+| §10 public API (`POST /evolution/strategies`, …) | [SDK 1 JSON registration](../../../../README.md#developer-strategy-registration-local-deployments) supported; multipart agent definitions and remaining §10 endpoints not implemented |
 | `06-evolution-run` run service, job leases, budget accounting | implemented in sibling `evolution_run`; see app guide for deployment gaps |
 
 The independent runtime supplies a real `StrategyContext`; `build_context` remains a test fixture, not production readiness proof.
