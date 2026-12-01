@@ -308,11 +308,26 @@ cursor is monotonic, so a duplicate completion with the same watermark is
 idempotent. An empty scan marks completion without an item write; a failed read
 or item must not call the endpoint.
 
-Each due rule is therefore dispatched as its own one-shot message. The
-instruction names only that rule's configured Dima containers and its
-natural-language filter, and points to the exact rule-bound Backend APIs.
-The message is per-Bot and per-permission scope; it is not a shared Skill or a
-globally reusable prompt.
+Each due rule is dispatched as its own one-shot message containing only the
+dynamic scan context: Backend base URL, rule ID, configured Dima containers,
+natural-language filter, incremental cursor, and scan cutoff. Stable Dima
+query, pagination, item processing, scan completion, idempotency, and failure
+behavior belongs to the shared `bbs-todo-auto-import` Skill rather than an
+inline Backend prompt. Metadata repeats routing facts for observability only;
+Bot behavior must not depend on transport metadata.
+
+Every scan explicitly loads that Skill from the selected scheduler Bot's
+physical runtime engine. Current sources are:
+
+- OpenClaw: `/home/admin/.openclaw/workspace/skills/skills-repo/infra/avernet/bbs-todo-auto-import/SKILL.md`
+- Claude Code: `/home/admin/.claude_code/workspace/skills/skills-repo/infra/avernet/bbs-todo-auto-import/SKILL.md`
+- AgentCoding: `/home/admin/.aicoding/workspace/skills/skills-repo/infra/avernet/bbs-todo-auto-import/SKILL.md`
+- Hermes: `/home/admin/.harness/workspace/skills/skills-repo/infra/avernet/bbs-todo-auto-import/SKILL.md`
+
+The Skill is not activated as a default Bot Skill. An unknown runtime, missing
+scheduler Bot, or unreadable Skill fails the scan closed instead of falling
+back to an inline workflow. The Skill derives the fixed item-processing and
+scan-completion routes from `backend_url` and `rule_id`.
 
 ## Bot execution and artifact reporting contract
 

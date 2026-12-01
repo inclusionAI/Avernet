@@ -16,6 +16,7 @@ from agentclaw.community.core.repository.implementations.task.todos import (
     TodoRepository,
     TodoTemplateRepository,
 )
+from agentclaw.community.core.repository.protocols.bot import BotRepository
 from agentclaw.community.core.repository.protocols.task.todo_artifacts import (
     TodoArtifactRepositoryProtocol,
 )
@@ -494,6 +495,7 @@ class TaskTodoBindings(Module):
         self,
         injector: Injector,
         task_dispatch: TaskDispatchConfig,
+        bot_repository: BotRepository,
     ) -> TodoAutoImportBotDispatchProtocol:
         try:
             bot = injector.get(OpenApiBotPort)
@@ -507,6 +509,7 @@ class TaskTodoBindings(Module):
             return UnavailableTodoAutoImportBotDispatch("OpenApiBotPort resolved to None")
         return TodoAutoImportBotDispatchService(
             bot,
+            bot_repository,
             backend_base_url=task_dispatch.backend_url,
         )
 

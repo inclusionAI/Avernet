@@ -66,6 +66,25 @@ class _Bot:
         return BotSendResult(run_id="run_1", session_id="session_1")
 
 
+class _BotRepository:
+    def __init__(self, bot: dict[str, Any] | None = None) -> None:
+        self.bot = bot or {"active_engine": "openclaw"}
+        self.calls: list[tuple[str, str]] = []
+
+    def get_by_id_and_owner(
+        self,
+        bot_id: str,
+        owner_id: str,
+        *,
+        execution_options: dict | None = None,
+        env: str | None = None,
+    ) -> dict[str, Any] | None:
+        assert execution_options is None
+        assert env is None
+        self.calls.append((bot_id, owner_id))
+        return self.bot
+
+
 class _Dispatch:
     def __init__(self) -> None:
         self.calls: list[tuple[TodoAutoImportRuleRecord, datetime]] = []
@@ -125,10 +144,12 @@ def _config() -> TodoAutoImportSchedulerConfig:
     )
 
 
-def test_dispatch_sends_structured_scan_job_to_owner_scoped_bot() -> None:
+def test_dispatch_loads_skill_and_sends_only_dynamic_scan_context() -> None:
     bot = _Bot()
+    bot_repository = _BotRepository()
     service = TodoAutoImportBotDispatchService(
         bot,
+        bot_repository,
         backend_base_url="https://backend.example",
     )
 
@@ -137,40 +158,61 @@ def test_dispatch_sends_structured_scan_job_to_owner_scoped_bot() -> None:
     result = asyncio.run(service.dispatch(_rule(), now=NOW))
 
     assert result == "run_1"
+    assert bot_repository.calls == [("scheduler_bot", "user_1")]
     assert len(bot.calls) == 1
     assert bot.calls[0]["bot_id"] == "scheduler_bot:user_1"
     assert bot.calls[0]["message_id"] is not None
     message = bot.calls[0]["message"]
     payload = bot.calls[0]["metadata"]["todo_auto_import_dispatch"]
-    assert payload["action"] == "todo.auto_import.scan"
-    assert payload["rule_id"] == "rule_1"
-    assert payload["space_id"] == 7
-    assert payload["source_container_ids"] == ["W1", "P1"]
-    assert payload["starting_cursor_updated_at"] is None
-    assert payload["scan_complete_cursor_updated_at"] == NOW.isoformat()
-    assert payload["scheduler_bot_id"] == "scheduler_bot"
-    assert "[DIMA-TODO-IMPORT]" in message
-    assert "读取范围（Dima 容器 ID，以 ID 为准）:" in message
-    assert "- W1" in message
-    assert "- P1" in message
-    assert "筛选条件: 高优研发事项" in message
-    assert "增量查询起点: 从 Dima 当前可见数据开始" in message
-    assert f"本轮扫描截止水位: {NOW.isoformat()}" in message
+    assert payload == {
+        "action": "todo.auto_import.scan",
+        "rule_id": "rule_1",
+        "space_id": 7,
+        "source_type": "dima",
+        "source_container_ids": ["W1", "P1"],
+        "starting_cursor_updated_at": None,
+        "scan_complete_cursor_updated_at": NOW.isoformat(),
+        "triggered_at": NOW.isoformat(),
+    }
+    assert "[TODO-AUTO-IMPORT]" in message
     assert (
-        "https://backend.example/api/v1/collaboration/tasks/todos/"
-        "sources/dima/auto-import-rules/rule_1/items/process"
+        "/home/admin/.openclaw/workspace/skills/skills-repo/infra/avernet/"
+        "bbs-todo-auto-import/SKILL.md"
     ) in message
-    assert (
-        "https://backend.example/api/v1/collaboration/tasks/todos/"
-        "sources/dima/auto-import-rules/rule_1/scan-complete"
-    ) in message
-    assert "不要调用扫描完成接口" in message
-    assert "处理接口会根据 rule_id 自动绑定" in message
+    assert "后端地址：https://backend.example" in message
+    assert "规则 ID：rule_1" in message
+    assert "来源系统：Dima" in message
+    assert "扫描范围：W1、P1" in message
+    assert "筛选条件：高优研发事项" in message
+    assert "增量起点：无" in message
+    assert f"本轮截止水位：{NOW.isoformat()}" in message
+    assert "/items/process" not in message
+    assert "/scan-complete" not in message
+    assert "created_by" not in message
+    assert "team_1" not in message
+    assert "任务要求" not in message
+    assert "运行上下文" not in message
+
+
+def test_dispatch_fails_closed_for_unsupported_runtime_engine() -> None:
+    service = TodoAutoImportBotDispatchService(
+        _Bot(),
+        _BotRepository({"active_engine": "teclaw"}),
+        backend_base_url="https://backend.example",
+    )
+
+    import asyncio
+
+    with pytest.raises(
+        ValueError,
+        match="not implemented for runtime engine: 'teclaw'",
+    ):
+        asyncio.run(service.dispatch(_rule(), now=NOW))
 
 
 def test_dispatch_backend_url_is_required() -> None:
     with pytest.raises(ValueError, match="backend URL is not configured"):
-        TodoAutoImportBotDispatchService(_Bot(), backend_base_url=" ")
+        TodoAutoImportBotDispatchService(_Bot(), _BotRepository(), backend_base_url=" ")
 
 
 def test_unavailable_dispatch_fails_closed() -> None:
