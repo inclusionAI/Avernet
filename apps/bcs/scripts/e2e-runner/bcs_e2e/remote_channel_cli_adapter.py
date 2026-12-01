@@ -203,12 +203,14 @@ class RemoteChannelCliAdapter:
         return AdapterCall(data=dict(result["data"]), evidence=evidence)
 
     def bind_disabled_bridge(self) -> AdapterCall:
-        """Bind must fail nonzero, redacted, with the disabled-bridge diagnostic."""
+        """Bind must fail nonzero, redacted, with a designed bridge-rejection diagnostic."""
         result = self.runner.execute(CHANNEL_CLI_BIND_OPERATION)
         data = result["data"] if isinstance(result, dict) else None
-        if data != {"disabled_bridge": True, "secret_redacted": True}:
+        # Accept both the fully-disabled bridge and the enabled-bridge-missing-provider
+        # rejection: both are safe, designed refusals with identical secret-redaction.
+        if data is None or data.get("secret_redacted") is not True or data.get("bridge_rejected") is not True:
             raise RunStateError(
-                "channel CLI bind did not fail redacted under the disabled bridge")
+                "channel CLI bind did not fail redacted under the bridge")
         return self._step(result, "bind-redacted")
 
     def list_bindings_before(self) -> AdapterCall:

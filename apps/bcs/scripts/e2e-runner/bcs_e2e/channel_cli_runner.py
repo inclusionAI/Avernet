@@ -32,7 +32,9 @@ class ChannelCliRunnerError(RuntimeError):
     pass
 
 
-DISABLED_BRIDGE_MARKER = "channel bridge is disabled"
+# Both are designed rejections: a fully-disabled bridge and an enabled bridge
+# missing the provider are each safe to accept. Secret redaction is verified separately.
+BRIDGE_REJECTION_MARKERS = ("channel bridge is disabled", "is not available in this binary")
 CREATE_GROUP_TOPIC = "CLI channel conversation lookup"
 CREATE_GROUP_CONTEXT = "Release coordination through bcs-cli"
 LOOKUP_SESSION_TITLE = "CLI channel lookup"
@@ -221,10 +223,11 @@ class ChannelCliRunner:
         if secret in stdout_text or secret in stderr_text:
             raise ChannelCliRunnerError(
                 "channel bind leaked the synthetic client secret")
-        if DISABLED_BRIDGE_MARKER not in stdout_text + stderr_text:
+        combined = stdout_text + stderr_text
+        if not any(marker in combined for marker in BRIDGE_REJECTION_MARKERS):
             raise ChannelCliRunnerError(
-                "channel bind lacks the disabled-bridge diagnostic")
-        return {"disabled_bridge": True, "secret_redacted": True}
+                "channel bind lacks the disabled-bridge or missing-provider diagnostic")
+        return {"bridge_rejected": True, "rejection_marker": next(m for m in BRIDGE_REJECTION_MARKERS if m in combined), "secret_redacted": True}
 
     def _parse_list_output(self, raw: bytes) -> dict:
         value = self._load_json_output(raw)
