@@ -111,7 +111,17 @@ function messageEntry(task: RecoveryTask, event: RecoveryEvent): Entry {
   const laterProof =
     key &&
     task.timeline.some((later) => {
-      if (later.kind !== 'observation' || later.at_ms < event.at_ms) return false;
+      if (later.at_ms < event.at_ms) return false;
+      if (later.kind === 'operation') {
+        const proof = operationContent(later);
+        return (
+          proof.toolName === 'session_read' &&
+          proof.status === 'succeeded' &&
+          proof.result.delivery_confirmed === true &&
+          proof.result.delivery_key === key
+        );
+      }
+      if (later.kind !== 'observation') return false;
       const judgment = object(later.payload.judgment);
       const delivery = reportSection(text(judgment.summary), ['触达', '消息是否送达']);
       return judgment.delivery === 'confirmed' && Boolean(delivery?.includes(key));
