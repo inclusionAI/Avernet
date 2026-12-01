@@ -128,9 +128,9 @@ export default function AgentComputeRunPage() {
         {/* 状态条：状态、目标、执行/完成数、起止时间——一屏内交代这次运行的全部要点。 */}
         <section
           aria-label="运行状态"
-          className="mt-4 flex flex-col gap-2 rounded-xl border border-divider bg-card p-4"
+          className="mt-4 flex min-w-0 flex-col gap-2 rounded-xl border border-divider bg-card p-4"
         >
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 text-sm">
             <Badge tone={runStatusTone(status)}>
               {status ? runStatusLabel(status) : '读取中'}
             </Badge>
@@ -144,7 +144,10 @@ export default function AgentComputeRunPage() {
             <span className="font-mono text-xs text-muted-foreground">{runId}</span>
           </div>
           {goal ? (
-            <p className="m-0 max-h-24 overflow-auto whitespace-pre-wrap break-words text-sm">
+            // `wrap-anywhere` is what actually splits an unbroken run (a URL or
+            // base64 token); `break-words` alone leaves it as one wide line and
+            // the status card grows past the viewport.
+            <p className="m-0 max-h-24 min-w-0 overflow-auto whitespace-pre-wrap break-words wrap-anywhere text-sm">
               {goal}
             </p>
           ) : null}
@@ -179,13 +182,13 @@ export default function AgentComputeRunPage() {
             {/* 最终结果优先：它是大多数人次打开详情想先看到的东西。 */}
             <section className="flex flex-col gap-2">
               <h3 className="m-0 text-sm font-semibold">最终结果</h3>
-              <div className="rounded-xl border border-divider bg-card p-4">
-                <ValueBlock
-                  value={detail.detail.final_answer}
-                  label="结果"
-                  empty="（还没有最终结果）"
-                />
-              </div>
+              {/* The block is its own frame; the old card added a border and p-4
+                  around it, which read as a wide empty gutter. */}
+              <ValueBlock
+                value={detail.detail.final_answer}
+                label="结果"
+                empty="（还没有最终结果）"
+              />
             </section>
 
             {/* 主从布局：左选 Agent，右看它的产出；xl 以下折成单列。 */}
