@@ -101,6 +101,7 @@ export interface BotEditorRoutine {
   enabled: boolean;
   timezone?: string;
   model?: string;
+  runtime?: string;
   timeoutSecs?: number;
   modifiedAt?: string;
   /** 后端若提供则展示；不可用时 UI 明确展示占位，不在前端推算。 */
@@ -114,9 +115,20 @@ export interface BotEditorRoutineInput {
   enabled: boolean;
   timezone?: string;
   model?: string;
+  runtime?: string;
   timeoutSecs: number;
 }
+export interface BotModelTarget {
+  stage?: string;
+  device_uuid?: string;
+}
+
 export interface BotEditorModel {
+  runtime?: string;
+  display_name?: string;
+  upstream_provider_id?: string;
+  upstream_provider_name?: string;
+  model_provider?: string;
   id: string;
   name: string;
   provider: string;

@@ -83,6 +83,7 @@ export function RoutinePanel({
             enabled: item.enabled,
             timezone: item.timezone || 'Asia/Shanghai',
             model: item.model,
+            runtime: item.runtime,
             timeoutSecs: item.timeoutSecs ?? 86400,
           }
         : empty,

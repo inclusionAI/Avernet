@@ -10,7 +10,7 @@ import type {
   RoutineForm,
   RoutineTarget,
 } from '@/services/botScheduledTasks/types';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';import type { BotModelTarget } from '@/domain/botEditor';
 export function useScheduledTasks(
   botId: string,
   entityId: string | undefined,
@@ -180,7 +180,10 @@ export function useScheduledTasks(
       setBusy(false);
     }
   }
-  const loadModels = useCallback(() => botEditorService.listRoutineModels(botId, entityId ?? legacyOwnerId), [botId, entityId, legacyOwnerId]);
+  const loadModels = useCallback(
+    (target?: BotModelTarget) => botEditorService.listRoutineModels(botId, entityId ?? legacyOwnerId, target),
+    [botId, entityId, legacyOwnerId],
+  );
   return {
     identity,
     context,

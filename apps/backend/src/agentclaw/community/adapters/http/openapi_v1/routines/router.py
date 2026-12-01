@@ -144,6 +144,8 @@ async def create_routine(
     }
     if body.model:
         adapter_body["model"] = body.model
+    if body.runtime:
+        adapter_body["runtime"] = body.runtime
     result = await call_cron(factory.create_cron, request=request, actor=actor,
         bot_id=bot_id,
         user_id=owner_id,
@@ -232,6 +234,8 @@ async def update_routine(
     # every other partial-update field here.
     if body.model:
         update_body["model"] = body.model
+    if body.runtime:
+        update_body["runtime"] = body.runtime
     if body.timeout_secs is not None:
         update_body["timeout_secs"] = body.timeout_secs
     if body.trigger is not None:

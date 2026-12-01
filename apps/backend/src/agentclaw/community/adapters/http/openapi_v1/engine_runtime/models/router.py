@@ -77,6 +77,9 @@ def _map_model(data: dict[str, Any]) -> Model:
         model_id=str(data.get("id", "")),
         name=str(data.get("name") or ""),
         provider=str(data.get("provider") or ""),
+        **{key: value for key in (
+            "runtime", "display_name", "upstream_provider_id", "upstream_provider_name", "model_provider",
+        ) if isinstance(value := data.get(key), str)},
     )
 
 

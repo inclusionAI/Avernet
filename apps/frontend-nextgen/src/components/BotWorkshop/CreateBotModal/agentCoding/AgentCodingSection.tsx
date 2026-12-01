@@ -185,6 +185,7 @@ export function AgentCodingSection({
             />
           ) : (
             <DynamicTemplateFields
+              key={`${selected.key}:${selected.versionId}`}
               fields={selected.fields as BotTemplateField[]}
               value={value.values}
               contextValues={{ ...selected.config, ...value.values }}

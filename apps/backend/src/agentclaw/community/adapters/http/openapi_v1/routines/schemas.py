@@ -146,6 +146,7 @@ class Routine(BaseModel):
         "its definition but never fires."
     )
     timezone: str | None = Field(default=None, description=_TIMEZONE_DESC)
+    runtime: str | None = Field(default=None, description="Optional execution engine override; distinct from runtime_stage.")
     model: str | None = Field(
         default=None,
         description="Model the firing sessions run on; null when the routine "
@@ -208,6 +209,7 @@ class RoutineSpec(BaseModel):
     trigger: ScheduleTrigger = Field(description="When the routine fires.")
     command: str = Field(description=_COMMAND_DESC)
     timezone: str | None = Field(default=None, description=_TIMEZONE_DESC)
+    runtime: str | None = Field(default=None, description="Optional execution engine override; distinct from runtime_stage.")
     model: str | None = Field(default=None, description=_MODEL_DESC)
     # Optional rather than plain int: a read-back ``null`` (engine reported no
     # timeout) must copy back into a create without tripping a 422 — the read
@@ -258,6 +260,7 @@ class RoutineUpdate(BaseModel):
         default=None, description="New instruction; omit to keep."
     )
     timezone: str | None = Field(default=None, description=_TIMEZONE_DESC)
+    runtime: str | None = Field(default=None, description="Optional execution engine override; distinct from runtime_stage.")
     model: str | None = Field(
         default=None,
         description="New model override; omit to keep. Clearing a previously "

@@ -5,23 +5,23 @@ import { Modal, ModalContent, ModalFooter, ModalHeader, ModalTitle } from '@/com
 import { Segmented } from '@/components/ui/Segmented';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/Select';
 import { Textarea } from '@/components/ui/Textarea';
-import type { BotEditorModel } from '@/domain/botEditor';
+import type { BotEditorModel, BotModelTarget } from '@/domain/botEditor';
 import {
   DEFAULT_ROUTINE_CRON,
   isRoutineSchedulePreset,
   ROUTINE_SCHEDULE_PRESETS,
 } from '@/services/botWorkshop/routineSchedule';
 import {
+  routineInstanceIds,
+  routineInstanceMode,
   stageNames,
   validateCreateTarget,
-  routineInstanceMode,
-  routineInstanceIds,
   type ManagedRoutine,
   type RoutineContext,
   type RoutineForm,
   type RoutineStage,
 } from '@/services/botScheduledTasks/types';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { RoutineCronPreview } from './RoutineCronPreview';
 import { RoutineInstanceFixedSelect, RoutineInstanceMultiSelect } from './RoutineInstanceMultiSelect';
 import { useRoutineModels } from './useRoutineModels';
@@ -44,7 +44,7 @@ export function RoutineFormDialog({
   editable: boolean;
   onClose: () => void;
   onSave: (form: RoutineForm) => Promise<void>;
-  onLoadModels: () => Promise<BotEditorModel[]>;
+  onLoadModels: (target?: BotModelTarget) => Promise<BotEditorModel[]>;
 }) {
   const [form, setForm] = useState<RoutineForm>(() =>
     original
@@ -60,7 +60,15 @@ export function RoutineFormDialog({
         },
   );
   const [customCron, setCustomCron] = useState(!isRoutineSchedulePreset(form.cron));
-  const { models, error: modelsError, loading: modelsLoading } = useRoutineModels(onLoadModels);
+  const loadModels = useCallback(
+    () =>
+      onLoadModels({
+        stage: form.runtime_stage || 'draft',
+        device_uuid: form.device_uuid || undefined,
+      }),
+    [onLoadModels, form.runtime_stage, form.device_uuid],
+  );
+  const { models, error: modelsError, loading: modelsLoading } = useRoutineModels(loadModels);
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
   const [error, setError] = useState('');

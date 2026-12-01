@@ -15,6 +15,7 @@ import {
   supportEnginesAllowCodefuse,
 } from './compat/supportEngines';
 import { validateCodefuseTokenOwner } from './compat/token';
+import { getTemplateProviderModels } from '@/utils/templateModelProviders';
 type TemplateConfig = Record<string, any>;
 export type { ModelOption } from './CodingModelData';
 interface CodingModelConfigFieldProps {
@@ -26,6 +27,8 @@ interface CodingModelConfigFieldProps {
   required?: boolean;
   /** 编辑 Bot 配置时由外层按当前 Bot 容器(/api/models)传入模型列表；未传则保留新建 Bot 的静态+CodeFuse 逻辑。 */
   modelOptions?: ModelOption[];
+  /** Public models from the selected template; appended only in creation mode. */
+  additionalModelOptions?: ModelOption[];
   modelsLoading?: boolean;
   modelsLoadError?: string | null;
   botId?: string;
@@ -41,6 +44,7 @@ export const CodingModelConfigField: React.FC<CodingModelConfigFieldProps> = ({
   label = '默认模型',
   required = false,
   modelOptions,
+  additionalModelOptions,
   modelsLoading = false,
   botId,
 }) => {
@@ -56,7 +60,18 @@ export const CodingModelConfigField: React.FC<CodingModelConfigFieldProps> = ({
     [initialConfig?.support_engines],
   );
   const allowCodefuseModels = supportEnginesAllowCodefuse(supportEngines);
-  const [selectedModel, setSelectedModel] = useState<ModelOption | null>(null);
+  const [selectedModel, setSelectedModel] = useState<ModelOption | null>(() => {
+    if (!initialConfig?.model) return null;
+    return (
+      modelOptions?.find((model) => isSameModelSelection(model, initialConfig.model, initialConfig.runtime)) || {
+        id: initialConfig.model,
+        provider: '',
+        name: initialConfig.model,
+        display_name: initialConfig.model,
+        runtime: initialConfig.runtime,
+      }
+    );
+  });
   const [cfuseToken, setCfuseToken] = useState(initialConfig?.token || '');
   const [showModelDropdown, setShowModelDropdown] = useState(false);
   const [activeRuntimeGroup, setActiveRuntimeGroup] = useState<string | null>(null);
@@ -67,12 +82,7 @@ export const CodingModelConfigField: React.FC<CodingModelConfigFieldProps> = ({
   useEffect(() => {
     let cancelled = false;
     const load = async () => {
-      if (usingExternalModelOptions || !allowCodefuseModels) {
-        setCfuseModels([]);
-        setCfuseModelsLoading(false);
-        return;
-      }
-      if (!userNo || !modelsUrl) {
+      if (usingExternalModelOptions || !allowCodefuseModels || !userNo || !modelsUrl) {
         setCfuseModels([]);
         setCfuseModelsLoading(false);
         return;
@@ -89,12 +99,16 @@ export const CodingModelConfigField: React.FC<CodingModelConfigFieldProps> = ({
       cancelled = true;
     };
   }, [allowCodefuseModels, modelsUrl, userNo, usingExternalModelOptions]);
+  const templateModels = useMemo(
+    () => additionalModelOptions ?? getTemplateProviderModels(initialConfig),
+    [additionalModelOptions, initialConfig],
+  );
   const allModels = useMemo(() => {
     const rawModels = usingExternalModelOptions
       ? modelOptions || []
-      : [...ANTCHAT_MODELS, ...CODEX_MODELS, ...cfuseModels];
+      : [...ANTCHAT_MODELS, ...CODEX_MODELS, ...cfuseModels, ...templateModels];
     return filterModelsBySupportEngines(rawModels, supportEngines);
-  }, [cfuseModels, modelOptions, supportEngines, usingExternalModelOptions]);
+  }, [templateModels, cfuseModels, modelOptions, supportEngines, usingExternalModelOptions]);
   const codefuseAuthPlaceholders = useMemo(() => allModels.filter(isCodefuseAuthPlaceholder), [allModels]);
   const selectableModels = useMemo(() => allModels.filter((model) => !isCodefuseAuthPlaceholder(model)), [allModels]);
   const hasCodefuseAuthPlaceholder = codefuseAuthPlaceholders.length > 0;

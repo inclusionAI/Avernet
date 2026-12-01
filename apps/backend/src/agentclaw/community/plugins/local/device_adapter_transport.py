@@ -231,6 +231,7 @@ class InMemoryDeviceAdapterTransport(MockSeam, DeviceAdapterTransport):
                 # The engine's cron item carries the model override inside the
                 # payload; mirrors what the production adapters read back.
                 "model": body.get("model"),
+                "runtime": body.get("runtime"),
             },
             "session_target": f"session:{cron_id}:user:default",
             "state": self._default_state(),
@@ -507,6 +508,8 @@ class InMemoryDeviceAdapterTransport(MockSeam, DeviceAdapterTransport):
                         item["payload"]["timeout_secs"] = body["timeout_secs"]
                     if "model" in body:
                         item["payload"]["model"] = body["model"]
+                    if "runtime" in body:
+                        item["payload"]["runtime"] = body["runtime"]
                 item["updated_at_ms"] = _BASE_MS + 1000
                 return {"success": True, "data": item}
             if method == "DELETE":
