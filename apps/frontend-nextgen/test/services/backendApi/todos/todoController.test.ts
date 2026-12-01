@@ -46,6 +46,7 @@ describe('todoController', () => {
         page_no: 1,
         page_size: 100,
         scope: 'accessible',
+        user_id: 'human-1',
       },
       operation: 'list-todo-spaces',
       retryOnTransient: true,
