@@ -1,0 +1,14 @@
+apps/baas/src/secbaas/community/core/service/publish_manage/_publish_service.py
+  h_9d7cfd405752f5 3230-3232
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3707f17f76a0d5f37f46861b89243239baa8f32c",
+  "prompts": {},
+  "humans": {
+    "h_9d7cfd405752f5": {
+      "author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}
