@@ -252,6 +252,7 @@ class AicodingRestartHandler:
         publish_progress: Callable[[int], dict],
         clock=time.time,
         recovery_port: Callable[[], GuardedAicodingRestartPort] | None = None,
+        publish_request_id: Callable[[int], str | None] | None = None,
     ):
         self.repository = repository
         self.task_queue = task_queue
@@ -259,6 +260,7 @@ class AicodingRestartHandler:
         self.publish_progress = publish_progress
         self.clock = clock
         self.recovery_port = recovery_port
+        self.publish_request_id = publish_request_id
 
     def handle(self, payload):
         if (
@@ -479,11 +481,10 @@ class AicodingRestartHandler:
         state.update({"RESTARTING"}, phase="WAITING_READY", handoff=handoff)
 
     def _publish_has_recovery_id(self, publish_id, fault_id):
-        if not str(publish_id or "").isdigit():
+        if self.publish_request_id is None or not str(publish_id or "").isdigit():
             return False
         try:
-            baas_service = self.bot_service_provider()._baas_service_provider()
-            return baas_service.get_publish_request_id(int(publish_id), timeout=4) == fault_id
+            return self.publish_request_id(int(publish_id)) == fault_id
         except Exception:
             logger.warning("Could not verify BaaS coding restart operation")
             return False

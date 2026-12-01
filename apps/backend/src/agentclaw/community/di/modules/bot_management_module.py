@@ -429,6 +429,9 @@ class BotManagementModule(Module):
             GuardedAicodingRestartHandler(
                 **dependencies,
                 recovery_port=lambda: injector.get(GuardedAicodingRestartPort),
+                publish_request_id=lambda publish_id: injector.get(BaasService).get_publish_request_id(
+                    publish_id, timeout=4.0,
+                ),
             ),
         )
 
