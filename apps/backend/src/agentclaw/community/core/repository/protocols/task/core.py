@@ -417,7 +417,7 @@ class TaskGraphRepositoryProtocol(Protocol):
         instance_id: str,
         lease_seconds: int,
     ) -> bool:
-        """Claim a recovery lease for one task."""
+        """Claim the durable execution lease for one task."""
         ...
 
     @abstractmethod
@@ -428,12 +428,12 @@ class TaskGraphRepositoryProtocol(Protocol):
         instance_id: str,
         lease_seconds: int,
     ) -> bool:
-        """Extend a lease owned by this instance."""
+        """Extend the durable execution lease owned by this instance."""
         ...
 
     @abstractmethod
     def release_lease(self, task_id: str, *, instance_id: str) -> bool:
-        """Release a lease owned by this instance."""
+        """Release the durable execution lease owned by this instance."""
         ...
 
     @abstractmethod
