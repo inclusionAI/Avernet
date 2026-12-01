@@ -15,6 +15,7 @@ export const monitoringDdl = [
   session_id VARCHAR(255) DEFAULT NULL COMMENT '上游真实Session ID',
   session_nas_path TEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin DEFAULT NULL COMMENT '实际诊断原会话NAS路径，仅内部存储和自愈使用，不返回页面',
   runtime_identity TEXT DEFAULT NULL COMMENT '完整运行身份JSON，仅内部存储和自愈使用，不返回页面',
+  diagnostic_ext_json TEXT DEFAULT NULL COMMENT '诊断扩展信息JSON，存单次诊断输入和输出Token',
   trace_id VARCHAR(255) DEFAULT NULL COMMENT 'AI Vision Trace ID，TE上报必填',
   occurred_at_ms BIGINT DEFAULT NULL COMMENT '会话时间，UTC Unix毫秒，无可靠值时为空',
   diagnosed_at_ms BIGINT NOT NULL COMMENT '最终诊断完成时间，UTC Unix毫秒',
@@ -69,6 +70,15 @@ export function renderMonitoringDdl(dialect: Dialect): string[] {
 export async function initializeMonitoringSqlite(db: IDatabase): Promise<void> {
   if (db.dbType !== "sqlite") throw new Error("Monitoring local initialization requires SQLite");
   for (const ddl of renderMonitoringDdl(db.dialect)) await db.exec(ddl);
+  const usageColumn = () => db.query("SELECT name FROM pragma_table_info('insight_monitoring_diagnose') WHERE name = 'diagnostic_ext_json'");
+  if (!(await usageColumn()).length) {
+    try {
+      await db.exec("ALTER TABLE insight_monitoring_diagnose ADD COLUMN diagnostic_ext_json TEXT NULL");
+    } catch (error) {
+      // Another local initializer may have added the column while this one was waiting.
+      if (!(await usageColumn()).length) throw error;
+    }
+  }
   for (const table of ["insight_monitoring_diagnose", "insight_monitoring_bot_check"]) {
     await db.exec(`CREATE TRIGGER IF NOT EXISTS trg_${table}_update AFTER UPDATE ON ${table}
       FOR EACH ROW BEGIN UPDATE ${table} SET gmt_modified = (unixepoch()) WHERE id = NEW.id; END`);

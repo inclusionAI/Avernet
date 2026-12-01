@@ -14,6 +14,7 @@ export type Engine = "OC" | "TE";
 export type Decision = "ALERT" | "PASS" | "UNRESOLVED";
 export type CheckStatus = "HEALTHY" | "ERROR" | "UNKNOWN" | "PAUSED";
 export type MonitoringBot = { botId: string; engine: Engine };
+export type DiagnosticExt = { usage: { input_tokens: number | null; output_tokens: number | null } };
 type DiagnosisFields = {
   eventId: string;
   diagnosisId: string;
@@ -25,6 +26,8 @@ type DiagnosisFields = {
   sessionId: string | null;
   /** Optional first-write-only NAS metadata; stored internally, never exposed in page DTOs. */
   sessionNasPath?: string;
+  /** Optional per-diagnosis usage, persisted only on the first successful write. */
+  diagnosticExt?: DiagnosticExt;
   traceId: string | null;
   occurredAt: string | null;
   diagnosedAt: string;
@@ -52,7 +55,7 @@ export type BotCheck = {
   lastSuccessfulCheckAt: string | null;
   status: CheckStatus;
 };
-export type DiagnosisItem = Omit<DiagnosisEvent, "eventId" | "engine" | "runtimeIdentity" | "sessionNasPath">;
+export type DiagnosisItem = Omit<DiagnosisEvent, "eventId" | "engine" | "runtimeIdentity" | "sessionNasPath" | "diagnosticExt">;
 export type DiagnosisQuery = {
   startMs: number | null;
   endMs: number | null;
