@@ -672,8 +672,12 @@ impl Logs {
 /// Nothing a log line may carry: body, path, credential, peer text.
 fn assert_safe(lines: &[String]) {
     for line in lines {
-        for secret in ["compare the quarters", "test-fixture-token", "Bearer", "/rpc", "private diagnostic", "http://"] {
-            assert!(!line.contains(secret), "{secret} leaked: {line}");
+        for (n, forbidden) in ["compare the quarters", "test-fixture-token", "Bearer", "/rpc", "private diagnostic", "http://"]
+            .iter()
+            .enumerate()
+        {
+            // Name the case by index: the forbidden text itself is never printed.
+            assert!(!line.contains(forbidden), "forbidden text #{n} in a log line");
         }
     }
 }
