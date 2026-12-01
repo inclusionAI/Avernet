@@ -111,7 +111,12 @@ def cfg_test_lines(source):
     words, spans, pairs = scanned
     gated = set()
     i = 0
+    after_inner_attr = 0
     while i < len(words):
+        if words[i:i + 3] == ['#', '!', '[']:
+            i = pairs[i + 2] + 1
+            after_inner_attr = i
+            continue
         # Macro arguments are token trees, not necessarily Rust items.
         if words[i] == '!' and i + 1 in pairs:
             i = pairs[i + 1] + 1
@@ -126,7 +131,10 @@ def cfg_test_lines(source):
                     and _requires_test(words, pairs, i + 4, close - 1)):
                 test_only = True
             i = close + 1
-        end = _item_end(words, pairs, i) if test_only else None
+        # In a generic parameter list `#[cfg(test)] const N: usize` is
+        # not an item. Searching for its semicolon would cross the function.
+        at_item_boundary = start == after_inner_attr or words[start - 1] in (';', '{', '}')
+        end = _item_end(words, pairs, i) if test_only and at_item_boundary else None
         if end is not None:
             # A neighboring production item can share the first or last line.
             first = spans[start][0] + (start > 0 and spans[start - 1][1] == spans[start][0])

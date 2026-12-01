@@ -469,6 +469,26 @@ fn production() {}'''
         source = '#[cfg(test)]\nconst unsafe fn fixture() {}\nfn production() {}\nconst PROD: u8 = 1;'
         self.assertEqual(changed_line_cov.cfg_test_lines(source), {1, 2})
 
+    def test_cfg_on_const_generic_is_not_an_item_boundary(self):
+        for preceding in ('', '#[cfg(not(test))] const LIMIT: usize,'):
+            with self.subTest(preceding=preceding):
+                source = '\n'.join([
+                    '#![allow(dead_code)]', '#[cfg(test)]', 'const FIXTURE: usize = 0;',
+                    'pub fn prod<', preceding, '#[cfg(test)] const LIMIT: usize,',
+                    '>() -> usize {', '    1', '}', 'const AFTER: usize = 0;',
+                ])
+                self.assertEqual(changed_line_cov.cfg_test_lines(source), {2, 3})
+
+    def test_measure_uses_llvm_line_numbers_with_lone_cr(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory, 'apps', 'bcs', 'src', 'lib.rs')
+            target.parent.mkdir(parents=True)
+            target.write_bytes(b'/* a\rb */\r\n#[cfg(test)]\nfn fixture() {}\r\nfn prod() {}\n')
+            path = 'src/lib.rs'
+            result = changed_line_cov.measure({path: {3, 4}}, {path: {3: 1, 4: 0}},
+                                              repo_root=directory)
+            self.assertEqual((result.instrumentable, result.covered), (1, 0))
+
     def test_measure_excludes_gated_lines_from_denominator(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

@@ -211,7 +211,8 @@ def measure(changed, coverage, ignore_regex=None, skip_regex=None, repo_root=Non
         instrumentable = [n for n in lines if n in hits]
         if repo_root and instrumentable and path.endswith(".rs"):
             try:
-                with open(os.path.join(repo_root, BCS_PREFIX, path), encoding="utf-8") as handle:
+                # LLVM counts LF bytes; universal-newline translation would also count lone CRs.
+                with open(os.path.join(repo_root, BCS_PREFIX, path), encoding="utf-8", newline="") as handle:
                     gated = cfg_test_lines(handle.read())
             except OSError:
                 gated = set()
