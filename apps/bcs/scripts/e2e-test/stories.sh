@@ -1753,7 +1753,13 @@ story_user_validates_external_channel_setup() {
         "{\"channel_type\":\"e2e-uninstalled-channel\",\"account_ref\":\"account-$$\",\"target\":{\"bot\":{\"bot_id\":\"${BOT_CEO_UUID}\"}},\"outbound_visibility\":\"full_transcript\",\"env\":\"local\",\"config\":{\"mode\":\"story\"}}"
     require_status "binding an uninstalled channel provider is rejected" "400" || return
     assert_json_eq "disabled channel setup returns bad_request" "$RESPONSE" "code" "bad_request"
-    assert_contains "channel setup error identifies disabled bridge" "$RESPONSE" "channel bridge is disabled"
+    # Accept both the fully-disabled bridge and the enabled-bridge-missing-provider
+    # contract: both are designed rejections compatible with preprod deployment.
+    if [[ "$RESPONSE" == *"channel bridge is disabled"* || "$RESPONSE" == *"is not available in this binary"* ]]; then
+        pass "channel setup error identifies the designed rejection"
+    else
+        fail "channel setup error does not contain a known rejection message"
+    fi
 
     api_get "/channels/bindings"
     require_status "user can still inspect configured channel bindings" "200" || return
