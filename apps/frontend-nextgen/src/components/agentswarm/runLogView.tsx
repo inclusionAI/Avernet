@@ -12,9 +12,10 @@ import { isEmptyOutput } from '@/domain/agentswarm/output';
 import type { RunDetailDTO } from '@/services/agentswarm/types';
 import {
   buildRunLog,
+  firstContentLine,
   groupRunLog,
   outputAsText,
-  outputPreview,
+  payloadPreview,
   type RunLogEvent,
 } from './runLog';
 
@@ -96,7 +97,7 @@ function RunLogEntry({ event }: { event: RunLogEvent }) {
             <QuoteDisclosure
               label="指令"
               value={event.objective}
-              preview={event.objective.split('\n')[0]}
+              preview={firstContentLine(event.objective)}
               tone="muted"
             />
           ) : null}
@@ -104,8 +105,7 @@ function RunLogEntry({ event }: { event: RunLogEvent }) {
             <QuoteDisclosure
               label="输出"
               value={outputAsText(event.output)}
-              preview={outputPreview(event.output)}
-              mono
+              preview={payloadPreview(event.output)}
             />
           ) : null}
         </div>
