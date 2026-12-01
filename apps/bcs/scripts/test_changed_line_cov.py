@@ -380,5 +380,84 @@ class GateIsReportOnlyTest(unittest.TestCase):
         self.assertIn("E2E line coverage 40.00% is below the required 41.00%", proc.stdout)
 
 
+class CfgTestLinesTest(unittest.TestCase):
+    def test_gated_items_and_bodies_are_classified(self):
+        source = "\n".join([
+            "pub fn production() {}",
+            "#[cfg(any(test, feature = \"test-utils\"))]",
+            "pub fn fixture() -> ApiAuthConfig {",
+            "    toml::from_str(&format!(",
+            "        r#\"",
+            "chain = [\"gateway\"]",
+            "",
+            "[gateway]",
+            "signing_key_secret = \"{KEY}\"",
+            "\"#",
+            "    ))",
+            "    .expect(\"parses\")",
+            "}",
+            "",
+            "#[cfg(test)]",
+            "const OTHER: u8 = 1;",
+            "",
+            "#[cfg_attr(feature = \"x\", allow(dead_code))]",
+            "pub fn not_gated_cfg_attr() {}",
+            "",
+            "#[cfg(feature = \"other\")]",
+            "pub fn also_not_gated() {}",
+            "",
+        ])
+        gated = changed_line_cov.cfg_test_lines(source)
+        self.assertEqual(gated, set(range(2, 14)) | {15, 16})
+
+    def test_declaration_items_end_at_semicolon(self):
+        source = "\n".join([
+            "#[cfg(test)]",
+            "pub(crate) const KEY: &str = \"abc\";",
+            "",
+            "pub fn production() {}",
+        ])
+        self.assertEqual(changed_line_cov.cfg_test_lines(source), {1, 2})
+
+    def test_not_cfg_is_ignored(self):
+        source = "\n".join([
+            "#[cfg(not(test))]",
+            "pub fn kept() {}",
+        ])
+        self.assertEqual(changed_line_cov.cfg_test_lines(source), set())
+
+    def test_measure_excludes_gated_lines_from_denominator(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            target = root / "apps" / "bcs" / "crates" / "a" / "src"
+            target.mkdir(parents=True)
+            (target / "lib.rs").write_text("\n".join([
+                "pub fn production() {}",
+                "#[cfg(any(test, feature = \"test-utils\"))]",
+                "pub fn fixture() {",
+                "    let value = 1;",
+                "    debug_assert_eq!(value, 1);",
+                "}",
+                "pub fn production_two() {}",
+                "",
+            ]))
+            changed = {"crates/a/src/lib.rs": {3, 4, 5, 6, 7}}
+            coverage = {"crates/a/src/lib.rs": {3: 0, 4: 0, 5: 0, 6: 0, 7: 1}}
+            result = changed_line_cov.measure(changed, coverage, repo_root=str(root))
+            self.assertEqual(len(result.files), 1)
+            self.assertEqual(result.instrumentable, 1)   # only line 7 remains
+            self.assertEqual(result.covered, 1)          # and it is hit
+            self.assertEqual(result.test_cfg, ["crates/a/src/lib.rs (4 lines)"])
+            self.assertEqual(result.rate, 100.0)
+
+    def test_measure_without_repo_root_keeps_legacy_behavior(self):
+        changed = {"crates/a/src/lib.rs": {3}}
+        coverage = {"crates/a/src/lib.rs": {3: 0}}
+        result = changed_line_cov.measure(changed, coverage)
+        self.assertEqual(result.instrumentable, 1)
+        self.assertEqual(result.covered, 0)
+        self.assertEqual(result.test_cfg, [])
+
+
 if __name__ == "__main__":
     unittest.main()
