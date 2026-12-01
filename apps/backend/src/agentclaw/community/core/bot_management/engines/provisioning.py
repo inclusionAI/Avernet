@@ -156,6 +156,8 @@ class EngineProvisioningStrategy(ABC):
     benefit here since we always own the implementations).
     """
 
+    supports_guarded_device_restart = True
+
     @property
     @abstractmethod
     def engine_type(self) -> str:

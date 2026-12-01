@@ -90,6 +90,9 @@ def _failure_message(error: Exception, *, fenced: bool) -> str:
 
 
 class AicodingDurableRestartMixin:
+    # Its worker owns a separate operation journal and mutation fence.
+    supports_guarded_device_restart = False
+
     async def execute_restart(self, ctx, restart, *, services=None, **kwargs):
         if str(ctx.active_engine or "").strip().lower() not in ENGINES:
             return restart(**kwargs)

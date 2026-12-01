@@ -2412,3 +2412,54 @@ def test_guarded_restart_defers_if_binding_changed_while_awaiting_lock():
     stop.assert_not_called()
     start.assert_not_called()
     assert not lock_repo.rows
+
+
+def test_guarded_restart_does_not_bypass_durable_engine_restart():
+    from agentclaw.community.core.bot_management.errors import DeviceRestartDeferred
+
+    lock_repo = FakeRestartLockRepo()
+    svc = _make_service(lock_repo)
+    svc._repository.get_by_id_and_owner.return_value = _make_bot(
+        binding_id=42, active_engine="aicoding",
+    )
+    guard = MagicMock(return_value=True)
+
+    with pytest.raises(DeviceRestartDeferred, match="engine_requires_durable_restart"):
+        svc.restart_bot("bot001", "user001", before_device_restart=guard)
+
+    guard.assert_not_called()
+    assert lock_repo.acquire_calls == 0
+
+
+def test_guarded_baas_restart_claims_after_workflow_baseline_and_pins_scope():
+    lock_repo = FakeRestartLockRepo()
+    bot_repository, state = _stateful_bot_repository(_make_bot(binding_id=42))
+    state["device_id"] = "BOT-baas"
+    device_service = MagicMock()
+    device_service.get_device.return_value = SimpleNamespace(
+        id=42, device_id="BOT-baas", status="ACTIVE", device_provider="baas",
+    )
+    baas_service = MagicMock()
+    baas_service.list_bot_publishes.return_value = []
+    baas_service.upgrade_bot.return_value = {"publish_id": 12}
+    svc = _make_service(
+        lock_repo, bot_repository=bot_repository, device_provider=device_service,
+        baas_service_provider=lambda: baas_service,
+    )
+
+    def claim(current, source, destination):
+        assert lock_repo.rows
+        assert current["binding_id"] == 42
+        assert source == destination == "baas"
+        baas_service.list_bot_publishes.assert_called_once_with("BOT-baas")
+        baas_service.upgrade_bot.assert_not_called()
+        svc._task_queue_service.enqueue.assert_not_called()
+        return True
+
+    result = svc.restart_bot(
+        "bot001", "user001", before_device_restart=claim,
+        recovery_operation_id="fault-id", recovery_baas_target=("physical", "sandbox"),
+    )
+    assert result["status"] == "PENDING"
+    assert baas_service.upgrade_bot.call_args.kwargs["request_id"] == "fault-id"
+    assert baas_service.upgrade_bot.call_args.kwargs["expected_recovery_target"] == ("physical", "sandbox")

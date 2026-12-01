@@ -80,7 +80,7 @@ from typing import Any
 
 from collections.abc import Callable
 from injector import inject
-from sqlalchemy import or_, func
+from sqlalchemy import Integer, cast, func, literal_column, or_, select
 
 from agentclaw.community.core.devices.repository.record import (
     PASSPORT_RECOVERY_PROPERTY,
@@ -518,6 +518,19 @@ class DeviceRepository(
             if updated != previous:
                 props[key] = updated
                 binding.device_props = json.dumps(props, ensure_ascii=False)
+
+    def read_clock_seconds(self) -> float:
+        with self._db.orm_session() as db:
+            dialect = db.get_bind().dialect.name
+            if dialect == "sqlite":
+                seconds = cast(func.strftime("%s", "now"), Integer)
+                milliseconds = cast(func.substr(func.strftime("%f", "now"), 4), Integer)
+                clock = seconds + milliseconds / 1000.0
+            elif dialect in {"mysql", "mariadb"}:
+                clock = func.unix_timestamp(func.current_timestamp(literal_column("6")))
+            else:
+                raise RuntimeError(f"Unsupported device repository clock dialect: {dialect}")
+            return float(db.execute(select(clock)).scalar_one())
 
     def compare_and_set_device_property(
         self, *, binding_id: int, device_id: str, device_provider: str, status: str,
