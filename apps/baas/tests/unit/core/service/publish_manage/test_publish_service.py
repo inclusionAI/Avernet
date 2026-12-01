@@ -11406,3 +11406,84 @@ async def test_guarded_update_rejects_changed_scope_before_any_publish_write(
 
     mock_publish_repo.insert_publish.assert_not_called()
     mock_device_service.update_device.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("config_cas_matches", [True, False])
+async def test_guarded_update_does_not_disrupt_device_rebound_during_drain(
+    mock_record_repo, config_cas_matches,
+):
+    from secbaas.community.api.device_manage import DeviceStatus
+    from secbaas.community.api.template_manage import ArcaTemplateConfig
+    from secbaas.community.core.service.device_manage import DefaultDeviceService
+
+    service = _publish_service_instance
+    device_repo = service._device_repo
+    pinned = SimpleNamespace(
+        id=10, device_uuid="device-1", tenant="fixture", env="test",
+        provider_type="ARCA", provider_device_id="expected@1",
+        status=DeviceStatus.ACTIVE.value, extra_config=None,
+    )
+    rebound = SimpleNamespace(**{**vars(pinned), "provider_device_id": "other@1",
+                                "status": DeviceStatus.UPDATING.value})
+    device_repo.get_by_ids.return_value = {10: pinned}
+    device_repo.get_by_id.return_value = pinned
+    device_repo.get_by_device_uuid.return_value = pinned
+    device_repo.is_exclusive_arca_device.return_value = True
+    device_repo.update_device.return_value = int(config_cas_matches)
+    mock_record_repo.list_by_publish_id_and_batch_id.return_value = [
+        SimpleNamespace(id=200, device_id=10, device_uuid="device-1")
+    ]
+    service._drive_record_attempt = AsyncMock(return_value=False)
+    facade = SimpleNamespace(destroy_device=AsyncMock(), create_device=AsyncMock(),
+                             execute_command=AsyncMock())
+    templates = MagicMock()
+    templates.get_default_or_explicit_template.return_value = SimpleNamespace(
+        platform="ARCA", provider_type="ARCA", template_uuid="template-1",
+        config=ArcaTemplateConfig.model_construct(),
+    )
+    service._device_service = DefaultDeviceService(
+        paas_facade=facade, repository=device_repo, device_template_service=templates,
+        secret_plugin=MagicMock(), callback_handler=MagicMock(),
+    )
+
+    async def drain(**_kwargs):
+        assert config_cas_matches
+        device_repo.get_by_id.return_value = rebound
+        device_repo.get_by_device_uuid.return_value = rebound
+        return DrainResult(success=True, sessions_remaining=0, duration_seconds=0.1,
+                           timeout_reached=False)
+
+    service._drain_device = drain
+    publish = SimpleNamespace(id=12, bot_id=1, extra_config={
+        "expected_recovery_target": {"device_uuid": "device-1", "sandbox_id": "expected@1"},
+    })
+    bot = SimpleNamespace(id=1, template_uuid="template-1", extra_config=None)
+
+    result = await service._execute_update_batch(
+        tenant="fixture", publish_id=12,
+        batch=SimpleNamespace(id=8, batch_index=0, batch_capacity=1),
+        drain_timeout=3, operator="owner", publish_record=publish, bot_record=bot,
+    )
+
+    facade.destroy_device.assert_not_awaited()
+    facade.create_device.assert_not_awaited()
+    facade.execute_command.assert_not_awaited()
+    assert result.failed_count == 1
+
+
+
+@pytest.mark.asyncio
+async def test_publish_summaries_carry_only_the_guarded_request_id(mock_publish_repo):
+    service = _publish_service_instance
+    service._bot_repo.list_by_bot_uuid_including_deleted.return_value = [SimpleNamespace(id=1)]
+    mock_publish_repo.list_by_bot_id.return_value = [
+        SimpleNamespace(id=pid, bot_id=1, publish_type="UPDATE", status="ACTIVE",
+                        gmt_create=datetime.now(), extra_config=extra)
+        for pid, extra in (
+            (2, {"recovery_request_id": "fault-id"}),
+            (3, {"request_id": "historic-manual-id"}),
+        )
+    ]
+    summaries = await service.list_publishes_by_bot_uuid("fixture", "BOT-fixture")
+    assert [(summary.id, summary.request_id) for summary in summaries] == [(3, ""), (2, "fault-id")]

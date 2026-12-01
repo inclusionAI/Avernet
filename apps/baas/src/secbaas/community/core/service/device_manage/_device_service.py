@@ -60,6 +60,10 @@ from secbaas.community.spi.secret import SecretStorePlugin
 logger = get_logger("core-service")
 
 
+class _ExclusiveUpdateTargetChanged(ValueError):
+    """A conditional device update lost its pinned provider route."""
+
+
 def _resolve_teclaw_callback_url() -> str:
     """Resolve TeClaw callback URL from ``user_config.secbaas.callback.host.{env}``."""
     env = get_current_env()
@@ -1571,6 +1575,8 @@ class DefaultDeviceService(DeviceService):
         device_uuid: str,
         modifier: str = "system",
         publish_id: int | None = None,
+        *,
+        exclusive_target: tuple[int, str] | None = None,
     ) -> DeviceResponse:
         """Update device configuration and apply changes.
 
@@ -1607,6 +1613,7 @@ class DefaultDeviceService(DeviceService):
             device_uuid: Device UUID (physical unique key)
             modifier: Modifier ID for audit trail
             publish_id: Optional publish ID for callback correlation
+            exclusive_target: Owning Bot ID and exact ARCA sandbox route for a guarded update
 
         Returns:
             DeviceResponse with updated device information
@@ -1620,6 +1627,45 @@ class DefaultDeviceService(DeviceService):
         deploy_config = device_config.deploy_config if device_config else None
         env = get_current_env()
         repo = self._repository
+        pinned_sandbox = exclusive_target[1] if exclusive_target is not None else None
+        if exclusive_target is not None and (
+            not pinned_sandbox
+            or provider_type != "ARCA"
+            or record.provider_device_id != pinned_sandbox
+        ):
+            raise ValueError("Exclusive UPDATE target no longer matches")
+
+        def require_current_sandbox() -> None:
+            if exclusive_target is None:
+                return
+            current = repo.get_by_id(record.id, tenant, env)
+            if (
+                current is None
+                or current.device_uuid != device_uuid
+                or current.provider_device_id != pinned_sandbox
+                or not repo.is_exclusive_arca_device(
+                    bot_id=exclusive_target[0], tenant=tenant, env=env,
+                    device=current, expected_status=DeviceStatus.UPDATING.value,
+                )
+            ):
+                raise ValueError("Exclusive UPDATE target no longer matches")
+
+        def persist_arca_state(expected_sandbox: str | None, status: str, **changes: Any) -> None:
+            expected = {}
+            if exclusive_target is not None:
+                expected = {
+                    "expected_provider_device_id": expected_sandbox,
+                    "expected_status": (
+                        DeviceStatus.PENDING.value if status == DeviceStatus.ACTIVE.value
+                        else DeviceStatus.UPDATING.value
+                    ),
+                }
+            rows = repo.update_device(
+                device_id=record.id, tenant=tenant, env=env,
+                modifier=modifier, status=status, **expected, **changes,
+            )
+            if exclusive_target is not None and rows != 1:
+                raise _ExclusiveUpdateTargetChanged("Exclusive UPDATE target changed before storing result")
 
         # ===================================================================
         # Platform-specific update handling
@@ -1844,7 +1890,9 @@ class DefaultDeviceService(DeviceService):
             error_parts: list[str] = []
 
             # ARCA: Destroy phase
-            if record.provider_device_id:
+            provider_route = pinned_sandbox or record.provider_device_id
+            if provider_route:
+                require_current_sandbox()
                 # Execute before_destroy_cmd_hook if configured
                 if deploy_config and deploy_config.before_destroy_cmd_hook:
                     hook_script = deploy_config.before_destroy_cmd_hook
@@ -1862,7 +1910,7 @@ class DefaultDeviceService(DeviceService):
                         hook_timeout = deploy_config.before_destroy_hook_wait_seconds
 
                         hook_result = await self._paas_facade.execute_command(
-                            paas_device_id=record.provider_device_id,
+                            paas_device_id=provider_route,
                             cmd=rendered_hook,
                             env=None,
                             timeout_seconds=hook_timeout,
@@ -1902,14 +1950,16 @@ class DefaultDeviceService(DeviceService):
                             f"device_uuid={device_uuid} error={e}"
                         )
 
+                # The before-destroy hook can await an external service.
+                require_current_sandbox()
                 # Call PaaS destroy (NOT_FOUND as success per D-05)
                 try:
                     logger.info(
                         f"[update_device] calling PaaS destroy_device: "
                         f"device_uuid={device_uuid} "
-                        f"provider_device_id={record.provider_device_id}"
+                        f"provider_device_id={provider_route}"
                     )
-                    await self._paas_facade.destroy_device(record.provider_device_id)
+                    await self._paas_facade.destroy_device(provider_route)
                     logger.info(
                         f"[update_device] PaaS destroy_device succeeded: device_uuid={device_uuid}"
                     )
@@ -1989,6 +2039,7 @@ class DefaultDeviceService(DeviceService):
             # WAVE 3: Create device and update DB
             # ===================================================================
 
+            require_current_sandbox()
             try:
                 # Step 9: Create PaaS device via Facade
                 creation_result = await self._paas_facade.create_device(
@@ -2026,18 +2077,17 @@ class DefaultDeviceService(DeviceService):
                     f"tenant={tenant}, template_uuid={template.template_uuid}"
                 )
 
-                # Step 10: Persist PaaS provider info (set PENDING after create)
-                repo.update_device(
-                    device_id=record.id,
-                    tenant=tenant,
-                    env=env,
-                    modifier=modifier,
-                    status=DeviceStatus.PENDING.value,
+                # Abort if an administrator changed the row while provision was in flight.
+                # The returned sandbox ID must never overwrite a newer binding.
+                persist_arca_state(
+                    pinned_sandbox, DeviceStatus.PENDING.value,
                     provider_type=provider_type,
                     provider_device_id=provider_device_id,
                     provider_device_props=provider_device_props,
                 )
 
+            except _ExclusiveUpdateTargetChanged:
+                raise
             except Exception as e:
                 # PaaS creation failure: set FAILED and return DeviceResponse with errors
                 err_msg = f"Device update failed during PaaS creation: {str(e)}"
@@ -2045,14 +2095,7 @@ class DefaultDeviceService(DeviceService):
                     f"[update_device] Failed to create device {device_uuid}: {e}"
                 )
 
-                repo.update_device(
-                    device_id=record.id,
-                    tenant=tenant,
-                    env=env,
-                    modifier=modifier,
-                    status=DeviceStatus.FAILED.value,
-                    err_msg=err_msg,
-                )
+                persist_arca_state(pinned_sandbox, DeviceStatus.FAILED.value, err_msg=err_msg)
 
                 updated_record = repo.get_by_id(record.id, tenant, env)
                 if not updated_record:
@@ -2129,13 +2172,8 @@ class DefaultDeviceService(DeviceService):
                 )
 
             # No-hook fast path: set ACTIVE immediately
-            repo.update_device(
-                device_id=record.id,
-                tenant=tenant,
-                env=env,
-                modifier=modifier,
-                status=DeviceStatus.ACTIVE.value,
-                err_msg=None,  # Clear any prior error on successful update
+            persist_arca_state(
+                provider_device_id, DeviceStatus.ACTIVE.value, err_msg=None,
             )
             logger.info(f"Device updated and activated (no hook): {device_uuid}")
 

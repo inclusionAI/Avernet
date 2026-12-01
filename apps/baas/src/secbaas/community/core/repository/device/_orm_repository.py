@@ -341,6 +341,8 @@ class OrmDeviceRepository(OrmConnectionMixin, DeviceRepository):
         extra_config: dict[str, Any] | None = None,
         status: str | None = None,
         err_msg: str | None = None,
+        expected_provider_device_id: str | None = None,
+        expected_status: str | None = None,
     ) -> int:
         log.info(
             "update_device: device_id=%s, tenant=%s, env=%s, status=%s",
@@ -383,17 +385,17 @@ class OrmDeviceRepository(OrmConnectionMixin, DeviceRepository):
                 self._MAX_ERR_MSG_TOTAL_BYTES,
             )
 
-        result = (
-            self._session.query(DeviceModel)
-            .filter(
-                DeviceModel.id == device_id,
-                DeviceModel.tenant == tenant,
-                DeviceModel.env == env,
-                DeviceModel.is_deleted == 0,
-            )
-            .update(values, synchronize_session=False)
+        query = self._session.query(DeviceModel).filter(
+            DeviceModel.id == device_id,
+            DeviceModel.tenant == tenant,
+            DeviceModel.env == env,
+            DeviceModel.is_deleted == 0,
         )
-        result = int(result)
+        if expected_provider_device_id is not None:
+            query = query.filter(DeviceModel.provider_device_id == expected_provider_device_id)
+        if expected_status is not None:
+            query = query.filter(DeviceModel.status == expected_status)
+        result = int(query.update(values, synchronize_session=False))
         log.info("[device:update_device] result: %s rows", result)
         return result
 
@@ -728,11 +730,12 @@ class OrmDeviceRepository(OrmConnectionMixin, DeviceRepository):
     @with_orm_session
     def is_exclusive_arca_device(
         self, *, bot_id: int, tenant: str, env: str, device: DeviceRecord,
+        expected_status: str = DeviceStatus.ACTIVE.value,
     ) -> bool:
         from sqlalchemy import or_
         from secbaas.community.core.repository.bot_device_rel import BotDeviceRelModel
 
-        if (device.tenant != tenant or device.env != env or device.status != DeviceStatus.ACTIVE
+        if (device.tenant != tenant or device.env != env or device.status != expected_status
                 or (device.provider_type or "").upper() != "ARCA" or not device.provider_device_id):
             return False
         physical_id = device.provider_device_id.split("@", 1)[0]
@@ -766,7 +769,7 @@ class OrmDeviceRepository(OrmConnectionMixin, DeviceRepository):
             .all()
         )
         return owners == [(
-            device.id, device.device_uuid, tenant, DeviceStatus.ACTIVE.value,
+            device.id, device.device_uuid, tenant, expected_status,
             device.provider_type, device.provider_device_id, bot_id, tenant,
         )]
 

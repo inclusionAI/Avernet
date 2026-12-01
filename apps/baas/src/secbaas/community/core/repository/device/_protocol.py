@@ -131,6 +131,8 @@ class DeviceRepository(Protocol):
         extra_config: dict[str, Any] | None = None,
         status: str | None = None,
         err_msg: str | None = None,
+        expected_provider_device_id: str | None = None,
+        expected_status: str | None = None,
     ) -> int:
         """Update device fields with tenant+env isolation. Returns affected row count."""
         ...
@@ -236,8 +238,9 @@ class DeviceRepository(Protocol):
 
     def is_exclusive_arca_device(
         self, *, bot_id: int, tenant: str, env: str, device: DeviceRecord,
+        expected_status: str = "ACTIVE",
     ) -> bool:
-        """Check that the active ARCA physical device has exactly this live owner."""
+        """Check that the expected ARCA physical device has exactly this live owner."""
         ...
 
     def list_active_devices_by_bot_id(self, *, bot_id: int) -> list[DeviceRecord]:

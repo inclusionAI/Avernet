@@ -32,7 +32,11 @@ returns only the caller's inventory. Any alias vetoes the proof.
 workflow and requires `expected_recovery_target` with the device UUID and
 provider sandbox route. BaaS rechecks the scope under its Bot publish lock,
 pins the device in the UPDATE records, and checks the pin again before the
-batch changes the device. This guarded workflow disables automatic device
+batch changes the device. The drain only reads session counts. The transition
+to UPDATING and its config write are conditional on the old sandbox, and the
+worker checks that exact sandbox again before provider calls after the drain.
+Result writes use the same physical identity, switching to the newly created
+sandbox once the replacement is persisted. This guarded workflow disables automatic device
 attempt retries and stores its request correlation in existing workflow
 metadata. The current publish-detail endpoint returns the recorded request
 ID for read-only reconciliation. The separate route lets mixed releases
