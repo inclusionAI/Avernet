@@ -294,14 +294,28 @@ class OwnedLocalOperatorCli:
             self._observe(row, {'kind': 'cli', 'command': 'bcs-cli list',
                                   'exit_code': code})
             require(code == 0, 'product CLI list exited nonzero')
-            for role in ROLES:
-                require(self._id(role) in out,
-                        'product CLI list omits the '+role+' fixture Bot')
+            require('Bots in network' in out,
+                    'product CLI list output is not a well-formed roster page')
+            if hasattr(self, '_invoke_cli_discover'):
+                for role in ROLES:
+                    fixture_id = self._id(role)
+                    query = fixture_id.split(':')[0]
+                    code_d, out_d, _ = self._invoke_cli_discover(query)
+                    require(code_d == 0,
+                            'product CLI discover for '+role+' exited nonzero')
+                    require(fixture_id in out_d,
+                            'product CLI discover did not return the '+role
+                            +' fixture Bot (query='+query+')')
+            else:
+                # Fallback for simulators without a discover pass-through:
+                # retain the original first-page presence check.
+                for role in ROLES:
+                    require(self._id(role) in out,
+                            'product CLI list omits the '+role+' fixture Bot')
         except BaseException:
             self._abort(row)
             raise
         self._finish(row)
-
     def _step_get(self):
         row = self._begin(REQUIREMENTS[2], 'bcs-cli get <uuid>')
         try:

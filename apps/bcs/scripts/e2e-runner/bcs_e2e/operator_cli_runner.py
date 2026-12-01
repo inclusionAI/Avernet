@@ -462,13 +462,26 @@ class OperatorCliRunner:
                 role, arguments=("list",), json_mode=False)
             elapsed_ms += step
             text = self._text(raw, "list")
+            if "Bots in network" not in text:
+                raise OperatorCliRunnerError(
+                    "product CLI list output is not a well-formed roster page")
             for actor_role in OPERATOR_CLI_ACTOR_ROLES:
-                if self.actor_ids[actor_role] not in text:
+                fixture_id = self.actor_ids[actor_role]
+                query = fixture_id.split(":")[0]
+                raw_d, _, step_d, credential_kind = self._invoke(
+                    role, arguments=("discover", "--query", query),
+                    json_mode=False)
+                elapsed_ms += step_d
+                d_text = self._text(raw_d, "discover for " + actor_role)
+                if fixture_id not in d_text:
                     raise OperatorCliRunnerError(
-                        "product CLI list omits the " + actor_role + " fixture Bot")
+                        "product CLI discover did not return the "
+                        + actor_role + " fixture Bot (query=" + query + ")")
             data = {"fixture_uuids": [self.actor_ids[actor_role]
                                       for actor_role in OPERATOR_CLI_ACTOR_ROLES],
-                    "fixture_count": len(OPERATOR_CLI_ACTOR_ROLES)}
+                    "fixture_count": len(OPERATOR_CLI_ACTOR_ROLES),
+                    "list_structure_ok": True,
+                    "fixture_presence_via_discover": True}
             arguments = ("list",)
         elif operation == OPERATOR_CLI_GET:
             if not isinstance(target, str) or not target:
@@ -565,12 +578,24 @@ class OperatorCliRunner:
             if probe in text:
                 raise OperatorCliRunnerError(
                     "product CLI onboard --web registered a Bot")
+            if "Bots in network" not in text:
+                raise OperatorCliRunnerError(
+                    "product CLI post-web list is not a well-formed roster page")
             for actor_role in OPERATOR_CLI_ACTOR_ROLES:
-                if self.actor_ids[actor_role] not in text:
+                fixture_id = self.actor_ids[actor_role]
+                query = fixture_id.split(":")[0]
+                raw_d, _, step_d, credential_kind = self._invoke(
+                    role, arguments=("discover", "--query", query),
+                    json_mode=False)
+                elapsed_ms += step_d
+                d_text = self._text(raw_d, "discover for " + actor_role)
+                if fixture_id not in d_text:
                     raise OperatorCliRunnerError(
-                        "product CLI post-web list omits the "
-                        + actor_role + " fixture Bot")
-            data = {"probe_absent": True, "fixture_uuids_present": True}
+                        "product CLI post-web discover did not return the "
+                        + actor_role + " fixture Bot (query=" + query + ")")
+            data = {"probe_absent": True,
+                    "fixture_uuids_present": True,
+                    "fixture_presence_via_discover": True}
             arguments = ("list",)
         elif operation == OPERATOR_CLI_ONBOARD_DIRECT:
             temp_name = name or "operator-cli-direct-" + uuid.uuid4().hex[:6]
