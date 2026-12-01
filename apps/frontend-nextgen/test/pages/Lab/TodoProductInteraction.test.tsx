@@ -64,10 +64,7 @@ jest.mock('@/domain/botAvatar', () => ({
   resolveBotAvatarUrl: jest.fn(() => ''),
 }));
 
-jest.mock('@/components/ui/notify', () => ({
-  notifySuccess: jest.fn(),
-  notifyWarning: jest.fn(),
-}));
+jest.mock('@/components/ui/notify', () => ({ notifySuccess: jest.fn() }));
 jest.mock('@/utils/errorToast', () => ({ safeReportError: jest.fn() }));
 
 const mockedService = jest.mocked(todoService);
@@ -526,96 +523,6 @@ describe('Todo Product interaction', () => {
       }),
     );
     expect(mockedService.addTodoInteraction).not.toHaveBeenCalled();
-  });
-
-  it('互动提交结果未知时保持 delivery_unknown，不直接显示失败', async () => {
-    const cause = new Error('网络异常或请求超时，请检查网络后重试');
-    cause.name = 'TypeError';
-    mockedService.addTodoProductInteraction.mockRejectedValueOnce(cause);
-
-    render(<TodoDetailPage />);
-    await screen.findByRole('heading', { name: 'Q3 竞品分析' });
-    fireEvent.click(screen.getByRole('tab', { name: '互动' }));
-
-    const interactionView = await screen.findByRole('region', { name: 'Product 待办互动' });
-    fireEvent.change(within(interactionView).getByLabelText('继续当前互动'), {
-      target: { value: '请继续执行' },
-    });
-    fireEvent.click(within(interactionView).getByRole('button', { name: '发送回复' }));
-
-    await waitFor(() =>
-      expect(within(interactionView).getByText('结果确认中')).toBeInTheDocument(),
-    );
-    expect(within(interactionView).queryByText('发送失败')).not.toBeInTheDocument();
-    expect(within(interactionView).getByLabelText('继续当前互动')).toHaveValue('');
-  });
-
-  it('明确 HTTP 失败仍恢复输入并显示发送失败', async () => {
-    const cause = new Error('参数错误') as Error & { status?: number; alreadyHandled?: boolean };
-    cause.status = 400;
-    cause.alreadyHandled = true;
-    mockedService.addTodoProductInteraction.mockRejectedValueOnce(cause);
-
-    render(<TodoDetailPage />);
-    await screen.findByRole('heading', { name: 'Q3 竞品分析' });
-    fireEvent.click(screen.getByRole('tab', { name: '互动' }));
-
-    const interactionView = await screen.findByRole('region', { name: 'Product 待办互动' });
-    fireEvent.change(within(interactionView).getByLabelText('继续当前互动'), {
-      target: { value: '请继续执行' },
-    });
-    fireEvent.click(within(interactionView).getByRole('button', { name: '发送回复' }));
-
-    await waitFor(() => expect(within(interactionView).getByText('发送失败')).toBeInTheDocument());
-    expect(within(interactionView).getByLabelText('继续当前互动')).toHaveValue('请继续执行');
-  });
-
-  it('结果未知的本地草稿会由后端同请求记录替换', async () => {
-    const cause = new Error('服务器暂时不可用，请稍后重试') as Error & { status?: number };
-    cause.status = 500;
-
-    let rejectInteraction: ((reason?: unknown) => void) | undefined;
-    mockedService.addTodoProductInteraction.mockImplementation(
-      () =>
-        new Promise((_resolve, reject) => {
-          rejectInteraction = reject;
-        }),
-    );
-
-    render(<TodoDetailPage />);
-    await screen.findByRole('heading', { name: 'Q3 竞品分析' });
-    fireEvent.click(screen.getByRole('tab', { name: '互动' }));
-
-    const interactionView = await screen.findByRole('region', { name: 'Product 待办互动' });
-    fireEvent.change(within(interactionView).getByLabelText('继续当前互动'), {
-      target: { value: ' 网络超时后的服务端记录 ' },
-    });
-    fireEvent.click(within(interactionView).getByRole('button', { name: '发送回复' }));
-    await waitFor(() => expect(mockedService.addTodoProductInteraction).toHaveBeenCalled());
-    const submittedAt = new Date().toISOString();
-
-    mockedService.loadTodoProductInteractionPage.mockReset();
-    mockedService.loadTodoProductInteractionPage.mockResolvedValue({
-      items: [
-        productInteraction(),
-        productInteraction({
-          interactionId: 'pi-server',
-          requestMessage: '网络超时后的服务端记录',
-          targetInteractionId: 'pi-1',
-          deliveryState: 'succeeded',
-          updatedAt: submittedAt,
-        }),
-      ],
-      canSend: true,
-      timeline: productTimeline,
-    });
-    rejectInteraction?.(cause);
-
-    await waitFor(() =>
-      expect(within(interactionView).getAllByText('已返回').length).toBeGreaterThan(1),
-    );
-    expect(within(interactionView).queryByText('结果确认中')).not.toBeInTheDocument();
-    expect(within(interactionView).queryByText('发送失败')).not.toBeInTheDocument();
   });
 
   it('还没有 human 介入时待办助手会话可以发起第一条评论', async () => {

@@ -1,4 +1,4 @@
-import { notifySuccess, notifyWarning } from '@/components/ui/notify';
+import { notifySuccess } from '@/components/ui/notify';
 import type {
   CompleteTodoStageReviewInput,
   CreateTodoProductInteractionInput,
@@ -9,9 +9,6 @@ import type {
 } from '@/domain/todos/models';
 import {
   buildSendingInteraction,
-  findServerCounterpartInteraction,
-  isAmbiguousInteractionSubmissionFailure,
-  removeReconciledDraftInteractions,
   replaceFailedDraftWithSending,
 } from '@/domain/todos/productInteractionDrafts';
 import { canInteractWithProductTodo } from '@/domain/todos/status';
@@ -20,13 +17,9 @@ import {
   completeTodoStageReview,
   stopTodoProductInteraction,
 } from '@/services/todos/todoService';
-import { useErrorNotifyStore } from '@/stores/errorNotifyStore';
 import { useTodoStore } from '@/stores/todoStore';
 import { safeReportError } from '@/utils/errorToast';
 import { useCallback, useEffect, useRef, useState } from 'react';
-
-/** Frontend 的 unknown 草稿只负责短周期恢复展示，最终以后端局部状态为准。 */
-const UNKNOWN_INTERACTION_REFRESH_MS = 5_000;
 
 interface TodoProductRuntimeActionsOptions {
   todoId: string | null;
@@ -105,21 +98,6 @@ export function useTodoProductRuntimeActions({
     [completeStageReview],
   );
 
-  const reconcileUnknownDraft = useCallback(
-    async (draft: TodoProductInteraction): Promise<TodoProductInteraction | undefined> => {
-      await refreshProductInteractions();
-      const page = useTodoStore.getState().productInteractionPage;
-      if (!page) return undefined;
-
-      const counterpart = findServerCounterpartInteraction(draft, page.items);
-      setDraftInteractions((current) =>
-        counterpart ? removeReconciledDraftInteractions(current, page.items) : current,
-      );
-      return counterpart;
-    },
-    [refreshProductInteractions],
-  );
-
   const productInteract = useCallback(
     async (input: CreateTodoProductInteractionInput) => {
       if (
@@ -173,37 +151,16 @@ export function useTodoProductRuntimeActions({
         await onListRefresh?.();
         return true;
       } catch (cause) {
-        if (!isAmbiguousInteractionSubmissionFailure(cause)) {
-          safeReportError(cause, { title: '提交互动失败' });
-          setDraftInteractions((current) =>
-            current.map((item) =>
-              item.interactionId === draftId
-                ? { ...item, deliveryState: 'failed', failureCode: 'submit_failed' }
-                : item,
-            ),
-          );
-          await refreshProductInteractions();
-          return false;
-        }
-
-        const error = (cause ?? {}) as { toastKey?: string };
-        if (error.toastKey) useErrorNotifyStore.getState().cancel(error.toastKey);
-        notifyWarning('互动提交结果尚未确认，已保持单发状态并继续查询。');
-        const markedAt = new Date().toISOString();
+        safeReportError(cause, { title: '提交互动失败' });
         setDraftInteractions((current) =>
           current.map((item) =>
             item.interactionId === draftId
-              ? {
-                  ...item,
-                  deliveryState: 'delivery_unknown',
-                  failureCode: 'submission_result_unknown',
-                  updatedAt: markedAt,
-                }
+              ? { ...item, deliveryState: 'failed', failureCode: 'submit_failed' }
               : item,
           ),
         );
-        const counterpart = await reconcileUnknownDraft(optimisticInteraction);
-        return counterpart?.deliveryState !== 'failed';
+        await refreshProductInteractions();
+        return false;
       } finally {
         setMutationLoading(false);
       }
@@ -214,30 +171,12 @@ export function useTodoProductRuntimeActions({
       onListRefresh,
       refreshProductInteractions,
       refreshProgress,
-      reconcileUnknownDraft,
       rolloutRevision,
       selectedTodo,
       setMutationLoading,
       todoId,
     ],
   );
-
-  const hasUnknownDraft = draftInteractions.some(
-    (interaction) => interaction.deliveryState === 'delivery_unknown',
-  );
-
-  useEffect(() => {
-    if (!todoId || !hasUnknownDraft) return;
-    const timer = window.setInterval(() => {
-      draftInteractions
-        .filter((interaction) => interaction.deliveryState === 'delivery_unknown')
-        .forEach((interaction) => {
-          void reconcileUnknownDraft(interaction);
-        });
-    }, UNKNOWN_INTERACTION_REFRESH_MS);
-
-    return () => window.clearInterval(timer);
-  }, [draftInteractions, hasUnknownDraft, reconcileUnknownDraft, todoId]);
 
   const productStopInteraction = useCallback(
     async (interactionId: string) => {
