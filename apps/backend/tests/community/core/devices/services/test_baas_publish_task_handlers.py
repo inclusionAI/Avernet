@@ -2705,3 +2705,34 @@ def test_guarded_unconfirmed_publish_timeout_preserves_the_serving_state(publish
     assert outcome == Complete()
     repo.transition_baas_restart_terminal.assert_not_called()
     assert repo.clear_baas_restart_intent_if_matches.call_args.kwargs["request_id"] == "fault-1"
+
+
+@pytest.mark.parametrize(
+    ("provider_status", "token_error"),
+    [(DeviceBindingStatus.FAILED.value, None), (DeviceBindingStatus.ACTIVE.value, "token write failed")],
+)
+def test_guarded_publish_failure_only_clears_its_own_intent(provider_status, token_error):
+    repo = MagicMock()
+    repo.get_by_id.return_value = _make_binding(
+        status=DeviceBindingStatus.ACTIVE.value,
+        device_props={"restart_request_id": "fault-1", "restart_publish_id": 1002},
+    )
+    bot_repository = MagicMock()
+    baas_device_service = MagicMock()
+    baas_device_service.poll_publish_once.return_value = provider_status
+    baas_device_service.refresh_codefuse_token_on_publish_success.return_value = token_error
+    handler, _ = _make_restart_handler(
+        repo=repo, bot_repository=bot_repository, baas_device_service=baas_device_service,
+    )
+
+    outcome = handler.handle(build_restart_publish_poll_payload(
+        binding_id=42, bot_id="bot-001", owner_id="owner-001", publish_id=1002,
+        started_at_epoch_s=190.0, bot_uuid="uuid-001", request_id="fault-1",
+        require_request_match=True,
+    ))
+
+    assert outcome == Complete()
+    repo.transition_baas_restart_terminal.assert_not_called()
+    bot_repository.update_by_owner.assert_not_called()
+    clear = repo.clear_baas_restart_intent_if_matches.call_args.kwargs
+    assert (clear["binding_id"], clear["publish_id"], clear["request_id"]) == (42, 1002, "fault-1")

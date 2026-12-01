@@ -556,6 +556,7 @@ class BaasRestartPublishPollHandler:
             bot_uuid=bot_uuid,
             bot=bot,
             image_policy_on_success=image_policy_on_success,
+            require_request_match=require_request_match,
         )
 
     def _parse_payload(
@@ -664,10 +665,11 @@ class BaasRestartPublishPollHandler:
 
     def _finish_guarded_observation(
         self, binding_id: int, publish_id: int | None, request_id: str | None,
+        *, outcome: str = "outcome_unknown",
     ) -> TaskOutcome:
         logger.warning(
-            "Guarded BaaS restart outcome unknown binding_id=%s publish_id=%s request_id=%s",
-            binding_id, publish_id, request_id,
+            "Guarded BaaS restart observation ended outcome=%s binding_id=%s publish_id=%s request_id=%s",
+            outcome, binding_id, publish_id, request_id,
         )
         if not self._clear_restart_recovery_intent(
             binding_id=binding_id, publish_id=publish_id, request_id=request_id,
@@ -749,6 +751,7 @@ class BaasRestartPublishPollHandler:
         bot_uuid: str | None,
         bot: Any,
         image_policy_on_success: str | None = None,
+        require_request_match: bool = False,
     ) -> TaskOutcome:
         if status == DeviceBindingStatus.ACTIVE.value:
             codefuse_token = read_restart_codefuse_token(
@@ -770,6 +773,10 @@ class BaasRestartPublishPollHandler:
                     publish_id,
                     write_err,
                 )
+                if require_request_match:
+                    return self._finish_guarded_observation(
+                        binding_id, publish_id, request_id, outcome="post_publish_token_update_failed",
+                    )
                 persisted = self._persist_failed(
                     bot_id=bot_id,
                     owner_id=owner_id,
@@ -805,6 +812,12 @@ class BaasRestartPublishPollHandler:
                 image_policy_on_success=image_policy_on_success,
             )
         if status == DeviceBindingStatus.FAILED.value:
+            # A failed workflow may have rejected a stale target before touching
+            # the device. The matching logical binding can still be serving.
+            if require_request_match:
+                return self._finish_guarded_observation(
+                    binding_id, publish_id, request_id, outcome="publish_failed",
+                )
             persisted = self._persist_failed(
                 bot_id=bot_id,
                 owner_id=owner_id,
