@@ -15,6 +15,7 @@ from agentclaw.community.core.task.todos.errors import (
 from agentclaw.community.core.task.todos.source_client_protocol import (
     TodoSourceClientProtocol,
 )
+from agentclaw.community.di.todo_config import TodoDimaSourceConfig
 from agentclaw.community.plugin_api.auth import AuthRequestContext
 from agentclaw.community.plugin_api.http_client import (
     QUALIFIER_GENERAL,
@@ -28,17 +29,19 @@ _ALLOWED_NETWORK_TYPES = frozenset({"INTERNET", "OFFICE"})
 _STREAMABLE_HTTP = "STREAMABLE_HTTP"
 
 
-def _gateway_headers(token: str) -> dict[str, str]:
-    return {
+def _gateway_headers(token: str, *, referer: str) -> dict[str, str]:
+    headers = {
         "Content-Type": "application/json",
         "Accept": "application/json, text/event-stream",
         "x-mcpgw-agentid": "agentid",
         "Cookie": f"IAM_TOKEN={token}",
         "x-buc-token": token,
         "Authorization": token,
-        "Referer": "https://yuyan.antfin-inc.com/console",
         "sofa-ai-mcp": "sofa-ai-mcp:1.0",
     }
+    if referer:
+        headers["Referer"] = referer
+    return headers
 
 
 class _HttpResponse(Protocol):
@@ -57,9 +60,11 @@ class DimaSourceClient(TodoSourceClientProtocol):
         self,
         center: MCPCenterPlugin,
         http: Annotated[HttpClient, QUALIFIER_GENERAL],
+        config: TodoDimaSourceConfig,
     ) -> None:
         self._center = center
         self._http = http
+        self._config = config
 
     def call(
         self,
@@ -71,7 +76,9 @@ class DimaSourceClient(TodoSourceClientProtocol):
     ) -> object:
         token = self._iam_token(actor_id, auth_request)
         endpoint = self._endpoint()
-        headers = _gateway_headers(token)
+        headers = _gateway_headers(
+            token, referer=self._config.gateway_referer
+        )
 
         initialize = self._post(
             endpoint,

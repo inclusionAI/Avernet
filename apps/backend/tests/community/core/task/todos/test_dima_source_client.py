@@ -13,6 +13,7 @@ from agentclaw.community.core.task.todos.errors import (
 from agentclaw.community.core.task.todos.services.dima_source_client import (
     DimaSourceClient,
 )
+from agentclaw.community.di.todo_config import TodoDimaSourceConfig
 from agentclaw.community.plugin_api.auth import AuthRequestContext
 
 _ENDPOINT = "https://dima-mcp.example/mcp"
@@ -103,10 +104,12 @@ def _client(
     outcomes: list[httpx.Response | Exception],
     *,
     center: _Center | None = None,
+    gateway_referer: str = "https://console.example/",
 ) -> tuple[DimaSourceClient, _Center, _Http]:
     center = center or _Center()
     http = _Http(outcomes)
-    return DimaSourceClient(center, http), center, http
+    config = TodoDimaSourceConfig(gateway_referer=gateway_referer)
+    return DimaSourceClient(center, http, config), center, http
 
 
 def test_calls_dima_tool_over_streamable_http_lifecycle() -> None:
@@ -134,7 +137,7 @@ def test_calls_dima_tool_over_streamable_http_lifecycle() -> None:
     assert http.calls[0]["headers"]["Cookie"] == "IAM_TOKEN=iam-cookie"
     assert http.calls[0]["headers"]["x-buc-token"] == "iam-cookie"
     assert http.calls[0]["headers"]["x-mcpgw-agentid"] == "agentid"
-    assert http.calls[0]["headers"]["Referer"] == "https://yuyan.antfin-inc.com/console"
+    assert http.calls[0]["headers"]["Referer"] == "https://console.example/"
     assert http.calls[0]["headers"]["sofa-ai-mcp"] == "sofa-ai-mcp:1.0"
     assert "Mcp-Session-Id" not in http.calls[0]["headers"]
     assert http.calls[1]["headers"]["Mcp-Session-Id"] == "session-1"
@@ -144,6 +147,22 @@ def test_calls_dima_tool_over_streamable_http_lifecycle() -> None:
         "arguments": {"projectId": "P00000000001"},
     }
     assert [call["timeout"] for call in http.calls] == [15.0, 5.0, 30.0]
+
+
+def test_omits_referer_when_deployment_does_not_configure_one() -> None:
+    client, _, http = _client(
+        [_init_response(), _notification_response(), _tool_response({})],
+        gateway_referer="",
+    )
+
+    client.call(
+        actor_id="149844",
+        auth_request=_request(),
+        tool_name="queryUserSpaceAndProject",
+        arguments={},
+    )
+
+    assert "Referer" not in http.calls[0]["headers"]
 
 
 def test_reads_session_from_initialize_body_and_parses_sse_tool_result() -> None:

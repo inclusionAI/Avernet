@@ -208,6 +208,7 @@ from agentclaw.community.core.task.todos.services.todo_template_service import (
 from agentclaw.community.di.modules.config_module import _as_bool, _as_int, _block
 from agentclaw.community.di.todo_config import (
     TodoAutoImportSchedulerConfig,
+    TodoDimaSourceConfig,
     TodoProgressProjectionConfig,
     TodoSchedulerConfig,
     TodoStateSyncConfig,
@@ -218,7 +219,13 @@ from agentclaw.community.utils.env_utils import get_current_env
 logger = logging.getLogger("task.todo")
 
 _TODO_KEYS = frozenset(
-    {"scheduler", "auto_import_scheduler", "progress_projection", "state_sync"}
+    {
+        "scheduler",
+        "auto_import_scheduler",
+        "progress_projection",
+        "state_sync",
+        "dima_source",
+    }
 )
 _SCHEDULER_KEYS = frozenset(field.name for field in fields(TodoSchedulerConfig))
 _AUTO_IMPORT_SCHEDULER_KEYS = frozenset(
@@ -376,6 +383,23 @@ class TaskTodoBindings(Module):
             bot_tokens=bot_tokens,
             backend_url=task_dispatch.backend_url,
         )
+
+    @singleton
+    @provider
+    def todo_dima_source_config(self) -> TodoDimaSourceConfig:
+        default = TodoDimaSourceConfig()
+        todo = _mapping(_block("todo"), where="todo")
+        _reject_unknown(todo, where="todo", allowed=_TODO_KEYS)
+        source = _mapping(todo.get("dima_source", {}), where="todo.dima_source")
+        _reject_unknown(
+            source,
+            where="todo.dima_source",
+            allowed=frozenset({"gateway_referer"}),
+        )
+        referer = source.get("gateway_referer", default.gateway_referer)
+        if not isinstance(referer, str):
+            raise ValueError("todo.dima_source.gateway_referer must be a string")
+        return TodoDimaSourceConfig(gateway_referer=referer.strip())
 
     @singleton
     @provider
