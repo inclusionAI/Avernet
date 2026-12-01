@@ -1046,6 +1046,8 @@ class DefaultBotManagementService(BotManageService):
                     stored_config.publish_max_retry_times = (
                         bot_config.publish_max_retry_times
                     )
+                if bot_config.publish_stage is not None:
+                    stored_config.publish_stage = bot_config.publish_stage
                 stored_config.callback_timeout_seconds = (
                     bot_config.callback_timeout_seconds
                 )
@@ -1123,6 +1125,7 @@ class DefaultBotManagementService(BotManageService):
         scope: RestartScope = RestartScope.ALL,
         auto_approve_publish: bool = False,
         publish_max_retry_times: int | None = None,
+        publish_stage: str | None = None,
     ) -> RestartBotResponse:
         """Create RESTART publish for Bot device recycling.
 
@@ -1171,12 +1174,15 @@ class DefaultBotManagementService(BotManageService):
         if bot.status == BotStatus.DESTROYING.value:
             raise ValueError("Cannot restart bot in DESTROYING status")
 
-        # Build config via PublishConfig
+        # Build config via PublishConfig. publish_stage is forwarded from the
+        # caller (same path as auto_approve_publish) so RESTART publishes on an
+        # online bot feed the ChangeFlow observe-only audit.
         restart_config = PublishConfig(
             restart_scope=scope,
             restart_reason="user_initiated",
             auto_approve=auto_approve_publish,
             publish_max_retry_times=publish_max_retry_times or 0,
+            publish_stage=publish_stage,
         )
 
         # Create publish via PublishService
