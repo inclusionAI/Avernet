@@ -35,8 +35,9 @@ pub trait A2aBotCoreService: Send + Sync {
     async fn replace_card(&self, record: A2aBotRecord) -> ServiceResult<A2aBotRecord>;
     /// Reprojects an unchanged Card during refresh without incrementing revision.
     async fn synchronize_card_projection(&self, record: &A2aBotRecord) -> ServiceResult<()>;
-    /// Validates immutable affiliation and commits a complete validated Card.
-    async fn commit_card_with_visibility(&self,record:A2aBotRecord,expected:u64,visibility:Option<crate::types::a2a_bot::A2aRegistrationVisibility>)->ServiceResult<A2aBotRecord> {
+    /// Validates immutable affiliation and atomically commits the Card and management metadata.
+    /// The optional visibility argument also updates the registration visibility projection.
+    async fn commit_card_with_metadata(&self,record:A2aBotRecord,expected:u64,visibility:Option<crate::types::a2a_bot::A2aRegistrationVisibility>)->ServiceResult<A2aBotRecord> {
         if visibility.is_some() { return Err(crate::ServiceError::InternalError("visibility update unavailable".into())); }
         self.commit_card(record,expected).await
     }

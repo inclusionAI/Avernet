@@ -258,7 +258,7 @@ impl A2aBotManagement {
                 revision,
                 ..current
             };
-            match self.core.commit_card_with_visibility(next, revision - 1, visibility).await {
+            match self.core.commit_card_with_metadata(next, revision - 1, visibility).await {
                 Ok(record) => return view(&label, record),
                 Err(ServiceError::Conflict(_)) => continue,
                 Err(ServiceError::Forbidden(_)) => {
@@ -294,7 +294,7 @@ impl A2aBotManagement {
             if let Some(visibility)=command.visibility { next.visibility=visibility.clone(); }
             if let Some(status)=command.status { next.status=status; }
             if let Some(user_visibility)=command.user_visibility { next.user_visibility=user_visibility; }
-            match self.core.commit_card_with_visibility(next, revision-1, command.visibility).await {
+            match self.core.commit_card_with_metadata(next, revision-1, command.visibility).await {
                 Ok(record) => {
                     self.providers.pin_a2a_provider_name(&provider, &label).await?;
                     return view(&label, record);

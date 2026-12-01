@@ -83,7 +83,7 @@ impl A2aBotCoreService for A2aBotCore {
         Ok(())
     }
 
-    async fn commit_card_with_visibility(&self,record:A2aBotRecord,expected:u64,visibility:Option<bcs_service_api::types::a2a_bot::A2aRegistrationVisibility>)->ServiceResult<A2aBotRecord> {
+    async fn commit_card_with_metadata(&self,record:A2aBotRecord,expected:u64,visibility:Option<bcs_service_api::types::a2a_bot::A2aRegistrationVisibility>)->ServiceResult<A2aBotRecord> {
         let binding=self.provider_binding(&record.provider_id,&record.bot_uuid).await?;
         if binding.provider_bot_ref!=record.provider_bot_ref {return Err(ServiceError::Conflict("A2A Bot binding changed".into()));}
         if !self.cards.compare_and_set_with_visibility(&record,expected,visibility).await? {

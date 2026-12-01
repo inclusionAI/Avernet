@@ -39,7 +39,15 @@ async fn writes_notify_once_and_failures_never_notify() {
     assert!(service.register_provider_bot(command(), "https://example.org/card.json".into(), 1000).await.is_err());
     assert!(changes.take().is_empty());
 
-    service.update_agent_by_id_with_visibility("test-admin", &id, None, Some(A2aRegistrationVisibility::Public)).await.unwrap();
+    let (updated, logs) = bcs_test_support::capture_request_logs("metadata-cas", async {
+        service.update_agent_by_id_with_visibility("test-admin", &id, None, Some(A2aRegistrationVisibility::Public)).await
+    }).await;
+    updated.unwrap();
+    let event = logs.iter().find(|log| log["fields"]["event"] == "agent_card.catalog_change_requested"
+        && log["fields"]["mutation"] == "commit_card_with_metadata")
+        .expect("successful metadata CAS must log the semantic mutation");
+    assert_eq!(event["fields"]["bot_id"], id);
+    assert_eq!(event["fields"]["request_id"], "metadata-cas");
     assert_eq!(changes.take(), vec![id.clone()]);
     // Explicit refresh of unchanged content still commits and notifies.
     service.refresh_agent_by_id("test-admin", &id).await.unwrap();
@@ -65,7 +73,7 @@ async fn writes_notify_once_and_failures_never_notify() {
     core.commit_card(next.clone(), old.revision).await.unwrap();
     assert_eq!(changes.take(), vec![id.clone()]);
     assert!(core.commit_card(next.clone(), old.revision).await.is_err());
-    assert!(core.commit_card_with_visibility(next, old.revision, Some(A2aRegistrationVisibility::Private)).await.is_err());
+    assert!(core.commit_card_with_metadata(next, old.revision, Some(A2aRegistrationVisibility::Private)).await.is_err());
     assert!(changes.take().is_empty());
     chain.db.arm("UPDATE bcs_bots");
     assert!(service.update_agent_by_id("test-admin", &id, A2aCardSource::Inline(validated().raw)).await.is_err());
