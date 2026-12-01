@@ -154,7 +154,7 @@ describe("monitoring automatic recovery", () => {
     await expect(trigger.trigger(event)).rejects.toMatchObject({ code: "NOT_READY" });
     const events = output.mock.calls.map(([_scope, job, event, fields]) => ({ job, event, ...fields }));
     expect(events.filter(event => event.event === "CREATE_FAILED")).toEqual([expect.objectContaining({
-      eventId: event.eventId, botId: "default", errorCode: "recovery_not_ready", count: 1 })]);
+      eventId: event.eventId, botId: "default", ownerId: event.entityId, pool: "unknown", errorCode: "recovery_not_ready", count: 1 })]);
   });
 });
 

@@ -31,6 +31,7 @@ export function createSessionRecoveryRouter(supplied?: SessionRecoveryRouterOpti
           const request = parseRequest(req.body);
           if (request.execution_level !== "debug") logRepairEvent("session-recovery", "session_recovery_task", "CREATE_FAILED", {
             eventId: request.event_id, botId: request.target.bot_id, targetEnvironment: request.target.env,
+            ownerId: request.target.entity_id, pool: "unknown",
             phase: "create", outcome: "failed", count: 1, errorCode: "recovery_not_ready" });
         } catch { /* Invalid input is not a failed online creation; preserve the existing unavailable response below. */ }
       }
