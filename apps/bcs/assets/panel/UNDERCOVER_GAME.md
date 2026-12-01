@@ -264,3 +264,41 @@ is required.
 
 Preview PK with `?width=560&height=800&mode=pk-vote` or
 `?width=360&height=600&mode=pk-speech`; these fixtures use simulated API responses.
+
+## 夹页手记 / Seat Notebook
+
+In a running Undercover game, open the side panel and select **夹页手记**. The
+two clips select seats for reading. Changing a clip never casts or preselects
+a vote. Select a round to compare the referee's public records, including
+tie-break speeches. A missing record stays empty. Switching back to the room
+uses the same toggle. On narrow panels, the two entries stack in reading order.
+
+The current speech page can display a completed player's public output from the
+active run. Voting pages use the referee's sanitized history. The workflow
+reads node statuses and dependencies from the current BCS run graph. Normal
+speech progresses in sequence; ballots fan out after the opener and join at the
+referee's tally. The host announces tied candidates, eliminated seats and the
+final result. The existing action dock handles HumanInput submissions.
+
+### Try the five states locally
+
+From the repository root, with Node.js 22.12+ and npm installed:
+
+```sh
+cd apps/bcs/assets/panel
+npm ci
+npm exec vite -- --host 127.0.0.1 --port 4178
+```
+
+Open <http://127.0.0.1:4178/test/undercover-game/notebook-preview.html>, select
+**夹页手记**, and use the scene selector above the panel. This preview uses
+synthetic data. Choose **投票** and then the first round under **阅读轮次** to
+compare published clues while a ballot is open. Append `?width=320&height=730`
+to try the stacked layout. Run `npm run verify` in the same directory to check
+the production bundle, the five states, and phase privacy.
+
+[Speech](test/undercover-game/screenshots/seat-notebook/speech.png) ·
+[Voting](test/undercover-game/screenshots/seat-notebook/vote.png) ·
+[Tie-break](test/undercover-game/screenshots/seat-notebook/pk.png) ·
+[Elimination](test/undercover-game/screenshots/seat-notebook/out.png) ·
+[Final verdict](test/undercover-game/screenshots/seat-notebook/finished.png)
