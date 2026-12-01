@@ -2436,7 +2436,8 @@ def test_guarded_restart_does_not_bypass_durable_engine_restart():
     assert lock_repo.acquire_calls == 0
 
 
-def test_guarded_baas_restart_claims_after_workflow_baseline_and_pins_scope():
+@pytest.mark.parametrize('rejected', [False, True])
+def test_guarded_baas_restart_claims_after_workflow_baseline_and_pins_scope(rejected):
     lock_repo = FakeRestartLockRepo()
     bot_repository, state = _stateful_bot_repository(_make_bot(binding_id=42))
     state["device_id"] = "BOT-baas"
@@ -2447,6 +2448,8 @@ def test_guarded_baas_restart_claims_after_workflow_baseline_and_pins_scope():
     baas_service = MagicMock()
     baas_service.list_bot_publishes.return_value = []
     baas_service.upgrade_bot.return_value = {"publish_id": 12}
+    if rejected:
+        baas_service.upgrade_bot.side_effect = RuntimeError("exclusive scope changed")
     svc = _make_service(
         lock_repo, bot_repository=bot_repository, device_provider=device_service,
         baas_service_provider=lambda: baas_service,
@@ -2461,11 +2464,19 @@ def test_guarded_baas_restart_claims_after_workflow_baseline_and_pins_scope():
         svc._task_queue_service.enqueue.assert_not_called()
         return True
 
-    result = svc.restart_bot(
-        "bot001", "user001", before_device_restart=claim,
-        recovery_operation_id="fault-id", recovery_baas_target=("physical", "sandbox"),
-    )
-    assert result["status"] == "PENDING"
+    def restart():
+        return svc.restart_bot(
+            "bot001", "user001", before_device_restart=claim,
+            recovery_operation_id="fault-id", recovery_baas_target=("physical", "sandbox"),
+        )
+
+    if rejected:
+        with pytest.raises(BotServiceError, match="exclusive scope changed"):
+            restart()
+    else:
+        assert restart()["status"] == "PENDING"
+    assert state["status"] == "ACTIVE"
+    svc._device_binding_repo.update_status.assert_not_called()
     assert baas_service.upgrade_bot.call_args.kwargs["request_id"] == "fault-id"
     assert baas_service.upgrade_bot.call_args.kwargs["expected_recovery_target"] == ("physical", "sandbox")
 

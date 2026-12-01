@@ -2676,3 +2676,32 @@ def test_guarded_restart_adopts_only_its_remote_request_after_lost_reply():
         binding_id=42, request_id=request_id, workflow_baseline=1000, publish_id=1002
     )
     baas_device_service.poll_publish_once.assert_called_once_with(publish_id=1002)
+
+
+@pytest.mark.parametrize("publish_id", [None, 1002])
+def test_guarded_unconfirmed_publish_timeout_preserves_the_serving_state(publish_id):
+    repo = MagicMock()
+    repo.get_by_id.return_value = _make_binding(
+        status=DeviceBindingStatus.ACTIVE.value,
+        device_props={
+            "restart_request_id": "fault-1",
+            "restart_workflow_baseline": 1000,
+            "restart_publish_id": publish_id,
+        },
+    )
+    baas_service = MagicMock()
+    baas_service.list_bot_publishes.return_value = [
+        {"id": 1001, "publish_type": "UPDATE", "request_id": "different-operation"},
+    ]
+    handler, _ = _make_restart_handler(
+        repo=repo, bot_repository=MagicMock(), baas_service=baas_service,
+        baas_device_service=MagicMock(), clock=lambda: 2000.0,
+    )
+    outcome = handler.handle(build_restart_publish_poll_payload(
+        binding_id=42, bot_id="bot-001", owner_id="owner-001", publish_id=publish_id,
+        started_at_epoch_s=100.0, bot_uuid="uuid-001",
+        request_id="fault-1", workflow_baseline=1000, require_request_match=True,
+    ))
+    assert outcome == Complete()
+    repo.transition_baas_restart_terminal.assert_not_called()
+    assert repo.clear_baas_restart_intent_if_matches.call_args.kwargs["request_id"] == "fault-1"

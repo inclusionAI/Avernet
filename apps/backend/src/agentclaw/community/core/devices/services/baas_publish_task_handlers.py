@@ -441,6 +441,8 @@ class BaasRestartPublishPollHandler:
                 require_request_match=require_request_match,
             )
             if isinstance(publish_id, Fail):
+                if require_request_match:
+                    return self._finish_guarded_observation(binding_id, None, request_id)
                 persisted = self._persist_failed(
                     bot_id=bot_id,
                     owner_id=owner_id,
@@ -464,6 +466,8 @@ class BaasRestartPublishPollHandler:
                     timeout_s=_RESTART_PUBLISH_TIMEOUT_SECONDS,
                     clock=self._clock,
                 ):
+                    if require_request_match:
+                        return self._finish_guarded_observation(binding_id, None, request_id)
                     persisted = self._persist_failed(
                         bot_id=bot_id,
                         owner_id=owner_id,
@@ -512,6 +516,8 @@ class BaasRestartPublishPollHandler:
             timeout_s=_RESTART_PUBLISH_TIMEOUT_SECONDS,
             clock=self._clock,
         ):
+            if require_request_match:
+                return self._finish_guarded_observation(binding_id, publish_id, request_id)
             persisted = self._persist_failed(
                 bot_id=bot_id,
                 owner_id=owner_id,
@@ -655,6 +661,19 @@ class BaasRestartPublishPollHandler:
             publish_id,
         )
         return publish_id
+
+    def _finish_guarded_observation(
+        self, binding_id: int, publish_id: int | None, request_id: str | None,
+    ) -> TaskOutcome:
+        logger.warning(
+            "Guarded BaaS restart outcome unknown binding_id=%s publish_id=%s request_id=%s",
+            binding_id, publish_id, request_id,
+        )
+        if not self._clear_restart_recovery_intent(
+            binding_id=binding_id, publish_id=publish_id, request_id=request_id,
+        ):
+            return Retry("BaaS restart intent clear CAS conflict")
+        return Complete()
 
     def _clear_restart_recovery_intent(
         self,
