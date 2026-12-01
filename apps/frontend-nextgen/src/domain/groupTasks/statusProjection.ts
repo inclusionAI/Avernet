@@ -21,7 +21,7 @@ export function applyTaskStatuses(tasks: GroupTask[], snapshots: Record<string, 
     if (task.source === 'delivery' && isTerminalTask(task.status)) return task;
     if (['not_found', 'ambiguous', 'unknown', 'already_finished', 'cancel_failed'].includes(row.status)) {
       const notes: Record<string, string> = {
-        not_found: '未查到任务关联记录，可能尚未建立或已超过 7 天缓存保留期，无法确认执行状态。',
+        not_found: '未查到任务关联记录，可能尚未建立或已超过服务端保留期，无法确认执行状态。',
         ambiguous: '任务引用匹配到多个任务，无法确认状态。',
         unknown: '服务端尚无法确认任务执行状态。',
       };

@@ -2,10 +2,17 @@
 
 Manager-worker Bot deliveries identify assignments with `T-<8 hex>`. The prefix
 comes from the first eight hexadecimal characters of the stored coordination
-intent ID (`bcs_intent_<32 hex>`). Legacy assignments without a valid intent ID
+intent ID (`bcs_intent_<32 hex>`). Direct and native assignments without a valid intent ID
 use the UUID task ID with hyphens removed. Internal routing, deduplication and
 persistence continue using complete IDs. A short reference is not a credential
 or evidence of admission, delivery, completion, or safe reassignment.
+
+On the internal master router, `POST /tasks/dispatch` accepts a running Session ID,
+target Bot and task message. An accepted Owner dispatch returns `task_id`, `task_ref`
+and `status` (queued or dispatched). A Caller-enabled Worker requires authenticated
+event-stream coordination. The pre-admission refusal uses HTTP 403 with code
+`caller_identity_requires_authenticated_caller`. Other rejections and transport
+uncertainty do not signal fallback.
 
 The v2 assignment producer may add `task_ref` to its compact acknowledgement.
 Consumers ignore this display field, even if it conflicts with `intent_id`, and

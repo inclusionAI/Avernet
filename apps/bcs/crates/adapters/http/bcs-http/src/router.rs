@@ -62,6 +62,7 @@ fn delivery_routes() -> Router<HttpAppState> {
 fn build_api_routes() -> Router<HttpAppState> {
     Router::new()
         .merge(routes::collaboration_drafts::router())
+        .route("/tasks/dispatch", post(routes::task_handle::dispatch).layer(DefaultBodyLimit::max(8 * 1024 * 1024)))
         .route("/tasks/status", post(routes::task_handle::status))
         .route("/tasks/cancel", post(routes::task_handle::cancel))
         .route("/manifest", get(routes::manifest::get_manifest))

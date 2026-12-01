@@ -1,3 +1,5 @@
+import { completeIntentId, completeTaskId } from './handles';
+export { completeIntentId, completeTaskId } from './handles';
 import type { DeliveryStatusView, ParticipantView } from '@/domain/collaboration';
 import type { ChatMessage } from '@tc-chat/core';
 import { projectTaskReceipts } from './receiptProjection';
@@ -8,6 +10,7 @@ export interface GroupTask {
   source: 'delivery' | 'receipt' | 'status';
   /** Complete assignment identity retained from the authenticated tool result. */
   intentId?: string;
+  taskId?: string;
   summary: string;
   workerId?: string;
   workerName: string;
@@ -24,13 +27,13 @@ export interface GroupTask {
   version: number;
 }
 
-/** Short references are display labels, never task identities. */
-export function taskIdentity(task: GroupTask): string {
-  return task.intentId ?? (task.deliveryId ? `delivery:${task.deliveryId}` : `receipt:${task.sourceMessageId}:${task.taskRef}`);
+export function taskHandle(task: Pick<GroupTask, 'intentId' | 'taskId'>): string | undefined {
+  return task.intentId ?? task.taskId;
 }
 
-export function completeIntentId(value: unknown): string | undefined {
-  return typeof value === 'string' && /^bcs_intent_[a-f0-9]{32}$/i.test(value) ? value.toLowerCase() : undefined;
+/** Short references are display labels, never task identities. */
+export function taskIdentity(task: GroupTask): string {
+  return taskHandle(task) ?? (task.deliveryId ? `delivery:${task.deliveryId}` : `receipt:${task.sourceMessageId}:${task.taskRef}`);
 }
 
 export const taskStatusLabels: Record<GroupTaskStatus, string> = {
@@ -78,7 +81,9 @@ export function projectGroupTasks(
     const task = delivery.task;
     if (!task?.task_ref || delivery.flow_kind !== 'task' || task.worker_id !== delivery.target_bot_id) continue;
     const intentId = completeIntentId(task.intent_id);
-    const identity = intentId ?? `delivery:${delivery.delivery_id}`;
+    const taskId = completeTaskId(task.task_id);
+    const identity = intentId ?? taskId ?? `delivery:${delivery.delivery_id}`;
+    if (intentId && taskId && byRef.get(taskId)?.source === 'receipt') byRef.delete(taskId);
     const current = byRef.get(identity);
     if (
       current?.deliveryId &&
@@ -90,6 +95,7 @@ export function projectGroupTasks(
     byRef.set(identity, {
       taskRef: task.task_ref,
       intentId,
+      taskId,
       source: 'delivery',
       summary: task.summary || delivery.content_preview || '未记录任务摘要',
       workerId: task.worker_id,

@@ -29,7 +29,7 @@ pub(super) async fn admit_output(
 }
 
 pub(super) async fn admit_queued_dispatch(
-    flow: &BcsMessageFlow, group: &Group, mut command: AdmitMessageDeliveries,
+    flow: &BcsMessageFlow, group: &Group, mut command: AdmitMessageDeliveries, origin: dispatch::Origin,
 ) -> ServiceResult<Option<PersistedMessageDelivery>> {
     let service = flow.managed_deliveries.as_ref()
         .ok_or_else(|| crate::queued_task::error("task queue unavailable"))?;
@@ -66,6 +66,10 @@ pub(super) async fn admit_queued_dispatch(
         .iter()
         .find(|row| matches!(row.state.status, MessageDeliveryStatus::Queued))
         .cloned();
-    crate::queued_task::finish_admission(flow, admitted).await?;
+    let definitely_unsent = admitted.deliveries.first().is_some_and(|row|
+        !row.state.may_have_been_sent && matches!(row.state.status, MessageDeliveryStatus::Failed | MessageDeliveryStatus::RejectedCapacity));
+    crate::queued_task::finish_admission(flow, admitted).await.map_err(|e| {
+        if definitely_unsent { e } else { origin.after_submission(e) }
+    })?;
     Ok(committed)
 }

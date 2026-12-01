@@ -179,6 +179,7 @@ pub use message_flow::{
     GroupChatOutcome, GroupFusionCommand, GroupFusionService, MessageDeliveryResult,
     MessageFlowService, ParticipantPerspective, PersistentGroupSendCommand,
     PersistentGroupSendOutcome, ProviderEventIngestCommand, ProviderEventSource,
+    DirectTaskDispatchCommand, DirectTaskDispatchOutcome, CALLER_IDENTITY_REQUIRES_AUTHENTICATED_CALLER,
     TaskCompleteCommand, TaskCompleteOutcome, TaskDispatchCommand, CallerDelegationAssignment,
     TaskDispatchOutcome, TaskMessageCommand, TaskMessageOutcome, TaskRunAliasRegistration,
     ChannelSenderIdentity, WebSendCommand, WebSendOutcome,

@@ -456,3 +456,42 @@ async fn session_chat_extraction_failure_closes_the_relay_capture_but_not_the_ch
         row.semantic_projection_json.get("caller_required").is_none()
     }));
 }
+
+#[tokio::test]
+async fn direct_dispatch_uncertain_transport_keeps_task_and_returns_503() {
+    use bcs_service_api::{BotDeliveryPort, BotDeliveryCommand, BotDeliveryResult, BotDeliveryTarget, ServiceError, ServiceResult};
+    #[derive(Default)]
+    struct UncertainTransport(std::sync::Mutex<Option<String>>);
+    #[async_trait::async_trait]
+    impl BotDeliveryPort for UncertainTransport {
+        async fn is_available(&self, _: &BotDeliveryTarget) -> bool { true }
+        async fn deliver(&self, cmd: BotDeliveryCommand) -> ServiceResult<BotDeliveryResult> {
+            *self.0.lock().unwrap() = Some(cmd.run_id);
+            Err(ServiceError::InvalidOperation { message:"A2A: submission outcome unknown; connection lost".into(), request_id:None })
+        }
+    }
+
+    let transport = Arc::new(UncertainTransport::default());
+    let fixture = support::FlowTestSupport::new_group_with_driver_and_observer().await;
+    let mut group = fixture.group.get("group-1").await.unwrap();
+    group.group_strategy = bcs_service_api::GroupStrategy::ManagerWorker;
+    group.participants[0].role = ParticipantRole::Manager;
+    group.participants[1].role = ParticipantRole::Worker;
+    let session = test_session("group-1:test", "group-1", group.participants.clone());
+    fixture.group.upsert(group).await.unwrap();
+    let flow = Arc::new(BcsMessageFlow::new(fixture.group, fixture.routing, fixture.registry,
+        transport.clone(), fixture.frontend_delivery).with_session_management(Arc::new(StaticSessionManagement::new(session))));
+    let mut services = Services::noop();
+    services.message_flow = flow.clone();
+    let response = build_router(HttpAppState::new(services)).oneshot(Request::post("/tasks/dispatch")
+        .header("content-type", "application/json")
+        .body(Body::from(json!({"session_id":"group-1:test","target_bot":"bot-observer","message":"test"}).to_string())).unwrap()).await.unwrap();
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    let body: Value = serde_json::from_slice(&to_bytes(response.into_body(),4096).await.unwrap()).unwrap();
+    assert_eq!(body["error"], "task_dispatch_unavailable");
+    let id = transport.0.lock().unwrap().clone().unwrap();
+    let task = flow.task_store.get(&id).await.expect("retain task for late authoritative callbacks");
+    assert_eq!(task.target_bot, "bot-observer");
+    assert_eq!(task.session_id.as_deref(), Some("group-1:test"));
+    assert!(task.terminal_at_ms.is_none());
+}

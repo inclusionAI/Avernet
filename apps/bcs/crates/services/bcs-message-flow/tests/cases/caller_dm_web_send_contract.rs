@@ -462,3 +462,6 @@ async fn owned_bot_submission_cannot_bypass_a_caller_target() {
     assert!(error.to_string().contains("caller target requires human speech"));
     assert!(managed.snapshot(None).await.unwrap().is_empty());
 }
+
+#[path = "direct_task_dispatch_contract.rs"]
+mod direct_task_dispatch_contract;

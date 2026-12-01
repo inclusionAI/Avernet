@@ -4,6 +4,7 @@ use bcs_domain::message_delivery::{DeliveryFlowKind, PersistedMessageDelivery};
 
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct TaskDeliveryView {
+    pub task_id: String,
     pub task_ref: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub intent_id: Option<String>,
@@ -31,6 +32,7 @@ impl TaskDeliveryView {
             .filter(|id| id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit()));
         let short: String = intent.unwrap_or(task_id).chars().filter(|c| *c != '-').take(8).collect();
         Some(Self {
+            task_id: task_id.to_owned(),
             task_ref: format!("T-{}", short.to_ascii_lowercase()),
             intent_id: intent.map(|id| format!("bcs_intent_{}", id.to_ascii_lowercase())),
             summary: task.get("summary").and_then(|v| v.as_str()).unwrap_or("").into(),
@@ -67,6 +69,7 @@ mod tests {
     fn task_projection_is_safe_and_uses_canonical_reference_and_server_times() {
         let view = super::super::message_delivery::DeliveryStatusView::from(&row());
         let value = serde_json::to_value(view).unwrap();
+        assert_eq!(value["task"]["task_id"], "12345678-abcd");
         assert_eq!(value["task"]["task_ref"], "T-3fa9c1d2");
         assert_eq!(value["task"]["intent_id"], "bcs_intent_3fa9c1d2000000000000000000000000");
         assert_eq!(value["task"]["queued_at"], 1000);
@@ -106,6 +109,7 @@ mod tests {
         let mut delivery = row();
         delivery.semantic_projection_json["task"]["assignment_intent_id"] = serde_json::Value::Null;
         let view = TaskDeliveryView::from_delivery(&delivery).unwrap();
+        assert_eq!(view.task_id, "12345678-abcd");
         assert_eq!(view.task_ref, "T-12345678");
         assert!(serde_json::to_value(view).unwrap().get("intent_id").is_none());
     }

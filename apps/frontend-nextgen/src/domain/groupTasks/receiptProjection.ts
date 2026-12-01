@@ -1,6 +1,7 @@
 import type { ParticipantView } from '@/domain/collaboration';
 import type { ChatMessage, ToolExecutionBlock } from '@tc-chat/core';
 import type { GroupTask } from './projection';
+import { completeIntentId, completeTaskId } from './handles';
 
 function object(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -8,32 +9,38 @@ function object(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
-/** Extract the marked JSON object from a shell tool's diagnostic wrapper. */
-function markedReceipt(text: string): unknown {
-  const marker = text.indexOf('"__bcs_coordination__"');
-  if (marker < 0) return undefined;
-  const start = text.lastIndexOf('{', marker);
-  if (start < 0) return undefined;
+/** Read complete JSON objects interleaved with command diagnostics. */
+function stdoutObjects(text: string): unknown[] {
+  const objects: unknown[] = [];
+  const objectStart = /\{\s*(?=")/g;
+  let start = -1;
   let depth = 0;
   let quoted = false;
   let escaped = false;
-  for (let index = start; index < text.length; index++) {
+  for (let index = 0; index < text.length; index++) {
     const char = text[index];
-    if (quoted) {
+    if (!depth) {
+      objectStart.lastIndex = index;
+      const next = objectStart.exec(text);
+      if (!next) break;
+      start = next.index;
+      index = objectStart.lastIndex - 1;
+      depth = 1;
+    } else if (quoted) {
       if (escaped) escaped = false;
       else if (char === '\\') escaped = true;
       else if (char === '"') quoted = false;
     } else if (char === '"') quoted = true;
     else if (char === '{') depth++;
-    else if (char === '}' && --depth === 0) {
+    else if (char === '}' && --depth === 0 && index - start < 65536) {
       try {
-        return JSON.parse(text.slice(start, index + 1));
+        objects.push(JSON.parse(text.slice(start, index + 1)));
       } catch {
-        return undefined;
+        // Continue scanning after a brace-delimited diagnostic.
       }
     }
   }
-  return undefined;
+  return objects;
 }
 
 /** Only inspect real tool outputs, including MCP text and shell stdout wrappers. */
@@ -44,26 +51,19 @@ function receipts(value: unknown, depth = 0): Record<string, unknown>[] {
     try {
       return receipts(JSON.parse(text), depth + 1);
     } catch {
-      const marked = markedReceipt(text);
-      if (marked) return receipts(marked, depth + 1);
-      // mcporter stdout may contain a one-line receipt alongside command diagnostics.
-      return text.split('\n').flatMap((line) => {
-        try {
-          return receipts(JSON.parse(line), depth + 1);
-        } catch {
-          return [];
-        }
-      });
+      return stdoutObjects(text).flatMap((item) => receipts(item, depth + 1));
     }
   }
   if (Array.isArray(value)) return value.flatMap((item) => receipts(item, depth + 1));
   const record = object(value);
   if (!record) return [];
   if (record.__bcs_coordination__ === true && record.v === 2 && record.tool === 'bcs_assign_task') return [record];
+  if (completeTaskId(record.task_id) && typeof record.task_ref === 'string' &&
+      (record.status === 'queued' || record.status === 'dispatched') && record.__bcs_coordination__ === undefined) return [record];
   return ['stdout', 'output', 'result', 'content', 'text'].flatMap((key) => receipts(record[key], depth + 1));
 }
 
-function assignmentInput(raw: string | undefined): { assignment: boolean; target?: string; summary?: string } {
+function assignmentInput(raw: string | undefined): { assignment: boolean; mcporter?: boolean; target?: string; summary?: string } {
   if (!raw) return { assignment: false };
   let value: unknown;
   try {
@@ -86,7 +86,7 @@ function assignmentInput(raw: string | undefined): { assignment: boolean; target
       : typeof input?.cmd === 'string'
       ? input.cmd
       : undefined;
-  if (!command || !/\bmcporter\s+call\s+\S*\bbcs_assign_task\b/.test(command)) return { assignment: false };
+  if (!command || !/^\s*(?:[\w./-]+\/)?mcporter[ \t]+call[ \t]+(?:[\w.-]+\.)?bcs_assign_task(?=\s|$)/.test(command)) return { assignment: false };
   const jsonArgs = command.match(/(?:^|\s)--args\s+('([^']*)'|"((?:\\.|[^"\\])*)")/);
   if (jsonArgs) {
     try {
@@ -94,7 +94,7 @@ function assignmentInput(raw: string | undefined): { assignment: boolean; target
       const args = object(JSON.parse(decoded));
       if (args)
         return {
-          assignment: true,
+          assignment: true, mcporter: true,
           target: typeof args.target_bot === 'string' ? args.target_bot : undefined,
           summary: typeof args.message === 'string' ? args.message : undefined,
         };
@@ -114,7 +114,7 @@ function assignmentInput(raw: string | undefined): { assignment: boolean; target
       }
     } else args[match[1]] = field.startsWith("'") ? field.slice(1, -1) : field;
   }
-  return { assignment: true, target: args.target_bot, summary: args.message };
+  return { assignment: true, mcporter: true, target: args.target_bot, summary: args.message };
 }
 
 /** Legacy stored acknowledgements establish identity, never delivery or completion. */
@@ -125,17 +125,22 @@ export function projectTaskReceipts(messages: ChatMessage[], participants: Parti
     for (const block of message.blocks ?? []) {
       if (block.type !== 'tool_execution') continue;
       for (const step of (block as ToolExecutionBlock).steps) {
+        if (step.status === 'error') continue;
         const input = assignmentInput(step.input);
-        if (!input.assignment && !/(?:^|[./_])bcs_assign_task$/.test(step.tool)) continue;
+        const assignTool = /(?:^|[./_])bcs_assign_task$/.test(step.tool);
+        if (!input.assignment && !assignTool) continue;
+        const shellAssign = input.mcporter && /(?:^|[./_])(bash|exec|shell|terminal)$/i.test(step.tool);
         for (const receipt of receipts(step.output)) {
-          const intentId = typeof receipt.intent_id === 'string' && /^bcs_intent_[a-f0-9]{32}$/i.test(receipt.intent_id)
-            ? receipt.intent_id.toLowerCase() : undefined;
-          const ref = intentId
+          const direct = receipt.__bcs_coordination__ === undefined;
+          if (direct && !shellAssign && !assignTool) continue;
+          const taskId = direct ? completeTaskId(receipt.task_id) : undefined;
+          const intentId = direct ? undefined : completeIntentId(receipt.intent_id);
+          const ref = taskId ? `T-${taskId.slice(0, 8)}` : intentId
             ? `T-${intentId.slice('bcs_intent_'.length, 'bcs_intent_'.length + 8)}`
             : typeof receipt.task_ref === 'string' && /^T-[a-f0-9]{8}$/i.test(receipt.task_ref)
             ? receipt.task_ref.toLowerCase().replace(/^t-/, 'T-')
             : undefined;
-          const identity = intentId ?? `receipt:${message.id}:${ref}`;
+          const identity = intentId ?? taskId ?? `receipt:${message.id}:${ref}`;
           if (!ref || tasks.has(identity)) continue;
           const worker = participants.find(
             (p) => p.kind === 'bot' && (p.actorId === input.target || p.name === input.target),
@@ -143,11 +148,12 @@ export function projectTaskReceipts(messages: ChatMessage[], participants: Parti
           tasks.set(identity, {
             taskRef: ref,
             intentId,
+            taskId,
             source: 'receipt',
             summary: input.summary || '已提交的协作任务',
             workerId: worker?.actorId,
             workerName: worker?.name || input.target || '待确认',
-            status: 'unknown',
+            status: taskId && receipt.status === 'queued' ? 'queued' : 'unknown',
             queuedAt: message.createdAt,
             lastActivityAt: message.createdAt ?? 0,
             sourceMessageId: message.id,
