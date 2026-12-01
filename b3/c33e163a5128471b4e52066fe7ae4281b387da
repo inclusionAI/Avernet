@@ -1,0 +1,39 @@
+apps/backend/src/agentclaw/community/core/task/todos/README.md
+  s_d23d2dd74fff18::t_865eee5132b03c 311-330
+apps/backend/src/agentclaw/community/core/task/todos/auto_import_bot_dispatch.py
+  s_d23d2dd74fff18::t_84f5bc50fad923 10,16-22,48-54,56,63-64,66-75,90-97,100
+apps/backend/src/agentclaw/community/core/task/todos/auto_import_prompt.py
+  s_d23d2dd74fff18::t_20da7a71406ad2 1-68
+apps/backend/src/agentclaw/community/core/task/todos/services/dima_source_client.py
+  s_d23d2dd74fff18::t_655fb6cbe45e0d 6,18,27,32-33,42-44,63,67,79-81,128-145,148-153,253-266
+apps/backend/src/agentclaw/community/di/modules/task/todo_bindings.py
+  s_d23d2dd74fff18::t_3eb1f0b824614d 19,211,222-228,387-403,522,536
+apps/backend/src/agentclaw/community/di/todo_config.py
+  s_d23d2dd74fff18::t_34aba5a550d85f 8-14,60
+apps/backend/tests/community/core/task/todos/test_dima_source_client.py
+  s_d23d2dd74fff18::t_8e8279e589afc6 16,108,112-113,141,153-168
+apps/backend/tests/community/core/task/todos/test_todo_auto_import_prompt.py
+  s_d23d2dd74fff18::t_30e3cc2de1aadc 1-31
+apps/backend/tests/community/core/task/todos/test_todo_auto_import_scheduler.py
+  s_d23d2dd74fff18::t_9573aeab56f3a4 69-87,147,149,152,161,167-177,179-180,182-210,215
+apps/backend/tests/community/di/test_task_todo_bindings.py
+  s_d23d2dd74fff18::t_fbe8915b3775e3 84,121-133,309-311,411,426
+apps/frontend-nextgen/src/pages/EvolutionFactory/Recovery/RecoveryBotOptions.tsx
+  s_d23d2dd74fff18::t_44e866d9df6375 201
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "b3c33e163a5128471b4e52066fe7ae4281b387da",
+  "prompts": {},
+  "sessions": {
+    "s_d23d2dd74fff18": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a13a79-4a70-7a40-84da-33a34fa4f69f",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  }
+}
