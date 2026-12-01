@@ -506,6 +506,7 @@ impl ConnectorEngine {
             let _ = older.task.await;
         }
         let holder = held.holder().clone();
+        let spec = held.view().spec.clone();
         let status = Arc::new(CallStatus::default());
         let poke = Arc::new(Notify::new());
         let call = Call::new(
@@ -529,6 +530,9 @@ impl ConnectorEngine {
             tracing::info!(did = %did.0, "draining; the call is left held for another Connector");
             return;
         }
+        // Once per held generation: the receipt side of "Worker dispatch created".
+        tracing::info!(did = %did.0, pool = %spec.pool.0, tid = %spec.tid.0, sid = %spec.sid.0,
+            attempt = spec.attempt, holder_epoch = holder.epoch.0, "Connector dispatch started");
         // The `wake` is sent inside the task, after `run` returned: it tells a
         // main loop waiting at capacity, or a drain, that an actor ended. A
         // task that is aborted or panics never reaches it; those waiters time

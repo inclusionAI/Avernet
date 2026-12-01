@@ -131,6 +131,10 @@ impl Call {
         let written = held_write!(self, "finish", self.held.finish(outcome, evidence.to_owned()));
         if written == IdempotentWrite::ContentConflict {
             tracing::error!(did = %self.did().0, ?outcome, "the call already ended with another outcome");
+        } else {
+            let spec = self.spec();
+            tracing::info!(did = %spec.did.0, pool = %spec.pool.0, tid = %spec.tid.0, ?outcome, evidence,
+                "Connector dispatch finished");
         }
         self.ended = true;
         self.events = None;
