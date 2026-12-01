@@ -3207,6 +3207,7 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
             for publish_record in self._publish_repo.list_by_bot_id(
                 bot_id=bot_record.id, tenant=tenant, env=env
             ):
+                recovery_request = (publish_record.extra_config or {}).get("recovery_request_id")
                 summaries.append(
                     BotPublishSummary(
                         id=publish_record.id,
@@ -3214,6 +3215,7 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                         publish_type=publish_record.publish_type,
                         status=publish_record.status,
                         gmt_create=publish_record.gmt_create,
+                        request_id=recovery_request if isinstance(recovery_request, str) else "",
                     )
                 )
 
@@ -4038,6 +4040,8 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                     error_message="Exclusive UPDATE target no longer matches",
                 )
 
+        pinned_sandbox = pinned_update["sandbox_id"] if pinned_update is not None else None
+
         processed = 0
         failed = 0
 
@@ -4058,12 +4062,13 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                     f"Setting device {device_record.id} (uuid={device_record.device_uuid}, "
                     f"publish_id={publish_record.id}) to UPDATING"
                 )
-                device_repo.update_status_by_device_uuid(
-                    device_uuid=device_record.device_uuid,
-                    tenant=tenant,
-                    env=env,
-                    status=DeviceStatus.UPDATING.value,
-                )
+                if pinned_sandbox is None:
+                    device_repo.update_status_by_device_uuid(
+                        device_uuid=device_record.device_uuid,
+                        tenant=tenant,
+                        env=env,
+                        status=DeviceStatus.UPDATING.value,
+                    )
 
                 new_device_extra_config = DeviceConfig(
                     template_uuid=target_bot_record.template_uuid
@@ -4077,7 +4082,14 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                     env=env,
                     extra_config=new_device_extra_config.model_dump(exclude_none=True),
                     modifier=operator,
+                    **({
+                        "status": DeviceStatus.UPDATING.value,
+                        "expected_provider_device_id": pinned_sandbox,
+                        "expected_status": DeviceStatus.ACTIVE.value,
+                    } if pinned_sandbox is not None else {}),
                 )
+                if pinned_sandbox is not None and updated_rows != 1:
+                    raise ValueError("Exclusive UPDATE target changed before preparing device")
                 if updated_rows == 0:
                     logger.warning(
                         f"Device configuration update affected no rows "
@@ -4116,6 +4128,9 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                     device_uuid=device_record.device_uuid,
                     modifier=operator,
                     publish_id=publish_id,
+                    **({
+                        "exclusive_target": (bot_record.id, pinned_sandbox),
+                    } if pinned_sandbox is not None else {}),
                 )
 
                 if update_result.status == DeviceStatus.FAILED.value:
@@ -4141,7 +4156,7 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
             except Exception as e:
                 # Never retry provider provisioning with stale configuration
                 # after a failed persistence write.
-                retried = image_config_ready and await self._drive_record_attempt(
+                retried = pinned_sandbox is None and image_config_ready and await self._drive_record_attempt(
                     record=record,
                     tenant=tenant,
                     operator=operator,
@@ -4158,12 +4173,20 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                 logger.error(f"Failed to update device {device_record.id}: {e}")
 
                 try:
-                    device_repo.update_status_by_device_uuid(
-                        device_uuid=device_record.device_uuid,
-                        tenant=tenant,
-                        env=env,
-                        status=DeviceStatus.FAILED.value,
-                    )
+                    if pinned_sandbox is None:
+                        device_repo.update_status_by_device_uuid(
+                            device_uuid=device_record.device_uuid,
+                            tenant=tenant,
+                            env=env,
+                            status=DeviceStatus.FAILED.value,
+                        )
+                    elif image_config_ready:
+                        device_repo.update_device(
+                            device_id=device_record.id, tenant=tenant, env=env,
+                            modifier=operator, status=DeviceStatus.FAILED.value,
+                            expected_provider_device_id=pinned_sandbox,
+                            expected_status=DeviceStatus.UPDATING.value,
+                        )
                 except Exception as rollback_err:
                     logger.error(
                         f"Failed to roll back status for device {device_record.id}: {rollback_err}"

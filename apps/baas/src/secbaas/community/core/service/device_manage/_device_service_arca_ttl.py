@@ -142,7 +142,7 @@ class ArcaScheduleAwareDeviceService(DefaultDeviceService):
         return response
 
     async def update_device(
-        self, tenant, device_uuid, modifier="system", publish_id=None
+        self, tenant, device_uuid, modifier="system", publish_id=None, *, exclusive_target=None
     ):
         """Update device configuration and re-sync the ARCA schedule row.
 
@@ -164,7 +164,8 @@ class ArcaScheduleAwareDeviceService(DefaultDeviceService):
         update (ACTIVE/PENDING).
         """
         response = await super().update_device(
-            tenant, device_uuid, modifier, publish_id
+            tenant, device_uuid, modifier, publish_id,
+            **({"exclusive_target": exclusive_target} if exclusive_target is not None else {}),
         )
         if (
             response.provider_type == "ARCA"
