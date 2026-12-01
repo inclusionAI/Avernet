@@ -1,0 +1,18 @@
+apps/evolverun/clawweb/scripts/ci/README.md
+  h_5f06d4d8b4bdd5 157-184
+apps/evolverun/clawweb/scripts/ci/test_rollout_nginx.mjs
+  h_5f06d4d8b4bdd5 77-78,83-86,117-118,149
+apps/evolverun/clawweb/scripts/ci/tests/nginx-rollout-temp-paths.test.mjs
+  h_5f06d4d8b4bdd5 1-127
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "802c257e47647b8d60ab8876cd6a15bd2ec56e6f",
+  "prompts": {},
+  "humans": {
+    "h_5f06d4d8b4bdd5": {
+      "author": "fudp <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

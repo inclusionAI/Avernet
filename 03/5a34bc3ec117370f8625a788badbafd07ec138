@@ -1,0 +1,52 @@
+apps/evolverun/clawweb/README.md
+  h_5f06d4d8b4bdd5 10-11
+apps/evolverun/clawweb/internal/bootstrap/clawweb/src/main.tsx
+  h_5f06d4d8b4bdd5 6,11-12
+apps/evolverun/clawweb/internal/modules/archive/src/components/AppConfigPanel.tsx
+  h_5f06d4d8b4bdd5 1,10-23,25-26,32,37,42,46-75,77-81,83-99,102-107,109-115,118-123,125-133,138-140,142-145,147-171,173-177,179-190,192-203,205-207,209-218,220
+apps/evolverun/clawweb/internal/modules/archive/src/components/__tests__/AppConfigNavigation.test.tsx
+  h_5f06d4d8b4bdd5 1-231
+apps/evolverun/clawweb/internal/modules/archive/src/components/__tests__/AppConfigPanel.integration.test.tsx
+  h_5f06d4d8b4bdd5 1-94
+apps/evolverun/clawweb/internal/modules/archive/src/components/__tests__/AppConfigPanel.test.tsx
+  h_5f06d4d8b4bdd5 1-425
+apps/evolverun/clawweb/internal/modules/archive/src/components/app-config/AppConfigEditor.tsx
+  h_5f06d4d8b4bdd5 1-207
+apps/evolverun/clawweb/internal/modules/archive/src/components/app-config/AppConfigTable.tsx
+  h_5f06d4d8b4bdd5 1-78
+apps/evolverun/clawweb/internal/modules/archive/src/components/app-config/ConfigToolbar.tsx
+  h_5f06d4d8b4bdd5 1-43
+apps/evolverun/clawweb/internal/modules/archive/src/components/app-config/ConfirmDialog.tsx
+  h_5f06d4d8b4bdd5 1-40
+apps/evolverun/clawweb/internal/modules/archive/src/components/app-config/Icon.tsx
+  h_5f06d4d8b4bdd5 1-25
+apps/evolverun/clawweb/internal/modules/archive/src/components/app-config/NativeDialog.tsx
+  h_5f06d4d8b4bdd5 1-70
+apps/evolverun/clawweb/internal/modules/archive/src/components/app-config/README.md
+  h_5f06d4d8b4bdd5 1-58
+apps/evolverun/clawweb/internal/modules/archive/src/components/app-config/RowActions.tsx
+  h_5f06d4d8b4bdd5 1-67
+apps/evolverun/clawweb/internal/modules/archive/src/components/app-config/__tests__/utils.test.ts
+  h_5f06d4d8b4bdd5 1-92
+apps/evolverun/clawweb/internal/modules/archive/src/components/app-config/navigationGuard.ts
+  h_5f06d4d8b4bdd5 1-150
+apps/evolverun/clawweb/internal/modules/archive/src/components/app-config/styles.ts
+  h_5f06d4d8b4bdd5 1-7
+apps/evolverun/clawweb/internal/modules/archive/src/components/app-config/useAppConfigNavigationGuard.ts
+  h_5f06d4d8b4bdd5 1-15
+apps/evolverun/clawweb/internal/modules/archive/src/components/app-config/utils.ts
+  h_5f06d4d8b4bdd5 1-107
+apps/evolverun/clawweb/internal/modules/archive/src/pages/AppConfig.tsx
+  h_5f06d4d8b4bdd5 5-6
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "035a34bc3ec117370f8625a788badbafd07ec138",
+  "prompts": {},
+  "humans": {
+    "h_5f06d4d8b4bdd5": {
+      "author": "fudp <dapeng.fdp@antgroup.com>"
+    }
+  }
+}
