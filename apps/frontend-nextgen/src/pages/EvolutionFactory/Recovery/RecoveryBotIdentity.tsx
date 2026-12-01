@@ -15,7 +15,14 @@ export function RecoveryBotIdentity({ bot, insideButton = false }: { bot: Recove
       : bot.botType === 'desktop'
       ? '桌面 Bot'
       : bot.botType;
-  const typeTone = bot.botType === 'personal' ? 'primary' : bot.botType === 'service' ? 'warning' : 'neutral';
+  const typeTone =
+    bot.botType === 'personal'
+      ? 'primary'
+      : bot.botType === 'service'
+      ? 'warning'
+      : bot.botType === 'desktop'
+      ? 'success'
+      : 'neutral';
   return (
     <>
       <span className="flex flex-wrap items-center gap-2">
