@@ -56,5 +56,15 @@ apps/frontend-nextgen/test/services/backendApi/todos/todoMapper.test.ts
     "h_7d0b9a8bece088": {
       "author": "guoke.gk <guoke.gk@antgroup.com>"
     }
+  },
+  "sessions": {
+    "s_bfa7e4a2b5b355": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22b56-7926-7f73-bd36-9c66f15fe49f",
+        "model": "GLM-5.3"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    }
   }
 }
