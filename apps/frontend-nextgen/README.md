@@ -623,8 +623,10 @@ an error rather than pretending the engine finished successfully. A missing or
 expired recovery record does not prove the underlying work stopped.
 
 The [run indicator](src/components/Workspace/ChatPanel/ChatRunIndicator.tsx)
-provides animated dots, elapsed wait time and a stop action independently of
-message blocks, including before the first assistant output. Its timer updates
+provides animated dots and elapsed wait time independently of message blocks,
+including before the first assistant output. The composer shows an icon-only
+stop button beside the disabled send button during a run; both use the existing
+request state and stop callback. The indicator timer updates
 only that small component. Read-only history has no run controls. There is no
 text-based completion inference or per-token polling.
 

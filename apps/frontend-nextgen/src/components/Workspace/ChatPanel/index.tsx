@@ -1,5 +1,5 @@
 import { getCapabilities } from '@/capabilities';
-import { Empty } from '@/components/ui';
+import { Button, Empty } from '@/components/ui';
 import { ChatMessageSkeleton } from '@/components/Workspace/ChatPanel/ChatMessageSkeleton';
 import { ChatPanelHeader } from '@/components/Workspace/ChatPanel/ChatPanelHeader';
 import './ChatPanel.css';
@@ -20,7 +20,7 @@ import { ChatLayout } from '@tc-chat/ui/es/ChatLayout';
 import type { SubmitContext } from '@tc-chat/ui/es/Sender';
 import type { SenderRef } from '@tc-chat/ui/es/Sender';
 import { Sender, ToolbarButton } from '@tc-chat/ui/es/Sender';
-import { Headphones, RefreshCw, Sparkles } from 'lucide-react';
+import { Headphones, RefreshCw, Send, Sparkles, Square } from 'lucide-react';
 import { useCallback, useEffect } from 'react';
 import { ChatEmptyState } from './ChatEmptyState';
 import { ChatMessageList } from './ChatMessageList';
@@ -255,7 +255,26 @@ export function ChatPanel({
             placeholder={composerPlaceholder ?? '可使用 /file 引用文件、/skill 调用能力'}
             fileChip={fileChip}
             command={command}
-            slots={{ header: composerHeader }}
+            slots={{
+              header: composerHeader,
+              suffix: isRequesting ? (
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="secondary"
+                    size="icon"
+                    className="rounded-full"
+                    title="停止本轮回复"
+                    aria-label="停止本轮回复"
+                    onClick={onStop}
+                  >
+                    <Square className="size-3.5" fill="currentColor" strokeWidth={0} aria-hidden="true" />
+                  </Button>
+                  <Button size="icon" title="发送消息" aria-label="发送消息" disabled>
+                    <Send className="size-4" aria-hidden="true" />
+                  </Button>
+                </div>
+              ) : undefined,
+            }}
             toolbar={{
               left:
                 taskComposer || modelSelector || connectionCopy.detail || fileToolbar ? (
