@@ -54,6 +54,7 @@ class TaskInfoRepository(TaskInfoRepositoryProtocol):
             ),
             graph_version=record.graph_version,
             lease_owner=record.lease_owner,
+            harness_owner=record.harness_owner,
             lease_until=record.lease_until,
             heartbeat_at=record.heartbeat_at,
         )
