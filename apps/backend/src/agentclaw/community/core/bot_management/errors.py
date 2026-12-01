@@ -61,3 +61,11 @@ class IdentitySourceInvalidError(BotCreateError):
     entity, has no issued passport, has an empty agent code, or its declared
     scope does not contain this Bot's. The message names what is wrong.
     """
+
+
+class DeviceRestartDeferred(Exception):
+    """A guarded restart did not enter the existing device lifecycle."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason

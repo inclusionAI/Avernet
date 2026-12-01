@@ -9,6 +9,7 @@ from uuid import uuid4
 
 from sqlalchemy import func, or_
 
+from agentclaw.community.core.devices.repository.record import preserve_passport_recovery
 from agentclaw.community.core.devices.repository.models import EntityDeviceBinding
 from agentclaw.community.core.devices.repository.record import DataInitExecutionClaim, DataInitTriggerClaim
 from agentclaw.community.core.devices.protocols import (
@@ -184,7 +185,7 @@ class BaasGuardedLifecycleRepositoryMixin:
                     db.rollback()
                     return None
                 retained_callback_token = persisted_props.get("callback_token")
-                persisted_props.update(device_props)
+                persisted_props.update(preserve_passport_recovery(persisted_props, device_props))
                 if retained_callback_token is not None:
                     persisted_props["callback_token"] = retained_callback_token
                 binding.device_props = json.dumps(
@@ -351,7 +352,8 @@ class BaasGuardedLifecycleRepositoryMixin:
                     db.rollback()
                     return False
                 binding.device_props = json.dumps(
-                    device_props, ensure_ascii=False
+                    preserve_passport_recovery(load_device_props(binding.device_props), device_props),
+                    ensure_ascii=False,
                 )
                 binding.status = _PENDING
                 binding.apply_reason = apply_reason
@@ -665,7 +667,7 @@ class BaasGuardedLifecycleRepositoryMixin:
 
                 bot_ext = load_device_props(bot.ext)
                 bot_ext.update(bot_ext_patch)
-                binding_props.update(binding_props_patch)
+                binding_props.update(preserve_passport_recovery(binding_props, binding_props_patch))
                 bot.ext = json.dumps(bot_ext, ensure_ascii=False)
                 bot.status = _PENDING
                 bot.gmt_modified = func.now()

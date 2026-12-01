@@ -2615,3 +2615,99 @@ def test_refresh_query_includes_product_baas_callers_with_arca_underlay(repo):
     assert [item.id for item in bindings] == [binding_id]
     assert bindings[0].device_provider == "baas"
     assert bindings[0].applied_by == "001234"
+
+
+def test_compare_and_set_device_property_grants_only_one_concurrent_claim(repo):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    binding_id = repo.insert_binding(**_binding(status="ACTIVE"))
+    barrier = Barrier(2)
+
+    def claim(claimant):
+        barrier.wait(timeout=5)
+        return repo.compare_and_set_device_property(
+            binding_id=binding_id, device_id="dev-abc", device_provider="arca",
+            status="ACTIVE", key="passport_recovery", expected=None, value={"claimant": claimant},
+            identity_props={"sandbox_id": "sbx-1"},
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        results = list(executor.map(claim, ("first", "second")))
+    assert sorted(results) == [False, True]
+    props = repo.get_by_id(binding_id).device_props
+    assert props["sandbox_id"] == "sbx-1"
+    assert props["passport_recovery"]["claimant"] == ("first" if results[0] else "second")
+
+
+def test_passport_recovery_survives_generic_writes_and_binding_reuse(repo):
+    binding_id = repo.insert_binding(**_binding(status="ACTIVE"))
+    claimed = {"fault_id": "one", "claimed": True}
+    assert repo.compare_and_set_device_property(
+        binding_id=binding_id,
+        device_id="dev-abc",
+        device_provider="arca",
+        status="ACTIVE",
+        key="passport_recovery",
+        expected=None,
+        value=claimed,
+        identity_props={"sandbox_id": "sbx-1"},
+        entity_id="staff-1",
+    )
+    repo.update_device_props(binding_id=binding_id, props={"passport_recovery": None, "publish_id": 4})
+    updated = repo.get_by_id(binding_id)
+    assert updated.device_props == {"sandbox_id": "sbx-1", "passport_recovery": claimed, "publish_id": 4}
+    assert updated.to_dict()["device_props"] == {"sandbox_id": "sbx-1", "publish_id": 4}
+
+    repo.release_binding(binding_id=binding_id, release_reason="release", released_by="owner")
+    assert not repo.compare_and_set_device_property(
+        binding_id=binding_id,
+        device_id="dev-abc",
+        device_provider="arca",
+        status="ACTIVE",
+        key="passport_recovery",
+        expected=claimed,
+        value=None,
+    )
+    repo.reuse_binding(
+        binding_id=binding_id,
+        device_props={"sandbox_id": "sbx-1", "passport_recovery": None},
+        apply_reason="reuse",
+        applied_by="owner",
+    )
+    assert repo.get_by_id(binding_id).device_props == {"sandbox_id": "sbx-1", "passport_recovery": claimed}
+
+
+def test_restart_scope_rejects_cross_tenant_alias_and_published_reference(repo, db):
+    from agentclaw.community.core.service_bot.repository.models import BotPublishModel, PublishStatus
+    from agentclaw.community.utils.avernet_tenant import avernet_tenant_scope
+
+    BotPublishModel.__table__.create(db._factory.kw["bind"])
+    binding_id = repo.insert_binding(**_binding(
+        device_id="logical", device_props={"sandbox_id": "sandbox@1"}, status="ACTIVE",
+    ))
+    _bot(db, binding_id=binding_id, device_id="logical")
+    target = dict(binding_id=binding_id, env="dev", device_id="logical", sandbox_id="sandbox@1")
+    assert repo.has_exclusive_active_device_binding(**target)
+
+    alias_id = repo.insert_binding(**_binding(
+        device_id="different", device_props={"sandbox_id": "sandbox@841"}, status="PENDING",
+    ))
+    assert not repo.has_exclusive_active_device_binding(**target)
+    repo.release_binding(binding_id=alias_id, release_reason=None, released_by="owner")
+    assert repo.has_exclusive_active_device_binding(**target)
+
+    with avernet_tenant_scope("another-tenant"):
+        _bot(db, bot_id="other-bot", binding_id=binding_id, device_id="shared")
+    assert not repo.has_exclusive_active_device_binding(**target)
+
+    with db.orm_session() as session:
+        session.query(BotModel).filter_by(bot_id="other-bot").execution_options(
+            skip_avernet_tenant_guard=True,
+        ).update({"is_delete": 1})
+        session.add(BotPublishModel(
+            source_bot_pk=1, source_bot_id="bot-1", publish_bot_id="bot-1-online",
+            name="Published", owner_id="owner", permission_owner="owner", env="dev",
+            status=PublishStatus.SUCCESS, ext=json.dumps({"binding": {"online": binding_id}}),
+        ))
+    assert not repo.has_exclusive_active_device_binding(**target)

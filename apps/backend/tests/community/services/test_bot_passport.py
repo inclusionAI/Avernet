@@ -34,7 +34,11 @@ class TestBotServicePassportIntegration:
         return service
 
     @pytest.fixture
-    def bot_service(self, mock_bot_repository):
+    def passport_observer(self):
+        return None
+
+    @pytest.fixture
+    def bot_service(self, mock_bot_repository, passport_observer):
         """Create BotService with mocked dependencies."""
         from agentclaw.community.core.bot_management.services.bot_service import BotService
         service = BotService(
@@ -64,6 +68,7 @@ class TestBotServicePassportIntegration:
                 select=MagicMock(return_value=None)
             ),
             skill_layout_repository=MagicMock(),
+            passport_device_update_observer=passport_observer,
         )
         return service
 
@@ -967,3 +972,79 @@ class TestExpertOriginProtection(TestBotServicePassportIntegration):
         record = mock_bot_repository.insert_with_initial_skill_layout.call_args.args[0]
         assert record["ext"] == ext
         assert record["owner_id"] == "u"
+
+
+class TestPassportDeviceUpdateObserver(TestBotServicePassportIntegration):
+    @pytest.fixture
+    def passport_observer(self):
+        return MagicMock()
+
+    @pytest.mark.parametrize("role", ["personal", "draft"])
+    def test_observes_concrete_failed_device_without_changing_error(
+        self, bot_service, mock_bot_repository, passport_observer, role,
+    ):
+        from agentclaw.community.core.devices.errors import DeviceHeaderUpdateFailure
+
+        bot_type = "personal" if role == "personal" else "service"
+        mock_bot_repository.get_by_id_and_owner.return_value = {
+            "bot_type": bot_type,
+            "owner_id": "owner",
+            "entity_id": "resource-owner",
+            "avernet_tenant": "tenant-a",
+            "binding_id": 42,
+        }
+        update = MagicMock()
+        update.get_device.return_value = SimpleNamespace(
+            device_id="logical-id",
+            device_provider="arca",
+            device_props={"sandbox_id": "sandbox@1", "callback_token": "private"},
+        )
+        update.update_device_headers.side_effect = DeviceHeaderUpdateFailure(
+            "upstream error text", sandbox_id="sandbox@1",
+        )
+        bot_service._device_service_provider = lambda: update
+        bot_service._bot_publish_repo.get_by_publish_bot_id.return_value = None
+        bot_service._device_binding_repo.list_active_caller_instance_bindings.return_value = []
+        passport_observer.side_effect = RuntimeError("queue unavailable")
+
+        with pytest.raises(BotServiceError, match="upstream error text"):
+            bot_service.hot_update_passport_token_to_device("bot-1", "owner", "token")
+        event = passport_observer.call_args.args[0]
+        assert event.bot_id == "bot-1"
+        assert event.owner_id == "owner"
+        assert event.tenant_id == "tenant-a"
+        assert event.role == role
+        assert event.binding_id == 42
+        assert event.sandbox_id == "sandbox@1"
+        assert event.failure_reason == "device_update_failed"
+        assert event.device.device_props == {"sandbox_id": "sandbox@1"}
+
+
+    def test_observes_an_acknowledged_apply_and_ignores_preflight_failures(
+        self, bot_service, mock_bot_repository, passport_observer,
+    ):
+        mock_bot_repository.get_by_id_and_owner.return_value = {
+            "bot_type": "personal",
+            "owner_id": "owner",
+            "avernet_tenant": "tenant-a",
+            "binding_id": 42,
+        }
+        update = MagicMock()
+        update.get_device.return_value = SimpleNamespace(
+            device_id="logical-id", device_provider="arca",
+            device_props={"sandbox_id": "sandbox@1"},
+        )
+        update.update_device_headers.return_value = True
+        bot_service._device_service_provider = lambda: update
+
+        result = bot_service.hot_update_passport_token_to_device("bot-1", "owner", "token")
+
+        assert result["bindings"][0]["device_count"] == 1
+        event = passport_observer.call_args.args[0]
+        assert event.sandbox_id == "sandbox@1"
+        assert event.failure_reason is None
+        passport_observer.reset_mock()
+        update.update_device_headers.side_effect = DeviceServiceError("could not build rule")
+        with pytest.raises(BotServiceError, match="could not build rule"):
+            bot_service.hot_update_passport_token_to_device("bot-1", "owner", "token")
+        passport_observer.assert_not_called()
