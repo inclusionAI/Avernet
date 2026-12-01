@@ -1,0 +1,50 @@
+apps/backend/src/agentclaw/community/adapters/http/task/context_collab/README.md
+  h_059e888e5e4e82 236-237,262-263,271-286
+apps/backend/src/agentclaw/community/core/task/context_collab/l4_context_primitives/product_status.py
+  h_059e888e5e4e82 16
+apps/backend/src/agentclaw/community/core/task/context_collab/l4_context_primitives/progress_event.py
+  h_059e888e5e4e82 49-50
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/README.md
+  h_059e888e5e4e82 34-45,85-86,89-94,121-124
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/rollout_contracts.py
+  h_059e888e5e4e82 4,44-48,149-150
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/rollout_engine.py
+  h_059e888e5e4e82 164-167,552-561,565-568,574,584
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/rollout_lifecycle.py
+  h_059e888e5e4e82 148-150
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/rollout_progress_protocol.py
+  h_059e888e5e4e82 15,22-25,44-53
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/stage_replanning.py
+  h_059e888e5e4e82 59,80
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/stage_task_input.py
+  h_059e888e5e4e82 50,76-87
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/README.md
+  h_059e888e5e4e82 169-211,297-298,300-302,320,328-330
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/profile_config_yaml.py
+  h_059e888e5e4e82 39
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/snapshot_codec.py
+  h_059e888e5e4e82 93,183-185,193
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/stages_yaml.py
+  h_059e888e5e4e82 58-64,102-106
+apps/backend/tests/community/architecture/test_shipped_config_no_corp_identifiers.py
+  h_059e888e5e4e82 25,32,63-69,157-187
+apps/backend/tests/community/core/task/context_collab/multi_rollout/test_default_profile.py
+  h_059e888e5e4e82 282-331
+apps/backend/tests/community/core/task/context_collab/product_profile_service/test_manual_review.py
+  h_059e888e5e4e82 1-274
+apps/backend/tests/community/core/task/context_collab/product_profile_service/test_models_yaml.py
+  h_059e888e5e4e82 100
+apps/backend/tests/community/repository/task/context_collab/product_relational/test_event_ingress.py
+  h_059e888e5e4e82 71,73-76,547,559,562,818-894
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e464d48035afaabd571cd44d24352f531d76a0f3",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}

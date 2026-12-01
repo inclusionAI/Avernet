@@ -1,0 +1,84 @@
+apps/frontend-nextgen/src/pages/BotWorkshop/index.tsx
+  s_77a6b2689cf4b6::t_6e990d7d3dde7b 118
+  s_77a6b2689cf4b6::t_099fda56e926ab 115-117
+apps/frontend-nextgen/src/components/ui/DataTable/sticky.ts
+  s_d25abeffd3b677::t_6d3ee721178f82 12-14,18-19
+apps/frontend-nextgen/src/components/BotWorkshop/BotCard/BotInfoCell.tsx
+  s_856bf06fbcfeed::t_f9dfc53540a0a5 33
+  s_856bf06fbcfeed::t_1dc0a681be144e 131
+  s_856bf06fbcfeed::t_1669dd5d66a1e3 19-20
+  s_856bf06fbcfeed::t_53c4f42da87a1f 8-9
+  s_856bf06fbcfeed::t_930d1e18654527 140-164
+apps/frontend-nextgen/test/pages/BotWorkshop/BotWorkshopPage.test.tsx
+  s_77a6b2689cf4b6::t_af49e7f05b2a56 77-78,83-84,89-115
+  s_77a6b2689cf4b6::t_1ad4c2d2f4a551 20,23
+  s_77a6b2689cf4b6::t_fcee0fd81feae3 10-11
+  s_77a6b2689cf4b6::t_5f55b2953c6535 34-35,39,41,43-49,51-57,59-65,67-73,75-76,79,81-82,85,87-88,116
+  s_77a6b2689cf4b6::t_9eadca6bae63cd 1-9,12-13,17-19,24-33,42,50,58,66,74,80,86,117-211
+  s_77a6b2689cf4b6::t_a1286d3eae6901 21-22
+  s_77a6b2689cf4b6::t_8e6581227e69b7 14-16,36-38,40
+apps/frontend-nextgen/src/services/botWorkshop/botEditLockService.ts
+  s_856bf06fbcfeed::t_9e8b13bfbf96d1 52,54-55
+  s_856bf06fbcfeed::t_2447e22451d6df 53
+  s_856bf06fbcfeed::t_41e075e2a851b8 13-15,17-18
+  s_856bf06fbcfeed::t_51e6e4227f59c4 20-27
+  s_856bf06fbcfeed::t_dfdc4867bebf4e 30-34,40
+  s_856bf06fbcfeed::t_bbdc5c8849537f 3,5-12,16,19,28-29,35-39,41-43,47-51,56-63,67-76
+apps/frontend-nextgen/src/hooks/useBotTableColumns.tsx
+  s_856bf06fbcfeed::t_19be07e4c4e1dd 60-66
+  s_856bf06fbcfeed::t_c3c37ad444caa4 4
+apps/frontend-nextgen/src/services/botWorkshop/botPolicy.ts
+  s_856bf06fbcfeed::t_7e05b85a616b2d 215-241,250
+apps/frontend-nextgen/src/services/backendApi/bots/botEditorController.ts
+  s_856bf06fbcfeed::t_bd52b2935ea6d1 178-194
+  s_856bf06fbcfeed::t_faeda8a75e920e 471-472,474-479
+apps/frontend-nextgen/test/services/botWorkshop/botEditLockService.test.ts
+  s_856bf06fbcfeed::t_f74344a6b9bbe5 1,5,7-10,22,30,36,55,63-70,72-84,86-92,94-112
+  s_856bf06fbcfeed::t_13ea73b0e85144 71,85,93
+apps/frontend-nextgen/src/components/BotWorkshop/BotCard/BotEditLockAction.tsx
+  s_856bf06fbcfeed::t_257ee78fb54bf5 11,16-19,28-30,52-53
+  s_856bf06fbcfeed::t_e3faa48a5a6fd5 31-51
+apps/frontend-nextgen/test/services/botWorkshop/botPolicy.test.ts
+  s_856bf06fbcfeed::t_81d80e272ffd23 13-14
+  s_856bf06fbcfeed::t_2b855b58abfbe9 384-429
+apps/frontend-nextgen/test/components/BotWorkshop/BotTable.test.tsx
+  s_856bf06fbcfeed::t_5b5a31d77e8727 500
+  s_856bf06fbcfeed::t_beab596c7c8b80 1306-1329,1331-1336,1338-1340
+  s_856bf06fbcfeed::t_215840b025df83 1330,1337
+apps/frontend-nextgen/test/components/BotWorkshop/BotEditLockAction.test.tsx
+  s_856bf06fbcfeed::t_bab52287fe8a94 112
+  s_856bf06fbcfeed::t_864e4f663c7429 95
+  s_856bf06fbcfeed::t_e6c32affe24bc7 87-94,96-111,113-120
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "9b905f416764c71cbce33393e2719ac7dd45cdd6",
+  "prompts": {},
+  "sessions": {
+    "s_77a6b2689cf4b6": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "a928d60b-3e59-46e0-9e2a-797e3d7fd0a1",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": null
+    },
+    "s_856bf06fbcfeed": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "8bce3754-74f7-4c1b-b3ee-0e84c8f2d9ca",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    },
+    "s_d25abeffd3b677": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "854eada1-e153-4085-b7ca-85f65e7b1cf2",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  }
+}
