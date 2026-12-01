@@ -50,6 +50,7 @@ export function ResourcePanel({
   const [directory, setDirectory] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
   const [createParent, setCreateParent] = useState('');
+  const [creating, setCreating] = useState(false);
   const [expanded, setExpanded] = useState<string[]>([]);
   const [localLoadedPaths, setLocalLoadedPaths] = useState<string[]>([]);
   const effectiveLoadedPaths = loadedPaths ?? localLoadedPaths;
@@ -211,21 +212,34 @@ export function ResourcePanel({
           <ModalHeader>
             <ModalTitle>{createParent ? `在 ${createParent} 中新建子目录` : '新建目录'}</ModalTitle>
           </ModalHeader>
-          <Input autoFocus value={path} onChange={(event) => setPath(event.target.value)} placeholder="输入目录名称" />
+          <Input
+            autoFocus
+            value={path}
+            onChange={(event) => setPath(event.target.value)}
+            placeholder="输入目录名称"
+            disabled={creating}
+          />
           <ModalFooter>
-            <Button variant="secondary" onClick={() => setCreateOpen(false)}>
+            <Button variant="secondary" disabled={creating} onClick={() => setCreateOpen(false)}>
               取消
             </Button>
             <Button
               disabled={!path.trim()}
+              loading={creating}
               onClick={() =>
-                void onCreateDirectory(createParent ? `${createParent}/${path.trim()}` : path.trim())
-                  .then(async () => {
+                void (async () => {
+                  setCreating(true);
+                  try {
+                    await onCreateDirectory(createParent ? `${createParent}/${path.trim()}` : path.trim());
                     if (createParent) await onLoadDirectory(createParent);
                     setPath('');
                     setCreateOpen(false);
-                  })
-                  .catch(() => undefined)
+                  } catch {
+                    // 失败提示已由 act 的 toast 负责，吞掉传播避免 dev 遮罩报 Unhandled Rejection
+                  } finally {
+                    setCreating(false);
+                  }
+                })()
               }
             >
               创建
