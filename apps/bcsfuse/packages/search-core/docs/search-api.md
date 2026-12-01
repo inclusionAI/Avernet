@@ -47,7 +47,7 @@ A catalog host may enable a bounded empty-search fallback. When a `search`
 completes empty and the result was not already routed to default candidates,
 the service reads one filtered page of at most five points from the active
 keyword collection and returns up to `min(limit, 5)` eligible Cards. The result
-is `degraded` with reason `default_candidates`, and those items carry no
+retains any dependency failures and includes `default_candidates`. These items carry no
 relevance score. The fallback is not a recall branch, does not fetch another
 page, does not use the timeout projection for Card hydration, and is controlled
 by the host's empty-result fallback setting: a catalog host that opted into
@@ -98,7 +98,7 @@ request parameters:
 ```json
 {
   "items": [],
-  "status": "degraded",
+  "status": "ok",
   "reasons": ["vector_disabled", "reranker_disabled"],
   "effective": {
     "limit": 20,
@@ -118,7 +118,11 @@ trace**. A cache hit can skip providers, and an enabled provider can fail.
 `status` and `reasons` describe the result: `ok` means no reported degradation,
 not proof that every provider ran; `degraded` still returns usable results
 (possibly empty) with reasons such as `embedding_unavailable`,
-`reranker_unavailable`, or intentionally disabled branches. HTTP errors retain
+`reranker_unavailable`, or a stage denied by emergency policy.
+Normal defaults and explicit opt-outs can return `ok` with informational
+`*_disabled` reasons. When emergency policy disables an otherwise requested
+stage, the response adds `keyword_disabled_by_emergency`,
+`vector_disabled_by_emergency` or `reranker_disabled_by_emergency` as applicable. HTTP errors retain
 the existing error contract below, rather than masquerading as degraded success.
 Recognized failures also append a specific reason: `embedding_timeout`,
 `embedding_http_429`, or `embedding_invalid_response`, for example. Keyword and
@@ -274,8 +278,8 @@ details of the reused result.
 Logging treats configured branch disabling and default-candidate selection as
 successful execution. These reasons remain in `reasons`, while `outcome` (and
 the timing summary reason) is `ok` if there is no actual failure. Actual
-dependency failures still emit `search_degraded` warnings. Response `status`
-retains the existing API semantics described above.
+dependency failures still emit `search_degraded` warnings. Emergency denials emit a request degradation event without a stage failure.
+Response `status` agrees with the completed request outcome.
 
 
 `CatalogSearchApplication` emits `search_timing` through that same background
@@ -311,7 +315,7 @@ TC's legacy orchestration is unchanged.
 
 ## 可选召回分支
 
-`HybridRetrievalService` 组合参数新增 `keyword_enabled`、`vector_enabled`，默认均为 true，现有 TC 调用不变。向量关闭时跳过查询 Embedding 和向量调用；关键词关闭时跳过关键词调用；至少开启一路。主动关闭的分支在结果 reasons 中记为 `keyword_disabled` / `vector_disabled`，结果为 degraded。关闭分支不算成功兜底：唯一开启的分支失败仍返回检索不可用；成功但无匹配则允许空结果。参数是服务组装能力，不开放给 HTTP 调用方，也不引入 DRM 依赖。
+`HybridRetrievalService` 组合参数新增 `keyword_enabled`、`vector_enabled`，默认均为 true，现有 TC 调用不变。向量关闭时跳过查询 Embedding 和向量调用；关键词关闭时跳过关键词调用；至少开启一路。主动关闭的分支在结果 reasons 中记为 `keyword_disabled` / `vector_disabled`，正常配置关闭时目录搜索响应为 `ok`。关闭分支不算成功兜底：唯一开启的分支失败仍返回检索不可用；成功但无匹配则允许空结果。参数是服务组装能力，不开放给 HTTP 调用方，也不引入 DRM 依赖。
 
 ## Optional bounded local cache primitive
 
