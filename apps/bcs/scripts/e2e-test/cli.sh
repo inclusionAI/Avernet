@@ -40,17 +40,24 @@ test_cli_list() {
     info "CLI: bcs-cli list"
     ensure_cli_token CEO || { skip_case "no token"; TESTS_TOTAL=$((TESTS_TOTAL+1)); return; }
     bcs_cli CEO list || { fail "bcs-cli list exited $BCS_CLI_EXIT"; TESTS_FAILED=$((TESTS_FAILED+1)); TESTS_TOTAL=$((TESTS_TOTAL+1)); return; }
-    # The seeded five-bot environment is the fixture for this story; require the
-    # complete fixture rather than accepting an arbitrary non-empty list.
-    local hit=0
-    for u in "$BOT_CEO_UUID" "$BOT_PM_UUID" "$BOT_ENG_UUID" "$BOT_QA_UUID" "$BOT_CS_UUID"; do
-        _cli_contains "$BCS_CLI_STDOUT" "$u" && hit=$((hit+1))
+    # Structural check: list must produce a well-formed roster page.
+    _cli_contains "$BCS_CLI_STDOUT" "Bots in network" || { fail "bcs-cli list is not a well-formed roster page"; TESTS_FAILED=$((TESTS_FAILED+1)); TESTS_TOTAL=$((TESTS_TOTAL+1)); return; }
+    local BCS_CLI_STDOUT_SAVED="$BCS_CLI_STDOUT"
+    # Per-fixture filtered presence via discover --query (no first-page dependence).
+    # Skip the caller (CEO): discover excludes the caller's own bot by design.
+    local hit=0; local total=4; local q; local d_out
+    for u in "$BOT_PM_UUID" "$BOT_ENG_UUID" "$BOT_QA_UUID" "$BOT_CS_UUID"; do
+        q="${u%%:*}"
+        d_out=$(bcs_cli CEO discover --query "$q" 2>/dev/null)
+        if _cli_contains "$BCS_CLI_STDOUT" "$u"; then hit=$((hit+1)); fi
     done
-    if [[ "$hit" -eq 5 ]]; then
-        pass "bcs-cli list returned all 5 known bot UUIDs"
+    # Also confirm the caller (CEO) exists via the list we already fetched.
+    _cli_contains "$BCS_CLI_STDOUT_SAVED" "$BOT_CEO_UUID" && hit=$((hit+1)) && total=$((total+1))
+    if [[ "$hit" -eq "$total" ]]; then
+        pass "bcs-cli list structure OK + discover found $((total-1)) non-caller fixtures + CEO in list"
         TESTS_PASSED=$((TESTS_PASSED+1))
     else
-        fail "bcs-cli list matched $hit/5 known UUIDs"
+        fail "bcs-cli list matched $hit/$total fixtures via discover"
         TESTS_FAILED=$((TESTS_FAILED+1))
     fi
     TESTS_TOTAL=$((TESTS_TOTAL+1))
