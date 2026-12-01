@@ -146,3 +146,54 @@ pub(crate) fn check_request_id(id: &RequestId) -> Result<(), GatewayError> {
     }
     Ok(())
 }
+
+
+pub(crate) fn group_session_id(
+    scope: &TaskScope,
+    group: &GroupId,
+    message: &RequestId,
+    shard: u32,
+) -> Sid {
+    let digest = hash(&[
+        "group_a2a:v1",
+        &scope.tenant.0,
+        &scope.principal.0,
+        &group.0,
+        &message.0,
+    ]);
+    Sid(format!("s{shard:04}.g{}", hex::encode(&digest[8..16])))
+}
+
+pub(crate) fn group_task_id(sid: &Sid, message: &RequestId) -> Tid {
+    let digest = hash(&["group_tid:v1", &sid.0, &message.0]);
+    Tid(format!("{}.g{}", sid.0, hex::encode(&digest[..8])))
+}
+
+pub(crate) fn group_user_input_id(
+    scope: &TaskScope,
+    group: &GroupId,
+    message: &RequestId,
+) -> InputId {
+    input_id(&[
+        "group_user:v2",
+        &scope.tenant.0,
+        &scope.principal.0,
+        &group.0,
+        &message.0,
+    ])
+}
+
+pub(crate) fn group_cancel_input_id(
+    scope: &TaskScope,
+    tid: &Tid,
+    sid: &Sid,
+    request: &RequestId,
+) -> InputId {
+    input_id(&[
+        "group_cancel:v1",
+        &scope.principal.0,
+        &sid.0,
+        &tid.0,
+        &request.0,
+    ])
+}

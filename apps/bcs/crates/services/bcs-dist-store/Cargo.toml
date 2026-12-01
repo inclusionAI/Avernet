@@ -8,6 +8,7 @@ rust-version = { workspace = true }
 version = { workspace = true }
 
 [dependencies]
+bcs-domain.workspace = true
 sha2.workspace = true
 bcs-dist-encoding.workspace = true
 async-trait = { workspace = true }
@@ -23,6 +24,10 @@ uuid = { workspace = true }
 tokio = { workspace = true }
 
 [dev-dependencies]
+bcs-dist-a2a-output.workspace = true
+hmac.workspace = true
+hex.workspace = true
+bcs-dist-runner-fsm.workspace = true
 bcs-dist-connector-store.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 bcs-dist-projection = { workspace = true }

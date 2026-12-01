@@ -113,6 +113,14 @@ impl JsonRpcClient {
         let (id, request) = guard.observe_err(self.request(method, params))?;
         crate::subscribe::post_stream_with_rpc(&self.http, &self.url, &request, Some(id), guard).await
     }
+    /// Negotiated group request-index lookup. No extension method is selected by input.
+    #[cfg(feature = "dist-agent")]
+    pub(crate) async fn task_id_by_request(&self, request_id: &str) -> Result<String, A2AError> {
+        let result: Value = self.call("GetTaskByRequest", &json!({"requestId":request_id})).await?;
+        result.get("id").and_then(Value::as_str).filter(|id| !id.is_empty() && id.len() <= 1024)
+            .map(str::to_owned).ok_or_else(A2AError::invalid_agent_response)
+    }
+
     pub async fn send_message(
         &self,
         request: &a2a::SendMessageRequest,

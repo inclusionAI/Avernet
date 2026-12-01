@@ -52,6 +52,8 @@ use serde_json::Value;
 /// Stored as `/connector`, e.g. `{"input_sending": 2, "finish_evidence": null}`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ConnectorState {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub completed_without_product: bool,
     /// Highest pending-input seq a send was started for. A later holder treats
     /// a seq at or below it and above the confirmed watermark as "maybe sent".
     ///
@@ -165,6 +167,10 @@ pub fn connector_write(
         && execution.phase == bcs_dist_model::DispatchPhase::Ended
     {
         patch.insert("due".into(), Value::from(0));
+    }
+    if execution.phase != bcs_dist_model::DispatchPhase::Ended && old.view.execution.verification != execution.verification
+        && let Some(handoff)=&execution.verification {
+        patch.insert("due".into(),Value::from(handoff.next_due.0));
     }
     for (key, before, after) in [
         (

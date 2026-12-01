@@ -53,7 +53,7 @@ use bcs_dist_store::layout::KeyLayout;
 use bcs_dist_store::version;
 use bcs_service_api::port::repo::distributed::common::StoreError;
 use bcs_service_api::port::repo::distributed::dispatch::{
-    ClaimOutcome, CommandFeedPort, DispatchClaimRequest, DispatchQueuePort, FirstStartCheck, ResumeOwnedDispatch,
+    ClaimOutcome, CommandFeedPort, DispatchClaimRequest, DispatchQueuePort, FirstStartCheck, HeldDispatchPort, ResumeOwnedDispatch,
 };
 use bcs_service_api::port::repo::distributed::ownership::{Liveness, MembershipPort, ShardClaim, ShardLeasePort};
 use bcs_store_api::{StoreCapability, WriteCondition};
@@ -141,6 +141,9 @@ pub struct StoreDispatchQueue {
     /// built `with_partition_owners`); read to check a claim's proof.
     partitions: Arc<dyn ShardLeasePort>,
 }
+
+#[path="verification.rs"]
+pub(crate) mod verification;
 
 impl StoreDispatchQueue {
     /// Fails when a store lacks `PersistentJsonMerge`, `ZSet`, `Stream` or `StreamGroups`.
@@ -297,6 +300,7 @@ impl StoreDispatchQueue {
                 self.unlist(&now.view.spec.pool, did).await;
                 Ok(Some(ClaimOutcome::Ended))
             }
+            Some(now) if now.view.execution.verification.is_some() => Ok(Some(ClaimOutcome::Verification)),
             Some(now) => Ok(Some(ClaimOutcome::Acquired(Box::new(StoreHeldDispatch::new(
                 self.shared.clone(),
                 holder,
@@ -354,6 +358,7 @@ impl StoreDispatchQueue {
                 self.unlist(&doc.view.spec.pool, &request.did).await;
                 return Ok(ClaimOutcome::Ended);
             }
+            if doc.view.execution.verification.is_some() { return Ok(ClaimOutcome::Verification); }
             if let Some(holder) = &doc.view.execution.holder {
                 if holder.instance == request.me {
                     return Ok(ClaimOutcome::OwnedByMe(holder.clone()));
@@ -468,6 +473,7 @@ impl DispatchQueuePort for StoreDispatchQueue {
         if doc.view.execution.phase == DispatchPhase::Ended {
             return Ok(ClaimOutcome::Ended);
         }
+        if doc.view.execution.verification.is_some() { return Ok(ClaimOutcome::Verification); }
         match &doc.view.execution.holder {
             Some(holder) if *holder == request.previous => {}
             Some(holder) if holder.instance == *me => {
@@ -508,6 +514,12 @@ impl DispatchQueuePort for StoreDispatchQueue {
         Ok(Box::new(feed))
     }
 
+    async fn due_verifications(&self, pool:&PoolId, partition:u32, limit:NonZeroU32) -> Result<Vec<Did>,StoreError> {
+        self.due_verifier_page(pool,partition,limit).await
+    }
+    async fn claim_verification(&self,pool:&PoolId,did:&Did,proof:&ShardClaim,max_backoff:Duration)->Result<Option<Box<dyn HeldDispatchPort>>,StoreError>{
+        self.take_verifier(pool,did,proof,max_backoff).await
+    }
     /// The calls listed in one partition's held index, oldest first.
     async fn held_in(&self, pool: &PoolId, partition: u32, limit: NonZeroU32) -> Result<Vec<Did>, StoreError> {
         if partition >= self.shared.config.streams.partitions() {

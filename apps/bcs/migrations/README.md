@@ -55,7 +55,10 @@ SQLite bootstrap applies it automatically. No backfill, no write-path change.
 
 The open-source v1 baseline starts from a single MySQL/OceanBase init schema.
 001 is the starting schema, not a snapshot of the latest schema. Fresh databases
-must apply the subsequent numbered migrations in order as well.
+must apply the subsequent migrations in the order emitted by `bcs-admin migrate`.
+MySQL 052 has one forward repair prerequisite: apply 054 before an unapplied
+052 to fit InnoDB’s secondary index limit, preserving existing history. See
+[the archive listing index repair](reconciliation/fsm-archive-listing-index.md).
 
 | Version | File | Purpose |
 | --- | --- | --- |

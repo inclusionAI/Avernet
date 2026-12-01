@@ -109,6 +109,7 @@ fn validate_snapshot(
             .map_err(|_| invalid_snapshot("artifact_identity"))?;
         let class = match unit.class {
             OutputClass::Output => 0,
+            OutputClass::FinalAnswer => 2,
             OutputClass::Tool => 1,
             OutputClass::Thinking => return Err(invalid_snapshot("thinking_in_snapshot")),
         };

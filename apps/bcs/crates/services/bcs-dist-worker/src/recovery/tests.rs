@@ -131,6 +131,61 @@ async fn future_deadline_schedules_one_named_wake_from_the_committed_position() 
 }
 
 #[tokio::test(start_paused = true)]
+async fn release_retries_feed_publication_without_an_inbox_page() {
+    let w = World::new();
+    let r = w.worker("publisher").await;
+    let claim = w.claim("publisher").await;
+    warm(std::slice::from_ref(&r)).await;
+    let sid = sid();
+    w.pending(&sid).await;
+    w.data.pending.lock().unwrap().clear();
+    w.data.empty.lock().unwrap().insert(sid.clone());
+
+    let mut checkpoint = Checkpoint::empty();
+    checkpoint.feed_publications.push(FeedPublication {
+        schema_version: 1,
+        sid: sid.clone(),
+        tid: Tid("round".into()),
+        scope: TaskScope {
+            tenant: TenantId("t".into()),
+            principal: PrincipalId("p".into()),
+        },
+        group: GroupId("g".into()),
+        generation: std::num::NonZeroU64::MIN,
+        commit_id: CommitId("commit".into()),
+        commit_digest: Digest("commit-digest".into()),
+        consumed: None,
+        effect: EffectId {
+            sid: sid.clone(),
+            commit: CommitSeq(1),
+            index: NonZeroU32::MIN,
+        },
+        content_digest: Digest("effect-digest".into()),
+        kind: EffectKind::AppendEvents {
+            previous: None,
+            events: vec![],
+        },
+    });
+    let AcquireOutcome::Acquired(seed) = w.store.acquire(&sid, &claim, checkpoint).await.unwrap()
+    else {
+        panic!("seed")
+    };
+    w.store.release_local(&seed.ownership).await.unwrap();
+
+    assert!(!r.acquire_woken(claim.shard, &sid).await.unwrap());
+    r.recovery_completed(&seed.ownership).await.unwrap();
+    r.release_session(&seed.ownership).await.unwrap();
+    r.resolve_acquisitions().await.unwrap();
+    assert_eq!(*w.sessions.acquire_calls.lock().unwrap(), vec![sid.clone()]);
+
+    tokio::time::advance(r.config.check_interval).await;
+    r.resolve_acquisitions().await.unwrap();
+    assert_eq!(*w.sessions.acquire_calls.lock().unwrap(), vec![sid.clone(), sid]);
+    assert!(r.state().unwrap().publication_retries.is_empty());
+    assert!(w.data.probes.lock().unwrap().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
 async fn settled_consumed_only_head_is_quiet_but_a_different_head_still_owes_ack() {
     use bcs_dist_store::layout::KeyLayout;
     use bcs_store_api::document::DocumentStorePlugin;

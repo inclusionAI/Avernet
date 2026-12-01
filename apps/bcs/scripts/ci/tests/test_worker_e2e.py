@@ -35,6 +35,8 @@ def valid_report():
             'graceful_handoff_preserves_pending_task', 'human_reply_dispatch_input_once',
             'holder_input_acceptance_and_cancel_unknown', 'live_follow_snapshot_trim_gap_restore',
             'sending_unknown_late_evidence_without_rerun',
+            'group_http_two_rounds_idempotency_and_final_artifact', 'group_http_list_pinned_projection',
+            'group_http_cancel_and_unpublished_replay', 'group_http_revision_pinning_and_live_sse',
         ],
     }
 

@@ -64,6 +64,8 @@
 //! established is kept by `crate::transport_error`.
 
 mod events;
+mod group;
+pub use group::{A2aGroupAgentClient, GroupAgentResolver, GroupOperation, QUERY_BY_REQUEST_EXT};
 mod yaml_registry;
 
 pub use yaml_registry::YamlAgentResolver;
@@ -135,6 +137,8 @@ pub struct A2aDistAgentClient {
     /// `OutcomeUnknown`.
     grpc: Option<GrpcMeshConfig>,
 }
+
+enum AcceptedEvents { InitialTask, FollowStream }
 
 /// The agent's responses as the bindings return them.
 type Responses = BoxStream<'static, Result<a2a::StreamResponse, A2AError>>;
@@ -239,6 +243,10 @@ impl A2aDistAgentClient {
     /// lazily on the first request, and the HTTP check only resolves DNS.
     async fn client_and_mode(&self, target: &AgentId) -> Result<(BindingClient, (bool, bool), A2aUpdateMode), String> {
         let agent = self.resolver.resolve(target).await?;
+        Self::build_client(&agent, &self.guard, self.grpc.as_ref()).await
+    }
+
+    async fn build_client(agent: &ResolvedAgent, guard: &OutboundUrlGuard, grpc: Option<&GrpcMeshConfig>) -> Result<(BindingClient, (bool, bool), A2aUpdateMode), String> {
         let tools = (
             agent.extensions.iter().any(|uri| uri == crate::tools::EXTENSION),
             agent.extensions.iter().any(|uri| uri == crate::tools::EXTENSION_V2),
@@ -257,7 +265,7 @@ impl A2aDistAgentClient {
                 .map(BindingClient::Custom)
                 .map_err(|_| "custom_client_unavailable".to_owned())?,
             A2aBinding::Grpc => {
-                let mesh = self.grpc.as_ref().ok_or("grpc_not_configured")?;
+                let mesh = grpc.ok_or("grpc_not_configured")?;
                 mesh.client_with_optional_bearer(interface, agent.bearer.as_deref(), &extensions)
                     .map(BindingClient::Grpc)
                     .map_err(|_| "grpc_route_unavailable".to_owned())?
@@ -277,7 +285,7 @@ impl A2aDistAgentClient {
                 }
                 // SSRF check: resolve the host, refuse internal addresses,
                 // pin the checked addresses into the client.
-                let http = crate::card_fetch::guarded_client_with_headers(&self.guard, &interface.url, headers)
+                let http = crate::card_fetch::guarded_client_with_headers(guard, &interface.url, headers)
                     .await
                     .map_err(|_| "address_rejected".to_owned())?;
                 if interface.binding == A2aBinding::JsonRpc {
@@ -311,8 +319,12 @@ impl A2aDistAgentClient {
             Ok(client) => client,
             Err(code) => return SendOutcome::NotSent { code },
         };
+        Self::send_resolved(client, tools, mode, remote, &request, AcceptedEvents::FollowStream).await
+    }
+
+    async fn send_resolved(client: BindingClient, tools: (bool, bool), mode: A2aUpdateMode, remote: Option<&RemoteTaskRef>, request: &StableSendRequest, accepted_events: AcceptedEvents) -> SendOutcome {
         let unary = mode == A2aUpdateMode::Poll;
-        let message = match build_message(remote, &request, unary) {
+        let message = match build_message(remote, request, unary) {
             Ok(message) => message,
             // A request that cannot be expressed can never be sent.
             Err(code) => return SendOutcome::Rejected { code: code.to_owned() },
@@ -370,17 +382,27 @@ impl A2aDistAgentClient {
         if remote.task_id.is_empty() {
             return SendOutcome::OutcomeUnknown { code: "invalid_agent_response".into() };
         }
-        // The first event is put back in front, so the caller reports it too.
-        // For a unary send the stream holds only that answer.
-        let rest = futures::stream::once(async move { Ok(first) }).chain(responses).boxed();
-        SendOutcome::Accepted {
-            remote,
-            events: Some(remote_events(rest, tools)),
-        }
+        let events = match accepted_events {
+            AcceptedEvents::InitialTask => match first {
+                a2a::StreamResponse::Task(task) if task.status.state == a2a::TaskState::Completed => {
+                    let (kind, payload) = events::task_event(&task);
+                    Some(futures::stream::iter([Ok(RemoteEvent {
+                        remote: remote.clone(), kind, payload: Payload::Inline(payload),
+                        event_id: None, cursor: None,
+                    })]).boxed())
+                }
+                _ => None,
+            },
+            AcceptedEvents::FollowStream => {
+                let rest = futures::stream::once(async move { Ok(first) }).chain(responses).boxed();
+                Some(remote_events(rest, tools))
+            }
+        };
+        SendOutcome::Accepted { remote, events }
     }
 
     /// One `GetTask` read of a remote task.
-    async fn task(&self, client: &BindingClient, task_id: &str) -> Result<a2a::Task, A2AError> {
+    async fn task(client: &BindingClient, task_id: &str) -> Result<a2a::Task, A2AError> {
         let request = serde_json::from_value(json!({ "id": task_id }))
             .map_err(|_| A2AError::invalid_params("task id"))?;
         client.get_task(&request).await
@@ -508,7 +530,7 @@ impl DistAgentClientPort for A2aDistAgentClient {
             Ok((client, _)) => client,
             Err(code) => return QueryOutcome::Unavailable { code },
         };
-        match self.task(&client, &remote.task_id).await {
+        match Self::task(&client, &remote.task_id).await {
             Ok(task) => {
                 let (_, snapshot) = events::task_event(&task);
                 QueryOutcome::Found {
@@ -573,7 +595,7 @@ impl DistAgentClientPort for A2aDistAgentClient {
             // "Not cancelable" is either a task that already finished or a
             // refusal: one read tells them apart.
             Err(error) if error.code == a2a::error_code::TASK_NOT_CANCELABLE => {
-                match self.task(&client, &remote.task_id).await {
+                match Self::task(&client, &remote.task_id).await {
                     Ok(task) => match finished(&task.status.state) {
                         Some(FinalDispatchOutcome::Canceled) => CancelOutcome::ConfirmedCanceled,
                         Some(outcome) => CancelOutcome::AlreadyFinished(outcome),

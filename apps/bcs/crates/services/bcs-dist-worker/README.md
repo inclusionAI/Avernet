@@ -251,3 +251,18 @@ from the BCS workspace. Neither replaces deployed full-chain acceptance.
 The Dispatch Supervisor accepts up to 8192 execution shards per Worker. This
 configuration bound does not change scan, claim, active-session or IO budgets,
 and does not imply a proven throughput or lease-stability bound at that size.
+
+The strict REST surface fingerprints the normalized return options along with
+message content. A replay serves the first row's effective wait duration, not
+a new Gateway's default; changed caller options conflict. Records predating
+this field have no reconstructible wait and use the current caller budget.
+There is one read-back of the winner on fresh/racing admission. The public
+frame ceiling is 8 MiB, but a Start must also fit the configured encoded Inbox
+request (at most 64 KiB including the initial envelopes) and the group registry
+row (default 128 KiB). These admission size refusals are HTTP 413, not 503.
+
+Expanded group List cuts format the selected immutable snapshot through the
+same resolver and output adapter as GET, on the first page only (at most one
+blob read per referenced snapshot, no blob reads for light rows). Subsequent
+pages read the frozen formatted blocks. An old expanded cursor over unformatted
+rows must restart with a fresh cut rather than silently omit artifacts.

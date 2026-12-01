@@ -1,7 +1,7 @@
 //! Runner-independent terminal transitions share the ordinary archive protocol.
 use super::{
     effects::CompletedEffects,
-    transitions::{install_effects, next_checkpoint},
+    transitions::{install_effects, next_checkpoint, terminal_authority_state},
 };
 use bcs_dist_encoding::{digest_fields, hex_of};
 use bcs_dist_model::*;
@@ -56,12 +56,18 @@ pub(super) fn finalize_independently(
         terminal_event_id: None,
         terminal_published: false,
     });
-    if candidate
+    // Independent finals of a licensed round keep the frozen authority
+    // markers; the spine owns them until the cold proof transferred.
+    if let Some(previous) = before
         .runner_state
         .as_ref()
-        .is_some_and(|state| state.tid == metadata.tid)
+        .filter(|state| state.tid == metadata.tid)
     {
-        candidate.runner_state = None;
+        candidate.runner_state = terminal_authority_state(Some(previous))
+            .map(|state| TaskRunnerState {
+                tid: metadata.tid.clone(),
+                state,
+            });
     }
     let mut effects = Vec::new();
     for (did, _) in candidate
@@ -125,6 +131,21 @@ pub(super) fn business_base<'a>(
         done.push(task.tid.clone());
     }
     let mut candidate = before.clone();
+    discard_done(&mut candidate, &done);
+    Ok(std::borrow::Cow::Owned(candidate))
+}
+
+/// Strict retirement follows cold confirmation, not replay of the generic
+/// Terminal/snapshot batch. Preserve the closed license and feed obligations.
+pub(super) fn retire_closed_round(
+    before: &Checkpoint, tid: &Tid, completed: Option<&CompletedEffects>,
+) -> Result<Checkpoint, StoreError> {
+    let mut candidate = next_checkpoint(before, completed)?;
+    discard_done(&mut candidate, std::slice::from_ref(tid));
+    Ok(candidate)
+}
+
+fn discard_done(candidate: &mut Checkpoint, done: &[Tid]) {
     candidate.tasks.retain(|task| !done.contains(&task.tid));
     candidate
         .deadline_history
@@ -138,7 +159,6 @@ pub(super) fn business_base<'a>(
     candidate
         .dispatch_seq
         .retain(|_, sequence| !done.contains(&sequence.tid));
-    Ok(std::borrow::Cow::Owned(candidate))
 }
 
 pub(super) fn retire_published(

@@ -129,6 +129,9 @@ impl KeyLayout {
     pub fn task(&self, tid: &Tid) -> Result<String, StoreError> {
         self.by_prefixed_id("task", &tid.0)
     }
+    pub fn group_cold_task(&self, tid: &Tid) -> Result<String, StoreError> {
+        self.by_prefixed_id("group-cold-task", &tid.0)
+    }
     pub fn task_terminal_append(&self, tid: &Tid) -> Result<String, StoreError> {
         self.by_prefixed_id("task-terminal-append", &tid.0)
     }
@@ -224,6 +227,11 @@ impl KeyLayout {
         format!("{PREFIX}:{}:{}", self.cluster, self.namespace)
     }
 
+    /// Repairable verifier hint, scoped identically to the pool's command partition.
+    pub fn partition_verification(&self, pool:&PoolId, partition:u32) -> Result<String,StoreError> {
+        Ok(format!("{}:verify",self.partition_prefix(pool,partition)?))
+    }
+
     /// Stable task listing, ordered lexicographically by immutable tid.
     pub fn tasks(&self, scope: &bcs_dist_model::TaskScope) -> Result<String, StoreError> {
         segment(&scope.tenant.0)?;
@@ -292,6 +300,33 @@ impl KeyLayout {
             id.0.as_bytes(),
         ]);
         Ok(format!("{}:admission:{}", self.namespace_identity(), crate::identity::hex_of(&digest)))
+    }
+
+    /// One durable strict-group request intent row, keyed by the trusted
+    /// request identity (scope, group, request_id) — never by the server
+    /// assigned Sid/Tid, so message-key retries always find the same row.
+    pub fn group_request(
+        &self,
+        scope: &bcs_dist_model::TaskScope,
+        group: &bcs_dist_model::GroupId,
+        request_id: &bcs_dist_model::RequestId,
+    ) -> Result<String, StoreError> {
+        segment(&scope.tenant.0)?;
+        segment(&scope.principal.0)?;
+        segment(&group.0)?;
+        segment(&request_id.0)?;
+        let digest = crate::identity::digest_fields(&[
+            b"group_request:v1",
+            scope.tenant.0.as_bytes(),
+            scope.principal.0.as_bytes(),
+            group.0.as_bytes(),
+            request_id.0.as_bytes(),
+        ]);
+        Ok(format!(
+            "{}:group-request:{}",
+            self.namespace_identity(),
+            crate::identity::hex_of(&digest)
+        ))
     }
 
     /// Retained for source compatibility with old tests and migration tools.

@@ -98,3 +98,39 @@ pub fn router(gateway: Arc<dyn DistGatewayService>, config: GatewayHttpConfig) -
         .merge(direct)
         .layer(DefaultBodyLimit::max(limit))
 }
+
+mod group_rest;
+pub use group_rest::GROUPS_PREFIX;
+
+#[derive(Clone)]
+struct GroupRestState {
+    gateway: Arc<dyn bcs_service_api::application::dist_gateway::GroupGatewayService>,
+    discovery: Arc<dyn bcs_service_api::application::dist_gateway::GroupDiscoveryService>,
+    config: Arc<GatewayHttpConfig>,
+}
+/// Optional strict REST binding: merge beside, never instead of, the Direct RPC router.
+pub fn group_router(gateway: Arc<dyn bcs_service_api::application::dist_gateway::GroupGatewayService>, discovery: Arc<dyn bcs_service_api::application::dist_gateway::GroupDiscoveryService>, config: GatewayHttpConfig) -> Router {
+    use bcs_dist_model::PHASE_ONE_MAX_INPUT_PAYLOAD_BYTES;
+    Router::new()
+        .route(
+            &format!("{}/{{group}}/agent-card.json", GROUPS_PREFIX),
+            get(group_rest::card_get),
+        )
+        .route(
+            &format!("{}/{{group}}/{{action}}", GROUPS_PREFIX),
+            post(group_rest::message_post).layer(DefaultBodyLimit::max(
+                // The public frame budget is the body budget of the group
+                // surface, independent of the legacy binding's limit.
+                PHASE_ONE_MAX_INPUT_PAYLOAD_BYTES,
+            )),
+        )
+        .route(
+            &format!("{}/{{group}}/tasks", GROUPS_PREFIX),
+            get(group_rest::tasks_list),
+        )
+        .route(
+            &format!("{}/{{group}}/tasks/{{action}}", GROUPS_PREFIX),
+            get(group_rest::task_action).post(group_rest::task_action),
+        )
+        .with_state(GroupRestState { gateway, discovery, config: Arc::new(config) })
+}

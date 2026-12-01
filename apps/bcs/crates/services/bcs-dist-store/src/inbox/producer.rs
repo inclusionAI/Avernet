@@ -88,6 +88,7 @@ pub(super) struct Inner {
     pub discovery_candidates: std::sync::Mutex<std::collections::VecDeque<super::discovery::Candidate>>,
     pub receipts: std::sync::Mutex<std::collections::BTreeMap<String, super::consumer::Delivery>>,
     pub receipt_sequence: AtomicU64,
+    pub marker_backoff: std::sync::Mutex<std::collections::BTreeMap<String, std::time::Instant>>,
     pub scan_budget: Arc<dyn bcs_service_api::port::repo::distributed::budget::ScanBudgetPort>,
 }
 impl StoreInboxProducer {
@@ -130,6 +131,7 @@ impl StoreInboxProducer {
                 discovery_candidates: std::sync::Mutex::new(Default::default()),
                 receipts: std::sync::Mutex::new(Default::default()),
                 receipt_sequence: AtomicU64::new(0),
+                marker_backoff: Default::default(),
                 scan_budget,
             }),
         })
@@ -211,7 +213,12 @@ impl InboxProducerPort for StoreInboxProducer {
         Some(self.inner.scan_budget.profile())
     }
     async fn admit(&self, request: AdmitRequest) -> Result<AdmitOutcome, StoreError> {
-        self.admit_scoped(request, None).await
+        match self.admit_scoped(request, None, None).await? {
+            AdmissionResult::Outcome(outcome) => Ok(outcome),
+            // The generic entry never drives a strict record (marker check
+            // below); reaching staging here is an invariant break.
+            AdmissionResult::Staged => Err(unknown("strict_admission_staged")),
+        }
     }
     async fn admit_connector(
         &self,
@@ -223,16 +230,22 @@ impl InboxProducerPort for StoreInboxProducer {
             .ok_or_else(|| StoreError::NotApplied {
                 code: "session_not_found".into(),
             })?;
-        self.admit_scoped(
-            AdmitRequest {
-                scope: spec.scope.clone(),
-                input: request.input,
-                create_session: None,
-                create_task: None,
-            },
-            Some(request.identity),
-        )
-        .await
+        match self
+            .admit_scoped(
+                AdmitRequest {
+                    scope: spec.scope.clone(),
+                    input: request.input,
+                    create_session: None,
+                    create_task: None,
+                },
+                Some(request.identity),
+                None,
+            )
+            .await?
+        {
+            AdmissionResult::Outcome(outcome) => Ok(outcome),
+            AdmissionResult::Staged => Err(unknown("strict_admission_staged")),
+        }
     }
     async fn append_stream(&self, request: AppendAgentEvent) -> Result<InboxPos, StoreError> {
         self.append_intermediate(request, false).await
@@ -240,17 +253,233 @@ impl InboxProducerPort for StoreInboxProducer {
     async fn append_followup_delta(&self, request: AppendAgentEvent) -> Result<InboxPos, StoreError> {
         self.append_intermediate(request, true).await
     }
+
+    async fn admit_strict_cancel(&self, request: AdmitRequest) -> Result<AdmitOutcome, StoreError> {
+        if !matches!(request.input.body, InputBody::Cancel { .. }) {
+            return Err(invalid("strict_cancel_body"));
+        }
+        match self.admit_scoped(request, None, Some(StrictEntry::Cancel)).await? {
+            AdmissionResult::Outcome(AdmitOutcome::Quarantined) => Err(strict_cancel_not_active()),
+            AdmissionResult::Outcome(outcome) => Ok(outcome),
+            AdmissionResult::Staged => Err(invalid("strict_cancel_staged")),
+        }
+    }
+
+    async fn stage_strict_round(
+        &self,
+        request: AdmitRequest,
+        round: StrictRoundIdentity,
+    ) -> Result<StrictRoundStage, StoreError> {
+        let outcome = self
+            .admit_strict_round(
+                request,
+                StrictRound {
+                    request_id: round.request_id,
+                    generation: round.generation,
+                },
+            )
+            .await?;
+        Ok(match outcome {
+            crate::group_admission::StrictOutcome::Staged => StrictRoundStage::Staged,
+            crate::group_admission::StrictOutcome::Delivered(inner) => {
+                StrictRoundStage::Delivered(inner)
+            }
+        })
+    }
+}
+
+/// Terminal state of one admission visit: a public outcome, or a staged
+/// strict record waiting for its checkpoint license.
+pub(super) enum AdmissionResult {
+    Outcome(AdmitOutcome),
+    Staged,
+}
+
+enum StrictEntry {
+    Start(StrictRound),
+    Cancel,
+}
+
+fn advance_error(error: StoreError, op: &str) -> StoreError {
+    match error {
+        StoreError::NotApplied { ref code } if code == "inbox_schedule_full" => error,
+        _ => unknown(op),
+    }
+}
+
+fn strict_cancel_not_active() -> StoreError {
+    StoreError::NotApplied { code: STRICT_CANCEL_NOT_ACTIVE.into() }
 }
 
 impl StoreInboxProducer {
+    /// Same-message-key re-admission at a newer generation over a
+    /// decided-Rejected strict record (the forfeited claim of a duel
+    /// loser): the stale record is superseded wholesale by a fresh one and
+    /// the caller advances it as a new admission (stage-then-deliver under
+    /// the license gate). Live or undecided records are never superseded —
+    /// their entry-isolation rules stay exactly as they were. Returns true
+    /// when this call installed the fresh record.
+    pub async fn supersede_rejected_strict(
+        &self,
+        key: &str,
+        request: AdmitRequest,
+        connector: Option<ConnectorEventIdentity>,
+        round: &StrictRound,
+    ) -> Result<bool, StoreError> {
+        // The caller passes a prepared request: `prepare` already recomputed
+        // the durable business digest in place.
+        let op = request.input.input_id.0.clone();
+        let mut budget = EqBudget::new();
+        loop {
+            budget.attempt(&op).await?;
+            let Some((version, found)) = budget.io(&op, self.admission_record(key)).await?
+            else {
+                return Ok(false);
+            };
+            let supersedeable = found.start() && found.strict.as_ref().is_some_and(|previous| {
+                found.decision.as_ref() == Some(&Decision::Rejected)
+                    && previous.request_id == round.request_id
+                    && round.generation > previous.generation
+            });
+            if !supersedeable {
+                return Ok(false);
+            }
+            budget.io(&op, self.release_slot(key, &found)).await?;
+            let (_, schedule) = budget
+                .io(&op, self.schedule(&request.input.sid))
+                .await?;
+            let admission =
+                self.new_admission(request.clone(), schedule.generation, connector.clone(), Some(round.clone()))?;
+            if budget
+                .io(&op, self.save_version(key, Some(version), &admission, &op))
+                .await?
+                .is_some()
+            {
+                return Ok(true);
+            }
+            // CAS lost: re-read and re-classify; a competitor superseded it.
+        }
+    }
+
+    /// Zero-write fence for resumed generic entries: a session that became
+    /// strictly claimed (a staged strict slot, or a committed strict license)
+    /// never resumes a stranded generic admission record. Two bounded reads
+    /// in the worst case; decided records never reach this fence.
+    async fn fence_strict_claim(&self, sid: &Sid) -> Result<(), StoreError> {
+        let (_, schedule) = self.schedule(sid).await?;
+        let claimed = if schedule.strict_claimed || schedule.slots.values().any(|slot| slot.strict) {
+            true
+        } else {
+            crate::group_admission::probe_strict_license(
+                &self.inner.documents,
+                &self.inner.layout,
+                sid,
+            )
+            .await?
+            .is_some()
+        };
+        if claimed {
+            return Err(StoreError::NotApplied {
+                code: "strict_claim_source".into(),
+            });
+        }
+        Ok(())
+    }
+
+    /// Forfeit a CAS-losing strict round's staged claim. The record is fenced
+    /// with a durable rejection (it can never again resume into a Start feed
+    /// entry or decision) and its schedule slot is freed, so a duel loser
+    /// leaves no resident claim and never burns the per-session slot budget.
+    /// Idempotent; delivered or already-fenced records are left untouched.
+    pub async fn abandon_strict_start(
+        &self,
+        request: AdmitRequest,
+        round: StrictRound,
+    ) -> Result<(), StoreError> {
+        self.abandon_strict_id(&request.scope, &request.input.input_id, &request.input.sid, &request.input.tid, round).await
+    }
+
+    pub(super) async fn abandon_strict_id(&self, scope: &TaskScope, id: &InputId, sid: &Sid, tid: &Tid, round: StrictRound) -> Result<(), StoreError> {
+        let key = self.inner.layout.admission(scope, id)?;
+        let op = id.0.as_str();
+        let mut budget = EqBudget::new();
+        loop {
+            budget.attempt(op).await?;
+            let Some((v, mut record)) = budget
+                .io(op, self.admission_record(&key))
+                .await? else { return Ok(()); };
+            // Identity is scoped by the admission key (scope + input id);
+            // sid/tid/round re-check the stored record against this round.
+            // The business digest is deliberately not compared here: `prepare`
+            // recomputes it from the stored wire, and the abandonment path
+            // passes the caller's digest-bearing request straight through.
+            let same = record.start()
+                && record.strict.as_ref() == Some(&round)
+                && &record.request.input.sid == sid
+                && &record.request.input.tid == tid;
+            if !same {
+                return Ok(());
+            }
+            if record.decision == Some(Decision::Rejected) {
+                return self.release_slot(&key, &record).await;
+            }
+            if record.decision.is_some() { return Ok(()); }
+            record.decision = Some(Decision::Rejected);
+            match budget.io(op, self.save_version(&key, Some(v), &record, op)).await? {
+                Some(_) => {
+                    // Free the strict slot: decided records release cleanly
+                    // through the same schedule CAS path the Done flow uses.
+                    self.release_slot(&key, &record).await?;
+                    return Ok(());
+                }
+                None => continue,
+            }
+        }
+    }
+
+    /// Strict-group entry: stages the repairable pre-writes and, once the
+    /// checkpoint license covers this exact request id/generation/Tid,
+    /// delivers the Start feed entry exactly once. Never callable through
+    /// the generic (`InboxProducerPort::admit`) path.
+    pub async fn admit_strict_round(
+        &self,
+        mut request: AdmitRequest,
+        round: StrictRound,
+    ) -> Result<crate::group_admission::StrictOutcome, StoreError> {
+        // First-identity adoption: every license-repair rebuild pass carries
+        // no session pre-write, so it adopts the record's staged
+        // `create_session` instead of failing the digest equality with the
+        // record's first construction (plan T2: a retry keeps the first
+        // identity and configuration).
+        if request.create_session.is_none() {
+            let key = self
+                .inner
+                .layout
+                .admission(&request.scope, &request.input.input_id)?;
+            if let Some((_, existing)) = self.admission_record(&key).await? {
+                request.create_session = existing.request.create_session.clone();
+            }
+        }
+        if !matches!(request.input.body, InputBody::User { .. }) {
+            return Err(invalid("strict_start_body"));
+        }
+        match self.admit_scoped(request, None, Some(StrictEntry::Start(round))).await? {
+            AdmissionResult::Outcome(outcome) => {
+                Ok(crate::group_admission::StrictOutcome::Delivered(outcome))
+            }
+            AdmissionResult::Staged => Ok(crate::group_admission::StrictOutcome::Staged),
+        }
+    }
+
     async fn admit_scoped(
         &self,
         mut request: AdmitRequest,
         connector: Option<ConnectorEventIdentity>,
-    ) -> Result<AdmitOutcome, StoreError> {
-        if let Err(error) = self.prepare(&mut request, connector.as_ref()).await {
+        strict: Option<StrictEntry>,
+    ) -> Result<AdmissionResult, StoreError> {
+        if let Err(error) = self.prepare(&mut request, connector.as_ref(), matches!(strict, Some(StrictEntry::Start(_)))).await {
             if matches!(&error, StoreError::Invalid { code } if code == "frozen_spec_conflict" || code == "frozen_task_conflict") {
-                return Ok(AdmitOutcome::ContentConflict);
+                return Ok(AdmissionResult::Outcome(AdmitOutcome::ContentConflict));
             }
             if matches!(&error, StoreError::NotApplied { code } if code != "session_not_found")
                 || matches!(&error, StoreError::OutcomeUnknown { .. })
@@ -264,14 +493,43 @@ impl StoreInboxProducer {
             .layout
             .admission(&request.scope, &request.input.input_id)?;
         let op = request.input.input_id.0.clone();
+        let sid = request.input.sid.clone();
         let digest = request.input.business_digest.clone();
+        // A forfeited (decided-Rejected) strict claim is superseded by the
+        // same message key at a newer generation: the loser's re-admission
+        // retargets its own durable record instead of wedging at the entry
+        // isolation (same rid, new round generation, old decision = Rejected).
+        if let Some(StrictEntry::Start(round)) = &strict
+            && self
+                .supersede_rejected_strict(&key, request.clone(), connector.clone(), round)
+                .await?
+        {
+            return self.advance(&key, true).await.map_err(|e| advance_error(e, &op));
+        }
         let existing = match self.admission_record(&key).await.map_err(|_| unknown(&op))? {
             Some((_, existing)) => existing,
             None => {
                 let (_, schedule) = self.schedule(&request.input.sid).await.map_err(|_| unknown(&op))?;
-                let admission = self.new_admission(request, schedule.generation, connector)?;
+                // A staged slot or the single persistent claim fences a generic
+                // (old JSON-RPC) admission is rejected here, before its
+                // record is written and before any physical write.
+                if strict.is_none()
+                    && connector.is_none()
+                    && (schedule.strict_claimed || schedule.slots.values().any(|slot| slot.strict))
+                {
+                    return Err(StoreError::NotApplied {
+                        code: "strict_claim_source".into(),
+                    });
+                }
+                let round = match &strict {
+                    Some(StrictEntry::Start(round)) => Some(round.clone()),
+                    Some(StrictEntry::Cancel) => Some(self.strict_cancel_round(&request).await?
+                        .ok_or_else(strict_cancel_not_active)?),
+                    None => None,
+                };
+                let admission = self.new_admission(request, schedule.generation, connector.clone(), round)?;
                 if self.save(&key, None, &admission, &op).await? {
-                    return self.advance(&key, true).await.map_err(|_| unknown(&op));
+                    return self.advance(&key, true).await.map_err(|e| advance_error(e, &op));
                 }
                 // Another writer won create CAS. Use the same outcome as if
                 // the first read had seen its record, so Worker can reconcile
@@ -283,9 +541,30 @@ impl StoreInboxProducer {
                     .1
             }
         };
-        if existing.request.input.business_digest != digest {
-            return Ok(AdmitOutcome::ContentConflict);
+        if existing.request.input.business_digest != digest
+            && super::validation::request_digest(&existing.request, existing.connector.as_ref())? != digest
+        {
+            return Ok(AdmissionResult::Outcome(AdmitOutcome::ContentConflict));
         }
-        self.advance(&key, false).await.map_err(|_| unknown(&op))
+        // Each entry can repair only its own record and the first bound
+        // identity wins. A cancel retry never adopts a new generation.
+        match (&existing.strict, &strict) {
+            (Some(stored), Some(StrictEntry::Start(round))) if stored == round && existing.start() => {}
+            (Some(_), Some(StrictEntry::Cancel)) if !existing.start() => {}
+            (Some(_), _) | (_, Some(_)) => {
+                return Err(StoreError::NotApplied {
+                    code: "strict_admission_entry".into(),
+                });
+            }
+            (None, None) => {}
+        }
+        // An undecided record resumes its phase machine here, including the
+        // Start stream append: a session strictly claimed since that record
+        // stranded must never resume it. Decided records only replay their
+        // terminal outcome and cannot produce new physical state.
+        if strict.is_none() && connector.is_none() && existing.decision.is_none() {
+            self.fence_strict_claim(&sid).await?;
+        }
+        self.advance(&key, false).await.map_err(|e| advance_error(e, &op))
     }
 }

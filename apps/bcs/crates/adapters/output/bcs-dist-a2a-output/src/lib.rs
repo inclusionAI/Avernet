@@ -1,5 +1,8 @@
 //! Pure A2A formatting of the distributed display model.
 
+mod group_projection;
+pub use group_projection::JsonProjectionValidator;
+
 use bcs_dist_model::*;
 use bcs_service_api::port::dist_output::{DistOutputAdapterPort, OutputAdapterError};
 use serde_json::{Value, json};
@@ -14,6 +17,7 @@ fn invalid(code: &'static str) -> OutputAdapterError {
 fn class_name(class: OutputClass) -> &'static str {
     match class {
         OutputClass::Output => "output",
+        OutputClass::FinalAnswer => "final_answer",
         OutputClass::Tool => "tool",
         OutputClass::Thinking => "thinking",
     }
@@ -22,7 +26,9 @@ fn class_name(class: OutputClass) -> &'static str {
 fn artifact(source: &CorrelationKey, id: &ArtifactId, class: OutputClass, format: DisplayContentFormat, value: &Value) -> Result<Value, OutputAdapterError> {
     // Length framing keeps arbitrary source/artifact names collision free. This
     // uses exactly the identity tuple used by the shared display projection.
-    let artifact_id = format!("dist:{}:{}:{}:{}", class_name(class), source.0.len(), source.0, id.0);
+    let artifact_id = if class == OutputClass::FinalAnswer {
+        id.0.clone()
+    } else { format!("dist:{}:{}:{}:{}", class_name(class), source.0.len(), source.0, id.0) };
     let parts = match format {
         DisplayContentFormat::Json => match value {
             Value::String(text) => json!([{ "text": text }]),

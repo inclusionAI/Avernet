@@ -224,6 +224,8 @@ def run(h, checks):
     assert h.call('checkpoint', sid=sid)['owner']['instance'] == handoff['target']
     assert h.call('tick')['runner_calls'] == before_handoff_calls
     checks.append('graceful_handoff_preserves_pending_task')
+    from group_round_http_story import run as run_group_story
+    run_group_story(h, checks)
 
     # Run last: the diagnostic intentionally leaves the input available for retry.
     sid, tid = 's0001.unsupported-format', 's0001.unsupported-format.task'

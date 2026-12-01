@@ -210,6 +210,121 @@ impl WorkerRuntime {
         }
         Ok(())
     }
+    /// In-place succession after an out-of-band fenced writer replaced the
+    /// session's sealed envelope (plan T7 slice 2: the strict rounds terminal
+    /// CAS): reinstall the durable successor acquisition under the SAME
+    /// ownership — fresh envelope, Recovering phase, pending effects from
+    /// the persisted batch — exactly as a successor processor generation
+    /// would have acquired it.
+    pub(crate) fn refresh_local_reacquire(
+        &self,
+        owner: &SessionOwnership,
+        acquired: AcquiredSession,
+    ) -> Result<(), RuntimeError> {
+        let mut state = self.state()?;
+        let Some(session) = state.sessions.get_mut(&owner.sid) else {
+            return Err(err("session_not_active"));
+        };
+        if session.acquired.ownership != *owner
+            || acquired.ownership != *owner
+            || acquired.envelope.owner != owner.owner
+        {
+            return Err(err("session_owner_changed"));
+        }
+        let pending = acquired
+            .envelope
+            .checkpoint
+            .outbox
+            .as_ref()
+            .map_or(0, |batch| batch.effects.len() as u64);
+        session.acquired = acquired;
+        session.phase = Phase::Recovering;
+        session.pending_effects = pending;
+        session.pending_schedule = false;
+        Ok(())
+    }
+
+    /// Release only quiescent local state. This never removes persistent pending
+    /// work or changes ownership; a later scan can recover it again if required.
+    ///
+    /// The publication follower lane (plan T7 slice 2): a released session
+    /// whose durable register still holds undelivered feed obligations
+    /// keeps a deferred reacquire — the register is pending work, and the
+    /// bounded publisher's retry cadence must survive the release.
+    pub async fn release_session(&self, owner: &SessionOwnership) -> Result<(), RuntimeError> {
+        let publications_pending = {
+            let mut state = self.state()?;
+            let s = state
+                .sessions
+                .get_mut(&owner.sid)
+                .ok_or_else(|| err("session_not_active"))?;
+            if s.acquired.ownership != *owner
+                || !matches!(s.phase, Phase::Idle | Phase::Releasing)
+                || s.pending_schedule
+                || s.pending_effects != 0
+            {
+                return Err(err("session_not_quiescent"));
+            }
+            s.phase = Phase::Releasing;
+            s.drain_retry_at = Instant::now() + self.config.check_interval;
+            !s.acquired
+                .envelope
+                .checkpoint
+                .feed_publications
+                .is_empty()
+        };
+        let feed = self
+            .feeds
+            .lock()
+            .map_err(|_| err("worker_feed_poisoned"))?
+            .get(&owner.shard)
+            .cloned();
+        if let Some(feed) = feed {
+            self.bounded(async {
+                feed.lock()
+                    .await
+                    .as_mut()
+                    .ok_or_else(reader_rebuilding)?
+                    .unwatch(&owner.sid)
+                    .await
+            })
+            .await?;
+        }
+        // Cleanup follows transfer/unwatch I/O; its own retry interval starts
+        // here, not at the earlier batch-selection or transfer timestamp.
+        if let Some(session) = self.state()?.sessions.get_mut(&owner.sid) {
+            session.drain_retry_at = Instant::now() + self.config.check_interval;
+        }
+        self.bounded(self.sessions.release_local(owner)).await?;
+        let mut state = self.state()?;
+        if state
+            .sessions
+            .get(&owner.sid)
+            .is_some_and(|s| s.acquired.ownership == *owner && s.phase == Phase::Releasing)
+        {
+            state.sessions.remove(&owner.sid);
+            if publications_pending
+                && !state.draining
+                && let Some(claim) = state
+                    .shards
+                    .get(&owner.shard)
+                    .filter(|claim| claim.owner == owner.owner)
+                    .cloned()
+                && (state.publication_retries.contains_key(&owner.sid)
+                    || state.publication_retries.len() < self.config.max_active_sessions)
+            {
+                state.publication_retries.insert(
+                    owner.sid.clone(),
+                    (claim, Instant::now() + self.config.check_interval),
+                );
+            }
+            state.made_progress();
+        }
+        drop(state);
+        self.close_unused_feeds()?;
+        Ok(())
+    }
+
     async fn acquire_session(
         &self,
         sid: &Sid,
@@ -303,6 +418,7 @@ impl WorkerRuntime {
                         // no longer acquire; its late write cannot regain rights.
                         let mut state = self.state()?;
                         state.acquisitions.remove(sid);
+                        state.publication_retries.remove(sid);
                         state.made_progress();
                         return Ok(());
                     }
@@ -360,6 +476,7 @@ impl WorkerRuntime {
                         },
                     );
                     state.acquisitions.remove(sid);
+                    state.publication_retries.remove(sid);
                     state.made_progress();
                     return Ok(());
                 }
@@ -387,6 +504,7 @@ impl WorkerRuntime {
             self.bounded(self.sessions.release_local(&owner)).await?;
             let mut state = self.state()?;
             state.acquisitions.remove(sid);
+            state.publication_retries.remove(sid);
             state.made_progress();
         }
         Ok(())
@@ -425,6 +543,23 @@ impl WorkerRuntime {
                         .iter()
                         .filter(|(_, (claim, at))| {
                             *at <= Instant::now() && state.shards.get(&claim.shard) == Some(claim)
+                        })
+                        .map(|(sid, (claim, _))| (sid.clone(), claim.clone())),
+                );
+                // Publication work remains eligible even when its Inbox page
+                // is empty. Use the same bounded, cursor-fair retry lane.
+                let now = Instant::now();
+                due.extend(
+                    state
+                        .publication_retries
+                        .iter()
+                        .filter(|(sid, (claim, at))| {
+                            *at <= now
+                                && state.shards.get(&claim.shard) == Some(claim)
+                                && !state.acquisitions.contains_key(*sid)
+                                && !state.retries.get(*sid).is_some_and(|(retry_claim, retry_at)| {
+                                    retry_claim == claim && *retry_at > now
+                                })
                         })
                         .map(|(sid, (claim, _))| (sid.clone(), claim.clone())),
                 );

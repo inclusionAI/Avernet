@@ -14,11 +14,14 @@ impl StoreInboxProducer {
         request: AdmitRequest,
         generation: u64,
         connector: Option<bcs_service_api::port::repo::distributed::inbox::ConnectorEventIdentity>,
+        strict: Option<StrictRound>,
     ) -> Result<AdmissionRecord, StoreError> {
         let record = AdmissionRecord {
             schema_version: 1,
+            digest_version: Some(2),
             generation,
             connector,
+            strict,
             request,
             created_at: self.inner.clock.now(),
             position: None,

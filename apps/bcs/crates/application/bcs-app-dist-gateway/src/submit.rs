@@ -67,7 +67,9 @@ pub(crate) async fn cancel(
         received_at: None,
         input: InputEnvelope {
             schema_version: SCHEMA_VERSION,
-            input_id: cancel_input_id(&scope, &request.tid, &sid, &request.request_id),
+            input_id: if CreationSource::of_sid(&sid) == Some(CreationSource::GroupA2a) {
+                group_cancel_input_id(&scope, &request.tid, &sid, &request.request_id)
+            } else { cancel_input_id(&scope, &request.tid, &sid, &request.request_id) },
             business_digest: content_digest(&json!({
                 "kind": "cancel",
                 "tid": request.tid.0,
@@ -89,7 +91,7 @@ pub(crate) async fn cancel(
 }
 
 /// Freezes the target for a new session.
-async fn new_spec(
+pub(super) async fn new_spec(
     gateway: &DistGateway,
     scope: &TaskScope,
     target: &SessionTarget,
@@ -106,7 +108,7 @@ async fn new_spec(
     Ok(frozen)
 }
 
-fn directory_error(error: DirectoryError) -> GatewayError {
+pub(super) fn directory_error(error: DirectoryError) -> GatewayError {
     match error {
         DirectoryError::NotFound => GatewayError::NotFound,
         DirectoryError::AccessDenied => GatewayError::AccessDenied,

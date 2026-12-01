@@ -88,3 +88,36 @@ pub fn blob_reference(key: &str, bytes: &[u8]) -> bcs_dist_model::BlobRef {
         digest: digest_fields(&[b"blob:v1", bytes]),
     }
 }
+
+/// The server-assigned group revision covers the graph, all node bindings and limits.
+/// This digest is distinct from the digest of the complete mode envelope payload.
+pub fn fsm_revision_digest(definition: &Value, participants: &Value, limits: &Value) -> Digest {
+    digest_json(&serde_json::json!({"composite": "fsm-workflow-revision:v1", "definition": definition,
+        "participants": participants, "limits": limits}))
+}
+
+/// Domain-separated locator of the strict Inbox row (distinct from the scoped message key).
+pub fn group_start_input_id(scope: &bcs_dist_model::TaskScope, group: &bcs_dist_model::GroupId,
+    request: &bcs_dist_model::RequestId, digest: &Digest) -> bcs_dist_model::InputId {
+    let hash = digest_fields(&[b"group_input:v1", scope.tenant.0.as_bytes(), scope.principal.0.as_bytes(),
+        group.0.as_bytes(), request.0.as_bytes(), digest.0.as_bytes()]);
+    bcs_dist_model::InputId(format!("ga:{}", hex_of(&hash)))
+}
+
+/// Encode the actual representation, stopping before writing byte `limit+1`.
+pub fn bounded_json(value: &impl serde::Serialize, limit: usize) -> serde_json::Result<Vec<u8>> {
+    struct Buffer { bytes: Vec<u8>, limit: usize }
+    impl std::io::Write for Buffer {
+        fn write(&mut self, input: &[u8]) -> std::io::Result<usize> {
+            if input.len() > self.limit - self.bytes.len() {
+                return Err(std::io::Error::other("json_byte_budget"));
+            }
+            self.bytes.extend_from_slice(input);
+            Ok(input.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
+    }
+    let mut writer = Buffer { bytes: Vec::new(), limit };
+    serde_json::to_writer(&mut writer, value)?;
+    Ok(writer.bytes)
+}

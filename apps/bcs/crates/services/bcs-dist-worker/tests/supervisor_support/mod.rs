@@ -225,6 +225,7 @@ impl Harness {
             panic!("acquired")
         };
         let spec = DispatchSpec {
+            node_history: None,
             schema_version: 1,
             sid: processor_support::spec().sid,
             tid: tid.clone(),

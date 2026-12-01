@@ -20,6 +20,9 @@ tokio = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
+bcs-a2a-http = { workspace = true, features = ["dist-agent"] }
+bcs-route-security = { workspace = true }
+axum = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
 bcs-dist-projection = { workspace = true }
 bcs-dist-test-runner = { workspace = true }

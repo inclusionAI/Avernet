@@ -244,6 +244,7 @@ impl WorkerRuntime {
                 return Ok(false);
             }
             if let Probe::Quiet(deadline) = probe {
+                state.publication_retries.remove(sid);
                 // Resident deadlines already belong to the processor's event timer.
                 // Overflow remains on the revision-qualified durable directory.
                 if !resident
@@ -258,6 +259,7 @@ impl WorkerRuntime {
                 return Ok(false);
             }
             if resident {
+                state.publication_retries.remove(sid);
                 drop(state);
                 self.signal_sid(claim.shard, sid.clone())?;
                 return Ok(false);
@@ -272,7 +274,8 @@ impl WorkerRuntime {
 }
 
 fn obligations(c: &Checkpoint, now: TimestampMillis) -> bool {
-    c.deadlines.iter().any(|d| d.at <= now)
+    !c.feed_publications.is_empty()
+        || c.deadlines.iter().any(|d| d.at <= now)
         || c.tasks
             .iter()
             .any(|t| matches!(t.phase, TaskPhase::AwaitingResult { .. }))

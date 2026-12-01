@@ -15,6 +15,7 @@ use sha2::{Digest, Sha256};
 
 use crate::bcs_root;
 
+mod archive_listing;
 mod history;
 mod index;
 use history::*;
@@ -251,6 +252,7 @@ pub fn load_selected_migrations(args: &MigrateArgs) -> Result<Vec<Migration>> {
             .cmp(&right.number)
             .then_with(|| left.name.cmp(&right.name))
     });
+    archive_listing::order_prerequisite(&dir, &mut migrations)?;
     if migrations.is_empty() {
         bail!("no migration files matched the requested selection");
     }
@@ -313,14 +315,11 @@ async fn apply_mysql_migrations(
     let migrations = load_selected_migrations(args)?;
     reject_duplicate_numbers(&migrations)?;
     validate_mysql_index_lengths(&migrations)?;
+    let plans = migrations.iter().map(mysql_migration_plan).collect::<Vec<_>>();
     let migrations_by_version = migrations
         .into_iter()
         .map(|migration| (migration.number, migration))
         .collect::<BTreeMap<_, _>>();
-    let plans = migrations_by_version
-        .values()
-        .map(mysql_migration_plan)
-        .collect::<Vec<_>>();
     let all_selected = args.only.is_empty() && args.from.is_none() && args.to.is_none();
     let mysql_db = open_configured_mysql_db(global).await?;
     let result = async {

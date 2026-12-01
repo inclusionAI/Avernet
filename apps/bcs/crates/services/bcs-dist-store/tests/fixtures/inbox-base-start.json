@@ -1,0 +1,113 @@
+{
+  "append_attempts": 0,
+  "append_credits": 0,
+  "created_at": 12346,
+  "decision": null,
+  "generation": 1,
+  "phase": "Created",
+  "position": null,
+  "registered": false,
+  "request": {
+    "create_session": {
+      "authorized_agents": [],
+      "created_at": 12344,
+      "digest": "sha256:3f1a",
+      "limits": {
+        "max_inline_bytes": 65536,
+        "max_queued_tasks": 4,
+        "max_task_steps": 32,
+        "task_timeout_millis": 600000
+      },
+      "mode_envelope": {
+        "digest": "sha256:6b1e",
+        "mode": "state_machine",
+        "mode_version": 1,
+        "payload": {
+          "kind": "inline",
+          "value": {}
+        },
+        "revision": "3"
+      },
+      "schema_version": 1,
+      "scope": {
+        "principal": "user-001",
+        "tenant": "t-ant"
+      },
+      "shard": 42,
+      "sid": "s0042.7f3a9c",
+      "target": {
+        "group": "g",
+        "kind": "group"
+      }
+    },
+    "create_task": {
+      "content": {
+        "interactions": [],
+        "result_ref": null,
+        "snapshot": {
+          "kind": "inline",
+          "value": {
+            "format_version": 1,
+            "units": []
+          }
+        },
+        "status": "submitted"
+      },
+      "created_at": 12345,
+      "output_limits": {
+        "checkpoint_finalization_reserve": 65536,
+        "display_format": 1,
+        "inline_threshold_bytes": 65536,
+        "max_actions": 32,
+        "max_artifacts": 128,
+        "max_checkpoint_bytes": 1048576,
+        "max_dispatches": 64,
+        "max_identity_bytes": 256,
+        "max_outbox_bytes": 262144,
+        "max_queued_tasks": 32,
+        "max_reference_metadata_bytes": 1024,
+        "max_runner_state_bytes": 65536,
+        "outbox_finalization_reserve": 65536,
+        "snapshots": {
+          "max_delay_millis": 1000,
+          "max_pending_bytes": 65536,
+          "max_pending_events": 128
+        }
+      },
+      "output_usage": {
+        "cumulative_bytes": 0
+      },
+      "schema_version": 1,
+      "scope": {
+        "principal": "user-001",
+        "tenant": "t-ant"
+      },
+      "sid": "s0042.7f3a9c",
+      "snapshot_event_id": null,
+      "source_commit": 0,
+      "tid": "s0042.7f3a9c.b21e",
+      "updated_at": 12346
+    },
+    "input": {
+      "body": {
+        "kind": "user",
+        "payload": {
+          "kind": "inline",
+          "value": {
+            "text": "hello"
+          }
+        }
+      },
+      "business_digest": "sha256:1be0984d80705f0a693ab15357b1b991bc7ca9945000a4e2fe71db29d11a759f",
+      "input_id": "base-start",
+      "schema_version": 1,
+      "sid": "s0042.7f3a9c",
+      "tid": "s0042.7f3a9c.b21e"
+    },
+    "scope": {
+      "principal": "user-001",
+      "tenant": "t-ant"
+    }
+  },
+  "schema_version": 1
+}

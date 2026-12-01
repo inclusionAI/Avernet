@@ -7,6 +7,21 @@ calls `tick` independently of business execution and continues driving Worker
 heartbeats. A tick with no available work is a scheduling yield, not a reason to
 spin synchronously.
 
+## Group verification
+
+A nonterminal strict dispatch handed off for verification is not sent another
+normal command hint. Supervisor repairs its due entry in the same pool and
+command partition used by the Connector. A verifier checks current partition
+ownership and a separate claim epoch; only the verified operation can observe
+or cancel, never start. Deadline expiry records quarantine, not a terminal
+outcome. A matching GetTask `Completed` with a missing product is different:
+the Connector saves the observed stop under the holder fence, retries only for
+the product, and reports `node_result_incomplete` at the dispatch deadline.
+It does not quarantine or restart a definitively stopped operation. A queried
+Task's status message is never a substitute for artifacts; a synchronous
+standalone Message can itself be the answer. Index loss, repair and a real request-ID query are exercised by the
+[group HTTP loopback test](../../tests/group_rest_dispatch.rs).
+
 ## Outcomes and durable authority
 
 `scan_due` supplies discoverable did hints; `get` supplies the authoritative

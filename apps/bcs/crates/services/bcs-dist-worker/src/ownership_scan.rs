@@ -86,6 +86,7 @@ impl WorkerRuntime {
                         let mut state = self.state()?;
                         state.shards.remove(&shard);
                         state.retries.retain(|_, (claim, _)| claim.shard != shard);
+                        state.publication_retries.retain(|_, (claim, _)| claim.shard != shard);
                     }
                     // Do not rebalance healthy owners; uncertain liveness is not death.
                     let identity = (

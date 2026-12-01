@@ -19,6 +19,7 @@ pub fn caps() -> DownstreamCapabilities {
 
 pub fn spec() -> DispatchSpec {
     DispatchSpec {
+        node_history: None,
         schema_version: 1,
         sid: Sid("s0042.7f3a9c".into()),
         tid: Tid("s0042.7f3a9c.b21e".into()),
@@ -49,6 +50,7 @@ pub fn created() -> DispatchView {
             pending_input: Vec::new(),
         },
         execution: DispatchExecution {
+            send_proof: None, node_input_delivery: None, node_responses: Vec::new(), verification: None, quarantined: None,
             holder: None,
             phase: DispatchPhase::Created,
             remote: None,

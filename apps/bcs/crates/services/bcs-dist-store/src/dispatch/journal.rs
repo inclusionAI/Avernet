@@ -6,6 +6,10 @@ enum Reservation {
     Completed(ReceiptResult),
 }
 
+// At most 128 reserved rows, each with a <=256-byte layout segment. Even
+// JSON escaping and counters fit the journal's 960 KiB physical limit next
+// to the normal 256 KiB directory and 512 KiB pending budgets.
+const VERIFICATION_SLOTS: usize = 128;
 impl StoreDispatch {
     pub(super) async fn authorize(
         &self,
@@ -74,12 +78,13 @@ impl StoreDispatch {
             // Recheck after reading the reservation root. A completed retry need not
             // consume quota even if the original root slot was already released.
             let entry = root.directory.iter().position(|d| d.did == *did);
-            if entry.is_some()
-                && let Some(receipt) = budget
-                    .io(&key, self.document(did))
-                    .await?
-                    .and_then(|d| d.value.receipt(intent))
-            {
+            // Sequence numbers are never reused. If all allocated rows remain,
+            // a missing directory entry cannot have a retained dispatch.
+            let may_have_reclaimed = root.next_seq.saturating_sub(1) > root.directory.len() as u64;
+            let retained_dispatch = if entry.is_some() || may_have_reclaimed {
+                budget.io(&key, self.document(did)).await?
+            } else { None };
+            if let Some(receipt) = retained_dispatch.as_ref().and_then(|d| d.value.receipt(intent)) {
                 return Ok(Reservation::Completed(receipt));
             }
             let size = bytes(intent)?;
@@ -96,16 +101,34 @@ impl StoreDispatch {
             let entry = if let Some(index) = entry {
                 index
             } else {
+                if retained_dispatch.is_some() {
+                    // A did whose directory row was reclaimed by a shard
+                    // batch: the retained dispatch document stays the
+                    // authority. Late writes apply against its receipts and
+                    // terminal evidence; no discovery row is re-created, so
+                    // the reclaimed capacity is never re-consumed.
+                    return Ok(Reservation::Pending);
+                }
                 if !matches!(intent.kind, EffectKind::CreateDispatch { .. }) {
                     return Err(unavailable("dispatch_missing"));
                 }
-                if root.directory.len() >= self.config.max_dispatches {
+                let strict = matches!(&intent.kind, EffectKind::CreateDispatch { spec } if spec.node_history.is_some());
+                if strict && root.directory.iter().filter(|e| e.verification_reserved).count() >= VERIFICATION_SLOTS {
+                    return Err(unavailable("verification_directory_capacity"));
+                }
+                if root.directory.iter().filter(|e| !e.verification_only).count() >= self.config.max_dispatches {
                     return Err(unavailable("dispatch_history_capacity"));
                 }
+                let seq = std::cmp::max(root.next_seq, 1);
+                root.next_seq = seq
+                    .checked_add(1)
+                    .ok_or_else(|| invalid("dispatch_directory_exhausted"))?;
                 root.directory.push(Directory {
                     did: did.clone(),
+                    verification_reserved: strict, verification_only: false,
                     receipts: 0,
                     bytes: 0,
+                    seq,
                 });
                 root.directory.len() - 1
             };
@@ -118,12 +141,37 @@ impl StoreDispatch {
             d.receipts += 1;
             d.bytes += retained;
             root.pending.push(intent.clone());
-            if bytes(&root.directory)? > 256 * 1024 {
+            if bytes(&root.directory.iter().filter(|e| !e.verification_only).collect::<Vec<_>>())? > 256 * 1024 {
                 return Err(unavailable("dispatch_directory_capacity"));
             }
             if budget.io(&key, self.write(&key, version, &root)).await? {
                 return Ok(if new_did { Reservation::NewDispatch } else { Reservation::Pending });
             }
+        }
+    }
+    /// Transfer accounting only after the independent due index is durable.
+    /// Both directories use the same stable scan key: a lost hint is still
+    /// repairable, and moving a row never changes ownership or stop evidence.
+    pub(super) async fn transfer_verification_slot(&self, pool: &PoolId, did: &Did) -> Result<(), StoreError> {
+        let shard = KeyLayout::shard_of(&Sid(did.0.clone()))?;
+        let key = self.layout.dispatch_journal(shard);
+        let mut budget = Budget::new();
+        loop {
+            budget.next(&key).await?;
+            let (v, mut root) = budget.io(&key, self.journal(shard)).await?;
+            let Some(i) = root.directory.iter().position(|e| &e.did == did) else { return Ok(()); };
+            if root.directory[i].verification_only { return Ok(()); }
+            let Some(doc) = budget.io(&key, self.document(did)).await? else { return Ok(()); };
+            let view = &doc.value.view;
+            if view.spec.pool != *pool || view.spec.node_history.is_none() || view.execution.verification.is_none() { return Ok(()); }
+            if !root.directory[i].verification_reserved && root.directory.iter().filter(|e| e.verification_reserved).count() >= VERIFICATION_SLOTS {
+                // An older row has no reservation. Keep repairing it in the
+                // original directory until a slot frees; never drop its duty.
+                return Ok(());
+            }
+            root.directory[i].verification_reserved = true;
+            root.directory[i].verification_only = true;
+            if budget.io(&key, self.write(&key, v, &root)).await? { return Ok(()); }
         }
     }
     pub(super) async fn clear_pending(&self, intent: &Intent) -> Result<(), StoreError> {
@@ -182,6 +230,11 @@ impl StoreDispatch {
                                     confirmed_input_through: None,
                                     cancellation: CancelObservation::NotSent,
                                     outcome: None,
+                                    send_proof: None,
+                                    node_input_delivery: None,
+                                    node_responses: Vec::new(),
+                                    verification: None,
+                                    quarantined: None,
                                 },
                             },
                             receipts: vec![],

@@ -7,7 +7,11 @@ use super::{
     storage::*,
 };
 use bcs_dist_model::*;
-use bcs_service_api::port::repo::distributed::{common::StoreError, inbox::AdmitOutcome};
+use bcs_service_api::port::repo::distributed::{
+    common::StoreError,
+    inbox::{AdmitOutcome, AdmitRequest},
+    session::TaskPhase,
+};
 use bcs_store_api::{
     Version,
     zset::{ZAddMode, ZSetEntry},
@@ -18,7 +22,60 @@ pub(super) enum Progress {
     Changed,
     Retry,
     Done(AdmitOutcome),
+    /// Staged strict writes are durable repairs only: without the checkpoint
+    /// license no Start entry is appended and no schedule activation happens.
+    Staged,
     Full(OccupiedSlot),
+}
+impl StoreInboxProducer {
+    /// One checkpoint read verifies the exact cancel target and that it
+    /// still takes controls. The Worker validates the creation namespace.
+    pub(super) async fn strict_cancel_round(
+        &self,
+        request: &AdmitRequest,
+    ) -> Result<Option<StrictRound>, StoreError> {
+        let Some(envelope) = self.checkpoint(&request.input.sid).await? else {
+            return Ok(None);
+        };
+        let checkpoint = envelope.checkpoint;
+        let Some(license) = checkpoint.runner_state.as_ref()
+            .filter(|runner| runner.tid == request.input.tid)
+            .and_then(|runner| crate::group_admission::decode_strict_license(&runner.state.value))
+        else {
+            return Ok(None);
+        };
+        Ok((license.schema_version == 1
+            && license.scope == request.scope
+            && license.sid == request.input.sid
+            && license.tid == request.input.tid
+            && checkpoint.tasks.iter().any(|task| {
+                task.tid == license.tid && matches!(task.phase, TaskPhase::Queued | TaskPhase::Running)
+            })).then_some(StrictRound {
+            request_id: license.request_id,
+            generation: license.generation.get(),
+        }))
+    }
+
+    /// License gate for staged strict rounds: the Start feed entry is
+    /// delivered only when the checkpoint license names this exact request
+    /// id, round generation and Tid. One bounded document read.
+    pub(super) async fn round_licensed(&self, c: &AdmissionRecord) -> Result<bool, StoreError> {
+        let Some(strict) = &c.strict else {
+            return Ok(true);
+        };
+        let Some(license) = crate::group_admission::probe_strict_license(
+            &self.inner.documents,
+            &self.inner.layout,
+            c.sid(),
+        )
+        .await?
+        else {
+            return Ok(false);
+        };
+        Ok(license.request_id == strict.request_id
+            && license.generation.get() == strict.generation
+            && license.tid == c.request.input.tid)
+    }
 }
 impl StoreInboxProducer {
     pub(super) async fn progress(
@@ -40,6 +97,7 @@ impl StoreInboxProducer {
         match c.phase {
             Phase::Created => match self.register(key, &c).await? {
                 Registration::Full(slot) => return Ok(Progress::Full(slot)),
+                Registration::Staged => c.phase = Phase::Registered,
                 Registration::Ready(Some(decision)) => c.decision = Some(decision),
                 Registration::Ready(None) => {
                     c.registered = true;
@@ -118,6 +176,29 @@ impl StoreInboxProducer {
                 }
                 c.phase = Phase::TaskReady;
             }
+            Phase::TaskReady if c.start() && c.strict.is_some() && !self.round_licensed(&c).await? => {
+                // The snapshot/index writes above are repairable scaffolding.
+                // Visibility and execution ride the checkpoint license alone.
+                return Ok(Progress::Staged);
+            }
+            Phase::TaskReady if c.start() && c.strict.is_some() && !c.registered => {
+                // The checkpoint license is installed before this registration.
+                // Under legacy slot pressure it fences a loser, so bounded help
+                // can free capacity without ever rejecting a possible winner.
+                match self.register(key, &c).await? {
+                    Registration::Full(slot) => return Ok(Progress::Full(slot)),
+                    Registration::Staged => return Ok(Progress::Staged),
+                    Registration::Ready(Some(decision)) => c.decision = Some(decision),
+                    Registration::Ready(None) => c.registered = true,
+                }
+            }
+            Phase::TaskReady if !c.start() && c.strict.is_some()
+                && self.strict_cancel_round(&c.request).await? != c.strict => {
+                // Recheck before both append and decision, including when a
+                // reader repairs an observed append. A stale row is skipped,
+                // never left pending in front of a successor's entries.
+                c.decision = Some(self.decide_slot(key, &c, Decision::Rejected).await?);
+            }
             Phase::TaskReady if c.position.is_some() => {
                 c.decision = Some(self.decide_slot(key, &c, Decision::Accepted).await?);
             }
@@ -131,9 +212,14 @@ impl StoreInboxProducer {
         mut c: AdmissionRecord,
         key: &str,
     ) -> Result<Progress, StoreError> {
-        // These identity fields are frozen. After an interrupted write, the
-        // same phase finds the conflict again and copies the existing slot decision.
-        c.decision = Some(self.decide_slot(key, &c, Decision::ContentConflict).await?);
+        // These identity fields are frozen. Slotless strict preparation has
+        // no schedule decision to copy. Its exact admission-version CAS fences
+        // a concurrent helper that progressed to licensed registration instead.
+        c.decision = Some(if c.start() && c.strict.is_some() && !c.registered {
+            Decision::ContentConflict
+        } else {
+            self.decide_slot(key, &c, Decision::ContentConflict).await?
+        });
         self.save_progress(v, &c, key).await
     }
     async fn save_progress(

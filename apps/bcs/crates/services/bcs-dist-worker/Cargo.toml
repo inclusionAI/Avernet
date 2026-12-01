@@ -21,6 +21,8 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+bcs-dist-gateway-store.workspace = true
+bcs-dist-runner-fsm.workspace = true
 bcs-direct-a2a-runner.workspace = true
 bcs-dist-connector.workspace = true
 bcs-a2a-http = { workspace = true, features = ["dist-agent"] }
@@ -33,6 +35,7 @@ bcs-dist-a2a-output.workspace = true
 axum.workspace = true
 tower = { workspace = true, features = ["util"] }
 bcs-domain.workspace = true
+bcs-db-api.workspace = true
 bcs-db-local.workspace = true
 bcs-db-migrations.workspace = true
 bcs-dist-projection.workspace = true

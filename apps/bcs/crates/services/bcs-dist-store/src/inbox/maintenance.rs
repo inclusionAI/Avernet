@@ -55,10 +55,21 @@ impl StoreInboxProducer {
         .await
         .map_err(|_| unknown("pending_scan"))?
         .map_err(|e| crate::error::from_read(&e))?;
-        let items = self.discovery_items(shard, &entries)?;
-        let next = entries
+        drop(_permit);
+        // At most one interrupted install is inspected per page; keep the
+        // actual last examined key as cursor even for an unlicensed marker.
+        let examined = entries.iter().position(|e| e.member.starts_with(super::strict_discovery::PREFIX))
+            .map_or(entries.len(), |i| i + 1);
+        let mut items = self.discovery_items(shard, &entries[..examined])?;
+        let marker = entries[..examined].last().filter(|e| e.member.starts_with(super::strict_discovery::PREFIX));
+        let page_deadline = started + std::time::Duration::from_millis(450);
+        if let Some(marker) = marker
+            && let Some(sid) = self.visit_license_marker(shard, &marker.member, page_deadline).await?
+            && !items.contains(&sid)
+        { items.push(sid); }
+        let next = entries[..examined]
             .last()
-            .filter(|_| entries.len() == limit.get() as usize)
+            .filter(|_| examined < entries.len() || entries.len() == limit.get() as usize)
             .map(|entry| {
                 serde_json::to_string(&(entry.score, &entry.member))
                     .map(PageToken)
@@ -67,14 +78,12 @@ impl StoreInboxProducer {
             .transpose()?;
         // The current discovery page gets its budget first. Retirement is
         // opportunistic and cannot revoke a successful read or prevent future
-        // discovery when removal fails. Drop both permits before taking a new one.
-        drop(_permit);
+        // discovery when removal fails. Release the shared scan permit before taking a new one.
         drop(_scan_io);
         // Leave a margin inside the standard 500ms Worker page timeout.
         // A slow or canceled best-effort removal is safe to retry by exact member.
-        let cleanup_deadline = started + std::time::Duration::from_millis(450);
-        if tokio::time::Instant::now() < cleanup_deadline {
-            match tokio::time::timeout_at(cleanup_deadline, self.cleanup_discovery(shard)).await {
+        if marker.is_none() && tokio::time::Instant::now() < page_deadline {
+            match tokio::time::timeout_at(page_deadline, self.cleanup_discovery(shard)).await {
                 Ok(Ok(_)) => {}
                 Ok(Err(error)) => tracing::warn!(%error, shard=shard.0, "Deferred retired discovery cleanup"),
                 Err(_) => tracing::warn!(shard=shard.0, "Retired discovery cleanup exceeded page budget"),

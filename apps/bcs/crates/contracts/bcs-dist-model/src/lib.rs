@@ -8,6 +8,8 @@
 //! range they read and render is inherent in `ShardId`.
 
 pub mod dispatch;
+pub mod group_round;
+pub use group_round::*;
 pub mod ids;
 pub mod input;
 pub mod output;

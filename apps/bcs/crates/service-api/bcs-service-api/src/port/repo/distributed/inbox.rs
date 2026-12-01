@@ -40,6 +40,29 @@ pub struct AppendAgentEvent {
     pub event: AgentEvent,
 }
 
+/// The strict-round identity bound to one staged admission record: the
+/// request id of the licensed round plus its checkpoint generation. The
+/// record's Start feed entry is delivered only when the session's
+/// checkpoint license names exactly these fields and the record's task.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StrictRoundIdentity {
+    pub request_id: String,
+    pub generation: u64,
+}
+
+/// Terminal state of one strict-round staging visit: a durable staged
+/// record still waiting for its checkpoint license (pre-writes are durable
+/// repairs and stay private), or the delivered admission outcome of a
+/// record whose license already covers it.
+#[derive(Debug, Clone, PartialEq)]
+pub enum StrictRoundStage {
+    Staged,
+    Delivered(AdmitOutcome),
+}
+
+/// The cancel target is no longer the live round at the checkpoint authority.
+pub const STRICT_CANCEL_NOT_ACTIVE: &str = "strict_cancel_not_active";
+
 #[async_trait]
 pub trait InboxProducerPort: Send + Sync {
     /// Read the single scoped admission document. A record is not a success
@@ -78,6 +101,36 @@ pub trait InboxProducerPort: Send + Sync {
     /// This hint affects notification batching only, never append or discovery.
     async fn append_followup_delta(&self, request: AppendAgentEvent) -> Result<InboxPos, StoreError> {
         self.append_stream(request).await
+    }
+
+    /// Admit a Worker-authorized Cancel for the exact active strict round.
+    /// The provider checks checkpoint ownership of the task, binds the record
+    /// to that license, and never creates a Task or Session. Production of
+    /// new controls on an inactive target returns `STRICT_CANCEL_NOT_ACTIVE`.
+    async fn admit_strict_cancel(&self, _request: AdmitRequest) -> Result<AdmitOutcome, StoreError> {
+        Err(StoreError::NotApplied {
+            code: "strict_cancel_unconfigured".into(),
+        })
+    }
+
+    /// Stage (or reconcile) the durable inbox record of one strict-group
+    /// round: the record's pre-writes are durable repairs, and its Start
+    /// feed entry is delivered only when the session's checkpoint license
+    /// names exactly this request id, generation and the record's task. The
+    /// request may carry the frozen `create_session` pre-write of a fresh
+    /// session; a store must retain the first identity it ever staged — a
+    /// reconciliation pass built without the pre-write adopts the record's
+    /// staged one instead of answering a content conflict. The default
+    /// refusal keeps unconfigured stores honest: a strict round never
+    /// reaches a generic admission record through this path.
+    async fn stage_strict_round(
+        &self,
+        _request: AdmitRequest,
+        _round: StrictRoundIdentity,
+    ) -> Result<StrictRoundStage, StoreError> {
+        Err(StoreError::NotApplied {
+            code: "strict_round_staging_unconfigured".into(),
+        })
     }
 }
 

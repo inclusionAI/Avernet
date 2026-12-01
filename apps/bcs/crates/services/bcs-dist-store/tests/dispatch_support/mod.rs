@@ -208,6 +208,7 @@ pub fn me() -> Instance {
 }
 pub fn spec() -> DispatchSpec {
     DispatchSpec {
+        node_history: None,
         schema_version: 1,
         sid: Sid(crate::common::SID.into()),
         tid: Tid(crate::common::TID.into()),

@@ -9,6 +9,7 @@ impl StoreInboxProducer {
         &self,
         r: &mut AdmitRequest,
         connector: Option<&ConnectorEventIdentity>,
+        strict_start: bool,
     ) -> Result<(), StoreError> {
         encoded_size(r, self.inner.config.max_input_bytes)
             .map_err(|_| invalid("input_byte_budget"))?;
@@ -125,9 +126,17 @@ impl StoreInboxProducer {
             }
         }
         if let Some(task) = &mut r.create_task {
-            let at = i64::try_from(spec.limits.task_timeout_millis).ok()
-                .and_then(|ms| task.created_at.0.checked_add(ms)).map(TimestampMillis)
-                .ok_or_else(|| invalid("task_deadline_range"))?;
+            let at = if strict_start {
+                let InputBody::User { payload: Payload::Inline(round) } = &i.body else {
+                    return Err(invalid("strict_start_body"));
+                };
+                round.pointer("/input/execution_deadline").and_then(|v| v.as_i64())
+                    .map(TimestampMillis).ok_or_else(|| invalid("strict_start_deadline"))?
+            } else {
+                i64::try_from(spec.limits.task_timeout_millis).ok()
+                    .and_then(|ms| task.created_at.0.checked_add(ms)).map(TimestampMillis)
+                    .ok_or_else(|| invalid("task_deadline_range"))?
+            };
             if task.deadline.is_some_and(|deadline| deadline != at) {
                 return Err(invalid("task_deadline_conflict"));
             }
@@ -166,6 +175,13 @@ pub(super) fn request_digest(
     r: &AdmitRequest,
     connector: Option<&ConnectorEventIdentity>,
 ) -> Result<Digest, StoreError> {
+    digest_for_version(r, connector, 2)
+}
+
+pub(super) fn digest_for_version(
+    r: &AdmitRequest, connector: Option<&ConnectorEventIdentity>, version: u8,
+) -> Result<Digest, StoreError> {
+    if !matches!(version, 1 | 2) { return Err(invalid("stored_digest_version")); }
     if let Some(id) = connector {
         use bcs_dist_encoding::connector::{self, KeyEvent};
         let InputBody::Agent { event } = &r.input.body else {
@@ -216,6 +232,22 @@ pub(super) fn request_digest(
             .ok_or_else(|| invalid("agent_encoding"))?;
         event.remove("holder_epoch");
         event.remove("seq");
+    }
+    if version == 1 { return Ok(digest_json(&identity)); }
+    // System-assigned timestamps are not caller intent. Two constructions
+    // of the same admission (the strict round install builds one per
+    // aftermath pass) differ only in these clock-derived fields; the
+    // identity removes them so a retry never reads as changed content —
+    // the same principle `WorkerTaskAdmission::recover` states: never
+    // compare a newly generated timestamp with the original.
+    for (key, field) in [
+        ("create_task", "created_at"),
+        ("create_task", "updated_at"),
+        ("create_session", "created_at"),
+    ] {
+        if let Some(sections) = identity.get_mut(key).and_then(|v| v.as_object_mut()) {
+            sections.remove(field);
+        }
     }
     Ok(digest_json(&identity))
 }

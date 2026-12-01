@@ -6,6 +6,8 @@ use std::{sync::atomic::Ordering, time::Duration};
 
 pub(super) enum Registration {
     Ready(Option<Decision>),
+    /// Strict preparation has source isolation but no working slot yet.
+    Staged,
     Full(OccupiedSlot),
 }
 
@@ -16,7 +18,11 @@ pub(super) struct OccupiedSlot {
 }
 
 impl StoreInboxProducer {
-    pub(super) async fn advance(&self, key: &str, new: bool) -> Result<AdmitOutcome, StoreError> {
+    pub(super) async fn advance(
+        &self,
+        key: &str,
+        new: bool,
+    ) -> Result<super::producer::AdmissionResult, StoreError> {
         let mut budget = EqBudget::new();
         let mut publish_hint = new;
         let mut helped_slot = false;
@@ -50,13 +56,18 @@ impl StoreInboxProducer {
                     {
                         let _ = self.wake(&receipt.sid).await;
                     }
-                    return Ok(outcome);
+                    return Ok(super::producer::AdmissionResult::Outcome(outcome));
+                }
+                Progress::Staged => {
+                    // No decision, no Start entry, no hint: a staged strict
+                    // record stays private until its checkpoint license.
+                    return Ok(super::producer::AdmissionResult::Staged);
                 }
                 Progress::Full(slot) => {
                     // One foreign admission per call. A retry chooses another slot;
                     // never recursively help a chain of admissions under pressure.
                     if helped_slot {
-                        return Err(unknown(key));
+                        return Err(schedule_full());
                     }
                     helped_slot = true;
                     self.help_slot(slot).await?;
@@ -73,6 +84,8 @@ impl StoreInboxProducer {
     ) -> Result<Registration, StoreError> {
         let sid = c.sid();
         let sk = self.inner.layout.schedule(sid)?;
+        // TaskReady is reached through the exact license check in progress().
+        let prepare_only = c.phase == Phase::Created && c.start() && c.strict.is_some();
         let mut budget = EqBudget::new();
         loop {
             budget.attempt(key).await?;
@@ -98,9 +111,23 @@ impl StoreInboxProducer {
             if c.start() && (s.closed.is_some() || s.generation != c.generation) {
                 return Ok(Registration::Ready(Some(Decision::Rejected)));
             }
+            if prepare_only {
+                // Pre-license work must not consume the bounded working slots:
+                // arbitrarily many interrupted contenders can share one head.
+                // Keep source/visibility isolation before any task pre-write.
+                // Legacy slots above remain until a real winning license fences
+                // their installers; no checkpoint or rejection is fabricated.
+                if !s.strict_claimed {
+                    s.strict_claimed = true;
+                    if !budget.io(key, self.save(&sk, v, &s, key)).await? {
+                        continue;
+                    }
+                }
+                return Ok(Registration::Staged);
+            }
             let starts_full = c.start() && s.slots.values().filter(|s| s.start).count() >= 56;
             if s.slots.len() >= 64 || starts_full {
-                return self.occupied_slot(key, sid, &s, starts_full);
+                return self.occupied_slot(sid, &s, starts_full);
             }
             s.slots.insert(
                 key.into(),
@@ -108,6 +135,8 @@ impl StoreInboxProducer {
                     generation: c.generation,
                     start: c.start(),
                     decision: None,
+                    strict: c.start() && c.strict.is_some(),
+                    strict_generation: c.strict.as_ref().map(|r| r.generation),
                 },
             );
             let size = serde_json::to_vec(&s)
@@ -115,7 +144,7 @@ impl StoreInboxProducer {
                 .len();
             if size > 64 * 1024 - if c.start() { 8 * 1024 } else { 0 } {
                 s.slots.remove(key); // The trial insertion was never persisted.
-                return self.occupied_slot(key, sid, &s, false);
+                return self.occupied_slot(sid, &s, false);
             }
             if budget.io(key, self.save(&sk, v, &s, key)).await? {
                 return Ok(Registration::Ready(None));
@@ -124,7 +153,6 @@ impl StoreInboxProducer {
     }
     fn occupied_slot(
         &self,
-        op: &str,
         sid: &Sid,
         schedule: &Schedule,
         starts_only: bool,
@@ -137,7 +165,7 @@ impl StoreInboxProducer {
             })
             .collect();
         if eligible.is_empty() {
-            return Err(unknown(op));
+            return Err(schedule_full());
         }
         let index = self.inner.slot_rotation.fetch_add(1, Ordering::Relaxed) % eligible.len();
         let (key, slot) = eligible[index];
@@ -175,6 +203,12 @@ impl StoreInboxProducer {
                 Progress::Done(outcome) => {
                     if matches!(outcome, AdmitOutcome::Duplicate(_)) {
                         let _ = self.wake(&occupied.sid).await;
+                    }
+                    return Ok(());
+                }
+                Progress::Staged => {
+                    if let Some((_, staged)) = self.admission_record(key).await? {
+                        self.help_unlicensed_start(&staged).await?;
                     }
                     return Ok(());
                 }
@@ -266,9 +300,15 @@ impl StoreInboxProducer {
                 // releases this closed-generation working slot.
                 return Ok(());
             }
-            if s.slots.remove(key).is_none() {
+            // The exact license was checked before accepting the Start. Keep
+            // source isolation, not one schedule slot per completed round.
+            s.strict_claimed |= c.start() && c.strict.is_some() && c.decision == Some(Decision::Accepted);
+            if !s.slots.get(key).is_some_and(|slot| slot.generation == c.generation
+                && slot.strict_generation.is_none_or(|g| c.strict.as_ref().is_some_and(|r| r.generation == g))
+                && (slot.decision == c.decision || slot.decision.is_none())) {
                 return Ok(());
             }
+            s.slots.remove(key);
             if budget.io(key, self.save(&sk, v, &s, key)).await? {
                 return Ok(());
             }

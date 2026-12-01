@@ -114,6 +114,7 @@ pub(crate) fn permanent(error: &bcs_service_api::port::repo::distributed::common
 /// observation), so a later holder can rebuild from there.
 pub(crate) struct Call {
     pub ports: ConnectorPorts,
+    pub(super) group: Option<crate::GroupDelivery>,
     pub config: Arc<ConnectorConfig>,
     /// The handle on the claimed dispatch: proves ownership, fences every
     /// `disp` read and write, and keeps the last view read.
@@ -242,6 +243,7 @@ impl Call {
         };
         Self {
             ports,
+            group: None,
             config,
             held,
             capabilities: None,
@@ -325,10 +327,12 @@ impl Call {
     /// a finished actor never looks unsettled.
     pub async fn run(mut self) {
         let did = self.did().clone();
+        let verifying = self.held.view().execution.verification.is_some();
         match self.drive().await {
             Ok(()) => tracing::debug!(did = %did.0, "call ended"),
             Err(Stop::Lost) => tracing::info!(did = %did.0, "holder lost; actor stopped"),
             Err(Stop::Yielded) => tracing::info!(did = %did.0, "draining; stopped at a safe point"),
+            Err(Stop::Invalid) if verifying => tracing::warn!(did=%did.0,"invalid verification visit; durable obligation retained"),
             Err(Stop::Invalid) => {
                 tracing::error!(did = %did.0, "unexpected dispatch state; the call stays held and visible");
                 self.park().await;
@@ -374,6 +378,12 @@ impl Call {
     /// `start` and `reattach` return `Ok` also when they leave the call
     /// unresolved or blind; `follow` then keeps watching for a cancel.
     async fn drive(&mut self) -> Flow {
+        // A pinned Group call must never start, resume or cancel through the
+        // Direct client, even after takeover. A missing pin on a strict SID
+        // is not permission to downgrade. Leave the obligation visible.
+        if self.spec().node_history.is_some() || CreationSource::of_sid(&self.spec().sid) == Some(CreationSource::GroupA2a) {
+            return self.drive_group().await;
+        }
         match self.ports.rules.resume_step(self.held.view()) {
             ResumeStep::Nothing => return Ok(()),
             ResumeStep::EndCanceledUnsent => return self.end_canceled_unsent().await,

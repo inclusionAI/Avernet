@@ -1,6 +1,44 @@
 use crate::ids::*;
-use crate::{ArtifactUpdate, OutputLimits, OutputUsage};
+use crate::{ArtifactUpdate, OutputLimits, OutputUsage, RoundPart};
+use std::num::NonZeroU32;
 use serde::{Deserialize, Serialize};
+
+/// One ordered artifact part of a task's terminal products. The part order is
+/// the caller's stable publication order; identity is unique per
+/// `(tid, artifact_id)` and never renumbered by storage.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ArtifactPart {
+    pub artifact_id: ArtifactId,
+    pub order: NonZeroU32,
+    pub part: RoundPart,
+}
+
+impl ArtifactPart {
+    /// Expand a final answer's typed parts into the archive's flat, ordered
+    /// rows. The length prefix and index distinguish each part without losing
+    /// the originating artifact's identity.
+    pub fn from_final_answer(
+        artifact: &ArtifactId,
+        content: &serde_json::Value,
+        offset: usize,
+    ) -> Option<Vec<Self>> {
+        let parts = content.as_array()?;
+        if parts.is_empty() {
+            return None;
+        }
+        parts.iter().enumerate().map(|(index, value)| {
+            let object = value.as_object().filter(|p| p.len() == 1)?;
+            let part = if let Some(text) = object.get("text") { RoundPart::Text { text: text.as_str()?.to_owned() } }
+                else { RoundPart::Data { data: object.get("data")?.clone() } };
+            let order = offset.checked_add(index)?.checked_add(1)?;
+            Some(Self {
+                artifact_id: ArtifactId(format!("final:{}:{}:{index}", artifact.0.len(), artifact.0)),
+                order: NonZeroU32::new(u32::try_from(order).ok()?)?,
+                part,
+            })
+        }).collect()
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -93,6 +131,8 @@ pub struct TaskView {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum OutputClass {
+    /// Authoritative product of a strict group; retains the downstream artifact identity.
+    FinalAnswer,
     Output,
     Tool,
     Thinking,

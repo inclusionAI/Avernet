@@ -8,8 +8,8 @@ use bcs_service_api::{
     core::{dist_projection::OutputProjectionCoreService, dist_runner::DistRunnerCoreService},
     port::{
         repo::distributed::{
-            admission::*, budget::*, common::*, control::*, dispatch::*, inbox::*, result::*,
-            session::*, task_feed::*,
+            admission::*, budget::*, common::*, control::*, dispatch::*, group_round::*,
+            inbox::*, result::*, session::*, task_feed::*,
         },
     },
     types::dist_runtime::RuntimeError,
@@ -96,9 +96,16 @@ pub(super) struct Slot {
     pub retry_at: tokio::time::Instant,
     pub ack_pending: bool,
     pub waiting: bool,
+    /// Durable read-back proofs of the publication follower lane
+    /// (plan T7 slice 2): effects proven complete this slot lifetime. A
+    /// takeover slot starts empty and re-proves idempotently.
+    pub publication_proofs: Vec<EffectId>,
+    /// Rounds whose committed archive gained its real publication (parts +
+    /// history) inside this slot lifetime.
+    pub attached_rounds: Vec<Tid>,
 }
 impl Slot {
-    fn new(acquired: AcquiredSession) -> Self {
+    pub(super) fn new(acquired: AcquiredSession) -> Self {
         let ack_pending = acquired.last_commit.is_some();
         Self {
             effects_pending: acquired.envelope.checkpoint.outbox.is_some(),
@@ -127,6 +134,8 @@ impl Slot {
             retry_at: tokio::time::Instant::now(),
             ack_pending,
             waiting: false,
+            publication_proofs: Vec::new(),
+            attached_rounds: Vec::new(),
         }
     }
     pub fn idle(&self) -> bool {
@@ -150,6 +159,9 @@ pub(super) struct ProcessorState {
 pub struct WorkerProcessor {
     pub(super) runtime: Arc<WorkerRuntime>,
     pub(super) ports: ProcessorPorts,
+    pub(super) rounds: Option<Arc<dyn GroupRoundRepoPort>>,
+    pub(super) archives: Option<Arc<dyn TaskArchiveRepoPort>>,
+    pub(super) node_history: Option<Arc<dyn bcs_service_api::port::repo::distributed::node_history::NodeHistoryRepoPort>>,
     pub(super) config: ProcessorConfig,
     /// Where every new Dispatch of this Worker runs. Applied before the
     /// `CreateDispatch` effect is committed and never read again afterwards.
@@ -204,6 +216,8 @@ impl WorkerProcessor {
             output: ports.output.clone(),
             results: ports.results.clone(),
             dispatch: ports.dispatch.clone(),
+            blobs: ports.blobs.clone(),
+            node_history: None,
         };
         Ok(Self {
             thinking_budget: std::sync::Mutex::new(super::thinking::ThinkingBudget::new(
@@ -211,6 +225,8 @@ impl WorkerProcessor {
             )),
             runtime,
             ports,
+            rounds: None, archives: None,
+            node_history: None,
             config,
             dispatch_pool,
             references,
@@ -218,6 +234,18 @@ impl WorkerProcessor {
             state: Mutex::new(ProcessorState::default()),
         })
     }
+    pub fn with_group_rounds(
+        mut self,
+        rounds: Arc<dyn GroupRoundRepoPort>, archives: Arc<dyn TaskArchiveRepoPort>,
+        repo: Arc<dyn bcs_service_api::port::repo::distributed::node_history::NodeHistoryRepoPort>,
+    ) -> Self {
+        self.rounds = Some(rounds);
+        self.archives = Some(archives);
+        self.effects.node_history = Some(repo.clone());
+        self.node_history = Some(repo);
+        self
+    }
+
     pub async fn run(&self, stop: tokio::sync::watch::Receiver<bool>) -> Result<(), RuntimeError> {
         if self.runtime.inbox.supports_sid_wakes() {
             return tokio::select! {

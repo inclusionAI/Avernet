@@ -60,6 +60,7 @@ pub struct SupervisorReport {
     pub discovered: usize,
     pub visited: usize,
     pub notified: usize,
+    pub verification_repairs: usize,
     pub returned: usize,
     pub settled: usize,
     pub deferred: usize,
@@ -74,6 +75,7 @@ struct Facts {
     holder: Option<Instance>,
     deadline: TimestampMillis,
     terminal: Option<TerminalDispatchEvidence>,
+    verification_due: Option<TimestampMillis>,
 }
 #[derive(Clone)]
 enum Phase {
@@ -273,6 +275,7 @@ impl DispatchSupervisor {
         while let Some(r) = results.next().await {
             total.visited += r.visited;
             total.notified += r.notified;
+            total.verification_repairs += r.verification_repairs;
             total.returned += r.returned;
             total.settled += r.settled;
             total.deferred += r.deferred;

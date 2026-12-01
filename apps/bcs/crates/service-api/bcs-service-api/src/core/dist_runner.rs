@@ -14,6 +14,8 @@ pub struct EvaluationContext<'a> {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum RunnerInput {
+    /// Worker-owned, checkpoint-licensed group input. A generic user Start is never a group license.
+    GroupStart { input: RoundInput },
     Start {
         tid: Tid,
         /// Absolute admission deadline; queueing and replay do not renew it.

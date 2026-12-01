@@ -381,6 +381,7 @@ pub fn pool() -> PoolId {
 
 pub fn dispatch_spec(did: &Did) -> DispatchSpec {
     DispatchSpec {
+        node_history: None,
         schema_version: 1,
         sid: Sid("s0042.7f3a9c".into()),
         tid: Tid("s0042.7f3a9c.b21e".into()),
@@ -536,6 +537,7 @@ pub fn outcome_name(outcome: &ClaimOutcome) -> &'static str {
         ClaimOutcome::HeldByOther(_) => "held_by_other",
         ClaimOutcome::Ended => "ended",
         ClaimOutcome::NotFound => "not_found",
+        ClaimOutcome::Verification => "verification",
         ClaimOutcome::NotOwner => "not_owner",
     }
 }
@@ -584,6 +586,7 @@ impl WorkerFixture {
             spec,
             control: DispatchControlState { cancel: None, pending_input: Vec::new() },
             execution: DispatchExecution {
+                send_proof: None, node_input_delivery: None, node_responses: Vec::new(), verification: None, quarantined: None,
                 holder: None,
                 phase: DispatchPhase::Created,
                 remote: None,

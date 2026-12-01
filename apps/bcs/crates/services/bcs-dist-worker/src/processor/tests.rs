@@ -159,6 +159,7 @@ fn sealed_commit_digest_covers_checkpoint_and_rejects_corrupted_late_effects() {
         deadline_history: Default::default(),
         view_drafts: BTreeMap::new(),
         last_event_id: None,
+        feed_publications: Vec::new(),
         outbox: Some(CommittedBatch {
             created_at: None,
             commit_id: CommitId(String::new()),
@@ -249,6 +250,7 @@ fn initial() -> Checkpoint {
         deadline_history: Default::default(),
         view_drafts: BTreeMap::new(),
         last_event_id: None,
+        feed_publications: Vec::new(),
         outbox: None,
     }
 }
@@ -634,6 +636,7 @@ fn encoded_interaction_metadata_at_the_limit_fits_and_one_more_byte_fails_the_ta
     let dispatches = BTreeMap::from([(
         did.clone(),
         DispatchSpec {
+            node_history: None,
             schema_version: DISPATCH_SCHEMA_VERSION,
             did,
             sid: spec().sid,

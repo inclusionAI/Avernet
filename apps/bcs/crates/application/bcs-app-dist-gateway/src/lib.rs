@@ -138,6 +138,8 @@ impl DistGatewayService for DistGateway {
         caller: &GatewayCaller,
         request: SubmitInput,
     ) -> Result<AdmissionReceipt, GatewayError> {
+        if let Some(sid) = &request.session { reject_strict_sid(sid)?; }
+        if let Some(tid) = &request.task { reject_strict_sid(&session_of_task(tid)?)?; }
         submit::submit(self, caller, request).await
     }
 
@@ -149,6 +151,7 @@ impl DistGatewayService for DistGateway {
     ) -> Result<TaskView, GatewayError> {
         let scope = scope_of(caller)?;
         let sid = session_of_task(tid)?;
+        reject_strict_sid(&sid)?;
         self.check_target(&scope, &sid, target).await?;
         let cut = self.core.restore_task(&scope, tid).await.map_err(core_error)?;
         Ok(cut.view)
@@ -159,6 +162,7 @@ impl DistGatewayService for DistGateway {
         caller: &GatewayCaller,
         request: SubscribeTask,
     ) -> Result<TaskSubscription, GatewayError> {
+        reject_strict_sid(&session_of_task(&request.tid)?)?;
         subscribe::subscribe(self, caller, request).await
     }
 
@@ -167,6 +171,7 @@ impl DistGatewayService for DistGateway {
         caller: &GatewayCaller,
         request: WaitTask,
     ) -> Result<TaskView, GatewayError> {
+        reject_strict_sid(&session_of_task(&request.tid)?)?;
         wait::wait_task(self, caller, request).await
     }
 
@@ -175,6 +180,7 @@ impl DistGatewayService for DistGateway {
         caller: &GatewayCaller,
         request: CancelTask,
     ) -> Result<AdmissionReceipt, GatewayError> {
+        reject_strict_sid(&session_of_task(&request.tid)?)?;
         submit::cancel(self, caller, request).await
     }
 
@@ -188,6 +194,7 @@ impl DistGatewayService for DistGateway {
             return Err(invalid("session_filter_required"));
         };
         parse_session(&sid)?;
+        reject_strict_sid(&sid)?;
         self.check_target(&scope, &sid, &request.target).await?;
         let query = CoreTaskQuery {
             sid: Some(sid),
@@ -206,4 +213,17 @@ impl DistGatewayService for DistGateway {
             next: page.next,
         })
     }
+}
+
+mod target_directory;
+pub use target_directory::TargetDirectory;
+
+mod discovery;
+pub use discovery::{GroupDiscovery, GroupDiscoveryConfig};
+
+mod group_gateway;
+pub use group_gateway::GroupGateway;
+
+fn reject_strict_sid(sid: &Sid) -> Result<(), GatewayError> {
+    if CreationSource::of_sid(sid) == Some(CreationSource::GroupA2a) { Err(GatewayError::NotFound) } else { Ok(()) }
 }

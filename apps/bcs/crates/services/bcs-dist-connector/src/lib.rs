@@ -63,6 +63,9 @@
 //! and `report`; they all add methods to the one `Call` type.
 
 mod call;
+mod group;
+mod group_result;
+mod node_history;
 mod control;
 mod report;
 mod send;
@@ -74,3 +77,4 @@ pub mod rules;
 
 pub use config::{ConnectorConfig, ConnectorPorts};
 pub use engine::ConnectorEngine;
+pub use group::GroupDelivery;

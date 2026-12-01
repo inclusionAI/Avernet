@@ -161,6 +161,7 @@ pub use caller_container::{CallerObserveTarget,
     EnsureCallerContainer, EnsureCreateMode,
 };
 pub mod dist_agent;
+pub mod dist_group_agent;
 pub mod dist_output;
 pub mod dist_runtime;
 

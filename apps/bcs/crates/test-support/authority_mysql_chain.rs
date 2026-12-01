@@ -104,8 +104,11 @@ async fn assert_empty_schema(db: &dyn DbPlugin) {
 }
 
 /// Read every `migrations/mysql/NNN_name.sql` of the BCS root and
-/// apply them in version order on an EMPTY database, recording the
-/// same `bcs_schema_migrations` history rows `bcs-admin migrate`
+/// apply them in `bcs-admin migrate` planner order on an EMPTY
+/// database — version order plus the one forward prerequisite
+/// (054 runs immediately before the original 052; see
+/// `order_archive_listing_prerequisite`) — recording the same
+/// `bcs_schema_migrations` history rows `bcs-admin migrate`
 /// writes. Returns the applied version numbers in order.
 pub async fn apply_full_mysql_migration_chain(db: &dyn DbPlugin) -> Vec<u16> {
     // Pin the deterministic default engine mode so the chain
@@ -183,7 +186,49 @@ fn load_mysql_migration_files() -> Vec<MySqlMigrationFile> {
             migration.version
         );
     }
+    order_archive_listing_prerequisite(&mut migrations);
     migrations
+}
+
+const ARCHIVE_LISTING_NAME: &str = "fsm_archive_listing_bootstrap";
+
+/// Frozen checksum of the bundled `052_fsm_task_artifacts.sql`; kept in
+/// lockstep with `bcs-admin`'s `migrate/archive_listing.rs::ORIGINAL_052`.
+const ORIGINAL_052_FSM_TASK_ARTIFACTS: &str =
+    "3ab591b425038c6179ca46276216fba27e877cf16bec7ec539794f1e6cb78332";
+
+/// Mirror of `bcs-admin`'s `migrate/archive_listing.rs::order_prerequisite`:
+/// when the original (frozen-checksum) MySQL 052 is in the chain, its
+/// forward prerequisite 054 runs immediately before it so an empty schema
+/// never executes 052's oversized (4160-byte) InnoDB listing index; 054
+/// supplies the same table with a 2240-byte prefix index
+/// (migrations/reconciliation/fsm-archive-listing-index.md). A rewritten
+/// 052 does not trigger the reorder, exactly as in `bcs-admin migrate`.
+fn order_archive_listing_prerequisite(migrations: &mut Vec<MySqlMigrationFile>) {
+    let Some(index) = migrations.iter().position(|migration| {
+        migration.version == 52
+            && migration.name == "fsm_task_artifacts"
+            && sha256_hex(migration.sql.as_bytes()) == ORIGINAL_052_FSM_TASK_ARTIFACTS
+    }) else {
+        return;
+    };
+    let position = migrations
+        .iter()
+        .position(|migration| migration.version == 54)
+        .unwrap_or_else(|| panic!("052 requires 054_{ARCHIVE_LISTING_NAME}.sql"));
+    let prerequisite = migrations.remove(position);
+    assert!(
+        prerequisite.name == ARCHIVE_LISTING_NAME,
+        "052 requires 054_{ARCHIVE_LISTING_NAME}.sql"
+    );
+    migrations.insert(index, prerequisite);
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(bytes);
+    let digest = hasher.finalize();
+    format!("{digest:x}")
 }
 
 fn bcs_root() -> PathBuf {
@@ -470,4 +515,41 @@ pub fn report_mysql_gate_scenarios(gate: &str, scenarios: &[&str]) {
         "authority-mysql-gate={gate} scenarios={}",
         scenarios.len()
     );
+}
+
+#[cfg(test)]
+mod archive_listing_order_tests {
+    use super::*;
+
+    /// Offline pin of the `bcs-admin` prerequisite ordering: the bundled
+    /// chain must run 054 immediately before the original 052, or an empty
+    /// MySQL dies applying 052's 4160-byte listing index (ERROR 1071).
+    #[test]
+    fn bundled_chain_runs_archive_listing_prerequisite_before_052() {
+        let migrations = load_mysql_migration_files();
+        let archive = migrations
+            .iter()
+            .position(|migration| {
+                migration.version == 52 && migration.name == "fsm_task_artifacts"
+            })
+            .expect("bundled migrations must include 052 fsm_task_artifacts");
+        assert_eq!(
+            sha256_hex(migrations[archive].sql.as_bytes()),
+            ORIGINAL_052_FSM_TASK_ARTIFACTS,
+            "mysql 052 fsm_task_artifacts was edited: the archive listing \
+             prerequisite ordering (bcs-admin migrate/archive_listing.rs and \
+             this harness) triggers only on the original frozen checksum; \
+             see migrations/reconciliation/fsm-archive-listing-index.md"
+        );
+        assert!(archive > 0, "052 must not be the first migration");
+        let previous = &migrations[archive - 1];
+        assert!(
+            previous.version == 54 && previous.name == ARCHIVE_LISTING_NAME,
+            "054 {ARCHIVE_LISTING_NAME} must run immediately before 052; \
+             position {} holds {:03} {}",
+            archive - 1,
+            previous.version,
+            previous.name
+        );
+    }
 }

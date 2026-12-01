@@ -143,3 +143,18 @@ SQLite archive, including lost responses, cancellation, takeover, reader faults,
 control races, quotas and single-slot fairness. A separate enterprise test
 composition verifies real storage without adding enterprise dependencies here.
 Neither model success nor a local feature branch establishes production rollout.
+
+For a licensed FSM group, an intermediate result that exhausts the runner-state
+budget and a completed candidate that exceeds its resolved public-frame budget
+are business failures, not corrupt checkpoints. Both go through the stop
+barrier. A `Preparing` archive is not proof of publication: retry the original
+`SaveResult` before replacing that outbox or closing the round. See the
+[Worker failure and recovery tests](../../tests/terminal_edges.rs).
+
+For strict Feed publication, the Worker measures the whole new `AppendEvents`
+envelope as well as each event. When several inline artifacts together exceed
+256 KiB, it moves payloads to immutable references before sealing; public
+responses still contain the resolved products. A successor indexes the closed
+round by Tid before replacing its checkpoint. Fresh contexts retain no inline
+predecessor list; previously written lists drain one entry per successor CAS.
+Old-Tid reads still require the independently confirmed terminal archive.

@@ -228,6 +228,9 @@ impl BcsServer {
 
     /// Build the Axum router.
     pub(super) async fn build_router(&self) -> crate::Result<Router> {
+        // A test coordination backend is not a production provider. Fail at
+        // startup, including on builds without the optional group services.
+        self.config.group_a2a.validate_production()?;
         let api_router = bcs_http::router::build_router(
             crate::http_adapter::build_http_app_state(Arc::clone(&self.state)).await,
         );

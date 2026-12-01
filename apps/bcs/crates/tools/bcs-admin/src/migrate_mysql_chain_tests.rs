@@ -57,21 +57,40 @@ fn mysql_v20_prefix_upgrade_reports_the_complete_pending_tail() -> Result<()> {
     let prefix = records.iter().filter(|record| record.version <= 20).cloned().collect();
     let before = build_mysql_migration_report("bcs".into(), plans.clone(), prefix, true)?;
     assert_eq!(before.current_version, Some(20));
-    assert_eq!(before.target_version, Some(49));
+    assert_eq!(before.target_version, Some(54));
     assert_eq!(before.pending_versions.iter().map(|plan| plan.version).collect::<Vec<_>>(),
-        (21..=49).collect::<Vec<_>>());
+        (21..=51).chain([54, 52, 53]).collect::<Vec<_>>());
 
     let after = build_mysql_migration_report("bcs".into(), plans, records, true)?;
     let report = format_mysql_apply_report(&after, &before.pending_versions);
-    assert!(report.contains("applied_versions=29\npending_versions=0"), "{report}");
+    assert!(report.contains("applied_versions=34\npending_versions=0"), "{report}");
     assert!(report.contains("- 044 actor_identity_no_pad checksum="), "{report}");
     assert!(report.contains("- 045 delivery_session_lookup checksum="), "{report}");
     assert!(report.contains("- 046 group_context_preset checksum="), "{report}");
     assert!(report.contains("- 047 message_activity_indexes checksum="), "{report}");
     assert!(report.contains("- 048 configured_catalog_labels checksum="), "{report}");
     assert!(report.contains("- 049 dist_immutable_objects checksum="), "{report}");
+    assert!(report.contains("- 050 fsm_node_history checksum="), "{report}");
+    assert!(report.contains("- 051 fsm_workflow_revision checksum="), "{report}");
+    assert!(report.contains("- 052 fsm_task_artifacts checksum="), "{report}");
+    assert!(report.contains("- 053 fsm_task_artifact_pins checksum="), "{report}");
     let repeated = format_mysql_apply_report(&after, &[]);
     assert!(repeated.contains("applied_versions=0\npending_versions=0"), "{repeated}");
+    Ok(())
+}
+
+#[test]
+fn selected_mysql_052_emits_its_prerequisite_and_keeps_the_historical_checksum() -> Result<()> {
+    let mut args = chain_args();
+    args.only = vec![52];
+    let plans = load_selected_migrations(&args)?;
+    assert_eq!(plans.iter().map(|m| m.number).collect::<Vec<_>>(), [54, 52]);
+    assert_eq!(mysql_migration_plan(&plans[1]).checksum, "3ab591b425038c6179ca46276216fba27e877cf16bec7ec539794f1e6cb78332");
+    let emitted = emit_migration_sql(&args)?;
+    assert!(emitted.starts_with("-- Migration 054:"));
+    assert!(emitted.contains("-- Migration 052:"));
+    args.only = vec![53];
+    assert_eq!(load_selected_migrations(&args)?.len(), 1);
     Ok(())
 }
 
@@ -190,9 +209,12 @@ async fn check_full_mysql_chain(db: Arc<dyn DbPlugin>, global: &MigrateGlobalArg
     let result: Result<()> = async {
         println!("[phase 1/3] applying the fresh MySQL migration chain");
         let report = apply_mysql_migrations(&args, global).await?;
-        assert!(report.contains("applied_versions=49\npending_versions=0"), "{report}");
+        assert!(report.contains("applied_versions=54\npending_versions=0"), "{report}");
         let versions = load_applied_mysql_migrations(db).await?.into_iter().map(|record| record.version).collect::<Vec<_>>();
-        assert_eq!(versions, (1..=49).collect::<Vec<_>>());
+        assert_eq!(versions, (1..=54).collect::<Vec<_>>());
+        let parts = db.query(DbStatement::new("SELECT CONCAT(column_name, ':', COALESCE(sub_part, 0)) AS part FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = 'bcs_fsm_task_archives' AND index_name = 'idx_fsm_task_archives_listing' ORDER BY seq_in_index")).await?;
+        let parts = parts.iter().map(|row| db_get_column::<String>(row, "part")).collect::<bcs_db_api::DbResult<Vec<_>>>()?;
+        assert_eq!(parts, ["scope_tenant:96", "scope_principal:96", "group_id:96", "state:0", "tid:0"]);
         assert_chain_columns(db).await?;
         assert_direct_queue_indexes(db).await?;
         assert_history_lookup_plans(db).await?;

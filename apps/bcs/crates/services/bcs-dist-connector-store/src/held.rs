@@ -71,8 +71,10 @@ pub struct StoreHeldDispatch {
     /// Highest input seq this handle itself recorded send intent for. Kept in
     /// memory only: it tells this handle's own intent apart from a former
     /// generation's in `begin_send`.
+    completed_without_product: bool,
     own_input_intent: Option<InputSeq>,
     first_start: Option<SendPermit>,
+    verifier: Option<(VerificationClaim, super::queue::verification::PartitionFence)>,
 }
 
 /// What a transition decided from one read of the document.
@@ -109,8 +111,10 @@ impl StoreHeldDispatch {
             holder,
             view: holder_view(view),
             version,
+            completed_without_product: false,
             own_input_intent: None,
             first_start: None,
+            verifier: None,
         }
     }
 
@@ -124,6 +128,9 @@ impl StoreHeldDispatch {
         self
     }
 
+    pub(crate) fn for_verification(mut self, claim: VerificationClaim, fence: super::queue::verification::PartitionFence) -> Self {
+        self.verifier=Some((claim,fence));self
+    }
     /// The version this handle last read or wrote.
     pub fn version(&self) -> Version {
         self.version
@@ -134,9 +141,15 @@ impl StoreHeldDispatch {
     async fn read_fenced(&mut self) -> Result<DispatchDoc, HolderError> {
         let did = self.view.spec.did.clone();
         let doc = self.shared.read(&did).await?.ok_or(HolderError::Lost)?;
-        if doc.view.execution.holder.as_ref() != Some(&self.holder) {
+        let owns = if let Some((claim,fence))=&self.verifier {
+            doc.view.execution.verification.as_ref().and_then(|h|h.claim.as_ref()) == Some(claim) && fence.current().await?
+        } else {
+            doc.view.execution.verification.is_none() && doc.view.execution.holder.as_ref()==Some(&self.holder)
+        };
+        if !owns {
             return Err(HolderError::Lost);
         }
+        self.completed_without_product = doc.connector.completed_without_product;
         self.version = doc.version;
         self.view = holder_view(doc.view.clone());
         Ok(doc)
@@ -246,6 +259,9 @@ impl HeldDispatchPort for StoreHeldDispatch {
     /// away from an input the agent definitely accepted: such a request is
     /// refused as `input_out_of_order` by the transition instead.
     async fn begin_send(&mut self, operation: SendOperation) -> Result<SendPermit, HolderError> {
+        if self.view.spec.node_history.is_some() || CreationSource::of_sid(&self.view.spec.sid) == Some(CreationSource::GroupA2a) {
+            return invalid("group_send_proof_required");
+        }
         let permit = SendPermit {
             did: self.view.spec.did.clone(),
             holder: self.holder.clone(),
@@ -312,6 +328,127 @@ impl HeldDispatchPort for StoreHeldDispatch {
         Ok(permit)
     }
 
+    async fn begin_group_start(&mut self, proof: SendProof) -> Result<SendPermit, HolderError> {
+        if self.verifier.is_some() {return invalid("verification_mode");}
+        let ProofOperation::Start { request_id } = &proof.operation else { return invalid("send_proof_mismatch"); };
+        let spec = &self.view.spec;
+        if CreationSource::of_sid(&spec.sid) != Some(CreationSource::GroupA2a) || spec.node_history.is_none()
+            || request_id != &bcs_dist_encoding::connector::start_request_id(&spec.did) {
+            return invalid("send_proof_mismatch");
+        }
+        let permit = SendPermit { did: spec.did.clone(), holder: self.holder.clone(), operation: SendOperation::Start { request_id: request_id.clone() } };
+        self.transition(None, |doc| {
+            let execution = &doc.view.execution;
+            if execution.phase != DispatchPhase::Claimed || doc.view.control.cancel.is_some()
+                || execution.send_proof.as_ref().is_some_and(|p| p != &proof)
+                || execution.node_input_delivery.is_some_and(|state| state != DeliveryState::Undelivered) {
+                return invalid("group_start_not_fresh");
+            }
+            let mut next = execution.clone();
+            next.phase = DispatchPhase::Sending;
+            next.send_proof = Some(proof.clone());
+            next.node_input_delivery = Some(DeliveryState::Unknown);
+            Ok(Step::Write(Box::new(next), doc.connector.clone(), permit.clone()))
+        }).await
+    }
+
+    async fn hand_off_verification(&mut self, backoff:std::time::Duration)->Result<(),HolderError> {
+        if self.verifier.is_some(){return invalid("verification_mode");}
+        let delay=u64::try_from(backoff.as_millis()).unwrap_or(u64::MAX).max(1);
+        let clock=self.shared.clock.clone();
+        self.transition(None,|doc|{
+            let v=&doc.view;
+            let pin=v.spec.node_history.as_ref().ok_or_else(|| HolderError::InvalidTransition{code:"verification_not_group".into()})?;
+            if !matches!(v.execution.phase,DispatchPhase::Accepted|DispatchPhase::Sending) || v.execution.send_proof.is_none(){return invalid("verification_phase");}
+            let (key,method)=match &v.execution.remote {
+                Some(remote) if pin.query_by_task=>(VerificationKey::ByTask{remote:remote.clone()},VerificationMethod::Query),
+                _ if pin.query_by_request=>(VerificationKey::ByRequest{request_id:bcs_dist_encoding::connector::start_request_id(&v.spec.did)},VerificationMethod::Query),
+                Some(remote)=>(VerificationKey::ByTask{remote:remote.clone()},VerificationMethod::CancelOnly),
+                None=>(VerificationKey::Retained,VerificationMethod::Retain),
+            };
+            let mut next=v.execution.clone();next.verification=Some(VerificationHandoff{claim:None,attempt:v.spec.attempt,key,method,next_due:clock.now(),backoff_ms:delay});
+            Ok(Step::Write(Box::new(next),doc.connector.clone(),()))
+        }).await?;
+        // If lost here, the supervisor still sees the CAS's top-level `due`.
+        if let Some(h)=&self.view.execution.verification {
+            let spec=&self.view.spec;
+            match super::queue::verification::index(&self.shared,&spec.pool,&spec.did,h.next_due).await {
+                Ok(())=>{let _=held_index::remove(&self.shared,&spec.pool,&spec.did).await;}
+                Err(error)=>tracing::warn!(did=%spec.did.0,?error,"supervisor must repair verifier index"),
+            }
+        }
+        Ok(())
+    }
+
+    fn group_product_deadline_elapsed(&self) -> Option<bool> {
+        self.completed_without_product
+            .then(|| self.shared.clock.now() >= self.view.spec.deadline)
+    }
+
+    async fn record_missing_group_product(
+        &mut self,
+        remote: &RemoteTaskRef,
+    ) -> Result<(), HolderError> {
+        self.transition(None, |doc| {
+            if doc.view.spec.node_history.is_none()
+                || doc.view.execution.phase != DispatchPhase::Accepted
+                || doc.view.execution.remote.as_ref() != Some(remote)
+            {
+                return invalid("group_completion_binding");
+            }
+            if doc.connector.completed_without_product {
+                return Ok(Step::Keep(()));
+            }
+            let mut state = doc.connector.clone();
+            state.completed_without_product = true;
+            let mut execution = doc.view.execution.clone();
+            execution.quarantined = None;
+            Ok(Step::Write(Box::new(execution), state, ()))
+        })
+        .await?;
+        self.completed_without_product = true;
+        Ok(())
+    }
+
+    async fn record_node_start(
+        &mut self,
+        delivery: DeliveryState,
+        retry_not_sent: bool,
+    ) -> Result<(), HolderError> {
+        if self.verifier.is_some() {return invalid("verification_mode");}
+        if delivery == DeliveryState::Unknown || (retry_not_sent && delivery != DeliveryState::Undelivered) {
+            return invalid("node_start_observation");
+        }
+        self.transition(None, |doc| {
+            let execution = &doc.view.execution;
+            let phase = if retry_not_sent { DispatchPhase::Claimed } else { DispatchPhase::Sending };
+            if doc.view.spec.node_history.is_none() {
+                return invalid("node_start_unconfigured");
+            }
+            if execution.node_input_delivery == Some(delivery) && execution.phase == phase {
+                return Ok(Step::Keep(()));
+            }
+            if execution.phase != DispatchPhase::Sending
+                || execution.node_input_delivery != Some(DeliveryState::Unknown)
+            {
+                return invalid("node_start_observation");
+            }
+            let mut next = execution.clone();
+            next.node_input_delivery = Some(delivery);
+            next.phase = phase;
+            Ok(Step::Write(Box::new(next), doc.connector.clone(), ()))
+        }).await
+    }
+
+    async fn record_node_response(&mut self, response: NodeResponseEvidence) -> Result<(), HolderError> {
+        self.transition(None, |doc| {
+            match crate::node_history::record_response(&doc.view, &response)? {
+                Some(next) => Ok(Step::Write(Box::new(next), doc.connector.clone(), ())),
+                None => Ok(Step::Keep(())),
+            }
+        }).await
+    }
+
     /// Records that the agent accepted the first message and stores its task
     /// reference: `sending -> accepted` with `/execution/remote` (B4, before
     /// any event is reported). Repeating it with the same task id is kept;
@@ -326,6 +463,10 @@ impl HeldDispatchPort for StoreHeldDispatch {
         evidence: AcceptanceEvidence,
     ) -> Result<Option<CancelIntent>, HolderError> {
         validate_remote(&evidence.remote)?;
+        if let Some(h) = self.view.execution.verification.as_ref() && self.verifier.is_some()
+            && !matches!((&h.method, &h.key, &evidence.operation), (VerificationMethod::Query, VerificationKey::ByRequest { request_id: key }, SendOperation::Start {request_id}) if key == request_id) {
+            return invalid("verification_request_identity");
+        }
         if !matches!(evidence.operation, SendOperation::Start { .. }) {
             return invalid("acceptance_of_input");
         }
@@ -337,12 +478,12 @@ impl HeldDispatchPort for StoreHeldDispatch {
                 DispatchPhase::Sending => {
                     let mut next = execution.clone();
                     next.phase = DispatchPhase::Accepted;
+                    if doc.view.spec.node_history.is_some() { next.node_input_delivery = Some(DeliveryState::Delivered); }
                     next.remote = Some(evidence.remote.clone());
                     Ok(Step::Write(Box::new(next), doc.connector.clone(), cancel))
                 }
                 DispatchPhase::Accepted
-                    if execution.remote.as_ref().map(|r| &r.task_id)
-                        == Some(&evidence.remote.task_id) =>
+                    if execution.remote.as_ref().is_some_and(|r| r.task_id == evidence.remote.task_id && (doc.view.spec.node_history.is_none() || r == &evidence.remote)) =>
                 {
                     Ok(Step::Keep(cancel))
                 }
@@ -366,6 +507,7 @@ impl HeldDispatchPort for StoreHeldDispatch {
         seq: InputSeq,
         evidence: AcceptanceEvidence,
     ) -> Result<IdempotentWrite, HolderError> {
+        if self.verifier.is_some() {return invalid("verification_mode");}
         validate_remote(&evidence.remote)?;
         if !matches!(&evidence.operation, SendOperation::Input { seq: sent, .. } if *sent == seq) {
             return invalid("confirm_evidence_mismatch");
@@ -446,6 +588,9 @@ impl HeldDispatchPort for StoreHeldDispatch {
     ) -> Result<IdempotentWrite, HolderError> {
         if evidence.is_empty() || serde_json::to_vec(&evidence).map_or(true, |b| b.len() > 4096) {
             return invalid("terminal_evidence");
+        }
+        if self.verifier.is_some() && self.view.execution.remote.is_none() && self.view.execution.node_responses.is_empty() {
+            return invalid("verification_stop_unproven");
         }
         let stored = match outcome {
             FinalDispatchOutcome::Completed => DispatchOutcome::Completed,

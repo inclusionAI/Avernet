@@ -181,6 +181,7 @@ pub fn checkpoint() -> Checkpoint {
         deadline_history: Default::default(),
         view_drafts: Default::default(),
         last_event_id: Some(event_id()),
+        feed_publications: Vec::new(),
         outbox: Some(CommittedBatch {
             created_at: None,
             commit_id: proof().commit_id,
@@ -232,6 +233,7 @@ pub fn spec() -> SessionSpec {
 pub fn dispatch_view() -> DispatchView {
     DispatchView {
         spec: DispatchSpec {
+            node_history: None,
             schema_version: 1,
             sid: owner().sid,
             tid: input().tid,
@@ -249,6 +251,7 @@ pub fn dispatch_view() -> DispatchView {
             pending_input: vec![],
         },
         execution: DispatchExecution {
+            send_proof: None, node_input_delivery: None, node_responses: Vec::new(), verification: None, quarantined: None,
             holder: Some(holder()),
             phase: DispatchPhase::Accepted,
             remote: Some(remote()),
