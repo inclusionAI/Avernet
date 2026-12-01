@@ -57,7 +57,7 @@ export function EvolutionModeSwitch({ tab }: { tab: EvolutionTab }) {
           )}
           onClick={() => history.push('/evolution-factory?tab=recovery')}
         >
-          自愈
+          Bot自愈
         </Button>
       </div>
       <p className="m-0 text-[13px] leading-5 text-muted-foreground">
