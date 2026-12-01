@@ -23,6 +23,7 @@
 //! name and flags; every flow response carries `Cache-Control: no-store`.
 
 use axum::{
+    extract::rejection::QueryRejection,
     extract::{Path, Query, State},
     http::{HeaderMap, HeaderValue, StatusCode},
     response::IntoResponse,
@@ -147,10 +148,20 @@ async fn login_urls(
 async fn callback(
     State(state): State<ApiState>,
     Path(provider): Path<String>,
-    Query(params): Query<CallbackParams>,
+    query: Result<Query<CallbackParams>, QueryRejection>,
     headers: HeaderMap,
 ) -> Result<impl IntoResponse, ErrorResponse> {
     let request_id = RequestId::from_headers(&headers);
+    let Ok(Query(params)) = query else {
+        return Ok((
+            [("cache-control", "no-store")],
+            envelope_error(
+                &request_id,
+                ApplicationError::invalid("invalid_state", "invalid OAuth callback query"),
+            ),
+        )
+            .into_response());
+    };
     let auth_service = auth_service(&state, &request_id)?;
 
     // The one-time state plus the REQUIRED nonce cookie binding protects
