@@ -74,7 +74,7 @@ from agentclaw.community.core.task.context_collab.swarm_planning import (
 
 
 from agentclaw.community.log import get_logger
-from .runtime_logging import runtime_logged
+from .runtime_logging import runtime_logged, runtime_span
 
 logger = get_logger()
 
@@ -512,14 +512,21 @@ class SwarmDriver:
             stage.stage_id,
             allocated.object_id,
         )
-        self.executor.execute(
-            stage,
-            participant,
-            profile,
-            allocated.object_id,
-            self.collet_id,
-            self.binding_id,
-        )
+        with runtime_span(
+            "swarm.stage.dispatch.api",
+            collet_id=self.collet_id,
+            binding_id=self.binding_id,
+            stage_id=stage.stage_id,
+            allocation_ref=allocated.object_id,
+        ):
+            self.executor.execute(
+                stage,
+                participant,
+                profile,
+                allocated.object_id,
+                self.collet_id,
+                self.binding_id,
+            )
         logger.info(
             "CONTEXT_COLLAB， swarm.stage.dispatch.returned collet_id=%r stage_id=%r completion_requires_report=true",
             self.collet_id,

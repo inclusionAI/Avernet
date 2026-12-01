@@ -19,6 +19,7 @@ consumes:
   - pydantic
 internal_dependencies:
   - agentclaw.community.core.task.context_collab.errors
+  - agentclaw.community.core.task.context_collab.runtime_logging
 ```
 
 `A2aDeliveryPort` remains the generic A2A/ACCS envelope port.  Product Runtime
@@ -36,3 +37,16 @@ Empty, non-string, non-ASCII or whitespace/control-containing tokens fail before
 without echoing their value. Suppliers must raise credential-safe exceptions;
 the Avernet DI supplier redacts backend errors. This changes no delivery-port
 method signatures and gives this layer no knowledge of any secret backend.
+
+## Delivery diagnostics
+
+The [layer-neutral runtime logger](../runtime_logging.py) records every direct
+Bot send, query and cancellation boundary. The `L1OpenApiBotDelivery.send_message`
+return/failure marker includes `elapsed_ms`, covering credential lookup, HTTP I/O
+and response validation. Safe Bot/session/message and Product Collet/rollout/
+attempt identifiers are extracted from a bounded allowlist, not arbitrary metadata.
+Successes are INFO; exceptions are ERROR with the exact prefix
+`CONTEXT_COLLAB_ERROR, `. Cancellation is rethrown and logged separately as INFO.
+Request bodies, credentials, provider response bodies and exception text are not
+serialized. The legacy L5 logger import remains a compatibility alias; L1 never
+imports L5 to obtain diagnostics.

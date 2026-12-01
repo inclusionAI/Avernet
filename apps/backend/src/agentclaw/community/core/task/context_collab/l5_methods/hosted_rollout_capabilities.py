@@ -60,7 +60,7 @@ from agentclaw.community.core.task.context_collab.l1_interoperate_deliver.openap
 )
 
 from agentclaw.community.log import get_logger
-from .runtime_logging import runtime_logged
+from .runtime_logging import runtime_logged, runtime_span
 from .multi_rollout_state import validate_proposal
 from .feedback_shutdown import is_explicit_shutdown_request, require_shutdown_request
 from .replanning_conversation import (
@@ -241,31 +241,63 @@ class AdaptiveStageImprovementStrategy:
             prompt = feedback
         else:
             send_options["message_id"] = conversation.first_message_id
-        sent = await self._bot.send_message(
-            bot_id=f"{identity.bot_id}:{identity.owner_id}",
-            message=prompt,
+        with runtime_span(
+            "replanning.bot.call",
+            snapshot=snapshot,
+            bot_id=identity.bot_id,
             metadata=metadata,
-            **send_options,
-        )
-        if type(sent.session_id) is not str or not sent.session_id.strip():
-            raise Invalid("replanning Bot returned no real session")
-        if (
-            conversation.session_id is not None
-            and sent.session_id != conversation.session_id
         ):
-            raise Invalid("replanning Bot changed the Collet conversation session")
-        if type(sent.run_id) is not str or not sent.run_id.strip():
-            raise Invalid("replanning Bot returned no real run")
-        await asyncio.to_thread(self._conversations.bind, conversation, sent.session_id)
-        run = await wait_for_replanning_run(self._bot, sent.run_id)
-        proposal = parse_replanning_result(run, snapshot, feedback=feedback)
-        logger.info(
-            "CONTEXT_COLLAB， multi_rollout.improvement.parsed collet_id=%d rollout_id=%d action=%s patch_count=%d rerun_count=%d",
+            sent = await self._bot.send_message(
+                bot_id=f"{identity.bot_id}:{identity.owner_id}",
+                message=prompt,
+                metadata=metadata,
+                **send_options,
+            )
+            if type(sent.session_id) is not str or not sent.session_id.strip():
+                raise Invalid("replanning Bot returned no real session")
+            if (
+                conversation.session_id is not None
+                and sent.session_id != conversation.session_id
+            ):
+                raise Invalid("replanning Bot changed the Collet conversation session")
+            if type(sent.run_id) is not str or not sent.run_id.strip():
+                raise Invalid("replanning Bot returned no real run")
+            await asyncio.to_thread(
+                self._conversations.bind, conversation, sent.session_id
+            )
+            run = await wait_for_replanning_run(self._bot, sent.run_id)
+        # The provider result is untrusted. Log its shape/status before parsing,
+        # then only validated action enums/counts, never its prose or credentials.
+        status = run["status"].upper()
+        log = logger.info if status == "COMPLETED" else logger.error
+        prefix = (
+            "CONTEXT_COLLAB， " if status == "COMPLETED" else "CONTEXT_COLLAB_ERROR, "
+        )
+        log(
+            "%sreplanning.bot.result collet_id=%d rollout_id=%d run_id=%r status=%s result_type=%s",
+            prefix,
             snapshot.collet.id,
             snapshot.current_rollout_id,
-            proposal.type.value,
-            len(proposal.patches),
-            len(proposal.rerun),
+            sent.run_id,
+            status,
+            type(run.get("result")).__name__,
+        )
+        proposal = parse_replanning_result(run, snapshot, feedback=feedback)
+        result_summary = {
+            "action": proposal.type.value,
+            "patch_count": len(proposal.patches),
+            "rerun_count": len(proposal.rerun),
+            "stage_actions": [
+                {"stage_index": index, "action": stage.type.value}
+                for index, stage in enumerate(proposal.stage_adjustments)
+            ],
+        }
+        logger.info(
+            "CONTEXT_COLLAB， multi_rollout.improvement.parsed collet_id=%d rollout_id=%d run_id=%r result=%s",
+            snapshot.collet.id,
+            snapshot.current_rollout_id,
+            sent.run_id,
+            json.dumps(result_summary, sort_keys=True),
         )
         return proposal
 

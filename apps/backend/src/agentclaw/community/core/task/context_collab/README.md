@@ -71,6 +71,14 @@ commission adapters/authorization and G3 telemetry. The existing
 fragments; [`TaskPersistenceModule`](../../../di/modules/task_persistence_module.py)
 remains the persistence entrypoint. Core does not import these assembly modules.
 
+## Runtime diagnostics
+
+The [runtime diagnostics guide](l5_methods/README.md#runtime-diagnostics) owns
+normal/error prefixes, payload-free correlation fields, replanning result
+summaries and per-Bot API timing. The [shared logger](runtime_logging.py) is
+layer-neutral; its existing L5 import path remains supported. Errors use the
+exact prefix `CONTEXT_COLLAB_ERROR, ` for cross-path searches.
+
 ## Internal Stage object files
 
 [L6 artifact object-file storage](l6_products/artifact_object_file_service.py)

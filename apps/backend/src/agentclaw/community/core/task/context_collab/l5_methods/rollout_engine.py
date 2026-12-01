@@ -298,8 +298,8 @@ class RolloutEngine:
                     self.authorization.check_candidate, candidate, context, snapshot
                 )
             except (Forbidden, Invalid) as exc:
-                logger.info(
-                    "CONTEXT_COLLAB， rollout.candidate.skipped stage_id=%d error_type=%s",
+                logger.warning(
+                    "CONTEXT_COLLAB_ERROR, rollout.candidate.skipped stage_id=%d error_type=%s",
                     stage.stage_rollout_id,
                     type(exc).__name__,
                 )
@@ -821,8 +821,8 @@ class RolloutEngine:
                     context.request_id,
                 )
             except Exception as exc:
-                logger.info(
-                    "CONTEXT_COLLAB， rollout.report.advance_failed collet_id=%d rollout_id=%d stage_id=%d error_type=%s progress_committed=true recovery=durable_intent",
+                logger.error(
+                    "CONTEXT_COLLAB_ERROR, rollout.report.advance_failed collet_id=%d rollout_id=%d stage_id=%d error_type=%s progress_committed=true recovery=durable_intent",
                     snapshot.collet.id,
                     snapshot.current_rollout_id,
                     event.stage_rollout_id,

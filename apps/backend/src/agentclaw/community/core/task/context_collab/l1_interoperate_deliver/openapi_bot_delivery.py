@@ -19,6 +19,8 @@ from urllib.parse import quote
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from ..runtime_logging import runtime_logged
+
 logger = logging.getLogger(__name__)
 
 
@@ -225,6 +227,7 @@ class L1OpenApiBotDelivery(OpenApiBotDeliveryPort):
             raise OpenApiBotError(f"{operation} response data must be a JSON object")
         return data
 
+    @runtime_logged
     async def send_message(
         self,
         *,
@@ -278,6 +281,7 @@ class L1OpenApiBotDelivery(OpenApiBotDeliveryPort):
             session_id=session_id,
         )
 
+    @runtime_logged
     async def get_run(self, run_id: str) -> dict[str, Any]:
         """Read one BaaS run through ``GET /openapi/v1/messages/{run_id}```."""
 
@@ -290,6 +294,7 @@ class L1OpenApiBotDelivery(OpenApiBotDeliveryPort):
         payload = self._json_object(response)
         return self._data_object(payload, "get_run")
 
+    @runtime_logged
     async def get_session_runtime_status(
         self,
         session_id: str,
@@ -328,6 +333,7 @@ class L1OpenApiBotDelivery(OpenApiBotDeliveryPort):
         )
         return observation
 
+    @runtime_logged
     async def get_session_messages(
         self,
         session_id: str,
@@ -359,6 +365,7 @@ class L1OpenApiBotDelivery(OpenApiBotDeliveryPort):
             raise OpenApiBotError("BaaS session messages must be a JSON array")
         return messages
 
+    @runtime_logged
     async def cancel_run(self, run_id: str) -> None:
         """Request termination through ``POST /openapi/v1/runs/{run_id}/abort``."""
 

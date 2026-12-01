@@ -12,6 +12,7 @@ from ..l1_interoperate_deliver.openapi_bot_delivery import OpenApiBotDeliveryPor
 from ..l6_products.product_profile_service.contracts import (
     ProductProfileServiceProtocol,
 )
+from ..runtime_logging import runtime_span
 from .contracts import (
     ColletHarnessRepository,
     HARNESS_ACTOR,
@@ -89,7 +90,7 @@ class ColletHarness:
                     except Exception as exc:  # noqa: BLE001 - isolate each Collet
                         result["errors"] += 1
                         logger.warning(
-                            "CONTEXT_COLLAB harness.failed collet_id=%d error_type=%s",
+                            "CONTEXT_COLLAB_ERROR, harness.failed collet_id=%d error_type=%s",
                             identity,
                             type(exc).__name__,
                         )
@@ -107,17 +108,25 @@ class ColletHarness:
                     or route.provider != "openapi_bot"
                 ):
                     raise RuntimeError("harness progress delivery is unavailable")
-                sent = await self._delivery.send_message(
-                    bot_id=f"{route.bot_id}:{route.owner_id}",
-                    message=MESSAGES[action.kind],
+                with runtime_span(
+                    "harness.dispatch.api",
+                    collet_id=action.collet_id,
+                    rollout_id=action.rollout_id,
+                    stage_id=action.stage_id,
+                    route=route,
                     message_id=action.action_id,
-                    metadata={
-                        "session_id": route.session_id,
-                        "sender_options": {"from": route.owner_id},
-                        "lifecycle_stage": route.lifecycle_stage,
-                        "product_capability": "context-collab-harness@1",
-                    },
-                )
+                ):
+                    sent = await self._delivery.send_message(
+                        bot_id=f"{route.bot_id}:{route.owner_id}",
+                        message=MESSAGES[action.kind],
+                        message_id=action.action_id,
+                        metadata={
+                            "session_id": route.session_id,
+                            "sender_options": {"from": route.owner_id},
+                            "lifecycle_stage": route.lifecycle_stage,
+                            "product_capability": "context-collab-harness@1",
+                        },
+                    )
                 if not sent.run_id or sent.session_id != route.session_id:
                     raise RuntimeError(
                         "harness delivery returned a different session or no run"

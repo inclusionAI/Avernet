@@ -298,3 +298,81 @@ async def test_stage_dispatch_omits_message_id_and_uses_fresh_provider_handles()
     assert first.run_id != second.run_id
     assert first.session_id != second.session_id
     assert UUID(first.run_id).version == UUID(second.run_id).version == 4
+
+
+@pytest.mark.asyncio
+async def test_bot_dispatch_logs_api_duration_and_safe_correlation(caplog, monkeypatch):
+    import logging
+    from agentclaw.community.core.task.context_collab import runtime_logging
+
+    clock = SimpleNamespace(now=1.0)
+    monkeypatch.setattr(runtime_logging, "monotonic", lambda: clock.now)
+
+    async def handler(request):
+        clock.now += 0.25
+        return httpx.Response(
+            200,
+            json={
+                "code": 0,
+                "data": {"message_id": "run-1", "session_id": "session-1"},
+            },
+        )
+
+    with caplog.at_level(logging.INFO, logger="start"):
+        result = await delivery(handler).send_message(
+            bot_id="worker:owner",
+            message="private task body",
+            metadata={
+                "product_collet_id": 17,
+                "product_stage_attempt": "stage-execution:42",
+            },
+        )
+    assert result.run_id == "run-1"
+    records = [
+        r
+        for r in caplog.records
+        if "L1OpenApiBotDelivery.send_message" in r.getMessage()
+    ]
+    assert len(records) == 2
+    returned = records[-1].getMessage()
+    assert "state=returned elapsed_ms=250" in returned
+    assert (
+        '"collet_id": 17' in returned and '"attempt": "stage-execution:42"' in returned
+    )
+    assert not any(
+        "private task body" in r.getMessage() or "secret-key" in r.getMessage()
+        for r in caplog.records
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "failure", ["http", "transport", "business", "invalid_json", "missing_run"]
+)
+async def test_bot_dispatch_failure_logs_use_prefix_and_duration_without_payload(
+    caplog, failure
+):
+    import logging
+
+    def handler(request):
+        if failure == "transport":
+            raise httpx.ReadTimeout("private transport detail", request=request)
+        if failure == "http":
+            return httpx.Response(503, text="private server failure")
+        if failure == "business":
+            return httpx.Response(200, json={"code": 1, "message": "private rejection"})
+        if failure == "invalid_json":
+            return httpx.Response(200, text="private malformed response")
+        return httpx.Response(200, json={"code": 0, "data": {}})
+
+    with caplog.at_level(logging.ERROR, logger="start"), pytest.raises(OpenApiBotError):
+        await delivery(handler).send_message(
+            bot_id="worker:owner", message="private prompt", metadata={}
+        )
+    errors = [r for r in caplog.records if r.levelno >= logging.ERROR]
+    assert len(errors) == 1
+    message = errors[0].getMessage()
+    assert message.startswith("CONTEXT_COLLAB_ERROR, L1OpenApiBotDelivery.send_message")
+    assert "state=failed" in message and "elapsed_ms=" in message
+    assert "error_type=OpenApiBotError" in message and "error_site=" in message
+    assert "private" not in message and "secret-key" not in message

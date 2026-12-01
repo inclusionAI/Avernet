@@ -875,3 +875,88 @@ async def test_bootstrap_digest_keeps_rollout_fence_outside_message(replanning):
     assert h.bot.send_message.await_args.kwargs["message"] == "请补齐边界场景"
     assert h.bot.send_message.await_args.kwargs["metadata"]["product_rollout_id"] == 4
     assert reserve.call_args.args[2] != first_digest
+
+
+@pytest.mark.asyncio
+async def test_planner_result_and_end_to_end_duration_are_logged_without_prose(
+    replanning, caplog, monkeypatch
+):
+    import logging
+    from agentclaw.community.core.task.context_collab import runtime_logging
+
+    h = replanning
+    clock = SimpleNamespace(now=1.0)
+    monkeypatch.setattr(runtime_logging, "monotonic", lambda: clock.now)
+
+    async def send(**kwargs):
+        clock.now += 0.125
+        return BotSendResult("planning-run", "planning-session")
+
+    async def get_run(run_id):
+        clock.now += 0.875
+        return {"status": "COMPLETED", "result": {"content": decision()}}
+
+    h.bot.send_message.side_effect = send
+    h.bot.get_run.side_effect = get_run
+    with caplog.at_level(logging.INFO, logger="start"):
+        proposal = await h.strategy.propose_adjustment(
+            "stage-improvement-agent@1", h.snapshot, "private feedback", h.context
+        )
+    logs = [entry.getMessage() for entry in caplog.records if entry.name == "start"]
+    assert proposal.type is A.OPTIMIZE
+    assert any("replanning.bot.call state=returned elapsed_ms=1000" in m for m in logs)
+    assert any("replanning.bot.result" in m and "status=COMPLETED" in m for m in logs)
+    parsed = next(m for m in logs if "multi_rollout.improvement.parsed" in m)
+    assert json.loads(parsed.split("result=", 1)[1]) == {
+        "action": "OPTIMIZE",
+        "patch_count": 1,
+        "rerun_count": 1,
+        "stage_actions": [
+            {"stage_index": 0, "action": "DO_NOTHING"},
+            {"stage_index": 1, "action": "OPTIMIZE"},
+        ],
+    }
+    assert all(
+        "private feedback" not in m and decision()["reason"] not in m for m in logs
+    )
+    assert all(decision()["adjustment"] not in m for m in logs)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", ["send", "poll", "parse", "failed_run"])
+async def test_planner_failures_use_error_prefix_and_keep_original_semantics(
+    replanning, caplog, failure
+):
+    import logging
+
+    h = replanning
+    error = RuntimeError("private provider reply")
+    h.bot.get_run.return_value = {
+        "status": "COMPLETED",
+        "result": "private invalid reply",
+    }
+    if failure == "send":
+        h.bot.send_message.side_effect = error
+    elif failure == "poll":
+        h.bot.get_run.side_effect = error
+    elif failure == "failed_run":
+        h.bot.get_run.return_value = {"status": "FAILED", "error": "private failure"}
+    expected = (
+        RuntimeError if failure in {"send", "poll"} else ContextCollabValidationError
+    )
+    with (
+        caplog.at_level(logging.INFO, logger="start"),
+        pytest.raises(expected) as caught,
+    ):
+        await h.strategy.propose_adjustment(
+            "stage-improvement-agent@1", h.snapshot, "private feedback", h.context
+        )
+    if failure in {"send", "poll"}:
+        assert caught.value is error
+    errors = [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR]
+    assert errors and all(m.startswith("CONTEXT_COLLAB_ERROR, ") for m in errors)
+    assert any("elapsed_ms=" in m for m in errors)
+    if failure in {"parse", "failed_run"}:
+        assert any("replanning.bot.result" in r.getMessage() for r in caplog.records)
+    assert not any("private" in r.getMessage() for r in caplog.records)
+    assert not any("improvement.parsed" in r.getMessage() for r in caplog.records)
