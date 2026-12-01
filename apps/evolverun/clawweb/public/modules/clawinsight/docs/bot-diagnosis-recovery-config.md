@@ -104,6 +104,13 @@ Existing paused ordinary Owner notices remain paused.
   `POST /api/insight/v1/monitoring/configurations` single/bulk bodies.
   The Host validates live space membership and exact Bot assignment.
   Space options include `canConfigure` and a disabled reason where applicable.
+  Hosts may also supply optional `isCollaborator` and `ownerVerified` display
+  metadata. Only an explicitly verified collaboration sets `isCollaborator: true`;
+  another Owner or space membership is insufficient. `ownerVerified: false`
+  identifies a legacy entity fallback that must not be labelled as a verified
+  Owner staff ID. Omitted metadata keeps older hosts compatible. These fields
+  never grant configuration authority. Non-production space options show the
+  environment restriction before Bot-type or engine restrictions.
   This settings scope does not include diagnosis history or monitoring counters.
   Only the Bot Owner and explicit Bot collaborators who currently belong
   to the space can change a supported Bot's switches. Membership alone,

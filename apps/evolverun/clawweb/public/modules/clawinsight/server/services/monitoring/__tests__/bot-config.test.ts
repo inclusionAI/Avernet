@@ -440,3 +440,30 @@ it('scopes options, versions and writes to the space and the current Bot grant',
   expect(await configs.find(get('outside'))).toBeNull();
   expect(await configs.find(get('desktop'))).toBeNull();
 });
+
+
+it('preserves verified collaboration metadata without converting it to configuration authority', async () => {
+  await bot('cross-space', 'prod', '002', 'collaborator-entity');
+  const roster = (await directory.search({ principal, scope: 'all', q: '', limit: 50, after: null })).items
+    .map(row => ({ ...row, isCollaborator: true, ownerVerified: false }));
+  const browser = createMonitoringBrowserService(new MonitoringRepository(db), directory, refs, scope, Date.now,
+    configs, undefined, undefined, { listBots: async () => roster, configurableBot: async () => null });
+  const [option] = (await browser.options(principal, { spaceId: '123' })).items;
+  expect(option).toMatchObject({ isCollaborator: true, ownerVerified: false, canConfigure: false });
+  await expect(browser.configure!(principal, { spaceId: '123', botRef: option.botRef, enabled: true, version: 0 }))
+    .rejects.toMatchObject({ code: 'FORBIDDEN' });
+  expect(await configs.find(roster[0])).toBeNull();
+});
+
+it.each(['service', 'desktop'])('prioritizes unsupported environment over %s restrictions in space options', async (botType) => {
+  await bot('pre-bot', 'pre');
+  await db.exec('UPDATE ac_bots SET bot_type = ?', [botType]);
+  const roster = (await directory.search({ principal, scope: 'all', q: '', limit: 50, after: null })).items;
+  const configurableBot = vi.fn(async () => roster[0]);
+  const browser = createMonitoringBrowserService(new MonitoringRepository(db), directory, refs, scope, Date.now,
+    configs, undefined, undefined, { listBots: async () => roster, configurableBot });
+  expect((await browser.options(principal, { spaceId: '123' })).items[0]).toMatchObject({
+    canConfigure: false, configurationDisabledReason: '仅支持生产环境 Bot 的诊断自愈配置',
+  });
+  expect(configurableBot).not.toHaveBeenCalled();
+});
