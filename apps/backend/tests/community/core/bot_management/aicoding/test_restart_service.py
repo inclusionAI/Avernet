@@ -876,3 +876,53 @@ async def test_guarded_coding_arca_observes_only_its_exact_replacement(lifecycle
     assert isinstance(handler.handle(task.payload), Complete)
     s.service.stop_bot.assert_called_once()
     s.service.start_bot.assert_called_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("handoff", [False, True])
+async def test_guarded_coding_timeout_cannot_mark_reused_binding_failed(lifecycle, handoff):
+    from agentclaw.community.core.bot_management.engines.aicoding.restart_state import BUSINESS_TIMEOUT, GUARDED_TASK_TYPE
+    from agentclaw.community.core.bot_management.engines.aicoding.restart_task import GuardedAicodingRestartHandler
+    from agentclaw.community.core.bot_management.passport_device_update import (
+        GuardedAicodingRecovery,
+        replacement_apply_reason,
+    )
+
+    s = lifecycle
+    s.binding.update(device_provider="arca", device_props={"sandbox_id": "sandbox-old"})
+    s.service._resolve_restart_target_provider = Mock(return_value="arca")
+    s.service.stop_bot = Mock(return_value=True)
+    s.service.start_bot = Mock(return_value={"status": "PENDING"})
+    await s.service.restart_bot_async(
+        bot_id="b", user_id="o", device_recovery=GuardedAicodingRecovery("fault-1", "sandbox-old"),
+    )
+    task = s.queue.find_by_idempotency_key(GUARDED_TASK_TYPE, task_key("b", "o"))
+    handler = GuardedAicodingRestartHandler(
+        repository=s.repo, task_queue=s.queue, bot_service_provider=lambda: s.service,
+        publish_progress=s.progress, recovery_port=lambda: SimpleNamespace(claim=lambda *a, **kw: True),
+    )
+    def start(**kwargs):
+        s.binding.update(
+            apply_reason=replacement_apply_reason(kwargs["recovery_operation_id"]),
+            device_props={"sandbox_id": "recovery-replacement"},
+        )
+        return {"status": "PENDING"}
+
+    if handoff:
+        s.service.start_bot.side_effect = start
+    else:
+        s.service.stop_bot.side_effect = ConnectionError("release receipt lost")
+    with patch.object(AicodingRestartBackupMixin, "_prepare_restart", return_value=lambda: None):
+        assert isinstance(handler.handle(task.payload), Reschedule)
+    assert journal(s.repo.bot)["phase"] == ("WAITING_READY" if handoff else "RESTARTING")
+    # An unrelated manual allocation reuses the logical row meanwhile.
+    s.binding.update(device_props={"sandbox_id": "manual-replacement"}, apply_reason="manual")
+    s.repo.bot["status"] = "ACTIVE"
+    s.repo.bot["ext"]["start_status"] = "SUCCEEDED"
+    handler.clock = lambda: task.payload["started_at"] + BUSINESS_TIMEOUT
+    assert isinstance(handler.handle(task.payload), Fail)
+    assert journal(s.repo.bot)["phase"] == "FAILED"
+    assert s.repo.bot["status"] == "ACTIVE"
+    assert s.repo.bot["ext"]["start_status"] == "SUCCEEDED"
+    s.service.stop_bot.assert_called_once()
+    assert s.service.start_bot.call_count == int(handoff)

@@ -195,7 +195,12 @@ class RestartState:
                 and bot.get("active_engine") == old.get("engine", bot.get("active_engine"))
                 and bot.get("binding_id") == target_binding
             )
-            if failed and owns_target and not ext[KEY]['runtime_preserved']:
+            if (
+                failed
+                and owns_target
+                and not ext[KEY]['runtime_preserved']
+                and not old.get("recovery_fault_id")
+            ):
                 ext["start_status"] = "FAILED"
                 ext["start_message"] = changes["error_message"]
             updated = self.repository.compare_and_set_ext(
@@ -274,7 +279,13 @@ class RestartState:
         """
         record = journal(bot)
         phase = record.get("phase")
-        if phase != "FAILED" or record.get("runtime_preserved") is True:
+        # Background Passport observations can outlive a physical binding.
+        # Provider lifecycle owns the serving state; record only its outcome here.
+        if (
+            phase != "FAILED"
+            or record.get("runtime_preserved") is True
+            or record.get("recovery_fault_id")
+        ):
             return bot
         target = record.get("failed_binding_id", record.get("binding_id"))
         current = self.read()
