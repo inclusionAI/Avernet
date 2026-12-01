@@ -27,6 +27,8 @@ from agentclaw.community.api.collaborator_lock_service import (
 )
 from agentclaw.community.adapters.http.openapi_v1.dependencies import require_principal
 from agentclaw.community.api.engine_runtime_service import EngineRuntimeRelayProtocol
+from agentclaw.community.api.session_source_listing import SessionSourceListingProtocol
+from agentclaw.community.core.engine_runtime.session_listing import SessionSourceListingService
 from agentclaw.community.api.expert_chat_service import ExpertChatServiceProtocol
 from agentclaw.community.api.human_bot_friendship_service import (
     HumanBotFriendshipServiceProtocol,
@@ -128,8 +130,20 @@ class FakeRelay:
 
     # -- helpers -----------------------------------------------------------
     def set_bot_type(self, bot_type: str) -> None:
+        current = self.bots[(BOT, OWNER)]
         self.bots[(BOT, OWNER)] = BotFacts(
-            bot_id=BOT, bot_type=bot_type, active_engine="openclaw", owner_id=OWNER
+            bot_id=BOT, bot_type=bot_type, active_engine=current.active_engine,
+            owner_id=OWNER, call_type=current.call_type,
+            requires_caller_chat_instance=current.requires_caller_chat_instance,
+        )
+
+    def set_call_type(self, call_type: str) -> None:
+        current = self.bots[(BOT, OWNER)]
+        self.bots[(BOT, OWNER)] = BotFacts(
+            bot_id=current.bot_id, bot_type=current.bot_type,
+            active_engine=current.active_engine, owner_id=current.owner_id,
+            call_type=call_type,
+            requires_caller_chat_instance=current.requires_caller_chat_instance,
         )
 
     def set_active_engine(self, active_engine: str) -> None:
@@ -145,6 +159,8 @@ class FakeRelay:
             bot_type=current.bot_type,
             active_engine=active_engine,
             owner_id=current.owner_id,
+            call_type=current.call_type,
+            requires_caller_chat_instance=active_engine.casefold() != "teclaw",
         )
 
     def add_operator(
@@ -165,7 +181,7 @@ class FakeRelay:
 
 
 def bind_session_key_codecs(binder) -> None:
-    """Bind the production session-key codec registry.
+    """Bind session support dependencies used by the minimal test routers.
 
     The real composition, not a stand-in: which engine gets which codec is
     ``EngineRuntimeModule``'s decision, so a registration dropped there has to
@@ -175,6 +191,7 @@ def bind_session_key_codecs(binder) -> None:
     binder.bind(
         SessionKeyCodecRegistry, to=EngineRuntimeModule().session_key_codec_registry()
     )
+    binder.bind(SessionSourceListingProtocol, to=SessionSourceListingService)
 
 
 def bind_seam_from_relay(binder, relay: FakeRelay) -> None:
@@ -278,6 +295,7 @@ class FakeExpertChat:
                 "bind_id": 123,
             },
         }
+        self.create_result: dict[str, Any] = {"session_key": self.session["id"]}
 
     def resolve_chat_stage(self, bot_id, owner_id, stage):
         from agentclaw.community.core.engine_runtime.errors import EngineStageNotLiveError
@@ -296,7 +314,7 @@ class FakeExpertChat:
 
     async def create_chat_session(self, *args, **kwargs):
         self.calls.append(("create_chat_session", args, kwargs))
-        return {"session_key": self.session["id"]}
+        return self.create_result
 
     async def connect_chat_session(self, *args, **kwargs):
         self.calls.append(("connect_chat_session", args, kwargs))

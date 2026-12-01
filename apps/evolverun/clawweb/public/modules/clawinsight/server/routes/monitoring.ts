@@ -1,3 +1,4 @@
+import { withRequestCancellation } from './request-cancellation.js';
 import { randomUUID } from "node:crypto";
 import { json, Router, type ErrorRequestHandler, type NextFunction, type Request, type Response } from "express";
 import { MonitoringError } from "../services/monitoring/contracts.js";
@@ -9,6 +10,7 @@ const statusCodes = { INVALID_EVENT: 400, INVALID_IDENTITY: 400, BOT_IDENTITY_UN
   TARGET_UNRESOLVED: 409, TARGET_AMBIGUOUS: 409, TARGET_BINDING_CONFLICT: 409,
   UNAUTHENTICATED: 401, FORBIDDEN: 403, NOT_ENROLLED: 409, ALREADY_ENROLLED: 409, ENROLLMENT_NOT_IMPLEMENTED: 501,
   INVALID_RESULT: 422, RESULT_TARGET_NOT_FOUND: 404, RESULT_CONFLICT: 409,
+  RECOVERY_QUOTA_EXCEEDED: 429, RECOVERY_BUSY: 503,
   EVENT_CONFLICT: 409, PAYLOAD_TOO_LARGE: 413, NOT_READY: 503, BOT_NOT_FOUND: 404 } as const;
 export const monitoringErrorResponse: ErrorRequestHandler = (error, req, res, next) => {
   if (!scoped(req)) { next(error); return; }
@@ -58,7 +60,7 @@ export function createMonitoringRouter(runtime: MonitoringRuntime = createMonito
     } catch (error) { next(error); }
   });
   router.post("/internal/monitoring/diagnosis-events", async (req, res) => {
-    const ack = await runtime.service!.reportDiagnosis(req.body, req.get("Idempotency-Key"));
+    const ack = await withRequestCancellation(req, res, signal => runtime.service!.reportDiagnosis(req.body, req.get("Idempotency-Key"), signal));
     res.status(ack.duplicate ? 200 : 201).json(ack);
   });
   router.post("/internal/monitoring/session-recovery-results", async (req, res) => {
@@ -93,6 +95,21 @@ export function createMonitoringRouter(runtime: MonitoringRuntime = createMonito
   router.post("/monitoring/enrollments", json({ limit: '4kb', inflate: false }), async (req, res) => {
     const user = await principal(req);
     await runtime.browser!.enroll(user, req.body);
+  });
+  router.post('/monitoring/configurations', json({ limit: '4kb', inflate: false }), async (req, res) => {
+    const user = await principal(req);
+    if (!runtime.browser?.configure) throw new MonitoringError('NOT_READY', '诊断监控配置尚未就绪。');
+    res.json(await runtime.browser.configure(user, req.body));
+  });
+  router.get('/monitoring/configurations/:botRef', async (req, res) => {
+    const user = await principal(req);
+    if (!runtime.browser?.readConfiguration) throw new MonitoringError('NOT_READY', '诊断监控配置尚未就绪。');
+    res.json({ configuration: await runtime.browser.readConfiguration(user, String(req.params.botRef)) });
+  });
+  router.put('/monitoring/configurations/:botRef', json({ limit: '16kb', inflate: false }), async (req, res) => {
+    const user = await principal(req);
+    if (!runtime.browser?.replaceConfiguration) throw new MonitoringError('NOT_READY', '诊断监控配置尚未就绪。');
+    res.json({ configuration: await runtime.browser.replaceConfiguration(user, String(req.params.botRef), req.body) });
   });
   router.use("/monitoring", requireClawInsightAdmin);
   router.get("/monitoring/bots", async (req, res) => {

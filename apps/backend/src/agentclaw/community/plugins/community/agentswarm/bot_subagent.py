@@ -40,6 +40,16 @@ from agentclaw.community.log import get_logger
 
 logger = get_logger("agentswarm")
 
+
+def _spawn_key(run_id: str, agent_id: str, attempt: int) -> str:
+    """The host's canonical spawn key, imported call-local to avoid the cycle
+    (``host`` imports this module for its chat bridge)."""
+    from agentclaw.community.plugins.community.agentswarm.host import (
+        spawn_idempotency_key,
+    )
+
+    return spawn_idempotency_key(run_id, agent_id, attempt)
+
 # Terminal authorization answers: a human rejection or an elapsed authorization window is the
 # authorization's own verdict — retrying would re-enter a fresh gate, so
 # they fail the attempt through the non-retryable marker, unlike the
@@ -135,13 +145,14 @@ class AvernetSubagent:
                         # inherits that passport and skips human approval.
                         identity_bot_id=self._spec.identity_bot_id or None,
                     ),
-                    # Platform identity follows the spawn's durable identity and
-                    # the attempt: agent_id is stable across D16 respawns (rebind
-                    # via adopt, not duplicate) and unique between two same-named
-                    # spawns; attempt fresh-mints retries. spec.name would collide
-                    # same-named spawns, so there is no name fallback.
+                    # Platform identity follows the spawn's durable identity and its
+                    # lifetime attempt ordinal: agent_id is stable across D16
+                    # respawns and unique between same-named spawns; the
+                    # ordinal fresh-mints retries. Built by the host's own
+                    # key builder so creation and teardown cannot drift.
                     idempotency_key=IdempotencyKey(
-                        f"{self._run.run_id}:{self._agent_id}:{self._attempt}"),
+                        _spawn_key(self._run.run_id, self._agent_id,
+                                   self._attempt)),
                     owner_id=self._run.owner_id,
                 ),
                 timeout=self._create_call_timeout,
@@ -188,8 +199,18 @@ class AvernetSubagent:
         chat_kwargs = dict(
             bot_id=self._bot_id, message=prompt,
             owner_id=self._run.owner_id,
+            # The tenant this leg acts under. Only a transport that selects
+            # platform credentials per tenant reads it; the engine transport
+            # ignores it, so passing it is safe on every channel.
+            tenant=self._run.tenant,
             cancel_event=cancel,
         )
+        # The agent's own 独立模型, when it named one. Each transport applies it
+        # its own way: the BaaS channel rides ``metadata.model`` into session
+        # creation, the engine channel patches the session before its
+        # chat.send. Absent, the Bot's own configuration decides.
+        if self._spec.model:
+            chat_kwargs["model"] = self._spec.model
         resolved_chat_timeout = self._resolved_chat_timeout()
         if resolved_chat_timeout is not None:
             chat_kwargs["timeout_seconds"] = resolved_chat_timeout
@@ -221,7 +242,19 @@ class AvernetSubagent:
             output = json.loads(text)
         except Exception:
             output = {"text": text}
-        return SubagentResult(output=output)
+        # A Bot turn returns text, not the session's model, so the request's own
+        # value is the record. Resolved the same way the LLM agent resolves it —
+        # the definition's model, else the run-level one — because for this
+        # channel that value is authoritative: the transport binds it to the
+        # session before sending, so a turn that reached the agent at all ran
+        # on it.
+        return SubagentResult(output=output, model=self._resolved_model())
+
+    def _resolved_model(self) -> str | None:
+        if self._spec.model:
+            return self._spec.model
+        options = getattr(self._run, "run_options", None)
+        return getattr(options, "model_name", None) or None
 
     async def teardown(self) -> None:
         # Best-effort by contract: a failed delete never fails the slice,

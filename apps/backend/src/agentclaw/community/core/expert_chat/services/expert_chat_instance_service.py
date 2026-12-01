@@ -31,6 +31,7 @@ from agentclaw.community.core.bot_management.engines.registry import prepare_ins
 
 import asyncio
 import traceback
+from time import monotonic
 from typing import Any, Dict, Optional
 
 from injector import inject
@@ -181,6 +182,58 @@ class ExpertChatInstanceService(ExpertChatBotLookupMixin, ExpertChatInstanceServ
     # ------------------------------------------------------------------
     # Public entry
     # ------------------------------------------------------------------
+    async def get_caller_instance_status(
+        self, *, user_id: str, bot_id: str, owner_id: str,
+    ) -> Dict[str, bool]:
+        """Observe an allocated Caller without entering its lifecycle flow."""
+        bot = await asyncio.to_thread(self._find_chat_bot, bot_id, owner_id)
+        if bot is None:
+            raise self._caller_permission_error("bot_not_found")
+        instance = await asyncio.to_thread(
+            self._instance_repo.get_instance, user_id, bot_id, str(bot["owner_id"]),
+        )
+        ext = instance.get("ext") if instance else None
+        bot_uuid = ext.get("bot_uuid") if isinstance(ext, dict) else None
+        if not isinstance(bot_uuid, str) or not bot_uuid.strip():
+            return {"exists": False, "alive": False}
+        engine_type = bot.get("active_engine") or "openclaw"
+        started = monotonic()
+        context = {
+            "system": "baas", "direction": "outbound", "operation": "caller_instance_status",
+            "method": "GET", "route": "/api/v1/bots/{bot_uuid}",
+            "bot_id": bot_id, "owner_id": str(bot["owner_id"]), "user_id": user_id,
+            "bot_uuid": bot_uuid, "engine_type": engine_type, "health_check": True,
+            "tenant": get_current_avernet_tenant(), "env": get_current_env(),
+        }
+        logger.info("event=caller_instance_status.provider.request context=%s", context)
+        try:
+            observation = await asyncio.to_thread(
+                self._baas.get_bot, bot_uuid, health_check=True, engine_type=engine_type,
+                log_response=False,
+            )
+            devices = observation.get("devices") or []
+            health = [
+                {"status": device.get("status"), "health": device.get("health")}
+                for device in devices
+            ]
+            alive = observation.get("status") != "RELEASED" and any(
+                device["status"] == "ACTIVE" and device["health"] == "true"
+                for device in health
+            )
+        except Exception as error:
+            logger.warning(
+                "event=caller_instance_status.provider.failed context=%s error_type=%s duration_ms=%s",
+                context, type(error).__name__, round((monotonic() - started) * 1000, 2),
+            )
+            raise
+        logger.info(
+            "event=caller_instance_status.provider.success context=%s status=%s devices=%s "
+            "exists=true alive=%s duration_ms=%s",
+            context, observation.get("status"), health, alive,
+            round((monotonic() - started) * 1000, 2),
+        )
+        return {"exists": True, "alive": alive}
+
     async def get_application_caller_connection(
         self,
         *,
@@ -249,6 +302,85 @@ class ExpertChatInstanceService(ExpertChatBotLookupMixin, ExpertChatInstanceServ
         error = ChatPermissionError("无权限执行此操作")
         error.reason = reason
         return error
+
+    def get_existing_caller_instance(
+        self, user_id: str, bot_id: str, owner_id: str,
+    ) -> Optional[Dict[str, Any]]:
+        """Read the exact subject's instance without creating or upgrading it."""
+        return self._instance_repo.get_instance(user_id, bot_id, owner_id)
+
+    async def refresh_existing_caller_instance(
+        self, user_id: str, bot_id: str, owner_id: str,
+        iam_token: str | None = None,
+    ) -> dict[str, Any] | None:
+        """Advance an allocated publication without creating or upgrading a Caller."""
+        instance = self._instance_repo.get_instance(user_id, bot_id, owner_id)
+        ext = (instance or {}).get("ext") or {}
+        if (instance and instance.get("status") == "init"
+                and all(ext.get(key) for key in ("bot_uuid", "binding_id", "baas_publish_id"))):
+            await self._refresh_caller_publish_progress(
+                user_id=user_id, bot_id=bot_id, owner_id=owner_id, ext=ext,
+                service_bot_publish_id=ext.get("service_bot_publish_id"), iam_token=iam_token,
+            )
+            return self._instance_repo.get_instance(user_id, bot_id, owner_id)
+        return instance
+
+    async def _refresh_caller_publish_progress(
+        self, *, user_id: str, bot_id: str, owner_id: str,
+        ext: Dict[str, Any], service_bot_publish_id: int | None,
+        iam_token: str | None,
+    ) -> None:
+        """Reuse the lifecycle's publication query, initialization and writeback."""
+        baas_publish_id = ext["baas_publish_id"]
+        binding_id = ext.get("binding_id")
+        progress = self._baas.get_publish_progress(
+            publish_id=int(baas_publish_id),
+            include_devices=True,
+        )
+        status = progress.get("status")
+
+        # Update binding status based on progress (before instance update)
+        if binding_id:
+            if status == "SUCCESS":
+                binding_status = DeviceBindingStatus.ACTIVE.value
+            elif status == "FAILED":
+                binding_status = DeviceBindingStatus.FAILED.value
+            else:
+                binding_status = DeviceBindingStatus.PENDING.value
+            self._binding_repo.update_status(binding_id=binding_id, status=binding_status)
+            logger.info(
+                "[ExpertChatInstance] Updated binding status: binding_id=%s status=%s",
+                binding_id, binding_status,
+            )
+
+        # Exchange caller identity when container is successfully pulled
+        if status == "SUCCESS":
+            if iam_token:
+                await self._exchange_caller_identity(
+                    iam_token=iam_token,
+                    user_id=user_id,
+                    bot_id=bot_id,
+                    owner_id=owner_id,
+                    publish_id=service_bot_publish_id,
+                    binding_id=binding_id,
+                    force_runtime_refresh=True,
+                )
+            else:
+                logger.warning(
+                    "[ExpertChatInstance] Skip caller identity exchange: no iam_token provided bot=%s owner=%s user=%s",
+                    bot_id, owner_id, user_id,
+                )
+
+        ext = dict(ext)
+        ext["baas_publish"] = progress
+        instance_status = "success" if status == "SUCCESS" else "failed" if status == "FAILED" else "init"
+        self._instance_repo.update_instance(
+            user_id=user_id,
+            bot_id=bot_id,
+            owner_id=owner_id,
+            status=instance_status,
+            ext=ext,
+        )
 
     async def get_caller_connection(
         self,
@@ -395,52 +527,10 @@ class ExpertChatInstanceService(ExpertChatBotLookupMixin, ExpertChatInstanceServ
             )
 
             if baas_publish_id:
-                progress = self._baas.get_publish_progress(
-                    publish_id=int(baas_publish_id),
-                    include_devices=True,
-                )
-                status = progress.get("status")
-
-                # Update binding status based on progress (before instance update)
-                if binding_id:
-                    if status == "SUCCESS":
-                        binding_status = DeviceBindingStatus.ACTIVE.value
-                    elif status == "FAILED":
-                        binding_status = DeviceBindingStatus.FAILED.value
-                    else:
-                        binding_status = DeviceBindingStatus.PENDING.value
-                    self._binding_repo.update_status(binding_id=binding_id, status=binding_status)
-                    logger.info(
-                        "[ExpertChatInstance] Updated binding status: binding_id=%s status=%s",
-                        binding_id, binding_status,
-                    )
-
-                # Exchange caller identity when container is successfully pulled
-                if status == "SUCCESS":
-                    if iam_token:
-                        await self._exchange_caller_identity(
-                            iam_token=iam_token,
-                            user_id=user_id,
-                            bot_id=bot_id,
-                            owner_id=owner_id,
-                            publish_id=service_bot_publish_id,
-                            binding_id=binding_id,
-                        )
-                    else:
-                        logger.warning(
-                            "[ExpertChatInstance] Skip caller identity exchange: no iam_token provided bot=%s owner=%s user=%s",
-                            bot_id, owner_id, user_id,
-                        )
-
-                ext = dict(ext)
-                ext["baas_publish"] = progress
-                instance_status = "success" if status == "SUCCESS" else "failed" if status == "FAILED" else "init"
-                self._instance_repo.update_instance(
-                    user_id=user_id,
-                    bot_id=bot_id,
-                    owner_id=owner_id,
-                    status=instance_status,
-                    ext=ext,
+                await self._refresh_caller_publish_progress(
+                    user_id=user_id, bot_id=bot_id, owner_id=owner_id,
+                    ext=ext, service_bot_publish_id=service_bot_publish_id,
+                    iam_token=iam_token,
                 )
 
             instance = self._instance_repo.get_instance(user_id, bot_id, owner_id)
@@ -780,6 +870,7 @@ class ExpertChatInstanceService(ExpertChatBotLookupMixin, ExpertChatInstanceServ
         owner_id: str,
         publish_id: int,
         binding_id: Optional[int] = None,
+        force_runtime_refresh: bool = False,
     ) -> None:
         """Exchange and install Caller credential for the container.
 
@@ -793,7 +884,13 @@ class ExpertChatInstanceService(ExpertChatBotLookupMixin, ExpertChatInstanceServ
             owner_id: The bot owner's ID.
             publish_id: The service bot publish record ID.
             binding_id: The device binding ID (optional).
+            force_runtime_refresh: Reinstall after provisioning even if expiry is not later.
         """
+        exchange_kwargs = {"force_runtime_refresh": True} if force_runtime_refresh else {}
+        logger.info(
+            "[ExpertChatInstance] Caller identity exchange requested: bot=%s owner=%s user=%s binding_id=%s force_runtime_refresh=%s",
+            bot_id, owner_id, user_id, binding_id, force_runtime_refresh,
+        )
         try:
             await asyncio.to_thread(
                 self._caller_identity.exchange_caller_identity,
@@ -808,14 +905,15 @@ class ExpertChatInstanceService(ExpertChatBotLookupMixin, ExpertChatInstanceServ
                 entity_id=owner_id,
                 binding_id=binding_id,
                 is_test_exchange=False,
+                **exchange_kwargs,
             )
             logger.info(
-                "[ExpertChatInstance] Caller identity exchange succeeded: bot=%s owner=%s user=%s",
-                bot_id, owner_id, user_id,
+                "[ExpertChatInstance] Caller identity exchange succeeded: bot=%s owner=%s user=%s binding_id=%s force_runtime_refresh=%s",
+                bot_id, owner_id, user_id, binding_id, force_runtime_refresh,
             )
         except Exception as e:
             # Log error but do not interrupt container startup
             logger.error(
-                "[ExpertChatInstance] Caller identity exchange failed: bot=%s owner=%s user=%s error=%s",
-                bot_id, owner_id, user_id, e,
+                "[ExpertChatInstance] Caller identity exchange failed: bot=%s owner=%s user=%s binding_id=%s force_runtime_refresh=%s error_type=%s",
+                bot_id, owner_id, user_id, binding_id, force_runtime_refresh, type(e).__name__,
             )

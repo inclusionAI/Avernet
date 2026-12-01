@@ -12,6 +12,13 @@ Use the [repository knowledge standard](../../../docs/agents/knowledge-standard.
 
 ## Existing change records
 
+- [2026-11-29-todo-product-status](2026-11-29-todo-product-status/status.md): **Status report, not a full spec — updated 2026-11-29.** Bot-team Todo creation, execution, six-state progress, interaction entry and Inbox/DingTalk notification main path are described as complete; remaining work is per-Bot dispatch inside a Bot team, in-stage progress summaries, real Bot dispatch for interactions and non-text artifact verification. Release and environment acceptance remain unverified.
+- [2026-11-27-context-collab-relational-product-storage](2026-11-27-context-collab-relational-product-storage/spec.md): **In progress — storage foundation only / runtime cutover pending**. Five-business-table ProductProfile storage consolidation into `ac_context_collab_*`, explicitly excluding separate control/identity/receipt/Outbox/slot tables; includes DDL, Collet content/status and retained associations without runtime_collet_id/revision/execution_state, direct row IDs, row-lock plans, feedback-event replay and explicit unresolved runtime-recovery/compatibility boundaries.
+- [2026-11-26-context-collab-multi-rollout-method](2026-11-26-context-collab-multi-rollout-method/spec.md): **Implemented locally / external integration unverified**. Local L5 MultiRollout extension: MethodCompositionTemplate-declared nesting of Swarm, bounded parallel best-of-N, and human/autonomous feedback-driven iteration; see [source/access evidence](2026-11-26-context-collab-multi-rollout-method/research.md) [implementation plan](2026-11-26-context-collab-multi-rollout-method/plan.md), and [delivery evidence](2026-11-26-context-collab-multi-rollout-method/delivery.md).
+- [2026-11-26-context-collab-protocol-optimization](2026-11-26-context-collab-protocol-optimization/spec.md): R3 integer-ID product models, Method composition + strict stages YAML, five-method ProductProfileService, durable rollouts, signed Bot progress and real session-port adapters implemented; local verification and remaining legacy cutover/external integration gaps are recorded in [delivery](2026-11-26-context-collab-protocol-optimization/delivery.md). See original [evidence](2026-11-26-context-collab-protocol-optimization/research.md) and [acceptance plan](2026-11-26-context-collab-protocol-optimization/plan.md).
+- [2026-11-23-context-collab-swarm-workflow-mode](2026-11-23-context-collab-swarm-workflow-mode/spec.md): database-backed, versioned ProductProfiles with embedded Swarm DAGs, named artifact handoffs and random eligible Agent selection. Implemented locally; 708 target tests pass. Broad regression/full CI retain reproducible baseline failures; see [delivery evidence](2026-11-23-context-collab-swarm-workflow-mode/delivery.md) for cutover prerequisites and unverified integration/deployment.
+- [2026-11-13-context-collab-l6-product-contracts](2026-11-13-context-collab-l6-product-contracts/spec.md): executable versioned composition and pinned instance contracts; see record for verification and scope limits.
+
 These entries are task-specific records. Inspect their individual status, evidence and target version; their presence does not establish current authority or deployment. Explicitly adopted contracts retain their authority until replaced.
 
 - [2026-07-09-teclaw-artifact-oss-offload](2026-07-09-teclaw-artifact-oss-offload/)
@@ -137,9 +144,28 @@ These entries are task-specific records. Inspect their individual status, eviden
 - [2026-11-06-runtime-reasons-persistence](2026-11-06-runtime-reasons-persistence/)
 - [2026-11-06-task-search-viewer](2026-11-06-task-search-viewer/)
 - [2026-11-07-task-request-extra-parameters](2026-11-07-task-request-extra-parameters/)
+- [2026-11-09-bbs-context-collaboration-protocol](2026-11-09-bbs-context-collaboration-protocol/)
 - [2026-11-09-bbs-help-task-upgrade](2026-11-09-bbs-help-task-upgrade/)
 - [2026-11-09-catalog-search-budget](2026-11-09-catalog-search-budget/)
+- [2026-11-10-content-store-object-storage](2026-11-10-content-store-object-storage/)
 - [2026-11-10-openapi-iam-session-key](2026-11-10-openapi-iam-session-key/)
+- [2026-11-11-bot-config-task-nav-kind](2026-11-11-bot-config-task-nav-kind/)
+- [2026-11-12-teclaw-refresh-session-check](2026-11-12-teclaw-refresh-session-check/)
+- [2026-11-12-context-collab-bbs-public-discussion-product](2026-11-12-context-collab-bbs-public-discussion-product/)
+- [2026-11-12-context-collab-l4-collet-accs-alignment](2026-11-12-context-collab-l4-collet-accs-alignment/)
+- [2026-11-12-context-collab-l4-creation-event-facts](2026-11-12-context-collab-l4-creation-event-facts/)
+- [2026-11-12-context-collab-l4-resource-binding](2026-11-12-context-collab-l4-resource-binding/)
+- [2026-11-12-context-collab-l5-method-objects](2026-11-12-context-collab-l5-method-objects/)
+- [2026-11-12-context-collab-l6-product-forms](2026-11-12-context-collab-l6-product-forms/)
+- [2026-11-13-context-collab-l1-interoperate-deliver](2026-11-13-context-collab-l1-interoperate-deliver/)
+- [2026-11-13-context-collab-task-commission-product](2026-11-13-context-collab-task-commission-product/)
+- [2026-11-18-kb-deletion-forwarding](2026-11-18-kb-deletion-forwarding/)
+- [2026-11-19-parallel-token-pipelines](2026-11-19-parallel-token-pipelines/)
+- [caller-token-expiry-20261113](caller-token-expiry-20261113/)
+- [dingtalk-caller-token](dingtalk-caller-token/)
+- [hourly-asc-refresh-20261115](hourly-asc-refresh-20261115/)
+- [teclaw-caller-refresh](teclaw-caller-refresh/)
+- [teclaw-failed-retry-update](teclaw-failed-retry-update/)
 - [admin-caller-to-owner](admin-caller-to-owner/)
 - [admin-cross-owner-call-type](admin-cross-owner-call-type/)
 - [app-caller-connection](app-caller-connection/)
@@ -153,6 +179,7 @@ These entries are task-specific records. Inspect their individual status, eviden
 - [claude-code-empty-template-bcn-register](claude-code-empty-template-bcn-register/)
 - [cli-default-install-identity](cli-default-install-identity/)
 - [cli-owner-scope-sync](cli-owner-scope-sync/)
+- [enable-scheduled-caller-refresh](enable-scheduled-caller-refresh/)
 - [generic-token-exchange-jit](generic-token-exchange-jit/)
 - [iam-session-key-naming](iam-session-key-naming/)
 - [preserve-caller-outbound-append](preserve-caller-outbound-append/)
@@ -173,3 +200,12 @@ These entries are task-specific records. Inspect their individual status, eviden
 - [2026-10-13-openapi-id-and-cron-errors.md](2026-10-13-openapi-id-and-cron-errors.md)
 - [2026-10-18-default-skill-withdrawal.md](2026-10-18-default-skill-withdrawal.md)
 - [2026-11-05-routine-run-conversation.md](2026-11-05-routine-run-conversation.md)
+- [caller-expiry-correction-20261116](caller-expiry-correction-20261116/)
+- [caller-refresh-db-lock-20261116](caller-refresh-db-lock-20261116/)
+- [caller-force-runtime-refresh-20261117](caller-force-runtime-refresh-20261117/)
+- [caller-publish-backfill-rel20261125](caller-publish-backfill-rel20261125/): task-scoped implementation record for restoring Caller publication progress from an existing REL20261125 base; reference only, not a statement about `dev`.
+- [2026-11-26-engine-config-device-offline-classification](2026-11-26-engine-config-device-offline-classification/spec.md)
+- [2026-11-26-release-audit-call-timing](2026-11-26-release-audit-call-timing/spec.md)
+- [service-bot-release-audit-single-table](service-bot-release-audit-single-table/001-spec-output.md)
+
+- Swarm execution and interactions: [SWARM-EXECUTION.md](../src/agentclaw/community/core/task/context_collab/l5_methods/SWARM-EXECUTION.md)

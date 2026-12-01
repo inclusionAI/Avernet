@@ -79,6 +79,8 @@ _NON_ENDPOINT_FILES: frozenset[str] = frozenset({
     # Catalog policy rows are declarative HTTP infrastructure, like the tables
     # above. Concrete-service imports are still checked across all files.
     "authorization_rules_catalog.py",
+    # Bot MCP declarations are policy rows only, separate from the router.
+    "authorization_rules_bot_mcp.py",
     # The bots/metadata rows of that table, split from authorization_rules at
     # the 1000-line module cap. Same keystroke — policy rows only, no HTTP
     # stack; concrete-service imports remain checked.
@@ -346,6 +348,8 @@ _CORE_SERVICE_NAMES_OK: frozenset[str] = frozenset({
     "DeviceNotBoundError",
     "UnknownProviderError",
     "ConnInfoBuildError",
+    "DeviceOfflineError",
+    "DeviceConnectionUnavailableError",
     # ── Surfaced by widening the regex to cover ``core/services/<file>`` (R11/F43)
     # Those imports previously matched nothing and skipped this check entirely.
     #

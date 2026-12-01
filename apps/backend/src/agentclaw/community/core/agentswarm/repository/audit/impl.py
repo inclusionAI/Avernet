@@ -12,9 +12,11 @@ Mirrors :class:`agentclaw.community.core.repository.implementations.governance.a
 
 Rows are written by the HTTP router for: accepted submits, rejected submits
 (admission reasons: ``tenant_limit`` / ``config_missing`` / ``queue_depth`` /
-``global_limit``), and cancel requests (``not_found`` when the tenant cannot
-see the run). Health/ready and per-poll reads are deliberately not audited —
-the closed action set is:
+``global_limit`` / ``identity_source_missing`` /
+``identity_source_invalid_<reason>``, where ``<reason>`` is one of
+``not_owned`` / ``no_passport`` / ``unverified``), and cancel requests
+(``not_found`` when the tenant cannot see the run). Health/ready and per-poll
+reads are deliberately not audited — the closed action set is:
 
     submit_accepted | submit_rejected | cancel_requested
 """
@@ -48,6 +50,14 @@ class AuditAction(StrEnum):
     SUBMIT_ACCEPTED = "submit_accepted"
     SUBMIT_REJECTED = "submit_rejected"
     CANCEL_REQUESTED = "cancel_requested"
+    # Definition lifecycle. Definitions are human-authored configuration, so
+    # their edits belong in the same trail as submit/cancel.
+    DEFINITION_CREATED = "definition_created"
+    DEFINITION_REVISED = "definition_revised"
+    DEFINITION_DELETED = "definition_deleted"
+    DEFINITION_NAME_CONFLICT = "definition_name_conflict"
+    DEFINITION_ROW_CONFLICT = "definition_row_conflict"
+    DEFINITION_MANIFEST_REJECTED = "definition_manifest_rejected"
 
 
 class AgentSwarmAuditWriter:

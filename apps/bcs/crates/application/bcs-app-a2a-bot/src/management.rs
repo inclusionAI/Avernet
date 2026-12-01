@@ -11,6 +11,7 @@ fn failure(code: Code, field: &str, reason: &'static str) -> ServiceError {
 }
 fn view(provider: &str, record: A2aBotRecord) -> ServiceResult<ManagedA2aCard> {
     Ok(ManagedA2aCard {
+        catalog_labels: record.catalog_labels,
         provider_name: provider.into(),
         agent_name: bcs_service_api::types::a2a_bot::card_bot_name(&record.agent_card)
             .map_err(|_| failure(Code::InvalidCard, "agent_card.name", "INVALID_NAME"))?
@@ -19,10 +20,41 @@ fn view(provider: &str, record: A2aBotRecord) -> ServiceResult<ManagedA2aCard> {
         provider_bot_ref: record.provider_bot_ref,
         agent_card_url: record.agent_card_url,
         agent_card: record.agent_card,
+        agent_id: record.agent_id,
+        visibility: record.visibility,
+        status: record.status,
+        user_visibility: record.user_visibility,
     })
 }
+
+fn identity_conflict() -> ServiceError {
+    ServiceError::A2aManagement(ManagementError::new(
+        Code::AgentIdentityConflict, "agent_id", "IDENTITY_CONFLICT"))
+}
+
+/// Resolve a Card PUT AgentId against the latest dedicated column. Omission
+/// preserves the stored value; null and an empty value preserve an empty
+/// representation but cannot clear a nonempty identity.
+fn resolve_update_identity(
+    declaration: &bcs_service_api::types::a2a_bot::A2aAgentIdentity,
+    current: &Option<String>,
+) -> ServiceResult<Option<String>> {
+    use bcs_service_api::types::a2a_bot::A2aAgentIdentity;
+    let empty = current.as_deref().unwrap_or("").is_empty();
+    match declaration {
+        A2aAgentIdentity::Omitted => Ok(current.clone()),
+        A2aAgentIdentity::Null if empty => Ok(None),
+        A2aAgentIdentity::Text(value) if empty => Ok(Some(value.clone())),
+        A2aAgentIdentity::Text(value)
+            if current.as_deref().is_some_and(|current| current == value.as_str()) =>
+        {
+            Ok(current.clone())
+        }
+        _ => Err(identity_conflict()),
+    }
+}
 impl A2aBotManagement {
-    async fn public_provider(&self, token: &str) -> ServiceResult<(String, String, String)> {
+    async fn authenticated_public_provider(&self, token: &str) -> ServiceResult<(String, String, String)> {
         let provider = self.providers.authenticate_provider_admin(token).await?;
         if provider.disabled {
             return Err(failure(Code::PermissionDenied, "", "PROVIDER_DISABLED"));
@@ -31,9 +63,6 @@ impl A2aBotManagement {
             .slug
             .filter(|s| bcs_service_api::types::a2a_bot::valid_provider_name(s))
             .ok_or_else(|| failure(Code::ServiceUnavailable, "", "PROVIDER_NAME_NOT_CONFIGURED"))?;
-        self.providers
-            .pin_a2a_provider_name(&provider.provider_id, &name)
-            .await?;
         Ok((provider.provider_id, name, provider.config))
     }
     async fn public_record_by_id(&self, provider: &str, bot_id: &str) -> ServiceResult<A2aBotRecord> {
@@ -72,6 +101,7 @@ impl A2aBotManagement {
                 (Some(url), card)
             }
         };
+        bcs_service_api::types::a2a_card_projection::project_agent_card_capabilities(Some(&card.raw))?;
         Ok((url, card))
     }
     pub(super) async fn public_register(
@@ -79,7 +109,14 @@ impl A2aBotManagement {
         command: RegisterAgentCommand,
     ) -> ServiceResult<ManagedA2aCard> {
         let (provider_id, provider_name, provider_config) =
-            self.public_provider(&command.provider_admin_token).await?;
+            self.authenticated_public_provider(&command.provider_admin_token).await?;
+        let labels=self.policy.normalize(command.catalog_labels)?;
+        if command.now_ms < 0 {
+            return Err(failure(Code::InvalidRequest, "", "INVALID_REGISTRATION_TIME"));
+        }
+        if self.registration.is_none() {
+            return Err(failure(Code::ServiceUnavailable, "", "REGISTRATION_NOT_CONFIGURED"));
+        }
         let provider = self
             .providers
             .get_provider_by_slug(&provider_name)
@@ -108,6 +145,8 @@ impl A2aBotManagement {
         policy::validate_provider_bot_ref(&command.provider_bot_ref)?;
         let (url, card) = self.public_load(command.source).await?;
         policy::validate_summary(command.summary.as_deref(), &card.raw)?;
+        self.authorize(&provider_id, &command.provider_admin_token).await?;
+        self.providers.pin_a2a_provider_name(&provider_id, &provider_name).await?;
         let outcome = self
             .register_loaded_with_visibility(
                 bcs_service_api::RegisterProviderBotCommand {
@@ -130,6 +169,8 @@ impl A2aBotManagement {
                 card,
                 command.now_ms,
                 command.visibility,
+                command.agent_id,
+                labels,
             )
             .await?;
         let record = self
@@ -140,7 +181,7 @@ impl A2aBotManagement {
         view(&provider_name, record)
     }
     pub(super) async fn public_find(&self, token:&str, provider_bot_ref:&str) -> ServiceResult<Vec<ManagedA2aCard>> {
-        let (provider,label,_)=self.public_provider(token).await?;
+        let (provider,label,_)=self.authenticated_public_provider(token).await?;
         policy::validate_provider_bot_ref(provider_bot_ref)?;
         let Some(record)=self.core.get_by_provider_ref(&provider,provider_bot_ref).await? else {return Ok(vec![])};
         let record=self.public_record_by_id(&provider,&record.bot_uuid).await?;
@@ -148,15 +189,19 @@ impl A2aBotManagement {
         if record.provider_bot_ref!=provider_bot_ref {
             return Err(failure(Code::TargetChanged,"provider_bot_ref","TARGET_CHANGED"));
         }
-        Ok(vec![view(&label,record)?])
+        let result=view(&label,record)?;
+        self.providers.pin_a2a_provider_name(&provider, &label).await?;
+        Ok(vec![result])
     }
     pub(super) async fn public_get(
         &self,
         token: &str,
         bot_id: &str,
     ) -> ServiceResult<ManagedA2aCard> {
-        let (provider, label, _) = self.public_provider(token).await?;
-        view(&label, self.public_record_by_id(&provider, bot_id).await?)
+        let (provider, label, _) = self.authenticated_public_provider(token).await?;
+        let result=view(&label, self.public_record_by_id(&provider, bot_id).await?)?;
+        self.providers.pin_a2a_provider_name(&provider, &label).await?;
+        Ok(result)
     }
     pub(super) async fn public_update(
         &self,
@@ -164,13 +209,17 @@ impl A2aBotManagement {
         bot_id: &str,
         source: Option<A2aCardSource>,
         visibility: Option<bcs_service_api::types::a2a_bot::A2aRegistrationVisibility>,
+        agent_id: bcs_service_api::types::a2a_bot::A2aAgentIdentity,
+        labels: Option<bcs_service_api::types::catalog_labels::CatalogLabelsInput>,
     ) -> ServiceResult<ManagedA2aCard> {
-        let (provider, label, _) = self.public_provider(token).await?;
-        if source.is_none() && visibility.is_none() {return Err(failure(Code::InvalidRequest,"","UPDATE_REQUIRED"));}
+        let (provider, label, _) = self.authenticated_public_provider(token).await?;
+        if source.is_none() && visibility.is_none() && labels.is_none() && agent_id==bcs_service_api::types::a2a_bot::A2aAgentIdentity::Omitted {return Err(failure(Code::InvalidRequest,"","UPDATE_REQUIRED"));}
+        let labels=labels.map(|input|self.policy.normalize(input)).transpose()?;
         let target = self.public_record_by_id(&provider, bot_id).await?;
         let loaded = match source {Some(source)=>Some(self.public_load(source).await?),None=>None};
         // Retry only local CAS races, never the outbound fetch. Each attempt
         // rechecks the original identity and binding, so renames cannot retarget.
+        let mut provider_name_pinned = false;
         for _ in 0..3 {
             self.authorize(&provider, token).await?;
             let current = self
@@ -184,13 +233,28 @@ impl A2aBotManagement {
                 .ok_or_else(|| failure(Code::TargetChanged, "bot_id", "TARGET_CHANGED"))?;
             let (url,raw)=match &loaded {Some((url,card))=>(url.clone(),card.raw.clone()),None=>(current.agent_card_url.clone(),current.agent_card.clone())};
             policy::validate_source_transition(&current.agent_card, &raw)?;
+            if loaded.is_none() {
+                bcs_service_api::types::a2a_card_projection::project_agent_card_capabilities(Some(&raw))?;
+            }
             let revision = current
                 .revision
                 .checked_add(1)
                 .ok_or_else(|| failure(Code::InternalError, "", "REVISION_EXHAUSTED"))?;
+            // Reserve the name only after auth, label, target and Card validation.
+            // Pin at most once per request; the store still fences concurrent slug changes.
+            if !provider_name_pinned {
+                self.providers.pin_a2a_provider_name(&provider, &label).await?;
+                provider_name_pinned = true;
+            }
             let next = A2aBotRecord {
+                // Omission preserves this CAS attempt's latest labels, not the pre-fetch snapshot.
+                catalog_labels: labels.clone().unwrap_or_else(||current.catalog_labels.clone()),
                 agent_card_url: url.clone(),
                 agent_card: raw,
+                agent_id: resolve_update_identity(&agent_id,&current.agent_id)?,
+                visibility: visibility.clone().unwrap_or(current.visibility),
+                status: current.status,
+                user_visibility: current.user_visibility,
                 revision,
                 ..current
             };
@@ -209,12 +273,47 @@ impl A2aBotManagement {
             "CONCURRENT_UPDATE",
         ))
     }
+    pub(super) async fn public_update_metadata(
+        &self,
+        command: bcs_service_api::application::a2a_bot::UpdateAgentCardMetadataCommand,
+    ) -> ServiceResult<ManagedA2aCard> {
+        let (provider, label, _) = self.authenticated_public_provider(&command.provider_admin_token).await?;
+        if command.catalog_labels.is_none() && command.status.is_none()
+            && command.visibility.is_none() && command.user_visibility.is_none() {
+            return Err(failure(Code::InvalidRequest, "", "METADATA_UPDATE_REQUIRED"));
+        }
+        let labels=command.catalog_labels.map(|input|self.policy.normalize(input)).transpose()?;
+        for _ in 0..3 {
+            self.authorize(&provider, &command.provider_admin_token).await?;
+            let current=self.public_record_by_id(&provider, &command.bot_id).await?;
+            let revision=current.revision.checked_add(1)
+                .ok_or_else(|| failure(Code::InternalError, "", "REVISION_EXHAUSTED"))?;
+            let mut next=current.clone();
+            next.revision=revision;
+            if let Some(labels)=&labels { next.catalog_labels=labels.clone(); }
+            if let Some(visibility)=command.visibility { next.visibility=visibility.clone(); }
+            if let Some(status)=command.status { next.status=status; }
+            if let Some(user_visibility)=command.user_visibility { next.user_visibility=user_visibility; }
+            match self.core.commit_card_with_visibility(next, revision-1, command.visibility).await {
+                Ok(record) => {
+                    self.providers.pin_a2a_provider_name(&provider, &label).await?;
+                    return view(&label, record);
+                }
+                Err(ServiceError::Conflict(_)) => continue,
+                Err(ServiceError::Forbidden(_)) => {
+                    return Err(failure(Code::TargetChanged, "bot_id", "TARGET_CHANGED"));
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        Err(failure(Code::TargetChanged, "bot_id", "CONCURRENT_UPDATE"))
+    }
     pub(super) async fn public_refresh(
         &self,
         token: &str,
         bot_id: &str,
     ) -> ServiceResult<ManagedA2aCard> {
-        let (provider, label, _) = self.public_provider(token).await?;
+        let (provider, label, _) = self.authenticated_public_provider(token).await?;
         let old = self.public_record_by_id(&provider, bot_id).await?;
         let url = old
             .agent_card_url
@@ -227,6 +326,7 @@ impl A2aBotManagement {
             .revision
             .checked_add(1)
             .ok_or_else(|| failure(Code::InternalError, "", "REVISION_EXHAUSTED"))?;
+        self.providers.pin_a2a_provider_name(&provider, &label).await?;
         let next = A2aBotRecord {
             agent_card: card.raw,
             revision,

@@ -14,6 +14,10 @@ interface BotSessionFileOverlaysProps {
   userId: string | null;
   ownerId?: string;
   stage?: BotRuntimeStage;
+  /** 多实例选中实例(openspec add-session-files-device-uuid 扩展段),预览内容链定向;缺省不携带 */
+  deviceUuid?: string;
+  /** 好友会话身份(2026-11-19 需求追加:预览内容链携带 f_user_id),缺省不携带 */
+  friendUserId?: string;
   files: UseBotSessionFilesResult;
   upload: UseBotSessionFileUploadResult;
   drawerOpen: boolean;
@@ -33,7 +37,7 @@ interface BotSessionFileOverlaysProps {
  * BotSessionFilesPanel 保持「挂载 == 打开」的列表刷新语义，仅展开态渲染。
  */
 export function BotSessionFileOverlays(props: BotSessionFileOverlaysProps) {
-  const { botId, sessionId, userId, ownerId, stage, files, upload } = props;
+  const { botId, sessionId, userId, ownerId, stage, deviceUuid, friendUserId, files, upload } = props;
   return (
     <>
       <BotUploadFilesModal
@@ -65,6 +69,8 @@ export function BotSessionFileOverlays(props: BotSessionFileOverlaysProps) {
             userId={userId ?? undefined}
             ownerId={ownerId}
             stage={stage}
+            deviceUuid={deviceUuid}
+            friendUserId={friendUserId}
             onClose={props.onCloseDrawer}
             onUploadClick={props.onOpenUpload}
             onOpen={() => void files.refresh()}

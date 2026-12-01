@@ -50,8 +50,14 @@ from agentclaw.community.adapters.http.openapi_v1.engine_runtime.sessions.schema
     _window,
 )
 from agentclaw.community.adapters.http.openapi_v1.engine_runtime.sessions.converter_creation import reconcile_created_session
-from agentclaw.community.adapters.http.openapi_v1.engine_runtime.sessions.dependencies_session_files import OpenApiSessionFileAdapter, UploadActorNameDep
-from agentclaw.community.adapters.http.openapi_v1.engine_runtime.sessions.file_access import authorize_file_list
+from agentclaw.community.adapters.http.openapi_v1.engine_runtime.sessions.dependencies_session_files import (
+    OpenApiSessionFileAdapter,
+    UploadActorNameDep,
+)
+from agentclaw.community.adapters.http.openapi_v1.engine_runtime.sessions.file_access import (
+    authorize_file_list,
+    authorize_file_operation,
+)
 from agentclaw.community.adapters.http.openapi_v1.engine_runtime.enums import RuntimeStage
 from agentclaw.community.adapters.http.openapi_v1.engine_runtime.params import (
     DeviceUuidQuery,
@@ -71,8 +77,8 @@ from agentclaw.community.adapters.http.openapi_v1.responses import (
 from agentclaw.community.api.engine_runtime_service import EngineRuntimeRelayProtocol
 from agentclaw.community.api.expert_chat_service import ExpertChatServiceProtocol
 from agentclaw.community.api.human_bot_friendship_service import HumanBotFriendshipServiceProtocol
-from agentclaw.community.adapters.http.openapi_v1.engine_runtime.gating import resolve_operable_bot
 from agentclaw.community.core.engine_runtime.errors import (
+    EngineCallerRuntimePreparingError,
     EngineDeviceNotReadyError,
     EngineResourceNotFoundError,
     EngineUpstreamError,
@@ -80,10 +86,7 @@ from agentclaw.community.core.engine_runtime.errors import (
 from agentclaw.community.core.engine_runtime.session_key import SessionKeyCodecRegistry
 from agentclaw.community.core.resources.service import FileTooLargeError
 from agentclaw.community.core.runtime_binding.models import RuntimeBindingRequest
-from agentclaw.community.core.expert_chat.errors import (
-    BotNotFoundError as ExpertBotNotFoundError,
-    ConnectionError as ExpertConnectionError,
-)
+from .listing import list_sessions, _raise_expert_error
 from agentclaw.community.di import Injected
 from agentclaw.community.utils.runtime_list_timing import mark
 router = APIRouter(
@@ -91,6 +94,7 @@ router = APIRouter(
     tags=["sessions"],
     route_class=PublicAPIRoute,
 )
+router.add_api_route("", list_sessions, methods=["GET"], response_model=Envelope[SessionPage])
 
 #: The path parameter naming the session an operation addresses.
 SessionIdPath = Annotated[
@@ -116,85 +120,6 @@ _LOOKAHEAD = 1
 #: Generous for a conversation; bounded enough that a page number cannot be
 #: turned into device load.
 _MAX_HISTORY_DEPTH = 5000
-
-def _raise_expert_error(error: Exception) -> None:
-    if isinstance(error, ExpertBotNotFoundError):
-        raise EngineResourceNotFoundError("friend session not found") from error
-    if isinstance(error, ExpertConnectionError):
-        raise EngineDeviceNotReadyError("friend bot runtime is not ready") from error
-    raise error
-
-
-@router.get("", response_model=Envelope[SessionPage])
-@envelope_errors
-async def list_sessions(
-    bot_id: BotIdPath,
-    page: PageParamsDep,
-    user_id: UserIdDep,
-    owner_id: OwnerIdDep,
-    request: Request,
-    stage: StageQuery = RuntimeStage.DRAFT,
-    device_uuid: DeviceUuidQuery = None,
-    f_user_id: FriendUserIdQuery = None,
-    agent_id: Annotated[
-        str | None, Query(description="Only sessions belonging to this agent.")
-    ] = None,
-    session_key: Annotated[
-        str | None,
-        Query(
-            description="Only the session with this key. Pass the value "
-            "verbatim; no encoding is required."
-        ),
-    ] = None,
-    relay: EngineRuntimeRelayProtocol = Injected(EngineRuntimeRelayProtocol),
-    friendships: HumanBotFriendshipServiceProtocol = Injected(HumanBotFriendshipServiceProtocol),
-    expert: ExpertChatServiceProtocol = Injected(ExpertChatServiceProtocol),
-) -> Envelope[SessionPage]:
-    """List the bot's sessions."""
-    mark("handler")
-    facts = await _resolve_session_backend(
-        relay=relay, friendships=friendships, expert=expert, request=request,
-        bot_id=bot_id, user_id=user_id, owner_id=owner_id, friend_user_id=f_user_id, stage=stage, device_uuid=device_uuid,
-    )
-    params: dict[str, Any] = _window(page)
-    if (facts.owner_id if facts is not None else owner_id) == user_id:
-        params.update(user_id=user_id, source="all_but_others")
-    if agent_id:
-        params["agent_id"] = agent_id
-    # Both filters are applied upstream, *before* the engine paginates — so
-    # they have to travel with the window rather than being applied to what
-    # came back, or the page boundaries would not line up with the filter.
-    if session_key:
-        params["session_key"] = session_key
-    if facts is None:
-        try:
-            friend_result = await expert.list_chat_sessions(
-                user_id=f_user_id, bot_id=bot_id, owner_id=owner_id,
-                session_key=session_key, limit=params["limit"],
-                offset=params["offset"],
-                iam_token=request.cookies.get("IAM_TOKEN") or None,
-                bcn_friend_authorized=True, actor_user_id=user_id,
-            )
-        except Exception as error:
-            _raise_expert_error(error)
-        mapped = [_map_session(d) for d in _as_list(friend_result)]
-        total, items = _page(mapped, page, reported=friend_result.get("total"))
-        return page_envelope(total, items, request)
-    result = await relay.call(
-        bot_id=bot_id,
-        owner_id=owner_id,
-        facts=facts,
-        stage=stage.value,
-        **({"device_uuid": device_uuid} if device_uuid is not None else {}),
-        method="GET",
-        path="/api/sessions",
-        params=params,
-    )
-    mapped = [_map_session(d, engine_type=facts.active_engine) for d in _as_list(result.data)]
-    # The session list reports no total; derive it from the window.
-    total, items = _page(mapped, page, reported=result.total)
-    return page_envelope(total, items, request)
-
 
 @router.post("", status_code=201, response_model=Envelope[Session])
 @envelope_errors
@@ -225,6 +150,10 @@ async def create_session(
             )
             session_key = created_result.get("session_key")
             if not session_key:
+                if created_result.get("need_poll"):
+                    raise EngineCallerRuntimePreparingError(
+                        "caller runtime is preparing"
+                    )
                 raise EngineDeviceNotReadyError("friend bot runtime is not ready")
             requested = {
                 key: value
@@ -629,26 +558,30 @@ async def create_session_file_upload_intents(
     owner_id: OwnerIdDep,
     request: Request,
     stage: StageQuery = RuntimeStage.DRAFT,
+    f_user_id: FriendUserIdQuery = None,
+    device_uuid: DeviceUuidQuery = None,
     relay: EngineRuntimeRelayProtocol = Injected(EngineRuntimeRelayProtocol),
+    friendships: HumanBotFriendshipServiceProtocol = Injected(HumanBotFriendshipServiceProtocol),
+    expert: ExpertChatServiceProtocol = Injected(ExpertChatServiceProtocol),
     adapter: OpenApiSessionFileAdapter = Injected(OpenApiSessionFileAdapter),
 ) -> Envelope[SessionFileUploadIntentResult]:
-    facts = await resolve_operable_bot(
-        relay,
-        bot_id,
-        caller_id=user_id,
-        owner_id=owner_id,
-        stage=stage.value,
-        surface="sessions",
+    access = await authorize_file_operation(
+        request=request, bot_id=bot_id, session_id=session_id, user_id=user_id,
+        owner_id=owner_id, stage=stage, friend_user_id=f_user_id,
+        relay=relay, friendships=friendships, expert=expert,
+        require_explicit_subject=True,
     )
     try:
         intents = adapter.create_upload_intents(
             actor_user_id=user_id,
             creator_name=creator_name,
+            session_user_id=access.session_user_id,
+            device_uuid=device_uuid,
             owner_id=owner_id,
             bot_id=bot_id,
             session_key=session_id,
-            stage=stage.value,
-            engine_type=facts.active_engine,
+            stage=access.stage,
+            engine_type=access.facts.active_engine,
             files=[
                 (item.filename, item.size_bytes, item.content_hash)
                 for item in body.files
@@ -686,12 +619,16 @@ async def complete_session_file_upload(
     owner_id: OwnerIdDep,
     request: Request,
     stage: StageQuery = RuntimeStage.DRAFT,
+    f_user_id: FriendUserIdQuery = None,
     relay: EngineRuntimeRelayProtocol = Injected(EngineRuntimeRelayProtocol),
+    friendships: HumanBotFriendshipServiceProtocol = Injected(HumanBotFriendshipServiceProtocol),
+    expert: ExpertChatServiceProtocol = Injected(ExpertChatServiceProtocol),
     adapter: OpenApiSessionFileAdapter = Injected(OpenApiSessionFileAdapter),
 ) -> Envelope[SessionFile]:
-    await resolve_operable_bot(
-        relay, bot_id, caller_id=user_id, owner_id=owner_id, stage=stage.value,
-        surface="sessions",
+    await authorize_file_operation(
+        request=request, bot_id=bot_id, session_id=session_id, user_id=user_id,
+        owner_id=owner_id, stage=stage, friend_user_id=f_user_id,
+        relay=relay, friendships=friendships, expert=expert,
     )
     try:
         record = adapter.complete_upload(
@@ -725,7 +662,7 @@ async def session_file_materialize_status(
     expert: ExpertChatServiceProtocol = Injected(ExpertChatServiceProtocol),
     adapter: OpenApiSessionFileAdapter = Injected(OpenApiSessionFileAdapter),
 ) -> Envelope[SessionFile]:
-    await authorize_file_list(
+    await authorize_file_operation(
         request=request, bot_id=bot_id, session_id=session_id, user_id=user_id,
         owner_id=owner_id, stage=stage, friend_user_id=f_user_id,
         relay=relay, friendships=friendships, expert=expert,
@@ -752,6 +689,7 @@ async def list_ready_session_files(
     request: Request,
     stage: StageQuery = RuntimeStage.DRAFT,
     f_user_id: FriendUserIdQuery = None,
+    device_uuid: DeviceUuidQuery = None,
     relay: EngineRuntimeRelayProtocol = Injected(EngineRuntimeRelayProtocol),
     friendships: HumanBotFriendshipServiceProtocol = Injected(HumanBotFriendshipServiceProtocol),
     expert: ExpertChatServiceProtocol = Injected(ExpertChatServiceProtocol),
@@ -769,6 +707,7 @@ async def list_ready_session_files(
             ),
             session_key=session_id,
             session_user_id=f_user_id,
+            device_uuid=device_uuid,
         )
     except ValueError as exc:
         _session_file_not_found(exc)
@@ -797,6 +736,7 @@ async def stream_session_file_content(
     request: Request,
     stage: StageQuery = RuntimeStage.DRAFT,
     f_user_id: FriendUserIdQuery = None,
+    device_uuid: DeviceUuidQuery = None,
     disposition: DispositionQuery = "inline",
     relay: EngineRuntimeRelayProtocol = Injected(EngineRuntimeRelayProtocol),
     friendships: HumanBotFriendshipServiceProtocol = Injected(HumanBotFriendshipServiceProtocol),
@@ -815,6 +755,7 @@ async def stream_session_file_content(
             ),
             session_key=session_id,
             session_user_id=f_user_id,
+            device_uuid=device_uuid,
             resource_id=resource_id,
             disposition=disposition,
         )
@@ -851,20 +792,28 @@ async def delete_session_file(
     owner_id: OwnerIdDep,
     request: Request,
     stage: StageQuery = RuntimeStage.DRAFT,
+    f_user_id: FriendUserIdQuery = None,
+    device_uuid: DeviceUuidQuery = None,
     relay: EngineRuntimeRelayProtocol = Injected(EngineRuntimeRelayProtocol),
+    friendships: HumanBotFriendshipServiceProtocol = Injected(HumanBotFriendshipServiceProtocol),
+    expert: ExpertChatServiceProtocol = Injected(ExpertChatServiceProtocol),
     adapter: OpenApiSessionFileAdapter = Injected(OpenApiSessionFileAdapter),
 ) -> Envelope[Deleted]:
-    await resolve_operable_bot(
-        relay, bot_id, caller_id=user_id, owner_id=owner_id, stage=stage.value,
-        surface="sessions",
+    access = await authorize_file_operation(
+        request=request, bot_id=bot_id, session_id=session_id, user_id=user_id,
+        owner_id=owner_id, stage=stage, friend_user_id=f_user_id,
+        relay=relay, friendships=friendships, expert=expert,
+        require_explicit_subject=True,
     )
     try:
         await adapter.delete(
             target=RuntimeBindingRequest(
-                bot_id=bot_id, owner_id=owner_id, actor_user_id=user_id, stage=stage.value,
+                bot_id=bot_id, owner_id=owner_id, actor_user_id=user_id, stage=access.stage,
             ),
             session_key=session_id,
             resource_id=resource_id,
+            session_user_id=access.session_user_id,
+            device_uuid=device_uuid,
         )
     except ValueError as exc:
         _session_file_not_found(exc)

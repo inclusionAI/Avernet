@@ -18,7 +18,7 @@ import { history } from '@umijs/max';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { ReadOnlyConversationPanel } from '../components/ReadOnlyConversationPanel';
-import { CodingBotConversationStage } from './CodingBotConversationStage';
+import { RetainedCodingBotStage } from './RetainedCodingBotStage';
 import { StandardConversationStageContainer } from './StandardConversationStageContainer';
 import { ConversationMobileSidebarDrawer } from './components/ConversationMobileSidebarDrawer';
 import { ConversationSessionPlaceholder } from './components/ConversationSessionPlaceholder';
@@ -32,8 +32,9 @@ import { useConversationSelection } from './hooks/useConversationSelection';
 import { useConversationSessionPlaceholder } from './hooks/useConversationSessionPlaceholder';
 import { useConversationSessions } from './hooks/useConversationSessions';
 import { useConversationUrlSync } from './hooks/useConversationUrlSync';
+import { useExpandedCodingBotStatusPolling } from './hooks/useExpandedCodingBotStatusPolling';
 import { useLegacyShareLinkGuard } from './hooks/useLegacyShareLinkGuard';
-import { useManagedBotOthers } from './hooks/useManagedBotOthers';
+import { useLegacyFriendOthers } from './hooks/useLegacyFriendOthers';
 
 export default function ConversationPage(): JSX.Element {
   const { identity: human } = useHumanIdentity();
@@ -60,11 +61,7 @@ export default function ConversationPage(): JSX.Element {
     friendBots: directory.friendBots,
     sessions,
   });
-  const others = useManagedBotOthers({
-    userId,
-    managedBots: managedAndTeamBots,
-    enabled: true,
-  });
+  const others = useLegacyFriendOthers(userId, managedAndTeamBots);
   // 创建入口弹窗空间下拉数据(2026-11-05 验收微调,同日二轮):复用全局空间上下文并按
   // 侧栏切换顺序排序(个人空间置顶+团队 gmtModified 倒序,与 SpaceSwitcher 共享同一函数,
   // 验收问题「弹窗与左栏顺序不一致」的对齐);默认选中当前空间,确认后带空间上下文跳 Bot 管理页。
@@ -118,21 +115,23 @@ export default function ConversationPage(): JSX.Element {
   // 停用旧用户会话,防止上一用户的缓存/选中串号。
   const interactiveBot = identityChanged || !userId ? null : interactive.bot;
   const selectedSession = interactive.session;
-  const codingBotPreload = getCapabilities().getCodingBotConversationHost().value?.preload;
-
+  const codingBotHost = getCapabilities().getCodingBotConversationHost().value;
+  const codingBotPreload = codingBotHost?.preload;
   // interactive.bot 只有在目标 Session 已解析后才存在，太晚。这里从目录推导当前
-  // 选中 Bot，以便在“Bot 已识别、Session 未就绪”时就开始预载 qiankun 入口资产。
+  // 选中 Bot，以便在“Bot 已识别、Session 未就绪”时就挂载 embedded Stage。
   const selectedCodingBot = useMemo(() => {
     const selectedBot = managedAndTeamBots.find(
       (view) => view.section === store.selectedSection && view.bot.botId === store.selectedBotId,
     )?.bot;
     return selectedBot?.isAgentCodingBot === true ? selectedBot : null;
   }, [managedAndTeamBots, store.selectedBotId, store.selectedSection]);
-  const shouldPreloadCodingBot = selectedCodingBot !== null;
 
+  // `/workspace/chat` 是 Coding Bot 的主对话入口，页面挂载后先预载 qiankun 入口资产。
+  // 这里不等待目录解析：目录接口在弱网/慢查询时会成为首个瓶颈，若等它返回才开始
+  // 下载 Agentcoding，用户点击“新建会话”时仍会进入冷启动窗口。
   useEffect(() => {
-    if (shouldPreloadCodingBot) codingBotPreload?.();
-  }, [codingBotPreload, shouldPreloadCodingBot]);
+    codingBotPreload?.();
+  }, [codingBotPreload]);
 
   // URL 已指定 Bot 但目录仍在解析时不能挂载普通 Runtime;否则 Coding Bot 会在
   // 目录返回前短暂初始化 useBotChat(null)。这个轻量 Stage 只等待目录结论。
@@ -142,9 +141,13 @@ export default function ConversationPage(): JSX.Element {
     [managedAndTeamBots, directory.friendBots],
   );
 
+  useExpandedCodingBotStatusPolling({ chatBots, userId });
+
   // 只读(others)装配:三元组不完整时 Hook 内部只清态不发请求。
   const selectionIsReadonly = origin === 'others' && selectedCodingBot === null && store.selectedBotId !== null;
   const readonlyHistory = useConversationHistory({
+    userId,
+    range: (readonly.bot ? getCapabilities().getConversationInstanceScope().value?.getSessionRange(readonly.bot) : undefined) ?? undefined,
     bot: selectionIsReadonly ? readonly.bot : null,
     friendUserId: selectionIsReadonly ? store.selectedFriendUserId : null,
     sessionId: selectionIsReadonly ? store.selectedSessionId : null,
@@ -238,6 +241,12 @@ export default function ConversationPage(): JSX.Element {
           }}
         />
         <div className="relative flex h-full min-h-0 min-w-0 flex-1">
+          {human && !identityChanged && (
+            <RetainedCodingBotStage key={human.userId}
+              bot={selectionIsReadonly ? null : selectedCodingBot}
+              session={selectedSession} human={human} placeholder={placeholder}
+              onOpenSessionList={() => setMobileListOpen(true)} />
+          )}
           {selectionIsReadonly ? (
             <ReadOnlyConversationPanel
               bot={readonly.bot}
@@ -253,18 +262,7 @@ export default function ConversationPage(): JSX.Element {
               onLoadMore={() => void readonlyHistory.loadMore()}
               onOpenSessionList={() => setMobileListOpen(true)}
             />
-          ) : selectedCodingBot ? (
-            // managed/team Coding Bot 被选中即挂载 Stage；sessionId 只决定子应用打开的
-            // 会话，不决定 Runtime identity。loading / empty / unselected / error 等
-            // placeholder 统一覆盖在其上方，目标 controller 仍可完成注册。
-            <CodingBotConversationStage
-              bot={selectedCodingBot}
-              session={selectedSession}
-              human={human}
-              placeholder={placeholder}
-              onOpenSessionList={() => setMobileListOpen(true)}
-            />
-          ) : placeholder ? (
+          ) : selectedCodingBot ? null : placeholder ? (
             // 其他加载/失败/筛选空态继续由宿主占位，不启动消息 Runtime。
             <ConversationSessionPlaceholder model={placeholder} onOpenSessionList={() => setMobileListOpen(true)} />
           ) : selectedBotPending ? (

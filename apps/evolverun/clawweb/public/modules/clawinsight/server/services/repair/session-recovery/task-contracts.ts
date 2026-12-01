@@ -13,7 +13,7 @@ export const RECOVERY_COMPLETION_REASONS = ["user_continued", "target_unavailabl
 export type RecoveryCompletionReason = typeof RECOVERY_COMPLETION_REASONS[number];
 export type RecoveryInterventionStatus = "none" | "performed" | "unknown";
 /** Owner-facing business handoff, separate from the full investigation report. */
-export type RecoveryOwnerHandoffContent = { summary: string; instructions: string };
+export type RecoveryOwnerHandoffContent = { summary: string; instructions: string; reason?: "owner_material_needed" };
 /** Owner processing receipt; neither environment approval nor proof of recovery. */
 export type RecoveryOwnerRequestInput = {
   reason: "permission";
@@ -85,6 +85,9 @@ export type RecoveryTaskState = {
   taskId: string;
   request: RecoveryRequest;
   level: RecoveryLevel;
+  /** Frozen at admission; absent only on tasks created before quota support. */
+  teamKey?: string;
+  quotaPool?: import('./quota.js').RecoveryQuotaPool;
   status: RecoveryTaskStatus;
   /** Why assessment or recovery ended normally. The MCP reason is read-only legacy compatibility. */
   completionReason?: RecoveryCompletionReason;
@@ -103,8 +106,6 @@ export type RecoveryTaskState = {
   ownerDeadlineAt: number | null;
   /** Absent on legacy tasks and ordinary terminal Owner handoffs. */
   ownerRequest?: RecoveryOwnerRequest;
-  /** Durable notification work marker, including terminal tasks; not a business wait. */
-  ownerCardSyncPending?: boolean;
   plan: (RecoveryPlan & { digest: string; approvedAt: number | null }) | null;
   judgment: RecoveryJudgment | null;
   /** Agent-authored overall closeout summary; absent on legacy tasks or failed generation. */
@@ -140,6 +141,8 @@ export type RecoveryTaskResult = {
 };
 
 export type RecoveryStoredTask = RecoveryTaskState & {
+  /** Frozen credential reference; historical tasks use the Base deployment default. Never stores a secret value. */
+  modelApiKeyRef?: string | null;
   /** Opt-in bootstrap-only audit references; absent from maintenance and mutation reads. */
   trajectoryIndexReads?: import("./bootstrap-evidence.js").TrajectoryIndexRead[];
   /** Transient facts from the existing read audit; never a claim of full session coverage. */
@@ -149,18 +152,28 @@ export type RecoveryStoredTask = RecoveryTaskState & {
   /** Written only at task creation; absence means historical audit coverage cannot be proven. */
   interventionAuditComplete?: true;
   timeline: RecoveryTimelineEvent[];
-  pending_results: RecoveryTaskResult[];
 };
+/** A result snapshot is archived atomically with this transition; never stored in Task config. */
+export type RecoveryTaskChange = RecoveryStoredTask & { resultToReport?: RecoveryTaskResult };
+
 export type RecoveryEffectConfigCheck =
   | { environment: import("../common/task-control-plane.js").AgentControlPlaneEnvironment; config: RecoveryEffectResumeConfig }
   | { environment: import("../common/task-control-plane.js").AgentControlPlaneEnvironment; config: RecoveryEffectResumeConfig | null;
       recheck: { register: boolean; diagnosisVersion: number } };
 
+export type RecoveryTaskDuplicate = Pick<RecoveryStoredTask, 'request' | 'simulation'>;
+
 export interface RecoveryTaskStore {
+  /** Database-only identity read; old external stores can retain their full find implementation. */
+  findForDedup?(taskId: string): Promise<RecoveryTaskDuplicate | null>;
+  listTasks?(query: import('./task-list.js').RecoveryTaskListQuery, ownerId: string,
+    targets?: readonly import('./task-list.js').RecoveryTaskListTarget[]): Promise<import('./task-list.js').RecoveryTaskListPage>;
   create(value: RecoveryStoredTask, stepId: string): Promise<void>;
+  /** Admission precedes preparation; returns false only for a matching existing task. */
+  createPrepared?(value: RecoveryStoredTask, stepId: string, prepare: () => Promise<void>, signal?: AbortSignal): Promise<boolean>;
   find(taskId: string, options?: { forBootstrap?: boolean }): Promise<RecoveryStoredTask | null>;
   listForEvent(eventId: string, ownerId: string, isAdmin: boolean): Promise<RecoveryStoredTask[]>;
-  update(taskId: string, expectedVersion: number, change: (current: RecoveryStoredTask) => RecoveryStoredTask,
+  update(taskId: string, expectedVersion: number, change: (current: RecoveryStoredTask) => RecoveryTaskChange,
     effectResumeClaim?: RecoveryEffectConfigCheck): Promise<RecoveryStoredTask | null>;
   claimRecheckDispatch?(stepId: string): Promise<boolean>;
   recordRecheckJob?(stepId: string, jobId: string, receipt: Record<string, string>): Promise<void>;
@@ -170,11 +183,7 @@ export interface RecoveryTaskStore {
   settleEffectResumeSlot?(taskId: string, slot: RecoveryEffectResumeSlot, jobEnded: (jobId: string) => Promise<boolean>): Promise<boolean>;
   /** Append a notification fact atomically without changing the Agent's business-state version. */
   appendNotification(taskId: string, event: RecoveryTimelineEvent): Promise<boolean>;
-  /** Atomically reserve a due attempt. A stale worker must not send or settle another attempt. */
-  claimResult(taskId: string, resultVersion: number): Promise<number | null>;
-  failResult(taskId: string, resultVersion: number, attempt: number): Promise<void>;
-  acknowledgeResult(taskId: string, resultVersion: number, attempt: number): Promise<void>;
-  listForReporting?(limit: number, afterTaskId: string, controlPlaneEnvironment: import("../common/task-control-plane.js").AgentControlPlaneEnvironment): Promise<{ tasks: RecoveryStoredTask[]; nextTaskId: string }>;
-  listForMaintenance?(limit: number, afterTaskId?: string, environment?: import("../common/task-control-plane.js").AgentControlPlaneEnvironment,
-    includeEffectResumeSlots?: boolean): Promise<Array<RecoveryStoredTask | RecoveryMaintenanceTask>>;
+  /** Append the callback outcome without changing the Agent's business-state version. */
+  appendResultOutcome(taskId: string, resultVersion: number, attempts: number, accepted: boolean): Promise<void>;
+  listForMaintenance?(limit: number, afterTaskId?: string, environment?: import("../common/task-control-plane.js").AgentControlPlaneEnvironment): Promise<Array<RecoveryStoredTask | RecoveryMaintenanceTask>>;
 }

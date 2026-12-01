@@ -1,12 +1,15 @@
 import type {
+  CodingBotSessionArchiveItem,
+  CodingBotSessionArchivePreviewResult,
   ConversationBotSection,
   ConversationOrigin,
+  ConversationSessionArchiveListState,
   ConversationSessionListState,
   ConversationSessionScope,
 } from '@/domain/conversation/types';
 import type { ChatBotView } from '@/services/workspace/botSessionService';
-import type { ConversationBotItemOthers } from './ConversationBotOthersArea';
 import type { ConversationSessionListActions } from '../hooks/useConversationSessionActions';
+import type { ConversationBotItemOthers } from './ConversationBotOthersArea';
 
 export type { ConversationBotItemOthers } from './ConversationBotOthersArea';
 
@@ -29,8 +32,16 @@ export interface ConversationBotItemProps {
   sessions?: ConversationSessionListState;
   /** 仅 managed 传入:others 好友分组区数据。 */
   others?: ConversationBotItemOthers;
-  /** Coding Bot 的 others 直接使用按 sessionId 分流后的扁平会话列表。 */
-  flatCodingOthers?: boolean;
+  /** Coding Bot scope=archived 时的列表态；普通 Bot 不传。 */
+  sessionArchives?: ConversationSessionArchiveListState;
+  sessionArchiveActions?: {
+    onLoadMore(): void;
+    onRetry(): void;
+    onRestore(input: { sessionKeys: string[]; focusRestored: boolean }): Promise<boolean>;
+    onPreview(item: CodingBotSessionArchiveItem): Promise<CodingBotSessionArchivePreviewResult>;
+  };
+  /** Coding Bot 的 others/collab 直接使用按 sessionId 分流后的扁平会话列表。 */
+  flatCodingSharedSessions?: boolean;
   onToggle(): void;
   onOriginChange(origin: ConversationOrigin): void;
   onScopeChange(scope: ConversationSessionScope): void;
@@ -44,6 +55,8 @@ export interface ConversationBotItemProps {
   /** 「Bot 管理」菜单项回调(#2990 还原):跳转该 Bot 所属空间的 Bot 管理页;
    *  好友 Bot 不传(菜单项不渲染);bot.spaceId 有值才显示菜单入口。 */
   onOpenBotManagement?(bot: ChatBotView): void;
+  /** 「移除好友」入口回调(仅好友分组):打开移除确认弹窗;管理/团队分组不传(入口不渲染)。 */
+  onRemoveFriend?(bot: ChatBotView): void;
   /** Bot 正在回复中的会话 id(#2990 还原):仅当前会话;透传会话行渲染 loading 指示。 */
   replyingSessionId?: string | null;
   /** 恢复的单聊会话操作(编辑标题/清除上下文/删除会话);只读/好友分组区不消费。 */

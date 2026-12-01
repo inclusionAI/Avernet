@@ -2,10 +2,12 @@ import { backendRequest, BackendRequestError } from '@/services/backendApi/httpC
 import { createRoutineClient, mapManagedRoutine } from '@/services/botScheduledTasks/service';
 import {
   addressFromKey,
+  createRequestTargets,
   routineKey,
   validateCreateTarget,
   routineInstanceMode,
   type RoutineContext,
+  type RoutineTarget,
 } from '@/services/botScheduledTasks/types';
 import { describeFailure } from '@/services/botScheduledTasks/results';
 import { estimateNextRun } from '@/services/botScheduledTasks/nextRun';
@@ -169,10 +171,7 @@ test.each([
   );
   expect((await client().run(context, mapManagedRoutine(dto, scope))).level).toBe(level);
 });
-test('history validates target without fallback and preserves duplicate run IDs', async () => {
-  const task = mapManagedRoutine({ ...dto, runtime_stage: 'draft', operator_id: undefined }, scope);
-  await expect(client().runs(context, task)).rejects.toThrow('不支持草稿态');
-  expect(request).not.toHaveBeenCalled();
+test('history preserves duplicate run IDs', async () => {
   request.mockResolvedValue(
     ok({
       total: 2,
@@ -189,7 +188,8 @@ test('history validates target without fallback and preserves duplicate run IDs'
 });
 test('keys include owner/bot/target, and deep links retain the same address', () => {
   const row = mapManagedRoutine(dto, scope);
-  expect(row.key).not.toBe(routineKey({ ...row, owner_id: 'other' }, scope));
+  expect(row.key).toBe(routineKey({ ...row, owner_id: 'other' }, scope));
+  expect(row.key).not.toBe(routineKey(row, { ...scope, entityId: 'other-entity' }));
   expect(addressFromKey(row.key, scope)).toMatchObject({
     id: dto.routine_id,
     device_uuid: 'uuid',
@@ -245,52 +245,16 @@ test('an HTTP-success error envelope still preserves uncertainty and never retri
   expect(request).toHaveBeenCalledTimes(1);
 });
 
-test('personal lock reads reuse the general endpoint and honor explicit no-lock state', async () => {
-  request.mockResolvedValue({
-    success: true,
-    data: { locked: false, need_lock: false, has_collaborators: false, is_owner: false, lock: null },
-  });
-  expect(await client().getLock({ ...context, bot_type: 'personal' })).toMatchObject({
-    locked: false,
-    need_lock: false,
-  });
-  expect(request).toHaveBeenCalledWith(
-    '/api/bot/collaborator/lock/info',
-    expect.objectContaining({ method: 'GET', params: { bot_id: 'bot/a', owner_id: 'owner', user_id: 'admin' } }),
-  );
-});
-test('personal lock reads preserve a different holder and do not assume owner exemption', async () => {
-  request.mockResolvedValue({
-    success: true,
-    data: {
-      locked: true,
-      need_lock: true,
-      has_collaborators: true,
-      is_owner: true,
-      lock: { holder_user_id: 'other', holder_name: 'Other' },
-    },
-  });
-  expect(await client().getLock({ ...context, bot_type: 'personal' })).toMatchObject({
-    locked: true,
-    need_lock: true,
-    holder_user_id: 'other',
-  });
-});
-test.each([
-  { success: false, message: 'Lookup failed', request_id: 'lock-trace', data: null },
-  { success: true, data: { locked: false } },
-  { success: true, data: { locked: true, need_lock: true, lock: null } },
-])('failed or incomplete personal lock data never grants no-lock access', async (response) => {
-  request.mockResolvedValue(response);
-  await expect(client().getLock({ ...context, bot_type: 'personal' })).rejects.toThrow();
-  expect(request).toHaveBeenCalledTimes(1);
+test('personal Bots never read any lock endpoint', async () => {
+  await expect(client().getLock({ ...context, bot_type: 'personal' })).rejects.toThrow('个人 Bot');
+  expect(request).not.toHaveBeenCalled();
 });
 test('service lock reads continue using the OpenAPI endpoint and verified owner', async () => {
   request.mockResolvedValue(ok({ locked: false, need_lock: true }));
   await client().getLock(context);
   expect(request).toHaveBeenCalledWith(
     '/openapi/v1/bots/bot%2Fa/edit-lock',
-    expect.objectContaining({ method: 'GET', params: { user_id: 'admin', entity_id: 'owner' } }),
+    expect.objectContaining({ method: 'GET', params: { user_id: 'admin', owner_id: 'owner' } }),
   );
 });
 
@@ -346,10 +310,16 @@ describe('instance selection follows the number of distinct reported UUIDs', () 
   test('duplicate UUIDs and empty IDs do not turn a single instance into multiple', () => {
     expect(routineInstanceMode(instanceContext(['uuid', 'uuid', '', ' ']), 'verify')).toBe('single');
   });
-  test('no UUIDs is unknown and never silently treated as single', () => {
+  test('no UUIDs defers instance resolution to the backend, never silently picks one', () => {
     const missing = instanceContext([]);
-    expect(routineInstanceMode(missing, 'verify')).toBe('unknown');
-    expect(() => validateCreateTarget(missing, form, 'admin')).toThrow('就绪');
+    expect(routineInstanceMode(missing, 'verify')).toBe('defer');
+    expect(routineInstanceMode(missing, 'draft')).toBe('defer');
+    expect(routineInstanceMode(missing, 'online')).toBe('defer');
+    // 未取得清单时不携带 device_uuid：后端按 stage 解析 binding，不活跃时返回阶段化发布提示。
+    expect(validateCreateTarget(missing, { ...form, device_uuid: undefined }, 'admin')).toEqual({
+      runtime_stage: 'verify',
+    });
+    expect(validateCreateTarget(missing, { runtime_stage: 'draft' }, 'admin')).toEqual({ runtime_stage: 'draft' });
   });
   test.each([false, true])('Caller=%s single-instance creation omits UUID', async (caller) => {
     const single = instanceContext(['uuid'], caller);
@@ -392,3 +362,116 @@ describe('instance selection follows the number of distinct reported UUIDs', () 
     });
   });
 });
+
+describe('multi-instance create expands one request per selected instance', () => {
+  test('create targets carry one device_uuid per selected instance', () => {
+    expect(createRequestTargets(context, { runtime_stage: 'verify', device_uuids: ['uuid', 'uuid-2'] }, 'admin')).toEqual([
+      { runtime_stage: 'verify', device_uuid: 'uuid' },
+      { runtime_stage: 'verify', device_uuid: 'uuid-2' },
+    ]);
+  });
+  test('selection is deduped and filtered against the confirmed instance list', () => {
+    expect(
+      createRequestTargets(context, { runtime_stage: 'verify', device_uuids: ['uuid', 'uuid', 'foreign'] }, 'admin'),
+    ).toEqual([{ runtime_stage: 'verify', device_uuid: 'uuid' }]);
+    expect(() => createRequestTargets(context, { runtime_stage: 'verify', device_uuids: ['foreign'] }, 'admin')).toThrow(
+      '请选择',
+    );
+  });
+  test('legacy single device_uuid still yields one create target', () => {
+    expect(createRequestTargets(context, { runtime_stage: 'verify', device_uuid: 'uuid-2' }, 'admin')).toEqual([
+      { runtime_stage: 'verify', device_uuid: 'uuid-2' },
+    ]);
+  });
+  test('Caller mode carries operator_id on every per-instance target', () => {
+    const targets: RoutineTarget[] = createRequestTargets(
+      { ...context, caller_mode: true },
+      { runtime_stage: 'online', device_uuids: ['uuid', 'uuid-2'] },
+      'admin',
+    );
+    expect(targets).toHaveLength(2);
+    for (const target of targets) expect(target).toMatchObject({ runtime_stage: 'online', operator_id: 'admin' });
+  });
+  test('multi create posts once per instance and reports aggregate success', async () => {
+    request.mockResolvedValueOnce(ok(dto, 201000)).mockResolvedValueOnce(ok({ ...dto, routine_id: 'job/b' }, 201000));
+    const result = await client().save(context, { ...form, device_uuids: ['uuid', 'uuid-2'] });
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(request.mock.calls[0][1].data).toMatchObject({ runtime_stage: 'verify', device_uuid: 'uuid' });
+    expect(request.mock.calls[1][1].data).toMatchObject({ runtime_stage: 'verify', device_uuid: 'uuid-2' });
+    for (const [, options] of request.mock.calls) expect(options.data).not.toHaveProperty('device_uuids');
+    expect(result).toMatchObject({ level: 'success', message: '任务已在 2 个实例上创建' });
+    expect(result.routine).toBeUndefined();
+  });
+  test('a failed instance does not block others and the failure is listed for retry', async () => {
+    request
+      .mockResolvedValueOnce(ok(dto, 201000))
+      .mockResolvedValue({ code: 500000, message: '实例不可用', data: null, request_id: 'trace-500' });
+    const result = await client().save(context, { ...form, device_uuids: ['uuid', 'uuid-2'] });
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(result.level).toBe('error');
+    expect(result.message).toContain('已创建 1/2 个实例');
+    expect(result.message).toContain('uuid-2（实例不可用');
+    expect(result.message).toContain('无需重复勾选');
+  });
+});
+
+
+test('legacy Owner links keep owner_id for list and Caller metadata after handoff', async () => {
+  request.mockImplementation(async (url: string) => ok(
+    url.endsWith('/routines') ? { total: 0, items: [] }
+      : url.endsWith('/caller-context') ? { bot_call_type: 'owner' }
+      : url.endsWith('/editors') ? { items: [] }
+      : { bot_id: 'bot', owner_id: 'new-owner', entity_id: 'original', bot_type: 'service', engine: 'teclaw' },
+  ));
+  const legacy = createRoutineClient('bot', undefined, 'collaborator', undefined, 'new-owner');
+  await legacy.list({ runtime_stage: 'online' });
+  await legacy.context();
+  for (const [, options] of request.mock.calls) {
+    expect(options.params).toMatchObject({ user_id: 'collaborator', owner_id: 'new-owner' });
+    expect(options.params).not.toHaveProperty('entity_id');
+  }
+});
+
+test('stable entity takes precedence and current Owner is used only for lock ownership', async () => {
+  request.mockResolvedValue(ok({ total: 0, items: [] }));
+  const handedOff = createRoutineClient('bot', 'original', 'collaborator', undefined, 'new-owner');
+  await handedOff.list({ runtime_stage: 'online' });
+  expect(request.mock.calls[0][1].params).toMatchObject({ entity_id: 'original', user_id: 'collaborator' });
+  expect(request.mock.calls[0][1].params).not.toHaveProperty('owner_id');
+  await handedOff.getLock({ bot_type: 'service', owner_id: 'new-owner' });
+  expect(request.mock.calls[1][1].params).toEqual({ user_id: 'collaborator', owner_id: 'new-owner' });
+});
+
+
+test.each([
+  { ...scope, entityId: 'original' },
+  { botId: scope.botId, userId: 'collaborator', ownerId: 'new-owner' },
+])('handoff detail keys use the address scope independently of current Owner: %j', (addressScope) => {
+  const row = mapManagedRoutine({ ...dto, owner_id: 'new-owner' }, addressScope);
+  expect(row.owner_id).toBe('new-owner');
+  expect(addressFromKey(row.key, addressScope)?.id).toBe(dto.routine_id);
+  expect(addressFromKey(row.key, { ...addressScope, entityId: 'another-bot-entity' })).toBeUndefined();
+});
+
+// 列表回包没有 operator_id 时，仍按原草稿实例查询，不填充 Owner/执行者。
+test.each([undefined, 'current-owner'])(
+  'draft history queries the listed instance with operator %s',
+  async (operator) => {
+    const task = mapManagedRoutine({ ...dto, runtime_stage: 'draft', operator_id: operator }, scope);
+    request.mockResolvedValue(
+      ok({ total: 1, items: [{ run_id: 'manual:job:1', routine_id: 'job', status: 'ok' }], failed_targets: [] }),
+    );
+    const result = await client().runs(context, task);
+    expect(result.items).toHaveLength(1);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledWith(
+      expect.stringMatching(/\/runs$/),
+      expect.objectContaining({
+        method: 'GET',
+        params: expect.objectContaining({ runtime_stage: 'draft', device_uuid: 'uuid', page: 1, page_size: 20 }),
+      }),
+    );
+    const params = request.mock.calls[0][1].params;
+    expect(params.operator_id).toBe(operator);
+  },
+);

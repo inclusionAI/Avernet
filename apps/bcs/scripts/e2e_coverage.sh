@@ -250,13 +250,14 @@ cli_gate_status=0
 # the next line lands at the new EOF). Skipped under --skip-start only if the
 # caller also set BCS_LOG to point elsewhere — otherwise reuse the default.
 bcs_log="${bcs_log:-${BCS_LOG:-$repo_root/singlebox/.dependencies/logs/bcs.log}}"
+export BCS_LOG="$bcs_log"
 cli_coverage_log="$cov_dir/cli_commands.log"
 if [[ "$aggregate_only" -eq 0 ]]; then
   : > "$bcs_log" 2>/dev/null || true
   mkdir -p "$cov_dir"
   : > "$cli_coverage_log"
   export BCS_CLI_COVERAGE_LOG="$cli_coverage_log"
-  bash "$bcs_dir/scripts/e2e-test/e2e.sh" || e2e_status=$?
+  BCS_E2E_WORKER_COVERAGE=1 bash "$bcs_dir/scripts/e2e-test/e2e.sh" || e2e_status=$?
   if [[ "$shared_tests_only" -eq 1 ]]; then
     # The parent still has independent producers running. Do not stop the
     # shared stack, merge profiles, or delete any evidence in this phase.
@@ -340,14 +341,28 @@ if [[ "$no_stop" -eq 0 ]]; then
   # so filter by source path via --ignore-filename-regex, which report supports.
   cov_ignore_regex='(test-support/bcs-test-support|tools/bcs-rule-bot|tools/bcs-admin|tools/bcs-bridge|plugins/bcs-db-mysql|plugins/bcs-llm-anthropic|auxiliary/ding-logger)/'
   set +e
+  report_status=0
   (
     cd "$bcs_dir"
     export CARGO_TARGET_DIR="$cov_dir"
-    cargo llvm-cov report --cobertura --output-path "$out_xml" --ignore-filename-regex "$cov_ignore_regex" > /dev/null 2>&1
-    cargo llvm-cov report --ignore-filename-regex "$cov_ignore_regex" > "$report_file" 2>&1
-    cargo llvm-cov report --summary-only --json --ignore-filename-regex "$cov_ignore_regex" > "$summary_json" 2>/dev/null
-  )
+    # OAuth/companion processes normally stop gracefully.  A rare writer can
+    # nevertheless leave one truncated runtime profile while the rest of the
+    # run is valid.  `--failure-mode any` (the default) poisons the merge on the
+    # first bad file; `all` keeps the warning, merges every readable profile,
+    # and still fails when no valid profile remains.
+    rm -f "$summary_json" "$report_file" "$out_xml"
+    local_status=0
+    cargo llvm-cov report --failure-mode all --cobertura --output-path "$out_xml" --ignore-filename-regex "$cov_ignore_regex" > /dev/null 2>&1 || local_status=$?
+    cargo llvm-cov report --failure-mode all --ignore-filename-regex "$cov_ignore_regex" > "$report_file" 2>&1 || local_status=$?
+    cargo llvm-cov report --failure-mode all --summary-only --json --ignore-filename-regex "$cov_ignore_regex" > "$summary_json" 2>/dev/null || local_status=$?
+    exit "$local_status"
+  ) || report_status=$?
   set -e
+  if [[ "$report_status" -ne 0 ]]; then
+    rm -f "$summary_json"
+    echo "FAIL: BCS LLVM coverage aggregation failed (status=$report_status)" >&2
+    cov_gate_status=1
+  fi
 
   echo ""
   echo "✓ Coverage report: $out_xml"
@@ -400,6 +415,7 @@ if [[ "$no_stop" -eq 0 ]]; then
     bcs-bot-store/src/memory_permission_profile.rs
     bcs-bot-store/src/memory_registration_create.rs
     bcs-bot-store/src/memory_registration_ownership.rs
+    bcs-bot-store/src/memory_provider_reactivation.rs
     bcs-bot-store/src/memory_retirement.rs
     # The collaboration-store split introduced memory_* module files; the four
     # below showed 0 E2E hits in the 2026-11 singlebox measurement (178+158+16+11
@@ -410,7 +426,16 @@ if [[ "$no_stop" -eq 0 ]]; then
     bcs-collaboration-store/src/memory_definition.rs
     bcs-collaboration-store/src/memory_runs.rs
     bcs-collaboration-store/src/memory_transition.rs
-    bcs-event-store/src/memory.rs
+# PR 4316 SQLite E2E: the split MemoryEventStore operations had zero hits;
+    # memory.rs itself runs initialization code and src/validation.rs is shared with SQL.
+    bcs-event-store/src/memory/delivery.rs
+    bcs-event-store/src/memory/fanout.rs
+    bcs-event-store/src/memory/repo.rs
+    bcs-event-store/src/memory/retention.rs
+    # The SQLite E2E stack wires DbEdgeGrantStore (server_infrastructure); the
+    # in-memory edge-grant store is only selected by server_construct for the
+    # DB-less dev path, so its owner-removal parity impl never runs here.
+    bcs-edge-permission-store/src/memory.rs
     bcs-friend-store/src/memory.rs
     bcs-group-store/src/memory.rs
     bcs-group-store/src/memory_builder.rs

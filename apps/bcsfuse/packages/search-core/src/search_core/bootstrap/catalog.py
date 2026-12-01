@@ -18,7 +18,10 @@ from search_core.api.services import RetrievalService, StagedRetrievalService
 from search_core.application.cache import CachedEmbedding, CachedRetrieval, SearchCaches
 from search_core.application.card_metadata import CardMetadataRetrieval
 from search_core.application.catalog_retrieval import CatalogRetrieval
-from search_core.application.default_candidates import DefaultCandidates
+from search_core.application.default_candidates import (
+    DefaultCandidates,
+    FilteredIndexFallback,
+)
 from search_core.application.emergency import (
     EmergencyControl,
     EmergencyPolicy,
@@ -78,8 +81,11 @@ def create_catalog_search_app(
     index_builds: IndexBuildService | None = None,
     updates_factory=CardUpdates,
     metadata_factory=CardMetadataRetrieval,
+    default_candidates_reader=None,
+    filtered_candidate_reader=None,
     http_app_factory=create_search_app,
     allow_document_mapping=False,
+    request_retrieval_defaults: RetrievalSwitches | None = None,
 ):
     """All dependencies are injected; host owns and closes model/index clients.
 
@@ -102,7 +108,6 @@ def create_catalog_search_app(
             "keyword": settings.keyword_timeout,
             "reranker": settings.reranker_timeout,
             "probe": 2 * settings.index_timeout,
-            "card_metadata": settings.index_timeout,
             "default_candidates": settings.index_timeout,
         }.items()
     }
@@ -165,10 +170,17 @@ def create_catalog_search_app(
         result_cache, embedding_cache, metadata_cache = (
             caches.configure(policy.cache) if cache_views is None else cache_views
         )
+        metadata_execution = DeadlineExecutor(
+            executor,
+            name="card_metadata",
+            timeout_seconds=policy.card_metadata_timeout_ms / 1000,
+        )
         if not policy.retrieval.keyword_enabled and not policy.retrieval.vector_enabled:
             return metadata_factory(
                 DefaultCandidates(
-                    repository,
+                    repository
+                    if default_candidates_reader is None
+                    else default_candidates_reader,
                     updates,
                     caches.candidate_ids,
                     caches,
@@ -177,7 +189,7 @@ def create_catalog_search_app(
                 repository,
                 metadata_cache,
                 caches,
-                calls["card_metadata"],
+                metadata_execution,
             )
         online_embedding = query_embedding if query_embedding is not None else embedding
         if embedding_cache.enabled or policy.embedding_singleflight_enabled:
@@ -218,10 +230,10 @@ def create_catalog_search_app(
                 retrieval,
                 result_cache,
                 caches,
-                namespace=tuple(policy.retrieval.model_dump().values()),
+                namespace=tuple(policy.retrieval.pipeline_switches().values()),
             )
         return metadata_factory(
-            retrieval, repository, metadata_cache, caches, calls["card_metadata"]
+            retrieval, repository, metadata_cache, caches, metadata_execution
         )
 
     def build_variants(policy):
@@ -229,7 +241,7 @@ def create_catalog_search_app(
         # request handling only selects a prebuilt pipeline, never creates clients.
         cache_views = caches.configure(policy.cache)
         variants = {}
-        limits = tuple(policy.retrieval.model_dump().values())
+        limits = tuple(policy.retrieval.pipeline_switches().values())
         for switches in product((False, True), repeat=3):
             keyword, vector, rerank = switches
             if any(value and not allowed for value, allowed in zip(switches, limits)):
@@ -238,10 +250,12 @@ def create_catalog_search_app(
                 continue
             variant_policy = policy.model_copy(
                 update={
-                    "retrieval": RetrievalSwitches(
-                        keyword_enabled=keyword,
-                        vector_enabled=vector,
-                        rerank_enabled=rerank,
+                    "retrieval": policy.retrieval.model_copy(
+                        update={
+                            "keyword_enabled": keyword,
+                            "vector_enabled": vector,
+                            "rerank_enabled": rerank,
+                        }
                     )
                 }
             )
@@ -257,22 +271,34 @@ def create_catalog_search_app(
                 "rerank_enabled": True,
             },
             keyword_timeout_ms=settings.keyword_timeout * 1000,
+            card_metadata_timeout_ms=settings.card_metadata_timeout * 1000,
             embedding_timeout_ms=settings.embedding_timeout * 1000,
             reranker_timeout_ms=settings.reranker_timeout * 1000,
         ),
         build_retrieval,
         build_variants=build_variants,
+        request_defaults=request_retrieval_defaults,
     )
+    fallback = None
+    if filtered_candidate_reader is not None:
+        fallback = FilteredIndexFallback(
+            filtered_candidate_reader,
+            calls["default_candidates"],
+            updates,
+            emergency.snapshot,
+        )
     retrieval = CatalogRetrieval(emergency, updates)
     app = http_app_factory(
         retrieval,
         authenticate,
         filter_fields=filter_fields,
+        index_identity=(repository.environment, updates.index_key),
         lifespan=lifespan,
         timeout_seconds=settings.request_timeout,
         max_inflight_requests=settings.max_inflight_requests,
         emergency=emergency,
         operations=("search", "recommend"),
+        empty_search_fallback=fallback,
     )
     app.state.catalog_updates = updates
     app.state.search_emergency = emergency
@@ -321,7 +347,7 @@ def create_catalog_search_app(
         else:
             try:
                 await calls["probe"].call(
-                    check_index, emergency.current.policy.retrieval
+                    check_index, emergency.snapshot().policy.retrieval
                 )
             except Exception as error:  # noqa: BLE001 - report provider failures as readiness diagnostics
                 events.record(

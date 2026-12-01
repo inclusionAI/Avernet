@@ -101,6 +101,7 @@ fn list_command(viewer: &str) -> ListGroups {
         membership: MembershipFilter::All,
         kind: GroupKindFilter::All,
         strategy: None,
+        sort: GroupListSort::CreatedAt,
     }
 }
 
@@ -163,7 +164,7 @@ async fn group_avatars_follow_current_profile() {
         .service
         .create(CreateGroup {
             caller: human_principal_with_profile("staff-viewer", "staff-viewer", None, None),
-            group: CreateGroupSpec::DirectMessage(CreateDirectMessageGroup {
+            group: CreateGroupSpec::DirectMessage(CreateDirectMessageGroup { catalog_labels:Default::default(),
                 name: Some("Viewer and Peer".into()),
                 context: None,
                 target_actor_id: "avatar-peer".into(),
@@ -242,6 +243,7 @@ async fn group_avatars_follow_current_profile() {
             membership: MembershipFilter::All,
             kind: GroupKindFilter::All,
             strategy: None,
+            sort: GroupListSort::CreatedAt,
         })
         .await
         .expect("list groups as the DM Human");
@@ -369,6 +371,7 @@ async fn group_avatars_follow_current_profile() {
             membership: MembershipFilter::All,
             kind: GroupKindFilter::All,
             strategy: None,
+            sort: GroupListSort::CreatedAt,
         })
         .await
         .expect("re-list groups as the DM Human");
@@ -587,6 +590,7 @@ async fn session_only_group_summaries_carry_avatars() {
             membership: MembershipFilter::SessionOnly,
             kind: GroupKindFilter::All,
             strategy: None,
+            sort: GroupListSort::CreatedAt,
         })
         .await
         .expect("list session-only groups");
@@ -705,7 +709,7 @@ async fn shared_participant_models_carry_avatars() {
         .service
         .create(CreateGroup {
             caller: human_principal_with_profile("staff-manager", "staff-manager", None, None),
-            group: CreateGroupSpec::Collaboration(CreateCollaborationGroup {
+            group: CreateGroupSpec::Collaboration(CreateCollaborationGroup { catalog_labels:Default::default(),
                 human_mention_notify_mode: Default::default(),
                 originator: None,
                 name: Some("Shared models".into()),

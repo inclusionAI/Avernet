@@ -56,6 +56,15 @@ gateway binding projection, webhook updates and soft deletion use DB transaction
 upstream never writes a binding. Errors propagate; runtime credentials are not
 cached in a second journal. Memory metadata is process-local.
 
+`restore_provider_bot_with_ownership` is the only Provider tombstone reactivation
+write. It preserves the Bot UUID but replaces capabilities, credential, Provider
+identity and owner/manager authority, deletes old ownership transfers, and recreates
+the default profile and initialization audit. Gateway mode replaces the old binding;
+Plugin mode leaves no Gateway binding. Legacy binding-only tombstones are backfilled
+with Provider metadata by the same checked update. SQL commits these changes in one
+transaction; strict create operations still reject tombstones. Organization and
+channel memberships are not restored.
+
 ProviderBindingProjection selects legacy binding reads or strict Bot-mode reads,
 independently of gateway dual writes. Affiliation alone is not a delivery binding.
 SQLite 030 / MySQL 029 add nullable migration-state columns and a unique index.
@@ -223,8 +232,11 @@ disabled bindings are out of scope without ever being reported
 `DbA2aBotStore` implements `A2aBotRepoPort` using only raw `agent_card`,
 nullable `agent_card_url` and `agent_card_revision` on `bcs_bots` after MySQL 038 /
 SQLite 039. One explicit read returns one Card. A short transaction updates the Card and
-synchronized Bot name and reads its committed snapshot.
-It also updates the generic Bot audit time. Writes fence environment, Provider/ref,
+the synchronized `bot_info` capability fields (`name`, `summary`, `domains`,
+`skills`, `scopes`) and reads its committed snapshot. An unchanged URL refresh can
+reapply that projection through a revision-fenced update without incrementing
+`agent_card_revision`, so a stale generic projection cannot survive the first refresh.
+The write also updates the generic Bot audit time. Writes fence environment, Provider/ref,
 active Gateway mode and revision; failures propagate. Routes and credential
 references are derived, never duplicated in this store.
 Refresh reads at most 16 URL-backed snapshots in one bot_uuid keyset query, not
@@ -468,3 +480,13 @@ the full SQLite chain, controlled concurrent visibility/strategy/scope writes,
 failed-write publication), `privacy_readback_failure` (committed restrictions,
 read-back failure/deletion and cache bypass), application `open_check_in_concurrency`, and the
 same `support/open_check_in_contract.rs` in bcs-admin's native MySQL chain gate.
+
+## Configured catalog labels
+
+The [BCS label contract](../../../docs/catalog-labels.md) owns dictionary,
+omission, atomic persistence, refresh fencing and complete-publication semantics.
+Service API 7.0.0 adds typed metadata and explicit preserve/replace commands;
+external Rust consumers rebuild together. Labels are not raw Card or authorization
+state. Bootstrap loads the independent policy file once; no environment overlay
+or request can extend it. See the change validation record for actual test and
+release evidence; local code is not a published or deployed revision.

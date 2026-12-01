@@ -213,6 +213,7 @@ impl A2aChatRunService for RecordingA2aChat {
             return Err(ServiceError::NotFriends(bot_ids));
         }
         self.commands.lock().await.push(A2aChatCommand {
+            a2a_test_user: None,
             caller: cmd.caller,
             target_bot_id: cmd.target_bot_id.clone(),
             message: cmd.message,
@@ -878,3 +879,6 @@ async fn bot_chat_async_logs_not_friends_as_business_success() {
     assert!(logs.contains("status_code=403"));
     assert!(logs.contains("error_kind=NotFriends"));
 }
+
+#[path = "../support/bot_chat_empty_input.rs"]
+mod empty_input;

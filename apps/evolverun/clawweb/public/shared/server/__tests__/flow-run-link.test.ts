@@ -1,3 +1,5 @@
+import { seedLegacyApprovalCards } from './legacy-approval-cards-fixture.js';
+import { allMigrations as currentMigrations } from '../db.js';
 import { describe, expect, it, vi } from 'vitest';
 import Database from 'better-sqlite3';
 import { SqliteDatabase, runMigrations, type IDatabase } from '../db.js';
@@ -5,6 +7,8 @@ import { dialectFor } from '../db/dialect.js';
 import { workflowSnapshotMigrations } from '../schema-workflow-snapshot.js';
 import { flowRunLinkMysqlUpgradeDdl } from '../schema-flow-run-links.js';
 import { FlowRunLinkRepository } from '../repositories/flow-run-link-repository.js';
+
+const latestSchemaVersion = Math.max(...currentMigrations.map(m => m.version));
 
 const migration = workflowSnapshotMigrations.find(item => item.version === 147)!;
 const upgrade = workflowSnapshotMigrations.find(item => item.version === 148)!;
@@ -18,6 +22,7 @@ const mysqlSchemaQuery = async (sql: string) => sql.includes('COLUMNS')
 describe('independent flow run links', () => {
   it('creates and upgrades SQLite through the migration runner and is idempotent', async () => {
     const raw = new Database(':memory:');
+    seedLegacyApprovalCards(raw);
     const db = new SqliteDatabase(raw);
     // Existing installation at the reserved v146, including the run table required by v151.
     raw.exec('CREATE TABLE flow_runs (flow_id TEXT); CREATE TABLE schema_version (version INTEGER, description TEXT); INSERT INTO schema_version VALUES (146, \'existing\')');
@@ -38,13 +43,14 @@ describe('independent flow run links', () => {
     await runMigrations(db, 'sqlite');
     await new FlowRunLinkRepository(db).insert(link);
     expect(await new FlowRunLinkRepository(db).findByChild('child')).toEqual(link);
-    expect(raw.prepare('SELECT MAX(version) AS version FROM schema_version').get()).toEqual({ version: 152 });
+    expect(raw.prepare('SELECT MAX(version) AS version FROM schema_version').get()).toEqual({ version: latestSchemaVersion });
     await db.close();
   });
 
   it.each([146, 147, 151].flatMap(version => [false, true].map(hasModify => ({ version, hasModify }))))(
     'preserves a provisioned SQLite table and data at v$version with optional gmt_modify=$hasModify', async ({ version, hasModify }) => {
     const raw = new Database(':memory:'); const db = new SqliteDatabase(raw);
+    seedLegacyApprovalCards(raw);
     raw.exec(`CREATE TABLE flow_runs (flow_id TEXT);
       CREATE TABLE schema_version (version INTEGER, description TEXT);
       INSERT INTO schema_version VALUES (${version}, 'existing');
@@ -60,7 +66,7 @@ describe('independent flow run links', () => {
     await runMigrations(db, 'sqlite'); await runMigrations(db, 'sqlite');
     expect(raw.prepare('SELECT * FROM flow_run_links WHERE child_flow_id = ?').get('old')).toEqual(before);
     expect(raw.prepare('SELECT description FROM schema_version WHERE version = ?').get(version)).toEqual({ description: 'existing' });
-    expect(raw.prepare('SELECT MAX(version) AS version FROM schema_version').get()).toEqual({ version: 152 });
+    expect(raw.prepare('SELECT MAX(version) AS version FROM schema_version').get()).toEqual({ version: latestSchemaVersion });
     const repo = new FlowRunLinkRepository(db);
     await repo.insert(link);
     expect(await repo.findByChild('old')).toEqual({ ...link, childFlowId: 'old' });
@@ -111,6 +117,7 @@ describe('independent flow run links', () => {
 
   it('upgrades a v147 SQLite table in place without losing rows or enforcing its old VARCHAR declaration', async () => {
     const raw = new Database(':memory:'); const db = new SqliteDatabase(raw);
+    seedLegacyApprovalCards(raw);
     raw.exec(`CREATE TABLE flow_runs (flow_id TEXT); CREATE TABLE schema_version (version INTEGER, description TEXT);
       INSERT INTO schema_version VALUES (147, 'old');
       CREATE TABLE flow_run_links (child_flow_id VARCHAR(190) NOT NULL PRIMARY KEY,
@@ -124,7 +131,7 @@ describe('independent flow run links', () => {
     const long = { ...link, childFlowId: 'c'.repeat(255), parentFlowId: 'p'.repeat(255),
       parentNodeId: 'n'.repeat(255), childWorkflowId: 'w'.repeat(255) };
     await repo.insert(long); expect(await repo.findByChild(long.childFlowId)).toEqual(long);
-    expect(raw.prepare('SELECT MAX(version) AS version FROM schema_version').get()).toEqual({ version: 152 });
+    expect(raw.prepare('SELECT MAX(version) AS version FROM schema_version').get()).toEqual({ version: latestSchemaVersion });
     await db.close();
   });
 

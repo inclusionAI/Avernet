@@ -49,6 +49,7 @@ from agentclaw.community.core.ports.activation_port import ActivationPort
 from agentclaw.community.core.ports.identity_file_port import IdentityFilePort
 from agentclaw.community.core.ports.resource_file_port import ResourceFilePort
 from agentclaw.community.core.ports.skill_package_upload_port import (
+    BatchSkillPackageUploadPort,
     SkillPackageUploadPort,
 )
 
@@ -100,7 +101,7 @@ def _sentinels(port, method_name: str) -> dict:
 
 
 def _port_methods(port) -> list[str]:
-    return sorted(m for m in vars(port) if not m.startswith("_") and callable(vars(port)[m]))
+    return sorted(port.__abstractmethods__)
 
 
 #: (port, device implementation). Every field of MaterialiserPorts that is
@@ -113,7 +114,7 @@ _DEVICE_IMPLS = [
 
 _DEVICE_SURFACES = [
     *_DEVICE_IMPLS,
-    (SkillPackageUploadPort, DeviceSkillPackageUpload),
+    (BatchSkillPackageUploadPort, DeviceSkillPackageUpload),
 ]
 
 _CASES = [
@@ -194,6 +195,48 @@ async def test_device_skill_package_port_uses_explicit_upload_and_delete_service
         )
     ]
     assert len(upload.calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_device_batch_port_forwards_packages_to_the_upload_service() -> None:
+    upload = _Recorder()
+    upload._async_names = frozenset({"upload_local_skill_batch"})
+    delete = _Recorder()
+    delegate = DeviceSkillPackageUpload(upload, delete)
+    args = {
+        "bot_id": "bot",
+        "owner_id": "owner",
+        "actor_id": "actor",
+        "packages": (("first", b"package-1"), ("second", b"package-2")),
+    }
+
+    await delegate.upload_local_skill_batch(**args)
+    assert upload.calls == [("upload_local_skill_batch", (), args)]
+    assert delete.calls == []
+
+
+@pytest.mark.asyncio
+async def test_device_skill_package_port_forwards_ensure_dst_local_skill_asset_to_upload_service() -> None:
+    """``ensure_dst_local_skill_asset`` delegates to the upload Service.
+
+    The ``from: from_bot`` member registration rides the same Service the
+    upload road already binds, so the port wrapper does nothing but forward
+    every keyword. Swapping ``source_bot_id``/``source_owner_id``/``name`` or
+    dropping one would silently break the dst-row registration without other
+    tests noticing — pin the exact kwargs arriving on the inner here.
+    """
+    upload = _Recorder()
+    upload._async_names = frozenset({"ensure_dst_local_skill_asset"})
+    delete = _Recorder()
+    delegate = DeviceSkillPackageUpload(upload, delete)
+
+    args = _sentinels(SkillPackageUploadPort, "ensure_dst_local_skill_asset")
+    await delegate.ensure_dst_local_skill_asset(**args)
+
+    # The wrapper passes every parameter through, untouched, to ``_inner``;
+    # the delete service is never consulted on this road.
+    assert upload.calls == [("ensure_dst_local_skill_asset", (), args)]
+    assert delete.calls == []
 
 
 @pytest.mark.parametrize(

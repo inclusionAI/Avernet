@@ -167,6 +167,21 @@ def _redact_content(content: str) -> str:
             if value_start >= 0 and value_end >= 0:
                 spans.append((value_start, value_end))
 
+    try:
+        statement = ast.parse(content.strip().rstrip(","))
+    except (SyntaxError, ValueError):
+        pass
+    else:
+        if any(
+            isinstance(item, ast.JoinedStr) and any(
+                isinstance(part, ast.Constant) and isinstance(part.value, str)
+                and _looks_like_plaintext_value(part.value)
+                for part in ast.walk(item)
+            )
+            for item in ast.walk(statement)
+        ):
+            spans.append((0, len(content)))
+
     if not spans:
         return content
 
@@ -183,7 +198,7 @@ def _redact_content(content: str) -> str:
     return redacted
 
 
-def _added_lines(diff: str) -> list[tuple[str, int, str]]:
+def _added_lines(diff: str, *, include_context: bool = False) -> list[tuple[str, int, str]]:
     path = ""
     new_line = 0
     added: list[tuple[str, int, str]] = []
@@ -204,6 +219,8 @@ def _added_lines(diff: str) -> list[tuple[str, int, str]]:
             added.append((path, new_line, raw_line[1:]))
             new_line += 1
         elif raw_line.startswith(" "):
+            if include_context:
+                added.append((path, new_line, raw_line[1:]))
             new_line += 1
     return added
 
@@ -211,7 +228,7 @@ def _added_lines(diff: str) -> list[tuple[str, int, str]]:
 def _python_assignment_expression(
     added: list[tuple[str, int, str]], index: int, assignment: re.Match[str],
 ) -> str:
-    """Reconstruct an expression only from consecutive added source lines."""
+    """Reconstruct an expression from consecutive new-side diff lines."""
     path, line, content = added[index]
     previous = content[:assignment.start()].rstrip()
     if previous.endswith(("(", ",")) and "(" in previous:
@@ -292,7 +309,7 @@ def _python_reference_is_safe(
     try:
         node = ast.parse(expression, mode="eval").body
     except (SyntaxError, ValueError):
-        return False
+        node = None
 
     def safe(value: ast.AST) -> bool:
         if isinstance(value, ast.Name):
@@ -310,12 +327,18 @@ def _python_reference_is_safe(
                 and PYTHON_FIELD_NAME_RE.fullmatch(value.slice.value)
             )
             return safe(value.value) and (bool(field_name) or safe(value.slice))
+        if isinstance(value, ast.BinOp):
+            return safe(value.left) and safe(value.right)
         if isinstance(value, ast.BoolOp):
             return all(safe(item) for item in value.values)
+        if isinstance(value, ast.IfExp):
+            return safe(value.test) and safe(value.body) and safe(value.orelse)
         if isinstance(value, ast.JoinedStr):
             return all(safe(item) for item in value.values)
         if isinstance(value, ast.FormattedValue):
-            return safe(value.value)
+            return safe(value.value) and (
+                value.format_spec is None or safe(value.format_spec)
+            )
         if isinstance(value, ast.Call):
             args = value.args
             # Only a mapping lookup's first argument names a field. Defaults,
@@ -325,6 +348,12 @@ def _python_reference_is_safe(
                     and isinstance(args[0].value, str)
                     and PYTHON_FIELD_NAME_RE.fullmatch(args[0].value)):
                 args = args[1:]
+            elif (isinstance(value.func, ast.Name) and value.func.id == "getattr"
+                    and len(args) in (2, 3) and isinstance(args[1], ast.Constant)
+                    and isinstance(args[1].value, str)
+                    and PYTHON_FIELD_NAME_RE.fullmatch(args[1].value)):
+                # Attribute labels are references, but defaults still carry values.
+                args = [args[0], *args[2:]]
             return (safe(value.func) and all(safe(arg) for arg in args)
                     and all(safe(arg.value) for arg in value.keywords))
         if isinstance(value, ast.Dict):
@@ -340,6 +369,40 @@ def _python_reference_is_safe(
             )
         return False
 
+    if node is None:
+        # A credential-named field may be inside a formatted Cookie string.
+        # Parse the containing statement and require every string component,
+        # including literal prefixes/suffixes, to pass the existing checks.
+        try:
+            statement = ast.parse(stripped)
+        except (SyntaxError, ValueError):
+            return False
+        if len(statement.body) != 1 or not isinstance(
+            statement.body[0], (ast.Assign, ast.AnnAssign, ast.Expr)
+        ):
+            return False
+        enclosing_value = statement.body[0].value
+        if enclosing_value is None or not safe(enclosing_value):
+            return False
+        offset = len(content) - len(content.lstrip())
+        column = len(content[offset:assignment.start()].encode("utf-8"))
+        for item in ast.walk(enclosing_value):
+            if not isinstance(item, ast.Dict):
+                continue
+            for key, value in zip(item.keys, item.values):
+                if (isinstance(key, ast.Constant) and isinstance(key.value, str)
+                        and PYTHON_FIELD_NAME_RE.fullmatch(key.value)
+                        and key.lineno == key.end_lineno == 1
+                        and key.col_offset <= column <= key.end_col_offset
+                        and safe(value)):
+                    return True
+        return any(
+            isinstance(item, ast.JoinedStr)
+            and item.lineno == item.end_lineno == 1
+            and item.col_offset <= column < item.end_col_offset
+            and safe(item)
+            for item in ast.walk(statement)
+        )
     return isinstance(
         node,
         (ast.Name, ast.Attribute, ast.Call, ast.Subscript, ast.BoolOp, ast.JoinedStr, ast.Tuple),
@@ -351,8 +414,9 @@ def _python_reference_is_safe(
 # expression exemption, including literals nested in constructors/macros.
 RUST_STRING_RE = re.compile(r'(?:b?r(?P<hashes>\#*)"(?P<raw>.*?)"(?P=hashes)|b?"(?P<escaped>(?:\\.|[^"\\])*)")')
 RUST_TYPE_FIELD_RE = re.compile(
-    r"^\s*pub(?:\(crate\))?\s+\w+\s*:\s*"
-    r"(?:[A-Za-z_]\w*::)*[A-Z]\w*(?:<(?:[A-Za-z_]\w*::)*[A-Z]\w*>)?\s*,?\s*$"
+    r"(?:^|[({,])\s*(?:pub(?:\(crate\))?\s+)?\w+\s*:\s*"
+    r"(?:[A-Za-z_]\w*::)*(?:[A-Z]\w*|&str)"
+    r"(?:<(?:[A-Za-z_]\w*::)*(?:[A-Z]\w*|&str)>)?\s*(?=[,)}]|$)"
 )
 
 
@@ -396,7 +460,16 @@ def _rust_assignment(content: str, assignment: re.Match[str]) -> tuple[bool, boo
     skeleton = RUST_STRING_RE.sub(replace_literal, expression)
     if suspicious:
         return False, True
-    if RUST_TYPE_FIELD_RE.fullmatch(content):
+    # Braced initializer fields carry values, even when a value looks like a
+    # type name. Only a struct declaration can introduce inline type fields.
+    before_field = content[:assignment.start()]
+    declaration = "{" not in before_field or re.fullmatch(
+        r"\s*(?:pub(?:\(crate\))?\s+)?struct\s+\w+\s*\{[^{}]*\}\s*;?\s*", content
+    )
+    if declaration and any(
+        match.start() <= assignment.start() < match.end()
+        for match in RUST_TYPE_FIELD_RE.finditer(content)
+    ):
         return True, False
     # Require a path/member access or call: an arbitrary bare high-entropy
     # identifier must never be mistaken for a runtime expression.
@@ -408,7 +481,9 @@ def _rust_assignment(content: str, assignment: re.Match[str]) -> tuple[bool, boo
 def _findings(diff: str) -> list[Finding]:
     findings: list[Finding] = []
     added = _added_lines(diff)
-    for index, (path, line, content) in enumerate(added):
+    source = _added_lines(diff, include_context=True)
+    source_indexes = {(path, line): index for index, (path, line, _) in enumerate(source)}
+    for path, line, content in added:
         for rule, pattern in (("private key", PRIVATE_KEY_RE), *KNOWN_SECRET_RES):
             if pattern.search(content):
                 findings.append(Finding(path, line, rule, _redact_content(content)))
@@ -424,7 +499,7 @@ def _findings(diff: str) -> list[Finding]:
                     value = assignment.group("quoted") or assignment.group("bare") or ""
                     if path.endswith(".py"):
                         expression = (
-                            _python_assignment_expression(added, index, assignment)
+                            _python_assignment_expression(source, source_indexes[path, line], assignment)
                             if assignment.group("quoted") is None else value
                         )
                         if _python_reference_is_safe(content, assignment, expression):
@@ -468,7 +543,7 @@ def _git_diff(base: str, head: str) -> str:
             "diff",
             "--no-ext-diff",
             "--no-color",
-            "--unified=0",
+            "--unified=3",
             "--diff-filter=ACMRTUXB",
             base,
             head,

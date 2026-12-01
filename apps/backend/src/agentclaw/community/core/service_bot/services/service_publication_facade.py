@@ -37,6 +37,7 @@ from agentclaw.community.core.devices.models import OperatorContext
 from agentclaw.community.core.devices.services.device_instance_service import (
     BindingNotFoundError,
     BotPublishNotFoundError,
+    BotOnlinePublicationNotFoundError,
     InstanceHealthStatus,
 )
 from agentclaw.community.core.repository.protocols.bot import BotRepository
@@ -389,7 +390,8 @@ class ServicePublicationFacade:
         return {"bot_id": bot_id, "items": cards}
 
     def list_containers(
-        self, bot_id: str, *, actor_id: str, owner_id: str
+        self, bot_id: str, *, actor_id: str, owner_id: str,
+        allow_unpublished: bool = False,
     ) -> dict[str, Any]:
         """Return live service-Bot instances after collaborator authorization."""
         self._resolve_bot(bot_id, actor_id=actor_id, owner_id=owner_id)
@@ -398,6 +400,10 @@ class ServicePublicationFacade:
                 bot_id=bot_id,
                 health_check=True,
             )
+        except BotOnlinePublicationNotFoundError as exc:
+            if allow_unpublished:
+                return {"bot_id": bot_id, "instances": []}
+            raise ServiceContainerConflictError("service runtime is not live") from exc
         except (BotPublishNotFoundError, BindingNotFoundError) as exc:
             raise ServiceContainerConflictError("service runtime is not live") from exc
         except (DeviceServiceError, BaasServiceError) as exc:
@@ -496,7 +502,7 @@ class ServicePublicationFacade:
                 decision.reason or "local bots cannot be serviced"
             )
         result = self._publish_service.upgrade_bot_to_service(
-            bot_id=bot_id, owner_id=bot["owner_id"]
+            bot_id=bot_id, owner_id=bot["owner_id"], audit_operator_id=actor_id
         )
         record = result.get("publish_record")
         if record is None:
@@ -779,7 +785,7 @@ class ServicePublicationFacade:
             actor_id=actor_id,
             owner_id=owner_id,
         )
-        result = await self._publish_service.offline_publish(record.id)
+        result = await self._publish_service.offline_publish(record.id, operator_id=actor_id)
         return self._operation(record, action="cancel_staging", result=result)
 
     async def offline(
@@ -796,7 +802,7 @@ class ServicePublicationFacade:
         )
         result: Any = None
         if not approval.should_approval:
-            result = await self._publish_service.offline_publish(record.id)
+            result = await self._publish_service.offline_publish(record.id, operator_id=actor_id)
         return self._operation(
             record, action="offline", result=result, approval=approval
         )

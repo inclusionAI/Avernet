@@ -24,11 +24,11 @@ so a caller can see it exists. A caller must never have to read prose to tell
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from .manifest_creation_worker import _Worker as _Worker
+from agentclaw.community.core.apply_engine.apply_task import APPLY_TASK_TYPE
 import time
-
+import json
 import jwt
-
 from agentclaw.community.adapters.http.openapi_v1.dependencies import PRINCIPAL_HEADER
 from agentclaw.community.core.bot_config_manifest.create_job import (
     CREATE_JOB_TASK_TYPE,
@@ -44,14 +44,14 @@ from agentclaw.community.core.repository.protocols.bot import (
 from agentclaw.community.core.repository.protocols.platform import (
     TaskQueueRepositoryProtocol,
 )
-from agentclaw.community.core.task_queue.types import DEFAULT_APP
+from agentclaw.community.core.task_queue.types import DEFAULT_APP, TaskStatus
 from agentclaw.community.plugin_api.passport import PassportPlugin
 from agentclaw.community.utils.avernet_tenant import get_current_avernet_tenant
 from agentclaw.community.utils.env_utils import get_current_env
 from agentclaw.community.utils.gateway_principal_config import (
     init_principal_verifier_config,
 )
-from tests.community.endpoints.manifest_device_seed import seed_empty_manifest_device
+from tests.community.endpoints.manifest_device_seed import seed_empty_manifest_device, seed_empty_default_scope
 from tests.community.framework import (
     CaseInput,
     ExpectError,
@@ -59,6 +59,30 @@ from tests.community.framework import (
     bind_overrides,
     endpoint_test,
 )
+import pytest
+from fastapi.testclient import TestClient
+from agentclaw.community.api.apply_run_service import (
+    ApplyRunServiceProtocol,
+)
+from agentclaw.community.api.bot_service import BotServiceProtocol
+from agentclaw.community.core.bot_management.services.bot_service import BotService
+from agentclaw.community.api.bot_startup_script_service import (
+    BotStartupScriptServiceProtocol,
+)
+from agentclaw.community.core.bot_config_manifest.creation import (
+    BotCreationManifestSeam,
+)
+from agentclaw.community.core.bot_management.manifest_seam import (
+    ManifestCreationSeam,
+)
+from agentclaw.community.core.repository.protocols.bot import (
+    BotConfigManifestRepositoryProtocol,
+)
+from agentclaw.community.core.task_queue.types import Complete, Fail
+
+
+
+
 
 _OWNER = "create-manifest-owner"
 _BOT_ID = "create-manifest-bot"
@@ -387,33 +411,7 @@ def a_bot_id_with_no_creation_is_a_404():
 # deterministic: no poll interval, no lease, nothing racing the fixture's engine
 # disposal.
 
-import pytest
-from fastapi.testclient import TestClient
 
-from agentclaw.community.api.apply_run_service import (
-    ApplyRunServiceProtocol,
-)
-from agentclaw.community.api.bot_service import BotServiceProtocol
-from agentclaw.community.core.bot_management.services.bot_service import BotService
-from agentclaw.community.api.bot_startup_script_service import (
-    BotStartupScriptServiceProtocol,
-)
-from agentclaw.community.core.apply_engine.apply_task import (
-    APPLY_TASK_TYPE,
-)
-from agentclaw.community.core.bot_config_manifest.create_job import (
-    BotCreateWithManifestHandler,
-)
-from agentclaw.community.core.bot_config_manifest.creation import (
-    BotCreationManifestSeam,
-)
-from agentclaw.community.core.bot_management.manifest_seam import (
-    ManifestCreationSeam,
-)
-from agentclaw.community.core.repository.protocols.bot import (
-    BotConfigManifestRepositoryProtocol,
-)
-from agentclaw.community.core.task_queue.types import Complete, Fail, Reschedule
 
 _SCRIPT = "echo provisioned"
 _FLOW_DOCUMENT = f'schema_version: 1\nscript:\n  body: "{_SCRIPT}"\n'
@@ -471,6 +469,7 @@ def _stand_in_for_provisioning(world, *, status: str = "ACTIVE") -> list[dict]:
                 "active_engine": kwargs.get("engine_type") or "claude_code",
             }
         )
+        seed_empty_default_scope(world, record['active_engine'])
         created.append(record)
         return record
 
@@ -486,88 +485,6 @@ def _stand_in_for_provisioning(world, *, status: str = "ACTIVE") -> list[dict]:
     return created
 
 
-class _Worker:
-    """A worker, reduced to one deployment and driven a turn at a time.
-
-    It claims, dispatches and **applies the outcome to the row**, because that
-    last part is what the poll reads: a job that returned ``Fail`` but whose row
-    was never transitioned still looks live, and the poll would go on reporting
-    `AWAITING_AUTHORIZATION` for a creation that had already been declined.
-    Running the handlers without the transitions would have made these cases
-    assert against a state the real system never produces.
-
-    Two liberties, both deliberate. Rescheduled tasks come back immediately
-    rather than after the job's five-second poll delay — the delay is latency,
-    not sequencing, and waiting it out would only make the suite slow. And a
-    task type this file does not drive is put back far enough not to return,
-    rather than completed, so nothing else in the app is quietly retired.
-    """
-
-    _WORKER = "test-worker"
-
-    def __init__(self, world) -> None:
-        self._world = world
-        self._repo = world.get(TaskQueueRepositoryProtocol)
-
-    def _dispatch(self, task):
-        if task.task_type == CREATE_JOB_TASK_TYPE:
-            return self._world.get(BotCreateWithManifestHandler).handle(task.payload)
-        if task.task_type == APPLY_TASK_TYPE:
-            self._world.get(ApplyRunServiceProtocol).run_apply_task(
-                task.payload
-            )
-            return Complete()
-        return None
-
-    def _settle(self, task, outcome) -> None:
-        if outcome is None or isinstance(outcome, Reschedule):
-            self._repo.reschedule(
-                task_id=task.id,
-                worker_id=self._WORKER,
-                delay_seconds=0 if outcome is not None else 3600,
-            )
-        elif isinstance(outcome, Fail):
-            self._repo.fail(
-                task_id=task.id, worker_id=self._WORKER, error=outcome.error
-            )
-        else:
-            self._repo.complete(task_id=task.id, worker_id=self._WORKER)
-
-    def turn(
-        self,
-        *,
-        after_settle: Callable[[], None] | None = None,
-        first_task_type: str | None = None,
-    ) -> list:
-        claimed = self._repo.claim_batch(
-            worker_id=self._WORKER,
-            env=get_current_env(),
-            app=DEFAULT_APP,
-            limit=10,
-            lease_seconds=300,
-        )
-        if first_task_type is not None:
-            # Both orders are valid with second-granular enqueue/reschedule times.
-            claimed.sort(key=lambda task: task.task_type != first_task_type)
-        settled = []
-        for task in claimed:
-            outcome = self._dispatch(task)
-            self._settle(task, outcome)
-            if after_settle is not None:
-                after_settle()
-            if task.task_type == CREATE_JOB_TASK_TYPE:
-                settled.append(outcome)
-        return settled
-
-    def run_to_the_end(self, *, turns: int = 8):
-        for _ in range(turns):
-            for outcome in self.turn():
-                if isinstance(outcome, (Complete, Fail)):
-                    # Drain whatever this last turn enqueued — the
-                    # post-container apply is started by the job's final turn.
-                    self.turn()
-                    return outcome
-        raise AssertionError("the creation never reached a terminal outcome")
 
 
 @pytest.fixture
@@ -620,7 +537,7 @@ def test_a_creation_runs_from_submission_to_ready(client, world):
     assert isinstance(outcome, Complete), outcome
 
     ready = _poll(client, bot_id).json()["data"]
-    assert ready["state"] == "READY", ready
+    assert ready["state"] == "READY", json.dumps(ready, indent=2)
     assert ready["bot"]["bot_id"] == bot_id
     assert ready["apply"]["result"] == "SUCCEEDED"
     assert any(
@@ -653,7 +570,7 @@ def test_a_creation_declaring_nothing_is_still_ready(client, world):
     _Worker(world).run_to_the_end()
 
     ready = _poll(client, bot_id).json()["data"]
-    assert ready["state"] == "READY", ready
+    assert ready["state"] == "READY", json.dumps(ready, indent=2)
 
 
 def test_a_construct_with_no_materialiser_is_refused_at_submission(client, world):
@@ -859,13 +776,19 @@ def _seed_ready_to_create(world) -> None:
     _stand_in_for_provisioning(world)
 
 
-def _the_submission_allocated_a_bot_and_reported_no_state(response, _world) -> None:
+def _the_submission_allocated_a_bot_and_reported_no_state(response, world) -> None:
     data = response.json()["data"]
     assert data["bot_id"], "the 202 carried no bot_id to poll with"
     # The property the models make structural, asserted on the wire too: a
     # caller cannot read a state off a submission, because there is none to read.
     assert "state" not in data
     assert set(data) == {"bot_id", "iframe_url", "redirect_url"}
+    repo = world.get(TaskQueueRepositoryProtocol)
+    jobs = [task for status in TaskStatus for task in repo.list_by_status(
+        status=status, env=get_current_env(), app=DEFAULT_APP
+    ) if task.task_type == CREATE_JOB_TASK_TYPE and task.payload["bot_id"] == data["bot_id"]]
+    assert len(jobs) == 1
+    assert jobs[0].payload["permission_subject"] == _OWNER
 
 
 @endpoint_test(
@@ -881,6 +804,35 @@ def submitting_a_creation_answers_202_with_an_id():
     """Submission never waits and never creates: it validates the manifest,
     stores it against the allocated id, applies for the authorization and stops.
     The bot is created later, by the job, once the user has authorized."""
+
+
+def _app_principal() -> str:
+    from agentclaw.community.utils.avernet_tenant import DEFAULT_AVERNET_TENANT
+
+    now = int(time.time())
+    return jwt.encode({"iss": "gateway", "aud": "backend", "iat": now, "exp": now + 3600,
+        "principals": [{"type": "app", "tenant": DEFAULT_AVERNET_TENANT,
+                        "app": {"app_id": 701, "app_name": "manifest-test",
+                                "owners": _OWNER, "tenant": DEFAULT_AVERNET_TENANT}}]}, _KEY, algorithm="HS256")
+
+
+def _seed_delegated_creation(world) -> None:
+    from agentclaw.community.api.user_app_grant_service import UserAppGrantServiceProtocol
+
+    _seed_ready_to_create(world)
+    world.get(UserAppGrantServiceProtocol).grant(user_id=_OWNER, app_id=701, app_name="manifest-test")
+
+
+@endpoint_test(
+    method="POST", path="/openapi/v1/bots/with-manifest",
+    scenario="delegated_app_creation_records_delegating_user_permission_subject",
+    input=CaseInput(json_body=_body(), query_params=_QUERY, headers={PRINCIPAL_HEADER: _app_principal()}),
+    seed=_seed_delegated_creation,
+    expect=ExpectSuccess(status=202, json_contains={"code": 202000}),
+    extra_assertions=(_the_submission_allocated_a_bot_and_reported_no_state,),
+)
+def delegated_creation_selects_permission_subject():
+    """The user-level grant authorizes creation and its personal permission observation."""
 
 
 # ── teclaw, platform-managed: the record, one phase, then the container (W8) ──
@@ -907,6 +859,7 @@ def _stand_in_for_teclaw_platform_managed(world) -> list[str]:
         ApplyRunService,
     )
 
+    seed_empty_default_scope(world, 'teclaw')
     order: list[str] = []
     bot_repo = world.get(BotRepository)
 

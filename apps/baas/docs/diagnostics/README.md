@@ -7,6 +7,7 @@ Start with [Publish Failures](publish-failures.md) when applicable. Start with t
 | Unexpected provider or plugin | Compare the selected plugin configuration with the registered SPI implementation and bootstrap wiring. | [Reference](../adr/0003-spi-plugin-backend-selection.md) |
 | Bot, device or publish state differs | Compare the observed state and transition with the applicable contract and tests; do not infer a historical transition from the current state. | [Reference](../adr/0004-lifecycle-state-machines.md) |
 | BCN interaction or SSE fails | Identify the request, interaction and transport stage before inspecting the associated source and tests. | [Reference](../adr/0012-sse-bcn-downlink-interactions.md) |
+| Bot is always `live` or never becomes `idle` | Compare `lastSessionTime` with `ccLatest`/`dbLatest`, and `hasEnabledCron` with the enabled job names and built-in prefixes; confirm `provider_type=ARCA`. | [AICoding alive check](alive-check.md) |
 
 Keep credentials, private runtime data and raw sessions out of repository knowledge. Add a topic page only when a supported, reusable diagnosis is missing.
 

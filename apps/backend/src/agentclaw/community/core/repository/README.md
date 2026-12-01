@@ -17,6 +17,12 @@ core/repository/
 └── implementations/  the ORM bodies — each declaring its Protocol(s) as a base
 ```
 
+Recycle activation claims take an explicit validator from the dormant domain.
+The repository invokes that policy against the locked Bot row in the same
+transaction as the `RECYCLED` → `REACTIVATING` claim; it does not select engine
+policy or decide personal/Teclaw eligibility. Rollback applies the same domain
+validation under its existing transaction.
+
 Repositories are not plugins. Each has exactly one implementation, and database selection remains the `DatabasePlugin` injected into the constructor.
 `BotRepository.list_catalog_bots_by_owner_bot_pairs` is a bounded (100-pair)
 read without COUNT, equivalent to the existing exact-pair first page including
@@ -165,6 +171,10 @@ imports in the finite set of legacy writers. There is no new CI exemption.
 ```yaml
 purpose: "Every repository contract (protocols/) and implementation (implementations/) in the backend, grouped by domain. Persistence only — no services, no routers, no domain policy."
 provides:
+  - TemplateBotRepositoryProtocol
+  - TemplateBotRepository
+  - RecycleRepository
+  - BotRecycleRepositoryProtocol
   - OwnershipSyncReadRepository
   - SqlOwnershipSyncReadRepository
   - CollaborationRepairReadRepository
@@ -283,6 +293,13 @@ provides:
   - TaskTrajectoryRepositoryProtocol
   - TaskDiscoveryLockRepositoryProtocol
   - TaskArtifactRepositoryProtocol
+  - TodoRepositoryProtocol
+  - TodoAutoImportRepositoryProtocol
+  - TodoTemplateRepositoryProtocol
+  - TodoArtifactRepositoryProtocol
+  - TodoProductInteractionRepositoryProtocol
+  - TodoProgressProjectionRepositoryProtocol
+  - TodoArtifactRepository
   # publishing
   - BotPublishRepositoryProtocol
   - PublishOperationRepository    # an ABC, not a Protocol — same role, same surface
@@ -385,16 +402,28 @@ provides:
   - TaskTrajectoryRepository
   - TaskDiscoveryLockRepository
   - TaskArtifactRepository
+  - TodoRepository
+  - TodoAutoImportRepository
+  - TodoTemplateRepository
+  - TodoProductInteractionRepository
+  - TodoProgressProjectionRepository
 consumes:
   - DatabasePlugin                # the per-profile session seam, injected into every implementation
   - get_current_env               # environment scoping (utils.env_utils)
   - get_server_host               # ditto
   - get_current_avernet_tenant    # tenant scoping (utils.avernet_tenant)
 internal_dependencies:
+  - agentclaw.community.core.base  # Declarative ORM base for Todo persistence models
+  - agentclaw.community.utils.avernet_tenant_guard  # Tenant column guard for Todo ORM models
+  - agentclaw.community.core.bot_dormant
+  - agentclaw.community.kernel.service_bot_release_audit
+  - agentclaw.community.plugin_api.service_bot_release_audit
   - agentclaw.community.core.mcp.errors  # scoped ownership can change after preflight
+  - agentclaw.community.core.mcp.scoped_config_contract  # sparse Bot Header and URL updates
   - agentclaw.community.core.mcp.config_comparison  # pure HTTP Header/value equivalence for idempotent Apply claims
   - agentclaw.community.core.ports.mcp_config  # preserve / clear / replace on an atomic Direct MCP claim
   - agentclaw.community.kernel.bot_ownership_sync
+  - agentclaw.community.kernel.skill_mapping_identity  # shared runtime mapping identity for admission
   - agentclaw.community.core.engine_runtime.stage  # stage vocabulary; SQL/runtime selection parity is covered by conformance tests
   - agentclaw.community.core.engine_runtime.errors
   - agentclaw.community.core.space_knowledge.capture_guard
@@ -493,3 +522,29 @@ exclusive cursor and at most 100 keys. No collaborator presence, roster bound,
 or Space eligibility read is required. These are read-only v1 contracts, with
 no schema, sync-state, or persistence-write change. Missing/deleted rows and
 SQL failures fail closed rather than supplying a replacement Owner.
+
+## Caller installation transaction
+
+`ExpertChatInstanceRepository.caller_token_refresh` locks the exact scoped
+instance before signing and yields its latest snapshot. Callers recheck due time
+and target identity under that lock, install the credential, then set the state's
+`expires_at`. Unset expiry and exceptional exits leave the ledger unchanged;
+submitted expiry must be aware, future and strictly advance the installed value.
+`caller_token_update` uses the same scope for IAM's existing longer-token check.
+Production transactions use SELECT FOR UPDATE; SQLite tests verify serialized
+transaction behavior and rollback, not production row-lock implementation.
+
+`correct_caller_token_expiry` is the separate administrative ledger correction
+operation. It locks the same exact instance as IAM/ASC, checks current binding and
+serving state and performs compare-and-set against an explicit nullable old UTC
+expiry. It permits earlier/past aware expiry only for authorized correction
+consumers; it never relaxes `caller_token_update` or `caller_token_refresh`.
+
+### Caller initialization recovery
+
+The Caller expiry update/refresh contexts accept an internal
+`force_runtime_refresh=False` option. Initialization recovery may set it to True
+to install a valid, future credential regardless of the old expiry and record
+its actual expiry after successful context exit. The same exact-instance row lock,
+status/binding checks and rollback semantics still apply; ordinary IAM and ASC
+consumers leave the option unset and preserve monotonic installation.

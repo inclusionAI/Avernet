@@ -21,7 +21,7 @@ export function useConversationSessionResolution(options: {
   botById: Map<string, ChatBotView>;
   /** 选中 Bot 是否仍在目录(目录外的会话按无效处理,不渲染交互舞台)。 */
   selectedInDirectory: boolean;
-  origin: 'mine' | 'others';
+  origin: 'mine' | 'others' | 'collab';
 }) {
   const { store, botById, selectedInDirectory, origin } = options;
   const selectedBot = store.selectedBotId ? botById.get(store.selectedBotId) ?? null : null;
@@ -100,6 +100,11 @@ export function useConversationSessionResolution(options: {
   const liveReadonly = useMemo(() => {
     const botId = store.selectedBotId;
     if (!botId || origin !== 'others' || selectedIsCodingBot) return null;
+    const cache = store.sessionsByBotId[botId];
+    const flat = cache?.origin === 'others'
+      ? cache.sessions.items.find((item) => item.sessionId === store.selectedSessionId)
+      : undefined;
+    if (flat) return { friend: null, session: flat };
     const group = store.sessionsByBotId[botId]?.friendGroups[store.selectedFriendUserId ?? ''];
     const session = group?.sessions.items.find((item) => item.sessionId === store.selectedSessionId) ?? null;
     return session && group ? { friend: group.friend, session } : null;

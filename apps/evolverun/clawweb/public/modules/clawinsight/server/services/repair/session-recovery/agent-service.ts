@@ -1,3 +1,4 @@
+import { recoveryModelCredentials } from "./bot-configuration.js";
 import { definitiveEffect, effectRecheckPhase, effectRecheckReadTools, recheckError, recheckUnavailable } from "./effect-recheck.js";
 import { effectResumeDispatchExpired } from "./effect-resume.js";
 import { resolveTaskControlPlaneEnvironment, type AgentControlPlaneEnvironment } from "../common/task-control-plane.js";
@@ -5,6 +6,7 @@ import { logRepairEvent, repairLogError } from "../common/logging.js";
 import { simulationReadTools, type RecoverySimulationAssessment } from "./simulation.js";
 import { assertActionScope, engineActionScope, recoveryActionOperations, validateRecoveryAction } from "./action-scope.js";
 import { comparableRequestPayload } from "../../../repositories/repair/agent-tool-call-record.js";
+import { withRecoveryHttpLogging } from '../common/http-logging.js';
 import { createHash, randomUUID } from "node:crypto";
 import type { EvolveRepository } from "@avernet/clawevolve/server/repositories/evolve-repository";
 import type { AisExecutor } from "@avernet/clawevolve/server/contracts/ais-executor";
@@ -28,11 +30,11 @@ import { addSessionReadCoverage, boundedSessionReadCoverage } from "./session-re
 import { cronJobId, cronRunSessionId } from "./session-identity.js";
 import { savedRecoveryHandbook } from "./handbook.js";
 import { hasAssessmentDelivery, ownerContinuationState } from "./owner-cooperation.js";
-import { recoveryTaskResult } from "./task-state.js";
+import { recoveryTaskResult, validateRecoveryEvidenceReferences } from "./task-state.js";
 import { recoveryResult } from "./result.js";
 import type { RecoveryAgentExecutor } from "./task-service.js";
 import type { RecoveryActionNotifier, RecoveryExecutionView, RecoveryTermination, SessionRecoveryTaskApi, SessionRecoveryAgentApi } from "./contracts.js";
-import type { RecoveryAssessment, RecoveryEffectConfigCheck, RecoveryEffectRecheckAck, RecoveryStoredTask, RecoveryTaskStore, RecoveryJudgment, RecoveryPlan } from "./task-contracts.js";
+import type { RecoveryAssessment, RecoveryEffectConfigCheck, RecoveryEffectRecheckAck, RecoveryStoredTask, RecoveryTaskResult, RecoveryTaskStore, RecoveryJudgment, RecoveryPlan } from "./task-contracts.js";
 
 function fail(status: number, message: string): never { throw new SessionRecoveryError(status, "recovery_execution_conflict", message); }
 function recoveryToolRequest(body: Record<string, unknown>): Record<string, unknown> {
@@ -84,6 +86,7 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
     business: () => SessionRecoveryTaskApi; publicBaseUrl: string; snapshotId: number;
     packageId?: string; nasRoots?: readonly string[]; leaseSeconds: number; launchGraceSeconds: number; observationMs: number;
     actionNotifier?: RecoveryActionNotifier;
+    resolveModelApiKey?: (reference: string) => Promise<string>;
     now?: () => number;
   }) {
     this.now = deps.now ?? Date.now;
@@ -124,17 +127,19 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
     const reported = await this.deps.tasks.latestDiagnosisEffect!(task);
     if (!reported) recheckError("diagnosis_missing");
     if (definitiveEffect(reported.effect)) recheckError("effect_already_known");
-    if (task.pending_results.some(result => definitiveEffect(result.effect))) recheckError("result_delivery_pending");
     const check = { environment, config: policy, recheck: { register: true, diagnosisVersion: reported.version } };
     if (definitiveEffect(task.judgment?.effect)) {
       let resultVersion = 0;
+      let result: RecoveryTaskResult | undefined;
       const saved = await this.deps.tasks.update(task.taskId, task.version, value => {
         resultVersion = value.version + 1;
         const next = { ...value, version: resultVersion, timeline: [...value.timeline, this.event("execution", "补传已确认的效果结果", {
           effect_recheck_request_id: requestId, result_version: resultVersion })] };
-        return { ...next, pending_results: [...next.pending_results, { ...recoveryTaskResult(next), result_text: next.judgment!.summary }] };
+        result = { ...recoveryTaskResult(next), result_text: next.judgment!.summary };
+        return { ...next, resultToReport: result };
       }, { ...check, recheck: { ...check.recheck, register: false } });
       if (!saved) recheckError("recheck_conflict");
+      this.deps.business().reportResult(saved, result!);
       return { task_id: task.taskId, status: "result_queued", result_version: resultVersion };
     }
     if (task.interventionStatus === "none" || !task.runtimeTarget || !task.current || !task.authorizationScopeDigest) recheckError("intervention_or_target_unverified");
@@ -224,9 +229,12 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
     logRepairEvent("session-recovery", "session_recovery_execution", "dispatching", { environment: this.deps.controlPlaneEnvironment,
       taskId: task.taskId, eventId: task.request.event_id, executionId: issued.execution.executionId,
       stepId: contract.stepId, attempt: executionNo, phase: task.phase });
-    try { jobId = await this.deps.ais.execute(task.request.target.entity_id, { "${clawevolve_params}": JSON.stringify(envelope) }, this.deps.snapshotId); }
+    try {
+      Object.assign(envelope.input.credentials, await recoveryModelCredentials(task, this.deps.resolveModelApiKey));
+      jobId = await this.deps.ais.execute(task.request.target.entity_id, { "${clawevolve_params}": JSON.stringify(envelope) }, this.deps.snapshotId); }
     catch (error) {
-      const reason = redactPersistableText(error instanceof Error ? error.message : "未取得 AIS 派发回执", 1500);
+      const reason = task.modelApiKeyRef ? "模型凭据读取或 AIS 派发失败"
+        : redactPersistableText(error instanceof Error ? error.message : "未取得 AIS 派发回执", 1500);
       // Provider exceptions can contain complete response bodies; retain classification here, not the message.
       logRepairEvent("session-recovery", "session_recovery_execution", "dispatch_failed", { environment: this.deps.controlPlaneEnvironment,
         taskId: task.taskId, executionId: issued.execution.executionId, stepId: contract.stepId, attempt: executionNo,
@@ -393,7 +401,7 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
     return task;
   }
   async bootstrap(task: RecoveryStoredTask) {
-    const { pending_results: _pending, execution: rawExecution, aisExecution: _ais, interventionStatus: _intervention, interventionAuditComplete: _auditCoverage, ownerCardSyncPending: _cardSync, effectWait: _effectWait, effectResumeSlot: _effectSlot, sessionReadCoverage, trajectoryIndexReads, ...business } = task;
+    const { execution: rawExecution, aisExecution: _ais, interventionStatus: _intervention, interventionAuditComplete: _auditCoverage, effectWait: _effectWait, effectResumeSlot: _effectSlot, sessionReadCoverage, trajectoryIndexReads, ...business } = task;
     const recheck = rawExecution?.effectRecheck;
     const { ticketDigest: _digest, effectRecheck: _recheck, ...execution } = task.status === "canceled" && !recheck ? this.executions.end(rawExecution!) : rawExecution!;
     const latestMessage = [...business.timeline].reverse().find(event => event.kind === "operation"
@@ -410,7 +418,7 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
           ...(event === latestMessage ? { result: Object.fromEntries(["status", "delivery_key", "initial_message", "dry_run", "dispatched"].map(key => [key, (event.payload.result as Record<string, unknown>)[key]])) } : {}) } : event.payload })),
         evidence: bootstrapEvidence(business.evidence, trajectoryIndexReads),
       }, handbook: savedRecoveryHandbook(task),
-      timings: { heartbeatSeconds: 20, decisionPollSeconds: 20 }, ownerCooperationProtocol: "session-recovery-owner/v1", ownerHandoffProtocol: "session-recovery-handoff/v1", planProtocol: {
+      timings: { heartbeatSeconds: 20, decisionPollSeconds: 20 }, blockedReasons: ["insufficient_evidence"], ownerCooperationProtocol: "session-recovery-owner/v1", ownerHandoffProtocol: "session-recovery-handoff/v1", ownerHandoffReasons: ["owner_material_needed"], planProtocol: {
         allowedOperations: recoveryActionOperations,
         operationScope: "所有 Agent 执行动作需在方案内提供参考 Engine 请求或结构化 operationScope: { operation, target? }。operation 必须取自 allowedOperations，不自行构造动作名；定时任务启用和禁用使用 cron.update，target 填定时任务ID，文件操作的 target 填绝对路径。合法动作名不代表目标支持该操作，实际接口与工具以 tools.engine 和 supportedActionTypes 为准。参数内容可调整，主要动作和对象不可更换。MCP 和用户 Skill 的全部变更交给 Owner，写入 owner_cooperation；无需 Agent 操作时 actions 用空数组。Owner 完成配合后再继续验证和重试。Cron 必须使用声明的接口工具。Shell 仅承载其余获批环境动作，不得绕过接口或变更 MCP／Skill；服务不解析完整 Shell 业务语义。",
         unknownWrite: "未知写入先读取现场，用 reconcile_write 提交 applied / not_applied 和后续读取证据。原调用记录保持不可变；核实后可继续方案，不会自动重放。",
@@ -494,10 +502,14 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
       const startedAt = receipt?.dry_run !== true && typeof receipt?.started_at_ms === "number" ? receipt.started_at_ms : undefined;
       const sentMessage = task.request.target.engine === "TE" && typeof receipt?.message === "string" ? receipt.message : undefined;
       const diagnosisTraceId = task.simulation ? undefined : task.request.trace_id;
-      const notBeforeMs = startedAt ?? (diagnosisTraceId ? task.timeline.find(event => event.kind === "created")?.at_ms : undefined);
+      const diagnosisTaskCreatedAtMs = diagnosisTraceId ? task.timeline.find(event => event.kind === "created")?.at_ms : undefined;
+      const notBeforeMs = startedAt ?? diagnosisTaskCreatedAtMs;
       const ocAssessmentEvidence = !task.simulation && task.phase === "assess"
         && task.request.target.engine === "OC" && startedAt === undefined;
-      const faultAtMs = ocAssessmentEvidence && body.trace_id === undefined ? task.request.fault_at_ms : undefined;
+      const originalTeTrace = task.request.target.engine === "TE" && diagnosisTraceId !== undefined
+        && body.trace_id === diagnosisTraceId;
+      const faultAtMs = originalTeTrace ? task.request.fault_at_ms ?? diagnosisTaskCreatedAtMs
+        : ocAssessmentEvidence && body.trace_id === undefined ? task.request.fault_at_ms : undefined;
       const result = await this.deps.trajectory!.read({ target: task.runtimeTarget?.target ?? this.logicalTarget(task),
         sessionKey: task.request.session_key, offset: Number(offset), limit: Number(limit), traceId: body.trace_id as string | undefined, maxBytes: 128 * 1024,
         observationId: body.observation_id as string | undefined, field: body.field as "input" | "output" | undefined,
@@ -535,6 +547,16 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
       }
     }
     return this.tool(task, body, "runtime_inspect", false, async () => {
+      if (task.request.target.engine === "TE" && body.operation === "engine_read") {
+        const request = body.request as EngineOperation | undefined;
+        const cronAlias = /^agent:[^:]+:cron:(c_[A-Za-z0-9_-]+)(?=:|$)/u.exec(task.request.session_key)?.[1];
+        if (cronAlias && request?.method === "GET") {
+          const detailPath = `/api/v1/bot/cron/${cronAlias}`;
+          if (request.path === detailPath || request.path === detailPath + "/runs") {
+            throw new SessionRecoveryError(422, "invalid_teclaw_cron_task_id", "TeClaw 会话键中的 Cron 标识不能用作任务 ID。先用 GET /api/v1/bot/cron 查询列表（不带参数），确认任务 ID 后再查详情或执行历史。");
+          }
+        }
+      }
       const context = this.context(task, task.simulation ? await this.currentTarget(task) : task.runtimeTarget!.target);
       const result = await this.runtimeTool.inspect(context, body as AgentRuntimeInspectInput, { allowSessionHistory: !task.simulation });
       return task.simulation ? { ...result, temporal_context: "current_environment", observed_at_ms: this.now() } : result;
@@ -726,6 +748,7 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
       if (typeof body.summary !== "string" || !body.summary.trim()) fail(422, "Owner 转交需要保留完整调查说明");
       const handoff = body.handoff === undefined ? undefined : parseOwnerHandoffContent(body.handoff);
       if (body.owner_request !== undefined) {
+        if (handoff?.reason === "owner_material_needed") fail(422, "补材料属于普通转交，不能同时请求权限反馈");
         if (body.effect === "recovered") fail(422, "原任务已恢复，请按正常效果流程回报；优化建议不属于 Owner 转交");
         const request = body.owner_request as { reason?: unknown; instructions?: unknown };
         if (!request || typeof request !== "object" || Array.isArray(request) || Object.keys(request).some(key => !["reason", "instructions"].includes(key))) fail(422, "Owner 续接事项格式无效");
@@ -747,13 +770,20 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
         { summary: body.summary, evidence_ids: body.evidence_ids as string[], executionId: task.execution!.executionId }, body.final_summary);
       else if (body.reason === "target_unavailable") await this.deps.business().finishForTargetUnavailable(task.taskId, task.version,
         { summary: body.summary, evidence_ids: body.evidence_ids as string[], executionId: task.execution!.executionId }, body.final_summary);
-      else if (body.reason !== undefined) fail(422, "未知的结束原因。普通受阻请省略 reason，保留 kind=blocked、当前 phase 和原因 summary；不要改为 message 决策。user_continued 仅用于已核实的用户续聊，target_unavailable 需要 Provider 明确的目标不可用证据。符合手册转交条件时使用 kind=owner_handoff，并提供处理指引和现场 evidence_ids。");
+      else if (body.reason !== undefined && body.reason !== "insufficient_evidence") fail(422, "未知的结束原因。普通受阻请省略 reason；证据不足可使用 insufficient_evidence，保留当前阶段及证据缺口。user_continued 用于已核实的用户续聊，target_unavailable 需要 Provider 明确回执。按当前阶段回报，不改造业务判断以结束任务。");
       else {
+        const insufficientEvidence = body.reason === "insufficient_evidence";
+        if (insufficientEvidence) {
+          if (task.simulation || task.level === "debug" || !["assess", "plan"].includes(task.phase)) fail(422, "证据不足收口仅适用于真实任务的 assess 或 plan；observe/verify 仍按实际效果观察");
+          if (!Array.isArray(body.evidence_ids)) fail(422, "证据不足需保留已有读取回执引用，可为空数组，并在 summary 说明缺口");
+          validateRecoveryEvidenceReferences(task, body.evidence_ids as string[]);
+        }
         if (!task.simulation && task.level !== "debug") {
           if (task.phase === "assess" && hasAssessmentDelivery(task)) fail(422, "已有本轮消息投递记录，不能用普通 blocked 跳过效果回收。请回报 kind=assessment、decision=message 进入 observe；保留实际投递和执行事实，不重复发送。投递结果未知不代表已触达，随后按读取证据判断。");
           if (task.phase === "observe" || task.phase === "verify") fail(422, "当前阶段需要 kind=observation，分别回报触达、响应及 recovered / not_recovered / unknown 效果；原任务未恢复不等于自愈执行失败，不能用普通 blocked 代替效果判断。证据不足用 unknown，不能补造恢复或未恢复。observe 中确认未恢复将进入完整方案；verify 中确认未恢复将结束处理。");
         }
-        await this.deps.business().executionFailure(task.taskId, redactPersistableText(body.summary, 8000), task.execution!.executionId, false, body.final_summary);
+        await this.deps.business().executionFailure(task.taskId, redactPersistableText(body.summary, 8000), task.execution!.executionId, false, body.final_summary,
+          insufficientEvidence ? "INSUFFICIENT_EVIDENCE" : undefined);
       }
     }
     else fail(422, "未知业务回报类型");
@@ -850,7 +880,8 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
     try {
       const current = await this.required(task.taskId);
       if ((current.status === "canceled" && !current.execution?.effectRecheck) || current.execution?.executionId !== execution.executionId || current.execution.state === "ended") fail(409, "执行授权已变化");
-      result = redactEvidenceValue(await run(() => { dispatched = true; }));
+      result = redactEvidenceValue(await withRecoveryHttpLogging(task, this.deps.controlPlaneEnvironment, call.callId,
+        () => run(() => { dispatched = true; })));
       if ((result as Record<string, unknown>)?.status === "failed") status = "failed";
       else if ((result as Record<string, unknown>)?.status === "unknown") status = "unknown";
     } catch (error) {

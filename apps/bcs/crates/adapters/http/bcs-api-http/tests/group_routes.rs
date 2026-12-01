@@ -19,6 +19,7 @@ use bcs_service_api::application::v1::{
     DeleteResult, GetGroup, GroupDeliveryPolicy, GroupDetail, GroupService, GroupStatus,
     GroupStrategy, GroupSummary, GroupVisibility, InlineGroupEventSubscriptionRequest,
     ListGroups, ListPublicGroups, MembershipFilter,
+    GroupListSort,
     DirectMessageGroupSummary, Membership, NormalGroupSummary, Page, Participant,
     UpdateGroup, UpdateGroupParticipant,
 };
@@ -323,6 +324,13 @@ struct NoopInvitationService;
 
 #[async_trait]
 impl InvitationService for NoopInvitationService {
+    async fn preview_invitation(
+        &self,
+        _query: bcs_service_api::application::v1::PreviewInvitation,
+    ) -> Result<bcs_service_api::application::v1::InvitationPreview, ApplicationError> {
+        Err(ApplicationError::internal("invitation preview not configured"))
+    }
+
     async fn create_group_invitation(
         &self,
         _command: CreateGroupInvitation,
@@ -431,7 +439,7 @@ fn caller_user_id(caller: &AuthenticatedCaller) -> &str {
 }
 
 fn group_detail() -> GroupDetail {
-    GroupDetail::Collaboration(CollaborationGroupDetail {
+    GroupDetail::Collaboration(CollaborationGroupDetail { catalog_labels:Default::default(),
         group_id: "group-1".into(),
         version: 1,
         name: Some("Planning".into()),
@@ -516,6 +524,7 @@ fn populated_group_summaries() -> Vec<GroupSummary> {
             human_mention_notify_mode: bcs_service_api::HumanMentionNotifyMode::All,
             created_at: 1,
             updated_at: 2,
+            last_activity_at: None,
         }),
         GroupSummary::DirectMessage(DirectMessageGroupSummary {
             group_id: "group-dm".into(),
@@ -532,6 +541,7 @@ fn populated_group_summaries() -> Vec<GroupSummary> {
             human_mention_notify_mode: bcs_service_api::HumanMentionNotifyMode::DriverBotOnly,
             created_at: 1,
             updated_at: 2,
+            last_activity_at: None,
         }),
     ]
 }
@@ -539,8 +549,41 @@ fn populated_group_summaries() -> Vec<GroupSummary> {
 #[path = "group_routes/existing.rs"]
 mod existing;
 
+#[path = "group_routes/activity_sort.rs"]
+mod activity_sort;
+
 #[path = "group_routes/driver_metadata.rs"]
 mod driver_metadata;
 
 #[path = "group_routes/create_notify_mode.rs"]
 mod create_notify_mode;
+
+
+#[tokio::test]
+async fn group_context_openapi_routes_require_authentication_and_group_id() {
+    let app = test_router(Arc::new(FakeGroupService::default()));
+    for operation in [
+        "shared-info",
+        "list-preset",
+        "manage/list-preset",
+        "manage/add-preset",
+        "manage/update-preset",
+        "manage/delete-preset",
+    ] {
+        let uri = format!("/openapi/v1/collaboration/groupcontext/{operation}");
+        let anonymous = Request::post(&uri).body(Body::empty()).unwrap();
+        let response = app.clone().oneshot(anonymous).await.unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "{uri}");
+
+        let response = app.clone()
+            .oneshot(authenticated_request("POST", &uri, json!({})))
+            .await.unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{uri}");
+        let body = response_json(response).await;
+        assert_eq!(body["data"]["error_code"], "invalid_request", "{uri}");
+        assert_eq!(body["request_id"], "request-123");
+    }
+}
+
+#[path = "group_routes/group_context.rs"]
+mod group_context;

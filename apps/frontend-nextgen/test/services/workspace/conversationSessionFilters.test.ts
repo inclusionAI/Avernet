@@ -44,7 +44,7 @@ const sessionItem = {
 const sessionsEnvelope = (items: unknown[], total = items.length) => ({
   code: 20000,
   message: 'OK',
-  data: { items, total },
+  data: { items, total, source: 'mine', has_more: false, next_cursor: null },
   request_id: 'sessions',
 });
 
@@ -84,7 +84,7 @@ describe('botSessionService.listSessionsPage with session key', () => {
     expect(mocked.listBotSessions.mock.calls[0][1]).not.toHaveProperty('session_key');
   });
 
-  it('keeps friend f_user_id and team owner_id checks alongside session_key', async () => {
+  it('keeps the conversation subject and owner checks alongside session_key', async () => {
     mocked.listBotSessions.mockResolvedValue(sessionsEnvelope([]));
 
     await botSessionService.listSessionsPage({ ...friendBot, isFriendBot: true }, 'human_900003', 1, 10, 'k-1');
@@ -94,8 +94,9 @@ describe('botSessionService.listSessionsPage with session key', () => {
     expect(friendParams).toMatchObject({ user_id: '900003', owner_id: '327325', f_user_id: '900003', session_key: 'k-1' });
 
     const teamParams = mocked.listBotSessions.mock.calls[1][1];
-    expect(teamParams).toMatchObject({ user_id: '900003', owner_id: '2088', session_key: 'k-2' });
-    expect(teamParams).not.toHaveProperty('f_user_id');
+    expect(teamParams).toMatchObject({
+      user_id: '900003', owner_id: '2088', f_user_id: '900003', session_key: 'k-2',
+    });
   });
 });
 
@@ -107,7 +108,10 @@ describe('conversationService.listManagedSessions with session key', () => {
 
     expect(mocked.listBotSessions).toHaveBeenCalledWith(
       'bot-a',
-      expect.objectContaining({ user_id: '900003', owner_id: '2088', page: 2, page_size: 20, session_key: 'agent:main:x' }),
+      expect.objectContaining({
+        user_id: '900003', owner_id: '2088', f_user_id: '900003',
+        page: 2, page_size: 20, session_key: 'agent:main:x',
+      }),
     );
     // 收藏改由列表展示后后台补全，Service 不阻塞普通会话读取。
     expect(mocked.listFavoriteSessions).not.toHaveBeenCalled();
@@ -237,7 +241,8 @@ describe('managedBotConversationService.listOtherSessions with session key', () 
     });
   });
 
-  it('still rejects team Bots before any session query when a key is supplied', async () => {
+  it('supports team Bot session-key searches with the existing owner and friend context', async () => {
+    mocked.listBotSessions.mockResolvedValue(sessionsEnvelope([sessionItem]));
     const result = await managedBotConversationService.listOtherSessions(
       { ...managedBot, isTeamBot: true },
       '447147',
@@ -246,7 +251,14 @@ describe('managedBotConversationService.listOtherSessions with session key', () 
       'agent:main:o',
     );
 
-    expect(mocked.listBotSessions).not.toHaveBeenCalled();
-    expect(result.ok).toBe(false);
+    expect(mocked.listBotSessions).toHaveBeenCalledWith('bot-a', {
+      user_id: '2088',
+      owner_id: '2088',
+      f_user_id: '447147',
+      page: 1,
+      page_size: 10,
+      session_key: 'agent:main:o',
+    });
+    expect(result.ok).toBe(true);
   });
 });

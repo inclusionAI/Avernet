@@ -322,6 +322,7 @@ name = "bcs"
 version = "0.1.4-beta.3"
 dependencies = [
  "a2a-lf",
+ "a2a-pb",
  "anyhow",
  "async-trait",
  "axum",
@@ -336,8 +337,11 @@ dependencies = [
  "bcs-app-collaboration-definition",
  "bcs-app-collaboration-draft",
  "bcs-app-collaboration-template",
+ "bcs-app-dist-gateway",
+ "bcs-app-dist-runtime",
  "bcs-app-group",
  "bcs-app-group-context",
+ "bcs-app-identity-api",
  "bcs-app-invitation",
  "bcs-app-invite-code",
  "bcs-app-register",
@@ -373,6 +377,18 @@ dependencies = [
  "bcs-db-local",
  "bcs-db-migrations",
  "bcs-db-mysql",
+ "bcs-direct-a2a-runner",
+ "bcs-dist-a2a-output",
+ "bcs-dist-connector",
+ "bcs-dist-connector-store",
+ "bcs-dist-encoding",
+ "bcs-dist-gateway",
+ "bcs-dist-gateway-http",
+ "bcs-dist-model",
+ "bcs-dist-projection",
+ "bcs-dist-store",
+ "bcs-dist-test-runner",
+ "bcs-dist-worker",
  "bcs-domain",
  "bcs-edge-permission",
  "bcs-edge-permission-store",
@@ -424,6 +440,7 @@ dependencies = [
  "bcs-storage-api",
  "bcs-storage-baas",
  "bcs-storage-local",
+ "bcs-store-api",
  "bcs-system-message",
  "bcs-test-support",
  "bcs-tracing-api",
@@ -441,9 +458,11 @@ dependencies = [
  "hex",
  "inventory",
  "jsonwebtoken",
+ "log",
  "metrics",
  "metrics-exporter-prometheus",
  "opentelemetry",
+ "opentelemetry-http",
  "opentelemetry-otlp",
  "opentelemetry_sdk",
  "rand 0.8.7",
@@ -462,11 +481,13 @@ dependencies = [
  "tokio-tungstenite 0.26.2",
  "tokio-util",
  "toml",
+ "tonic",
  "tower",
  "tower-http",
  "tracing",
  "tracing-appender",
  "tracing-opentelemetry",
+ "tracing-serde",
  "tracing-subscriber",
  "url",
  "urlencoding",
@@ -493,20 +514,25 @@ dependencies = [
  "async-trait",
  "axum",
  "bcs-a2a-binding-api",
+ "bcs-a2a-http",
+ "bcs-app-identity-api",
  "bcs-bot-store",
  "bcs-chat-run-store",
  "bcs-db-api",
  "bcs-db-local",
+ "bcs-dist-model",
  "bcs-domain",
  "bcs-interaction",
  "bcs-message-flow",
  "bcs-message-store",
  "bcs-network-tracing",
+ "bcs-observability",
  "bcs-protocol",
  "bcs-route-security",
  "bcs-service-api",
  "bcs-test-support",
  "bcs-tracing-api",
+ "chrono",
  "futures",
  "hex",
  "percent-encoding",
@@ -515,10 +541,12 @@ dependencies = [
  "reqwest 0.13.5",
  "serde",
  "serde_json",
+ "serde_yaml",
  "sha2",
  "tokio",
  "tonic",
  "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
@@ -560,6 +588,7 @@ version = "0.1.4-beta.3"
 dependencies = [
  "async-trait",
  "axum",
+ "bcs-app-a2a-bot",
  "bcs-app-auth",
  "bcs-auth-api",
  "bcs-auth-oauth",
@@ -568,9 +597,12 @@ dependencies = [
  "bcs-config-api",
  "bcs-db-api",
  "bcs-domain",
+ "bcs-network-tracing",
+ "bcs-observability",
  "bcs-service-api",
  "bcs-storage-api",
  "bcs-test-support",
+ "bcs-tracing-api",
  "bytes",
  "futures",
  "jsonwebtoken",
@@ -600,6 +632,7 @@ dependencies = [
  "bcs-config",
  "bcs-db-api",
  "bcs-db-local",
+ "bcs-observability",
  "bcs-service-api",
  "bcs-test-support",
  "serde_json",
@@ -673,6 +706,40 @@ dependencies = [
 ]
 
 [[package]]
+name = "bcs-app-dist-gateway"
+version = "0.1.4-beta.3"
+dependencies = [
+ "async-trait",
+ "bcs-dist-a2a-output",
+ "bcs-dist-gateway",
+ "bcs-dist-gateway-store",
+ "bcs-dist-model",
+ "bcs-dist-projection",
+ "bcs-dist-store",
+ "bcs-dist-worker",
+ "bcs-domain",
+ "bcs-service-api",
+ "bcs-store-api",
+ "bcs-test-support",
+ "futures",
+ "hex",
+ "serde_json",
+ "sha2",
+ "tokio",
+]
+
+[[package]]
+name = "bcs-app-dist-runtime"
+version = "0.1.4-beta.3"
+dependencies = [
+ "async-trait",
+ "bcs-dist-model",
+ "bcs-service-api",
+ "bcs-test-support",
+ "tokio",
+]
+
+[[package]]
 name = "bcs-app-group"
 version = "0.1.4-beta.3"
 dependencies = [
@@ -716,6 +783,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "bcs-app-identity-api"
+version = "0.1.4-beta.3"
+dependencies = [
+ "bcs-domain",
+ "inventory",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.20",
+]
+
+[[package]]
 name = "bcs-app-invitation"
 version = "0.1.4-beta.3"
 dependencies = [
@@ -723,6 +801,8 @@ dependencies = [
  "bcs-bot",
  "bcs-bot-store",
  "bcs-domain",
+ "bcs-edge-permission",
+ "bcs-edge-permission-store",
  "bcs-friend",
  "bcs-group",
  "bcs-relation",
@@ -795,6 +875,7 @@ dependencies = [
  "bcs-storage-api",
  "bcs-test-support",
  "bytes",
+ "futures",
  "hex",
  "serde_json",
  "sha2",
@@ -948,6 +1029,7 @@ dependencies = [
  "bcs-route-security",
  "bcs-service-api",
  "bcs-test-support",
+ "bcs-tracing-api",
  "bcs-user-directory-api",
  "hex",
  "serde_json",
@@ -1434,6 +1516,264 @@ dependencies = [
 ]
 
 [[package]]
+name = "bcs-direct-a2a-runner"
+version = "0.1.4-beta.3"
+dependencies = [
+ "async-trait",
+ "bcs-dist-a2a-output",
+ "bcs-dist-encoding",
+ "bcs-dist-model",
+ "bcs-dist-projection",
+ "bcs-service-api",
+ "bcs-test-support",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "bcs-dist-a2a-output"
+version = "0.1.4-beta.3"
+dependencies = [
+ "a2a-lf",
+ "bcs-dist-model",
+ "bcs-service-api",
+ "bcs-test-support",
+ "serde_json",
+]
+
+[[package]]
+name = "bcs-dist-connector"
+version = "0.1.4-beta.3"
+dependencies = [
+ "async-trait",
+ "bcs-dist-connector-store",
+ "bcs-dist-encoding",
+ "bcs-dist-model",
+ "bcs-dist-projection",
+ "bcs-dist-store",
+ "bcs-dist-test-runner",
+ "bcs-service-api",
+ "bcs-store-api",
+ "bcs-test-support",
+ "futures",
+ "hex",
+ "serde_json",
+ "sha2",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "bcs-dist-connector-store"
+version = "0.1.4-beta.3"
+dependencies = [
+ "async-trait",
+ "bcs-dist-model",
+ "bcs-dist-store",
+ "bcs-service-api",
+ "bcs-store-api",
+ "bcs-test-support",
+ "futures",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "bcs-dist-encoding"
+version = "0.1.4-beta.3"
+dependencies = [
+ "bcs-dist-model",
+ "hex",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
+name = "bcs-dist-gateway"
+version = "0.1.4-beta.3"
+dependencies = [
+ "async-trait",
+ "bcs-dist-a2a-output",
+ "bcs-dist-gateway-store",
+ "bcs-dist-model",
+ "bcs-dist-projection",
+ "bcs-dist-store",
+ "bcs-dist-worker",
+ "bcs-service-api",
+ "bcs-store-api",
+ "bcs-test-support",
+ "futures",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "bcs-dist-gateway-http"
+version = "0.1.4-beta.3"
+dependencies = [
+ "a2a-lf",
+ "async-trait",
+ "axum",
+ "base64 0.22.1",
+ "bcs-app-dist-gateway",
+ "bcs-dist-a2a-output",
+ "bcs-dist-gateway",
+ "bcs-dist-gateway-store",
+ "bcs-dist-model",
+ "bcs-dist-projection",
+ "bcs-dist-store",
+ "bcs-dist-worker",
+ "bcs-domain",
+ "bcs-service-api",
+ "bcs-store-api",
+ "bcs-test-support",
+ "futures",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
+ "tracing",
+]
+
+[[package]]
+name = "bcs-dist-gateway-store"
+version = "0.1.4-beta.3"
+dependencies = [
+ "async-trait",
+ "base64 0.22.1",
+ "bcs-dist-model",
+ "bcs-dist-projection",
+ "bcs-dist-store",
+ "bcs-service-api",
+ "bcs-store-api",
+ "bcs-test-support",
+ "futures",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "bcs-dist-model"
+version = "0.2.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "bcs-dist-projection"
+version = "0.1.4-beta.3"
+dependencies = [
+ "bcs-dist-model",
+ "bcs-service-api",
+ "bcs-test-support",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "bcs-dist-store"
+version = "0.1.4-beta.3"
+dependencies = [
+ "async-trait",
+ "bcs-db-api",
+ "bcs-db-local",
+ "bcs-db-migrations",
+ "bcs-dist-connector-store",
+ "bcs-dist-encoding",
+ "bcs-dist-model",
+ "bcs-dist-projection",
+ "bcs-service-api",
+ "bcs-store-api",
+ "bcs-test-support",
+ "futures",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "bcs-dist-test-runner"
+version = "0.1.4-beta.3"
+dependencies = [
+ "async-trait",
+ "bcs-dist-model",
+ "bcs-domain",
+ "bcs-service-api",
+ "serde_json",
+]
+
+[[package]]
+name = "bcs-dist-worker"
+version = "0.1.4-beta.3"
+dependencies = [
+ "async-trait",
+ "axum",
+ "bcs-a2a-http",
+ "bcs-app-dist-gateway",
+ "bcs-db-local",
+ "bcs-db-migrations",
+ "bcs-direct-a2a-runner",
+ "bcs-dist-a2a-output",
+ "bcs-dist-connector",
+ "bcs-dist-connector-store",
+ "bcs-dist-encoding",
+ "bcs-dist-gateway",
+ "bcs-dist-gateway-http",
+ "bcs-dist-model",
+ "bcs-dist-projection",
+ "bcs-dist-store",
+ "bcs-domain",
+ "bcs-route-security",
+ "bcs-service-api",
+ "bcs-store-api",
+ "bcs-test-support",
+ "futures",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tokio",
+ "tower",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "bcs-dist-worker-client"
+version = "0.1.4-beta.3"
+dependencies = [
+ "async-trait",
+ "bcs-dist-model",
+ "bcs-service-api",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "bcs-dist-worker-http"
+version = "0.1.4-beta.3"
+dependencies = [
+ "async-trait",
+ "axum",
+ "bcs-dist-model",
+ "bcs-dist-worker-client",
+ "bcs-service-api",
+ "reqwest 0.12.28",
+ "serde",
+ "tokio",
+]
+
+[[package]]
 name = "bcs-domain"
 version = "0.1.4-beta.3"
 dependencies = [
@@ -1593,6 +1933,7 @@ dependencies = [
  "thiserror 2.0.20",
  "tokio",
  "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
@@ -1693,6 +2034,7 @@ dependencies = [
  "async-trait",
  "axum",
  "base64 0.22.1",
+ "bcs-api-http",
  "bcs-app-collaboration-draft",
  "bcs-app-session",
  "bcs-auth-api",
@@ -1740,6 +2082,7 @@ dependencies = [
  "reqwest 0.12.28",
  "serde",
  "serde_json",
+ "serde_path_to_error",
  "serde_yaml",
  "sha2",
  "strum",
@@ -1828,6 +2171,7 @@ dependencies = [
  "hmac",
  "serde_json",
  "sha2",
+ "tempfile",
  "tokio",
  "tokio-test",
  "tracing",
@@ -2033,6 +2377,7 @@ dependencies = [
 name = "bcs-observability"
 version = "0.1.4-beta.3"
 dependencies = [
+ "bcs-tracing-api",
  "serde",
  "serde_json",
  "tokio",
@@ -2162,6 +2507,7 @@ dependencies = [
  "tokio",
  "tokio-test",
  "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
@@ -2238,15 +2584,17 @@ dependencies = [
 
 [[package]]
 name = "bcs-service-api"
-version = "6.0.0"
+version = "9.0.0"
 dependencies = [
  "async-trait",
  "bcs-config-api",
+ "bcs-dist-model",
  "bcs-domain",
  "bcs-protocol",
  "bcs-storage-api",
  "bcs-test-support",
  "fastrand",
+ "futures",
  "serde",
  "serde_json",
  "strum",
@@ -2406,6 +2754,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bcs-store-api"
+version = "0.1.4-beta.3"
+dependencies = [
+ "async-trait",
+ "serde_json",
+ "thiserror 2.0.20",
+]
+
+[[package]]
 name = "bcs-system-message"
 version = "0.1.4-beta.3"
 dependencies = [
@@ -2435,6 +2792,7 @@ version = "0.1.4-beta.3"
 dependencies = [
  "async-trait",
  "axum",
+ "bcs-app-a2a-bot",
  "bcs-app-bot",
  "bcs-app-register",
  "bcs-auth-api",
@@ -2446,9 +2804,12 @@ dependencies = [
  "bcs-config",
  "bcs-db-api",
  "bcs-db-local",
+ "bcs-dist-model",
  "bcs-domain",
  "bcs-edge-permission",
  "bcs-edge-permission-store",
+ "bcs-fuse-client",
+ "bcs-fusion",
  "bcs-human-notify-api",
  "bcs-jwt",
  "bcs-llm-api",
@@ -2459,6 +2820,8 @@ dependencies = [
  "bcs-service-api",
  "bcs-session",
  "bcs-session-file",
+ "bcs-store-api",
+ "futures",
  "serde_json",
  "sha2",
  "tokio",

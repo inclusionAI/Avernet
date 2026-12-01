@@ -36,9 +36,10 @@ from agentclaw.community.core.apply_engine.outcomes import (
     SourceResolution,
     derive_status,
 )
+from agentclaw.community.core.ports.skill_package_upload_port import LocalSkillPackageReceipt
 from agentclaw.community.core.apply_engine.registry import (
     CategoryPlan,
-    ChecksSetSupply,
+    CapabilityWriteError,
     ConfirmedPartialWriteError,
     Materialiser,
     ResolveFailure,
@@ -47,13 +48,6 @@ from agentclaw.community.core.apply_engine.registry import (
 from agentclaw.community.log import get_logger
 
 logger = get_logger()
-
-#: Every declared construct's entries carry this when a declared skill or MCP server is one the bot's skill sets
-#: supply: the apply is refused before any write, so nothing in any category was applied.
-SET_CONFLICT_REASON = (
-    "not applied: the apply was refused because a declared skill or MCP server is supplied by one of the bot's "
-    "skill sets"
-)
 
 _SKIPPED_REASON = (
     "not written: another entry in this category could not be materialized, and a category is written in full "
@@ -118,13 +112,10 @@ class ApplyOrchestrator:
             for step in self._steps(phase)
             if (declaration := state.declaration(step.construct)) is not None
         ]
-        conflicts = await self._set_conflicts(ctx, declared)
-        results: list[CategoryResult] = []
-        for construct, declaration in declared:
-            if conflicts:
-                results.append(self._refused(construct, declaration, conflicts.get(construct, ())))
-            else:
-                results.append(await self._apply_construct(ctx, construct, declaration, dry_run=dry_run))
+        results = [
+            await self._apply_construct(ctx, construct, declaration, dry_run=dry_run)
+            for construct, declaration in declared
+        ]
 
         categories = tuple(results)
         return ApplyReport(
@@ -139,41 +130,6 @@ class ApplyOrchestrator:
             categories=categories,
             sources=sources,
         )
-
-    async def _set_conflicts(
-        self, ctx: ApplyContext, declared: Sequence[tuple[ApplyConstruct, Declaration[Any]]]
-    ) -> dict[ApplyConstruct, tuple[ResolveFailure, ...]]:
-        """The declared entries the bot's skill sets supply, per construct; empty when the apply may proceed.
-
-        Asked of every construct before any is written. A check that cannot answer refuses the apply too:
-        claiming an entry a set may supply is the one thing this stage exists to prevent.
-        """
-        conflicts: dict[ApplyConstruct, tuple[ResolveFailure, ...]] = {}
-        for construct, declaration in declared:
-            materialiser = self._materialisers.get(construct)
-            if not isinstance(materialiser, ChecksSetSupply) or not declaration.entries:
-                continue
-            try:
-                found = await materialiser.set_conflicts(ctx, declaration.entries)
-            except Exception as exc:  # noqa: BLE001 - an unanswered check refuses the apply
-                logger.exception(
-                    "[manifest_apply] set conflict check raised, construct=%s, bot_id=%s", construct.value, ctx.bot_id
-                )
-                found = tuple(
-                    ResolveFailure(identity, f"could not check the bot's skill sets: {type(exc).__name__}")
-                    for identity in declaration.identities
-                )
-            if found:
-                conflicts[construct] = tuple(found)
-        return conflicts
-
-    def _refused(
-        self, construct: ApplyConstruct, declaration: Declaration[Any], failures: tuple[ResolveFailure, ...]
-    ) -> CategoryResult:
-        """A construct of an apply refused for set conflicts: nothing written, its own conflicts named."""
-        if failures:
-            return self._aborted(construct, declaration.identities, cause=ResolveResult(failures=failures), reason=None)
-        return self._aborted(construct, declaration.identities, cause=None, reason=SET_CONFLICT_REASON)
 
     async def _apply_construct(
         self,
@@ -243,21 +199,21 @@ class ApplyOrchestrator:
         try:
             written = await materialiser.write(ctx, plan)
         except Exception as exc:  # noqa: BLE001
-            # A write that raised may have partially landed. Report it as a
-            # failure of every entry rather than claiming any of them: the
-            # record must never say something was materialised when it may not
-            # have been. ``partially_written`` is the other half of that
-            # honesty: aborting from ``resolve`` or ``plan`` leaves the area
-            # untouched; aborting from here does not, and a caller told only
-            # "aborted" would stop when it should re-apply to converge.
+            # Only the materialiser can confirm which earlier writes landed.
             logger.exception("[manifest_apply] write raised, construct=%s, bot_id=%s", construct.value, ctx.bot_id)
+            partial = exc if isinstance(exc, CapabilityWriteError) else None
             return self._aborted(
                 construct,
                 identities,
                 cause=None,
                 reason=f"write failed: {exc}",
                 partially_written=True,
-                confirmed_partial=isinstance(exc, ConfirmedPartialWriteError),
+                confirmed_partial=isinstance(exc, ConfirmedPartialWriteError) or (
+                    partial is not None and partial.confirmed_partial
+                ),
+                local_skill_packages=partial.local_skill_packages if partial else (),
+                completed_entries=partial.entries if partial else (),
+                completed_removals=partial.removals if partial else (),
             )
 
         return CategoryResult(
@@ -265,6 +221,7 @@ class ApplyOrchestrator:
             entries=written.entries,
             removals=written.removals,
             aborted=False,
+            local_skill_packages=written.local_skill_packages,
         )
 
     def _aborted(
@@ -276,8 +233,11 @@ class ApplyOrchestrator:
         reason: str | None,
         partially_written: bool = False,
         confirmed_partial: bool = False,
+        local_skill_packages: tuple[LocalSkillPackageReceipt, ...] = (),
+        completed_entries: tuple[EntryResult, ...] = (),
+        completed_removals: tuple[str, ...] = (),
     ) -> CategoryResult:
-        """The category was not written. Report every entry, blame precisely.
+        """Report confirmed writes and which entries did not materialize.
 
         Exactly one of ``cause`` and ``reason`` is meaningful. ``reason`` is a
         whole-category cause, so every entry carries it verbatim; ``cause``
@@ -289,12 +249,18 @@ class ApplyOrchestrator:
         ``identities`` (it never became an entry); its row comes from the
         failure itself, so every declared line still reports.
 
-        ``removals`` is empty by construction here: an aborted category is not
-        written, so nothing was removed from it.
+        A write-stage failure can still report receipts returned by an earlier
+        successful operation.
         """
         results: list[EntryResult] = []
         if reason is not None:
-            results.extend(EntryResult(construct, identity, EntryOutcome.FAILED, reason) for identity in identities)
+            completed = {entry.identity: entry for entry in completed_entries}
+            for identity in identities:
+                if identity in completed_removals:
+                    continue
+                result = completed.pop(identity, None)
+                results.append(result or EntryResult(construct, identity, EntryOutcome.FAILED, reason))
+            results.extend(completed.values())
         else:
             failures = cause.failures if cause is not None else ()
             named = {failure.identity for failure in failures}
@@ -307,10 +273,11 @@ class ApplyOrchestrator:
         return CategoryResult(
             construct=construct,
             entries=tuple(results),
-            removals=(),
+            removals=completed_removals,
             aborted=True,
             partially_written=partially_written,
             confirmed_partial=confirmed_partial,
+            local_skill_packages=local_skill_packages,
         )
 
     def _projected(self, construct: ApplyConstruct, plan: CategoryPlan) -> CategoryResult:

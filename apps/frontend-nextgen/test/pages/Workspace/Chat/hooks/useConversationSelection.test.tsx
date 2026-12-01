@@ -178,7 +178,7 @@ describe('useConversationSelection 入向(URL → Store)', () => {
     expect(store.selectedSessionId).toBe('s1');
   });
 
-  it('origin=others 缺 friend:剔除 sessionId,投影不回写残缺组合(AC-13)', () => {
+  it('origin=others 平铺会话无需 friend，保留 sessionId', () => {
     const { result } = renderHook(() =>
       useConversationSelection({ managedBots: [managedView], friendBots: [], hydrated: true }),
     );
@@ -195,7 +195,7 @@ describe('useConversationSelection 入向(URL → Store)', () => {
     const store = useConversationStore.getState();
     expect(store.selectedBotId).toBe('bot-a:1');
     expect(store.selectedOrigin).toBe('others');
-    expect(store.selectedSessionId).toBeNull();
+    expect(store.selectedSessionId).toBe('s9');
     // 投影保持 origin=others 且无 session= 串。
     expect(result.current.selection).toEqual({
       botId: 'bot-a:1',
@@ -203,10 +203,10 @@ describe('useConversationSelection 入向(URL → Store)', () => {
       origin: 'others',
       scope: undefined,
       friendUserId: undefined,
-      sessionId: undefined,
+      sessionId: 's9',
     });
     expect(serializeConversationRoute(result.current.selection)).toBe(
-      `section=managed&bot=${encodeURIComponent('bot-a:1')}&origin=others`,
+      `section=managed&bot=${encodeURIComponent('bot-a:1')}&origin=others&session=s9`,
     );
   });
 });
@@ -791,5 +791,44 @@ describe('Coding Bot 会话归属按 sessionId 解析', () => {
     expect(store.selectedFriendUserId).toBe('202');
     expect(result.current.interactive.session?.sessionId).toBe(sessionId);
     expect(result.current.readonly.session).toBeNull();
+  });
+
+  it('目录与用户身份到达后修复老分享链接错误的 origin=mine', () => {
+    const sessionId = 'user:202:session:shared:agent:coding-bot';
+    const initialProps = {
+      userId: '101',
+      managedBots: [] as ConversationBotView[],
+      friendBots: [] as ConversationBotView[],
+      hydrated: false,
+    };
+    const { result, rerender } = renderHook(
+      (props: typeof initialProps) =>
+        useConversationSelection(props),
+      { initialProps },
+    );
+
+    // 模拟真实冷启动：URL 先解析，Coding Bot 目录尚未到达，owner 深链会被旧逻辑保留为 mine。
+    act(() =>
+      result.current.onRouteSelection({
+        section: 'team',
+        botId: codingBot.botId,
+        origin: 'mine',
+        sessionId,
+      }),
+    );
+    expect(useConversationStore.getState().selectedOrigin).toBe('mine');
+
+    act(() =>
+      rerender({
+        ...initialProps,
+        managedBots: [codingView],
+        hydrated: true,
+      }),
+    );
+
+    const store = useConversationStore.getState();
+    expect(store.selectedOrigin).toBe('others');
+    expect(store.selectedFriendUserId).toBe('202');
+    expect(store.selectedSessionId).toBe(sessionId);
   });
 });

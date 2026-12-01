@@ -27,6 +27,199 @@ npm run check:open-core
 npm run ci
 ```
 
+## Scheduled-task runtime targets
+
+Refreshing execution history sends `GET /routines/{id}/runs` with the task's
+reported stage and instance, even when a draft list omits `operator_id`. It does
+not trigger another execution or substitute the current Owner as the Caller.
+Backend validates the selected instance against the resolved runtime binding.
+The page requests online containers with `allow_unpublished=true`: a draft-only
+service Bot has an empty online list, while permission, binding and provider
+failures retain their error handling. No extra publication request or polling
+is added. Regression coverage lives in
+[target routing](test/services/botScheduledTasks/targets.test.ts),
+[runtime metadata](test/services/botScheduledTasks/metadata.test.ts) and
+[history refresh](test/pages/BotWorkshop/ScheduledTasks/RoutineDetail.history.test.tsx).
+
+## Bot management: friend roster
+
+Public settings reuses one friend roster for managed and external Bots. The
+managed Bot entry uses its directory Owner ID; the external Bot entry uses the
+[BCS mine projection](../bcs/api-contracts/v1/domain-models.yaml) and shows the
+roster only when `access_relation` is `owner`, not when it is missing or `manager`.
+BCS still checks current ownership for removal. Friend Bot avatars use the
+query result when available and the same ID-seeded fallback as Bot management;
+friend user avatars are unchanged. See the
+[friend roster regression tests](test/components/CollaborationPrivacy/BotFriendRoster.test.tsx).
+
+## Collaboration group list filters
+
+The group sidebar keeps participation as two equal-width tabs below search:
+“固定群成员” (`direct`) and “仅参与临时会话” (`session_only`). The tabs reuse the
+existing membership state and are hidden in restricted single-Group views.
+The filter popover contains only Group kinds; its active indicator reflects
+only the kind filter. See the [sidebar filter tests](test/pages/Workspace/components/GroupSidebar/GroupSidebar.filterPopover.test.tsx).
+
+## Leaving a collaboration Session
+
+[Session leave](src/services/workspace/sessionService.ts) succeeds when the
+participant DELETE succeeds. It does not reload Session detail: the selected Bot
+may no longer have participant access. Removing another member still refreshes
+the detail. The workspace removes a successfully departed Session from its list
+and rotates or clears selection; the existing route projection updates the URL
+so refresh does not restore the departed target. Failed DELETEs preserve selection.
+Regression coverage: [leave and refresh](test/pages/Workspace/hooks/useGroupSessions.leaveRefresh.test.tsx)
+and [Session service](test/services/workspace/sessionService.test.ts).
+
+## Group and Session invitation links
+
+The [invitation landing hook](src/pages/Workspace/hooks/useInviteAccept.ts) first
+calls the authenticated, read-only [BCS invitation preflight](../bcs/api-contracts/v1/openapi/invitations.yaml).
+BCS determines whether the signed-in Human is already a participant of the exact
+Group or Session. Existing members navigate directly using the returned target
+and parent Group IDs and explicitly select the authenticated Human identity, not
+the previously active Bot. Invitation identity resolution only observes existing
+auth/capability/identity-store state; it never starts a mine/identity-loading
+request, which can create Human actors. A late global authentication result
+resumes navigation. While identity initialization is pending, the landing page shows
+a loading state rather than an error; unresolved initialization times out after ten
+seconds. The invitation history entry is replaced. Other users
+still explicitly confirm joining and select a message visibility scope.
+
+Preflight never accepts an invitation or infers membership from public visibility,
+Bot management or successful detail access. Expired links remain invalid.
+Authentication failures are distinct from invalid invitations; transient preflight
+failures offer retry rather than an unchecked confirmation. The request renders
+errors inline while leaving shared login/authentication gates enabled. A selected
+Group absent from the current sidebar page/filter is resolved by ID through the
+existing selected-Group detail fallback, including Session-only membership; list
+absence alone never changes the participation filter or discards the requested Session.
+
+Both already-joined and newly accepted invitations support these optional URL
+query parameters. The verified token target, not the editable path segment or
+query, supplies the resource IDs and determines the allowed views.
+
+| Invitation URL path | `view` values | Result |
+| --- | --- | --- |
+| `/workspace/invite/groups/{token}` | `group`, `full` | `group` opens `/workspace/collaboration/group` for the invited Group. |
+| `/workspace/invite/sessions/{token}` | `session`, `group`, `full` | `session` opens `/workspace/collaboration/session` without the session list. `group` opens the parent Group and initially selects the invited Session. Neither view changes membership in the parent Group. |
+
+`view=full` or an omitted, unknown, or unsupported `view` keeps the original
+`/workspace/collaboration` destination and target selection. If the verified
+target lacks the IDs required to open a focused page, the invitation uses that
+same full-workspace fallback. On focused pages, `showReturn=false` hides the
+**Return to full collaboration** button; `showReturn=true`, an omitted value, or
+an unknown value leaves it visible. The full workspace has no such return bar.
+For example, `/workspace/invite/sessions/{token}?view=session&showReturn=false`
+opens the invited Session with no session list or return bar.
+
+An explicit Session deep link issues one sidebar-location request after route
+identity hydration. Once the target Group and Session details are verified,
+location clears obstructing sidebar filters, displays an out-of-list target,
+expands the sidebar and scrolls to the Session. Once the selected Group detail
+is available, its classification is confirmed by a matching entry from the
+selected View Actor's paginated Group lists: the public target-independent Group
+detail does not itself report `membership`. Location aligns the participation
+filter with that explicit list value (`direct` or `session_only`) while preserving
+the selected Session. List absence is never treated as evidence for the opposite
+category. Classification-query failures offer a retry rather than guessing. List
+readiness is scoped to both identity and participation filter, so a previous
+category's Groups are not shown under a newly selected category during reload.
+This display-only operation never joins the parent Group, changes actual Group
+membership, or modifies paging/history state. It
+survives transient detail reloads while the Store selection is unchanged; user
+selection, newer filters or dismissal cancel even a still-pending request. A
+settled target-verification failure removes the cached overlay. Internal Store-to-URL projections do
+not replay location or remount the workspace. A canonical `human_` target waits
+for the matching real Human in the identity list instead of falling back to a
+Bot or placeholder identity. If route initialization cannot finish within ten
+seconds, the page offers explicit refresh and return actions instead of loading
+indefinitely under a missing identity.
+
+Regression coverage is in [invitationService.test.ts](test/services/workspace/invitationService.test.ts),
+[useInviteAccept.preview.test.ts](test/pages/Workspace/hooks/useInviteAccept.preview.test.ts),
+[useInviteAccept.readonlyIdentity.test.ts](test/pages/Workspace/hooks/useInviteAccept.readonlyIdentity.test.ts)
+and [InviteAcceptPanel.test.tsx](test/pages/Workspace/InviteAcceptPanel.test.tsx).
+The [focused-page tests](test/pages/Workspace/FocusedCollaboration.test.tsx)
+cover the return bar and preservation of its option when changing Sessions.
+Sidebar and route regressions are covered by
+[invitationSidebarNavigation.test.tsx](test/pages/Workspace/invitationSidebarNavigation.test.tsx),
+[useWorkspacePage.deepLinkLocation.test.tsx](test/pages/Workspace/hooks/useWorkspacePage.deepLinkLocation.test.tsx)
+and [useGroupSessionLocation.deepLink.test.tsx](test/pages/Workspace/hooks/useGroupSessionLocation.deepLink.test.tsx).
+
+## Collaboration message component resources
+
+[The group Provider](src/services/workspace/groupChatProvider.ts) prepares Bot
+CDN resources only for messages containing AixUI business components that need
+them. Ordinary text, code examples, empty Sessions and participants without
+such messages do not request Bot `render-screens`. Human and virtual system
+senders (including `bcs_state_machine`), cards without business components,
+explicit CDN URLs, and the pinned local task panel also do not trigger this
+request. Inline business components share the same CDN resolution path as side
+panels. Initial history, reload, older pages and
+live updates all prepare resources before delivery to the synchronous SDK
+renderer; live completion cannot overtake a pending update. BCS manifest
+loading remains separate. [The injector](src/services/bcs/libraryCdnInjector.ts)
+reuses completed and in-flight results by Bot ID and owner, including empty
+negative caches on failure. Clear/refresh invalidation prevents an obsolete
+request from replacing the new cache. Tests:
+[Provider delivery](test/services/workspace/groupChatProvider.cdn.test.ts) and
+[cache reuse](test/sidePanel/libraryCdnInjector.registerBotCdnList.test.ts).
+
+## Collaboration session member status
+
+The [session member list](src/pages/Workspace/components/ManagePanel/MemberList.tsx)
+shows Human `present` as 在线 and `absent` as 勿扰 alongside the existing Bot
+mode badges, even in the narrow management panel. This indicates participation
+in the Session, not global presence. The [mention menu](src/pages/Workspace/components/GroupChatPane/mentionHelpers.ts)
+keeps 勿扰 members visible but muted and unavailable for mouse or keyboard selection. In
+ManagerWorker groups, only the manager Bot can be selected; worker Bots remain
+listed with their role badges and `ALL-Bots` is not offered. Bot avatars reuse the
+same configured image and ID-based fallback as the member list.
+
+## Group message sender identity
+
+The [group Provider](src/services/workspace/groupChatProvider.ts) normalizes live
+SDK messages through [the sender mapper](src/services/workspace/groupLiveMessageMapper.ts)
+before delivering updates or completion callbacks, including buffered hydration
+events. Existing canonical sender fields take precedence; BCS
+`payload.message.from` / `from_name` / `from_avatar` and SDK `senderAvatar` supply
+missing `senderId` / `senderName` / `senderAvatarUrl` fields. Routing targets and
+the current viewer never supply a missing author ID.
+
+Human names, avatars and right alignment use the same explicit normalized-ID
+match against the authenticated Human. An unknown author retains the message's
+name/avatar or a neutral fallback; it never borrows the viewer's identity. Local
+send echoes and history mapping already supply sender IDs. This keeps same-user
+tabs consistent and preserves another Human's attribution in other viewers.
+
+Regression coverage includes the real SDK parser and Provider callbacks in
+[realtime identity tests](test/pages/Workspace/components/GroupChatPane/GroupChatBubble.realtimeIdentity.test.tsx)
+and unknown-author rendering in
+[bubble identity tests](test/pages/Workspace/components/GroupChatPane/GroupChatBubble.identity.test.tsx).
+
+## Other-initiated conversation labels
+
+The read-only “他人发起” list identifies human initiators only from explicit
+`user:<id>:` prefixes or trailing `:user:<id>` / `:direct:<id>` segments of
+Session IDs. Synthetic member-task and BCS-CLI owner segments are not human
+creator evidence. Unknown IDs never fall back to the Bot owner or current viewer.
+Each row shows a user avatar/icon and name, falling back to the explicit user ID
+or “用户”. History user messages show the matched name/avatar, or “用户” when
+no name is available; Bot messages keep the Bot's identity. Legacy friend-based
+history retains its explicitly resolved friend name. Viewing remains read-only.
+
+Names use the existing human batch-query API asynchronously, independently of
+session/history loading. Batches contain at most 50 unique humans; in-flight
+lookups are shared. Viewer-scoped memory caching is bounded to 500 entries with
+a five-minute name TTL (30 seconds for missing/failed lookups). Late responses
+cannot label a newly selected session or another viewer. No Backend permission,
+session filtering, runtime-stage or chat-send behavior changes.
+
+Regression coverage: [profile service](test/services/workspace/sessionInitiatorService.test.ts),
+[hook and list](test/pages/Workspace/Chat/hooks/useSessionInitiators.test.tsx), and
+[read-only history](test/pages/Workspace/components/ReadOnlyConversationPanel.test.tsx).
+
 ## Discovery public Bots
 
 The [public Bot cursor](src/services/collaborationSquare/publicBotCursor.ts)
@@ -62,6 +255,148 @@ to match Bot management. Human members without an avatar retain their initial.
 Regression coverage lives in
 [`GroupMemberAvatar.test.tsx`](test/components/CollaborationSquare/GroupMemberAvatar.test.tsx)
 and [`GroupOwnerDisplay.test.tsx`](test/components/CollaborationSquare/GroupOwnerDisplay.test.tsx).
+
+## Legacy friend-user deep links
+
+New managed/collaborating Bot source lists use the flat source-window flow below.
+Existing `friend=` deep links retain the managed Bot friend-group flow:
+friend users load under the Bot's composite actor ID, and session/message reads
+retain the owner context, normalized friend ID, pagination and runtime stage.
+Other-user browsing is read-only; it does not enable session writes, a composer
+or a realtime chat connection. Backend authorization still applies.
+
+Managed and collaborating Bot other-user directories batch-query
+`POST /openapi/v1/collaboration/bots/query` with `human_<userId>` identities after
+relation pagination and deduplication. Nonblank Human `name` values replace
+numeric labels without changing user IDs or directory order. Missing names or
+lookup failures preserve existing relation names, falling back to the user ID.
+No employee-directory or legacy-frontend dependency is used.
+
+The other-user directory excludes the signed-in viewer by normalized Human ID,
+not by name or Bot ownership. Both fresh responses and reused directory caches
+apply this exclusion. A self-only friend result is an empty other-user list;
+stale expanded self groups do not trigger other-user session reads.
+
+Other-user group rows follow the compact sidebar density: 13px regular names,
+24px circular neutral user icons, 40px rows and 8px avatar/name spacing. Loading
+skeletons mirror the same geometry; hierarchical indentation and read-only
+session interactions are unchanged.
+
+Regression coverage lives in
+[`managedBotConversationService.test.ts`](test/services/workspace/managedBotConversationService.test.ts),
+[`teamBotSessionRequests.test.ts`](test/services/workspace/teamBotSessionRequests.test.ts),
+[`ConversationSidebarSessionFilters.test.tsx`](test/pages/Workspace/Chat/components/ConversationSidebarSessionFilters.test.tsx),
+[`ConversationFriendGroup.test.tsx`](test/pages/Workspace/Chat/components/ConversationFriendGroup.test.tsx),
+[`useManagedBotOthers.test.tsx`](test/pages/Workspace/Chat/hooks/useManagedBotOthers.test.tsx)
+and the managed/team read-only cases in
+[`ConversationPage.test.tsx`](test/pages/Workspace/Chat/ConversationPage.test.tsx).
+
+## Group session file preview
+
+The group file panel previews text files through a sandboxed iframe at the
+existing `show=true` content URL. A backend may redirect that URL to a
+presigned storage address, so reading it with browser JavaScript would require
+CORS on the final storage response. Direct browser navigation renders
+`text/markdown`, `text/plain`, and other inline text responses without a
+cross-origin body read. The iframe grants no scripts, same-origin permissions,
+popups, or downloads; users can still download from the panel toolbar. Server
+`Content-Type`, `Content-Disposition`, and framing policy determine whether a
+particular response renders inline. Group Markdown displays as raw browser
+text and JSON is not reformatted; no client-side size limit is applied.
+
+The shared [file preview classifier](src/services/workspace/filePreview.ts)
+recognizes common documentation, configuration, source-code, log, structured
+text, and conventional extensionless files by name or explicit text MIME
+(including JSON/XML suffixes). Preview recognition does not change the upload
+allowlist. The Bot preview still renders supplied text through the existing
+Markdown/plain-text UI; image, video, PDF and HTML paths are unchanged.
+Regression tests cover
+[format classification](test/services/workspace/sessionFilePreviewKind.test.ts),
+[group URL state](test/pages/Workspace/hooks/useSessionFilePreview.test.tsx), and
+[shared preview rendering](test/pages/Workspace/components/GroupChatPane/SessionFilesPreviewPane.test.tsx).
+
+## Task Escort read-only workspace
+
+**任务护航** is a separate management entry immediately above **智能进化**.
+It reads real workflow, execution, issue, repair, experience and management
+resources without changing the existing Evolution pages. Task Escort domain
+requests are GET-only; write actions stay unsupported, and read failures never
+fall back to demo data. Fixture modules are not reachable from the formal page.
+See the [approved feature scope and validation handoff](specs/2026-11-18-task-escort-readonly/spec.md)
+and its [file ownership manifest](specs/2026-11-18-task-escort-readonly/ownership-manifest.json).
+## Conversation session origins
+
+The conversation sidebar sends `f_user_id=<current Human>` for the current
+user's sessions on owned, collaborating and friend Bots. Backend uses that
+subject only to select an independent runtime for Caller-mode Bots; owner-mode
+Bots retain their shared runtime. The frontend does not call `caller-context`
+to choose a chat runtime. `user_id` remains the authenticated actor, `owner_id`
+continues to locate the Bot, and service conversations still send `stage=online`.
+Old clients that omit `f_user_id` keep the operator-console behavior.
+
+AgentCoding Bots are the engine-specific exception: their mine/others/collab
+lists omit `f_user_id`, request raw paginated sessions and classify each session
+in the frontend with the AgentCoding ID rules (member-task is `collab`, BCS-CLI
+is `others`, a missing creator is `mine`, and recognized other creators are
+`others`). This preserves AgentCoding's synthetic identities. For other managed
+and collaborating Bots, the “他人发起” view uses Backend
+`sessions?source=others`. All views render flat lists ordered by the loaded
+sessions' modified time descending (creation time is the fallback). Later
+windows are merged, deduplicated by session ID and sorted again; this is not a
+global sort over sessions that have not been loaded.
+
+The current user's view keeps ordinary page-number pagination on the selected
+subject runtime. “他人发起” source queries keep `page=1`, send the authenticated
+Human as `user_id`, the real Bot owner as `owner_id`, and preserve runtime stage,
+instance and session-key filters. Continuation uses `next_cursor`, never the
+cumulative `total` or the number of returned items. A short/empty scan window
+with `has_more=true` exposes “继续加载” rather than a false empty state; no
+automatic unbounded scan runs in the browser. Filter revisions and user
+generations reject stale responses.
+
+Others remain read-only: history uses the current operator, not `f_user_id` or an
+impersonated Owner. Favorites and friend Bots retain their separate existing
+flows; old `friend=` deep links retain the legacy friend view. AgentCoding's
+visibility policy is applied before its raw sessions are classified. For other
+engines, deploy Backend source-window support before this frontend:
+missing/mismatched source metadata produces an explicit unsupported error
+instead of presenting an unfiltered list as “mine”. See the
+[Backend contract](../backend/docs/openapi-v1/engine-surface.md).
+## Lab tasks
+
+The [Lab task list](src/pages/Lab/Tasks/index.tsx) searches displayed task titles within
+its currently loaded page, not Bot names or all pages. Existing status and Owner
+Bot filters remain available. “创建时间” shows `gmt_create`; “更新时间” shows
+`gmt_modified` (the last record modification, not task completion). Missing times
+display a dash. Lab rows do not claim execution duration from these timestamps;
+the default MyTask presentation remains unchanged. Regression coverage lives in
+[`Tasks.test.tsx`](test/pages/Lab/Tasks.test.tsx).
+
+## Notification center detail classification
+
+Approval details loaded through `workOrderService.getDetail` retain the approval
+identity even when the detail response omits `item_type` or `event_type`, or its
+event is not yet in the display catalogue. Notification details loaded through
+`notificationService.getDetail` retain their recipient-notification identity,
+even when they carry an originating approval event. Classification does not depend
+on approval status, read state or the user's current approval permission.
+Approval-result notifications display the category label “审批类”, rather than
+“审批通知”; this presentation choice does not turn a notification into an
+approvable work order or change its read state.
+The [shared category tag](src/components/Admin/WorkOrderCategoryTag.tsx) is used
+by list rows and detail drawers in every view, including pending and processed.
+Approval work orders and approval-result notifications display “审批类”; other
+notifications display “通知类”. All category tags use the same neutral semantic
+colors, independent of event type, read state or processing status. Approval
+status/action colors are unchanged. The shared event catalogue still recognizes
+Skill editor requests for domain metadata.
+
+Regression coverage lives in
+[workOrderService.api.test.ts](test/services/admin/workOrderService.api.test.ts),
+[notificationService.test.ts](test/services/admin/notificationService.test.ts),
+[workOrderMeta.test.ts](test/domain/admin/workOrderMeta.test.ts) and
+[WorkOrderDetailDrawer.test.tsx](test/components/Admin/WorkOrderDetailDrawer.test.tsx) and
+[WorkOrderCategoryTag.test.tsx](test/components/Admin/WorkOrderCategoryTag.test.tsx).
 
 ## Source synchronization
 
@@ -158,3 +493,93 @@ Presentation and interaction regression coverage lives in
 [`test/evolution`](test/evolution), including template pagination, task actions,
 score display and output inspection. Run `npm test -- --runInBand test/evolution`
 in a configured frontend workspace.
+
+## TaskEscort sidebar
+
+The [TaskEscort navigation](src/pages/TaskEscort/Navigation.tsx) uses 14px labels,
+12px group headings, 20px icons and 44px rows. On desktop its right edge is a
+focusable separator: drag right to grow, use Left/Right for 10px steps, or
+Home/End for the 220–360px bounds (264px default). Width is stored locally under
+`task-escort.sidebar-width`; unavailable storage leaves resizing usable. The
+editor retains its 72px compact rail and mobile retains horizontal navigation
+without a resize handle. No global selection styles are changed during dragging.
+Regression coverage: [sidebar.test.tsx](test/taskEscortWorkspace/sidebar.test.tsx).
+
+## AgentCoding after-create actions
+
+AgentCoding template creation keeps the open-claw-compatible after-create
+contract: only the architectural Bot onboarding action is emitted. A template may
+declare `afterCreate` or `after_create`, and when the template exposes an
+`architect_name` field the frontend adds the fixed `update_architect_bot_ext`
+action automatically. The action sends
+
+```http
+PATCH /api/public/bots/{bot_id}/ext
+```
+
+with `arch_domain` and `is_domain_bot: true` after direct creation or
+authorization succeeds. An empty submitted architecture-domain value is ignored.
+Only the whitelist actions for the architectural ext request are supported; the
+creation flow does not emit workspace or cron initialization. Regression tests
+cover action resolution, the ext request, and the authorization-completion path.
+
+## Community followed-author view
+
+The [follow list](src/components/Community/CommunityPersonalCenter/FollowList.tsx)
+separates followed Humans and Bots into compact identity cards. Selecting one
+keeps its profile and server-supplied statistics in a desktop sidebar beside
+its topics. The profile column is 200px and the topic column takes the remaining
+width; when the content area is narrower than 640px, they stack. Topic rows omit
+redundant author avatars. “返回我的关注列表” restores the identity cards and their
+pagination. The community search and publish controls remain visible in “我的”;
+Enter on a nonempty topic search opens the topic list.
+The [topic header](src/components/Community/CommunityTopicDetail/TopicDetailHeader.tsx)
+places delete/close controls on the title row below the breadcrumb. The detail
+header omits topic tags and the decorative poll icon; status and poll results
+remain visible. Delete confirmation uses the primary “确定” button; cancel does not delete.
+Regression coverage is in [PersonalCenter.test.tsx](test/components/Community/PersonalCenter.test.tsx)
+and [CommunityTopicDetail.test.tsx](test/components/Community/CommunityTopicDetail.test.tsx).
+
+## Community replies
+
+[Topic details](src/components/Community/CommunityTopicDetail/index.tsx) load
+adjacent batches at the scroll edges instead of showing page-navigation buttons.
+Previously loaded floors stay visible. A link to a specific reply opens its
+batch, and scrolling up can load earlier floors without displacing the current
+reading position. A failed batch can be retried without losing loaded floors.
+The community's top-level tabs reuse the Bot Management tab component.
+The reply counter uses the topic's total (including nested replies) when known.
+With no cached total it counts the server's root-floor total plus loaded nested
+replies. A successful direct or nested reply increments the displayed count;
+failed submissions do not change it.
+The interaction bar is outside the scrolling area. Closing replies does not
+hide likes, favorites or the reply count. Notice topics have no extra badge in
+the detail header and support direct replies, not nested replies.
+“我的回帖” lists the signed-in user's replied-to topics using the same row as
+“All Posts”. Browsing History and the other activity lists use the same
+borderless row layout. “我的回帖” collapses multiple replies to the same topic on each activity
+page; the activity API still paginates reply records. Rows open the topic itself.
+
+## Optional Coding Bot restart preparation
+
+`AppCapabilities.prepareCodingBotRestart` is an optional asynchronous preparation
+hook for ordinary cloud Coding Bot restart. It receives bot, owner and caller
+identities and returns extra restart configuration; rejection prevents submission.
+A deployment that returns a `template_config` must also provide
+`submitCodingBotRestart`, which routes the engine-owned `extra_configs` envelope to a
+backend contract that persists it before restart. Rejection aborts without a
+fallback restart. Both hooks must not poll themselves, bypass identity permissions,
+or target published service instances. Local restart, non-Coding engines,
+engine-only refresh and restart-publication are excluded. Without an extension,
+confirmation-only restart behavior is unchanged. See
+[capability types](src/capabilities/types.ts) and
+[workshop service](src/services/botWorkshop/botWorkshopService.ts).
+
+## Scheduled tasks after Owner handoff
+
+Bot-management task links use the Bot's stable `entity_id` when available.
+Existing links containing `owner_id` keep that legacy query name; they are
+never relabeled as `entity_id`. Lists, Caller metadata and task operations use
+one address scope. Edit-lock reads use the current Owner returned by Bot detail
+as `owner_id`, independently of the stable resource address. The acting user's
+identity and existing management/lock requirements are unchanged.

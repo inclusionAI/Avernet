@@ -2,6 +2,7 @@ import { BotSubpageShell } from '@/components/BotWorkshop/BotSubpageShell';
 import { Button } from '@/components/ui/Button';
 import { Empty } from '@/components/ui/Empty';
 import { addressFromKey, isStage, type OperationResult, type ManagedRoutine } from '@/services/botScheduledTasks/types';
+import { LockKeyhole } from 'lucide-react';
 import { history, useLocation } from '@umijs/max';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
@@ -17,13 +18,14 @@ const ScheduledTasksPage = () => {
   const location = useLocation();
   const query = new URLSearchParams(location.search);
   const botId = query.get('bot_id')?.trim() || '';
-  const ownerId = query.get('entity_id') || query.get('owner_id') || undefined;
+  const entityId = query.get('entity_id') || undefined;
+  const ownerId = query.get('owner_id') || undefined;
   const pageSize = [10, 20, 50].includes(Number(query.get('page_size'))) ? Number(query.get('page_size')) : 20;
   const page = Math.max(1, Math.floor(Number(query.get('page'))) || 1);
   const stage = isStage(query.get('runtime_stage'))
     ? (query.get('runtime_stage') as 'draft' | 'verify' | 'online')
     : undefined;
-  const state = useScheduledTasks(botId, ownerId, { runtime_stage: stage }, page, pageSize);
+  const state = useScheduledTasks(botId, entityId, { runtime_stage: stage }, page, pageSize, ownerId);
   const { context, lock } = state;
   useEffect(() => {
     if (context?.bot_type !== 'personal') return;
@@ -96,8 +98,13 @@ const ScheduledTasksPage = () => {
           </p>
         )}
         {state.identity.error && <Empty title="身份加载失败" description={state.identity.error} />}
-        {context?.can_manage && (
-          <section role="status" className="rounded-xl border border-border bg-card px-5 py-4">
+        {/* 编辑锁横幅只对服务 Bot 有意义；个人 Bot 与老前端一致不做锁检查。 */}
+        {context?.can_manage && context?.bot_type === 'service' && (
+          <section
+            role="status"
+            className="flex items-center gap-2.5 rounded-xl border border-border bg-card px-4 py-3"
+          >
+            <LockKeyhole aria-hidden className="size-4 shrink-0 text-muted-foreground" />
             <p className="m-0 text-sm text-muted-foreground">
               {state.editable
                 ? lock?.need_lock === false

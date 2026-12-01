@@ -44,6 +44,9 @@ class _Repository:
         self.manifest_skill_remove_calls: list[dict] = []
         self.restore_calls: list[dict] = []
 
+    def commit_capability_mutation(self, *, mutation, **_kwargs):
+        return mutation()
+
     #: Dependencies the Skill under test declares, mirrored onto the mutation
     #: result the way the real repository fills it under the row lock.
     skill_mcp_codes: frozenset[str] = frozenset()
@@ -370,7 +373,7 @@ async def test_mcp_direct_deactivation_needs_no_marketplace_permission():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("method_name", ["activate_mcp", "deactivate_mcp"])
-async def test_platform_default_mcp_refuses_direct_control(method_name: str):
+async def test_direct_mcp_commands_pass_complete_policy_to_transactional_guard(method_name: str):
     repository = _Repository()
     mcp_center = _McpCenter(allowed=True)
     policy = _PlatformDefaultMcpPolicy("mcp.policy")
@@ -380,20 +383,13 @@ async def test_platform_default_mcp_refuses_direct_control(method_name: str):
         platform_default_mcp_policy=policy,
     )
 
-    with pytest.raises(
-        SkillSetControlPlaneConflictError,
-        match="RESOURCE_MANAGED_BY_PLATFORM_POLICY",
-    ):
-        await getattr(service, method_name)(
-            bot_id="bot-1",
-            owner_id="true-owner",
-            actor_id="true-owner",
-            server_code="mcp.policy",
-        )
+    await getattr(service, method_name)(
+        bot_id="bot-1", owner_id="true-owner", actor_id="true-owner", server_code="mcp.policy",
+    )
     assert policy.bots[0]["bot_id"] == "bot-1"
-    assert repository.install_mcp_calls == []
-    assert repository.uninstall_mcp_calls == []
-    assert mcp_center.calls == []
+    calls = repository.install_mcp_calls if method_name == "activate_mcp" else repository.uninstall_mcp_calls
+    assert calls[0]["platform_default_codes"] == frozenset({"mcp.policy"})
+
 
 
 @pytest.mark.asyncio
@@ -884,3 +880,34 @@ async def test_record_only_skips_the_runtime_where_the_default_reports_it_pendin
     assert record_only["runtime_projection"]["status"] == "SKIPPED"
     assert record_only["runtime_projection"]["reason"] == "RUNTIME_NOT_REQUIRED"
     assert [c["server_code"] for c in repository.install_mcp_calls] == ["github", "github"]
+
+
+@pytest.mark.asyncio
+async def test_manifest_unchanged_direct_claim_retries_its_mcp_projection():
+    from agentclaw.community.core.skill_center.mcp_apply_policy import manifest_mcp_install_scope
+    class UnchangedRepository(_Repository):
+        def claim_apply_mcp(self, **kwargs):
+            return DesiredStateMutation({}, False, CapabilityDesiredState(set(), {}, {}))
+
+    runtime = _ScopeRecordingRuntime()
+    service = _service(repository=UnchangedRepository(), runtime=runtime)
+    service._mcp_center.get_mcp_detail = lambda code: {"server_code": code}
+    with manifest_mcp_install_scope():
+        await service.claim_apply_mcp(
+            server_code="mcp.weather", config=None, bot_id="bot-1",
+            owner_id="true-owner", actor_id="true-owner", apply_id="apply-1",
+        )
+    assert runtime.scopes == [ProjectionScope(mcp=True, claimed_mcp=frozenset({"mcp.weather"}))]
+
+
+@pytest.mark.asyncio
+async def test_non_manifest_unchanged_direct_claim_does_not_reproject():
+    class UnchangedRepository(_Repository):
+        def claim_apply_mcp(self, **kwargs):
+            return DesiredStateMutation({}, False, CapabilityDesiredState(set(), {}, {}))
+
+    runtime = _ScopeRecordingRuntime()
+    service = _service(repository=UnchangedRepository(), runtime=runtime)
+    await service.claim_apply_mcp(server_code="mcp.weather", config=None, bot_id="bot-1",
+                                  owner_id="true-owner", actor_id="true-owner", apply_id="genome")
+    assert runtime.scopes == []

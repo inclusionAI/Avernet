@@ -5,6 +5,7 @@ mod queue_commands;
 mod runtime_inbound;
 mod human_input;
 mod service;
+mod speech_scope;
 mod bindings;
 mod session_outbound;
 mod human_input_notification;
@@ -358,11 +359,7 @@ impl BcsChannelService {
             .get(&ctx.group_id)
             .await
             .ok_or_else(|| ChannelUseCaseError::NotFound(ctx.group_id.clone()))?;
-        let participants = group
-            .participants
-            .into_iter()
-            .filter(|participant| participant.is_bot())
-            .collect();
+        let participants = group.participants;
         let session = self
             .sessions
             .create_channel(

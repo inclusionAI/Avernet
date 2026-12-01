@@ -26,6 +26,15 @@ class EngineDeviceNotReadyError(EngineRuntimeError):
     """
 
 
+class EngineCallerRuntimePreparingError(EngineDeviceNotReadyError):
+    """A first Caller session request started its runtime successfully.
+
+    The allocation is durable but not ready for a session yet.  Clients may
+    retry the same create request after the advertised delay; the provisioning
+    path is idempotent and no session was created by the pending response.
+    """
+
+
 class EngineCapabilityUnsupportedError(EngineRuntimeError):
     """The bot's engine does not declare the capability this call needs.
 
@@ -83,6 +92,14 @@ class EngineHistoryDepthExceededError(EngineRuntimeError):
     """
 
 
+class EngineSessionCursorError(EngineRuntimeError):
+    """A source cursor is malformed or belongs to a different query scope."""
+
+
+class EngineSessionScanDepthError(EngineRuntimeError):
+    """Continuing would exceed the bounded session candidate scan depth."""
+
+
 class EngineResourceNotFoundError(EngineRuntimeError):
     """The engine answered 404 — the addressed resource does not exist.
 
@@ -109,10 +126,13 @@ class EngineUpstreamError(EngineRuntimeError):
 
 __all__ = [
     "EngineRuntimeError",
+    "EngineCallerRuntimePreparingError",
     "EngineBotTypeNotSupportedError",
     "EngineCapabilityUnsupportedError",
     "EngineDeviceNotReadyError",
     "EngineHistoryDepthExceededError",
+    "EngineSessionCursorError",
+    "EngineSessionScanDepthError",
     "EngineResourceNotFoundError",
     "EngineStageNotLiveError",
     "EngineStageReadOnlyError",

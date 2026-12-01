@@ -441,6 +441,7 @@ def submit_bot_creation_with_manifest(
     passport_plugin: PassportPlugin,
     skill_set_factory: SkillSetServiceFactory,
     manifest_seam: ManifestCreationSeam,
+    permission_subject: str | None = None,
 ) -> ManifestCreationSubmitted:
     """Validate, store the manifest, apply for a Passport — and stop.
 
@@ -473,7 +474,9 @@ def submit_bot_creation_with_manifest(
     spec = _prepare_create(spec=spec, context=context, bot_service=bot_service)
 
     # Before anything is written: an invalid source must not strand a manifest.
-    identity_source = resolve_identity_source(spec=spec, bot_service=bot_service)
+    identity_source = resolve_identity_source(
+        spec=spec, bot_service=bot_service, passport_plugin=passport_plugin,
+    )
 
     bot_name = validate_bot_name(spec.bot_name) if spec.bot_name is not None else None
     bot_service.check_create_bot_preflight(
@@ -541,6 +544,7 @@ def submit_bot_creation_with_manifest(
                 manifest_digest=binding["manifest_digest"],
             )
         return _apply_and_hand_off(
+            permission_subject=permission_subject,
             nick_name=nick_name,
             manifest_seam=manifest_seam,
             passport_plugin=passport_plugin,
@@ -573,6 +577,7 @@ def _apply_and_hand_off(
     spec: BotCreateSpec,
     payload_spec: dict[str, Any],
     context: BotCreateContext,
+    permission_subject: str | None,
 ) -> ManifestCreationSubmitted:
     """Apply for the Passport, then hand the creation to its durable job.
 
@@ -631,6 +636,7 @@ def _apply_and_hand_off(
         bot_id=bot_id,
         entity_id=entity_id,
         user_id=user_id,
+        permission_subject=permission_subject,
         document_owner=user_id,
         spec=payload_spec,
         iframe_url=iframe_url,
@@ -808,7 +814,9 @@ def complete_bot_authorization(
 
     # The code comes from the identity source when nothing was applied for.
     agent_code = (
-        inherited_agent_code(spec=spec, bot_service=bot_service)
+        inherited_agent_code(
+            spec=spec, bot_service=bot_service, passport_plugin=passport_plugin,
+        )
         if authorized
         else _query_agent_code(passport_plugin, bot_id=bot_id, user_id=user_id)
     )

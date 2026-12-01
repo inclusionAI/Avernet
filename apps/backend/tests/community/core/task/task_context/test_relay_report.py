@@ -194,6 +194,37 @@ def _record_relay_search(service, *, bot_ids, relay_token="attempt-1"):
     )
 
 
+
+def test_reusable_facts_project_to_successor_context() -> None:
+    service = _graph_service()
+    execution = _execution()
+    execution.event.output_patch["reusable_facts"] = [
+        {
+            "subject": "uctcore:risk_profile_s6",
+            "claim_type": "query_result",
+            "value": {"status": "healthy"},
+            "created_at": 1710000000,
+        },
+        {"invalid": True},
+    ]
+
+    service.apply_relay_report(execution)
+    plan = service.apply_relay_report(
+        _planned_single_bot_command(event_id="plan-facts", assignee="bot-2")
+    )
+
+    context = service.get_node_context("task-1", plan.target_node_id)
+    assert context.reusable_facts == [
+        {
+            "subject": "uctcore:risk_profile_s6",
+            "claim_type": "query_result",
+            "value": {"status": "healthy"},
+            "created_at": 1710000000,
+            "source_node_id": "task-1",
+        }
+    ]
+    assert service.get_task_context("task-1").reusable_facts == context.reusable_facts
+
 def test_successor_plan_requires_a_current_generation_search() -> None:
     service = _graph_service()
     service.apply_relay_report(_execution())
@@ -273,6 +304,50 @@ def test_successor_assignee_scope_must_match_searched_candidate() -> None:
                 assignee="bot-2:35983",
             )
         )
+
+
+def test_successor_snapshot_preserves_searched_assignee_name() -> None:
+    service = _graph_service()
+    service.apply_relay_report(_execution())
+
+    result = service.apply_relay_report(
+        _planned_single_bot_command(event_id="plan-named-bot", assignee="bot-2")
+    )
+
+    successor = next(
+        node
+        for node in service.query_task_dashboard("task-1").tasks
+        if node.node_id == result.target_node_id
+    )
+    assert successor.run_info.extend_props["assignee_name"] == "bot-2"
+
+
+def test_successor_assignee_name_falls_back_to_searched_bot_id() -> None:
+    service = _graph_service()
+    service.apply_relay_report(_execution())
+    service.query_task_dashboard("task-1").tasks[0].run_info.action_log.clear()
+    service.append_action_event(
+        "task-1",
+        "task-1",
+        NodeAction.DISPATCH,
+        {
+            "phase": "search",
+            "action_result": "search",
+            "relay_token_fingerprint": hashlib.sha256(b"attempt-1").hexdigest(),
+            "candidates": [{"bot_id": "bot-2", "name": " "}],
+        },
+    )
+
+    result = service.apply_relay_report(
+        _planned_single_bot_command(event_id="plan-unnamed-bot", assignee="bot-2")
+    )
+
+    successor = next(
+        node
+        for node in service.query_task_dashboard("task-1").tasks
+        if node.node_id == result.target_node_id
+    )
+    assert successor.run_info.extend_props["assignee_name"] == "bot-2"
 
 
 def _planned_single_bot_command(
@@ -701,3 +776,108 @@ def test_plan_splits_composite_single_bot_identity_for_node_projection() -> None
     assert successor.run_info.extend_props["assignee_owner_id"] == "owner-2"
     context = service.get_node_context("task-1", result.target_node_id)
     assert context.used_executor_ids == ["bot-1", "bot-2:owner-2"]
+
+
+@pytest.mark.parametrize(
+    "run_mode,actual_run_mode,owner,selected",
+    [
+        ("single_bot", None, None, "bot-1"),
+        ("single_bot", None, "owner-1", "bot-1:owner-1"),
+        ("single_bot", None, None, "bot-1:owner-1"),
+        ("single_bot", None, "owner-1", "bot-1"),
+        ("bbs", None, "owner-1", "bot-1:owner-1"),
+        ("coop_group", "single_bot", "owner-1", "bot-1:owner-1"),
+        ("coop_group", "bbs", "owner-1", "bot-1:owner-1"),
+    ],
+)
+def test_no_trace_plan_rejects_current_executor(
+    run_mode, actual_run_mode, owner, selected,
+) -> None:
+    service = _graph_service()
+    node = service.query_task_dashboard("task-1").tasks[0]
+    node.run_info.run_mode = run_mode
+    if actual_run_mode:
+        node.run_info.extend_props["actual_run_mode"] = actual_run_mode
+    if owner:
+        node.run_info.extend_props["assignee_owner_id"] = owner
+    if run_mode == "bbs" or actual_run_mode == "bbs":
+        node.run_info.extend_props["bbs_owner"] = selected
+        node.run_info.assignee = "bot-1"
+    _record_relay_search(service, bot_ids=[selected])
+    service.apply_relay_report(_execution())
+    command = _planned_single_bot_command(event_id="plan-reused", assignee=selected)
+    assert command.trace is None
+
+    with pytest.raises(TaskStateError, match="current or historical executor"):
+        service.apply_relay_report(command)
+    assert len(service.query_task_dashboard("task-1").tasks) == 1
+    assert service.get_node_context("task-1", "task-1").accepted_plan_report is None
+
+
+def test_no_trace_plan_rejects_historical_executor() -> None:
+    service = _graph_service()
+    service.apply_relay_report(_execution())
+    first = service.apply_relay_report(
+        _planned_single_bot_command(event_id="plan-first", assignee="bot-2")
+    )
+    graph = service.query_task_dashboard("task-1")
+    current = graph.tasks[1]
+    execution = _execution()
+    execution.event.node_id = current.node_id
+    token = current.run_info.extend_props["relay_token"]
+    service.apply_relay_report(replace(
+        execution, node_id=current.node_id, event_id="execution-second", relay_token=token,
+    ))
+    service.append_action_event(
+        "task-1", current.node_id, NodeAction.DISPATCH,
+        {"phase": "search", "action_result": "search",
+         "relay_token_fingerprint": hashlib.sha256(token.encode()).hexdigest(),
+         "candidates": [{"bot_id": "bot-1"}]},
+    )
+    command = replace(
+        _planned_single_bot_command(event_id="plan-return", assignee="bot-1"),
+        node_id=first.target_node_id, relay_token=token,
+    )
+    with pytest.raises(TaskStateError, match="current or historical executor"):
+        service.apply_relay_report(command)
+    assert len(service.query_task_dashboard("task-1").tasks) == 2
+
+
+def test_executor_exclusion_preserves_owner_scope() -> None:
+    service = _graph_service()
+    node = service.query_task_dashboard("task-1").tasks[0]
+    node.run_info.extend_props["assignee_owner_id"] = "owner-1"
+    _record_relay_search(service, bot_ids=["bot-1:owner-2"])
+    service.apply_relay_report(_execution())
+    result = service.apply_relay_report(
+        _planned_single_bot_command(event_id="plan-other-owner", assignee="bot-1:owner-2")
+    )
+    assert result.target_node_id is not None
+
+
+@pytest.mark.parametrize("initially_with_trace", [False, True])
+def test_event_replay_cannot_add_or_remove_optional_trace(initially_with_trace) -> None:
+    service = _graph_service()
+    trace = TaskReportTrace(steps=[TaskReportTraceStep(
+        action_type="S1_CONTEXT", action_result='{"status":"completed","read":true}',
+    )])
+    command = replace(_execution(), trace=trace if initially_with_trace else None)
+    result = service.apply_relay_report(command)
+    assert service.apply_relay_report(command) == result
+    with pytest.raises(TaskStateError, match="conflicts"):
+        service.apply_relay_report(replace(
+            command, trace=None if initially_with_trace else trace,
+        ))
+
+
+def test_no_trace_bbs_plan_has_no_preselected_executor() -> None:
+    service = _graph_service()
+    service.apply_relay_report(_execution())
+    _record_relay_search(service, bot_ids=[])
+    command = _planned_single_bot_command(event_id="plan-bbs-miss", assignee=None)
+    command.event.run_info.run_mode = "bbs"
+    command.event.run_info.failure_reason = "no_unused_candidate"
+    result = service.apply_relay_report(command)
+    assert result.bbs_publish_pending is True
+    assert result.target_node_id is not None
+    assert service.query_task_dashboard("task-1").tasks[1].run_info.assignee is None

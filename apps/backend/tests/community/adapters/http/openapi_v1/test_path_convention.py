@@ -92,6 +92,9 @@ def _segments(path: str) -> list[str]:
 #: remove the ability to query across bots.
 _BOT_FREE = frozenset(
     {
+        # The Agent Coding work-items snapshot aggregates the named fleet and
+        # addresses no single Bot.
+        "aicoding",
         "all",
         "authorized",
         # The user-level delegation: the same resource name as the bot-scoped
@@ -108,6 +111,7 @@ _BOT_FREE = frozenset(
         "logs",
         "market",
         "metadata",
+        'template-queries', 'template-config-for-others', 'restart-for-others', 'status-for-others',
         "mcp",
         # `routines/all` is the owner-level aggregate: it lists the named
         # user's fleet across every bot, so the first segment names the

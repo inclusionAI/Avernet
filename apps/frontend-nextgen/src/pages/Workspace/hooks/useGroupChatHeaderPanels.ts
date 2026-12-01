@@ -1,9 +1,10 @@
+import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { createGroupTaskHistoryReader } from '@/services/tasks/panel/taskPanelHistoryAdapter';
 /**
  * useGroupChatHeaderPanels —— 协作群头部六图标域（收藏/历史消息/副屏）的开合编排（群侧孪生）。
  *
  * 与 chat 侧 useChatHeaderPanels 的差异：
- * - 右缘面板互斥由 GroupWorkspaceArea 的单一 activePanel 统一（会话管理/历史消息/资源管理），
+ * - 右缘面板互斥由 GroupWorkspaceArea 的单一 activePanel 统一（会话管理/历史消息/会话文件），
  *   本 Hook 不再持有面板开关态，只承载纯本地域：收藏模型（SessionView.favorite）、
  *   历史搜索（前端过滤，Service 同源）、副屏镜像开合。
  * - 群侧 GroupChatPane 在会话切换时 closePanelForce()，故副屏开合态必须随切换复位
@@ -38,6 +39,8 @@ export interface GroupChatFavoritesModel {
 
 export interface UseGroupChatHeaderPanelsOptions {
   session: SessionView | null;
+  /** 切群刷新完成前，不消费首帧的旧会话缓存启动任务恢复。 */
+  taskRecoveryReady?: boolean;
   /** 当前登录用户任务列表查询口径。 */
   userId: string | null;
   /** 与消息区渲染同源的已载入消息（过滤后口径，保证每条搜索结果可定位）。 */
@@ -107,8 +110,9 @@ export function useGroupChatHeaderPanels(options: UseGroupChatHeaderPanelsOption
   const { session, messages, panelRef } = options;
   const sessionId = session?.sessionId ?? null;
 
-  const taskHistory = useMemo(() => createGroupTaskHistoryReader(null), [sessionId]);
-  const taskRecovery = useSessionTaskPanelBootstrap({ sessionId, kind: 'group', userId: options.userId, panelRef, history: taskHistory });
+  const viewIdentity = useWorkspaceStore((state) => state.activeIdentityId);
+  const taskHistory = useMemo(() => viewIdentity ? createGroupTaskHistoryReader(viewIdentity) : null, [sessionId, viewIdentity]);
+  const taskRecovery = useSessionTaskPanelBootstrap({ sessionId: options.taskRecoveryReady === false ? null : sessionId, kind: 'group', userId: options.userId, panelRef, history: taskHistory, historyScope: viewIdentity });
 
   // 副屏开合态：默认 false，经 ChatLayoutPanelSlot 承接 SDK onIsOpenChange 的真实态事件同步
   // （含渲染器「挂载即 openTab」的默认展开），toggle 仅乐观翻转、随后由真实态事件纠偏。

@@ -156,7 +156,8 @@ Legacy Provider registration preflights affiliation before merging Bot capabilit
 ## A2A Card core
 
 `A2aBotCore` implements `A2aBotCoreService` using active Gateway affiliation and
-the `A2aBotRepoPort` CAS boundary. It does not perform HTTP access, parse SDK
+the `A2aBotRepoPort` CAS boundary, including the unchanged-Card projection resync
+used by refresh. It does not perform HTTP access, parse SDK
 types or authenticate Provider management requests. Those use cases live in
 `crates/application/bcs-app-a2a-bot`. Bootstrap injects the collaborators.
 
@@ -213,6 +214,15 @@ snapshots retain the legacy identity-plus-Registry initialization path. A2A's se
 entire snapshot because its store composite commits identity/Card/authority
 atomically. Re-registration never synchronizes existing manager/owner authority.
 
+Provider retirement refuses a Bot that still has an active organization membership;
+disabling an organization disables its memberships, so a disabled organization does
+not block retirement. Re-registering a retired Provider/ref is instead an explicit
+reactivation: it retains the original Bot UUID (ignoring any supplied replacement),
+replaces the registration snapshot and runtime credential, and initializes only the
+new owner/manager snapshot. Both metadata tombstones and legacy binding-only
+tombstones are supported. Active-Bot replay semantics, strict create-only methods,
+and the separate A2A registration flow are unchanged.
+
 The fresh multi-user path adds one indexed Bot lookup, not a scan. It reuses the
 bounded ownership transaction (maximum 100 managers, no network within it).
 Provider authentication, endpoint checks and Plugin MOCK/subbot credential rules
@@ -234,3 +244,13 @@ deriving Open and clearing active agent scope while preserving other extension
 fields. Explicit visibility=public together with Open also clears scope;
 explicit non-Open strategies preserve it, and supplied friend_ext still wins. Core must not synthesize unconditional
 visibility from a pre-read. Catalog notification follows successful writes as before.
+
+## AgentCard catalog notifications
+
+A2aProviderRegistrationCore and A2aBotCore accept an optional CatalogChangePort.
+Registration, replace and successful Card CAS writes notify exactly once after
+commit. Failed writes do not notify; a subsequent response read failure does not
+undo a committed notification. The call site emits an allowlisted
+`agent_card.catalog_change_requested` observation (Bot/Provider/ref/revision and
+existing request ID). The port and queue still carry only resource identities;
+no tracing or transport context is required by Core.

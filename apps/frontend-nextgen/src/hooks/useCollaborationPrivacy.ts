@@ -1,12 +1,13 @@
-import { notifySuccess } from '@/components/ui/notify';
-import { resolvePublishChannel, toBotPublicRiskVisibility } from '@/domain/collaborationPrivacy/botPublicRisk';
+import {
+  resolvePublishChannel,
+  toBotPublicRiskVisibility,
+} from '@/domain/collaborationPrivacy/botPublicRisk';
 import {
   matchesBotIdentity,
   resolveFixedBotLoadScope,
   resolvePrivacyLoadScope,
 } from '@/domain/collaborationPrivacy/loadScope';
 import type { CollaborationBot, PublicAudience, PublicConfig } from '@/domain/collaborationPrivacy/types';
-import { useBotPublicRisk } from '@/hooks/useBotPublicRisk';
 import { useHumanIdentity } from '@/hooks/useHumanIdentity';
 import { collaborationPrivacyService } from '@/services/collaborationPrivacy';
 import { useCollaborationPrivacyStore } from '@/stores/collaborationPrivacyStore';
@@ -21,6 +22,7 @@ import {
   type ScopeViewerState,
 } from './collaborationPrivacyHelpers';
 import { useCollaborationPrivacyActions } from './useCollaborationPrivacyActions';
+import { useCollaborationPrivacyUserRisk } from './useCollaborationPrivacyUserRisk';
 import { useCopyBotId } from './useCopyBotId';
 
 /** 协作权限编排 Hook：默认按工作身份推导加载范围；传 fixedBotId 时按指定 Bot 弹窗加载（collab-permission-entry-migration）。isExternalBot 由外部 Bot 入口显式传入。 */
@@ -127,31 +129,17 @@ export function useCollaborationPrivacy({
     return store.overview.bots.filter((bot) => matchesBotIdentity(bot.id, activeIdentity.id));
   }, [activeIdentity, fixedBotId, store.overview]);
 
-  // Bot 公开风险前置检测（bot-public-risk-check，design D3/D4）：仅「对用户」维度启用。
-  // 外部 Bot 无对用户公开审批；仅普通 Bot 的通用配置弹窗/公开编辑器启用查询和轮询。
-  const riskBotId = publicationBot?.id ?? visibleBots[0]?.id;
-  const riskEnabled = !isExternalBot && Boolean(riskBotId && userId && (fixedBotId || publicationEditor));
-  const risk = useBotPublicRisk({ botId: riskBotId, userId, publicScope: 'user', enabled: riskEnabled });
-  useEffect(() => {
-    if (riskEnabled) void risk.queryCurrent();
-    // 打开弹窗/编辑器时恢复在途申请状态（spec「通用配置行在途状态」）
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [riskEnabled, riskBotId, userId]);
-  // 检测进入审批（APPROVING）边沿静默刷新一次协作数据：审批工单（puid + approval_url）
-  // 已由后端写入 BCS friend_ext，刷新让 RelationCard 的 pending 分支以审批外链接管
-  // 「查看审批进度」入口（risk 轮询只更新检测记录，不更新 friend_ext 视图）。
-  const riskApprovingRef = useRef(false);
-  useEffect(() => {
-    if (risk.uiState.kind !== 'approving') {
-      riskApprovingRef.current = false;
-      return;
-    }
-    if (riskApprovingRef.current) return;
-    riskApprovingRef.current = true;
-    void load(undefined, { silent: true });
-    // 仅在进入 approving 的边沿触发一次；重复触发无额外收益（load 引用随身份/范围重建）
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [risk.uiState.kind]);
+  // Bot 公开风险前置检测接线收敛在子 Hook(TC-G005 拆分)：仅「对用户」维度启用，
+  // 外部 Bot 不参与；进入审批边沿经 silentReload 回调走本 Hook 的静默 load。
+  const { userRisk, createUserRisk, blockedRiskApprovalPuid } = useCollaborationPrivacyUserRisk({
+    userId,
+    fixedBotId,
+    isExternalBot,
+    visibleBots,
+    publicationBot,
+    publicationEditor,
+    silentReload: () => void load(undefined, { silent: true }),
+  });
   const submitPublication = useCallback(
     async (config: PublicConfig, deptEntries?: Array<{ deptNo: string; deptName: string }>) => {
       if (!publicationEditor) return;
@@ -161,47 +149,32 @@ export function useCollaborationPrivacy({
       // 收紧 / 外部 Bot / 对 Bot 维度继续走原直改/审批通道。
       const isUserPublication = !isExternalBot && publicationEditor.audience === 'user';
       if (isUserPublication && resolvePublishChannel(config, bot.publication.user, false) === 'risk-check') {
-        const actionKey = `${bot.id}:publication:${publicationEditor.audience}`;
-        if (store.busyAction) return;
-        store.setBusyAction(actionKey);
-        try {
-          const record = await risk.create(toBotPublicRiskVisibility(config.scope, deptEntries));
-          if (record) notifySuccess('Bot公开风险前置检测已发起');
-        } finally {
-          store.setBusyAction(null);
-        }
+        await createUserRisk(bot.id, toBotPublicRiskVisibility(config.scope, deptEntries));
         return;
       }
+      const command = buildPublicationCommand({
+        botId: bot.id,
+        audience: publicationEditor.audience,
+        config,
+        deptEntries,
+        isExternalBot,
+      });
       const succeeded = await runBotAction(
         `${bot.id}:publication:${publicationEditor.audience}`,
         () =>
           collaborationPrivacyService.submitPublication(
-            buildPublicationCommand({
-              botId: bot.id,
-              audience: publicationEditor.audience,
-              config,
-              deptEntries,
-              isExternalBot,
-            }),
+            isUserPublication && blockedRiskApprovalPuid ? { ...command, blockedRiskApprovalPuid } : command,
           ),
         isExternalBot ? externalPublicationSaveMessage : publicationSuccessMessage(config),
       );
       if (succeeded) setPublicationEditor(null);
     },
-    // risk.create 引用稳定（useCallback 于 useBotPublicRisk），依赖随 currentRecord 变化由 hook 内部消化
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [isExternalBot, publicationEditor, risk.create, runBotAction, store.overview],
+    [isExternalBot, publicationEditor, createUserRisk, blockedRiskApprovalPuid, runBotAction, store.overview],
   );
 
   return {
     ...store,
-    userRisk: {
-      uiState: risk.uiState,
-      record: risk.currentRecord,
-      isCreating: risk.isCreating,
-      refreshCurrent: risk.refreshCurrent,
-      isRefreshing: risk.isRefreshing,
-    },
+    userRisk,
     load,
     confirmation,
     publicationEditor,

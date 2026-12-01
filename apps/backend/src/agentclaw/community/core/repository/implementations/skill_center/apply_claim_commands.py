@@ -14,6 +14,8 @@ activation routes.
 
 from __future__ import annotations
 
+from agentclaw.community.core.repository.implementations.skill_center.bot_mutation_fence import lock_bot_capabilities
+
 from typing import Any
 
 from agentclaw.community.core.ports.mcp_config import McpConfigWriteIntent
@@ -96,12 +98,18 @@ class ApplyClaimCommands:
             default_engine_types=default_engine_types,
             locked=locked,
         ):
-            members = set_member_skill_ids(self._scope, session, skill_set_id=int(row.id))
-            codes = set_member_mcp_codes(self._scope, session, skill_set_id=int(row.id))
-            if row.is_default:
-                members -= default_exclusions.excluded_skill_ids(
+            excluded_raw_ids = (
+                default_exclusions.excluded_skill_ids(
                     session, bot_id=bot_id, owner_id=owner_id, set_id=int(row.id)
                 )
+                if row.is_default else frozenset()
+            )
+            members = set_member_skill_ids(
+                self._scope, session, skill_set_id=int(row.id),
+                excluded_raw_ids=frozenset(excluded_raw_ids),
+            )
+            codes = set_member_mcp_codes(self._scope, session, skill_set_id=int(row.id))
+            if row.is_default:
                 excluded = default_exclusions.excluded_mcp_codes(
                     session, bot_id=bot_id, owner_id=owner_id, set_id=int(row.id)
                 )
@@ -226,7 +234,7 @@ class ApplyClaimCommands:
         default_engine_types: tuple[str, ...] | None = None,
     ) -> DesiredStateMutation:
         """Claim Direct supply and preserve/clear/replace its override; refuse current Set supply."""
-        with self._db.transactional_orm_session() as session:
+        with self._skill_mutation_session() as session:
             old = self._snapshot(session, bot_id, owner_id, engine_type=engine_type)
             _skills, supplied = self._set_supply(
                 session,
@@ -239,6 +247,13 @@ class ApplyClaimCommands:
             )
             if server_code in supplied:
                 self._refuse_set_supplied("MCP server", server_code)
+            effective_before = server_code in old.mcp_installations or any(
+                server_code in skill_projection_mcp_dependency_codes(session, skill)
+                for skill in self._scope(session.query(Skill), Skill)
+                .filter(Skill.id.in_(sorted(old.installations)))
+                .with_for_update()
+                .all()
+            )
             installed = mcp_installations.install(
                 session,
                 bot_id=bot_id,
@@ -246,20 +261,22 @@ class ApplyClaimCommands:
                 env=get_current_env(),
                 server_code=server_code,
             )
-            override_changed = bot_mcp_configs.replace(
+            config_written, override_changed = bot_mcp_configs.replace_apply(
                 session,
                 bot_id=bot_id,
                 owner_id=owner_id,
                 env=get_current_env(),
                 server_code=server_code,
                 config=config,
-                preserve_equivalent=True,
             )
             session.flush()
             return DesiredStateMutation(
                 {},
-                installed or override_changed,
+                installed or config_written,
                 old,
+                details={
+                    "outcome": "created" if not effective_before else "updated" if override_changed else "unchanged"
+                },
                 mcp_codes=frozenset({server_code}) if installed else frozenset(),
                 updated_mcp_codes=(
                     frozenset({server_code})
@@ -280,7 +297,7 @@ class ApplyClaimCommands:
         default_engine_types: tuple[str, ...] | None = None,
     ) -> DesiredStateMutation:
         """Remove one Direct MCP server and its override; refuse one a Set supplies."""
-        with self._db.transactional_orm_session() as session:
+        with self._skill_mutation_session() as session:
             old = self._snapshot(session, bot_id, owner_id, engine_type=engine_type)
             _skills, supplied = self._set_supply(
                 session,
@@ -336,7 +353,8 @@ class ApplyClaimCommands:
         caller's check (``DirectActivationService._resolve_skill``), made
         before this runs. A runtime name a Set supplies is refused.
         """
-        with self._db.transactional_orm_session() as session:
+        with self._skill_mutation_session() as session:
+            lock_bot_capabilities(session, bot_id=bot_id, entity_id=owner_id)
             supplied, _mcps = self._set_supply(
                 session,
                 bot_id=bot_id,
@@ -395,6 +413,13 @@ class ApplyClaimCommands:
                 {},
                 removed or installed,
                 old,
+                details={
+                    "outcome": (
+                        "updated" if removed
+                        else "created" if int(target.id) not in installed_before
+                        else "unchanged"
+                    )
+                },
                 mcp_codes=frozenset(dependencies),
                 source_transitions=(
                     (("none", "direct"),) if installed and int(target.id) not in installed_before else ()
@@ -411,7 +436,8 @@ class ApplyClaimCommands:
         default_engine_types: tuple[str, ...] | None = None,
     ) -> DesiredStateMutation:
         """Remove one Direct Skill; refuse one whose runtime name a Set supplies."""
-        with self._db.transactional_orm_session() as session:
+        with self._skill_mutation_session() as session:
+            lock_bot_capabilities(session, bot_id=bot_id, entity_id=owner_id)
             supplied, _mcps = self._set_supply(
                 session,
                 bot_id=bot_id,

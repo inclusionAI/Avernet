@@ -1,6 +1,7 @@
 """Per-route authorization inventory; vocabulary lives in models_authorization."""
 
 from agentclaw.community.core.bot_collaborator.models import PermissionLevel
+from .authorization_rules_bot_mcp import BOT_MCP_AUTHORIZATION
 from .authorization_rules_catalog import CATALOG_AUTHORIZATION
 from .authorization_rules_genome import GENOME_AUTHORIZATION
 from .authorization_rules_metadata import METADATA_AUTHORIZATION
@@ -9,6 +10,7 @@ from .authorization_rules_service_eval import SERVICE_EVAL_AUTHORIZATION
 from .authorization_rules_task import (
     TASK_BBS_AUTHORIZATION,
     TASK_PUBLIC_AUTHORIZATION,
+    TASK_TODO_AUTHORIZATION,
 )
 from .models_authorization import (
     EDIT_LOCK,
@@ -22,12 +24,12 @@ from .models_authorization import (
 )
 from .rule_shape_audit import assert_member_writes_name_explicit_origin
 from .dws_hosting.admission import OPERATIONS as DWS_OPERATIONS, PATH as DWS_PATH
-
 #: Every operation on this surface, exactly once, keyed as ``ADMISSION`` is.
 #:
 #: No row is :class:`Check` yet: this change builds the seam, and moving each
 #: group onto it is its own session (``spec.md`` *Decisions* 4).
 AUTHORIZATION: dict[tuple[str, str], Authorization] = {
+    ("PATCH", "/openapi/v1/bots/{bot_id}/caller-instances/{caller_user_id}/token-expiry"): NoCheck("verified human super-admin checked by CallerExpiryCorrectionService"),
     ("POST", "/openapi/v1/bots/service-envs/{bot_uuid}/env-teardown"): NoCheck(
         "service environment teardown intentionally has no Bot collaborator-level requirement"
     ),
@@ -48,6 +50,12 @@ AUTHORIZATION: dict[tuple[str, str], Authorization] = {
     ("POST", "/openapi/v1/bots/{bot_id}/collaboration/repair"): OWNER_SCOPED,
     ("GET", "/openapi/v1/bots/{bot_id}/local/start-progress"): OWNER_SCOPED,
     **METADATA_AUTHORIZATION,
+    **{
+        ('POST', '/openapi/v1/bots/' + operation): NoCheck(
+            'configured environment/tenant/application trust gate; template scope is checked by ManagedBotService'
+        )
+        for operation in ('template-queries', 'template-config-for-others', 'restart-for-others', 'status-for-others')
+    },
     ("GET", "/openapi/v1/bots/{bot_id}/access"): NoCheck(
         "transitional; the handler checks the configured app_name allowlist"
     ),
@@ -64,6 +72,7 @@ AUTHORIZATION: dict[tuple[str, str], Authorization] = {
     ("PUT", "/openapi/v1/bots/{bot_id}"): OWNER_SCOPED,
     ("POST", "/openapi/v1/bots/{bot_id}/activate"): Check(PermissionLevel.OWNER),
     ("POST", "/openapi/v1/bots/{bot_id}/recycle"): Check(PermissionLevel.OWNER),
+    ("GET", "/openapi/v1/bots/{bot_id}/recycle-operations/{operation_id}"): Check(PermissionLevel.OWNER),
     ("GET", "/openapi/v1/bots/{bot_id}/approvals/mode"): Check(PermissionLevel.MEMBER),
     ("PUT", "/openapi/v1/bots/{bot_id}/approvals/mode"): Check(
         PermissionLevel.MEMBER, explicit=True
@@ -172,6 +181,7 @@ AUTHORIZATION: dict[tuple[str, str], Authorization] = {
     ("PUT", "/openapi/v1/bots/{bot_id}/channels/{channel_id}/status"): Check(
         PermissionLevel.ADMIN, EDIT_LOCK
     ),
+    ("GET", "/openapi/v1/bots/{bot_id}/caller-instance/status"): ServiceChecked(PermissionLevel.MEMBER, "agentclaw.community.core.expert_chat.services.expert_chat_service"),
     ("GET", "/openapi/v1/bots/{bot_id}/caller-context"): Check(PermissionLevel.MEMBER),
     ("GET", "/openapi/v1/bots/{bot_id}/chats"): ServiceChecked(
         PermissionLevel.MEMBER, "…core.bot_chat.service"
@@ -326,16 +336,7 @@ AUTHORIZATION: dict[tuple[str, str], Authorization] = {
     ("GET", "/openapi/v1/bots/{bot_id}/local/auth-status"): OWNER_SCOPED,
     ("POST", "/openapi/v1/bots/{bot_id}/local/open-folder"): OWNER_SCOPED,
     ("POST", "/openapi/v1/bots/{bot_id}/local/restart"): OWNER_SCOPED,
-    ("GET", "/openapi/v1/bots/{bot_id}/mcps"): Check(PermissionLevel.MEMBER),
-    ("POST", "/openapi/v1/bots/{bot_id}/mcps/{server_code}/activate"): Check(
-        PermissionLevel.MEMBER, explicit=True
-    ),
-    ("POST", "/openapi/v1/bots/{bot_id}/mcps/{server_code}/deactivate"): Check(
-        PermissionLevel.MEMBER, explicit=True
-    ),
-    ("PATCH", "/openapi/v1/bots/{bot_id}/mcps/{server_code}/call-type"): Check(
-        PermissionLevel.OWNER, EDIT_LOCK
-    ),
+    **BOT_MCP_AUTHORIZATION,
     ("PATCH", "/openapi/v1/bots/{bot_id}/clis/{cli_code}/call-type"): Check(
         PermissionLevel.OWNER, EDIT_LOCK
     ),
@@ -443,15 +444,15 @@ AUTHORIZATION: dict[tuple[str, str], Authorization] = {
     (
         "POST",
         "/openapi/v1/bots/{bot_id}/sessions/{session_id}/files/upload-intents",
-    ): Check(PermissionLevel.MEMBER, explicit=True),
+    ): ServiceChecked(PermissionLevel.MEMBER, "…openapi_v1.engine_runtime.sessions.file_access"),
     (
         "POST",
         "/openapi/v1/bots/{bot_id}/sessions/{session_id}/files/upload-complete",
-    ): Check(PermissionLevel.MEMBER, explicit=True),
+    ): ServiceChecked(PermissionLevel.MEMBER, "…openapi_v1.engine_runtime.sessions.file_access"),
     (
         "DELETE",
         "/openapi/v1/bots/{bot_id}/sessions/{session_id}/files/{resource_id}",
-    ): Check(PermissionLevel.MEMBER, explicit=True),
+    ): ServiceChecked(PermissionLevel.MEMBER, "…openapi_v1.engine_runtime.sessions.file_access"),
     (
         "GET",
         "/openapi/v1/bots/{bot_id}/sessions/{session_id}/files/{resource_id}/content",
@@ -646,6 +647,9 @@ AUTHORIZATION: dict[tuple[str, str], Authorization] = {
     ("GET", "/openapi/v1/bots/authorized"): NoCheck(
         "a collection, not one addressed bot"
     ),
+    ("GET", "/openapi/v1/bots/aicoding/work-items"): NoCheck(
+        "the signed human's own work-item aggregate, not one addressed bot"
+    ),
     ("GET", "/openapi/v1/bots/routines/all"): NoCheck(
         "a collection, not one addressed bot"
     ),
@@ -699,8 +703,6 @@ AUTHORIZATION: dict[tuple[str, str], Authorization] = {
     ("GET", "/openapi/v1/experts"): NoCheck("tenant-identical expert catalogue"),
     ("GET", "/openapi/v1/experts/categories"): NoCheck("tenant-identical expert catalogue"),
     ("GET", "/openapi/v1/experts/{expert_id}"): NoCheck("tenant-identical expert catalogue"),
-    ("POST", "/openapi/v1/bots/market/skills"): NoCheck("tenant-identical marketplace"),
-    ("GET", "/openapi/v1/bots/market/clis"): NoCheck("tenant-identical marketplace"),
     ("GET", "/openapi/v1/bots/mcp/servers"): NoCheck(
         "tenant-identical MCP catalogue and per-caller config"
     ),
@@ -785,6 +787,7 @@ AUTHORIZATION: dict[tuple[str, str], Authorization] = {
     ("DELETE", "/openapi/v1/bots/spaces/{space_id}/members/{member_user_id}"): NoCheck(
         "Space membership, adjudicated by the Space service"
     ),
+    ("DELETE", "/openapi/v1/bots/spaces/{space_id}"): NoCheck("Space deletion, adjudicated by the Space service"),
     (
         "PUT",
         "/openapi/v1/bots/spaces/{space_id}/members/{member_user_id}/role",
@@ -980,6 +983,7 @@ AUTHORIZATION: dict[tuple[str, str], Authorization] = {
         "the named user's own work orders and notifications"
     ),
     **TASK_PUBLIC_AUTHORIZATION,
+    **TASK_TODO_AUTHORIZATION,
     # ── Retiring addresses in ``deprecated/``: the other half of the table,
     # a same-keyed dict unioned in unchanged — split out to keep this file
     # inside the module-size cap (Rule 9). See
@@ -988,7 +992,6 @@ AUTHORIZATION: dict[tuple[str, str], Authorization] = {
     **TASK_BBS_AUTHORIZATION,
     **GENOME_AUTHORIZATION,
 }
-
 
 # The table asserts its own shape while it imports (Instruction #2551): a
 # MEMBER write/operations row without its explicit origin fails the boot —

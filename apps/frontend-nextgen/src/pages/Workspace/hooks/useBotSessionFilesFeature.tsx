@@ -1,12 +1,14 @@
 /** useBotSessionFilesFeature — 装配单聊会话文件的上传/管理/引用 + /clear /skill 命令,
  *  返回 ChatPanel 所需的 fileChip / command / fileToolbar / senderRef / 副屏面板节点。 */
 import type { BotRuntimeStage } from '@/domain/botWorkshop';
+import { supportsBotSessionFiles } from '@/domain/botSessionFileCapability';
 import type { ComposerCapabilitySetsState } from '@/components/Workspace/CapabilitySetViewer/types';
 import { BotSessionFileOverlays } from '@/pages/Workspace/components/BotSessionFiles/BotSessionFileOverlays';
 import { useBotResourceJump } from '@/pages/Workspace/hooks/useBotResourceJump';
 import { useBotSessionCommands } from '@/pages/Workspace/hooks/useBotSessionCommands';
 import { useBotCapabilitySets } from '@/pages/Workspace/hooks/useBotCapabilitySets';
 import { useBotSessionFileUpload } from '@/pages/Workspace/hooks/useBotSessionFileUpload';
+import { useBotSessionRange } from '@/pages/Workspace/hooks/useBotSessionRange';
 import { useBotSessionFiles } from '@/pages/Workspace/hooks/useBotSessionFiles';
 import { useBotSkills } from '@/pages/Workspace/hooks/useBotSkills';
 import type { BotSessionFileView } from '@/services/workspace/botSessionFileService';
@@ -17,6 +19,7 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 export interface UseBotSessionFilesFeatureResult {
+  filesSupported: boolean;
   senderRef: React.RefObject<SenderRef | null>;
   fileChip: FileChipConfig;
   command: CommandConfig;
@@ -37,14 +40,21 @@ export interface UseBotSessionFilesFeatureResult {
   capabilitySets: ComposerCapabilitySetsState | null;
 }
 
+interface BotSessionFilesFeatureOptions {
+  /** 对话会话传 true；编辑调试传 false，保持运维请求不携带 f_user_id。 */
+  subjectScoped?: boolean;
+}
+
 export function useBotSessionFilesFeature(
   bot: ChatBotView | null,
   session: BotChatSessionView | null,
   userId: string | null,
   onClear: () => Promise<void>,
   stageOverride?: BotRuntimeStage,
+  options: BotSessionFilesFeatureOptions = {},
 ): UseBotSessionFilesFeatureResult {
-  const botId = bot?.botType === 'desktop' ? null : bot?.realBotId ?? null;
+  const filesSupported = supportsBotSessionFiles(bot);
+  const botId = filesSupported ? bot?.realBotId ?? null : null;
   const sessionId = session?.sessionId ?? null;
   const ownerId = bot?.ownerId;
   // Debug input supplies its exact stage; ordinary callers retain their existing request shape.
@@ -53,15 +63,36 @@ export function useBotSessionFilesFeature(
       ? resolveChatRuntimeStage(bot)
       : undefined);
 
+  // 多实例选中实例范围(openspec add-session-files-device-uuid):与会话列表/IAM token 同一
+  // range 取值源(useBotSessionRange → instanceSelectionByBotId)。supportsConversationInstanceScope
+  // 已排除 Caller、好友 Bot 与 teclaw——这些对话按会话主体寻址，不携带 device_uuid。
+  const instanceRange = useBotSessionRange(bot);
+  const deviceUuid = instanceRange?.deviceUuid;
+
+  // 对话栏目本人会话全链携带 f_user_id；Bot 编辑调试显式关闭 subject scope，
+  // 继续保持原运维请求形状。好友链路保留既有 subject 参数。
+  const friendUserId = options.subjectScoped !== false || bot?.isFriendBot
+    ? userId ?? undefined
+    : undefined;
+
   const files = useBotSessionFiles(
     botId,
     sessionId,
     userId,
     ownerId,
-    bot?.isFriendBot ? userId ?? undefined : undefined,
-    ...(stage ? ([stage] as const) : []),
+    friendUserId,
+    stage,
+    deviceUuid,
   );
-  const upload = useBotSessionFileUpload(botId, sessionId, userId, ownerId, ...(stage ? ([stage] as const) : []));
+  const upload = useBotSessionFileUpload(
+    botId,
+    sessionId,
+    userId,
+    ownerId,
+    friendUserId,
+    stage,
+    deviceUuid,
+  );
   const skillsState = useBotSkills(bot, userId, false);
   // 「通用协作能力」能力集装配：好友 Bot / 不可会话 Bot 为 null（文案区随之隐藏）。
   const capabilitySets = useBotCapabilitySets(bot, userId);
@@ -113,7 +144,8 @@ export function useBotSessionFilesFeature(
   }, []);
 
   const enabled = !!botId && !!sessionId && !!userId;
-  const canUseSkills = !bot?.isFriendBot;
+  // 桌面 Bot 只禁用文件能力；Skill 使用真实 Bot 地址与会话资格独立判断。
+  const canUseSkills = !!bot?.realBotId && !!sessionId && !!userId && !!bot.chatable && !bot.isFriendBot;
 
   const fileChip = useMemo<FileChipConfig>(
     () => ({
@@ -129,27 +161,29 @@ export function useBotSessionFilesFeature(
   );
 
   const command = useBotSessionCommands({
-    enabled, canUseSkills, files, skillsState, handleReference, handleSelectSkill, onClear,
+    enabled, canUseFiles: filesSupported, canUseSkills, files, skillsState, handleReference, handleSelectSkill, onClear,
   });
 
   // 上传文件仍在 ComposerCapabilitiesMenu（onUpload）；文件管理入口已迁至单聊顶栏
   // （ChatPanel onManageFiles → openFileDrawer），fileToolbar 不渲染独立按钮。
   const fileToolbar = useMemo(() => null, []);
 
-  const openFileDrawer = useCallback(() => setDrawerOpen(true), []);
+  const openFileDrawer = useCallback(() => { if (enabled) setDrawerOpen(true); }, [enabled]);
   const closeFileDrawer = useCallback(() => setDrawerOpen(false), []);
-  const openUpload = useCallback(() => setUploadOpen(true), []);
+  const openUpload = useCallback(() => { if (enabled) setUploadOpen(true); }, [enabled]);
 
   // 资源管理面板 → Bot 完整资源目录：露出/置灰/跨空间切换由独立 Hook 承担。
   const resourceJump = useBotResourceJump(bot, stage);
 
-  const featureNode = (
+  const featureNode = filesSupported ? (
     <BotSessionFileOverlays
       botId={botId}
       sessionId={sessionId}
       userId={userId}
       ownerId={ownerId}
       stage={stage}
+      deviceUuid={deviceUuid}
+      friendUserId={friendUserId}
       files={files}
       upload={upload}
       drawerOpen={drawerOpen}
@@ -161,9 +195,10 @@ export function useBotSessionFilesFeature(
       onReference={handleReference}
       resourceJump={resourceJump}
     />
-  );
+  ) : null;
 
   return {
+    filesSupported,
     senderRef,
     fileChip,
     command,

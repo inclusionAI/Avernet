@@ -43,7 +43,7 @@ impl A2aCardPort for Fetcher {
         if self.paused.load(Ordering::SeqCst) {self.entered.notify_one();self.release.notified().await;}
         if self.fail.load(Ordering::SeqCst) { return Err(ServiceError::InternalError("test fetch failure".into())); }
         let url=if self.change_route.load(Ordering::SeqCst) {"https://other.example.org"} else {"https://example.org/a2a/remote"};
-        Ok(ValidatedA2aCard { raw: json!({"name":"Card Agent","description":"Full description","supportedInterfaces":[{"url":url,"protocolBinding":"HTTP+JSON","protocolVersion":"1.0"}],"skills":[{"description":"full description", "future":42}]}),
+        Ok(ValidatedA2aCard { raw: json!({"name":"Card Agent","description":"Full description","supportedInterfaces":[{"url":url,"protocolBinding":"HTTP+JSON","protocolVersion":"1.0"}],"skills":[{"id":"full","description":"full description", "future":42}]}),
             interface: A2aInterface { url: if self.change_route.load(Ordering::SeqCst) { "https://other.example.org" } else { "https://example.org/a2a/remote" }.into(),
                 tenant: None, protocol_version: "1.0".into(), binding: A2aBinding::HttpJson, update_mode: A2aUpdateMode::Stream } })
     }
@@ -63,16 +63,16 @@ async fn fixture() -> Fixture {
     let provider_core = Arc::new(ProviderCore::new(providers.clone(), providers.clone(), providers.clone(), registry).with_a2a_anonymous(true));
     let registered = provider_core.register_provider("Provider".into(), Some("https://example.org/provider".into()), ProviderAuthMode::StaticBearer, "alice".into(), None, None).await.unwrap();
     let db = Arc::new(LocalSqliteDbPlugin::new().unwrap());
-    db.execute(DbStatement::new("CREATE TABLE bcs_bots (name TEXT, bot_info TEXT DEFAULT '{}', bot_uuid TEXT NOT NULL, env TEXT NOT NULL, provider_id TEXT, provider_bot_ref TEXT, connection_mode TEXT, webhook_url TEXT, is_deleted INTEGER NOT NULL DEFAULT 0, gmt_modified TEXT DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (bot_uuid, env))")).await.unwrap();
+    db.execute(DbStatement::new("CREATE TABLE bcs_bots (name TEXT, bot_info TEXT DEFAULT '{}', bot_uuid TEXT NOT NULL, env TEXT NOT NULL, visibility TEXT NOT NULL DEFAULT 'protected', status TEXT NOT NULL DEFAULT 'online', user_visibility TEXT NOT NULL DEFAULT 'protected', agent_code TEXT, provider_id TEXT, provider_bot_ref TEXT, connection_mode TEXT, webhook_url TEXT, is_deleted INTEGER NOT NULL DEFAULT 0, gmt_modified TEXT DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (bot_uuid, env))")).await.unwrap();
     let env = bcs_config::resolve_env_str();
     db.execute(DbStatement::with_params("INSERT INTO bcs_bots (bot_uuid, env, provider_id, provider_bot_ref, connection_mode) VALUES ('bot', ?, ?, 'remote', 'gateway')", vec![env.clone().into(), registered.provider.provider_id.clone().into()])).await.unwrap();
-    for sql in bcs_db_api::split_sql_statements(&[include_str!("../../../../migrations/sqlite/039_bot_a2a.sql")].concat()).into_iter() {
+    for sql in bcs_db_api::split_sql_statements(&[include_str!("../../../../migrations/sqlite/039_bot_a2a.sql"),"ALTER TABLE bcs_bots ADD COLUMN catalog_labels TEXT NULL;"].concat()).into_iter() {
         db.execute(DbStatement::new(sql)).await.unwrap();
     }
     let cards = Arc::new(DbA2aBotStore::sqlite(db.clone(), env));
     let core = Arc::new(A2aBotCore::new(cards.clone(), Arc::new(DbProviderStore::sqlite(db.clone()))));
     let fetcher = Arc::new(Fetcher { calls: AtomicUsize::new(0), fail: AtomicBool::new(false), change_route: AtomicBool::new(false),paused:AtomicBool::new(false),entered:Default::default(),release:Default::default() });
-    let command = ConfigureA2aBotCommand { provider_id: registered.provider.provider_id,
+    let command = ConfigureA2aBotCommand { catalog_labels:Default::default(), provider_id: registered.provider.provider_id,
         provider_admin_token: registered.provider_admin_token, bot_uuid: "bot".into(),
         source: "https://example.org/card".into(), expected_revision: Some(0), now_ms: 1000 };
     Fixture { service: A2aBotManagement::new(provider_core, core.clone(), fetcher.clone()), core, cards, fetcher, providers, command, db, _dir: dir }
@@ -138,7 +138,7 @@ async fn a2a_core_conformance() {
     use bcs_test_support::contract::a2a_bot::a2a_bot_core_service_contract_tests;
     let f = fixture().await;
     let card = f.fetcher.fetch("https://example.org/card", true).await.unwrap();
-    let record = bcs_service_api::port::repo::a2a_bot::A2aBotRecord {
+    let record = bcs_service_api::port::repo::a2a_bot::A2aBotRecord { visibility:Default::default(),status:Default::default(),user_visibility:Default::default(),agent_id:None, catalog_labels:Default::default(),
         bot_uuid:"bot".into(), provider_id:f.command.provider_id.clone(), provider_bot_ref:"remote".into(),
         agent_card_url:Some("https://example.org/card".into()), agent_card:card.raw, revision:1,};
     a2a_bot_core_service_contract_tests(f.core.as_ref(), record).await;
@@ -199,10 +199,10 @@ async fn scheduled_card_write_failure_is_returned_and_snapshot_remains_unchanged
 }
 
 #[tokio::test]
-async fn unchanged_manual_and_periodic_refreshes_do_not_write_or_invalidate_admin_revision() {
+async fn unchanged_manual_and_periodic_refreshes_reproject_without_invalidating_admin_revision() {
     let f=fixture().await;
     let before=f.service.configure(f.command.clone()).await.unwrap();
-    f.db.execute(DbStatement::new("CREATE TRIGGER reject_unchanged_update BEFORE UPDATE ON bcs_bots BEGIN SELECT RAISE(ABORT,'unexpected refresh write'); END")).await.unwrap();
+    f.db.execute(DbStatement::new("CREATE TRIGGER reject_unchanged_update BEFORE UPDATE ON bcs_bots WHEN NEW.agent_card IS NOT OLD.agent_card OR NEW.agent_card_url IS NOT OLD.agent_card_url OR NEW.agent_card_revision<>OLD.agent_card_revision BEGIN SELECT RAISE(ABORT,'unexpected refresh write'); END")).await.unwrap();
     let refreshed=f.service.refresh(&f.command.provider_id,&f.command.provider_admin_token,"bot",2000).await.unwrap();
     assert_eq!(refreshed,before);
     assert_eq!(f.service.refresh_due(1000).await.unwrap(),0);
@@ -224,7 +224,7 @@ async fn explicit_updates_without_revision_replace_atomically_and_keep_refresh_f
     let second=f.service.configure(command.clone()).await.unwrap();
     assert_eq!(second.revision,2);
     assert_ne!(first.agent_card,second.agent_card);
-    let stale=bcs_service_api::port::repo::a2a_bot::A2aBotRecord {revision:2,..first};
+    let stale=bcs_service_api::port::repo::a2a_bot::A2aBotRecord { visibility:Default::default(),status:Default::default(),user_visibility:Default::default(),agent_id:None,revision:2,..first};
     assert!(!f.cards.compare_and_set(&stale,1).await.unwrap());
     assert_eq!(f.cards.get("bot").await.unwrap(),Some(second.clone()));
     f.fetcher.fail.store(true,Ordering::SeqCst);

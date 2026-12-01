@@ -8,17 +8,22 @@
 import Database from "better-sqlite3";
 import { SqliteDatabase } from "./db/sqlite-database.js";
 import mysql from "mysql2/promise";
+import { MysqlDatabase } from "./db/mysql-database.js";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { getCurrentEnv } from "./env.js";
-import { migrations, type DbType } from "./schema.js";
+import type { DbType } from "./schema.js";
 import { ensureSqliteTriggers } from "./db/sqlite-triggers.js";
-import { workflowSnapshotMigrations } from "./schema-workflow-snapshot.js";
-import { OrdinaryMarkerSchemaIncompatible, OrdinaryRequestSchemaIncompatible, OrdinarySchemaDdlDenied, ordinaryRunRequestMigrations, confirmConcurrentOrdinarySqlite } from "./schema-ordinary-run-request.js";
-import { dialectFor, sqliteDialect, type Dialect } from "./db/dialect.js";
+import { collectMigrations } from "./db/migrations-registry.js";
+import { assertFlowRunLineageSchema } from "./schema-flow-run-lineage.js";
+export { allMigrations } from "./db/migrations-registry.js";
+import { OrdinaryMarkerSchemaIncompatible, OrdinaryRequestSchemaIncompatible, OrdinarySchemaDdlDenied, confirmConcurrentOrdinarySqlite } from "./schema-ordinary-run-request.js";
+import { sqliteDialect, type Dialect } from "./db/dialect.js";
 import { readYamlConfig, getEnv, envInt, repairEnvInteger, resolveDbConfig,
   type ResolvedDbConfig, type YamlAntLogsConfig } from "./db/config.js";
 
+import { resolveAutoHealBaasEnvironment, type AutoHealBaasEnvironment } from "./auto-heal-baas.js";
+export { selectAutoHealBaasTransport, type AutoHealBaasEnvironment } from "./auto-heal-baas.js";
 export { configureClawWebRuntimeConfig } from "./db/config.js";
 
 // ── Types ──
@@ -58,12 +63,18 @@ export type ExecResult = {
   insertId?: number;
 };
 
+/** Optional transaction diagnostics; no connection or session policy changes. */
+export type TransactionOptions = {
+  /** Acquisition time, including pool queueing; observer failures never alter the transaction. */
+  onConnectionWait?: (milliseconds: number) => void;
+};
+
 export interface IDatabase {
   readonly dbType: "sqlite" | "mysql" | "zdas" | "noop";
   readonly dialect: Dialect;
   query<T = Row>(sql: string, params?: unknown[]): Promise<T[]>;
   exec(sql: string, params?: unknown[]): Promise<ExecResult>;
-  transaction<T>(fn: (db: IDatabase) => Promise<T>): Promise<T>;
+  transaction<T>(fn: (db: IDatabase) => Promise<T>, options?: TransactionOptions): Promise<T>;
   close(): Promise<void>;
 }
 
@@ -81,89 +92,6 @@ class NoOpDatabase implements IDatabase {
 // ── SQLite Database ──
 
 // ── MySQL Database ──
-
-class MysqlDatabase implements IDatabase {
-  readonly dbType: "mysql" | "zdas";
-  readonly dialect: Dialect;
-  private pool: mysql.Pool;
-
-  constructor(pool: mysql.Pool, dbType: "mysql" | "zdas" = "mysql") {
-    this.pool = pool;
-    this.dbType = dbType;
-    this.dialect = dialectFor(dbType);
-  }
-
-  async query<T>(sql: string, params?: unknown[]): Promise<T[]> {
-    const [rows] = await this.pool.query(sql, params as mysql.QueryValues | undefined);
-    return rows as T[];
-  }
-
-  async exec(sql: string, params?: unknown[]): Promise<ExecResult> {
-    // Use pool.query() (text protocol) instead of pool.execute() (binary protocol).
-    // pool.execute() creates server-side Prepared Statements that consume cursors;
-    // under high concurrency with OceanBase/MySQL this exhausts open_cursors limits.
-    // For one-shot write operations (INSERT/UPDATE/DELETE) there is no performance
-    // benefit from prepared statements — the text protocol is just as fast and
-    // does not leak cursors. See: maximum open cursors exceeded production incident.
-    const [result] = await this.pool.query(sql, params as mysql.QueryValues | undefined);
-    const r = result as mysql.ResultSetHeader;
-    return { affectedRows: r.affectedRows, insertId: r.insertId || undefined };
-  }
-
-  async transaction<T>(fn: (db: IDatabase) => Promise<T>): Promise<T> {
-    const conn = await this.pool.getConnection();
-    try {
-      await conn.beginTransaction();
-      const txDb = new MysqlTransactionDb(conn, this.dbType);
-      const result = await fn(txDb);
-      await conn.commit();
-      return result;
-    } catch (err) {
-      await conn.rollback();
-      throw err;
-    } finally {
-      conn.release();
-    }
-  }
-
-  async close(): Promise<void> {
-    await this.pool.end();
-  }
-}
-
-class MysqlTransactionDb implements IDatabase {
-  readonly dbType: "mysql" | "zdas";
-  readonly dialect: Dialect;
-  private conn: mysql.PoolConnection;
-
-  constructor(conn: mysql.PoolConnection, dbType: "mysql" | "zdas" = "mysql") {
-    this.conn = conn;
-    this.dbType = dbType;
-    this.dialect = dialectFor(dbType);
-  }
-
-  async query<T>(sql: string, params?: unknown[]): Promise<T[]> {
-    const [rows] = await this.conn.query(sql, params as mysql.QueryValues | undefined);
-    return rows as T[];
-  }
-
-  async exec(sql: string, params?: unknown[]): Promise<ExecResult> {
-    // Use conn.query() instead of conn.execute() to avoid server-side Prepared
-    // Statement cursor leaks on OceanBase/MySQL. Same rationale as MysqlDatabase.exec().
-    const [result] = await this.conn.query(sql, params as mysql.QueryValues | undefined);
-    const r = result as mysql.ResultSetHeader | null;
-    if (!r) {
-      return { affectedRows: 0 };
-    }
-    return { affectedRows: r.affectedRows, insertId: r.insertId || undefined };
-  }
-
-  async transaction<T>(fn: (db: IDatabase) => Promise<T>): Promise<T> {
-    return fn(this);
-  }
-
-  async close(): Promise<void> {}
-}
 
 // ── Migration Runner ──
 
@@ -225,9 +153,10 @@ async function runMigrations(db: IDatabase, dbType: DbType, onSqliteDeferred?: (
 
   const current = canDdl ? await getSchemaVersion(db) : 0;
   let sqliteDdlDeferred = false;
+  let schemaDeferred = false;
 
   // v146 and v149 are retired; reserve these versions and leave existing tables untouched.
-  for (const migration of [...migrations, ...workflowSnapshotMigrations, ...ordinaryRunRequestMigrations].sort((a, b) => a.version - b.version)) {
+  for (const migration of collectMigrations()) {
     if (!canDdl && !migration.selfHealing) continue;
     // Self-healing repairs also run when the ledger reports them as applied.
     if (!migration.selfHealing && migration.version <= current) continue;
@@ -246,6 +175,7 @@ async function runMigrations(db: IDatabase, dbType: DbType, onSqliteDeferred?: (
         if (db.dbType === "sqlite" && !(error instanceof OrdinarySchemaDdlDenied)) onSqliteDeferred?.();
         const reason = error instanceof OrdinarySchemaDdlDenied ? `${error.operation} denied` : error.message;
         console.warn(`[clawweb] Migration v${error.version} deferred: ordinary schema ${reason}; later migrations stopped`);
+        schemaDeferred = true;
         break;
       }
     }
@@ -292,6 +222,7 @@ async function runMigrations(db: IDatabase, dbType: DbType, onSqliteDeferred?: (
 
   // Trigger failures are fatal: a missing update trigger must not look ready.
   if (dbType === "sqlite") await ensureSqliteTriggers(db, !sqliteDdlDeferred);
+  if (!canDdl || schemaDeferred || sqliteDdlDeferred) await assertFlowRunLineageSchema(db);
 }
 
 // ── Public API ──
@@ -340,6 +271,7 @@ export async function initDatabase(
 
     if (schema === "migrate") await runMigrations(db, db.dbType as DbType, () => { sqliteDeferred = true; });
     if (sqliteDeferred) throw new Error("SQLite migrations deferred; initialization incomplete");
+    if (schema === "external") await assertFlowRunLineageSchema(db);
   } catch (err) {
     if (db) {
       try { await db.close(); } catch (closeError) { console.warn("[clawweb] Failed to close database after init failure:", closeError); }
@@ -599,6 +531,7 @@ export function resolveRepairServiceConfig(configPath?: string): ResolvedRepairS
 
 /** Resolve auto-heal config from env var > yaml. */
 export function resolveAutoHealConfig(configPath?: string): {
+  baasEnvironment: AutoHealBaasEnvironment;
   botId: string;
   diagnosisPrompt: string;
   pollTimeoutMs: number;
@@ -611,6 +544,7 @@ export function resolveAutoHealConfig(configPath?: string): {
 } {
   const yaml = readYamlConfig(configPath);
   return {
+    baasEnvironment: resolveAutoHealBaasEnvironment(getEnv("AUTO_HEAL_BAAS_ENVIRONMENT") ?? yaml.autoHeal?.baasEnvironment),
     botId: getEnv("AUTO_HEAL_BOT_ID") ?? yaml.autoHeal?.botId ?? "",
     diagnosisPrompt: getEnv("AUTO_HEAL_DIAGNOSIS_PROMPT") ?? yaml.autoHeal?.diagnosisPrompt ?? "",
     pollTimeoutMs: envInt("AUTO_HEAL_POLL_TIMEOUT_MS", yaml.autoHeal?.pollTimeoutMs ?? 1800000),

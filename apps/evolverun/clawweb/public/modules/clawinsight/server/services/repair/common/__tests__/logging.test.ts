@@ -29,7 +29,7 @@ it.each(["CREATE_FAILED", "EXECUTION_FAILED"])("writes %s as a single timestampe
     });
   });
   const line = readFileSync(logFile, "utf-8");
-  expect(line).toMatch(/^2026-10-30 21:04:05\.006 \[session-recovery\] \{/);
+  expect(line).toMatch(/^2026-10-30 21:04:05\.006 ERROR \[session-recovery\] \{/);
   expect(line.split("\n")).toHaveLength(2);
   expect(events()).toEqual([expect.objectContaining({ job: "session_recovery_task", event: eventName, eventId: "diagnosis-1",
     botId: "default", environment: "pre", targetEnvironment: "prod", count: 1, pid: process.pid, ts: now.toISOString() })]);
@@ -80,7 +80,7 @@ it("continues at the fixed path after copytruncate and file replacement", async 
 
 it("reports an unavailable destination once, retries after recovery and never interrupts task execution", async () => {
   const { logRepairEvent } = await import("../logging.js");
-  const warning = vi.spyOn(console, "error").mockImplementation(() => {});
+  const warning = vi.spyOn(console, "error").mockImplementation(() => { throw new Error("stderr unavailable"); });
   const output = vi.spyOn(console, "info").mockImplementation(() => {});
   writeFileSync(join(home.path, "logs"), "blocks the directory");
   const log = () => logRepairEvent("session-recovery", "session_recovery_task", "EXECUTION_FAILED", { count: 1 });
@@ -93,4 +93,54 @@ it("reports an unavailable destination once, retries after recovery and never in
   expect(log).not.toThrow(); log();
   expect(warning).toHaveBeenCalledTimes(2);
   expect(output).not.toHaveBeenCalled();
+});
+
+
+it("persists configuration provenance and MIST names but rejects secret-bearing fields", async () => {
+  const { logRepairEvent } = await import("../logging.js");
+  logRepairEvent("session-recovery", "session_recovery_configuration", "resolution", {
+    configuration: "model_credentials", source: "mist", mistKey: "team.model", ownerId: "owner", taskId: "SR-one",
+    status: "resolved", ownerEnabled: false, groupEnabled: true, enabled: true, teamKey: "97", routeSource: "team",
+    modelApiKey: "PRIVATE_API_KEY", webhook: "PRIVATE_WEBHOOK", configJson: "PRIVATE_CONFIG",
+  } as never);
+  expect(events()[0]).toMatchObject({ configuration: "model_credentials", source: "mist", mistKey: "team.model", taskId: "SR-one",
+    ownerEnabled: false, groupEnabled: true, enabled: true, teamKey: "97", routeSource: "team" });
+  expect(readFileSync(logFile, "utf8")).not.toContain("PRIVATE_");
+});
+
+it.each([["failed", "ERROR"], ["succeeded", "INFO"]])("labels tool_settled outcome %s", async (outcome, level) => {
+  const { logRepairEvent } = await import("../logging.js");
+  logRepairEvent("session-recovery", "session_recovery_tool", "tool_settled", { outcome, operation: "trajectory_read" });
+  expect(readFileSync(logFile, "utf8")).toContain(` ${level} [session-recovery] {`);
+});
+
+it("retains callback diagnostics while excluding response bodies, headers and raw causes", async () => {
+  const { logRepairEvent } = await import("../logging.js");
+  logRepairEvent("session-recovery", "session_recovery_reporting", "callback_failed", {
+    taskId: "task", eventId: "event", stateVersion: 7, attempt: 2, elapsedMs: 10000, retryAtMs: 123456,
+    failureKind: "http", httpStatus: 404, upstreamCode: "MONITORING_RESULT_TARGET_NOT_FOUND", transportCode: "ECONNRESET",
+    body: "PRIVATE_BODY", headers: "PRIVATE_HEADERS", cause: "PRIVATE_CAUSE", url: "PRIVATE_URL",
+  } as never);
+  expect(events()[0]).toMatchObject({ taskId: "task", eventId: "event", stateVersion: 7, attempt: 2,
+    elapsedMs: 10000, retryAtMs: 123456, httpStatus: 404, failureKind: "http",
+    upstreamCode: "MONITORING_RESULT_TARGET_NOT_FOUND", transportCode: "ECONNRESET" });
+  expect(readFileSync(logFile, "utf-8")).not.toContain("PRIVATE_");
+});
+
+it('keeps HTTP correlation, pool and admission timings in the existing JSON file format', async () => {
+  const { logRepairEvent } = await import('../logging.js');
+  logRepairEvent('session-recovery', 'session_recovery_http', 'request_started', {
+    source: 'baas', operation: 'GET /api/v1/bots/{bot}/http-info', pool: 'high', requestId: 'http-1', count: 1,
+  });
+  logRepairEvent('session-recovery', 'session_recovery_http', 'request_finished', {
+    source: 'baas', pool: 'high', requestId: 'http-1', elapsedMs: 12, httpStatus: 200, outcome: 'succeeded',
+  });
+  logRepairEvent('session-recovery', 'session_recovery_quota', 'admitted', {
+    botUsed: 1, poolUsed: 3, botLimit: 2, poolLimit: 10, queueWaitMs: 2, creationMs: 15, transactionMs: 8, connectionWaitMs: 1,
+  });
+  const [started, finished, admitted] = events();
+  expect(started).toMatchObject({ source: 'baas', pool: 'high', requestId: 'http-1', count: 1 });
+  expect(finished).toMatchObject({ requestId: 'http-1', elapsedMs: 12, httpStatus: 200, outcome: 'succeeded' });
+  expect(finished).not.toHaveProperty('count');
+  expect(admitted).toMatchObject({ botUsed: 1, poolUsed: 3, botLimit: 2, poolLimit: 10, queueWaitMs: 2, creationMs: 15, transactionMs: 8, connectionWaitMs: 1 });
 });

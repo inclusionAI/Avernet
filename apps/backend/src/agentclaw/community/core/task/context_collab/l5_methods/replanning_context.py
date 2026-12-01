@@ -1,0 +1,117 @@
+"""Versioned successor context; internal storage is not the worker's message."""
+
+import json
+from dataclasses import dataclass
+
+from ..errors import ContextCollabValidationError as Invalid
+from ..l4_context_primitives.product_status import AdjustTypeEnum as A
+from ..l4_context_primitives.product_values import shape, text
+from .multi_rollout_contracts import StageAdjustment
+from .readable_task_text import readable_lines
+
+SCHEMA = "todo-iteration@1"
+
+
+@dataclass(frozen=True)
+class ReplanningContext:
+    action: A
+    original_content: str
+    feedback: str
+    instruction: str
+    stages: tuple[StageAdjustment, ...]
+
+    def decision(self, name: str) -> StageAdjustment:
+        if not self.stages:
+            return StageAdjustment(name, self.action, self.instruction)
+        matches = [s for s in self.stages if s.stage == name]
+        if len(matches) != 1:
+            raise Invalid("successor context requires exactly one decision per stage")
+        return matches[0]
+
+    def reuses_session(self, name: str) -> bool:
+        return self.action is A.OPTIMIZE and self.decision(name).type is not A.RE_DO
+
+    def render(self, name: str, *, continuing: bool) -> str:
+        decision = self.decision(name)
+        optimizing = self.reuses_session(name)
+        lines = [
+            "继续在当前会话中优化本阶段任务。" if continuing else "执行本阶段任务。"
+        ]
+        if not continuing:
+            lines.extend(
+                [
+                    "原始任务内容（Collet.content）：",
+                    *readable_lines(self.original_content),
+                ]
+            )
+        lines.extend(["当前用户反馈：", *readable_lines(self.feedback)])
+        if optimizing:
+            lines.extend(
+                [
+                    f"Stage {name}：本阶段调整优化要求：",
+                    *readable_lines(
+                        decision.adjustment
+                        or "保持本阶段既有要求，结合当前反馈重新执行。"
+                    ),
+                ]
+            )
+        else:
+            lines.append("请基于原始任务和当前反馈重新执行，不沿用历史会话。")
+        return "\n".join(lines)
+
+
+def decode_replanning_context(content: str) -> ReplanningContext | None:
+    """Only recognize our versioned envelope on a real successor, never user JSON.
+
+    Earlier unversioned successors remain readable but cannot authorize reuse.
+    Callers must establish the real parent relationship before calling this.
+    """
+    try:
+        data = json.loads(content)
+    except ValueError:
+        return None
+    if not isinstance(data, dict) or data.get("schema_version") != SCHEMA:
+        return None
+    shape(
+        data,
+        {
+            "schema_version",
+            "action",
+            "original_content",
+            "previous_context",
+            "feedback",
+            "instruction",
+            "stage_adjustments",
+        },
+    )
+    for key in ("original_content", "previous_context", "feedback"):
+        text(data[key])
+    text(data["instruction"], empty=True)
+    if type(data["action"]) is not str or data["action"] not in {
+        A.OPTIMIZE.value,
+        A.RE_DO.value,
+    }:
+        raise Invalid("invalid successor action")
+    if type(data["stage_adjustments"]) is not list:
+        raise Invalid("invalid successor stage decisions")
+    stages = []
+    for item in data["stage_adjustments"]:
+        shape(item, {"stage", "type", "adjustment"})
+        text(item["stage"])
+        text(item["adjustment"], empty=True)
+        try:
+            action = A(item["type"])
+        except (ValueError, TypeError) as exc:
+            raise Invalid("invalid successor stage action") from exc
+        if action is A.SHUTDOWN:
+            raise Invalid("shutdown cannot create a successor")
+        stages.append(StageAdjustment(item["stage"], action, item["adjustment"]))
+    if len({s.stage for s in stages}) != len(stages):
+        raise Invalid("duplicate successor stage decision")
+    return ReplanningContext(
+        A(data["action"]),
+        data["original_content"],
+        data["feedback"],
+        data["instruction"],
+        tuple(stages),
+    )

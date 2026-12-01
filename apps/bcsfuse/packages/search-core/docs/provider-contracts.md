@@ -60,7 +60,17 @@ For new MySQL-compatible deployments, `gmt_create` and `gmt_modify` are
 The SQL adapter projects modification time through `UNIX_TIMESTAMP` and binds
 write/range values through `FROM_UNIXTIME`; the service-facing cursor remains
 epoch seconds. Range predicates keep the indexed column unwrapped. SQLite retains
-its existing numeric schema. Deploy this adapter with its matching timestamp DDL;
+its existing numeric schema. Nonpositive initial replay checkpoints use a positive
+fractional epoch before `FROM_UNIXTIME`, because MariaDB returns NULL at epoch
+zero. The `vector` identifier is backtick-quoted in reads and writes for servers
+that reserve VECTOR (MariaDB 11.7+); result keys and stored values are unchanged.
+The optional `test_index_documents_mysql.py` suite runs against an isolated
+MySQL-compatible database when `SEARCH_CORE_TEST_MYSQL_HOST`,
+`SEARCH_CORE_TEST_MYSQL_DATABASE`, `SEARCH_CORE_TEST_MYSQL_USER` and
+`SEARCH_CORE_TEST_MYSQL_PASSWORD` are set (`SEARCH_CORE_TEST_MYSQL_PORT` defaults
+to 3306). It creates and drops only uniquely named fixture tables and requires
+`mysql-connector-python`; use a test-only account and database, never production.
+Deploy this adapter with its matching timestamp DDL;
 existing numeric MySQL columns require an explicit data migration, not a direct
 type change or merely rerunning `CREATE TABLE IF NOT EXISTS`.
 
@@ -109,8 +119,12 @@ and behavior are unchanged.
   exposes a source preparation error only when it belongs to the responding
   instance's index key; other generation failures are queried through build status.
 - HTTP Card writes accept `card`, `labels` and optional `resource_type`; reads return
-  the complete merged business object and system revision. Optional internal
+  the complete merged business object and system revision. Omitted labels preserve
+  existing labels; supplied labels replace the complete map, including removing
+  omitted keys. An empty map clears labels where host validation permits it. Optional internal
   operations settings are not accepted as an HTTP `search_config` field.
+  Legacy adapters may pass internal `label_updates` to adjust individual keys on
+  the latest snapshot inside conflict retries; HTTP Card writes do not expose it.
 - `CardRecord.prepared` is an optional host artifact-cache value, carried through
   internal writes for compatibility. Public CRUD does not read an artifact table.
 - Conformance: `tests/test_card_management.py` exercises the actual public router,
@@ -120,7 +134,8 @@ and behavior are unchanged.
 
 Affected consumer: OCB's Card management. No new routes or storage are selected
 for TC; its existing startup remains unchanged. The wire paths, status codes,
-partial-update behavior and SQL table layout are preserved. Public and host
+business-field partial updates and SQL table layout are preserved. Label writers
+submit the complete label set; legacy partial-label callers must be adapted. Public and host
 packages must be released together at compatible revisions; extraction alone
 is not deployment evidence.
 
@@ -145,6 +160,11 @@ explicit repair/rebuild. OCB retains its historical version/key calculation.
 The catalog factory accepts application-specific update, metadata and HTTP factories
 for hosts that need legacy Card decoding, operational state or a different response
 projection. These are ordinary injected callables, not a plugin registry.
+Ranked and filtered empty-result candidates pass the same retrieval
+request to metadata enrichment. A host can select a read scope from that request.
+Scoped batch reads receive the IDs and scope; the default reader takes only IDs.
+The scope participates in cache lookup and in-flight batch sharing. Card changes
+still invalidate all cached projections of the affected ID.
 `QdrantProcessProvider` and `VectorIndexLifecycleProvider` are public optional
 providers; binary paths, process environment, schedules and internal SDK clients
 remain the host's responsibility. Install the `scheduler` extra for the latter.
@@ -198,10 +218,17 @@ latency guarantee. Tests: `test_card_incremental.py` and `test_catalog_startup.p
 ### Optional document mapping contracts
 
 Hosts opt into `MappedCardManagement` and `MappedIndexBuildManagement` at HTTP
-composition. Ordinary services, request/response schemas and TC remain unchanged.
+composition. Alipay and TC v2 enable them; unconfigured business conversion remains unchanged.
 `config.document_mapping.DocumentMapping` validates templates and paths; it has no
-business imports. The host projects its Card, retains its operational metadata,
-and uses the existing document publication/recovery path.
+business imports. `catalog.mapping.map_projection` applies rules to a business-supplied
+projection. Partial mappings retain document keys and fragments; an explicit search
+template produces one expression. `CardUpdates` owns pre-save validation and mapping
+application, while the host owns default conversion and protected business filters.
+`MappedCardIndexBuildService` shares build validation and mapping inheritance.
+Hosts keep their source publisher and model selection in their composition roots.
+An explicit search template may supply all text when the standard default
+converter's text fields are absent. Its declared filters are still validated;
+unmapped conversion and custom business converter validation remain unchanged.
 
 `CardStore.upsert` optionally accepts `document_mapping` and `validate_mapping`.
 The sentinel means preserve; null/empty clears; nonempty replaces that config key.
@@ -223,4 +250,21 @@ Existing text/model/vector validity checks continue to control reuse.
 Conformance: `test_document_mapping.py` covers syntax/rendering;
 `test_card_management.py` covers atomic rollback and CAS retry. The Alipay suite
 covers host opt-in, pre-save validation, global build/selection, mapping clearing,
-operational metadata retention, Qdrant filtering and replica recovery.
+operational metadata retention, Qdrant filtering and replica recovery. TC contracts
+also cover Worker/Profile defaults, isolated named builds, model/dimension selection,
+and restart/rollback without changing the original generation.
+
+A catalog host can opt into a bounded empty-search fallback on the active keyword
+collection. The reader scrolls one filtered page of up to five points without vectors and returns
+distinct source IDs in point order. The application checks local eligibility,
+loads Cards using the active metadata policy, and returns eligible Cards in page order up to the
+smaller of the requested limit and five. It does not fetch another page. The
+fallback is enabled by default under the legacy emergency policy and takes the
+host's startup `request_retrieval_defaults` value on hosts that opted into
+separate retrieval defaults. Set the corresponding
+`empty_result_fallback_enabled` through `update_retrieval` (opt-in hosts) or
+`retrieval.empty_result_fallback_enabled` in `emergencyConfig` (legacy hosts) to
+false to return the empty result without reading a fallback page. A successful
+fallback adds `default_candidates` and has no relevance
+score on the host wire contract. Recommendation and all-off paths retain their
+existing selection rules.

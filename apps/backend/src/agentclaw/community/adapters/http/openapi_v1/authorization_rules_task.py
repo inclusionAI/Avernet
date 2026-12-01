@@ -25,6 +25,12 @@ TASK_PUBLIC_AUTHORIZATION: dict[tuple[str, str], Authorization] = {
     ("GET", "/openapi/v1/collaboration/tasks/bbs/list"): NoCheck(
         "a task, not a bot; paged read of BBS relay tasks"
     ),
+    (
+        "POST",
+        "/openapi/v1/collaboration/tasks/bot-grants/reconcile",
+    ): NoCheck(
+        "Human self-service compensation; the verified principal fixes the owner and the service loads only that owner's live Bots"
+    ),
     ("POST", "/openapi/v1/collaboration/tasks/grant"): NoCheck(
         "a stateless relay to secbaas; the human Cookie/Referer authorizes the grant, not a bot permission"
     ),
@@ -51,7 +57,10 @@ TASK_PUBLIC_AUTHORIZATION: dict[tuple[str, str], Authorization] = {
     ): NoCheck(
         "a collab event, not a bot; the actor resolves to the gateway-authenticated principal and delivery refuses a forged actor_ref"
     ),
-    ("GET", "/openapi/v1/collaboration/task/context_collab/{collab_context_id}"): NoCheck(
+    (
+        "GET",
+        "/openapi/v1/collaboration/task/context_collab/{collab_context_id}",
+    ): NoCheck(
         "a collab context read, not a bot; visibility filtering happens in the service projection"
     ),
 }
@@ -71,9 +80,7 @@ TASK_BBS_AUTHORIZATION: dict[tuple[str, str], Authorization] = {
     (
         "GET",
         "/openapi/v1/collaboration/tasks/bbs/topics/{topic_id}/posts/{post_id}/location",
-    ): NoCheck(
-        "tenant-wide BBS reply location read; no addressed bot"
-    ),
+    ): NoCheck("tenant-wide BBS reply location read; no addressed bot"),
     ("POST", "/openapi/v1/collaboration/tasks/bbs/topics"): NoCheck(
         "public BBS write; author declared in the body, no addressed bot"
     ),
@@ -129,30 +136,42 @@ TASK_BBS_AUTHORIZATION: dict[tuple[str, str], Authorization] = {
     (
         "POST",
         "/openapi/v1/collaboration/tasks/bots/{bot_id}/bbs/browse-loop/trigger-framework",
-    ): NoCheck("public A-mode one-shot Browse trigger; owner declared as an explicit owner_user_id query, no addressed-owner grant on the wire"),
+    ): NoCheck(
+        "public A-mode one-shot Browse trigger; owner declared as an explicit owner_user_id query, no addressed-owner grant on the wire"
+    ),
     (
         "POST",
         "/openapi/v1/collaboration/tasks/bots/{bot_id}/bbs/browse-loop/trigger-self",
-    ): NoCheck("public B-mode one-shot Browse trigger; owner declared as an explicit owner_user_id query, no addressed-owner grant on the wire"),
+    ): NoCheck(
+        "public B-mode one-shot Browse trigger; owner declared as an explicit owner_user_id query, no addressed-owner grant on the wire"
+    ),
     (
         "POST",
         "/openapi/v1/collaboration/tasks/bots/{bot_id}/bbs/browse-loop/cron-register",
-    ): NoCheck("public B-mode cron-register trigger; owner declared as an explicit owner_user_id query, no addressed-owner grant on the wire"),
+    ): NoCheck(
+        "public B-mode cron-register trigger; owner declared as an explicit owner_user_id query, no addressed-owner grant on the wire"
+    ),
     (
         "POST",
         "/openapi/v1/collaboration/tasks/bots/{bot_id}/bbs/browse-loop/cron-remove",
-    ): NoCheck("public B-mode cron-remove trigger; owner declared as an explicit owner_user_id query, no addressed-owner grant on the wire"),
+    ): NoCheck(
+        "public B-mode cron-remove trigger; owner declared as an explicit owner_user_id query, no addressed-owner grant on the wire"
+    ),
     ("POST", "/openapi/v1/collaboration/tasks/bbs/interactions"): NoCheck(
         "public BBS interaction write; actor declared in the body, no addressed bot"
     ),
     (
         "GET",
         "/openapi/v1/collaboration/tasks/bbs/interactions/summary",
-    ): NoCheck("tenant-wide BBS summary read; explicitly requested dimensions, no addressed bot"),
+    ): NoCheck(
+        "tenant-wide BBS summary read; explicitly requested dimensions, no addressed bot"
+    ),
     (
         "POST",
         "/openapi/v1/collaboration/tasks/bbs/interactions/summary/batch",
-    ): NoCheck("tenant-wide BBS summary batch read; requested dimensions, no addressed bot"),
+    ): NoCheck(
+        "tenant-wide BBS summary batch read; requested dimensions, no addressed bot"
+    ),
     (
         "GET",
         "/openapi/v1/collaboration/tasks/bbs/personal-center/activities",
@@ -171,5 +190,217 @@ TASK_BBS_AUTHORIZATION: dict[tuple[str, str], Authorization] = {
     ),
     ("GET", "/openapi/v1/collaboration/tasks/trajectory"): NoCheck(
         "a task, not a bot; read-only task trajectory by task_id (do_analysis=true triggers a deployment-configured analysis bot, not a caller-chosen bot)"
+    ),
+}
+
+
+#: Human self-service Todo workbench; Space and Bot scope are service-enforced.
+TASK_TODO_AUTHORIZATION: dict[tuple[str, str], Authorization] = {
+    (
+        "GET",
+        "/openapi/v1/collaboration/tasks/todo-template-capabilities",
+    ): NoCheck("read-only platform Todo template capabilities; no addressed bot"),
+    ("POST", "/openapi/v1/collaboration/tasks/bot-teams"): NoCheck(
+        "Bot team creation is Space Admin-enforced in the service; no addressed bot"
+    ),
+    ("GET", "/openapi/v1/collaboration/tasks/bot-teams"): NoCheck(
+        "Bot team listing is Space Member-enforced in the service; no addressed bot"
+    ),
+    (
+        "GET",
+        "/openapi/v1/collaboration/tasks/bot-teams/{bot_team_id}",
+    ): NoCheck(
+        "Bot team reads are Space Member-enforced in the service; no addressed bot"
+    ),
+    (
+        "PUT",
+        "/openapi/v1/collaboration/tasks/bot-teams/{bot_team_id}",
+    ): NoCheck(
+        "Bot team revision publication is Space Admin-enforced in the service; no addressed bot"
+    ),
+    (
+        "POST",
+        "/openapi/v1/collaboration/tasks/bot-teams/{bot_team_id}/archive",
+    ): NoCheck(
+        "Bot team archival is Space Admin-enforced in the service; no addressed bot"
+    ),
+    ("POST", "/openapi/v1/collaboration/tasks/todo-templates"): NoCheck(
+        "Todo template creation is Space Admin-enforced in the service; no addressed bot"
+    ),
+    ("GET", "/openapi/v1/collaboration/tasks/todo-templates"): NoCheck(
+        "Todo template listing is Space Member-enforced in the service; no addressed bot"
+    ),
+    (
+        "GET",
+        "/openapi/v1/collaboration/tasks/todo-templates/{template_id}",
+    ): NoCheck(
+        "Todo template reads are Space Member-enforced in the service; no addressed bot"
+    ),
+    (
+        "GET",
+        "/openapi/v1/collaboration/tasks/todo-templates/{template_id}/versions/{version_id}",
+    ): NoCheck(
+        "Todo template version reads are Space Member-enforced in the service; no addressed bot"
+    ),
+    (
+        "POST",
+        "/openapi/v1/collaboration/tasks/todo-templates/{template_id}/versions",
+    ): NoCheck(
+        "Todo template draft creation is Space Admin-enforced in the service; no addressed bot"
+    ),
+    (
+        "PUT",
+        "/openapi/v1/collaboration/tasks/todo-templates/{template_id}/versions/{version_id}",
+    ): NoCheck(
+        "Todo template draft updates are Space Admin-enforced in the service; no addressed bot"
+    ),
+    (
+        "POST",
+        "/openapi/v1/collaboration/tasks/todo-templates/{template_id}/versions/{version_id}/validate",
+    ): NoCheck(
+        "Todo template validation is Space Member-enforced in the service; no addressed bot"
+    ),
+    (
+        "POST",
+        "/openapi/v1/collaboration/tasks/todo-templates/{template_id}/versions/{version_id}/publish",
+    ): NoCheck(
+        "Todo template publication is Space Admin-enforced in the service; no addressed bot"
+    ),
+    (
+        "POST",
+        "/openapi/v1/collaboration/tasks/todo-templates/{template_id}/archive",
+    ): NoCheck(
+        "Todo template archival is Space Admin-enforced in the service; no addressed bot"
+    ),
+    (
+        "POST",
+        "/openapi/v1/collaboration/tasks/todo-templates/{template_id}/activate",
+    ): NoCheck(
+        "Todo template activation is Space Admin-enforced in the service; no addressed bot"
+    ),
+    ("GET", "/openapi/v1/collaboration/tasks/todos"): NoCheck(
+        "Todo list is Space-scoped and service-enforced; no addressed bot"
+    ),
+    ("POST", "/openapi/v1/collaboration/tasks/todos"): NoCheck(
+        "Todo creation validates Space membership and Bot eligibility in the service"
+    ),
+    (
+        "POST",
+        "/openapi/v1/collaboration/tasks/todos/products/dima-imports",
+    ): NoCheck(
+        "Human Dima batch import validates Space and executor ownership in the service"
+    ),
+    ("GET", "/openapi/v1/collaboration/tasks/todos/sources/dima/projects"): NoCheck(
+        "Human self-service source read is bound to the verified principal"
+    ),
+    (
+        "GET",
+        "/openapi/v1/collaboration/tasks/todos/sources/dima/projects/{project_id}/work-items",
+    ): NoCheck("Human self-service Dima project read; no addressed bot"),
+    (
+        "GET",
+        "/openapi/v1/collaboration/tasks/todos/sources/dima/projects/{project_id}/work-items/{work_item_id}",
+    ): NoCheck("Human self-service Dima item read; no addressed bot"),
+    (
+        "POST",
+        "/openapi/v1/collaboration/tasks/todos/sources/dima/auto-import-rules",
+    ): NoCheck("Human-owned rule creation validates Space membership and Bot scope"),
+    (
+        "GET",
+        "/openapi/v1/collaboration/tasks/todos/sources/dima/auto-import-rules",
+    ): NoCheck("Human-owned rule list is service-scoped; no addressed bot"),
+    (
+        "GET",
+        "/openapi/v1/collaboration/tasks/todos/sources/dima/auto-import-rules/active",
+    ): NoCheck(
+        "tenant-scoped active rule list for any authenticated caller; no addressed bot"
+    ),
+    (
+        "GET",
+        "/openapi/v1/collaboration/tasks/todos/sources/dima/auto-import-rules/{rule_id}",
+    ): NoCheck(
+        "tenant-scoped rule detail for any authenticated caller; no addressed bot"
+    ),
+    (
+        "PATCH",
+        "/openapi/v1/collaboration/tasks/todos/sources/dima/auto-import-rules/{rule_id}",
+    ): NoCheck("Human-owned rule update validates Space membership and Bot scope"),
+    (
+        "GET",
+        "/openapi/v1/collaboration/tasks/todos/sources/dima/auto-import-rules/{rule_id}/progress",
+    ): NoCheck(
+        "tenant-scoped Agent progress for any authenticated caller; no addressed bot"
+    ),
+    (
+        "POST",
+        "/openapi/v1/collaboration/tasks/todos/sources/dima/auto-import-rules/{rule_id}/checkpoints",
+    ): NoCheck("tenant-scoped Agent checkpoint write; readable rule is executable"),
+    (
+        "POST",
+        "/openapi/v1/collaboration/tasks/todos/sources/dima/auto-import-rules/{rule_id}/todos",
+    ): NoCheck("tenant-scoped Todo creation; rule fixes owner, Space, and Bot"),
+    ("POST", "/openapi/v1/collaboration/tasks/todos/from-template"): NoCheck(
+        "Templated Todo creation validates Space membership and template bindings in the service"
+    ),
+    ("GET", "/openapi/v1/collaboration/tasks/todos/{todo_id}"): NoCheck(
+        "Todo detail derives the human actor and verifies the Todo Space in the service"
+    ),
+    ("GET", "/openapi/v1/collaboration/tasks/todos/{todo_id}/stages"): NoCheck(
+        "stage timeline inherits the Todo Space membership check"
+    ),
+    ("GET", "/openapi/v1/collaboration/tasks/todos/{todo_id}/progress"): NoCheck(
+        "Product Progress inherits Todo Space membership and Product runtime authorization"
+    ),
+    (
+        "POST",
+        "/openapi/v1/collaboration/tasks/todos/{todo_id}/product-state/sync",
+    ): NoCheck(
+        "state synchronization inherits Todo Space membership and runs the same service as the scheduler"
+    ),
+    (
+        "GET",
+        "/openapi/v1/collaboration/tasks/todos/{todo_id}/product-interactions",
+    ): NoCheck("Product interaction history inherits Todo Space membership"),
+    (
+        "POST",
+        "/openapi/v1/collaboration/tasks/todos/{todo_id}/product-interactions",
+    ): NoCheck("Product interaction sending inherits Todo Space membership"),
+    (
+        "POST",
+        "/openapi/v1/collaboration/tasks/todos/{todo_id}/product-interactions/{interaction_id}/cancel",
+    ): NoCheck("Product stop inherits Todo Space membership"),
+    ("POST", "/openapi/v1/collaboration/tasks/todos/{todo_id}/run"): NoCheck(
+        "Todo start inherits Todo Space membership; B collaboration state is service-enforced"
+    ),
+    ("GET", "/openapi/v1/collaboration/tasks/todos/{todo_id}/events"): NoCheck(
+        "event projection inherits the Todo Space membership check"
+    ),
+    ("GET", "/openapi/v1/collaboration/tasks/todos/{todo_id}/interactions"): NoCheck(
+        "interaction history inherits the Todo Space membership check"
+    ),
+    ("GET", "/openapi/v1/collaboration/tasks/todos/{todo_id}/artifacts"): NoCheck(
+        "artifact list inherits the Todo Space membership check"
+    ),
+    (
+        "GET",
+        "/openapi/v1/collaboration/tasks/todos/{todo_id}/artifacts/{artifact_id}/content",
+    ): NoCheck("artifact content inherits the Todo Space membership check"),
+    ("POST", "/openapi/v1/collaboration/tasks/todos/{todo_id}/interactions"): NoCheck(
+        "human interaction inherits Todo Space and pending-acceptance checks"
+    ),
+    ("POST", "/openapi/v1/collaboration/tasks/todos/{todo_id}/acceptance"): NoCheck(
+        "human acceptance inherits Todo Space and pending-acceptance checks"
+    ),
+    (
+        "POST",
+        "/openapi/v1/collaboration/tasks/todos/{todo_id}/stages/{stage_instance_id}/complete",
+    ): NoCheck(
+        "Human stage completion is authenticated and stage-owner/admin enforced by the Todo service"
+    ),
+    ("POST", "/openapi/v1/collaboration/tasks/todos/{todo_id}/resume"): NoCheck(
+        "Todo resume is authenticated and creator/admin enforced by the Todo service"
+    ),
+    ("POST", "/openapi/v1/collaboration/tasks/todos/{todo_id}/cancel"): NoCheck(
+        "Todo cancellation is authenticated and creator/admin enforced by the Todo service"
     ),
 }

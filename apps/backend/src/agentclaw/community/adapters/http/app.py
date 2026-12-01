@@ -130,7 +130,7 @@ from agentclaw.community.adapters.http.enums.router import router as enums_route
 from agentclaw.community.adapters.http.mcp import router as mcp_router  # noqa: E402
 from agentclaw.community.adapters.http.cron import router as cron_router  # noqa: E402
 from agentclaw.community.adapters.http.cron.cron_noauth_router import router as cron_noauth_router  # noqa: E402
-from agentclaw.community.adapters.http.aicoding import notify_router  # noqa: E402
+from agentclaw.community.adapters.http.aicoding import register_routers as register_aicoding_routers  # noqa: E402
 from agentclaw.community.adapters.http.aicoding.architect_rebind_router import router as architect_rebind_router  # noqa: E402
 from agentclaw.community.adapters.http.bot_management import router as bot_management_router  # noqa: E402
 from agentclaw.community.adapters.http.digital_employee import router as digital_employee_router  # noqa: E402
@@ -144,7 +144,7 @@ from agentclaw.community.adapters.http.service_bot.router_eval import router as 
 from agentclaw.community.adapters.http.service_bot.router_file_count import router as service_bot_file_count_router  # noqa: E402
 from agentclaw.community.adapters.http.bot_collaborator import router as bot_collaborator_router  # noqa: E402
 from agentclaw.community.adapters.http.task import task_internal_router, task_callback_router  # noqa: E402
-from agentclaw.community.adapters.http.task.context_collab import router as context_collab_router  # noqa: E402
+from agentclaw.community.adapters.http.task.collaboration_registration import mount_collaboration_routers  # noqa: E402
 # skills / skillsets / skill_scan / skill_auth 全部切换到新架构 (core/skill_center + device plugin 抽象)
 from agentclaw.community.adapters.http.skill_center import skills, skillsets, skill_scan, skill_auth, skill_category, verify, sync, batch_sync, installations_internal  # noqa: E402
 
@@ -235,7 +235,6 @@ app = FastAPI(lifespan=_app_lifespan)
 # middleware, and at construction, because the lifespan guard above only fires
 # on hosts that drive the lifespan protocol.
 install_worker_runtime_guard(app)
-
 def finalize_worker_runtime() -> None:
     """Initialize everything this worker process owns — see :mod:`.boot`.
 
@@ -293,6 +292,7 @@ from agentclaw.community.core.errors import (  # noqa: E402
     InternalError,
     LoginRedirectRequired,
     NotFound,
+    TopicClosedConflict,
     Unauthorized,
     ValidationError,
 )
@@ -320,12 +320,14 @@ from agentclaw.community.core.caller_identity.contracts import (  # noqa: E402
     CallerMcpNotFoundError, CallerMcpSyncError, CallerBcsSyncError,
 )
 from agentclaw.community.adapters.http.acli_cli_status import ACLI_CLI_ERROR_STATUS  # noqa: E402
+from agentclaw.community.core.task.todos import errors as _TodoErrors  # noqa: E402
 from agentclaw.community.adapters.http.context_collab_status import CONTEXT_COLLAB_ERROR_STATUS  # noqa: E402
 from agentclaw.community.core.skill_center.errors import (  # noqa: E402
     McpEndpointUnavailableError,
     McpPermissionDeniedError,
     LocalSkillNotReadyError,
     SkillSetAccessDeniedError,
+    SkillRuntimeNameConflictError,
     SkillSetControlPlaneConflictError,
     SkillSetControlPlaneLockUnavailableError,
     SkillSetControlPlaneNotFoundError,
@@ -341,6 +343,7 @@ _DOMAIN_ERROR_STATUS_MAP: dict[type[DomainError], int] = {
     Forbidden:             403,
     NotFound:              404,
     Conflict:              409,
+    TopicClosedConflict:  409,
     InternalError:         500,
     CallerIdentityPermissionError: 403,
     CallerIdentityAmbiguousError: 409,
@@ -365,20 +368,35 @@ _DOMAIN_ERROR_STATUS_MAP: dict[type[DomainError], int] = {
     # 400, not 409: the published wire echoes the reason code as a rejected
     # request and clients already parse it that way. Kept-as-is deliberately.
     SkillSetControlPlaneConflictError: 400,
+    SkillRuntimeNameConflictError: 409,
     # 409, not 503. The mutation fence could not be taken, so the command never
     # ran and the service itself is up and serving, which is the only thing a
     # 503 is allowed to mean. Answering 503 also tells proxies and clients to
     # back off the whole endpoint over what is a per-Bot lock conflict.
     SkillSetControlPlaneLockUnavailableError: 409,
     SkillSetRuntimeReconcileError: 500,
-    **ACLI_CLI_ERROR_STATUS, **CONTEXT_COLLAB_ERROR_STATUS,
+    _TodoErrors.TodoNotFoundError: 404, _TodoErrors.TodoStateConflictError: 409,
+    _TodoErrors.TodoProductInteractionInFlightError: 409, _TodoErrors.TodoProductInteractionNotCancellableError: 409, _TodoErrors.TodoProductInteractionTerminalTodoError: 409,
+    _TodoErrors.TodoProductInteractionTransitionError: 409, _TodoErrors.TodoProductInvalidRuntimeBindingError: 409, _TodoErrors.TodoProductRuntimeNotReadyError: 409,
+    _TodoErrors.TodoProductRuntimeUnavailableError: 503, _TodoErrors.TodoBotScopeError: 403, _TodoErrors.TodoBotAmbiguousError: 409,
+    _TodoErrors.TodoExecutionAuthError: 401, _TodoErrors.TodoSourceAuthError: 401,
+    _TodoErrors.TodoArtifactNotFoundError: 404, _TodoErrors.TodoSourceWorkItemNotFoundError: 404,
+    _TodoErrors.TodoArtifactContentError: 422,
+    _TodoErrors.TodoArtifactUploadTooLargeError: 413,
+    _TodoErrors.TodoArtifactObjectNotFoundError: 404,
+    _TodoErrors.TodoArtifactStorageNotConfiguredError: 503, _TodoErrors.TodoSourceUnavailableError: 503,
+    _TodoErrors.TodoArtifactStorageError: 502, _TodoErrors.TodoSourceResponseError: 502,
+    _TodoErrors.TodoTemplateValidationError: 400,
+    _TodoErrors.TodoTemplateNotFoundError: 404,
+    _TodoErrors.TodoTemplateStateConflictError: 409, _TodoErrors.TodoSourceAlreadyImportedError: 409, _TodoErrors.TodoAutoImportRuleNotFoundError: 404, _TodoErrors.TodoAutoImportRuleDisabledError: 409, _TodoErrors.TodoAutoImportCursorConflictError: 409,
+    **ACLI_CLI_ERROR_STATUS,
+    **CONTEXT_COLLAB_ERROR_STATUS,
 }
 
 _DATA_PROXY_ERROR_STATUS_MAP: dict[type[DataProxyError], int] = {
     EngineUrlNotConfigured: 500,
     EngineUnreachable:      502,
 }
-
 def _trace_headers(request: Request) -> dict[str, str]:
     """Return ``{"X-Trace-ID": <id>}`` for echoing on error responses.
 
@@ -388,7 +406,6 @@ def _trace_headers(request: Request) -> dict[str, str]:
     """
     trace_id = getattr(request.state, "trace_id", None)
     return {"X-Trace-ID": trace_id} if trace_id else {}
-
 def _is_public_api(request: Request) -> bool:
     """Whether this request belongs to the public OpenAPI surface."""
     from agentclaw.community.adapters.http.openapi_v1.responses import is_public_api
@@ -401,15 +418,14 @@ def _uses_envelope_contract(request: Request) -> bool:
     )
 
 
-def _public_error_envelope(
-    status: int, request: Request, headers: dict[str, str] | None = None,
-) -> JSONResponse:
+def _public_error_envelope(status: int, request: Request,
+                           headers: dict[str, str] | None = None,
+                           detail: str | None = None) -> JSONResponse:
     """Envelope a public-surface failure that reached an app-level handler."""
     from agentclaw.community.adapters.http.openapi_v1.responses import (
         unmapped_error_response,
     )
-
-    return unmapped_error_response(status, request, headers=headers)
+    return unmapped_error_response(status, request, headers=headers, detail=detail)
 
 
 def _public_mapped_error(request: Request, exc: Exception) -> JSONResponse | None:
@@ -450,11 +466,15 @@ async def _domain_error_handler(request: Request, exc: DomainError) -> JSONRespo
             params_suffix(request),
         )
     elif status >= 400:
+        # A Topic close must stay a routine warning. The 409 response and
+        # ``conflict`` semantics are unchanged, but attaching a traceback can
+        # make company log collectors classify this expected business race as
+        # an error. Other 4xx conflicts retain their raise-site stack.
         logger.warning(
             "[DomainError %s] %s on %s %s: %s%s",
             status, type(exc).__name__, request.method, request.url.path,
             exc.detail, params_suffix(request),
-            exc_info=exc,
+            exc_info=None if isinstance(exc, TopicClosedConflict) else exc,
         )
     else:
         # 3xx is only ``LoginRedirectRequired``, an ordinary step in the login
@@ -542,7 +562,8 @@ async def _http_exception_handler(
             params_suffix(request),
             exc_info=exc,
         )
-        return _public_error_envelope(exc.status_code, request, exc.headers)
+        return _public_error_envelope(exc.status_code, request, exc.headers,
+                                      exc.detail if isinstance(exc.detail, str) else None)
     # Internal ``/api`` routes keep FastAPI's ``{"detail": [...]}`` body, but its default
     # handler logs nothing at all — an ``HTTPException`` raised inside a route
     # left no record whatsoever. Log it here before delegating, so the response
@@ -895,7 +916,7 @@ app.include_router(bot_message_feedback_router)
 app.include_router(task_internal_router)
 app.include_router(task_callback_router)
 app.include_router(task_router)
-app.include_router(context_collab_router)  # /api/v1/collaboration/task/context_collab — BBS context collab (spec §6.1)
+mount_collaboration_routers(app)
 app.include_router(work_orders_http_router)
 app.include_router(agentswarm_router_module.router)
 agentswarm_router_module.register_exception_handlers(app)
@@ -950,7 +971,7 @@ app.include_router(batch_sync.router)
 app.include_router(installations_internal.internal_router)
 app.include_router(cron_router)
 app.include_router(cron_noauth_router)
-app.include_router(notify_router)
+register_aicoding_routers(app)
 # Harness Engineering: patch template management & diagnosis
 app.include_router(harness_router)
 # Economy Governance: notification & audit

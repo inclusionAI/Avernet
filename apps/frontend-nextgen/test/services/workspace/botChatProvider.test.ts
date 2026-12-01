@@ -30,6 +30,7 @@ jest.mock('@tc-chat/adapters', () => ({
 
 import { createBotChatProvider, resolveFriendCodingBotChatSocketUrl } from '@/services/workspace/botChatProvider';
 import * as adapters from '@tc-chat/adapters';
+import * as a2aBootstrap from '@/adapters/a2a/bootstrap';
 
 const mockedGetConnection = (ctrl as any).getBotConnection as jest.Mock<any>;
 const mockedGetIamToken = getBotIamToken as jest.Mock<any>;
@@ -65,6 +66,41 @@ const bot = {
 };
 
 describe('botChatProvider', () => {
+  it('passes proxy authentication only to A2A fetch, leaving WS and IAM unchanged', async () => {
+    const bootstrap = jest.spyOn(a2aBootstrap, 'takeCachedA2AProvider').mockReturnValue(null);
+    mockedGetConnection.mockResolvedValue({ data: {
+      engine: 'openclaw', expires_at: new Date(Date.now() + 120_000).toISOString(),
+      sockets: [
+        { kind: 'chat', url: 'wss://gateway.example/ws?x-proxypass-token=ws-token' },
+        { kind: 'a2a', url: 'https://proxy.example/proxypass/ARCA_test:20003',
+          headers: { 'X-PROXYPASS-TOKEN': 'proxy-token' } },
+      ],
+    } });
+    const provider = createBotChatProvider({ bot, userId: 'u', sessionId: 'proxy-session' });
+    await provider.connect();
+    expect(bootstrap).toHaveBeenCalledWith(expect.objectContaining({
+      a2aBaseUrl: 'https://proxy.example/proxypass/ARCA_test:20003',
+      xIAMToken: 'iam-token', sessionKey: 'proxy-session',
+    }), { fetchImpl: expect.any(Function) });
+    const config = (adapters.OpenClawProvider as jest.Mock<any>).mock.calls[0][0];
+    expect(config.url).toBe('wss://gateway.example/ws?x-proxypass-token=ws-token');
+    expect(config.headers).toBeUndefined();
+    expect(config.fetchImpl).toBeUndefined();
+    expect(JSON.stringify(config)).not.toContain('proxy-token');
+    await provider.disconnect();
+  });
+
+  it('does not install proxy fetch for older connection responses', async () => {
+    const bootstrap = jest.spyOn(a2aBootstrap, 'takeCachedA2AProvider').mockReturnValue(null);
+    mockedGetConnection.mockResolvedValue({ data: {
+      engine: 'openclaw', sockets: [{ kind: 'chat', url: 'wss://gateway.example/ws' }],
+    } });
+    const provider = createBotChatProvider({ bot, userId: 'u', sessionId: 'legacy-session' });
+    await provider.connect();
+    expect(bootstrap).toHaveBeenCalledWith(expect.any(Object), undefined);
+    await provider.disconnect();
+  });
+
   it.each(['draft', 'verify', 'online'] as const)('%s 连接地址与 IAM token 使用同一个 stage', async (stage) => {
     mockedGetConnection.mockImplementation(async (_id: string, params: { stage: string }) => ({
       data: { sockets: [{ kind: 'chat', url: `wss://gw/${params.stage}/ws` }] },
@@ -72,9 +108,11 @@ describe('botChatProvider', () => {
     const target = { ...bot, botType: 'service', runtimeStage: stage };
     const provider = createBotChatProvider({ bot: target, userId: 'u', sessionId: 'same-session-id' });
     await provider.connect();
-    expect(mockedGetConnection).toHaveBeenCalledWith('b', { user_id: 'u', owner_id: '2088', stage });
+    expect(mockedGetConnection).toHaveBeenCalledWith('b', {
+      user_id: 'u', owner_id: '2088', f_user_id: 'u', stage, session_id: 'same-session-id',
+    });
     expect(mockedGetIamToken).toHaveBeenCalledWith('b', 'u', '2088', stage, {
-      sessionKey: 'same-session-id',
+      sessionKey: 'same-session-id', friendUserId: 'u', ownerId: '2088',
     });
     expect(adapters.OpenClawProvider).toHaveBeenCalledWith(expect.objectContaining({ url: `wss://gw/${stage}/ws` }));
     const config = (adapters.OpenClawProvider as jest.Mock<any>).mock.calls[0][0];
@@ -84,7 +122,7 @@ describe('botChatProvider', () => {
     expect(mockedGetIamToken).toHaveBeenCalledTimes(3);
     for (const call of [1, 2, 3]) {
       expect(mockedGetIamToken).toHaveBeenNthCalledWith(call, 'b', 'u', '2088', stage, {
-        sessionKey: 'same-session-id',
+        sessionKey: 'same-session-id', friendUserId: 'u', ownerId: '2088',
       });
     }
     await provider.disconnect();
@@ -133,7 +171,9 @@ describe('botChatProvider', () => {
     });
     const p = createBotChatProvider({ bot, userId: 'u', sessionId: 'sid-1' });
     await p.connect();
-    expect(mockedGetConnection).toHaveBeenCalledWith('b', { user_id: 'u', owner_id: '2088', stage: 'online' });
+    expect(mockedGetConnection).toHaveBeenCalledWith('b', {
+      user_id: 'u', owner_id: '2088', f_user_id: 'u', stage: 'online', session_id: 'sid-1',
+    });
     const cfg = (adapters.OpenClawProvider as jest.Mock<any>).mock.calls[0][0] as {
       url: string;
       sessionKey: string;
@@ -157,7 +197,9 @@ describe('botChatProvider', () => {
       credentialProvider?: () => Promise<{ xIAMToken?: string; xProxypassToken?: string }>;
     };
     expect(mockedGetIamToken).toHaveBeenCalledTimes(1);
-    expect(mockedGetIamToken).toHaveBeenCalledWith('b', 'u', '2088', 'online', { sessionKey: 'sid-1' });
+    expect(mockedGetIamToken).toHaveBeenCalledWith('b', 'u', '2088', 'online', {
+      sessionKey: 'sid-1', friendUserId: 'u', ownerId: '2088',
+    });
     expect(cfg.xIAMToken).toBe('iam-token');
     expect(typeof cfg.credentialProvider).toBe('function');
     // 重连刷新只返回 xIAMToken,不返回 xProxypassToken——避免 SDK 给内含 token 的 url 追加查询参数。
@@ -185,10 +227,110 @@ describe('botChatProvider', () => {
     await p.request({ content: 'hi', sessionId: 'sid-1' });
 
     expect(mockedGetIamToken).toHaveBeenCalledTimes(3);
-    const draftContext = { sessionKey: 'sid-1' };
+    const draftContext = { sessionKey: 'sid-1', friendUserId: 'u', ownerId: '2088' };
     expect(mockedGetIamToken).toHaveBeenNthCalledWith(1, 'b', 'u', '2088', 'draft', draftContext);
     expect(mockedGetIamToken).toHaveBeenNthCalledWith(2, 'b', 'u', '2088', 'draft', draftContext);
     expect(mockedGetIamToken).toHaveBeenNthCalledWith(3, 'b', 'u', '2088', 'draft', draftContext);
+  });
+
+  it('自有个人 Bot 的历史会话从管理入口获取连接和凭证', async () => {
+    const sessionId = 'agent:main:session:67a16490-f599-4c18-afcc-575ec508f8f5:user:2088';
+    mockedGetConnection.mockResolvedValue({
+      data: { engine: 'openclaw', sockets: [{ kind: 'chat', url: 'wss://gw/ws' }] },
+    });
+    const target = { ...bot, botType: 'personal', engineOwnerId: '2088', runtimeStage: 'draft' as const };
+    const provider = createBotChatProvider({ bot: target, userId: 'human_2088', sessionId });
+
+    await provider.connect();
+
+    expect(mockedGetConnection).toHaveBeenCalledWith('b', {
+      user_id: '2088', owner_id: '2088', session_id: sessionId,
+    });
+    expect(mockedGetIamToken).toHaveBeenCalledWith('b', '2088', '2088', undefined, {
+      sessionKey: sessionId, friendUserId: undefined, ownerId: '2088',
+    });
+    await provider.disconnect();
+  });
+
+  it('Bot 工坊调试关闭 subject scope，IAM、连接和历史均不携带 f_user_id', async () => {
+    mockedGetConnection.mockResolvedValue({
+      code: 200000,
+      data: { engine: 'openclaw', expires_at: 'x', sockets: [{ kind: 'chat', url: 'wss://gw/ws' }] },
+      message: 'OK',
+      request_id: 'r',
+    });
+    const draftBot = { ...bot, runtimeStage: 'draft' as const };
+    const p = createBotChatProvider({
+      bot: draftBot, userId: 'u', sessionId: 'debug-session', subjectScoped: false,
+    });
+
+    await p.connect();
+    await p.loadHistory();
+
+    expect(mockedGetConnection).toHaveBeenCalledWith('b', {
+      user_id: 'u', owner_id: '2088', stage: 'draft', session_id: 'debug-session',
+    });
+    expect(mockedGetIamToken).toHaveBeenCalledWith('b', 'u', '2088', 'draft', {
+      sessionKey: 'debug-session', friendUserId: undefined, ownerId: '2088',
+    });
+    expect(botSessionService.botSessionService.listMessagesPage).toHaveBeenCalledWith(
+      draftBot, 'u', 'debug-session', 1, 50, undefined, false,
+    );
+  });
+
+  it('多实例 online 服务 Bot:初始化、重连刷新和发送前的 IAM 均带选中实例 device_uuid', async () => {
+    mockedGetConnection.mockResolvedValue({
+      code: 200000,
+      data: { engine: 'openclaw', expires_at: 'x', sockets: [{ kind: 'chat', url: 'wss://gw/ws?token=1' }] },
+      message: 'OK',
+      request_id: 'r',
+    });
+    const p = createBotChatProvider({
+      bot,
+      userId: 'u',
+      sessionId: 'sid-1',
+      range: { deviceUuid: 'device-a', stage: 'online' },
+    });
+    await p.connect();
+    const cfg = (adapters.OpenClawProvider as jest.Mock<any>).mock.calls[0][0] as {
+      credentialProvider?: () => Promise<{ xIAMToken?: string }>;
+    };
+    await cfg.credentialProvider!();
+    mockSdk.isConnected = true;
+    await p.request({ content: 'hi', sessionId: 'sid-1' });
+
+    const rangeContext = {
+      sessionKey: 'sid-1', friendUserId: 'u', ownerId: '2088', deviceUuid: 'device-a',
+    };
+    expect(mockedGetIamToken).toHaveBeenCalledTimes(3);
+    expect(mockedGetIamToken).toHaveBeenNthCalledWith(1, 'b', 'u', '2088', 'online', rangeContext);
+    expect(mockedGetIamToken).toHaveBeenNthCalledWith(2, 'b', 'u', '2088', 'online', rangeContext);
+    expect(mockedGetIamToken).toHaveBeenNthCalledWith(3, 'b', 'u', '2088', 'online', rangeContext);
+  });
+
+  it('range.stage 非 online(草稿调试 Bot)时多实例 IAM 仍带选中实例 device_uuid', async () => {
+    mockedGetConnection.mockResolvedValue({
+      code: 200000,
+      data: { engine: 'openclaw', expires_at: 'x', sockets: [{ kind: 'chat', url: 'wss://gw/ws?token=1' }] },
+      message: 'OK',
+      request_id: 'r',
+    });
+    const p = createBotChatProvider({
+      bot: { ...bot, runtimeStage: 'draft' as const },
+      userId: 'u',
+      sessionId: 'sid-1',
+      range: { deviceUuid: 'device-a', stage: 'draft' },
+    });
+    await p.connect();
+
+    // 2026-11-19 口径勘误:device_uuid 门 = 非 teclaw + 已选实例,不再要求 stage=online
+    // (草稿/验证态多实例的 Token 同样要与建连同实例)。
+    expect(mockedGetIamToken).toHaveBeenCalledWith('b', 'u', '2088', 'draft', {
+      sessionKey: 'sid-1',
+      friendUserId: 'u',
+      ownerId: '2088',
+      deviceUuid: 'device-a',
+    });
   });
 
   it('getChatUrl 对 human_ 前缀的 userId 只传工号(回归:连接接口不再带 human_ 前缀)', async () => {
@@ -200,7 +342,10 @@ describe('botChatProvider', () => {
     });
     const p = createBotChatProvider({ bot, userId: 'human_900003', sessionId: 'sid-1' });
     await p.connect();
-    expect(mockedGetConnection).toHaveBeenCalledWith('b', { user_id: '900003', owner_id: '2088', stage: 'online' });
+    expect(mockedGetConnection).toHaveBeenCalledWith('b', {
+      user_id: '900003', owner_id: '2088', f_user_id: '900003',
+      stage: 'online', session_id: 'sid-1',
+    });
   });
 
   it('好友 Bot 的 connection 携带 f_user_id', async () => {
@@ -309,9 +454,7 @@ describe('botChatProvider', () => {
         expect.objectContaining({ stage: 'online', owner_id: '2088' }),
       );
       expect(mockedGetIamToken).toHaveBeenCalledTimes(3);
-      const context = role === 'isFriendBot'
-        ? { sessionKey: 'sid-1', friendUserId: '900003', ownerId: '2088' }
-        : { sessionKey: 'sid-1' };
+      const context = { sessionKey: 'sid-1', friendUserId: '900003', ownerId: '2088' };
       for (const args of mockedGetIamToken.mock.calls) {
         expect(args).toEqual(['b', '900003', '2088', 'online', context]);
       }
@@ -456,8 +599,8 @@ describe('botChatProvider', () => {
     await expect(p.loadHistory()).resolves.toEqual([expect.objectContaining({ id: 'new' })]);
     expect(p.hasMoreHistory).toBe(true);
     await expect(p.loadMoreHistory()).resolves.toEqual([expect.objectContaining({ id: 'old' })]);
-    expect(listMessagesPage).toHaveBeenNthCalledWith(1, bot, 'u', 'sid-1', 1, 50);
-    expect(listMessagesPage).toHaveBeenNthCalledWith(2, bot, 'u', 'sid-1', 2, 50);
+    expect(listMessagesPage).toHaveBeenNthCalledWith(1, bot, 'u', 'sid-1', 1, 50, undefined);
+    expect(listMessagesPage).toHaveBeenNthCalledWith(2, bot, 'u', 'sid-1', 2, 50, undefined);
     expect(p.hasMoreHistory).toBe(false);
   });
 
@@ -469,7 +612,7 @@ describe('botChatProvider', () => {
     });
     const p = createBotChatProvider({ bot, userId: 'u', sessionId: 'sid-1' });
     const out = await p.loadHistory();
-    expect(botSessionService.botSessionService.listMessagesPage).toHaveBeenCalledWith(bot, 'u', 'sid-1', 1, 50);
+    expect(botSessionService.botSessionService.listMessagesPage).toHaveBeenCalledWith(bot, 'u', 'sid-1', 1, 50, undefined);
     expect(out).toHaveLength(1);
   });
 });
@@ -525,7 +668,7 @@ it('desktop recovery rediscovers a changed localhost port and cancels on disconn
   }
 });
 
-it('团队连接、IAM 和消息历史使用登录用户与 entity owner，不注入 f_user_id', async () => {
+it('团队连接、IAM 和消息历史使用登录用户作为 conversation subject', async () => {
   mockedGetConnection.mockResolvedValue({
     code: 200000,
     data: { engine: 'openclaw', expires_at: 'x', sockets: [{ kind: 'chat', url: 'wss://gw/ws?token=fixture' }] },
@@ -534,9 +677,14 @@ it('团队连接、IAM 和消息历史使用登录用户与 entity owner，不�
   const provider = createBotChatProvider({ bot: teamBot, userId: 'human_viewer', sessionId: 'team-session' });
   await provider.connect();
   await provider.loadHistory();
-  expect(mockedGetConnection).toHaveBeenCalledWith('shared', { user_id: 'viewer', owner_id: 'team-entity', stage: 'online' });
+  expect(mockedGetConnection).toHaveBeenCalledWith('shared', {
+    user_id: 'viewer', owner_id: 'team-entity', f_user_id: 'viewer',
+    stage: 'online', session_id: 'team-session',
+  });
   expect(mockedGetIamToken).toHaveBeenCalledWith('shared', 'viewer', 'team-entity', 'online', {
     sessionKey: 'team-session',
+    friendUserId: 'viewer',
+    ownerId: 'team-entity',
   });
   expect(botSessionService.botSessionService.listMessagesPage).toHaveBeenCalledWith(
     teamBot,
@@ -544,6 +692,7 @@ it('团队连接、IAM 和消息历史使用登录用户与 entity owner，不�
     'team-session',
     1,
     50,
+    undefined,
   );
   await provider.disconnect();
 });
@@ -563,9 +712,7 @@ it.each([
   await provider.request({ content: 'hi', sessionId: 's1' });
   expect(mockedGetConnection.mock.calls[0][1]).not.toHaveProperty('stage');
   expect(mockedGetIamToken).toHaveBeenCalledTimes(3);
-  const context = _role === 'friend'
-    ? { sessionKey: 's1', friendUserId: 'viewer', ownerId: '2088' }
-    : { sessionKey: 's1' };
+  const context = { sessionKey: 's1', friendUserId: 'viewer', ownerId: '2088' };
   for (const args of mockedGetIamToken.mock.calls) {
     expect(args).toEqual(['b', 'viewer', '2088', undefined, context]);
   }

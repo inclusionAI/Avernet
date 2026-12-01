@@ -71,16 +71,30 @@ async fn send(State(agent): State<Arc<Agent>>, headers: HeaderMap, Json(body): J
     } else if matches!(agent.mode, Mode::Complete) {
         events.push(json!({"artifactUpdate":{"taskId":id,"contextId":"remote-context","artifact":{"artifactId":"answer","parts":[{"text":"你好"}]},"append":false}}));
         if headers.contains_key("a2a-extensions") {
-            assert_eq!(headers["a2a-extensions"], bcs_a2a_http::tools::EXTENSION);
-            for record in [
-                json!({"phase":"start","toolCallId":"call","name":"query_order","args":{"id":"1"}}),
-                json!({"phase":"result","toolCallId":"call","name":"query_order","isError":false,
-                    "result":{"content":[{"type":"text","text":"ok"}]}}),
-            ] {
-                let event=json!({"statusUpdate":{"taskId":id,"contextId":"remote-context","status":{
-                    "state":"TASK_STATE_WORKING","message":{"messageId":"observation","role":"ROLE_AGENT",
-                    "metadata":{bcs_a2a_http::tools::EXTENSION:{"version":"1"}},"parts":[{"data":record}]}}}});
-                events.push(event.clone()); events.push(event);
+            let ext = headers["a2a-extensions"].to_str().unwrap();
+            if ext == bcs_a2a_http::tools::EXTENSION_V2 {
+                for record in [
+                    json!({"phase":"start","toolCallId":"call","name":"query_order"}),
+                    json!({"phase":"result","toolCallId":"call","name":"query_order","isError":false,
+                        "result":{"content":[{"type":"text","text":"ok"}]}}),
+                ] {
+                    let event=json!({"statusUpdate":{"taskId":id,"contextId":"remote-context","status":{
+                        "state":"TASK_STATE_WORKING","message":{"messageId":"observation","role":"ROLE_AGENT",
+                        "extensions":[bcs_a2a_http::tools::EXTENSION_V2],"parts":[{"data":record}]}}}});
+                    events.push(event.clone()); events.push(event);
+                }
+            } else {
+                assert_eq!(ext, bcs_a2a_http::tools::EXTENSION);
+                for record in [
+                    json!({"phase":"start","toolCallId":"call","name":"query_order","args":{"id":"1"}}),
+                    json!({"phase":"result","toolCallId":"call","name":"query_order","isError":false,
+                        "result":{"content":[{"type":"text","text":"ok"}]}}),
+                ] {
+                    let event=json!({"statusUpdate":{"taskId":id,"contextId":"remote-context","status":{
+                        "state":"TASK_STATE_WORKING","message":{"messageId":"observation","role":"ROLE_AGENT",
+                        "metadata":{bcs_a2a_http::tools::EXTENSION:{"version":"1"}},"parts":[{"data":record}]}}}});
+                    events.push(event.clone()); events.push(event);
+                }
             }
         }
         events.push(json!({"artifactUpdate":{"taskId":id,"contextId":"remote-context","artifact":{"artifactId":"answer","parts":[{"text":"世界"}]},"append":true}}));
@@ -153,6 +167,13 @@ struct Fixture {
 impl Drop for Fixture { fn drop(&mut self) { self.server.abort(); } }
 fn now() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() as u64 }
 async fn fixture(mode: Mode) -> Fixture {
+    fixture_with_identity(mode, None).await
+}
+
+async fn fixture_with_identity(
+    mode: Mode,
+    identity: Option<Arc<dyn bcs_app_identity_api::OutboundAppIdentity>>,
+) -> Fixture {
     let agent = Arc::new(Agent { mode, sequence: AtomicUsize::new(0), requests: Mutex::new(vec![]), tasks: Mutex::new(HashMap::new()), cancels: Mutex::new(vec![]), queries:AtomicUsize::new(0), subscriptions:AtomicUsize::new(0) });
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}/a2a/bots/demo", listener.local_addr().unwrap());
@@ -170,6 +191,10 @@ async fn fixture(mode: Mode) -> Fixture {
     credentials.insert_credential(ProviderCredential { provider_id:"provider".into(), credential_kind:"downlink_bcs_to_provider".into(),
         secret_value:"test-a2a-bearer".into(), disabled:false, created_at:1, updated_at:1 }).await.unwrap();
     let transport = A2aHttpTransport::new(OutboundUrlGuard::new(true,true), runs.clone(), credentials);
+    let transport = match identity {
+        Some(plugin) => transport.with_app_identity(plugin).unwrap(),
+        None => transport,
+    };
     let contexts = Arc::new(MemoryBotRunContextStore::new()); let ingest = Arc::new(Ingest::default());
     transport.set_ingest(ingest.clone(), contexts.clone()).unwrap();
     let target = BotDeliveryTarget::A2a { bot_id:"bot".into(), provider_id:"provider".into(), provider_bot_ref:"demo".into(),
@@ -179,7 +204,7 @@ async fn fixture(mode: Mode) -> Fixture {
 }
 async fn command(f: &Fixture, run: &str) -> BotDeliveryCommand {
     f.contexts.put_context(BotRunContext { run_id:run.into(),bot_id:"bot".into(),group_id:"group".into(),bcs_session_id:Some("session".into()),deadline_ms:now()+60_000,terminal:false }).await;
-    BotDeliveryCommand { target:f.target.clone(), run_id:run.into(), frame:BcsFrame::Request(RequestFrame::new("attempt", "chat.send",Some(json!({
+    BotDeliveryCommand { a2a_test_user: None, target:f.target.clone(), run_id:run.into(), frame:BcsFrame::Request(RequestFrame::new("attempt", "chat.send",Some(json!({
         "session_key":"session","bcs_session_id":"session","bcs_group_id":"group", "message":{"role":"assistant","content":[{"type":"text","text":"测试"}],"timestamp":1}})))),
         delivery_kind:BotDeliveryKind::Send,provider_transport:Default::default(),provider_bypass_headers:vec![("authorization".into(),"untrusted".into()),("x-bcs-secret".into(),"untrusted".into())] }
 }
@@ -311,6 +336,53 @@ async fn standalone_agent_message_finishes_but_cannot_invent_a_cancelable_task()
 }
 
 #[tokio::test]
+async fn identity_failure_leaves_prior_uncertainty_but_fails_a_request_that_never_sent() {
+    use bcs_app_identity_api::{CredentialError, OutboundAppIdentity, OutboundTarget, SensitiveHeader};
+    use bcs_service_api::types::a2a_bot::A2aExtensionDeclaration;
+
+    struct Identity {
+        remaining: AtomicUsize,
+    }
+    impl OutboundAppIdentity for Identity {
+        fn credential_for(&self, target: &OutboundTarget<'_>) -> Result<Option<SensitiveHeader>, CredentialError> {
+            assert_eq!(target.provider_id, "provider");
+            assert!(target.origin.starts_with("http://127.0.0.1:"));
+            if self.remaining.swap(0, Ordering::SeqCst) == 0 {
+                return Err(CredentialError::Unavailable);
+            }
+            Ok(Some(SensitiveHeader {
+                name: "x-fixture-identity".into(),
+                value: RedactedToken::new("fixture"),
+            }))
+        }
+    }
+
+    for sent in [0, 1] {
+        let plugin = Arc::new(Identity { remaining: AtomicUsize::new(sent) });
+        let mut f = fixture_with_identity(Mode::HttpError(503), Some(plugin)).await;
+        if let BotDeliveryTarget::A2a { extensions, .. } = &mut f.target {
+            extensions.push(A2aExtensionDeclaration {
+                uri: bcs_a2a_http::delivery::DEDUP_EXTENSION.into(), required: None, params: Value::Null,
+            });
+        }
+        let result = f.transport.deliver(command(&f, "credential-failure").await).await;
+        let row = f.runs.get("credential-failure").await.unwrap().unwrap();
+        let events = f.ingest.events.lock().unwrap();
+        assert_eq!(f.agent.sequence.load(Ordering::SeqCst), sent);
+        if sent == 0 {
+            assert!(!result.unwrap().delivered);
+            assert_eq!(row.state, A2aRunState::Failed);
+            assert_eq!(events.len(), 1);
+            assert_eq!(events[0].event_payload["errorCode"], "A2A_APPLICATION_IDENTITY_NOT_SENT");
+        } else {
+            assert!(result.is_err());
+            assert_eq!(row.state, A2aRunState::Unknown);
+            assert!(events.is_empty());
+        }
+    }
+}
+
+#[tokio::test]
 async fn initial_http_rejection_preserves_safe_error_fields_but_server_errors_remain_unknown() {
     use bcs_service_api::types::a2a_bot::A2aExtensionDeclaration;
     for status in [400,401,403,408,409,429,503] {
@@ -412,6 +484,25 @@ async fn negotiates_tools_and_ingests_each_observation_once_between_text_deltas(
     assert_eq!(events[1].event_type,"agent");
     assert_eq!(events[1].event_payload["stream"],"tool");
     assert_eq!(events[1].event_payload["data"]["toolCallId"],"call");
+    assert_eq!(events[2].event_payload["data"]["result"]["content"][0]["text"],"ok");
+}
+
+#[tokio::test]
+async fn negotiates_tools_v2_and_ingests_each_observation_once_between_text_deltas() {
+    let mut f=fixture(Mode::Complete).await;
+    if let BotDeliveryTarget::A2a { extensions, .. }=&mut f.target {
+        extensions.push(bcs_service_api::types::a2a_bot::A2aExtensionDeclaration {
+            uri:bcs_a2a_http::tools::EXTENSION_V2.into(),required:Some(false),params:Value::Null });
+    }
+    f.transport.deliver(command(&f,"tool-v2-run").await).await.unwrap();
+    completed(&f,"tool-v2-run").await;
+    assert_eq!(f.runs.get("tool-v2-run").await.unwrap().unwrap().extensions,vec![bcs_a2a_http::tools::EXTENSION_V2]);
+    let events=f.ingest.events.lock().unwrap();
+    assert_eq!(events.iter().map(|event|event.state.clone()).collect::<Vec<_>>(),vec![
+        ChatEventState::Delta,ChatEventState::ToolCallStart,ChatEventState::ToolCallEnd,ChatEventState::Delta,ChatEventState::Final]);
+    assert_eq!(events[1].event_payload["data"]["name"],"query_order");
+    assert!(events[1].event_payload["data"].get("args").is_none());
+    assert_eq!(events[2].event_payload["run_id"],"tool-v2-run");
     assert_eq!(events[2].event_payload["data"]["result"]["content"][0]["text"],"ok");
 }
 

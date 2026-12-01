@@ -20,19 +20,28 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, status
 from fastapi.responses import HTMLResponse
 from starlette.concurrency import run_in_threadpool
 
-from agentclaw.community.adapters.http.openapi_v1.contracts import Envelope, Page
+from agentclaw.community.adapters.http.openapi_v1.contracts import (
+    USER_SCOPED_403,
+    Envelope,
+    Page,
+)
 from agentclaw.community.adapters.http.openapi_v1.dependencies import (
     Principal,
     require_principal,
 )
+from agentclaw.community.adapters.http.openapi_v1.principal import refuse_app_only_caller
 from agentclaw.community.adapters.http.openapi_v1.responses import (
     envelope,
     envelope_errors,
     page as page_envelope,
+)
+from agentclaw.community.adapters.http.openapi_v1.task.schemas_bot_grant_reconciliation import (
+    BotGrantReconciliationAcceptedDTO,
+    BotGrantReconciliationRequestDTO,
 )
 from agentclaw.community.adapters.http.task.trajectory_html import render_trajectory_html
 from agentclaw.community.adapters.http.task.schemas_artifact import (
@@ -63,6 +72,9 @@ from agentclaw.community.adapters.http.task.schemas import (
 from agentclaw.community.adapters.http.task.schemas_task_session import (
     BySessionDTO,
     by_session_refs_to_dto,
+)
+from agentclaw.community.api.task.bot_grant_reconciliation_service import (
+    BotGrantReconciliationServiceProtocol,
 )
 from agentclaw.community.api.task.task_artifact_service import (
     TaskArtifactApiServiceProtocol,
@@ -272,6 +284,10 @@ async def list_tasks(
         str | None,
         Query(description="可选 status 过滤:运行时态枚举,逗号分隔多值(如 PLANNING,RUNNING);非法值 → 400"),
     ] = None,
+    keyword: Annotated[
+        str | None,
+        Query(description="可选关键字过滤:task_id/owner_bot_id/task_spec.context.title/task_spec.goal.objective"),
+    ] = None,
     page: Annotated[
         int | None,
         Query(ge=1, description="分页页码(1-based);不传则不分页,返回全量(列表契约不变)。"),
@@ -290,6 +306,8 @@ async def list_tasks(
 
     user_id 是直接的筛选条件,不要求与认证主体一致,也不执行 owner 作用域校验。
     返回完整任务记录字段。非法 status 返回 400,而不是服务器内部错误。
+    keyword 空白时不过滤;非空时服务端按大小写不敏感 substring 匹配
+    task_id/owner_bot_id/task_spec.context.title/task_spec.goal.objective,分页前完成过滤。
 
     分页为可选入参(向后兼容):page/page_size 均不传时 data 为列表,
     等同历史契约(供接力 skill 全量枚举等场景);两者同时传入时 data 为
@@ -303,12 +321,19 @@ async def list_tasks(
         )
     if page_size is None:
         items = await run_in_threadpool(  # allow-run-in-threadpool: TaskServiceProtocol method is synchronous.
-            service.list_tasks, status, owner_user_id=user_id
+            service.list_tasks,
+            status,
+            owner_user_id=user_id,
+            keyword=keyword,
         )
         return envelope([task_info_record_to_dto(item) for item in items], request)
     items, total = await run_in_threadpool(
         service.list_tasks_page,
-        status, owner_user_id=user_id, page=page or 1, page_size=page_size
+        status,
+        owner_user_id=user_id,
+        page=page or 1,
+        page_size=page_size,
+        keyword=keyword,
     )
     return page_envelope(
         total,
@@ -355,6 +380,39 @@ async def list_bbs_tasks(
         [bbs_task_overview_to_dto(r) for r in records],
         request,
     )
+
+
+@router.post(
+    "/bot-grants/reconcile",
+    response_model=Envelope[BotGrantReconciliationAcceptedDTO],
+    status_code=status.HTTP_202_ACCEPTED,
+    responses=USER_SCOPED_403,
+    dependencies=[Depends(refuse_app_only_caller)],
+)
+@envelope_errors
+async def reconcile_owned_bot_grants(
+    body: BotGrantReconciliationRequestDTO,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    principal: PrincipalDep,
+    service: BotGrantReconciliationServiceProtocol = Injected(
+        BotGrantReconciliationServiceProtocol
+    ),  # noqa: B008
+) -> Envelope[BotGrantReconciliationAcceptedDTO]:
+    """Schedule best-effort secbaas grant convergence for the caller's Bots.
+
+    The verified Human principal is the only owner source. Cookie and Referer
+    remain in this process solely for the short-lived background call; failures
+    never alter the login or Bot-creation response that initiated compensation.
+    """
+    background_tasks.add_task(
+        service.reconcile,
+        owner_id=principal.user_id,
+        cookie=request.headers.get("cookie", ""),
+        referer=request.headers.get("referer", ""),
+        bot_id=body.bot_id,
+    )
+    return envelope(BotGrantReconciliationAcceptedDTO(accepted=True), request)
 
 
 @router.post("/grant", response_model=Envelope[TaskGrantResultDTO])

@@ -370,6 +370,28 @@ it('addMember POSTs participant and returns refreshed session', async () => {
   ]);
 });
 
+// round-7 静默错误呈现族:错误语义不可再压平为「请稍后重试」,按状态透传语义化文案。
+it('addMember maps 403 to permission-denied semantics instead of generic retry copy', async () => {
+  sc.addSessionParticipant.mockRejectedValue({ status: 403 });
+  const res = await sessionService.addMember('s1', 'bot-2');
+  expect(res.ok).toBe(false);
+  expect(!res.ok && res.error.friendlyMessage).toBe('当前账号暂无权限执行该操作');
+});
+
+it('removeMember maps 404 to resource-gone semantics', async () => {
+  sc.deleteSessionParticipant.mockRejectedValue({ status: 404 });
+  const res = await sessionService.removeMember('s1', 'bot-2');
+  expect(res.ok).toBe(false);
+  expect(!res.ok && res.error.friendlyMessage).toBe('访问的资源不存在或已被移除');
+});
+
+it('addMember keeps operation-specific fallback for status-less failures', async () => {
+  sc.addSessionParticipant.mockRejectedValue(new Error('network'));
+  const res = await sessionService.addMember('s1', 'bot-2');
+  expect(res.ok).toBe(false);
+  expect(!res.ok && res.error.friendlyMessage).toBe('添加会话成员失败，请稍后重试。');
+});
+
 it('removeMember DELETEs participant and returns refreshed session', async () => {
   sc.deleteSessionParticipant.mockResolvedValue({
     code: 20000,
@@ -387,6 +409,32 @@ it('removeMember DELETEs participant and returns refreshed session', async () =>
   expect(sc.deleteSessionParticipant).toHaveBeenCalledWith('s1', 'bot-2');
   expect(sc.getSession).toHaveBeenCalledWith('s1');
   expect(res.ok).toBe(true);
+});
+
+it('leaveSession succeeds after DELETE without requesting the departed session detail', async () => {
+  sc.deleteSessionParticipant.mockResolvedValue({ code: 20000, data: { deleted: true } });
+  // 当前 Bot 已退出，详情请求必然无权限；退出成功不能依赖详情读取。
+  sc.getSession.mockRejectedValue({ status: 403 });
+
+  const res = await sessionService.leaveSession('s1', 'bot-self');
+
+  expect(sc.deleteSessionParticipant).toHaveBeenCalledWith('s1', 'bot-self');
+  expect(sc.getSession).not.toHaveBeenCalled();
+  expect(res).toEqual({ ok: true, data: null });
+});
+
+it.each([
+  [403, '当前账号暂无权限执行该操作'],
+  [404, '访问的资源不存在或已被移除'],
+  [undefined, '退出会话失败，请稍后重试。'],
+])('leaveSession preserves DELETE failure semantics (status %s)', async (status, message) => {
+  sc.deleteSessionParticipant.mockRejectedValue({ status });
+
+  const res = await sessionService.leaveSession('s1', 'bot-self');
+
+  expect(res.ok).toBe(false);
+  expect(!res.ok && res.error.friendlyMessage).toBe(message);
+  expect(sc.getSession).not.toHaveBeenCalled();
 });
 
 it('leaveSession maps 409 to friendly conflict', async () => {

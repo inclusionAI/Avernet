@@ -5,9 +5,8 @@ import { useWorkspaceStore } from '@/stores/workspaceStore';
 import React, { useCallback, useState } from 'react';
 import { GroupChatAbortUnsupportedDialog } from './components/GroupChatAbortUnsupportedDialog';
 import { GroupChatPane } from './components/GroupChatPane';
-import { GroupHistorySidebar } from './components/GroupChatPane/GroupHistorySidebar';
-import { SessionFilesSidebar } from './components/GroupChatPane/SessionFilesSidebar';
 import { GroupMembersPanelSlot } from './components/GroupMembersPanelSlot';
+import { GroupSessionSidebars } from './components/GroupSessionSidebars';
 import { GroupWorkspaceSidebar } from './components/GroupWorkspaceSidebar';
 import { GroupWorkspaceConversation } from './components/GroupWorkspaceConversation';
 import { CreateGroupModal } from './components/Modals/CreateGroupModal';
@@ -27,6 +26,7 @@ import { useSessionManagement } from './hooks/useSessionManagement';
 export function GroupWorkspaceArea({
   scope,
   sessionOnly = false,
+  sessionLocationRequest,
   userAvatarUrl,
   userIdentityId,
   userIdentityName,
@@ -50,11 +50,14 @@ export function GroupWorkspaceArea({
   // 右缘域面板（管理/历史/资源）全收出口：面板形态与 chat 同构（内联副屏），与悬浮副屏互斥——
   // 关合/让位回开统一经 useGroupChatHeaderPanels 内的 sidePanePanelMutex 编排。
   const closeHeaderPanels = useCallback(() => setActivePanel('none'), []);
-  const sessionLocation = useGroupSessionLocation(ws.selectedGroup, sessions.selectedSession, onOpenMobileList);
+  const sessionLocation = useGroupSessionLocation(
+    ws.selectedGroup, sessions.selectedSession, onOpenMobileList, sessionLocationRequest, Boolean(ws.selectedGroupError),
+  );
   // 头部六图标域（收藏/历史消息/副屏）：搜索口径与消息区渲染同源（filterVisibleGroupMessages），
   // 保证历史面板每条结果都能在消息区定位到（useGroupChatDisplayStatus 同款同源约定）。
   const headerPanels = useGroupChatHeaderPanels({
     session: sessions.selectedSession,
+    taskRecoveryReady: sessions.isSessionSelectionReady,
     userId: userIdentityId ?? null,
     messages: filterVisibleGroupMessages(chat.chat.messages ?? []),
     panelRef: chat.panelRef,
@@ -268,24 +271,19 @@ export function GroupWorkspaceArea({
           onRemoveSessionMember={sessionManage.removeMember}
           onShareSession={handleShareSession}
         />
-        {sessions.selectedSession ? (
-          <>
-            {/* 资源管理/历史消息：对话区内联副屏（open 开合、宽度记忆），与单聊侧同形。 */}
-            <SessionFilesSidebar
-              open={activePanel === 'resources'}
-              sessionId={sessions.selectedSession.sessionId}
-              participants={sessions.selectedSession.participants}
-              authenticatedUser={userIdentityId ? { userId: userIdentityId, name: userIdentityName } : null}
-              onClose={closeHeaderPanels}
-            />
-            <GroupHistorySidebar
-              open={activePanel === 'history'}
-              search={headerPanels.historySearch}
-              onLocate={headerPanels.locateMessage}
-              onClose={closeHeaderPanels}
-            />
-          </>
-        ) : null}
+        {(sessions.selectedSession || selectedGroup) && (
+          <GroupSessionSidebars
+            activePanel={activePanel}
+            session={sessions.selectedSession}
+            group={selectedGroup}
+            activeIdentity={ws.activeIdentity}
+            userIdentityId={userIdentityId}
+            userIdentityName={userIdentityName}
+            search={headerPanels.historySearch}
+            onLocate={headerPanels.locateMessage}
+            onClose={closeHeaderPanels}
+          />
+        )}
       </GroupWorkspaceConversation>
       <CreateGroupModal
         open={createGroupDialog.open}

@@ -130,7 +130,7 @@ pub(super) async fn send_provider_request_with_policy(
     status_policy: ProviderStatusPolicy,
     preproduction_caller_token_diagnostics: bool,
 ) -> ServiceResult<reqwest::Response> {
-    bcs_observability::observe_result("provider.send_provider_request_with_policy", async {
+    bcs_observability::observe_key_result("provider.send_provider_request_with_policy", async {
     let BotDeliveryTarget::HttpProvider {
         webhook_url,
         bcs_to_provider_token,
@@ -219,6 +219,7 @@ pub(super) async fn send_provider_request_with_policy(
             request = request.header(name.as_str(), value.as_str());
         }
     }
+    request = request_headers::apply(request, body)?;
     if protocol_version == "2.0" {
         request = request.header(BCN_TRANSPORT_HEADER, transport);
     }

@@ -30,6 +30,9 @@ use super::{
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BcsConfig {
+    /// Loaded only from the selected config directory's standalone policy file.
+    #[serde(skip)]
+    pub catalog_label_policy: std::sync::Arc<bcs_service_api::types::catalog_labels::CatalogLabelPolicy>,
     /// Drafts are disabled unless explicitly enabled; revision availability lives in the database.
     #[serde(default)]
     pub collaboration_drafts: Option<crate::collaboration_drafts::CollaborationDraftConfig>,
@@ -40,6 +43,9 @@ pub struct BcsConfig {
     /// closed; present = full validation at startup, fail closed.
     #[serde(default)]
     pub caller_identity: Option<bcs_config_api::CallerIdentityServiceConfig>,
+    /// Optional application credentials for built-in outbound A2A HTTP requests.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub a2a_http_identity: Option<bcs_app_identity_api::OutboundAppIdentityConfig>,
     /// Speaking-lease idle window (spec §10.13.9, §15.99): defaults to the
     /// frozen 60s constant; absent section changes nothing.
     #[serde(default)]
@@ -147,6 +153,9 @@ pub struct BcsConfig {
     /// Explicit deployment-owned routes through a local MOSN gRPC sidecar.
     #[serde(default)]
     pub a2a_grpc:Option<bcs_a2a_http::grpc_mesh::GrpcMeshConfig>,
+    /// Optional pre-release smoke user for the named A2A chat route.
+    #[serde(default)]
+    pub a2a_test_user: Option<bcs_config_api::a2a_test_user::A2aTestUserConfig>,
 
     /// Structured collaboration authoring-template configuration.
     #[serde(default)]
@@ -459,8 +468,10 @@ fn default_bot_run_context_store() -> String {
 impl Default for BcsConfig {
     fn default() -> Self {
         Self {
+            catalog_label_policy:std::sync::Arc::default(),
             collaboration_drafts: None,
             caller_identity: None,
+            a2a_http_identity: None,
             speaking_lease: Default::default(),
             state_machine_history: Default::default(),
             bind: default_bind(),
@@ -486,6 +497,7 @@ impl Default for BcsConfig {
             a2a_allow_anonymous:false,
             a2a_input:super::a2a_input::A2aInputConfig::default(),
             a2a_grpc:None,
+            a2a_test_user: None,
             collaboration: CollaborationConfig::default(),
             openapi_v1: OpenApiV1Config::default(),
             max_groups_as_driver: default_max_groups_as_driver(),

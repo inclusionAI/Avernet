@@ -76,6 +76,7 @@ BOUNDARY_SIGNIFICANT_MODULES: frozenset[str] = frozenset({
     "agentclaw.community.core.bot_config_surface",
     "agentclaw.community.core.bot_chat",
     "agentclaw.community.core.bot_collaborator.manager_sync",
+    "agentclaw.community.core.bot_dormant",
     "agentclaw.community.core.bot_management",
     "agentclaw.community.core.bot_management.ownership_sync",
     "agentclaw.community.core.bot_knowledge",
@@ -111,6 +112,7 @@ BOUNDARY_SIGNIFICANT_MODULES: frozenset[str] = frozenset({
     "agentclaw.community.core.storage",
     "agentclaw.community.core.system_config",
     "agentclaw.community.core.task_queue",
+    "agentclaw.community.core.task.context_collab.l6_products.product_profile_service",
     "agentclaw.community.core.tc_file_upload_integrations",
     "agentclaw.community.core.workspace",
 })

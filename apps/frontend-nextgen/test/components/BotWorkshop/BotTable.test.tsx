@@ -66,7 +66,7 @@ function containersCell() {
 describe('BotTable 表格结构', () => {
   const bot = mapBotDto({ bot_id: 'b1', bot_name: 'Openclaw Bot', engine: 'openclaw', status: 'ACTIVE' }).item;
 
-  test('预发服务 Bot 使用预发验证按钮打开详情，而不是进入对话协作', () => {
+  test('试运行服务 Bot 使用试运行验证按钮打开详情', () => {
     const serviceBot = mapBotDto({
       bot_id: 'verify-bot', bot_name: '验证 Bot', engine: 'openclaw', bot_type: 'service',
       status: 'ACTIVE', publish: { id: 1, status: 'VALIDATING', version: 1 },
@@ -82,7 +82,8 @@ describe('BotTable 表格结构', () => {
         chat: getInventoryActionAvailability(item, 'chat'),
       }),
     });
-    fireEvent.click(screen.getByRole('button', { name: '预发验证 验证 Bot' }));
+    expect(cellForHeader('状态')).toHaveTextContent('试运行');
+    fireEvent.click(screen.getByRole('button', { name: '试运行验证 验证 Bot' }));
     expect(onEdit).toHaveBeenCalledWith(serviceBot);
     expect(onConversation).not.toHaveBeenCalled();
   });
@@ -186,10 +187,11 @@ describe('BotTable 表格结构', () => {
     render(<BotTable bots={[offlineBot]} onView={noop} />);
 
     expect(screen.getByText('已下线')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '打开客户端' })).not.toBeInTheDocument();
+    // 协议唤起改为原生锚点(Button asChild):入口角色是 link,不再走 JS 导航。
+    expect(screen.queryByRole('link', { name: '打开客户端' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '展开桌面 Bot 状态详情' }));
     expect(screen.getByText('设备离线')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '打开客户端' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '打开客户端' })).toBeInTheDocument();
   });
 
   test('机器人信息列渲染 40px DiceBear 头像（dmore 稿）、名称与 entityKey', () => {
@@ -494,6 +496,7 @@ describe('BotTable management actions', () => {
     expect(screen.getByText('确认删除 Bot')).toBeInTheDocument();
     expect(screen.queryByText('变更归属空间')).not.toBeInTheDocument();
   });
+
 
   test('shows a red lock and confirms stealing another editor lock', async () => {
     const onClaimLock = jest.fn().mockResolvedValue(undefined);
@@ -1222,5 +1225,116 @@ describe('BotTable 管理菜单重启词表（服务卡三动词分裂）', () =
     expect(screen.getByRole('button', { name: /重启 Bot/ })).toBeEnabled();
     expect(screen.getByRole('button', { name: /重启引擎/ })).toBeEnabled();
     expect(screen.queryByRole('button', { name: /重启发布/ })).not.toBeInTheDocument();
+  });
+});
+
+/**
+ * copy 态操作列收敛(AC-6 回归保护,S-1):copyState 非空(含中间态 INITIAL,非 FAILED)时,
+ * useBotTableColumns 的 actions 列必须只渲染 BotCopyActionsCell —— 三点管理菜单与对话/查看/编辑
+ * 等常规 primary 入口一律不渲染。防未来误改 `if (copyState)` 收敛分支让复制中行错走常规 cell。
+ */
+describe('BotTable copy 态操作列收敛 + owner 门控', () => {
+  test('AC-6: copyState 非空(中间态)→ 隐藏管理菜单与常规 primary,收敛为 copy 操作', () => {
+    const bot = mapBotDto({
+      bot_id: 'copy-mid',
+      bot_name: '复制中 Bot',
+      active_engine: 'openclaw',
+      bot_type: 'personal',
+      display_state: 'running',
+      owner_entity_id: 'u_owner',
+      actions: ['view', 'chat', 'edit', 'restart'],
+      copy_state: { operation_id: 'op_1', status: 'BOT_STARTED', source_bot_id: 'src_1' },
+    }).item;
+    renderTable(bot, {
+      onConversation: noop,
+      onAction: jest.fn().mockResolvedValue(undefined),
+      currentUserId: 'u_owner',
+    });
+
+    // 常规 primary(此处 openclaw 个人 running 行会渲染「对话」)与三点管理菜单都不出现。
+    expect(screen.queryByRole('button', { name: /与 复制中 Bot 对话/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '管理 复制中 Bot' })).not.toBeInTheDocument();
+    // owner + running 中间态(非 FAILED):收敛后仅删除可见(无重试)。
+    expect(screen.getByText('删除')).toBeInTheDocument();
+    expect(screen.queryByText('重试')).not.toBeInTheDocument();
+  });
+
+  test('AC-2: copyState 中间态 + 非 owner → 常规与重试/删除均不渲染(操作列为空)', () => {
+    const bot = mapBotDto({
+      bot_id: 'copy-other',
+      bot_name: '他人复制中 Bot',
+      active_engine: 'openclaw',
+      bot_type: 'personal',
+      display_state: 'running',
+      owner_entity_id: 'u_owner',
+      actions: ['view', 'chat', 'edit', 'restart'],
+      copy_state: { operation_id: 'op_1', status: 'BOT_STARTED', source_bot_id: 'src_1' },
+    }).item;
+    renderTable(bot, {
+      onConversation: noop,
+      onAction: jest.fn().mockResolvedValue(undefined),
+      currentUserId: 'someone_else',
+    });
+
+    expect(screen.queryByRole('button', { name: '管理 他人复制中 Bot' })).not.toBeInTheDocument();
+    expect(screen.queryByText('重试')).not.toBeInTheDocument();
+    expect(screen.queryByText('删除')).not.toBeInTheDocument();
+  });
+
+  test('AC-4: copyState FAILED + 非 owner → 常规/重试/删除均不渲染(操作列为空)', () => {
+    const bot = mapBotDto({
+      bot_id: 'copy-failed-other',
+      bot_name: '他人复制失败 Bot',
+      active_engine: 'openclaw',
+      bot_type: 'personal',
+      display_state: 'running',
+      owner_entity_id: 'u_owner',
+      actions: ['view', 'chat', 'edit', 'restart', 'delete'],
+      copy_state: { operation_id: 'op_1', status: 'FAILED', source_bot_id: 'src_1' },
+    }).item;
+    renderTable(bot, {
+      onConversation: noop,
+      onAction: jest.fn().mockResolvedValue(undefined),
+      currentUserId: 'someone_else',
+    });
+
+    expect(screen.queryByRole('button', { name: '管理 他人复制失败 Bot' })).not.toBeInTheDocument();
+    expect(screen.queryByText('重试')).not.toBeInTheDocument();
+    expect(screen.queryByText('删除')).not.toBeInTheDocument();
+  });
+});
+
+describe('编辑锁 standing 门控接线（fix-edit-lock-steal-permission-ux）', () => {
+  const lockedByOther = (actions: string[]) => ({
+    ...mapBotDto({
+      bot_id: 'b-lock-1',
+      bot_name: '锁定协作机器人',
+      engine: 'openclaw',
+      bot_type: 'service',
+      display_state: 'service_draft',
+      actions,
+      edit_lock: { locked: true, need_lock: true, has_collaborators: true, holder_user_id: 'u-1' },
+    }).item,
+    lock: { status: 'other' as const, holderUserId: 'u-1', holderName: '持锁人' },
+  });
+
+  test('仅 view/chat 的成员看到禁用态锁指示，而非可点抢锁', () => {
+    renderTable(lockedByOther(['view', 'chat']), { currentUserId: 'u-2' });
+    const disabled = screen.getByRole('button', { name: '持锁人 正在编辑：锁定协作机器人（你尚无协作权限）' });
+    expect(disabled).toBeDisabled();
+    fireEvent.click(disabled as HTMLElement);
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  });
+
+  test('有 standing（含 edit action）的成员仍可抢锁', () => {
+    renderTable(lockedByOther(['view', 'edit']), { currentUserId: 'u-2', onClaimLock: jest.fn(), onReleaseLock: jest.fn() });
+    expect(screen.getByRole('button', { name: '抢占 锁定协作机器人 的编辑锁' })).toBeEnabled();
+  });
+
+  test('Owner（currentUserId 命中 ownerId）直判有 standing', () => {
+    const bot = lockedByOther(['view', 'chat']);
+    const ownBot = { ...bot, ownerId: 'u-owner', lock: { status: 'mine' as const, holderUserId: 'u-owner', holderName: '我' } };
+    renderTable(ownBot, { currentUserId: 'u-owner', onClaimLock: jest.fn(), onReleaseLock: jest.fn() });
+    expect(screen.getByRole('button', { name: '释放锁：锁定协作机器人' })).toBeEnabled();
   });
 });

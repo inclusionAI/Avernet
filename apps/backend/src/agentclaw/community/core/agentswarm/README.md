@@ -39,6 +39,7 @@ internal_dependencies:
   - agentclaw.community.core.base
   - agentclaw.community.plugin_api.database
   - agentclaw.community.plugin_api.agentswarm  # swarm SPI protocols + seam vocabulary (BotId/IdempotencyKey/BotCreateSpec)
+  - agentclaw.community.plugin_api.passport  # the passport SPI the identity-source rule resolves through
   - agentclaw.community.log
   - agentclaw.community.kernel
   - agentclaw.community.utils
@@ -75,6 +76,48 @@ gate-checks D18 (closed-set StrEnums in the Protocol surface).
 Domain models use `@dataclass` (zero framework dependency). Transport DTOs
 in `adapters/http/agentswarm/schemas.py` are Pydantic BaseModel (FastAPI
 boundary). ORM models use SQLAlchemy `Base` from `core/base.py`.
+
+## Chat transport seam (bot-kind legs)
+
+The bot persona leg sits behind `plugins/community/agentswarm/chat/`. `base.py`
+is the synchronous `ChatTransport` contract (`chat`, `chat_timeout_seconds`)
+plus `SessionMode` (`FRESH` / `CONTINUE`) and the failure vocabulary
+`ChatError` → `ChatTimeoutError`, `ChatRefusedError`, `ChatUnavailableError`
+(also a `ConnectionError`) and `ChatRateLimitedError`. Each implementation
+bounds its own wait and checks the caller's `cancel_event`; an empty reply
+means the leg was cancelled, not an empty answer.
+
+| Transport | Module | Path |
+| --- | --- | --- |
+| `engine_ws` (default) | `chat/engine_ws.py` | engine WebSocket, moved verbatim out of `host_chat.py`; resets the session before each send. `host_chat` re-exports the names so existing imports resolve. |
+| `baas_gateway` | `chat/baas_gateway.py` | one authenticated `POST` to BaaS `/openapi/v1/chat/stream`, then consume its SSE `DefaultStreamConverter` frames (`delta` / `final` / `error` / `aborted`); the platform owns bot resolution, session bookkeeping and the engine conversation. A stream that ends without `final` is a failure. |
+
+Selection is the `user_config.agentswarm.chat` block: `transport` is
+`engine_ws` or `baas_gateway`, and any other value fails at config parse time
+instead of silently downgrading; an absent block keeps `engine_ws`. The
+`chat.baas_gateway` sub-block (read only for that channel) carries
+`resource_key_prefix` (default `agent_swarm`; the authorized key is
+`<prefix>_<tenant>`), `issuer=backend`, `audience=baas` and `key_id=bare`.
+Both channels use the deployment default
+`agentswarm.executor.bot_chat_timeout_seconds` (1800s); a per-run
+`bot_chat_timeout_seconds` may tighten it, and a transport never delegates its
+deadline to the engine or platform. Both log one `[chat][leg]` line that
+differs only in `transport=`, so one grep names the channel a run used.
+
+The BaaS channel mints its own short-lived service principal
+(`core/gateway_principal/baas_service_principal.py`): BaaS authorizes the
+`(resource_key, tenant)` row, and when present
+`principals[0].app.bot_id` narrows that grant to one exact bot. The claim is
+normalized the way the platform normalizes the request body (a zero-padded
+entity id matches its memorable form); an absent claim emits no `bot_id`, so an
+unconfigured caller's token is unchanged. A claimed bot still needs a grant
+naming it — the claim is never a bypass. BaaS owns the verification side in
+[ADR 0017 exact bot claim](../../../../../../baas/docs/adr/0017-exact-bot-claim.md)
+and [ADR 0016 wildcard mapping](../../../../../../baas/docs/adr/0016-wildcard-bot-mapping.md).
+
+`host.py` delegates `BotPlatform.chat` to the injected transport with
+`SessionMode.FRESH`; with no transport injected (the default) it runs the
+engine leg with the pre-seam behavior.
 
 ## Swarm model
 
@@ -337,6 +380,35 @@ config → 400; unknown run → 404. SSE `run_events` advance row
 cursors (`after_agent_id`, `after_round_id`, `after_event`) — each event
 emits once per stream.
 
+#### Persona identity: one derivation, one identity per attempt
+
+A bot-kind agent provisions a platform Bot under
+`agent_swarm_` + `sha1(f"{run_id}:{agent_id}:{attempt}")[:16]`, with no
+separator inserted before the digest (host `bot_id_for` /
+`spawn_idempotency_key`). Creation, adoption, status reads and teardown all
+call that one function, so a persona id is reproducible from the triple.
+
+`attempt` is the agent's **lifetime** ordinal — the `slice_retry_index` of
+its `ac_agent_swarm_agent_attempt` row — not the pool's in-slice counter. The
+counter restarts at 1 on every claim, and a re-derived id would collide on the
+platform's `uk_bot_id_entity_id_env` (deletion there is a soft update, so the
+failed row keeps the tuple). The pool therefore starts each slice after the
+ledger's highest ordinal, and a retry always derives a new id.
+
+A derived id that already exists is never inserted again:
+
+- still `PENDING`/`PROVISIONING` → adopted, no second submission;
+- terminal or soft-deleted → `NonRetryableProvisioningError` whose message is
+  `persona identity collision: bot_id=… already exists (…)`. It is
+  non-retryable on purpose: every retry would hit the same row, so the pool
+  fails the agent immediately instead of spending its attempt budget on
+  identical duplicates. A duplicate that still reaches the platform (a
+  concurrent create) is reclassified to the same error.
+
+Operators: a `persona identity collision` failure means the ordinal and the
+identity disagreed, not that the platform is unhealthy. Grep the reason;
+the agent row and the attempt ledger name the ordinals involved.
+
 ### Bot-create human gate (`AWAITING_AUTHORIZATION`)
 
 Bot lifecycle states (`ac_agent_swarm_agent.bot_state`) are
@@ -351,8 +423,13 @@ consent page) never enter the gate (the decision keys off the application
 status being pending, never off the presence of consent URLs).
 
 A creation apply whose report is `RUNNING` remains `PROVISIONING`, even
-when the container is already active. Only a succeeded creation apply can
-make an active bot `READY`; an unfinished apply is not `APPLY_FAILED`.
+when the container is already active; an unfinished apply is not `APPLY_FAILED`.
+Only a succeeded `create:on_container` apply can make an active bot `READY`
+before its creation job settles. A succeeded `create:pre_container` apply
+does not prove on-container delivery: a live creation remains `PROVISIONING`,
+and a terminal creation keeps the job's existing success or failure verdict.
+A successful record-first creation still requires an active bot before `READY`;
+all terminal pre-container reports wait while the creation job is live.
 
 **Run detail** — an agent with a passport application actually PENDING
 inside its window carries an additive `authorization` descriptor. Presence

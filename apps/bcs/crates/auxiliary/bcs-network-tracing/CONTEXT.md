@@ -21,7 +21,8 @@ to the embedding composition root. Public executables use the default no-op.
 ## Behavior
 
 Incoming HTTP scope ends at response-header readiness. BCS composition excludes
-WebSocket endpoints, health/metrics probes and static manifest/assets routes.
+WebSocket endpoints, health/metrics probes, diagnostic/retired routes and static
+manifest/assets routes.
 It does not encompass WebSocket frames or consume streaming bodies. Client
 spans likewise end at response headers; gRPC clients record the initial status.
 Stream-message and final-trailer tracing require a separate future contract.
@@ -73,6 +74,21 @@ the gateway span; an inner business span can in turn parent an outbound network
 span through the provider's ambient hook. A provider from another namespace
 leaves W3C extraction and the original OTel namespace independent. With no
 provider, existing behavior is unchanged.
+
+The HTTP server middleware also puts the provider's validated trace ID in
+`HttpServerTraceId` when it has one. The ID comes from the server call's own
+correlation context. Versioned HTTP adapters can use it as response metadata.
+
+When no `bcs-tracing-api` provider is installed, bootstrap may run a V1-only
+OpenTelemetry fallback middleware that shares `HttpServerFilter` route
+exclusions, records response status and request cancellation, and populates
+`HttpServerTraceId` only from sampled server spans. Both paths intentionally
+align on route filtering, cancellation recording, and omitting `HttpServerTraceId`
+when no eligible ID exists (with an installed provider always taking precedence,
+even when its `log_correlation` returns `None`). By design, `bcs-tracing-api`
+`current_log_correlation()` business log enrichment and SPI client propagation
+belong only to the provider path; the no-provider OTel fallback does not inject
+IDs into `current_log_correlation()`.
 
 ## Tests
 

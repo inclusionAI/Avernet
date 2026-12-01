@@ -1,4 +1,5 @@
 import { recoveryTargetSnapshot } from "../agent-service.js";
+import { notificationBotConfig } from "./bot-config-fixture.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SessionRecoveryError } from "../errors.js";
 import { DingTalkCardNotDispatchedError } from "../../../notifications/dingtalk-sender.js";
@@ -20,15 +21,12 @@ function setup(callbackFails = false, now = () => 100) {
     create: async value => { if (records.has(value.taskId)) throw new Error("duplicate"); records.set(value.taskId, structuredClone(value)); },
     find: async id => records.has(id) ? structuredClone(records.get(id)!) : null,
     listForEvent: async (eventId, ownerId, isAdmin) => [...records.values()].filter(value => value.request.event_id === eventId && (isAdmin || value.request.target.entity_id === ownerId || value.shared === true)),
-    listForReporting: async (limit, afterTaskId = "") => ({ tasks: [...records.values()].filter(value => value.taskId > afterTaskId && value.pending_results.length > 0).sort((a, b) => a.taskId.localeCompare(b.taskId)).slice(0, limit), nextTaskId: "" }),
     listForMaintenance: async (limit, afterTaskId = "") => [...records.values()].filter(value => value.taskId > afterTaskId).slice(0, limit),
     update: async (id, version, change) => {
       const value = records.get(id); if (!value || value.version !== version) return null;
-      const changed = change(structuredClone(value)); records.set(id, structuredClone(changed)); return changed;
+      const { resultToReport: _snapshot, ...changed } = change(structuredClone(value)); records.set(id, structuredClone(changed)); return changed;
     },
-    acknowledgeResult: async (id, version) => { const value = records.get(id)!; value.pending_results = value.pending_results.filter(item => item.result_version !== version); },
-    claimResult: async (id, version) => records.get(id)?.pending_results[0]?.result_version === version ? 1 : null,
-    failResult: async () => {},
+    appendResultOutcome: async () => {},
     appendNotification: async (id, event) => { const value = records.get(id)!; if (value.timeline.some(item => item.event_id === event.event_id)) return false; value.timeline.push(event); return true; },
   };
   const delivery = { create: vi.fn().mockResolvedValue({ event_id: "evt", delivery_key: "send1", status: "accepted" }) };
@@ -42,6 +40,64 @@ function setup(callbackFails = false, now = () => 100) {
 }
 
 describe("self-healing task orchestration", () => {
+  it("enriches a page from its verified directory scope without confusing equal IDs across owners or environments", async () => {
+    const { service, deps } = setup();
+    const item = { taskId: 'SR-name', botId: 'default', entityId: 'owner', env: 'prod', sessionKey: 'original',
+      status: 'completed' as const, phase: 'verify' as const, effect: 'recovered' as const, createdAt: 1 };
+    deps.tasks.listTasks = vi.fn().mockResolvedValue({ items: [item], total: 1, page: 1, pageSize: 20 });
+    deps.resolveSpaceTaskTargets = vi.fn().mockResolvedValue([
+      { bot_id: 'default', entity_id: 'owner', env: 'pre', botName: 'Pre Bot' },
+      { bot_id: 'default', entity_id: 'other', env: 'prod', botName: 'Other Owner Bot' },
+      { bot_id: 'default', entity_id: 'owner', env: 'prod', botName: 'Directory Bot' },
+    ]);
+    deps.resolveBotName = vi.fn();
+    expect((await service.listTasks({ spaceId: '97' }, actor)).items[0]).toEqual({ ...item, botName: 'Directory Bot' });
+    expect(deps.resolveSpaceTaskTargets).toHaveBeenCalledOnce();
+    expect(deps.resolveBotName).not.toHaveBeenCalled();
+    expect((await service.listTasks({}, actor)).items[0]).toEqual(item);
+  });
+  it("looks up a detail name only after authorization and never persists it into the recovery request", async () => {
+    const { service, deps, records } = setup();
+    const { task_id } = await service.create(request, actor); await flush();
+    deps.resolveBotName = vi.fn().mockResolvedValue('Directory Bot');
+    await expect(service.detail(task_id, { userId: 'stranger', isAdmin: false })).rejects.toMatchObject({ status: 403 });
+    expect(deps.resolveBotName).not.toHaveBeenCalled();
+    expect(await service.detail(task_id, actor)).toMatchObject({ botName: 'Directory Bot' });
+    expect(deps.resolveBotName).toHaveBeenCalledExactlyOnceWith(request.target);
+    expect(records.get(task_id)!.request).not.toHaveProperty('botName');
+    expect(records.get(task_id)!).not.toHaveProperty('botName');
+    deps.resolveBotName = vi.fn().mockRejectedValue(new Error('directory unavailable'));
+    expect(await service.detail(task_id, actor)).not.toHaveProperty('botName');
+  });
+
+  it("resolves an authenticated space scope and keeps unscoped legacy reads unchanged", async () => {
+    const { service, deps } = setup();
+    const page = { items: [], total: 0, page: 1, pageSize: 20 };
+    const list = vi.fn().mockResolvedValue(page);
+    deps.tasks.listTasks = list;
+    const targets = [{ bot_id: 'default', entity_id: 'owner', env: 'prod' }];
+    const resolve = vi.fn().mockResolvedValue(targets);
+    deps.resolveSpaceTaskTargets = resolve;
+    expect(await service.listTasks({ spaceId: '97' }, actor)).toEqual(page);
+    expect(resolve).toHaveBeenCalledWith('owner', '97');
+    expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ spaceId: '97' }), 'owner', targets);
+    resolve.mockClear();
+    await service.listTasks({}, actor);
+    expect(resolve).not.toHaveBeenCalled();
+    expect(list).toHaveBeenLastCalledWith(expect.not.objectContaining({ spaceId: expect.anything() }), 'owner', undefined);
+  });
+  it("never falls back to global tasks when space scope is unavailable or denied", async () => {
+    const { service, deps } = setup();
+    const list = vi.fn();
+    deps.tasks.listTasks = list;
+    await expect(service.listTasks({ spaceId: '97' }, actor)).rejects.toMatchObject({ status: 503 });
+    deps.resolveSpaceTaskTargets = vi.fn().mockRejectedValue(new Error('directory unavailable'));
+    await expect(service.listTasks({ spaceId: '97' }, actor)).rejects.toMatchObject({ status: 503 });
+    deps.resolveSpaceTaskTargets = vi.fn().mockRejectedValue(new SessionRecoveryError(403, 'forbidden', 'not a space member'));
+    await expect(service.listTasks({ spaceId: '97' }, actor)).rejects.toMatchObject({ status: 403 });
+    await expect(service.listTasks({ spaceId: '97' }, { userId: '', isAdmin: false })).rejects.toMatchObject({ status: 401 });
+    expect(list).not.toHaveBeenCalled();
+  });
   it("dispatches TE assessment after persisting the diagnostic trace ID", async () => {
     const { service, records, agent, deps } = setup();
     deps.resolveTarget = async () => recoveryTargetSnapshot({
@@ -65,7 +121,7 @@ describe("self-healing task orchestration", () => {
 
   it.each(["none", "unknown", "performed", "accepted", "unknown_delivery", "missing_read"] as const)(
     "closes an assessment as unnecessary only with verified evidence and no possible intervention (%s)", async scenario => {
-      const { service, records, agent } = setup();
+      const { service, records, agent, reporter } = setup();
       const { task_id } = await service.create(request, actor);
       const task = records.get(task_id)!;
       task.interventionStatus = scenario === "unknown" || scenario === "performed" ? scenario : "none";
@@ -83,7 +139,7 @@ describe("self-healing task orchestration", () => {
 
       if (scenario !== "none") {
         await expect(assessed).rejects.toMatchObject({ status: 422 });
-        expect(records.get(task_id)).toMatchObject({ status: "running", phase: "assess", pending_results: [] });
+        expect(records.get(task_id)).toMatchObject({ status: "running", phase: "assess" });
         expect(agent.release).not.toHaveBeenCalled();
         return;
       }
@@ -91,11 +147,11 @@ describe("self-healing task orchestration", () => {
       expect(records.get(task_id)).toMatchObject({
         status: "completed", phase: "assess", completionReason: "no_recovery_needed",
         judgment: { effect: "unknown", evidence_ids: ["read"] },
-        pending_results: [{ status: "completed", completion_reason: "no_recovery_needed", intervention_status: "none", effect: "unknown" }],
       });
+      expect(reporter.report).toHaveBeenCalledWith(expect.objectContaining({ status: "completed", completion_reason: "no_recovery_needed", intervention_status: "none", effect: "unknown" }));
       expect(agent.release).toHaveBeenCalledOnce();
     });
-  it("retries card creation if the first request never left the notifier", async () => {
+  it("does not retry failed card creation from maintenance", async () => {
     let now = 40000;
     const { service, records, deps } = setup(false, () => now);
     const { task_id } = await service.create(request, actor); await flush();
@@ -104,16 +160,16 @@ describe("self-healing task orchestration", () => {
     task.ownerRequest = { requestId: "r1", revision: 1, status: "pending", reason: "permission", summary: "权限", instructions: "申请权限", evidence_ids: [], resumePhase: "assess", createdAtMs: 1 };
     const notify = vi.fn().mockRejectedValueOnce(new DingTalkCardNotDispatchedError(new Error("token unavailable"))).mockResolvedValueOnce(true);
     deps.notifier.notifyOwnerRequest = notify;
-    await service.maintenance(); await flush();
+    await service.setTaskShared(task_id, true, actor); await flush();
     expect(records.get(task_id)?.timeline.at(-1)?.payload).toMatchObject({ operation: "create", dispatched: false });
 
     now += 61000;
     await service.maintenance(); await flush();
-    expect(notify.mock.calls.map(([input]) => input.updateOnly)).toEqual([false, false]);
-    expect(records.get(task_id)?.timeline.at(-1)?.payload).toMatchObject({ operation: "create", state: "sent" });
+    expect(notify.mock.calls.map(([input]) => input.updateOnly)).toEqual([false]);
+    expect(records.get(task_id)?.timeline.at(-1)?.payload).toMatchObject({ operation: "create", dispatched: false });
   });
 
-  it("reconciles a crashed card send with bounded updates of the same instance, retaining unknown delivery", async () => {
+  it("does not reconcile a crashed card send from maintenance", async () => {
     let now = 40000;
     const { service, records, deps } = setup(false, () => now);
     const { task_id } = await service.create(request, actor); await flush();
@@ -124,11 +180,11 @@ describe("self-healing task orchestration", () => {
     task.timeline.push({ event_id: `${key}-0`, at_ms: 1, kind: "notification", actor: "service", summary: "发送中", payload: { channel: "owner_card", notification_key: key, state: "sending", operation: "create", owner_request_id: "r1" } });
     const notify = vi.fn().mockResolvedValue(true); deps.notifier.notifyOwnerRequest = notify;
     await service.maintenance(); await flush();
-    expect(notify).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ updateOnly: true }));
-    expect(records.get(task_id)?.timeline.at(-1)?.payload).toMatchObject({ state: "unconfirmed", sent: false, synced: true });
-    await service.maintenance(); await flush(); expect(notify).toHaveBeenCalledOnce();
-    now = 200000; await service.maintenance(); await flush(); expect(notify).toHaveBeenCalledTimes(2);
-    now = 400000; await service.maintenance(); await flush(); expect(notify).toHaveBeenCalledTimes(2);
+    expect(notify).not.toHaveBeenCalled();
+    now = 200000; await service.maintenance(); await flush();
+    now = 400000; await service.maintenance(); await flush();
+    expect(notify).not.toHaveBeenCalled();
+    expect(records.get(task_id)?.timeline.at(-1)?.payload).toMatchObject({ state: "sending", operation: "create" });
   });
   it("repairs a late old card write with the latest request instead of leaving a stale button", async () => {
     const { service, records, deps } = setup();
@@ -138,9 +194,9 @@ describe("self-healing task orchestration", () => {
     let finishOld!: (value: boolean) => void;
     const notify = vi.fn().mockImplementationOnce(() => new Promise<boolean>(resolve => { finishOld = resolve; })).mockResolvedValue(true);
     deps.notifier.notifyOwnerRequest = notify;
-    await service.maintenance(); await flush();
+    await service.setTaskShared(task_id, true, actor); await flush();
     records.get(task_id)!.ownerRequest = { ...task.ownerRequest, requestId: "r2", revision: 2, instructions: "仍缺写权限" };
-    await service.maintenance(); await flush();
+    await service.setTaskShared(task_id, false, actor); await flush();
     finishOld(true); await flush();
     expect(notify).toHaveBeenCalledTimes(3);
     expect(notify.mock.calls[2][0]).toMatchObject({ updateOnly: true, task: { ownerRequest: { requestId: "r2", instructions: "仍缺写权限" } } });
@@ -152,9 +208,11 @@ describe("self-healing task orchestration", () => {
     task.execution = { executionId: "exec", stepId: "step", ticketDigest: "digest", jobId: "job", ccSessionId: null,
       state: "running", leaseExpiresAt: 1000, decisionDeadlineAt: null, lastHeartbeatAt: 1, invalidatedAt: null };
     task.evidence = [{ evidence_id: "read", tool_call_id: "call", source: "session_read", location: "original", excerpt: "缺文档权限" }];
+    task.timeline.push({ event_id: "call", at_ms: 10, kind: "operation", actor: "agent", summary: "检查原会话",
+      payload: { raw_tool_call_id: "call", tool_name: "session_read", status: "succeeded" } });
     await service.requestOwner(task_id, task.version, { reason: "permission", summary: "缺文档权限", instructions: "申请原文档读取权限", evidence_ids: ["read"], executionId: "exec" });
     const pending = records.get(task_id)!;
-    expect(pending).toMatchObject({ status: "waiting_owner", plan: null, pending_results: [] });
+    expect(pending).toMatchObject({ status: "waiting_owner", plan: null });
     const id = pending.ownerRequest!.requestId;
     await expect(service.confirmOwner(task_id, id, { userId: "forged", isAdmin: false })).rejects.toMatchObject({ status: 403 });
     records.get(task_id)!.controlPlaneEnvironment = "prod";
@@ -231,11 +289,64 @@ describe("self-healing task orchestration", () => {
     deps.resolveTarget = async () => { throw error; };
     await expect(service.create({ ...request, diagnosis: "PRIVATE_DIAGNOSIS" }, actor)).rejects.toBe(error);
     expect(output.mock.calls[0][0]).toBe("session-recovery");
-    const events = output.mock.calls.map(([_scope, job, event, fields]) => ({ job, event, ...fields }));
+    const allEvents = output.mock.calls.map(([_scope, job, event, fields]) => ({ job, event, ...fields }));
+    const events = allEvents.filter(event => event.job === "session_recovery_task");
     expect(events).toEqual([expect.objectContaining({ job: "session_recovery_task", event: "CREATE_FAILED", outcome: "failed",
-      count: 1, eventId: "evt", botId: "default", environment: "pre", targetEnvironment: "prod", errorCode: "TARGET_LOOKUP_FAILED" })]);
+      count: 1, eventId: "evt", botId: "default", ownerId: "owner", teamKey: "default", pool: "normal",
+      environment: "pre", targetEnvironment: "prod", errorCode: "TARGET_LOOKUP_FAILED" })]);
     expect(events[0].reason).toContain("target resolution failed");
-    expect(JSON.stringify(events)).not.toMatch(/PRIVATE_DIAGNOSIS|private-value/);
+    expect(JSON.stringify(allEvents)).not.toMatch(/PRIVATE_DIAGNOSIS|private-value/);
+  });
+
+  it.each(["high", "normal"] as const)("keeps the resolved %s pool on failed creation without another configuration read", async pool => {
+    const output = vi.mocked(logRepairEvent).mockClear();
+    const { service, deps } = setup();
+    const teamKey = pool === "high" ? "97" : "default";
+    const bots = notificationBotConfig(JSON.stringify({ team_key: teamKey }));
+    const find = vi.spyOn(bots, "find");
+    const app = { findByKey: vi.fn(async (key: string) => key === "session_recovery_teams"
+      ? { enabled: 1, config_json: JSON.stringify({ teams: { "97": { high_protection: true }, default: {} } }) } : null) };
+    deps.botConfigurations = bots; deps.handbookConfig = app;
+    const error = new Error("target lookup unavailable");
+    deps.resolveTarget = vi.fn().mockRejectedValue(error);
+    await expect(service.create(request, actor)).rejects.toBe(error);
+    const failures = output.mock.calls.filter(([, , event]) => event === "CREATE_FAILED");
+    expect(failures).toHaveLength(1);
+    expect(failures[0][3]).toMatchObject({ pool, teamKey, ownerId: "owner", count: 1 });
+    expect(find).toHaveBeenCalledOnce();
+    expect(app.findByKey.mock.calls.filter(([key]) => key === "session_recovery_teams")).toHaveLength(1);
+  });
+
+  it("marks creation failures before team resolution as unknown without doing a logging lookup", async () => {
+    const output = vi.mocked(logRepairEvent).mockClear();
+    const { service, deps } = setup();
+    const unavailable = new Error("admission unavailable");
+    const findByKey = vi.fn();
+    deps.handbookConfig = { findByKey };
+    deps.authorizeCreation = async () => { throw unavailable; };
+    await expect(service.create(request, actor)).rejects.toBe(unavailable);
+    const failures = output.mock.calls.filter(([, , event]) => event === "CREATE_FAILED");
+    expect(failures).toHaveLength(1);
+    expect(failures[0][3]).toMatchObject({ pool: "unknown", ownerId: "owner", count: 1 });
+    expect(findByKey).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { pool: "high", teamKey: "97" }, { pool: "normal", teamKey: "default" }, { pool: undefined, teamKey: undefined },
+  ] as const)("logs execution failure from the saved pool $pool without resolving current policy", async metadata => {
+    const output = vi.mocked(logRepairEvent).mockClear();
+    const { service, deps, records } = setup();
+    const { task_id } = await service.create(request, actor); await flush();
+    const saved = records.get(task_id)!;
+    saved.quotaPool = metadata.pool; saved.teamKey = metadata.teamKey;
+    const findByKey = vi.fn().mockRejectedValue(new Error("policy offline"));
+    deps.handbookConfig = { findByKey };
+    await service.executionFailure(task_id, "execution unavailable", undefined, false, undefined, "AIS_EXECUTION_FAILED");
+    const failures = output.mock.calls.filter(([, , event]) => event === "EXECUTION_FAILED");
+    expect(failures).toHaveLength(1);
+    expect(failures[0][3]).toMatchObject({ pool: metadata.pool ?? "unknown", ownerId: "owner", count: 1 });
+    expect(failures[0][3]?.teamKey).toBe(metadata.teamKey);
+    expect(findByKey).not.toHaveBeenCalled();
   });
 
   it("does not count accepted duplicates, invalid inputs or expected conflicts as creation failures", async () => {
@@ -363,22 +474,17 @@ describe("self-healing task orchestration", () => {
     const task = await service.detail(ack.task_id, actor);
     expect(task.phase).toBe("assess"); expect(task.timeline[1].summary).toContain("不实际发送");
   });
-  it("retains the exact saved result when callback fails and never resends advice", async () => {
-    const { service, records, delivery, reporter } = setup(true);
+  it("reports a committed failure immediately and never resends advice on duplicate creation", async () => {
+    const { service, delivery, reporter } = setup();
     const ack = await service.create(request, actor); await flush();
     await service.recordDelivery(ack.task_id, { event_id: "evt", delivery: { delivery_key: "send1", status: "accepted",
       result_text: "通道接受", started_at_ms: 1, finished_at_ms: 2, error: null } });
-    await service.reportResults();
     expect(reporter.report).not.toHaveBeenCalled();
     await service.executionFailure(ack.task_id, "执行失败，任务结束");
-    await service.reportResults();
-    const saved = records.get(ack.task_id)!.pending_results[0];
-    expect(saved.result_version).toBe(3);
-    reporter.report.mockResolvedValueOnce(undefined);
-    await service.create(request, actor);
-    await service.reportResults();
-    expect(reporter.report).toHaveBeenLastCalledWith(saved);
-    expect(records.get(ack.task_id)!.pending_results).toEqual([]);
+    expect(reporter.report).toHaveBeenCalledOnce();
+    expect(reporter.report.mock.calls[0][0]).toMatchObject({ result_version: 3, status: "failed" });
+    await service.create(request, actor); await flush();
+    expect(reporter.report).toHaveBeenCalledOnce();
     expect(delivery.create).not.toHaveBeenCalled();
   });
   it("does not reveal another Owner's task", async () => {
@@ -422,7 +528,7 @@ describe("self-healing task orchestration", () => {
     expect(await service.list(request.event_id, { userId: "reader", isAdmin: false })).toHaveLength(1);
     await service.setTaskShared(task_id, false, { userId: "admin", isAdmin: true });
     await expect(service.detail(task_id, { userId: "reader", isAdmin: false })).rejects.toMatchObject({ status: 403 });
-    expect(records.get(task_id)).toMatchObject({ phase: "assess", status: "running", pending_results: [] });
+    expect(records.get(task_id)).toMatchObject({ phase: "assess", status: "running" });
     expect(agent.start).toHaveBeenCalledTimes(1); expect(reporter.report).not.toHaveBeenCalled();
   });
 });
@@ -430,19 +536,19 @@ describe("self-healing task orchestration", () => {
 it("slow callbacks cannot block state changes or expire an Owner wait", async () => {
   const { service, records, reporter, agent } = setup();
   const ack = await service.create(request, actor); await flush();
+  let unblock!: () => void;
+  reporter.report.mockImplementationOnce(() => new Promise<void>(resolve => { unblock = resolve; }));
   await service.executionFailure(ack.task_id, "执行失败，任务结束");
   const waiting = await service.create({ ...request, event_id: "owner-wait" }, actor); await flush();
   const value = records.get(waiting.task_id)!;
   value.status = "waiting_owner"; value.ownerDeadlineAt = 1;
   value.execution = { state: "running" } as any;
   agent.release.mockClear();
-  let unblock!: () => void;
-  reporter.report.mockImplementation(() => new Promise<void>(resolve => { unblock = resolve; }));
-  const reporting = service.reportResults(); await flush();
-  await service.maintenance(); expect(agent.release).not.toHaveBeenCalled();
-  expect(records.get(ack.task_id)!.pending_results).toHaveLength(1);
-  unblock(); await reporting;
-  expect(records.get(ack.task_id)!.pending_results).toEqual([]);
+  try {
+    await service.maintenance(); expect(agent.release).not.toHaveBeenCalled();
+    expect(records.get(ack.task_id)!.status).toBe("failed");
+    expect(reporter.report).toHaveBeenCalledOnce();
+  } finally { unblock(); await service.dispose(); }
 });
 
 
@@ -450,22 +556,21 @@ it("terminal annotations and repeated failure reports do not enqueue another res
   const { service, records, reporter } = setup();
   const ack = await service.create(request, actor); await flush();
   await service.executionFailure(ack.task_id, "执行失败");
-  await service.reportResults();
+  await flush();
   await service.annotate(ack.task_id, actor, { layer: "effect", correct: null, reason: "人工复核", evidence_ids: [] });
   await service.executionFailure(ack.task_id, "重复上报");
-  await service.reportResults();
+  await flush();
   expect(reporter.report).toHaveBeenCalledOnce();
-  expect(records.get(ack.task_id)!.pending_results).toEqual([]);
 });
 it("makes concurrent stop requests idempotent without a duplicate final result", async () => {
-  const { service, records } = setup();
+  const { service, records, reporter } = setup();
   const ack = await service.create(request, actor); await flush();
   const responses = await Promise.all([service.terminate(ack.task_id, actor), service.terminate(ack.task_id, actor)]);
   expect(responses.every(value => value.status === "canceled")).toBe(true);
   const saved = records.get(ack.task_id)!;
   expect(saved.timeline.filter(event => event.kind === "termination")).toHaveLength(1);
-  expect(saved.pending_results).toHaveLength(1);
-  expect(saved.pending_results[0].status).toBe("canceled");
+  expect(reporter.report).toHaveBeenCalledOnce();
+  expect(reporter.report.mock.calls[0][0]).toMatchObject({ status: "canceled" });
 });
 
 it("validates runtime identity only through the recovery creation contract", () => {
@@ -567,7 +672,7 @@ it("clears a paused summary when the same task resumes observation", async () =>
 
 it.each(["observe", "verify"] as const)("preserves recovery at maintenance expiry after waiting for delivery in %s", async phase => {
   let now = 100;
-  const { service, records, agent } = setup(false, () => now);
+  const { service, records, agent, reporter } = setup(false, () => now);
   const { task_id } = await service.create(request, actor); await flush();
   await service.recordDelivery(task_id, { event_id: "evt", delivery: { delivery_key: "send1", status: "accepted",
     result_text: "accepted", started_at_ms: 1, finished_at_ms: 2, error: null } });
@@ -576,24 +681,46 @@ it.each(["observe", "verify"] as const)("preserves recovery at maintenance expir
   const deadline = task.observationDeadlineAt!;
   await service.observe(task_id, task.version, { delivery: "unconfirmed", response: "unknown", effect: "recovered",
     summary: "原任务已恢复，等待触达证据", evidence_ids: ["proof"] }, [], "不应提前保存的最终总结");
-  expect(records.get(task_id)).toMatchObject({ status: "running", phase, pending_results: [], observationDeadlineAt: deadline, judgment: { effect: "recovered" } });
+  expect(records.get(task_id)).toMatchObject({ status: "running", phase, observationDeadlineAt: deadline, judgment: { effect: "recovered" } });
   expect(records.get(task_id)?.final_summary).toBeUndefined();
   expect(agent.release).not.toHaveBeenCalled();
   now = deadline;
   await service.maintenance();
   expect(records.get(task_id)).toMatchObject({ status: "completed", phase, observationDeadlineAt: deadline,
-    judgment: { effect: "recovered", delivery: "unconfirmed", evidence_ids: ["proof"] },
-    pending_results: [expect.objectContaining({ effect: "recovered", intervention_status: "unknown" })] });
+    judgment: { effect: "recovered", delivery: "unconfirmed", evidence_ids: ["proof"] } });
+  expect(reporter.report).toHaveBeenCalledWith(expect.objectContaining({ effect: "recovered", intervention_status: "unknown" }));
   expect(agent.release).toHaveBeenCalledOnce();
 });
 
 
 it("retains confirmed business recovery when an execution ends before delivery is confirmed", async () => {
-  const { service, records } = setup();
+  const { service, records, reporter } = setup();
   const { task_id } = await service.create(request, actor); await flush();
   const task = records.get(task_id)!; task.phase = "observe";
   task.judgment = { delivery: "unconfirmed", response: "unknown", effect: "recovered", summary: "业务产物已恢复，等待触达证据", evidence_ids: [] };
   await service.executionFailure(task_id, "AIS execution timed out");
-  expect(records.get(task_id)).toMatchObject({ status: "failed", judgment: { effect: "recovered", delivery: "unconfirmed" },
-    pending_results: [expect.objectContaining({ status: "failed", effect: "recovered", intervention_status: "unknown" })] });
+  expect(records.get(task_id)).toMatchObject({ status: "failed", judgment: { effect: "recovered", delivery: "unconfirmed" } });
+  expect(reporter.report).toHaveBeenCalledWith(expect.objectContaining({ status: "failed", effect: "recovered", intervention_status: "unknown" }));
+});
+
+it("does not scan when maintenance ownership has already been lost", async () => {
+  const { service, deps } = setup();
+  const scan = vi.spyOn(deps.tasks, "listForMaintenance");
+  await expect(service.maintenance(() => { throw new Error("lease lost"); })).rejects.toThrow("lease lost");
+  expect(scan).not.toHaveBeenCalled();
+});
+it("stops after an in-flight scan loses ownership, before touching any returned task", async () => {
+  const { service, deps, records, agent } = setup();
+  const { task_id } = await service.create(request, actor);
+  await flush();
+  agent.start.mockClear();
+  let lost = false;
+  const scan = vi.spyOn(deps.tasks, "listForMaintenance").mockImplementation(async () => {
+    lost = true;
+    return [structuredClone(records.get(task_id)!)];
+  });
+  await expect(service.maintenance(() => { if (lost) throw new Error("lease lost"); })).rejects.toThrow("lease lost");
+  expect(scan).toHaveBeenCalledOnce();
+  expect(agent.start).not.toHaveBeenCalled();
+  expect(records.get(task_id)).toMatchObject({ status: "running", phase: "assess", version: 1 });
 });

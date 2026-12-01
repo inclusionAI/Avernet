@@ -548,7 +548,7 @@ S6
        读取已落图的权威 next_node: TaskNode
     -> TaskDispatcher.dispatch(next_node)（内部返回 dispatched_node: TaskNode）
        -> 接力派发策略内部调用 TaskRunner.start_run(next_node)
-    -> HTTP Adapter 返回 {ok: true, node_id}；下一棒收到 task_id + node_id
+    -> HTTP Adapter 返回 {ok: true, node_id, handoff_display?}；下一棒收到 task_id + node_id
 ```
 
 `TaskReportResult` 是统一上报接口的目标返回领域对象：S4b 产生 `execution_report`，S5.5 产生 `planning_report`。Bot 在 S5.5 接纳且命中执行者后调用 S6；首棒没有前一棒 Skill，由后台消费者触发同一派发逻辑。旧版 S6/S7 的规划与选人职责已并入 S5，S6 专指实际交接。
@@ -709,7 +709,7 @@ PLAN_RESULT(event=TaskNode, run_mode=single_bot/coop_group) + APPLIED -> target_
 
 `report` 是节点状态迁移，不是可任意追加的事件流：每次有效执行尝试的 `EXECUTION_RESULT` 和每个节点最终的 `PLAN_RESULT` 各只能接纳一次。Backend 在首派前生成 `relay_token`；只有开启新的执行代次并重新 prepare/dispatch 时才轮换该值。Relay 运行时无进展的 same-session harness 恢复不轮换 token，只在既有会话发送自然语言续跑消息。Bot 使用派发指令中的代次值调用节点级 context/report/dispatch，旧执行代次持旧值的迟到请求被拒绝。Relay Skill 只调用生产内网白名单保护的 `/api/v1/collaboration/tasks/**`，不携带用户或 Bot 认证凭证；`relay_token` 仅是节点执行代次栅栏，不是通用身份凭证。`event_id` 由 Bot 调用层为每个上报事件生成，同一 HTTP 请求重试必须复用；Backend 将事件 ID、规范化内容指纹和原 `TaskReportResult` 与图谱迁移同事务保存。相同事件重试返回原结果（包括 `target_node_id`），相同 ID 不同内容或同一阶段不同内容返回冲突；并发由图谱版本和唯一后继关系兜底。Relay 是 Skill 驱动执行，携带当前 `relay_token` 的新上报代表 Bot 侧最新执行事实，不以节点后台快照状态（例如 `HUNG`）拒绝；上报落地后的终态迁移以该事实为准。Bot 不生成 `relay_token`，也不传 graph_version、attempt 或自报身份；不修改 BaaS/OpenClaw 插件。
 
-`trace` 是使 Bot 本地推理过程在后端可观测的唯一补充载荷，不参与状态机分支。`EXECUTION_RESULT.trace` 必须按顺序覆盖 S1、S2、S3、S4a、S4b 的执行检查点；`PLAN_RESULT.trace` 必须按顺序覆盖 S5.1～S5.5 的检查点。`trace` 是 HTTP 可选字段；一旦提供，`trace.steps` 必须存在，每个 step 必须是扁平七字段 `action_type/action_input/action_result/status_from/status_to/boost_reason/error_msg`，不允许 `step/status/detail` 旧结构或额外一级字段。`action_type` 直接使用该步骤的 S 码，不能使用 `execute/plan` 等旧事件名；`action_input` 只能是字符串或 `None`，记录该步骤输入，结构化内容必须序列化为 JSON 文本；`action_result` 必须是非空字符串，记录该步骤推理输出/产出摘要，且必须是可解析的 JSON object 字符串，包含非空 `status` 字段与至少一个实际输出字段；`completed/failed/ready/not_applicable` 等状态值只能作为 JSON 内的 `status` 字段；`boost_reason` 记录执行过程证据：为什么推进、为什么选择等等维度信息；`error_msg` 记录失败原因；`status_from/status_to` 记录本步骤前后节点状态。每个 `TaskReportTraceStep` 只包含该步骤的事实和必要摘要，不包含 `relay_token`、原始凭证或可被请求方伪造的图谱版本。Backend 在接纳报告时把每个 trace step 独立写入 `task_trajectory_events`；后续同事件的幂等重试不重复追加。trace 变化视作同一 `event_id` 的内容变化，服务端返回冲突。S6 由 dispatch API 的服务端动作日志和 dispatch 轨迹事件记录，不要求 Bot 事后补一条第三个 report 事件；S6 服务端记录同样沿用七字段语义，`action_result` 记录实际派发输出 JSON（包含 `status` 与派发结果字段），不是 delivered/failed 裸状态词，失败原因保存在 `error_msg`。
+`trace` 是使 Bot 本地推理过程在后端可观测的唯一补充载荷，不参与状态机分支。`EXECUTION_RESULT.trace` 必须按顺序覆盖 S1、S2、S3、S4a、S4b 的执行检查点；`PLAN_RESULT.trace` 必须按顺序覆盖 S5.1～S5.5 的检查点。`trace` 是通用上报接口长期保留的 HTTP 可选字段；分布式接力 Runtime 不要求构造或上报轨迹，正确性校验不依赖它。不提供时不写 Bot 步骤轨迹，服务端业务动作日志照常保留；一旦提供，`trace.steps` 必须存在，每个 step 必须是扁平七字段 `action_type/action_input/action_result/status_from/status_to/boost_reason/error_msg`，不允许 `step/status/detail` 旧结构或额外一级字段。`action_type` 直接使用该步骤的 S 码，不能使用 `execute/plan` 等旧事件名；`action_input` 只能是字符串或 `None`，记录该步骤输入，结构化内容必须序列化为 JSON 文本；`action_result` 必须是非空字符串，记录该步骤推理输出/产出摘要，且必须是可解析的 JSON object 字符串，包含非空 `status` 字段与至少一个实际输出字段；`completed/failed/ready/not_applicable` 等状态值只能作为 JSON 内的 `status` 字段；`boost_reason` 记录执行过程证据：为什么推进、为什么选择等等维度信息；`error_msg` 记录失败原因；`status_from/status_to` 记录本步骤前后节点状态。每个 `TaskReportTraceStep` 只包含该步骤的事实和必要摘要，不包含 `relay_token`、原始凭证或可被请求方伪造的图谱版本。Backend 在接纳报告时把每个 trace step 独立写入 `task_trajectory_events`；后续同事件的幂等重试不重复追加。trace 变化视作同一 `event_id` 的内容变化，服务端返回冲突。S6 由 dispatch API 的服务端动作日志和 dispatch 轨迹事件记录，不要求 Bot 事后补一条第三个 report 事件；S6 服务端记录同样沿用七字段语义，`action_result` 记录实际派发输出 JSON（包含 `status` 与派发结果字段），不是 delivered/failed 裸状态词，失败原因保存在 `error_msg`。
 
 响应丢失后 Runtime 先经 S1 查询接纳阶段：已接纳则使用投影的原 patch/结果续跑，不重新调用 LLM 生成第二份可能不同的请求；未接纳才重试当前事件。
 
@@ -1345,7 +1345,7 @@ def select_executor(
     return next_node
 ```
 
-服务端下发的 S5d 允许执行模态白名单来自任务创建时冻结的 `runtime_profile.allowed_run_modes`。无论是否连续接力，S5.4 都必须在本地候选中排除 `TaskContext.used_executor_ids` 里的历史执行者；若排除后候选为空，按既有规划失败语义收口。Bot 只能从白名单内选择 `run_mode`；`MISS` 仅在 `bbs` 被允许时转 BBS。若候选不足且 `bbs` 被禁用，S5.4 不伪造 HIT，必须转为规划失败：`event=None`、`task_acceptance_result=None`、`failure_reason=bbs_disabled_and_no_candidate`。
+服务端下发的 S5d 允许执行模态白名单来自任务创建时冻结的 `runtime_profile.allowed_run_modes`。无论是否连续接力，S5.4 都必须在本地候选中排除当前和 `TaskContext.used_executor_ids` 里的历史执行者；Backend 接纳后继规划时也从图谱执行者事实独立校验该约束，不信任 trace 中的排除声明。快照与校验覆盖单 Bot、BBS 认领者及持久化组群方案中的协调者/成员，单 Bot 转群保留原 Bot 身份，群 ID 不作为 Bot ID。显式不同 owner scope 保持身份隔离；历史 bare Bot 身份缺少 owner 时，不能通过新增或省略 owner 绕过同产品 Bot 的排除；若排除后候选为空，按既有规划失败语义收口。Bot 只能从白名单内选择 `run_mode`；`MISS` 仅在 `bbs` 被允许时转 BBS。若候选不足且 `bbs` 被禁用，S5.4 不伪造 HIT，必须转为规划失败：`event=None`、`task_acceptance_result=None`、`failure_reason=bbs_disabled_and_no_candidate`。
 
 S5.4 不新增或复用 `SearchResult` 作为协议对象；Skill 的本地决策直接填充同一个未落图 `TaskNode.run_info`，随后随 `PLAN_RESULT` 一次上报。对于 `run_mode=single_bot`，该值必须是 S5D 实际选中或根据任务目标冻结的真实 Bot ID；Backend 拒绝空白值和决策占位符（如 `NOT_DECIDED`）。S5.2 已将 `task_gaps` 编入下一棒规格，S5.4 不重复接收缺口列表。Relay 首版的候选接口只返回 Bot，故 S5.4 **不支持 `HIT_GROUP`**；若本地决策意外产生该枚举，显式拒绝并重新决策，不把未经检索的 Group ID 写入图谱。`HIT_MULTI_BOTS` 仅允许可确定唯一 manager/master Bot 的 `manager_worker` 组群，Backend 创建成功后填写最终 Group ID；不满足条件的 chat/state_machine 组群不进入首版 Relay。白名单允许时，`MISS` 必须显式为 `run_mode=bbs` 并带原因，不能仅凭 `assignee=None` 推断；白名单禁用 BBS 时按上述规划失败分支处理。用户在发起时显式选择已有 Group 属于首棒目标解析，不受 S5.4 限制。
 
@@ -1438,7 +1438,7 @@ Bot 在 S5.5 获得 `TaskReportResult(APPLIED, target_node_id)` 且命中执行�
 
 ### 12.4 API 映射
 
-Skill 通过生产内网白名单保护的 `POST /api/v1/collaboration/tasks/dispatch` 触发 S6，请求携带 `task_id`、`origin_node_id`、`target_node_id` 与当前棒 `relay_token`。HTTP Adapter 校验当前执行代次并读取已落图 `next_node`，再调用 `TaskDispatcher.dispatch(next_node)`；不能信任请求体提供的完整节点或执行者。节点状态、前后继关系及待投递意图认领由 Dispatcher 所在的核心链路校验，不放进 HTTP Adapter 的业务判断。HTTP 成功响应保持 `{ok: true, node_id: target_node_id}` 最小摘要，不序列化完整 `TaskNode` 或图谱反向引用；投递中返回 `409 Conflict` 与 `Retry-After`。`TaskRunner.start_run(next_node)` 是接力派发策略内部实现，不作为第二个 HTTP 接口。Backend 后继棒恢复消费者复用同一 Dispatcher，不额外定义 `TaskService.dispatch_task` 包装方法。
+Skill 通过生产内网白名单保护的 `POST /api/v1/collaboration/tasks/dispatch` 触发 S6，请求携带 `task_id`、`origin_node_id`、`target_node_id` 与当前棒 `relay_token`。HTTP Adapter 校验当前执行代次并读取已落图 `next_node`，再调用 `TaskDispatcher.dispatch(next_node)`；不能信任请求体提供的完整节点或执行者。节点状态、前后继关系及待投递意图认领由 Dispatcher 所在的核心链路校验，不放进 HTTP Adapter 的业务判断。HTTP 成功响应保持 `{ok, node_id, handoff_display?}` 摘要：`handoff_display` 是仅用于当前棒 S6 可见交接卡片的展示投影，可包含 `subject/collaborator_name/entry_url`，缺失字段可省略；它不序列化完整 `TaskNode` 或图谱反向引用，也不参与状态机。投递中返回 `409 Conflict` 与 `Retry-After`。`TaskRunner.start_run(next_node)` 是接力派发策略内部实现，不作为第二个 HTTP 接口。Backend 后继棒恢复消费者复用同一 Dispatcher，不额外定义 `TaskService.dispatch_task` 包装方法。
 
 ## 13. 步骤总表
 
@@ -1454,7 +1454,7 @@ Skill 通过生产内网白名单保护的 `POST /api/v1/collaboration/tasks/dis
 | S5.3 | 搜索候选 | `task_context: TaskContext`、`next_node: TaskNode`；调用依赖 `task_service: TaskService` | 以 `project_candidate_query(next_node.task_spec.goal)` 生成本地候选查询并调用 `search_bots`；`task_context.node_id` 只用于当前棒轨迹归属 | `candidates: list[BotCandidate]` | `POST /search` |
 | S5.4 | 决定执行者 | `next_node: TaskNode`、`candidates: list[BotCandidate]` | Skill 本地决策，向同一个未落图节点填入执行模式、执行者；MISS 显式标记 BBS | 已填执行者的 `next_node: TaskNode` | 无 |
 | S5.5 | 上报规划节点 | `command: TaskReportCommand`；由 S5.1 根任务验收、S5.4 `next_node` 或 S5.2 规划异常三选一构造；前置条件为执行上报 `APPLIED` | Runtime 调 `TaskService.report(command)`，只上报一次 `PLAN_RESULT`；Backend 原子收口或创建唯一后继并写入选人决策 | `planning_report: TaskReportResult` | `POST /callback/report`，`PLAN_RESULT` |
-| S6 | 实际交接 | 后继棒：`task_id`、`origin_node_id`、`planning_report.target_node_id`、`relay_token`；Backend 据此读取权威 `next_node: TaskNode` | Skill 调 HTTP；Adapter 校验 relay_token 执行代次并读取节点，调用 `TaskDispatcher.dispatch(next_node)`。接力策略内部调用 Runner 投递；后台消费者恢复未投递后继意图 | HTTP 返回 `{ok: true, node_id: target_node_id}`；成功表示通道接纳，下一棒进入 S1 | `POST /api/v1/collaboration/tasks/dispatch` → `TaskDispatcher.dispatch(next_node)` |
+| S6 | 实际交接 | 后继棒：`task_id`、`origin_node_id`、`planning_report.target_node_id`、`relay_token`；Backend 据此读取权威 `next_node: TaskNode` | Skill 调 HTTP；Adapter 校验 relay_token 执行代次并读取节点，调用 `TaskDispatcher.dispatch(next_node)`。接力策略内部调用 Runner 投递；后台消费者恢复未投递后继意图 | HTTP 返回 `{ok, node_id, handoff_display?}`；成功表示通道接纳，下一棒进入 S1 | `POST /api/v1/collaboration/tasks/dispatch` → `TaskDispatcher.dispatch(next_node)` |
 
 S4a 的两个关键业务字段定义：
 

@@ -28,10 +28,15 @@ access. Core repeats Provider/credential/admission checks before atomic creation
 A2A Bot names always equal Card.name, including the legacy registration entry.
 Names contain 2..64 Unicode characters, without surrounding whitespace or control
 characters; comparisons are exact and case-sensitive. There is no independent
-local display alias. Summary defaults from Card.description when omitted.
-Explicit updates and URL refreshes atomically synchronize the Bot name, Card,
-source and revision. Skills/descriptions/unknown fields remain in the full Card.
-Card provider/owners/name never grant BCS ownership, visibility or permissions.
+local display alias. Card `description`, `skills`, `domains` and `scopes` project
+verbatim to the corresponding generic `bot_info` capability fields — nothing is
+derived from other Card sections. Every Card write (registration, update,
+replace, URL refresh) rebuilds all four fields from the committed Card: a Card
+that drops a field clears its stored value instead of preserving a previous one.
+Explicit updates and URL refreshes atomically synchronize the Bot name, generic
+`bot_info` capability fields, Card, source and revision. Unknown fields remain
+in the full Card. Card provider/owners/name never grant BCS
+ownership, visibility or permissions.
 
 Text search matches the synchronized BCS name or Bot ID as well as Card
 name/description/skill text. Both candidate count/pagination and final discovery
@@ -50,10 +55,14 @@ All Bot/binding/owner/initial-manager-Human/manager-edge/profile/audit/Card writ
 stay in one transaction. No
 transaction spans network validation, and failed writes propagate as errors.
 
-## Three persisted Bot columns
+## Card columns and independent catalog metadata
 
-Only `agent_card`, nullable `agent_card_url` and `agent_card_revision` remain in
-bcs_bots. Existing id/gmt_create/gmt_modified remain generic Bot audit fields.
+`agent_card`, nullable `agent_card_url` and `agent_card_revision` remain in
+bcs_bots. Independent `catalog_labels` management metadata is added by the new
+MySQL 048 / SQLite 046 migrations; it is never copied into the raw Card.
+See [catalog label contract](../../../apps/bcs/docs/catalog-labels.md) for
+strict validation, Agent omission-clearing versus refresh preservation, typed
+Service API 7.0.0 changes and full Fuse payload semantics. Existing id/gmt_create/gmt_modified remain generic Bot audit fields.
 No separate A2A config table, selected-interface JSON, credential-reference JSON,
 last-validated/next-refresh/error columns or extra Card cache is introduced.
 The Bot gmt_modified can change for unrelated operations, so it is not a Card

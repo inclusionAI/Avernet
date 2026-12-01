@@ -33,6 +33,10 @@ _这是一份"活文档"，用于协调跨多个会话交付公共 `/openapi/v1`
 前端接入会话收藏能力时，请参考
 **[`session-favorites.zh-CN.md`](session-favorites.zh-CN.md)**。
 
+AICoding 专属公共产品接口请参考
+**[`aicoding-openapi-guidelines.zh-CN.md`](aicoding-openapi-guidelines.zh-CN.md)**。
+它们是 OCB 自己定义的产品契约，不是 Track C 的 Engine 透传。
+
 ---
 
 ## 全局视角（请先读这一节）
@@ -583,6 +587,12 @@ Agent，也就是 `specs/2026-08-02-public-api-user-only-principal/` 记录的�
 56 个、不带它的 4 个、`user_id` 从不作为 body 字段或路径段出现、以及 `bot_id` 的位置
 没有变化 —— 所以破坏该规则的路由会在那里失败，而不是等到 review。
 
+**AICoding work-items 是另一类例外。** 它有用户维度，但该维度是签名 human 本人：
+它没有调用方可选的 `user_id`，app-only 调用方会被 `401` 拒绝，也永远返回不了本规则中的
+owner-mismatch `403`。因此生成契约使用基础错误表，而不是
+`USER_SCOPED_ERROR_RESPONSES`；`test_explicit_user_id.py` 把它登记在
+`_AUTHENTICATED_SELF`，同时从 403 断言中排除。
+
 ---
 
 ## 操作共享 Bot 与已发布阶段（`?entity_id=`、`?stage=`）
@@ -1029,6 +1039,10 @@ _注：本组**不再有记录 id**。#1001 让 engine 成为文件的唯一真�
 因此 id 直接退出契约，而不是继续以 `""` 上报——用空串代表"没有 id"是一个哨兵值，
 调用方在失败之前无法把它与真实地址区分开。`GET /stat` 同时取代了 id 寻址的单条查询
 与 `check-name`：它向工作区回答存在性，与列表读取同一个真源，两者不可能互相矛盾。_
+
+`GET /resources` 列表接口接收目录路径，空路径表示工作区根目录。设备拒绝列表请求且父目录条目确认目标为文件时，接口返回 400，提示 `path must refer to a directory`。查询单个条目的元数据使用 `GET /resources/stat`。
+
+`DELETE` 通过父目录列表确认目标存在且类型明确，再清理资源记录和文件内容。目标不存在时返回 404；父目录列表结果无法区分缺失与故障，或目标类型无效时，返回 502。列表报错会继续向上返回，资源记录不会被删除。
 
 _注：这里的 `Page` 是后端在整个目录列表上做的切片——engine 的 `ListDirRequest`
 没有 page/limit/cursor。`page_size` 约束的是响应体，而不是设备往返；翻到后面的页

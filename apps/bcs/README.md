@@ -14,6 +14,19 @@ Public BCS owns coordination contracts, services, adapters and reusable plugins;
 
 - [Local rules](AGENTS.md)
 - [API contracts](api-contracts/README.md)
+- [Configured catalog labels](docs/catalog-labels.md): policy, Agent/Group omission, persistence, full publication and compatibility gates.
+- [Distributed coordination contracts](crates/service-api/bcs-service-api/src/port/repo/distributed/README.md) — portable contracts and provider status
+- [Retained membership amendment](specs/2026-11-20-retained-membership-lease/spec.md) — CAS termination, client clocks and 30-day storage retention
+- [Runtime store plugin API](crates/plugin-api/bcs-store-api/README.md) — capability contracts and provider harnesses
+- [Distributed Direct A2A](crates/services/bcs-direct-a2a-runner/CONTEXT.md) — Gateway admission, typed runner and [host composition](crates/bootstrap/bcs/src/dist_direct_a2a.rs)
+- [Distributed Connector engine](crates/services/bcs-dist-connector/src/lib.rs) — command processing, independent membership renewal and per-call actors
+- [Distributed Worker runtime](crates/services/bcs-dist-worker/README.md) — generic processor, ownership, isolation and bounded recovery
+- [Dispatch supervision](crates/services/bcs-dist-worker/src/supervisor/README.md) — durable remote obligations independent of Task termination
+- [Reliable distributed Inbox](crates/services/bcs-dist-store/src/inbox/README.md) — durable admission, consumption, scheduling and takeover enumeration
+- [Distributed immutable archive](crates/services/bcs-dist-store/src/archive/README.md) — public Result/Blob persistence and committed-effect evidence
+- [Committed TaskFeed](crates/services/bcs-dist-store/src/task_feed/README.md) — output replay, snapshot publication and logical retention
+- [Distributed output projection](crates/services/bcs-dist-projection/README.md) — pure display transform, frozen quotas and replay accounting
+- [Distributed A2A output adapter](crates/adapters/output/bcs-dist-a2a-output/README.md) — Worker-side protocol formatting over neutral committed output
 - [Session deletion protocol](docs/session-delete-protocol.md)
 - [Flow navigation](docs/flows/README.md)
 - [Diagnostic navigation](docs/diagnostics/README.md)
@@ -84,6 +97,9 @@ reach into adapters.
 - **Delivery adapters** (`adapters/http`, `adapters/ws`, `tools/bcs-cli`) own
   their protocol definitions. They call service-api only — never reach into
   services or plugins directly.
+- **Output adapters** (`adapters/output`) implement the pure `port::dist_output`
+  formatter over neutral Worker data. The Worker-side read facade receives them
+  through injection; they do not call core services or repository ports.
 - **Service API** (`application` = inbound use cases, `core` = domain logic,
   `port` = outbound interfaces) is the contract boundary. Inter-component
   behavior is defined here.
@@ -136,9 +152,13 @@ crates/
 │   ├── bcs-config/         # Runtime configuration service
 │   ├── bcs-route-security/ # Routing security and access control
 │   ├── bcs-system-message/ # System notification messages
-│   └── bcs-leader-election/ # Leader election for distributed mode
+│   ├── bcs-leader-election/ # Leader election for distributed mode
+│   ├── bcs-dist-store/     # Distributed executor plane: shared key layout, versions, admission
+│   ├── bcs-dist-connector/ # Distributed Connector engine: rules, claim loop, per-call actors
+│   └── bcs-dist-connector-store/ # Connector store providers: dispatch claim, held dispatch, command feed
 ├── plugin-api/
 │   ├── bcs-auth-api/       # Authentication interface
+│   ├── bcs-store-api/      # Runtime state and ordered-log capabilities
 │   ├── bcs-cache-api/      # Cache interface
 │   ├── bcs-db-api/         # Database interface
 │   ├── bcs-llm-api/        # LLM interface
@@ -171,8 +191,17 @@ crates/
 
 ### Prerequisites
 
-- **Rust** 1.80+ (`rustup` recommended)
+- **Rust** 1.94.0, selected by the repository's [`rust-toolchain.toml`](../../rust-toolchain.toml) (`rustup` required)
 - **cargo-nextest** for running tests: `cargo install cargo-nextest`
+
+Run `bash scripts/setup_dev_env.sh` from this directory to install the pinned
+toolchain and test tools without changing your global Rust default. Public CI,
+Singlebox, Bridge releases, and Rust builder images use the same compiler
+version. Verify the active compiler with `rustc -Vv`: it must report
+`release: 1.94.0` and commit `4a4ef493e3a1488c6e321570238084b38948f6db`.
+The workspace's `rust-version` remains its minimum supported Rust version;
+it does not select the compiler. Compiler upgrades must update these build
+entries together and rerun coverage gates with the new toolchain.
 
 ### Build and Run
 
@@ -221,6 +250,9 @@ cargo test --workspace
 ```
 
 ### Run a Single Integration Test
+
+For live Singlebox coverage scenarios and companion fixtures, see the
+[E2E story guide](scripts/e2e-test/README.md).
 
 ```bash
 # Run only group-related contract tests

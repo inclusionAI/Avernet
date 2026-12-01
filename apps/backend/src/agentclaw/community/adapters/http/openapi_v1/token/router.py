@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request
 
 from agentclaw.community.adapters.http.openapi_v1.contracts import BotIdPath, Envelope
+from agentclaw.community.adapters.http.openapi_v1.dependencies import Principal, require_principal
 from agentclaw.community.adapters.http.openapi_v1.engine_runtime.enums import RuntimeStage
 from agentclaw.community.adapters.http.openapi_v1.errors import (
     CallerIdentityConflictError,
@@ -17,6 +19,7 @@ from agentclaw.community.adapters.http.openapi_v1.errors import (
 )
 from agentclaw.community.adapters.http.openapi_v1.principal import (
     UserIdDep,
+    caller_owner_id,
     refuse_app_only_caller,
 )
 from agentclaw.community.adapters.http.openapi_v1.responses import (
@@ -36,7 +39,6 @@ from agentclaw.community.api.caller_credential import (
 from agentclaw.community.di import Injected
 from agentclaw.community.plugin_api.auth import AuthRequestContext
 from agentclaw.community.adapters.http.openapi_v1.authorization import PublicAPIRoute
-from agentclaw.community.adapters.http.openapi_v1.engine_runtime.friend_chat import FriendUserIdQuery
 from agentclaw.community.adapters.http.openapi_v1.engine_runtime.sessions.file_access import authorize_file_list
 from agentclaw.community.api.engine_runtime_service import EngineRuntimeRelayProtocol
 from agentclaw.community.api.expert_chat_service import ExpertChatServiceProtocol
@@ -59,12 +61,13 @@ token_router = APIRouter(
 )
 
 
-def _auth_request(request: Request) -> AuthRequestContext:
+def _auth_request(request: Request, principal: Principal) -> AuthRequestContext:
     return AuthRequestContext(
         cookies=dict(request.cookies),
         headers=dict(request.headers),
         query_params=dict(request.query_params),
         base_url=str(request.base_url),
+        verified_actor_user_id=caller_owner_id(principal),
     )
 
 
@@ -92,6 +95,7 @@ async def get_bot_iam_token(
     bot_id: BotIdPath,
     request: Request,
     user_id: UserIdDep,
+    principal: Annotated[Principal, Depends(require_principal)],
     owner_id: str | None = Query(
         default=None,
         min_length=1,
@@ -100,8 +104,18 @@ async def get_bot_iam_token(
             "explicit friend IAM request; defaults to the acting user."
         ),
     ),
-    f_user_id: FriendUserIdQuery = None,
-    session_id: str | None = Query(default=None, min_length=1, description="Required with f_user_id: an owned friend session identifier."),
+    f_user_id: str | None = Query(
+        default=None,
+        description=(
+            "Conversation subject. A self subject selects its Caller runtime "
+            "when applicable; an empty value preserves the operator runtime."
+        ),
+    ),
+    session_id: str | None = Query(
+        default=None,
+        min_length=1,
+        description="Required with f_user_id: a session owned by that subject.",
+    ),
     session_key: str | None = Query(
         default=None,
         min_length=1,
@@ -121,6 +135,10 @@ async def get_bot_iam_token(
         default=None,
         description="Entity identifier used to resolve the Bot unambiguously.",
     ),
+    device_uuid: str | None = Query(
+        default=None,
+        description="Opaque device identifier for exact JIT replica selection within the authorized runtime binding.",
+    ),
     service: CallerIamTokenServiceProtocol = Injected(CallerIamTokenServiceProtocol),
     expert: ExpertChatServiceProtocol = Injected(ExpertChatServiceProtocol),
     friendships: HumanBotFriendshipServiceProtocol = Injected(HumanBotFriendshipServiceProtocol),
@@ -129,6 +147,7 @@ async def get_bot_iam_token(
 ) -> Envelope[IamToken]:
     """Return the IAM token and prepare Caller identity when the Bot requires it."""
     normalized_entity_id = (entity_id or "").strip() or None
+    f_user_id = f_user_id or None
     friend_kwargs = {}
     if f_user_id is not None:
         owner_id = owner_id or user_id
@@ -173,7 +192,7 @@ async def get_bot_iam_token(
         normalized_entity_id = user_id
     result = await service.get_iam_token(
         iam_token=request.cookies.get("IAM_TOKEN") or "",
-        auth_request=_auth_request(request),
+        auth_request=_auth_request(request, principal),
         bot_id=bot_id,
         stage=CoreCallerIdentityStage(stage.value),
         # Published runtime selection is server-owned.  The runtime updater

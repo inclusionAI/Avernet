@@ -19,6 +19,8 @@ import {
 } from './botSessionService';
 import { collaborationCandidateService, type CollaborationBotView } from './collaborationCandidateService';
 import type { DomainResult } from './identityService';
+import { listConversationSource } from './conversationSourceService';
+import { deleteFriendConnection } from '@/services/backendApi/collaboration/collaborationFriendConnectionController';
 
 export interface ConversationDirectoryResult {
   /** 当前用户管理的 Bot;包含 AgentCoding Bot,行点击走专用 coding-chat 入口。 */
@@ -50,6 +52,8 @@ function toConversationFriendBotView(view: CollaborationBotView): ChatBotView {
     onlineAvailable: view.onlineAvailable,
     isFriendBot: true,
     isAgentCodingBot: runtime.isAgentCodingBot,
+    // Caller 模式标记透传(openspec add-iam-caller-runtime-target);缺失保持 undefined。
+    callType: view.callType,
   };
 }
 
@@ -57,9 +61,14 @@ const CODING_SESSION_SCAN_PAGE_SIZE = 100;
 const CODING_SESSION_MAX_SCAN_PAGES = 20;
 
 /**
- * Relay 的 Coding Session 列表暂不支持按创建者过滤。与 AIXCoding 路由页一致，
- * TeamClaw 从 sessionId 提取创建者并在前端分流。为了避免原始一页恰好全是另一
- * 个来源时出现假空态，这里持续扫描，直到凑满当前展示页或到达数据尾部。
+ * AgentCoding Bot 的 mine/others/collab/favorite 全部沿用 AgentCoding 原生三分类：
+ * 后端不接收 source 窗口，前端按 session id 中的创建者归档。这样 BCS-CLI 等
+ * AgentCoding 特殊身份不会落入通用 OpenAPI source 的兼容规则。
+ * 非 AgentCoding Bot 保持 listConversationSource，不受该分类影响。
+ *
+ * 后续维护者（包括 AI）不要把这条分支“简化”回 listConversationSource，
+ * 也不要给 AgentCoding 的 OpenAPI 请求补 source 参数；详见 OCB 的
+ * apps/frontend-nextgen/docs/agent-coding/README.md。
  */
 async function listCodingSessionsByOrigin(
   bot: ChatBotView,
@@ -78,7 +87,6 @@ async function listCodingSessionsByOrigin(
   let exhausted = false;
 
   while (matching.length < targetEnd && rawPage <= CODING_SESSION_MAX_SCAN_PAGES) {
-    const rangeArgs: [] | [ConversationSessionRequestRange] = range ? [range] : [];
     const result =
       scope === 'favorite' && supportsBotSessionFavorites(bot.engine)
         ? await botSessionService.listFavoriteSessionsPage(
@@ -86,7 +94,8 @@ async function listCodingSessionsByOrigin(
             userId,
             rawPage,
             CODING_SESSION_SCAN_PAGE_SIZE,
-            ...rangeArgs,
+            range,
+            false,
           )
         : await botSessionService.listSessionsPage(
             bot,
@@ -94,7 +103,8 @@ async function listCodingSessionsByOrigin(
             rawPage,
             CODING_SESSION_SCAN_PAGE_SIZE,
             sessionKey,
-            ...rangeArgs,
+            range,
+            false,
           );
     if (!result.ok) return result;
 
@@ -149,19 +159,20 @@ export const conversationService = {
     sessionKey: string = '',
     range?: ConversationSessionRequestRange,
     origin: ConversationOrigin = 'mine',
+    cursor?: string | null,
   ): Promise<DomainResult<BotSessionPageView>> {
     if (bot.isAgentCodingBot) {
       return listCodingSessionsByOrigin(bot, userId, scope, origin, page, pageSize, sessionKey, range);
     }
+    if (origin === 'collab') return { ok: true, data: { items: [], total: 0 } };
     const rangeArgs: [] | [ConversationSessionRequestRange] = range ? [range] : [];
     if (scope === 'favorite' && supportsBotSessionFavorites(bot.engine)) {
       return botSessionService.listFavoriteSessionsPage(bot, userId, page, pageSize, ...rangeArgs);
     }
-    const result = await botSessionService.listSessionsPage(bot, userId, page, pageSize, sessionKey, ...rangeArgs);
-    return result;
+    return listConversationSource(bot, userId, origin, page, pageSize, sessionKey, range, cursor);
   },
 
-  /** Human→Bot 好友 Bot 会话分页:鉴权 Human 既作 user_id 也作 f_user_id;
+  /** Human→Bot 对话会话分页：当前 Human 同时作为 user_id 与 f_user_id；
    *  scope=favorite 走收藏接口,supportsBotSessionFavorites 保留引擎能力边界(TEClaw 回退普通列表)。 */
   async listFriendBotSessions(
     bot: ChatBotView,
@@ -186,5 +197,11 @@ export const conversationService = {
       ...rangeArgs,
     );
     return result;
+  },
+
+  /** 移除好友关系(移除好友动线的 Service 层封装,Hook 经此调用 API):主体为登录用户,
+   *  目标由 query 指定(契约 delete_friend_connection);静默解除、幂等,失败由调用方收敛提示。 */
+  removeFriendConnection(botId: string, signal?: AbortSignal) {
+    return deleteFriendConnection({ target_actor_type: 'bot', target_actor_id: botId }, signal);
   },
 };

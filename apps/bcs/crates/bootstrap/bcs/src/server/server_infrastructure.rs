@@ -20,6 +20,7 @@ impl BcsServer {
         extensions: BcsServerExtensions,
     ) -> crate::Result<Self> {
         use bcs_service_api::BotRegistryCoreService;
+        let card_changes = super::catalog_wiring::select_card_changes(&config, extensions.card_changes.clone())?;
         let GatewayPrincipalAuthResources {
             group_session_secret_access,
             invite_token_secret,
@@ -75,9 +76,6 @@ impl BcsServer {
         ));
         let control_plane_repo: Arc<dyn BotControlPlaneRepoPort> = bot_repo.clone();
         let bot_metrics_snapshot: Arc<dyn BotMetricsSnapshotPort> = bot_repo.clone();
-        let card_changes = (config.bcsfuse.enabled
-            && config.bcsfuse.api_version == bcs_fuse_client::BcsFuseApiVersion::V2)
-            .then(|| Arc::new(bcs_fusion::CardChangeQueue::default()));
         let bot_core_arc=super::a2a_wiring::build_bot_core(
             bot_repo.clone(),&provider_repos,db_plugin.clone(),db_flavor,&config,outbound_url_guard.clone(),
             card_changes.clone().map(|queue| queue as Arc<dyn bcs_service_api::port::CatalogChangePort>));
@@ -125,8 +123,6 @@ impl BcsServer {
         let router = Arc::new(MessageRouter::new());
 
         let (fusion, fuse_client) = create_fusion_service(&config);
-        register_late_lifecycles(&lifecycle, fuse_client.as_ref(), card_changes.clone(),
-            control_plane_repo.clone(), sessions.clone(), &config);
 
         // F.1/F.2 dual-write wiring: relation_svc MUST be constructed BEFORE
         // friend_svc so it can be injected via `with_relation(...)`.
@@ -151,8 +147,9 @@ impl BcsServer {
                 provider_repos.provider_bindings.clone(),
             ).with_bot_provider_repo(provider_repos.bot_providers.clone()).with_catalog_changes(card_changes.clone().map(|queue| queue as Arc<dyn bcs_service_api::port::CatalogChangePort>)));
         let channel_binding_cleanup = Arc::new(DeferredChannelBindingCleanupPort::default());
+        let organization_repo = db_organization_repo(db_plugin.clone(), &db_kind);
         let (provider_core, provider_bot_core, provider_management) =
-            build_provider_services_with_webhook_url_guard(
+            build_provider_services_with_webhook_url_guard_and_organization(
                 config.a2a_allow_anonymous,
                 &provider_repos,
                 bot_registry.clone(),
@@ -162,14 +159,17 @@ impl BcsServer {
                 provider_control_plane.clone(),
                 channel_binding_cleanup.clone(),
                 build_bot_catalog_cleanup(&config, card_changes.as_ref()),
+                Some(organization_repo.clone()),
             );
-        let (a2a_bot_management, a2a_card_queries) = super::a2a_wiring::build_card_management(
+        let (a2a_bot_management, a2a_card_queries, a2a_cards) = super::a2a_wiring::build_card_management(
             db_plugin.clone(), db_flavor, provider_repos.bot_providers.clone(),
-            provider_core.clone(), bot_registry.clone(), bot_repo.clone(), outbound_url_guard.clone(), config.a2a_grpc.as_ref(),
+            provider_core.clone(), bot_registry.clone(), bot_repo.clone(), config.catalog_label_policy.clone(), outbound_url_guard.clone(), config.a2a_grpc.as_ref(),
+            card_changes.clone().map(|queue| queue as Arc<dyn bcs_service_api::port::CatalogChangePort>),
         )?;
-        let (organization_core, organization_management) = db_organization_services(
-            db_plugin.clone(),
-            &db_kind,
+        register_late_lifecycles(&lifecycle, fuse_client.as_ref(), card_changes.clone(),
+            control_plane_repo.clone(), Some(a2a_cards), sessions.clone(), &config);
+        let (organization_core, organization_management) = build_organization_services(
+            organization_repo,
             &provider_repos,
             provider_core.clone(),
             bot_registry.clone(),
@@ -367,7 +367,7 @@ impl BcsServer {
                 .with_chat_run_timeout_ms(config.provider_chat_run_timeout_ms),
         );
         let a2a_transport = super::a2a_wiring::build_delivery(db_plugin.clone(), db_flavor,
-            provider_repos.provider_credentials.clone(), outbound_url_guard.clone(), config.a2a_grpc.as_ref())?;
+            provider_repos.provider_credentials.clone(), outbound_url_guard.clone(), &config)?;
         let provider_stream_gray_list = create_provider_stream_gray_list(&config);
         let raw_bot_delivery: Arc<dyn BotDeliveryPort> = Arc::new(
             bcs_provider_http::BotTransportMux::new(ws_bot_delivery, provider_transport.clone()).with_a2a(a2a_transport.clone()),
@@ -959,7 +959,7 @@ impl BcsServer {
         });
 
         delivery_startup_guard.0 = None;
-        Ok(Self { config, state })
+        Ok(Self { config, state, v1_tracer: None })
     }
 
 }

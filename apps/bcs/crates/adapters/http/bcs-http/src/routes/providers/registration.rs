@@ -1,5 +1,6 @@
 //! Provider and Bot registration HTTP translation.
 use super::*;
+use bcs_service_api::types::{ProviderBotDetail, ProviderBotLookup};
 use crate::mapping::bot_profile::to_core_avatar;
 
 pub async fn register_provider(
@@ -65,7 +66,20 @@ pub async fn register_provider_bot(
     State(state): State<HttpAppState>,
     Path(provider_id): Path<String>,
     headers: HeaderMap,
-    Json(req): Json<RegisterProviderBotRequest>,
+    body: Result<Json<RegisterProviderBotRequest>, JsonRejection>,
+) -> Response {
+    let Json(req)=match body {
+        Ok(body)=>body,
+        Err(error)=>return crate::routes::catalog_label_errors::rejection_response(error),
+    };
+    register_provider_bot_request(state,provider_id,headers,req).await.into_response()
+}
+
+async fn register_provider_bot_request(
+    state: HttpAppState,
+    provider_id: String,
+    headers: HeaderMap,
+    req: RegisterProviderBotRequest,
 ) -> Result<Json<RegisterProviderBotResponse>, ProviderRouteError> {
     let provider_admin_token = bearer_token(&headers)?;
     let allowed_switch_provider = state.allowed_switch_provider_ids.contains(&provider_id);
@@ -109,8 +123,11 @@ pub async fn register_provider_bot(
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
             .ok().and_then(|time| i64::try_from(time.as_millis()).ok())
             .ok_or_else(|| ProviderRouteError {status:StatusCode::INTERNAL_SERVER_ERROR,message:"registration clock unavailable".into()})?;
-        service.register_provider_bot(command, source, now).await
+        service.register_provider_bot_with_labels(command, source, now,req.catalog_labels.unwrap_or_default()).await
     } else {
+        if req.catalog_labels.as_ref().is_some_and(|labels|!labels.0.is_empty()) {
+            return Err(ProviderRouteError::bad_request("catalog_labels requires an AgentCard"));
+        }
         state.services.provider_management.register_provider_bot(command).await
     }.map_err(provider_error)?;
 
@@ -160,14 +177,49 @@ pub async fn list_provider_bots(
     headers: HeaderMap,
 ) -> Result<Json<Value>, ProviderRouteError> {
     let provider_admin_token = bearer_token(&headers)?;
-    let bindings = state
+    let items = state
         .services
         .provider_management
-        .list_provider_bots(&provider_id, &provider_admin_token)
+        .list_provider_bots_with_creators(&provider_id, &provider_admin_token)
         .await
         .map_err(provider_error)?;
-    let items: Vec<Value> = bindings.into_iter().map(binding_to_json).collect();
+    let items: Vec<_> = items
+        .into_iter()
+        .map(|item| {
+            let mut binding = binding_to_json(item.binding);
+            binding["created_by"] = json!(item.created_by);
+            binding
+        })
+        .collect();
     Ok(Json(json!({ "items": items })))
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProviderBotDetailQuery {
+    bot_uuid: Option<String>,
+    provider_bot_ref: Option<String>,
+}
+
+pub async fn get_provider_bot(
+    State(state): State<HttpAppState>,
+    Path(provider_id): Path<String>,
+    headers: HeaderMap,
+    Query(query): Query<ProviderBotDetailQuery>,
+) -> Result<Json<ProviderBotDetail>, ProviderRouteError> {
+    let token = bearer_token(&headers)?;
+    let lookup = match (query.bot_uuid, query.provider_bot_ref) {
+        (Some(id), None) if !id.trim().is_empty() => ProviderBotLookup::BotUuid(id),
+        (None, Some(reference)) if !reference.trim().is_empty() => ProviderBotLookup::ProviderBotRef(reference),
+        _ => return Err(ProviderRouteError::bad_request("supply exactly one non-empty bot_uuid or provider_bot_ref")),
+    };
+    let detail = state.services.provider_management.get_provider_bot(&provider_id, &token, &lookup)
+        .await.map_err(provider_error)?
+        .ok_or_else(|| ProviderRouteError {
+            status: StatusCode::NOT_FOUND,
+            message: "provider bot not found".into(),
+        })?;
+    Ok(Json(detail))
 }
 
 pub async fn get_provider(

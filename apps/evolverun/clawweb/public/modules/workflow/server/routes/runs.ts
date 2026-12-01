@@ -1,6 +1,9 @@
+import { captureApiError, errorStack } from "./error-log-format.js";
 import { createRunBaasRouter, computeAvailableInterventions } from "./run-baas-routes.js";
 import type { RunSubworkflowsReader } from "../contracts/run-subworkflows.js";
 import { createRunReadRouter } from "../services/run-read-http.js";
+import { registerRunExecutionRecord } from "./run-execution-record.js";
+import type { AppConfigRepository } from "../repositories/app-config-repository.js";
 
 /**
  * Runs API routes — reads from flow_runs, node_executions, flow_events.
@@ -76,6 +79,13 @@ function toSafeRunFields(run: Record<string, unknown>): Record<string, unknown> 
   };
 }
 
+export interface RunsRouterOptions {
+  /** Dedicated service-token configuration from cm_app_config; absent configuration fails closed. */
+  executionRecordConfigRepo?: Pick<AppConfigRepository, "findByKey"> | null;
+  /** Enable only on mounts with verified per-run view authorization. */
+  exposeRuntimeMetadata?: boolean;
+}
+
 export function createRunsRouter(
   flowRunRepo: FlowRunRepository | null,
   nodeExecRepo: NodeExecutionRepository | null,
@@ -88,11 +98,18 @@ export function createRunsRouter(
   executionStepLogRepo: ExecutionStepLogRepository | null = null,
   facadeRepo: FacadeBindingRepository | RunSubworkflowsReader | null = null,
   runSubviews: RunSubworkflowsReader | null = null,
+  options: RunsRouterOptions = {},
 ): Router {
   const router = Router();
+  const exposeRuntimeMetadata = options.exposeRuntimeMetadata === true;
   const effectiveRunSubviews = runSubviews ?? (facadeRepo && 'listRuns' in facadeRepo ? facadeRepo : null);
   const effectiveFacadeRepo = facadeRepo && !('listRuns' in facadeRepo) ? facadeRepo : null;
-  router.use(createRunReadRouter(flowRunRepo, nodeExecRepo, eventRepo, botPermRepo, workflowSpecRepo, executionStepLogRepo, effectiveRunSubviews));
+  registerRunExecutionRecord(router, flowRunRepo, nodeExecRepo, {
+    executionRecordConfigRepo: options.executionRecordConfigRepo,
+    restrictFanoutPayloads: Boolean(effectiveRunSubviews),
+  });
+  router.use(createRunReadRouter(flowRunRepo, nodeExecRepo, eventRepo, botPermRepo, workflowSpecRepo,
+    executionStepLogRepo, effectiveRunSubviews, exposeRuntimeMetadata));
   router.use(createRunBaasRouter(flowRunRepo, eventRepo, effectiveFacadeRepo));
 
   /** GET / — list flow runs, filtered by view permission if botOwnerId provided */
@@ -195,6 +212,7 @@ export function createRunsRouter(
       res.json({ runs: runs.map(fixDurationMs), total, limit, offset, statusCounts });
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
+      console.error("[runs] request failed:", captureApiError(res, error));
       res.status(500).json({ error: "Internal Server Error", message: msg });
     }
   }));
@@ -301,6 +319,7 @@ export function createRunsRouter(
       res.json({ workflows: page, total, limit, offset });
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
+      console.error("[runs] request failed:", captureApiError(res, error));
       res.status(500).json({ error: "Internal Server Error", message: msg });
     }
   }));
@@ -324,6 +343,7 @@ export function createRunsRouter(
       res.json({ run: safeRun, nodes, availableInterventions });
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
+      console.error("[runs] request failed:", captureApiError(res, error));
       res.status(500).json({ error: "Internal Server Error", message: msg });
     }
   }));
@@ -352,6 +372,7 @@ export function createRunsRouter(
       }
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
+      console.error("[runs] request failed:", captureApiError(res, error));
       res.status(500).json({ error: "Internal Server Error", message: msg });
     }
   }));
@@ -369,6 +390,7 @@ export function createRunsRouter(
       res.json(events);
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
+      console.error("[runs] request failed:", captureApiError(res, error));
       res.status(500).json({ error: "Internal Server Error", message: msg });
     }
   }));
@@ -386,7 +408,7 @@ export function createRunsRouter(
     try {
       const flowId = String(req.params.flowId);
 
-      const run = await flowRunRepo.findByFlowId(flowId);
+      const run = await flowRunRepo.findForAbort(flowId);
       if (!run) {
         res.status(404).json({ error: "Not Found", message: `Flow ${flowId} not found` });
         return;
@@ -409,16 +431,18 @@ export function createRunsRouter(
 
       // 1. Update flow_runs status to "cancelled" with abort info, set completed_at
       const completedAt = Math.floor(Date.now() / 1000);
-      const updated = await flowRunRepo.abort(flowId, reason);
+      // Capture once: never re-read a newer attempt to authorize this request or cleanup.
+      const retryEpoch = run.retry_epoch ?? undefined;
+      const updated = await flowRunRepo.abort(flowId, reason, retryEpoch);
 
       if (!updated) {
-        res.status(500).json({ error: "Internal Server Error", message: "中止操作失败：无法更新流程状态" });
+        res.status(409).json({ error: "Conflict", message: "流程状态或执行轮次已变化，中止操作未写入" });
         return;
       }
 
       // 2. Reconcile all still-running node_executions to "skipped" with abort reason
       //    This writes the abort action into the node process table (node_executions)
-      const reconciledNodes = await nodeExecRepo.reconcileStaleRunning(flowId, "cancelled", `Workflow aborted by ${operatorName}(${operatorId}): ${reason}`);
+      const reconciledNodes = await nodeExecRepo.reconcileStaleRunning(flowId, "cancelled", `Workflow aborted by ${operatorName}(${operatorId}): ${reason}`, retryEpoch);
 
       // 3. Release flow control slots if available
       if (flowControlRepo) {
@@ -429,7 +453,7 @@ export function createRunsRouter(
             console.log(`[runs] released flow-control for aborted flow ${flowId}: slots=${slotsReleased}, queue=${queueDeleted}`);
           }
         } catch (fcErr) {
-          console.warn(`[runs] failed to release flow-control for aborted flow ${flowId}:`, fcErr);
+          console.warn("[runs] failed to release flow-control for aborted flow %s:", flowId, errorStack(fcErr));
         }
       }
 
@@ -453,7 +477,7 @@ export function createRunsRouter(
             },
           });
         } catch (eventErr) {
-          console.warn(`[runs] failed to record abort event for ${flowId}:`, eventErr);
+          console.warn("[runs] failed to record abort event for %s:", flowId, errorStack(eventErr));
         }
       }
 
@@ -467,6 +491,7 @@ export function createRunsRouter(
       });
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
+      console.error("[runs] request failed:", captureApiError(res, error));
       res.status(500).json({ error: "Internal Server Error", message: msg });
     }
   }));
@@ -556,16 +581,19 @@ export function createRunsRouter(
         });
       } catch (err) {
         if (controller.signal.aborted) {
+          console.error("[runs] request failed:", captureApiError(res, err));
           res.status(504).json({ error: "BaaS poll request timed out" });
           return;
         }
         const msg = err instanceof Error ? err.message : String(err);
+        console.error("[runs] request failed:", captureApiError(res, err));
         res.status(502).json({ error: `BaaS poll request failed: ${msg}` });
       } finally {
         clearTimeout(timeout);
       }
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
+      console.error("[runs] request failed:", captureApiError(res, error));
       res.status(500).json({ error: "Internal Server Error", message: msg });
     }
   }));
@@ -604,7 +632,7 @@ export function createRunsRouter(
           }
         } catch (fcErr) {
           // Flow control cleanup is best-effort — don't block the delete
-          console.warn(`[runs] failed to release flow-control for flow ${flowId}:`, fcErr);
+          console.warn("[runs] failed to release flow-control for flow %s:", flowId, errorStack(fcErr));
         }
       }
 
@@ -621,6 +649,7 @@ export function createRunsRouter(
       });
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
+      console.error("[runs] request failed:", captureApiError(res, error));
       res.status(500).json({ error: "Internal Server Error", message: msg });
     }
   }));
@@ -715,6 +744,7 @@ export function createRunsRouter(
       });
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
+      console.error("[runs] request failed:", captureApiError(res, error));
       res.status(500).json({ error: "Internal Server Error", message: msg });
     }
   }));
@@ -822,6 +852,7 @@ export function createRunsRouter(
       });
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
+      console.error("[runs] request failed:", captureApiError(res, error));
       res.status(500).json({ error: "Internal Server Error", message: msg });
     }
   }));
@@ -852,6 +883,7 @@ export function createRunsRouter(
       res.json({ success: true, data: steps, meta: { total: count, limit, offset } });
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
+      console.error("[runs] request failed:", captureApiError(res, error));
       res.status(500).json({ error: "Internal Server Error", message: msg });
     }
   }));
@@ -873,6 +905,7 @@ export function createRunsRouter(
       res.json({ success: true, data: steps });
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
+      console.error("[runs] request failed:", captureApiError(res, error));
       res.status(500).json({ error: "Internal Server Error", message: msg });
     }
   }));

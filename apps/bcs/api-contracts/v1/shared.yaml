@@ -2,6 +2,16 @@ RequestId:
   type: string
   minLength: 1
 
+TraceId:
+  type: string
+  minLength: 1
+  description: >-
+    Server trace identifier, present when the request has a reportable trace.
+    Deployments with SOFA tracing report the SOFA trace ID. Otherwise, a
+    sampled OpenTelemetry server trace may supply the value.
+  examples:
+    - "4bf92f3577b34da6a3ce929d0e0e4736"
+
 Error:
   type: object
   additionalProperties: false
@@ -30,6 +40,7 @@ ErrorEnvelope:
       type: string
     data:
       $ref: "#/Error"
+    traceId: {$ref: '#/TraceId'}
     request_id:
       $ref: "#/RequestId"
 

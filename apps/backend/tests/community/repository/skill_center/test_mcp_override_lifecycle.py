@@ -9,6 +9,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from agentclaw.community.core.base import Base
+from agentclaw.community.plugin_api.models import BotModel
 from agentclaw.community.core.models.mcp import BotMCPConfig
 from agentclaw.community.core.models.skill import SkillSet
 from agentclaw.community.core.repository.implementations.skill_center.capability_desired_state import (
@@ -21,6 +22,9 @@ class _Database:
         self.engine = create_engine(f"sqlite:///{path}")
         Base.metadata.create_all(self.engine)
         self.sessions = sessionmaker(bind=self.engine, expire_on_commit=False)
+        with self.sessions.begin() as session:
+            if session.query(BotModel).filter_by(bot_id="bot", entity_id="owner", env="dev").first() is None:
+                session.add(BotModel(bot_id="bot", entity_id="owner", owner_id="owner", entity_type="staff", creator_id="owner", env="dev"))
 
     @contextmanager
     def orm_session(self):
@@ -105,7 +109,9 @@ def test_default_exclusion_and_reconciliation_preserve_config(tmp_path):
         repo.flush_installations(**_SCOPE, env="dev")
     assert repo.list_installed_mcps(**_SCOPE) == set()
     assert repo.get_mcp_overrides(bot_id="bot", owner_id="owner") == {_CODE: _CONFIG}
-    assert repo.unexclude_default_mcp(**_SCOPE, set_id=set_id, server_code=_CODE).changed
+    assert repo.unexclude_default_mcp(
+        **_SCOPE, set_id=set_id, server_code=_CODE, platform_default_codes=frozenset()
+    ).changed
     assert repo.list_installed_mcps(**_SCOPE) == {_CODE}
     assert repo.get_mcp_overrides(bot_id="bot", owner_id="owner") == {_CODE: _CONFIG}
 

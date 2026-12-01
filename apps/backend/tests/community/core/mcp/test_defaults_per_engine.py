@@ -172,7 +172,7 @@ def test_uct_is_not_a_default_for_other_engines():
 _EXPECTED_CLI_CODES = (
     "adev-cli", "acli", "antcode-cli", "linke-cli",
     "linkw-cli", "qmx-invoke-cli", "serverless", "derisk-cli",
-    "yuque-cli",
+    "yuque-cli", "aixdev-cli",
 )
 
 
@@ -235,7 +235,7 @@ def test_default_cli_items_none_engine_returns_empty():
 
 
 def test_yuque_cli_is_default_entry():
-    """yuque-cli is the newest default entry: full shape, last position, no dupes."""
+    """yuque-cli keeps its full shape and flows through the shared aicoding link."""
     items = get_default_cli_items("aicoding")
     yuque = [it for it in items if it["cli_code"] == "yuque-cli"]
     assert len(yuque) == 1
@@ -245,14 +245,31 @@ def test_yuque_cli_is_default_entry():
         "cli_desc": "yuque cli",
     }
     codes = [it["cli_code"] for it in items]
+    assert len(codes) == len(set(codes))
+    # the claude_code coding templates share the same aicoding link, so the
+    # entry flows through that path too.
+    codes_cc = [it["cli_code"] for it in get_default_cli_items("claude_code", "applicationCoding")]
+    assert "yuque-cli" in codes_cc
+
+
+def test_aixdev_cli_is_newest_default_entry():
+    """aixdev-cli is appended last: full shape, no dupes, shared aicoding link."""
+    items = get_default_cli_items("aicoding")
+    aixdev = [it for it in items if it["cli_code"] == "aixdev-cli"]
+    assert len(aixdev) == 1
+    assert aixdev[0] == {
+        "cli_code": "aixdev-cli",
+        "cli_name": "aixdev-cli",
+        "cli_desc": "Aix 研发能力管理命令行工具",
+    }
+    codes = [it["cli_code"] for it in items]
     # appended last (stable ordering matters for downstream passport merge).
-    assert codes[-1] == "yuque-cli"
+    assert codes[-1] == "aixdev-cli"
     assert len(codes) == len(set(codes))
     # the claude_code coding templates share the same aicoding link, so the
     # new entry flows through that path too.
     codes_cc = [it["cli_code"] for it in get_default_cli_items("claude_code", "applicationCoding")]
-    assert "yuque-cli" in codes_cc
-    assert codes_cc[-1] == "yuque-cli"
+    assert codes_cc[-1] == "aixdev-cli"
 
 
 def test_default_cli_items_returns_copy():
@@ -549,6 +566,8 @@ TECLAW_DEFAULT_MCP_CODES = (
     "mcp.ant.arkai.dimamcpserver",
     "mcp.ant.homistudio.recordmcp",
     "mcp.ant.rpc.dcanttouch.adminservice",
+    "mcp.ant.antitmcp.antmailmcp",
+    "mcp.ant.homistudio.meetmcp",
     "mcp.ant.ecb.ecb-knowledge-mcp-service",
     "hitl",
 )
@@ -563,6 +582,18 @@ def test_teclaw_default_roster_shape():
     # other engines list it. The artifact path resolves its launch instruction
     # through LocalMCPRegistry, not MCP Center — see ``_stdio_launch_for``.
     assert codes[-1] == "hitl"
+
+
+def test_teclaw_mail_and_meet_defaults_carry_display_names():
+    """These two have no ``ac_skill_set_mcp`` row on Bots created before they
+    joined the roster, so the Bot MCP list synthesises them from this config and
+    falls back to ``server_code.split(".")[-1]`` (``antmailmcp``/``meetmcp``)
+    when ``name`` is missing."""
+    names = {
+        s["server_code"]: s.get("name") for s in get_default_mcp_servers("teclaw")
+    }
+    assert names["mcp.ant.antitmcp.antmailmcp"] == "蚂蚁邮箱 MCP"
+    assert names["mcp.ant.homistudio.meetmcp"] == "会议信息服务"
 
 
 def test_teclaw_roster_is_its_own_bucket():

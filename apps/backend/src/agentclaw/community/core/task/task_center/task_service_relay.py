@@ -24,12 +24,14 @@ from agentclaw.community.core.task.domain.models import (
 from agentclaw.community.core.task.task_runner.client.relay_prompt import (
     format_relay_execution_instruction,
 )
+from agentclaw.community.utils.env_utils import get_current_env
 
 logger = logging.getLogger("task.relay")
 
-# Temporary duty-domain fallback. Search quality work is still in progress; once
-# the normal catalog consistently returns duty bots, remove this table and the
-# private fallback helper below with it.
+# Temporary duty-domain fallback. Search quality work is still in progress;
+# once the normal catalog consistently returns duty bots, remove this table
+# pair and the private fallback helper below with it. Bot catalogs are
+# environment-isolated, so each environment only receives its own identities.
 _TEMPORARY_DUTY_CANDIDATES: tuple[BotCandidate, ...] = (
     BotCandidate(
         bot_id="20260407_025zmn4f:378611",
@@ -62,10 +64,33 @@ _TEMPORARY_DUTY_CANDIDATES: tuple[BotCandidate, ...] = (
         description="Natural-language data and feature generation",
     ),
 )
+_TEMPORARY_PRE_DUTY_CANDIDATES: tuple[BotCandidate, ...] = (
+    BotCandidate(
+        bot_id="20261020_xa4pi64f:146836",
+        name="RiskProfilePlus-任务分身",
+        description="RP+平台：securitydataservice 取数、ODPS 回流、View 构建、traceId 诊断",
+    ),
+    BotCandidate(
+        bot_id="20261014_dpv2dfuk:35983",
+        name="UCT20值班助手",
+        description="策略配置 / 切流评估 / Trace 耗时 / 策略下发链路 / 下发链路监控",
+    ),
+    BotCandidate(
+        bot_id="20261014_im6mcv40:35983",
+        name="aliuct值班助手",
+        description="UCT1.0 / aliuct：策略拦截 / 超时 / 未命中 / 引擎答疑 / 策略仿真",
+    ),
+    BotCandidate(
+        bot_id="20261014_fnr8p3xe:35983",
+        name="FeaturePro",
+        description="FeaturePro 平台：特征创建/迁移/验证/报错诊断",
+    ),
+)
 
 
 class TaskServiceRelayMixin:
     _temporary_duty_candidates: tuple[BotCandidate, ...] = _TEMPORARY_DUTY_CANDIDATES
+    _temporary_pre_duty_candidates: tuple[BotCandidate, ...] = _TEMPORARY_PRE_DUTY_CANDIDATES
 
     def _build_relay_root_execution_instruction(self, task_id: str) -> str:
         """Build the first baton for the existing requester/Bot session."""
@@ -83,6 +108,7 @@ class TaskServiceRelayMixin:
         relay_token = str(root.run_info.extend_props.get("relay_token") or "")
         if not relay_token:
             raise TaskStateError("relay root node has no run generation")
+        execution_config = graph.extend_props.get("execution_config") or {}
         return format_relay_execution_instruction(
             task_id=task_id,
             node_id=root.node_id,
@@ -95,26 +121,22 @@ class TaskServiceRelayMixin:
                 for item in root.task_spec.goal.acceptances
             ],
             allowed_run_modes=list(TaskRuntimeProfile.run_modes_from_graph(graph)),
+            source_channel=execution_config.get("source_channel"),
         )
 
     async def report(self, command: TaskReportCommand) -> TaskReportResult:
-        """Atomically apply EXECUTION_RESULT or PLAN_RESULT to the task graph,
-        then write the reported trace steps into the trajectory table.
+        """Apply the business report independently of optional observation data.
 
-        写时发射(2026-10-15 验收语义):relay 轨迹的**唯一事实源 = Bot 上报的
-        ``trace.steps``**——上报即逐条转 ``task_trajectory_events`` 行(七字段,
-        见 ``TaskReportTraceStep``),读取原样拼回;apply 记录的高层动作
-        (execute/verify/plan/transition)**不落轨迹表**(留在 action_log/图内,
-        是 dashboard 侧事实)。观测旁路,决策 #14 fire-and-forget:发射失败仅
-        日志,绝不影响上报结果。
-
-        幂等:发射前查图 ``_relay_report_event_ids`` ——该 event_id 已有回执 =
-        重放上报,跳过发射(apply 自身对重放返回既有结果,不重记账)。预查失败
-        best-effort 视为未见过(宁可多发,不可漏观测)。"""
+        A supplied trace is still emitted step by step, best-effort, without
+        duplicating replayed events. Reports without trace neither emit rows nor
+        perform the observation-only replay precheck. Business action logs and
+        persisted search receipts remain authoritative regardless of trace.
+        """
         self._load_relay_report_action_log(command)
-        already_known = self._relay_report_event_known(command)
+        has_trace = command.trace is not None and bool(command.trace.steps)
+        already_known = has_trace and self._relay_report_event_known(command)
         result = self._graph.apply_relay_report(command)
-        if not already_known and command.trace is not None and command.trace.steps:
+        if has_trace and not already_known:
             self._emit_trace_step_rows(command)
         return result
 
@@ -200,17 +222,27 @@ class TaskServiceRelayMixin:
         """Apply the temporary duty fallback directly inside search.
 
         This is intentionally one small, removable policy method in the search
-        interface rather than a separate pluggable module.  If normal search
-        already returns one duty bot, keep the search result unchanged so the
-        fallback does not overwhelm relevance ranking.
+        interface rather than a separate pluggable module.  Prod and pre use the
+        same semantic-search result first and append only their own environment
+        duty fallback.  If normal search already returns one duty bot, keep the
+        search result unchanged so the fallback does not overwhelm relevance
+        ranking.
         """
-        duty_ids = {candidate.bot_id for candidate in self._temporary_duty_candidates}
+        environment = get_current_env()
+        if environment == "prod":
+            duty_candidates = self._temporary_duty_candidates
+        elif environment == "pre":
+            duty_candidates = self._temporary_pre_duty_candidates
+        else:
+            return candidates, "search", 0
+
+        duty_ids = {candidate.bot_id for candidate in duty_candidates}
         if any(candidate.bot_id in duty_ids for candidate in candidates):
             return candidates, "search", 0
         return (
-            [*candidates, *self._temporary_duty_candidates],
+            [*candidates, *duty_candidates],
             "search_plus_fallback",
-            len(self._temporary_duty_candidates),
+            len(duty_candidates),
         )
 
     async def search_bots(

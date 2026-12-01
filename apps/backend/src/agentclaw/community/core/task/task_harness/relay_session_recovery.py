@@ -22,16 +22,17 @@ logger = logging.getLogger("task.harness.relay")
 
 
 RELAY_HARNESS_RESUME_PROMPT = (
-    "继续执行当前未完成的 task-loop S1~S6。不要新建任务、不要重新澄清、"
-    "不要重新提交 execute。请从当前会话历史中获取 S1 到断点前已形成的"
-    "上下文和结果，不要重做已完成步骤；从第一个未完成步骤继续执行，"
-    "直到流程执行完为止。当前步骤无法完成时，请输出明确失败原因并按协议收口。"
+    "继续当前节点 task-loop。按 relay-execution-ledger.md 的统一 resume 入口"
+    "读取 S1 与本节点账本，遵守返回 decision，复用已完成成果直到协议收口。"
+    "不要新建任务、重新澄清或提交 execute；不要重放结果未知的业务操作。"
 )
 
 
 def relay_harness_resume_prompt(resume_step: str | None = None) -> str:
-    """Return the single same-session continuation instruction."""
-    return RELAY_HARNESS_RESUME_PROMPT
+    """Backend hints bound scope; the runtime ledger selects the exact action."""
+    if not resume_step:
+        return RELAY_HARNESS_RESUME_PROMPT
+    return f"{RELAY_HARNESS_RESUME_PROMPT} 后端恢复范围：{resume_step}（不覆盖账本精确阶段）。"
 
 
 
@@ -48,6 +49,7 @@ class RelayResumeResult:
     channel: str
     session_id: str
     dispatch_handle: str | None = None
+    message_id: str | None = None
 
 
 class RelaySessionRecovery:
@@ -65,11 +67,19 @@ class RelaySessionRecovery:
         self._bot_tokens = bot_tokens
 
     async def resume(
-        self, node: TaskNode, *, resume_step: str | None = None
+        self,
+        node: TaskNode,
+        *,
+        resume_step: str | None = None,
+        abort_before_resume_run_id: str | None = None,
     ) -> RelayResumeResult:
         props = getattr(node.run_info, "extend_props", {}) or {}
         group_id = str(props.get("group_id") or "").strip()
         session_id = str(props.get("session_id") or "").strip()
+        if abort_before_resume_run_id and group_id:
+            raise RelaySessionPreconditionError(
+                "relay same-session pre-abort is only supported by the OpenAPI Bot session"
+            )
         if group_id:
             if self._bcs is None:
                 raise RelaySessionRecoveryError(
@@ -85,10 +95,23 @@ class RelaySessionRecovery:
                 message=relay_harness_resume_prompt(resume_step),
                 caller_bearer=caller_bearer,
             )
+            admission = result.get("queue_admission")
+            admitted = []
+            if isinstance(admission, dict) and admission.get("message_id"):
+                admitted = [row for row in admission.get("deliveries", [])
+                            if isinstance(row, dict) and row.get("run_id")
+                            and result.get("driver_bot")
+                            and row.get("message_id") == admission["message_id"]
+                            and row.get("target_bot_id") == result.get("driver_bot")
+                            and row.get("status") in {"queued", "dispatching", "running", "unknown", "completed"}]
+                if len(admitted) != 1:
+                    raise RelaySessionRecoveryError("resume queue did not admit the coordinator")
+            if not admitted and result.get("delivered") is False:
+                raise RelaySessionRecoveryError("existing group session did not accept resume")
             handle = str(
-                result.get("state_machine_run_id")
+                (admitted[0]["run_id"] if admitted else None)
+                or result.get("state_machine_run_id")
                 or result.get("run_id")
-                or result.get("session_id")
                 or ""
             )
             logger.info(
@@ -104,6 +127,7 @@ class RelaySessionRecovery:
                 channel="bcs_session",
                 session_id=session_id,
                 dispatch_handle=handle or None,
+                message_id=str(admission["message_id"]) if admitted else None,
             )
 
         if not session_id:
@@ -120,6 +144,26 @@ class RelaySessionRecovery:
                 "relay node has no valid assignee for the existing session"
             )
         lifecycle_stage = str(props.get("lifecycle_stage") or "").strip()
+        if abort_before_resume_run_id:
+            abort_run_id = str(abort_before_resume_run_id).strip()
+            if not abort_run_id:
+                raise RelaySessionPreconditionError(
+                    "relay node has no existing run_id to abort before resume"
+                )
+            try:
+                await self._bot.cancel_run(abort_run_id)
+            except Exception as exc:
+                raise RelaySessionRecoveryError(
+                    f"abort before same-session resume failed: {exc}"
+                ) from exc
+            logger.info(
+                "[task][harness][relay-resume] stale run aborted task=%s node=%s "
+                "session=%s run=%s",
+                node.task_id,
+                node.node_id,
+                session_id,
+                abort_run_id,
+            )
         metadata: dict[str, Any] = {"session_id": session_id}
         if lifecycle_stage:
             metadata["bot_options"] = {"lifecycle_stage": lifecycle_stage}

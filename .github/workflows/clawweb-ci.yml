@@ -1,22 +1,19 @@
-name: ClawWeb CI
+name: ClawWeb Unit Tests
 
 on:
   pull_request:
-    paths:
-      - "apps/evolverun/clawweb/**"
-      - ".github/workflows/clawweb-ci.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: clawweb-ci-${{ github.workflow }}-${{ github.ref }}
+  group: clawweb-unit-tests-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  check-and-build:
-    name: Check and build
+  clawweb:
+    name: ClawWeb unit tests
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
@@ -26,8 +23,18 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # Always produce a check result; unrelated PRs skip only the heavy steps.
+      - name: Detect ClawWeb changes
+        id: changes
+        working-directory: ${{ github.workspace }}
+        shell: bash
+        run: bash apps/evolverun/clawweb/scripts/ci/detect-changes.sh
 
       - name: Set up Node.js
+        if: steps.changes.outputs.skip == 'false'
         uses: actions/setup-node@v4
         with:
           node-version: "20.19.0"
@@ -35,23 +42,28 @@ jobs:
           cache-dependency-path: apps/evolverun/clawweb/package-lock.json
 
       - name: Install dependencies
+        if: steps.changes.outputs.skip == 'false'
         run: npm ci --no-audit --no-fund
 
       - name: Build packages
+        if: steps.changes.outputs.skip == 'false'
         run: npm run ci:build
 
       - name: Check packages
+        if: steps.changes.outputs.skip == 'false'
         run: npm run ci:check
 
       - name: Verify test runner
-        run: node --test scripts/ci/run-tests.test.mjs
+        if: steps.changes.outputs.skip == 'false'
+        run: node --test scripts/ci/run-tests.test.mjs scripts/ci/detect-changes.test.mjs
 
       - name: Test packages with coverage
+        if: steps.changes.outputs.skip == 'false'
         continue-on-error: false
         run: npm run test:ci
 
       - name: Publish test summary
-        if: always()
+        if: always() && steps.changes.outputs.skip == 'false'
         run: |
           if [ -f test-results/summary.md ]; then
             cat test-results/summary.md >> "$GITHUB_STEP_SUMMARY"
@@ -60,7 +72,7 @@ jobs:
           fi
 
       - name: Upload test reports
-        if: always()
+        if: always() && steps.changes.outputs.skip == 'false'
         uses: actions/upload-artifact@v4
         with:
           name: clawweb-test-results

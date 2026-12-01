@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import copy
 import json
+import os
 import threading
 import time
 import uuid
@@ -22,11 +23,15 @@ from a2a_provider_config_cases import exercise as exercise_provider_config
 from a2a_rpc_peer import dispatch as dispatch_rpc, envelope as rpc_envelope
 
 TOOLS = "https://github.com/inclusionAI/Avernet/blob/dev/docs/specs/a2a/extensions/tools/v1.md"
+TOOLS_V2 = "https://github.com/inclusionAI/Avernet/blob/dev/docs/specs/a2a/extensions/tools/v2.md"
 
 
 class Peer:
-    def __init__(self, binding="HTTP+JSON"):
+    def __init__(self, binding="HTTP+JSON", *, observe_rpc=None, tools_version="v1"):
         self.binding = binding
+        self.observe_rpc = observe_rpc
+        self.tools_version = tools_version
+        self.tools_uri = TOOLS_V2 if tools_version == "v2" else TOOLS
         self.rpc_methods = set()
         self.bearer = ""
         self.requests = []
@@ -37,6 +42,8 @@ class Peer:
         self.cancels = []
         self.stops = {}
         self.card_reads = 0
+        self.identity_values = set()
+        self.expect_identity = os.environ.get("BCS_E2E_APP_IDENTITY") == "1"
         self.legacy_requests = 0
         self.mode = "stream"
         self.release_terminal = threading.Event()
@@ -60,6 +67,14 @@ class Peer:
             def authenticated(self):
                 valid = self.headers.get("Authorization") is None
                 valid = valid and self.headers.get("A2A-Version") == "1.0"
+                values = self.headers.get_all("x-e2e-app-identity", [])
+                if peer.expect_identity:
+                    valid = valid and len(values) == 1 and values[0].startswith("singlebox-")
+                    if valid:
+                        with peer.lock:
+                            peer.identity_values.add(values[0])
+                else:
+                    valid = valid and not values
                 if not valid:
                     self.json_response(401, {"error": {"message": "Authentication required"}})
                 return valid
@@ -67,6 +82,9 @@ class Peer:
             def do_GET(self):
                 path = urlsplit(self.path).path
                 if path == "/agent-card.json":
+                    if self.headers.get("x-e2e-app-identity") is not None:
+                        self.json_response(400, {"error": {"message": "credential sent to Card endpoint"}})
+                        return
                     with peer.lock:
                         peer.card_reads += 1
                         card = copy.deepcopy(peer.card)
@@ -171,7 +189,7 @@ class Peer:
                          "status": {"state": "TASK_STATE_COMPLETED"}}},
                     ]
                 if mode == "tools":
-                    assert TOOLS in self.headers.get("A2A-Extensions", "")
+                    assert peer.tools_uri in self.headers.get("A2A-Extensions", "")
                     records = [
                         {"phase": "start", "toolCallId": "e2e-call-" + str(sequence),
                          "name": "query_order", "args": {"id": "e2e-order"}},
@@ -181,10 +199,7 @@ class Peer:
                     ]
                     observations = []
                     for record in records:
-                        event = {"statusUpdate": {"taskId": task_id, "contextId": context,
-                            "status": {"state": "TASK_STATE_WORKING", "message": {
-                            "messageId": "observation-" + record["phase"], "role": "ROLE_AGENT",
-                            "metadata": {TOOLS: {"version": "1"}}, "parts": [{"data": record}]}}}}
+                        event = peer.tool_observation(task_id, context, "observation-" + record["phase"], record)
                         observations.extend([event, copy.deepcopy(event)])
                     events[2:2] = observations
                 elif mode == "wait":
@@ -192,17 +207,13 @@ class Peer:
                         "artifact": {"artifactId": "answer", "parts": [{"text": "A2A-WAITING-" + str(sequence)}]},
                         "append": False}})
                     # Complete a tool while the Task remains active; its text segment becomes visible.
-                    events.append({"statusUpdate": {"taskId": task_id, "contextId": context,
-                        "status": {"state": "TASK_STATE_WORKING", "message": {
-                        "messageId": "waiting-tool", "role": "ROLE_AGENT",
-                        "metadata": {TOOLS: {"version": "1"}}, "parts": [{"data": {
-                        "phase": "start", "toolCallId": "cancel-call", "name": "slow_tool", "args": {}}}]}}}})
-                    events.append({"statusUpdate": {"taskId": task_id, "contextId": context,
-                        "status": {"state": "TASK_STATE_WORKING", "message": {
-                        "messageId": "waiting-result", "role": "ROLE_AGENT",
-                        "metadata": {TOOLS: {"version": "1"}}, "parts": [{"data": {
+                    wait_start = {"phase": "start", "toolCallId": "cancel-call", "name": "slow_tool"}
+                    if peer.tools_version != "v2":
+                        wait_start["args"] = {}
+                    events.append(peer.tool_observation(task_id, context, "waiting-tool", wait_start))
+                    events.append(peer.tool_observation(task_id, context, "waiting-result", {
                         "phase": "result", "toolCallId": "cancel-call", "name": "slow_tool",
-                        "isError": False, "result": {"content": [{"type": "text", "text": "tool finished"}]}}}]}}}})
+                        "isError": False, "result": {"content": [{"type": "text", "text": "tool finished"}]}}))
                 elif mode == "replacement":
                     events = events[:2] + [{"artifactUpdate": {"taskId": task_id, "contextId": context,
                         "artifact": {"artifactId": "answer", "parts": [{"text": "unsupported replacement"}]},
@@ -237,9 +248,18 @@ class Peer:
                      "name": "A2A public E2E", "description": "Initial description", "version": "1",
                      "supportedInterfaces": [{"url": self.base + "/a2a", "protocolBinding": self.binding,
                                               "protocolVersion": "1.0"}],
-                     "capabilities": {"streaming": True, "extensions": [{"uri": TOOLS, "required": False}]}, "defaultInputModes": ["text/plain"],
+                     "capabilities": {"streaming": True, "extensions": [{"uri": self.tools_uri, "required": False}]}, "defaultInputModes": ["text/plain"],
                      "defaultOutputModes": ["text/plain"], "skills": [{"id": "e2e", "name": "Query",
                      "description": "Full skill description", "tags": ["e2e"], "futureField": {"keep": True}}]}
+
+    def tool_observation(self, task_id, context, message_id, record):
+        message = {"messageId": message_id, "role": "ROLE_AGENT", "parts": [{"data": record}]}
+        if self.tools_version == "v2":
+            message["extensions"] = [TOOLS_V2]
+        else:
+            message["metadata"] = {TOOLS: {"version": "1"}}
+        return {"statusUpdate": {"taskId": task_id, "contextId": context,
+                "status": {"state": "TASK_STATE_WORKING", "message": message}}}
 
     def start(self):
         self.thread.start()
@@ -262,17 +282,21 @@ def visible_text(value):
 
 
 class A2aStory(Story):
-    def __init__(self, base, owner, peer, a2a_prefix="/a2a"):
+    def __init__(self, base, owner, peer, a2a_prefix="/a2a", *, cancel_via_workbench=False):
         super().__init__(base, owner)
         self.a2a_prefix = a2a_prefix
         self.peer = peer
         self.original_policy = None
         self.policy_revision = None
+        self.cancel_via_workbench = cancel_via_workbench
 
     def request(self, method, path, body=None, **kwargs):
         value = super().request(method, path, body, **kwargs)
         if path.startswith("/api/v1/collaboration/a2a/"):
-            assert set(value) == {"code", "message", "data", "request_id"}
+            required = {"code", "message", "data", "request_id"}
+            assert required <= value.keys() <= required | {"traceId"}
+            if "traceId" in value:
+                assert isinstance(value["traceId"], str) and value["traceId"]
             expected = kwargs.get("status", 200)
             assert value["code"] == expected * 100
             assert value["request_id"]
@@ -296,7 +320,10 @@ class A2aStory(Story):
         prefix = "/providers/" + provider["provider_id"] + "/bots"
         registered = self.request("POST", self.a2a_prefix + "/agents", {"provider_bot_ref": "story-" + uuid.uuid4().hex, "owners": [self.owner],
             "agent_card_url": self.peer.base + "/agent-card.json"}, token=admin, status=201)
-        assert set(registered) == {"provider_name", "provider_bot_ref", "agent_name", "bot_id", "agent_card_url", "agent_card"}
+        assert set(registered) == {"provider_name", "provider_bot_ref", "agent_name", "bot_id", "agent_card_url", "agent_card", "catalog_labels", "agent_id", "visibility", "status", "user_visibility"}
+        assert registered["catalog_labels"] == {}
+        assert registered["agent_id"] is None
+        assert registered["status"] == "online"
         assert registered["agent_name"] == self.peer.card["name"]
         bot_id = registered["bot_id"]
         bindings = self.request("GET", prefix, token=admin)
@@ -337,6 +364,16 @@ class A2aStory(Story):
         assert record["revision"] == revision + 1
         self.request("PUT", control, {"agent_card": inline, "expected_revision": revision}, token=admin, status=409)
         self.request("POST", control + "/card:refresh", {}, token=admin, status=400)
+        # Label-only configure on the provider-id control path: replace with a
+        # configured dictionary value, read back, reject unknown keys, clear.
+        labeled = self.request("PUT", control, {"catalog_labels": {"lifecycle": ["trial"]}}, token=admin)
+        assert labeled["catalog_labels"] == {"lifecycle": ["trial"]}
+        assert labeled["revision"] > revision
+        assert self.request("GET", control, token=admin)["catalog_labels"] == {"lifecycle": ["trial"]}
+        self.request("PUT", control, {"catalog_labels": {"lifecycle": ["bogus"]}}, token=admin, status=400)
+        assert self.request("GET", control, token=admin)["catalog_labels"] == {"lifecycle": ["trial"]}
+        cleared = self.request("PUT", control, {"catalog_labels": {}}, token=admin)
+        assert cleared["catalog_labels"] == {}
         assert self.request("GET", "/bots/" + bot_id + "/agent-card")["description"] == "Inline replacement"
         with self.peer.lock:
             reads = self.peer.card_reads
@@ -368,8 +405,11 @@ class A2aStory(Story):
         self.policy_revision = applied["version"]
         group = self.group(bot_id, [bot_id, "human_" + self.owner])
         session = self.request("POST", "/groups/" + group + "/sessions", {}, status=201)["session_id"]
+        # The gRPC journey exercises explicit public cancellation and all five
+        # RPCs. HTTP journeys retain the invalid-replacement cleanup regression.
+        second_cancel = "wait" if self.cancel_via_workbench else "replacement"
         for sequence, mode in enumerate(["stream", "stream", "message", "recover", "tools", "wait",
-                                         "stream", "replacement", "stream"], start=1):
+                                         "stream", second_cancel, "stream"], start=1):
             before = self.history(session)
             before_ids = {message["id"] for message in before}
             with self.peer.lock:
@@ -405,7 +445,7 @@ class A2aStory(Story):
                         break
                     time.sleep(0.05)
                 else:
-                    raise AssertionError("Exact remote Task was not canceled: " + mode)
+                    raise AssertionError(f"Exact remote Task was not canceled: mode={mode}, task_id={task_id}")
                 # The next real chat.send verifies that confirmed cleanup frees the queue slot.
                 continue
             expected = "A2A-ANSWER-" + str(sequence)
@@ -431,6 +471,8 @@ class A2aStory(Story):
                 time.sleep(0.1)
             else:
                 raise AssertionError("A2A output did not reach visible history: " + mode)
+        # A session that later steps (e.g. a transport-down probe) can send to.
+        self.stream_session = session
         self.queued_rounds(session)
         self.message_context_rounds(group)
         assert len(self.peer.requests) == 13, "Recovery must not resubmit a message"
@@ -616,8 +658,8 @@ if __name__ == "__main__":
     parser.add_argument("--a2a-prefix", default="/a2a",
                         choices=("/a2a", "/api/v1/collaboration/a2a"))
     args = parser.parse_args()
-    for binding in ("HTTP+JSON", "JSONRPC"):
-        peer = Peer(binding)
+    for binding, tools_version in (("HTTP+JSON", "v1"), ("JSONRPC", "v2")):
+        peer = Peer(binding, tools_version=tools_version)
         peer.start()
         story = A2aStory(args.base_url, args.owner, peer, args.a2a_prefix)
         try:
@@ -626,6 +668,8 @@ if __name__ == "__main__":
                 metrics = response.read().decode()
             assert "bcs_http_requests_total{" in metrics
             assert "bcs_message_delivery_total{" in metrics
+            if peer.expect_identity:
+                assert len(peer.identity_values) > 1, "A2A requests reused the same application credential"
             if binding == "JSONRPC":
                 assert peer.rpc_methods == {"SendMessage", "SendStreamingMessage", "GetTask", "CancelTask", "SubscribeToTask"}
         finally:

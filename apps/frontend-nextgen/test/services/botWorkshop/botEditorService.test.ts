@@ -326,6 +326,18 @@ it('读取并持久化 MCP caller 模式，不在前端模拟', async () => {
   expect(controller.updateMcpCallType).toHaveBeenCalledWith('bot-1', 'mcp.weather', 'owner', 'owner-1');
 });
 
+it('getCallerContext 透传 bot_call_type 为 botCallType', async () => {
+  controller.getCallerContext.mockResolvedValue({
+    data: { editable: false, bot_call_type: 'caller', mcp_call_types: {}, cli_call_types: {} },
+  });
+  await expect(botEditorService.getCallerContext('bot-2')).resolves.toEqual({
+    editable: false,
+    botCallType: 'caller',
+    mcpCallTypes: {},
+    cliCallTypes: {},
+  });
+});
+
 it('我的 Skill 仅请求当前 Bot 的 LOCAL 分页，保留激活和未激活项并透传 owner', async () => {
   const items = Array.from({ length: 20 }, (_, i) => ({ skill_id: `local-${i}`, name: `Local ${i}`, active: i === 0 }));
   controller.listSkills.mockImplementation(async (_botId, options) => {
@@ -425,7 +437,7 @@ it('超过 20 项时明确拒绝，不静默截断提交', async () => {
   expect(controller.createSkillCenterReferences).not.toHaveBeenCalled();
 });
 
-it('新建能力集后立即启用', async () => {
+it('新建能力集明确返回未启用时兼容自动启用', async () => {
   controller.createSkillSet.mockResolvedValue({
     data: { id: 'set-1', name: '研发能力集', is_default: false, is_active: false },
   });
@@ -436,6 +448,20 @@ it('新建能力集后立即启用', async () => {
   await botEditorService.createSkillSet('bot-1', '研发能力集', 'owner-1');
 
   expect(controller.createSkillSet).toHaveBeenCalledWith('bot-1', { name: '研发能力集' }, 'owner-1');
+  expect(controller.setSkillSetActive).toHaveBeenCalledWith('bot-1', 'set-1', true, 'owner-1');
+});
+
+it('新建能力集已启用时不重复触发运行时激活', async () => {
+  const created = { data: { id: 'set-1', name: '研发能力集', is_default: false, is_active: true } };
+  controller.createSkillSet.mockResolvedValueOnce(created);
+  await expect(botEditorService.createSkillSet('bot-1', '研发能力集', 'owner-1')).resolves.toBe(created);
+  expect(controller.setSkillSetActive).not.toHaveBeenCalled();
+});
+
+it('新建响应缺少状态时保留历史激活兼容逻辑', async () => {
+  // 模拟旧服务端缺少当前 DTO 必填字段的实际 JSON 响应。
+  controller.createSkillSet.mockResolvedValueOnce(JSON.parse('{"data":{"id":"set-1","name":"研发能力集"}}'));
+  await botEditorService.createSkillSet('bot-1', '研发能力集', 'owner-1');
   expect(controller.setSkillSetActive).toHaveBeenCalledWith('bot-1', 'set-1', true, 'owner-1');
 });
 
@@ -519,4 +545,15 @@ it('loads shared Bot MCP facts using the same addressed owner as other configura
   expect(result.mcps).toEqual([{ serverCode: 'shared-project-tools', name: 'shared-project-tools', active: true }]);
   expect(result.capabilityLoadError).toBeUndefined();
   expect(result.errors).toBe(0);
+});
+
+it('getCallerContext 透传 options.suppressErrorNotification(2026-11-19 二轮勘误:探测失败零提示)', async () => {
+  controller.getCallerContext.mockResolvedValue({
+    data: { editable: false, bot_call_type: 'owner', mcp_call_types: {}, cli_call_types: {} },
+  });
+  await botEditorService.getCallerContext('bot-3', 'owner-3', { suppressErrorNotification: true });
+  expect(controller.getCallerContext).toHaveBeenCalledWith('bot-3', 'owner-3', { suppressErrorNotification: true });
+  // 缺省形态不带第三参,编辑器既有调用零扰动。
+  await botEditorService.getCallerContext('bot-3', 'owner-3');
+  expect(controller.getCallerContext).toHaveBeenLastCalledWith('bot-3', 'owner-3');
 });

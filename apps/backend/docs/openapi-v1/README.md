@@ -1,5 +1,8 @@
 # `/openapi/v1` Public API + Tenant Isolation — Team Handoff
 
+Trusted application draft restart, snapshot and batch status contracts are in
+[Managed Bot operations](managed-bot-operations.md).
+
 Bot public-risk operations use the full `bot_id:entity_id` path identity. They
 reuse the declaration-driven explicit ADMIN check and the existing addressed-Bot
 application grant. An app-only caller names its delegating `user_id`; its live
@@ -41,6 +44,10 @@ For **Track C** (wrapping the bot's *engine* runtime), the endpoint-by-endpoint
 ruling lives in a companion reference: **[`engine-surface.md`](engine-surface.md)**
 ([简体中文](engine-surface.zh-CN.md)). This README stays the single status board;
 that file holds the inventory.
+
+AICoding-owned public product interfaces are governed by
+**[`aicoding-openapi-guidelines.zh-CN.md`](aicoding-openapi-guidelines.zh-CN.md)**.
+They are OCB-defined contracts, not Track C engine passthrough.
 
 ---
 
@@ -789,6 +796,14 @@ the generated document — the 56 that take it, the 4 that do not, that `user_id
 is never a body field or a path segment, and that `bot_id`'s placement is
 unchanged — so a route that breaks the rule fails there rather than in review.
 
+**AICoding work-items is a different exception.** It has a user dimension, but
+that dimension is the signed human acting for themself: it takes no
+caller-selectable `user_id`, refuses an app-only caller with `401`, and cannot
+return the owner-mismatch `403` described in this rule. The generated document
+therefore publishes the base error table, not `USER_SCOPED_ERROR_RESPONSES`,
+and `test_explicit_user_id.py` records it in `_AUTHENTICATED_SELF` while
+excluding it from the 403 assertion.
+
 ---
 
 ## Operating shared bots and published stages (`?entity_id=`, `?stage=`)
@@ -980,13 +995,25 @@ else** — `openapi_v1/authorization.py`. A handler declares nothing. The router
 class reads the row and attaches what it calls for.
 
 This is a deliberate **reversal** of the convention its neighbour
-`admission.py` follows, where a route also names its own dependency and
+`admission.py`'s existing grant/user modes follow, where a route also names its own dependency and
 `test_admission_inventory.py` holds the two in step. That redundancy is
 valuable: a mislabelled table entry still refuses at the route. It was traded
 for a single source, because two declarations for one fact is two things to
 keep in step and 43 hand-written ones had already accumulated. If you are
 adding an operation, this is the difference that will surprise you: **there is
 nothing to write on the route.**
+
+Engine admission also has a single policy declaration:
+`AdmissionMode.ENGINE_CODING` in `ADMISSION`. The enum member carries the shared
+`frozenset({"aicoding", "claude_code"})` allowlist; every inventory entry remains
+a bare enum member. Other modes carry an empty engine set and retain their
+existing behavior. Route-specific authorized Bot dependency providers are wired
+separately in `admission_managed_bot_routes.py`, without an extra rule class.
+`PublicAPIRoute` invokes `admission.apply_admission`
+to attach that check without an engine decorator, and `require_principal` reads
+the same rule to decide application admission. The existing grant/user-mode
+dependencies and the independent `AUTHORIZATION` decision remain unchanged.
+See [Managed Bot operations](managed-bot-operations.md) for the configured routes.
 
 What replaces the lost redundancy is that omission is not survivable:
 
@@ -1222,21 +1249,23 @@ literals the routes actually publish:
 
 <!-- reserved-component-names -->
 ```text
-all  approvals  authorized  authorized-apps  catalog  ceiling  check-name  copy  collaborations  connection  engine  identity
+aicoding  all  approvals  authorized  authorized-apps  catalog  ceiling  check-name  copy  collaborations  connection  engine  identity
 loadtest  local  logs  market  metadata  mcp  models  resources  routines  service-envs  sessions  skills  spaces
 source-credentials  with-manifest  work-order-notifications  work-orders
+template-queries  template-config-for-others  restart-for-others  status-for-others
 ```
 
-Eight of those twenty-seven — `approvals`, `connection`, `engine`, `identity`,
+Eight of those thirty — `approvals`, `connection`, `engine`, `identity`,
 `models`, `resources`, `routines`, and `sessions` — are held **only by the
 retiring addresses**. Bot-first addressing moved every bot-scoped component out
 of that segment. The tenant-level Skill Workbench status route now keeps
 `skills` current at this level, so once the deprecated addresses are removed the
-list is the nineteen that remain:
+list is the twenty-two that remain:
 
 ```text
-all  authorized  authorized-apps  catalog  ceiling  check-name  collaborations  loadtest  local  logs  market  metadata  mcp  skills
+aicoding  all  authorized  authorized-apps  catalog  ceiling  check-name  collaborations  loadtest  local  logs  market  metadata  mcp  skills
 source-credentials  spaces  with-manifest  work-order-notifications  work-orders
+template-queries  template-config-for-others  restart-for-others  status-for-others
 ```
 
 They are still reserved today, and the list above is the accurate one: a bot
@@ -1352,12 +1381,13 @@ the other six: this is what "done" looks like per category.
 | PUT | `/openapi/v1/bots/{bot_id}` | Update bot (engine immutable) | `Envelope[Bot]` |
 | PUT | `/openapi/v1/bots/{bot_id}/space` | Change the Bot's owning Business Space | `Envelope[BotSpaceAssignment]` |
 | DELETE | `/openapi/v1/bots/{bot_id}` | Delete bot | `Envelope[Deleted]` |
-| POST | `/openapi/v1/bots/{bot_id}/restart` | Restart (re-provision device) | `Envelope[Bot]` |
-| POST | `/openapi/v1/bots/{bot_id}/recycle` | Release an ACTIVE personal managed-cloud Bot and enter RECYCLED | `200 Envelope[BotRecycleResult]` |
+| POST | `/openapi/v1/bots/{bot_id}/restart` | Restart (re-provision device); AICoding progress in `ext.aicoding.restart` | `200 Envelope[Bot]`, not completion |
+| POST | `/openapi/v1/bots/{bot_id}/recycle` | Recycle an ACTIVE personal managed-cloud Bot; async only for confirmed-fastdisk coding | Confirmed-fastdisk coding: `202 Envelope[BotRecycleResult]`; other supported engines/non-fastdisk coding: `200`; already RECYCLED: `200` |
+| GET | `/openapi/v1/bots/{bot_id}/recycle-operations/{operation_id}` | Read the current/latest recycle operation without advancing it | `200 Envelope[BotRecycleOperation]` |
 | POST | `/openapi/v1/bots/{bot_id}/activate` | Start reactivation of a RECYCLED personal managed-cloud Bot | `202 Envelope[BotActivateResult]`, or `200` when already ACTIVE |
 | POST | `/openapi/v1/bots/{bot_id}/auth-status` | Poll Passport auth (attributes echoed in the body); completes creation when ISSUED — a write, hence a POST | `Envelope[BotAuthStatus]` |
 | GET | `/openapi/v1/bots/{bot_id}/auth-status` | Retiring spelling of the poll (attributes in the query string); deprecated — use the POST | `Envelope[BotAuthStatus]` |
-| GET | `/openapi/v1/bots/{bot_id}/status` | Runtime / device readiness | `Envelope[BotStatus]` |
+| GET | `/openapi/v1/bots/{bot_id}/status` | Runtime readiness and available `ext.aicoding.restart` progress | `200 Envelope[BotStatus]` |
 | GET | `/openapi/v1/bots/{bot_id}/passport` | Get the bot's Agent Passport | `Envelope[Passport]` |
 | GET | `/openapi/v1/bots/{bot_id}/engine/config` | Read engine config (free-form JSON) | `Envelope[dict]` |
 | PUT | `/openapi/v1/bots/{bot_id}/engine/config` | Write engine config (free-form JSON) | `Envelope[dict]` |
@@ -1365,15 +1395,147 @@ the other six: this is what "done" looks like per category.
 | PUT | `/openapi/v1/bots/{bot_id}/startup-script` | Set/replace it; takes effect next start | `Envelope[StartupScript]` |
 | DELETE | `/openapi/v1/bots/{bot_id}/startup-script` | Clear it | `Envelope[Deleted]` |
 | GET | `/openapi/v1/bots/{bot_id}/config-manifest` | Read the bot's configuration manifest (empty when it has none) | `Envelope[ConfigManifest]` |
-| PUT | `/openapi/v1/bots/{bot_id}/config-manifest` | Set/replace it; all-or-nothing, `422` lists every violation | `Envelope[ConfigManifest]` |
+| PUT | `/openapi/v1/bots/{bot_id}/config-manifest` | Set/replace it, or preview the submitted document with `?dry_run=true` | `Envelope[ConfigManifest]` or `Envelope[ConfigManifestApply]` |
 | DELETE | `/openapi/v1/bots/{bot_id}/config-manifest` | Clear it | `Envelope[Deleted]` |
 | GET | `/openapi/v1/bots/{bot_id}/config-manifest/capabilities` | Which manifest constructs this bot accepts | `Envelope[ConfigManifestCapabilities]` |
 
-Dormant lifecycle operations and the status poll take optional `owner_id`
-(defaulting to the caller) because `bot_id` is not globally unique. They use
-the shared addressed-Bot authorization mechanism, but require OWNER permission;
-ADMIN and MEMBER collaborators cannot recycle or activate the Bot. Teclaw,
-desktop and service Bots are outside this lifecycle.
+`PUT …/config-manifest?dry_run=true` accepts the same `{"document":"<full YAML>"}`
+body and validates its byte limit, schema and engine support like an ordinary
+PUT. It returns HTTP 200 with the full `ConfigManifestApply` plan, including
+entry outcomes, category removals and source resolutions. `trigger` is
+`dry_run` and `apply_id` is empty. With `dry_run=false` or the parameter omitted,
+HTTP 200 still returns `ConfigManifest` and the save starts an Apply as before.
+Generated clients should handle both success payloads for this operation.
+
+The preview uses the PUT's ADMIN authorization and does not take the bot's
+draft edit lock or the Apply lock. It compiles the submitted bytes even when the
+stored manifest changes, and observes available sources and bot state during
+the request. The result is advisory and can differ from a later Apply if those
+inputs change. `POST …/config-manifest/apply?dry_run=true` continues to preview
+the stored document with the POST's authorization and edit-lock requirements.
+
+Preview leaves the stored manifest and Apply history untouched. It stops after
+planning, before publishing a first-time Public Skill, changing installations or
+exclusions from the declaration, or delivering container changes. Sources may
+still be fetched and cached, with acquisition receipts that can inform later
+source resolution. The capability snapshot reads MCP installations and SkillSet
+membership without reconciliation.
+
+Dormant lifecycle operations and their operation query accept optional `entity_id`
+(the addressed Bot's Owner, defaulting to the caller). `owner_id` remains a
+deprecated alias; conflicting values produce 422. They use addressed-Bot
+OWNER authorization: ADMIN/MEMBER collaborators cannot recycle, query its
+operation, or activate. Missing/inaccessible Bots and mismatched operation IDs
+are hidden as 404. Teclaw, desktop and service Bots are outside this lifecycle.
+
+#### Container restart and readiness
+
+`POST /openapi/v1/bots/{bot_id}/restart` has no body and still returns **HTTP
+200**, not 202. For supported bound AICoding (`aicoding` / `claude_code`) Bots,
+backup and container replacement normally run in a durable background operation;
+HTTP 200 is not a completion or readiness guarantee. Other engines and the
+no-old-binding / existing-start recovery paths retain their original behavior,
+so not every response carries an operation handle. Container restart applies
+changed startup scripts and is distinct from engine-process `/engine/restart`
+and desktop `/local/restart`.
+
+Read `data.ext.aicoding.restart` on the returned Bot or poll the existing
+`GET .../status`. It exposes `operation_id`, `status` (RUNNING / SUCCEEDED /
+FAILED), `phase`, `message`, and optional `warning`. Phases are QUEUED,
+BACKING_UP, RESTARTING, WAITING_READY, SUCCEEDED and FAILED; a failure may retain
+its failing phase. `warning.code=backup_failed_continue` means a confirmed
+backup failure was allowed through. Repeated active submissions reuse the
+operation. Bot `status` / `is_ready` and operation status answer different
+questions: ACTIVE does not prove restart completion.
+
+Restart uses the same confirmed-fastdisk backup policy described below:
+`aicoding/fastdisk_fail_block` must be enabled boolean true to block. A blocking
+backup failure stops before destruction and fails only the operation, not Bot
+runtime status. Non-fastdisk or an unsuccessful initial probe skips the helper;
+a validated `partial_success` receipt allows continuation. Desktop/Teclaw,
+incompatible states and unresolved recycling return 409.
+
+#### Asynchronous recycle and reactivation
+
+`POST .../recycle` has no body. Confirmed-fastdisk `aicoding` / `claude_code`
+Bots use the existing `bot.recycle` task and return HTTP 202 with
+`bot_id`, `owner_id`, current Bot `status`, `changed`, `operation_id` and `phase`.
+The request does not wait for backup or provider destruction. Other supported
+engines, and coding Bots whose read-only probe is non-fastdisk or unknown, use the
+original synchronous path and return HTTP 200 with `operation_id=null` and
+`phase=null`; their resource release is complete when the response succeeds.
+For queued operations, `changed=true` means admission, **not that the Bot is
+already recycled**. A repeated queued submission returns the same handle with
+`changed=false`. A fully recycled Bot returns 200 / `status=RECYCLED` /
+`changed=false`, with no new backup, release or audit. Incompatible state or a
+busy lifecycle returns 409; a disabled worker or unconfirmed durable admission
+returns 503.
+
+For a confirmed-fastdisk queued operation, poll the same dedicated
+`GET .../recycle-operations/{operation_id}`.
+A missing or replaced operation handle answers 404. Its data contains
+`bot_id`, `owner_id`, `operation_id`, `bot_status`, `phase`, nullable
+`error_code`, `message`, and `warning` (safe code/message only). HTTP 200 means
+the operation was read successfully, including when its phase is FAILED. GET
+never triggers work, repair, retries, release or compensation. It exposes only
+the current/latest handle stored in `Bot.ext.recycle`; after another operation
+replaces it, the previous handle returns 404. Activation retains the last
+recycle result. This is independent of the existing Bot `/status` response.
+
+```text
+QUEUED -> BACKING_UP -> RELEASING -> SUCCEEDED
+                |             |
+              FAILED         FAILED
+```
+
+Only AICoding (`aicoding` / `claude_code`) runs the existing read-only fastdisk
+probe during admission and again in the worker. Non-coding Bots skip backup
+probing, configuration and the helper entirely. Non-fastdisk or unknown-probe
+coding falls back to synchronous recycle and skips the helper and failure-switch
+read. Confirmed fastdisk coding reuses its restart strategy and `fastdisk_fail_block`
+policy, read once per operation. With blocking enabled, a failed/expired required
+backup ends the **operation** as FAILED: Bot remains ACTIVE, with its old
+binding and Passport unchanged. It does not set Bot.status or startup markers
+to FAILED. With blocking disabled, existing best-effort behavior remains and a
+confirmed degraded backup is surfaced as a warning. Other engines share the
+same lifecycle state machine, with a no-op backup precondition. Redelivery preserves the backup operation
+ID, first-start budget and already-confirmed fastdisk targets.
+
+Resource release is submitted only after the durable RELEASING fence. Keep the
+original recycle success criterion: a successful release call proceeds directly
+to completion, without an additional provider physical-state query. A release
+failure ends the operation as FAILED and leaves Bot state unchanged; the same
+task does not repeat the release call. This does not roll back provider side effects.
+New tasks do not enter NEEDS_CONFIRMATION; existing legacy records remain readable
+and guarded, without automatic repair or replay.
+
+After successful release, Passport freeze is best effort; a failure is a warning.
+One transaction releases the binding, sets Bot.status=RECYCLED, finishes the
+journal as SUCCEEDED, and inserts one audit (`source=openapi`, `run_id=operation_id`).
+Retries never repeat a successful release call or successful audit. No recycle
+DingTalk notification is enqueued by this path.
+
+The existing `POST .../activate` remains asynchronous, with the same response
+shape. Pending recycle / NEEDS_CONFIRMATION returns 409 **before** ACTIVE
+idempotency. Historical RECYCLED Bots remain restorable. A row-locked
+RECYCLED -> REACTIVATING claim prevents duplicate activation; rollback cannot
+overwrite a new binding. Activation does not introduce a new queue or status
+endpoint. Backup data restoration still uses the existing provisioning path.
+
+Timing is deliberately separated: confirmed fastdisk backup uses the shared
+restart strategy's 1500s worker budget;
+release/finalization waits for an in-flight delivery are bounded to 600s,
+rescheduled at 3s; there is no physical-status polling. The task queue deadline is 24h. These are worker budgets, **not HTTP timeouts or hard
+cancellation** of an in-flight SDK call/container backup script.
+
+Deployment must enable the existing task worker and keep all worker versions
+compatible with `bot.recycle` before opening asynchronous submission. During a
+rolling upgrade, gate the recycle POST at ingress until every worker has the
+handler, then enable the endpoint and updated Gateway schema together. Clients
+must treat 202 as admission and poll for SUCCEEDED, rather than assuming a
+successful POST has already released resources. No new table/DDL or backup
+policy flag is introduced. Real provider release/data restoration needs a
+staging acceptance test; mock/SQLite tests do not prove container recovery.
 
 #### Space-scoped Bot quota
 
@@ -1641,6 +1803,76 @@ regenerated `bots.openapi.json` plus matching route/security configuration to
 the independently managed OCB/Sofapy Gateway. Avernet's broad
 `/openapi/v1/bots/**` forwarding/security rule already covers these paths.
 
+### ✅ Todo workbench, templates and stages — **IMPLEMENTED**
+Todo routes live under `/openapi/v1/collaboration/tasks`. The workbench is a
+browser self-service surface: every route is human-scoped, `user_id` is
+required, and `TASK_TODO_ADMISSION` refuses application-only callers. Paths in
+the table are relative to that prefix. Space
+membership and roles are checked by `SpaceAccessService`; missing Todos and
+templates answer 404, access denial answers 403, and invalid lifecycle
+transitions answer 409. The
+authoritative product states, template/stage semantics and execution contract
+are in [core/task/todos](../../src/agentclaw/community/core/task/todos/README.md);
+this table is the HTTP surface only.
+
+| Method | Path | Purpose | Success |
+|---|---|---|---|
+| GET | `/todo-template-capabilities` | Exact V1 template features accepted by this build (user-invariant payload) | `Envelope[TodoTemplateCapabilities]` |
+| POST | `/todo-templates` | Create a template identity and first draft (Space Admin) | `201 Envelope[TodoTemplateDetail]` |
+| GET | `/todo-templates?space_id=` | List templates visible to a Space member (optional `status`) | `Envelope[Page[TodoTemplateRecord]]` |
+| GET | `/todo-templates/{template_id}` | Template metadata and ordered versions | `Envelope[TodoTemplateDetail]` |
+| GET | `/todo-templates/{template_id}/versions/{version_id}` | Read one exact draft or published version | `Envelope[TodoTemplateVersion]` |
+| POST | `/todo-templates/{template_id}/versions` | Copy the latest version into a new editable draft (Admin) | `201 Envelope[TodoTemplateVersion]` |
+| PUT | `/todo-templates/{template_id}/versions/{version_id}` | Replace one editable draft definition (Admin) | `Envelope[TodoTemplateVersion]` |
+| POST | `/todo-templates/{template_id}/versions/{version_id}/validate` | Run deterministic capability validation on a stored version | `Envelope[TodoTemplateVersion]` |
+| POST | `/todo-templates/{template_id}/versions/{version_id}/publish` | Publish one validated draft as immutable (Admin) | `Envelope[TodoTemplateVersion]` |
+| POST | `/todo-templates/{template_id}/archive` | Make a template read-only; no new drafts or Todos (Admin) | `Envelope[TodoTemplateRecord]` |
+| POST | `/todo-templates/{template_id}/activate` | Reactivate a previously archived template (Admin) | `Envelope[TodoTemplateRecord]` |
+| POST | `/todos/from-template` | Expand a published template version into a Todo (Space member) | `201 Envelope[Todo]` |
+| GET | `/todos/{todo_id}/stages` | Immutable expanded stage timeline | `Envelope[list[TodoStage]]` |
+| POST | `/todos/{todo_id}/stages/{stage_instance_id}/complete` | Complete the current Human stage as its owner or a Space admin; requires `summary` and `idempotency_key` | `Envelope[Todo]` |
+| POST | `/todos/{todo_id}/resume` | Resume an interrupted or blocked Todo | `Envelope[Todo]` |
+| POST | `/todos/{todo_id}/cancel` | Cancel explicitly as creator, current stage owner or Space admin | `Envelope[Todo]` |
+
+Template creation creates the identity and its first draft; creating a later
+draft copies the latest version. Published versions are immutable,
+and a template identity may be archived and reactivated. Template Todos pin one
+published version and advance through the ordered stages; Bot stages report and
+complete through the runtime protocol, while only a Human stage bound to its
+owner (or a Space admin) uses the Human completion route. The legacy workbench
+routes (`GET|POST /todos`, `/run`, `/events`, `/interactions`, `/acceptance`,
+`/artifacts`) retain their wire contracts; template Todos never use the legacy
+acceptance-reconciliation path.
+
+Bot teams, Dima auto-import and single-Todo product-state reconciliation add
+the following public groups. Paths are relative to
+`/openapi/v1/collaboration/tasks`; ownership, Space eligibility, runtime
+preparation and notification semantics are in
+[core/task/todos](../../src/agentclaw/community/core/task/todos/README.md).
+
+| Method | Path | Purpose | Access |
+|---|---|---|---|
+| POST | `/bot-teams` | Create a Bot team and publish its first revision | User; Space Admin |
+| GET | `/bot-teams?space_id=` | List Bot teams visible to the caller | User; Space member |
+| GET | `/bot-teams/{bot_team_id}` | Bot-team metadata and published revisions | User; Space member |
+| PUT | `/bot-teams/{bot_team_id}` | Publish a new immutable revision | User; Space Admin |
+| POST | `/bot-teams/{bot_team_id}/archive` | Block new Todos from the team | User; Space Admin |
+| GET | `/todos/sources/dima/auto-import-rules/active` | List enabled Dima import rules (`space_id` optional) | Tenant caller, app-only allowed |
+| GET | `/todos/sources/dima/auto-import-rules/{rule_id}` | Read one rule | Tenant caller, app-only allowed |
+| GET | `/todos/sources/dima/auto-import-rules/{rule_id}/progress` | Read persisted import checkpoints | Tenant caller, app-only allowed |
+| POST | `/todos/sources/dima/auto-import-rules/{rule_id}/todos` | Create a Todo with Space, Bot and owner fixed by the rule | Tenant caller, app-only allowed |
+| POST | `/todos/sources/dima/auto-import-rules/{rule_id}/checkpoints` | Record one item outcome and advance the monotonic cursor | Tenant caller, app-only allowed |
+| POST | `/todos/{todo_id}/product-state/sync` | Reconcile one visible Product Todo and publish its notification | User; `user_id` required |
+
+The BotTeam routes are a compatibility facade over the Template/Version/Stage
+services: they add no BotTeam tables and retain the physical `template_id` /
+`template_version_id` fields. Rule-bound creation ignores caller-supplied
+`space_id`, `bot_id` and `created_by`; an import conflict returns `409` with
+`data.existing_todo_id`. The external Agent drives the scan and calls the
+checkpoint route, not a Backend scheduler. The product-state route is a
+reconciliation trigger, not a send API: inactive or unbound Todos return a
+no-op result, and repeated calls are idempotent through stable delivery keys.
+
 ### ✅ totalfrank · P1 — mcp (8 endpoints) · `openapi_v1/mcp/router.py` — **IMPLEMENTED**
 Marketplace + tenants + the caller's unified per-server config. All 6 wired to
 the internal MCP services through the shared `core/mcp/` flow (extracted from the
@@ -1666,6 +1898,16 @@ Headers without clearing API key, Bot URL, or Bot-specific endpoint choices.
 Normal Center endpoints resolve user and Bot Headers by case-insensitive name,
 with Bot values winning; custom Bot URLs do not inherit user credentials.
 The existing `/config` routes remain user-only and retain their wire contracts.
+
+Bot-addressed overrides use a separate pair,
+`GET|PUT /openapi/v1/bots/{bot_id}/mcps/{server_code}/config`. Read requires
+MEMBER access; write requires ADMIN access (and the Bot edit lock where
+applicable, plus a live app grant for application callers). The write updates
+only that Bot's explicit Header names and URL override and reports
+`desired_state.status` plus a best-effort `runtime_projection.status`; it does
+not install the MCP. The authoritative semantics, including masked reads,
+Header clearing and URL-redirect risk, are in
+[core/mcp](../../src/agentclaw/community/core/mcp/README.md#bot-mcp-configuration-openapi).
 
 The unified marketplace search also exposes
 `POST /openapi/v1/bots/market/mcp-servers`. Its JSON request supports the full
@@ -1794,6 +2036,10 @@ as `""` — an empty string standing in for "no id" is a sentinel a caller canno
 tell from a real address until it fails. `GET /stat` replaces both the
 id-addressed single lookup and `check-name`: it answers existence against the
 workspace, the same authority the listing reads, so the two cannot disagree._
+
+The `GET /resources` list endpoint accepts a directory path. An empty path lists the workspace root. If the device rejects the listing and the parent entry confirms that the supplied path is a file, the endpoint returns 400 with `path must refer to a directory`. Use `GET /resources/stat` for a single entry.
+
+`DELETE` resolves the target in the parent directory listing before changing its record or deleting its content. A missing target returns 404. An ambiguous parent listing or a target without a valid type returns 502. Downstream listing errors still propagate, and deletion stops before changing the resource record.
 
 _Note: `Page` here is applied by the backend over a whole directory listing —
 the engine's `ListDirRequest` carries no page, limit or cursor. `page_size`

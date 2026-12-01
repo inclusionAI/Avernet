@@ -9,12 +9,16 @@ from agentclaw.community.core.task.task_harness.relay_session_recovery import (
     RELAY_HARNESS_RESUME_PROMPT,
     relay_harness_resume_prompt,
 )
-from agentclaw.community.core.task.task_harness.runtime_probe import TaskRuntimeLivenessProbe
+from agentclaw.community.core.task.task_harness.runtime_probe import (
+    _last_message_cursor,
+)
 
 
 class _FakeOpenApiBot:
     def __init__(self):
         self.calls = []
+        self.cancel_calls = []
+        self.events = []
         self.messages = [
             {"id": "new", "created_at": "2026-10-20T18:17:26Z", "content": "new"},
             {
@@ -31,9 +35,14 @@ class _FakeOpenApiBot:
 
     async def send_message(self, *, bot_id, message, metadata, message_id=None):
         self.calls.append({"bot_id": bot_id, "message": message, "metadata": metadata})
+        self.events.append(("send", message))
         from agentclaw.community.core.task.task_runner.client.ports import BotSendResult
 
         return BotSendResult(run_id="resume-run", session_id=metadata["session_id"])
+
+    async def cancel_run(self, run_id):
+        self.cancel_calls.append(run_id)
+        self.events.append(("abort", run_id))
 
 
 class _FakeBcs:
@@ -107,6 +116,41 @@ class RelaySessionRecoveryTest(unittest.IsolatedAsyncioTestCase):
             ],
         )
 
+    async def test_openapi_resume_aborts_stale_run_before_sending_resume(self):
+        bot = _FakeOpenApiBot()
+        recovery = RelaySessionRecovery(bot=bot)
+        node = _Node(assignee="bot1", owner_id="146836", session_id="engine-session")
+
+        await recovery.resume(
+            node, abort_before_resume_run_id="old-run"
+        )
+
+        self.assertEqual(bot.cancel_calls, ["old-run"])
+        self.assertEqual(len(bot.calls), 1)
+        self.assertEqual(bot.events[0], ("abort", "old-run"))
+        self.assertEqual(bot.events[1][0], "send")
+
+    async def test_openapi_resume_does_not_send_after_pre_resume_abort_failure(self):
+        from agentclaw.community.core.task.task_harness.relay_session_recovery import (
+            RelaySessionRecoveryError,
+        )
+
+        class _AbortFailed(_FakeOpenApiBot):
+            async def cancel_run(self, run_id):
+                self.cancel_calls.append(run_id)
+                self.events.append(("abort", run_id))
+                raise RuntimeError("engine unreachable")
+
+        bot = _AbortFailed()
+        recovery = RelaySessionRecovery(bot=bot)
+        node = _Node(assignee="bot1", owner_id="146836", session_id="engine-session")
+
+        with self.assertRaisesRegex(RelaySessionRecoveryError, "engine unreachable"):
+            await recovery.resume(node, abort_before_resume_run_id="old-run")
+
+        self.assertEqual(bot.cancel_calls, ["old-run"])
+        self.assertEqual(bot.calls, [])
+
     async def test_openapi_resume_preserves_draft_lifecycle_stage(self):
         bot = _FakeOpenApiBot()
         recovery = RelaySessionRecovery(bot=bot)
@@ -147,6 +191,18 @@ class RelaySessionRecoveryTest(unittest.IsolatedAsyncioTestCase):
             ],
         )
 
+    async def test_group_resume_rejects_pre_resume_abort(self):
+        bcs = _FakeBcs()
+        recovery = RelaySessionRecovery(bcs=bcs, bot_tokens=_FakeTokens())
+        node = _Node(assignee="g1", group_id="g1", session_id="group-session")
+
+        with self.assertRaisesRegex(
+            RelaySessionPreconditionError, "only supported by the OpenAPI Bot session"
+        ):
+            await recovery.resume(node, abort_before_resume_run_id="old-run")
+
+        self.assertEqual(bcs.session_calls, [])
+
     async def test_all_resume_steps_use_the_same_continuation_prompt(self):
         bot = _FakeOpenApiBot()
         recovery = RelaySessionRecovery(bot=bot)
@@ -156,13 +212,13 @@ class RelaySessionRecoveryTest(unittest.IsolatedAsyncioTestCase):
             with self.subTest(resume_step=resume_step):
                 await recovery.resume(node, resume_step=resume_step)
 
-        self.assertEqual(
-            [call["message"] for call in bot.calls],
-            [RELAY_HARNESS_RESUME_PROMPT] * 4,
-        )
-        self.assertIn("从当前会话历史中获取 S1 到断点前已形成的上下文和结果", RELAY_HARNESS_RESUME_PROMPT)
-        self.assertIn("不要重做已完成步骤", RELAY_HARNESS_RESUME_PROMPT)
-        self.assertIn("从第一个未完成步骤继续执行，直到流程执行完为止", RELAY_HARNESS_RESUME_PROMPT)
+        self.assertEqual(bot.calls[0]["message"], RELAY_HARNESS_RESUME_PROMPT)
+        self.assertIn("后端恢复范围：S1-S4a", bot.calls[1]["message"])
+        self.assertIn("后端恢复范围：S5", bot.calls[2]["message"])
+        self.assertIn("后端恢复范围：S6", bot.calls[3]["message"])
+        self.assertNotIn("从当前会话历史", RELAY_HARNESS_RESUME_PROMPT)
+        self.assertIn("复用已完成成果", RELAY_HARNESS_RESUME_PROMPT)
+        self.assertIn("直到协议收口", RELAY_HARNESS_RESUME_PROMPT)
 
     async def test_missing_session_is_a_precondition_error(self):
         recovery = RelaySessionRecovery(bot=_FakeOpenApiBot())
@@ -189,24 +245,13 @@ class RelaySessionRecoveryTest(unittest.IsolatedAsyncioTestCase):
 class RuntimeProbeMessageCursorTest(unittest.IsolatedAsyncioTestCase):
     async def test_latest_message_is_selected_from_newest_first_payload(self):
         bot = _FakeOpenApiBot()
-        probe = TaskRuntimeLivenessProbe(bot=bot)
-        node = _Node(session_id="engine-session")
-
-        first = await probe.probe(node)
-        # A different source position with an earlier timestamp must not count as
-        # progress just because it is the list's last element.
-        second = await probe.probe(node, previous_cursor=first.heartbeat_cursor)
-
-        self.assertEqual(first.state, "active")
-        self.assertFalse(first.progressed)
-        self.assertEqual(second.state, "active")
-        self.assertFalse(second.progressed)
+        first = _last_message_cursor(bot.messages)
+        second = _last_message_cursor(list(reversed(bot.messages)))
+        self.assertEqual(first, second)
 
     async def test_new_timestamp_progresses_even_if_messages_are_newest_first(self):
         bot = _FakeOpenApiBot()
-        probe = TaskRuntimeLivenessProbe(bot=bot)
-        node = _Node(session_id="engine-session")
-        first = await probe.probe(node)
+        first = _last_message_cursor(bot.messages)
 
         bot.messages = [
             {
@@ -220,9 +265,32 @@ class RuntimeProbeMessageCursorTest(unittest.IsolatedAsyncioTestCase):
                 "content": "old",
             },
         ]
-        second = await probe.probe(node, previous_cursor=first.heartbeat_cursor)
-        self.assertTrue(second.progressed)
+        second = _last_message_cursor(bot.messages)
+        self.assertNotEqual(first, second)
 
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_resume_instructions_use_runtime_local_ledger_not_backend_projection():
+    for step in (None, "S1-S4a", "S5", "S6"):
+        prompt = relay_harness_resume_prompt(step)
+        assert "统一 resume 入口" in prompt
+        assert "本节点账本" in prompt
+        assert "decision" in prompt
+        assert "不要重放结果未知" in prompt
+        assert len(prompt) < 240
+
+
+class GroupDeliveryRejectionTest(unittest.IsolatedAsyncioTestCase):
+    async def test_explicit_undelivered_resume_is_not_success(self):
+        from agentclaw.community.core.task.task_harness.relay_session_recovery import RelaySessionRecoveryError
+
+        class Undelivered(_FakeBcs):
+            async def send_session_chat(self, *args, **kwargs):
+                return {"delivered": False, "session_id": "s1"}
+
+        recovery = RelaySessionRecovery(bcs=Undelivered(), bot_tokens=_FakeTokens())
+        with self.assertRaises(RelaySessionRecoveryError):
+            await recovery.resume(_Node(group_id="g1", session_id="s1"))

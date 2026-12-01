@@ -17,6 +17,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable, Optional, Dict, Any, List, Literal, Tuple, TYPE_CHECKING
 
+from agentclaw.community.core.bot_management.engines.registry import assert_lifecycle_mutable
+from agentclaw.community.core.bot_management.engines.provisioning import held_resource_lock, serialize_resource_release
 from agentclaw.community.core.caller_identity.scheduled_refresh import ScheduledCallerRefreshProtocol
 from agentclaw.community.core.common_config.bot_config_protocol import BotStoragePolicyProtocol
 from agentclaw.community.core.bot_management.avatar import validate_avatar_storage
@@ -120,8 +122,6 @@ from agentclaw.community.core.service_bot.services.arca_image_pin import (
     resolve_current_arca_image,
 )
 from agentclaw.community.utils.avernet_tenant import (
-    DEFAULT_AVERNET_TENANT,
-    avernet_tenant_scope,
     bind_current_avernet_tenant,
 )
 from agentclaw.community.core.service_bot.services.publish_exceptions import (
@@ -180,9 +180,6 @@ PROVISIONING_CLAIM_STALE_SECONDS = 5 * 60
 # fan-out bounded while still attempting every instance before reporting an
 # aggregate failure.
 _CALLER_REFRESH_MAX_WORKERS = 5
-
-# Enable best-effort scheduled Caller refresh after a successful Owner update.
-SCHEDULED_CALLER_REFRESH_ENABLED = True
 
 
 def _compose_operator_context(user_id: str, nick_name: str) -> OperatorContext:
@@ -2132,6 +2129,7 @@ class BotService(BotServiceProtocol):
                         permission_owner="owner",
                         description=bot_desc,
                         owner_name=nick_name,
+                        operator_id=user_id,
                     )
                     # 将发布单信息保存到 bot_record 中
                     bot_record["publish"] = publish_record.to_dict()
@@ -4153,6 +4151,7 @@ class BotService(BotServiceProtocol):
 
         return bot
 
+    @serialize_resource_release
     def delete_bot(self, bot_id: str, user_id: str, nick_name: Optional[str] = None) -> bool:
         """
         Soft delete a bot.
@@ -4175,6 +4174,7 @@ class BotService(BotServiceProtocol):
 
         try:
             bot = self.validate_delete_bot(bot_id, user_id)
+            assert_lifecycle_mutable(bot)
             # Resolve before grant withdrawal, device release or soft deletion.
             provider_address = provider_address_kwargs(bot)
             from agentclaw.community.core.bot_management.addressing import stable_resource_owner_id
@@ -4258,6 +4258,28 @@ class BotService(BotServiceProtocol):
                             operator=operator,
                         )
                         logger.info(f"[bot_service.delete_bot] Released device for binding {binding_id}")
+                    except InvalidDeviceStatusError as e:
+                        # The pre-check above and release_device's own status
+                        # validation are two separate reads; a concurrent actor
+                        # (stop_bot, admin release, async recycle, duplicate
+                        # delete) can release this binding in between. Re-read:
+                        # gone or RELEASED means the desired end state was
+                        # already reached by someone else, so the deletion
+                        # continues instead of failing on the transient race.
+                        # Any other status keeps the failure fatal.
+                        raced = None
+                        try:
+                            raced = service.get_device(binding_id=binding_id)
+                        except Exception:
+                            raced = None
+                        if raced is None or raced.status == DeviceBindingStatus.RELEASED.value:
+                            logger.info(
+                                f"[bot_service.delete_bot] Binding {binding_id} already released "
+                                f"by a concurrent operation ({e}); continuing with bot deletion"
+                            )
+                        else:
+                            logger.error(f"[bot_service.delete_bot] Failed to release device for binding {binding_id}: {e}")
+                            raise BotServiceError(f"设备释放失败，无法删除 Bot: {e}")
                     except Exception as e:
                         # 释放失败，阻断删除，抛出异常
                         logger.error(f"[bot_service.delete_bot] Failed to release device for binding {binding_id}: {e}")
@@ -4310,7 +4332,7 @@ class BotService(BotServiceProtocol):
             return True
         except BotNotFoundError:
             raise
-        except BotOperationNotAllowedError:
+        except (BotOperationNotAllowedError, BotInvalidLifecycleStateError):
             # 必须在 catch-all 之前放行：否则"不允许删除 default bot"这类客户端错误
             # 会被重新包成通用 BotServiceError，调用方看到 500 并可能无谓重试。
             raise
@@ -4547,6 +4569,7 @@ class BotService(BotServiceProtocol):
 
         return self._repository.exists_by_bot_name(bot_name.strip())
 
+    @serialize_resource_release
     def stop_bot(
         self,
         bot_id: str,
@@ -4576,6 +4599,8 @@ class BotService(BotServiceProtocol):
         bot = self._repository.get_by_id_and_owner(bot_id, user_id)
         if not bot:
             raise BotNotFoundError(f"Bot not found: {bot_id}")
+
+        assert_lifecycle_mutable(bot)
 
         # 桌面 bot 的设备管理走 BaaS 流程，不应通过 DeviceService 释放，
         # 也不应清空 binding_id/device_id（桌面 bot 的 delete/restart 由 DesktopBotService 处理）。
@@ -4784,6 +4809,8 @@ class BotService(BotServiceProtocol):
         if not bot:
             raise BotNotFoundError(f"Bot not found: {bot_id}")
 
+        assert_lifecycle_mutable(bot)
+
         entity_id = bot.get("entity_id")
         entity_type = bot.get("entity_type", "staff")
         engine_types = bot.get("engine_types", _get_engine_types())
@@ -4867,6 +4894,7 @@ class BotService(BotServiceProtocol):
     async def restart_bot_async(self, **kwargs) -> Dict[str, Any]:
         """HTTP adapter entrypoint; retain the synchronous lifecycle and engine policy."""
         bot = self.get_bot(kwargs['bot_id'], kwargs['user_id'])
+        assert_lifecycle_mutable(bot)
         ctx, strategy = resolve_restart_strategy(bot)
         from agentclaw.community.core.bot_management.engines.restart_contract import RestartServices
 
@@ -4912,6 +4940,8 @@ class BotService(BotServiceProtocol):
         bot = self._repository.get_by_id_and_owner(bot_id, user_id)
         if not bot:
             raise BotNotFoundError(f"Bot not found: {bot_id}")
+
+        assert_lifecycle_mutable(bot)
 
         if self.is_teclaw_bot(bot.get("active_engine")):
             logger.warning(
@@ -4961,7 +4991,6 @@ class BotService(BotServiceProtocol):
         from agentclaw.community.core.bot_management.engines import (
             resolve_provisioning,
         )
-
         ctx, strategy = resolve_provisioning(
             bot_id=bot_id,
             owner_id=str(bot.get("owner_id") or ""),
@@ -4983,6 +5012,8 @@ class BotService(BotServiceProtocol):
             # An intentional write rejection must not become a successful restart.
             raise
         except Exception as exc:
+            if strategy.restart_config_error_is_fatal(exc) is True:
+                raise
             # Optional engine extensions must never block the existing restart path.
             logger.warning(
                 "[bot_service.restart_bot] applying restart extra configs failed; "
@@ -4991,7 +5022,6 @@ class BotService(BotServiceProtocol):
                 exc,
                 exc_info=True,
             )
-
         env = get_current_env()
         entity_id = bot.get("entity_id")
         if not entity_id:
@@ -5139,7 +5169,9 @@ class BotService(BotServiceProtocol):
         # lock so a synchronous failure can't orphan it.
         lock_key = (env, entity_id, bot_id, lock.lock_token)
         handed_off = False
+        resource_token = held_resource_lock.set((env, entity_id, bot_id, user_id))
         try:
+            assert_lifecycle_mutable(self._repository.get_by_id_and_owner(bot_id, user_id) or bot)
             # Under-lock verification: the backup must still match the binding
             # and container identity we are about to replace. On failure the
             # existing except/finally below releases the lock untouched.
@@ -5214,6 +5246,7 @@ class BotService(BotServiceProtocol):
             logger.error(f"[bot_service.restart_bot] Failed to restart bot {bot_id}: {e}")
             raise BotServiceError(f"Failed to restart bot: {e}")
         finally:
+            held_resource_lock.reset(resource_token)
             # Only release here if the async thread never took ownership (i.e. a
             # synchronous failure before allocation was spawned). Otherwise the
             # thread's finally is responsible for the release. The token ensures
@@ -5964,6 +5997,25 @@ class BotService(BotServiceProtocol):
                         operator=operator,
                     )
                     logger.info(f"[bot_service.release_bot_for_others] Released device for binding {binding_id}")
+                except InvalidDeviceStatusError as e:
+                    # Same transient race as delete_bot: the status pre-check
+                    # above and release_device's own validation are two reads,
+                    # and a concurrent release in between flips the binding to
+                    # RELEASED. Re-read and treat "already released" as the
+                    # desired end state; keep any other status fatal.
+                    raced = None
+                    try:
+                        raced = service.get_device(binding_id=binding_id)
+                    except Exception:
+                        raced = None
+                    if raced is None or raced.status == DeviceBindingStatus.RELEASED.value:
+                        logger.info(
+                            f"[bot_service.release_bot_for_others] Binding {binding_id} already "
+                            f"released by a concurrent operation ({e}); continuing"
+                        )
+                    else:
+                        logger.error(f"[bot_service.release_bot_for_others] Failed to release device for binding {binding_id}: {e}")
+                        raise BotServiceError(f"释放设备失败: {e}")
                 except Exception as e:
                     logger.error(f"[bot_service.release_bot_for_others] Failed to release device for binding {binding_id}: {e}")
                     raise BotServiceError(f"释放设备失败: {e}")
@@ -6109,33 +6161,6 @@ class BotService(BotServiceProtocol):
                     "skipped": True,
                     "reason": f"unsupported bot_type: {bot_type}",
                 }
-            if bot_type == "service" and not SCHEDULED_CALLER_REFRESH_ENABLED:
-                logger.info(
-                    "scheduled_caller_refresh_skipped bot_id=%s owner_user_id=%s reason=disabled",
-                    bot_id, user_id,
-                )
-            if SCHEDULED_CALLER_REFRESH_ENABLED and bot_type == "service" and self._scheduled_caller_refresh is not None:
-                refresh_fields = {
-                    "bot_id": bot_id, "owner_user_id": user_id,
-                }
-                started = time.monotonic()
-                try:
-                    refresh_fields.update(entity_id=stable_resource_owner_id(bot), env=get_current_env())
-                    logger.info("scheduled_caller_refresh_requested fields=%s", refresh_fields)
-                    # COSEC: use the resolved Bot's tenant, never a callback-supplied tenant.
-                    with avernet_tenant_scope(bot.get("avernet_tenant") or DEFAULT_AVERNET_TENANT):
-                        self._scheduled_caller_refresh.refresh(**refresh_fields)
-                except Exception as exc:
-                    # COSEC: optional Caller failures must not fail Owner refresh or expose credentials.
-                    logger.warning(
-                        "scheduled_caller_refresh_failed fields=%s owner_refresh=success error_type=%s duration_ms=%.1f",
-                        refresh_fields, type(exc).__name__, (time.monotonic() - started) * 1000,
-                    )
-                else:
-                    logger.info(
-                        "scheduled_caller_refresh_succeeded fields=%s duration_ms=%.1f",
-                        refresh_fields, (time.monotonic() - started) * 1000,
-                    )
             logger.info(
                 f"[bot_service.refresh_passport_token] Device hot-update succeeded: "
                 f"bot_id={bot_id}, user_id={user_id}, bot_type={bot_type}, bindings={bindings}"

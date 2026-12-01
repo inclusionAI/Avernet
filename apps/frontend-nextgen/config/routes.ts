@@ -27,7 +27,18 @@ export const routes = [
       { path: '/workspace/collaboration/session', component: '@/pages/Workspace/Collaboration/Focused' },
       { path: '/work/my-task', component: '@/pages/MyTask' },
       // Agent Compute：面向 agentswarm 网关的计算任务配置与运行观察页。
-      { path: '/agent-compute', component: '@/pages/AgentCompute' },
+      // PRD v1.7 §1：主页面是运行列表；配置与详情各自独立成路由。
+      { path: '/agent-compute', component: '@/pages/AgentCompute/List' },
+      { path: '/agent-compute/new', component: '@/pages/AgentCompute/New' },
+      { path: '/agent-compute/definitions', component: '@/pages/AgentCompute/Definitions' },
+      { path: '/agent-compute/:runId', component: '@/pages/AgentCompute/Run' },
+      // PRD v1.7 的规划路径（实验室 →「计算任务」）。同一套页面先挂在此别名下，
+      // 让规格里的深链直接落到列表/配置/详情。
+      { path: '/laboratory', redirect: '/lab' },
+      { path: '/laboratory/agent-compute', component: '@/pages/AgentCompute/List' },
+      { path: '/laboratory/agent-compute/new', component: '@/pages/AgentCompute/New' },
+      { path: '/laboratory/agent-compute/definitions', component: '@/pages/AgentCompute/Definitions' },
+      { path: '/laboratory/agent-compute/:runId', component: '@/pages/AgentCompute/Run' },
       { path: '/workspace/invite/:type/:token', component: '@/pages/Workspace/InviteAcceptPanel' },
       // BCN 协作会话外链落地页：判定参与方式后 replace 至 /workspace 协作群深链。
       { path: '/workspace/bcn/chat/detail', component: '@/pages/Workspace/BcnChatDetail' },
@@ -42,11 +53,14 @@ export const routes = [
       // 社区已从「发现」迁移到独立的「实验室」一级导航（/lab）：旧深链保留重定向，不 404。
       { path: '/collaboration-square/community', redirect: '/lab/community' },
       { path: '/collaboration-square/tasks', redirect: '/lab/community' },
-      // 实验室落地页 = 功能卡网格（社区/任务…），点对应卡片进入能力页。
+      // 实验室落地页 = 功能卡网格（社区/待办/任务…），点对应卡片进入能力页。
       { path: '/lab', component: '@/pages/Lab' },
-      { path: '/lab/tasks', component: '@/pages/Lab/Tasks' },
       { path: '/lab/community', component: '@/pages/Lab/Community' },
+      { path: '/lab/todos/:todoId', component: '@/pages/Lab/Todos/TodoDetailPage' },
+      { path: '/lab/todos', component: '@/pages/Lab/Todos' },
+      { path: '/lab/tasks', component: '@/pages/Lab/Tasks' },
       { path: '/evolution-factory', component: '@/pages/EvolutionFactory' },
+      { path: '/evolution-factory/task-escort', component: '@/pages/TaskEscort' },
       { path: '/evolution-factory/new', component: '@/pages/EvolutionFactory/CreateTask' },
       { path: '/evolution-factory/tasks/:taskId', component: '@/pages/EvolutionFactory/TaskDetail' },
       { path: '/evolution-factory/domains/:ownerUserId/:domainId', component: '@/pages/EvolutionFactory/DomainDetail' },
@@ -80,6 +94,8 @@ export const routes = [
     path: '/design-system',
     component: './Demo/DesignSystem',
   },
+  // 独立聊天演示：不挂 AppLayout，与真实任务护航工作台和其数据源隔离。
+  { path: '/demo/task-escort', component: '@/pages/Demo/TaskEscort' },
   // Open 形态对外欢迎页:顶层独立路由(同 /design-system 范式,AppLayout 外,不进工作台 Shell/侧栏)。
   // internal overlay 声明 '/welcome' 覆盖项物理取消本条 + stale 深链兜底(见 routes.internal.ts)。
   { path: '/welcome', component: '@/pages/Welcome' },

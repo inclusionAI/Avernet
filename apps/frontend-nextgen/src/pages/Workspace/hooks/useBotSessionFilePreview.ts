@@ -38,6 +38,10 @@ export interface UseBotSessionFilePreviewParams {
   userId: string | null;
   ownerId?: string;
   stage?: BotRuntimeStage;
+  /** 多实例选中实例(openspec add-session-files-device-uuid 扩展段),缺省不携带 */
+  deviceUuid?: string;
+  /** 好友会话身份(2026-11-19 需求追加:全链携带 f_user_id),缺省不携带 */
+  friendUserId?: string;
 }
 
 export function useBotSessionFilePreview(
@@ -47,7 +51,7 @@ export function useBotSessionFilePreview(
   const [state, setState] = useState<BotSessionFilePreviewState>(initialState);
   const resourceId = file?.resourceId ?? null;
   const name = file?.displayName ?? '';
-  const { botId, sessionId, userId, ownerId, stage } = params;
+  const { botId, sessionId, userId, ownerId, stage, deviceUuid, friendUserId } = params;
 
   useEffect(() => {
     if (!resourceId || !botId || !sessionId || !userId) {
@@ -59,6 +63,7 @@ export function useBotSessionFilePreview(
       setState({ ...initialState, kind });
       return;
     }
+    // 显式位参(2026-11-19 勘误):条件 spread 会让缺省位被后值顶替,undefined 占位等价省略。
     const contentUrl = botSessionFileService.resolveContentUrl(
       botId,
       sessionId,
@@ -66,14 +71,26 @@ export function useBotSessionFilePreview(
       userId,
       ownerId,
       'inline',
-      ...(stage ? ([stage] as const) : []),
+      stage,
+      deviceUuid,
+      friendUserId,
     );
     if (kind === 'text') {
       // 文本类走自绘：fetch 字节（512KB 截断）转文本渲染，与群聊侧同构。
       let cancelled = false;
       setState({ ...initialState, kind, status: 'loading', contentUrl });
       void botSessionFileService
-        .fetchBlob(botId, sessionId, resourceId, userId, ownerId, 'inline', ...(stage ? [stage] as const : []))
+        .fetchBlob(
+          botId,
+          sessionId,
+          resourceId,
+          userId,
+          ownerId,
+          'inline',
+          stage,
+          deviceUuid,
+          friendUserId,
+        )
         .then(async (result) => {
           if (cancelled) return;
           if (!result.ok) {
@@ -99,7 +116,7 @@ export function useBotSessionFilePreview(
       };
     }
     setState({ ...initialState, kind, status: 'ready', contentUrl });
-  }, [resourceId, name, botId, sessionId, userId, ownerId, stage]);
+  }, [resourceId, name, botId, sessionId, userId, ownerId, stage, deviceUuid, friendUserId]);
 
   return state;
 }

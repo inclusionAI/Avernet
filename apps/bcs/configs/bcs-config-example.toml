@@ -85,6 +85,9 @@ endpoint_path = "/metrics"
 [telemetry]
 enabled = true
 service_name = "bcn"
+# V1 span scheme may use X-Forwarded-Proto from these immediate proxy IPs.
+# List only proxies that overwrite this header with the original client scheme.
+trusted_proxy_ips = []
 # Complete OTLP traces endpoint; include /v1/traces.
 otlp_traces_endpoint = "http://otel-collector.example.com:4318/v1/traces"
 
@@ -221,7 +224,17 @@ path = "/var/log/bcs"
 file = "bcs.log"
 level = "info"
 rotation = "daily"
-targets = ["*", "!bcs_chat_digest", "!bcs_sse_detail"]
+targets = ["*", "!bcs_chat_digest", "!bcs_sse_detail", "!bcs_a2a_http_client_digest"]
+max_keep_days = 7
+
+[[logging.outputs]]
+name = "a2a-http-client-digest"
+path = "/var/log/bcs"
+file = "a2a-http-client-digest.log"
+level = "info"
+rotation = "daily"
+format = "raw"
+targets = ["bcs_a2a_http_client_digest"]
 max_keep_days = 7
 
 [[logging.outputs]]

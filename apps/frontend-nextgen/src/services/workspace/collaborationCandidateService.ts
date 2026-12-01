@@ -35,6 +35,8 @@ export interface CollaborationBotView {
   onlineAvailable?: boolean | null;
   templateType?: string;
   templateName?: string;
+  /** Caller 模式标记('caller'),遗留目录字段:新版目录接口不再下发,前端不再消费;保留仅为类型兼容。 */
+  callType?: string;
   detailsResolved?: boolean;
 }
 
@@ -77,6 +79,8 @@ function mapBot(dto: CollaborationBotDto, isFriend?: boolean): CollaborationBotV
     visibility: dto.visibility ?? 'private',
     engine: dto.engine,
     botType: dto.bot_type,
+    // Caller 模式标记透传(openspec add-iam-caller-runtime-target);缺失保持 undefined。
+    callType: dto.call_type,
     ...(isFriend !== undefined ? { isFriend } : {}),
   };
 }
@@ -125,6 +129,8 @@ function mapBotMetadata(dto: BotMetadataDto, id: string): CollaborationBotView {
     onlineAvailable: dto.online_available,
     templateType: dto.template_type,
     templateName: dto.template_name,
+    // Caller 模式标记透传(openspec add-iam-caller-runtime-target);缺失保持 undefined。
+    callType: dto.call_type,
   };
 }
 

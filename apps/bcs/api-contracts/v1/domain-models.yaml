@@ -457,6 +457,7 @@ BotEnvelope:
       type: string
     data:
       $ref: "#/Bot"
+    traceId: {$ref: './shared.yaml#/TraceId'}
     request_id:
       type: string
 
@@ -475,6 +476,7 @@ BotPageEnvelope:
       type: string
     data:
       $ref: "#/BotPage"
+    traceId: {$ref: './shared.yaml#/TraceId'}
     request_id:
       type: string
 
@@ -493,6 +495,7 @@ BotCandidatePageEnvelope:
       type: string
     data:
       $ref: "#/BotCandidatePage"
+    traceId: {$ref: './shared.yaml#/TraceId'}
     request_id:
       type: string
 
@@ -511,6 +514,7 @@ BotCandidateSearchEnvelope:
       type: string
     data:
       $ref: "#/BotCandidateSearchResult"
+    traceId: {$ref: './shared.yaml#/TraceId'}
     request_id:
       type: string
 
@@ -529,6 +533,7 @@ BotListEnvelope:
       type: string
     data:
       $ref: "#/BotList"
+    traceId: {$ref: './shared.yaml#/TraceId'}
     request_id:
       type: string
 
@@ -712,6 +717,17 @@ NormalGroupSummary:
     updated_at:
       type: integer
       minimum: 0
+    last_activity_at:
+      type: integer
+      minimum: 0
+      description: >-
+        Conversation activity key in epoch milliseconds: the newest persisted
+        message or Session creation across the Group's Sessions, falling back
+        to `created_at` when the Group has no activity rows. Populated on
+        `GET /openapi/v1/collaboration/groups` under every `sort` mode.
+        Absent (never null) on the public discovery catalog
+        (`GET /openapi/v1/collaboration/public-groups`), which does not
+        compute it.
 DirectMessageGroupSummary:
   type: object
   additionalProperties: false
@@ -769,6 +785,17 @@ DirectMessageGroupSummary:
     updated_at:
       type: integer
       minimum: 0
+    last_activity_at:
+      type: integer
+      minimum: 0
+      description: >-
+        Conversation activity key in epoch milliseconds: the newest persisted
+        message or Session creation across the Group's Sessions, falling back
+        to `created_at` when the Group has no activity rows. Populated on
+        `GET /openapi/v1/collaboration/groups` under every `sort` mode.
+        Absent (never null) on the public discovery catalog
+        (`GET /openapi/v1/collaboration/public-groups`), which does not
+        compute it.
 GroupSummary:
   oneOf:
     - $ref: "#/NormalGroupSummary"
@@ -904,6 +931,7 @@ CollaborationGroupDetail:
   type: object
   additionalProperties: false
   required:
+    - catalog_labels
     - group_id
     - version
     - kind
@@ -917,6 +945,8 @@ CollaborationGroupDetail:
     - created_at
     - updated_at
   properties:
+    catalog_labels:
+      $ref: "#/CatalogLabels"
     group_id:
       type: string
     version:
@@ -969,6 +999,7 @@ DirectMessageGroupDetail:
   type: object
   additionalProperties: false
   required:
+    - catalog_labels
     - group_id
     - version
     - kind
@@ -980,6 +1011,8 @@ DirectMessageGroupDetail:
     - created_at
     - updated_at
   properties:
+    catalog_labels:
+      $ref: "#/CatalogLabels"
     group_id:
       type: string
     version:
@@ -1100,6 +1133,7 @@ GroupPageEnvelope:
       type: string
     data:
       $ref: "#/GroupPage"
+    traceId: {$ref: './shared.yaml#/TraceId'}
     request_id:
       type: string
 
@@ -1118,6 +1152,7 @@ GroupDetailEnvelope:
       type: string
     data:
       $ref: "#/GroupDetail"
+    traceId: {$ref: './shared.yaml#/TraceId'}
     request_id:
       type: string
 
@@ -1136,6 +1171,7 @@ CreatedGroupDetailEnvelope:
       type: string
     data:
       $ref: "#/GroupDetail"
+    traceId: {$ref: './shared.yaml#/TraceId'}
     request_id:
       type: string
 
@@ -1163,6 +1199,7 @@ DeleteResultEnvelope:
       type: string
     data:
       $ref: "#/DeleteResult"
+    traceId: {$ref: './shared.yaml#/TraceId'}
     request_id:
       type: string
 
@@ -1300,6 +1337,18 @@ SessionSummary:
         Whether the view actor (the `view_bot_id` resolved by the request) has
         collected this session. Surfaced only when `view_bot_id` is explicitly
         supplied; absent otherwise.
+    last_activity_at:
+      type: integer
+      minimum: 0
+      description: >-
+        Conversation activity key in epoch milliseconds: the newest persisted
+        message in the Session, falling back to the Session's `created_at` when
+        it has no persisted messages. On
+        `GET /openapi/v1/collaboration/groups/{group_id}/sessions` items it is
+        always present (integer milliseconds) under every `sort` mode,
+        including that `created_at` fallback case (never null); omitted only
+        where the value is not computed. Session detail is unaffected: it gains
+        no field.
 
 SessionDetail:
   type: object
@@ -1805,6 +1854,45 @@ Invitation:
       type: integer
       minimum: 0
 
+InvitationPreview:
+  type: object
+  additionalProperties: false
+  description: >-
+    Read-only target metadata and direct membership of the authenticated User's
+    Human actor. Bot control, public visibility and parent Group membership do
+    not count as membership. No actor creation or acceptance occurs.
+  required:
+    - target_type
+    - target_id
+    - group_id
+    - already_joined
+  properties:
+    target_type:
+      $ref: "#/InvitationTargetType"
+    target_id:
+      type: string
+    group_id:
+      type: string
+      description: Target Group ID, or the parent Group ID for a Session target.
+    already_joined:
+      type: boolean
+
+InvitationPreviewEnvelope:
+  type: object
+  additionalProperties: false
+  required: [code, message, data, request_id]
+  properties:
+    code:
+      type: integer
+      const: 20000
+    message:
+      type: string
+    data:
+      $ref: "#/InvitationPreview"
+    traceId: {$ref: './shared.yaml#/TraceId'}
+    request_id:
+      type: string
+
 InvitationAcceptResult:
   type: object
   additionalProperties: false
@@ -2106,6 +2194,7 @@ SessionDetailEnvelope:
       type: string
     data:
       $ref: "#/SessionDetail"
+    traceId: {$ref: './shared.yaml#/TraceId'}
     request_id:
       type: string
 
@@ -2124,6 +2213,7 @@ CreatedSessionEnvelope:
       type: string
     data:
       $ref: "#/SessionDetail"
+    traceId: {$ref: './shared.yaml#/TraceId'}
     request_id:
       type: string
 
@@ -2142,6 +2232,7 @@ SessionPageEnvelope:
       type: string
     data:
       $ref: "#/SessionPage"
+    traceId: {$ref: './shared.yaml#/TraceId'}
     request_id:
       type: string
 
@@ -2162,6 +2253,7 @@ SessionMessagesEnvelope:
       type: array
       items:
         $ref: "#/GroupMessage"
+    traceId: {$ref: './shared.yaml#/TraceId'}
     request_id:
       type: string
 
@@ -2180,6 +2272,7 @@ SessionCompletionEnvelope:
       type: string
     data:
       $ref: "#/SessionCompletionResult"
+    traceId: {$ref: './shared.yaml#/TraceId'}
     request_id:
       type: string
 
@@ -2198,6 +2291,7 @@ ParticipantEnvelope:
       type: string
     data:
       $ref: "#/Participant"
+    traceId: {$ref: './shared.yaml#/TraceId'}
     request_id:
       type: string
 
@@ -2216,6 +2310,7 @@ SessionParticipantEnvelope:
       type: string
     data:
       $ref: "#/SessionParticipant"
+    traceId: {$ref: './shared.yaml#/TraceId'}
     request_id:
       type: string
 
@@ -2234,6 +2329,7 @@ CreatedInvitationEnvelope:
       type: string
     data:
       $ref: "#/Invitation"
+    traceId: {$ref: './shared.yaml#/TraceId'}
     request_id:
       type: string
 
@@ -2252,6 +2348,7 @@ RegisterTokenEnvelope:
       type: string
     data:
       $ref: "./openapi/register.yaml#/RegisterTokenResult"
+    traceId: {$ref: './shared.yaml#/TraceId'}
     request_id:
       type: string
 
@@ -2270,6 +2367,7 @@ BotRegistrationEnvelope:
       type: string
     data:
       $ref: "./openapi/register.yaml#/BotRegistrationResult"
+    traceId: {$ref: './shared.yaml#/TraceId'}
     request_id:
       type: string
 
@@ -2288,6 +2386,7 @@ InvitationAcceptanceEnvelope:
       type: string
     data:
       $ref: "#/InvitationAcceptResult"
+    traceId: {$ref: './shared.yaml#/TraceId'}
     request_id:
       type: string
 
@@ -2306,6 +2405,7 @@ FriendshipPageEnvelope:
       type: string
     data:
       $ref: "#/FriendshipPage"
+    traceId: {$ref: './shared.yaml#/TraceId'}
     request_id:
       type: string
 
@@ -2324,6 +2424,7 @@ CreatedFriendRequestEnvelope:
       type: string
     data:
       $ref: "#/FriendRequest"
+    traceId: {$ref: './shared.yaml#/TraceId'}
     request_id:
       type: string
 
@@ -2342,6 +2443,7 @@ FriendRequestPageEnvelope:
       type: string
     data:
       $ref: "#/FriendRequestPage"
+    traceId: {$ref: './shared.yaml#/TraceId'}
     request_id:
       type: string
 
@@ -2361,6 +2463,7 @@ CreatedFriendConnectionRequestEnvelope:
       type: string
     data:
       $ref: "#/FriendConnectionCreateResult"
+    traceId: {$ref: './shared.yaml#/TraceId'}
     request_id:
       type: string
 
@@ -2379,6 +2482,7 @@ FriendConnectionRequestPageEnvelope:
       type: string
     data:
       $ref: "#/FriendConnectionRequestPage"
+    traceId: {$ref: './shared.yaml#/TraceId'}
     request_id:
       type: string
 
@@ -2397,6 +2501,7 @@ FriendConnectionRequestDecisionEnvelope:
       type: string
     data:
       $ref: "#/FriendConnectionRequest"
+    traceId: {$ref: './shared.yaml#/TraceId'}
     request_id:
       type: string
 
@@ -2415,6 +2520,7 @@ FriendConnectionPageEnvelope:
       type: string
     data:
       $ref: "#/FriendConnectionPage"
+    traceId: {$ref: './shared.yaml#/TraceId'}
     request_id:
       type: string
 
@@ -2433,5 +2539,33 @@ FriendRequestDecisionEnvelope:
       type: string
     data:
       $ref: "#/FriendRequest"
+    traceId: {$ref: './shared.yaml#/TraceId'}
     request_id:
       type: string
+
+
+CatalogLabelsInput:
+  type: object
+  description: >-
+    Whole-object replacement using the standalone catalog-labels.toml dictionary.
+    Outer null is rejected; known-key null/empty arrays remove keys. Values are
+    exact configured strings, de-duplicated before configured multiplicity checks.
+    Unknown keys (even null/[]) and unknown values reject the entire request.
+  additionalProperties:
+    oneOf:
+      - type: array
+        items:
+          type: string
+          minLength: 1
+      - type: "null"
+
+CatalogLabels:
+  type: object
+  description: Normalized catalog management metadata, separate from raw Card JSON.
+  additionalProperties:
+    type: array
+    minItems: 1
+    uniqueItems: true
+    items:
+      type: string
+      minLength: 1

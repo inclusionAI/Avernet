@@ -175,8 +175,23 @@ export interface IdentityFileDto {
   file_path: string;
 }
 const path = (botId: string, group: string) => `/openapi/v1/bots/${botId}/${group}`;
-const request = <T>(url: string, method = 'GET', params: BackendUnknownRecord = {}, data?: unknown) =>
-  backendRequest<BackendApiEnvelope<T>>(url, { method, params: userScopedParams(params), data });
+/** 锁操作专属请求选项：锁失败由 useBotWorkshopLocks 的 loading→error toast 单独呈现，抑制全局默认错误投递。 */
+export interface EditLockRequestOptions {
+  suppressErrorNotification?: boolean;
+}
+const request = <T>(
+  url: string,
+  method = 'GET',
+  params: BackendUnknownRecord = {},
+  data?: unknown,
+  requestOptions?: EditLockRequestOptions,
+) =>
+  backendRequest<BackendApiEnvelope<T>>(url, {
+    method,
+    params: userScopedParams(params),
+    data,
+    ...requestOptions,
+  });
 
 export const botEditorController = {
   listSkills: (
@@ -305,12 +320,11 @@ export const botEditorController = {
     ),
   setSkillSetMcp: (botId: string, setId: string, serverCode: string, active: boolean, ownerId?: string) =>
     request(path(botId, `skill-sets/${setId}/mcps/${encodeURIComponent(serverCode)}`), active ? 'PUT' : 'DELETE', { owner_id: ownerId }),
-  listResources: (botId: string, directory = '', ownerId?: string) =>
-    request<BackendApiPage<ResourceDto>>(path(botId, 'resources'), 'GET', {
-      path: directory,
-      page: 1,
-      page_size: 100,
-      owner_id: ownerId,
+  listResources: (botId: string, directory = '', ownerId?: string, suppressErrorNotification = false) =>
+    backendRequest<BackendApiEnvelope<BackendApiPage<ResourceDto>>>(path(botId, 'resources'), {
+      method: 'GET',
+      params: userScopedParams({ path: directory, page: 1, page_size: 100, owner_id: ownerId }),
+      suppressErrorNotification,
     }),
   createDirectory: (botId: string, resourcePath: string, ownerId?: string) =>
     request<ResourceDto>(path(botId, 'resources/mkdir'), 'POST', { path: resourcePath, owner_id: ownerId }),
@@ -390,12 +404,24 @@ export const botEditorController = {
     request<ChannelDto>(path(botId, `channels/${channelId}/status`), 'PUT', { owner_id: ownerId }, { status }),
   deleteChannel: (botId: string, channelId: number, ownerId?: string) =>
     request(path(botId, `channels/${channelId}`), 'DELETE', { owner_id: ownerId }),
-  getCallerContext: (botId: string, ownerId?: string) =>
-    request<{
+  getCallerContext: (botId: string, ownerId?: string, options?: { suppressErrorNotification?: boolean }) =>
+    backendRequest<BackendApiEnvelope<{
       editable: boolean;
+      /**
+       * 聚合 Caller 判定:任一 MCP/CLI 以 caller 身份执行即为 'caller'。
+       * 编辑器「调用身份配置」与定时任务 caller_mode 由此判定;
+       * 可选以兼容旧网关/mock。后端 CallerContext 必回。
+       */
+      bot_call_type?: 'caller' | 'owner';
       mcp_call_types: Record<string, 'caller' | 'owner'>;
       cli_call_types: Record<string, 'caller' | 'owner'>;
-    }>(path(botId, 'caller-context'), 'GET', { stage: 'draft', owner_id: ownerId }),
+    }>>(path(botId, 'caller-context'), {
+      method: 'GET',
+      params: userScopedParams({ stage: 'draft', owner_id: ownerId }),
+      // 2026-11-19 二轮勘误:本接口授权 owner/collaborator-only,「空间成员但非协作」等形态按契约
+      // 正常 404(非故障),运行时判定语义的探测请求失败一律零提示(不投 httpClient 默认错误 toast)。
+      suppressErrorNotification: options?.suppressErrorNotification,
+    }),
   updateMcpCallType: (botId: string, serverCode: string, callType: 'caller' | 'owner', ownerId?: string) =>
     request<{ server_code: string; call_type: 'caller' | 'owner'; bot_call_type: 'caller' | 'owner' }>(
       path(botId, `mcps/${encodeURIComponent(serverCode)}/call-type`),
@@ -442,13 +468,13 @@ export const botEditorController = {
   offlineLifecycle: (botId: string, ownerId?: string) => request(path(botId, 'lifecycle/offline'), 'POST', { owner_id: ownerId }),
   retryLifecycle: (botId: string, ownerId?: string) => request(path(botId, 'lifecycle/retry'), 'POST', { owner_id: ownerId }),
   deleteLifecycleDraft: (botId: string, ownerId?: string) => request(path(botId, 'lifecycle'), 'DELETE', { owner_id: ownerId }),
-  getEditLock: (botId: string, ownerId?: string) =>
-    request<EditLockDto>(path(botId, 'edit-lock'), 'GET', { owner_id: ownerId }),
+  getEditLock: (botId: string, ownerId?: string, requestOptions?: EditLockRequestOptions) =>
+    request<EditLockDto>(path(botId, 'edit-lock'), 'GET', { owner_id: ownerId }, undefined, requestOptions),
   /** 成功响应也可能 acquired=false；抢占必须另经用户确认。 */
-  acquireEditLock: (botId: string, ownerId?: string) =>
-    request<EditLockDto>(path(botId, 'edit-lock'), 'POST', { owner_id: ownerId }),
-  stealEditLock: (botId: string, ownerId?: string) =>
-    request<EditLockDto>(path(botId, 'edit-lock/steal'), 'POST', { owner_id: ownerId }),
-  releaseEditLock: (botId: string, ownerId?: string) =>
-    request<{ released: boolean }>(path(botId, 'edit-lock'), 'DELETE', { owner_id: ownerId }),
+  acquireEditLock: (botId: string, ownerId?: string, requestOptions?: EditLockRequestOptions) =>
+    request<EditLockDto>(path(botId, 'edit-lock'), 'POST', { owner_id: ownerId }, undefined, requestOptions),
+  stealEditLock: (botId: string, ownerId?: string, requestOptions?: EditLockRequestOptions) =>
+    request<EditLockDto>(path(botId, 'edit-lock/steal'), 'POST', { owner_id: ownerId }, undefined, requestOptions),
+  releaseEditLock: (botId: string, ownerId?: string, requestOptions?: EditLockRequestOptions) =>
+    request<{ released: boolean }>(path(botId, 'edit-lock'), 'DELETE', { owner_id: ownerId }, undefined, requestOptions),
 };

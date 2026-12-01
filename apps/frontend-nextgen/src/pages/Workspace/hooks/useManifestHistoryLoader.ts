@@ -6,17 +6,14 @@ import { toast } from 'sonner';
 import type { SessionEnterOutcome } from './useSessionDisplayStatus';
 
 /**
- * 协作群会话切换时统一执行连接、manifest 与历史 hydration 的加载器。
+ * 协作群会话切换时统一执行连接、CDN 装配与历史 hydration 的加载器。
  *
- * 必须先 await manifest 写入 aixLibraryCdnMap 再加载历史：历史消息可能含
- * `<AixUI component="bcsPanel.StateMachineRunView">` 声明式副屏，引擎
- * resolveBusinessEntry 在渲染时同步查 aixLibraryCdnMap 解析 CDN URL；若 manifest
- * 尚未返回，cdn 为 undefined → UmdPanel 立即报「缺少 CDN 地址」。manifest 请求有
- * 去重（manifestLoadPromise），且总是 resolve（失败返回空 map），不会阻塞历史加载超时。
+ * Bot CDN 由 Provider 在实际组件消息交付前按需装配；这里并行装配 BCS 全局 manifest，
+ * 保持历史挂载前全局资源可用，不从会话参与者预加载 Bot 配置。
  *
  * 连接前先开启 SDK history hydration，使连接后、历史安装前到达的 WS 帧进入暂存区；
  * 历史安装完成后再进入 live mode，保证刷新恢复的 pending block 与后续 WS 更新合并到
- * 同一条 run 消息。manifest 仍在 history 渲染前完成，避免副屏 CDN 地址竞态。
+ * 同一条 run 消息。
  *
  * 进入结果经 onEnterOutcome 上报（useSessionDisplayStatus 合成显示状态的输入）：
  * effect 重跑置 pending；enterLiveMode 成功置 ready（携带 historyEmpty——历史为 0 条的真空会话）；
@@ -51,9 +48,11 @@ export function useManifestHistoryLoader({
       try {
         if (provider.liveEnabled) await provider.connect();
         if (cancelled) return;
-        await queryAndRegisterManifestLibraryCdn();
-        if (cancelled) return;
+        // manifest 与历史（含按需 Bot CDN）并行装配。
+        const manifestCdn = queryAndRegisterManifestLibraryCdn();
         const history: ChatMessage[] = await provider.loadHistory();
+        if (cancelled) return;
+        await Promise.allSettled([manifestCdn]);
         if (cancelled) return;
         setMessages(history);
         setHasMoreHistory(provider.hasMoreHistory);

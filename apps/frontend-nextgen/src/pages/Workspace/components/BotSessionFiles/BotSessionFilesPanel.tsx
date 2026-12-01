@@ -22,6 +22,10 @@ export interface BotSessionFilesPanelProps {
   userId?: string;
   ownerId?: string;
   stage?: BotRuntimeStage;
+  /** 多实例选中实例(openspec add-session-files-device-uuid 扩展段),预览内容链定向;缺省不携带 */
+  deviceUuid?: string;
+  /** 好友会话身份(2026-11-19 需求追加:预览内容链携带 f_user_id),缺省不携带 */
+  friendUserId?: string;
   onClose: () => void;
   onUploadClick: () => void;
   onOpen: () => void;
@@ -57,6 +61,8 @@ export function BotSessionFilesPanel({
   userId,
   ownerId,
   stage,
+  deviceUuid,
+  friendUserId,
   onClose,
   onUploadClick,
   onOpen,
@@ -110,6 +116,10 @@ export function BotSessionFilesPanel({
     userId: userId ?? null,
     ownerId,
     stage,
+    // 多实例选中实例(openspec add-session-files-device-uuid 扩展段),缺省不携带
+    deviceUuid,
+    // 好友会话身份(2026-11-19 需求追加:预览内容链携带 f_user_id),缺省不携带
+    friendUserId,
   });
 
   const previewFile: { name: string; size: number } | null = selectedFile

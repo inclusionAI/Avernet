@@ -45,6 +45,28 @@ replace Human authentication. Native responses use no-store.
 collaboration API. Domain models and resource path items live in separate YAML
 fragments so a domain can evolve without creating one monolithic file.
 
+Standard V1 JSON success and error envelopes include a top-level `traceId`
+when a service-side trace is available. The selected network tracer owns the
+ID when installed. Other deployments with an active OTLP exporter return the
+sampled V1 HTTP server span's OpenTelemetry ID (this fallback covers V1 HTTP
+spans and responses only and does not enrich `business_key` logs via
+`current_log_correlation()`). When no eligible ID exists, the property is
+omitted. `request_id` still identifies one HTTP request; `traceId` uses
+camelCase to match existing frontend and distributed-tracing troubleshooting
+conventions while retaining the established snake_case `request_id` for V1
+envelope compatibility. Embedded hosts using `BcsServer::with_v1_tracer` extract
+W3C Trace Context without process-wide setup. Hosts using B3 or another
+process-wide propagator configure it and call
+`BcsServer::with_v1_tracer_and_global_propagator`. This selects the global
+propagator exclusively. The host owns the provider's lifetime. Native Human
+browser endpoints use the same trace ID selection, including rejections by the
+browser boundary. Message delivery query, cancel and resolve operations return
+raw success payloads and the standard V1 error envelope on failure.
+Delivery POSTs return HTTP 400 with `data.error_code = invalid_request` for
+a missing or unsupported JSON Content-Type (previously 415) and for JSON that
+fails request deserialization (previously 422). Oversized JSON bodies retain
+HTTP 413.
+
 `GET /api/v1/collaboration/providers/by-slug/{slug}` is defined in
 `v1/internal/provider-discovery.yaml`. It is a credential-free alias of the
 legacy Provider discovery route: success returns only public Provider metadata,

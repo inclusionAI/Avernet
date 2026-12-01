@@ -183,16 +183,31 @@ impl std::fmt::Debug for BcsServerState {
 /// of the public plugin contracts without adding private SDKs to this crate.
 #[derive(Clone, Default)]
 pub struct BcsServerExtensions {
+    /// Shared with separately assembled adapters; public bootstrap owns its sole worker.
+    pub card_changes: Option<Arc<bcs_fusion::CardChangeQueue>>,
     pub auth_plugin_factories: Vec<AuthPluginFactory>,
     pub llm_provider: Option<Arc<dyn LlmChatCompletionPort>>,
     pub user_directory_plugin: Option<Arc<dyn UserDirectoryPlugin>>,
     pub leader_election: Option<LeaderElectionRegistration>,
 }
 
+impl BcsServerExtensions {
+    /// Prepare one queue for both the public runtime and independently assembled adapters.
+    pub fn with_shared_card_changes(config: &BcsConfig) -> Self {
+        Self { card_changes: super::catalog_wiring::new_card_changes(config), ..Self::default() }
+    }
+}
+
 #[cfg(any(test, feature = "test-utils"))]
 impl Default for BcsServerState {
     fn default() -> Self {
-        let config = BcsConfig::default();
+        Self::memory_for_config(BcsConfig::default())
+    }
+}
+
+#[cfg(any(test, feature = "test-utils"))]
+impl BcsServerState {
+    pub(super) fn memory_for_config(config: BcsConfig) -> Self {
         let group_session_secret_access = build_secret_access_blocking(&config)
             .expect("Secret provider configuration must be valid");
         let invite_token_secret = resolve_invite_token_secret(&config);
@@ -234,8 +249,9 @@ impl Default for BcsServerState {
                 provider_repos.provider_bindings.clone(),
             ).with_bot_provider_repo(provider_repos.bot_providers.clone()).with_catalog_changes(card_changes.clone().map(|queue| queue as Arc<dyn bcs_service_api::port::CatalogChangePort>)));
         let channel_binding_cleanup = Arc::new(DeferredChannelBindingCleanupPort::default());
+        let organization_repo = memory_organization_repo();
         let (provider_core, provider_bot_core, provider_management) =
-            build_provider_services_with_webhook_url_guard(
+            build_provider_services_with_webhook_url_guard_and_organization(
                 config.a2a_allow_anonymous,
                 &provider_repos,
                 bot_registry.clone(),
@@ -245,8 +261,10 @@ impl Default for BcsServerState {
                 provider_control_plane.clone(),
                 channel_binding_cleanup.clone(),
                 build_bot_catalog_cleanup(&config, card_changes.as_ref()),
+                Some(organization_repo.clone()),
             );
-        let (organization_core, organization_management) = memory_organization_services(
+        let (organization_core, organization_management) = build_organization_services(
+            organization_repo,
             &provider_repos,
             provider_core.clone(),
             bot_registry.clone(),
@@ -522,6 +540,7 @@ impl Default for BcsServerState {
                 session_management.clone(),
                 system_message.clone(),
             )
+            .with_catalog_label_policy(config.catalog_label_policy.clone())
             .with_channel_binding_cleanup(channel_binding_cleanup.clone())
             .with_participant_view_bindings(frontend_connections.clone())
             .with_bot_runtime(bot_use_cases.clone())
@@ -728,6 +747,9 @@ impl Default for BcsServerState {
             ));
         let services = ServicesBuilder::default()
             .registry(bot_registry.clone())
+            .friend_use_cases(Arc::new(bcs_test_support::NoopFriendService))
+            .human_actors(Arc::new(bcs_test_support::NoopHumanActorService))
+            .bot_onboarding(Arc::new(bcs_test_support::NoopBotOnboardingService))
             .bot_authority(bot_authority.service.clone())
             .bot_authority_hook(bot_authority.hook.clone())
             .group(sessions)
@@ -857,6 +879,25 @@ impl BcsServerState {
 
 /// BCS server.
 pub struct BcsServer {
+    pub(super) v1_tracer: Option<(opentelemetry_sdk::trace::SdkTracer, super::v1_http_tracing::Propagation)>,
     pub(super) config: BcsConfig,
     pub(super) state: Arc<BcsServerState>,
+}
+
+#[cfg(test)]
+mod card_change_extension_tests {
+    use super::*;
+
+    #[test]
+    fn shared_card_changes_extension_follows_v2_wiring() {
+        let mut config = crate::BcsConfig::default();
+        config.bcsfuse.enabled = false;
+        config.bcsfuse.api_version = bcs_fuse_client::BcsFuseApiVersion::V2;
+        let disabled = BcsServerExtensions::with_shared_card_changes(&config);
+        assert!(disabled.card_changes.is_none());
+
+        config.bcsfuse.enabled = true;
+        let enabled = BcsServerExtensions::with_shared_card_changes(&config);
+        assert!(enabled.card_changes.is_some());
+    }
 }

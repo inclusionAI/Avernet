@@ -1,6 +1,7 @@
 import type {
   BotCapabilitySet,
   BotEditorMcp,
+  BotEditorResource,
   BotEditorRoutine,
   BotEditorRoutineInput,
   BotEditorSkill,
@@ -9,7 +10,7 @@ import type {
 } from '@/domain/botEditor';
 import { botEditorController, type SkillDto, type SpaceSkillDto } from '@/services/backendApi/bots/botEditorController';
 import { isEnvelopeFailure } from '@/services/backendApi/types';
-import { clearBotCdnConfig, storeBotCdnConfigs } from '@/services/bcs/libraryCdnInjector';
+import { clearBotCdnConfig, splitScopedBotId, storeBotCdnConfigs } from '@/services/bcs/libraryCdnInjector';
 import { dataOr, mapPublication, mapResource, mapScreen, mapSkill, toRoutineWrite } from './botEditorMappers';
 import { desktopCapabilityPolicy } from './desktopCapabilityPolicy';
 import { isImageResourcePath } from './resourcePreview';
@@ -49,10 +50,15 @@ async function listAllLocalBotSkills(botId: string, ownerId?: string): Promise<S
 const routineCreationFlights = new Map<string, ReturnType<typeof botEditorController.createRoutine>>();
 
 export const botEditorService = {
-  async getCallerContext(botId: string, ownerId?: string) {
-    const response = await botEditorController.getCallerContext(botId, ownerId);
+  async getCallerContext(botId: string, ownerId?: string, options?: { suppressErrorNotification?: boolean }) {
+    // options 缺省时按原形态(两参)透传,编辑器等既有调用方零扰动。
+    const response = await (options
+      ? botEditorController.getCallerContext(botId, ownerId, options)
+      : botEditorController.getCallerContext(botId, ownerId));
     return {
       editable: response.data?.editable ?? false,
+      // 聚合 Caller 判定透传(openspec add-session-files-caller-runtime-target D6);缺省 undefined=非 caller
+      botCallType: response.data?.bot_call_type,
       mcpCallTypes: response.data?.mcp_call_types ?? {},
       cliCallTypes: response.data?.cli_call_types ?? {},
     };
@@ -64,22 +70,25 @@ export const botEditorService = {
   },
   async registerRenderScreenLibraries(botId: string, ownerId?: string) {
     if (!botId) return 0;
+    // botId 可能是复合 `botId:ownerId` 形态；ownerId 显式入参优先，复合后缀兜底。
+    const scoped = splitScopedBotId(botId);
+    const resolvedOwnerId = ownerId ?? scoped.ownerId;
     try {
-      const response = await botEditorController.listRenderScreens(botId, ownerId);
+      const response = await botEditorController.listRenderScreens(scoped.botId, resolvedOwnerId);
       const screens = response.data?.items ?? [];
-      storeBotCdnConfigs(botId, screens);
+      storeBotCdnConfigs(scoped.botId, resolvedOwnerId, screens);
       return screens.length;
     } catch {
-      clearBotCdnConfig(botId);
+      clearBotCdnConfig(scoped.botId, resolvedOwnerId);
       return 0;
     }
   },
-  async load(botId: string, ownerId?: string, deployment = 'cloud', engine = '') {
+  async load(botId: string, ownerId?: string, deployment = 'cloud', engine = '', skipResources = false) {
     const policy = desktopCapabilityPolicy(deployment, engine);
     const [skills, skillSetResources, resources, screens, engineStatus, mcps] = await Promise.allSettled([
       listAllLocalBotSkills(botId, ownerId),
       botEditorController.listSkillSetResources(botId, ownerId),
-      botEditorService.listResources(botId, '', ownerId),
+      skipResources ? Promise.resolve([] as BotEditorResource[]) : botEditorService.listResources(botId, '', ownerId),
       policy.screens ? botEditorController.listRenderScreens(botId, ownerId) : Promise.resolve({ data: { items: [] } }),
       botEditorController.getEngineStatus(botId, ownerId),
       botEditorController.listBotMcps(botId, ownerId),
@@ -263,7 +272,10 @@ export const botEditorService = {
     const created = await botEditorController.createSkillSet(botId, { name }, ownerId);
     const setId = created.data?.id;
     if (!setId) throw new Error('能力集已创建，但响应缺少能力集标识，无法自动启用');
-    await botEditorController.setSkillSetActive(botId, setId, true, ownerId);
+    // 新建空集默认已启用，无需再次触发完整运行时投影；兼容旧服务端的未启用响应。
+    if (created.data?.is_active !== true) {
+      await botEditorController.setSkillSetActive(botId, setId, true, ownerId);
+    }
     return created;
   },
   updateSkillSet: (botId: string, id: string, name: string, ownerId?: string) => botEditorController.updateSkillSet(botId, id, { name }, ownerId),
@@ -311,9 +323,11 @@ export const botEditorService = {
   },
   createDirectory: (botId: string, path: string, ownerId?: string) =>
     botEditorController.createDirectory(botId, path, ownerId),
-  async listResources(botId: string, directory = '', ownerId?: string) {
+  async listResources(botId: string, directory = '', ownerId?: string, suppressErrorNotification = false) {
     return (
-      (await botEditorController.listResources(botId, directory, ownerId)).data?.items?.map((item) =>
+      (await (suppressErrorNotification
+        ? botEditorController.listResources(botId, directory, ownerId, true)
+        : botEditorController.listResources(botId, directory, ownerId))).data?.items?.map((item) =>
         mapResource(item, directory),
       ) ?? []
     );

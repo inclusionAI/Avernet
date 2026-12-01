@@ -12,13 +12,20 @@ configured provider authorization entry, never credentials. It does not assert
 remote token validity or MCP consent. The browser must recheck this state after
 a popup completion notice rather than trusting the notice as a grant.
 
+Knowledge-base deletion is provider-owned: omission of immediate schedules the
+configured cancellable grace period; immediate=True skips it. A successful reply
+acknowledges the provider's durable intent, not physical resource cleanup. Cancel
+uses the provider's current-owner/deadline checks without an active-KB read
+preflight, since a pending KB may be hidden. No local task or mutation retry is
+introduced; native status, deadline, warning and cleanup projections pass through.
+
 Session material is opaque to public orchestration, request-scoped and never logged.
 prepare_access interprets it using deployment-specific authentication; caller-supplied
 actor IDs cannot replace the authenticated identity. Unconfigured providers fail closed.
 """
 
 from collections.abc import AsyncIterator, Mapping
-from typing import Protocol, runtime_checkable
+from typing import Literal, Protocol, runtime_checkable
 
 from agentclaw.community.kernel.knowledge_content import ContentAccess, ContentReply
 
@@ -28,8 +35,23 @@ class KnowledgeContentServiceProtocol(Protocol):
     def prepare_access(
         self, *, actor_id: str, session: Mapping[str, str]
     ) -> ContentAccess: ...
-    async def sources(
+    async def delete_knowledge_base(
+        self, *, kb_id: str, access: ContentAccess, immediate: bool = False
+    ) -> ContentReply: ...
+    async def cancel_knowledge_base_deletion(
+        self, *, kb_id: str, access: ContentAccess
+    ) -> ContentReply: ...
+    async def data_sources(
         self, *, kb_id: str, access: ContentAccess, offset: int, limit: int
+    ) -> ContentReply: ...
+    async def sources(
+        self,
+        *,
+        kb_id: str,
+        access: ContentAccess,
+        offset: int,
+        limit: int,
+        exclude_book_documents: bool = False,
     ) -> ContentReply: ...
     async def source(
         self, *, kb_id: str, source_id: str, access: ContentAccess
@@ -65,6 +87,48 @@ class KnowledgeContentServiceProtocol(Protocol):
     ) -> ContentReply: ...
     async def import_yuque(
         self, *, kb_id: str, access: ContentAccess, body: dict
+    ) -> ContentReply: ...
+    async def yuque_books(
+        self,
+        *,
+        kb_id: str,
+        access: ContentAccess,
+        query: str,
+        offset: int,
+        limit: int,
+        source: Literal["personal", "team"] | None = None,
+        pagination: Literal["cursor"] | None = None,
+        cursor: str | None = None,
+    ) -> ContentReply: ...
+    async def book_imports(
+        self, *, kb_id: str, access: ContentAccess, offset: int, limit: int
+    ) -> ContentReply: ...
+    async def import_book(
+        self, *, kb_id: str, access: ContentAccess, body: dict
+    ) -> ContentReply: ...
+    async def book_import(
+        self, *, kb_id: str, source_id: str, access: ContentAccess
+    ) -> ContentReply: ...
+    async def delete_book(
+        self, *, kb_id: str, source_id: str, access: ContentAccess
+    ) -> ContentReply: ...
+    async def book_deletion(
+        self, *, kb_id: str, source_id: str, access: ContentAccess
+    ) -> ContentReply: ...
+    async def cancel_book_import(
+        self, *, kb_id: str, source_id: str, access: ContentAccess, body: dict
+    ) -> ContentReply: ...
+    async def sync_book(
+        self, *, kb_id: str, source_id: str, access: ContentAccess
+    ) -> ContentReply: ...
+    async def book_sync_run(
+        self, *, kb_id: str, source_id: str, run_id: str, access: ContentAccess
+    ) -> ContentReply: ...
+    async def get_book_schedule(
+        self, *, kb_id: str, source_id: str, access: ContentAccess
+    ) -> ContentReply: ...
+    async def put_book_schedule(
+        self, *, kb_id: str, source_id: str, access: ContentAccess, body: dict
     ) -> ContentReply: ...
     async def sync(
         self, *, kb_id: str, source_id: str, access: ContentAccess

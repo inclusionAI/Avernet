@@ -52,28 +52,58 @@ DEFAULT_BBS_MAX_DEPTH = 3
 MAX_GRAPH_VERSION_RETRIES = 3
 
 
-def _used_executor_ids(graph: TaskExecutionGraph) -> list[str]:
-    """Project all bot IDs that have already executed on a relay chain.
+def _reusable_facts(done_outputs: list[DoneOutput]) -> list[dict[str, Any]]:
+    """Project compact, accepted predecessor reuse facts for later batons."""
+    facts: list[dict[str, Any]] = []
+    for done_output in done_outputs:
+        raw = done_output.output.get("reusable_facts", [])
+        if not isinstance(raw, list):
+            continue
+        for item in raw:
+            if not isinstance(item, dict):
+                continue
+            fact = {
+                key: item[key]
+                for key in ("subject", "claim_type", "value", "created_at")
+                if key in item
+            }
+            if not {"subject", "claim_type", "value"}.issubset(fact):
+                continue
+            fact["source_node_id"] = done_output.node_id
+            facts.append(fact)
+    return facts
 
-    This is a read-only, chain-level helper. It intentionally excludes group
-    IDs because they are not bot identities. BBS claims are included through
-    ``bbs_owner``.
+
+def _used_executor_ids(graph: TaskExecutionGraph) -> list[str]:
+    """Project reserved/executed Bot identities, never collaboration group IDs.
+
+    Dynamic group membership comes from the persisted formation. A single Bot
+    may run through a manager-only group without changing its Bot assignee;
+    ``actual_run_mode`` preserves that identity projection. BBS uses its claim.
     """
     used_ids: set[str] = set()
     for node in graph.tasks:
         runtime = node.run_info
+        props = runtime.extend_props
         mode = str(runtime.run_mode or "").strip()
+        if mode == "coop_group":
+            formation = props.get("pending_group_formation")
+            if isinstance(formation, dict):
+                used_ids.update(
+                    str(bot_id).strip()
+                    for bot_id in formation.get("bot_ids", [])
+                    if str(bot_id).strip()
+                )
+            # The fallback retains a Bot assignee, unlike a true dynamic group.
+            mode = str(props.get("actual_run_mode") or "").strip()
         if mode == "single_bot":
             assignee = runtime.assignee
         elif mode == "bbs":
-            assignee = runtime.extend_props.get("bbs_owner") or runtime.assignee
+            assignee = props.get("bbs_owner") or runtime.assignee
         else:
             continue
-        # S5D exclusion operates on the same composite candidate identity the
-        # Relay /search endpoint returns, not the split node projection.
         candidate = compose_bot_identity(
-            str(assignee or "").strip(),
-            runtime.extend_props.get("assignee_owner_id"),
+            str(assignee or "").strip(), props.get("assignee_owner_id"),
         )
         if candidate and candidate not in {"NOT_DECIDED"}:
             used_ids.add(candidate)
@@ -728,6 +758,7 @@ def get_task_context(self, task_id: str) -> TaskContext:
             spec=root.task_spec,
             all_done_output=outputs,
             gaps=[str(item) for item in graph.extend_props.get("gaps", [])],
+            reusable_facts=_reusable_facts(outputs),
         )
 
 
@@ -819,6 +850,7 @@ def get_node_context(self, task_id: str, node_id: str) -> TaskContext:
             else None,
             accepted_execution_patch=accepted_patch,
             accepted_plan_report=_accepted_plan_report(graph, node_id),
+            reusable_facts=_reusable_facts(outputs),
         )
 
 

@@ -196,8 +196,12 @@ class BotPublishRepositoryProtocol(Protocol):
         self,
         source_bot_pks: Sequence[int],
         env: str,
+        *,
+        resolve_artifacts: bool = True,
     ) -> List[BotPublishRecord]:
-        """List publish records for multiple source bots in one query."""
+        """Batch read publications. Metadata-only consumers may leave offloaded
+        artifacts as storage markers; full records are the default.
+        """
         ...
 
     @abstractmethod
@@ -343,6 +347,8 @@ class BotPublishRepositoryProtocol(Protocol):
         publish_id: int,
         target_status: str,
         source_status: Optional[str] = None,
+        *,
+        audit_operator_id: Optional[str] = None,
     ) -> Optional[BotPublishRecord]:
         """Update the publish status.
 
@@ -364,6 +370,8 @@ class BotPublishRepositoryProtocol(Protocol):
         target_status: str,
         ext: Dict[str, Any],
         source_status: Optional[str] = None,
+        *,
+        audit_operator_id: Optional[str] = None,
     ) -> Optional[BotPublishRecord]:
         """Update the publish status and ext field (optimistic lock).
 
@@ -403,6 +411,7 @@ class BotPublishRepositoryProtocol(Protocol):
         target_status: str,
         expected_ext: Optional[Dict[str, Any]],
         ext: Dict[str, Any],
+        audit_operator_id: Optional[str] = None,
     ) -> Optional[BotPublishRecord]:
         """Atomically replace status and ext when both snapshots still match."""
         ...

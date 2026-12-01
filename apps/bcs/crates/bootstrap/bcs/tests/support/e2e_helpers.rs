@@ -11,7 +11,7 @@
 
 #![allow(dead_code)]
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
@@ -92,12 +92,14 @@ impl ProcessManager {
         extra_config: Option<serde_json::Value>,
     ) -> Result<u16, Box<dyn std::error::Error + Send + Sync>> {
 
-        // Build BCS binary path
-        let bcs_bin = std::env::current_exe()?
-            .parent()
-            .and_then(|p| p.parent())
-            .map(|p| p.join("bcs"))
-            .ok_or("Could not find bcs binary")?;
+        // Cargo's intermediate test layout is private. Nextest supplies the
+        // runtime path (including build-reuse remapping); older Cargo versions
+        // provide the integration-test executable path only at compile time.
+        // (Relative current_exe arithmetic resolved to a nonexistent
+        // `debug/build/bcs-<hash>/bcs` under --binaries-metadata; observed
+        // failing in runs 43345664811, 43351522373, 43369707101.)
+        let bcs_bin = PathBuf::from(std::env::var_os("CARGO_BIN_EXE_bcs")
+            .unwrap_or_else(|| env!("CARGO_BIN_EXE_bcs").into()));
 
         // Create configs directory with bcs-config.json
         // -c flag specifies the directory containing bcs-config.json
@@ -133,6 +135,16 @@ impl ProcessManager {
         }
         let config_file = configs_dir.join("bcs-config.json");
         std::fs::write(&config_file, serde_json::to_string_pretty(&config_content)?)?;
+        // Config loading requires the catalog label policy file in the
+        // selected config directory; stage the repository dictionary.
+        let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let policy_src = manifest_dir
+            .parent()
+            .and_then(Path::parent)
+            .and_then(Path::parent)
+            .map(|root| root.join("configs/catalog-labels.toml"))
+            .expect("bcs root from CARGO_MANIFEST_DIR");
+        std::fs::copy(&policy_src, configs_dir.join("catalog-labels.toml"))?;
 
         let mut cmd = Command::new(&bcs_bin);
         cmd.arg("-c").arg(&configs_dir)
@@ -160,7 +172,9 @@ impl ProcessManager {
             .stderr(Stdio::piped());
 
         // Spawn and track immediately - ensures cleanup on failure
-        let mut child = cmd.spawn()?;
+        let mut child = cmd.spawn().map_err(|error| std::io::Error::new(
+            error.kind(), format!("Failed to start BCS at {}: {error}", bcs_bin.display()),
+        ))?;
         let (address_tx, address_rx) = std::sync::mpsc::channel();
 
         // Capture and print stdout/stderr in background
@@ -543,17 +557,31 @@ pub async fn get_bots(bcs_url: &str, token: &str) -> Result<serde_json::Value, B
 // bcs-cli Helpers
 // ============================================================================
 
+/// Resolve the bcs-cli binary robustly: explicit CI env (`BCS_E2E_CLI_BIN`)
+/// first (the CI coverage runner may execute test binaries outside
+/// `debug/deps`, which breaks the historical relative resolution), keeping the
+/// relative form only as a fallback.
+fn resolve_cli_bin() -> Result<PathBuf, Box<dyn std::error::Error>> {
+    if let Ok(path) = std::env::var("BCS_E2E_CLI_BIN") {
+        let path = PathBuf::from(path);
+        if path.is_file() {
+            return Ok(path);
+        }
+    }
+    std::env::current_exe()?
+        .parent()
+        .and_then(|p| p.parent())
+        .map(|p| p.join("bcs-cli"))
+        .ok_or_else(|| "Could not find bcs-cli binary".into())
+}
+
 /// Run bcs-cli without any token (for health check only)
 /// Used in non-E2E tests where no BCN plugin is running.
 pub fn run_bcs_cli_no_token(
     bcs_url: &str,
     args: &[&str],
 ) -> Result<String, Box<dyn std::error::Error>> {
-    let cli_bin = std::env::current_exe()?
-        .parent()
-        .and_then(|p| p.parent())
-        .map(|p| p.join("bcs-cli"))
-        .ok_or("Could not find bcs-cli binary")?;
+    let cli_bin = resolve_cli_bin()?;
 
     let url_arg = format!("--url={}", bcs_url);
 
@@ -583,11 +611,7 @@ pub fn run_bcs_cli_with_token(
     token: &str,
     args: &[&str],
 ) -> Result<String, Box<dyn std::error::Error>> {
-    let cli_bin = std::env::current_exe()?
-        .parent()
-        .and_then(|p| p.parent())
-        .map(|p| p.join("bcs-cli"))
-        .ok_or("Could not find bcs-cli binary")?;
+    let cli_bin = resolve_cli_bin()?;
 
     let url_arg = format!("--url={}", bcs_url);
 
@@ -619,11 +643,7 @@ pub fn run_bcs_cli_with_env_token(
     bot_data_dir: &PathBuf,
     args: &[&str],
 ) -> Result<String, Box<dyn std::error::Error>> {
-    let cli_bin = std::env::current_exe()?
-        .parent()
-        .and_then(|p| p.parent())
-        .map(|p| p.join("bcs-cli"))
-        .ok_or("Could not find bcs-cli binary")?;
+    let cli_bin = resolve_cli_bin()?;
 
     let url_arg = format!("--url={}", bcs_url);
 
@@ -656,11 +676,7 @@ pub fn run_bcs_cli_with_session_file(
     bot_data_dir: &PathBuf,
     args: &[&str],
 ) -> Result<String, Box<dyn std::error::Error>> {
-    let cli_bin = std::env::current_exe()?
-        .parent()
-        .and_then(|p| p.parent())
-        .map(|p| p.join("bcs-cli"))
-        .ok_or("Could not find bcs-cli binary")?;
+    let cli_bin = resolve_cli_bin()?;
 
     let url_arg = format!("--url={}", bcs_url);
 

@@ -3,8 +3,11 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { stringify as stringifyYaml } from 'yaml'
 import type { WorkflowSpec } from '@avernet/clawweb-shared/web/types'
-import { generateWorkflowAiDraft, workflowSpecSignature, type WorkflowAiDraft } from '../../services/workflow-ai-draft'
+import { generateWorkflowAiDraft, WorkflowAiCandidateError, workflowSpecSignature, type WorkflowAiDraft } from '../../services/workflow-ai-draft'
+import { describeWorkflowAiError, WorkflowAiRecoveryError } from '../../services/workflow-ai-lifecycle'
 import WorkflowAiDrawer from '../WorkflowAiDrawer'
+
+vi.mock('../../hooks/useWorkflowAiCapabilities', () => ({ useWorkflowAiCapabilities: () => ({ value: { available: true }, loading: false, retry: vi.fn() }) }))
 
 vi.mock('../../services/workflow-ai-draft', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../services/workflow-ai-draft')>()
@@ -43,10 +46,16 @@ describe('WorkflowAiDrawer', () => {
   it.each(['create', 'modify'] as const)('discloses service data sharing and manual save/deploy before generating in %s mode', (mode) => {
     const p = props()
     render(<WorkflowAiDrawer {...p} mode={mode} />)
-    const disclosure = screen.getByText('生成时会将当前工作流的完整 YAML 和需求描述发送到已配置的智能接入生成服务。生成和应用草稿均不会自动保存或部署，需另行操作。')
+    const disclosure = screen.getByText('生成时会将当前工作流的完整 YAML 和需求描述提交到服务器：服务器将 effective autoHeal.botId 原样用于 BaaS；浏览器不会选择或覆盖 Bot。生成和应用草稿均不会自动保存或部署，需另行操作。')
     expect(disclosure).toBeVisible()
     expect(disclosure.compareDocumentPosition(submit()) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
     expect(submit()).toHaveAccessibleDescription(disclosure.textContent!)
+    const cancellation = screen.getByText(/取消或关闭会停止本地等待/)
+    expect(cancellation).toHaveTextContent('取消仅限本地，不会持久记录到服务器')
+    expect(cancellation).not.toHaveTextContent('尽力向服务器记录取消')
+    expect(cancellation).toHaveTextContent('BaaS 没有已支持的停止接口')
+    expect(cancellation).toHaveTextContent('远程任务可能继续')
+    expect(cancellation).toHaveTextContent('不能承诺停止')
     expect(prompt()).toHaveAccessibleDescription(expect.stringContaining(disclosure.textContent!))
     expect(generate).not.toHaveBeenCalled()
     expect(p.onApply).not.toHaveBeenCalled()
@@ -101,10 +110,10 @@ describe('WorkflowAiDrawer', () => {
     render(<WorkflowAiDrawer {...p} />)
     expect(screen.getByRole('region', { name: 'AI 工作流助手' })).toBeInTheDocument()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    expect(screen.getByText('沿用智能接入生成服务')).toBeInTheDocument()
+    expect(screen.getByText('通过服务器 AutoHeal Bot / BaaS 生成待审阅草稿')).toBeInTheDocument()
     expect(prompt()).toHaveFocus()
     await generatePreview()
-    expect(generate).toHaveBeenCalledWith('modify', '调整复核提示词', source, expect.any(AbortSignal))
+    expect(generate).toHaveBeenCalledWith('modify', '调整复核提示词', source, expect.any(AbortSignal), expect.objectContaining({ requestId: expect.any(String) }))
     expect(p.onApply).not.toHaveBeenCalled()
     expect(screen.getByText('已调整复核提示词')).toBeInTheDocument()
     expect(screen.getByText('按要求细化复核')).toBeInTheDocument()
@@ -132,7 +141,51 @@ describe('WorkflowAiDrawer', () => {
     expect(submit()).toBeDisabled()
   })
 
-  it('reports errors inline and supports retry without applying a failed response', async () => {
+  it.each([
+    'BAAS_GENERATION_FAILED', 'BAAS_GENERATION_TIMEOUT', 'BAAS_GENERATION_CANCELLED',
+    'BAAS_SESSION_UNAVAILABLE', 'BAAS_RESULT_PERSISTENCE_FAILED',
+  ])('reports terminal %s with its original draft ID and retries only on explicit action', async code => {
+    generate.mockRejectedValueOnce(new WorkflowAiCandidateError(describeWorkflowAiError(code, 'original-draft')))
+    const p = props()
+    render(<WorkflowAiDrawer {...p} />)
+    fireEvent.change(prompt(), { target: { value: '调整复核' } })
+    fireEvent.click(submit())
+    expect(await screen.findByRole('alert')).toHaveTextContent(code)
+    expect(screen.getByRole('alert')).toHaveTextContent('草稿任务 ID：original-draft')
+    expect(screen.getByRole('alert').parentElement).toHaveAttribute('aria-live', 'polite')
+    expect(screen.queryByRole('button', { name: '应用草稿到当前 Editor' })).not.toBeInTheDocument()
+    expect(generate).toHaveBeenCalledOnce()
+    const failedRequestId = generate.mock.calls[0][4]!.requestId
+    fireEvent.click(screen.getByRole('button', { name: '重试生成' }))
+    await screen.findByText('已调整复核提示词')
+    expect(generate).toHaveBeenCalledTimes(2)
+    expect(generate.mock.calls[1][4]!.requestId).not.toBe(failedRequestId)
+    expect(p.onApply).not.toHaveBeenCalled()
+  })
+
+  it('recovers an operational failure with the same signed receipt instead of offering a new generation', async () => {
+    generate.mockImplementationOnce(async (_mode, _prompt, _source, _signal, attempt) => {
+      Object.assign(attempt!, { draftId: 'original-draft', receipt: 'original-signed-receipt', submitted: true })
+      throw new WorkflowAiRecoveryError('生成服务暂时不可用', attempt!)
+    })
+    const p = props()
+    render(<WorkflowAiDrawer {...p} />)
+    fireEvent.change(prompt(), { target: { value: '调整复核' } })
+    fireEvent.click(submit())
+    expect(await screen.findByRole('alert')).toHaveTextContent('生成服务暂时不可用')
+    expect(screen.queryByRole('button', { name: '重试生成' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '重试准备请求' })).not.toBeInTheDocument()
+    expect(generate).toHaveBeenCalledOnce()
+    const originalAttempt = generate.mock.calls[0][4]
+    fireEvent.click(screen.getByRole('button', { name: '恢复查询本次请求' }))
+    await screen.findByText('已调整复核提示词')
+    expect(generate).toHaveBeenCalledTimes(2)
+    expect(generate.mock.calls[1][4]).toBe(originalAttempt)
+    expect(generate.mock.calls[1][4]).toMatchObject({ draftId: 'original-draft', receipt: 'original-signed-receipt', submitted: true })
+    expect(p.onApply).not.toHaveBeenCalled()
+  })
+
+  it('reports pre-prepare errors inline and explicitly retries preparation for the same request without applying a failed response', async () => {
     generate.mockRejectedValueOnce(new Error('生成服务暂时不可用'))
     const p = props()
     render(<WorkflowAiDrawer {...p} />)
@@ -141,9 +194,16 @@ describe('WorkflowAiDrawer', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('生成服务暂时不可用')
     expect(screen.getByRole('alert').parentElement).toHaveAttribute('aria-live', 'polite')
     expect(screen.queryByRole('button', { name: '应用草稿到当前 Editor' })).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '重试生成' }))
+    expect(generate).toHaveBeenCalledOnce()
+    const originalAttempt = generate.mock.calls[0][4]
+    expect(originalAttempt?.requestId).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '重试生成' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '重试准备请求' }))
     await screen.findByText('已调整复核提示词')
     expect(generate).toHaveBeenCalledTimes(2)
+    expect(generate.mock.calls[1][4]).toBe(originalAttempt)
+    expect(generate.mock.calls[1][1]).toBe(generate.mock.calls[0][1])
+    expect(generate.mock.calls[1][2]).toEqual(generate.mock.calls[0][2])
     expect(p.onApply).not.toHaveBeenCalled()
   })
 
@@ -180,11 +240,20 @@ describe('WorkflowAiDrawer', () => {
     view.rerender(<WorkflowAiDrawer {...p} spec={edited} />)
     expect(screen.getByRole('status')).toHaveTextContent('草稿已过期')
     expect(screen.getByRole('button', { name: '应用草稿到当前 Editor' })).toBeDisabled()
-    generate.mockResolvedValueOnce(makeDraft({ baseSignature: workflowSpecSignature(edited) }))
+    let resolve!: (draft: WorkflowAiDraft) => void
+    generate.mockReturnValueOnce(new Promise((done) => { resolve = done }))
     fireEvent.click(screen.getByRole('button', { name: '重新生成草稿' }))
-    await waitFor(() => expect(screen.queryByRole('status')).not.toBeInTheDocument())
-    expect(screen.getByRole('button', { name: '应用草稿到当前 Editor' })).toBeEnabled()
-    expect(generate).toHaveBeenLastCalledWith('modify', '调整复核提示词', edited, expect.any(AbortSignal))
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '应用草稿到当前 Editor' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '生成中…' })).toBeVisible()
+    expect(screen.getByRole('button', { name: '生成中…' })).toBeDisabled()
+    expect(screen.getByText('正在生成草稿，可取消。')).toBeVisible()
+    expect(p.onApply).not.toHaveBeenCalled()
+    await act(async () => { resolve(makeDraft({ baseSignature: workflowSpecSignature(edited) })) })
+    await waitFor(() => expect(screen.getByRole('button', { name: '应用草稿到当前 Editor' })).toBeEnabled())
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    expect(generate).toHaveBeenLastCalledWith('modify', '调整复核提示词', edited, expect.any(AbortSignal), expect.objectContaining({ requestId: expect.any(String) }))
+    expect(p.onApply).not.toHaveBeenCalled()
   })
 
   it.each(['removal', 'metadata'] as const)('requires explicit confirmation for %s changes', async (kind) => {

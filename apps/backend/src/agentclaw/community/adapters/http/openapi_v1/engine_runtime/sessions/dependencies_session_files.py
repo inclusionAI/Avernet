@@ -20,7 +20,7 @@ from agentclaw.community.core.runtime_binding.errors import (
 )
 from agentclaw.community.core.session_resources.types import safe_creator_name
 from agentclaw.community.core.runtime_binding.models import RuntimeBindingRequest
-from agentclaw.community.core.runtime_binding.service import RuntimeBindingResolutionService
+from agentclaw.community.core.session_resources.runtime import SessionFileRuntimeResolver
 
 
 async def upload_actor_name(
@@ -44,7 +44,7 @@ class OpenApiSessionFileAdapter:
     def __init__(
         self,
         session_resources: SessionResourceServiceProtocol,
-        runtime_bindings: RuntimeBindingResolutionService,
+        runtime_bindings: SessionFileRuntimeResolver,
         engine_files: EngineSessionFilesProtocol,
     ) -> None:
         self._session_resources = session_resources
@@ -62,17 +62,21 @@ class OpenApiSessionFileAdapter:
         engine_type: str,
         files: list[tuple[str, int | None, str | None]],
         creator_name: str | None = None,
+        session_user_id: str | None = None,
+        device_uuid: str | None = None,
     ) -> list[Any]:
         """Resolve one binding before creating legacy resource records."""
         try:
-            binding_id = self._runtime_bindings.resolve(
+            runtime = self._runtime_bindings.resolve(
                 RuntimeBindingRequest(
                     bot_id=bot_id,
                     owner_id=owner_id,
                     actor_user_id=actor_user_id,
                     stage=stage,
-                )
-            ).binding_id
+                ),
+                session_user_id=session_user_id,
+                device_uuid=device_uuid,
+            )
         except RuntimeBindingResolutionError as exc:
             raise ValueError("session_file_binding_unavailable") from exc
 
@@ -86,7 +90,8 @@ class OpenApiSessionFileAdapter:
                 scope_type="openapi_session",
                 engine_type=engine_type,
                 filename=filename,
-                binding_id=binding_id,
+                binding_id=runtime.binding_id,
+                device_uuid=runtime.device_uuid,
                 size_bytes=size_bytes,
                 content_hash=content_hash,
             )
@@ -103,22 +108,28 @@ class OpenApiSessionFileAdapter:
 
     async def list_ready(
         self, *, target: RuntimeBindingRequest, session_key: str, session_user_id: str | None = None,
+        device_uuid: str | None = None,
     ) -> Any:
-        return await self._engine_files.list_files(target, session_key, session_user_id=session_user_id)
+        return await self._engine_files.list_files(target, session_key, session_user_id=session_user_id, device_uuid=device_uuid)
 
     async def open_content(
         self, *, target: RuntimeBindingRequest, session_key: str,
         resource_id: str, disposition: str,
         session_user_id: str | None = None,
+        device_uuid: str | None = None,
     ) -> Any:
         return await self._engine_files.open_content(
-            target, session_key, resource_id, disposition, session_user_id=session_user_id,
+            target, session_key, resource_id, disposition, session_user_id=session_user_id, device_uuid=device_uuid,
         )
 
     async def delete(
         self, *, target: RuntimeBindingRequest, session_key: str, resource_id: str,
+        session_user_id: str | None = None,
+        device_uuid: str | None = None,
     ) -> Any:
-        return await self._engine_files.delete_file(target, session_key, resource_id)
+        return await self._engine_files.delete_file(
+            target, session_key, resource_id, session_user_id=session_user_id, device_uuid=device_uuid,
+        )
 
 
 __all__ = ["OpenApiSessionFileAdapter"]

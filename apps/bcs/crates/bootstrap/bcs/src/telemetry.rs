@@ -104,6 +104,7 @@ fn build_span_exporter(
 pub struct Telemetry {
     provider: SdkTracerProvider,
     tracer: SdkTracer,
+    exporting: bool,
 }
 
 impl Telemetry {
@@ -117,27 +118,31 @@ impl Telemetry {
             .with_sampler(Sampler::ParentBased(Box::new(Sampler::AlwaysOn)))
             .with_resource(resource);
 
-        let provider = if config.export_enabled {
+        let (provider, exporting) = if config.export_enabled {
             match build_span_exporter(&config) {
-                Ok(exporter) => builder.with_batch_exporter(exporter).build(),
+                Ok(exporter) => (builder.with_batch_exporter(exporter).build(), true),
                 Err(error) => {
                     eprintln!(
                         "[telemetry] WARNING: failed to initialize OTLP trace exporter: {error}. Trace export disabled."
                     );
-                    builder.build()
+                    (builder.build(), false)
                 }
             }
         } else {
-            builder.build()
+            (builder.build(), false)
         };
         let tracer = provider.tracer("bcn");
         global::set_tracer_provider(provider.clone());
 
-        Self { provider, tracer }
+        Self { provider, tracer, exporting }
     }
 
     pub fn tracer(&self) -> SdkTracer {
         self.tracer.clone()
+    }
+
+    pub fn exporting_tracer(&self) -> Option<SdkTracer> {
+        self.exporting.then(|| self.tracer())
     }
 }
 

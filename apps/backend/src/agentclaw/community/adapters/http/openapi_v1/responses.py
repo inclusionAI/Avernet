@@ -19,20 +19,15 @@ a builder on success and let the decorator handle the mapped failures.
 
 from __future__ import annotations
 
-import inspect
-from functools import wraps
 from json import JSONDecodeError
-from typing import Awaitable, Callable, TypeVar
 
+import httpx
 from fastapi import Request
 from fastapi.responses import JSONResponse
 
-from agentclaw.community.adapters.http.error_logging import (
-    capture_call_params,
-    log_public_error,
-    remember_call_params,
-)
-from agentclaw.community.adapters.http.openapi_v1.contracts import Envelope
+from agentclaw.community.adapters.http.openapi_v1.error_decorator import envelope_errors as envelope_errors
+from agentclaw.community.adapters.http.openapi_v1.contracts import Envelope as Envelope
+from agentclaw.community.core.expert_market.models import ExpertNotFoundError, ExpertCreationError
 from agentclaw.community.adapters.http.openapi_v1.contracts import (
     CODE_ACCEPTED,
     CODE_CREATED,
@@ -114,11 +109,16 @@ from agentclaw.community.adapters.http.openapi_v1.errors_genome import (
     GENOME_ENVELOPE_ERROR_CODES,
     GENOME_ENVELOPE_ERRORS,
 )
+from agentclaw.community.adapters.http.openapi_v1.errors_managed_bots import MANAGED_BOT_HTTP_ERRORS
 from agentclaw.community.adapters.http.openapi_v1.errors_source_credentials import (
     SOURCE_CREDENTIALS_ENVELOPE_ERRORS,
 )
+from agentclaw.community.adapters.http.openapi_v1.errors_service_publish import SERVICE_PUBLISH_ENVELOPE_ERRORS
 from agentclaw.community.adapters.http.openapi_v1.errors_space import SpaceErrorCode, SpacePublicErrorMessage
 from agentclaw.community.adapters.http.openapi_v1.errors_space_skill import SPACE_SKILL_ERROR_CODES, SPACE_SKILL_HTTP_ERRORS
+from agentclaw.community.adapters.http.openapi_v1.task.errors_todo import (
+    TODO_HTTP_ERRORS,
+)
 from agentclaw.community.adapters.http.openapi_v1.errors_work_order import (
     WORK_ORDER_ERROR_STATUS, WORK_ORDER_ERROR_CODES,
 )
@@ -150,6 +150,7 @@ from agentclaw.community.core.bot_management.services.bot_service import (
     DeviceLimitError,
 )
 from agentclaw.community.core.bot_dormant.recycle_service import RecycleReleaseFailed
+from agentclaw.community.core.bot_management.engines.restart_contract import RecycleUnavailable
 from agentclaw.community.core.bot_management.bot_quota import (
     BotQuotaBusyError,
     BotQuotaExceededError,
@@ -184,7 +185,9 @@ from agentclaw.community.core.bot_inventory.errors import (
 )
 from agentclaw.community.core.devices.services.device_context import (
     ConnInfoBuildError,
+    DeviceConnectionUnavailableError,
     DeviceNotBoundError,
+    DeviceOfflineError,
     UnknownProviderError,
 )
 from agentclaw.community.core.cron.errors import (
@@ -220,8 +223,11 @@ from agentclaw.community.core.caller_identity.contracts import (
     CallerMcpSyncError,
 )
 from agentclaw.community.core.engine_runtime.errors import (
+    EngineCallerRuntimePreparingError,
     EngineBotTypeNotSupportedError,
     EngineHistoryDepthExceededError,
+    EngineSessionCursorError,
+    EngineSessionScanDepthError,
     EngineCapabilityUnsupportedError,
     EngineDeviceNotReadyError,
     EngineResourceNotFoundError,
@@ -241,6 +247,7 @@ from agentclaw.community.core.market_favorites.errors import (
     FavoriteTargetInvalidError,
 )
 from agentclaw.community.core.spaces.errors import (
+    PersonalSpaceDeletionError,
     PersonalSpaceInvariantError,
     SpaceAccessDeniedError,
     SpaceAlreadyExistsError,
@@ -249,6 +256,7 @@ from agentclaw.community.core.spaces.errors import (
     SpaceMemberInvalidError,
     SpaceMemberNotFoundError,
     SpaceNameInvalidError,
+    SpaceNotEmptyError,
     SpaceNotFoundError,
 )
 
@@ -368,7 +376,6 @@ __all__ = [
 # keep importing them from here, so the split must not drop the re-export.
 __all__ += ["CODE_ACCEPTED", "CODE_CREATED", "CODE_OK", "Deleted", "Page"]
 
-T = TypeVar("T")
 
 
 class SkillCenterMarketplaceUnavailableError(RuntimeError):
@@ -381,7 +388,6 @@ class SkillCenterMarketplaceUnavailableError(RuntimeError):
 # identifiers and internal-language text never leak to external callers, and
 # (b) the two 404-mapped errors are byte-for-byte identical — a caller cannot
 # tell "exists but not yours/other tenant" from "does not exist".
-from agentclaw.community.core.expert_market.models import ExpertNotFoundError, ExpertCreationError
 
 ENVELOPE_ERRORS: dict[type[Exception], tuple[int, str]] = {
     ExpertNotFoundError: (404, "Not found"),
@@ -435,6 +441,7 @@ ENVELOPE_ERRORS: dict[type[Exception], tuple[int, str]] = {
     # asked for; both ids are on the warning line in ``principal.py``.
     UserIdMismatchError: (403, "Forbidden"),
     BotAccessCheckForbiddenError: (403, "Forbidden"),
+    **MANAGED_BOT_HTTP_ERRORS,
     SpaceAccessDeniedError: (403, "Forbidden"),
     SpaceNotFoundError: (404, "Not found"),
     SpaceMemberInvalidError: (400, "Invalid space member"),
@@ -447,6 +454,11 @@ ENVELOPE_ERRORS: dict[type[Exception], tuple[int, str]] = {
     **SPACE_SKILL_HTTP_ERRORS,
     SpaceCreatorInvariantError: (409, "Space creator cannot be removed or demoted"),
     PersonalSpaceInvariantError: (409, "Personal space membership is immutable"),
+    PersonalSpaceDeletionError: (
+        409,
+        SpacePublicErrorMessage.PERSONAL_SPACE_NOT_DELETABLE,
+    ),
+    SpaceNotEmptyError: (409, SpacePublicErrorMessage.SPACE_NOT_EMPTY),
     SkillCenterTeamCreateError: (
         502,
         SpacePublicErrorMessage.SKILL_CENTER_TEAM_CREATE_FAILED,
@@ -561,6 +573,7 @@ ENVELOPE_ERRORS: dict[type[Exception], tuple[int, str]] = {
     ),
     BotOperationNotAllowedError: (409, "Operation not supported for this bot"),
     RecycleReleaseFailed: (502, "Bot resource release failed"),
+    RecycleUnavailable: (503, "Bot recycle service unavailable"),
     BotInventoryOperationNotAllowedError: (409, "Operation not supported for this bot"),
     BotInventoryPermissionError: (404, "Not found"),
     BotInventoryUpstreamError: (502, "Desktop service error"),
@@ -596,9 +609,15 @@ ENVELOPE_ERRORS: dict[type[Exception], tuple[int, str]] = {
     # The binding row names a device provider the resolver does not know: bad
     # data on our side, never something the caller can correct.
     UnknownProviderError: (500, "Device binding is misconfigured"),
-    # The connection-info build called the underlying device service and it
-    # failed — an upstream dependency problem, hence 502 like the other
-    # downstream-service mappings.
+    # The provider confirms the downstream device is offline. Keep the
+    # upstream-dependency 502 while distinguishing this lifecycle state.
+    DeviceOfflineError: (502, "Bot device is offline"),
+    # A transient provider connection failure where the device state is
+    # unknown. Still 502 (upstream dependency), but with a distinct message
+    # so callers can tell it apart from a permanent configuration error.
+    DeviceConnectionUnavailableError: (502, "Device connection temporarily unavailable"),
+    # Catch-all for other ConnInfoBuildError subclasses — upstream dependency
+    # problem, hence 502 like the other downstream-service mappings.
     ConnInfoBuildError: (502, "Device service error"),
     # The passport service answered with nothing at all — upstream problem, not
     # a caller mistake, and not an unhandled crash.
@@ -649,14 +668,16 @@ ENVELOPE_ERRORS: dict[type[Exception], tuple[int, str]] = {
     LocalSkillLayoutRollbackError: (409, "Skill layout rollback is in progress"),
     LocalSkillEditLockUnavailableError: (503, "Skill update service is temporarily unavailable"),
     LocalSkillEditPausedError: (409, "Skill layout is being updated"),
-    SkillRuntimeNameConflictError: (409, "Skill runtime name conflicts with an active Skill"),
+    SkillRuntimeNameConflictError: (409, "Skill runtime name conflicts with another Skill"),
     SkillEngineNotSupportedError: (409, "Skill is not supported by this bot type and engine"),
     RepositoryCatalogNotFoundError: (404, "Not found"),
     RepositoryCatalogSyncInProgressError: (409, "Repository synchronization is already in progress"),
     RepositoryCatalogSyncFailedError: (502, "Repository synchronization failed"),
     **errors_skill_center.SKILL_CENTER_ENVELOPE_ERRORS,
+    **SERVICE_PUBLISH_ENVELOPE_ERRORS,
     **SOURCE_CREDENTIALS_ENVELOPE_ERRORS,
     **GENOME_ENVELOPE_ERRORS,
+    **TODO_HTTP_ERRORS,
     FileTooLargeError: (413, "File too large for preview"),
     # download-dir: one fixed message for all three caps (per-file / count / total).
     DirectoryTooLargeError: (413, "Directory too large to download"),
@@ -742,6 +763,7 @@ ENVELOPE_ERRORS: dict[type[Exception], tuple[int, str]] = {
     ),
     # Retryable: cold, dormant or restarting. Distinct from 404 (the bot IS the
     # caller's) and from 500 (nothing is broken).
+    EngineCallerRuntimePreparingError: (409, "Caller runtime is preparing"),
     EngineDeviceNotReadyError: (409, "Bot device is not ready"),
     # NOT retryable as-is: the named stage has no live runtime (nothing
     # validating for verify, nothing released for online, or a published stage
@@ -769,6 +791,8 @@ ENVELOPE_ERRORS: dict[type[Exception], tuple[int, str]] = {
     # Byte-identical to the other 404s above, so an engine-side missing resource
     # cannot be distinguished from a bot that is not the caller's.
     EngineResourceNotFoundError: (404, "Not found"),
+    EngineSessionCursorError: (422, "Invalid session source cursor or window"),
+    EngineSessionScanDepthError: (422, "Session source scan depth limit reached; more sessions may exist"),
     EngineUpstreamError: (502, "Engine service error"),
     # Base of the Engine* errors above — LAST of its group.
     EngineRuntimeError: (500, "Internal error"),
@@ -866,11 +890,22 @@ ENVELOPE_ERRORS: dict[type[Exception], tuple[int, str]] = {
     ContextCollabVersionConflict: (409, "Context version conflict"),
     ContextCollabValidationError: (422, "Invalid context collab request"),
     ContextCollabParentEventError: (422, "Parent event not found"),
+    # A raw ``httpx.HTTPStatusError`` is an upstream HTTP call that failed with
+    # a non-2xx status no service translated — the identity/resources routes
+    # leak exactly this, surfacing upstream outages as 500 [Unhandled
+    # exception]. On the read paths this guards the failure is never the
+    # caller's fault, so it joins the fixed-message 502 upstream family;
+    # device-level 404s never arrive (every ``DeviceFileSystem`` provider
+    # returns ``None`` first — absence is empty content, not an error).
+    httpx.HTTPStatusError: (502, "Upstream service error"),
 }
 # Most public categories retain the ordinary ``xxx000`` business code.  A
 # small, explicit override table lets a category expose a stable actionable
 # subcode without changing any existing public response.
 ENVELOPE_ERROR_CODES: dict[type[Exception], int] = {
+    EngineCallerRuntimePreparingError: 409113,
+    PersonalSpaceDeletionError: SpaceErrorCode.PERSONAL_SPACE_NOT_DELETABLE,
+    SpaceNotEmptyError: SpaceErrorCode.SPACE_NOT_EMPTY,
     SkillCenterTeamCreateError: SpaceErrorCode.SKILL_CENTER_TEAM_CREATE_FAILED,
     **SPACE_SKILL_ERROR_CODES,
     **WORK_ORDER_ERROR_CODES,
@@ -918,59 +953,8 @@ _SKILL_SET_CONFLICT_CODES: dict[str, tuple[int, str]] = {
     "SKILL_SET_NAME_CONFLICT": (409206, "SkillSet name already exists"),
     "IDEMPOTENCY_KEY_REUSED": (409207, "Idempotency key was reused with a different request"),
     "BOT_MUTATION_BUSY": (409208, "Another SkillSet mutation is in progress"),
+    "SKILL_SET_STATE_CHANGED_RETRY": (409211, "SkillSet state changed; retry the request"),
 }
-
-
-def _find_request(args: tuple, kwargs: dict) -> Request | None:
-    candidate = kwargs.get("request")
-    if isinstance(candidate, Request):
-        return candidate
-    for value in args:
-        if isinstance(value, Request):
-            return value
-    return None
-
-
-def envelope_errors(
-    fn: Callable[..., Awaitable[Envelope[T]]],
-) -> Callable[..., Awaitable[object]]:
-    """Map the domain errors in :data:`ENVELOPE_ERRORS` to enveloped responses.
-
-    The wrapped handler must take a ``request: Request`` parameter (used for the
-    error envelope's ``request_id``). Unmapped exceptions are re-raised so the
-    app's 500 handler still owns them.
-
-    Every failure is also logged here, with its traceback and the arguments the
-    handler was called with. This is the only frame that has both: the public
-    response carries a fixed message by design, so without this the sole record
-    of a mapped failure was the status code on the access log. Capture is lazy —
-    a successful request pays nothing — and the parameters are stashed on the
-    request for the unmapped case, where ``app.py`` logs further out.
-    """
-    # Resolved once, at import: ``fn`` is the undecorated handler, so the bind
-    # in the except-branch recovers real parameter names for positional args.
-    signature = inspect.signature(fn)
-
-    @wraps(fn)
-    async def wrapper(*args: object, **kwargs: object) -> object:
-        try:
-            return await fn(*args, **kwargs)
-        except Exception as exc:  # noqa: BLE001 — re-raised unless mapped
-            request = _find_request(args, kwargs)
-            if request is None:
-                raise
-            params = capture_call_params(signature, args, kwargs)
-            # Stashed before the mapping decision: an unmapped error is
-            # re-raised out of this frame, and the handler that catches it can
-            # no longer see the arguments.
-            remember_call_params(request, params)
-            response = mapped_error_response(exc, request)
-            if response is None:
-                raise
-            log_public_error(request, exc, status=response.status_code, params=params)
-            return response
-
-    return wrapper
 
 
 def mapped_error_response(exc: Exception, request: Request) -> JSONResponse | None:
@@ -1010,5 +994,6 @@ def mapped_error_response(exc: Exception, request: Request) -> JSONResponse | No
                 request,
                 code=ENVELOPE_ERROR_CODES.get(error_type),
                 data=error_data(exc),
+                headers={"Retry-After": "3"} if isinstance(exc, EngineCallerRuntimePreparingError) else None,
             )
     return None

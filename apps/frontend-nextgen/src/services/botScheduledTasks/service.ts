@@ -4,10 +4,12 @@ import { loadRoutineContext } from './metadata';
 import { loadRoutineLock } from './locks';
 import { batchOutcome, isBatch, runOutcome } from './results';
 import {
+  createRequestTargets,
   routineKey,
+  routineIdentityParams,
   targetParams,
-  validateCreateTarget,
   type RoutineAddress,
+  type RoutineStage,
   type ManagedRoutine,
   type RoutineContext,
   type RoutineForm,
@@ -34,7 +36,7 @@ export function mapManagedRoutine(row: RoutineDto, scope: RoutineScope): Managed
     ...targetParams(row),
     id: row.routine_id,
     bot_id: row.bot_id || scope.botId,
-    owner_id: row.owner_id ?? scope.entityId ?? scope.userId,
+    owner_id: row.owner_id ?? scope.ownerId ?? scope.entityId ?? scope.userId,
   };
   return {
     ...address,
@@ -67,10 +69,16 @@ function mapRun(row: RoutineRunDto): RoutineRun {
     duration: Number.isFinite(start) && Number.isFinite(end) && end >= start ? `${(end - start) / 1000} 秒` : undefined,
   };
 }
-export function createRoutineClient(botId: string, ownerId: string | undefined, actorId: string) {
-  const scope: RoutineScope = { botId, userId: actorId, entityId: ownerId };
+export function createRoutineClient(
+  botId: string,
+  entityId: string | undefined,
+  actorId: string,
+  stage?: RoutineStage,
+  legacyOwnerId?: string,
+) {
+  const scope: RoutineScope = { botId, userId: actorId, entityId, ownerId: legacyOwnerId, stage };
   const base = `/openapi/v1/bots/${encodeURIComponent(botId)}`;
-  const params = { user_id: actorId, entity_id: ownerId };
+  const params = routineIdentityParams(scope);
   const path = (id: string) => `/${encodeURIComponent(id)}`;
   function request<T>(suffix: string, method = 'GET', query: object = {}, data?: unknown) {
     if (!actorId) throw new Error('当前登录身份尚未就绪');
@@ -122,7 +130,30 @@ export function createRoutineClient(botId: string, ownerId: string | undefined, 
         timeout_secs: form.timeoutSecs,
       };
       if (!original) {
-        const target = validateCreateTarget(context, form, actorId);
+        const targets = createRequestTargets(context, form, actorId);
+        if (targets.length > 1) {
+          // 多实例创建：实例彼此独立，逐个提交；单个失败不阻断后续实例。
+          const failures: Array<{ device_uuid: string; reason: string }> = [];
+          for (const target of targets) {
+            try {
+              await request<RoutineDto>('', 'POST', {}, { ...content, ...target });
+            } catch (reason) {
+              failures.push({
+                device_uuid: String(target.device_uuid),
+                reason: reason instanceof Error ? reason.message : '创建失败',
+              });
+            }
+          }
+          if (failures.length > 0)
+            return {
+              level: 'error',
+              message: `已创建 ${targets.length - failures.length}/${targets.length} 个实例；失败：${failures
+                .map((failure) => `${failure.device_uuid}（${failure.reason}）`)
+                .join('、')}。已成功创建的实例无需重复勾选`,
+            };
+          return { level: 'success', message: `任务已在 ${targets.length} 个实例上创建` };
+        }
+        const target = targets[0] ?? {};
         const row = await request<RoutineDto>('', 'POST', {}, { ...content, ...target });
         const routine = mapManagedRoutine(
           {
@@ -188,8 +219,6 @@ export function createRoutineClient(botId: string, ownerId: string | undefined, 
       pageSize = 20,
     ): Promise<RuntimePage<RoutineRun>> {
       const target = completeTarget(task);
-      if (target.runtime_stage === 'draft' && target.device_uuid && !target.operator_id)
-        throw new Error('当前接口不支持草稿态仅指定实例的历史查询；目标已保留，请联系后端补齐查询能力');
       const result = await request<RuntimePage<RoutineRunDto>>(`${path(task.id)}/runs`, 'GET', {
         ...target,
         page,

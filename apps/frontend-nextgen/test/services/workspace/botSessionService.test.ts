@@ -2,7 +2,15 @@
 import type { IdentityView } from '@/domain/collaboration';
 import * as botCtrl from '@/services/backendApi/bots/botController';
 import * as ctrl from '@/services/backendApi/bots/privateBotSessionController';
-import { botSessionService, listChatBots, splitBotId } from '@/services/workspace/botSessionService';
+import {
+  botSessionService,
+  extractSessionUuidFromSessionId,
+  listChatBots,
+  mapBotSessionSummary,
+  splitBotId,
+} from '@/services/workspace/botSessionService';
+import { BackendRequestError } from '@/services/backendApi/httpClient';
+import { useErrorNotifyStore } from '@/stores/errorNotifyStore';
 import { describe, expect, it, jest } from '@jest/globals';
 
 jest.mock('@/services/backendApi/bots/privateBotSessionController');
@@ -262,6 +270,7 @@ describe('botSessionService', () => {
     expect(mocked.listBotSessions).toHaveBeenCalledWith('20260402_ab', {
       user_id: '900003',
       owner_id: '2088',
+      f_user_id: '900003',
       page: 1,
       page_size: 50,
     });
@@ -290,7 +299,7 @@ describe('botSessionService', () => {
     const res = await botSessionService.createSession(bot, 'human_900003', '新');
     expect(mocked.createBotSession).toHaveBeenCalledWith(
       '20260402_ab',
-      { user_id: '900003', owner_id: '2088' },
+      { user_id: '900003', owner_id: '2088', f_user_id: '900003' },
       { title: '新' },
     );
     expect((res as any).data.sessionId).toBe('sid-new');
@@ -316,9 +325,85 @@ describe('botSessionService', () => {
 
     expect(mocked.createBotSession).toHaveBeenCalledWith(
       '20260402_ab',
-      { user_id: '900003', owner_id: '2088' },
+      { user_id: '900003', owner_id: '2088', f_user_id: '900003' },
       { title: '新会话' },
     );
+  });
+
+  it('Bot 工坊运维请求保留 stage 且不扩大为 f_user_id 会话主体', async () => {
+    const debugBot = { ...bot, botType: 'service', runtimeStage: 'verify' as const };
+    mocked.listBotSessions.mockResolvedValue({ data: { items: [], total: 0 } });
+    mocked.createBotSession.mockResolvedValue({
+      data: { session_id: 'debug', title: 'Debug', message_count: 0, gmt_create: '', gmt_modified: '' },
+    });
+    mocked.deleteBotSessionMessages.mockResolvedValue({ data: { deleted: true } });
+    mocked.listBotModels.mockResolvedValue({ data: { items: [], total: 0 } });
+
+    await botSessionService.listSessions(debugBot, 'human_900003', false);
+    await botSessionService.createSession(debugBot, 'human_900003', 'Debug', { subjectScoped: false });
+    await botSessionService.clearContext(debugBot, 'human_900003', 'debug', false);
+    await botSessionService.listModels(debugBot, 'human_900003', false);
+
+    const params = { user_id: '900003', owner_id: '2088', stage: 'verify' };
+    expect(mocked.listBotSessions).toHaveBeenLastCalledWith('20260402_ab', {
+      ...params, page: 1, page_size: 50,
+    });
+    expect(mocked.createBotSession).toHaveBeenLastCalledWith(
+      '20260402_ab', params, { title: 'Debug' },
+    );
+    expect(mocked.deleteBotSessionMessages).toHaveBeenLastCalledWith(
+      '20260402_ab', 'debug', { user_id: '900003', stage: 'verify' },
+    );
+    expect(mocked.listBotModels).toHaveBeenLastCalledWith('20260402_ab', {
+      ...params, page: 1, page_size: 50,
+    });
+  });
+
+  it('Caller 首次准备中时只按专用子码轮询并在就绪后返回会话', async () => {
+    jest.useFakeTimers();
+    try {
+      mocked.createBotSession.mockReset();
+      mocked.createBotSession
+        .mockRejectedValueOnce(new BackendRequestError('Caller runtime is preparing', {
+          status: 409,
+          data: { code: 409113, message: 'Caller runtime is preparing' },
+          apiPath: '/openapi/v1/bots/b/sessions',
+          toastKey: 'preparing',
+          alreadyHandled: true,
+        }))
+        .mockResolvedValueOnce({ data: {
+          session_id: 'ready', title: '新会话', message_count: 0, gmt_create: '', gmt_modified: '',
+        } });
+
+      const result = botSessionService.createSession(bot, 'human_900003', undefined, {
+        friendlyErrors: true,
+        waitForCallerRuntime: true,
+      });
+      await jest.advanceTimersByTimeAsync(3_000);
+
+      await expect(result).resolves.toMatchObject({ ok: true, data: { sessionId: 'ready' } });
+      expect(mocked.createBotSession).toHaveBeenCalledTimes(2);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('普通设备未就绪 409000 保持原失败语义且不轮询', async () => {
+    mocked.createBotSession.mockReset();
+    mocked.createBotSession.mockRejectedValueOnce(new BackendRequestError('Bot device is not ready', {
+      status: 409,
+      data: { code: 409000, message: 'Bot device is not ready' },
+      apiPath: '/openapi/v1/bots/b/sessions',
+      alreadyHandled: true,
+    }));
+
+    const result = await botSessionService.createSession(bot, 'human_900003', undefined, {
+      friendlyErrors: true,
+      waitForCallerRuntime: true,
+    });
+
+    expect(result).toMatchObject({ ok: false, error: { friendlyMessage: 'Bot device is not ready' } });
+    expect(mocked.createBotSession).toHaveBeenCalledTimes(1);
   });
 
   it('deleteSession 调用 controller', async () => {
@@ -332,8 +417,44 @@ describe('botSessionService', () => {
     expect(mocked.deleteBotSession).toHaveBeenCalledWith('20260402_ab', 'sid-9', {
       user_id: '900003',
       owner_id: '2088',
+      f_user_id: '900003',
     });
     expect(res.ok).toBe(true);
+  });
+
+  it.each(['openclaw', 'teclaw'])('%s 工坊历史首次加载、刷新和翻页保留服务 Bot 阶段', async (engine) => {
+    mocked.listBotSessionMessages.mockResolvedValue({ data: { items: [], total: 0 } });
+    for (const stage of ['draft', 'verify', 'online'] as const) {
+      const target = { ...bot, engine, botType: 'service', runtimeStage: stage };
+      for (const page of [1, 1, 2]) {
+        await botSessionService.listMessagesPage(target, 'human_900003', 'debug', page, 50, undefined, false);
+        expect(mocked.listBotSessionMessages).toHaveBeenLastCalledWith('20260402_ab', 'debug', {
+          user_id: '900003', owner_id: '2088', page, page_size: 50, stage,
+        });
+      }
+    }
+  });
+
+  it('工坊历史保留显式实例和阶段，不附加本人会话主体', async () => {
+    mocked.listBotSessionMessages.mockResolvedValue({ data: { items: [], total: 0 } });
+    await botSessionService.listMessagesPage(
+      { ...bot, botType: 'service', runtimeStage: 'online' }, '900003', 'debug', 2, 50,
+      { deviceUuid: 'verify-instance', stage: 'verify' }, false,
+    );
+    expect(mocked.listBotSessionMessages).toHaveBeenLastCalledWith('20260402_ab', 'debug', {
+      user_id: '900003', owner_id: '2088', page: 2, page_size: 50,
+      stage: 'verify', device_uuid: 'verify-instance',
+    });
+  });
+
+  it('个人 Bot 工坊历史保持默认阶段和原有身份参数', async () => {
+    mocked.listBotSessionMessages.mockResolvedValue({ data: { items: [], total: 0 } });
+    await botSessionService.listMessagesPage(
+      { ...bot, botType: 'personal', runtimeStage: 'draft' }, '900003', 'debug', 1, 50, undefined, false,
+    );
+    expect(mocked.listBotSessionMessages).toHaveBeenLastCalledWith('20260402_ab', 'debug', {
+      user_id: '900003', owner_id: '2088', page: 1, page_size: 50,
+    });
   });
 
   it('listMessages 拉取并映射为 ChatMessage[](旧→新升序,user_id 含冒号取尾段)', async () => {
@@ -359,6 +480,7 @@ describe('botSessionService', () => {
     expect(mocked.listBotSessionMessages).toHaveBeenCalledWith('20260402_ab', 's', {
       user_id: '2088',
       owner_id: '2088',
+      f_user_id: '2088',
       page: 1,
       page_size: 50,
     });
@@ -377,6 +499,7 @@ describe('botSessionService', () => {
     expect(mocked.listBotSessionMessages).toHaveBeenCalledWith('20260402_ab', 's', {
       user_id: '900003',
       owner_id: '2088',
+      f_user_id: '900003',
       page: 1,
       page_size: 50,
     });
@@ -399,6 +522,7 @@ describe('botSessionService', () => {
     expect(mocked.listBotModels).toHaveBeenCalledWith('20260402_ab', {
       user_id: '900003',
       owner_id: '2088',
+      f_user_id: '900003',
       page: 1,
       page_size: 50,
     });
@@ -424,13 +548,51 @@ describe('botSessionService', () => {
     expect(mocked.updateBotSession).toHaveBeenCalledWith(
       '20260402_ab',
       's1',
-      { user_id: '900003' },
+      { user_id: '900003', f_user_id: '900003' },
       { model: 'openai/gpt-5.3' },
     );
     expect(res.ok && res.data.model).toBe('openai/gpt-5.3');
   });
 
-  it('好友 Bot 的单聊接口统一携带 f_user_id，管理 Bot 不携带', async () => {
+  it('自有个人 Bot 的历史会话详情与消息使用管理会话接口，保留完整 session key', async () => {
+    const sessionId = 'agent:main:session:67a16490-f599-4c18-afcc-575ec508f8f5:user:2088';
+    ownedMocked.listBots.mockResolvedValue({ data: { items: [{
+      bot_id: bot.realBotId, bot_type: 'personal', owner_entity_id: '2088',
+      entity_id: 'existing-locator', bot_name: '个人 Bot', status: 'ACTIVE',
+    }] } });
+    mocked.getBotSession.mockResolvedValue({ data: { session_id: sessionId } });
+    mocked.listBotSessionMessages.mockResolvedValue({ data: { items: [], total: 0 } });
+    const result = await botSessionService.listOwnedBots('human_2088');
+    if (!result.ok) throw new Error('自有 Bot 目录加载失败');
+    const [personalBot] = result.data;
+    const params = { user_id: '2088', owner_id: 'existing-locator' };
+
+    await expect(botSessionService.getSessionDetail(personalBot, 'human_2088', sessionId)).resolves.toMatchObject({
+      ok: true, data: { sessionId },
+    });
+    await botSessionService.listMessagesPage(personalBot, 'human_2088', sessionId);
+
+    expect(mocked.getBotSession).toHaveBeenLastCalledWith(bot.realBotId, sessionId, params);
+    expect(mocked.listBotSessionMessages).toHaveBeenLastCalledWith(bot.realBotId, sessionId, {
+      ...params, page: 1, page_size: 50,
+    });
+  });
+
+  it.each([
+    { label: '好友 Bot', flags: { isFriendBot: true }, userId: '2088' },
+    { label: '团队 Bot', flags: { isTeamBot: true }, userId: '2088' },
+    { label: '协作 Bot', flags: {}, userId: '900003' },
+    { label: 'Caller Bot', flags: { callType: 'caller' }, userId: '2088' },
+  ])('$label 继续携带会话主体', async ({ flags, userId }) => {
+    const target = { ...bot, botType: 'personal', engineOwnerId: '2088', ...flags };
+    mocked.listBotSessionMessages.mockResolvedValue({ data: { items: [], total: 0 } });
+    await botSessionService.listMessagesPage(target, userId, 's1');
+    expect(mocked.listBotSessionMessages).toHaveBeenLastCalledWith(
+      target.realBotId, 's1', expect.objectContaining({ f_user_id: userId }),
+    );
+  });
+
+  it('好友 Bot 的本人会话接口统一携带 f_user_id', async () => {
     const sessionDto = {
       session_id: 's1',
       title: '标题',
@@ -514,6 +676,7 @@ describe('botSessionService', () => {
     expect(mocked.listBotSessions).toHaveBeenLastCalledWith('20260402_ab', {
       user_id: '900003',
       owner_id: '2088',
+      f_user_id: '900003',
       page: 1,
       page_size: 10,
     });
@@ -550,6 +713,7 @@ it('listSessionsPage 与收藏分页复用统一标题映射并透传分页参�
   expect(mocked.listBotSessions).toHaveBeenCalledWith('20260402_ab', {
     user_id: '900003',
     owner_id: '2088',
+    f_user_id: '900003',
     page: 2,
     page_size: 10,
   });
@@ -590,4 +754,131 @@ it('managed handoff Bot separates BCN address, resource entity and personnel Own
     botId: 'service:original', realBotId: 'service', ownerId: 'staff_original',
     engineOwnerId: 'new-owner',
   }] });
+});
+
+describe('instance session lookup error notifications', () => {
+  const bot = { botId: 'bot:1', realBotId: 'bot', ownerId: '1', displayName: 'Bot', online: true, chatable: true };
+  it.each([404, 401, 403, 500])('only cancels expected probe misses: HTTP %s', async (status) => {
+    useErrorNotifyStore.getState().reset();
+    useErrorNotifyStore.getState().enqueue({ toastKey: 'probe', message: 'failure' });
+    mocked.getBotSession.mockRejectedValueOnce(new BackendRequestError('failure', {
+      status, apiPath: '/sessions/s', toastKey: 'probe',
+    }));
+    const result = await botSessionService.getSessionDetail(bot, '1', 's',
+      { deviceUuid: 'device-a', stage: 'online' }, { silentNotFound: true });
+    expect(result.ok).toBe(false);
+    expect(useErrorNotifyStore.getState().queue[0].cancelled === true).toBe(status === 404);
+    expect(result).toMatchObject({ error: { code: status === 404 ? 'NOT_FOUND' : 'BOT_SESSION_FAILED' } });
+  });
+  it('cancels the notification produced by the real HTTP request chain', async () => {
+    const originalFetch = global.fetch;
+    const actual = jest.requireActual<typeof ctrl>('@/services/backendApi/bots/privateBotSessionController');
+    useErrorNotifyStore.getState().reset();
+    mocked.getBotSession.mockImplementationOnce(actual.getBotSession);
+    global.fetch = jest.fn<typeof fetch>().mockResolvedValue({
+      ok: false, status: 404,
+      headers: { get: () => 'application/json' },
+      json: async () => ({ code: 404000, message: 'Not Found' }),
+    } as unknown as Response);
+    try {
+      const result = await botSessionService.getSessionDetail(bot, '1', 's',
+        { deviceUuid: 'device-a', stage: 'online' }, { silentNotFound: true });
+      expect(result).toMatchObject({ ok: false, error: { code: 'NOT_FOUND' } });
+      expect(global.fetch).toHaveBeenCalledTimes(1);
+      expect(useErrorNotifyStore.getState().queue).toHaveLength(1);
+      expect(useErrorNotifyStore.getState().queue[0].cancelled).toBe(true);
+    } finally {
+      global.fetch = originalFetch;
+    }
+  });
+  it('keeps ordinary session detail 404 notifications', async () => {
+    useErrorNotifyStore.getState().reset();
+    useErrorNotifyStore.getState().enqueue({ toastKey: 'detail', message: 'not found' });
+    mocked.getBotSession.mockRejectedValueOnce(new BackendRequestError('not found', {
+      status: 404, apiPath: '/sessions/s', toastKey: 'detail',
+    }));
+    await botSessionService.getSessionDetail(bot, '1', 's');
+    expect(useErrorNotifyStore.getState().queue[0].cancelled).not.toBe(true);
+  });
+});
+
+// OpenSpec fix-session-title-auto-rename §session-title-normalization：
+// adapter 写引擎 label 有两种后缀形态（create `_<裸uuid>` / update `_<完整id>`），
+// mapBotSessionSummary 的剥除判据必须锚定本会话自身标识，宁漏剥不误剥。
+describe('mapBotSessionSummary 标题后缀剥除（锚定本会话）', () => {
+  const uuid = '9a4cadce-44a7-41de-8826-749b3b0b79f7';
+  const base = {
+    title: '',
+    message_count: 0,
+    gmt_modified: '',
+    gmt_create: '',
+  };
+
+  it('update 形态 `_<完整 session_id>`：照旧剥净', () => {
+    const sessionId = `agent:main:session:${uuid}:user:900003`;
+    expect(
+      mapBotSessionSummary({ ...base, session_id: sessionId, title: `标题A_${sessionId}` }).title,
+    ).toBe('标题A');
+  });
+
+  it('create 形态 `_<裸uuid>`：锚定本会话 id 补齐剥净（完整 AID 与裸 key 两种 id 形态）', () => {
+    expect(
+      mapBotSessionSummary({
+        ...base,
+        session_id: `agent:main:session:${uuid}:user:900003`,
+        title: `新会话_${uuid}`,
+      }).title,
+    ).toBe('新会话');
+    expect(
+      mapBotSessionSummary({
+        ...base,
+        session_id: `session:${uuid}:user:900003`,
+        title: `新对话_${uuid}`,
+      }).title,
+    ).toBe('新对话');
+  });
+
+  it('人类标题自带下划线尾巴不误剥（teclaw 回归锚点）', () => {
+    expect(
+      mapBotSessionSummary({
+        ...base,
+        session_id: `agent:main:session:${uuid}:user:900003`,
+        title: '技能回放-ODPS_APPROVAL-100008',
+      }).title,
+    ).toBe('技能回放-ODPS_APPROVAL-100008');
+  });
+
+  it('尾段 uuid 非本会话自己：宁漏剥，原样保留', () => {
+    expect(
+      mapBotSessionSummary({
+        ...base,
+        session_id: 'solo-id',
+        title: `报告_77777777-7777-4777-8777-777777777777`,
+      }).title,
+    ).toBe(`报告_77777777-7777-4777-8777-777777777777`);
+  });
+
+  it('幂等：干净标题重复映射为 no-op；空 title 仍回退「新会话」', () => {
+    const sessionId = `agent:main:session:${uuid}:user:900003`;
+    expect(mapBotSessionSummary({ ...base, session_id: sessionId, title: '新会话' }).title).toBe('新会话');
+    expect(mapBotSessionSummary({ ...base, session_id: sessionId, title: '' }).title).toBe('新会话');
+  });
+});
+
+describe('extractSessionUuidFromSessionId', () => {
+  const uuid = '9a4cadce-44a7-41de-8826-749b3b0b79f7';
+
+  it('裸 key `session:<uuid>:user:<id>` 提取 uuid', () => {
+    expect(extractSessionUuidFromSessionId(`session:${uuid}:user:1`)).toBe(uuid);
+  });
+
+  it('完整 AID `agent:<provider>:session:<uuid>:user:<id>` 提取 uuid', () => {
+    expect(extractSessionUuidFromSessionId(`agent:main:session:${uuid}:user:1`)).toBe(uuid);
+  });
+
+  it('未知形态返回 null（宁漏剥不误剥）', () => {
+    expect(extractSessionUuidFromSessionId('solo-id')).toBeNull();
+    expect(extractSessionUuidFromSessionId('')).toBeNull();
+    expect(extractSessionUuidFromSessionId(undefined)).toBeNull();
+  });
 });

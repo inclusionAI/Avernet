@@ -65,14 +65,16 @@ describe('collaboration privacy accessible UI', () => {
     const hookSource = readFileSync(path.join(process.cwd(), 'src/hooks/useCollaborationPrivacy.ts'), 'utf8');
     // 动作编排拆至子 Hook 后,notify/文案契约由主 Hook + 子 Hook 共同履行。
     const actionsSource = readFileSync(path.join(process.cwd(), 'src/hooks/useCollaborationPrivacyActions.ts'), 'utf8');
+    const userRiskSource = readFileSync(path.join(process.cwd(), 'src/hooks/useCollaborationPrivacyUserRisk.ts'), 'utf8');
+    const privacySources = `${hookSource}\n${actionsSource}\n${userRiskSource}`;
     const helperSource = readFileSync(path.join(process.cwd(), 'src/hooks/collaborationPrivacyHelpers.ts'), 'utf8');
 
     expect(dialogSource).not.toContain('PageMessage');
     // 错误/成功经统一 notify 入口（全局上方居中、错误 6s、可关），页面 Hook 不单独设置位置。
-    expect(hookSource).not.toContain("position: 'top-center'");
-    expect(hookSource).toContain("from '@/components/ui/notify'");
-    expect(hookSource + actionsSource).toContain('notifyError');
-    expect(hookSource + actionsSource).toContain('notifySuccess');
+    expect(privacySources).not.toContain("position: 'top-center'");
+    expect(privacySources).toContain("from '@/components/ui/notify'");
+    expect(privacySources).toContain('notifyError');
+    expect(privacySources).toContain('notifySuccess');
     expect(hookSource).toContain('publicationSuccessMessage(config)');
     expect(helperSource).toContain('Bot 可见性已更新为不可见，当前立即生效');
     expect(helperSource).toContain('可见性变更申请已提交，当前可见性保持不变');
@@ -510,6 +512,7 @@ describe('collaboration privacy accessible UI', () => {
           isCreating: false,
           refreshCurrent: jest.fn(),
           isRefreshing: false,
+          retryCurrent: jest.fn(),
         }}
         onSearch={jest.fn()}
         onClose={jest.fn()}
@@ -517,9 +520,49 @@ describe('collaboration privacy accessible UI', () => {
       />,
     );
 
-    expect(html).toContain('Bot公开风险前置检测失败');
+    expect(html).toContain('Bot 公开风险前置检测未通过');
     expect(html).toContain('刷新状态');
-    expect(html).toContain('工单结论如有更新，可刷新状态同步，无需重新发起。');
+    expect(html).toContain('重新申请');
+    expect(html).toContain('查看检测工单');
+  });
+
+  test('审批同意后配置变更，提示发布被拦并仅提供重新申请', () => {
+    const record = {
+      risk_check_id: 'rk-blocked',
+      phase: 'NEEDS_ATTENTION',
+      security_status: 'PASS',
+      detail_url: null,
+      auto_poll_paused: false,
+      auto_poll_until: null,
+      next_action_at: null,
+      target: { public_scope: 'user', visibility: 'public', view_depts: [] },
+      error_reason: 'CONFIG_CHANGED',
+      invalidation_reason: null,
+      approval_puid: 'approval-id',
+      approval_decision: 'AGREE',
+    };
+    const html = renderWithPortals(
+      <PublicationEditor
+        open
+        audience="user"
+        initialConfig={{ scope: 'none', organizationPaths: [] }}
+        risk={{
+          uiState: { kind: 'attention', record },
+          record,
+          isCreating: false,
+          refreshCurrent: jest.fn(),
+          retryCurrent: jest.fn(),
+        }}
+        onSearch={jest.fn()}
+        onClose={jest.fn()}
+        onSubmit={jest.fn()}
+      />,
+    );
+
+    expect(html).toContain('配置已变更，本次公开未生效');
+    expect(html).toContain('审批已通过');
+    expect(html).toContain('重新申请');
+    expect(html).not.toContain('刷新状态');
   });
 
   test('未提供刷新回调时失败提示条不渲染刷新按钮', () => {
@@ -548,7 +591,7 @@ describe('collaboration privacy accessible UI', () => {
       />,
     );
 
-    expect(html).toContain('Bot公开风险前置检测失败');
+    expect(html).toContain('Bot 公开风险前置检测未通过');
     expect(html).not.toContain('刷新状态');
   });
 
@@ -621,6 +664,58 @@ describe('collaboration privacy accessible UI', () => {
     expect(html).toContain('Bot公开风险前置检测进行中');
     expect(html).toContain('检测工单号：rk-10');
     expect(html).not.toContain('刷新状态');
+  });
+
+  test('审批中在途卡入口为审批进度而非检测工单', () => {
+    // 检测通过进入 APPROVING 后，检测单已完成使命：入口须切换为「查看审批进度」，
+    // 与行级（RelationCard）共用同一审批工单外链（friend_ext 投影），不再透出检测工单链接。
+    const approvingRecord = {
+      risk_check_id: 'rk-20',
+      phase: 'APPROVING',
+      security_status: 'PASS',
+      detail_url: 'https://example.test/risk/rk-20',
+      auto_poll_paused: false,
+      auto_poll_until: '2026-11-26T09:36:28',
+      next_action_at: null,
+      target: { public_scope: 'user', visibility: 'public', view_depts: [] },
+      error_reason: null,
+      invalidation_reason: null,
+      approval_puid: 'antprocess-agentclaw_botpublic_risk-rk-20',
+    };
+    const renderApproving = (approvalUrl?: string | null) =>
+      renderWithPortals(
+        <PublicationEditor
+          open
+          audience="user"
+          initialConfig={{ scope: 'all', organizationPaths: [] }}
+          risk={{
+            uiState: { kind: 'approving', record: approvingRecord },
+            record: approvingRecord,
+            approvalUrl,
+            isCreating: false,
+            refreshCurrent: jest.fn(),
+            isRefreshing: false,
+          }}
+          onSearch={jest.fn()}
+          onClose={jest.fn()}
+          onSubmit={jest.fn()}
+        />,
+      );
+
+    const withUrl = renderApproving('https://approval.example.com/order/rk-20');
+    expect(withUrl).toContain('公开工单审批进行中');
+    expect(withUrl).toContain('查看审批进度');
+    expect(withUrl).toContain('<a');
+    expect(withUrl).toContain('href="https://approval.example.com/order/rk-20"');
+    expect(withUrl).toContain('target="_blank"');
+    expect(withUrl).toContain('rel="noopener noreferrer"');
+    expect(withUrl).not.toContain('查看检测工单');
+    expect(withUrl).not.toContain('https://example.test/risk/rk-20');
+
+    // 无 friend_ext 投影外链时回退工单中心入口，与行级 fallback 语义一致。
+    const withoutUrl = renderApproving(null);
+    expect(withoutUrl).toContain('查看审批进度');
+    expect(withoutUrl).not.toContain('查看检测工单');
   });
 
   test('Bot 可见性和好友审批编辑器使用单选组语义', () => {

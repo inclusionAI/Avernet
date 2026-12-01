@@ -71,6 +71,7 @@ from agentclaw.community.api.collaborator_lock_service import (
 )
 from agentclaw.community.api.collaborator_service import CollaboratorServiceProtocol
 from agentclaw.community.api.quality_service import QualityTaskServiceProtocol
+from agentclaw.community.api.task_processor_service import TaskProcessorProtocol
 from agentclaw.community.core.repository.protocols.bot import BotRepository
 from agentclaw.community.core.bot_management.services.bcn_service import BcnService
 from agentclaw.community.core.bot_management.services.bot_service import BotService
@@ -101,6 +102,7 @@ from agentclaw.community.core.service_bot.services.deploy.teclaw_file_promotion 
 )
 from agentclaw.community.di.modules.skill_center_module import DeviceFilesystemDispatcher
 from agentclaw.community.plugin_api.object_storage import ObjectStoragePlugin
+from agentclaw.community.plugin_api.http_client import HttpClient, QUALIFIER_MASA_AGENT_EVAL
 from agentclaw.community.plugin_api.service_bot_eval import ServiceBotEvalPlugin
 from agentclaw.community.core.repository.protocols.publishing import BotPublishRepositoryProtocol
 from agentclaw.community.core.repository.protocols.publishing import PublishOperationRepository
@@ -121,6 +123,9 @@ from agentclaw.community.core.service_bot.services.bot_process import (
     PersonalBotProcess,
     ServiceBotProcess,
 )
+from agentclaw.community.plugin_api.service_bot_release_audit import ServiceBotReleaseAuditPlugin
+from agentclaw.community.plugin_api.database import DatabasePlugin
+from agentclaw.community.plugins.community.service_bot_release_audit import DatabaseServiceBotReleaseAudit
 from agentclaw.community.core.service_bot.services.bot_publish_service import BotPublishService
 from agentclaw.community.core.service_bot.services.service_artifact_lineage_reader import (
     ServiceArtifactLineageReader,
@@ -188,7 +193,7 @@ from agentclaw.community.core.skill_center.canonical_center_store import (
 from agentclaw.community.di import config as cfg
 from agentclaw.community.kernel.bot_config import StoreRef
 from agentclaw.community.log import get_logger
-from agentclaw.community.plugin_api.http_client import HttpClient, QUALIFIER_BAAS, QUALIFIER_GENERAL
+from agentclaw.community.plugin_api.http_client import QUALIFIER_BAAS, QUALIFIER_GENERAL
 from agentclaw.community.plugin_api.passport import PassportPlugin
 from agentclaw.community.plugin_api.secret_resolver import SecretResolver
 from agentclaw.community.plugin_api.outbound_rules import OutboundRuleProvider
@@ -273,19 +278,14 @@ class ServiceBotModule(Module):
         )
 
     def configure(self, binder: Binder) -> None:
+        # Audit writes share the publication repository transaction in every profile.
+        binder.bind(ServiceBotReleaseAuditPlugin, to=DatabaseServiceBotReleaseAudit, scope=singleton)
         binder.bind(WorkspacePathFactory, to=WorkspacePathFactory, scope=singleton)
         # Offloads an oversized config_artifact out of the ac_bot_publish.ext
         # TEXT column into object storage; injected into the repo below.
         binder.bind(
             ConfigArtifactOffloader,
             to=ConfigArtifactOffloader,
-            scope=singleton,
-        )
-        # Single unified ORM impl — runs on prod OceanBase and SQLite
-        # via the injected DatabasePlugin (@inject ctor).
-        binder.bind(
-            BotPublishRepositoryProtocol,
-            to=UnifiedBotPublishRepository,
             scope=singleton,
         )
         binder.bind(
@@ -300,6 +300,16 @@ class ServiceBotModule(Module):
             to=OrmPublishOperationRepository,
             scope=singleton,
         )
+
+    @singleton
+    @provider
+    @inject
+    def publication_repository(
+        self, db: DatabasePlugin, offload: ConfigArtifactOffloader,
+        audit: ServiceBotReleaseAuditPlugin,
+    ) -> BotPublishRepositoryProtocol:
+        # Configured publication writes always get the selected audit Plugin.
+        return UnifiedBotPublishRepository(db, offload, audit)
 
     @singleton
     @provider
@@ -505,6 +515,7 @@ class ServiceBotModule(Module):
         task_queue_service: TaskQueueService,
         bot_process_registry: BotProcessRegistry,
         common_config_service: CommonConfigService,
+        passport_plugin: PassportPlugin,
     ) -> BotPublishService:
         """Construct ``BotPublishService``.
 
@@ -525,6 +536,7 @@ class ServiceBotModule(Module):
             task_queue_service=task_queue_service,
             bot_process_registry=bot_process_registry,
             common_config_service=common_config_service,
+            passport_plugin=passport_plugin,
             publish_flow_service_provider=lambda: injector.get(PublishFlowService),
         )
 
@@ -843,6 +855,9 @@ class ServiceBotModule(Module):
         publish_repo: BotPublishRepositoryProtocol,
         collaborator_service: CollaboratorServiceProtocol,
         eval_gate: ServiceBotEvalPlugin,
+        quality_tasks: QualityTaskServiceProtocol,
+        task_processor: TaskProcessorProtocol,
+        masa_eval_http: Annotated[HttpClient, QUALIFIER_MASA_AGENT_EVAL],
     ) -> ServiceBotEvalService:
         """Bind evaluation release context and permissions to the selected plugin."""
         return ServiceBotEvalService(
@@ -850,6 +865,9 @@ class ServiceBotModule(Module):
             publish_repo=publish_repo,
             collaborator_service=collaborator_service,
             plugin=eval_gate,
+            quality_tasks=quality_tasks,
+            task_processor=task_processor,
+            masa_eval_http=masa_eval_http,
         )
 
     @singleton

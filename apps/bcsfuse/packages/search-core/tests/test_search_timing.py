@@ -102,6 +102,7 @@ def test_progress_shows_input_branch_counts_and_returned_ids(caplog, timing_logs
         ),
         filter_fields=frozenset({"resource_type"}),
         trace_id_provider=lambda: "incoming",
+        index_identity=("prod", "catalog-a"),
     )
     query = '查"账单" 13800138000'
     asyncio.run(
@@ -128,6 +129,11 @@ def test_progress_shows_input_branch_counts_and_returned_ids(caplog, timing_logs
         progress["reranker"]["input_count"] == progress["reranker"]["result_count"] == 1
     )
     final = next(r for r in records if r["event"] == "search_steps")
+    assert (final["index_environment"], final["index_key"]) == ("prod", "catalog-a")
+    assert final["effective_limit"] == 1
+    assert final["effective_filters"] == {"resource_type": ["agent"]}
+    assert final["effective_filters_truncated"] is False
+    assert "is_load_test" not in final
     assert final["results"] == [
         {
             "rank": 1,
@@ -167,7 +173,7 @@ def test_configured_disabled_branches_only_warn_on_actual_failure(
         app.execute(SearchCommand("bill", 1, "search"), VerifiedIdentity("caller"))
     )
     summaries = timing_logs()
-    assert summaries[-1]["reason"] == ("degraded" if failure else "ok")
+    assert result.status == summaries[-1]["reason"] == ("degraded" if failure else "ok")
     records = [
         json.loads(r.message) for r in caplog.records if r.name == "search_core.events"
     ]
@@ -222,7 +228,7 @@ def test_embedding_timeout_preserves_keyword_result_and_timing(timing_logs):
     assert result.items[0].item_id == "a"
     assert result.reasons == ("embedding_unavailable", "embedding_timeout")
     log = timing_logs()[-1]
-    assert log["reason"] == "degraded"
+    assert result.status == log["reason"] == "degraded"
     stages = log["sample"]["stages"]
     assert stages["embedding"]["outcome"] == "timeout"
     assert stages["embedding"]["elapsed_ms"] >= 5

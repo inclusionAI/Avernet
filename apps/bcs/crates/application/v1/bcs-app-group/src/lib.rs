@@ -12,7 +12,7 @@ use bcs_service_api::application::v1::{
     DeleteGroup, DeleteGroupParticipant, DeleteResult, DirectMessageGroupDetail,
     DirectMessageGroupSummary, GetGroup, GroupDetail, GroupEventSubscriptionProvisioner,
     GroupKindFilter, GroupService, GroupStatus, GroupStrategy as V1GroupStrategy, GroupSummary,
-    GroupVisibility, HumanMentionNotifyMode, HumanPrincipal, IdentityPolicy,
+    GroupListSort, GroupVisibility, HumanMentionNotifyMode, HumanPrincipal, IdentityPolicy,
     InlineGroupEventSubscriptionRequest, ListGroups, ListPublicGroups,
     ManagerWorkerConfiguration, Membership, MembershipFilter,
     NormalGroupSummary, Page, Participant as V1Participant, ParticipantSummary,
@@ -35,7 +35,7 @@ use bcs_service_api::{
     Group as DomainGroup, GroupAddMemberCommand, GroupCoreService, GroupCreateCommand,
     GroupCreateParticipantCommand, GroupDeleteCommand, GroupKind, GroupManagementService,
     GroupMutableFieldsPatch, GroupParticipantView, GroupRemoveMemberCommand, GroupStrategy,
-    GroupUseCaseError, ParticipantMode, RoutingMode, RoutingPolicy,
+    GroupMessageHistoryService, GroupUseCaseError, ParticipantMode, RoutingMode, RoutingPolicy,
     RuntimeParticipantBinding, ServiceError, SessionManagementService, StartStateMachineRunCommand,
     generated_group_id,
 };
@@ -62,6 +62,7 @@ pub struct GroupServiceConfig {
 /// delegating existing group creation/deletion side effects to the legacy-
 /// compatible application service. No HTTP type crosses this boundary.
 pub struct GroupServiceImpl {
+    catalog_label_policy: Arc<bcs_service_api::types::catalog_labels::CatalogLabelPolicy>,
     groups: Arc<dyn GroupCoreService>,
     registry: Arc<dyn BotRegistryCoreService>,
     friends: Arc<dyn FriendCoreService>,
@@ -79,6 +80,10 @@ pub struct GroupServiceImpl {
     /// back to the historical `created_by` display when no
     /// authority Core is wired.
     bot_authority_core: Option<Arc<dyn BotAuthorityCoreService>>,
+    /// Batched conversation-activity source for the V1 list sort
+    /// (design D1/D4). Optional: an unwired facade degrades to
+    /// the `created_at` fallback instead of failing.
+    group_message_history: Option<Arc<dyn GroupMessageHistoryService>>,
 }
 
 /// Map one authority read to application errors: a strict
@@ -398,6 +403,18 @@ mod tests;
 
 
 impl GroupServiceImpl {
+    pub fn with_catalog_label_policy(mut self,policy:Arc<bcs_service_api::types::catalog_labels::CatalogLabelPolicy>)->Self {
+        self.catalog_label_policy=policy;self
+    }
+    fn normalize_catalog_labels(&self,input:Option<bcs_service_api::types::catalog_labels::CatalogLabelsInput>,kind:GroupKind,strategy:GroupStrategy)
+        ->Result<Option<bcs_service_api::types::catalog_labels::CatalogLabels>,ApplicationError> {
+        let labels=input.map(|input|self.catalog_label_policy.normalize(input).map_err(|error|match error {ServiceError::A2aManagement(error)=>ApplicationError::invalid("invalid_request",format!("{}: {}",error.field,error.reason)),other=>map_service_error(other)})).transpose()?;
+        if labels.as_ref().is_some_and(|labels|!labels.is_empty()) && (kind!=GroupKind::Normal || !matches!(strategy,GroupStrategy::ManagerWorker|GroupStrategy::StateMachine)) {
+            return Err(ApplicationError::invalid("invalid_request","catalog_labels unsupported for this Group"));
+        }
+        Ok(labels)
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         groups: Arc<dyn GroupCoreService>,
@@ -407,6 +424,7 @@ impl GroupServiceImpl {
         management: Arc<dyn GroupManagementService>,
     ) -> Self {
         Self {
+            catalog_label_policy:Arc::default(),
             groups,
             registry,
             friends,
@@ -417,7 +435,18 @@ impl GroupServiceImpl {
             event_subscription_provisioner: None,
             bot_authority: None,
             bot_authority_core: None,
+            group_message_history: None,
         }
+    }
+
+    /// Wire the batched message activity source for the recent-activity
+    /// list sort (design D5). Unwired facades fall back to `created_at`.
+    pub fn with_group_message_history(
+        mut self,
+        group_message_history: Arc<dyn GroupMessageHistoryService>,
+    ) -> Self {
+        self.group_message_history = Some(group_message_history);
+        self
     }
 
     /// Wire the authority hook (bot-authority plan Task 6.3).
@@ -769,3 +798,5 @@ fn map_runtime_and_rollback_error(
         group_cleanup_error.as_deref().unwrap_or("ok"),
     ))
 }
+
+mod update;

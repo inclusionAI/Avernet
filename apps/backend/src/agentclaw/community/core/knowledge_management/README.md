@@ -109,3 +109,110 @@ CAS revision and composite Bot/Owner identity are unchanged. The authenticated
 actor stays separate from the target Owner. This adds no display lookup or
 per-target I/O. Activity responses remain provider-owned and pass through the
 content adapter without reconstructing historical names locally.
+
+## Whole-book content delivery
+
+The ordinary content router also exposes `yuque/books` (q/offset/limit) and
+`yuque/book-imports` (list/start/detail/cancel/sync/sync-runs/auto-sync) under
+the existing space/KB prefix. A start accepts exactly one positive `book_id`;
+there is no document-subset or caller-selected execution target. The provider
+must enforce native KB read/write ACLs and exact source/run ownership before
+repair or mutations. The remote adapter uses one fixed KB-scoped upstream request
+per operation; it does not enumerate documents, persist jobs or run a scheduler.
+
+Catalog search precedes pagination upstream. Import-list `next_offset` counts
+examined source rows, so sparse/empty pages may have a continuation. Task
+acceptance is not completion; preserve partial, capped, empty-skip and blocked
+calendar semantics. Whole-book operations must not widen preexisting subtree
+sources. Calendar writes retain the existing version CAS and do not imply an
+enabled platform worker. Existing single-document routes remain unchanged.
+
+The book catalog additionally accepts optional `source=personal|team`; omission
+preserves the existing combined catalog. `sources?exclude_book_documents=true`
+opts into a provider-side filtered page with matching totals. The default source
+list is unchanged. Book list/detail responses pass through the provider's
+persisted `current_run` progress; the BFF never repairs or guesses task state.
+
+`DELETE yuque/book-imports/{source_id}` sends one fixed provider request. `202`
+means the provider durably accepted asynchronous removal, not that child cleanup
+finished. `GET yuque/book-imports/{source_id}/deletion` reads its progress after
+the connector disappears from the active list. The provider disables scheduling,
+fences old work, preserves independent document participation, and owns child
+cleanup, recovery and terminal results. No document fan-out, mutation retries,
+local task records or scheduler are added to this adapter. Neither operation
+deletes the original remote book or its documents. Native authorization and
+failures are preserved; accepted deletion is never projected as completed.
+
+
+## Knowledge-base deletion forwarding
+
+`DELETE /api/knowledge/spaces/{space_id}/knowledge-bases/{kb_id}` forwards one
+provider deletion request. The default requests a configurable cancellable grace
+period; `?immediate=true` skips that period on an active KB. A pending KB must
+first cancel deletion before requesting immediate deletion. A successful response is durable
+acceptance, not confirmation that physical resources have been reclaimed.
+`POST .../{kb_id}/cancel-delete` asks the provider to cancel before its deadline.
+Both reuse authentication, local space membership and native provider Owner/KB
+checks. No active catalog/registry read is required before cancellation: pending
+KBs remain readable for human management under their existing native ACL,
+without making them available to Bot or retrieval consumption. The adapter preserves native statuses,
+opaque KB identities, deadline, warnings and cleanup state. It adds no scheduler,
+worker, table, automatic retry, restore policy or frontend UI. Protected default
+KBs and expired/deleted cancellation remain provider-denied; the adapter does not
+weaken those rules.
+
+
+### Management-list lifecycle metadata
+
+`GET /api/knowledge/spaces/{space_id}/knowledge-bases` forwards the provider's
+management page, including `active` and `pending_delete` knowledge bases within
+the existing space membership and native ACL visibility. Both `items` and
+`knowledge_bases` expose the same optional provider fields:
+
+- `status`: `active` or `pending_delete`, independent of `kgbase_status`.
+- `delete_at_ms`: the persisted epoch-millisecond deadline, or null when active.
+- `can_cancel_delete`: the current actor's provider-owned cancellation capability.
+- `can_delete`: the current actor's provider-owned deletion capability, based on
+  native Owner and lifecycle rules; never inferred from `can_manage`.
+
+`GET .../{kb_id}/catalog-detail` additionally forwards optional
+`deletion_grace_period_seconds` (configured grace interval) and
+`delete_preview_at_ms` (preview epoch-millisecond deadline). The preview is not
+an accepted deletion or a persisted deadline; the DELETE response's
+`delete_at_ms` remains authoritative. The detail's `can_delete` is preserved too.
+
+Explicit false/null values and the cursor are preserved. An older provider that
+omits these fields remains compatible; the adapter does not fabricate defaults,
+filter lifecycle states, read a clock or infer cancellation from `can_manage`.
+The provider owns Owner/deadline checks and excludes permanently deleted KBs.
+Seeing pending management metadata does not grant content/retrieval/Bot access.
+No extra provider request, local lifecycle state or database change is added.
+
+
+### Opt-in Yuque catalog browsing
+
+`GET .../yuque/books` additionally accepts `pagination=cursor` and optional
+`cursor` (up to 4096 characters). Both are forwarded only when supplied. The
+provider owns cursor authentication, source/query compatibility, page bounds and
+`{items,next_cursor}` response semantics. The adapter never decodes the bookmark
+or stores a query session. No total is synthesized. Clients must use the
+provider continuation, including on a short or empty page.
+
+Omitting the mode retains the existing q/source/offset/limit request unchanged.
+Global name and URL search stays on that full-catalog path, not on a partially
+loaded page. No import, synchronization, deletion or scheduler behavior changes.
+
+### Unified source catalog
+
+`GET /api/knowledge/spaces/{space_id}/knowledge-bases/{kb_id}/data-sources`
+accepts `offset >= 0` (default 0) and `1 <= limit <= 100` (default 20).
+After the existing login and space membership gates, `data_sources` forwards
+one GET to the configured provider's fixed KB-scoped `/data-sources` path with
+the prepared session. Native provider KB authorization remains authoritative.
+The response is passed through unchanged: `{total, offset, limit, next_offset,
+items}`. A document item has `kind=document` and nested `document`; a whole-book
+item has `kind=yuque_book` and nested `book`. IDs are provider-owned opaque strings.
+The provider owns ordering, filtering, totals and progress. The BFF does not merge
+pages, enrich items, retry via legacy lists, or schedule work. Existing `/sources`
+and `/yuque/book-imports` contracts are unchanged. Deploy provider support before
+clients switch to this additive endpoint.

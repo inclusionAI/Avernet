@@ -29,10 +29,12 @@ def create_search_app(
     max_inflight_requests: int = DEFAULT_SEARCH.max_inflight_requests,
     emergency: EmergencyControl | None = None,
     trace_id_provider: Callable[[], str] | None = None,
+    index_identity: tuple[str, str] | None = None,
     request_model=SearchBody,
     result_mapper=None,
     response_model=ResultBody,
     operations=("search", "recommend"),
+    empty_search_fallback=None,
 ) -> FastAPI:
     """None lifespan is valid when all dependencies are externally managed."""
     if type(max_inflight_requests) is not int or max_inflight_requests < 0:
@@ -43,6 +45,8 @@ def create_search_app(
         request_timeout=timeout_seconds,
         emergency=emergency,
         trace_id_provider=trace_id_provider,
+        empty_search_fallback=empty_search_fallback,
+        index_identity=index_identity,
     )
     app = FastAPI(title="Agent Search", lifespan=lifespan)
     admission = SearchAdmission(max_inflight_requests, emergency)

@@ -43,12 +43,23 @@ local context fusion service, since their API has no legacy Group-fusion route.
 
 ## Published data
 
-- Agent: BCS bot ID, display name, summary, skills and domain tags. The Card
-  description combines the summary and domains so the default Fuse converter
-  indexes domain-only Agents too. All three bot visibility values and all three
-  user visibility values are synchronized. Human actors and deleted Agents are
-  removed. BCS still enforces collaboration permission checks on search results,
-  including allowing a private Agent that is already a friend.
+- Agent: BCS bot ID, display name, summary, skills (each with its own Card tags,
+  passed through verbatim — the onboarding/profile wire protocol has no skill tags,
+  so bots published from generic profile fields carry empty skill tags), domain
+  tags and scopes. The Card
+  description is the summary, passed through as-is — domains travel in their own
+  field and Fuse owns how its converter indexes them. At registration, update and
+  refresh publication time,
+  the sync worker re-reads the committed AgentCard. Card capability fields are used
+  verbatim and take precedence over the stored generic Bot fields: Card
+  `description`, `domains`, `skills` and `scopes` replace the corresponding
+  generic fields, with no cross-field derivation. An absent or empty Card field
+  clears the generic value. The same projection rebuilds these fields in
+  `bcs_bots.bot_info` on every Card write. All three bot visibility values and all
+  three user visibility values are synchronized.
+  Human actors and deleted Agents are removed. BCS still enforces collaboration
+  permission checks on search results, including allowing a private Agent that is
+  already a friend.
 - Group: the stored Group Card template, with `groupId` added to the Card and
   `resource_type=group` / visibility labels supplied by the catalog adapter.
   Names, descriptions, skills, supported interfaces and extensions come from
@@ -161,6 +172,26 @@ no additional filtering is applied to that context in this change.
 
 ## Publication lifecycle
 
+AgentCard management registration, update (including visibility-only writes),
+explicit URL refresh and configuration notify through the same Core post-commit
+hooks. Explicit refresh commits even for unchanged Card content; existing
+background refresh no-ops remain no-write/no-notification operations. Embedding
+hosts with independent A2A core instances must inject the same catalog port and
+share its consumed queue with public bootstrap. Reusing public crates alone does
+not inject that dependency.
+
+The notification call site logs `agent_card.catalog_change_requested` with
+available Bot/Provider/ref/revision identifiers. Actual Fuse PUT/DELETE operations
+emit `fuse.card.write_started`, `fuse.card.write_succeeded` or
+`fuse.card.write_failed` under `bcs_observation`. The summaries contain no complete
+Card, credential or remote response body. A success includes the validated Fuse
+acknowledgment; HTTP success alone is insufficient. Original trace/request IDs
+are not carried by the identity-only queue; correlate via the resource ID and
+time window without assuming a one-to-one mapping between mutations and attempts.
+This change does not expand the existing Agent discovery projection into the
+complete stored A2A AgentCard JSON.
+
+
 Successful core writes enqueue the resource identity after the storage commit.
 The selected v2 lifecycle reads current BCS state immediately before each
 publication. It coalesces repeated changes and serializes HTTP writes. Registration,
@@ -209,3 +240,9 @@ coverage gate alongside the shared stack's v1 scenarios. Run it directly with:
 ```sh
 python3 apps/bcs/scripts/e2e-test/fuse_cards_story.py --binary apps/bcs/target/debug/bcs
 ```
+
+## Configured catalog metadata
+
+See [configured catalog labels](catalog-labels.md) for the shared dictionary,
+operation-specific omission table, atomic persistence and complete custom-plus-system
+labels. Payload completeness does not prove downstream stale-key removal.

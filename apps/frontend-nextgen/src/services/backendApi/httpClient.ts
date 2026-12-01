@@ -1,3 +1,4 @@
+import { resolveApiUrl } from './apiBaseUrl';
 import { readLimitedResponse, ResponseTooLargeError } from './readLimitedResponse';
 import { useErrorNotifyStore } from '@/stores/errorNotifyStore';
 import { useExternalAuthStore } from '@/stores/externalAuthStore';
@@ -17,6 +18,8 @@ export interface BackendRequestOptions {
   rawBody?: BodyInit;
   headers?: Record<string, string>;
   retryOnTransient?: boolean;
+  /** Caller renders this request failure inline; auth gates still run normally. */
+  suppressErrorNotification?: boolean;
   responseType?: 'json' | 'blob' | 'text';
   injectUserId?: boolean;
   /**
@@ -28,6 +31,8 @@ export interface BackendRequestOptions {
   maxResponseBytes?: number;
   /** 操作语义标签(如 create-skill),参与 toastKey 去重键组成,保证同接口跨操作的独立失败不被误合并。 */
   operation?: string;
+  /** Optional user-facing message for this request's server failures. */
+  serverErrorMessage?: string;
   signal?: AbortSignal;
   /** 旧版 AgentCoding /api/** 接口的特殊后端；新版 /api/** 不设置此项。 */
   target?: 'default' | 'legacy-agentclaw';
@@ -172,7 +177,9 @@ async function executeBackendRequest<T>(url: string, options: BackendRequestOpti
   const resolvedUrl = resolveBackendUrl(url);
   const finalParams =
     options.injectUserId === false ? options.params : injectUserId(resolvedUrl, options.params, options.data);
-  const requestUrl = withQuery(resolvedUrl, finalParams);
+  // 变体接缝在 user_id 注入之后应用:injectUserId 的 isApiRequestUrl 前缀判定基于原始相对
+  // URL,不得被内部 Overlay 的绝对地址改写干扰(缺省恒等,Open Core 行为不变)。
+  const requestUrl = resolveApiUrl(withQuery(resolvedUrl, finalParams));
   // 捕获请求发出时的认证代次：响应侧用它识别“晚到的上一代认证请求 401”（见 requestPrompt 防线）。
   const requestAuthEpoch = useExternalAuthStore.getState().authEpoch;
   const response = await fetch(requestUrl, {
@@ -222,10 +229,11 @@ async function executeBackendRequest<T>(url: string, options: BackendRequestOpti
   }
 
   if (!response.ok) {
-    // 未登录处置决策(见 authFailurePolicy):外部 oauth 策略下,未登录失败(HTTP 401 / 信封未登录体)
-    // 已在策略内单飞登记弹窗信号 → 静默上抛 AceLoginRedirectError 阻止 stale 渲染,不逐条报错
-    // (spec: 会话过期/未登录场景统一导向登录弹窗);已确认未登录后的其余失败也静默,登录前的接口
-    // 错误提示是噪音。两者均仍抛错,调用方可感知失败。ace-gateway 维持既有 BackendRequestError 路径。
+    // 未登录处置决策(见 authFailurePolicy):两登录策略下,未登录失败(HTTP 401 / 信封未登录体)
+    // 已在策略内按策略单飞登记登录信号 → 静默上抛 AceLoginRedirectError 阻止 stale 渲染,不逐条报错
+    // (spec: 会话过期/未登录场景统一导向登录引导——oauth 弹 ExternalLoginPromptModal、ace 弹
+    // GatewayReauthModal 等待重登);oauth 已确认未登录后的其余失败也静默,登录前的接口错误提示是噪音。
+    // 两者均仍抛错,调用方可感知失败。
     const authDisposition = resolveAuthFailureDisposition({
       status: response.status,
       data: inspectData,
@@ -235,7 +243,9 @@ async function executeBackendRequest<T>(url: string, options: BackendRequestOpti
       throw new AceLoginRedirectError();
     }
     const apiPath = formatApiPath(requestUrl);
-    const message = extractFriendlyErrorMessage({ response: { status: response.status, data: inspectData } });
+    const message = response.status >= 500 && options.serverErrorMessage
+      ? options.serverErrorMessage
+      : extractFriendlyErrorMessage({ response: { status: response.status, data: inspectData } });
     const operation = options.operation;
     const toastKey = buildToastKey({ apiPath, operation, message });
     // 邀请码门禁拦截（oauth-provider 策略下 `error_code='invite_code_required'` 403）：单飞登记门禁弹窗信号 +
@@ -254,7 +264,7 @@ async function executeBackendRequest<T>(url: string, options: BackendRequestOpti
     // 默认提示投递(由顶层观察者 useErrorNotifyObserver 兜底发起):Service 层只 enqueue 上抛,不直接 toast,
     // 守 `src/services` 禁 toast/DOM。Hook 可在 catch 中 cancel(toastKey) 静默,或经 safeReportError 跳过重复。
     // 未登录(`silent`)时跳过投递,仅保留 alreadyHandled 标记供下游 safeReportError 亦不再补发。
-    if (authDisposition !== 'silent') {
+    if (authDisposition !== 'silent' && !options.suppressErrorNotification) {
       useErrorNotifyStore.getState().enqueue({ toastKey, message, apiPath, operation });
     }
     throw new BackendRequestError(message, {
@@ -284,7 +294,8 @@ async function executeBackendRequest<T>(url: string, options: BackendRequestOpti
   }
 
   // 网关误包形态(HTTP 2xx 但信封 code 落未登录段,如 40100/401000):与 !response.ok 的未登录路径
-  // 同处置——登记弹窗信号(单飞)+ 静默上抛,避免误包体被无校验调用方当成功数据渲染或逐条报错。
+  // 同处置——登记单飞登录信号(策略分/oauth 弹窗或 ace 等待重登)+ 静默上抛,避免误包体被无校验
+  // 调用方当成功数据渲染或逐条报错。
   if (resolveAuthFailureDisposition({ data: inspectData, fromEpoch: requestAuthEpoch }) === 'login-prompt-silent') {
     throw new AceLoginRedirectError();
   }

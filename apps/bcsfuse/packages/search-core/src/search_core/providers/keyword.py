@@ -49,7 +49,7 @@ class QdrantKeywordIndex:
             )
         self._exact_match_field = exact_match_field
         self._hit_payload = (
-            True
+            models.PayloadSelectorExclude(exclude=["_deferred_payload"])
             if hit_payload_fields is None
             else ["_keyword_external_id", *hit_payload_fields]
         )
@@ -147,6 +147,21 @@ class QdrantKeywordIndex:
         if batch:
             self._client.upsert(self.collection_name, batch, wait=True)
 
+    def read_deferred_payloads(self, ids, **options):
+        self._ensure_client()
+        records = self._client.retrieve(
+            self.collection_name,
+            [str(uuid5(NAMESPACE_URL, key)) for key in ids],
+            with_payload=["_keyword_external_id", "_deferred_payload"],
+            with_vectors=False,
+            **options,
+        )
+        return {
+            row.payload["_keyword_external_id"]: row.payload["_deferred_payload"]
+            for row in records
+            if row.payload and "_deferred_payload" in row.payload
+        }
+
     def delete(self, ids: list[str]) -> None:
         if ids:
             self._ensure_client()
@@ -155,6 +170,36 @@ class QdrantKeywordIndex:
                 [str(uuid5(NAMESPACE_URL, key)) for key in ids],
                 wait=True,
             )
+
+    @staticmethod
+    def _filter_conditions(filters):
+        return [
+            models.FieldCondition(
+                key=key,
+                match=models.MatchAny(any=value)
+                if isinstance(value, list)
+                else models.MatchValue(value=value),
+            )
+            for key, value in (filters or {}).items()
+        ]
+
+    def filtered_source_ids(self, filters, limit, **options):
+        self._ensure_client()
+        points, _ = self._client.scroll(
+            self.collection_name,
+            scroll_filter=models.Filter(must=self._filter_conditions(filters)),
+            limit=limit,
+            with_payload=["source_id"],
+            with_vectors=False,
+            **options,
+        )
+        return list(
+            dict.fromkeys(
+                point.payload["source_id"]
+                for point in points
+                if point.payload and point.payload.get("source_id")
+            )
+        )
 
     def search(
         self,
@@ -167,15 +212,7 @@ class QdrantKeywordIndex:
         if not query.strip() or top_k <= 0:
             return []
         self._ensure_client()
-        conditions = [
-            models.FieldCondition(
-                key=key,
-                match=models.MatchAny(any=value)
-                if isinstance(value, list)
-                else models.MatchValue(value=value),
-            )
-            for key, value in (filters or {}).items()
-        ]
+        conditions = self._filter_conditions(filters)
         exact = []
         if self._exact_match_field is not None:
             # Exact IDs are retrieved separately, still subject to every caller filter.

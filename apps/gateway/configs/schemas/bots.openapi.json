@@ -1,6 +1,209 @@
 {
   "components": {
     "schemas": {
+      "BotMcpConfigWrite": {
+        "additionalProperties": false,
+        "description": "Sparse updates to the Bot’s explicit MCP overrides.",
+        "properties": {
+          "headers": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "description": "Header changes by case-insensitive name. Null values clear individual overrides.",
+            "title": "Headers",
+            "type": "object"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Custom HTTP(S) URL. Null clears the override. Omit to preserve it.",
+            "title": "Url"
+          }
+        },
+        "title": "BotMcpConfigWrite",
+        "type": "object"
+      },
+      "Envelope_BotMcpConfigWriteResult_": {
+        "description": "Uniform response wrapper for every endpoint: `code`/`message` say how the call went, `data` carries the payload named in the wrapper's title, and `request_id` identifies the request for support.",
+        "properties": {
+          "code": {
+            "description": "6-digit code: HTTP status (3) + business subcode (3).",
+            "example": 200000,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BotMcpConfigWriteResult"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Response payload; present but null on errors or empty results."
+          },
+          "message": {
+            "description": "Human-readable status; always English (e.g. \"OK\").",
+            "example": "OK",
+            "title": "Message",
+            "type": "string"
+          },
+          "request_id": {
+            "description": "Trace id; mirrors the X-Trace-Id response header.",
+            "example": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d",
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "data",
+          "request_id"
+        ],
+        "title": "Envelope[BotMcpConfigWriteResult]",
+        "type": "object"
+      },
+      "BotMcpConfigWriteResult": {
+        "description": "Committed Bot MCP overrides and the outcome of the delivery attempt.",
+        "properties": {
+          "desired_state": {
+            "$ref": "#/components/schemas/DesiredStateResult",
+            "description": "Durable override write result."
+          },
+          "headers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Explicit Header names with redacted values.",
+            "title": "Headers",
+            "type": "object"
+          },
+          "runtime_projection": {
+            "$ref": "#/components/schemas/RuntimeProjectionResult",
+            "description": "Delivery status for this Bot and MCP."
+          },
+          "server_code": {
+            "description": "Opaque identifier of the MCP server.",
+            "title": "Server Code",
+            "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Redacted explicit URL, or null when absent.",
+            "title": "Url"
+          }
+        },
+        "required": [
+          "server_code",
+          "headers",
+          "url",
+          "desired_state",
+          "runtime_projection"
+        ],
+        "title": "BotMcpConfigWriteResult",
+        "type": "object"
+      },
+      "Envelope_BotMcpConfig_": {
+        "description": "Uniform response wrapper for every endpoint: `code`/`message` say how the call went, `data` carries the payload named in the wrapper's title, and `request_id` identifies the request for support.",
+        "properties": {
+          "code": {
+            "description": "6-digit code: HTTP status (3) + business subcode (3).",
+            "example": 200000,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BotMcpConfig"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Response payload; present but null on errors or empty results."
+          },
+          "message": {
+            "description": "Human-readable status; always English (e.g. \"OK\").",
+            "example": "OK",
+            "title": "Message",
+            "type": "string"
+          },
+          "request_id": {
+            "description": "Trace id; mirrors the X-Trace-Id response header.",
+            "example": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d",
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "data",
+          "request_id"
+        ],
+        "title": "Envelope[BotMcpConfig]",
+        "type": "object"
+      },
+      "BotMcpConfig": {
+        "description": "Redacted view of one Bot’s explicitly stored MCP overrides.",
+        "properties": {
+          "headers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Explicit Header names with redacted values.",
+            "title": "Headers",
+            "type": "object"
+          },
+          "server_code": {
+            "description": "Opaque identifier of the MCP server.",
+            "title": "Server Code",
+            "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Redacted explicit URL, or null when absent.",
+            "title": "Url"
+          }
+        },
+        "required": [
+          "server_code",
+          "headers",
+          "url"
+        ],
+        "title": "BotMcpConfig",
+        "type": "object"
+      },
       "AcceptanceCriteriaDTO": {
         "description": "单条验收标准 DTO：唯一标识加描述。",
         "properties": {
@@ -2416,19 +2619,19 @@
       "BotInventoryItem": {
         "description": "Unified card for a personal cloud, local, or service bot.",
         "properties": {
-        "expert_name": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Read-only source expert name for a bot created from the expert market; null for ordinary bots.",
-          "readOnly": true,
-          "title": "Expert Name"
-        },
+          "expert_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Read-only source expert name for a bot created from the expert market; null for ordinary bots.",
+            "readOnly": true,
+            "title": "Expert Name"
+          },
           "actions": {
             "description": "Actions currently available for this bot.",
             "items": {
@@ -4200,17 +4403,17 @@
           "categories": [
             {
               "aborted": false,
-              "category": "mcp",
+              "category": "capabilities",
               "removed": [
-                "mcp.old"
+                "mcp/mcp.old"
               ]
             }
           ],
           "entries": [
             {
               "action": "created",
-              "category": "mcp",
-              "name": "mcp.ant.homistudio.meetmcp"
+              "category": "capabilities",
+              "name": "mcp/mcp.docs"
             }
           ],
           "finished_at": "2026-08-31T09:12:06+00:00",
@@ -4218,11 +4421,14 @@
           "result": "SUCCEEDED",
           "sources": [],
           "started_at": "2026-08-31T09:12:04+00:00",
+          "state": {
+            "kind": "manifest"
+          },
           "trigger": "explicit"
         },
         "properties": {
           "apply_id": {
-            "description": "Empty when the bot has never been applied.",
+            "description": "Empty for a dry run or when the bot has never been applied.",
             "title": "Apply Id",
             "type": "string"
           },
@@ -4261,7 +4467,7 @@
             "title": "Finished At"
           },
           "notes": {
-            "description": "Apply-level notes that belong to no entry. Today only the delivery strategy's closing step writes one: on teclaw, a whole-artifact redeliver that failed after every category was written is recorded here rather than failing the apply. Empty on ARCA.",
+            "description": "Apply-level notes, including delivery feedback from TeClaw's platform-managed artifact closure.",
             "items": {
               "type": "string"
             },
@@ -4272,6 +4478,17 @@
             "description": "`RUNNING` while the work is in flight, then `SUCCEEDED` / `PARTIAL` / `FAILED`, derived from the entries below.",
             "title": "Result",
             "type": "string"
+          },
+          "runtime_projection": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RuntimeProjectionResult"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Capability Runtime synchronization, independent of the Apply write result. Omitted for historical reports, previews, and Apply paths without a capability observation."
           },
           "sources": {
             "description": "Provenance for the manifest's git sources: what each declaration actually resolved to, including the exact `resolved_sha`, since a moving `ref` like `main` means something different next week. One row per declaration; empty when the document names no git source. A credential appears by name only, never by value.",
@@ -4293,6 +4510,10 @@
             ],
             "description": "When the apply began. Null when the bot has never been applied.",
             "title": "Started At"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ConfigManifestApplyState",
+            "description": "The state applied or previewed. PUT with dry_run=true previews its submitted Manifest; a promotion's report names its promotion."
           },
           "trigger": {
             "description": "What started it; `explicit` for this API.",
@@ -4347,6 +4568,14 @@
             "title": "Category",
             "type": "string"
           },
+          "local_skill_packages": {
+            "description": "Per-package Runtime publication and Backend metadata when this Apply used a Local Skill publication batch.",
+            "items": {
+              "$ref": "#/components/schemas/ConfigManifestLocalSkillPackage"
+            },
+            "title": "Local Skill Packages",
+            "type": "array"
+          },
           "partially_written": {
             "default": false,
             "description": "True when the failure happened partway through writing, so part of the category's area may already have changed. `aborted` with this false means nothing was written and there is nothing to undo; with this true, re-apply to converge the area.",
@@ -4354,7 +4583,7 @@
             "type": "boolean"
           },
           "removed": {
-            "description": "Entries that existed in this category's area and are no longer declared, so overwriting removed them. Reported separately from `entries` because a removal has no declared entry.",
+            "description": "Entries that existed in this category's area and are no longer declared, so overwriting removed them. Reported separately from `entries` because a removal has no declared entry. Current capabilities use the same `skills/`, `skill_sets/` and `mcp/` prefixes as entries.",
             "items": {
               "type": "string"
             },
@@ -4373,7 +4602,7 @@
         "description": "What happened to one declared entry.",
         "properties": {
           "action": {
-            "description": "`created` / `updated` / `unchanged` / `skipped` / `failed`. `skipped` means the entry was not written because its category was aborted — never that it was optional.",
+            "description": "`created` / `updated` / `unchanged` / `skipped` / `failed`. `skipped` means the entry was not written: its category was aborted, or its materialiser declined to deliver it (`error` says which) — never that it was optional.",
             "title": "Action",
             "type": "string"
           },
@@ -4395,7 +4624,7 @@
             "title": "Error"
           },
           "name": {
-            "description": "How the entry names itself — a skill `name`, an identity `type`, a resource `path`, an mcp `server_code`.",
+            "description": "Entry identity. Current capabilities use `skills/<name>`, `skill_sets/<name>` or `mcp/<code>`; other categories use their own identity or path. Historical reports retain their original names.",
             "title": "Name",
             "type": "string"
           },
@@ -4536,7 +4765,7 @@
           "constructs": [
             {
               "kind": "category",
-              "name": "identity",
+              "name": "capabilities",
               "reason": "",
               "supported": true
             },
@@ -4547,9 +4776,31 @@
               "supported": false
             }
           ],
-          "engine_type": "openclaw",
+          "engine_type": "teclaw",
           "schema_versions": [
             1
+          ],
+          "skill_references": [
+            {
+              "reason": "",
+              "reference": "package",
+              "supported": true
+            },
+            {
+              "reason": "",
+              "reference": "repo_path",
+              "supported": true
+            },
+            {
+              "reason": "",
+              "reference": "skill_uuid",
+              "supported": true
+            },
+            {
+              "reason": "",
+              "reference": "skill_code",
+              "supported": true
+            }
           ],
           "source_matrix": [
             {
@@ -4559,7 +4810,7 @@
               "supported": true
             },
             {
-              "category": "skills",
+              "category": "capabilities",
               "protocol": "content",
               "reason": "a skills entry is a package (SKILL.md + the files it names) — inline content cannot be one; declare a source with 'protocol: git' or 'protocol: oss'",
               "supported": false
@@ -4598,8 +4849,16 @@
             "title": "Schema Versions",
             "type": "array"
           },
+          "skill_references": {
+            "description": "The four Skill reference forms for this bot and engine. Direct and SkillSet entries use the same verdict. Asset access and availability are checked during resolution. Git package transport support does not imply shared Repo reference support.",
+            "items": {
+              "$ref": "#/components/schemas/ManifestSkillReference"
+            },
+            "title": "Skill References",
+            "type": "array"
+          },
           "source_matrix": {
-            "description": "Every (category, protocol) combination, supported or not. Additive alongside `constructs`, which keeps its exact shape and meaning: a construct row says whether a *form* can be resolved at all, and a matrix cell says whether a *combination* is delivered.",
+            "description": "Every current (category, protocol) combination, supported or not. For capabilities this describes Local Skill package transport, not shared Repo or Center reference support. Additive alongside `constructs`, which keeps its exact shape and meaning: a construct row says whether a *form* can be resolved at all, and a matrix cell says whether a *combination* is delivered.",
             "items": {
               "$ref": "#/components/schemas/ManifestSourceCell"
             },
@@ -4652,7 +4911,7 @@
             "type": "string"
           },
           "expires_at": {
-            "description": "Deadline for *opening* the sockets here (ISO 8601). It bounds the handshake only: a socket you already opened stays open past this instant, because the credential is checked once at connect time. Request this endpoint again before connecting or reconnecting — not on a timer to keep a live socket alive. An expired credential fails the handshake rather than reporting why.",
+            "description": "Deadline for *opening* the sockets here (ISO 8601). It bounds the handshake only: a socket you already opened stays open past this instant, because the credential is checked once at connect time. Request this endpoint again before connecting or reconnecting — not on a timer to keep a live socket alive. An expired credential fails the handshake rather than reporting why. For A2A HTTP headers, refresh before issuing a new HTTP request after this deadline.",
             "title": "Expires At",
             "type": "string"
           },
@@ -6193,7 +6452,7 @@
             "type": "string"
           },
           "expires_at": {
-            "description": "Deadline for *opening* the sockets here (ISO 8601). It bounds the handshake only: a socket you already opened stays open past this instant, because the credential is checked once at connect time. Request this endpoint again before connecting or reconnecting — not on a timer to keep a live socket alive. An expired credential fails the handshake rather than reporting why.",
+            "description": "Deadline for *opening* the sockets here (ISO 8601). It bounds the handshake only: a socket you already opened stays open past this instant, because the credential is checked once at connect time. Request this endpoint again before connecting or reconnecting — not on a timer to keep a live socket alive. An expired credential fails the handshake rather than reporting why. For A2A HTTP headers, refresh before issuing a new HTTP request after this deadline.",
             "title": "Expires At",
             "type": "string"
           },
@@ -11147,6 +11406,90 @@
         "title": "Envelope[LocalOpenFolderResult]",
         "type": "object"
       },
+      "Envelope_ManagedBotSnapshot_": {
+        "description": "Uniform response wrapper for every endpoint: `code`/`message` say how the call went, `data` carries the payload named in the wrapper's title, and `request_id` identifies the request for support.",
+        "properties": {
+          "code": {
+            "description": "6-digit code: HTTP status (3) + business subcode (3).",
+            "example": 200000,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ManagedBotSnapshot"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Response payload; present but null on errors or empty results."
+          },
+          "message": {
+            "description": "Human-readable status; always English (e.g. \"OK\").",
+            "example": "OK",
+            "title": "Message",
+            "type": "string"
+          },
+          "request_id": {
+            "description": "Trace id; mirrors the X-Trace-Id response header.",
+            "example": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d",
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "data",
+          "request_id"
+        ],
+        "title": "Envelope[ManagedBotSnapshot]",
+        "type": "object"
+      },
+      "Envelope_ManagedBotStatus_": {
+        "description": "Uniform response wrapper for every endpoint: `code`/`message` say how the call went, `data` carries the payload named in the wrapper's title, and `request_id` identifies the request for support.",
+        "properties": {
+          "code": {
+            "description": "6-digit code: HTTP status (3) + business subcode (3).",
+            "example": 200000,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ManagedBotStatus"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Response payload; present but null on errors or empty results."
+          },
+          "message": {
+            "description": "Human-readable status; always English (e.g. \"OK\").",
+            "example": "OK",
+            "title": "Message",
+            "type": "string"
+          },
+          "request_id": {
+            "description": "Trace id; mirrors the X-Trace-Id response header.",
+            "example": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d",
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "data",
+          "request_id"
+        ],
+        "title": "Envelope[ManagedBotStatus]",
+        "type": "object"
+      },
       "Envelope_McpCallTypeResult_": {
         "description": "Uniform response wrapper for every endpoint: `code`/`message` say how the call went, `data` carries the payload named in the wrapper's title, and `request_id` identifies the request for support.",
         "properties": {
@@ -12239,6 +12582,48 @@
         "title": "Envelope[Page[LocalDevice]]",
         "type": "object"
       },
+      "Envelope_Page_ManagedBotStatus__": {
+        "description": "Uniform response wrapper for every endpoint: `code`/`message` say how the call went, `data` carries the payload named in the wrapper's title, and `request_id` identifies the request for support.",
+        "properties": {
+          "code": {
+            "description": "6-digit code: HTTP status (3) + business subcode (3).",
+            "example": 200000,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Page_ManagedBotStatus_"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Response payload; present but null on errors or empty results."
+          },
+          "message": {
+            "description": "Human-readable status; always English (e.g. \"OK\").",
+            "example": "OK",
+            "title": "Message",
+            "type": "string"
+          },
+          "request_id": {
+            "description": "Trace id; mirrors the X-Trace-Id response header.",
+            "example": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d",
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "data",
+          "request_id"
+        ],
+        "title": "Envelope[Page[ManagedBotStatus]]",
+        "type": "object"
+      },
       "Envelope_Page_MarketFavoriteItem__": {
         "description": "Uniform response wrapper for every endpoint: `code`/`message` say how the call went, `data` carries the payload named in the wrapper's title, and `request_id` identifies the request for support.",
         "properties": {
@@ -13035,6 +13420,48 @@
           "request_id"
         ],
         "title": "Envelope[Page[SubscriptionItem]]",
+        "type": "object"
+      },
+      "Envelope_Page_TemplateBotRow__": {
+        "description": "Uniform response wrapper for every endpoint: `code`/`message` say how the call went, `data` carries the payload named in the wrapper's title, and `request_id` identifies the request for support.",
+        "properties": {
+          "code": {
+            "description": "6-digit code: HTTP status (3) + business subcode (3).",
+            "example": 200000,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Page_TemplateBotRow_"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Response payload; present but null on errors or empty results."
+          },
+          "message": {
+            "description": "Human-readable status; always English (e.g. \"OK\").",
+            "example": "OK",
+            "title": "Message",
+            "type": "string"
+          },
+          "request_id": {
+            "description": "Trace id; mirrors the X-Trace-Id response header.",
+            "example": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d",
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "data",
+          "request_id"
+        ],
+        "title": "Envelope[Page[TemplateBotRow]]",
         "type": "object"
       },
       "Envelope_Page_TopicListItem__": {
@@ -18715,11 +19142,267 @@
         "title": "LocalOpenFolderResult",
         "type": "object"
       },
+      "ManagedBotRestart": {
+        "additionalProperties": false,
+        "description": "Restart one draft Bot; acceptance is not readiness or completion.",
+        "properties": {
+          "bot_id": {
+            "description": "Source Bot identifier.",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Bot Id",
+            "type": "string"
+          },
+          "extra_configs": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RestartExtraConfigs"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Omit for a normal restart without updating the snapshot."
+          },
+          "owner_id": {
+            "description": "Current Bot Owner identifier, not the calling operator.",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Owner Id",
+            "type": "string"
+          },
+          "stage": {
+            "const": "draft",
+            "default": "draft",
+            "description": "Only the editable draft runtime can be restarted.",
+            "title": "Stage",
+            "type": "string"
+          },
+          "template_key": {
+            "description": "Expected creation template key; mismatches are refused.",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Template Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "bot_id",
+          "owner_id",
+          "template_key"
+        ],
+        "title": "ManagedBotRestart",
+        "type": "object"
+      },
+      "ManagedBotScope": {
+        "additionalProperties": false,
+        "description": "Template-scoped Bot address checked against its persisted snapshot.",
+        "properties": {
+          "bot_id": {
+            "description": "Source Bot identifier.",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Bot Id",
+            "type": "string"
+          },
+          "owner_id": {
+            "description": "Current Bot Owner identifier, not the calling operator.",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Owner Id",
+            "type": "string"
+          },
+          "template_key": {
+            "description": "Expected creation template key; mismatches are refused.",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Template Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "bot_id",
+          "owner_id",
+          "template_key"
+        ],
+        "title": "ManagedBotScope",
+        "type": "object"
+      },
+      "ManagedBotSnapshot": {
+        "description": "Sensitive complete snapshot available only to approved server applications.",
+        "properties": {
+          "active_engine": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Active engine for existing legacy migration policy.",
+            "title": "Active Engine"
+          },
+          "bot_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Saved Bot name for legacy form migration.",
+            "title": "Bot Name"
+          },
+          "bot_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Bot lifecycle kind; desktop lifecycle is managed separately.",
+            "title": "Bot Type"
+          },
+          "env": {
+            "description": "Authoritative platform environment serving this snapshot.",
+            "title": "Env",
+            "type": "string"
+          },
+          "template_config": {
+            "additionalProperties": true,
+            "description": "Persisted draft template snapshot, for server-side merging only; do not forward to a browser.",
+            "title": "Template Config",
+            "type": "object"
+          },
+          "template_config_hash": {
+            "description": "Opaque snapshot revision hash used to prevent stale replacement.",
+            "title": "Template Config Hash",
+            "type": "string"
+          },
+          "template_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Creation template type for existing legacy migration policy.",
+            "title": "Template Type"
+          }
+        },
+        "required": [
+          "template_config",
+          "template_config_hash",
+          "env"
+        ],
+        "title": "ManagedBotSnapshot",
+        "type": "object"
+      },
+      "ManagedBotStatus": {
+        "description": "Runtime readiness and optional engine-owned restart operation progress.",
+        "properties": {
+          "bot_id": {
+            "description": "Source Bot identifier.",
+            "title": "Bot Id",
+            "type": "string"
+          },
+          "ext": {
+            "additionalProperties": true,
+            "description": "Engine-namespaced extensions.",
+            "title": "Ext",
+            "type": "object"
+          },
+          "is_ready": {
+            "description": "Existing runtime readiness policy; ACTIVE alone is not restart completion.",
+            "title": "Is Ready",
+            "type": "boolean"
+          },
+          "owner_id": {
+            "description": "Current Bot Owner identifier.",
+            "title": "Owner Id",
+            "type": "string"
+          },
+          "status": {
+            "description": "Runtime lifecycle status, distinct from restart operation status.",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "bot_id",
+          "owner_id",
+          "status",
+          "is_ready"
+        ],
+        "title": "ManagedBotStatus",
+        "type": "object"
+      },
+      "ManagedBotStatusQueries": {
+        "additionalProperties": false,
+        "description": "Bounded batch of exact draft addresses under one template.",
+        "properties": {
+          "bots": {
+            "description": "At most 20 targets; duplicate pairs are ignored.",
+            "items": {
+              "$ref": "#/components/schemas/ManagedBotTarget"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Bots",
+            "type": "array"
+          },
+          "template_key": {
+            "description": "Expected template key of every target.",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Template Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "template_key",
+          "bots"
+        ],
+        "title": "ManagedBotStatusQueries",
+        "type": "object"
+      },
+      "ManagedBotTarget": {
+        "additionalProperties": false,
+        "description": "Exact current Owner and Bot identity of a managed draft runtime.",
+        "properties": {
+          "bot_id": {
+            "description": "Source Bot identifier.",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Bot Id",
+            "type": "string"
+          },
+          "owner_id": {
+            "description": "Current Bot Owner identifier, not the calling operator.",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Owner Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "bot_id",
+          "owner_id"
+        ],
+        "title": "ManagedBotTarget",
+        "type": "object"
+      },
       "ManifestConstruct": {
         "description": "One thing a manifest can declare, and whether this bot accepts it.",
         "properties": {
           "kind": {
-            "description": "`category` (one of the six under `manifest`), `section` (a top-level section such as `script`), or `source` (how an entry names its content).",
+            "description": "`category` (a current execution category under `manifest`), `section` (a top-level section such as `script`).",
             "title": "Kind",
             "type": "string"
           },
@@ -18752,7 +19435,7 @@
         "description": "One (category, protocol) combination, and whether this bot accepts it.\n\nThe cartesian view `constructs` structurally cannot express: its rows carry\none verdict per construct, so \"which categories work with which sources\" had\nno representation at all and callers discovered the answer from a 422 — or,\nworse, from a failed apply. Read this to decide what to write before writing\nit.",
         "properties": {
           "category": {
-            "description": "One of the six categories under `manifest`.",
+            "description": "A current execution category under `manifest`.",
             "title": "Category",
             "type": "string"
           },
@@ -18779,6 +19462,39 @@
           "reason"
         ],
         "title": "ManifestSourceCell",
+        "type": "object"
+      },
+      "ManifestSkillReference": {
+        "description": "Support for one Skill reference form, shared by Direct and SkillSet entries.",
+        "properties": {
+          "reason": {
+            "description": "Empty when supported; otherwise the validator's refusal.",
+            "title": "Reason",
+            "type": "string"
+          },
+          "reference": {
+            "description": "Local package, shared Repo path, Center UUID, or public Center code.",
+            "enum": [
+              "package",
+              "repo_path",
+              "skill_uuid",
+              "skill_code"
+            ],
+            "title": "Reference",
+            "type": "string"
+          },
+          "supported": {
+            "description": "False when this bot refuses the reference form.",
+            "title": "Supported",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "reference",
+          "supported",
+          "reason"
+        ],
+        "title": "ManifestSkillReference",
         "type": "object"
       },
       "MarketFavoriteItem": {
@@ -21619,6 +22335,31 @@
         "title": "Page[LocalDevice]",
         "type": "object"
       },
+      "Page_ManagedBotStatus_": {
+        "description": "One page of a list result: `total` counts every match, `items` holds the current page.",
+        "properties": {
+          "items": {
+            "description": "Items on the current page (present, possibly empty).",
+            "items": {
+              "$ref": "#/components/schemas/ManagedBotStatus"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "description": "Total number of items matching the query.",
+            "example": 1,
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "items"
+        ],
+        "title": "Page[ManagedBotStatus]",
+        "type": "object"
+      },
       "Page_MarketFavoriteItem_": {
         "description": "One page of a list result: `total` counts every match, `items` holds the current page.",
         "properties": {
@@ -22142,6 +22883,31 @@
           "items"
         ],
         "title": "Page[TaskInfoRecordDTO]",
+        "type": "object"
+      },
+      "Page_TemplateBotRow_": {
+        "description": "One page of a list result: `total` counts every match, `items` holds the current page.",
+        "properties": {
+          "items": {
+            "description": "Items on the current page (present, possibly empty).",
+            "items": {
+              "$ref": "#/components/schemas/TemplateBotRow"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "description": "Total number of items matching the query.",
+            "example": 1,
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "items"
+        ],
+        "title": "Page[TemplateBotRow]",
         "type": "object"
       },
       "Page_TopicListItem_": {
@@ -23661,6 +24427,37 @@
           "FILE",
           "FOLDER"
         ]
+      },
+      "RestartExtraConfigs": {
+        "additionalProperties": false,
+        "description": "Complete merged template snapshot for the existing restart lifecycle.",
+        "properties": {
+          "confirmed_template_update": {
+            "const": "true",
+            "description": "Explicit string confirmation to apply the snapshot.",
+            "title": "Confirmed Template Update",
+            "type": "string"
+          },
+          "expected_template_config_hash": {
+            "description": "Hash from the snapshot read. A changed snapshot or downgrade is refused with 409 under the persistence lock.",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Expected Template Config Hash",
+            "type": "string"
+          },
+          "template_config": {
+            "additionalProperties": true,
+            "description": "Complete snapshot, merged by the trusted caller; never a partial patch.",
+            "title": "Template Config",
+            "type": "object"
+          }
+        },
+        "required": [
+          "template_config",
+          "confirmed_template_update",
+          "expected_template_config_hash"
+        ],
+        "title": "RestartExtraConfigs",
+        "type": "object"
       },
       "RoundDetailDTO": {
         "properties": {
@@ -28380,12 +29177,20 @@
           "url": "wss://gateway.example/openapi/v1/bots/messages/ws/abc/api/openclaw/ws?x-proxypass-token=…"
         },
         "properties": {
+          "headers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "A2A-only HTTP headers for the card and RPC paths under url. Never forward to redirects or other URLs; refresh connection before expires_at. These do not replace per-request IAM authentication.",
+            "title": "Headers",
+            "type": "object"
+          },
           "kind": {
             "$ref": "#/components/schemas/SocketKind",
             "description": "Which socket this is."
           },
           "url": {
-            "description": "Complete URL for this socket, credential included on the chat kinds. Open it as given — do not append to it, rebuild it, or move any part of it into a header; a browser cannot set headers on a WebSocket handshake, which is why everything needed is in the URL. The a2a kind is the exception in shape, not in the rule: it is an HTTP base URL with no credential, and the two A2A paths (/.well-known/agent-card.json and /rpc) hang beneath it as given.",
+            "description": "Complete URL for this socket, credential included on the chat kinds. Open it as given — do not append to it, rebuild it, or move any part of it into a header; a browser cannot set headers on a WebSocket handshake, which is why everything needed is in the URL. The a2a kind is the exception in shape, not in the rule: it is an HTTP base URL with optional authentication headers, and the two A2A paths (/.well-known/agent-card.json and /rpc) hang beneath it as given.",
             "title": "Url",
             "type": "string"
           }
@@ -28407,7 +29212,7 @@
         "type": "string",
         "x-enum-descriptions": [
           "Converse with the bot.",
-          "The bot's A2A agent endpoint — an HTTP base URL. The agent card is served at /.well-known/agent-card.json beneath it and the A2A JSON-RPC surface at /rpc; address both against the URL as given. Unlike a chat socket it carries no credential and never expires on its own. Absent when the deployment defines no browser-direct address for it."
+          "The bot's A2A agent endpoint — an HTTP base URL. The agent card is served at /.well-known/agent-card.json beneath it and the A2A JSON-RPC surface at /rpc; address both against the URL as given. Optional HTTP headers expire at the connection's expires_at deadline. Absent when the deployment defines no browser-direct address for it."
         ],
         "x-enum-varnames": [
           "CHAT",
@@ -30136,6 +30941,189 @@
           "gmt_modified"
         ],
         "title": "TaskTrajectoryDTO",
+        "type": "object"
+      },
+      "TemplateBotQueries": {
+        "additionalProperties": false,
+        "description": "Discover Bot identities by creation template without returning credentials.",
+        "properties": {
+          "limit": {
+            "default": 20,
+            "description": "Maximum number of stage rows, at most 100.",
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "default": 0,
+            "description": "Zero-based result offset after filtering.",
+            "maximum": 1000000.0,
+            "minimum": 0.0,
+            "title": "Offset",
+            "type": "integer"
+          },
+          "outdated_before": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only known snapshot version IDs below this ID; unknown versions are excluded.",
+            "title": "Outdated Before"
+          },
+          "search": {
+            "default": "",
+            "description": "Literal substring of Bot name, Bot ID or Owner.",
+            "maxLength": 256,
+            "title": "Search",
+            "type": "string"
+          },
+          "stage": {
+            "default": "",
+            "description": "Empty selects all; prestable denotes the verification runtime.",
+            "enum": [
+              "",
+              "draft",
+              "prestable",
+              "online"
+            ],
+            "title": "Stage",
+            "type": "string"
+          },
+          "template_key": {
+            "description": "Creation template key, across template versions in the current environment.",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Template Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "template_key"
+        ],
+        "title": "TemplateBotQueries",
+        "type": "object"
+      },
+      "TemplateBotRow": {
+        "description": "Display-only metadata for one Bot runtime stage.",
+        "properties": {
+          "bot_id": {
+            "description": "Source Bot identifier.",
+            "title": "Bot Id",
+            "type": "string"
+          },
+          "bot_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Saved Bot name.",
+            "title": "Bot Name"
+          },
+          "bot_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Bot kind, such as personal or service.",
+            "title": "Bot Type"
+          },
+          "engine": {
+            "description": "Active engine type.",
+            "title": "Engine",
+            "type": "string"
+          },
+          "env": {
+            "description": "Bot platform environment; independent of publication stage.",
+            "title": "Env",
+            "type": "string"
+          },
+          "owner_id": {
+            "description": "Current Bot Owner identifier.",
+            "title": "Owner Id",
+            "type": "string"
+          },
+          "owner_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Saved Owner display name, when known.",
+            "title": "Owner Name"
+          },
+          "publication_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Publication identity for published rows; absent on draft.",
+            "title": "Publication Id"
+          },
+          "stage": {
+            "description": "draft, prestable or online; published stages are read-only.",
+            "title": "Stage",
+            "type": "string"
+          },
+          "status": {
+            "description": "Source Bot runtime lifecycle status; not a publication health probe.",
+            "title": "Status",
+            "type": "string"
+          },
+          "template_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "This stage snapshot version label, when recorded.",
+            "title": "Template Version"
+          },
+          "template_version_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "This stage snapshot version ID, or unknown; never borrowed from draft.",
+            "title": "Template Version Id"
+          }
+        },
+        "required": [
+          "bot_id",
+          "owner_id",
+          "engine",
+          "env",
+          "status",
+          "stage"
+        ],
+        "title": "TemplateBotRow",
         "type": "object"
       },
       "TopicClosed": {
@@ -32376,6 +33364,690 @@
         },
         "title": "RuntimeProfileDTO",
         "type": "object"
+      },
+      "Envelope_TodoResponse_": {
+        "description": "Uniform response wrapper for every endpoint: `code`/`message` say how the call went, `data` carries the payload named in the wrapper's title, and `request_id` identifies the request for support.",
+        "properties": {
+          "code": {
+            "description": "6-digit code: HTTP status (3) + business subcode (3).",
+            "example": 200000,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TodoResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Response payload; present but null on errors or empty results."
+          },
+          "message": {
+            "description": "Human-readable status; always English (e.g. \"OK\").",
+            "example": "OK",
+            "title": "Message",
+            "type": "string"
+          },
+          "request_id": {
+            "description": "Trace id; mirrors the X-Trace-Id response header.",
+            "example": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d",
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "data",
+          "request_id"
+        ],
+        "title": "Envelope[TodoResponse]",
+        "type": "object"
+      },
+      "TodoResponse": {
+        "description": "Public Todo payload without collaboration-owner transport details.",
+        "properties": {
+          "bot_id": {
+            "description": "Bot selected to execute the Todo.",
+            "title": "Bot Id",
+            "type": "string"
+          },
+          "bot_name": {
+            "description": "Snapshot of the Bot name taken when the Todo was created or edited.",
+            "title": "Bot Name",
+            "type": "string"
+          },
+          "collab_context_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "B collaboration Context bound after Run, or null before Run.",
+            "title": "Collab Context Id"
+          },
+          "created_at": {
+            "description": "ISO-8601 creation timestamp of the Todo.",
+            "title": "Created At",
+            "type": "string"
+          },
+          "description": {
+            "description": "Collaboration goal passed to B on Run.",
+            "title": "Description",
+            "type": "string"
+          },
+          "space_id": {
+            "description": "Product Space containing this Todo.",
+            "title": "Space Id",
+            "type": "integer"
+          },
+          "status": {
+            "$ref": "#/components/schemas/TodoStatusSchema",
+            "description": "A-owned product state of the Todo."
+          },
+          "title": {
+            "description": "Todo title shown in the workbench.",
+            "title": "Title",
+            "type": "string"
+          },
+          "todo_id": {
+            "description": "A-owned Todo identifier.",
+            "title": "Todo Id",
+            "type": "string"
+          },
+          "updated_at": {
+            "description": "ISO-8601 last-update timestamp of the Todo.",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "todo_id",
+          "space_id",
+          "title",
+          "description",
+          "bot_id",
+          "bot_name",
+          "status",
+          "collab_context_id",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "TodoResponse",
+        "type": "object"
+      },
+      "TodoStatusSchema": {
+        "description": "Product state owned by A while execution events stay in B.",
+        "enum": [
+          "draft",
+          "in_progress",
+          "pending_acceptance",
+          "completed"
+        ],
+        "title": "TodoStatusSchema",
+        "type": "string",
+        "x-enum-descriptions": [
+          "Created and editable, but not started in B.",
+          "The selected Bot has an active collaboration context.",
+          "The Bot reported a result and awaits Human feedback.",
+          "The Human approved an execution result."
+        ],
+        "x-enum-varnames": [
+          "DRAFT",
+          "IN_PROGRESS",
+          "PENDING_ACCEPTANCE",
+          "COMPLETED"
+        ],
+        "x-enumNames": [
+          "DRAFT",
+          "IN_PROGRESS",
+          "PENDING_ACCEPTANCE",
+          "COMPLETED"
+        ]
+      },
+      "Envelope_Page_TodoResponse__": {
+        "description": "Uniform response wrapper for every endpoint: `code`/`message` say how the call went, `data` carries the payload named in the wrapper's title, and `request_id` identifies the request for support.",
+        "properties": {
+          "code": {
+            "description": "6-digit code: HTTP status (3) + business subcode (3).",
+            "example": 200000,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Page_TodoResponse_"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Response payload; present but null on errors or empty results."
+          },
+          "message": {
+            "description": "Human-readable status; always English (e.g. \"OK\").",
+            "example": "OK",
+            "title": "Message",
+            "type": "string"
+          },
+          "request_id": {
+            "description": "Trace id; mirrors the X-Trace-Id response header.",
+            "example": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d",
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "data",
+          "request_id"
+        ],
+        "title": "Envelope[Page[TodoResponse]]",
+        "type": "object"
+      },
+      "Page_TodoResponse_": {
+        "description": "One page of a list result: `total` counts every match, `items` holds the current page.",
+        "properties": {
+          "items": {
+            "description": "Items on the current page (present, possibly empty).",
+            "items": {
+              "$ref": "#/components/schemas/TodoResponse"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "description": "Total number of items matching the query.",
+            "example": 1,
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "items"
+        ],
+        "title": "Page[TodoResponse]",
+        "type": "object"
+      },
+      "CreateTodoRequest": {
+        "description": "Create one draft Todo in the selected product Space.",
+        "properties": {
+          "bot_id": {
+            "description": "Identifier of the Space-eligible Bot that will execute the Todo.",
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Bot Id",
+            "type": "string"
+          },
+          "description": {
+            "description": "Collaboration goal and instructions passed to B on Run.",
+            "maxLength": 4000,
+            "title": "Description",
+            "type": "string"
+          },
+          "space_id": {
+            "description": "Product Space that scopes the Todo and selects its Bots.",
+            "exclusiveMinimum": 0.0,
+            "title": "Space Id",
+            "type": "integer"
+          },
+          "title": {
+            "description": "Short Todo title shown in the workbench list.",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "space_id",
+          "title",
+          "description",
+          "bot_id"
+        ],
+        "title": "CreateTodoRequest",
+        "type": "object"
+      },
+      "UpdateTodoRequest": {
+        "description": "Patch editable fields of a draft Todo.",
+        "properties": {
+          "bot_id": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "New Space-eligible Bot identifier; omit or set null to keep the current Bot.",
+            "title": "Bot Id"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "New collaboration goal; omit or set null to keep the current value.",
+            "title": "Description"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "New Todo title; omit or set null to keep the current title.",
+            "title": "Title"
+          }
+        },
+        "title": "UpdateTodoRequest",
+        "type": "object"
+      },
+      "SubmitTodoAcceptanceRequest": {
+        "description": "Approve or reject the execution currently pending acceptance.",
+        "properties": {
+          "message": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional note recorded with the acceptance decision.",
+            "title": "Message"
+          },
+          "verdict": {
+            "description": "Human decision for the pending execution: approve to complete it, or reject to return it for further processing.",
+            "enum": [
+              "approved",
+              "rejected"
+            ],
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "verdict"
+        ],
+        "title": "SubmitTodoAcceptanceRequest",
+        "type": "object"
+      },
+      "Envelope_list_TodoEventResponse__": {
+        "description": "Uniform response wrapper for every endpoint: `code`/`message` say how the call went, `data` carries the payload named in the wrapper's title, and `request_id` identifies the request for support.",
+        "properties": {
+          "code": {
+            "description": "6-digit code: HTTP status (3) + business subcode (3).",
+            "example": 200000,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/TodoEventResponse"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Response payload; present but null on errors or empty results.",
+            "title": "Data"
+          },
+          "message": {
+            "description": "Human-readable status; always English (e.g. \"OK\").",
+            "example": "OK",
+            "title": "Message",
+            "type": "string"
+          },
+          "request_id": {
+            "description": "Trace id; mirrors the X-Trace-Id response header.",
+            "example": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d",
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "data",
+          "request_id"
+        ],
+        "title": "Envelope[list[TodoEventResponse]]",
+        "type": "object"
+      },
+      "TodoEventResponse": {
+        "description": "Normalized B collaboration event returned through A.",
+        "properties": {
+          "actor_id": {
+            "description": "Identifier of the human, Bot, or system that produced the event.",
+            "title": "Actor Id",
+            "type": "string"
+          },
+          "actor_type": {
+            "description": "Actor kind, such as human, bot, or system.",
+            "title": "Actor Type",
+            "type": "string"
+          },
+          "artifacts": {
+            "description": "Artifacts produced by the execution at this event.",
+            "items": {
+              "$ref": "#/components/schemas/TodoArtifactResponse"
+            },
+            "title": "Artifacts",
+            "type": "array"
+          },
+          "content": {
+            "description": "Primary text or status content carried by the event.",
+            "title": "Content",
+            "type": "string"
+          },
+          "context_version": {
+            "description": "B Context version used as this event's input.",
+            "title": "Context Version",
+            "type": "string"
+          },
+          "created_at": {
+            "description": "B event creation timestamp in ISO-8601 format.",
+            "title": "Created At",
+            "type": "string"
+          },
+          "event_id": {
+            "description": "B-owned immutable event identifier.",
+            "title": "Event Id",
+            "type": "string"
+          },
+          "event_seq": {
+            "description": "Monotonic sequence of this event inside the collaboration Context.",
+            "title": "Event Seq",
+            "type": "integer"
+          },
+          "event_type": {
+            "description": "B event type, such as task.created or human_interaction.",
+            "title": "Event Type",
+            "type": "string"
+          },
+          "execution_id": {
+            "description": "B execution identifier that owns this event.",
+            "title": "Execution Id",
+            "type": "string"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "B execution status after this event, if reported.",
+            "title": "Status"
+          }
+        },
+        "required": [
+          "event_id",
+          "event_seq",
+          "event_type",
+          "actor_id",
+          "actor_type",
+          "content",
+          "execution_id",
+          "context_version",
+          "status",
+          "artifacts",
+          "created_at"
+        ],
+        "title": "TodoEventResponse",
+        "type": "object"
+      },
+      "TodoArtifactResponse": {
+        "description": "Executed result returned by B for one event.",
+        "properties": {
+          "artifact_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "B-owned artifact identifier, if B provided one.",
+            "title": "Artifact Id"
+          },
+          "name": {
+            "description": "Display name of the produced artifact.",
+            "title": "Name",
+            "type": "string"
+          },
+          "url": {
+            "description": "Address from which the artifact can be opened or downloaded.",
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "artifact_id",
+          "name",
+          "url"
+        ],
+        "title": "TodoArtifactResponse",
+        "type": "object"
+      },
+      "CreateTodoInteractionRequest": {
+        "description": "Append one Human interaction event in the B collaboration Context.",
+        "properties": {
+          "message": {
+            "description": "Feedback or supplementary instruction for the pending execution.",
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "message"
+        ],
+        "title": "CreateTodoInteractionRequest",
+        "type": "object"
+      },
+      "Envelope_TodoEventResponse_": {
+        "description": "Uniform response wrapper for every endpoint: `code`/`message` say how the call went, `data` carries the payload named in the wrapper's title, and `request_id` identifies the request for support.",
+        "properties": {
+          "code": {
+            "description": "6-digit code: HTTP status (3) + business subcode (3).",
+            "example": 200000,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TodoEventResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Response payload; present but null on errors or empty results."
+          },
+          "message": {
+            "description": "Human-readable status; always English (e.g. \"OK\").",
+            "example": "OK",
+            "title": "Message",
+            "type": "string"
+          },
+          "request_id": {
+            "description": "Trace id; mirrors the X-Trace-Id response header.",
+            "example": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d",
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "data",
+          "request_id"
+        ],
+        "title": "Envelope[TodoEventResponse]",
+        "type": "object"
+      },
+      "ConfigManifestApplyState": {
+        "description": "What the apply applied: the bot's stored Manifest, or a genome promotion's revision.",
+        "properties": {
+          "kind": {
+            "description": "`manifest` for a stored or submitted document, `genome` for a promotion's revision.",
+            "enum": [
+              "manifest",
+              "genome"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "reference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The producer's reference within the kind: the promotion id for `genome`; `null` for `manifest` on ordinary Apply, or a producer-owned digest reference for bound creation.",
+            "title": "Reference"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "ConfigManifestApplyState",
+        "type": "object"
+      },
+      "Envelope_Union_ConfigManifest__ConfigManifestApply__": {
+        "description": "Uniform response wrapper for every endpoint: `code`/`message` say how the call went, `data` carries the payload named in the wrapper's title, and `request_id` identifies the request for support.",
+        "properties": {
+          "code": {
+            "description": "6-digit code: HTTP status (3) + business subcode (3).",
+            "example": 200000,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConfigManifest"
+              },
+              {
+                "$ref": "#/components/schemas/ConfigManifestApply"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Response payload; present but null on errors or empty results.",
+            "title": "Data"
+          },
+          "message": {
+            "description": "Human-readable status; always English (e.g. \"OK\").",
+            "example": "OK",
+            "title": "Message",
+            "type": "string"
+          },
+          "request_id": {
+            "description": "Trace id; mirrors the X-Trace-Id response header.",
+            "example": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d",
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "data",
+          "request_id"
+        ],
+        "title": "Envelope[Union[ConfigManifest, ConfigManifestApply]]",
+        "type": "object"
+      },
+      "ConfigManifestLocalSkillPackage": {
+        "description": "A package publication observation, independent of installation.",
+        "properties": {
+          "content_digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Canonical package content digest, when validation computed it.",
+            "title": "Content Digest"
+          },
+          "metadata": {
+            "description": "COMMITTED for committed Backend metadata, FAILED for a confirmed failure, UNKNOWN for an unconfirmed outcome, or NOT_ATTEMPTED.",
+            "enum": [
+              "COMMITTED",
+              "FAILED",
+              "UNKNOWN",
+              "NOT_ATTEMPTED"
+            ],
+            "title": "Metadata",
+            "type": "string"
+          },
+          "name": {
+            "description": "Name of the Local Skill package target.",
+            "title": "Name",
+            "type": "string"
+          },
+          "publication": {
+            "description": "PUBLISHED for a confirmed Runtime write, FAILED for a confirmed failure, UNKNOWN for an unconfirmed outcome, or NOT_DISPATCHED.",
+            "enum": [
+              "PUBLISHED",
+              "FAILED",
+              "UNKNOWN",
+              "NOT_DISPATCHED"
+            ],
+            "title": "Publication",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "publication",
+          "metadata"
+        ],
+        "title": "ConfigManifestLocalSkillPackage",
+        "type": "object"
       }
     }
   },
@@ -32385,6 +34057,1177 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/openapi/v1/bots/restart-for-others": {
+      "post": {
+        "description": "Approved applications may restart another Owner's draft Bot without a per-Bot grant.\n\nHTTP 200 is acceptance or observation of an active operation, not completion.\nUses the existing restart lock, operation deduplication and backup policy.\nPoll status-for-others for engine-owned operation progress and backup warnings.",
+        "operationId": "restart_for_others_openapi_v1_bots_restart_for_others_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ManagedBotRestart"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_ManagedBotStatus_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 400000,
+                  "message": "Bad Request",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 401000,
+                  "message": "Unauthorized",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The verified application is not approved for this environment and tenant."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 404000,
+                  "message": "Not found",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found — also returned when the resource exists but does not belong to the caller"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 409000,
+                  "message": "Conflict",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflicts with current state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 422000,
+                  "message": "Invalid request",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Request failed validation"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 500000,
+                  "message": "Internal Server Error",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Internal error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 501000,
+                  "message": "Not supported for this engine",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Supported engines: aicoding, claude_code."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 502000,
+                  "message": "Bad Gateway",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Upstream service error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 503000,
+                  "message": "Service Unavailable",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Temporarily unavailable"
+          }
+        },
+        "summary": "Accept a managed draft Bot restart",
+        "tags": [
+          "Bots"
+        ]
+      }
+    },
+    "/openapi/v1/bots/status-for-others": {
+      "post": {
+        "description": "Runtime status is separate from restart completion. Failed operations remain successful query results.",
+        "operationId": "status_for_others_openapi_v1_bots_status_for_others_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ManagedBotStatusQueries"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_Page_ManagedBotStatus__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 400000,
+                  "message": "Bad Request",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 401000,
+                  "message": "Unauthorized",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The verified application is not approved for this environment and tenant."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 404000,
+                  "message": "Not found",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found — also returned when the resource exists but does not belong to the caller"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 409000,
+                  "message": "Conflict",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflicts with current state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 422000,
+                  "message": "Invalid request",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Request failed validation"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 500000,
+                  "message": "Internal Server Error",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Internal error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 501000,
+                  "message": "Not supported for this engine",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Supported engines: aicoding, claude_code."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 502000,
+                  "message": "Bad Gateway",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Upstream service error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 503000,
+                  "message": "Service Unavailable",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Temporarily unavailable"
+          }
+        },
+        "summary": "Read managed draft restart progress in a batch",
+        "tags": [
+          "Bots"
+        ]
+      }
+    },
+    "/openapi/v1/bots/template-config-for-others": {
+      "post": {
+        "description": "Approved backend callers only. The sensitive result must remain server-side.",
+        "operationId": "get_template_snapshot_openapi_v1_bots_template_config_for_others_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ManagedBotScope"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_ManagedBotSnapshot_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 400000,
+                  "message": "Bad Request",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 401000,
+                  "message": "Unauthorized",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The verified application is not approved for this environment and tenant."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 404000,
+                  "message": "Not found",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found — also returned when the resource exists but does not belong to the caller"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 409000,
+                  "message": "Conflict",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflicts with current state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 422000,
+                  "message": "Invalid request",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Request failed validation"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 500000,
+                  "message": "Internal Server Error",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Internal error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 502000,
+                  "message": "Bad Gateway",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Upstream service error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 503000,
+                  "message": "Service Unavailable",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Temporarily unavailable"
+          }
+        },
+        "summary": "Read a managed draft template snapshot",
+        "tags": [
+          "Bots"
+        ]
+      }
+    },
+    "/openapi/v1/bots/template-queries": {
+      "post": {
+        "description": "Approved server applications only, scoped by tenant and deployment environment.",
+        "operationId": "query_template_bots_openapi_v1_bots_template_queries_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TemplateBotQueries"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_Page_TemplateBotRow__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 400000,
+                  "message": "Bad Request",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 401000,
+                  "message": "Unauthorized",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The verified application is not approved for this environment and tenant."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 404000,
+                  "message": "Not found",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found — also returned when the resource exists but does not belong to the caller"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 409000,
+                  "message": "Conflict",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflicts with current state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 422000,
+                  "message": "Invalid request",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Request failed validation"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 500000,
+                  "message": "Internal Server Error",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Internal error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 502000,
+                  "message": "Bad Gateway",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Upstream service error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 503000,
+                  "message": "Service Unavailable",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Temporarily unavailable"
+          }
+        },
+        "summary": "Discover template-associated Bot runtimes",
+        "tags": [
+          "Bots"
+        ]
+      }
+    },
+    "/openapi/v1/bots/{bot_id}/mcps/{server_code}/config": {
+      "get": {
+        "description": "Read the addressed Bot's explicit, redacted MCP connection overrides.",
+        "operationId": "get_bot_mcp_config_openapi_v1_bots__bot_id__mcps__server_code__config_get",
+        "parameters": [
+          {
+            "description": "Opaque MCP server code.",
+            "in": "path",
+            "name": "server_code",
+            "required": true,
+            "schema": {
+              "description": "Opaque MCP server code.",
+              "maxLength": 256,
+              "minLength": 1,
+              "title": "Server Code",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The bot this operation addresses — its `bot_id` as issued at creation and returned by the bots listing, e.g. `20260813_a7k2m9p1`.",
+            "in": "path",
+            "name": "bot_id",
+            "required": true,
+            "schema": {
+              "description": "The bot this operation addresses — its `bot_id` as issued at creation and returned by the bots listing, e.g. `20260813_a7k2m9p1`.",
+              "title": "Bot Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The end user this request acts for. Every read and write is scoped to it. A caller authenticated as a person must name themselves; naming another user is refused (403). An application calling with its own credential and no end user names the user who authorized it, and reaches only what that user has authorized it for — anything else is answered exactly as if it did not exist (404).",
+            "in": "query",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "description": "The end user this request acts for. Every read and write is scoped to it. A caller authenticated as a person must name themselves; naming another user is refused (403). An application calling with its own credential and no end user names the user who authorized it, and reaches only what that user has authorized it for — anything else is answered exactly as if it did not exist (404).",
+              "minLength": 1,
+              "title": "User Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The owner of the bot this request addresses. Defaults to the caller — name it only to operate a bot shared with you. The caller must be the bot's owner or a collaborator on it; anyone else is answered exactly as if the bot did not exist (404).",
+            "in": "query",
+            "name": "entity_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The owner of the bot this request addresses. Defaults to the caller — name it only to operate a bot shared with you. The caller must be the bot's owner or a collaborator on it; anyone else is answered exactly as if the bot did not exist (404).",
+              "title": "Entity Id"
+            }
+          },
+          {
+            "deprecated": true,
+            "description": "Deprecated: the former name of entity_id, read only while entity_id is absent, and refused (422) when both are sent with different values. Migrate to entity_id; this parameter will be removed.",
+            "in": "query",
+            "name": "owner_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "deprecated": true,
+              "description": "Deprecated: the former name of entity_id, read only while entity_id is absent, and refused (422) when both are sent with different values. Migrate to entity_id; this parameter will be removed.",
+              "title": "Owner Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_BotMcpConfig_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 400000,
+                  "message": "Bad Request",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 401000,
+                  "message": "Unauthorized",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 403000,
+                  "message": "Forbidden",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The user_id names a user the authenticated caller may not act for"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 404000,
+                  "message": "Not found",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found — also returned when the resource exists but does not belong to the caller"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 409000,
+                  "message": "Conflict",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflicts with current state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 422000,
+                  "message": "Invalid request",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Request failed validation"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 500000,
+                  "message": "Internal Server Error",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Internal error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 502000,
+                  "message": "Bad Gateway",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Upstream service error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 503000,
+                  "message": "Service Unavailable",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Temporarily unavailable"
+          }
+        },
+        "summary": "Get Bot Mcp Config",
+        "tags": [
+          "mcp"
+        ]
+      },
+      "put": {
+        "description": "Patch the addressed Bot's MCP overrides and project if the MCP is effective.",
+        "operationId": "put_bot_mcp_config_openapi_v1_bots__bot_id__mcps__server_code__config_put",
+        "parameters": [
+          {
+            "description": "Opaque MCP server code.",
+            "in": "path",
+            "name": "server_code",
+            "required": true,
+            "schema": {
+              "description": "Opaque MCP server code.",
+              "maxLength": 256,
+              "minLength": 1,
+              "title": "Server Code",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The bot this operation addresses — its `bot_id` as issued at creation and returned by the bots listing, e.g. `20260813_a7k2m9p1`.",
+            "in": "path",
+            "name": "bot_id",
+            "required": true,
+            "schema": {
+              "description": "The bot this operation addresses — its `bot_id` as issued at creation and returned by the bots listing, e.g. `20260813_a7k2m9p1`.",
+              "title": "Bot Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The end user this request acts for. Every read and write is scoped to it. A caller authenticated as a person must name themselves; naming another user is refused (403). An application calling with its own credential and no end user names the user who authorized it, and reaches only what that user has authorized it for — anything else is answered exactly as if it did not exist (404).",
+            "in": "query",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "description": "The end user this request acts for. Every read and write is scoped to it. A caller authenticated as a person must name themselves; naming another user is refused (403). An application calling with its own credential and no end user names the user who authorized it, and reaches only what that user has authorized it for — anything else is answered exactly as if it did not exist (404).",
+              "minLength": 1,
+              "title": "User Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The owner of the bot this request addresses. Defaults to the caller — name it only to operate a bot shared with you. The caller must be the bot's owner or a collaborator on it; anyone else is answered exactly as if the bot did not exist (404).",
+            "in": "query",
+            "name": "entity_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The owner of the bot this request addresses. Defaults to the caller — name it only to operate a bot shared with you. The caller must be the bot's owner or a collaborator on it; anyone else is answered exactly as if the bot did not exist (404).",
+              "title": "Entity Id"
+            }
+          },
+          {
+            "deprecated": true,
+            "description": "Deprecated: the former name of entity_id, read only while entity_id is absent, and refused (422) when both are sent with different values. Migrate to entity_id; this parameter will be removed.",
+            "in": "query",
+            "name": "owner_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "deprecated": true,
+              "description": "Deprecated: the former name of entity_id, read only while entity_id is absent, and refused (422) when both are sent with different values. Migrate to entity_id; this parameter will be removed.",
+              "title": "Owner Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BotMcpConfigWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_BotMcpConfigWriteResult_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 400000,
+                  "message": "Bad Request",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 401000,
+                  "message": "Unauthorized",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 403000,
+                  "message": "Forbidden",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The user_id names a user the authenticated caller may not act for"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 404000,
+                  "message": "Not found",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found — also returned when the resource exists but does not belong to the caller"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 409000,
+                  "message": "Conflict",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflicts with current state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 422000,
+                  "message": "Invalid request",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Request failed validation"
+          },
+          "423": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 423000,
+                  "message": "Edit lock required",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "A Bot with collaborators requires the caller to hold its edit lock."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 500000,
+                  "message": "Internal Server Error",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Internal error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 502000,
+                  "message": "Bad Gateway",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Upstream service error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 503000,
+                  "message": "Service Unavailable",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Temporarily unavailable"
+          }
+        },
+        "summary": "Put Bot Mcp Config",
+        "tags": [
+          "mcp"
+        ]
+      }
+    },
     "/openapi/v1/agentswarm/health": {
       "get": {
         "operationId": "health_openapi_v1_agentswarm_health_get",
@@ -72195,7 +75038,7 @@
         ]
       },
       "put": {
-        "description": "Set or replace a bot's configuration manifest, and apply it.\n\n**All-or-nothing.** A document is stored only if every part of it is valid\nand supported for this bot: one unsupported category refuses the whole\ndocument, nothing is written, and the `422` carries the full list of reasons\nwith the offending entry named in each. Fixing a document is one pass, not a\nqueue.\n\nDeclaring a category this bot's engine cannot be given — or a\n(category, protocol) pair the platform cannot yet resolve — is refused\nrather than stored, because a stored declaration nothing can act on is a\nsilent no-op the caller would reasonably read as success. `GET …/config-manifest/capabilities` answers\nfrom the same rules, so it can never promise what this refuses.\n\n**Storing starts an apply.** Once the document is stored, an apply of it is\nstarted — the same apply `POST …/config-manifest/apply` starts — and the\nresponse's `apply` says whether it started: `RUNNING` with the id to poll,\nor `NOT_STARTED` with `apply_in_progress` (another apply holds the bot;\npoll it, then apply) or `not_started`. The document is stored either way,\nand the response is `200` either way.\n\n`warnings` carries two notes this surface adds: a declared `script` is\nrecorded now but takes effect on the bot's next start; and on a bot that\nis not `ACTIVE`, the categories that need a running container will be\nrecorded as failed — re-apply once it is up. A teclaw bot on the\nplatform-managed path needs no container, so it gets no such note.",
+        "description": "Set or replace a bot's configuration manifest, and apply it.\n\nWith `dry_run=true`, validate and preview the submitted document and return\nthe complete plan synchronously. The preview may fetch and cache sources.\nIt creates no Apply history and leaves the stored manifest untouched.\n\n**All-or-nothing.** A document is stored only if every part of it is valid\nand supported for this bot: one unsupported category refuses the whole\ndocument, nothing is written, and the `422` carries the full list of reasons\nwith the offending entry named in each. Fixing a document is one pass, not a\nqueue.\n\nDeclaring a category this bot's engine cannot be given — or a\n(category, protocol) pair the platform cannot yet resolve — is refused\nrather than stored, because a stored declaration nothing can act on is a\nsilent no-op the caller would reasonably read as success. `GET …/config-manifest/capabilities` answers\nfrom the same rules, so it can never promise what this refuses.\n\n**Storing starts an apply.** Once the document is stored, an apply of it is\nstarted — the same apply `POST …/config-manifest/apply` starts — and the\nresponse's `apply` says whether it started: `RUNNING` with the id to poll,\nor `NOT_STARTED` with `apply_in_progress` (another apply holds the bot;\npoll it, then apply) or `not_started`. The document is stored either way,\nand the response is `200` either way.\n\n`warnings` carries two notes this surface adds: a declared `script` is\nrecorded now but takes effect on the bot's next start; and on a bot that\nis not `ACTIVE`, the categories that need a running container will be\nrecorded as failed — re-apply once it is up. A teclaw bot on the\nplatform-managed path needs no container, so it gets no such note.",
         "operationId": "update_bot_config_manifest",
         "parameters": [
           {
@@ -72207,6 +75050,18 @@
               "description": "The bot this operation addresses — its `bot_id` as issued at creation and returned by the bots listing, e.g. `20260813_a7k2m9p1`.",
               "title": "Bot Id",
               "type": "string"
+            }
+          },
+          {
+            "description": "Preview the submitted document without saving or applying it.",
+            "in": "query",
+            "name": "dry_run",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Preview the submitted document without saving or applying it.",
+              "title": "Dry Run",
+              "type": "boolean"
             }
           },
           {
@@ -72277,11 +75132,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_ConfigManifest_"
+                  "$ref": "#/components/schemas/Envelope_Union_ConfigManifest__ConfigManifestApply__"
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Stored manifest by default; complete plan for the submitted document when dry_run=true."
           },
           "400": {
             "content": {
@@ -72690,7 +75545,7 @@
             }
           },
           {
-            "description": "Return the plan without performing it. Synchronous; it applies no part of your manifest and writes no apply record, so it mints no `apply_id` and appears in no history. Two caveats, both by design: a declared source MAY really be fetched (a preview that cannot tell you whether your sources are reachable and your digests match is a weak preview), bounded by the same per-apply fetch ledger a real apply uses — and the bytes acquired are kept as the platform's own copy, because that audit trail records acquisition, not delivery; and reading a bot's installed MCP set reconciles platform-managed installation rows against SkillSet membership, which any read of that state does. Nothing your manifest declares is applied to the bot.",
+            "description": "Return the plan without performing it. Synchronous; it applies no part of your manifest and writes no apply record, so it mints no `apply_id` and appears in no history. A declared source may be fetched (a preview that cannot tell you whether your sources are reachable and your digests match is a weak preview), bounded by the same per-apply fetch ledger a real apply uses — and the bytes acquired are kept as the platform's own copy, because that audit trail records acquisition. The Apply snapshot reads MCP installations and SkillSet membership without reconciliation.",
             "in": "query",
             "name": "dry_run",
             "required": false,
@@ -72934,7 +75789,7 @@
     },
     "/openapi/v1/bots/{bot_id}/config-manifest/capabilities": {
       "get": {
-        "description": "Which manifest constructs this bot accepts, and why not when it does not.\n\nAnswered by the same resolver `PUT` refuses with, so this can never claim\nsupport for something the next write rejects. A construct is a category or\na top-level section (`script`). Which (category, protocol) pairs are open\nis the separate `source_matrix` field: a pair with no resolver fails the\nway an unsupported category does, and the matrix is where a\ncategory-aware reason can live.\n\nAn unrecognised engine supports nothing.",
+        "description": "Which manifest constructs this bot accepts, and why not when it does not.\n\nAnswered by the same resolver `PUT` and creation validation use. Current\nexecution categories include one aggregate `capabilities` construct for\nDirect Skills, SkillSets/Default and MCP; historical `skills` and `mcp`\ncategories are not advertised separately.\n\n`source_matrix` describes content transport, including Local Skill\npackages. `skill_references` separately lists `package`, `repo_path`,\n`skill_uuid` and `skill_code`, each with `supported` and `reason` for this\nbot and engine. Direct and SkillSet entries share those verdicts. Git\npackage transport support does not imply shared Repo reference support.\nAsset access and availability are checked during resolution.\n\nAn unrecognised engine supports nothing.",
         "operationId": "get_bot_config_manifest_capabilities",
         "parameters": [
           {
@@ -83263,6 +86118,100 @@
             }
           },
           {
+            "description": "Bot entity, current-owner or historical-owner locator for an explicit friend IAM request; defaults to the acting user.",
+            "in": "query",
+            "name": "owner_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Bot entity, current-owner or historical-owner locator for an explicit friend IAM request; defaults to the acting user.",
+              "title": "Owner Id"
+            }
+          },
+          {
+            "description": "Friend-chat user; an empty value selects the Bot's service runtime.",
+            "in": "query",
+            "name": "f_user_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Friend-chat user; an empty value selects the Bot's service runtime.",
+              "title": "F User Id"
+            }
+          },
+          {
+            "description": "Required with f_user_id: an owned friend session identifier.",
+            "in": "query",
+            "name": "session_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Required with f_user_id: an owned friend session identifier.",
+              "title": "Session Id"
+            }
+          },
+          {
+            "description": "Current chat session key used by TeClaw Caller credential refresh.",
+            "in": "query",
+            "name": "session_key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Current chat session key used by TeClaw Caller credential refresh.",
+              "title": "Session Key"
+            }
+          },
+          {
+            "description": "Compatibility alias for session_key.",
+            "in": "query",
+            "name": "sessionKey",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Compatibility alias for session_key.",
+              "title": "Sessionkey"
+            }
+          },
+          {
             "description": "Bot runtime stage whose Caller identity may be prepared.",
             "in": "query",
             "name": "stage",
@@ -83289,6 +86238,24 @@
               ],
               "description": "Entity identifier used to resolve the Bot unambiguously.",
               "title": "Entity Id"
+            }
+          },
+          {
+            "description": "Opaque device identifier for exact JIT replica selection within the authorized runtime binding.",
+            "in": "query",
+            "name": "device_uuid",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Opaque device identifier for exact JIT replica selection within the authorized runtime binding.",
+              "title": "Device Uuid"
             }
           },
           {
@@ -99067,6 +102034,28 @@
               "description": "Deprecated: the former name of entity_id, read only while entity_id is absent, and refused (422) when both are sent with different values. Migrate to entity_id; this parameter will be removed.",
               "title": "Owner Id"
             }
+          },
+          {
+            "description": "Runtime used by the chat: service selects the requested stage, caller_instance selects the caller's instance. Omit for default routing.",
+            "in": "query",
+            "name": "caller_runtime_target",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "service",
+                    "caller_instance"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Runtime used by the chat: service selects the requested stage, caller_instance selects the caller's instance. Omit for default routing.",
+              "title": "Caller Runtime Target"
+            }
           }
         ],
         "responses": {
@@ -99623,6 +102612,28 @@
               "description": "Deprecated: the former name of entity_id, read only while entity_id is absent, and refused (422) when both are sent with different values. Migrate to entity_id; this parameter will be removed.",
               "title": "Owner Id"
             }
+          },
+          {
+            "description": "Runtime used by the chat: service selects the requested stage, caller_instance selects the caller's instance. Omit for default routing.",
+            "in": "query",
+            "name": "caller_runtime_target",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "service",
+                    "caller_instance"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Runtime used by the chat: service selects the requested stage, caller_instance selects the caller's instance. Omit for default routing.",
+              "title": "Caller Runtime Target"
+            }
           }
         ],
         "requestBody": {
@@ -99918,6 +102929,28 @@
               "deprecated": true,
               "description": "Deprecated: the former name of entity_id, read only while entity_id is absent, and refused (422) when both are sent with different values. Migrate to entity_id; this parameter will be removed.",
               "title": "Owner Id"
+            }
+          },
+          {
+            "description": "Runtime used by the chat: service selects the requested stage, caller_instance selects the caller's instance. Omit for default routing.",
+            "in": "query",
+            "name": "caller_runtime_target",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "service",
+                    "caller_instance"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Runtime used by the chat: service selects the requested stage, caller_instance selects the caller's instance. Omit for default routing.",
+              "title": "Caller Runtime Target"
             }
           }
         ],
@@ -100217,6 +103250,28 @@
               "deprecated": true,
               "description": "Deprecated: the former name of entity_id, read only while entity_id is absent, and refused (422) when both are sent with different values. Migrate to entity_id; this parameter will be removed.",
               "title": "Owner Id"
+            }
+          },
+          {
+            "description": "Runtime used by the chat: service selects the requested stage, caller_instance selects the caller's instance. Omit for default routing.",
+            "in": "query",
+            "name": "caller_runtime_target",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "service",
+                    "caller_instance"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Runtime used by the chat: service selects the requested stage, caller_instance selects the caller's instance. Omit for default routing.",
+              "title": "Caller Runtime Target"
             }
           }
         ],
@@ -115875,6 +118930,1732 @@
         "summary": "Create Bot From Expert",
         "tags": [
           "experts"
+        ]
+      }
+    },
+    "/openapi/v1/collaboration/tasks/todos/{todo_id}/run": {
+      "post": {
+        "description": "Start a draft Todo and attach it to one B collaboration context.",
+        "operationId": "run_todo_openapi_v1_collaboration_tasks_todos__todo_id__run_post",
+        "parameters": [
+          {
+            "description": "A-owned Todo identifier.",
+            "in": "path",
+            "name": "todo_id",
+            "required": true,
+            "schema": {
+              "description": "A-owned Todo identifier.",
+              "title": "Todo Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The end user this request acts for. Every read and write is scoped to it. A caller authenticated as a person must name themselves; naming another user is refused (403). An application calling with its own credential and no end user names the user who authorized it, and reaches only what that user has authorized it for — anything else is answered exactly as if it did not exist (404).",
+            "in": "query",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "description": "The end user this request acts for. Every read and write is scoped to it. A caller authenticated as a person must name themselves; naming another user is refused (403). An application calling with its own credential and no end user names the user who authorized it, and reaches only what that user has authorized it for — anything else is answered exactly as if it did not exist (404).",
+              "minLength": 1,
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_TodoResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 400000,
+                  "message": "Bad Request",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 401000,
+                  "message": "Unauthorized",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 403000,
+                  "message": "Forbidden",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The authenticated user lacks the required space membership or role"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 404000,
+                  "message": "Not found",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found — also returned when the resource exists but does not belong to the caller"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 409000,
+                  "message": "Conflict",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflicts with current state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 422000,
+                  "message": "Invalid request",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Request failed validation"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 500000,
+                  "message": "Internal Server Error",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Internal error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 502000,
+                  "message": "Bad Gateway",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Upstream service error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 503000,
+                  "message": "Service Unavailable",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Temporarily unavailable"
+          }
+        },
+        "summary": "Run Todo",
+        "tags": [
+          "todos"
+        ]
+      }
+    },
+    "/openapi/v1/collaboration/tasks/todos": {
+      "get": {
+        "description": "List the caller's Todos in the selected product Space.",
+        "operationId": "list_todos_openapi_v1_collaboration_tasks_todos_get",
+        "parameters": [
+          {
+            "description": "The end user this request acts for. Every read and write is scoped to it. A caller authenticated as a person must name themselves; naming another user is refused (403). An application calling with its own credential and no end user names the user who authorized it, and reaches only what that user has authorized it for — anything else is answered exactly as if it did not exist (404).",
+            "in": "query",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "description": "The end user this request acts for. Every read and write is scoped to it. A caller authenticated as a person must name themselves; naming another user is refused (403). An application calling with its own credential and no end user names the user who authorized it, and reaches only what that user has authorized it for — anything else is answered exactly as if it did not exist (404).",
+              "minLength": 1,
+              "title": "User Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Product Space whose Todos are listed.",
+            "in": "query",
+            "name": "space_id",
+            "required": true,
+            "schema": {
+              "description": "Product Space whose Todos are listed.",
+              "exclusiveMinimum": 0,
+              "title": "Space Id",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Case-insensitive text matched against title, description, and Bot name.",
+            "in": "query",
+            "name": "keyword",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Case-insensitive text matched against title, description, and Bot name.",
+              "title": "Keyword"
+            }
+          },
+          {
+            "description": "Only return Todos in this A-owned product state.",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/TodoStatusSchema"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only return Todos in this A-owned product state.",
+              "title": "Status"
+            }
+          },
+          {
+            "description": "1-based page number.",
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "description": "1-based page number.",
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Items per page (max 100).",
+            "in": "query",
+            "name": "page_size",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "description": "Items per page (max 100).",
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Page Size",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_Page_TodoResponse__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 400000,
+                  "message": "Bad Request",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 401000,
+                  "message": "Unauthorized",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 403000,
+                  "message": "Forbidden",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The authenticated user lacks the required space membership or role"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 404000,
+                  "message": "Not found",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found — also returned when the resource exists but does not belong to the caller"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 409000,
+                  "message": "Conflict",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflicts with current state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 422000,
+                  "message": "Invalid request",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Request failed validation"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 500000,
+                  "message": "Internal Server Error",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Internal error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 502000,
+                  "message": "Bad Gateway",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Upstream service error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 503000,
+                  "message": "Service Unavailable",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Temporarily unavailable"
+          }
+        },
+        "summary": "List Todos",
+        "tags": [
+          "todos"
+        ]
+      },
+      "post": {
+        "description": "Create one draft Todo for a Space-eligible Bot.",
+        "operationId": "create_todo_openapi_v1_collaboration_tasks_todos_post",
+        "parameters": [
+          {
+            "description": "The end user this request acts for. Every read and write is scoped to it. A caller authenticated as a person must name themselves; naming another user is refused (403). An application calling with its own credential and no end user names the user who authorized it, and reaches only what that user has authorized it for — anything else is answered exactly as if it did not exist (404).",
+            "in": "query",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "description": "The end user this request acts for. Every read and write is scoped to it. A caller authenticated as a person must name themselves; naming another user is refused (403). An application calling with its own credential and no end user names the user who authorized it, and reaches only what that user has authorized it for — anything else is answered exactly as if it did not exist (404).",
+              "minLength": 1,
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateTodoRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_TodoResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 400000,
+                  "message": "Bad Request",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 401000,
+                  "message": "Unauthorized",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 403000,
+                  "message": "Forbidden",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The authenticated user lacks the required space membership or role"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 404000,
+                  "message": "Not found",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found — also returned when the resource exists but does not belong to the caller"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 409000,
+                  "message": "Conflict",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflicts with current state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 422000,
+                  "message": "Invalid request",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Request failed validation"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 500000,
+                  "message": "Internal Server Error",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Internal error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 502000,
+                  "message": "Bad Gateway",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Upstream service error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 503000,
+                  "message": "Service Unavailable",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Temporarily unavailable"
+          }
+        },
+        "summary": "Create Todo",
+        "tags": [
+          "todos"
+        ]
+      }
+    },
+    "/openapi/v1/collaboration/tasks/todos/{todo_id}": {
+      "get": {
+        "description": "Return one Todo visible to the authenticated Human.",
+        "operationId": "get_todo_openapi_v1_collaboration_tasks_todos__todo_id__get",
+        "parameters": [
+          {
+            "description": "A-owned Todo identifier.",
+            "in": "path",
+            "name": "todo_id",
+            "required": true,
+            "schema": {
+              "description": "A-owned Todo identifier.",
+              "title": "Todo Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The end user this request acts for. Every read and write is scoped to it. A caller authenticated as a person must name themselves; naming another user is refused (403). An application calling with its own credential and no end user names the user who authorized it, and reaches only what that user has authorized it for — anything else is answered exactly as if it did not exist (404).",
+            "in": "query",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "description": "The end user this request acts for. Every read and write is scoped to it. A caller authenticated as a person must name themselves; naming another user is refused (403). An application calling with its own credential and no end user names the user who authorized it, and reaches only what that user has authorized it for — anything else is answered exactly as if it did not exist (404).",
+              "minLength": 1,
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_TodoResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 400000,
+                  "message": "Bad Request",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 401000,
+                  "message": "Unauthorized",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 403000,
+                  "message": "Forbidden",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The authenticated user lacks the required space membership or role"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 404000,
+                  "message": "Not found",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found — also returned when the resource exists but does not belong to the caller"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 409000,
+                  "message": "Conflict",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflicts with current state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 422000,
+                  "message": "Invalid request",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Request failed validation"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 500000,
+                  "message": "Internal Server Error",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Internal error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 502000,
+                  "message": "Bad Gateway",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Upstream service error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 503000,
+                  "message": "Service Unavailable",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Temporarily unavailable"
+          }
+        },
+        "summary": "Get Todo",
+        "tags": [
+          "todos"
+        ]
+      },
+      "patch": {
+        "description": "Patch one draft Todo after re-checking Space and Bot eligibility.",
+        "operationId": "update_todo_openapi_v1_collaboration_tasks_todos__todo_id__patch",
+        "parameters": [
+          {
+            "description": "A-owned Todo identifier.",
+            "in": "path",
+            "name": "todo_id",
+            "required": true,
+            "schema": {
+              "description": "A-owned Todo identifier.",
+              "title": "Todo Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The end user this request acts for. Every read and write is scoped to it. A caller authenticated as a person must name themselves; naming another user is refused (403). An application calling with its own credential and no end user names the user who authorized it, and reaches only what that user has authorized it for — anything else is answered exactly as if it did not exist (404).",
+            "in": "query",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "description": "The end user this request acts for. Every read and write is scoped to it. A caller authenticated as a person must name themselves; naming another user is refused (403). An application calling with its own credential and no end user names the user who authorized it, and reaches only what that user has authorized it for — anything else is answered exactly as if it did not exist (404).",
+              "minLength": 1,
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateTodoRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_TodoResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 400000,
+                  "message": "Bad Request",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 401000,
+                  "message": "Unauthorized",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 403000,
+                  "message": "Forbidden",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The authenticated user lacks the required space membership or role"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 404000,
+                  "message": "Not found",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found — also returned when the resource exists but does not belong to the caller"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 409000,
+                  "message": "Conflict",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflicts with current state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 422000,
+                  "message": "Invalid request",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Request failed validation"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 500000,
+                  "message": "Internal Server Error",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Internal error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 502000,
+                  "message": "Bad Gateway",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Upstream service error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 503000,
+                  "message": "Service Unavailable",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Temporarily unavailable"
+          }
+        },
+        "summary": "Update Todo",
+        "tags": [
+          "todos"
+        ]
+      }
+    },
+    "/openapi/v1/collaboration/tasks/todos/{todo_id}/acceptance": {
+      "post": {
+        "description": "Approve or reject the execution currently pending acceptance.",
+        "operationId": "submit_todo_acceptance_openapi_v1_collaboration_tasks_todos__todo_id__acceptance_post",
+        "parameters": [
+          {
+            "description": "A-owned Todo identifier.",
+            "in": "path",
+            "name": "todo_id",
+            "required": true,
+            "schema": {
+              "description": "A-owned Todo identifier.",
+              "title": "Todo Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The end user this request acts for. Every read and write is scoped to it. A caller authenticated as a person must name themselves; naming another user is refused (403). An application calling with its own credential and no end user names the user who authorized it, and reaches only what that user has authorized it for — anything else is answered exactly as if it did not exist (404).",
+            "in": "query",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "description": "The end user this request acts for. Every read and write is scoped to it. A caller authenticated as a person must name themselves; naming another user is refused (403). An application calling with its own credential and no end user names the user who authorized it, and reaches only what that user has authorized it for — anything else is answered exactly as if it did not exist (404).",
+              "minLength": 1,
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmitTodoAcceptanceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_TodoResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 400000,
+                  "message": "Bad Request",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 401000,
+                  "message": "Unauthorized",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 403000,
+                  "message": "Forbidden",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The authenticated user lacks the required space membership or role"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 404000,
+                  "message": "Not found",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found — also returned when the resource exists but does not belong to the caller"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 409000,
+                  "message": "Conflict",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflicts with current state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 422000,
+                  "message": "Invalid request",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Request failed validation"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 500000,
+                  "message": "Internal Server Error",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Internal error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 502000,
+                  "message": "Bad Gateway",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Upstream service error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 503000,
+                  "message": "Service Unavailable",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Temporarily unavailable"
+          }
+        },
+        "summary": "Submit Todo Acceptance",
+        "tags": [
+          "todos"
+        ]
+      }
+    },
+    "/openapi/v1/collaboration/tasks/todos/{todo_id}/events": {
+      "get": {
+        "description": "Project the complete B event stream for one running Todo.",
+        "operationId": "list_todo_events_openapi_v1_collaboration_tasks_todos__todo_id__events_get",
+        "parameters": [
+          {
+            "description": "A-owned Todo identifier.",
+            "in": "path",
+            "name": "todo_id",
+            "required": true,
+            "schema": {
+              "description": "A-owned Todo identifier.",
+              "title": "Todo Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The end user this request acts for. Every read and write is scoped to it. A caller authenticated as a person must name themselves; naming another user is refused (403). An application calling with its own credential and no end user names the user who authorized it, and reaches only what that user has authorized it for — anything else is answered exactly as if it did not exist (404).",
+            "in": "query",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "description": "The end user this request acts for. Every read and write is scoped to it. A caller authenticated as a person must name themselves; naming another user is refused (403). An application calling with its own credential and no end user names the user who authorized it, and reaches only what that user has authorized it for — anything else is answered exactly as if it did not exist (404).",
+              "minLength": 1,
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_list_TodoEventResponse__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 400000,
+                  "message": "Bad Request",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 401000,
+                  "message": "Unauthorized",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 403000,
+                  "message": "Forbidden",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The authenticated user lacks the required space membership or role"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 404000,
+                  "message": "Not found",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found — also returned when the resource exists but does not belong to the caller"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 409000,
+                  "message": "Conflict",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflicts with current state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 422000,
+                  "message": "Invalid request",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Request failed validation"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 500000,
+                  "message": "Internal Server Error",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Internal error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 502000,
+                  "message": "Bad Gateway",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Upstream service error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 503000,
+                  "message": "Service Unavailable",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Temporarily unavailable"
+          }
+        },
+        "summary": "List Todo Events",
+        "tags": [
+          "todos"
+        ]
+      }
+    },
+    "/openapi/v1/collaboration/tasks/todos/{todo_id}/interactions": {
+      "get": {
+        "description": "Return only Human interaction and acceptance events from B.",
+        "operationId": "list_todo_interactions_openapi_v1_collaboration_tasks_todos__todo_id__interactions_get",
+        "parameters": [
+          {
+            "description": "A-owned Todo identifier.",
+            "in": "path",
+            "name": "todo_id",
+            "required": true,
+            "schema": {
+              "description": "A-owned Todo identifier.",
+              "title": "Todo Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The end user this request acts for. Every read and write is scoped to it. A caller authenticated as a person must name themselves; naming another user is refused (403). An application calling with its own credential and no end user names the user who authorized it, and reaches only what that user has authorized it for — anything else is answered exactly as if it did not exist (404).",
+            "in": "query",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "description": "The end user this request acts for. Every read and write is scoped to it. A caller authenticated as a person must name themselves; naming another user is refused (403). An application calling with its own credential and no end user names the user who authorized it, and reaches only what that user has authorized it for — anything else is answered exactly as if it did not exist (404).",
+              "minLength": 1,
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_list_TodoEventResponse__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 400000,
+                  "message": "Bad Request",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 401000,
+                  "message": "Unauthorized",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 403000,
+                  "message": "Forbidden",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The authenticated user lacks the required space membership or role"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 404000,
+                  "message": "Not found",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found — also returned when the resource exists but does not belong to the caller"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 409000,
+                  "message": "Conflict",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflicts with current state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 422000,
+                  "message": "Invalid request",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Request failed validation"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 500000,
+                  "message": "Internal Server Error",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Internal error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 502000,
+                  "message": "Bad Gateway",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Upstream service error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 503000,
+                  "message": "Service Unavailable",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Temporarily unavailable"
+          }
+        },
+        "summary": "List Todo Interactions",
+        "tags": [
+          "todos"
+        ]
+      },
+      "post": {
+        "description": "Append one Human interaction event while the Todo awaits acceptance.",
+        "operationId": "create_todo_interaction_openapi_v1_collaboration_tasks_todos__todo_id__interactions_post",
+        "parameters": [
+          {
+            "description": "A-owned Todo identifier.",
+            "in": "path",
+            "name": "todo_id",
+            "required": true,
+            "schema": {
+              "description": "A-owned Todo identifier.",
+              "title": "Todo Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The end user this request acts for. Every read and write is scoped to it. A caller authenticated as a person must name themselves; naming another user is refused (403). An application calling with its own credential and no end user names the user who authorized it, and reaches only what that user has authorized it for — anything else is answered exactly as if it did not exist (404).",
+            "in": "query",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "description": "The end user this request acts for. Every read and write is scoped to it. A caller authenticated as a person must name themselves; naming another user is refused (403). An application calling with its own credential and no end user names the user who authorized it, and reaches only what that user has authorized it for — anything else is answered exactly as if it did not exist (404).",
+              "minLength": 1,
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateTodoInteractionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_TodoEventResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 400000,
+                  "message": "Bad Request",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 401000,
+                  "message": "Unauthorized",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 403000,
+                  "message": "Forbidden",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The authenticated user lacks the required space membership or role"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 404000,
+                  "message": "Not found",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found — also returned when the resource exists but does not belong to the caller"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 409000,
+                  "message": "Conflict",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflicts with current state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 422000,
+                  "message": "Invalid request",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Request failed validation"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 500000,
+                  "message": "Internal Server Error",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Internal error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 502000,
+                  "message": "Bad Gateway",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Upstream service error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 503000,
+                  "message": "Service Unavailable",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Temporarily unavailable"
+          }
+        },
+        "summary": "Create Todo Interaction",
+        "tags": [
+          "todos"
         ]
       }
     }

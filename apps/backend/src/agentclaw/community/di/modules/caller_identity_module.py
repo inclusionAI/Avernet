@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from injector import Binder, Module, inject, provider, singleton
+from agentclaw.community.core.caller_identity.expiry_correction import CallerExpiryCorrectionService
+from agentclaw.community.core.caller_identity.protocols import CallerExpiryCorrectionServiceProtocol
 
 from agentclaw.community.core.caller_identity.scheduled_refresh import (
     NoopScheduledCallerRefresh, ScheduledCallerRefreshProtocol,
@@ -42,6 +44,8 @@ from agentclaw.community.core.repository.protocols.identity import CallerIdentit
 from agentclaw.community.core.caller_identity.session_validator import CallerSessionValidator
 from agentclaw.community.core.repository.protocols.devices import DeviceBindingRepository
 from agentclaw.community.core.caller_identity.service import CallerIdentityService
+from agentclaw.community.core.caller_identity.expiry_runtime_updater import ExpiryAwareCallerRuntimeUpdater
+from agentclaw.community.core.repository.protocols.chat import ExpertChatInstanceRepository
 from agentclaw.community.core.caller_identity.iam_token_service import (
     CallerIamTokenService,
 )
@@ -126,6 +130,14 @@ class CallerIdentityModule(Module):
             to=UnavailableCallerTokenProvider,
             scope=singleton,
         )
+
+    @singleton
+    @provider
+    def caller_expiry_correction(
+        self, bots: BotRepository, bindings: DeviceBindingRepository,
+        instances: ExpertChatInstanceRepository,
+    ) -> CallerExpiryCorrectionServiceProtocol:
+        return CallerExpiryCorrectionService(bots=bots, bindings=bindings, instances=instances)
 
     @singleton
     @provider
@@ -219,19 +231,20 @@ class CallerIdentityModule(Module):
     def caller_runtime_updater(
         self,
         baas_service: BaasService,
+        instances: ExpertChatInstanceRepository,
+        bindings: DeviceBindingRepository,
+        bots: BotRepository,
     ) -> CallerRuntimeUpdater:
-        """Use the existing BaaS singleton for the Caller outbound PUT."""
-        return baas_service
+        return ExpiryAwareCallerRuntimeUpdater(instances=instances, delegate=baas_service, bindings=bindings, bots=bots)
 
     @singleton
     @provider
     @inject
     def caller_runtime_updater_protocol(
         self,
-        baas_service: BaasService,
+        updater: CallerRuntimeUpdater,
     ) -> CallerRuntimeUpdaterProtocol:
-        """Bind BaasService to core layer protocol."""
-        return baas_service
+        return updater
 
     @singleton
     @provider
@@ -271,10 +284,12 @@ class CallerIdentityModule(Module):
         caller_service: CallerIamTokenService,
         token_pipeline: TokenPluginPipeline,
         bot_repository: BotRepository,
+        auth_plugin: AuthPlugin,
     ) -> CallerIamTokenServiceProtocol:
-        """Expose Caller through a Caller-first independent plugin wrapper."""
+        """Expose Caller alongside the independent token plugin pipeline."""
         return TokenExchangeOrchestrator(
             caller_service=caller_service,
             token_pipeline=token_pipeline,
             bot_repository=bot_repository,
+            auth_plugin=auth_plugin,
         )

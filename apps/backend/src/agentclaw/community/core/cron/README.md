@@ -51,6 +51,10 @@ membership is validated before forwarding once. No provisioning or fallback
 occurs. Omitted creation target fields preserve the legacy draft behavior.
 
 Detail, update, delete, run, runs and running accept the same target fields.
+Draft history with a device UUID does not require an explicit operator ID:
+it uses the authenticated actor and validates the instance against the resolved
+runtime binding, matching immediate execution. Published UUID-only history
+keeps its existing aggregation behavior. Refreshing history never executes a task.
 Explicitly selected published instances permit complete edits and deletion.
 Legacy untargeted published management retains its existing broadcast restrictions.
 Creation/detail results expose runtime_stage, device_uuid and operator_id
@@ -69,7 +73,9 @@ service draft/verify/online targets are not added. The Bot owner's identity stay
 separate from the authenticated Caller. Every returned Caller row includes
 runtime_stage=online, device_uuid where applicable, and operator_id. Missing or
 unavailable Caller instances produce failed_targets while other Bots remain
-queryable. No Caller provisioning or parent fallback occurs.
+queryable; adapter read timeouts there are classified as cron_api_timeout with a
+warning log, matching the batch runtime-target classification. No Caller
+provisioning or parent fallback occurs.
 
 Explicit draft/verify filters preserve their existing parent-stage query behavior,
 including OpenAPI draft-only queries. Explicit operator_id/device_uuid still use
@@ -77,3 +83,15 @@ the existing targeted-list contract requiring a specific Bot and runtime_stage.
 Auto-selected Caller reads reuse its transport and request/response/failure
 diagnostics after binding resolution and instance enumeration establish
 authorization and device membership.
+
+### Owner handoff and resource addressing
+
+Resolve the Bot before selecting a runtime. Published verify/online bindings
+(including a retained verify instance from a successful publication) are looked
+up by `source_bot_pk = bot.id`, status and environment. Publication `owner_id`
+is a historical resource locator and must not be compared with the current
+Owner. Targets and response ownership still carry the resolved Bot's current
+Owner; authorization and authenticated Caller identity remain unchanged.
+Both legacy `/api/cron` and OpenAPI `routines` consume this same resolver.
+The existing indexed source-Bot repository query is reused, without adding
+per-task queries or provisioning runtime instances.

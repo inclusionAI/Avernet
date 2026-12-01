@@ -16,6 +16,7 @@ import {
 } from '@/services/backendApi/collaboration/sessionController';
 import { triggerAceLoginRedirect } from '@/services/backendApi/httpClient';
 import { useErrorNotifyStore } from '@/stores/errorNotifyStore';
+import { friendlyStatusFallback } from '@/utils/requestErrorHandler';
 import { useExternalAuthStore } from '@/stores/externalAuthStore';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import type { DomainError, DomainResult } from './identityService';
@@ -82,7 +83,10 @@ export const sessionService = {
       if (status === 409) {
         return { ok: false, error: toDomainError('SESSION_CONFLICT', '会话状态已变更，请刷新后重试。') };
       }
-      return { ok: false, error: toDomainError('SESSION_CREATE_FAILED', '创建会话失败，请稍后重试。') };
+      return {
+        ok: false,
+        error: toDomainError('SESSION_CREATE_FAILED', friendlyStatusFallback(status, '创建会话失败，请稍后重试。')),
+      };
     }
   },
 
@@ -95,7 +99,10 @@ export const sessionService = {
       if (status === 409) {
         return { ok: false, error: toDomainError('SESSION_CONFLICT', '会话状态已变更，请刷新后重试。') };
       }
-      return { ok: false, error: toDomainError('SESSION_RENAME_FAILED', '重命名会话失败，请稍后重试。') };
+      return {
+        ok: false,
+        error: toDomainError('SESSION_RENAME_FAILED', friendlyStatusFallback(status, '重命名会话失败，请稍后重试。')),
+      };
     }
   },
 
@@ -108,7 +115,10 @@ export const sessionService = {
       if (status === 409) {
         return { ok: false, error: toDomainError('SESSION_CONFLICT', '会话状态已变更，请刷新后重试。') };
       }
-      return { ok: false, error: toDomainError('SESSION_DELETE_FAILED', '删除会话失败，请稍后重试。') };
+      return {
+        ok: false,
+        error: toDomainError('SESSION_DELETE_FAILED', friendlyStatusFallback(status, '删除会话失败，请稍后重试。')),
+      };
     }
   },
 
@@ -185,7 +195,13 @@ export const sessionService = {
       if (status === 409) {
         return { ok: false, error: toDomainError('SESSION_CONFLICT', '会话状态已变更，请刷新后重试。') };
       }
-      return { ok: false, error: toDomainError('SESSION_MEMBER_MODE_FAILED', '更新会话成员状态失败，请稍后重试。') };
+      return {
+        ok: false,
+        error: toDomainError(
+          'SESSION_MEMBER_MODE_FAILED',
+          friendlyStatusFallback(status, '更新会话成员状态失败，请稍后重试。'),
+        ),
+      };
     }
   },
 
@@ -203,7 +219,13 @@ export const sessionService = {
       if (status === 409) {
         return { ok: false, error: toDomainError('SESSION_CONFLICT', '会话状态已变更，请刷新后重试。') };
       }
-      return { ok: false, error: toDomainError('SESSION_MEMBER_SCOPE_FAILED', '切换消息视角失败，请稍后重试。') };
+      return {
+        ok: false,
+        error: toDomainError(
+          'SESSION_MEMBER_SCOPE_FAILED',
+          friendlyStatusFallback(status, '切换消息视角失败，请稍后重试。'),
+        ),
+      };
     }
   },
 
@@ -217,7 +239,13 @@ export const sessionService = {
       if (status === 409) {
         return { ok: false, error: toDomainError('SESSION_CONFLICT', '会话状态已变更，请刷新后重试。') };
       }
-      return { ok: false, error: toDomainError('SESSION_MEMBER_ADD_FAILED', '添加会话成员失败，请稍后重试。') };
+      return {
+        ok: false,
+        error: toDomainError(
+          'SESSION_MEMBER_ADD_FAILED',
+          friendlyStatusFallback(status, '添加会话成员失败，请稍后重试。'),
+        ),
+      };
     }
   },
 
@@ -231,13 +259,31 @@ export const sessionService = {
       if (status === 409) {
         return { ok: false, error: toDomainError('SESSION_CONFLICT', '会话状态已变更，请刷新后重试。') };
       }
-      return { ok: false, error: toDomainError('SESSION_MEMBER_REMOVE_FAILED', '移除会话成员失败，请稍后重试。') };
+      return {
+        ok: false,
+        error: toDomainError(
+          'SESSION_MEMBER_REMOVE_FAILED',
+          friendlyStatusFallback(status, '移除会话成员失败，请稍后重试。'),
+        ),
+      };
     }
   },
 
-  /** 退出会话：从当前身份视角移除自己。 */
-  async leaveSession(sessionId: string, actorId: string): Promise<DomainResult<SessionView>> {
-    return this.removeMember(sessionId, actorId);
+  /** 退出后当前身份已无详情读取权限，只以 DELETE 结果为准，不再回查会话。 */
+  async leaveSession(sessionId: string, actorId: string): Promise<DomainResult<null>> {
+    try {
+      await deleteSessionParticipant(sessionId, actorId);
+      return { ok: true, data: null };
+    } catch (err) {
+      const status = (err as { status?: number })?.status;
+      if (status === 409) {
+        return { ok: false, error: toDomainError('SESSION_CONFLICT', '会话状态已变更，请刷新后重试。') };
+      }
+      return {
+        ok: false,
+        error: toDomainError('SESSION_LEAVE_FAILED', friendlyStatusFallback(status, '退出会话失败，请稍后重试。')),
+      };
+    }
   },
 
   /** 收藏/取消收藏会话：调用后端接口，返回最终收藏状态（collected 字段）。 */

@@ -11,6 +11,7 @@ import { toast } from 'sonner';
 import { enrichFileRefContent } from './botChatMessagePrefill';
 import { prependUniqueMessages } from './groupChatHistoryUtils';
 import { useBotConnectionRuntime } from './useBotConnectionRuntime';
+import { useBotSessionRange } from './useBotSessionRange';
 import { useSessionDisplayStatus, type SessionEnterOutcome } from './useSessionDisplayStatus';
 
 export interface SendFileRefs {
@@ -26,11 +27,13 @@ export function useBotChat(
   panelRef?: RefObject<PanelHandle | null>,
   loadBotLibraryCdn: BotLibraryCdnLoader = queryAndRegisterBotLibraryCdn,
   authenticatedUserId?: string | null,
+  options: { subjectScoped?: boolean } = {},
 ) {
   const workspaceIdentityId = useWorkspaceStore((s) => s.activeIdentityId);
   const identityId = authenticatedUserId === undefined ? workspaceIdentityId : authenticatedUserId;
   const historyRefreshNonce = useWorkspaceStore((s) => s.historyRefreshNonce);
   const sessionId = session?.sessionId ?? null;
+  const sessionRange = useBotSessionRange(bot);
   const [supportState, setSupportState] = useState<BotChatState>({ phase: 'idle', error: null });
   const [connectionStatus, setConnectionStatus] = useState<ProviderConnectionStatus>('disconnected');
   // 连接状态仍等待双完成，但 HTTP 历史独立就绪，先供阅读，不等待 IAM/握手。
@@ -40,17 +43,14 @@ export function useBotChat(
   const [historyEmpty, setHistoryEmpty] = useState(false);
   const [hasMoreHistory, setHasMoreHistory] = useState(false);
   const [isLoadingMoreHistory, setIsLoadingMoreHistory] = useState(false);
-
   const provider = useMemo(() => {
     if (!bot || !sessionId || !identityId) return null;
-    return createBotChatProvider({ bot, userId: identityId, sessionId });
-  }, [bot, sessionId, identityId]);
-
+    return createBotChatProvider({ bot, userId: identityId, sessionId, range: sessionRange, subjectScoped: options.subjectScoped });
+  }, [bot, sessionId, identityId, options.subjectScoped, sessionRange]);
   const connectionRuntime = useBotConnectionRuntime(provider);
   const historyDone = provider !== null && historyProvider === provider;
   const currentProvider = useRef(provider);
   currentProvider.current = provider;
-
   // 副屏 CDN 映射后台加载；切 Bot/卸载清旧 scope，失败不阻塞历史和连接。
   useEffect(() => {
     const botId = bot?.botId ?? null;

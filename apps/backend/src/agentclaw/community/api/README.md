@@ -103,6 +103,10 @@ untangling first: `baas_service.py`, `bot_build_service.py`,
 ```yaml
 purpose: "Service API Protocols — transport-agnostic contracts between adapters and core services."
 provides:
+  - ProductProfileServiceProtocol
+  - ContextCollabArtifactObjectFileServiceProtocol
+  - RolloutProgressServiceProtocol
+  - TaskCommissionServiceProtocol  # Product use cases and binding-scoped Swarm controls
   - BotOwnershipSyncProtocol
   - CollaborationRepairServiceProtocol   # defined in its owning core module, re-exported by collaboration_repair_service.py
   - BuildIgnoreServiceProtocol
@@ -112,6 +116,7 @@ provides:
   - SkillVersionMaterializerProtocol
   - SpaceSkillPublicationServiceProtocol
   - SpaceManagementServiceProtocol
+  - AICodingWorkItemsServiceProtocol
   - SkillCenterPublicationGatewayProtocol
   - SkillCenterReferenceServiceProtocol
   - SkillCenterSyncServiceProtocol
@@ -132,10 +137,40 @@ provides:
   - AcliCliServiceProtocol
   - AgentSwarmServiceProtocol
   - EngineSessionFilesProtocol
+  - SessionSourceListingProtocol
+  - TodoServiceProtocol
+  - TodoArtifactServiceProtocol
+  - TodoAutoImportServiceProtocol
+  - TodoBotTeamServiceProtocol
+  - TodoProductCreationServiceProtocol
+  - TodoProductProgressServiceProtocol
+  - TodoProductStateSyncServiceProtocol
+  - TodoProductInteractionServiceProtocol
+  - BotGrantReconciliationServiceProtocol
+  - TodoTemplateCapabilityServiceProtocol
+  - TodoTemplateManagementServiceProtocol
 consumes:
   - "No service impls at import time — Protocols only declare shape, they don't depend on concrete services"
   - "A small number of core dataclass / schema types used to type Protocol method signatures (see internal_dependencies)"
 internal_dependencies:
+  - agentclaw.community.core.task.context_collab.l6_products.artifact_object_file_service
+  - agentclaw.community.core.task.todos.auto_import_service_protocol  # External-Agent Dima auto-import configuration and checkpoint Service API re-export
+  - agentclaw.community.core.task.context_collab.l5_methods.rollout_progress_protocol
+  - agentclaw.community.core.task.context_collab.l6_products.product_profile_service.contracts
+  - agentclaw.community.core.task.todos.source_service_protocol  # Todo source-import Service API contract re-export
+  - agentclaw.community.core.bot_management.managed_bots_protocol
+  - agentclaw.community.core.task.bot_grant_reconciliation_service_protocol  # Owned-Bot secbaas grant compensation Service API re-export
+  - agentclaw.community.core.task.todos.service_protocol  # Todo workbench Service API contract re-export
+  - agentclaw.community.core.task.todos.artifact_service_protocol  # Todo artifact Service API contract re-export
+  - agentclaw.community.core.task.todos.bot_team_service_protocol  # BotTeam product facade Service API contract re-export
+  - agentclaw.community.core.task.todos.product_creation_protocol  # Bot/BotTeam Todo creation Service API contract re-export
+  - agentclaw.community.core.task.todos.product_progress_protocol  # Todo Product Progress projection Service API contract re-export
+  - agentclaw.community.core.task.todos.product_state_sync_protocol  # Todo Product state synchronization Service API contract re-export
+  - agentclaw.community.core.task.todos.product_interaction_protocol  # Todo Product interaction Service API contract re-export
+  - agentclaw.community.core.task.todos.template_capability_protocol  # Todo template capability Service API contract re-export
+  - agentclaw.community.core.task.todos.template_management_protocol  # Versioned Todo template management Service API contract re-export
+  - agentclaw.community.core.task.todos.stage_outcome_protocol  # Todo Human-stage lifecycle Service API contract re-export
+  - agentclaw.community.core.task.todos.template_creation_protocol  # Template-driven Todo creation Service API contract re-export
   - agentclaw.community.core.caller_identity.scheduled_refresh  # Scheduled Caller refresh Service API v1
   - agentclaw.community.core.runtime_binding.models # Trusted target for Engine session-file operations
   - agentclaw.community.plugin_api.device_adapter_transport # Streaming response contract
@@ -213,6 +248,8 @@ internal_dependencies:
   - agentclaw.community.core.task.task_runner.integration.ports  # OpenApiBotPort — typed in task_grant_service.py (stateless secbaas grant/revoke relay)
   - agentclaw.community.core.tc_file_upload_integrations.service_protocol  # READY observation Service API re-exported for HTTP adapters
   - agentclaw.community.log                          # get_logger used by task_grant_service.py grant/revoke relay logging
+  - agentclaw.community.core.task.context_collab.products.service_api  # BBS product Protocol re-export, no implementation imports
+  - agentclaw.community.core.task.context_collab.products.task_commission.service_api  # Commission product Protocol re-export
   - agentclaw.community.core.task.context_collab.service_api  # ContextCollabServiceProtocol — re-exported by api/task/context_collab_service.py
   - agentclaw.community.core.access.policy_service_protocol  # Protocol defined in its owning core module, re-exported here
   - agentclaw.community.core.agentswarm.service.protocols  # AgentSwarm Service API Protocol + SubmitRunRequest DTO + typed submit errors, re-exported here
@@ -220,6 +257,7 @@ internal_dependencies:
   - agentclaw.community.core.aicoding.architect_rebind_service_protocol  # Protocol defined in its owning core module, re-exported here
   - agentclaw.community.core.aicoding.data_proxy_service_protocol  # Protocol defined in its owning core module, re-exported here
   - agentclaw.community.core.aicoding.workitem_service_protocol  # Protocol defined in its owning core module, re-exported here
+  - agentclaw.community.core.aicoding.work_items_service_protocol  # Protocol defined in its owning core module, re-exported here
   - agentclaw.community.core.aicoding.workspace_service_protocol  # Protocol defined in its owning core module, re-exported here
   - agentclaw.community.core.bot_app_grant.bot_app_grant_service_protocol  # Protocol defined in its owning core module, re-exported here
   - agentclaw.community.core.bot_message_feedback.service_protocol  # Protocol defined in its owning core module, re-exported here
@@ -265,6 +303,7 @@ internal_dependencies:
   - agentclaw.community.core.economy.governance_service_protocol  # Protocol defined in its owning core module, re-exported here
   - agentclaw.community.core.engine_runtime.engine_connection_service_protocol  # Protocol defined in its owning core module, re-exported here
   - agentclaw.community.core.engine_runtime.engine_runtime_service_protocol  # Protocol defined in its owning core module, re-exported here
+  - agentclaw.community.core.engine_runtime.session_listing_protocol  # Caller-relative bounded session scan contract
   - agentclaw.community.core.expert_chat.expert_chat_instance_service_protocol  # Protocol defined in its owning core module, re-exported here
   - agentclaw.community.core.expert_chat.expert_chat_service_protocol  # Protocol defined in its owning core module, re-exported here
   - agentclaw.community.core.task.forum.service_protocol  # ForumServiceProtocol — defined in its owning core module, re-exported here

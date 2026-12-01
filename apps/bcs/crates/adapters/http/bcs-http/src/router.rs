@@ -9,13 +9,21 @@ use crate::routes;
 use crate::state::HttpAppState;
 
 pub fn build_router(state: HttpAppState) -> Router {
-    mount_channel_http_ingress(build_api_routes(), &state)
-        .route("/health", get(routes::health::health))
-        .with_state(state)
+    let (legacy, delivery) = split_router(state);
+    legacy.merge(delivery)
+}
+
+/// Bootstrap applies V1 HTTP tracing to the message delivery routes separately.
+pub fn split_router(state: HttpAppState) -> (Router, Router) {
+    let legacy = mount_channel_http_ingress(build_api_routes(), &state)
+        .route("/health", get(routes::health::health));
+    (legacy.with_state(state.clone()), delivery_routes().with_state(state))
 }
 
 pub fn build_api_router(state: HttpAppState) -> Router {
-    mount_channel_http_ingress(build_api_routes(), &state).with_state(state)
+    mount_channel_http_ingress(build_api_routes(), &state)
+        .merge(delivery_routes())
+        .with_state(state)
 }
 
 fn mount_channel_http_ingress(
@@ -39,6 +47,16 @@ fn channel_http_method_router(method: ChannelHttpMethod) -> MethodRouter<HttpApp
         ChannelHttpMethod::Patch => patch(routes::channel::provider_http_ingress),
         ChannelHttpMethod::Delete => delete(routes::channel::provider_http_ingress),
     }
+}
+
+fn delivery_routes() -> Router<HttpAppState> {
+    Router::new()
+        .route("/openapi/v1/collaboration/messages/{message_id}/deliveries", get(routes::message_deliveries::get))
+        .route("/openapi/v1/collaboration/sessions/{session_id}/message-deliveries/query", post(routes::message_deliveries::query))
+        .route("/openapi/v1/collaboration/messages/{message_id}/deliveries/{delivery_id}/cancel", post(routes::message_deliveries::cancel_one))
+        .route("/openapi/v1/collaboration/messages/{message_id}/deliveries/{delivery_id}/resolve", post(routes::message_deliveries::resolve_one))
+        .route("/openapi/v1/collaboration/messages/{message_id}/deliveries/cancel", post(routes::message_deliveries::cancel_message))
+        .route_layer(axum::middleware::from_fn(bcs_api_http::v1::common::with_response_trace_id))
 }
 
 fn build_api_routes() -> Router<HttpAppState> {
@@ -148,6 +166,10 @@ fn build_api_routes() -> Router<HttpAppState> {
             "/providers/{provider_id}/bots",
             get(routes::providers::list_provider_bots)
                 .post(routes::providers::register_provider_bot),
+        )
+        .route(
+            "/providers/{provider_id}/bot-detail",
+            get(routes::providers::get_provider_bot),
         )
         .route(
             "/providers/{provider_id}/bots/by-task-modes",
@@ -265,10 +287,12 @@ fn build_api_routes() -> Router<HttpAppState> {
             "/collaboration/definitions/validate",
             post(routes::collaboration_definitions::validate_collaboration_definition_yaml),
         )
+        .route("/groupcontext/shared-info", post(routes::group_context::shared_info))
         .route("/groupcontext/list-preset", post(routes::group_context::list_preset))
-        .route("/groupcontext/add-preset", post(routes::group_context::add_preset))
-        .route("/groupcontext/update-preset", post(routes::group_context::update_preset))
-        .route("/groupcontext/delete-preset", post(routes::group_context::delete_preset))
+        .route("/groupcontext/manage/list-preset", post(routes::group_context::list_managed_presets))
+        .route("/groupcontext/manage/add-preset", post(routes::group_context::add_preset))
+        .route("/groupcontext/manage/update-preset", post(routes::group_context::update_preset))
+        .route("/groupcontext/manage/delete-preset", post(routes::group_context::delete_preset))
         .route("/groupcontext/add", post(routes::group_context::add))
         .route("/groupcontext/update", post(routes::group_context::update))
         .route("/groupcontext/list", post(routes::group_context::list))
@@ -403,11 +427,6 @@ fn build_api_routes() -> Router<HttpAppState> {
         )
         .route("/sessions/{sid}/chat", post(routes::sessions::session_chat))
         .route("/admin/message-delivery/policy", get(routes::delivery_policy::get).put(routes::delivery_policy::put))
-        .route("/openapi/v1/collaboration/messages/{message_id}/deliveries", get(routes::message_deliveries::get))
-        .route("/openapi/v1/collaboration/sessions/{session_id}/message-deliveries/query", post(routes::message_deliveries::query))
-        .route("/openapi/v1/collaboration/messages/{message_id}/deliveries/{delivery_id}/cancel", post(routes::message_deliveries::cancel_one))
-        .route("/openapi/v1/collaboration/messages/{message_id}/deliveries/{delivery_id}/resolve", post(routes::message_deliveries::resolve_one))
-        .route("/openapi/v1/collaboration/messages/{message_id}/deliveries/cancel", post(routes::message_deliveries::cancel_message))
         .route(
             "/sessions/{sid}/messages",
             get(routes::sessions::get_session_messages),

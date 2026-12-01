@@ -31,13 +31,17 @@ struct Service {
     calls: AtomicUsize,
 }
 fn card() -> ManagedA2aCard {
-    ManagedA2aCard {
+    ManagedA2aCard { catalog_labels:Default::default(),
         provider_bot_ref: "remote".into(),
         provider_name: "orders".into(),
         agent_name: "Agent".into(),
         bot_id: "bot/opaque".into(),
         agent_card_url: None,
         agent_card: json!({"name":"Agent","unknown":{"keep":true}}),
+        agent_id: None,
+        visibility: A2aRegistrationVisibility::Protected,
+        status: bcs_service_api::ActorStatus::Online,
+        user_visibility: UserVisibility::Protected,
     }
 }
 impl Service {
@@ -59,6 +63,10 @@ impl A2aService for Service {
         assert_eq!(command.provider_bot_ref, "remote");
         assert!(command.owners.is_none());
         assert_eq!(command.visibility, A2aRegistrationVisibility::Private);
+        assert!(matches!(
+            command.agent_id,
+            bcs_service_api::types::a2a_bot::A2aAgentIdentity::Text(ref value) if value == "agent-id"
+        ));
         assert_eq!(
             command.source.agent_card,
             Some(json!({"name":"Agent","unknown":{"keep":true}}))
@@ -79,10 +87,22 @@ impl A2aService for Service {
         assert_eq!(bot, "bot/opaque");
         Ok(card())
     }
+    async fn update_metadata(&self, command: UpdateA2aAgentMetadata) -> Result<ManagedA2aCard, ApplicationError> {
+        self.authenticate(&command.token)?;
+        assert_eq!(command.bot_id, "bot/opaque");
+        assert_eq!(command.status, Some(bcs_service_api::ActorStatus::Hidden));
+        assert_eq!(command.visibility, Some(A2aRegistrationVisibility::Public));
+        assert_eq!(command.user_visibility, Some(UserVisibility::Private));
+        Ok(card())
+    }
     async fn update(&self, command: UpdateA2aAgent) -> Result<ManagedA2aCard, ApplicationError> {
         self.authenticate(&command.token)?;
         assert_eq!(command.bot_id, "bot/opaque");
         assert_eq!(command.visibility, Some(A2aRegistrationVisibility::Public));
+        assert!(matches!(
+            command.agent_id,
+            bcs_service_api::types::a2a_bot::A2aAgentIdentity::Null
+        ));
         assert!(command.source.agent_card.is_none());
         Ok(card())
     }
@@ -99,7 +119,7 @@ impl A2aService for Service {
         assert_eq!(command.provider_name, "orders");
         assert_eq!(command.provider_bot_ref, "remote");
         Ok(NamedA2aRegistration {
-            card: bcs_service_api::application::a2a_bot::NamedA2aCard {
+            card: bcs_service_api::application::a2a_bot::NamedA2aCard { catalog_labels:Default::default(),
                 bot_id: "bot/opaque".into(),
                 provider_bot_ref: "remote".into(),
                 provider_name: "orders".into(),
@@ -136,6 +156,29 @@ fn request(method: &str, suffix: &str, bearer: Option<&str>, body: Value) -> Req
         })
         .unwrap()
 }
+
+#[tokio::test]
+async fn v1_success_and_business_errors_report_the_ingress_trace_id() {
+    let app = app(Arc::new(Service::default()));
+    for (bearer, status) in [("admin", StatusCode::OK), ("denied", StatusCode::FORBIDDEN)] {
+        let mut request = request(
+            "GET",
+            "/agents/bot%2Fopaque/agent-card",
+            Some(bearer),
+            Value::Null,
+        );
+        request.extensions_mut().insert(
+            bcs_network_tracing::HttpServerTraceId("test-ingress-trace".into()),
+        );
+        let response = app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), status);
+        let body: Value =
+            serde_json::from_slice(&to_bytes(response.into_body(), 4096).await.unwrap()).unwrap();
+        assert_eq!(body["traceId"], "test-ingress-trace");
+        assert_eq!(body["request_id"], "a2a-request");
+        assert!(body.get("trace_id").is_none());
+    }
+}
 async fn read(response: axum::response::Response, status: StatusCode) -> Value {
     assert_eq!(response.status(), status);
     assert_eq!(response.headers()["cache-control"], "no-store");
@@ -162,7 +205,7 @@ async fn management_uses_v1_envelopes_without_gateway_or_invite_principals() {
             "/agents",
             Some("admin"),
             json!({
-        "provider_bot_ref":"remote","visibility":"private","agent_card":card().agent_card}),
+        "provider_bot_ref":"remote","visibility":"private","agent_id":"agent-id","agent_card":card().agent_card}),
         ))
         .await
         .unwrap();
@@ -180,7 +223,12 @@ async fn management_uses_v1_envelopes_without_gateway_or_invite_principals() {
         (
             "PUT",
             "/agents/bot%2Fopaque/agent-card",
-            json!({"visibility":"public"}),
+            json!({"visibility":"public","agent_id":null}),
+        ),
+        (
+            "PATCH",
+            "/agents/bot%2Fopaque/agent-card/metadata",
+            json!({"status":"hidden","visibility":"public","user_visibility":"private"}),
         ),
         (
             "POST",
@@ -274,6 +322,27 @@ async fn errors_use_v1_request_ids_and_fail_before_service_dispatch() {
             Value::Null,
             StatusCode::METHOD_NOT_ALLOWED,
             "method_not_allowed",
+        ),
+        (
+            "PATCH",
+            "/agents/bot/agent-card/metadata",
+            json!({}),
+            StatusCode::BAD_REQUEST,
+            "invalid_request",
+        ),
+        (
+            "PATCH",
+            "/agents/bot/agent-card/metadata",
+            json!({"agent_id":"agent-id"}),
+            StatusCode::BAD_REQUEST,
+            "invalid_request",
+        ),
+        (
+            "PATCH",
+            "/agents/bot/agent-card/metadata",
+            json!({"status":"OFFLINE"}),
+            StatusCode::BAD_REQUEST,
+            "invalid_request",
         ),
     ] {
         let response = app

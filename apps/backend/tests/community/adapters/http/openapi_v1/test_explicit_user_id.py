@@ -30,7 +30,6 @@ from fastapi.testclient import TestClient
 from agentclaw.community.adapters.http.openapi_v1 import (
     PUBLIC_API_PREFIX,
 )
-from tests.community.adapters.http.openapi_v1.conftest import public_document
 from agentclaw.community.adapters.http.openapi_v1.contracts import (
     ERROR_RESPONSES,
     USER_SCOPED_ERROR_RESPONSES,
@@ -49,6 +48,7 @@ from agentclaw.community.adapters.http.openapi_v1.responses import (
     envelope,
     envelope_errors,
 )
+from tests.community.adapters.http.openapi_v1.conftest import public_document
 
 _CALLER = "u-42"
 #: What the seam sees when no bypass is configured — the shipped default.
@@ -70,12 +70,13 @@ def probe_app() -> FastAPI:
     re-implemented, so deleting that wiring fails here instead of leaving these
     green against a local copy of it.
     """
+    from fastapi.exceptions import RequestValidationError
+
     from agentclaw.community.adapters.http.app import (
         _principal_error_handler,
         _user_id_mismatch_handler,
         _validation_error_handler,
     )
-    from fastapi.exceptions import RequestValidationError
 
     app = FastAPI()
 
@@ -272,7 +273,6 @@ def _without_request_id(response) -> dict:
 
 
 # ── the published document ──────────────────────────────────────────────────
-
 #: The operations that take no ``user_id``, and why each one cannot.
 #:
 #: Pinned by address rather than counted, so adding another is a deliberate edit
@@ -280,6 +280,7 @@ def _without_request_id(response) -> dict:
 #: between "this operation has no user dimension" and "somebody found the
 #: parameter inconvenient".
 _NO_USER_DIMENSION = {
+    *(('post', f'{PUBLIC_API_PREFIX}/bots/{operation}') for operation in ('template-queries', 'template-config-for-others', 'restart-for-others', 'status-for-others')),
     # Environment operations declare business operator/owner, not an acting user.
     ("post", "/openapi/v1/bots/{bot_id}/service-envs/{publication_id}/env-publish"),
     ("get", "/openapi/v1/bots/service-envs/env-publish/{baas_publish_id}/progress"),
@@ -449,15 +450,36 @@ _NO_USER_DIMENSION = {
         "get",
         f"{PUBLIC_API_PREFIX}/collaboration/task/context_collab/{{collab_context_id}}",
     ),
+    # Automatic Dima import execution is tenant-scoped. Any authenticated
+    # caller that can read a rule may inspect progress, create rule-bound Todos,
+    # and persist checkpoints; no Human actor is selected on these operations.
+    (
+        "get",
+        f"{PUBLIC_API_PREFIX}/collaboration/tasks/todos/sources/dima/auto-import-rules/active",
+    ),
+    (
+        "get",
+        f"{PUBLIC_API_PREFIX}/collaboration/tasks/todos/sources/dima/auto-import-rules/{{rule_id}}",
+    ),
+    (
+        "get",
+        f"{PUBLIC_API_PREFIX}/collaboration/tasks/todos/sources/dima/auto-import-rules/{{rule_id}}/progress",
+    ),
+    (
+        "post",
+        f"{PUBLIC_API_PREFIX}/collaboration/tasks/todos/sources/dima/auto-import-rules/{{rule_id}}/checkpoints",
+    ),
+    (
+        "post",
+        f"{PUBLIC_API_PREFIX}/collaboration/tasks/todos/sources/dima/auto-import-rules/{{rule_id}}/todos",
+    ),
 }
-
 # Read-only operations that accept a user_id as a caller-selected filter rather
 # than as the authenticated user's acting scope. They still require the query
 # parameter, but must not advertise the owner-mismatch 403.
 _USER_ID_FILTER_ONLY = {
     ("get", f"{PUBLIC_API_PREFIX}/collaboration/tasks/list"),
 }
-
 #: Operations whose ``user_id`` is a directory filter, not the self-confirm
 #: seam. Same spelling, opposite contract: elsewhere ``user_id`` is *who this
 #: call acts for* and must be the caller (403 otherwise); here it is *whose
@@ -468,12 +490,18 @@ _USER_ID_FILTER_ONLY = {
 #: contract spelling). There is no whoami fall-back: the param names whose
 #: identity to return, and its absence is a 422.
 _DIRECTORY_USER_ID = {("get", f"{PUBLIC_API_PREFIX}/org/user")}
-
 # Operations that are user-scoped but deliberately non-delegable. They derive
 # the actor from the verified human principal and therefore publish no
 # caller-selectable ``user_id``. They may still document a domain-specific 403
 # (the Join Request operation is mounted with the Space authorization errors).
 _AUTHENTICATED_SELF = {
+    (
+        "post",
+        f"{PUBLIC_API_PREFIX}/collaboration/tasks/bot-grants/reconcile",
+    ),
+    # Human self-service work-items snapshot: all user scoping comes from the
+    # signed principal, and an app-only caller cannot act for that human.
+    ("get", f"{PUBLIC_API_PREFIX}/bots/aicoding/work-items"),
     ("post", f"{PUBLIC_API_PREFIX}/bots/spaces/{{space_id}}/join-requests"),
     # README resolves the acting user from the verified principal; callers do
     # not get a second, steerable user_id query parameter.
@@ -486,12 +514,16 @@ _AUTHENTICATED_SELF = {
         f"{PUBLIC_API_PREFIX}/collaboration/tasks/bbs/personal-center/activities",
     ),
 }
-
+#: Authenticated-self routes that cannot return the standard owner-mismatch
+#: 403. They take no caller-selectable ``user_id`` and are mounted with the
+#: base response table instead of ``USER_SCOPED_ERROR_RESPONSES``.
+_AUTHENTICATED_SELF_WITHOUT_403 = {
+    ("get", f"{PUBLIC_API_PREFIX}/bots/aicoding/work-items"),
+}
 #: Bot Logs is excluded for a different reason and must stay that way — see the
 #: "Naming the end user" note in ``openapi_v1/__init__.py``. Its own ``user_id``
 #: is a filter over other people's traces, not the caller's scope.
 _LOGS_PREFIX = f"{PUBLIC_API_PREFIX}/bots/logs"
-
 #: What ``bot_id`` looks like, and must keep looking like: an address where it
 #: addresses a bot, a query parameter where it is one, and never a body field.
 #: This change deliberately moved none of them. ``none`` counts operations with
@@ -657,10 +689,37 @@ _LOGS_PREFIX = f"{PUBLIC_API_PREFIX}/bots/logs"
 # The owner-scoped collaboration repair adds one path-addressed, user-scoped
 # operation; the non-user Bot overview stays path-addressed in the same total.
 # The relay-session task read is account-level and carries no bot_id parameter.
-# Context collab (this change): the three operations under
-# /collaboration/task/context_collab address no bot, so "none" grows 144 -> 147.
-_BOT_ID_PLACEMENT = {"path": 226, "query": 1, "none": 147}
-
+# Context collab adds three operations with no Bot dimension: none 144 -> 147.
+# Todo adds one list operation with an optional bot_id query and nine operations
+# with no Bot dimension: query 1 -> 2, none 147 -> 156.
+# Team-space deletion adds one user-scoped operation with no Bot dimension:
+# none 156 -> 157. Owned-Bot grant reconciliation adds one authenticated-self
+# operation. Its optional body filter only narrows compensation; it is not a
+# path/query Bot resource address: none 157 -> 158. Todo template capability
+# discovery adds one user-scoped operation with no Bot dimension: none 158 -> 159.
+# The ten versioned Todo template management operations are also Space-scoped
+# rather than Bot-addressed: none 159 -> 169. The five template-driven stage
+# lifecycle operations (create-from-template, stage listing, outcome, resume,
+# and cancel) also have no Bot dimension: none 169 -> 174. The three Dima Todo
+# source reads have no Bot dimension: none 174 -> 177. The standard evaluation
+# workflow adds seven Bot-path-addressed user-scoped operations under
+# /bots/{bot_id}/eval: path 226 -> 233. Admin Caller expiry correction adds one
+# Bot-addressed operation: path 233 -> 234. Read-only Caller status adds one
+# Bot-path operation: path 234 -> 235. Bot MCP config read and update add two
+# Bot-path operations: path 235 -> 237. Dedicated recycle operation query
+# adds one OWNER-only Bot-path read: path 237 -> 238. The seven Dima
+# auto-import rule/progress operations plus rule-bound Todo creation are
+# Space-scoped rather than Bot-addressed, even though create and update accept
+# a Bot in the body. Product profile/progress operations are also not
+# Bot-addressed, and the five BotTeam management operations are Space-scoped:
+# none 177 -> 195 across the merged protocol and product surfaces. Product
+# runtime adds four Human/Space-scoped operations -- one Todo progress read and
+# three Product interaction operations -- so none 195 -> 199. The merged dev
+# baseline carries the template self-service operations; its Agent Coding
+# work-items snapshot then adds one more no-Bot aggregate: none 199 -> 200.
+# The targeted Product state-trigger is Human/Space-scoped and adds another
+# no-Bot aggregate: none 200 -> 201.
+_BOT_ID_PLACEMENT = {"path": 238, "query": 2, "none": 201}
 
 
 def _schema() -> dict:
@@ -875,7 +934,32 @@ def test_the_pinned_number_of_operations_take_it():
     # path-addressed placement mirrors _BOT_ID_PLACEMENT["path"] 219 -> 220).
     # The six service-Bot evaluation operations add six user-taking,
     # path-addressed operations: 292 -> 298 / 220 -> 226.
-    assert len(taking) == 298
+    # All ten Todo routes, including the two persisted-artifact reads, are also
+    # user-scoped, so the merged surface grows 298 -> 308. Context-collab derives
+    # its actor from the verified principal and adds no user_id query.
+    # Team-space deletion adds one more user-taking operation: 308 -> 309.
+    # The standard evaluation workflow adds seven more user-taking operations:
+    # sample-set read, task create/current read, environment create/current read/
+    # destroy, and result save: 309 -> 316.
+    # Admin Caller expiry correction keeps the verified actor user_id: 316 -> 317.
+    # Read-only Caller status adds one user-taking operation: 317 -> 318.
+    # Todo template capability discovery adds one account-level user-scoped
+    # operation: 318 -> 319. The ten versioned Todo template management
+    # operations are Space-scoped and explicitly user-scoped: 319 -> 329.
+    # The five template-driven stage lifecycle operations are also explicitly
+    # user-scoped: 329 -> 334. The three Dima Todo source reads are Human-scoped
+    # and explicitly user-scoped: 334 -> 337. Bot MCP config read and update
+    # both name the acting user: 337 -> 339. Dedicated recycle operation query
+    # adds one OWNER-only read: 339 -> 340. Dima auto-import rule management
+    # adds three Human-scoped operations; its five execution operations are
+    # tenant-scoped and live in _NO_USER_DIMENSION: 340 -> 343. BotTeam list,
+    # create, detail, update, and archive are Human/Space-scoped: 343 -> 348.
+    # Product Dima batch import is also Human/Space-scoped: 348 -> 349.
+    # Product runtime adds four more Human/Space-scoped operations, one
+    # Todo progress read and three Product interaction operations: 349 -> 353.
+    # The targeted Product state trigger adds one more explicit user-scoped
+    # operation: 353 -> 354.
+    assert len(taking) == 354
 
 
 def test_the_exempt_operations_take_none():
@@ -884,7 +968,7 @@ def test_the_exempt_operations_take_none():
     for method, path in _NO_USER_DIMENSION:
         operation = schema["paths"][path][method]
         assert _param(operation, USER_ID_QUERY) is None, f"{method.upper()} {path}"
-        assert "403" not in operation["responses"], f"{method.upper()} {path}"
+        assert ('403' in operation['responses']) is (path.rsplit('/', 1)[-1] in {'template-queries', 'template-config-for-others', 'restart-for-others', 'status-for-others'}), f'{method.upper()} {path}'
 
 
 def test_authenticated_self_operations_derive_the_user_from_the_principal():
@@ -972,8 +1056,17 @@ def test_bot_id_is_in_the_path_wherever_it_addresses_a_bot():
 def test_the_403_is_documented_on_exactly_the_user_scoped_operations():
     for path, method, operation in _operations(_schema()):
         documented = "403" in operation["responses"]
-        expected = _user_scoped(path, method) or (method, path) in _AUTHENTICATED_SELF
+        expected = _user_scoped(path, method) or (method, path) in _AUTHENTICATED_SELF or path.rsplit('/', 1)[-1] in {'template-queries', 'template-config-for-others', 'restart-for-others', 'status-for-others'}
+        expected = expected and (method, path) not in _AUTHENTICATED_SELF_WITHOUT_403
         assert documented is expected, f"{method.upper()} {path}"
+
+
+def test_aicoding_work_items_is_self_service_without_owner_mismatch_403():
+    """The route is user-scoped, but the user cannot be named on the wire."""
+    schema = _schema()
+    operation = schema["paths"][f"{PUBLIC_API_PREFIX}/bots/aicoding/work-items"]["get"]
+    assert _param(operation, USER_ID_QUERY) is None
+    assert "403" not in operation["responses"]
 
 
 def _request_body_models(schema: dict) -> set[str]:

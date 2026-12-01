@@ -9,6 +9,9 @@
   application enforces Provider/resource authorization. Responses use the V1
   `code/message/data/request_id` envelope and no-store headers; creation Location
   stays under this prefix. Framework/path/body/method errors are also enveloped.
+  AgentCard protocol/authentication errors explain the required method, JSON format,
+  size limit or Provider-admin credential. Internal failures return safe support
+  guidance with request_id, not raw exception details; shared non-A2A errors are unchanged.
   Card payloads preserve unknown fields. Chat and run controls remain exclusively
   on the legacy `/a2a/...` routes.
 
@@ -51,6 +54,10 @@
 - Versioned `/openapi/v1/collaboration/**` and `/api/v1/collaboration/**` HTTP delivery
   boundaries.
 - Request/response DTO translation and the common response envelope.
+- Request-scoped `traceId` on standard V1 JSON envelopes. The host's HTTP
+  tracing layer supplies the server ID before authentication. The separately
+  mounted session-token and native Human browser routers share the same
+  envelope behavior, including early browser-context and authentication errors.
 - The ten-operation Event Subscription and Delivery management surface,
   including write-only Webhook credentials, cursor pagination, optimistic
   revisions, synchronous test, DLQ replay, and audited skip adaptation.
@@ -80,6 +87,7 @@
 
 - `service-api/*`
 - HTTP and serialization utility crates
+- `bcs-network-tracing` for the resolved HTTP server trace ID extension
 
 ## Forbidden dependencies
 
@@ -173,3 +181,13 @@ than discarding it. Application enforces the configured issuer-user allowlist;
 being under `/api/v1` or passing the Cookie Origin check is not authorization.
 The request body remains count-only, and authorization denial maps to 403 with
 no authentication-source fallback.
+
+## A2A business-failure diagnostics
+
+A2A's transport boundary retains a request-local body snapshot under its existing
+2 MiB limit. Only failures produce `bcs_business_warning` records, through the
+neutral `bcs-observability` auxiliary API. Original field values (including unknown
+Card fields) are retained after credential redaction, not reconstructed from
+normalized application commands. Invalid JSON is explicitly omitted; successful
+requests emit no payload. The existing response envelope and admission behavior
+are unchanged. See `docs/observability/request-operation-logging.md` in BCS.
