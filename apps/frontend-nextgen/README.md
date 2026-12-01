@@ -633,3 +633,15 @@ Regression coverage: [lifecycle](test/services/workspace/botChatRunLifecycle.tes
 and [silent-run controls](test/components/Workspace/ChatRunIndicator.test.tsx).
 Production diagnosis still requires matching run IDs, receive times and UI state;
 these tests do not establish the cause of an individual deployed incident.
+
+## Configured provider model selection
+
+Template creation uses the selected template's public provider metadata; existing
+Bot task selectors use the addressed Bot catalog. Provider-qualified model IDs
+are opaque and are submitted unchanged with their execution `runtime`.
+The models API optionally returns `runtime`, `display_name`,
+`upstream_provider_id`, `upstream_provider_name` and `model_provider`; it does
+not expose provider keys, encrypted keys or upstream URLs. Routine create,
+update and readback preserve optional `runtime`, distinct from `runtime_stage`.
+Historical records need no migration. Switching templates remounts model controls
+so a previous template's provider selection is not copied to the next template.

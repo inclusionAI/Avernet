@@ -2,7 +2,7 @@ import { backendRequest } from '../httpClient';
 import type { BotRuntimeStage } from '@/domain/botWorkshop';
 import type { BackendApiEnvelope, BackendApiPage, BackendUnknownRecord } from '../types';
 import { userScopedParams } from './botController';
-import type { ChannelDto } from './botEditorChannelDtos';
+import type { ChannelDto } from './botEditorChannelDtos';import type { BotModelTarget } from '@/domain/botEditor';
 
 export interface SkillDto extends BackendUnknownRecord {
   skill_id: string;
@@ -66,6 +66,7 @@ export interface RoutineDto extends BackendUnknownRecord {
   enabled: boolean;
   timezone?: string;
   model?: string | null;
+  runtime?: string | null;
   timeout_secs?: number | null;
   gmt_modified?: string;
   next_run_at?: string;
@@ -77,9 +78,15 @@ export interface RoutineWrite {
   enabled: boolean;
   timezone?: string;
   model?: string;
+  runtime?: string;
   timeout_secs: number;
 }
 export interface BotEditorModelDto extends BackendUnknownRecord {
+  runtime?: string;
+  display_name?: string;
+  upstream_provider_id?: string;
+  upstream_provider_name?: string;
+  model_provider?: string;
   model_id: string;
   name: string;
   provider: string;
@@ -305,7 +312,9 @@ export const botEditorController = {
     request<SkillSetDto>(path(botId, `skill-sets/${setId}`), 'PUT', { owner_id: ownerId }, body),
   deleteSkillSet: (botId: string, setId: string, ownerId?: string) => request(path(botId, `skill-sets/${setId}`), 'DELETE', { owner_id: ownerId }),
   setSkillSetActive: (botId: string, setId: string, active: boolean, ownerId?: string) =>
-    request<SkillSetDto>(path(botId, `skill-sets/${setId}/${active ? 'activate' : 'deactivate'}`), 'POST', { owner_id: ownerId }),
+    request<SkillSetDto>(path(botId, `skill-sets/${setId}/${active ? 'activate' : 'deactivate'}`), 'POST', {
+      owner_id: ownerId,
+    }),
   listSkillSetSkills: (botId: string, setId: string, ownerId?: string) =>
     request<Array<{ skill_id: string; name: string; description?: string }>>(
       path(botId, `skill-sets/${setId}/skills`),
@@ -319,7 +328,9 @@ export const botEditorController = {
       path(botId, `skill-sets/${setId}/mcps`),
     ),
   setSkillSetMcp: (botId: string, setId: string, serverCode: string, active: boolean, ownerId?: string) =>
-    request(path(botId, `skill-sets/${setId}/mcps/${encodeURIComponent(serverCode)}`), active ? 'PUT' : 'DELETE', { owner_id: ownerId }),
+    request(path(botId, `skill-sets/${setId}/mcps/${encodeURIComponent(serverCode)}`), active ? 'PUT' : 'DELETE', {
+      owner_id: ownerId,
+    }),
   listResources: (botId: string, directory = '', ownerId?: string, suppressErrorNotification = false) =>
     backendRequest<BackendApiEnvelope<BackendApiPage<ResourceDto>>>(path(botId, 'resources'), {
       method: 'GET',
@@ -360,11 +371,13 @@ export const botEditorController = {
       page_size: 100,
       owner_id: ownerId,
     }),
-  listModels: (botId: string, ownerId?: string) =>
+  listModels: (botId: string, ownerId?: string, query?: BotModelTarget & { page?: number }) =>
     request<BackendApiPage<BotEditorModelDto>>(path(botId, 'models'), 'GET', {
-      page: 1,
+      page: query?.page || 1,
       page_size: 100,
       owner_id: ownerId,
+      ...(query?.stage ? { stage: query.stage } : {}),
+      ...(query?.device_uuid ? { device_uuid: query.device_uuid } : {}),
     }),
   createRoutine: (botId: string, body: RoutineWrite, ownerId?: string) =>
     request<RoutineDto>(path(botId, 'routines'), 'POST', { owner_id: ownerId }, body),
@@ -476,5 +489,11 @@ export const botEditorController = {
   stealEditLock: (botId: string, ownerId?: string, requestOptions?: EditLockRequestOptions) =>
     request<EditLockDto>(path(botId, 'edit-lock/steal'), 'POST', { owner_id: ownerId }, undefined, requestOptions),
   releaseEditLock: (botId: string, ownerId?: string, requestOptions?: EditLockRequestOptions) =>
-    request<{ released: boolean }>(path(botId, 'edit-lock'), 'DELETE', { owner_id: ownerId }, undefined, requestOptions),
+    request<{ released: boolean }>(
+      path(botId, 'edit-lock'),
+      'DELETE',
+      { owner_id: ownerId },
+      undefined,
+      requestOptions,
+    ),
 };

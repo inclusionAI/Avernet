@@ -1,0 +1,85 @@
+/** @jest-environment jsdom */
+import { CodingModelConfigField } from '@/components/BotWorkshop/CreateBotModal/agentCoding/legacy/appcoding/CodingModelConfigField';
+import { RoutineModelSelect } from '@/components/BotWorkshop/Editor/RoutineModelSelect';
+import { getTemplateProviderModels } from '@/utils/templateModelProviders';
+import { fireEvent, render, screen } from '@testing-library/react';
+
+const providers = getTemplateProviderModels({
+  ext_config: {
+    model_providers: [{ id: 'alpha', name: 'Alpha', models: [{ id: 'vendor/model', display_name: 'Provider Model' }] }],
+  },
+});
+jest.mock('@/hooks/useHumanIdentity', () => ({ useHumanIdentity: () => ({ identity: undefined }) }));
+jest.mock('@/components/BotWorkshop/CreateBotModal/agentCoding/legacy/appcoding/compat/CodefuseAuthModal', () => ({
+  __esModule: true,
+  default: () => null,
+}));
+jest.mock('@/components/ui/Select', () => {
+  const React = require('react');
+  const Change = React.createContext(null);
+  return {
+    Select: ({ onValueChange, children }: any) => <Change.Provider value={onValueChange}>{children}</Change.Provider>,
+    SelectContent: ({ children }: any) => <>{children}</>,
+    SelectTrigger: () => null,
+    SelectValue: () => null,
+    SelectGroup: ({ children }: any) => <>{children}</>,
+    SelectItem: ({ value, children }: any) => {
+      const change = React.useContext(Change);
+      return (
+        <button type="button" role="option" onClick={() => change(value)}>
+          {children}
+        </button>
+      );
+    },
+  };
+});
+beforeAll(() => {
+  window.requestAnimationFrame = (callback) => {
+    callback(0);
+    return 1;
+  };
+  window.cancelAnimationFrame = jest.fn();
+  Element.prototype.scrollIntoView = jest.fn();
+});
+it.each(['non-service', 'service'])('keeps provider model/runtime for %s creation', () => {
+  const onChange = jest.fn();
+  render(
+    <CodingModelConfigField
+      initialConfig={{ support_engines: ['codex'] }}
+      additionalModelOptions={providers}
+      onChange={onChange}
+    />,
+  );
+  fireEvent.click(screen.getByText('请选择默认模型'));
+  expect(screen.getByText('Alpha')).toBeTruthy();
+  expect(screen.getByText('GLM-5.2')).toBeTruthy();
+  fireEvent.click(screen.getByText('Provider Model'));
+  expect(onChange).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      model: 'codex/provider/alpha/vendor/model',
+      runtime: 'codex',
+    }),
+  );
+  expect(screen.getByText('Alpha / Provider Model')).toBeTruthy();
+});
+it('task selection preserves full ID and runtime, and default clears both', () => {
+  const onChange = jest.fn();
+  render(<RoutineModelSelect models={providers} onChange={onChange} allowDefaultModel loading={false} />);
+  fireEvent.click(screen.getByRole('option', { name: 'Alpha / Provider Model' }));
+  expect(onChange).toHaveBeenLastCalledWith(providers[0].id, 'codex');
+  fireEvent.click(screen.getByRole('option', { name: '跟随 Bot 默认模型' }));
+  expect(onChange).toHaveBeenLastCalledWith(undefined, undefined);
+});
+
+it('does not erase an already configured provider model during the first render', () => {
+  const onChange = jest.fn();
+  render(
+    <CodingModelConfigField
+      initialConfig={{ model: providers[0].id, runtime: 'codex' }}
+      modelOptions={providers}
+      onChange={onChange}
+    />,
+  );
+  expect(onChange.mock.calls.length).toBeGreaterThan(0);
+  expect(onChange.mock.calls.every(([value]) => value.model === providers[0].id)).toBe(true);
+});

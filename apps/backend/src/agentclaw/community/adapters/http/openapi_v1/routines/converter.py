@@ -74,6 +74,7 @@ def _map_routine(data: dict) -> Routine:
         enabled=bool(data.get("enabled", False)),
         timezone=sched.get("tz") or None,
         model=str(model) if model else None,
+        runtime=payload.get("runtime") if isinstance(payload.get("runtime"), str) else None,
         timeout_secs=timeout_secs,
         next_run_at=_ms_to_iso(next_run_ms) or None,
         gmt_create=_ms_to_iso(data.get("created_at_ms")),

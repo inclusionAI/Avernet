@@ -8,6 +8,9 @@ export function useRoutineModels(onLoadModels: () => Promise<BotEditorModel[]>) 
   const [loading, setLoading] = useState(true);
   useEffect(() => {
     let active = true;
+    setModels([]);
+    setError('');
+    setLoading(true);
     void onLoadModels()
       .then((items) => {
         if (active) setModels(items);

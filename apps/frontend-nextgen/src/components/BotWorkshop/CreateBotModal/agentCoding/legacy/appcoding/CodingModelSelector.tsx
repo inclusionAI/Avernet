@@ -11,6 +11,8 @@ import {
   getModelRuntime,
   getRuntimeIcon,
 } from './compat/runtime';
+import { getProviderModelDisplayName } from '@/utils/templateModelProviders';
+import { ProviderModelGroups } from './ProviderModelGroups';
 interface CodingModelSelectorProps {
   disabled: boolean;
   selectedModel: ModelOption | null;
@@ -93,17 +95,10 @@ export function CodingModelSelector({
   );
   const providerOptions = (models: ModelOption[]) => (
     <>
-      {Object.entries(
-        models
-          .filter((model) => !isCodefuseAuthPlaceholder(model))
-          .reduce<Record<string, ModelOption[]>>((groups, model) => {
-            const provider = model.provider || 'Other';
-            (groups[provider] ||= []).push(model);
-            return groups;
-          }, {}),
-      ).map(([provider, providerModels]) => (
-        <div key={provider}>{providerModels.map(renderModelOption)}</div>
-      ))}
+      <ProviderModelGroups
+        models={models.filter((model) => !isCodefuseAuthPlaceholder(model))}
+        renderModel={renderModelOption}
+      />
       {models.some(isCodefuseAuthPlaceholder) ? authPanel : null}
     </>
   );
@@ -127,9 +122,7 @@ export function CodingModelSelector({
             className: selectedModel ? 'text-blue-500' : 'text-slate-400',
           })}
           {selectedModel ? (
-            <span className="truncate">
-              {selectedModel.displayName || selectedModel.display_name || selectedModel.name || selectedModel.id}
-            </span>
+            <span className="truncate">{getProviderModelDisplayName(selectedModel)}</span>
           ) : isResolvingInitialModel ? (
             <span className="text-slate-400">模型列表加载中...</span>
           ) : (

@@ -2,6 +2,7 @@ import { Input } from '@/components/ui/Input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/Select';
 import type { BotEditorModel, BotEditorRoutineInput } from '@/domain/botEditor';
 import { Loader2 } from 'lucide-react';
+import { RoutineModelSelect } from './RoutineModelSelect';
 
 export function RoutineExecutionEnvironment({
   form,
@@ -27,24 +28,14 @@ export function RoutineExecutionEnvironment({
       <div className="grid gap-4 sm:grid-cols-3">
         <label className="block text-sm">
           模型
-          <Select
-            value={form.model || '__bot_default__'}
-            disabled={loading}
-            onValueChange={(model) => onChange({ ...form, model: model === '__bot_default__' ? undefined : model })}
-          >
-            <SelectTrigger className="mt-1" aria-label="执行模型">
-              <SelectValue placeholder="选择模型" />
-            </SelectTrigger>
-            <SelectContent>
-              {allowDefaultModel ? <SelectItem value="__bot_default__">跟随 Bot 默认模型</SelectItem> : null}
-              {models.map((model) => (
-                <SelectItem key={model.id} value={model.id}>
-                  {model.name}
-                  {model.provider ? ` · ${model.provider}` : ''}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <RoutineModelSelect
+            models={models}
+            model={form.model}
+            runtime={form.runtime}
+            loading={loading}
+            allowDefaultModel={allowDefaultModel}
+            onChange={(model, runtime) => onChange({ ...form, model, runtime })}
+          />
           {loading ? (
             <span className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
               <Loader2 className="size-3 animate-spin" />

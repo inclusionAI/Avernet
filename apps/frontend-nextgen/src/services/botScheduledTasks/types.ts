@@ -55,6 +55,7 @@ export interface ManagedRoutine extends RoutineTarget {
   enabled: boolean;
   timezone: string;
   model?: string;
+  runtime?: string;
   timeoutSecs: number;
   createdAt?: string;
   modifiedAt?: string;
@@ -110,6 +111,7 @@ export interface RoutineDto extends RoutineTarget {
   enabled: boolean;
   timezone?: string | null;
   model?: string | null;
+  runtime?: string | null;
   timeout_secs?: number | null;
   gmt_create?: string;
   gmt_modified?: string;

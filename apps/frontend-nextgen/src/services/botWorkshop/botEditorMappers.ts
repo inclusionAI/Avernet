@@ -75,6 +75,7 @@ export const mapRoutine = (item: RoutineDto): BotEditorRoutine => ({
   enabled: item.enabled,
   timezone: item.timezone,
   model: item.model ?? undefined,
+  runtime: item.runtime ?? undefined,
   timeoutSecs: item.timeout_secs ?? undefined,
   modifiedAt: item.gmt_modified,
   nextRunAt: item.next_run_at,
@@ -87,6 +88,7 @@ export const toRoutineWrite = (input: BotEditorRoutineInput) => ({
   enabled: input.enabled,
   timezone: input.timezone,
   model: input.model || undefined,
+  ...(input.runtime ? { runtime: input.runtime } : {}),
   timeout_secs: input.timeoutSecs,
 });
 

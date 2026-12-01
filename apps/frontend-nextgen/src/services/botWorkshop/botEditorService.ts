@@ -14,6 +14,7 @@ import { clearBotCdnConfig, splitScopedBotId, storeBotCdnConfigs } from '@/servi
 import { dataOr, mapPublication, mapResource, mapScreen, mapSkill, toRoutineWrite } from './botEditorMappers';
 import { desktopCapabilityPolicy } from './desktopCapabilityPolicy';
 import { isImageResourcePath } from './resourcePreview';
+import { listRoutineModelCatalog } from './routineModelCatalog';
 
 async function listAllConsumableSpaceSkills(spaceId: string): Promise<SpaceSkillDto[]> {
   const pageSize = 100;
@@ -325,11 +326,11 @@ export const botEditorService = {
     botEditorController.createDirectory(botId, path, ownerId),
   async listResources(botId: string, directory = '', ownerId?: string, suppressErrorNotification = false) {
     return (
-      (await (suppressErrorNotification
-        ? botEditorController.listResources(botId, directory, ownerId, true)
-        : botEditorController.listResources(botId, directory, ownerId))).data?.items?.map((item) =>
-        mapResource(item, directory),
-      ) ?? []
+      (
+        await (suppressErrorNotification
+          ? botEditorController.listResources(botId, directory, ownerId, true)
+          : botEditorController.listResources(botId, directory, ownerId))
+      ).data?.items?.map((item) => mapResource(item, directory)) ?? []
     );
   },
   deleteResource: (botId: string, path: string, ownerId?: string) =>
@@ -395,14 +396,7 @@ export const botEditorService = {
       finishedAt: run.finished_at,
     }));
   },
-  async listRoutineModels(botId: string, ownerId?: string) {
-    const response = await botEditorController.listModels(botId, ownerId);
-    return (response.data?.items ?? []).map((item) => ({
-      id: item.model_id,
-      name: item.name || item.model_id,
-      provider: item.provider,
-    }));
-  },
+  listRoutineModels: listRoutineModelCatalog,
   saveEngineConfig: (botId: string, config: BotEngineConfig, ownerId?: string) =>
     botEditorController.updateEngineConfig(botId, config, ownerId),
   async loadEngineConfig(botId: string, ownerId?: string) {

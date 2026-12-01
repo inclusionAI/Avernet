@@ -26,5 +26,11 @@ class Model(BaseModel):
     name: str = Field(description="Display name; may be empty.")
     provider: str = Field(description="Provider name; may be empty.")
 
+    runtime: str | None = Field(default=None, description="Execution engine, not provider identity.")
+    display_name: str | None = Field(default=None, description="Friendly model display name.")
+    upstream_provider_id: str | None = Field(default=None, description="Configured upstream provider ID.")
+    upstream_provider_name: str | None = Field(default=None, description="Configured upstream display name.")
+    model_provider: str | None = Field(default=None, description="Runtime provider configuration name.")
+
 
 __all__ = ["Model"]

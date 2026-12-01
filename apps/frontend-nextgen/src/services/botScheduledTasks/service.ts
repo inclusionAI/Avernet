@@ -5,22 +5,22 @@ import { loadRoutineLock } from './locks';
 import { batchOutcome, isBatch, runOutcome } from './results';
 import {
   createRequestTargets,
-  routineKey,
   routineIdentityParams,
+  routineKey,
   targetParams,
-  type RoutineAddress,
-  type RoutineStage,
   type ManagedRoutine,
-  type RoutineContext,
-  type RoutineForm,
-  type RoutineRun,
-  type RoutineScope,
-  type RoutineDto,
-  type RoutineRunDto,
-  type RuntimePage,
-  type RoutineTarget,
   type OperationResult,
+  type RoutineAddress,
+  type RoutineContext,
+  type RoutineDto,
+  type RoutineForm,
   type RoutineOperationBatch,
+  type RoutineRun,
+  type RoutineRunDto,
+  type RoutineScope,
+  type RoutineStage,
+  type RoutineTarget,
+  type RuntimePage,
 } from './types';
 export type RoutineLock = EditLockDto;
 function retainTarget<T extends RoutineTarget>(row: T, addressed: RoutineTarget): T {
@@ -47,6 +47,7 @@ export function mapManagedRoutine(row: RoutineDto, scope: RoutineScope): Managed
     enabled: row.enabled,
     timezone: row.timezone ?? '',
     model: row.model ?? undefined,
+    runtime: row.runtime ?? undefined,
     timeoutSecs: row.timeout_secs ?? 86400,
     createdAt: row.gmt_create,
     modifiedAt: row.gmt_modified,
@@ -127,6 +128,7 @@ export function createRoutineClient(
         enabled: form.enabled,
         timezone: form.timezone,
         model: form.model || undefined,
+        ...(form.runtime ? { runtime: form.runtime } : {}),
         timeout_secs: form.timeoutSecs,
       };
       if (!original) {
