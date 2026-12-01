@@ -13,6 +13,7 @@ from agentclaw.community.core.devices.services.baas_restart_support import (
     RESTART_IMAGE_POLICY_ON_SUCCESS_KEY,
     RESTART_REQUEST_ID_KEY,
     RESTART_WORKFLOW_BASELINE_KEY,
+    build_restart_publish_poll_payload as build_restart_publish_poll_payload,
     read_bot_ext_snapshot,
     read_restart_codefuse_token,
     resolve_restart_image_policy,
@@ -115,39 +116,6 @@ def build_create_init_payload(
         "owner_id": owner_id,
         "publish_id": publish_id,
     }
-
-
-def build_restart_publish_poll_payload(
-    *,
-    binding_id: int,
-    bot_id: str,
-    owner_id: str,
-    publish_id: int | None,
-    started_at_epoch_s: float,
-    bot_uuid: str | None,
-    image_policy_on_success: str | None = None,
-    request_id: str | None = None,
-    workflow_baseline: int | None = None,
-    require_request_match: bool = False,
-) -> dict:
-    payload = {
-        "binding_id": binding_id,
-        "bot_id": bot_id,
-        "owner_id": owner_id,
-        "started_at_epoch_s": started_at_epoch_s,
-        "bot_uuid": bot_uuid,
-    }
-    if publish_id is not None:
-        payload["publish_id"] = publish_id
-    if image_policy_on_success is not None:
-        payload["image_policy_on_success"] = image_policy_on_success
-    if request_id is not None:
-        payload["request_id"] = request_id
-    if workflow_baseline is not None:
-        payload["workflow_baseline"] = workflow_baseline
-    if require_request_match:
-        payload["require_request_match"] = True
-    return payload
 
 
 def _require_int(payload: Optional[dict], key: str) -> int:
