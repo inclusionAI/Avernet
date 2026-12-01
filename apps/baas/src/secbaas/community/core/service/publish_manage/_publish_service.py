@@ -4124,6 +4124,14 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                         f"tenant={tenant}, env={env})"
                     )
                 image_config_ready = True
+                if pinned_sandbox is not None:
+                    record_repo.update_extra_config(
+                        record_id=record.id, tenant=tenant, env=env, modifier=operator,
+                        extra_config={
+                            **(getattr(record, "extra_config", None) or {}),
+                            "exclusive_device_update": True,
+                        },
+                    )
                 # Only expose PROCESSING after the configuration write returns
                 # without raising; a zero-row result is warning-only.
                 record_repo.update_result(
@@ -5172,6 +5180,11 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
         self,
         callback: DeviceCallbackRequest,
     ) -> dict[str, str]:
+        return await self._handle_device_callback(callback, timed_out=False)
+
+    async def _handle_device_callback(
+        self, callback: DeviceCallbackRequest, *, timed_out: bool,
+    ) -> dict[str, str]:
         """Handle start hook callback from async workers or external systems.
 
         Drives the state update chain:
@@ -5243,28 +5256,43 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
             )
             return {"status": "ignored", "reason": "no PROCESSING record found"}
 
-        # Update device status
-        if normalized_status == "SUCCESS":
-            device_repo.update_device(
+        # Only the physical replacement from this publish may update its device row.
+        record_config = getattr(publish_record, "extra_config", None)
+        guarded = isinstance(record_config, dict) and record_config.get("exclusive_device_update") is True
+        physical_props = getattr(device, "provider_device_props", None)
+        matches = True
+        if guarded:
+            matches = (
+                isinstance(physical_props, dict)
+                and physical_props.get("exclusive_update_publish_id") == callback.publish_id
+                and bool(device.provider_device_id)
+                and physical_props.get("sandbox_id") == device.provider_device_id
+                and device.status in {DeviceStatus.PENDING.value, DeviceStatus.ACTIVE.value}
+                and (timed_out or callback.provider_device_id == device.provider_device_id)
+            )
+        success = normalized_status == "SUCCESS"
+        err_msg = None if success else (callback.stderr or "Start hook failed")
+        if matches:
+            new_status = DeviceStatus.ACTIVE.value if success else DeviceStatus.FAILED.value
+            rows = device_repo.update_device(
                 device_id=device.id,
                 tenant=tenant,
                 env=tenant_env,
                 modifier="callback",
-                status=DeviceStatus.ACTIVE.value,
+                status=new_status,
+                **({"err_msg": err_msg} if err_msg is not None else {}),
+                **({
+                    "expected_provider_device_id": device.provider_device_id,
+                    "expected_status": device.status,
+                } if guarded else {}),
             )
-            logger.info(f"Device {callback.device_uuid} set to ACTIVE via callback")
-        else:
-            err_msg = callback.stderr or "Start hook failed"
-            device_repo.update_device(
-                device_id=device.id,
-                tenant=tenant,
-                env=tenant_env,
-                modifier="callback",
-                status=DeviceStatus.FAILED.value,
-                err_msg=err_msg,
-            )
-            logger.info(f"Device {callback.device_uuid} set to FAILED via callback")
+            if guarded and rows != 1:
+                return {"status": "ignored", "reason": "exclusive update target changed"}
+            logger.info(f"Device {callback.device_uuid} set to {new_status} via callback")
+        if guarded and not matches and not timed_out:
+            return {"status": "ignored", "reason": "exclusive update target changed"}
 
+        if not success and not guarded:
             retried = await self._drive_record_attempt(
                 record=publish_record,
                 tenant=tenant,
@@ -6129,7 +6157,11 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
             )
 
             try:
-                result = await self.handle_device_callback(callback)
+                record_config = getattr(record, "extra_config", None)
+                if isinstance(record_config, dict) and record_config.get("exclusive_device_update") is True:
+                    result = await self._handle_device_callback(callback, timed_out=True)
+                else:
+                    result = await self.handle_device_callback(callback)
                 logger.info(
                     f"[timeout] Synthetic FAILED callback processed for "
                     f"record={record.id}, device_uuid={record.device_uuid}, "
