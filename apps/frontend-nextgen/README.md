@@ -73,6 +73,15 @@ and [Session service](test/services/workspace/sessionService.test.ts).
 
 ## Group and Session invitation links
 
+The Group header and Group management panel enable **分享协作群** only when
+the selected role appears in the Group roster, using list member summaries
+until full details are available. Public visibility, management permission,
+and Session-only participation do not count as Group membership. Switching
+to a non-member closes any open Group share popover and disables the button
+with the hint “当前角色不是协作群成员”. Session sharing is unchanged. See the
+[header](test/pages/Workspace/components/GroupHeader.test.tsx) and
+[management panel](test/pages/Workspace/components/ManagePanel/GroupManagePanel.test.tsx) tests.
+
 The [invitation landing hook](src/pages/Workspace/hooks/useInviteAccept.ts) first
 calls the authenticated, read-only [BCS invitation preflight](../bcs/api-contracts/v1/openapi/invitations.yaml).
 BCS determines whether the signed-in Human is already a participant of the exact
