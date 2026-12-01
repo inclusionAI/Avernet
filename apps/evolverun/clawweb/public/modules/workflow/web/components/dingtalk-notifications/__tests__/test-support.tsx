@@ -17,6 +17,9 @@ export function notification(overrides: Partial<DingTalkNotification> = {}): Din
   return { notificationId: 'notification-1', nodeId: 'review', cardId: 'card-1', purpose: 'approval', title: '人工审批通知',
     targetType: 'user', recipients: ['staff-1'], robotCode: 'robot-1', attempts: [attempt()], canQuery: true, canResend: true, ...overrides }
 }
+export function lifecycleNotification(overrides: Partial<DingTalkNotification> = {}): DingTalkNotification {
+  return notification({ cardId: null, purpose: 'lifecycle', lifecycleEvent: 'node_succeeded', title: '节点完成通知', ...overrides })
+}
 export function json(value: unknown, status = 200) {
   return new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } })
 }
