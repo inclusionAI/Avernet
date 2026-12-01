@@ -36,6 +36,7 @@ from secbaas.community.api.publish_manage import (
 from secbaas.community.core.service.publish_manage import DefaultPublishService
 from secbaas.community.core.service.publish_manage._publish_service import (
     _NoopChangeFlowObserver,
+    batch_ordinal_name,
     stage_display_name,
 )
 from secbaas.community.plugins.changeflow.noop._noop_observer import (
@@ -1132,6 +1133,18 @@ class TestStageDisplayNameExceptional:
         # BaaS 99 → CF 100 → BATCH_100
         batch = SimpleNamespace(batch_index=99)
         assert stage_display_name(batch) == "BATCH_100"
+
+    def test_ordinal_name_bool_falls_back_to_first(self):
+        # bool is rejected by batch_ordinal_name's int guard → cf_idx=1 → FIRST
+        assert batch_ordinal_name(True) == "FIRST"  # noqa: FBT003
+
+    def test_ordinal_name_non_int_falls_back_to_first(self):
+        # non-int cf_idx → cf_idx=1 → FIRST (line 139)
+        assert batch_ordinal_name("not-int") == "FIRST"
+
+    def test_ordinal_name_high_uses_batch_n(self):
+        # past the spelled-out set → BATCH_{N} (line 144)
+        assert batch_ordinal_name(20) == "BATCH_20"
 
 
 # ===========================================================================
