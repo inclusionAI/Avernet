@@ -1,0 +1,22 @@
+apps/frontend-nextgen/README.md
+  h_b601d8706f5d44 469-474
+apps/frontend-nextgen/src/domain/recovery/types.ts
+  h_b601d8706f5d44 40-41
+apps/frontend-nextgen/src/pages/EvolutionFactory/Recovery/RecoveryBotIdentity.tsx
+  h_b601d8706f5d44 1-57
+apps/frontend-nextgen/src/pages/EvolutionFactory/Recovery/RecoveryBotOptions.tsx
+  h_b601d8706f5d44 11,139,246
+apps/frontend-nextgen/test/evolution/recoveryBotOptions.test.tsx
+  h_b601d8706f5d44 1-101
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "f84513efe81dd80b151df5ab8fc8d85efdfd4082",
+  "prompts": {},
+  "humans": {
+    "h_b601d8706f5d44": {
+      "author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}
