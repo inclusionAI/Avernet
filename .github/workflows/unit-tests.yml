@@ -181,6 +181,15 @@ jobs:
         working-directory: ${{ github.workspace }}
         run: python3 -m unittest discover -s singlebox/ci/tests -p 'test_bcs_*.py'
 
+      # Behavior tests for the E2E changed-line coverage helpers; stdlib-only.
+      - name: Validate BCS E2E coverage gate helpers
+        if: steps.changes.outputs.skip-bcs != 'true'
+        working-directory: ${{ github.workspace }}
+        env:
+          PYTHONPATH: apps/bcs/scripts
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: python3 -m unittest apps/bcs/scripts/test_changed_line_cov.py
+
       - name: Cache instrumented Rust dependencies
         if: steps.changes.outputs.skip-bcs != 'true'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
