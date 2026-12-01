@@ -319,6 +319,16 @@ File content must also include the uploaded `artifact_id` as described above.
 Historical labels remain readable and exact committed receipts replay unchanged;
 a new request ID does not exempt a legacy payload from the new-report rules.
 
+For every accepted event, `event.artifacts: []` means **keep the Stage's current
+artifacts**, not clear them. A nonempty list fully replaces the previous list;
+artifacts are not merged or appended. Thus a human acceptance report for a
+`RUN_FINISHED` Stage can send `[]` without losing the executor's files/text/links
+or file `artifact_id`; successful downstream dispatch uses the retained output.
+If no output existed, `[]` leaves it empty. The event log and receipt identity
+still contain the original submitted event (including `[]`), not a rewritten copy
+of the retained output. Evidence checks and acceptance/error-field updates remain
+unchanged. Existing receipts replay without reapplying or repairing historical state.
+
 Only `RUN_FAILED`, `RUN_FINISHED`, `ACCEPTANCE_SUCCEED` and `ACCEPTANCE_FAILED`
 are valid event types. Acceptance content is trusted caller input: it does not have to exactly
 cover the frozen stage conditions, and artifacts are not mandatory for a

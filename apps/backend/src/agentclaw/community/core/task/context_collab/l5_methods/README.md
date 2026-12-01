@@ -34,7 +34,14 @@ receipts replay before the new-fact guard; their original evidence is not rewrit
 
 For a valid delivered allocation, `ACCEPTANCE_SUCCEED` and `ACCEPTANCE_FAILED`
 directly settle a Stage in `CREATE`, `RUNNING` or `RUN_FINISHED` and save its
-reported artifacts/acceptances. Neither waits for a provider terminal observation
+acceptance results. For every accepted progress event, `artifacts: []` preserves
+the Stage's existing artifacts; only a nonempty list replaces the complete list
+(not a merge/append). This lets human review settle a `RUN_FINISHED` Stage without
+resending or erasing its output, including file download IDs. An empty list is not
+a clear operation. Evidence validation, audit Events and idempotency receipts
+retain the original submitted list; preserved output is not injected into the
+request payload or used to redefine a retry. Acceptance/error fields and existing
+receipt replay semantics are unchanged. Neither acceptance event waits for a provider terminal observation
 or synthesizes a `RUN_FINISHED` fact. Subsequent worker observations cannot
 regress the settled Stage. Only success enables successor advancement; failure
 follows its configured failure/feedback policy. Caller/evidence, allocation/lease,

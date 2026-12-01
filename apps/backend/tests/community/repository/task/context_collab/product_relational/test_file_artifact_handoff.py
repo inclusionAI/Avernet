@@ -197,6 +197,7 @@ def test_file_id_roundtrips_sql_queries_snapshots_and_download(file_runtime):
         review = {
             **event,
             "type": "ACCEPTANCE_SUCCEED",
+            "artifacts": [],
             "acceptances": [
                 {"condition": "design accepted", "passed": True, "reason": "reviewed"}
             ],
@@ -205,6 +206,16 @@ def test_file_id_roundtrips_sql_queries_snapshots_and_download(file_runtime):
             BASE + "/events", json={"request_id": "file-review", "event": review}
         )
         assert approved.status_code == 200, approved.text
+        with h.business.db.orm_session() as session:
+            assert json.loads(session.get(StageRolloutRow, stage_id).artifacts) == [
+                artifact
+            ]
+            reports = (
+                session.query(EventRow)
+                .filter_by(event_kind="product_runtime.stage.progress")
+                .all()
+            )
+            assert any(json.loads(row.payload)["event"] == review for row in reports)
     assert h.bot.send_message.await_count == 2
     message = h.bot.send_message.await_args.kwargs["message"]
     assert "产物名称：report\n产物类型：file" in message
