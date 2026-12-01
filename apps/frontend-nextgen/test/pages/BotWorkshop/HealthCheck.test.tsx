@@ -55,3 +55,19 @@ it('以编辑页一致的头像、名称、返回按钮渲染健康检查页', (
   expect(screen.getByLabelText('返回 Bot 管理')).toBeInTheDocument();
   expect(screen.getByText('测试 Bot')).toBeInTheDocument();
 });
+
+// 需求 2026120100121120499：「健康检查」升级为「智能进化」的常驻迁移通告横幅。
+it('顶部常驻展示升级为「智能进化」的下线通告横幅', () => {
+  render(<BotHealthCheckPage />);
+
+  expect(
+    screen.getByText(/「健康检查」已升级为/u, { exact: false }),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText(/原「健康检查」功能将于 12 月 10 日下线，如有特殊需求，请联系平台方沟通。/u),
+  ).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: '「智能进化」' })).toHaveAttribute(
+    'href',
+    '/evolution-factory',
+  );
+});

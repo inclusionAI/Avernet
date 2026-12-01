@@ -319,7 +319,7 @@ export const TODO_ENDPOINTS = {
 export function listTodoSpaces() {
   return backendRequest<BackendApiEnvelope<TodoSpacePageDto | TodoSpaceDto[]>>(TODO_ENDPOINTS.spaces, {
     method: 'GET',
-    params: { page_no: 1, page_size: 100, scope: 'accessible' },
+    params: userScopedParams({ page_no: 1, page_size: 100, scope: 'accessible' }),
     operation: 'list-todo-spaces',
     retryOnTransient: true,
   });
