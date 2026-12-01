@@ -1,0 +1,18 @@
+apps/frontend-nextgen/src/pages/Lab/Todos/components/TodoProductInteractionPanel.tsx
+  h_7d0b9a8bece088 50,60,63-76,110-112,118-120,122
+apps/frontend-nextgen/src/pages/Lab/Todos/components/product-interaction/InteractionMessage.tsx
+  h_7d0b9a8bece088 5,27-37,126,128
+apps/frontend-nextgen/test/pages/Lab/TodoProductInteraction.test.tsx
+  h_7d0b9a8bece088 373-410,614,628-630
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "741bb0c7b80a1072e2b6a12298edbb1deb39e897",
+  "prompts": {},
+  "humans": {
+    "h_7d0b9a8bece088": {
+      "author": "guoke.gk <guoke.gk@antgroup.com>"
+    }
+  }
+}
