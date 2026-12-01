@@ -33,7 +33,7 @@ injector.
 """
 from __future__ import annotations
 
-from typing import Annotated, cast  # noqa: UP035 - injector binding key must match provider side
+from typing import cast  # noqa: UP035 - injector binding key must match provider side
 
 from injector import Module, inject, provider, singleton
 
@@ -112,7 +112,6 @@ from agentclaw.community.core.task_queue.services.task_queue_service import Task
 from agentclaw.community.core.task_queue.services.registry import HandlerRegistry
 from agentclaw.community.log import get_logger
 from agentclaw.community.plugin_api.drm import DRMReaderPlugin
-from agentclaw.community.plugin_api.http_client import QUALIFIER_GENERAL, HttpClient
 from agentclaw.community.plugin_api.sandbox_runtime import SandboxRuntimeClient
 from agentclaw.community.plugin_api.tracer import TracerPlugin
 from agentclaw.community.core.repository.implementations.devices.device import DeviceRepository as UnifiedDeviceRepository
@@ -130,10 +129,9 @@ class DevicesModule(Module):
     def provide_sandbox_instance_probe(
         self,
         runtime: SandboxRuntimeClient,
-        http: Annotated[HttpClient, QUALIFIER_GENERAL],
         tracer: TracerPlugin,
     ) -> SandboxInstanceProbe:
-        return RuntimeSandboxInstanceProbe(runtime, http, tracer)
+        return RuntimeSandboxInstanceProbe(runtime, tracer)
 
     def configure(self, binder) -> None:
         from agentclaw.community.core.repository.implementations.devices.oss_to_nas_record import OssToNasRecordRepository as UnifiedOssToNasRecordRepository
