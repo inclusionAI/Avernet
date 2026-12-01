@@ -73,7 +73,7 @@ through `with_catalog_changes`, preserving existing constructor compatibility.
 | --- | --- | --- |
 | A2A registration | Composite create transaction succeeds | Validation/auth/duplicate checks or transaction fail |
 | `replace_card` | Store returns the committed replacement | Store fails |
-| `commit_card_with_visibility` | CAS returns true | CAS returns false or errors |
+| `commit_card_with_metadata` | CAS returns true | CAS returns false or errors |
 | `commit_card` | CAS returns true | CAS returns false or errors |
 
 Each successful commit emits exactly one notification from its owning Core.
@@ -125,8 +125,10 @@ remote saved, indexed or even a durable enqueue acknowledgment.
 Fields available from the committed record/binding:
 
 - `bot_id`, `provider_id`, `provider_bot_ref`, `revision`.
-- `mutation`: actual Core boundary, e.g. `register`, `replace_card`,
-  `commit_card_with_visibility`, `commit_card`. Do not guess update versus refresh.
+- `mutation`: semantic Core operation, e.g. `register`, `replace_card`,
+  `commit_card_with_metadata`, `commit_card`. The metadata CAS can commit
+  labels, status, user visibility and AgentId alongside the Card and visibility.
+  Do not guess update versus refresh.
 - Sanitized bounded `bot_name`, if already locally available; no Card body.
 - Existing `request_id` when nonempty. Existing trace correlation only if already
   available through an approved context; otherwise omit it.
