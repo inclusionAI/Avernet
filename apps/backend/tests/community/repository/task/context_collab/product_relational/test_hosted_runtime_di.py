@@ -3,7 +3,7 @@
 import json
 from types import SimpleNamespace
 from unittest.mock import Mock
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from injector import Injector
@@ -101,11 +101,14 @@ async def test_hosted_replan_feedback_creates_and_dispatches_a_successor(
 ):
     bot = FakeBot("z_design", ("z_design", "a_build"))
     if mixed:
-        output = json.loads(bot.send_and_wait_async.return_value["result"]["content"])
+        output = json.loads(bot.get_run.return_value["result"]["content"])
         output["stages"][1].update(
             action="RE_DO", adjustment="repeat build under unchanged instructions"
         )
-        bot.send_and_wait_async.return_value = {"result": {"content": output}}
+        bot.get_run.return_value = {
+            "status": "COMPLETED",
+            "result": {"content": output},
+        }
     injector = Injector([ProductProfileRuntimeModule()], auto_bind=False)
     injector.binder.bind(BotRepository, to=LiveBots())
     injector.binder.bind(TaskConfigRepositoryProtocol, to=replanning_configs)
@@ -136,16 +139,13 @@ async def test_hosted_replan_feedback_creates_and_dispatches_a_successor(
         after = await service.query_collet_rollout(collet.id)
 
     assert result.type.value == "OPTIMIZE"
-    bot.send_and_wait_async.assert_awaited_once()
-    assert (
-        bot.send_and_wait_async.await_args.kwargs["bot_id"]
-        == "todo-planner:planner-owner"
-    )
+    bot.get_run.assert_awaited_once()
+    assert bot.planning_requests[-1]["bot_id"] == "todo-planner:planner-owner"
     assert len(after) == 2
     assert after.current_rollout_id != rollouts[0].rollout_id
     assert after[1].stages[0].status is StatusEnum.RUNNING
     assert after[1].stages[1].status is StatusEnum.CREATE
-    assert bot.send_message.await_count == 2
+    assert bot.send_message.await_count - len(bot.planning_requests) == 2
     assert "Stage z_design：" in after[1].stages[0].input
     assert "repair the failed step" in after[1].stages[0].input
     assert "resolve the reported failure" not in after[1].stages[0].input
@@ -168,8 +168,8 @@ async def test_hosted_replan_feedback_creates_and_dispatches_a_successor(
             rollouts[0].rollout_id, "redo-hosted-1", "please retry"
         )
     assert replay == result
-    assert bot.send_and_wait_async.await_count == 1
-    assert bot.send_message.await_count == 2
+    assert bot.get_run.await_count == 1
+    assert bot.send_message.await_count - len(bot.planning_requests) == 2
 
 
 @pytest.mark.asyncio
@@ -187,7 +187,6 @@ async def test_product_replanning_actions_commit_stage_intent_and_replay(
 ):
     from agentclaw.community.core.task.context_collab.errors import (
         ContextCollabVersionConflict,
-        ContextCollabValidationError,
     )
     from agentclaw.community.core.task.context_collab.l5_methods.rollout_engine import (
         RolloutEngine,
@@ -218,24 +217,6 @@ async def test_product_replanning_actions_commit_stage_intent_and_replay(
         session.get(ColletRolloutRow, before[0].rollout_id).status = status.value
         session.get(ColletRow, collet.id).status = status.value
     with actor_context_scope(business.owner):
-        if status is not StatusEnum.ACCEPTANCE_SUCCEED and action == "DO_NOTHING":
-            with pytest.raises(
-                ContextCollabValidationError, match="failed tasks require"
-            ):
-                await service.interactive(
-                    before[0].rollout_id, "action-feedback-1", feedback
-                )
-            assert len(await service.query_collet_rollout(collet.id)) == 1
-            assert (
-                business.repo.replay(
-                    "action-feedback-1",
-                    "interactive",
-                    {"rollout_id": before[0].rollout_id, "content": feedback},
-                    business.owner,
-                )
-                is None
-            )
-            return
         result = await service.interactive(
             before[0].rollout_id, "action-feedback-1", feedback
         )
@@ -249,7 +230,7 @@ async def test_product_replanning_actions_commit_stage_intent_and_replay(
             {"rollout_id": before[0].rollout_id, "content": feedback},
             business.owner,
         )
-    assert bot.send_and_wait_async.await_count == (0 if action == "SHUTDOWN" else 1)
+    assert bot.get_run.await_count == (0 if action == "SHUTDOWN" else 1)
     assert result.type.value == action
     assert replay == result
     expected = [
@@ -273,7 +254,9 @@ async def test_product_replanning_actions_commit_stage_intent_and_replay(
     rerun = action in {"OPTIMIZE", "RE_DO"}
     assert len(after) == (2 if rerun else 1)
     assert after[0].status is status
-    assert bot.send_message.await_count == (2 if rerun else 1)
+    assert bot.send_message.await_count - len(bot.planning_requests) == (
+        2 if rerun else 1
+    )
     if rerun:
         # Fresh workflow, not unsupported selective evidence reuse.
         assert after[1].stages[0].status is StatusEnum.RUNNING
@@ -314,8 +297,8 @@ async def test_product_replanning_actions_commit_stage_intent_and_replay(
                 )
                 == result
             )
-        bot.send_and_wait_async.assert_not_awaited()
-        bot.send_message.assert_awaited_once()
+        bot.get_run.assert_not_awaited()
+        assert bot.send_message.await_count - len(bot.planning_requests) == 1
 
 
 @pytest.mark.asyncio
@@ -358,16 +341,20 @@ async def test_active_product_feedback_uses_planner_for_noop_and_replays_receipt
     assert result.type.value == "DO_NOTHING"
     assert "retry after feedback" in result.message
     assert replay == result
-    bot.send_and_wait_async.assert_awaited_once()
-    call = bot.send_and_wait_async.await_args.kwargs
+    bot.get_run.assert_awaited_once()
+    call = bot.planning_requests[-1]
     assert call["bot_id"] == "todo-planner:planner-owner"
     assert "请注意补充新回归测试" in call["message"]
-    assert "当前任务尚未验收成功" in call["message"]
+    assert call["message"] == (
+        "用户针对当前任务有如下互动反馈，请决策并回复用户：\n"
+        f"任务信息：collet_id={collet.id}，任务描述=build a feature\n"
+        "用户互动信息: 请注意补充新回归测试"
+    )
     assert len(unchanged) == 1
     assert unchanged.current_rollout_id == rollouts[0].rollout_id
     assert unchanged[0].stages == rollouts[0].stages
     assert not unchanged.stopped
-    bot.send_message.assert_awaited_once()
+    assert bot.send_message.await_count - len(bot.planning_requests) == 1
     assert stopped.type.value == "SHUTDOWN"
     assert after.stopped
 
@@ -421,16 +408,15 @@ async def test_active_product_feedback_can_replan_and_dispatch_a_successor(
 
     assert result.type.value == action
     assert replay == result
-    bot.send_and_wait_async.assert_awaited_once()
-    assert (
-        bot.send_and_wait_async.await_args.kwargs["bot_id"]
-        == "todo-planner:planner-owner"
-    )
+    bot.get_run.assert_awaited_once()
+    assert bot.planning_requests[-1]["bot_id"] == "todo-planner:planner-owner"
     assert len(after) == 2
     assert after.current_rollout_id != before.current_rollout_id
     assert after[1].stages[0].stage_rollout_id != stage.stage_rollout_id
     assert after[1].stages[0].status is StatusEnum.RUNNING
-    assert bot.send_message.await_count == (1 if status is StatusEnum.CREATE else 2)
+    assert bot.send_message.await_count - len(bot.planning_requests) == (
+        1 if status is StatusEnum.CREATE else 2
+    )
     call = bot.send_message.await_args.kwargs
     assert "message_id" not in call
     assert "请补充新的回归测试" in call["message"]
@@ -448,13 +434,25 @@ async def test_active_product_feedback_can_replan_and_dispatch_a_successor(
 
 
 @pytest.mark.asyncio
-async def test_stage_improvement_requires_a_typed_bot_proposal():
+async def test_stage_improvement_requires_a_typed_bot_proposal(business):
     bot, identities = FakeBot(), BotRepositoryRolloutIdentity(LiveBots())
     configs = Mock()
     configs.get_by_name.return_value = SimpleNamespace(
         config_type="single_string", config_value=json.dumps("todo-planner")
     )
-    strategy = AdaptiveStageImprovementStrategy(bot, identities, configs, "pre")
+    from agentclaw.community.core.task.context_collab.l6_products.persistence.replanning_conversations import (
+        SqlReplanningConversations,
+    )
+
+    profile = business.repo.create_profile(
+        "planner-direct", business.composition, business.stages, business.owner
+    )
+    persisted = business.repo.create_collet(
+        profile.id, "build a feature", business.owner
+    )
+    strategy = AdaptiveStageImprovementStrategy(
+        bot, identities, configs, "pre", SqlReplanningConversations(business.repo)
+    )
     stage = StageRollout(
         name="build",
         stage_rollout_id=7,
@@ -474,13 +472,13 @@ async def test_stage_improvement_requires_a_typed_bot_proposal():
         ("tests pass",),
     )
     snapshot = SimpleNamespace(
-        collet=SimpleNamespace(id=1),
-        current_rollout_id=2,
+        collet=persisted.collet,
+        current_rollout_id=persisted.current_rollout_id,
         specs=(spec,),
         current=lambda: SimpleNamespace(
             stages=[stage],
             status=StatusEnum.RUN_FAILED,
-            rollout_id=2,
+            rollout_id=persisted.current_rollout_id,
             content="build a feature",
         ),
     )
@@ -488,14 +486,11 @@ async def test_stage_improvement_requires_a_typed_bot_proposal():
         "stage-improvement-agent@1",
         snapshot,
         "please retry",
-        SimpleNamespace(principal_type="human", principal_id="creator"),
+        business.owner,
     )
     assert proposal.type.value == "OPTIMIZE"
     assert proposal.rerun == ("build",)
-    assert (
-        bot.send_and_wait_async.await_args.kwargs["bot_id"]
-        == "todo-planner:planner-owner"
-    )
+    assert bot.planning_requests[-1]["bot_id"] == "todo-planner:planner-owner"
     configs.get_by_name.assert_called_once_with(
         env="pre", config_name="to_do_task_re_plan_bot"
     )
@@ -614,7 +609,7 @@ async def test_avernet_assembles_named_delivery_and_creates_real_collet(
         requests.append(request)
         assert request.url.path == "/openapi/v1/messages"
         assert request.headers["authorization"] == "Bearer resolved-product-key"
-        assert "message_id" not in json.loads(request.content)
+        assert UUID(json.loads(request.content)["message_id"]).version == 4
         return httpx.Response(
             200,
             json={
@@ -680,36 +675,33 @@ async def test_avernet_assembles_named_delivery_and_creates_real_collet(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "status,action",
+    "status",
     [
-        (StatusEnum.RUN_FAILED, "DO_NOTHING"),
-        (StatusEnum.RUN_FAILED, "SHUTDOWN"),
-        (StatusEnum.ACCEPTANCE_FAILED, "SHUTDOWN"),
-        (StatusEnum.ACCEPTANCE_SUCCEED, "SHUTDOWN"),
-        (StatusEnum.RUNNING, "SHUTDOWN"),
-        (StatusEnum.RUN_FINISHED, "SHUTDOWN"),
+        StatusEnum.RUN_FAILED,
+        StatusEnum.ACCEPTANCE_FAILED,
+        StatusEnum.ACCEPTANCE_SUCCEED,
+        StatusEnum.RUNNING,
+        StatusEnum.RUN_FINISHED,
     ],
 )
-async def test_invalid_planning_output_writes_no_receipt_or_successor(
-    business, replanning_configs, status, action
+async def test_unauthorized_planner_shutdown_writes_no_receipt_or_successor(
+    business, replanning_configs, status
 ):
     from agentclaw.community.core.task.context_collab.errors import (
         ContextCollabValidationError,
     )
 
     bot = FakeBot("z_design", ("z_design", "a_build"))
-    valid = bot.send_and_wait_async.return_value
+    valid = bot.get_run.return_value
     invalid = json.loads(valid["result"]["content"])
-    if action == "SHUTDOWN":
-        invalid.update(
-            action=action, adjustment="planner thinks completion is impossible"
-        )
-        invalid["stages"][0].update(action=action, adjustment="planner elects to stop")
-    else:
-        invalid.update(action="DO_NOTHING", adjustment="")
-        for stage in invalid["stages"]:
-            stage.update(action="DO_NOTHING", adjustment="")
-    bot.send_and_wait_async.return_value = {"result": {"content": json.dumps(invalid)}}
+    invalid.update(
+        action="SHUTDOWN", adjustment="planner thinks completion is impossible"
+    )
+    invalid["stages"][0].update(action="SHUTDOWN", adjustment="planner elects to stop")
+    bot.get_run.return_value = {
+        "status": "COMPLETED",
+        "result": {"content": json.dumps(invalid)},
+    }
     injector = Injector([ProductProfileRuntimeModule()], auto_bind=False)
     injector.binder.bind(BotRepository, to=LiveBots())
     injector.binder.bind(TaskConfigRepositoryProtocol, to=replanning_configs)
@@ -731,10 +723,7 @@ async def test_invalid_planning_output_writes_no_receipt_or_successor(
         session.get(ColletRow, collet.id).status = status.value
     with actor_context_scope(business.owner):
         before = await service.query_collet_rollout(collet.id)
-        error = (
-            "explicit user request" if action == "SHUTDOWN" else "failed tasks require"
-        )
-        with pytest.raises(ContextCollabValidationError, match=error):
+        with pytest.raises(ContextCollabValidationError, match="explicit user request"):
             await service.interactive(
                 before[0].rollout_id, "invalid-plan-1", "please repair"
             )
@@ -753,17 +742,17 @@ async def test_invalid_planning_output_writes_no_receipt_or_successor(
             is None
         )
         assert after[0].stages[0].error_msg == "runtime failure"
-        bot.send_message.assert_awaited_once()
+        assert bot.send_message.await_count - len(bot.planning_requests) == 1
         # No accepted receipt exists: retrying the UUID can consume a valid plan.
-        bot.send_and_wait_async.return_value = valid
+        bot.get_run.return_value = valid
         result = await service.interactive(
             before[0].rollout_id, "invalid-plan-1", "please repair"
         )
         repaired = await service.query_collet_rollout(collet.id)
     assert result.type.value == "OPTIMIZE"
     assert len(repaired) == 2
-    assert bot.send_and_wait_async.await_count == 2
-    assert bot.send_message.await_count == 2
+    assert bot.get_run.await_count == 2
+    assert bot.send_message.await_count - len(bot.planning_requests) == 2
 
 
 @pytest.mark.asyncio
@@ -829,5 +818,5 @@ async def test_stop_fact_write_failure_rolls_back_receipt_and_allows_same_uuid_r
             )["type"]
             == "SHUTDOWN"
         )
-    bot.send_and_wait_async.assert_not_awaited()
-    bot.send_message.assert_awaited_once()
+    bot.get_run.assert_not_awaited()
+    assert bot.send_message.await_count - len(bot.planning_requests) == 1

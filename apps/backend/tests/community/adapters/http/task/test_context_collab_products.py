@@ -1,4 +1,4 @@
-"""Product routes retain DI, authenticated actor scope and HTTP guards."""
+"""Product routes retain DI, endpoint-specific trusted actor scopes and guards."""
 
 import logging
 from types import SimpleNamespace
@@ -23,6 +23,9 @@ from agentclaw.community.adapters.http.task.product_body_limits import (
     ProductBodyLimitRoute,
 )
 from agentclaw.community.adapters.http.task.context_collab.events import report_progress
+from agentclaw.community.adapters.http.task.context_collab.products import (
+    internal_rollout_reader,
+)
 from agentclaw.community.adapters.http.task.product_profiles import (
     create_collet,
     create_profile,
@@ -550,7 +553,7 @@ def test_stage_details_openapi_declares_get_and_bounded_limit(delivery):
 
 
 @pytest.mark.parametrize("base", [BASE, LEGACY])
-def test_rollout_query_delegates_with_authenticated_actor(delivery, base):
+def test_rollout_query_delegates_with_route_specific_actor(delivery, base):
     ambient = ActorContext(PrincipalRef("human", "not-the-http-caller"), "test")
     with actor_context_scope(ambient):
         response = delivery.client.get(base + "/collets/23/rollouts")
@@ -564,9 +567,12 @@ def test_rollout_query_delegates_with_authenticated_actor(delivery, base):
     assert data["rollouts"][0]["collet_id"] == 23
     assert data["rollouts"][0]["rollout_id"] == 5
     delivery.service.query_collet_rollout.assert_awaited_once_with(23, True)
-    assert delivery.actors == [
-        ActorContext(PrincipalRef("human", "authenticated-staff"), "api")
-    ]
+    expected = (
+        ActorContext(PrincipalRef("system", "product-runtime-ingress"), "product_query")
+        if base == BASE
+        else ActorContext(PrincipalRef("human", "authenticated-staff"), "api")
+    )
+    assert delivery.actors == [expected]
 
 
 @pytest.mark.parametrize("all_rollout", [True, False])
@@ -606,3 +612,114 @@ def test_interactive_rejects_unknown_fields_before_service(delivery):
     )
     assert response.status_code == 422
     delivery.service.interactive.assert_not_awaited()
+
+
+@pytest.mark.parametrize("auth_status", [302, 401])
+@pytest.mark.parametrize("supplied_cookie", [False, True])
+def test_internal_rollout_query_never_resolves_a_login(
+    delivery, auth_status, supplied_cookie
+):
+    auth_calls = []
+
+    def require_login():
+        auth_calls.append(True)
+        raise HTTPException(auth_status, "login required")
+
+    delivery.client.app.dependency_overrides[get_current_user] = require_login
+    ambient = ActorContext(PrincipalRef("human", "untrusted-ambient"), "test")
+    headers = {"X-User-Id": "spoofed", "X-Avernet-Principal": "spoofed"}
+    if supplied_cookie:
+        headers["Cookie"] = "session=untrusted"
+    with actor_context_scope(ambient):
+        response = delivery.client.get(
+            BASE + "/collets/23/rollouts",
+            params={"all_rollout": "false", "actor": "spoofed"},
+            headers=headers,
+            follow_redirects=False,
+        )
+        assert current_actor_context() == ambient
+    assert response.status_code == 200, response.text
+    assert auth_calls == []
+    assert delivery.actors == [
+        ActorContext(PrincipalRef("system", "product-runtime-ingress"), "product_query")
+    ]
+    delivery.service.query_collet_rollout.assert_awaited_once_with(23, False)
+
+
+@pytest.mark.parametrize("auth_status", [302, 401])
+@pytest.mark.parametrize(
+    "method,path,body",
+    [
+        ("get", LEGACY + "/collets/23/rollouts", None),
+        ("post", BASE + "/product_profiles", {"name": "coding", "stages": STAGES}),
+        ("post", BASE + "/collets", {"profile_id": 7, "content": "implement"}),
+        ("get", BASE + "/stages/23/messages", None),
+        (
+            "post",
+            BASE + "/rollouts/9/interactive",
+            {"interactive_uuid": "uuid-1", "interactive_context": "redo it"},
+        ),
+    ],
+)
+def test_other_product_routes_still_require_login(
+    delivery, auth_status, method, path, body
+):
+    def require_login():
+        raise HTTPException(auth_status, "login required")
+
+    delivery.client.app.dependency_overrides[get_current_user] = require_login
+    ambient = ActorContext(PrincipalRef("human", "ambient"), "test")
+    with actor_context_scope(ambient):
+        response = delivery.client.request(
+            method, path, json=body, follow_redirects=False
+        )
+        assert current_actor_context() == ambient
+    assert response.status_code == auth_status, response.text
+    assert delivery.actors == []
+    assert delivery.service.mock_calls == []
+
+
+@pytest.mark.parametrize(
+    "error,status",
+    [
+        (ContextCollabNotFoundError("collet missing"), 404),
+        (ContextCollabValidationError("invalid query"), 422),
+        (Forbidden("not authorized"), 403),
+    ],
+)
+def test_internal_rollout_query_preserves_errors_and_actor_scope(
+    delivery, error, status
+):
+    async def fail(*args):
+        delivery.actors.append(current_actor_context())
+        raise error
+
+    delivery.service.query_collet_rollout.side_effect = fail
+    ambient = ActorContext(PrincipalRef("human", "ambient"), "test")
+    with actor_context_scope(ambient):
+        response = delivery.client.get(BASE + "/collets/23/rollouts")
+        assert current_actor_context() == ambient
+    assert response.status_code == status, response.text
+    assert response.json().get("data") is None
+    assert delivery.actors == [
+        ActorContext(PrincipalRef("system", "product-runtime-ingress"), "product_query")
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failed", [False, True])
+async def test_internal_reader_restores_actor_in_the_same_task(failed):
+    ambient = ActorContext(PrincipalRef("human", "ambient"), "test")
+    with actor_context_scope(ambient):
+        scope = internal_rollout_reader()
+        await anext(scope)
+        assert current_actor_context() == ActorContext(
+            PrincipalRef("system", "product-runtime-ingress"), "product_query"
+        )
+        if failed:
+            with pytest.raises(RuntimeError, match="query failed"):
+                await scope.athrow(RuntimeError("query failed"))
+        else:
+            with pytest.raises(StopAsyncIteration):
+                await anext(scope)
+        assert current_actor_context() == ambient

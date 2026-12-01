@@ -21,10 +21,17 @@ from agentclaw.community.core.repository.implementations.task.task_artifact_repo
 )
 from agentclaw.community.core.repository.protocols.bot import BotRepository
 from agentclaw.community.core.task.context_collab.g1_secure_govern.actor_context import (
+    ActorContext,
     actor_context_scope,
 )
 from agentclaw.community.core.task.context_collab.l1_interoperate_deliver.openapi_bot_delivery import (
     OpenApiBotDeliveryPort,
+)
+from agentclaw.community.core.task.context_collab.l4_context_primitives.progress_event import (
+    ProgressEvent,
+)
+from agentclaw.community.core.task.context_collab.l5_methods.rollout_lifecycle import (
+    apply_progress,
 )
 from agentclaw.community.core.task.context_collab.l5_methods.rollout_contracts import (
     RolloutRepository,
@@ -125,10 +132,7 @@ def file_runtime(business, replanning_configs, request):
 
 
 @pytest.mark.parametrize("file_runtime", [False, True], indirect=True)
-@pytest.mark.parametrize("include_id", [False, True])
-def test_file_id_roundtrips_sql_queries_snapshots_and_download(
-    file_runtime, include_id
-):
+def test_file_id_roundtrips_sql_queries_snapshots_and_download(file_runtime):
     h = file_runtime
     stage_id = h.snapshot.current().stages[0].stage_rollout_id
     payload = b"# actual uploaded report"
@@ -147,8 +151,7 @@ def test_file_id_roundtrips_sql_queries_snapshots_and_download(
         "file_type": uploaded["content"]["file_type"],
         "file_content": "",
     }
-    if include_id:
-        content["artifact_id"] = artifact_id
+    content["artifact_id"] = artifact_id
     artifact = {"type": "file", "name": "report", "content": content}
     event = {
         "type": "RUN_FINISHED" if h.manual else "ACCEPTANCE_SUCCEED",
@@ -194,6 +197,7 @@ def test_file_id_roundtrips_sql_queries_snapshots_and_download(
         review = {
             **event,
             "type": "ACCEPTANCE_SUCCEED",
+            "artifacts": [],
             "acceptances": [
                 {"condition": "design accepted", "passed": True, "reason": "reviewed"}
             ],
@@ -202,13 +206,22 @@ def test_file_id_roundtrips_sql_queries_snapshots_and_download(
             BASE + "/events", json={"request_id": "file-review", "event": review}
         )
         assert approved.status_code == 200, approved.text
+        with h.business.db.orm_session() as session:
+            assert json.loads(session.get(StageRolloutRow, stage_id).artifacts) == [
+                artifact
+            ]
+            reports = (
+                session.query(EventRow)
+                .filter_by(event_kind="product_runtime.stage.progress")
+                .all()
+            )
+            assert any(json.loads(row.payload)["event"] == review for row in reports)
     assert h.bot.send_message.await_count == 2
     message = h.bot.send_message.await_args.kwargs["message"]
-    if include_id:
-        assert f"artifact_id：{artifact_id}" in message
-        assert f"download-artifact --artifact-id {artifact_id}" in message
-    else:
-        assert "download-artifact --artifact-id" not in message
+    assert "产物名称：report\n产物类型：file" in message
+    assert "产物类型：document" not in message
+    assert f"artifact_id：{artifact_id}" in message
+    assert f"download-artifact --artifact-id {artifact_id}" in message
     download = h.client.get(BASE + f"/artifacts/{artifact_id}/content")
     assert download.status_code == 200, download.text
     assert download.content == payload
@@ -302,3 +315,185 @@ def test_optimize_continues_session_but_hands_off_new_uploaded_file(file_runtime
         )
         assert download.status_code == 200, download.text
         assert download.content == generation.encode()
+
+
+@pytest.mark.parametrize("file_runtime", [False, True], indirect=True)
+@pytest.mark.parametrize("empty_id", [False, True])
+@pytest.mark.parametrize("artifact_type", ["file", "document"])
+def test_new_file_report_requires_id_before_any_write_or_dispatch(
+    file_runtime, empty_id, artifact_type
+):
+    h = file_runtime
+    stage_id = h.snapshot.current().stages[0].stage_rollout_id
+    content = {
+        "storage_type": "object_file",
+        "storage_path": "task-artifacts/000000_todo_task/report.md",
+        "file_name": "report.md",
+        "file_type": "text/markdown",
+        "file_content": "",
+    }
+    if empty_id:
+        content["artifact_id"] = ""
+    artifact = {"type": artifact_type, "name": "report", "content": content}
+    body = {
+        "request_id": "new-file-report",
+        "event": {
+            "type": "RUN_FINISHED" if h.manual else "ACCEPTANCE_SUCCEED",
+            "stage_rollout_id": stage_id,
+            "artifacts": [
+                {"type": "text", "name": "summary", "content": {"text": "done"}},
+                artifact,
+            ],
+            "acceptances": []
+            if h.manual
+            else [
+                {"condition": "design accepted", "passed": True, "reason": "checked"}
+            ],
+            "error_msg": "",
+        },
+    }
+    with h.business.db.orm_session() as session:
+        events_before = session.query(EventRow).count()
+    sends_before = h.bot.send_message.await_count
+    rejected = h.client.post(BASE + "/events", json=body)
+    assert rejected.status_code == 422, rejected.text
+    assert rejected.json()["code"] == 422000
+    with h.business.db.orm_session() as session:
+        stage = session.get(StageRolloutRow, stage_id)
+        assert stage.status == "RUNNING"
+        assert json.loads(stage.artifacts) == []
+        assert json.loads(stage.acceptances) == []
+        assert session.query(EventRow).count() == events_before
+    with actor_context_scope(h.business.owner):
+        assert (
+            h.repository.get_collet(h.snapshot.collet.id).revision
+            == h.snapshot.revision
+        )
+    assert h.bot.send_message.await_count == sends_before
+
+    # The rejected request ID is not consumed. A real upload can fix and retry it.
+    upload = h.client.post(
+        BASE + "/artifacts/object-file",
+        data={"stage_rollout_id": stage_id},
+        files={"file": ("report.md", b"report", "text/markdown")},
+    )
+    assert upload.status_code == 200, upload.text
+    uploaded = upload.json()["data"]
+    content.update(
+        artifact_id=uploaded["artifact_id"],
+        storage_path=uploaded["content"]["storage_id"],
+    )
+    if artifact_type != "file":
+        # A usable upload ID does not make an arbitrary report type valid.
+        still_rejected = h.client.post(BASE + "/events", json=body)
+        assert still_rejected.status_code == 422, still_rejected.text
+        with h.business.db.orm_session() as session:
+            assert session.query(EventRow).count() == events_before
+            assert json.loads(session.get(StageRolloutRow, stage_id).artifacts) == []
+        with actor_context_scope(h.business.owner):
+            assert (
+                h.repository.get_collet(h.snapshot.collet.id).revision
+                == h.snapshot.revision
+            )
+        assert h.bot.send_message.await_count == sends_before
+    artifact["type"] = "file"
+    accepted = h.client.post(BASE + "/events", json=body)
+    assert accepted.status_code == 200, accepted.text
+    assert accepted.json()["data"]["accepted"] is True
+
+
+@pytest.mark.parametrize("file_runtime", [False, True], indirect=True)
+@pytest.mark.parametrize(
+    "artifact_type,content_kind,with_id",
+    [
+        ("file", "file", False),
+        ("document", "file", False),
+        ("document", "file", True),
+        ("text", "file", True),
+        ("document", "text", False),
+        ("doc", "link", False),
+        ("file", "text", False),
+    ],
+)
+def test_historical_artifact_remains_readable_and_receipt_replays(
+    file_runtime, artifact_type, content_kind, with_id
+):
+    h = file_runtime
+    stage_id = h.snapshot.current().stages[0].stage_rollout_id
+    artifact = {
+        "type": artifact_type,
+        "name": "historical report",
+        "content": {
+            "storage_type": "object_file",
+            "storage_path": "bucket/report.md",
+            "file_name": "report.md",
+            "file_type": "text/markdown",
+            "file_content": "",
+        },
+    }
+    if with_id:
+        artifact["content"]["artifact_id"] = "task-art-legacy"
+    if content_kind == "text":
+        artifact["content"] = {"text": "historical report body"}
+    elif content_kind == "link":
+        artifact["content"] = {"link": "https://example.org/report", "desc": "report"}
+    body = {
+        "request_id": "historical-file-report",
+        "event": {
+            "type": "RUN_FINISHED" if h.manual else "ACCEPTANCE_SUCCEED",
+            "stage_rollout_id": stage_id,
+            "artifacts": [artifact],
+            "acceptances": []
+            if h.manual
+            else [
+                {"condition": "design accepted", "passed": True, "reason": "checked"}
+            ],
+            "error_msg": "",
+        },
+    }
+    # Seed the exact stage evidence and receipt an older server already accepted.
+    # This bypasses ingress, not the real SQL codec or receipt implementation.
+    actor = ActorContext(h.business.owner.actor, "product_progress")
+    with actor_context_scope(actor):
+        snapshot = h.repository.get_collet(h.snapshot.collet.id)
+        attempt = next(r.attempt for r in snapshot.records if r.stage_id == stage_id)
+        event = ProgressEvent.from_dict(body["event"])
+        apply_progress(snapshot, event)
+        result = {
+            "accepted": True,
+            "stage_rollout_id": stage_id,
+            "type": event.type.value,
+            "revision": snapshot.revision + 1,
+        }
+        h.repository.save(
+            snapshot,
+            snapshot.revision,
+            receipt=(
+                body["request_id"],
+                "progress",
+                {
+                    "event": body["event"],
+                    "attempt": attempt,
+                },
+                actor,
+                result,
+            ),
+        )
+    query = h.client.get(
+        BASE + f"/collets/{h.snapshot.collet.id}/rollouts?all_rollout=false",
+        headers={"x-user-id": "creator"},
+    )
+    assert query.status_code == 200, query.text
+    assert query.json()["data"]["rollouts"][0]["stages"][0]["artifacts"] == [artifact]
+    with h.business.db.orm_session() as session:
+        events_before = session.query(EventRow).count()
+    sends_before = h.bot.send_message.await_count
+    replay = h.client.post(BASE + "/events", json=body)
+    assert replay.status_code == 200, replay.text
+    assert replay.json()["data"] == result
+    # A different request is a new fact, not a replay exemption.
+    rejected = h.client.post(BASE + "/events", json={**body, "request_id": "new-fact"})
+    assert rejected.status_code == 422, rejected.text
+    with h.business.db.orm_session() as session:
+        assert session.query(EventRow).count() == events_before
+    assert h.bot.send_message.await_count == sends_before

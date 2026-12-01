@@ -7,7 +7,6 @@ files do not themselves report an Event, accept a Stage or advance execution.
 
 from __future__ import annotations
 
-import logging
 import time
 from abc import abstractmethod
 from dataclasses import dataclass
@@ -39,7 +38,7 @@ from agentclaw.community.core.task.task_context.task_artifact.models import (
     new_artifact_id,
 )
 
-logger = logging.getLogger("task.context_collab.artifact")
+from ..runtime_logging import runtime_logged
 
 ARTIFACT_TASK_ID = "000000_todo_task"
 _DEFAULT_FILE_TYPE = "application/octet-stream"
@@ -110,6 +109,7 @@ class ContextCollabArtifactObjectFileService(
         self._object_storage = object_storage
         self._config = config
 
+    @runtime_logged
     def upload_object_file(
         self,
         *,
@@ -184,17 +184,9 @@ class ContextCollabArtifactObjectFileService(
             raise TaskArtifactStorageError(
                 "object storage write failed; artifact not saved"
             )
-        try:
-            return self._artifact_repo.append(record)
-        except Exception:
-            logger.exception(
-                "[context-collab-artifact] row write failed after object put "
-                "stage_rollout_id=%s key=%s",
-                stage_rollout_id,
-                key,
-            )
-            raise
+        return self._artifact_repo.append(record)
 
+    @runtime_logged
     def read_object_file(self, artifact_id: str) -> ContextCollabArtifactObjectDownload:
         storage = self._storage()
         record = self._artifact_repo.get_by_artifact_id(artifact_id)

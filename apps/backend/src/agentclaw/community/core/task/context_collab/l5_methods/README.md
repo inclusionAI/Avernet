@@ -23,9 +23,25 @@ resolves attempt and revision from the persisted stage/aggregate, not caller cla
 owns assembly, graph-free SwarmStagesPolicy, SQL boundaries and compatibility.
 The existing Method controls below remain the legacy v1 path.
 
+New progress facts accept only `Artifact.type` values `text`, `link` and `file`,
+matching `ArtifactContentText`, `ArtifactContentLink` and `ArtifactContentFile`
+respectively. Unknown labels such as `document` or mismatched content are rejected
+before evidence verification and state/receipt writes, for every event type and
+for both HTTP and library callers. This is report validation, not merely dispatch
+presentation: the reporting skill must submit canonical types, never silently
+rename invalid artifacts. Historical labels remain readable and exact committed
+receipts replay before the new-fact guard; their original evidence is not rewritten.
+
 For a valid delivered allocation, `ACCEPTANCE_SUCCEED` and `ACCEPTANCE_FAILED`
 directly settle a Stage in `CREATE`, `RUNNING` or `RUN_FINISHED` and save its
-reported artifacts/acceptances. Neither waits for a provider terminal observation
+acceptance results. For every accepted progress event, `artifacts: []` preserves
+the Stage's existing artifacts; only a nonempty list replaces the complete list
+(not a merge/append). This lets human review settle a `RUN_FINISHED` Stage without
+resending or erasing its output, including file download IDs. An empty list is not
+a clear operation. Evidence validation, audit Events and idempotency receipts
+retain the original submitted list; preserved output is not injected into the
+request payload or used to redefine a retry. Acceptance/error fields and existing
+receipt replay semantics are unchanged. Neither acceptance event waits for a provider terminal observation
 or synthesizes a `RUN_FINISHED` fact. Subsequent worker observations cannot
 regress the settled Stage. Only success enables successor advancement; failure
 follows its configured failure/feedback policy. Caller/evidence, allocation/lease,
@@ -63,12 +79,15 @@ checks remain separate from operation access.
 ### Human-feedback replanning
 
 The [replanning contract](REPLANNING.md) owns dedicated planning-Bot configuration
-(`to_do_task_re_plan_bot`, `single_string`), readable full-rollout feedback
-requests and the strict `todo-replan@1` overall/per-Stage decision schema. New
+(`to_do_task_re_plan_bot`, `single_string`), durable per-Collet planning sessions,
+an initial readable task/feedback handoff followed only by verbatim user feedback
+in the same session, and the strict
+`todo-replan@1` overall/per-Stage decision schema. New
 feedback on the current non-stopped rollout invokes the dedicated planner even
 in `CREATE`, `RUNNING` or `RUN_FINISHED`; explicit user stop commands still take
-the direct shutdown path. Failed tasks require non-no-op decisions; active and
-successfully accepted tasks may remain unchanged at the planner's discretion.
+the direct shutdown path. The installed `context-collab-replan` skill owns context
+retrieval and intent classification. Consultations/chat answer in `reason` with
+`DO_NOTHING`, including on failed tasks; failure does not force a replan.
 Overall and each Stage distinguish `DO_NOTHING`, `OPTIMIZE`, `RE_DO` and
 `SHUTDOWN`; typed intent survives executable projection and durable receipts.
 Overall or per-Stage `SHUTDOWN` requires an explicit stop command in the current
@@ -99,8 +118,14 @@ true|false`. `true` reports normal completion as `RUN_FINISHED` with artifacts a
 empty acceptance results, awaiting human review; `false` retains Bot-owned
 `ACCEPTANCE_SUCCEED`/`ACCEPTANCE_FAILED` reporting. Actual execution failures still
 report `RUN_FAILED` in either mode. Only declared direct predecessors
-are included, in dependency order; their artifact names/types and complete text,
+are included, in dependency order; their artifact names and complete text,
 link/description or file metadata/content are rendered without fetching locators.
+The handoff's artifact types are exactly `text`, `link` and `file`, determined by
+`ArtifactContentText`, `ArtifactContentLink` and `ArtifactContentFile` respectively,
+not by the historical display label `Artifact.type`. Thus a legacy `document`
+with text content is handed off as `text`; a Markdown filename alone does not
+make it a downloadable file. Original artifact labels and receipt evidence are
+not rewritten.
 No predecessors is shown as `无。`; a predecessor without artifacts as `无产物。`.
 Acceptance enumerates this Stage's frozen `CompiledStage.conditions`, never a
 predecessor's conditions or already-submitted acceptance claims. MultiRollout
@@ -110,10 +135,17 @@ and route verification are unchanged.
 
 The download reminder tells the Bot it can use `context-collab-report` to download
 predecessor file artifacts when present; rendering itself never fetches files.
-When a file carries the upload record's `content.artifact_id`, the handoff also
-includes that exact ID and `download-artifact --artifact-id <ID>`. Historical
-files without an ID retain their existing metadata; no download ID is invented
-from the filename, object key or Stage ID. The
+Every file in a newly rendered handoff must carry the upload record's nonempty
+`content.artifact_id`; the handoff includes that exact ID and
+`download-artifact --artifact-id <ID>`, including when inline file content is
+also present. A historical file without an ID blocks new successor dispatch
+with a validation error before its reservation or Bot send. Historical queries
+and exact receipt replays remain readable, and frozen unknown-delivery payloads
+remain unchanged; no download ID is invented from the filename, object key or
+Stage ID. Recover missing IDs through the operator-reviewed process in the
+Product file-report contract below. New progress facts require a nonempty
+file `content.artifact_id` before verification or writes; only exact previously
+committed receipts replay with the old shape. The
 [Product file-report contract](../l6_products/product_profile_service/README.md#runtime-and-authority)
 owns serialization and compatibility.
 The completion reminder directs the Bot to use the same skill
@@ -122,13 +154,16 @@ it to call the event endpoint directly. This prompt does not install or activate
 the skill.
 
 This format applies to newly reserved dispatches. Stored history is not migrated.
-OpenAPI stage dispatch omits `message_id`, so BaaS generates a fresh UUID for each
-actual send. It omits `metadata.session_id` for fresh execution, but explicitly
+OpenAPI Stage callers omit an explicit `message_id`;
+[L1 delivery](../l1_interoperate_deliver/README.md#send-retries-and-message-identity)
+allocates a fresh UUID per send call and reuses it for an initial submission plus
+at most three retries. Independent calls still create new runs. The caller omits
+`metadata.session_id` for fresh execution, but explicitly
 passes the validated predecessor session for an authorized OPTIMIZE continuation.
 `stage-execution:<stage_id>` remains only the internal allocation/report correlation
 key and `product_stage_attempt` metadata; it is not the provider run ID. The
-returned provider run/session handles are authoritative. Unknown delivery is not
-automatically resent: the host must reconcile any possible earlier delivery
+returned provider run/session handles are authoritative. After send retries are
+exhausted, unknown delivery is not automatically resent: the host must reconcile any possible earlier delivery
 before explicitly retrying the frozen input bytes (including legacy JSON). Such
 a resend creates a new provider run, not an idempotent replay. Bot consumers must
 read task text, not require a JSON envelope. Allocation and progress validation
@@ -181,6 +216,7 @@ consumes:
   - StageExecutionService
   - SwarmInteractionPlanner
   - OpenApiBotDeliveryPort
+  - ReplanningConversationRepository
   - TaskConfigRepositoryProtocol
 internal_dependencies:
   - agentclaw.community.core.task.domain
@@ -220,23 +256,42 @@ completion acceptance returns false; this is not simulated successful execution.
 
 ## Runtime diagnostics
 
-Method runtime diagnostics use the exact message prefix `CONTEXT_COLLAB， `
-(full-width comma followed by a space) through the shared logger factory.
-[`runtime_logging.py`](runtime_logging.py) records synchronous/asynchronous
-entrypoint entry, return, failure/cancellation and elapsed milliseconds. Covered
-paths include MultiRollout strategy reservation/selection/adaptation, nested
+Normal Method runtime diagnostics use the exact message prefix `CONTEXT_COLLAB， `
+(full-width comma followed by a space). Errors and handled failures instead use
+`CONTEXT_COLLAB_ERROR, ` (ASCII comma followed by a space), including Product
+creation, candidate validation, failed advance-after-report, worker retry, harness
+and artifact failures. Unexpected entrypoint exceptions are ERROR, while existing
+recoverable WARNING cases retain their severity. Cancellation remains a separate
+INFO state and is rethrown, not classified as a failed task.
+
+The shared [layer-neutral logger](../runtime_logging.py) supplies
+`runtime_logged` and `runtime_span`; [`runtime_logging.py`](runtime_logging.py)
+retains the L5 import aliases. It records sync/async entrypoint and individual
+Bot API boundary entry, return, failure/cancellation and `elapsed_ms`. Moving the
+helper outside L5 lets the L1 delivery implementation reuse it without an upward
+business-layer dependency. Covered paths include Product queries/review,
+MultiRollout strategy reservation/selection/adaptation, nested
 `DurableSwarmMethodRun`, `RolloutEngine`, the explicit intent worker, hosted Bot
-execution/improvement and the legacy process-local Swarm driver/report service and execution controls.
-Existing ProductProfile/Collet creation diagnostics use the same prefix.
+execution/improvement and the retained legacy Swarm/A2A/Todo dispatch paths.
+Prerequisite-skill and harness Bot sends also have API timing spans. A returned
+API span proves only that the call returned, not that the Stage completed.
 
 Correlate the available `collet_id`, `rollout_id`, `stage_id` (or
-`stage_rollout_id`), `request_id`, `attempt`, `revision`, `intent_id` and
-`generation`. Entry metadata is a bounded JSON allowlist; it is captured per
-invocation, not retained on singleton services. Runtime errors record their
-exception class and innermost code filename/line, not exception text, because
-provider and validation errors can embed private input. Content, YAML, human
-feedback, proposals, artifact bodies, signed headers and claim fences are not
-serialized. Existing creation failure WARNING/ERROR severity is retained.
+`stage_rollout_id`), `request_id`, `attempt`, `revision`, `intent_id`, `generation`,
+`bot_id`, `session_id`, `message_id` and `run_id`. Entry metadata is a bounded JSON
+allowlist, captured per invocation, never retained on singleton services. Errors
+record exception class and innermost code filename/line, not exception text or
+traceback locals. Content, YAML, human feedback, proposal prose, artifact bodies,
+signed headers and claim fences are not serialized.
+
+`replanning.bot.call` measures dispatch through terminal-run polling, including
+failed sends, polling failures and timeout. `replanning.bot.result` records the
+terminal status and result shape **before** parsing, so malformed/FAILED results
+remain diagnosable. `multi_rollout.improvement.parsed` records the validated result
+summary: overall action, patch/rerun counts and per-stage action enums indexed in
+frozen workflow order. It never logs the full untrusted model reply or generated
+instructions; parsing is not adoption of the decision. The outer strategy
+entrypoint logs total duration and parsing/configuration failures as well.
 
 Useful progression markers:
 
@@ -250,7 +305,7 @@ Useful progression markers:
 | `rollout.candidate.skipped` | A configured Bot was excluded by identity validation; logs only Stage ID and exception type, not provider payloads. |
 | `worker.intent.claimed` / `retry` / `finished` | Intent lease acquired, contention retry requested, or outcome persisted. `superseded` and `not_claimable` are distinguishable from work done. |
 | `multi_rollout.transition.committed` / `strategy.reserved` / `selection.committed` / `adjustment.committed` | Controller phase changes, charged strategy operation, winner selection and governed adjustments. |
-| `multi_rollout.improvement.dispatch` / `improvement.parsed` | Hosted stage-improvement Bot call and typed response parsing; parsing is not adjustment adoption. |
+| `multi_rollout.improvement.dispatch` / `replanning.bot.call` / `replanning.bot.result` / `multi_rollout.improvement.parsed` | Hosted replanning Bot dispatch/wait duration, terminal result shape and validated decision summary; parsing is not adjustment adoption. |
 | `swarm.control.event_committed` | Legacy execution-control request/decision/result journal committed without printing its payload. |
 | `swarm.planning.*` / `swarm.stage.dispatch.*` / `swarm.report.committed` | Legacy planner, dispatch and accepted worker report; dispatch return alone never completes a Stage. |
 

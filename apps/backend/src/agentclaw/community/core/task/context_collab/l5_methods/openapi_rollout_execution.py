@@ -17,7 +17,7 @@ from agentclaw.community.core.task.context_collab.l5_methods.rollout_contracts i
 
 
 from agentclaw.community.log import get_logger
-from .runtime_logging import runtime_logged
+from .runtime_logging import runtime_logged, runtime_span
 
 logger = get_logger()
 
@@ -72,11 +72,17 @@ class OpenApiRolloutExecution:
             "CONTEXT_COLLAB， execution.dispatch.started attempt=%r provider=openapi_bot",
             attempt,
         )
-        result = await self.bot.send_message(
-            bot_id=f"{identity.bot_id}:{identity.owner_id}",
-            message=content,
+        with runtime_span(
+            "execution.dispatch.api",
+            bot_id=identity.bot_id,
+            attempt=attempt,
             metadata=metadata,
-        )
+        ):
+            result = await self.bot.send_message(
+                bot_id=f"{identity.bot_id}:{identity.owner_id}",
+                message=content,
+                metadata=metadata,
+            )
         if not result.session_id or not result.run_id:
             raise Invalid("Bot dispatch did not return a real session and run")
         if continuation is not None and result.session_id != continuation.session_id:

@@ -30,7 +30,7 @@ def report(h, stage, passed=True, request=None):
     event = ProgressEvent(
         E.ACCEPTANCE_SUCCEED if passed else E.ACCEPTANCE_FAILED,
         stage.stage_rollout_id,
-        [Artifact("doc", "actual", ArtifactContentText("verified output"))],
+        [Artifact("text", "actual", ArtifactContentText("verified output"))],
         [
             AcceptanceResult(c, passed, "trusted contract check")
             for c in spec.conditions

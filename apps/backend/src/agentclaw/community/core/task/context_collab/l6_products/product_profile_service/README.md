@@ -9,6 +9,12 @@ interactive MultiRollout NEST Swarm composition. YAML is the sole, static workfl
 DAG input; no planning Agent chooses or changes that graph. Required Methods are
 selected, optional Methods are validated and retained but never implicitly activated.
 
+The [Collet runtime harness](../../harness/README.md) is an automatically scheduled
+sidecar using this same `interactive` API under an explicit system identity.
+Human input is audited before planning through `ProductInteractionActivity`,
+so slow/failed calls count as activity; automated feedback does not. The harness
+guide owns its three strict timeout thresholds and durable delivery semantics.
+
 ## Context Boundary
 
 ```yaml
@@ -21,9 +27,11 @@ provides:
   - ReviewApprovalResult
   - StageRolloutDetails
   - ProductProfileRepository
+  - ProductInteractionActivity
   - default_composition
 consumes:
   - ProductRuntimeAuthorization
+  - ProductInteractionActivity
   - RolloutExecutionPort
   - RolloutInteractionPort
   - StageSessionMessagesPort
@@ -53,10 +61,16 @@ Legacy v1 shapes have explicit names and cannot mutate v2 runtime tables.
 
 ### Caller scope and invocation identity
 
-The seven methods do not accept `context` or `request_id`. HTTP delivery uses a
-shared authenticated dependency to bind the task-local G1
-[`actor_context_scope`](../../g1_secure_govern/actor_context.py); library callers
-must establish the same trusted scope around calls. An unbound caller is denied,
+The seven methods do not accept `context` or `request_id`. HTTP delivery binds the
+task-local G1 [`actor_context_scope`](../../g1_secure_govern/actor_context.py).
+Login-protected routes use the shared authenticated human dependency; only the
+internal context-collab rollout GET uses a fixed deployment-network system reader
+(`system:product-runtime-ingress`, source `product_query`), without a browser
+Cookie. This is not owner impersonation or a global anonymous fallback. Its
+[delivery contract](../../../../../adapters/http/task/context_collab/README.md#collet-rollout-queries-and-interactive-feedback)
+requires restricted deployment ingress and retains G1 read authorization and
+trusted tenant/environment scope. Library callers must establish a trusted scope
+around calls. An unbound caller is denied,
 never treated as the stored owner. The scope is restored on success and error,
 including nested/concurrent callers; singleton services do not retain an actor.
 Tenant/environment keep their existing trusted scope and cannot be supplied in
@@ -91,8 +105,9 @@ The result, state changes, successor identities and cancellation/advance intents
 commit atomically; repeated calls cannot add another committed side effect.
 Receipts survive service/process reconstruction. For ordinary serial profiles,
 concurrent duplicates may compute
-a proposal more than once, but the proposal capability must not mutate durable
-state or dispatch/cancel runs itself.
+a proposal more than once. The proposal capability may persist its planning
+conversation reservation/binding, but cannot mutate workflow state, accept a
+feedback decision or dispatch/cancel worker runs itself.
 
 `interactive` no longer accepts `expected_revision`: it captures the loaded
 revision internally and uses SQL CAS. A competing distinct write still conflicts,
@@ -183,8 +198,12 @@ DDL, HTTP body or response-field change is required. See the
   never inside that transaction.
 - `query_collet_rollout` is read-only. Its list result carries technical `revision`,
   `current_rollout_id` and `stopped` attributes; these are not domain fields.
-  HTTP returns those alongside `rollouts` in its Envelope data. `all_rollout=false`
-  follows the persisted pointer, not list order.
+  HTTP returns those alongside `rollouts` in its Envelope data. The default
+  `all_rollout=true` returns history; `all_rollout=false` returns only the persisted
+  current pointer, not the last/largest ID. Replanning skills explicitly use the
+  current-only view; history consumers retain the existing default. Both views
+  retain G1 read checks, including for the fixed internal read principal; a denied
+  query remains forbidden and cannot trigger dispatch or persistence writes.
 - `interactive` authorizes and checks the UUID receipt before rejecting a new
   intervention on a superseded rollout. It invokes a trusted proposal capability
   on a detached copy and commits against the internally loaded revision.
@@ -223,10 +242,12 @@ The [internal context-collab adapter](../../../../../adapters/http/task/context_
 also exposes `POST /api/v1/collaboration/task/context_collab/product_profiles`,
 `POST /api/v1/collaboration/task/context_collab/collets` and
 `GET /api/v1/collaboration/task/context_collab/stages/{stage_rollout_id}/messages`.
-They reuse the same creation/query handlers, authenticated actor scope, creation
-body limits and bounded message `limit`. The original `/products` routes remain
-supported; these aliases do not change service bindings, storage or worker
-scheduling.
+These aliases retain the authenticated actor scope, creation body limits and
+bounded message `limit`. The same adapter also exposes the rollout query and
+interactive feedback. Only its rollout GET binds the fixed internal reader rather
+than resolving login; feedback remains login-protected. The original `/products`
+routes retain login authentication. These aliases do not change service bindings,
+storage or worker scheduling.
 
 ### Stage-level manual review
 
@@ -263,8 +284,10 @@ With `true`, the executor uses `context-collab-report report
 artifacts and empty `acceptances`. It does not decide approval. The engine saves
 that completion without scheduling the next Stage; queued worker ticks leave the
 review wait intact. A trusted human review then reports `ACCEPTANCE_SUCCEED` or
-`ACCEPTANCE_FAILED` using the same Stage ID and a **new** `request_id`. Only
-successful acceptance enables dependents. The existing trusted ingress and
+`ACCEPTANCE_FAILED` using the same Stage ID and a **new** `request_id`. It can
+send `artifacts: []` to retain the executor's existing output and file IDs; a
+nonempty list fully replaces that output, not merges it. The original review
+event/receipt remains unchanged. Only successful acceptance enables dependents. The existing trusted ingress and
 reporter authorization are unchanged; the flag is not a new identity boundary or
 an additional review endpoint. With `false`, the Bot retains self-acceptance
 reporting. Actual execution failures remain `RUN_FAILED` in both modes.
@@ -305,16 +328,28 @@ The current five-table path uses the [L5 replanning contract](../../l5_methods/R
 for new authenticated `interactive(...)` feedback on the current non-stopped
 rollout in any execution/acceptance status, including `CREATE`, `RUNNING` and
 `RUN_FINISHED`. It reads the dedicated Bot from `task_config.to_do_task_re_plan_bot`
-(`single_string`), never from a failed Stage's candidate list. Readable requests
-carry rollout content, every Stage's execution/status/evidence, human feedback
-and failure details. Strict `todo-replan@1` parsing distinguishes `DO_NOTHING`,
-`OPTIMIZE`, `RE_DO` and `SHUTDOWN` for the overall plan and every Stage. Failed
-rollouts require `OPTIMIZE` or `RE_DO` for all failed Stages unless the current
-user explicitly requests stopping. Active and successful rollouts may keep,
-optimize or redo the plan according to the planner's decision. Overall and
-per-Stage `SHUTDOWN` both require that explicit current stop request, never just failure or the planning Bot's judgment. Mixed
-optimize/redo keeps separate Stage intent; any Stage shutdown requires overall
-shutdown (the DAG cannot skip a node).
+(`single_string`), never from a failed Stage's candidate list. One durable planning
+session is retained per Collet across interventions, callers, successor rollouts
+and process reconstruction; it is not a worker session. The backend's first
+message is labeled readable text containing the Collet ID, original task and
+current feedback. Once the planning session is bound, all later messages contain
+only the verbatim current user feedback in that same session; they repeat neither
+the task nor a JSON envelope. Unresolved first-delivery retries retain the initial
+handoff and reserved message ID. The installed `context-collab-replan` skill
+retrieves current task context and complete
+Stage names through the deployment-network trusted context-collab rollout-query
+API (no browser login required) with `all_rollout=false`
+and distinguishes plan changes from
+consultation/chat. Consultations answer in `reason` with overall/all-Stage
+`DO_NOTHING`, even after failure, and cannot schedule a rerun. Read failures cannot
+justify invented current facts or plan changes; a no-op still requires complete
+known Stage names. A failed first read cannot bypass the strict Stage-coverage
+check. Concurrent changes remain subject to the existing receipt/CAS boundary.
+Strict `todo-replan@1` parsing retains the same fields and four overall/per-Stage
+actions. Overall and per-Stage `SHUTDOWN` require an explicit current stop request,
+never failure or the planning Bot's judgment. Mixed optimize/redo keeps separate
+Stage intent; any Stage shutdown requires overall shutdown (the DAG cannot skip
+a node). No backend/skill path can change frozen candidates, topology or acceptance.
 Structured decisions survive in receipts and successor context. On the five-table
 path, versioned successor context retains overall action and original Collet text.
 `OPTIMIZE` inherits corresponding old worker sessions (unless a Stage explicitly
@@ -382,28 +417,59 @@ v1-only and keeps its own Bot authentication; it cannot write v2 state.
 Stage dispatch uses the [L5 readable task-input contract](../../l5_methods/README.md#stage-dispatch-input):
 `input` and the actual Bot message share task description, direct-predecessor
 artifact information and the current Stage's YAML acceptance conditions, plus the
-mandatory `/api/v1/collaboration/task/context_collab/events` reporting reminder.
+reporting-skill reminders defined by that contract. Handoff artifact types are
+content-derived `text`, `link` or `file`, not historical display labels such as
+`document`; a text artifact named `result.md` remains text, not an uploaded file.
 The current `stage_rollout_id` and `need_manual_review` are included for reporting. MultiRollout instructions
 and isolation context remain available as labeled text, not a nested JSON blob.
 Only new dispatch reservations adopt this format; existing frozen inputs are not
 rewritten, including unknown-delivery retries using the same provider key.
 
-File artifact content may additionally carry `artifact_id`, the opaque ID returned
-by the [internal file upload](../../../../../adapters/http/task/context_collab/README.md#object-file-upload-and-download).
+Every artifact in a **new progress report** must use `type=text`, `type=link`
+or `type=file`, matching its exact text, link or file content shape. Arbitrary
+labels such as `document` and canonical types paired with the wrong content are
+validation errors before evidence verification, state/receipt writes or dispatch.
+This applies to all event types, manual-review modes and HTTP/library callers.
+The `context-collab-report` skill must enforce the same rule before sending HTTP;
+normalizing only the dispatch message does not prevent invalid reporting.
+
+Every file-content artifact in a **new progress report** must carry
+`content.artifact_id`, the opaque ID returned by the
+[internal file upload](../../../../../adapters/http/task/context_collab/README.md#object-file-upload-and-download).
+The requirement applies to every event type and file-content shape, regardless of
+its display `Artifact.type`; changing the display label cannot bypass it. The
+runtime rejects missing/empty IDs with a validation error before evidence checks,
+state/receipt writes or successor dispatch, including for in-process callers.
 New file reports from `context-collab-report` retain the same upload's
 `data.artifact_id` in `content.artifact_id` and `data.content.storage_id` in
-`content.storage_path`. The optional ID is at most 128 bytes and contains only
-ASCII letters, digits, `_` or `-`. It identifies the `task_artifact` upload record,
-not the Stage, session or object key; it does not itself grant access or prove
-that the report's locator matches an uploaded object. The existing download
-service retains its namespace/key checks. New predecessor handoffs include the
-ID and the skill's `download-artifact --artifact-id` command when present.
-Historical file content without an ID remains readable/reportable; its missing
-ID is not guessed or backfilled. An absent/empty ID is omitted by canonical
-artifact, progress, rollout-query and snapshot serialization, preserving old
-progress receipt digests. No DDL or historical-row migration is required.
-Deploy the backend support before enabling the skill's new required-ID check;
-older backends reject the extended closed file shape.
+`content.storage_path`. IDs are at most 128 bytes and contain only ASCII letters,
+digits, `_` or `-`. They identify the `task_artifact` upload record, not the Stage,
+session or object key. Presence/shape validation does not itself grant access or
+prove that the report's locator matches an uploaded object; the download service
+retains its namespace/key checks. Every file in a new predecessor handoff
+includes the ID and `download-artifact --artifact-id` command. A historical file
+missing its upload ID blocks a new successor dispatch before reservation or
+send, even when inline file content exists; it does not yield an undownloadable
+file message. Existing frozen unknown-delivery inputs are still reused verbatim.
+
+Historical labels (including `document` or type/content mismatches) and file
+content without an ID remain readable, but are **not accepted as a new progress
+fact**. Exact already-committed progress receipts replay before these
+requirements, without rewriting their evidence or dispatching again. An
+absent/empty historical ID is still omitted by canonical artifact, progress,
+rollout-query and snapshot serialization, preserving old receipt digests. Thus
+read compatibility is separate from new-write validation; no DDL or automatic
+historical-row migration is required. Update deployed reporters with the required
+canonical type/content pairs and upload-ID propagation before enabling the new
+server validation; old reporters fail explicitly rather than creating another incomplete file report.
+
+Historical missing IDs are not generated from filenames, Stage IDs or object keys.
+Recovery requires a verified upload record in the same scope, matching its Stage
+and storage locator. Named-key reuploads may produce several IDs for the same
+locator, so do not silently pick the newest or guess. An operator-reviewed repair
+must preserve original event/receipt payloads; if no upload can be identified,
+recover the original bytes and upload/report them through an approved correction
+flow. A successful code deployment alone does not repair historical data.
 
 ### Stage candidate selection
 
@@ -432,13 +498,20 @@ The driver commits the actual allocation, attempt/lease and unknown-delivery fen
 binds a real session; RUNNING comes from runtime observation (or the five-table
 delivery attachment), while RUN_FINISHED can come from observation or an explicit
 validated completion report.
-Unknown delivery is not blindly retried. Late dispatch after stop/replan is
+[L1 message submission](../../l1_interoperate_deliver/README.md#send-retries-and-message-identity)
+retries send errors up to three times with one fixed provider key. After exhaustion,
+unknown delivery is not blindly resent with a new key. Late dispatch after stop/replan is
 recorded as a cancellation reconciliation intent. Pending/claimed/unknown and
 requested-but-unconfirmed cancellation remain distinguishable durable facts.
 
 Progress checks the current rollout, persisted allocation, lease, revision and
 trusted validator. Both successful and failed acceptance persist the caller's
-reported artifacts and acceptance results before provider completion is observed.
+acceptance results before provider completion is observed. For every accepted
+progress event, a nonempty artifact list replaces the complete stored list, while
+an empty list preserves it (including text/link/file contents and file IDs).
+Validation, Event audit and receipt identity use the original submitted evidence;
+no saved output is inserted into a retry's payload. Acceptance/error-field updates
+are unchanged.
 Success may advance a dispatched Stage; failure follows the configured failure
 or feedback policy. A stage with `review_required: true` instead enters
 `REVIEWING` after successful acceptance and produces no automatic advance intent.
@@ -466,8 +539,10 @@ ready stage during Collet admission and the next ready stage after a verified
 successful progress report. `RolloutIntentWorker` provides the explicit host pump for
 its durable Event intent ledger: claims are lease-fenced child Events, unknown delivery
 requires explicit reconciliation and is not automatically resent, and cancellation
-closes only after a real terminal observation. OpenAPI stage sends omit `message_id`
-and let BaaS generate a fresh UUID. Sessions are fresh unless an authorized
+closes only after a real terminal observation. OpenAPI Stage callers omit an
+explicit `message_id`; L1 allocates a fresh UUID per send call and reuses it for
+its initial submission and at most three retries. Independent calls use new keys.
+Query/polling failures are not retried. Sessions are fresh unless an authorized
 OPTIMIZE explicitly targets the validated predecessor session. The business execution key stays in
 correlation metadata, while the actual returned run ID is saved in the dispatch
 audit and restored for observation/cancellation. The public app still does not
@@ -520,8 +595,9 @@ installs the same hosted seam in pre and production:
   not required to cover every frozen condition. HTTP reports retain the user's
   identity and never impersonate the stored owner or allocated Bot.
 - `AdaptiveStageImprovementStrategy` reads the dedicated Bot from
-  `task_config.to_do_task_re_plan_bot` as `stage-improvement-agent@1`; its JSON
-  response is parsed into a typed `AdjustmentProposal` and rejected for an unknown
+  `task_config.to_do_task_re_plan_bot` as `stage-improvement-agent@1`, persists its
+  Collet-scoped planning session, and hands context/intent decisions to the
+  installed `context-collab-replan` skill; its JSON response is parsed into a typed `AdjustmentProposal` and rejected for an unknown
   action/shape or any `SHUTDOWN` without an explicit current-user stop request.
 - `AdaptiveProductFeedbackInteraction` maps that governed typed proposal to the
   service interaction contract. RE_DO/OPTIMIZE commit a bounded successor rollout and
@@ -660,8 +736,8 @@ together; do not rewrite immutable configurations to restore an old request body
   `stage-improvement-agent@1` receive the failed snapshot and feedback. The
   hosted adapter reads the dedicated Bot configuration and validates the
   [replanning schema](../../l5_methods/REPLANNING.md). Both overall and each
-  Stage distinguish `DO_NOTHING`, `OPTIMIZE`, `RE_DO` and `SHUTDOWN`; failed tasks
-  must choose a non-no-op action for every failed Stage. Only optimized Stages
+  Stage distinguish `DO_NOTHING`, `OPTIMIZE`, `RE_DO` and `SHUTDOWN`; consultations
+  can keep even a failed plan unchanged. Only optimized Stages
   become instruction patches; redo retains instructions, and any Stage shutdown
   must explicitly select overall shutdown, backed by an explicit stop request in
   the current user feedback. Neither feedback alone nor a failure automatically

@@ -12,23 +12,27 @@ from .stage_rollout import StageRollout
 
 
 def _artifact_lines(artifact: Artifact) -> list[str]:
-    lines = [f"产物名称：{artifact.name}", f"产物类型：{artifact.type}"]
+    lines = [f"产物名称：{artifact.name}"]
+    # Historical display labels are not the artifact's concrete content kind.
     content = artifact.content
     if isinstance(content, ArtifactContentText):
-        lines.extend(["产物内容：", content.text])
+        lines.extend(["产物类型：text", "产物内容：", content.text])
     elif isinstance(content, ArtifactContentLink):
-        lines.extend([f"产物链接：{content.link}", f"链接说明：{content.desc}"])
+        lines.extend(
+            ["产物类型：link", f"产物链接：{content.link}", f"链接说明：{content.desc}"]
+        )
     elif isinstance(content, ArtifactContentFile):
-        if content.artifact_id:
-            lines.extend(
-                [
-                    f"artifact_id：{content.artifact_id}",
-                    "下载文件：使用 context-collab-report skill 的 "
-                    f"download-artifact --artifact-id {content.artifact_id}",
-                ]
+        if not content.artifact_id:
+            raise ContextCollabValidationError(
+                f"predecessor file artifact {artifact.name!r} requires content.artifact_id; "
+                "upload and report the file before dispatch"
             )
         lines.extend(
             [
+                "产物类型：file",
+                f"artifact_id：{content.artifact_id}",
+                "下载文件：使用 context-collab-report skill 的 "
+                f"download-artifact --artifact-id {content.artifact_id}",
                 f"文件名：{content.file_name}",
                 f"文件类型：{content.file_type}",
                 f"存储类型：{content.storage_type}",

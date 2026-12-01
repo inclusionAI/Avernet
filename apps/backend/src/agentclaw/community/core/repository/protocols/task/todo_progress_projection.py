@@ -29,7 +29,7 @@ class TodoProgressProjectionRepositoryProtocol(Protocol):
     ) -> tuple[TodoProgressProjectionStepRecord, ...]: ...
 
     @abstractmethod
-    def append_step(
+    def upsert_step(
         self,
         *,
         progress_step_id: str,

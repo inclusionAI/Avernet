@@ -37,6 +37,9 @@ from agentclaw.community.core.task.context_collab.l6_products.product_profile_se
 from agentclaw.community.core.repository.protocols.bot import BotRepository
 from agentclaw.community.core.spaces.protocols import SpaceAccessServiceProtocol
 from agentclaw.community.core.task.todos.bot_scope import resolve_todo_bot
+from agentclaw.community.core.task.todos.bot_team_template_lifecycle_protocol import (
+    TodoBotTeamTemplateLifecycleProtocol,
+)
 from agentclaw.community.core.task.todos.bot_team_models import (
     BotTeamDefinition,
     BotTeamDetail,
@@ -59,9 +62,6 @@ from agentclaw.community.core.task.todos.template_management_models import (
     TodoTemplateStatus,
     TodoTemplateVersionRecord,
     TodoTemplateVersionStatus,
-)
-from agentclaw.community.core.task.todos.template_management_protocol import (
-    TodoTemplateManagementServiceProtocol,
 )
 from agentclaw.community.core.task.todos.template_models import (
     TodoCompletionGate,
@@ -157,7 +157,7 @@ class TodoBotTeamService(TodoBotTeamServiceProtocol):
     @inject
     def __init__(
         self,
-        templates: TodoTemplateManagementServiceProtocol,
+        templates: TodoBotTeamTemplateLifecycleProtocol,
         space_access: SpaceAccessServiceProtocol,
         bot_repository: BotRepository,
         product_profiles: ProductProfileServiceProtocol,
@@ -186,7 +186,7 @@ class TodoBotTeamService(TodoBotTeamServiceProtocol):
             env=env,
         )
         created = await asyncio.to_thread(
-            self._templates.create_template,
+            self._templates.create_template_as_member,
             space_id=space_id,
             actor_id=actor_id,
             definition=template_definition,
@@ -291,14 +291,14 @@ class TodoBotTeamService(TodoBotTeamServiceProtocol):
             drafts[0]
             if drafts
             else await asyncio.to_thread(
-                self._templates.create_draft,
+                self._templates.create_draft_as_member,
                 template_id=bot_team_id,
                 actor_id=actor_id,
                 env=env,
             )
         )
         draft = await asyncio.to_thread(
-            self._templates.update_draft,
+            self._templates.update_draft_as_member,
             template_id=bot_team_id,
             template_version_id=draft.template_version_id,
             actor_id=actor_id,
@@ -329,7 +329,7 @@ class TodoBotTeamService(TodoBotTeamServiceProtocol):
         env: str | None = None,
     ) -> BotTeamRecord:
         return self._to_record(
-            self._templates.archive_template(
+            self._templates.archive_template_as_member(
                 template_id=bot_team_id,
                 actor_id=actor_id,
                 env=env,
@@ -386,7 +386,7 @@ class TodoBotTeamService(TodoBotTeamServiceProtocol):
             )
             await self._ensure_profile_online(profile_id=profile.id)
         return await asyncio.to_thread(
-            self._templates.publish_product_version,
+            self._templates.publish_product_version_as_member,
             template_id=template_id,
             template_version_id=version.template_version_id,
             product_profile_id=profile.id,

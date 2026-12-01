@@ -102,7 +102,15 @@ class ProductProfileServiceProtocol(Protocol):
     @abstractmethod
     async def query_collet_rollout(
         self, collet_id: int, all_rollout: bool = True
-    ) -> list[ColletRollout]: ...
+    ) -> list[ColletRollout]:
+        """Read within a trusted actor scope and the authoritative tenant/env.
+
+        A deployment-network query entrypoint may bind a fixed system reader,
+        never a caller claim or the stored owner. G1 read checks still apply;
+        this operation does not write state, advance work or dispatch providers.
+        """
+        ...
+
     @abstractmethod
     async def approve_stage_review(
         self,

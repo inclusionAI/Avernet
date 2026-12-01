@@ -20,6 +20,8 @@ class FakeBot:
     def __init__(self, rerun="build", stages=("build",), action="OPTIMIZE"):
         self._rerun = rerun
         self.runs = {}
+        self.planning_requests = []
+        self.keyed = {}
         self.get_session_runtime_status = AsyncMock(side_effect=self._observe)
         self.cancel_run = AsyncMock()
         self.get_session_messages = AsyncMock(return_value=[])
@@ -30,8 +32,9 @@ class FakeBot:
             "SHUTDOWN": "stop the workflow as explicitly requested by the user",
         }
         self.send_message = AsyncMock(side_effect=self._send_message)
-        self.send_and_wait_async = AsyncMock(
+        self.get_run = AsyncMock(
             return_value={
+                "status": "COMPLETED",
                 "result": {
                     "content": json.dumps(
                         {
@@ -60,11 +63,26 @@ class FakeBot:
         )
 
     async def _send_message(self, *, bot_id, message, metadata, message_id=None):
-        assert message_id is None
-        run_id = str(uuid4())
+        if metadata.get("product_capability") == "stage-improvement-agent@1":
+            self.planning_requests.append(
+                dict(
+                    bot_id=bot_id,
+                    message=message,
+                    metadata=metadata,
+                    message_id=message_id,
+                )
+            )
+        else:
+            assert message_id is None
+        if message_id is not None and message_id in self.keyed:
+            return self.keyed[message_id]
+        run_id = message_id or str(uuid4())
         session_id = metadata.get("session_id") or f"session-{run_id}"
         self.runs[session_id] = run_id
-        return BotSendResult(run_id, session_id)
+        sent = BotSendResult(run_id, session_id)
+        if message_id is not None:
+            self.keyed[message_id] = sent
+        return sent
 
     async def _observe(self, session_id, **kwargs):
         return BotSessionRuntimeStatus(

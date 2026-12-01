@@ -148,7 +148,7 @@ async def test_finished_report_waits_for_manual_review_and_replays(
     collet = await h.service.create_product_collet(profile.id, "prepare a design")
     await h.engine.advance(collet.id, h.owner)
     first = h.repository.get_collet(collet.id).current().stages[0]
-    artifacts = [Artifact("doc", "design", ArtifactContentText("ready for review"))]
+    artifacts = [Artifact("text", "design", ArtifactContentText("ready for review"))]
     event = ProgressEvent(E.RUN_FINISHED, first.stage_rollout_id, artifacts, [], "")
     context = ReportContext(h.owner, "execution-finished")
     result = await h.engine.report(event, context)

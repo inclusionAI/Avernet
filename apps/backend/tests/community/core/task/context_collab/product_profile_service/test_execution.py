@@ -65,7 +65,7 @@ def stage_event(h, kind=E.ACCEPTANCE_SUCCEED, passed=True, *, status=S.RUN_FINIS
     return ProgressEvent(
         kind,
         stage.stage_rollout_id,
-        [Artifact("doc", "result", ArtifactContentText("verified content"))],
+        [Artifact("text", "result", ArtifactContentText("verified content"))],
         [AcceptanceResult(condition, passed, "checked against the contract")],
         "",
     )

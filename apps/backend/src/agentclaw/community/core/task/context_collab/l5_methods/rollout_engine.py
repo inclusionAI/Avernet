@@ -17,6 +17,11 @@ from agentclaw.community.core.task.context_collab.g1_secure_govern.actor_context
 from agentclaw.community.core.task.context_collab.l2_agent_network.network_refs import (
     PrincipalRef,
 )
+from agentclaw.community.core.task.context_collab.l4_context_primitives.artifact import (
+    ArtifactContentFile,
+    ArtifactContentLink,
+    ArtifactContentText,
+)
 from agentclaw.community.core.task.context_collab.l4_context_primitives.progress_event import (
     ProgressEvent,
 )
@@ -293,8 +298,8 @@ class RolloutEngine:
                     self.authorization.check_candidate, candidate, context, snapshot
                 )
             except (Forbidden, Invalid) as exc:
-                logger.info(
-                    "CONTEXT_COLLAB， rollout.candidate.skipped stage_id=%d error_type=%s",
+                logger.warning(
+                    "CONTEXT_COLLAB_ERROR, rollout.candidate.skipped stage_id=%d error_type=%s",
                     stage.stage_rollout_id,
                     type(exc).__name__,
                 )
@@ -474,7 +479,9 @@ class RolloutEngine:
             )
             replace_stage(
                 current,
-                replace(active, assignee_uuid=route.bot_id, session_id=route.session_id),
+                replace(
+                    active, assignee_uuid=route.bot_id, session_id=route.session_id
+                ),
             )
             intent = (
                 {"kind": "advance-cand", "rollout_id": rollout.rollout_id}
@@ -642,6 +649,26 @@ class RolloutEngine:
                 event.stage_rollout_id,
             )
             return replay
+        # Preserve historical labels/files and exact receipt replays, but reject
+        # noncanonical new facts before evidence verification or any writes.
+        for artifact in event.artifacts:
+            if (
+                isinstance(artifact.content, ArtifactContentFile)
+                and not artifact.content.artifact_id
+            ):
+                raise Invalid(
+                    "file artifact content.artifact_id is required; upload the file first"
+                )
+            expected_type = {
+                ArtifactContentText: "text",
+                ArtifactContentLink: "link",
+                ArtifactContentFile: "file",
+            }[type(artifact.content)]
+            if artifact.type != expected_type:
+                raise Invalid(
+                    "artifact.type must match content shape: "
+                    f"expected {expected_type!r}; allowed types are text, link, file"
+                )
         if snapshot.multi and int(time()) >= snapshot.multi.deadline:
             raise Conflict(
                 "controller deadline expired; progress cannot revive execution"
@@ -794,8 +821,8 @@ class RolloutEngine:
                     context.request_id,
                 )
             except Exception as exc:
-                logger.info(
-                    "CONTEXT_COLLAB， rollout.report.advance_failed collet_id=%d rollout_id=%d stage_id=%d error_type=%s progress_committed=true recovery=durable_intent",
+                logger.error(
+                    "CONTEXT_COLLAB_ERROR, rollout.report.advance_failed collet_id=%d rollout_id=%d stage_id=%d error_type=%s progress_committed=true recovery=durable_intent",
                     snapshot.collet.id,
                     snapshot.current_rollout_id,
                     event.stage_rollout_id,

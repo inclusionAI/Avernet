@@ -451,6 +451,88 @@ test('过期进度响应不会触发 Product 互动刷新', async () => {
   expect(mockedService.loadTodoProductInteractionPage).toHaveBeenCalledTimes(1);
 });
 
+test('加载历史子步骤和自动刷新不会互相覆盖已加载详情', async () => {
+  const currentStage = {
+    ...todoProgress.stages[0],
+    code: 'stage-current',
+    name: '代码开发',
+    stageRolloutId: 101,
+    detailsLoaded: true,
+    steps: [
+      {
+        stepId: 'step-current',
+        name: '正在编写代码',
+        status: 'in_progress' as const,
+        detail: '',
+      },
+    ],
+  };
+  const historicalStage = {
+    ...todoProgress.stages[0],
+    code: 'stage-history',
+    name: '需求分析',
+    status: 'completed' as const,
+    stageRolloutId: 100,
+    currentStep: undefined,
+    detailsLoaded: false,
+    steps: [],
+  };
+  const initialProgress: TodoProgress = {
+    ...todoProgress,
+    currentStageCode: 'stage-current',
+    stages: [historicalStage, currentStage],
+  };
+  const expandedHistory: TodoProgress = {
+    ...initialProgress,
+    stages: [
+      {
+        ...historicalStage,
+        detailsLoaded: true,
+        summary: '需求分析已完成',
+        steps: [
+          {
+            stepId: 'step-history',
+            name: '完成需求分析',
+            status: 'completed',
+            detail: '',
+          },
+        ],
+      },
+      { ...currentStage, detailsLoaded: false, steps: [], currentStep: undefined },
+    ],
+  };
+  const polledCurrent: TodoProgress = {
+    ...initialProgress,
+    stages: [
+      historicalStage,
+      {
+        ...currentStage,
+        currentStep: '正在运行测试',
+      },
+    ],
+  };
+  mockedService.loadTodo.mockResolvedValue(runningTodo);
+  mockedService.loadTodoProgress
+    .mockResolvedValueOnce(initialProgress)
+    .mockResolvedValueOnce(expandedHistory)
+    .mockResolvedValueOnce(polledCurrent);
+
+  const { result } = renderHook(() => useTodoDetail('todo-1'));
+  await waitFor(() => expect(result.current.progress).toEqual(initialProgress));
+
+  await act(async () => {
+    await result.current.refreshProgress('stage-history');
+  });
+  expect(result.current.progress?.stages[0].steps[0]?.stepId).toBe('step-history');
+  expect(result.current.progress?.stages[1].steps[0]?.stepId).toBe('step-current');
+
+  await act(async () => {
+    await result.current.refreshProgress();
+  });
+  expect(result.current.progress?.stages[0].steps[0]?.stepId).toBe('step-history');
+  expect(result.current.progress?.stages[1].currentStep).toBe('正在运行测试');
+});
+
 function productInteraction(overrides: Partial<TodoProductInteraction> = {}): TodoProductInteraction {
   return {
     interactionId: 'pi-1',
