@@ -2711,3 +2711,10 @@ def test_restart_scope_rejects_cross_tenant_alias_and_published_reference(repo, 
             status=PublishStatus.SUCCESS, ext=json.dumps({"binding": {"online": binding_id}}),
         ))
     assert not repo.has_exclusive_active_device_binding(**target)
+
+
+def test_device_repository_reads_its_database_as_a_unix_clock(repo):
+    before = time.time()
+    database_time = repo.read_clock_seconds()
+    after = time.time()
+    assert before - 0.01 <= database_time <= after + 0.01

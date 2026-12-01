@@ -112,6 +112,11 @@ class DeviceBindingRepository(Protocol):
         ...
 
     @abstractmethod
+    def read_clock_seconds(self) -> float:
+        """Read binding storage's Unix clock for persisted probe intervals."""
+        ...
+
+    @abstractmethod
     def compare_and_set_device_property(
         self, *, binding_id: int, device_id: str, device_provider: str, status: str,
         key: str, expected: Any, value: Any, identity_props: dict[str, Any] | None = None,
