@@ -1,0 +1,65 @@
+apps/frontend-nextgen/assets/task-panel/src/controller/createTaskPanelController.ts
+  s_bfa7e4a2b5b355::t_96c2a739396327 51-55,59,144
+apps/frontend-nextgen/assets/task-panel/test/multiTaskRecovery.test.ts
+  s_bfa7e4a2b5b355::t_b342cbcdfb67b0 45
+  s_bfa7e4a2b5b355::t_c7ddcbd2433885 37-44,46-48
+apps/backend/src/agentclaw/community/core/repository/protocols/task/core.py
+  s_bfa7e4a2b5b355::t_687050d4fa50a8 69,71,81,88-89
+apps/backend/tests/community/repository/task/test_task_info_repository.py
+  s_bfa7e4a2b5b355::t_1a91e641836748 102
+  s_bfa7e4a2b5b355::t_c7ddcbd2433885 82-101,103-111
+apps/frontend-nextgen/assets/task-panel/src/panel/TaskLoopView.tsx
+  s_bfa7e4a2b5b355::t_96c2a739396327 6,38-43,48
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/task/router.py
+  s_bfa7e4a2b5b355::t_2421e89638dbb4 76,295-298,316-317,326,338,348
+apps/backend/src/agentclaw/community/adapters/http/task/task_list_filters.py
+  s_bfa7e4a2b5b355::t_2421e89638dbb4 1-38
+apps/backend/src/agentclaw/community/core/task/task_center/task_service.py
+  s_bfa7e4a2b5b355::t_687050d4fa50a8 853,856,867,876
+  s_bfa7e4a2b5b355::t_96c2a739396327 11
+apps/backend/src/agentclaw/community/core/task/task_service_protocol.py
+  s_bfa7e4a2b5b355::t_687050d4fa50a8 78,80,91,93
+  s_bfa7e4a2b5b355::t_2421e89638dbb4 4
+apps/frontend-nextgen/assets/task-panel/README.md
+  s_bfa7e4a2b5b355::t_c7ddcbd2433885 96
+apps/backend/tests/community/adapters/http/task/test_task_internal_dashboard_list.py
+  s_bfa7e4a2b5b355::t_1a91e641836748 261
+  s_bfa7e4a2b5b355::t_b342cbcdfb67b0 140-141,145,147,223,232,249,253-260,262-282,289,295
+apps/backend/tests/community/core/task/contracts/test_task_http_adapter.py
+  s_bfa7e4a2b5b355::t_c7ddcbd2433885 531-568
+  s_bfa7e4a2b5b355::t_b342cbcdfb67b0 86,96-98,108,112-114
+apps/backend/src/agentclaw/community/adapters/http/task/task_read_routes.py
+  s_bfa7e4a2b5b355::t_2421e89638dbb4 41,146-149,162,170,182,192
+apps/frontend-nextgen/assets/task-panel/src/data/taskClient.ts
+  s_bfa7e4a2b5b355::t_96c2a739396327 35-36,74-85
+apps/backend/src/agentclaw/community/core/repository/implementations/task/task_info_repository.py
+  s_bfa7e4a2b5b355::t_687050d4fa50a8 158,170-171,186
+  s_bfa7e4a2b5b355::t_4eb7413842293f 200-201
+apps/frontend-nextgen/assets/task-panel/test/panel/TaskLoopView.switcher.test.tsx
+  s_bfa7e4a2b5b355::t_b342cbcdfb67b0 32
+  s_bfa7e4a2b5b355::t_de394a2cbc4e1f 31
+apps/frontend-nextgen/assets/task-panel/test/data/taskClient.test.ts
+  s_bfa7e4a2b5b355::t_b342cbcdfb67b0 2,62-64,68
+  s_bfa7e4a2b5b355::t_c7ddcbd2433885 52-61,69-70
+  s_bfa7e4a2b5b355::t_de394a2cbc4e1f 48,65-67
+apps/backend/src/agentclaw/community/core/task/task_center/task_service_queries.py
+  s_bfa7e4a2b5b355::t_2421e89638dbb4 10
+  s_bfa7e4a2b5b355::t_687050d4fa50a8 346,348,353,376
+  s_bfa7e4a2b5b355::t_1a91e641836748 366,368
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "4672fb894b7fca83b19eb60f2e28bc74719ed68c",
+  "prompts": {},
+  "sessions": {
+    "s_bfa7e4a2b5b355": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22b56-7926-7f73-bd36-9c66f15fe49f",
+        "model": "GLM-5.3"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  }
+}

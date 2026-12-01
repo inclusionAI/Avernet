@@ -1,0 +1,48 @@
+apps/evolverun/clawweb/README.md
+  h_bb3ca6fb13c5df 19-20
+apps/evolverun/clawweb/public/modules/workflow/docs/dingtalk-notifications.md
+  h_bb3ca6fb13c5df 1-71
+apps/evolverun/clawweb/public/modules/workflow/docs/run-detail-contract.md
+  h_bb3ca6fb13c5df 196-198
+apps/evolverun/clawweb/public/modules/workflow/server/services/__tests__/pack-script-snapshot.test.ts
+  h_bb3ca6fb13c5df 153-169
+apps/evolverun/clawweb/public/modules/workflow/web/api/dingtalk-notifications.ts
+  h_bb3ca6fb13c5df 1-117
+apps/evolverun/clawweb/public/modules/workflow/web/components/NodeExecutionList.tsx
+  h_bb3ca6fb13c5df 14,523-526
+apps/evolverun/clawweb/public/modules/workflow/web/components/__tests__/NodeExecutionListApproval.test.tsx
+  h_bb3ca6fb13c5df 127,196
+apps/evolverun/clawweb/public/modules/workflow/web/components/dingtalk-notifications/AttemptEvidence.tsx
+  h_bb3ca6fb13c5df 1-60
+apps/evolverun/clawweb/public/modules/workflow/web/components/dingtalk-notifications/NotificationCard.tsx
+  h_bb3ca6fb13c5df 1-78
+apps/evolverun/clawweb/public/modules/workflow/web/components/dingtalk-notifications/NotificationPanel.tsx
+  h_bb3ca6fb13c5df 1-37
+apps/evolverun/clawweb/public/modules/workflow/web/components/dingtalk-notifications/ResendDialog.tsx
+  h_bb3ca6fb13c5df 1-98
+apps/evolverun/clawweb/public/modules/workflow/web/components/dingtalk-notifications/__tests__/NotificationPanel.test.tsx
+  h_bb3ca6fb13c5df 1-270
+apps/evolverun/clawweb/public/modules/workflow/web/components/dingtalk-notifications/__tests__/evidence.test.ts
+  h_bb3ca6fb13c5df 1-20
+apps/evolverun/clawweb/public/modules/workflow/web/components/dingtalk-notifications/__tests__/test-support.tsx
+  h_bb3ca6fb13c5df 1-45
+apps/evolverun/clawweb/public/modules/workflow/web/components/dingtalk-notifications/evidence.ts
+  h_bb3ca6fb13c5df 1-35
+apps/evolverun/clawweb/public/modules/workflow/web/pages/RunDetail.tsx
+  h_bb3ca6fb13c5df 20,28,320,362-365
+apps/evolverun/clawweb/public/modules/workflow/web/pages/__tests__/RunDetailLayout.test.tsx
+  h_bb3ca6fb13c5df 28,60,65-76
+apps/evolverun/clawweb/public/modules/workflow/web/pages/__tests__/RunDetailSubworkflow.test.tsx
+  h_bb3ca6fb13c5df 55
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "522024835a509cecaf29ef79195d8d3675f3ecb4",
+  "prompts": {},
+  "humans": {
+    "h_bb3ca6fb13c5df": {
+      "author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

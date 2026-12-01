@@ -1,0 +1,14 @@
+apps/evolverun/docs/clawweb/specs/clawinsight-session-recovery-quota.md
+  h_b601d8706f5d44 3-4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "8ae55f1c6d822a99c4646ee239dbd0a8067286cd",
+  "prompts": {},
+  "humans": {
+    "h_b601d8706f5d44": {
+      "author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}
