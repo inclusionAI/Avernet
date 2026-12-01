@@ -229,6 +229,58 @@ try{
  }
  await act(async()=>{firstVoter.unmount();secondVoter.unmount()});
 
+ const entries = {a:'undercover-word-'+'a'.repeat(32), b:'undercover-word-'+'b'.repeat(32)};
+ const privateWords = {a:'海棠测试词', b:'白桦测试词'};
+ const privateReads = [];
+ const privateResponseActors = {a:'a', b:'b'};
+ globalThis.fetch = async (url, init = {}) => {
+  const request = new URL(url,'http://local.test/');
+  const [actor] = request.pathname.split('/').slice(1);
+  if (request.pathname.endsWith('/groupcontext/me')) {
+   assert.equal(init.credentials,'include');
+   assert.equal(init.cache,'no-store');
+   return response({actor_id:actor});
+  }
+  if (request.pathname.endsWith('/groupcontext/session-entry')) {
+   assert.equal(init.redirect,'error');
+   privateReads.push({actor, session:request.searchParams.get('session_id'), name:request.searchParams.get('name')});
+   return response({actor_id:privateResponseActors[actor],content:privateWords[actor]});
+  }
+  if (request.pathname.endsWith('/graph')) return response({run:{run_id:base.runId,status:'running'},nodes:[]});
+  if (request.pathname.endsWith('/pending-human-nodes')) return response([]);
+  throw new Error(`Unexpected private word request: ${request.pathname}`);
+ };
+ const privateParams = {
+  ...base,
+  players:base.players.map(player=>({...player,isHuman:player.actorId!=='c'})),
+  privateWordEntries:entries,
+ };
+ let wordA, wordB;
+ await act(async()=>{
+  wordA=mount({...privateParams,apiBaseUrl:'/a',currentViewerActorId:'b'});
+  wordB=mount({...privateParams,apiBaseUrl:'/b',currentViewerActorId:'a'});
+  await settle(5);
+ });
+ await act(async()=>{
+  button(wordA,'显示').click();
+  button(wordB,'显示').click();
+ });
+ assert.deepEqual(privateReads,[
+  {actor:'a',session:base.sessionId,name:entries.a},
+  {actor:'b',session:base.sessionId,name:entries.b},
+ ]);
+ assert.ok(text(wordA).includes(privateWords.a) && !text(wordA).includes(privateWords.b));
+ assert.ok(text(wordB).includes(privateWords.b) && !text(wordB).includes(privateWords.a));
+ privateResponseActors.a='b';
+ await act(async()=>{
+  wordA.render({...privateParams,apiBaseUrl:'/a',sessionId:'next-session'});
+  await settle(5);
+ });
+ assert.equal(privateReads.at(-1).session,'next-session');
+ assert.match(text(wordA),/无法读取你的私有词/);
+ assert.doesNotMatch(text(wordA),/海棠测试词|白桦测试词/);
+ await act(async()=>{wordA.unmount();wordB.unmount()});
+
  // Labeled upstream rows exclude host/unknown/entry/collector artifacts and follow turnOrder.
  const orderedInstruction=`发言\n[UNDERCOVER_UI_CONTEXT_V1]\n{"action":"speech","round":1,"seatNumber":1,"word":"苹果","maxChars":20,"forbidOwnWord":true}\n[/UNDERCOVER_UI_CONTEXT_V1]`;
  globalThis.fetch=fetchFor([{graph:{run:{run_id:'run-upstream',status:'running'},nodes:[{node_id:'node-a',status:'ready'},{node_id:'node-b',status:'completed'}]},pending:[{node_id:'node-a',instruction:orderedInstruction,upstream_artifacts:[{node_id:'node-host',text:'不要显示主持人'},{node_id:'node-b',text:'二号线索'},{node_id:'unknown',text:'不要显示未知'},{node_id:'speak_open',text:'不要显示入口'},{node_id:'node-a',text:'一号线索'},{node_id:'collect',text:'不要显示汇总'}]}]}],[]);

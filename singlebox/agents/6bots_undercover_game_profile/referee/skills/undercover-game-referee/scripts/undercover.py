@@ -33,6 +33,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+from private_deal import PrivateDealError, publish_private_words
+
 STATE_VERSION = 6
 
 # 发言提交后没有主持人入口任务；只播报公开开场并释放当前激活。
@@ -664,7 +666,15 @@ def append_ui_context(instruction: str, context: dict[str, Any]) -> str:
 
 
 def actor_id_for(seat: dict[str, Any], state: dict[str, Any]) -> str:
-    return state["human_actor_id"] if seat["kind"] == "human" else seat["bot_uuid"]
+    if seat["kind"] == "human":
+        return seat["actor_id"] if "actor_id" in seat else state["human_actor_id"]
+    return seat["bot_uuid"]
+
+
+def human_node_assignment(seat: dict[str, Any]) -> str:
+    if "actor_id" not in seat:
+        return ""
+    return f"        assignee:\n          type: runtime_actor\n          actor: {yq(seat['actor_id'])}\n"
 
 
 def public_panel_projection(state: dict[str, Any], kind: str, attempt: int) -> dict[str, Any]:
@@ -681,6 +691,7 @@ def public_panel_projection(state: dict[str, Any], kind: str, attempt: int) -> d
     for node_id in (("collect",) if kind == "speak" else ("tally",)):
         node_actor_map[node_id] = state["referee_uuid"]
     human = next((seat for seat in acting if seat["kind"] == "human"), None)
+    private_entries = state.get("private_word_entries")
     current_action = None if human is None else {"actorId": actor_id_for(human, state), "type": "speech" if kind == "speak" else "vote", "nodeId": f"{node_prefix}_{human['seat']}"}
     history = [{"round": entry["round"], **({"stage": "pk"} if entry.get("stage") == "pk" else {}), "speeches": [{"actorId": actor_id_for(seat_of(state, item["seat"]), state), "seatNumber": item["seat"], "displayName": item["player"], "text": item["text"]} for item in entry["speeches"]]} for entry in public_history(state)]
     params: dict[str, Any] = {
@@ -688,18 +699,23 @@ def public_panel_projection(state: dict[str, Any], kind: str, attempt: int) -> d
         "phase": phase, "round": state["round"], "attempt": attempt,
         "host": {"actorId": state["referee_uuid"], "displayName": "主持人"}, "seatOrder": seat_order, "turnOrder": turn_order, "players": players, "nodeActorMap": node_actor_map,
         "publicHistory": history, "rules": {"speechMaxChars": SPEECH_MAX_CHARS, "voteMaxChars": VOTE_MAX_CHARS, "forbidOwnWord": kind == "speak", "bluntness": bluntness_n(state["round"])},
-        "currentViewerActorId": state["human_actor_id"], "currentAction": current_action,
-        "display": {"showVoteResults": False, "showHostOutput": True, "showTimer": True},
     }
+    if private_entries:
+        params["privateWordEntries"] = private_entries
+    else:
+        params.update(currentViewerActorId=state["human_actor_id"], currentAction=current_action)
+    params["display"] = {"showVoteResults": False, "showHostOutput": True, "showTimer": True}
     if is_pk(state):
         params["pkCandidates"] = [actor_id_for(seat_of(state, seat), state) for seat in current_stage(state)["order"]]
     vote_history = public_vote_history(state)
     if vote_history:
         params["voteHistory"] = vote_history
-    if kind == "vote" and human is not None:
-        viewer_id = actor_id_for(human, state)
+    if kind == "vote" and (human is not None or private_entries):
+        viewer_id = None if private_entries else actor_id_for(human, state)
         params["voteCandidates"] = [{"actorId": actor_id_for(seat, state), "displayName": seat["display"], "seatNumber": int(seat["seat"]), "eligible": True} for seat in living if actor_id_for(seat, state) != viewer_id and (not is_pk(state) or seat["seat"] in current_stage(state)["order"])]
     if kind == "vote":
+        if private_entries:
+            params["voteTallyNodeId"] = "tally"
         params["resultFile"] = f"undercover-result-v1-r{state['round']}{'-pk' if is_pk(state) else ''}-a{attempt}.json"
         params["openingAnnouncement"] = opening_announcement(state, kind, attempt)
     return params
@@ -776,8 +792,10 @@ def render_speak_yaml(state: dict[str, Any]) -> tuple[str, list[str]]:
             # 白名单）是写给模型看的硬约束，人类读到一半就跳过了——实测他两轮都
             # 直接给了定义句。他需要的只是：我是几号、我的词、一句话多长、别说出
             # 那个词、说钝一点。字面泄词有 check_text 兜底，不必在这里枚举。
+            assignment = human_node_assignment(s)
+            word_in_prompt = "请在副屏查看你的词。\n\n" if assignment else f"【你的词语】{s['word']}\n\n"
             instruction = append_ui_context((
-                f"【你的词语】{s['word']}\n\n"
+                word_in_prompt +
                 f"第 {rnd} 轮 · 你是 {s['seat']} 号 · 轮到你{phase_label}了。\n"
                 "上面能看到本轮在你之前的人说了什么。\n\n"
                 f"写一句话（不超过 {SPEECH_MAX_CHARS} 个字）描述你的词，"
@@ -785,11 +803,12 @@ def render_speak_yaml(state: dict[str, Any]) -> tuple[str, list[str]]:
                 f"说钝一点：这句话得能同时套在至少 {bluntness_n(rnd)} 样别的东西上。\n"
                 + ("本次 PK，可基于公开发言和已公布票面补充描述或辩解，不暴露私有信息。" if pk else
                  "别提身份、别点评别人，只说你的词。")
-            ), {"action": "speech", "round": rnd, "seatNumber": s["seat"], "word": s["word"], "maxChars": SPEECH_MAX_CHARS, "forbidOwnWord": True, "bluntness": bluntness_n(rnd)})
+            ), {"action": "speech", "round": rnd, "seatNumber": s["seat"], **({} if assignment else {"word": s["word"]}), "maxChars": SPEECH_MAX_CHARS, "forbidOwnWord": True, "bluntness": bluntness_n(rnd)})
             nodes.append(
                 f"      {nid}:\n"
                 f"        kind: human_input\n"
                 f"        display_name: {yq('👤 你的发言（' + str(s['seat']) + '号 · 人类玩家）')}\n"
+                f"{assignment}"
                 f"        node_timeout_ms: {HUMAN_NODE_TIMEOUT_MS}\n"
                 f"        instruction: |\n{block(instruction, 10)}\n"
                 f"        transitions:\n"
@@ -886,7 +905,13 @@ def render_vote_yaml(state: dict[str, Any]) -> tuple[str, list[str]]:
     # BCS requires one entry. A neutral player acknowledgement avoids
     # dispatching a task back to the referee while open-vote is still running.
     # It is not a vote and must not appear in nodeActorMap or progress counts.
-    starter = next(seat for seat in living if seat["kind"] == "bot")
+    starter = next((seat for seat in living if seat["kind"] == "bot"), None)
+    if starter is None:
+        starter = next((seat for seat in state["seats"] if seat["kind"] == "bot"), None)
+    if starter is None:
+        die("NO_VOTE_STARTER", "找不到可绑定的玩家 Bot，无法启动本轮投票。")
+    if not starter["alive"]:
+        participants.append(f"  {starter['binding']}:\n    display_name: {yq(starter['display'])}\n    required: true")
     start_instruction = (
         "【投票预备确认】主持人已经提交本轮投票。请原样输出下面这一句开场白：\n"
         "投票开始，请大家投出一票，等待主持人公布结果。\n"
@@ -911,18 +936,21 @@ def render_vote_yaml(state: dict[str, Any]) -> tuple[str, list[str]]:
         nid = node_ids[idx]
         others = "、".join(f"{o['seat']}号" for o in living if o["seat"] != s["seat"] and (not pk or o["seat"] in current_stage(state)["order"]))
         if s["kind"] == "human":
+            assignment = human_node_assignment(s)
+            word_in_prompt = "请在副屏查看你的词。\n\n" if assignment else f"【你的词语】{s['word']}\n\n"
             instruction = append_ui_context((
-                f"【你的词语】{s['word']}\n\n"
+                word_in_prompt +
                 f"第 {rnd} 轮{phase_label} · 你是 {s['seat']} 号。\n"
                 "大家说过的话，主持人刚在群里念过一遍。\n\n"
                 f"可以投的人：{others}，不能投自己。\n"
                 "只写「我投N号」，N 是阿拉伯数字，不用写理由。\n"
                 + ("本次 PK 禁止弃权，必须选择一名合法候选。" if pk else "不想投就写「我弃权」。")
-            ), {"action": "vote", "round": rnd, "seatNumber": s["seat"], "word": s["word"], "allowAbstain": not pk})
+            ), {"action": "vote", "round": rnd, "seatNumber": s["seat"], **({} if assignment else {"word": s["word"]}), "allowAbstain": not pk})
             nodes.append(
                 f"      {nid}:\n"
                 f"        kind: human_input\n"
                 f"        display_name: {yq('👤 你的投票（' + str(s['seat']) + '号 · 人类玩家）')}\n"
+                f"{assignment}"
                 f"        node_timeout_ms: {HUMAN_NODE_TIMEOUT_MS}\n"
                 f"        instruction: |\n{block(instruction, 10)}\n"
                 f"        transitions:\n"
@@ -1007,6 +1035,8 @@ def render_vote_yaml(state: dict[str, Any]) -> tuple[str, list[str]]:
         "    nodes:\n" + "\n".join(nodes) + "\n"
     )
     bindings = [f"{s['binding']}={s['bot_uuid']}" for s in living if s["kind"] == "bot"]
+    if not starter["alive"]:
+        bindings.append(f"{starter['binding']}={starter['bot_uuid']}")
     bindings.append(f"referee={state['referee_uuid']}")
     return yaml_text, bindings
 
@@ -1196,7 +1226,7 @@ def submit_run(
     return data
 
 
-def session_roster(session_id: str, referee_uuid: str) -> tuple[dict[str, Any] | None, list[tuple[str, str]]]:
+def session_roster(session_id: str, referee_uuid: str) -> tuple[list[dict[str, Any]], list[tuple[str, str]]]:
     """Validate the delivery recipient against the authoritative session roster."""
     code, out, _ = bcs_cli("session", "get", session_id)
     data = last_json(out)
@@ -1214,17 +1244,14 @@ def session_roster(session_id: str, referee_uuid: str) -> tuple[dict[str, Any] |
     if len(managers) != 1 or managers[0]["bot_uuid"] != referee_uuid:
         die("REFEREE_MISMATCH", "本次 GroupContext.recipient 必须精确匹配会话中唯一 manager 的 bot_uuid。停止；不要按名称猜测或 connect 新身份。")
     humans = [p for p in participants if p.get("actor_kind") == "human"]
-    if len(humans) > 1:
-        die("ROSTER_MISMATCH", "本游戏只支持一名人类玩家。停止，请核对会话成员。")
-    human = None if not humans else {
-        "actor_id": humans[0]["bot_uuid"],
-        "present": humans[0].get("mode") == "present",
-    }
+    if len(humans) > 4:
+        die("ROSTER_MISMATCH", "一局最多支持四名真人。请核对会话成员。")
+    human_roster = [{"actor_id": human["bot_uuid"], "present": human.get("mode") == "present"} for human in humans]
     bots = [(str(p.get("bot_name") or p["bot_uuid"]), p["bot_uuid"]) for p in participants
             if p.get("actor_kind", "bot") == "bot" and p.get("role") == "worker"]
     if not bots:
         die("NO_BOTS", "当前会话没有 worker 玩家。停止，请核对会话角色。")
-    return human, bots
+    return human_roster, bots
 
 
 def load_word_bank(difficulty: str) -> list[tuple[str, str]]:
@@ -1259,8 +1286,9 @@ def cmd_init(args: argparse.Namespace) -> None:
         if not bots:
             die("NO_BOTS", "至少要有一个 Bot 玩家。")
 
-        human, roster = session_roster(args.session, referee_uuid)
-        if human is None or not human["present"] or human["actor_id"] != args.human:
+        humans, roster = session_roster(args.session, referee_uuid)
+        human_ids = [human["actor_id"] for human in humans]
+        if not humans or any(not human["present"] for human in humans) or sorted(human_ids) != sorted(args.human):
             die("ROSTER_MISMATCH", "发牌人类必须是当前会话中已 Present 的人类成员。停止，不发牌。")
         if len(bots) != len(roster) or {uuid for _, uuid in bots} != {uuid for _, uuid in roster}:
             die("ROSTER_MISMATCH", "玩家名单必须与当前 session 的 worker ID 完全一致，且不包含主持人或重复 ID。停止，重新核对 begin。")
@@ -1271,7 +1299,10 @@ def cmd_init(args: argparse.Namespace) -> None:
         cfg["difficulty"] = args.difficulty
         cfg["undercover"] = args.undercover
         cfg["max_rounds"] = args.max_rounds
-        cfg["players"] = len(bots) + 1
+        cfg["players"] = len(bots) + len(humans)
+        multiplayer = len(humans) > 1
+        if multiplayer and (not 4 <= cfg["players"] <= 8 or not 1 <= cfg["undercover"] <= (cfg["players"] - 1) // 2):
+            die("BAD_CONFIG", "多人局需要 4 至 8 个席位，且卧底人数至少 1 位并少于一半。")
         if cfg["undercover"] >= cfg["players"]:
             die("BAD_CONFIG", "卧底人数必须小于总人数。")
 
@@ -1281,17 +1312,20 @@ def cmd_init(args: argparse.Namespace) -> None:
         if rng.randint(0, 1):
             civ, und = und, civ
 
-        order = [(name, uuid) for name, uuid in bots] + [("你", args.human)]
+        human_names = [("你" if not multiplayer else f"真人 {index}", actor)
+                       for index, actor in enumerate(human_ids, start=1)]
+        order = bots + human_names
         rng.shuffle(order)
 
         seats = []
         for idx, (who, actor_id) in enumerate(order, start=1):
-            if actor_id == args.human:
+            if actor_id in human_ids:
                 seats.append(
                     {
                         "seat": idx,
                         "kind": "human",
-                        "display": "你",
+                        "display": who,
+                        **({"actor_id": actor_id} if multiplayer else {}),
                         "bot_name": None,
                         "bot_uuid": None,
                         "binding": None,
@@ -1327,7 +1361,7 @@ def cmd_init(args: argparse.Namespace) -> None:
             "version": STATE_VERSION,
             "session_id": args.session,
             "group_id": args.group,
-            "human_actor_id": args.human,
+            **({} if multiplayer else {"human_actor_id": human_ids[0]}),
             "referee_uuid": referee_uuid,
             "phase": "AWAIT_START",
             "config": cfg,
@@ -1338,8 +1372,25 @@ def cmd_init(args: argparse.Namespace) -> None:
             "pending_ping": None,
             "result": None,
         }
+        if multiplayer:
+            try:
+                state["private_word_entries"] = publish_private_words(
+                    args.session, referee_uuid, [seat for seat in seats if seat["kind"] == "human"],
+                    bcs_cli, last_json,
+                )
+            except PrivateDealError:
+                die("PRIVATE_DEAL_FAILED", "私有发词未获确认，本局尚未开启。请检查 Group Context 后重试。")
         save_state(state)
 
+    if multiplayer:
+        emit({
+            "phase": "AWAIT_START",
+            "players": cfg["players"],
+            "seating": [{"seat": seat["seat"], "player": seat["display"], "kind": seat["kind"]} for seat in seats],
+            "referee_uuid": referee_uuid,
+            "next_action": "告知玩家从副屏查看自己的词，然后执行 open-round。",
+        })
+        return
     emit(
         {
             "phase": "AWAIT_START",
@@ -1890,6 +1941,9 @@ def cmd_my_word(args: argparse.Namespace) -> None:
     次数不限。给的永远只有人类自己那一个词。
     """
     state = load_state(args.session)
+    if state.get("private_word_entries"):
+        emit({"phase": state["phase"], "note": "请从游戏副屏查看该账号自己的词语。"}, compact=True)
+        return
     human = next((s for s in state["seats"] if s["kind"] == "human"), None)
     if human is None:
         die("NO_HUMAN", "这一局没有人类玩家。")
@@ -1934,9 +1988,10 @@ def cmd_begin(args: argparse.Namespace) -> None:
     来回都会在群里留下一段状态旁白。现在一条命令给完。
     """
     referee_uuid = args.referee_uuid
-    human, bots = session_roster(args.session, referee_uuid)
+    humans, bots = session_roster(args.session, referee_uuid)
+    human = humans[0] if len(humans) == 1 else None
 
-    if human is None:
+    if not humans:
         emit(
             {
                 "human_present": False,
@@ -1946,12 +2001,12 @@ def cmd_begin(args: argparse.Namespace) -> None:
             compact=True,
         )
         return
-    if not human["present"]:
+    if any(not entry["present"] for entry in humans):
         emit(
             {
                 "human_present": False,
-                "human_actor_id": human["actor_id"],
-                "reason": "人类在会话里但没有加入（mode 不是 present），含用户输入节点的运行会被拒。",
+                **({"human_actor_id": human["actor_id"]} if human else {}),
+                "reason": "会话中还有真人没有加入，请等待所有真人切换到 Present。",
                 "next_action": "说「加入提示」那段，结束激活。他加入后会发消息过来，届时重跑 begin。",
             },
             compact=True,
@@ -1964,8 +2019,8 @@ def cmd_begin(args: argparse.Namespace) -> None:
             "--referee-uuid", shlex.quote(referee_uuid),
             "--session", shlex.quote(args.session),
             "--group", shlex.quote(args.group),
-            "--human", shlex.quote(human["actor_id"]),
         ]
+        + [x for entry in humans for x in ("--human", shlex.quote(entry["actor_id"]))]
         + [x for name, uuid in bots for x in ("--bot", shlex.quote(f"{name}={uuid}"))]
         + ["--difficulty", args.difficulty, "--undercover", str(args.undercover),
            "--max-rounds", str(args.max_rounds)]
@@ -1973,7 +2028,8 @@ def cmd_begin(args: argparse.Namespace) -> None:
     emit(
         {
             "human_present": True,
-            "human_actor_id": human["actor_id"],
+            **({"human_actor_id": human["actor_id"]} if human else
+               {"human_actor_ids": [entry["actor_id"] for entry in humans]}),
             "bots": [name for name, _ in bots],
             "referee_uuid": referee_uuid,
             "init_command": init_cmd,
@@ -2235,7 +2291,7 @@ def main() -> None:
 
     p = with_session(sub.add_parser("init", help="开一局：抽词、排座位、抽卧底"))
     p.add_argument("--group", default=None)
-    p.add_argument("--human", required=True)
+    p.add_argument("--human", action="append", required=True)
     p.add_argument(
         "--referee-uuid",
         required=True,

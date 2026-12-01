@@ -71,7 +71,8 @@ uc begin --session S --referee-uuid R [--group G] [--difficulty medium] [--under
 
 `R` 必须来自本次 BCS 投递的 `GroupContext.recipient`，文本上下文取「你的身份」中的 ID。
 脚本查询当前 session，校验该 ID 是唯一 manager，玩家只选 `actor_kind=bot, role=worker`。
-返回 `human_present`、`human_actor_id`、`bots[]`、`referee_uuid` 和可原样执行的 `init_command`；
+返回 `human_present`、单人的 `human_actor_id` 或多人的 `human_actor_ids`、`bots[]`、
+`referee_uuid` 和可原样执行的 `init_command`。
 生成命令已带主持人 ID。名称只用于展示，不读取本机身份文件。
 
 - `human_present: false` → 提示人类加入，结束激活。mode 缺省按 absent 处理。
@@ -89,8 +90,9 @@ uc init --session S --referee-uuid R --human human_123 \
 重新查询当前 session，校验主持人与完整 worker 名单、人类 Present 状态，再检查协作权限；通过后才抽词对、随机座位、随机身份。返回 `seating`（座位号 + 名字 + 是不是人类）、`human_seat`、
 `human_word`、`referee_uuid`。同一局重复调会被拒，除非 `--force`。
 
-**`human_word` 是人类玩家自己那个词**，也是全场唯一一个我可以说出口的词：群聊是我和他
-的私密双人频道，Bot 收不到。发牌时念给他一次（S1 第 2 步），别的座位的词脚本不会给我。
+单人局通过 `human_word` 给出该真人的词。多人局包含 2～4 名真人，每人对应一个
+`--human` 参数，脚本通过会话级 Group Context 发词。多人局的返回只含公开座位和提示，
+请让真人在副屏查看各自的词。
 
 `--referee-uuid` 是 begin/init 的必填参数，仅使用本次投递 ID；不要传给 open-round/open-vote。
 
@@ -260,8 +262,7 @@ JSON 字符串时原样保留；如果上游提供对象，先用 `json.dumps()`
 uc my-word --session S
 ```
 
-人类玩家忘了自己的词时用。返回 `human_seat` 和 `human_word`，只有他自己那一个词，
-随时可以调、次数不限。**只说给他一个人听**——虽然群聊本来就只有他看得到。
+单人局返回该玩家的 `human_seat` 和 `human_word`。多人局返回查看副屏的提示。
 
 ### `mask`
 

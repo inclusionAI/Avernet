@@ -30,6 +30,7 @@ export interface UndercoverGamePanelParams {
   currentAction?: CurrentAction; display?: PublicDisplayFlags; pollingInterval?: number; autoRefresh?: boolean; maxResponseBytes?: number;
   resultFile?: string;
   voteTallyNodeId?: string;
+  privateWordEntries?: Record<string, string>;
 }
 export interface PanelAction { type: 'send_message'; content: string }
 export interface UndercoverGamePanelProps extends Partial<UndercoverGamePanelParams> {

@@ -18,6 +18,15 @@ bcs collaborate run ./phase.yaml \
 
 Public parameters include the complete original roster, explicit `seatNumber`, stable `seatOrder`, living `turnOrder`, referee node mappings, sanitized `publicHistory`, public rules, and eligible non-self vote candidates. They never include words, roles, raw speech, raw votes, or private reasoning.
 
+## Multiplayer words
+
+`privateWordEntries` maps each Human actor to a distinct session entry name. The
+panel resolves its actor with the same-origin `GET /groupcontext/me` endpoint
+behind the collaboration API prefix. It reads that actor's entry from
+`GET /groupcontext/session-entry`; Group Context enforces the ACL against the
+verified Human principal. Both responses use `Cache-Control: no-store`. The
+panel clears the word when the session panel changes or becomes hidden.
+
 ## Vote opening announcement
 
 `openingAnnouncement?: string` is an optional public, script-generated notice for
@@ -26,7 +35,8 @@ of earlier votes. The referee authorizes voting by submitting the run and ends
 that activation without an extra opening speech.
 
 The single entry `vote_start` is a neutral acknowledgement by a living player
-Bot, followed by parallel `vote_N` nodes and the referee's `tally`. Keep
+Bot, with an eliminated player Bot as the fallback. It starts the parallel
+`vote_N` nodes and the referee's `tally`. Keep
 `vote_start` out of `nodeActorMap`: its output is neither speech nor a vote and
 must not affect player completion counts. The panel displays the announcement
 only for the matching running run after `vote_start` completes. Before that it

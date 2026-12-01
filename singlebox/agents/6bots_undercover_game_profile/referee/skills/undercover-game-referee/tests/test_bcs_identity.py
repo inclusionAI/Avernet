@@ -5,14 +5,17 @@ import importlib.util
 import io
 import json
 import os
+import re
 import shlex
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 SCRIPT = Path(__file__).parents[1] / "scripts" / "undercover.py"
+sys.path.insert(0, str(SCRIPT.parent))
 spec = importlib.util.spec_from_file_location("undercover_identity", SCRIPT)
 assert spec and spec.loader
 uc = importlib.util.module_from_spec(spec)
@@ -87,6 +90,73 @@ class BcsIdentityTest(unittest.TestCase):
             self.session["participants"][1]["bot_uuid"] = "replacement-worker"
             result = self.invoke(*shlex.split(result["init_command"])[1:])
         self.assertEqual(result["error"], "ROSTER_MISMATCH")
+        self.assertFalse(uc.state_path("group:game").exists())
+
+    def test_multiplayer_deal_publishes_distinct_private_entries(self):
+        self.session["participants"].extend([
+            {"bot_uuid": "player-2", "bot_name": "小二", "actor_kind": "bot", "role": "worker"},
+            {"bot_uuid": "human-2", "actor_kind": "human", "mode": "present"},
+        ])
+        writes = []
+
+        def cli(*args):
+            if args[0] == "group-context":
+                writes.append(args)
+                return 0, '{"status":"ok"}', ""
+            return self.cli(*args)
+
+        with patch.object(uc, "bcs_cli", side_effect=cli):
+            begin = self.invoke("begin", "--session", "group:game", "--referee-uuid", "host-id")
+            init = self.invoke(*shlex.split(begin["init_command"])[1:])
+            self.assertTrue(init["ok"], init)
+            word_response = self.invoke("my-word", "--session", "group:game")
+            speak = self.invoke("render-speak-run", "--session", "group:game")
+        self.assertNotIn("human_word", init)
+        self.assertNotIn("human_word", word_response)
+        state = uc.load_state("group:game")
+        panel = json.loads(Path(speak["panel_params_path"]).read_text(encoding="utf-8"))
+        refs = panel["privateWordEntries"]
+        self.assertEqual(set(refs), {"human-id", "human-2"})
+        self.assertEqual(len(set(refs.values())), 2)
+        self.assertNotIn("currentViewerActorId", panel)
+        self.assertNotIn("currentAction", panel)
+        self.assertEqual([args[1] for args in writes], ["add", "add", "update", "update"])
+        for args in writes:
+            name = args[args.index("--name") + 1]
+            acl = json.loads(args[args.index("--visible-to") + 1])["userIds"]
+            if args[1] == "add":
+                self.assertEqual(acl, ["host-id"])
+            else:
+                self.assertEqual(acl, [next(actor for actor, ref in refs.items() if ref == name)])
+                self.assertIn("--change-reason", args)
+
+        speech_yaml = Path(speak["yaml_path"]).read_text(encoding="utf-8")
+        vote_yaml, _ = uc.render_vote_yaml(state)
+        for rendered in [speech_yaml, vote_yaml]:
+            for node in rendered.split("        kind: human_input\n")[1:]:
+                human_block = re.split(r"\n {6}\S", node, maxsplit=1)[0]
+                self.assertNotIn('"word":', human_block)
+                self.assertIn("type: runtime_actor", human_block)
+        self.assertEqual(uc.public_panel_projection(state, "vote", 1)["voteTallyNodeId"], "tally")
+
+    def test_failed_multiplayer_word_write_does_not_open_game(self):
+        self.session["participants"].extend([
+            {"bot_uuid": "player-2", "bot_name": "小二", "actor_kind": "bot", "role": "worker"},
+            {"bot_uuid": "human-2", "actor_kind": "human", "mode": "present"},
+        ])
+
+        def cli(*args):
+            if args[:2] == ("group-context", "add"):
+                return 0, '{"status":"ok"}', ""
+            if args[:2] == ("group-context", "update"):
+                return 1, "", "private diagnostic"
+            return self.cli(*args)
+
+        with patch.object(uc, "bcs_cli", side_effect=cli):
+            begin = self.invoke("begin", "--session", "group:game", "--referee-uuid", "host-id")
+            result = self.invoke(*shlex.split(begin["init_command"])[1:])
+        self.assertEqual(result["error"], "PRIVATE_DEAL_FAILED")
+        self.assertNotIn("private diagnostic", json.dumps(result))
         self.assertFalse(uc.state_path("group:game").exists())
 
     def test_failed_cli_cannot_grant_permission_from_stdout(self):
