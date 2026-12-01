@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass, replace
+from datetime import datetime
 
 from injector import inject
 
@@ -317,7 +318,9 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
                 )
             runtime = parse_product_rollouts(raw_rollouts)
             events = [events[0]]
-            events.extend(await self._runtime_events(todo, todo_stages, runtime))
+            events.extend(
+                await self._runtime_events(todo, todo_stages, runtime, history)
+            )
         except Exception:
             error_code = "product_timeline_unavailable"
 
@@ -346,10 +349,16 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
         todo: TodoRecord,
         todo_stages: tuple[TodoStageRecord, ...],
         runtime: object,
+        interactions: tuple[TodoProductInteraction, ...],
     ) -> list[TodoProductInteractionTimelineEvent]:
         stage_by_code = _visible_stage_by_code(todo_stages)
+        trigger_by_rollout_id = _trigger_interactions_by_rollout_id(
+            tuple(runtime.rollouts), interactions
+        )
         events: list[TodoProductInteractionTimelineEvent] = []
         for rollout in tuple(runtime.rollouts):
+            trigger = trigger_by_rollout_id.get(rollout.rollout_id)
+            trigger_time = trigger.updated_at if trigger is not None else None
             for runtime_stage in rollout.stages:
                 visible_stage = stage_by_code.get(runtime_stage.name)
                 if visible_stage is None:
@@ -364,7 +373,7 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
                     for row in visible_projection_steps(rows)
                     if row.stage_code == runtime_stage.name
                 )
-                stage_time = _stage_occurred_at(visible_stage)
+                stage_time = trigger_time or _stage_occurred_at(visible_stage)
                 if runtime_stage.status is not StatusEnum.CREATE:
                     events.append(
                         _stage_event(
@@ -375,23 +384,32 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
                             stage_time,
                         )
                     )
-                events.extend(
+                progress_events = tuple(
                     _progress_event(
                         todo.todo_id,
                         visible_stage,
                         rollout.rollout_id,
                         row,
+                        _occurred_at_not_before(row.occurred_at, trigger_time),
                     )
                     for row in progress_rows
                 )
-                artifact_time = (
-                    _stage_completion_occurred_at(visible_stage)
-                    or (
-                        progress_rows[-1].occurred_at
-                        if progress_rows
-                        else stage_time
+                events.extend(progress_events)
+                if trigger_time is not None:
+                    artifact_time = (
+                        progress_events[-1].occurred_at
+                        if progress_events
+                        else trigger_time
                     )
-                )
+                else:
+                    artifact_time = (
+                        _stage_completion_occurred_at(visible_stage)
+                        or (
+                            progress_events[-1].occurred_at
+                            if progress_events
+                            else stage_time
+                        )
+                    )
                 for index, artifact in enumerate(runtime_stage.artifacts, start=1):
                     event = _artifact_event(
                         todo.todo_id,
@@ -562,12 +580,13 @@ def _progress_event(
     stage: TodoStageRecord,
     rollout_id: int,
     row: object,
+    occurred_at: str,
 ) -> TodoProductInteractionTimelineEvent:
     return TodoProductInteractionTimelineEvent(
         event_id=f"timeline_progress_{row.progress_step_id}",
         todo_id=todo_id,
         event_type=TodoProductInteractionTimelineEventType.PROGRESS,
-        occurred_at=row.occurred_at,
+        occurred_at=occurred_at,
         title=row.title,
         stage_code=row.stage_code,
         stage_name=stage.stage_name,
@@ -726,6 +745,24 @@ def _with_trigger_interaction_ids(
     rollouts: tuple[object, ...],
     interactions: tuple[TodoProductInteraction, ...],
 ) -> tuple[TodoProductInteractionTimelineEvent, ...]:
+    trigger_by_rollout_id = _trigger_interactions_by_rollout_id(
+        rollouts, interactions
+    )
+    attributed: list[TodoProductInteractionTimelineEvent] = []
+    for event in events:
+        trigger = trigger_by_rollout_id.get(event.rollout_id)
+        attributed.append(
+            replace(event, trigger_interaction_id=trigger.interaction_id)
+            if trigger is not None
+            else event
+        )
+    return tuple(attributed)
+
+
+def _trigger_interactions_by_rollout_id(
+    rollouts: tuple[object, ...],
+    interactions: tuple[TodoProductInteraction, ...],
+) -> dict[int, TodoProductInteraction]:
     rollout_positions = {
         rollout.rollout_id: position for position, rollout in enumerate(rollouts)
     }
@@ -741,24 +778,13 @@ def _with_trigger_interaction_ids(
         if rollout_position is not None:
             execution_interactions.append((rollout_position, interaction))
 
-    attributed: list[TodoProductInteractionTimelineEvent] = []
-    for event in events:
-        event_position = (
-            rollout_positions.get(event.rollout_id)
-            if event.rollout_id is not None
-            else None
-        )
-        trigger_interaction_id: str | None = None
-        if event_position is not None:
-            for boundary_position, interaction in execution_interactions:
-                if event_position > boundary_position:
-                    trigger_interaction_id = interaction.interaction_id
-        attributed.append(
-            replace(event, trigger_interaction_id=trigger_interaction_id)
-            if trigger_interaction_id is not None
-            else event
-        )
-    return tuple(attributed)
+    result: dict[int, TodoProductInteraction] = {}
+    for rollout in rollouts:
+        rollout_position = rollout_positions[rollout.rollout_id]
+        for boundary_position, interaction in execution_interactions:
+            if rollout_position > boundary_position:
+                result[rollout.rollout_id] = interaction
+    return result
 
 
 def _timeline_sessions(
@@ -817,6 +843,17 @@ def _stage_completion_occurred_at(stage: TodoStageRecord) -> str | None:
     if stage.completed_at is None:
         return None
     return stage.completed_at.isoformat()
+
+
+def _occurred_at_not_before(value: str, floor: str | None) -> str:
+    if floor is None:
+        return value
+    try:
+        value_time = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        floor_time = datetime.fromisoformat(floor.replace("Z", "+00:00"))
+    except ValueError:
+        return floor
+    return value if value_time >= floor_time else floor
 
 
 def _safe_text(value: object) -> str:

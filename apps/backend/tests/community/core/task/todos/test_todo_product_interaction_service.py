@@ -717,6 +717,82 @@ def test_timeline_sessions_group_events_by_product_rollout_versions() -> None:
     assert "timeline_artifact_501_1001_1" not in human_session.event_ids
 
 
+def test_rerun_timeline_uses_interaction_and_current_summary_times() -> None:
+    first_started_at = datetime(2026, 12, 1, 17, 48, 41, tzinfo=timezone.utc)
+    first_completed_at = datetime(2026, 12, 1, 17, 50, 0, tzinfo=timezone.utc)
+    rerun_started_at = "2026-12-01T21:00:18+00:00"
+    rerun_summary_at = "2026-12-01T21:01:30+00:00"
+    stage = _stage_record(
+        stage_instance_id="todo_st_1",
+        stage_key="stage_1",
+        stage_order_value=1,
+        stage_name="需求分析",
+        purpose="分析需求",
+        status=TodoStageStatus.COMPLETED,
+        started_at=first_started_at,
+        completed_at=first_completed_at,
+    )
+    interaction = TodoProductInteraction(
+        interaction_id="tpi_10",
+        todo_id="todo_1",
+        kind=TodoProductInteractionKind.HUMAN_MESSAGE,
+        actor_id="human_1",
+        actor_name="Human One",
+        request_message="请重新执行",
+        delivery_state=TodoProductInteractionDeliveryState.SUCCEEDED,
+        product_collet_id=22,
+        created_at="2026-12-01T20:58:34+00:00",
+        updated_at=rerun_started_at,
+        collet_rollout_id=501,
+        expected_revision=7,
+        response=TodoProductInteractionResponse("RE_DO", "已重新执行"),
+    )
+    projection = _Projection(
+        steps_by_stage={
+            1002: (
+                TodoProgressProjectionStepRecord(
+                    progress_step_id="step_1002",
+                    todo_id="todo_1",
+                    stage_rollout_id=1002,
+                    stage_code="stage_1",
+                    status=TodoProgressStageStatus.COMPLETED,
+                    title="重新分析需求",
+                    detail="已完成重新分析",
+                    occurred_at=rerun_summary_at,
+                    model_version="test",
+                    created_at=NOW,
+                    updated_at=NOW,
+                ),
+            )
+        }
+    )
+    service = TodoProductInteractionService(
+        todos=_Todos(stages=(stage,)),
+        bot_teams=_BotTeams(),
+        product_profiles=_ProductProfiles(
+            rollouts=(_rollout(501), _rollout(502)),
+        ),
+        repository=_Repository({"tpi_10": interaction}),
+        stages=_Stages(),
+        projection=projection,
+    )
+
+    result = asyncio.run(
+        service.list_interactions(
+            todo_id="todo_1", actor_id="human_1", page=1, page_size=20
+        )
+    )
+
+    rerun_events = {
+        event.event_type.value: event
+        for event in result.timeline.events
+        if event.rollout_id == 502
+    }
+    assert rerun_events["stage_started"].occurred_at == rerun_started_at
+    assert rerun_events["progress"].occurred_at == rerun_summary_at
+    assert rerun_events["artifact"].occurred_at == rerun_summary_at
+
+
 def test_replies_stay_in_root_session_and_outer_message_starts_new_session() -> None:
     first = TodoProductInteraction(
         interaction_id="tpi_10",
