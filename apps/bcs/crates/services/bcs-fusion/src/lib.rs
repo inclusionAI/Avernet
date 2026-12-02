@@ -11,5 +11,5 @@ pub use core::{
     sync_worker_with_retry, AvailabilitySyncOutcome,
 };
 
-pub use core::card_sync::{CardChangeQueue, FuseCardSyncLifecycle};
+pub use core::card_sync::{CardChangeQueue, FuseCardSyncLifecycle, GroupCatalogProjection};
 pub use core::card_worker_profiles::FuseCardWorkerProfileService;

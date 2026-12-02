@@ -21,7 +21,7 @@ use bcs_fusion::{CardChangeQueue, FuseCardSyncLifecycle};
 use bcs_service_api::port::{repo::a2a_bot::A2aBotRepoPort, a2a_card::A2aCardPort};
 use bcs_service_api::types::a2a_bot::a2a_card_bcs_interfaces::BcsInterfacePolicy;
 
-use crate::NoopGroupCoreService;
+
 use crate::contract::bot_registration_chain::RegistrationChain;
 
 /// Assembled V1 A2A facade plus the card-change queue its cores publish to.
@@ -86,6 +86,8 @@ pub fn build_a2a_catalog_stack_with_bcs_interfaces(
 }
 
 /// Build the Fuse catalog-sync worker for a locally bound mock Fuse server.
+///
+/// This contract stack exercises the Agent-only configuration.
 pub fn fuse_card_sync_worker(
     chain: &RegistrationChain,
     queue: Arc<CardChangeQueue>,
@@ -101,7 +103,7 @@ pub fn fuse_card_sync_worker(
         Arc::new(FuseClient::new(&config).unwrap()),
         chain.bot_repo.clone(),
         Some(cards),
-        Arc::new(NoopGroupCoreService),
+        None,
         resolve_env_str(),
         1,
     )
