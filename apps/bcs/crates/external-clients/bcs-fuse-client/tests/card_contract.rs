@@ -84,3 +84,43 @@ async fn delete_accepts_fuse_ack_but_not_missing_route() {
     assert!(client.delete_card("bot:1").await.is_err());
     task.await.unwrap();
 }
+
+#[tokio::test]
+async fn get_card_reads_the_source_card_and_only_known_resource_misses_mean_absent() {
+    let (client, task) = endpoint("200 OK", json!({
+        "resource_type": "group",
+        "labels": {"visibility": ["public"]},
+        "card": {"name": "Billing", "groupId": "grp"},
+        "card_version": 3
+    })).await;
+    let source = client.get_card("group:billing").await.unwrap().unwrap();
+    assert_eq!(source.card["groupId"], "grp");
+    assert_eq!(source.resource_type, "group");
+    assert_eq!(
+        serde_json::to_value(&source.labels).unwrap()["visibility"],
+        json!(["public"])
+    );
+    assert_eq!(source.card_version, 3);
+    let (line, _) = task.await.unwrap();
+    assert_eq!(line, "GET /api/v2/agent-cards/group:billing HTTP/1.1");
+
+    // A resource-level 404 from the verified target is a confirmed absent.
+    let (client, task) = endpoint("404 Not Found", json!({"detail":"Card not found"})).await;
+    assert!(client.get_card("absent").await.unwrap().is_none());
+    task.await.unwrap();
+
+    // A route-level 404 (unknown endpoint) is an error, not an absent card.
+    let (client, task) = endpoint("404 Not Found", json!({"detail":"Not Found"})).await;
+    assert!(client.get_card("absent").await.is_err());
+    task.await.unwrap();
+
+    // A permission failure or undecodable body stays an error: neither
+    // proves the card is absent, and a publisher must not DELETE on a read
+    // fault.
+    let (client, task) = endpoint("403 Forbidden", json!({"detail": "forbidden"})).await;
+    assert!(client.get_card("locked").await.is_err());
+    task.await.unwrap();
+    let (client, task) = endpoint("200 OK", json!({"detail": "Not Found"})).await;
+    assert!(client.get_card("undecodable").await.is_err());
+    task.await.unwrap();
+}
