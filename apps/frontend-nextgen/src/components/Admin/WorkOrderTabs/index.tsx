@@ -254,6 +254,8 @@ export function WorkOrderTabs() {
         nextUnread={nextUnread}
         onClose={() => setDetail(null)}
         onNextUnread={openNextUnread}
+        onApprove={(id) => approve(id)}
+        onReject={(id, remark) => reject(id, remark)}
       />
     </div>
   );
