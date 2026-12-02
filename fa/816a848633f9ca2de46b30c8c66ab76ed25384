@@ -1,11 +1,40 @@
 apps/backend/docs/arch/passport-recovery-probe.md
   s_75f6c098b60728::t_dda637d1044be0 1-39
+  s_75f6c098b60728::t_49d4841be4a7de 1-2,4-33
+  s_75f6c098b60728::t_53374924900d5e 34-36,39
+  s_75f6c098b60728::t_7be7305b8ce60a 3
 apps/backend/docs/diagnostics/bot-runtime.md
   s_75f6c098b60728::t_2f9bee6a8fa13f 44,48-53
+  s_75f6c098b60728::t_7be7305b8ce60a 44,48-50
 apps/backend/src/agentclaw/corp/plugins/prod/passport_recovery_runtime.py
   s_75f6c098b60728::t_97d3b3ca8db1a0 6,13,16,20,49,62-65,68,75,77-100,102,104-109,142-147
+  s_75f6c098b60728::t_30ac07d631feb4 6,13,16,20,62-65,68,88,94-100,102,104-109
+  s_75f6c098b60728::t_b7aa89d0cb65aa 49,75,86-87,89-93,142-147
 apps/backend/tests/corp/core/devices/test_passport_recovery_target.py
   s_75f6c098b60728::t_b15397eb6adf24 52,57,81,195-203,206,210-211,215-221,223,225-226,228-229,232,234-237,239-240,243-250
+  s_75f6c098b60728::t_30ac07d631feb4 57,81,211,229
+  s_75f6c098b60728::t_49d4841be4a7de 195-203,206,210,215-221,223,225-226,228,232,235-240
+apps/backend/src/agentclaw/corp/core/devices/services/passport_recovery.py
+  s_75f6c098b60728::t_b7aa89d0cb65aa 54-56,285,307,373,380-381,384,402,406,505
+GLOSSARY.md
+  s_75f6c098b60728::t_49d4841be4a7de 1-12
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/corp/passport_recovery.py
+  s_75f6c098b60728::t_30ac07d631feb4 16-17,51,53-60
+apps/baas/src/secbaas/enterprise/plugins/sandbox/arca/_arca_sdk.py
+  s_75f6c098b60728::t_42b751619d5793 285-289,302,305,307,310,312
+apps/backend/tests/corp/core/devices/services/test_passport_recovery.py
+  s_75f6c098b60728::t_53374924900d5e 163-168
+  s_75f6c098b60728::t_fa90a1276b7d55 86,97
+  s_75f6c098b60728::t_49d4841be4a7de 30,180,199-200,217-218,247-248,274-275,324-325,337-338,359-360,384-385,408-409
+  s_75f6c098b60728::t_5be77113d22aed 162,173,178-179
+apps/baas/tests/unit/plugins/sandbox/arca/test_arca_sdk.py
+  s_75f6c098b60728::t_388128b8be5b60 1743-1744
+  s_75f6c098b60728::t_9a60cb4febe346 1740-1742
+  s_75f6c098b60728::t_a503a8ee7cc1dd 1734-1736
+  s_75f6c098b60728::t_0a804a69098739 1737-1739
+  s_75f6c098b60728::t_1798802f84a527 1731-1733
+apps/baas/docs/openapi/paas-devices.yaml
+  s_75f6c098b60728::t_59950186769309 139-163,257
 ---
 {
   "schema_version": "authorship/3.0.0",
