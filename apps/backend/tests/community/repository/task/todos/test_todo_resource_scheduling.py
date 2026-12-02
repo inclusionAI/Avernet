@@ -139,6 +139,27 @@ def test_scheduler_filters_before_limit_and_orders_by_creation_then_row_id(db):
     assert excluded.todo_id not in [row.todo_id for row in rows]
 
 
+def test_product_projection_scan_pages_cover_every_eligible_todo(db):
+    repo = TodoRepository(db)
+    oldest = _seed(db, repo, status=TodoStatus.IN_PROGRESS, age=30, product_collet_id=1)
+    middle = _seed(db, repo, status=TodoStatus.IN_PROGRESS, age=20, product_collet_id=2)
+    newest = _seed(db, repo, status=TodoStatus.IN_PROGRESS, age=10, product_collet_id=3)
+    _seed(db, repo, status=TodoStatus.PENDING_ACTION, age=40, product_collet_id=4)
+
+    first_page = repo.list_product_todos_by_statuses(
+        statuses=(TodoStatus.IN_PROGRESS,), limit=2, offset=0
+    )
+    second_page = repo.list_product_todos_by_statuses(
+        statuses=(TodoStatus.IN_PROGRESS,), limit=2, offset=2
+    )
+
+    assert [row.todo_id for row in first_page] == [
+        oldest.todo_id,
+        middle.todo_id,
+    ]
+    assert [row.todo_id for row in second_page] == [newest.todo_id]
+
+
 @pytest.mark.asyncio
 async def test_only_oldest_waiting_team_todo_is_admitted_and_retried_next_tick(db):
     repo = TodoRepository(db)

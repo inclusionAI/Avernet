@@ -35,12 +35,12 @@ class TodoAutoImportSchedulerConfig:
 
 @dataclass(frozen=True)
 class TodoProgressProjectionConfig:
-    """Five-minute backend loop that persists incremental Product progress."""
+    """One-minute backend loop that persists incremental Product progress."""
 
     enabled: bool = True
-    interval: int = 300
-    interval_jitter: int = 3
-    batch_size: int = 50
+    interval: int = 60
+    interval_jitter: int = 5
+    batch_size: int = 20
     lock_ttl: int = 240
     message_limit: int = 200
 

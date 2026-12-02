@@ -1,4 +1,4 @@
-"""Distributed five-minute scheduler for incremental Todo progress summaries."""
+"""Distributed scheduler for incremental Todo progress summaries."""
 
 from __future__ import annotations
 
@@ -14,8 +14,11 @@ from agentclaw.community.di.todo_config import TodoProgressProjectionConfig
 from agentclaw.community.kernel.lifecycle import LifecycleBase
 from agentclaw.community.log import get_logger
 from agentclaw.community.plugin_api.cache import CachePlugin
+from agentclaw.community.utils.avernet_tenant import get_current_avernet_tenant
+from agentclaw.community.utils.env_utils import get_current_env
 
 _LOCK_KEY = "todo:progress-projection"
+_SCAN_CURSOR_KEY = "todo:progress-projection:scan-cursor"
 
 
 class TodoProgressProjectionScheduler(LifecycleBase):
@@ -86,11 +89,14 @@ class TodoProgressProjectionScheduler(LifecycleBase):
         if token is None:
             return {"status": "lock_held"}
         try:
+            offset = self._load_scan_offset()
             summary, failures = await self._projection.execute_once(
                 now=datetime.now(timezone.utc),
                 batch_size=self._config.batch_size,
                 message_limit=self._config.message_limit,
+                offset=offset,
             )
+            self._save_scan_offset(summary.get("next_offset", 0))
         finally:
             released = await asyncio.to_thread(
                 self._cache.release_lock,
@@ -102,6 +108,30 @@ class TodoProgressProjectionScheduler(LifecycleBase):
                     "[todo][progress-projection] lease release failed or expired"
                 )
         return {"status": "executed", **summary, "failed_todos": list(failures)}
+
+    def _scan_cursor_key(self) -> str:
+        return f"{_SCAN_CURSOR_KEY}:{get_current_env()}:{get_current_avernet_tenant()}"
+
+    def _load_scan_offset(self) -> int:
+        try:
+            value = self._cache.get_json(self._scan_cursor_key())
+        except Exception as exc:  # noqa: BLE001 - fall back to a full pass
+            self._logger.warning(
+                "[todo][progress-projection] scan cursor read failed: %s", exc
+            )
+            return 0
+        if not isinstance(value, dict):
+            return 0
+        offset = value.get("offset")
+        return offset if type(offset) is int and offset >= 0 else 0
+
+    def _save_scan_offset(self, offset: int) -> None:
+        try:
+            self._cache.set_json(self._scan_cursor_key(), {"offset": offset})
+        except Exception as exc:  # noqa: BLE001 - next tick restarts safely
+            self._logger.warning(
+                "[todo][progress-projection] scan cursor write failed: %s", exc
+            )
 
 
 __all__ = ["TodoProgressProjectionScheduler"]
