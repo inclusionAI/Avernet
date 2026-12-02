@@ -115,6 +115,13 @@ def test_group_patch_declares_optional_replace_and_clear_labels(label_contracts)
 def test_published_group_a2a_management_contract(label_contracts):
     published, generated = label_contracts
     groups = "/openapi/v1/collaboration/groups"
-    for path, method in [(groups, "post"), (groups + "/{group_id}", "get"), (groups + "/{group_id}", "patch")]:
+    for path, method in [
+        (groups, "post"),
+        (groups + "/{group_id}", "get"),
+        (groups + "/{group_id}", "patch"),
+    ]:
         assert published["paths"][path][method] == generated["paths"][path][method]
-    assert published["components"]["schemas"]["GroupDetail"] == generated["components"]["schemas"]["GroupDetail"]
+    assert (
+        published["components"]["schemas"]["GroupDetail"]
+        == generated["components"]["schemas"]["GroupDetail"]
+    )
