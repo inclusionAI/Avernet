@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from typing import Any
 
@@ -9,6 +9,10 @@ import pytest
 
 from agentclaw.community.core.task.context_collab.errors import (
     ContextCollabVersionConflict,
+)
+from agentclaw.community.core.task.todos.errors import (
+    TodoProductInvalidRuntimeBindingError,
+    TodoProductRuntimeNotReadyError,
 )
 from agentclaw.community.core.task.context_collab.l4_context_primitives.product_status import (
     StatusEnum,
@@ -979,3 +983,47 @@ def test_unknown_state_write_failure_is_reported() -> None:
             )
         )
     assert repository is not None
+
+
+def test_pending_runtime_service_errors_construct_bare() -> None:
+    """The Todo runtime guards raise DomainErrors, not ``__init__`` TypeErrors.
+
+    ``DomainError.__init__`` demands ``detail`` positionally. Both runtime
+    guard errors used to be raised bare at every call site, so a Todo whose
+    Product runtime was still provisioning failed with a 500 TypeError at the
+    server instead of the published 409 (online 2026-12-02,
+    GET .../todos/{todo_id}/product-interactions).
+    """
+    not_ready = TodoProductRuntimeNotReadyError()
+    assert not_ready.detail == "Todo product runtime is not ready"
+    assert str(not_ready) == "Todo product runtime is not ready"
+
+    invalid_binding = TodoProductInvalidRuntimeBindingError()
+    assert invalid_binding.detail == "Todo runtime binding is invalid"
+    assert str(invalid_binding) == "Todo runtime binding is invalid"
+
+
+def test_list_interactions_pending_runtime_raises_conflict_not_500() -> None:
+    todos = _Todos()
+    todos.todo = replace(
+        _todo(),
+        product_collet_id=None,
+        collab_context_id=None,
+    )
+    service = TodoProductInteractionService(
+        todos=todos,
+        bot_teams=_BotTeams(),
+        product_profiles=_ProductProfiles(),
+        repository=_Repository({}),
+        stages=_Stages(),
+        projection=_Projection(),
+    )
+
+    with pytest.raises(TodoProductRuntimeNotReadyError) as raised:
+        asyncio.run(
+            service.list_interactions(
+                todo_id="todo_1", actor_id="human_1", page=1, page_size=20
+            )
+        )
+
+    assert raised.value.detail == "Todo product runtime is not ready"
