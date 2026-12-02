@@ -1959,6 +1959,7 @@ dependencies = [
  "async-trait",
  "bcs-config-api",
  "bcs-fuse-client",
+ "bcs-group-a2a-card",
  "bcs-service-api",
  "bcs-test-support",
  "serde_json",
