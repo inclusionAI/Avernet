@@ -1,0 +1,14 @@
+apps/backend/src/agentclaw/corp/adapters/http/eval_connection/router.py
+  h_8cf115709f234f 121
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "f7c84f4cd436abdb1549296a9fc3ad60435705f3",
+  "prompts": {},
+  "humans": {
+    "h_8cf115709f234f": {
+      "author": "david.zj <david.zj@antgroup.com>"
+    }
+  }
+}
