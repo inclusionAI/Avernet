@@ -1,133 +1,161 @@
 # Bot→Bot 单向调用授权边：`GrantKind::AgentInvoke`（设计 Spec）
 
-> 状态：待评审草案。代码基线 `dev=9a5b72db`（相关文件与 `a9cb28db` 相同）。
-> 本文**替代**此前"专用非 default profile（`name="agentInvoke"`）"草案的承载方案，保留其已确认的产品诉求（管理、鉴权、环境、日志、列表）。
-> 运行时部分以 [inclusionAI/Avernet#4428](https://github.com/inclusionAI/Avernet/pull/4428)（Draft，`agent_invoke` kind、零迁移）为 P1，需按 §8 修改后合入。
+> 状态：待评审草案，修订 2（回应对 `1f91075a` 的设计评审）。不包含业务代码，本分支与 `dev` 均未交付任何本文描述的行为。
+> 代码基线：`dev=30a6fdf5d`。本文引用的文件与 `9a5b72db` 相比没有改动。
+> 本文**替代**此前"专用非 default profile（`name="agentInvoke"`）"草案的承载方式；该草案中已确认的产品要求**原样沿用**（§0.1），不因更换承载方式而改变。
+> [inclusionAI/Avernet#4428](https://github.com/inclusionAI/Avernet/pull/4428)（Draft）仅作为运行时部分的**参考实现**。它须按 §9 与本文对齐，并在新基线上重新验证；其中的"已实现/已验收"表述不能视为本方案已完成。
 > 关联：`apps/bcs/docs/superpowers/specs/2026-08-18-friend-edge-permission-reform.md`（好友边 D7/D12）、`.../2026-10-10-bot-authority-simple-design.md`（owner/manager kind 先例）。
 
-## 0. 决策摘要
+## 0. 要求与决策
 
-| # | 决策 |
+### 0.1 已确认的产品要求（沿用，不在本文修改）
+
+| # | 要求 |
 |---|---|
-| D1 | 承载：新增 `GrantKind::AgentInvoke`（存储值 `agent_invoke`）。不新增 profile，不修改 `permission_profiles`。 |
-| D2 | 边形状：`from=A(Bot) to=B(Bot) env=E grant_kind='agent_invoke' grant_ref_id=0 rules=NULL originator_policy_type='any' originator_policy_data=NULL`。复用现有唯一键，**无 DDL 迁移**。 |
-| D3 | 运行时：直连 Bot→Bot 调用中，凡是现在检查好友的分支，改为"好友 OR A→B agent_invoke"。只认 A→B 方向，不推出 B→A，不传递。其它入口、其它 kind 行为不变。 |
-| D4 | 管理：新增 add / remove / get 三个操作。Provider 鉴权要求 `P == provider(A) == provider(B)`（产品已确认；§7 有一个待确认的例外）。 |
-| D5 | 只读对端列表：当前环境任一有效 Provider 可查任一 Bot 的入/出度对端 Bot ID（产品已确认），与 agent_invoke 无依赖，可独立交付。 |
-| D6 | 可观测：存储层逐边日志 + 业务层日志，写入同一个专用输出，`layer` 字段区分；管理操作接入现有操作观测。DB 成功即业务成功，日志尽力而为。 |
-| D7 | 不实现：MQ/SOFAMQ 通知、审批流程、`RequestKind` 扩展、跨 Provider 授权、规则求值、群/Session 授权调整。 |
+| R1 | Bot A→B 单向授权：不是好友，不产生反向授权，不传递；与好友关系各自建立、各自撤销。好友或专用授权任一成立即满足关系准入。 |
+| R2 | 授权内容固定：等同 default profile 初始 wildcard allow 的关系放行语义，不跟随 default 后续修订；`originator_policy_type=any`，`originator_policy_data=NULL`。 |
+| R3 | add、remove、get 三个管理操作一律要求 `请求 Provider P == provider(A) == provider(B)`。跨 Provider 一律拒绝，不创建 pending 边或审批记录。 |
+| R4 | 全类型入/出度对端列表：当前环境任一有效 Provider 可查询任一 Bot；去重、分页，只返回 Bot ID；设 page size 上限、限流和访问日志。 |
+| R5 | 环境：使用服务端解析并在启动时核对的 E，全链路一致，并写入日志。请求中的 env 只能用来比对，不一致即拒绝。 |
+| R6 | 日志分两层：存储层覆盖 `edge_grants` 的应用内写路径，在 DB 成功或事务提交后输出 text 明细，带 env 和 traceId；业务层在 agentInvoke 管理和好友管理完成后输出业务日志，带可信的 User/Provider。DB 成功即业务成功，日志尽力而为。 |
+| R7 | MQ 通知可后置；不做通用 Event Topic/Listener。 |
+| R8 | 本期不改群邀请、建群、群成员、Session anchor 的授权；带 `organization_code` 的组织路径不自动接入边判定。 |
+| R9 | 直连 A2A 的目标是"好友 OR 任一**具备直接调用放行语义**的有效 A→B 边"。首期只新增 agentInvoke 这一种确定类型；其它类型维持既有行为，以后按明确语义逐类纳入。不得退化为"表里有任意一行就放行"。 |
 
-为什么是新 kind 而不是非 default profile：kind 表达"这条边是什么关系、由谁管理"，profile 表达"授予什么能力"。agentInvoke 与 default 能力完全相同（同一 wildcard-allow），差别只在关系与生命周期，这正是 036 迁移把 `grant_kind` 放进唯一键、让 owner/manager 以 `ref=0` 与运行时边共存的同一模式。profile 方案需要改 `uk_profile_bot_env_default`（两方言，MySQL/OceanBase 需 generated column）、新增 profile 生命周期守卫、准入时联查 profile，且会被现有宽松 `is_authorized` 自动吞入并冒充 B.default ref；新 kind 不需要这些。
+### 0.2 本文的设计选择（评审认可方向）
 
-## 1. 需求与范围
+| # | 选择 |
+|---|---|
+| D1 | 用 `GrantKind::AgentInvoke`（存储值 `agent_invoke`）承载 R1/R2，不建 profile 实体，不加用途键。 |
+| D2 | 新增窄的 repo port 和 application service；不扩宽 `EdgeGrantRepoPort`，不复用好友 API。 |
+| D3 | 精确读取同时做形状校验：区分"无授权""记录损坏""DB 失败"（§3.4）。 |
+| D4 | 管理写以单条条件 SQL 为生效点，有界重试，返回准确的变化结果（§4.2）。 |
+| D5 | 日志按 `change` 区分"有变化/无变化/未知/汇总"；用覆盖矩阵如实列出各写路径能拿到的字段（§6）。 |
+| D6 | 先发布读能力，再开放管理写入；明确回滚时的数据处理（§7）。 |
+
+为什么用 kind 而不用 profile：kind 表达"这条边是什么关系、由谁管理"，profile 表达"授予什么能力"。R2 规定 agentInvoke 的能力就是 default 的初始 wildcard allow，二者差别只在关系和生命周期。036 迁移把 `grant_kind` 放进唯一键，让 owner/manager 以 `ref=0` 与运行时边共存，agentInvoke 是同一种模式。profile 方案在当前需求下多出的成本是：修改 `uk_profile_bot_env_default`、新增 profile 的生命周期守卫、准入时联查 profile。
+
+## 1. 范围
 
 ### 1.1 关系公式
 
 ```text
-can_call_by_relation(A,B,E) = friendship(A,B,E) OR agent_invoke(A,B,E)
+can_call_by_relation(A,B,E) = friendship(A,B,E) OR direct_call_grant(A,B,E)
 
-friendship(A,B,E)   = 各入口现有的好友判定，不改
-                      （直连 A2A：FriendCore::are_friends，对称；/admission：现有边判定）
-agent_invoke(A,B,E) = ∃ edge_grants 行：from=A, to=B, env=E, grant_kind='agent_invoke',
-                      grant_ref_id=0, status='approved'，且形状合法（§2.2）
+friendship(A,B,E)        = 各入口现有的好友判定，不改
+                           （直连 A2A：FriendCore::are_friends，对称；/admission：现有边判定）
+direct_call_grant(A,B,E) = 本期仅 agent_invoke(A,B,E)；其它类型见 §1.2
+agent_invoke(A,B,E)      = E 中存在 from=A, to=B, grant_kind='agent_invoke', status='approved'
+                           且形状合法（§2.2）的行
 ```
 
-`can_call_by_relation` 只是关系因素，不是最终授权：身份认证、`ensure_source_owner`、Provider `same_owner` 上界、hidden、outbound interceptor 等现有门槛全部先于或独立于它执行（§3.3）。
+这只是关系因素，不是最终授权。身份认证、`ensure_source_owner`、Provider `same_owner` 上界、hidden、outbound interceptor 等现有门槛不变（§3.3）。
 
-### 1.2 非目标
+### 1.2 其它边类型（R9 的首期边界）
 
-- 不改变好友语义、好友列表、Connect/unfriend、friend markers、legacy 镜像。agent_invoke 边永远不显示为好友。
-- 不改变群邀请、建群、群成员、Session anchor 的授权（只做回归）。
-- 不让其它 runtime kind（非 default profile、rules）在直连 A2A 中放行。仓库内生产代码没有写入这两类边的路径（`insert_grant` 的生产调用点只有 `bcs-edge-permission/src/connect.rs:683,707`，均为 default 边），直连 A2A 目前也不读 `edge_grants`，所以"不认"即现状。
-- 不新增 `RequestKind`，不建审批/资格/permit 平台，不做跨 Provider 授权，不求值 `rules`。
+- **直连 A2A**：首期只把 agent_invoke 纳入 OR。非 default profile、rules 维持既有行为：直连路径目前不读 `edge_grants`（`bcs-message-flow/src/a2a_chat/mod.rs:721-750` 只调用 `FriendCore::are_friends`），所以这些边现在不放行，本期仍不放行。
+- **以后纳入某一类型的前提**：先由单独的变更定义该类型可测试的 direct-call allow 判定，以及 deny/冲突处理。
+- **始终不得放行**：owner、manager、revoked、反向边、跨环境边、形状非法的边，以及规则条件不满足的边。
+- **/admission**：其它类型维持现有宽松行为，即任一 approved profile/rules 边都放行并返回 B.default ref。本期不收紧也不扩大。
+- 仓库内未发现写入 rules 边或非 default profile 边的生产代码（`insert_grant` 的生产调用点只有 `bcs-edge-permission/src/connect.rs:683,707`）。这只说明本期暂缓风险较低，**不能证明生产库没有这类数据**。上线前要用 SQL 盘点；即使存在，本文也不改变它们的现有行为。
 
-### 1.3 术语
+### 1.3 非目标
 
-- **P**：管理请求方 Provider，由 Bearer 凭据认证得出。
-- **provider(X)**：Bot X 在环境 E 中当前的 Provider 绑定。
-- **E**：BCS 实例启动时解析的环境（§4.4），不来自请求。
+- 不改变好友语义、好友列表、Connect/unfriend、friend markers、legacy 镜像；agent_invoke 边永远不显示为好友。
+- 不改群、Session、组织路径（R8）。
+- 不新增 `RequestKind`，不建审批/资格/permit，不做跨 Provider 授权，不求值规则，不做通用事件平台。
 
 ## 2. 数据模型
 
 ### 2.1 边形状
 
-| 列 | 值 | 说明 |
-|---|---|---|
-| `from_id` / `to_id` | Bot ID | 不允许 `human_` 前缀，不允许 from = to |
-| `env` | E | 服务端解析值 |
-| `grant_kind` | `agent_invoke` | 新增枚举值 |
-| `grant_ref_id` | `0` | 与 owner/manager 一致；以后如需限制能力，可指向 B 的某个 profile（另立 spec） |
-| `rules` | SQL `NULL` | |
-| `status` | `approved` / `revoked` | 撤销后再添加复活同一行、同一 `edge_id` |
-| `originator_policy_type` | `any` | 与好友边（D7）一致；见 §10-1 |
-| `originator_policy_data` | SQL `NULL` | |
+| 列 | 值 |
+|---|---|
+| `from_id` / `to_id` | Bot ID；不允许 `human_` 前缀，不允许 from = to |
+| `env` | E |
+| `grant_kind` | `agent_invoke` |
+| `grant_ref_id` | `0` |
+| `rules` | SQL `NULL` |
+| `status` | `approved` / `revoked`；应用层从不物理删除 agent_invoke 行 |
+| `originator_policy_type` | `any`（R2） |
+| `originator_policy_data` | SQL `NULL` |
 
 ### 2.2 形状校验
 
-- 写入：store 拒绝任何不符合 §2.1 的 `agent_invoke` 行（#4428 的 `validate_agent_invoke_shape`）。
-- 读取：解码时再次校验；checked 读取遇到任一非法行，整个读取返回错误，不跳过、不当作无边。
+- 写入前校验，拒绝任何不符合 §2.1 的 agent_invoke 行（可参考 #4428 的 `validate_agent_invoke_shape`，需改为 `any`）。
+- 读取时再次校验：精确读取中任一 agent_invoke 行非法，整次读取返回完整性错误（§3.4）。
 
-### 2.3 为什么不需要迁移
+### 2.3 Schema
 
-- 唯一键已是 `(from_id,to_id,env,grant_kind,grant_ref_id)`（`apps/bcs/migrations/mysql/036_bot_authority.sql:48`，SQLite `037_bot_authority.sql:27`），A→B 的 default 边与 agent_invoke 边天然是两行。
-- `grant_kind` 是 `VARCHAR(32)` / `TEXT`，无 CHECK 约束。
-- 隔离是现成的：好友判定都过滤 `grant_kind='permission_profile'` 且 ref = default；authority 的所有 UPDATE 过滤 `grant_kind IN ('owner','manager')`；`bot_provider_reactivation.rs` 的 DELETE 也只删 owner/manager。
-- 滚动发布：旧实例的 `list_active_grants` SQL 是 `IN ('permission_profile','rules')`，看不到新行，不会误放行。P1 实施时需确认没有"不带 kind 过滤就解码整行"的生产读路径（抽查未发现）。
+**前提**：036/037 迁移已执行，`edge_grants` 唯一键已是 `(from_id,to_id,env,grant_kind,grant_ref_id)`（`apps/bcs/migrations/mysql/036_bot_authority.sql:48`，SQLite `037_bot_authority.sql:27`）。
 
-### 2.4 索引
+在此前提下，新增这个 kind 本身**不需要新 DDL**：
 
-- 精确读写走唯一键。
-- 对端列表（§5）依赖 `idx_edge_from_env_status(from_id,env,status)` / `idx_edge_to_env_status(to_id,env,status)`。如 EXPLAIN 和高扇出测量表明不够，再新增覆盖索引（这是本 spec 唯一可能的迁移，按测量决定）。
+- `grant_kind` 是 `VARCHAR(32)` / `TEXT`，没有 CHECK 约束。
+- 好友判定都过滤 `grant_kind='permission_profile'` 且 ref 指向 default。
+- authority 的所有写入，以及 `bot_provider_reactivation.rs:118` 的 DELETE，都只作用于 `grant_kind IN ('owner','manager')`。
+
+"无 DDL"**不等于没有兼容或发布风险**，见 §7。§5 的对端列表如经测量需要覆盖索引，那是本文唯一可能的迁移。
 
 ## 3. 运行时准入
 
 ### 3.1 规则
 
-**直连 Bot→Bot 调用中，凡是现在检查好友的分支，改为 `friendship OR agent_invoke(A→B)`；其余一律不变。**
+直连 Bot→Bot 调用中，非组织路径上凡是现在检查好友的分支，改为 `friendship OR agent_invoke(A→B)`；其余不变。
 
 ### 3.2 入口
 
-| 入口 | 改动 | #4428 |
+| 入口 | 本期 | #4428 参考实现的差异 |
 |---|---|---|
-| `ensure_target_reachable`（同步 `chat()`、`start_async_chat()`、排队受理、`prepare_direct` 发送前重检共用，`bcs-message-flow/src/a2a_chat/mod.rs:721`） | protected/private 分支：`are_friends OR agent_invoke` | 已实现 |
-| `ensure_organization_target_reachable`（带 `organization_code`，先 `authorize_pair`） | private 分支：`are_friends OR agent_invoke` | 已实现；见 §10-2 |
-| `/admission` → `check_admission` | same-owner 分支之后，命中 agent_invoke 返回 `AuthzGrantRef{kind: AgentInvoke, ref_id: 0, source: EdgeGrant}`；其它 profile/rules 边维持旧行为 | 已实现 |
-| `build_authz_context` | 保留 AgentInvoke ref，不解析 default profile；当前无生产调用方 | 已实现 |
-| 群/Session 邀请、建群、anchor；Connect、好友列表、candidate、friend markers、镜像 | 不改，只回归 | — |
+| `ensure_target_reachable`（同步 `chat()`、`start_async_chat()`、排队受理、`prepare_direct` 发送前重检共用） | protected/private 分支：`are_friends OR agent_invoke` | 一致 |
+| `ensure_organization_target_reachable`（带 `organization_code`） | **不改**（R8） | #4428 在 private 分支加了 agent_invoke，须撤回 |
+| `/admission` → `check_admission` | same-owner 分支之后，命中 agent_invoke 时返回 `AuthzGrantRef{kind: AgentInvoke, ref_id: 0, source: EdgeGrant}`；其它类型维持旧行为 | 一致 |
+| `build_authz_context` | 保留 AgentInvoke ref；当前无生产调用方 | 一致 |
+| 群/Session、Connect、好友列表、candidate、friend markers、镜像 | 不改，只做回归 | — |
 
-### 3.3 不变的上界
+### 3.3 不变的上界与生效范围
 
-- source Bot 认证与 `ensure_source_owner` 的人类控制权校验。
-- Provider `same_owner` 策略（`bcs-bot/src/core/collaboration_policy.rs`）：跨 owner 一律 Forbidden，agent_invoke 不能绕过。
-- hidden、自调用、public、session/交付可用性、outbound interceptor。
+- 现有上界全部不变：source 认证、`ensure_source_owner`、Provider `same_owner`（`bcs-bot/src/core/collaboration_policy.rs`，跨 owner 一律 Forbidden，agent_invoke 不能绕过）、hidden、自调用、public、交付可用性、outbound interceptor。
+- **授权边存在，不保证调用一定成功。** 例如在 `same_owner` Provider 下，同 owner 的调用本来就放行，跨 owner 的调用被上界拒绝，这条边对结果没有影响。管理接口**不因此拒绝 add**，照常按 R3 处理；这一点在接口文档和 get 的响应说明中写明。
 
-**实际生效范围**：管理接口要求 A、B 同属 P。若 P 的 `collaboration_scope=same_owner`，同 owner 已由 `collaboration_owner` 放行，不同 owner 被直接拒绝，agent_invoke 边永远不改变结果。所以它只在 **Standard Provider + protected/private 目标 + 双方非好友** 时起作用。管理接口在 same_owner Provider 下的行为见 §10-3。
+### 3.4 精确读取：`find_approved_agent_invoke`
 
-### 3.4 失败语义与成本
+```text
+SELECT id, env, from_id, to_id, grant_kind, grant_ref_id, rules, status,
+       originator_policy_type, originator_policy_data
+FROM edge_grants
+WHERE from_id = ? AND to_id = ? AND env = ? AND grant_kind = 'agent_invoke' AND status = 'approved'
+  AND <逐字节比较的残差条件，同 #4428 runtime_grants.rs 的做法>
+```
 
-- 读取失败或遇到非法行：返回内部错误，调用失败；不当作拒绝，也不当作放行，不缓存。
-- 判定顺序是 public → 好友 → agent_invoke，只在原本会被拒的路径上多一次查询。
-- 直连路径只需要 agent_invoke 一种，使用唯一键精确查询 `exists_approved(A,B,E)`（§4.1），每次调用最多多 1 次单行索引读，不读、不解码同一 pair 上其它 kind 的行。
+- 走唯一键前缀 `(from_id,to_id,env,grant_kind)`。**不加 `grant_ref_id=0` 条件**，这样 ref 非法的行也会被读出并报错，不会被静默忽略。
+- 返回 `ServiceResult<bool>`：
+  - 0 行 → `Ok(false)`：当前环境没有此授权。
+  - 每行解码并做形状校验，全部合法且至少 1 行 → `Ok(true)`。按唯一键，合法行最多 1 行，多出的行必然非法。
+  - 任一行非法 → `Err`，内部完整性错误，并记录 `edge_integrity_error` 日志（含 edge_id、env）。
+  - DB 读取失败 → `Err`，向上传播。
+- 入口对 `Err` 的处理：调用失败并返回内部错误；不回退为拒绝或放行，不缓存。
+- **其它环境的边不参与**：按 env 过滤，结果是 `Ok(false)`，入口按原有的拒绝语义处理（`NotFriends` / `BotNotFound` / admission deny），不报内部错误。
+- 成本：判定顺序是 public → 好友 → agent_invoke，只在原本会被拒的路径上多一次单 pair 的索引读。
 
-### 3.5 已知问题（不在本 spec）
+### 3.5 已知既有问题（不在本文）
 
-`/admission` 对"仅有反向 default 边"的好友会拒绝（现有 `is_authorized` 只看 A→B）。这是好友边的既有问题，单独修复。
+- `/admission` 对"仅有反向 default 边"的好友会拒绝（`is_authorized` 只看 A→B）。
+- `/admission` 接受查询参数 `env`，并会用它替换服务端环境（`bcs-http/src/routes/admission.rs:20`），与 R5 不一致，见 §11-1。
 
 ## 4. 管理能力
 
 ### 4.1 分层
 
 ```text
-bcs-api-http v1 route（Provider Bearer，协议转换）
+bcs-api-http v1 route（Provider Bearer 认证，协议转换）
   → bcs_service_api::application::AgentInvokeEdgeService
       实现：services/bcs-edge-permission（新模块）
       负责：鉴权、Bot 校验、调用 repo、业务日志、操作观测
-  → bcs_service_api::port::repo::AgentInvokeEdgeRepoPort（新的窄 port）
+  → bcs_service_api::port::repo::AgentInvokeEdgeRepoPort
       实现：DbEdgeGrantStore（MySQL/SQLite）、memory、Noop/Mock
       负责：SQL、形状校验、存储层日志
 ```
-
-不扩宽 `EdgeGrantRepoPort`。新 port：
 
 ```rust
 pub enum EdgeOutcome { Created, Reactivated, Revoked, Unchanged, Absent }
@@ -144,43 +172,78 @@ pub trait AgentInvokeEdgeRepoPort: Send + Sync {
     async fn approve(&self, from: &str, to: &str, env: &str) -> ServiceResult<EdgeChange>;
     async fn revoke(&self, from: &str, to: &str, env: &str) -> ServiceResult<EdgeChange>;
     async fn get(&self, from: &str, to: &str, env: &str) -> ServiceResult<Option<EdgeGrant>>;
-    /// A2A 热路径：唯一键精确查询 approved 行。
-    async fn exists_approved(&self, from: &str, to: &str, env: &str) -> ServiceResult<bool>;
+    async fn find_approved(&self, from: &str, to: &str, env: &str) -> ServiceResult<bool>; // §3.4
 }
 ```
 
-store 实现要点：
+conformance 测试放在 `bcs-test-support/src/contract/repo/`，MySQL 与 SQLite 都跑。
 
-- `approve` 需要知道写前状态，**不能**用现有盲 UPSERT `insert_grant`。做法：条件更新 `revoked→approved`；若 0 行再 insert-ignore；最后按唯一键回读。任一步错误都向上返回。
-- `revoke` 是条件更新 `WHERE <唯一键> AND status='approved'`，按 affected_rows 区分 Revoked / Unchanged / Absent。
-- 并发：唯一键保证只有一行；并发 add 中恰好一个得到 Created，其余 Unchanged。
-- conformance 测试放在 `bcs-test-support/src/contract/repo/`，MySQL 与 SQLite 都跑。
+### 4.2 写入语义与并发
 
-### 4.2 操作语义
+现有 DB 插件的事务是固定步骤列表，不支持读后分支（`plugin-api/bcs-db-api`）。因此每个结果都以**本请求执行的那一条条件 SQL** 为生效点，不依赖交互式事务或行锁。下文"按键"指 `(from,to,env,'agent_invoke',0)` 加逐字节残差条件。
+
+**approve（add）**，最多尝试 3 次：
+
+1. 执行 `UPDATE … SET status='approved' WHERE <按键> AND status='revoked'`。影响 1 行 → **Reactivated**（before=revoked，after=approved），按键回读 `edge_id`（agent_invoke 行不会被删，id 稳定）。
+2. 否则执行**普通 INSERT** 写入规范行。不用 `INSERT IGNORE`（MySQL 会把部分数据错误降级为警告），也不用盲 UPSERT。
+   - 成功 → **Created**（before=无，after=approved），`edge_id` 取 `last_insert_id`，取不到则按键回读。
+   - 报唯一键冲突（`DbError::is_duplicate_key`，`bcs-db-api/src/lib.rs:81`）→ 做一次精确读取：
+     - approved → **Unchanged**（before=after=approved，来自读取）；
+     - revoked（步骤 1 之后被并发撤销）→ 重试；
+     - 形状非法 → 完整性错误。
+   - 其它错误 → 返回 Err。
+3. 3 次都未完成 → 返回冲突错误（409 `agent_invoke_concurrent_update`），不报成功。
+
+**revoke（remove）**，最多尝试 3 次：
+
+1. 执行 `UPDATE … SET status='revoked' WHERE <按键> AND status='approved'`。影响 1 行 → **Revoked**（before=approved，after=revoked）。
+2. 否则精确读取：无行 → **Absent**；revoked → **Unchanged**；approved（被并发恢复）→ 重试。
+3. 3 次都未完成 → 409。
+
+**为什么结果准确：**
+
+- 唯一键保证只有一行。
+- `status` 条件保证每次状态转换只有一个请求的 UPDATE 能命中。MySQL 中 `status` 值确实改变，所以不受 CLIENT_FOUND_ROWS 设置影响。
+- 普通 INSERT 只有一个请求能成功。
+- 因此 Created、Reactivated、Revoked 只会归属到真正执行了那条语句的请求；Unchanged、Absent 来自读取，不产生写入。存储日志只按本请求的生效语句记录，不会把其它请求的结果算到自己头上。
+
+**最小并发测试**（SQLite 与原生 MySQL 都要跑；原生 MySQL 测试必须在 CI 中实际执行，不能只在本地标 ignored）：
+
+1. N 个并发 add 作用于不存在的边：恰好 1 个 Created，N-1 个 Unchanged，表中 1 行。
+2. N 个并发 remove 作用于 approved 边：恰好 1 个 Revoked，其余 Unchanged。
+3. add 与 remove 交错：各请求结果能排成合法序列，最终状态等于最后一个生效语句的结果；存储日志中 `change≠none` 的条数等于 Created + Reactivated + Revoked 的总数。
+
+### 4.3 操作结果
 
 | 操作 | 结果 | 不做的事 |
 |---|---|---|
-| `add(A,B)` | 无行 → Created；revoked → Reactivated（同 `edge_id`）；approved → Unchanged | 不写好友边、反向边、profile，不覆盖其它 kind |
-| `remove(A,B)` | approved → Revoked；revoked → Unchanged；无行 → Absent | 只改这一行；好友仍有效时 A 仍可调用 B，响应说明这一点 |
-| `get(A,B)` | 返回 approved / revoked / absent，附 `edge_id` 与时间 | **不**回答"A 最终能否调用 B"（还可能经由好友、public、same-owner、组织） |
+| `add(A,B)` | Created / Reactivated（同 `edge_id`）/ Unchanged | 不写好友边、反向边、profile，不覆盖其它 kind |
+| `remove(A,B)` | Revoked / Unchanged / Absent | 只改这一行。好友、public 等其它通路仍有效时，A 仍可能调用 B——**这不是撤销失败**，响应中说明 |
+| `get(A,B)` | approved / revoked / absent，附 `edge_id` 与时间 | 不回答"A 最终能否调用 B" |
 
-三个操作都先完成 §4.3 鉴权，再碰边；from = to、`human_` ID、ID 为空 → 400。
-
-### 4.3 鉴权（产品已确认）
+### 4.4 鉴权（R3）
 
 1. 从 Bearer 认证 Provider P（沿用 `provider_core.authenticate_provider_admin`），要求 active、未禁用；失败 → 401。
-2. 在 E 中读取 A、B 的 Provider 绑定（`get_provider_bot_binding_by_bot_uuid`），要求 `P == provider(A) == provider(B)`，且 A、B 是 E 中已注册、未退役的 Bot（hidden 允许，只影响运行时）。
-3. 任何不满足（只匹配一端、两端各异、无绑定、Bot 不存在、已退役、Provider 禁用）→ 统一返回 403 `agent_invoke_forbidden`，不区分原因，避免借此探测其它 Provider 的 Bot；不产生任何写入。
-4. 依赖读取失败 → 500，不伪装成 403 或 absent。
-5. 路径/body 不携带 Provider ID 或 env；即使目标是已撤销的旧边，也按当前绑定重新鉴权。
+2. 在 E 中读取 A、B 的 Provider 绑定（`get_provider_bot_binding_by_bot_uuid`），要求 `P == provider(A) == provider(B)`，且两端绑定有效。
+3. 任何不满足（只匹配一端、两端各异、无绑定、绑定已禁用、Bot 不存在）→ 统一返回 403 `agent_invoke_forbidden`，不产生写入。三个操作规则相同；get 同样受限，因为它涉及边明细的可见性。
+4. 依赖读取失败 → 500，不伪装为 403 或 absent。
+5. 先鉴权再读边；即使操作对象是已撤销的旧边，也按当前绑定重新鉴权。
+6. 参数校验：from = to、`human_` ID、ID 为空 → 400。
 
-### 4.4 环境
+**Provider 归属变化**：已核实 Bot 的 Provider 归属不能替换：
 
-- Service、repo、A2A 判定、日志统一使用启动时解析的 E（bootstrap 的 `crate::env::resolve_env()`，即传给 edge store 和 A2A 的 `edge_permission_env`）。
-- REST 不接受 env 参数；响应和日志回显 E。
-- 部署检查项：现有解析在未配置时回退 `dev`。生产实例必须显式配置环境变量，并在启动日志确认解析值。本 spec 不改解析逻辑。
+- `attach_provider_bot` 只允许首次归属，或同 Provider 下 plugin→gateway 的转换，其它情况返回 "Bot Provider membership cannot be replaced"（`bcs-bot-store/src/bot_provider_storage.rs:501-507`）。
+- tombstone 重新激活要求原 provider_ref 记录和原绑定一致（`bot_provider_reactivation.rs:24-52`）。
 
-### 4.5 REST 草案（实施前按 v1 契约定稿）
+所以不存在"换绑后无人可管理"的路径，R3 不需要放宽。**Bot 退役**时绑定被置为 `disabled`（`bot_provider_storage.rs:695`）：管理操作返回 403，运行时查不到目标，边自然失效；同一 Provider 恢复该 Bot 后，边重新生效、也可以再被管理。这与好友边的行为一致（重新激活保留 runtime 边）。
+
+### 4.5 环境（R5）
+
+- Service、repo、A2A 判定和两层日志统一使用启动时解析的 E，即 bootstrap 的 `crate::env::resolve_env()`，也就是传给 edge store 和 A2A 的 `edge_permission_env`。
+- 新接口不需要 env 参数；如果请求带了 env，只做比对，不一致 → 400。响应和日志回显 E。
+- 现有解析在未配置时会回退为 `dev`。部署检查项：生产实例必须显式配置环境，并在启动日志中核对解析值。本文不修改解析逻辑。
+
+### 4.6 REST 草案（路径、DTO、Bot 标识在实施前按 v1 契约定稿）
 
 ```text
 PUT    /api/v1/collaboration/agent-invoke-edges/{from_bot_id}/{to_bot_id}   # add，幂等
@@ -188,140 +251,206 @@ DELETE /api/v1/collaboration/agent-invoke-edges/{from_bot_id}/{to_bot_id}   # re
 GET    /api/v1/collaboration/agent-invoke-edges/{from_bot_id}/{to_bot_id}   # get
 ```
 
-响应使用 v1 `Envelope`（含 `traceId`）：
+- 响应使用 v1 `Envelope`（含 `traceId`），`data` 为 `{from_bot_id, to_bot_id, env, edge_id, status, outcome}`。
+- 错误：400 参数非法；401 未认证；403 `agent_invoke_forbidden`；409 并发冲突；500 内部或完整性错误。
+- 边不存在时返回 `status: "absent"`，不用 404，避免与 Bot 不存在混淆。
 
-```json
-{
-  "code": 0, "message": "ok", "request_id": "…", "traceId": "…",
-  "data": {
-    "from_bot_id": "A", "to_bot_id": "B", "env": "prod",
-    "edge_id": 123, "status": "approved", "outcome": "created"
-  }
-}
-```
-
-错误：400 参数非法；401 未认证；403 `agent_invoke_forbidden`；500 内部错误。边不存在不返回 404，而是 `status: "absent"`，避免与 Bot 不存在混淆。
-
-## 5. 只读对端 Bot ID 列表（独立功能）
+## 5. 只读对端 Bot ID 列表（独立功能，R4）
 
 ```text
 GET /api/v1/collaboration/bots/{bot_id}/edge-peers?direction=in|out&cursor=<opaque>&limit=<1..100，默认 50>
 → data: { "items": ["bot_x", "bot_y"], "next_cursor": "…" | null }
 ```
 
-- **鉴权**（产品已确认）：E 中任一 active Provider 均可查询任一 E 中 Bot，不要求绑定关系。这意味着任一 Provider 可枚举其它 Provider Bot 的连通关系，属于已批准的可见范围；只返回 Bot ID，不返回边明细、kind、profile、rules 或 User ID，不开放任何写权限。
-- **语义**：E 中任意 kind、`status='approved'`、两端均为 Bot 的边；`out` 取 `to_id`，`in` 取 `from_id`；去重；只返回 E 中已注册且未退役的 Bot（在 SQL 中关联过滤，保证分页正确）；`revoked` 不出现。
-- **不是**好友、可调用、工具权限或反向关系的证明。
-- **分页**：按对端 ID 二进制序做 keyset 分页，cursor 编码上一页最后一个 ID；`limit` 上限 100；不做全量扫描。
-- **成本**：每页一次索引查询，实施时用 MySQL/SQLite EXPLAIN 和高扇出用例测量（见 §2.4）。
-- 每次查询写业务访问日志（§6.3）。限流沿用网关/现有机制，见 §10-6。
+- **鉴权**：E 中任一 active Provider 都可以查询 E 中任一 Bot，不要求绑定关系；无效凭据 → 401。只返回 Bot ID，不开放任何写权限。
+- **语义**：
+  - E 中任意 kind、`status='approved'`、两端都是 Bot 的边。
+  - `out` 取 `to_id`，`in` 取 `from_id`，去重。
+  - 只返回 E 中已注册且未退役的 Bot。
+  - `revoked` 不出现。
+  - 结果**不是**好友、可调用或工具权限的证明。
+- **分页**：按对端 ID 二进制序做 keyset 分页，cursor 编码上一页最后一个 ID，`limit` 上限 100。
+- **性能是验证项，不是承诺**：去重、多 kind、有效 Bot 过滤和排序叠加后，每页的扫描量是否有界，需要用 MySQL/SQLite EXPLAIN 和高扇出用例测量后再下结论。不够则新增覆盖索引（§2.3），或调整查询。
+- 每次查询都写业务访问日志（§6.3）；限流机制在实施前定稿（§11）。
 
-## 6. 可观测性
+## 6. 日志与可观测性（R6）
 
-### 6.1 输出
+### 6.1 两层，都是必需
 
-新增 tracing target `bcs_edge_grant_change`，在 `bootstrap/bcs/src/logging.rs::effective_outputs` 中像 `bcs-warning.log` 一样注册为 Text 格式、按天轮转的 `edge-grants.log`。存储层与业务层都写这个输出，用 `layer=storage|business` 区分，便于按 `trace_id` 关联。
+| 层 | 职责 | 输出位置 |
+|---|---|---|
+| 存储层 | 记录 `edge_grants` 应用内写路径上实际发生的变化 | 独立 text 输出。建议 target `bcs_edge_grant_change`，在 `bootstrap/bcs/src/logging.rs:43` 的 `effective_outputs` 中像 `bcs-warning.log` 一样注册为 `edge-grants.log`，按天轮转 |
+| 业务层 | 管理操作的业务结果与来源身份 | 由各服务选择合适的输出；可以和存储层共用同一 target，但**这只是实现选择，不是要求** |
 
-### 6.2 存储层日志（逐边变化）
+两层通过 `env` + `trace_id`（以及可用的 `edge_id`、`request_id`）关联。
 
-- 在 DB 语句成功、或组合事务提交成功**之后**输出；不在事务内写文件；日志失败不影响 DB 结果（tracing 本身就是尽力而为）。崩溃窗口内可能 DB 已提交而日志缺失，因此它不是审计账本。
-- 字段：`layer=storage operation env edge_id from_id to_id grant_kind grant_ref_id before_status after_status affected_rows coverage trace_id trace_source`。
-- `rules`、policy 原文、凭据一律不记。
-- 不为了写日志额外查库；拿不到的字段记 `-`（例如按 id 撤销的路径没有 from/to）。
-- `trace_id` 取自 `bcs_tracing_api::current_log_correlation()`（task-local，HTTP 入口已建立），不通过 port 参数逐层传递。取不到时生成一个，并标 `trace_source=generated`。
+### 6.2 存储层
+
+- 在写语句成功、或组合事务提交成功**之后**，每次 store 写方法调用输出一条；不在事务内写文件。tracing 本身是尽力而为，日志失败不影响 DB 结果。
+- 崩溃窗口内可能 DB 已提交而日志缺失，所以这**不是**审计账本。
+- 字段：`layer=storage operation env edge_id from_id to_id grant_kind grant_ref_id before_status after_status affected_rows change coverage trace_id trace_source result`。
+- `change` 取值区分"实际变化"和"操作成功"：
+  - `created` / `reactivated` / `revoked` / `deleted`：本次确实发生了变化；
+  - `none`：执行了写语句但 0 行变化，或幂等无变化；
+  - `unknown`：语句成功，但无法判断是否发生变化（例如盲 UPSERT）；
+  - `summary`：批量语句，只有汇总数。
+- 不记 rules、policy 原文和凭据。
+- **默认不为写日志额外查库**；拿不到的字段记 `-`，并通过 `coverage` 如实标注。
 
 **写路径覆盖矩阵：**
 
-| 写路径 | 覆盖阶段 |
-|---|---|
-| `DbEdgeGrantStore::insert_grant` / `revoke_grant` / `revoke_grant_if_active` / `revoke_relation_if_active`（好友 Connect、unfriend、owner 移除好友） | P2，逐边，`coverage=row` |
-| `AgentInvokeEdgeRepoPort::approve` / `revoke` | P2，逐边，`coverage=row` |
-| authority：`bcs-edge-permission-store/src/authority/{managers,transfers,ownership_sync,lifecycle}.rs`（owner/manager） | P4，组合事务提交后输出；拿不到逐行时 `coverage=summary_only` |
-| `bcs-bot-store`：`ownership_managers.rs` 的 INSERT、`bot_provider_reactivation.rs` 的 **DELETE**（owner/manager，DELETE 已存在） | P4，同上 |
-| 外部 SQL、`migrations/etl/*` | 不在 BCS 日志保证范围 |
+| 写路径 | 能拿到的字段 | change | coverage | 阶段 |
+|---|---|---|---|---|
+| `AgentInvokeEdgeRepoPort::approve` / `revoke`（新） | 全部（键已知；before/after 来自生效语句；id 来自 insert 或回读） | created / reactivated / revoked / none | `row` | P2 |
+| `DbEdgeGrantStore::insert_grant`（Connect，盲 UPSERT） | env、from、to、kind、ref、写入后的 status、edge_id（现有回读） | `unknown`（无法区分新建/复活/无变化） | `partial` | P2 |
+| `revoke_grant(edge_id)`，无条件 UPDATE（unfriend：`connect/lifecycle.rs:563,583`） | env、edge_id、affected_rows | `unknown`（只知道匹配到行） | `partial`（无 from/to） | P2 |
+| `revoke_grant_if_active` / `revoke_relation_if_active`（owner 移除好友：`connect/lifecycle.rs:688`） | env、每个 edge_id 是否发生了转换 | revoked / none | `partial`（无 from/to） | P2 |
+| authority：`bcs-edge-permission-store/src/authority/{managers,transfers,ownership_sync,lifecycle}.rs`（owner/manager，组合事务） | 每步的 affected_rows 和语句参数（env、to_id，部分有 from_id） | 单键条件语句可到行级；多行语句为 `summary` | 逐条语句确定，缺省 `summary_only` | P4 |
+| `bcs-bot-store/src/ownership_managers.rs:79`（多行 INSERT … ON CONFLICT） | env、to_id、行数 | `summary` | `summary_only` | P4 |
+| `bcs-bot-store/src/bot_provider_reactivation.rs:118`（**物理 DELETE** owner/manager） | env、to_id、删除行数 | `deleted`（汇总） | `summary_only` | P4 |
+| 外部 SQL、`migrations/etl/*`、人工改库 | — | — | **不覆盖**；如需覆盖另议 CDC | — |
 
-### 6.3 业务层日志
+- 好友路径缺少的 from/to，可通过同一 `trace_id` 下好友业务日志里的边明细补齐。如果要求存储日志自身就有完整 from/to，需要调用方把已持有的 `EdgeGrant` 传进来（port 变更）或额外查库，届时另行决定。
+- **完成口径**：P2 完成时，只覆盖了 runtime 边（agent_invoke 和好友）的应用内写路径，属于**部分覆盖**。P4 完成后，才评估是否达到"应用内全表覆盖"。凡带 `partial` 或 `summary_only` 的路径，都不能称为逐边全表审计。
 
-- `AgentInvokeEdgeService` 每次操作（成功或失败）完成后输出一条：`layer=business operation=add|remove|get|list_peers env from_bot_id to_bot_id provider_id outcome error_code trace_id request_id latency_ms`。
-- 读操作（get、list_peers）也记，作为访问日志。
-- 不输出 Bearer、token、rules 原文。
-- 好友管理（Connect accept、unfriend）的业务日志用同一格式，放在 P4。
+### 6.3 业务层
 
-### 6.4 指标
+- `AgentInvokeEdgeService`：每次操作完成后（成功或失败）输出一条：`layer=business operation=add|remove|get|list_peers env from_bot_id to_bot_id provider_id auth_result outcome error_code trace_id request_id latency_ms`。
+  - `auth_result` 记三方一致判定的结果，以及拒绝原因的类别（只进日志，不返回给调用方）。
+  - Provider REST 调用没有终端用户身份，不填 `user_id`，也不臆造。
+- **好友管理**（Connect 的 accept/reject、unfriend、owner 移除好友）：操作完成后输出业务日志，带可信的 `user_id` 或 Bot 身份、涉及的 `edge_id` 和 from/to、实际业务结果。双向边或多步写入部分失败时，按实际结果记录，不能写成整体成功。阶段 P4。
+- 任何业务日志都不输出 Bearer、token 或 rules 原文。
 
-- 管理操作用 `bcs_observability::observe_result("edge.agent_invoke.add" | ".remove" | ".get" | ".list_peers", …)` 包裹，得到次数、耗时和错误率。
-- A2A 的 agent_invoke 查询用 `observe_result("chat.authorize.agent_invoke", …)` 包裹。
-- 命中次数（因 agent_invoke 放行的调用数）实施时按 bcs-observability 现有能力选择指标或 info 事件。
+### 6.4 traceId 贯通
 
-### 6.5 通知（不在本期）
+- **由操作入口负责确保有且只有一个 trace**：
+  - HTTP 请求沿用入口已有的 `HttpServerTraceId` / 日志关联；
+  - 没有 trace 的入口（后台任务、定时同步等）在入口生成一次，并通过 `with_log_correlation` / `in_current_log_context`（`bcs-tracing-api/src/log_correlation.rs:68,75`）建立上下文。
+- 存储层和业务层都只读取 `current_log_correlation()`（同文件 `:54`），**自身不生成**。读不到时记 `trace_id=-`、`trace_source=missing`，作为待补缺口统计，避免各层各自生成而无法关联。
+- 需验证：管理 HTTP 路径、Connect 路径、authority 后台同步路径、所有 `spawn` 出去的任务（spawn 前要用 `in_current_log_context` 捕获上下文）。
 
-不定义 notifier port。将来需要时，store 返回的 `EdgeChange` 就是天然载荷；在"提交后出口"和"DB CDC/binlog"之间另行选型。Avernet 不负责 OCB 侧 SOFAMQ publisher。
+### 6.5 指标
 
-## 7. 生命周期边界
+- 管理操作用 `bcs_observability::observe_result("edge.agent_invoke.add" | ".remove" | ".get" | ".list_peers", …)` 包裹。
+- A2A 的精确读取用 `observe_result("chat.authorize.agent_invoke", …)` 包裹。
+- "因 agent_invoke 放行的调用数"，实施时按 bcs-observability 现有能力选择指标或 info 事件。
 
-- **Bot 退役**：运行时注册表查不到目标，边自然失效；§5 列表过滤掉无效 Bot；本期不自动撤销。
-- **Provider 绑定变化**：`bot_provider_reactivation.rs` 在 tombstone Bot 重新激活时会"保留 runtime 边"。如果绑定可能变成另一个 Provider，原 A→B 边会继续放行，但按 D4 规则，A 的 Provider 和 B 的新 Provider 都无法再管理这条边，形成无人可撤的边。候选方案：
-  - (a) 新增仍要求三方一致；remove/get 允许 `P == provider(A)` **或** `P == provider(B)`。撤销只会减少访问，安全上单调。
-  - (b) 在绑定变化的事务中同时撤销涉及该 Bot 的 agent_invoke 边（跨 store 事务，成本较高）。
-  - (c) 运行时也校验同 Provider（热路径多读，不推荐）。
+### 6.6 通知（R7，后置）
 
-  建议 (a)，需产品确认（§10-4）。
+不定义 notifier port，不做事件平台。将来如需通知，store 返回的 `EdgeChange` 就是天然载荷，在"提交后出口"和"DB CDC/binlog"之间另行选型。
 
-## 8. 对 #4428 的修改清单
+## 7. 发布、兼容与回滚
 
-1. `originator_policy_type`：`same_as_from` 改为 `any`（形状校验同步修改），除非 §10-1 另有决定。
-2. 删除 `RequestKind::AgentInvoke`：本期没有请求/审批流程。Connect lifecycle 中 `request_kind == Connect` 的过滤可保留作加固，但不再是必需。
-3. A2A `has_directed_edge_access`：改用 `AgentInvokeEdgeRepoPort::exists_approved` 精确查询，不再读取并解码整个 pair 的 runtime 边。`/admission` 继续使用 #4428 的 `list_runtime_grants_checked`。
-4. `A2aChat::with_edge_grants` 目前是可选注入，未注入时静默返回"无边"。生产组合根应改为必需（构造参数或启动断言），并加 bootstrap 接线测试。
-5. #4428 合入后 `is_authorized` 已无生产调用方：标记 deprecated，后续移除，不再扩展其语义。
-6. 规格位置：把 #4428 写进 08-18 好友 spec 的 agent_invoke 章节移到本文，08-18 只保留一行指引。
-7. rebase 到最新 `dev`（当前 `mergeable_state=dirty`）。
+### 7.1 发布顺序
 
-## 9. 分期与验收
+1. **R-read（P1）**：先把枚举、映射、形状解码，以及 A2A 和 /admission 对 agent_invoke 的识别，发布到**全部实例**。
+2. **R-write（P2）**：全部实例都运行 R-read 及以上版本之后，才开放管理写入。
 
-每个阶段都要在 MySQL 和 SQLite 上验证，并单独记录已运行、未运行和部署证据。
+如果两者合并在一次发布中，滚动期间会出现新实例已写入、旧实例仍拒绝的窗口（只会误拒，不会误放行），需要明确接受后才能这样做。
 
-### P1 — 运行时准入（#4428 + §8）
+### 7.2 兼容检查（实施时在最终基线上复核）
 
-- 判定真值表，A→B、B→A 各跑一遍：
+1. **解码路径**：
+   - `grant_kind` 只在 `row_to_edge_grant` 中解码（`bcs-edge-permission-store/src/mapping.rs:112`）。它唯一的生产调用方 `list_active_grants`（`edge_grants.rs:86-123`）的 SQL 过滤了 `IN ('permission_profile','rules')`。
+   - 其它读取 `edge_grants` 的生产 SQL，要么显式按 kind 过滤，要么只做 COUNT（`bcs-bot-store/src/persistent_repo/retirement.rs:331,390`）。
+   - 因此旧版本不会解码 agent_invoke 行。
+2. **穷尽枚举**：`grant_kind_str`（`mapping.rs:327`）、serde、`is_runtime_grant` 类辅助函数。
+3. **`AuthzGrantRef` 消费方**：只有 `/admission` 的 HTTP 响应会序列化 `grants[].kind`（`bcs-http/src/routes/admission.rs`）。仓库内 backend、gateway、frontend 都没有调用它。外部调用方必须能接受 `"agent_invoke"`，在发布说明中写明。
+4. **接线**：
+   - `DbEdgeGrantStore`（MySQL/SQLite）、`MemoryEdgeGrantStore`、Noop（`bcs-test-support/src/edge_permission_noop.rs`）、Mock；
+   - bootstrap 组合根 `server_infrastructure.rs`：A2aChat、admission、新 service、HTTP state；
+   - 生产环境必须注入，缺少时启动失败，并加 bootstrap 接线测试。
+
+### 7.3 回滚
+
+- 回滚到不认识该 kind 的版本后，agent_invoke 行仍留在表中。旧版本按 §7.2-1 不会读到它们，相关调用回到"非好友即拒绝"；旧版本没有管理接口。重新发布新版本后恢复。
+- 如需永久撤除：由运维执行 `UPDATE edge_grants SET status='revoked' WHERE grant_kind='agent_invoke'`（不物理删除）。这属于外部 SQL，不在应用日志覆盖范围内（§6.2），需要人工留痕。
+- 回滚演练纳入 P2 验收：写入 agent_invoke 行后，用旧版本二进制启动并跑好友、admission、A2A 的冒烟测试，不应出现解码错误。
+
+## 8. 生命周期边界
+
+- **Bot 退役 / 恢复**：见 §4.4。
+- **Provider 归属**：不可替换（§4.4），不需要额外处理。
+- **好友与 agent_invoke 独立**：任一方撤销不影响另一方；全部撤销后，public、same-owner 等独立通路仍按旧语义放行。
+
+## 9. #4428 需要与本文对齐的地方
+
+1. `originator_policy_type` 从 `same_as_from` 改为 `any`（R2），形状校验同步修改。
+2. 删除 `RequestKind::AgentInvoke`（本期没有请求流程）。Connect lifecycle 中 `request_kind == Connect` 的过滤可以保留作加固。
+3. **撤回** `ensure_organization_target_reachable` 中的 agent_invoke（R8）。
+4. A2A 改为调用 §3.4 的 `find_approved`，不再读取并解码整个 pair 的 runtime 边。
+5. `A2aChat::with_edge_grants` 在生产中改为必须注入（§7.2-4）。
+6. #4428 合入后 `is_authorized` 已无生产调用方：标记为 deprecated，不再扩展其语义。
+7. 把 #4428 写进 08-18 spec 的那一节移到本文，08-18 只保留一行指引。
+8. #4428 已于 2026-12-02 rebase 到 `30a6fdf5d`。完成上述对齐后，须在当前基线上**重新验证**；其原 PR 描述中的测试结论不能直接沿用。
+
+## 10. 分期与验收
+
+P1～P4 都属于本期，MQ 后置。每个阶段都在 MySQL 和 SQLite 上验证，并分别记录已运行、未运行和部署证据。
+
+### P1 — 读能力与运行时准入
+
+- **判定真值表**，A→B、B→A 各跑一遍：
   - 仅好友、仅 agent_invoke、两者都有；
   - 撤销任一条后另一条仍有效；
   - 反向 agent_invoke 不授权；
-  - 错 env、非法形状行 → 错误；DB 读失败 → 错误；
+  - **其它 env 中的边 → 当前环境无授权**（按入口原有的拒绝语义）；
+  - 形状非法的行 → 完整性错误；DB 读取失败 → 错误；
   - 全部关系撤销后，public / same-owner 仍按旧语义放行。
-- 入口：同步 `chat()`、异步 `start_async_chat()`、排队受理、`prepare_direct` 重检、组织路径、`/admission` 分别测。
-- 回归：hidden、same_owner Forbidden、interceptor；群/Session 邀请、好友列表、Connect 不受影响，也不把 agent_invoke 显示为好友。
-- 滚动发布：旧实例读不到新行。
+- **R9 边界**：非 default profile 边、rules 边、owner/manager、revoked 边在直连 A2A 中不放行（与现状一致）；/admission 对它们的行为与现状一致。
+- **入口**：同步 `chat()`、异步 `start_async_chat()`、排队受理、`prepare_direct` 重检、`/admission` 分别测；组织路径保持原行为。
+- **回归**：hidden、same_owner Forbidden、interceptor；群/Session、好友列表、Connect 不受影响，也不把 agent_invoke 显示为好友。
+- **兼容**：§7.2 的复核清单。
 
-### P2 — 管理能力 + 日志 + 指标
+### P2 — 管理能力、runtime 边存储日志、业务日志、指标
 
-- `AgentInvokeEdgeRepoPort`（DB/memory/Noop/Mock + conformance）、`AgentInvokeEdgeService`、三个 REST。
-- §6.2 中 P2 范围的存储层日志、§6.3 业务日志、§6.4 指标。
-- 鉴权矩阵，对 add/remove/get 各跑：三方一致通过；只匹配一端、两端各异、无绑定、Bot 退役、Provider 禁用 → 403 且无副作用；依赖失败 → 500。
-- 幂等与并发：Created / Reactivated / Unchanged / Revoked / Absent；并发 add 只产生一行。
-- 日志：字段完整、可按 `trace_id` 关联；日志写失败时 DB 操作仍成功；无敏感字段。
-- 环境：E 回显正确；请求无法改变 E。
+- port（DB/memory/Noop/Mock + conformance）、service、三个 REST。
+- **鉴权矩阵**，add/remove/get 各跑：
+  - 三方一致 → 通过；
+  - 只匹配一端、两端各异、无绑定、绑定已禁用（含 Bot 退役）、Provider 已禁用 → 403，且无写入、无 profile 或边副作用；
+  - 依赖失败 → 500。
+- **结果与并发**：五种 outcome 都覆盖；§4.2 的三组并发测试。
+- **日志**：
+  - 两层字段齐全，`change` 分类正确（不会把 none/unknown 记成变化）；
+  - 按 `trace_id` 可关联，各层不各自生成 trace；
+  - 日志写失败时 DB 操作仍成功；无敏感字段；
+  - §6.2 矩阵中 P2 范围内的路径都已覆盖，并明确标注为**部分覆盖**。
+- **环境**：E 回显正确；请求带不一致的 env → 400。
+- **发布**：§7.1 的顺序，§7.3 的回滚演练。
 
 ### P3 — 对端列表
 
 - in/out、去重、排除 Human、排除 revoked、排除无效 Bot、跨 env 隔离。
-- 分页稳定、`limit` 上限、任一有效 Provider 可读、无效凭据拒绝。
-- EXPLAIN 与高扇出成本测量。
+- 分页稳定、`limit` 上限、任一有效 Provider 可读、无效凭据被拒、限流生效、访问日志。
+- EXPLAIN 和高扇出测量，结论写进验收记录。
 
 ### P4 — 日志补全
 
-- authority 与 bot-store 写路径的存储日志（允许 `summary_only`，但要显式标注）。
+- authority 和 bot-store 写路径（含物理 DELETE）的存储日志，`summary_only` 要显式标注。
 - 好友管理业务日志。
+- 后台路径的 trace 贯通验证。
+- 完成后评估是否达到"应用内全表覆盖"（§6.2 的口径）。
 
 ### 后续
 
 MQ/CDC 通知选型与 OCB 联调。
 
-## 10. 待确认事项
+## 11. 待确认与实施前定稿
 
-1. **`originator_policy_type`**：`any`（与好友边一致，本文默认）还是 `same_as_from`（#4428 现状）？目前准入不消费 originator，但这个值决定将来"A 代人类调用 B"是否被允许。
-2. **组织路径**：`ensure_organization_target_reachable` 的 private 分支是否认 agent_invoke？#4428 认；本文按 §3.1 的统一规则也认。旧草案曾排除。
-3. **same_owner Provider 下的 add**：直接拒绝（建议返回 `agent_invoke_not_applicable`，避免运营误以为已生效），还是照常写入？
-4. **Provider 绑定变化**：采用 §7 方案 (a) 吗？
-5. **REST 中的 Bot 标识**：使用 BCS `bot_id`（本文默认），还是同时支持 Provider 视角的 `provider_bot_ref`？
-6. **对端列表的限流**：网关是否已有按 Provider 的限流可复用？
+### 需要产品确认
+
+1. **`/admission` 的 `env` 查询参数**：现有路由允许调用方用 `env` 参数替换服务端环境（`bcs-http/src/routes/admission.rs:20`），与 R5"请求 env 只能比对"不一致。本期是否顺带收紧为"只能比对，不一致拒绝"？
+   - 建议：本期不改，作为既有行为记录。收紧可能影响现有调用方，而且它与 agent_invoke 无关（该参数只决定读哪个环境的数据，各环境内部的判定是一致的）。
+
+### 实施前的技术定稿（不涉及产品范围）
+
+2. REST 路径、DTO，以及 Bot 标识用 BCS `bot_id` 还是同时支持 `provider_bot_ref`（按 v1 契约）。
+3. 对端列表的限流机制：网关是否已有按 Provider 的限流可以复用。
+4. 对端列表是否需要新增覆盖索引（看 §5 的测量结果）。
+
+### 以后另议（不阻塞本期）
+
+- 组织路径是否纳入 agent_invoke。
+- 其它边类型的 direct-call allow 判定（R9）。
+- 好友存储日志是否需要自带完整 from/to（§6.2）。
+- MQ/CDC 通知。
