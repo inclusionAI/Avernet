@@ -21,31 +21,6 @@ fn entry(member: String) -> ZSetEntry {
 }
 
 const PAGE_MEMBERS: u32 = 8;
-const FULL_SWEEP_INTERVAL: Duration = Duration::from_secs(1);
-
-/// A placement cache only. Losing it allows an earlier scan after restart.
-#[derive(Default)]
-pub(super) struct SweepCadence(std::sync::Mutex<BTreeMap<ShardId, tokio::time::Instant>>);
-impl SweepCadence {
-    pub(super) fn cooling(&self, shard: ShardId) -> bool {
-        self.0.lock().is_ok_and(|times| {
-            times
-                .get(&shard)
-                .is_some_and(|until| *until > tokio::time::Instant::now())
-        })
-    }
-    fn completed(&self, shard: ShardId) {
-        if let Ok(mut times) = self.0.lock() {
-            let now = tokio::time::Instant::now();
-            if times.len() >= 1024 {
-                times.retain(|_, until| *until > now);
-            }
-            if times.len() < 1024 || times.contains_key(&shard) {
-                times.insert(shard, now + FULL_SWEEP_INTERVAL);
-            }
-        }
-    }
-}
 
 #[derive(Default, Deserialize, Serialize)]
 struct Cursor {
@@ -267,9 +242,6 @@ impl StoreDispatch {
                 finished: false,
                 round: cursor.round,
             });
-        }
-        if finished {
-            self.indexed_sweeps.completed(shard);
         }
         Ok(Step {
             items,

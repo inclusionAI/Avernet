@@ -29,9 +29,9 @@ A page reads one cursor and one bounded index range, then at most eight dispatch
 documents (also limited by the requested page size and shared scan budget).
 A multi-page sweep saves its continuation once per page. Completed index pages
 allow the Supervisor to rotate shards; an in-flight native operation resumes
-first. One-page sweeps skip cursor writes. After reaching the end, a provider
-waits one second before scanning the same shard again, including empty shards.
-A dispatch that becomes due during that interval is seen on a later sweep.
+first. One-page sweeps skip cursor writes. A caller can start a new sweep
+immediately. The Supervisor spaces its own completed sweeps of a shard one
+second apart, including empty shards.
 The sweep still reads active dispatches with a future due time once per visit.
 
 The scheduler retains at most two in-flight shard scans. Canceling a caller preserves

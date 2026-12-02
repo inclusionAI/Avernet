@@ -98,9 +98,12 @@ struct Job {
     ready: Instant,
     failures: u8,
 }
+const FULL_SWEEP_INTERVAL: Duration = Duration::from_secs(1);
+
 struct ShardCursor {
     shard: ShardId,
     after: Option<PageToken>,
+    next_sweep_at: Instant,
 }
 pub struct DispatchSupervisor {
     ports: SupervisorPorts,
@@ -155,12 +158,14 @@ impl DispatchSupervisor {
         if config.shards.iter().any(|s| !unique.insert(s.0)) {
             return Err(invalid("supervisor_duplicate_shard"));
         }
+        let now = Instant::now();
         let shards = config
             .shards
             .iter()
             .map(|s| ShardCursor {
                 shard: *s,
                 after: None,
+                next_sweep_at: now,
             })
             .collect();
         Ok(Self {
@@ -200,8 +205,15 @@ impl DispatchSupervisor {
         if self.shards.is_empty() || available == 0 {
             return report;
         }
-        let index = self.next_shard % self.shards.len();
+        let now = Instant::now();
         let shard_count = self.shards.len();
+        let Some(index) = (0..shard_count)
+            .map(|offset| (self.next_shard + offset) % shard_count)
+            .find(|&index| self.shards[index].next_sweep_at <= now)
+        else {
+            return report;
+        };
+        self.next_shard = index;
         let cursor = &mut self.shards[index];
         let limit = NonZeroU32::new(self.config.page_entries.min(available as u32))
             .unwrap_or(NonZeroU32::MIN);
@@ -235,6 +247,9 @@ impl DispatchSupervisor {
         }
         // Finish retained native IO promptly. An indexed page with a saved
         // continuation yields its turn even if more entries remain on this shard.
+        if page.next.is_none() {
+            cursor.next_sweep_at = Instant::now() + FULL_SWEEP_INTERVAL;
+        }
         if page.next.is_none() || self.ports.dispatch.scan_can_yield(cursor.shard) {
             self.next_shard = (index + 1) % shard_count;
         }

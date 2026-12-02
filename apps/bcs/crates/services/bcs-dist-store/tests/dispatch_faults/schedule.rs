@@ -229,7 +229,7 @@ async fn enforces_per_dispatch_quota_and_preserves_cancel_headroom() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn pages_yield_shards_resume_after_restart_and_limit_repeat_io() {
+async fn pages_yield_shards_resume_after_restart_and_allow_an_immediate_new_sweep() {
     use std::collections::BTreeSet;
     let f = Fixture::new().await;
     let board = f.reopen();
@@ -313,18 +313,7 @@ async fn pages_yield_shards_resume_after_restart_and_limit_repeat_io() {
         .map(|d| d.0)
         .collect();
     assert_eq!(seen, expected);
-    f.base.storage.clear();
-    for _ in 0..5 {
-        assert!(
-            cold.scan_due(shard, TimestampMillis(0), page())
-                .await
-                .unwrap()
-                .items
-                .is_empty()
-        );
-    }
-    assert!(f.base.storage.calls().is_empty());
-    tokio::time::advance(Duration::from_secs(1)).await;
+    // A caller can start a fresh sweep immediately after the last real page.
     let limited = cold
         .scan_due(
             shard,

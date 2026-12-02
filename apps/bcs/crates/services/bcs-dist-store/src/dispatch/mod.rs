@@ -72,7 +72,6 @@ pub struct StoreDispatch {
     io_slots: Arc<tokio::sync::Semaphore>,
     scans: scan_scheduler::ScanHandle,
     command_trims: Arc<crate::command::TrimCadence>,
-    indexed_sweeps: Arc<indexed::SweepCadence>,
 }
 impl StoreDispatch {
     pub fn new(
@@ -109,7 +108,6 @@ impl StoreDispatch {
             io_slots: Arc::new(tokio::sync::Semaphore::new(config.local_io)),
             scans: scan_scheduler::ScanHandle::new(),
             command_trims: Arc::default(),
-            indexed_sweeps: Arc::default(),
             config,
         })
     }

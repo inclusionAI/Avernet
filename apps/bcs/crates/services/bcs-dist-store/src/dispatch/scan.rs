@@ -28,9 +28,6 @@ impl StoreDispatch {
             }
         }
         let scheduler = self.scans.scheduler()?;
-        if self.indexed_sweeps.cooling(shard) && scheduler.can_yield(shard) {
-            return self.scan_page(shard, vec![], true, 0);
-        }
         let Some(job) = scheduler.reserve(shard)? else {
             return self.scan_page(shard, vec![], false, 0);
         };

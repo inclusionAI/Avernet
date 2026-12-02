@@ -205,8 +205,6 @@ async fn reconstructing_the_supervisor_after_unknown_return_keeps_the_same_busin
     }
     drop(first);
     let mut replacement = h.supervisor();
-    // Both Supervisors use the same store and its sweep cadence.
-    tokio::time::advance(std::time::Duration::from_secs(1)).await;
     h.drive(&mut replacement, 20).await;
     let requests = h.inbox.requests.lock().unwrap().clone();
     assert_eq!(requests.len(), 2);
@@ -576,4 +574,12 @@ async fn partial_index_page_yields_to_the_next_shard_before_draining_a_hot_shard
     supervisor.tick().await;
     supervisor.tick().await;
     assert_eq!(h.board.scan_calls.lock().unwrap().as_slice(), &[hot, other]);
+    // Finish the two remaining hot-shard pages while the empty shard cools.
+    for _ in 0..8 {
+        supervisor.tick().await;
+    }
+    assert_eq!(h.board.scan_calls.lock().unwrap().as_slice(), &[hot, other, hot, hot]);
+    tokio::time::advance(std::time::Duration::from_secs(1)).await;
+    supervisor.tick().await;
+    assert_eq!(h.board.scan_calls.lock().unwrap().as_slice(), &[hot, other, hot, hot, other]);
 }
