@@ -85,6 +85,21 @@ class TodoStageProgress:
 
 
 @dataclass(frozen=True)
+class TodoRolloutSummary:
+    """One ColletRollout/plan summary rendered beside the stage timeline."""
+
+    rollout_id: int
+    ordinal: int
+    title: str
+    status: TodoProgressStageStatus
+    is_focus: bool
+    is_winner: bool
+    selected: bool
+    plan_digest: str | None = None
+    outputs: tuple[TodoProgressOutput, ...] = ()
+
+
+@dataclass(frozen=True)
 class TodoProgress:
     """Backend-owned product progress value object consumed by the Todo detail page."""
 
@@ -97,3 +112,6 @@ class TodoProgress:
     current_stage_code: str | None = None
     rollout_revision: int | None = None
     stopped: bool | None = None
+    rollouts: tuple[TodoRolloutSummary, ...] = ()
+    focus_rollout_id: int | None = None
+    selected_rollout_id: int | None = None

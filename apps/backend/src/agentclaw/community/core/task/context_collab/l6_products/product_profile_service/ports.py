@@ -56,6 +56,7 @@ class ProductProfileRepository(RolloutRepository, Protocol):
         request_id: str,
         *,
         multi_setup: MultiRolloutSetup | None = None,
+        plan_contents: tuple[str, ...] | None = None,
     ) -> RuntimeSnapshot: ...
 
 

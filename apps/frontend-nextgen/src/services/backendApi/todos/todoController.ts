@@ -221,6 +221,9 @@ export interface TodoProgressDto extends BackendUnknownRecord {
   current_stage_code?: string | null;
   rollout_revision?: number | null;
   stopped?: boolean | null;
+  rollouts?: Array<BackendUnknownRecord>;
+  focus_rollout_id?: number | null;
+  selected_rollout_id?: number | null;
   stages?: Array<BackendUnknownRecord>;
 }
 
@@ -371,10 +374,11 @@ export function getTodo(todoId: string) {
     retryOnTransient: true,
   });
 }
-export function getTodoProgress(todoId: string, options?: { expandedStageCode?: string; messageLimit?: number }) {
+export function getTodoProgress(todoId: string, options?: { expandedStageCode?: string; messageLimit?: number; rolloutId?: number }) {
   const progressParams: BackendUnknownRecord = {};
   if (options?.expandedStageCode) progressParams.expanded_stage_code = options.expandedStageCode;
   if (options?.messageLimit) progressParams.message_limit = options.messageLimit;
+  if (options?.rolloutId) progressParams.rollout_id = options.rolloutId;
   return backendRequest<BackendApiEnvelope<TodoProgressDto>>(TODO_ENDPOINTS.progress(todoId), {
     method: 'GET',
     params: userScopedParams(progressParams),

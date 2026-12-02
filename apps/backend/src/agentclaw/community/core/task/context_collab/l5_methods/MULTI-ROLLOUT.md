@@ -37,6 +37,14 @@ accepts only name/YAML and defaults to interactive AdaptiveUntilAccepted NEST
 Swarm with a static YAML workflow. Other strategies remain valid for existing
 stored Profiles; creation no longer accepts arbitrary Method selections.
 
+An environment-scoped `to_do_task_plan_bot` task config selects a second
+creation mode: the Profile installs `ParallelBestOf` with the
+`plan-bot-fanout/first-accepted@1` selection reference. At each Collet creation
+the configured plan Bot expands the input into distinct plan texts, and each
+plan becomes one real candidate ColletRollout. This still uses the same
+controller, isolation, quota, acceptance and CAS rules below; only candidate
+content and the deterministic ordinal selection capability differ.
+
 `ParallelBestOf(samples, max_concurrency, selection_ref)` creates one fixed batch
 of 1–32 independent runs, at most 8 concurrently. It waits for all actual terminal
 candidate outcomes; one failed candidate does not fail its siblings. There is no

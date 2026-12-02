@@ -2,6 +2,7 @@ import { Button, Empty, Spin } from '@/components/ui';
 import type { TodoProgress } from '@/domain/todos/models';
 import { AlertTriangle } from 'lucide-react';
 import { TodoProgressStageItem } from './TodoProgressStageItem';
+import { TodoRolloutSelector } from './TodoRolloutSelector';
 
 export function TodoProgressPanel({
   progress,
@@ -10,6 +11,7 @@ export function TodoProgressPanel({
   error,
   onRetry,
   onExpandStage,
+  onSelectRollout,
 }: {
   progress: TodoProgress | null;
   ownerBotUserIdMap: Record<string, string>;
@@ -17,6 +19,7 @@ export function TodoProgressPanel({
   error: string | null;
   onRetry: () => void;
   onExpandStage: (stageCode: string) => void;
+  onSelectRollout: (rolloutId: number) => void;
 }) {
   if (loading && !progress) {
     return <Spin tip="执行进度加载中…" className="py-8" />;
@@ -49,6 +52,11 @@ export function TodoProgressPanel({
           </div>
         </div>
       ) : null}
+
+      <TodoRolloutSelector
+        rollouts={progress.rollouts ?? []}
+        onSelectRollout={onSelectRollout}
+      />
 
       <ol className="m-0 list-none p-0">
         {progress.stages.map((stage, index) => (

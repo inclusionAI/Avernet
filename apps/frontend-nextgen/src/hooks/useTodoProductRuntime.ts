@@ -45,6 +45,7 @@ export function useTodoProductRuntime({
 
   const progressRequestRef = useRef(0);
   const progressInFlightRef = useRef<Promise<void> | null>(null);
+  const selectedRolloutRef = useRef<number | undefined>(undefined);
   const interactionRequestRef = useRef(0);
 
   const refreshProductInteractions = useCallback(async () => {
@@ -65,9 +66,10 @@ export function useTodoProductRuntime({
   }, [setPage, setProductInteractionError, setProductInteractionLoading, todoId]);
 
   const refreshProgress = useCallback(
-    (expandedStageCode?: string): Promise<void> => {
+    (expandedStageCode?: string, rolloutId?: number): Promise<void> => {
       if (!todoId) return Promise.resolve();
-      if (!expandedStageCode && progressInFlightRef.current) {
+      if (rolloutId !== undefined) selectedRolloutRef.current = rolloutId;
+      if (!expandedStageCode && rolloutId === undefined && progressInFlightRef.current) {
         return progressInFlightRef.current;
       }
 
@@ -79,6 +81,7 @@ export function useTodoProductRuntime({
           const todoProgress = await loadTodoProgress(todoId, {
             expandedStageCode,
             messageLimit: expandedStageCode ? 200 : 50,
+            rolloutId: selectedRolloutRef.current,
           });
           if (requestId !== progressRequestRef.current) return;
 
@@ -158,6 +161,7 @@ export function useTodoProductRuntime({
     () => () => {
       progressRequestRef.current += 1;
       progressInFlightRef.current = null;
+      selectedRolloutRef.current = undefined;
       interactionRequestRef.current += 1;
     },
     [todoId],

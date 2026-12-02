@@ -59,7 +59,9 @@ from ...l5_methods.multi_rollout_policy import (
     MultiRolloutMethodPolicy,
     MultiRolloutLimits,
     AdaptiveUntilAccepted,
+    ParallelBestOf,
 )
+from ...l5_methods.plan_bot_constants import PLAN_SELECTION_REF
 
 COMPOSITION_TYPES = (
     *MULTI_POLICY_TYPES,
@@ -101,6 +103,56 @@ def default_composition() -> MethodCompositionTemplate:
                         max_elapsed_seconds=3600,
                         max_stage_dispatches=400,
                         max_strategy_calls=8,
+                        max_no_progress=2,
+                    ),
+                    isolation_ref="per-candidate-workspace@1",
+                ),
+            ),
+            MethodTemplate(
+                get_profile("Swarm", "0.2"),
+                SwarmStagesPolicy(
+                    execution_ref="openapi-bot/v1",
+                    acceptance_ref="trusted-evidence/v1",
+                    overall_acceptance="stages",
+                ),
+            ),
+        ),
+        relations=(
+            MethodRelationTemplate(
+                source_method="MultiRollout",
+                target_method="Swarm",
+                relation=CompositionRelation.NEST,
+            ),
+        ),
+    )
+
+
+def plan_bot_composition(
+    rollouts: int, max_concurrency: int
+) -> MethodCompositionTemplate:
+    """Product composition for one plan-Bot fan-out batch.
+
+    Creation still uses only name/stages. The environment-scoped task config
+    selects this composition, while each Collet creation obtains the concrete
+    plan texts from the configured plan Bot. Selection is deterministic over
+    trusted acceptance evidence: the earliest qualified candidate wins.
+    """
+
+    return MethodCompositionTemplate(
+        required_methods=(
+            MethodTemplate(
+                get_profile("MultiRollout", "1.0"),
+                MultiRolloutMethodPolicy(
+                    strategy=ParallelBestOf(
+                        samples=rollouts,
+                        max_concurrency=max_concurrency,
+                        selection_ref=PLAN_SELECTION_REF,
+                    ),
+                    limits=MultiRolloutLimits(
+                        max_rollouts=rollouts,
+                        max_elapsed_seconds=3600,
+                        max_stage_dispatches=400,
+                        max_strategy_calls=max(8, rollouts),
                         max_no_progress=2,
                     ),
                     isolation_ref="per-candidate-workspace@1",

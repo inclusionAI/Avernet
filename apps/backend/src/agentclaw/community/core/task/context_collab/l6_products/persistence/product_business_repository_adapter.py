@@ -104,8 +104,23 @@ class ProductBusinessRepositoryAdapter:
         record = self.business.get_profile_by_name(name)
         return record.definition if record is not None else None
 
-    def create_collet(self, profile, content, context, request_id, *, multi_setup=None):
+    def create_collet(
+        self,
+        profile,
+        content,
+        context,
+        request_id,
+        *,
+        multi_setup=None,
+        plan_contents=None,
+    ):
+        # The five-table business adapter predates MultiRollout control columns;
+        # the durable plan fan-out is implemented on the v2 runtime repository.
         del request_id, multi_setup
+        if plan_contents is not None:
+            raise Invalid(
+                "plan-Bot fan-out requires the durable MultiRollout runtime repository"
+            )
         history = self.business.create_collet(profile.id, content, context)
         return self._snapshot(profile, history)
 
