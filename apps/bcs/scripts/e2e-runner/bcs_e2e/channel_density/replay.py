@@ -162,6 +162,11 @@ def _compare(comparator: str, observed: Any, expected: Any) -> bool:
     if comparator == "contains":
         return (isinstance(observed, str) and isinstance(expected, str)
                 and expected.lower() in observed.lower())
+    if comparator == "contains_any":
+        return (isinstance(observed, str) and isinstance(expected, (list, tuple))
+                and bool(expected)
+                and any(isinstance(item, str) and item.lower() in observed.lower()
+                        for item in expected))
     if comparator == "non_empty":
         return isinstance(observed, str) and bool(observed)
     return False

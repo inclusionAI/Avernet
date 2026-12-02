@@ -69,7 +69,7 @@
   "schema_version": 1,
   "source_revision": "8559a7a5258a2cb6750befec187e50aa85060cc6",
   "sources": {
-    "cli-stories.sh": "576031c026007346206ec1d77666f04852908f9fec5fe29c9c9e255c5977b13d"
+    "cli-stories.sh": "97a57d7943e520995f1eb2052c4853b1966e80d6fe2b65b3594cfeb0b99874ea"
   },
   "density_requirements": [
     {

@@ -1247,9 +1247,9 @@
   ],
   "sources": {
     "group.sh": "2bbb82c417261900265ce39f69aebb01633bb0700c4d7c71c1a2c9d7d9131c1d",
-    "stories.sh": "3025c6ee245a2a3b514fba18fe913bb8d1ad42dc37183602521f29c496a4f10f",
-    "migration-contracts.json": "9de6702c25ddec7452a385d230179e8b5eb1e4ddc13095dba68ae0579860f630",
-    "group-workspace-density-contract.json": "8151f8fb1b5e92934b026fe3d429d583b54fc06127bf4d52f7f32556c8b5152a"
+    "stories.sh": "cbf6060ba0b5a24075493b4a5ff5ed7b8cefb49e8fe4bbd28629c951b62104c7",
+    "migration-contracts.json": "9c0cc037cc73fbce5a8b3f95ccf5b76d3723320c77c5c7e0d172cfcafad8c26a",
+    "group-workspace-density-contract.json": "e11be2290d71c0a72ab846b029a1f48c8bbbdd54f37a74178a3a4510eb66e77f"
   },
   "dual_shape": {
     "local": {

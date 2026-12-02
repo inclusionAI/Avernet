@@ -13,7 +13,7 @@ CONTRACT_FILE = ROOT / 'provider-publishes-migration-contract.json'
 PARENT = 'story_provider_operator_publishes_agent'
 CASE_ID = 'DUAL-PROVIDER-PUBLISHES-01'
 SUITE = 'dual-provider-publishes-v1'
-CONTRACT_SHA256 = 'e5c5c5f1e893f534d8d64f71c33e77f17658454129a228a6fe0788b696d45d49'
+CONTRACT_SHA256 = '0b49ff237c87890a8d058d68b7b4d14dee8088dcdc25d0e6527b17a46634330c'
 SERVER_SHA256 = '899092e39ca461f04a59dce989d1a13bc85e61791099c532b98d7b3882cb745c'
 CLI_SHA256 = '5abecdc652a9656b92ed22b104a1706a04f934c1a8063951676ddbcd4e8266c3'
 
@@ -66,4 +66,10 @@ def validate_binary(path, digest, expected, label):
     return path
 
 
-REQUIREMENTS = tuple(row['id'] for row in source_binding()['requirements'])
+# Lazy: provider-publishes has 98 line-quote-anchored obligations against
+# stories.sh. Defer validation to command execution; other dual commands
+# sharing this package import do not need to pay the provider freeze cost.
+def _requirements():
+    return tuple(row['id'] for row in source_binding()['requirements'])
+
+REQUIREMENTS = ()  # materialized lazily by dual_case_run on invocation

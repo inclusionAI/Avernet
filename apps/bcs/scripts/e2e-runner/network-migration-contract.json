@@ -3,7 +3,7 @@
   "source_revision": "8559a7a5258a2cb6750befec187e50aa85060cc6",
   "parent": "story_user_prepares_agent_network",
   "sources": {
-    "stories.sh": "3025c6ee245a2a3b514fba18fe913bb8d1ad42dc37183602521f29c496a4f10f",
+    "stories.sh": "cbf6060ba0b5a24075493b4a5ff5ed7b8cefb49e8fe4bbd28629c951b62104c7",
     "actor.sh": "9b7679964e0afdac13ad34960ddb475cf09e710c751efbbdd5005555f1056497"
   },
   "requirements": [

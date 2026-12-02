@@ -3,9 +3,9 @@
   "source_revision": "8559a7a5258a2cb6750befec187e50aa85060cc6",
   "parent": "story_operator_coordinates_with_cli",
   "sources": {
-    "stories.sh": "3025c6ee245a2a3b514fba18fe913bb8d1ad42dc37183602521f29c496a4f10f",
+    "stories.sh": "cbf6060ba0b5a24075493b4a5ff5ed7b8cefb49e8fe4bbd28629c951b62104c7",
     "cli.sh": "70b77d816d0fb089ccee0a8e272b4126316d386144daa2c9ab174eac36ee4193",
-    "cli-stories.sh": "576031c026007346206ec1d77666f04852908f9fec5fe29c9c9e255c5977b13d",
+    "cli-stories.sh": "97a57d7943e520995f1eb2052c4853b1966e80d6fe2b65b3594cfeb0b99874ea",
     "common.sh": "44f5445031e82cfb06b75fc35721eb4ed4338539f04ec7364b35386a3fe923b0",
     "group.sh": "2bbb82c417261900265ce39f69aebb01633bb0700c4d7c71c1a2c9d7d9131c1d"
   },

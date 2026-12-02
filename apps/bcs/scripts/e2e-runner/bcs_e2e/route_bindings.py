@@ -667,7 +667,14 @@ def validate_edge_case_bindings(value: object, profile: dict) -> dict:
                 or binding["auth"] != auth
                 or binding["response"] != expected_response
                 or binding["traceparent"] not in {"disabled", "w3c"}):
-            raise ConfigError(f"{where}: binding is not the declared API contract")
+            raise ConfigError(
+                f"{where}: binding mismatch: "
+                f"method={binding['method']!r}/{method!r}, "
+                f"path={binding['path']!r}/{expected_path!r}, "
+                f"api_face={binding['api_face']!r}/{expected_api_face!r}, "
+                f"auth={binding['auth']!r}/{auth!r}, "
+                f"response={binding['response']!r}/{expected_response!r}, "
+                f"traceparent={binding['traceparent']!r}")
         if operation == "network_platform_asset.read":
             text(binding["path"], where + ".path")
             if (binding["asset_name"] != "bcsPanel"

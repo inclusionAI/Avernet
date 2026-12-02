@@ -101,12 +101,12 @@ CLI_PARENT_IDS = tuple(LEGACY_CLI_REQUIREMENTS)
 HTTP_ATOM_IDS = tuple(f"CHANNEL-HTTP-DENSITY.D{i:02d}" for i in range(1, 8))
 CLI_ATOM_IDS = tuple(f"CHANNEL-CLI-DENSITY.D{i:02d}" for i in range(1, 8))
 ANCHOR_RANGES = (
-    (1740, 1742), (1746, 1747), (1754, 1755), (1759, 1760), (1763, 1764), (1767, 1768),
-    (1743, 1743), (1744, 1744), (1750, 1750), (1756, 1756), (1761, 1761), (1765, 1765),
-    (1769, 1769),
-    (510, 527), (529, 529), (532, 532), (534, 535), (540, 541), (544, 544), (547, 547),
-    (550, 551), (552, 553),
-    (515, 518), (67, 67), (530, 530), (537, 537), (542, 542), (545, 545), (548, 548),
+    (1740, 1742), (1755, 1756), (1763, 1764), (1768, 1769), (1772, 1773), (1776, 1777),
+    (1743, 1743), (1744, 1753), (1759, 1759), (1765, 1765), (1770, 1770), (1774, 1774),
+    (1778, 1778),
+    (510, 529), (531, 531), (534, 534), (536, 537), (542, 543), (546, 546), (549, 549),
+    (552, 553), (554, 555),
+    (515, 518), (67, 67), (532, 532), (539, 539), (544, 544), (547, 547), (550, 550),
 )
 HTTP_METHODS_FOR_PARENTS = ("api_post", "api_get", "api_get", "api_patch", "api_delete", "api_get")
 LEGACY_HTTP_METHODS = ("POST", "GET", "GET", "PATCH", "DELETE", "GET")
@@ -218,8 +218,8 @@ class TestChannelDensityRoster(unittest.TestCase):
         self.assertEqual(hashlib.sha256(SOURCE_HTTP.read_bytes()).hexdigest(), HTTP_SOURCE_SHA256)
         self.assertEqual(hashlib.sha256(SOURCE_CLI.read_bytes()).hexdigest(), CLI_SOURCE_SHA256)
         drifted_http = SOURCE_HTTP.read_text(encoding="utf-8").replace(
-            "channel setup error identifies disabled bridge",
-            "channel setup error identifies a drifted bridge", 1)
+            "channel setup error identifies the designed rejection",
+            "channel setup error identifies a drifted rejection", 1)
         self.assertNotEqual(drifted_http, SOURCE_HTTP.read_text(encoding="utf-8"))
         with tempfile.TemporaryDirectory() as temp:
             shadow = Path(temp) / "stories.sh"

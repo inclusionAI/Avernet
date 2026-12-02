@@ -62,7 +62,7 @@ from .contract import PARENT, REQUIREMENTS, source_binding
 SOURCE_FILE = "apps/bcs/scripts/e2e-test/stories.sh"
 SOURCE_PATH = Path(__file__).resolve().parents[2].parent / "e2e-test" / "stories.sh"
 
-STORIES_SHA256 = "3025c6ee245a2a3b514fba18fe913bb8d1ad42dc37183602521f29c496a4f10f"
+STORIES_SHA256 = "cbf6060ba0b5a24075493b4a5ff5ed7b8cefb49e8fe4bbd28629c951b62104c7"
 PARENT_SPAN = (1422, 1607)
 HELPER_SPAN = (1609, 1724)
 HELPER = "_story_provider_manages_organization"

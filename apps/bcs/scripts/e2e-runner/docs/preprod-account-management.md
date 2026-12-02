@@ -87,6 +87,34 @@ export <KIT>_<ROLE>_BOT_TOKEN="$<PREFIX>_BOT_<n>_TOKEN"
    account's kit and adapt the actor Bot ids).
 6. `tools/verify-account.sh <ACCOUNT_KEY>` must report `ALL_PASS`.
 
+## Standard 14 kit families
+
+Build these 14 kit families for each account. They cover the reusable preprod
+regression surface; each has a strict profile and `load-env.sh` mapping.
+
+| # | Kit family | Runner |
+|---|------------|--------|
+| 1 | `kit-edge-admission` | `dual-edge-read-run --case admission` |
+| 2 | `kit-edge-bot-search` | `dual-edge-read-run --case bot-search-candidates` |
+| 3 | `kit-edge-friend-requests` | `dual-edge-read-run --case friend-requests` |
+| 4 | `kit-edge-friend-connections` | `dual-edge-read-run --case friend-connections` |
+| 5 | `kit-network-read` | one of `dual-network-read-run` cases |
+| 6 | `kit-network-register` | `dual-network-register-run` |
+| 7 | `kit-network-status` | `dual-network-status-run` |
+| 8 | `kit-structured-core` | `dual-structured-core-run` |
+| 9 | `kit-structured-templates` | `dual-structured-templates-run` |
+| 10 | `kit-structured-density` | `dual-structured-density-run` |
+| 11 | `kit-workspace-group` | `dual-workspace-group-run` |
+| 12 | `kit-workspace-field` | `dual-workspace-field-run` |
+| 13 | `kit-channel-bindings` | `dual-channel-bindings-run` |
+| 14 | `kit-service-policy-density` | `dual-service-policy-density-run` |
+
+Notes:
+- `workspace-group` is ONE kit family with two case profiles: `lifecycle` and `governance`.
+- `network-read` is one kit family with six case profiles.
+- `browser_origin` must be `https://teamclaw-pre.alipay.com`; the entrypoint `origin` may still be the station/gateway endpoint. Using `https://bcs-pre.alipay.com` as `browser_origin` causes cookie-authenticated writes to fail with 403.
+- `workspace-field` and `service-policy-density` are by-design BLOCKED not PASS on preprod in this wave; do not invent a remote PASS.
+
 ## Verification tools
 
 | Tool | Purpose |

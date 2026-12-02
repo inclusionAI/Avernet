@@ -3,7 +3,7 @@
   "source_revision": "8559a7a5258a2cb6750befec187e50aa85060cc6",
   "parent": "story_human_manages_delivery_policy",
   "sources": {
-    "stories.sh": "3025c6ee245a2a3b514fba18fe913bb8d1ad42dc37183602521f29c496a4f10f"
+    "stories.sh": "cbf6060ba0b5a24075493b4a5ff5ed7b8cefb49e8fe4bbd28629c951b62104c7"
   },
   "requirements": [
     {
