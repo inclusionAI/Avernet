@@ -120,7 +120,6 @@ pub async fn listen(host: &Host, agent_url: &str) -> anyhow::Result<String> {
         tenant,
         SessionLimits {
             max_queued_tasks: 32,
-            max_task_steps: 100,
             task_timeout_millis: 60_000,
             max_inline_bytes: 65_536,
         },

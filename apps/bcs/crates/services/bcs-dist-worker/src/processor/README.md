@@ -42,9 +42,8 @@ schedules a wake nor advances the checkpoint sequence. Metadata/count exhaustion
 cancellation and task timeout use the same independent finalizer and do not require
 the Runner to cooperate. The Worker counts Runner evaluations for diagnostics but
 never caps them, regardless of mode. A streamed Delta can require its own evaluation
-without advancing a workflow. `SessionLimits.max_task_steps` remains required for
-compatibility but is not an execution limit. Task deadlines, output bounds and queue
-limits still apply.
+without advancing a workflow. Task deadlines, output bounds and queue limits still
+apply.
 
 Raw Thinking is temporary output: it advances raw sequence/consumed and
 emits a Thinking event, but does not call Runner, charge durable-output usage or

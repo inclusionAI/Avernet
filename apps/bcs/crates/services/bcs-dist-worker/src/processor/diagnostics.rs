@@ -82,8 +82,6 @@ fn terminal_reason(status: TerminalStatus, result: &Payload) -> &'static str {
     // Log only fixed codes, never a dynamic code, message, payload or Blob reference.
     if let Payload::Inline(value) = result {
         match value.get("code").and_then(serde_json::Value::as_str) {
-            // A terminal result frozen before an upgrade can still carry this code.
-            Some("TaskStepLimitExceeded") => return "TaskStepLimitExceeded",
             Some("TaskDeadlineExceeded") => return "TaskDeadlineExceeded",
             Some("DispatchDeadlineExceeded") => return "DispatchDeadlineExceeded",
             Some("QueueCapacityExceeded") => return "QueueCapacityExceeded",
@@ -110,8 +108,8 @@ mod tests {
 
     #[test]
     fn classifies_failures_without_logging_the_result() {
-        let known = Payload::Inline(json!({"code": "TaskStepLimitExceeded"}));
-        assert_eq!(terminal_reason(TerminalStatus::Failed, &known), "TaskStepLimitExceeded");
+        let known = Payload::Inline(json!({"code": "TaskDeadlineExceeded"}));
+        assert_eq!(terminal_reason(TerminalStatus::Failed, &known), "TaskDeadlineExceeded");
         let arbitrary = Payload::Inline(json!({"code": "secret", "message": "business result"}));
         assert_eq!(terminal_reason(TerminalStatus::Failed, &arbitrary), "RunnerFailed");
         assert_eq!(terminal_reason(TerminalStatus::Completed, &arbitrary), "none");

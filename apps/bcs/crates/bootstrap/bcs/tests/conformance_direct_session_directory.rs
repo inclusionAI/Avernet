@@ -36,7 +36,7 @@ fn target() -> SessionTarget {
 }
 
 fn limits() -> SessionLimits {
-    SessionLimits { max_queued_tasks: 8, max_task_steps: 20, task_timeout_millis: 1_000, max_inline_bytes: 1024 }
+    SessionLimits { max_queued_tasks: 8, task_timeout_millis: 1_000, max_inline_bytes: 1024 }
 }
 
 fn fixture(decision: Result<(), DirectoryError>) -> (DirectSessionDirectory, Arc<RecordingAuthorizer>) {

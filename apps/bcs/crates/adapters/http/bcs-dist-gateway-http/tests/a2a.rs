@@ -48,7 +48,6 @@ impl DistSessionDirectoryPort for Groups {
             authorized_agents: vec![],
             limits: SessionLimits {
                 max_queued_tasks: 16,
-                max_task_steps: 200,
                 task_timeout_millis: 1_800_000,
                 max_inline_bytes: 65_536,
             },

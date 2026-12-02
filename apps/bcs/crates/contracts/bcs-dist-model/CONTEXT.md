@@ -75,7 +75,8 @@ format is not yet frozen for deployment. Subsequent persisted changes require an
 explicit version/reader/migration decision before a provider writes them.
 
 SessionSpec and DispatchSpec use schema version 1. The frozen session contains
-a target, a mode configuration and authorized logical agents and pools. Dispatches
+a target, a mode configuration and authorized logical agents and pools. Its limits
+cover queue capacity, task duration and inline bytes, not Runner steps. Dispatches
 carry a logical agent and a downstream context. Checkpoint format 1 records the
 shared-context generation and pending cancellation. These additions complete the
 unreleased v1 format and retain the `bcn:v1` namespace; they do not introduce a

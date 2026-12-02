@@ -548,7 +548,6 @@ pub fn spec() -> SessionSpec {
         authorized_agents: vec![],
         limits: SessionLimits {
             max_queued_tasks: 32,
-            max_task_steps: 100,
             task_timeout_millis: 60000,
             max_inline_bytes: 65536,
         },
