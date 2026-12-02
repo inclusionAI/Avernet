@@ -1405,7 +1405,7 @@ class BaasService:  # pragma: no cover
         return False
 
     def read_arca_probe_status(
-        self, sandbox_id: str, *, timeout: float,
+        self, sandbox_id: str, *, timeout: float, info_only: bool = False,
     ) -> Literal["unreachable", "starting", "ready", "auth", "route_or_tenant", "unknown"]:
         """Resolve an exact physical target through the PaaS device-info contract."""
         path = f"/api/v1/paas/devices/{quote(sandbox_id, safe='@')}"
@@ -1431,7 +1431,7 @@ class BaasService:  # pragma: no cover
                 return "starting"
             if status in {"DESTROYED", "EXPIRED", "FAILED", "STOPPED"}:
                 return "unreachable"
-            if status in {"ACTIVE", "RUNNING", "READY"}:
+            if not info_only and status in {"ACTIVE", "RUNNING", "READY"}:
                 return self._probe_arca_loopback(path, sandbox_id, timeout=timeout)
             return "unknown"
         return self._classify_arca_probe_error(
