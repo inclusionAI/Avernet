@@ -1,0 +1,20 @@
+apps/evolverun/clawweb/public/modules/workflow/docs/internal-version-contract.md
+  h_bb3ca6fb13c5df 90-98
+apps/evolverun/clawweb/public/modules/workflow/server/routes/__tests__/internal-approval-card-snapshots.test.ts
+  h_bb3ca6fb13c5df 59,75,94,163-165,169-181,225
+apps/evolverun/clawweb/public/modules/workflow/server/routes/__tests__/internal-approval-cards.test.ts
+  h_bb3ca6fb13c5df 138,181
+apps/evolverun/clawweb/public/modules/workflow/server/routes/internal/approval-cards.ts
+  h_bb3ca6fb13c5df 22-29,176,207,212
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e3ba309dffb4fba4f67a2d15a551eedb2876b81d",
+  "prompts": {},
+  "humans": {
+    "h_bb3ca6fb13c5df": {
+      "author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  }
+}
