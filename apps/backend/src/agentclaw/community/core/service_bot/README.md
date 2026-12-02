@@ -55,6 +55,18 @@ retry/error path. Explicit `BOT_NOT_FOUND`/`DEVICE_NOT_FOUND` during UPDATE reta
 the existing recreation fallback. Issuing UPDATE does not declare publication
 success; the existing workflow progress and callback results remain authoritative.
 
+## Reset a failed publication
+
+The OpenAPI lifecycle reset resolves an explicit entity and positive integer
+publication version to the authorized service Bot's immutable source PK. It
+reuses `BotPublishService.update_publish_status_with_ext` for `failed -> draft`,
+with the original ext snapshot as the optimistic-lock condition, an empty
+`source_status`, and all other ext fields preserved. Missing versions never
+fall back to the latest publication. Non-failed versions and concurrent writes
+conflict; the operation starts no build, restart or provider task. The existing
+MEMBER and collaborative edit-lock requirements still apply. See the
+[public lifecycle contract](../../../../../docs/openapi-v1/service-bot-openapi-contract.zh-CN.md).
+
 ## Context Boundary
 
 ```yaml
