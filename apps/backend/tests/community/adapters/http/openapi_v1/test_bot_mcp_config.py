@@ -233,7 +233,7 @@ def test_denials_cannot_mutate_or_project(mcp, denial):
 @pytest.mark.parametrize(
     "payload",
     [
-        {"headers": None},
+        {"headers": []},
         {"bots": []},
         {"url": ""},
         {"url": "file:///tmp/mcp"},
@@ -244,6 +244,17 @@ def test_invalid_patch_never_reaches_storage(mcp, payload):
     response = mcp.client.put(PATH, json=payload)
     assert response.status_code in {400, 422}, response.json()
     mcp.commands.patch_bot.assert_not_called()
+
+
+@pytest.mark.parametrize("payload, expected", [
+    ({"headers": None}, {}),
+    ({"headers": None, "url": None}, {"url": None}),
+    ({"headers": {"X-Region": None}}, {"headers": {"X-Region": None}}),
+])
+def test_null_headers_preserve_overrides_without_changing_url_semantics(mcp, payload, expected):
+    response = mcp.client.put(PATH, json=payload)
+    assert response.status_code == 200, response.json()
+    assert mcp.commands.patch_bot.call_args.kwargs["patch"] == expected
 
 
 def test_clear_is_saved_even_when_catalog_lookup_for_projection_fails(mcp):
