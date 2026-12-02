@@ -38,6 +38,28 @@ class KnowledgeSourceRepository:
                 raise KnowledgeManagementError("SPACE_MEMBER_REQUIRED")
             return {"space_id": row.id, "name": row.name}
 
+    def automation_reader(self, space_id: int) -> str:
+        """An active space member may discover metadata; writes use the KB Owner."""
+        if not self.platform or get_current_avernet_tenant() != self.platform:
+            raise KnowledgeManagementError("SPACE_MEMBER_REQUIRED")
+        with self.db.orm_session() as session:
+            row = (
+                session.query(SpaceMemberModel.user_id)
+                .join(SpaceModel, SpaceModel.id == SpaceMemberModel.space_id)
+                .filter(
+                    SpaceModel.id == space_id,
+                    SpaceModel.env == self.env,
+                    SpaceModel.deleted_at.is_(None),
+                    SpaceMemberModel.env == self.env,
+                    SpaceMemberModel.status == "ACTIVE",
+                )
+                .order_by(SpaceMemberModel.user_id)
+                .first()
+            )
+            if row is None:
+                raise KnowledgeManagementError("SPACE_MEMBER_REQUIRED")
+            return row.user_id
+
     def bot_context(self, scope, actor_id):
         from agentclaw.community.core.bot_knowledge.repository.store import (
             BotKnowledgeRepository,
@@ -195,6 +217,18 @@ class KnowledgeSourceRepository:
     def candidates(
         self, space_id: int, *, cursor: int, limit: int, keyword: str
     ) -> dict:
+        page = self._candidate_page(space_id, cursor=cursor, limit=limit, keyword=keyword)
+        for item in page["items"]:
+            item.pop("bot_pk")
+        return page
+
+    def automation_candidates(self, space_id: int, *, cursor: int, limit: int) -> dict:
+        """Reuse candidate primary keys internally; browser DTOs still omit them."""
+        return self._candidate_page(space_id, cursor=cursor, limit=limit, keyword="")
+
+    def _candidate_page(
+        self, space_id: int, *, cursor: int, limit: int, keyword: str
+    ) -> dict:
         with self.db.orm_session() as session:
             rows = []
             for query in self._queries(session, space_id):
@@ -214,8 +248,6 @@ class KnowledgeSourceRepository:
             # At most 2 * (limit + 1) rows, with disjoint physical space scopes.
             rows.sort(key=lambda row: row[0].id)
             items = [self._display(bot, name) for bot, name in rows[:limit]]
-            for item in items:
-                item.pop("bot_pk")
             return {
                 "items": items,
                 "next_cursor": rows[limit - 1][0].id if len(rows) > limit else None,

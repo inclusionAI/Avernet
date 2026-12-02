@@ -171,6 +171,9 @@ imports in the finite set of legacy writers. There is no new CI exemption.
 ```yaml
 purpose: "Every repository contract (protocols/) and implementation (implementations/) in the backend, grouped by domain. Persistence only — no services, no routers, no domain policy."
 provides:
+  - BotKnowledgePersistenceEffects
+  - KnowledgeAutomationRepository
+  - SqlKnowledgeAutomationRepository
   - TemplateBotRepositoryProtocol
   - TemplateBotRepository
   - RecycleRepository
@@ -413,6 +416,9 @@ consumes:
   - get_server_host               # ditto
   - get_current_avernet_tenant    # tenant scoping (utils.avernet_tenant)
 internal_dependencies:
+  - agentclaw.community.core.knowledge_management.automation.types
+  - agentclaw.community.core.ports
+  - agentclaw.community.kernel.knowledge_management
   - agentclaw.community.core.base  # Declarative ORM base for Todo persistence models
   - agentclaw.community.utils.avernet_tenant_guard  # Tenant column guard for Todo ORM models
   - agentclaw.community.core.bot_dormant
@@ -548,3 +554,10 @@ to install a valid, future credential regardless of the old expiry and record
 its actual expiry after successful context exit. The same exact-instance row lock,
 status/binding checks and rollback semantics still apply; ordinary IAM and ASC
 consumers leave the option unset and preserve monotonic installation.
+
+## Bot knowledge source capture
+
+Bot repository writes receive BotKnowledgePersistenceEffects; disabled effects
+preserve the original session path. Enabled effects append one immutable source
+task in the same explicit transaction. The policy repository stores only each
+KB's switch in common_config; it does not persist execution lanes or progress.

@@ -74,6 +74,12 @@ from agentclaw.community.core.workspace.constants import SUPPORTED_ENGINE_TYPES
 from agentclaw.community.log import get_logger
 from agentclaw.community.utils.runtime_list_timing import mark
 from agentclaw.community.plugin_api.database import DatabasePlugin
+from agentclaw.community.core.repository.protocols.bot_knowledge_effects import (
+    BotKnowledgePersistenceEffects,
+)
+from agentclaw.community.core.repository.implementations.bot.knowledge_effects import (
+    NoBotKnowledgePersistenceEffects,
+)
 from agentclaw.community.plugin_api.models import BotModel
 from agentclaw.community.utils.env_utils import get_current_env
 from agentclaw.community.core.repository.protocols.bot import (
@@ -107,8 +113,13 @@ class BotRepository(
     """Unified ORM ``BotRepository`` implementation."""
 
     @inject
-    def __init__(self, db: DatabasePlugin) -> None:
+    def __init__(
+        self,
+        db: DatabasePlugin,
+        knowledge_effects: BotKnowledgePersistenceEffects = NoBotKnowledgePersistenceEffects(),
+    ) -> None:
         self._db = db
+        self._knowledge_effects = knowledge_effects
         self.Model = BotModel
 
     # ── insert (plain INSERT — no unique key, never an upsert) ──
