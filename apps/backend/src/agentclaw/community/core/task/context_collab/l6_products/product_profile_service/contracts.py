@@ -59,11 +59,9 @@ class ProductProfileServiceProtocol(Protocol):
     owner matches the Collet creator/caller. Known identity failures are excluded;
     infrastructure failures propagate. OPTIMIZE continuation stays with the original
     Bot/owner/session, and unknown dispatch retries stay with the reserved assignee.
-    Confirmed execution failure waits for human feedback before the strategy
-    Agent may propose another rollout. Acceptance failure does the same by
-    default; when every failed Stage freezes `gate_failure_action` as
-    `automated_replan`, trusted acceptance reasons may invoke the strategy Agent
-    automatically without creating a Human interaction. A stage compiled with `review_required: true`
+    Confirmed execution
+    or acceptance failure waits for human feedback before the strategy Agent
+    may propose another rollout. A stage compiled with `review_required: true`
     stops in `REVIEWING` after successful acceptance and advances only through
     the idempotent review approval operation.
 

@@ -3,15 +3,16 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
 from typing import Any
 
 from agentclaw.community.core.task.context_collab.l4_context_primitives.product_status import (
-    AdjustTypeEnum,
     StatusEnum,
 )
 from agentclaw.community.core.task.todos.product_interaction_models import (
     MAX_PRODUCT_INTERACTION_MESSAGE_LENGTH,
+    TodoProductInteraction,
+    TodoProductInteractionDeliveryState,
+    TodoProductInteractionKind,
     TodoProductInteractionTimelineEvent,
     TodoProductInteractionTimelineEventType,
 )
@@ -32,47 +33,40 @@ class AutomaticAdjustment:
     stage_adjustments: tuple[dict[str, Any], ...]
 
 
-def automatic_adjustments(runtime: object) -> tuple[AutomaticAdjustment, ...]:
-    control = getattr(runtime, "multi_rollout_control", None)
-    values = control.get("automatic_adjustments", []) if isinstance(control, dict) else []
+def automatic_adjustments(
+    interactions: tuple[TodoProductInteraction, ...],
+    rollouts: tuple[object, ...],
+) -> tuple[AutomaticAdjustment, ...]:
+    """Project successful local gate interactions onto successor rollouts."""
+
+    rollout_positions = {
+        rollout.rollout_id: position for position, rollout in enumerate(rollouts)
+    }
     result: list[AutomaticAdjustment] = []
-    if not isinstance(values, list):
-        return ()
-    for item in values:
-        if not isinstance(item, dict):
-            continue
-        adjustment_id = _safe_text(item.get("adjustment_id"), _MAX_ID_LENGTH)
-        source = item.get("source_rollout_id")
-        target = item.get("target_rollout_id")
-        occurred_at = item.get("occurred_at")
+    for interaction in interactions:
         if (
-            not adjustment_id
-            or type(source) is not int
-            or type(target) is not int
-            or type(occurred_at) is not int
+            interaction.kind is not TodoProductInteractionKind.GATE_FAILURE
+            or interaction.delivery_state
+            is not TodoProductInteractionDeliveryState.SUCCEEDED
+            or interaction.collet_rollout_id is None
+            or interaction.response is None
         ):
             continue
-        stage_adjustments = item.get("stage_adjustments", [])
+        source_position = rollout_positions.get(interaction.collet_rollout_id)
+        if source_position is None or source_position + 1 >= len(rollouts):
+            continue
+        target = rollouts[source_position + 1]
         result.append(
             AutomaticAdjustment(
-                adjustment_id=adjustment_id,
-                source_rollout_id=source,
-                target_rollout_id=target,
-                occurred_at=datetime.fromtimestamp(
-                    occurred_at, tz=timezone.utc
-                ).isoformat(),
+                adjustment_id=interaction.interaction_id,
+                source_rollout_id=interaction.collet_rollout_id,
+                target_rollout_id=target.rollout_id,
+                occurred_at=interaction.updated_at,
                 message=_safe_text(
-                    item.get("message"), MAX_PRODUCT_INTERACTION_MESSAGE_LENGTH
+                    interaction.response.message,
+                    MAX_PRODUCT_INTERACTION_MESSAGE_LENGTH,
                 ),
-                stage_adjustments=(
-                    tuple(
-                        value
-                        for value in stage_adjustments
-                        if isinstance(value, dict)
-                    )
-                    if isinstance(stage_adjustments, list)
-                    else ()
-                ),
+                stage_adjustments=(),
             )
         )
     return tuple(result)
@@ -111,24 +105,14 @@ def automatic_adjustment_events(
                 if detail:
                     feedback.append(f"{stage_name}：{detail}")
 
-        plans: list[str] = []
-        for item in adjustment.stage_adjustments:
-            plan = _safe_text(
-                item.get("adjustment"), MAX_PRODUCT_INTERACTION_MESSAGE_LENGTH
-            )
-            action = _safe_text(item.get("type"), _MAX_ID_LENGTH)
-            stage_code = _safe_text(item.get("stage"), _MAX_ID_LENGTH)
-            if not plan or action == AdjustTypeEnum.DO_NOTHING.value:
-                continue
-            plans.append(f"{_display_stage_name(stage_code, stages_by_code)}：{plan}")
-        if not plans and adjustment.message:
-            plans.append(adjustment.message)
-
         stage_names = [
             _display_stage_name(stage.name, stages_by_code)
             for stage in failed_stages
         ]
         subject = "、".join(dict.fromkeys(stage_names)) or "节点"
+        plans = (
+            [f"{subject}：{adjustment.message}"] if adjustment.message else []
+        )
         description = f"{subject}门禁未通过。"
         if feedback:
             description += "我收到以下反馈：\n" + "\n".join(

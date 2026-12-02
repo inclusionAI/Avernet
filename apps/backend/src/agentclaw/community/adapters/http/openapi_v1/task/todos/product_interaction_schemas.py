@@ -13,7 +13,7 @@ from agentclaw.community.core.task.todos.product_interaction_models import (
     TodoProductInteractionTimelineEvent,
 )
 
-TodoProductInteractionKindSchema = Literal["human_message", "stop_request"]
+TodoProductInteractionKindSchema = Literal["human_message", "stop_request", "gate_failure"]
 TodoProductInteractionDeliveryStateSchema = Literal[
     "sending",
     "delivery_unknown",

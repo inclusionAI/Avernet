@@ -351,31 +351,18 @@ def validate_control(snapshot):
                     raise Invalid("invalid committed selection score")
                 seen.add(score["rollout_id"])
         elif decision.get("kind") == "adjustment":
-            required = {
-                "kind",
-                "generation",
-                "key",
-                "source",
-                "plan",
-                "proposal",
-                "feedback_digest",
-                "actor",
-            }
-            automation = {"automatic", "automatic_reason", "committed_at"}
-            names = set(decision)
-            if (
-                not required <= names
-                or not names <= required | automation
-                or (names & automation and not automation <= names)
-            ):
-                raise Invalid("invalid committed adjustment shape")
-            if automation <= names and (
-                type(decision["automatic"]) is not bool
-                or not decision["automatic"]
-                or decision["automatic_reason"] not in {"gate_failure", "strategy"}
-                or type(decision["committed_at"]) is not int
-                or decision["committed_at"] <= 0
-            ):
-                raise Invalid("invalid automatic adjustment metadata")
+            shape(
+                decision,
+                {
+                    "kind",
+                    "generation",
+                    "key",
+                    "source",
+                    "plan",
+                    "proposal",
+                    "feedback_digest",
+                    "actor",
+                },
+            )
         else:
             raise Invalid("unknown committed decision")

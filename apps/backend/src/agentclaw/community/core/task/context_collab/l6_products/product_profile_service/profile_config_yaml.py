@@ -37,11 +37,6 @@ def stages_config(stages: str) -> list[dict]:
                 ],
                 "depends_on": list(spec.depends_on),
                 **({"need_manual_review": True} if spec.need_manual_review else {}),
-                **(
-                    {"gate_failure_action": spec.gate_failure_action}
-                    if spec.gate_failure_action != "human_intervention"
-                    else {}
-                ),
                 "acceptance": [
                     {"condition": condition} for condition in spec.conditions
                 ],

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from injector import inject
-from sqlalchemy import asc, desc
+from sqlalchemy import asc
 
 from agentclaw.community.core.repository.protocols.task.todo_product_interactions import (
     TodoProductInteractionRepositoryProtocol,
@@ -27,7 +27,6 @@ from agentclaw.community.core.task.todos.product_interaction_models import (
     TodoProductInteraction,
     TodoProductInteractionDeliveryState,
     TodoProductInteractionKind,
-    TodoProductInteractionResponse,
 )
 from agentclaw.community.utils.avernet_tenant import get_current_avernet_tenant
 from agentclaw.community.utils.env_utils import get_current_env
@@ -107,6 +106,10 @@ class TodoProductInteractionRepository(TodoProductInteractionRepositoryProtocol)
                 raise TodoProductInteractionInFlightError(blocking.interaction_id)
             latest = (
                 self._interaction_query(db, todo_id=todo_id)
+                .filter(
+                    TodoProductInteractionModel.interaction_kind
+                    == TodoProductInteractionKind.HUMAN_MESSAGE.value
+                )
                 .order_by(TodoProductInteractionModel.id.desc())
                 .first()
             )
@@ -123,6 +126,41 @@ class TodoProductInteractionRepository(TodoProductInteractionRepositoryProtocol)
                 message=message,
                 product_collet_id=product_collet_id,
                 target_interaction_id=reply_to_interaction_id,
+            )
+            db.add(row)
+            db.flush()
+            return row.to_record()
+
+    def get_or_create_system_interaction(
+        self,
+        *,
+        todo_id: str,
+        interaction_id: str,
+        kind: TodoProductInteractionKind,
+        actor_id: str,
+        actor_name: str | None,
+        message: str,
+        product_collet_id: int,
+    ) -> TodoProductInteraction:
+        if kind is not TodoProductInteractionKind.GATE_FAILURE:
+            raise ValidationError("unsupported system interaction kind")
+        with self._transaction() as db:
+            self._lock_ready_todo(db, todo_id)
+            existing = (
+                self._interaction_query(db, todo_id=todo_id)
+                .filter(TodoProductInteractionModel.interaction_id == interaction_id)
+                .one_or_none()
+            )
+            if existing is not None:
+                return existing.to_record()
+            row = self._model(
+                interaction_id=interaction_id,
+                todo_id=todo_id,
+                kind=kind,
+                actor_id=actor_id,
+                actor_name=actor_name,
+                message=message,
+                product_collet_id=product_collet_id,
             )
             db.add(row)
             db.flush()

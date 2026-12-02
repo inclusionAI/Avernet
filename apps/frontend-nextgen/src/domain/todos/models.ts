@@ -414,7 +414,7 @@ export interface TodoBotOption {
   ownerId?: string;
 }
 
-export type TodoProductInteractionKind = 'human_message' | 'stop_request';
+export type TodoProductInteractionKind = 'human_message' | 'stop_request' | 'gate_failure';
 
 export type TodoProductInteractionDeliveryState =
   | 'sending'

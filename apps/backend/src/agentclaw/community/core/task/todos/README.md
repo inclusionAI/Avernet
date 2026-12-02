@@ -130,6 +130,18 @@ Legacy Context Todos continue to use the original interaction event flow and nev
 write the Product interaction table; Product Todos never post
 `user_interaction.posted`.
 
+A BotTeam revision may configure the Product-only gate failure action as
+`human_intervention` or `automated_replan`; this policy is not compiled into the
+Protocol stage. The state synchronizer treats Protocol `ACCEPTANCE_FAILED` as a
+runtime fact. For `automated_replan` it creates the deterministic local system
+interaction `gate_failure:{todo_id}:{stage_rollout_id}` and calls the existing
+Product `interactive()` seam. Only a resulting successor rollout counts as
+success. Missing feedback, stale runtime state, invalid planner decisions, or
+other automation failures fail closed to `pending_action` plus the existing Human
+notification. The interaction timeline renders the successful system interaction
+as one `待办助手` card that combines the gate feedback, adjusted plan, and exact
+successor rollout facts; it never presents the automation as a Human comment.
+
 `TodoProductStateSyncServiceProtocol` and `TodoProductStateSyncService` own the
 single-Todo synchronous reconciliation seam behind the target-sync API. It loads
 the same bounded runtime facts as the distributed scheduler, persists a state

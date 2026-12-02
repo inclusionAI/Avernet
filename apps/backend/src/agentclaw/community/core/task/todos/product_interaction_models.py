@@ -15,6 +15,7 @@ class TodoProductInteractionKind(StrEnum):
 
     HUMAN_MESSAGE = "human_message"
     STOP_REQUEST = "stop_request"
+    GATE_FAILURE = "gate_failure"
 
 
 class TodoProductInteractionDeliveryState(StrEnum):
@@ -138,6 +139,12 @@ def build_product_interaction_id() -> str:
     import uuid
 
     return f"tpi_{uuid.uuid4().hex}"
+
+
+def build_gate_failure_interaction_id(todo_id: str, stage_rollout_id: int) -> str:
+    """Build the idempotent identity for one failed gate handling attempt."""
+
+    return f"gate_failure:{todo_id}:{stage_rollout_id}"
 
 
 def build_stop_request_id(interaction_id: str) -> str:

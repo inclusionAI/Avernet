@@ -83,7 +83,6 @@ class ProductRolloutSnapshot:
     stopped: bool
     rollouts: tuple[ColletRollout, ...]
     current: ColletRollout
-    multi_rollout_control: dict[str, Any] | None = None
 
 
 def parse_product_rollouts(value: Any) -> ProductRolloutSnapshot:
@@ -91,7 +90,6 @@ def parse_product_rollouts(value: Any) -> ProductRolloutSnapshot:
     revision = getattr(value, "revision", None)
     current_rollout_id = getattr(value, "current_rollout_id", None)
     stopped = getattr(value, "stopped", None)
-    multi_rollout_control = getattr(value, "multi_rollout_control", None)
     if type(revision) is not int or type(current_rollout_id) is not int:
         raise ValueError("Product rollout metadata is unavailable")
     if type(stopped) is not bool or not isinstance(value, list):
@@ -103,20 +101,12 @@ def parse_product_rollouts(value: Any) -> ProductRolloutSnapshot:
     )
     if current is None:
         raise ValueError("Product current rollout is outside the returned list")
-    if multi_rollout_control is not None and not isinstance(
-        multi_rollout_control, dict
-    ):
-        if hasattr(multi_rollout_control, "model_dump"):
-            multi_rollout_control = multi_rollout_control.model_dump()
-        else:
-            raise ValueError("Product multi-rollout metadata is invalid")
     return ProductRolloutSnapshot(
         revision=revision,
         current_rollout_id=current_rollout_id,
         stopped=stopped,
         rollouts=rollouts,
         current=current,
-        multi_rollout_control=multi_rollout_control,
     )
 
 

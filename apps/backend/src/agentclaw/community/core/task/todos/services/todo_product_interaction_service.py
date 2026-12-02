@@ -52,6 +52,7 @@ from agentclaw.community.core.task.todos.product_interaction_models import (
     MAX_PRODUCT_INTERACTION_ID_LENGTH,
     MAX_PRODUCT_INTERACTION_MESSAGE_LENGTH,
     TodoProductInteraction,
+    TodoProductInteractionDeliveryState,
     TodoProductInteractionKind,
     TodoProductInteractionPage,
     TodoProductInteractionSession,
@@ -59,6 +60,7 @@ from agentclaw.community.core.task.todos.product_interaction_models import (
     TodoProductInteractionTimeline,
     TodoProductInteractionTimelineEvent,
     TodoProductInteractionTimelineEventType,
+    build_gate_failure_interaction_id,
     build_product_interaction_id,
     build_stop_request_id,
 )
@@ -204,6 +206,52 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
         )
         return await self._deliver(interaction, normalized_actor)
 
+    async def handle_gate_failure(
+        self,
+        *,
+        todo_id: str,
+        actor_id: str,
+        stage_rollout_id: int,
+        feedback: str,
+    ) -> bool:
+        normalized_todo = self._required(todo_id, "todo_id", MAX_TODO_ID_LENGTH)
+        normalized_actor = self._required(actor_id, "actor_id", MAX_ACTOR_ID_LENGTH)
+        normalized_feedback = self._required(
+            feedback,
+            "feedback",
+            MAX_PRODUCT_INTERACTION_MESSAGE_LENGTH,
+        )
+        if type(stage_rollout_id) is not int or stage_rollout_id <= 0:
+            raise ValidationError("stage_rollout_id must be a positive integer")
+        todo = await asyncio.to_thread(
+            self._todos.get_todo,
+            todo_id=normalized_todo,
+            actor_id=normalized_actor,
+        )
+        self._require_product_runtime(todo, normalized_actor)
+        interaction = await asyncio.to_thread(
+            self._repository.get_or_create_system_interaction,
+            todo_id=normalized_todo,
+            interaction_id=build_gate_failure_interaction_id(
+                normalized_todo, stage_rollout_id
+            ),
+            kind=TodoProductInteractionKind.GATE_FAILURE,
+            actor_id="todo_assistant",
+            actor_name="待办助手",
+            message=normalized_feedback,
+            product_collet_id=self._collet_id(todo),
+        )
+        if interaction.delivery_state is TodoProductInteractionDeliveryState.SUCCEEDED:
+            return True
+        if interaction.delivery_state is TodoProductInteractionDeliveryState.FAILED:
+            return False
+        completed = await self._deliver_gate_failure(
+            interaction,
+            normalized_actor,
+            stage_rollout_id=stage_rollout_id,
+        )
+        return completed.delivery_state is TodoProductInteractionDeliveryState.SUCCEEDED
+
     async def cancel_interaction(
         self,
         *,
@@ -300,6 +348,85 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
             await self._cancel_todo(interaction, actor_id)
         return completed
 
+    async def _deliver_gate_failure(
+        self,
+        interaction: TodoProductInteraction,
+        actor_id: str,
+        *,
+        stage_rollout_id: int,
+    ) -> TodoProductInteraction:
+        context = ActorContext(
+            actor=PrincipalRef("human", actor_id),
+            source="todo_gate_failure_automation",
+        )
+        try:
+            with actor_context_scope(context):
+                raw_rollouts = await self._product_profiles.query_collet_rollout(
+                    interaction.product_collet_id,
+                    True,
+                )
+            runtime = parse_product_rollouts(raw_rollouts)
+        except Exception:
+            return await self._fail(interaction, "product_runtime_unavailable")
+
+        failed_stage = next(
+            (
+                stage
+                for stage in runtime.current.stages
+                if stage.stage_rollout_id == stage_rollout_id
+                and stage.status is StatusEnum.ACCEPTANCE_FAILED
+            ),
+            None,
+        )
+        if failed_stage is None:
+            return await self._fail(interaction, "gate_failure_stale")
+
+        interaction = await asyncio.to_thread(
+            self._repository.save_rollout_fence,
+            interaction_id=interaction.interaction_id,
+            collet_rollout_id=runtime.current_rollout_id,
+            expected_revision=runtime.revision,
+        )
+        try:
+            with actor_context_scope(context):
+                result = await self._product_profiles.interactive(
+                    runtime.current_rollout_id,
+                    interaction.interaction_id,
+                    interaction.request_message,
+                )
+        except ContextCollabVersionConflict:
+            return await self._fail(interaction, "stale_rollout_revision")
+        except (ConnectionError, TimeoutError, asyncio.TimeoutError):
+            return await self._unknown(interaction, "interaction_delivery_unknown")
+        except Exception:
+            return await self._fail(interaction, "product_interaction_unavailable")
+
+        try:
+            adjust = AdjustTypeEnum(result.type)
+        except (TypeError, ValueError):
+            return await self._fail(interaction, "product_interaction_invalid")
+        if adjust not in {AdjustTypeEnum.OPTIMIZE, AdjustTypeEnum.RE_DO}:
+            return await self._fail(interaction, "gate_failure_not_replanned")
+
+        try:
+            with actor_context_scope(context):
+                updated_raw = await self._product_profiles.query_collet_rollout(
+                    interaction.product_collet_id,
+                    True,
+                )
+            updated = parse_product_rollouts(updated_raw)
+        except Exception:
+            return await self._fail(interaction, "product_runtime_unavailable")
+        if updated.current_rollout_id == runtime.current_rollout_id:
+            return await self._fail(interaction, "gate_failure_rollout_not_created")
+
+        return await asyncio.to_thread(
+            self._repository.complete_interaction,
+            interaction_id=interaction.interaction_id,
+            response_type=adjust.value,
+            response_message=self._safe_response(result.message),
+        )
+
     async def _timeline(
         self,
         todo: TodoRecord,
@@ -325,7 +452,7 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
             runtime = parse_product_rollouts(raw_rollouts)
             events = [events[0]]
             events.extend(await self._runtime_events(todo, todo_stages, runtime))
-            adjustments = automatic_adjustments(runtime)
+            adjustments = automatic_adjustments(history, tuple(runtime.rollouts))
             events.extend(
                 automatic_adjustment_events(
                     todo.todo_id,
@@ -670,6 +797,8 @@ def _interaction_sessions(
         return current.interaction_id
 
     for interaction in interactions:
+        if interaction.kind is TodoProductInteractionKind.GATE_FAILURE:
+            continue
         root_id = _root(interaction)
         session = session_by_root.get(root_id)
         if session is None:
@@ -759,7 +888,8 @@ def _with_trigger_interaction_ids(
     execution_interactions: list[tuple[int, TodoProductInteraction]] = []
     for interaction in interactions:
         if (
-            interaction.response is None
+            interaction.kind is TodoProductInteractionKind.GATE_FAILURE
+            or interaction.response is None
             or interaction.response.type not in _EXECUTION_INTERACTION_TYPES
             or interaction.collet_rollout_id is None
         ):
@@ -830,6 +960,7 @@ def _timeline_sessions(
             session_id=(f"timeline_session_automatic_{adjustment.adjustment_id}"),
             speaker=TodoProductInteractionSessionSpeaker.TODO_ASSISTANT,
             started_at=adjustment.occurred_at,
+            interaction_ids=(adjustment.adjustment_id,),
             event_ids=automatic_event_id_groups[index],
         )
         for index, adjustment in enumerate(automatic)

@@ -292,46 +292,6 @@ def waiting(snapshot, now):
     }
 
 
-def all_gate_failures_are_automated(snapshot, rollout):
-    """Return whether every terminal failure is an automatable gate failure."""
-
-    specs = {spec.name: spec for spec in snapshot.specs}
-    failed = [
-        stage
-        for stage in rollout.stages
-        if stage.status in {S.ACCEPTANCE_FAILED, S.RUN_FAILED}
-    ]
-    return bool(failed) and all(
-        stage.status is S.ACCEPTANCE_FAILED
-        and specs.get(stage.name) is not None
-        and specs[stage.name].gate_failure_action == "automated_replan"
-        for stage in failed
-    )
-
-
-def automated_gate_failure_feedback(snapshot, rollout):
-    """Build planner feedback from trusted failed acceptance evidence only."""
-
-    if not all_gate_failures_are_automated(snapshot, rollout):
-        raise Invalid("automatic replan requires only configured gate failures")
-    lines = []
-    for stage in rollout.stages:
-        if stage.status is not S.ACCEPTANCE_FAILED:
-            continue
-        details = []
-        for acceptance in stage.acceptances:
-            if acceptance.passed:
-                continue
-            detail = acceptance.reason.strip() or acceptance.condition.strip()
-            if detail and detail not in details:
-                details.append(detail)
-        for detail in details:
-            lines.append(f"- {stage.name}：{detail}")
-    if not lines:
-        raise Invalid("automatic replan requires failed acceptance evidence")
-    return "门禁未通过，请根据以下反馈自动调整方案并重新执行：\n" + "\n".join(lines)
-
-
 def transitions(snapshot, now):
     """Produce durable controller work, never call an Agent from report SQL."""
     c = snapshot.multi
@@ -406,10 +366,7 @@ def transitions(snapshot, now):
         return stop(snapshot, "NO_PROGRESS", "repeated failure without improvement")
     if len(c.candidates) >= c.policy.limits.max_rollouts:
         return stop(snapshot, "ROLLOUT_BUDGET", "rollout limit exhausted")
-    if (
-        c.policy.strategy.feedback_mode == "interactive"
-        and not all_gate_failures_are_automated(snapshot, rollout)
-    ):
+    if c.policy.strategy.feedback_mode == "interactive":
         return [waiting(snapshot, now)]
     c.phase = "ADAPTING"
     project(snapshot)

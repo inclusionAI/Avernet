@@ -57,12 +57,7 @@ def compile_stages(value: str) -> tuple[CompiledStage, ...]:
     for node in nodes:
         if type(node) is not dict:
             raise Invalid("stage must be a mapping")
-        node = {
-            "review_required": False,
-            "need_manual_review": False,
-            "gate_failure_action": "human_intervention",
-            **node,
-        }
+        node = {"review_required": False, "need_manual_review": False, **node}
         shape(
             node,
             {
@@ -72,16 +67,10 @@ def compile_stages(value: str) -> tuple[CompiledStage, ...]:
                 "acceptance",
                 "review_required",
                 "need_manual_review",
-                "gate_failure_action",
             },
         )
         if type(node["review_required"]) is not bool:
             raise Invalid("review_required must be a boolean")
-        if node["gate_failure_action"] not in {
-            "human_intervention",
-            "automated_replan",
-        }:
-            raise Invalid("unsupported gate_failure_action")
         text(node["name"], maximum=256)
         candidates, dependencies, acceptance = (
             node["candidates"],
@@ -125,7 +114,6 @@ def compile_stages(value: str) -> tuple[CompiledStage, ...]:
                 tuple(conditions),
                 review_required=node["review_required"],
                 need_manual_review=node["need_manual_review"],
-                gate_failure_action=node["gate_failure_action"],
             )
         )
     names = {s.name for s in result}

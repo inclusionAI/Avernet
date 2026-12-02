@@ -38,6 +38,16 @@ class TodoProductInteractionServiceProtocol(Protocol):
     ) -> TodoProductInteraction: ...
 
     @abstractmethod
+    async def handle_gate_failure(
+        self,
+        *,
+        todo_id: str,
+        actor_id: str,
+        stage_rollout_id: int,
+        feedback: str,
+    ) -> bool: ...
+
+    @abstractmethod
     async def cancel_interaction(
         self,
         *,

@@ -9,9 +9,16 @@ from agentclaw.community.core.task.context_collab.l4_context_primitives.acceptan
 from agentclaw.community.core.task.context_collab.l4_context_primitives.product_status import (
     StatusEnum,
 )
+from agentclaw.community.core.task.todos.product_interaction_models import (
+    TodoProductInteraction,
+    TodoProductInteractionDeliveryState,
+    TodoProductInteractionKind,
+    TodoProductInteractionResponse,
+)
 from tests.community.core.task.todos.test_todo_product_interaction_service import (
     NOW,
     _ProductProfiles,
+    _Repository,
     _rollout,
     _service,
 )
@@ -38,28 +45,27 @@ def test_automatic_gate_replan_creates_assistant_session_for_successor_rollout()
         status=StatusEnum.ACCEPTANCE_FAILED,
     )
     target = _rollout(502)
+    interaction = TodoProductInteraction(
+        interaction_id="gate_failure:todo_1:1001",
+        todo_id="todo_1",
+        kind=TodoProductInteractionKind.GATE_FAILURE,
+        actor_id="todo_assistant",
+        actor_name="待办助手",
+        request_message="需求分析门禁未通过，我收到了以下反馈：空值场景未处理",
+        delivery_state=TodoProductInteractionDeliveryState.SUCCEEDED,
+        product_collet_id=22,
+        created_at=NOW.isoformat(),
+        updated_at=NOW.isoformat(),
+        collet_rollout_id=501,
+        expected_revision=7,
+        response=TodoProductInteractionResponse(
+            type="OPTIMIZE",
+            message="修复空值问题并补充测试",
+        ),
+    )
     service, _repository, _products, _stages, _projection = _service(
-        product=_ProductProfiles(
-            rollouts=(source, target),
-            multi_rollout_control={
-                "automatic_adjustments": [
-                    {
-                        "adjustment_id": "auto-1",
-                        "source_rollout_id": 501,
-                        "target_rollout_id": 502,
-                        "occurred_at": int(NOW.timestamp()) - 60,
-                        "message": "修复门禁问题",
-                        "stage_adjustments": [
-                            {
-                                "stage": "stage_1",
-                                "type": "OPTIMIZE",
-                                "adjustment": "修复空值问题并补充测试",
-                            }
-                        ],
-                    }
-                ]
-            },
-        )
+        product=_ProductProfiles(rollouts=(source, target)),
+        repository=_Repository({interaction.interaction_id: interaction}),
     )
 
     result = asyncio.run(
@@ -73,9 +79,15 @@ def test_automatic_gate_replan_creates_assistant_session_for_successor_rollout()
         "todo_assistant",
     ]
     automatic_session = result.timeline.sessions[1]
-    assert automatic_session.session_id == "timeline_session_automatic_auto-1"
-    assert automatic_session.interaction_ids == ()
-    assert automatic_session.event_ids[0] == "timeline_automatic_adjustment_auto-1"
+    assert automatic_session.session_id == (
+        "timeline_session_automatic_gate_failure:todo_1:1001"
+    )
+    assert automatic_session.interaction_ids == (
+        "gate_failure:todo_1:1001",
+    )
+    assert automatic_session.event_ids[0] == (
+        "timeline_automatic_adjustment_gate_failure:todo_1:1001"
+    )
     assert set(automatic_session.event_ids[1:]) == {
         "timeline_stage_502_1002",
         "timeline_progress_step_1002",

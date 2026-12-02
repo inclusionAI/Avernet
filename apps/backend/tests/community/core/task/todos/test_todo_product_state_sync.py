@@ -8,6 +8,9 @@ from typing import Any
 import pytest
 
 from agentclaw.community.core.errors import ValidationError
+from agentclaw.community.core.task.context_collab.l4_context_primitives.acceptance_result import (
+    AcceptanceResult,
+)
 from agentclaw.community.core.task.context_collab.l4_context_primitives.product_status import (
     StatusEnum,
 )
@@ -19,6 +22,14 @@ from agentclaw.community.core.task.context_collab.l5_methods.stage_rollout impor
 )
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.contracts import (
     RolloutList,
+)
+from agentclaw.community.core.task.todos.bot_team_models import (
+    BotTeamDetail,
+    BotTeamGateFailureAction,
+    BotTeamNode,
+    BotTeamRecord,
+    BotTeamRevisionRecord,
+    BotTeamStatus,
 )
 from agentclaw.community.core.task.todos.errors import TodoStateConflictError
 from agentclaw.community.core.task.todos.models import TodoRecord, TodoStatus
@@ -132,6 +143,65 @@ class _Notifications:
         return TodoNotificationPublishResult(self.status, None)
 
 
+class _BotTeams:
+    def __init__(
+        self,
+        action: BotTeamGateFailureAction | None = None,
+    ) -> None:
+        self.action = action
+
+    def get_bot_team(self, **kwargs: Any) -> BotTeamDetail:
+        if self.action is None:
+            raise RuntimeError("Bot team policy unavailable")
+        team = BotTeamRecord(
+            bot_team_id="todo_tpl_1",
+            space_id=7,
+            name="Coding team",
+            description="",
+            status=BotTeamStatus.ACTIVE,
+            published_revision_id="todo_tplv_1",
+            created_by="creator_1",
+            updated_by="creator_1",
+            created_at=NOW,
+            updated_at=NOW,
+        )
+        revision = BotTeamRevisionRecord(
+            bot_team_revision_id="todo_tplv_1",
+            bot_team_id=team.bot_team_id,
+            revision_no=1,
+            name=team.name,
+            description="",
+            nodes=(
+                BotTeamNode(
+                    code="stage_1",
+                    name="开发",
+                    bot_ids=("bot_1",),
+                    approval_required=False,
+                    completion_gate="tests pass",
+                    gate_failure_action=self.action,
+                ),
+            ),
+            definition_hash="a" * 64,
+            created_by="creator_1",
+            published_by="creator_1",
+            published_at=NOW,
+            created_at=NOW,
+            updated_at=NOW,
+            product_profile_id=55,
+        )
+        return BotTeamDetail(team, (revision,))
+
+
+class _Interactions:
+    def __init__(self, handled: bool = False) -> None:
+        self.handled = handled
+        self.calls: list[dict[str, Any]] = []
+
+    async def handle_gate_failure(self, **kwargs: Any) -> bool:
+        self.calls.append(kwargs)
+        return self.handled
+
+
 class _Cache:
     def __init__(self, token: str | None = "lease") -> None:
         self.token = token
@@ -151,6 +221,9 @@ def _service(
     repository: _Repository,
     rollouts: list[ColletRollout],
     notifications: _Notifications | None = None,
+    *,
+    bot_teams: _BotTeams | None = None,
+    interactions: _Interactions | None = None,
 ) -> tuple[
     TodoProductStateSyncService,
     _ProductProfiles,
@@ -163,6 +236,8 @@ def _service(
             todos=repository,
             product_profiles=products,
             notifications=publisher,
+            bot_teams=bot_teams or _BotTeams(),
+            interactions=interactions or _Interactions(),
         ),
         products,
         publisher,
@@ -477,3 +552,72 @@ def test_state_sync_scheduler_skips_work_when_lock_held() -> None:
 
     assert asyncio.run(scheduler.run_once()) == {"status": "lock_held"}
     assert notifications.events == []
+
+
+@pytest.mark.asyncio
+async def test_automated_gate_failure_replans_without_human_notification() -> None:
+    repository = _Repository(
+        _todo(
+            template_id="todo_tpl_1",
+            template_version_id="todo_tplv_1",
+        )
+    )
+    stage = replace(
+        _runtime_stage(StatusEnum.ACCEPTANCE_FAILED),
+        acceptances=[AcceptanceResult("tests pass", False, "tests failed")],
+    )
+    interactions = _Interactions(handled=True)
+    service, _products, notifications = _service(
+        repository,
+        _rollouts(stage),
+        bot_teams=_BotTeams(BotTeamGateFailureAction.AUTOMATED_REPLAN),
+        interactions=interactions,
+    )
+
+    summary, failures = await service.execute_once(now=NOW, batch_size=50)
+
+    assert failures == ()
+    assert summary["delivery_attempts"] == 0
+    assert repository.transitions == []
+    assert notifications.events == []
+    assert interactions.calls == [
+        {
+            "todo_id": "todo_1",
+            "actor_id": "owner_1",
+            "stage_rollout_id": 1001,
+            "feedback": (
+                "stage_1门禁未通过，我收到了以下反馈：\n"
+                "- tests failed\n"
+                "请根据反馈调整执行方案并重新执行。"
+            ),
+        }
+    ]
+
+
+@pytest.mark.asyncio
+async def test_automated_gate_failure_falls_back_to_human_when_replan_fails() -> None:
+    repository = _Repository(
+        _todo(
+            template_id="todo_tpl_1",
+            template_version_id="todo_tplv_1",
+        )
+    )
+    stage = replace(
+        _runtime_stage(StatusEnum.ACCEPTANCE_FAILED),
+        acceptances=[AcceptanceResult("tests pass", False, "tests failed")],
+    )
+    service, _products, notifications = _service(
+        repository,
+        _rollouts(stage),
+        bot_teams=_BotTeams(BotTeamGateFailureAction.AUTOMATED_REPLAN),
+        interactions=_Interactions(handled=False),
+    )
+
+    summary, failures = await service.execute_once(now=NOW, batch_size=50)
+
+    assert failures == ()
+    assert summary["delivery_attempts"] == 1
+    assert repository.todo.status is TodoStatus.PENDING_ACTION
+    assert notifications.events[0].notification_type is (
+        TodoNotificationType.VERIFICATION_REQUIRED
+    )

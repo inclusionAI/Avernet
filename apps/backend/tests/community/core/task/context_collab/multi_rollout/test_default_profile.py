@@ -1,7 +1,6 @@
 """Public creation owns static Swarm + human-gated Agent adaptation defaults."""
 
 from copy import deepcopy
-from types import SimpleNamespace
 
 import pytest
 
@@ -26,18 +25,10 @@ from agentclaw.community.core.task.context_collab.l5_methods.multi_rollout_capab
 )
 from agentclaw.community.core.task.context_collab.l5_methods.multi_rollout_contracts import (
     AdjustmentProposal,
-    StageAdjustment,
     StagePatch,
 )
 from agentclaw.community.core.task.context_collab.l5_methods.multi_rollout_policy import (
     AdaptiveUntilAccepted,
-)
-from agentclaw.community.core.task.context_collab.l5_methods.multi_rollout_projection import (
-    control_metadata,
-)
-from agentclaw.community.core.task.context_collab.l5_methods.multi_rollout_state import (
-    all_gate_failures_are_automated,
-    digest,
 )
 from agentclaw.community.core.task.context_collab.l6_products.persistence.rollout_models import (
     ProductConfigurationRow,
@@ -55,14 +46,6 @@ STAGES = """stages:
     candidates: [{type: bot, uuid: worker-a}]
     depends_on: []
     acceptance: {condition: tests pass}
-"""
-
-AUTOMATED_GATE_STAGES = """stages:
-  - name: build
-    candidates: [{type: bot, uuid: worker-a}]
-    depends_on: []
-    acceptance: {condition: tests pass}
-    gate_failure_action: automated_replan
 """
 
 
@@ -250,143 +233,6 @@ async def test_failure_waits_for_human_then_agent_decides_whether_to_rollout(
     else:
         assert len(after.rollouts) == 1 and after.multi.phase == "STOPPED"
         assert after.stopped
-
-
-@pytest.mark.asyncio
-async def test_automated_gate_failure_replans_without_human_notification(multi):
-    h = multi
-    rid = await create_default(h, AUTOMATED_GATE_STAGES)
-    h.strategy.propose_adjustment.return_value = AdjustmentProposal(
-        A.OPTIMIZE,
-        "修复门禁反馈后重新执行",
-        (StagePatch("build", "修复空值问题并补充测试"),),
-        ("build",),
-        stage_adjustments=(
-            StageAdjustment(
-                "build",
-                A.OPTIMIZE,
-                "修复空值问题并补充测试",
-            ),
-        ),
-    )
-
-    await finish(h, rid, False)
-
-    pending = saved(h)
-    assert pending.multi.phase == "ADAPTING"
-    assert pending.current().status is S.ACCEPTANCE_FAILED
-    h.notifications.notify.assert_not_awaited()
-
-    assert await h.worker.run_once() >= 1
-
-    after = saved(h)
-    assert after.multi.phase == "EXECUTING"
-    assert len(after.rollouts) == 2
-    assert after.current_rollout_id != rid
-    decision = after.multi.decisions[-1]
-    assert decision["source"] == rid
-    assert decision["automatic"] is True
-    assert decision["automatic_reason"] == "gate_failure"
-    assert decision["committed_at"] > 0
-    successor = next(
-        candidate
-        for candidate in after.multi.candidates
-        if candidate.rollout_id == after.current_rollout_id
-    )
-    assert successor.predecessor == rid
-    assert control_metadata(after)["automatic_adjustments"] == [
-        {
-            "adjustment_id": decision["key"],
-            "source_rollout_id": rid,
-            "target_rollout_id": after.current_rollout_id,
-            "generation": decision["generation"],
-            "occurred_at": decision["committed_at"],
-            "action": "OPTIMIZE",
-            "message": "修复门禁反馈后重新执行",
-            "stage_adjustments": [
-                {
-                    "stage": "build",
-                    "type": "OPTIMIZE",
-                    "adjustment": "修复空值问题并补充测试",
-                }
-            ],
-        }
-    ]
-    h.strategy.propose_adjustment.assert_awaited_once()
-    reference, agent_snapshot, feedback, actor = (
-        h.strategy.propose_adjustment.await_args.args
-    )
-    assert reference == "stage-improvement-agent@1"
-    assert agent_snapshot.current().rollout_id == rid
-    assert "build" in feedback and "trusted contract check" in feedback
-    assert actor.actor == h.owner.actor
-    assert actor.source == "product_worker"
-    assert decision["feedback_digest"] == digest(feedback)
-    assert "trusted contract check" in after.current().content
-    h.notifications.notify.assert_not_awaited()
-
-
-@pytest.mark.parametrize(
-    "spec_actions,stage_statuses,expected",
-    [
-        (
-            {"build": "automated_replan", "test": "automated_replan"},
-            {"build": S.ACCEPTANCE_FAILED, "test": S.ACCEPTANCE_FAILED},
-            True,
-        ),
-        (
-            {"build": "automated_replan", "test": "human_intervention"},
-            {"build": S.ACCEPTANCE_FAILED, "test": S.ACCEPTANCE_FAILED},
-            False,
-        ),
-        (
-            {"build": "automated_replan", "test": "automated_replan"},
-            {"build": S.ACCEPTANCE_FAILED, "test": S.RUN_FAILED},
-            False,
-        ),
-        (
-            {"build": "automated_replan"},
-            {"build": S.ACCEPTANCE_FAILED, "test": S.ACCEPTANCE_FAILED},
-            False,
-        ),
-    ],
-)
-def test_only_configured_acceptance_failures_allow_automatic_replan(
-    spec_actions, stage_statuses, expected
-):
-    snapshot = SimpleNamespace(
-        specs=[
-            SimpleNamespace(name=name, gate_failure_action=action)
-            for name, action in spec_actions.items()
-        ]
-    )
-    rollout = SimpleNamespace(
-        stages=[
-            SimpleNamespace(name=name, status=status)
-            for name, status in stage_statuses.items()
-        ]
-    )
-
-    assert all_gate_failures_are_automated(snapshot, rollout) is expected
-
-
-@pytest.mark.asyncio
-async def test_runtime_failure_never_uses_automated_gate_replan(multi):
-    h = multi
-    rid = await create_default(h, AUTOMATED_GATE_STAGES)
-
-    await h.engine.advance(h.collet.id, h.owner, rollout_id=rid)
-    h.state["value"] = "error"
-    await h.engine.advance(h.collet.id, h.owner, rollout_id=rid)
-
-    pending = saved(h)
-    assert pending.multi.phase == "WAITING_FEEDBACK"
-    assert pending.current().status is S.RUN_FAILED
-    h.strategy.propose_adjustment.assert_not_awaited()
-
-    assert await h.worker.run_once() >= 1
-    h.notifications.notify.assert_awaited_once()
-    assert len(saved(h).rollouts) == 1
 
 
 @pytest.mark.asyncio

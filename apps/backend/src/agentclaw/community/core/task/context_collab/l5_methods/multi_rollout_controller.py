@@ -27,7 +27,6 @@ from .multi_rollout_contracts import (
     FINAL_PHASES,
 )
 from .multi_rollout_state import (
-    automated_gate_failure_feedback,
     digest,
     make_plan,
     project,
@@ -465,7 +464,9 @@ class MultiRolloutController:
         for _ in range(32):
             snapshot = await self._fresh(collet_id, fence)
             self.authorization.check("interactive", context, snapshot.owner)
-            self._attempt_result(snapshot.multi, fence, "committed", elapsed_ms)
+            self._attempt_result(
+                snapshot.multi, fence, "committed", elapsed_ms
+            )
             snapshot.multi.operation = None
             result = {"type": A.DO_NOTHING.value, "message": message}
             try:
@@ -500,17 +501,9 @@ class MultiRolloutController:
         )
         try:
             started = monotonic()
-            feedback = (
-                automated_gate_failure_feedback(snapshot, snapshot.current())
-                if c.policy.strategy.feedback_mode == "interactive"
-                else ""
-            )
             proposal = await asyncio.wait_for(
                 self.strategy.propose_adjustment(
-                    c.policy.strategy.adaptation_ref,
-                    deepcopy(snapshot),
-                    feedback,
-                    context,
+                    c.policy.strategy.adaptation_ref, deepcopy(snapshot), "", context
                 ),
                 timeout=min(240, max(0.1, c.deadline - time())),
             )
@@ -519,14 +512,7 @@ class MultiRolloutController:
                 fence,
                 proposal,
                 context,
-                feedback=feedback,
                 elapsed_ms=int((monotonic() - started) * 1000),
-                automatic=True,
-                automatic_reason=(
-                    "gate_failure"
-                    if c.policy.strategy.feedback_mode == "interactive"
-                    else "strategy"
-                ),
             )
         except Invalid:
             await self.fail_operation(
@@ -548,8 +534,6 @@ class MultiRolloutController:
         receipt=None,
         feedback="",
         elapsed_ms=0,
-        automatic=False,
-        automatic_reason="",
     ):
         for _ in range(32):
             snapshot = await self._fresh(collet_id, fence)
@@ -568,25 +552,18 @@ class MultiRolloutController:
             validate_proposal(snapshot, proposal)
             intents, successor = [], None
             result = {"type": proposal.type.value, "message": proposal.message}
-            decision = dict(
-                kind="adjustment",
-                generation=c.generation,
-                key=c.operation.key,
-                source=snapshot.current_rollout_id,
-                plan=c.plans[-1].digest,
-                proposal=asdict(proposal),
-                feedback_digest=digest(feedback),
-                actor=context.actor.to_dict(),
-            )
-            if automatic:
-                if automatic_reason not in {"gate_failure", "strategy"}:
-                    raise Invalid("invalid automatic adjustment reason")
-                decision.update(
-                    automatic=True,
-                    automatic_reason=automatic_reason,
-                    committed_at=int(time()),
+            c.decisions.append(
+                dict(
+                    kind="adjustment",
+                    generation=c.generation,
+                    key=c.operation.key,
+                    source=snapshot.current_rollout_id,
+                    plan=c.plans[-1].digest,
+                    proposal=asdict(proposal),
+                    feedback_digest=digest(feedback),
+                    actor=context.actor.to_dict(),
                 )
-            c.decisions.append(decision)
+            )
             self._attempt_result(c, fence, "committed", elapsed_ms)
             c.operation = None
             if proposal.type is A.SHUTDOWN:

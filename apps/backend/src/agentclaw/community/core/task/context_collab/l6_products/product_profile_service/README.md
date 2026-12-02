@@ -522,13 +522,9 @@ stale runtime observations.
 Acceptance content need not exactly cover the frozen conditions; successful
 acceptance cannot contain a failed result. Failure facts can have no artifacts.
 Confirmed runtime failures stop the failed candidate; interactive MultiRollout
-waits for human feedback before an Agent can propose a successor. Trusted
-acceptance failures also wait by default. If every failed Stage was frozen with
-`gate_failure_action: automated_replan`, the controller instead sends those
-acceptance reasons to the planner and may create a successor without recording a
-Human interaction. Mixed failures and `RUN_FAILED` never use this path.
-Autonomous MultiRollout still terminates on runtime failure instead of treating
-it as automatic quality feedback. Unknown dispatch is never a confirmed failure.
+waits for human feedback before an Agent can propose a successor. Autonomous
+MultiRollout still terminates on runtime failure instead of treating it as
+automatic quality feedback. Unknown dispatch is never a confirmed failure.
 Accepted facts, state and receipt commit under one aggregate CAS, competing
 with interactive/stop. Separate owner/root Task
 acceptance remains separate: `overall_acceptance=owner` leaves a fully accepted
@@ -733,12 +729,9 @@ together; do not rewrite immutable configurations to restore an old request body
   second, independently writable legacy `SwarmWorkflowPolicy.workflow` graph.
   Stage candidates, dependencies and acceptance conditions come only from YAML.
 - One candidate starts at a time. Confirmed execution failure (`RUN_FAILED`) or
-  trusted acceptance failure (`ACCEPTANCE_FAILED`) normally enters
-  `WAITING_FEEDBACK` and emits one idempotent human notification. A Stage may set
-  `gate_failure_action: automated_replan`; only when every terminal failure is an
-  acceptance failure with that action does the controller enter `ADAPTING`, pass
-  the trusted failure reasons to `stage-improvement-agent@1`, and skip the Human
-  notification. Runtime, mixed-action and missing-spec failures stay Human-gated.
+  trusted acceptance failure (`ACCEPTANCE_FAILED`) enters `WAITING_FEEDBACK` and
+  emits one idempotent human notification. Repeated worker ticks cannot start
+  another rollout or invoke an adaptation Agent while waiting.
 - Only after an authorized human submits feedback using `interactive(...)` does
   `stage-improvement-agent@1` receive the failed snapshot and feedback. The
   hosted adapter reads the dedicated Bot configuration and validates the

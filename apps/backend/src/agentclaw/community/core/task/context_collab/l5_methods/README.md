@@ -88,12 +88,6 @@ in `CREATE`, `RUNNING` or `RUN_FINISHED`; explicit user stop commands still take
 the direct shutdown path. The installed `context-collab-replan` skill owns context
 retrieval and intent classification. Consultations/chat answer in `reason` with
 `DO_NOTHING`, including on failed tasks; failure does not force a replan.
-Interactive MultiRollout normally waits for this Human feedback. A Stage may
-instead freeze `gate_failure_action: automated_replan`; when every terminal
-failure is a trusted `ACCEPTANCE_FAILED` with that action, the controller passes
-the failed acceptance reasons directly to the same planner and may create a
-successor without fabricating a Human interaction. `RUN_FAILED`, mixed actions,
-or missing Stage configuration still wait for Human intervention.
 Overall and each Stage distinguish `DO_NOTHING`, `OPTIMIZE`, `RE_DO` and
 `SHUTDOWN`; typed intent survives executable projection and durable receipts.
 Overall or per-Stage `SHUTDOWN` requires an explicit stop command in the current

@@ -138,12 +138,6 @@ def build_bot_team_product_profile_spec(
                 "depends_on": [] if previous is None else [previous],
                 "acceptance": [{"condition": condition} for condition in conditions],
                 "need_manual_review": node.approval_required,
-                **(
-                    {"gate_failure_action": node.gate_failure_action.value}
-                    if node.gate_failure_action
-                    is not BotTeamGateFailureAction.HUMAN_INTERVENTION
-                    else {}
-                ),
             }
         )
         previous = node.code

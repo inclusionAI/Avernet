@@ -700,11 +700,15 @@ class TaskTodoBindings(Module):
         todos: TodoRepositoryProtocol,
         product_profiles: ProductProfileServiceProtocol,
         notifications: TodoNotificationPublisherProtocol,
+        bot_teams: TodoBotTeamServiceProtocol,
+        interactions: TodoProductInteractionServiceProtocol,
     ) -> TodoProductStateSyncServiceProtocol:
         return TodoProductStateSyncService(
             todos=todos,
             product_profiles=product_profiles,
             notifications=notifications,
+            bot_teams=bot_teams,
+            interactions=interactions,
         )
 
     @singleton

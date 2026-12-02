@@ -42,10 +42,6 @@ class MultiRolloutControl(BaseModel):
     cancellations: dict[str, str]
     strategy_elapsed_ms: dict[str, int]
     strategy_attempts: list[dict]
-    automatic_adjustments: list[dict] = Field(
-        default_factory=list,
-        description="Automatic gate-failure replans with exact source and successor rollout identities.",
-    )
     candidates: list[dict] = Field(
         description="Ordered actual rollout identities, immutable plans, body Bindings and trusted scores."
     )

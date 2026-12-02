@@ -320,6 +320,7 @@ export function mapTodoArtifactDto(dto: TodoArtifactDto): TodoArtifact | null {
 const TODO_PRODUCT_INTERACTION_KINDS = new Set<TodoProductInteractionKind>([
   'human_message',
   'stop_request',
+  'gate_failure',
 ]);
 
 const TODO_PRODUCT_INTERACTION_STATES = new Set<TodoProductInteractionDeliveryState>([
