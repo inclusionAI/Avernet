@@ -18,6 +18,7 @@ from typing import Annotated
 from injector import Module, inject, provider, singleton
 
 from agentclaw.community.di import config as cfg
+from agentclaw.community.di.accs_registry_config import AccsRegistryConfig
 from agentclaw.community.log import get_logger
 from agentclaw.community.plugin_api.http_client import (
     QUALIFIER_ACCS_REGISTRY,
@@ -102,7 +103,7 @@ class HttpClientModule(Module):
     @provider
     @inject
     def accs_registry_http_client(
-        self, accs_registry: cfg.AccsRegistryConfig, pool: cfg.HttpClientPoolConfig
+        self, accs_registry: AccsRegistryConfig, pool: cfg.HttpClientPoolConfig
     ) -> Annotated[HttpClient, QUALIFIER_ACCS_REGISTRY]:
         """accs 协作平面 S2S 通道。空 base_url（devbox/未接入部署）绑一个
         空地址 client —— AccsBotRegistryService 层按 is_configured 跳过，
