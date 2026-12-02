@@ -135,11 +135,12 @@ class BaasServiceProtocol(Protocol):
         ...
 
     def read_arca_probe_status(
-        self, sandbox_id: str, *, timeout: float,
+        self, sandbox_id: str, *, timeout: float, info_only: bool = False,
     ) -> Literal["unreachable", "starting", "ready", "auth", "route_or_tenant", "unknown"]:
         """Return bounded physical provider evidence for this exact ARCA route.
 
-        A present sandbox is probed via a fixed, read-only loopback request.
+        A present sandbox is normally probed via a read-only loopback request.
+        With info_only, a running sandbox alone leaves readiness unknown.
         Generic proxy and platform failures never prove physical loss.
         """
         ...
