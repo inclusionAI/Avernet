@@ -79,6 +79,11 @@ impl DistRunnerCoreService for Runner {
                         status: TerminalStatus::Completed,
                         result: Payload::Inline(serde_json::Value::Null),
                     }),
+                    "fail" => actions.push(ActionIntent::FinishTask {
+                        tid: tid.clone(),
+                        status: TerminalStatus::Failed,
+                        result: Payload::Inline(value["result"].clone()),
+                    }),
                     "blocked" => return Err(RunnerError::UnsupportedFormat { format: 99 }),
                     "hold" => actions.push(ActionIntent::SetStatus {
                         tid: tid.clone(),
