@@ -475,3 +475,22 @@ def test_arca_loopback_pre_exec_loss_requires_exact_physical_provider_evidence(
     http.set_response("get", info)
     http.set_response("post", command)
     assert service.read_arca_probe_status("physical@8", timeout=3) == expected
+
+
+@pytest.mark.parametrize(("upstream", "route", "operation", "expected"), [
+    (500, "physical@8", "get_device_info", "unreachable"),
+    (500, "other@8", "get_device_info", "unknown"),
+    (500, "physical@8", "execute_command", "unknown"),
+    (None, "physical@8", "get_device_info", "unknown"),
+])
+def test_arca_info_counts_only_upstream_500_for_the_current_instance(upstream, route, operation, expected):
+    service, http = _make_service()
+    response = MagicMock(status_code=502)
+    response.json.return_value = {"detail": {"error_code": "DEVICE_UNAVAILABLE", "context": {
+        "operation": operation,
+        "platform_type": "ARCA",
+        "paas_device_id": route,
+        "arca_instance_http_status": upstream,
+    }}}
+    http.set_response("get", response)
+    assert service.read_arca_probe_status("physical@8", timeout=3, info_only=True) == expected

@@ -1264,3 +1264,23 @@ class TestGenericExceptionHandlers:
         assert detail["context"]["operation"] == "get_device_info"
         assert detail["context"]["platform_type"] == "ARCA"
         assert detail["context"]["paas_device_id"] == "ARCA-123@42"
+
+    def test_arca_info_preserves_upstream_status_with_original_error(self, client, mock_facade):
+        from secbaas.community.spi.sandbox.arca import ArcaSandboxError
+
+        failure = ArcaSandboxError("sandbox inspection failed")
+        failure.arca_instance_http_status = 500
+        mock_facade["get_device_info"].side_effect = DeviceFacadeException(
+            operation="get_device_info",
+            platform_type="ARCA",
+            template_id=42,
+            paas_device_id="ARCA-123@42",
+            original_error=PaasError(ErrorCode.DEVICE_UNAVAILABLE, str(failure), failure),
+        )
+
+        response = client.get("/api/v1/paas/devices/ARCA-123@42/info")
+
+        assert response.status_code == 502
+        detail = response.json()["detail"]
+        assert detail["error_code"] == "DEVICE_UNAVAILABLE"
+        assert detail["context"]["arca_instance_http_status"] == 500

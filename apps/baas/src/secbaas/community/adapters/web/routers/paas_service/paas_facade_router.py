@@ -51,6 +51,7 @@ from secbaas.community.api.device_manage import (
 )
 from secbaas.community.bootstrap import ApplicationContainer
 from secbaas.community.logger import get_logger
+from secbaas.community.spi.sandbox.arca import ArcaSandboxError
 
 logger = get_logger("router")
 
@@ -233,15 +234,25 @@ def _handle_facade_exception(exc: DeviceFacadeException) -> HTTPException:
     error_code = exc.original_error.code
     status_code = ERROR_CODE_TO_HTTP_STATUS.get(error_code, 500)
 
+    context = {
+        "operation": exc.operation,
+        "platform_type": exc.platform_type,
+        "template_id": exc.template_id,
+        "paas_device_id": exc.paas_device_id,
+    }
+    provider_error = exc.original_error.platform_error
+    if (
+        exc.operation == "get_device_info"
+        and exc.platform_type == "ARCA"
+        and isinstance(provider_error, ArcaSandboxError)
+        and provider_error.arca_instance_http_status is not None
+    ):
+        context["arca_instance_http_status"] = provider_error.arca_instance_http_status
+
     detail = {
         "error_code": error_code.value,
         "message": exc.original_error.message,
-        "context": {
-            "operation": exc.operation,
-            "platform_type": exc.platform_type,
-            "template_id": exc.template_id,
-            "paas_device_id": exc.paas_device_id,
-        },
+        "context": context,
     }
 
     return HTTPException(status_code=status_code, detail=detail)

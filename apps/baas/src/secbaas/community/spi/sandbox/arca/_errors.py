@@ -8,6 +8,8 @@ The _arca_sdk.py plugin catches SDK exceptions and re-raises these.
 class ArcaSandboxError(RuntimeError):
     """Base exception for Arca sandbox operations."""
 
+    arca_instance_http_status: int | None = None
+
 
 class ArcaSandboxNotFoundError(ArcaSandboxError):
     """Raised when a sandbox is not found."""

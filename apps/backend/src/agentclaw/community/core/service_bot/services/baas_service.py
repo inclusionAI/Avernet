@@ -1449,15 +1449,18 @@ class BaasService:  # pragma: no cover
         code = detail.get("error_code")
         if code in {"TEMPLATE_NOT_FOUND", "CONFIG_INVALID"}:
             return "route_or_tenant"
-        confirmed_loss = (status_code, code) == (502, "DEVICE_CONNECTION_FAILED") or (
-            operation == "get_device_info" and (status_code, code) == (404, "DEVICE_NOT_FOUND")
-        )
-        if (
-            confirmed_loss
-            and isinstance(context, dict)
+        if not (
+            isinstance(context, dict)
             and context.get("operation") == operation
             and context.get("platform_type") == "ARCA"
             and context.get("paas_device_id") == sandbox_id
+        ):
+            return "unknown"
+        if (status_code, code) == (502, "DEVICE_CONNECTION_FAILED"):
+            return "unreachable"
+        if operation == "get_device_info" and (
+            (status_code, code) == (404, "DEVICE_NOT_FOUND")
+            or context.get("arca_instance_http_status") == 500
         ):
             return "unreachable"
         return "unknown"
