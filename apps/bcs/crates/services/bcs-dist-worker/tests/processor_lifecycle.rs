@@ -211,68 +211,87 @@ async fn cancel_before_finish_is_independent_and_retires_only_after_dispatch_can
 }
 
 #[tokio::test(start_paused = true)]
-async fn task_timeout_and_step_limit_finalize_without_isolation_and_allow_next_task() {
-    for timeout in [true, false] {
-        let runner = Runner::new(Mode::Wait);
-        let f = Fixture::new(runner.clone()).await;
-        let mut s = session();
-        s.limits.max_task_steps = if timeout { 100 } else { 1 };
-        let first = f.admit_for(s.clone(), "first").await;
-        // Deadlines are frozen at admission; at t=61s only the first is due.
-        f.clock.0.store(2_000, Ordering::SeqCst);
-        let second = f.admit_for_at(s, "second", TimestampMillis(2_000)).await;
-        f.warm().await;
-        until_status(&f, &f.processor, &first, TaskStatus::Working).await;
-        drive(&f, &f.processor, 20).await;
-        if timeout {
-            f.clock.0.store(61_000, Ordering::SeqCst);
-        } else {
-            delta(&f, &first, 1, "step").await;
-        }
-        until_status(&f, &f.processor, &first, TaskStatus::Failed).await;
-        until_status(&f, &f.processor, &second, TaskStatus::Working).await;
-        let record = f
-            .archive
-            .get_final(&session().scope, &first)
+async fn state_machine_completes_beyond_the_legacy_step_limit() {
+    let runner = Runner::new(Mode::Interaction);
+    let f = Fixture::new(runner.clone()).await;
+    let mut s = session();
+    assert_eq!(s.mode_envelope.mode, CollaborationMode::StateMachine);
+    s.limits.max_task_steps = 1;
+    let tid = f.admit_for(s, "past-step-limit").await;
+    f.warm().await;
+    until_status(&f, &f.processor, &tid, TaskStatus::InputRequired).await;
+    assert_eq!(runner.calls(), 1);
+    send(
+        &f,
+        &tid,
+        "reply-past-step-limit",
+        InputBody::HumanReply {
+            responder: PrincipalId("p".into()),
+            interaction: InteractionId("confirm".into()),
+            payload: Payload::Inline(serde_json::json!("approved")),
+        },
+    )
+    .await;
+    until_status(&f, &f.processor, &tid, TaskStatus::Completed).await;
+    assert_eq!(runner.calls(), 2);
+    let record = f
+        .archive
+        .get_final(&session().scope, &tid)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(record.status, TerminalStatus::Completed);
+    let dispatch = f.dispatch.get(&dispatch_id(&tid)).await.unwrap().unwrap();
+    assert!(dispatch.view.control.cancel.is_none());
+}
+
+#[tokio::test(start_paused = true)]
+async fn task_timeout_finalizes_without_isolation_and_allows_next_task() {
+    let runner = Runner::new(Mode::Wait);
+    let f = Fixture::new(runner.clone()).await;
+    let s = session();
+    let first = f.admit_for(s.clone(), "first").await;
+    // Deadlines are frozen at admission; at t=61s only the first is due.
+    f.clock.0.store(2_000, Ordering::SeqCst);
+    let second = f.admit_for_at(s, "second", TimestampMillis(2_000)).await;
+    f.warm().await;
+    until_status(&f, &f.processor, &first, TaskStatus::Working).await;
+    drive(&f, &f.processor, 20).await;
+    f.clock.0.store(61_000, Ordering::SeqCst);
+    until_status(&f, &f.processor, &first, TaskStatus::Failed).await;
+    until_status(&f, &f.processor, &second, TaskStatus::Working).await;
+    let record = f
+        .archive
+        .get_final(&session().scope, &first)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        record.result,
+        Payload::Inline(serde_json::json!({"code": "TaskDeadlineExceeded"}))
+    );
+    assert_eq!(runner.calls(), 2, "one Start per task; timeout does not reduce");
+    assert!(
+        f.dispatch
+            .get(&dispatch_id(&first))
             .await
             .unwrap()
-            .unwrap();
-        let encoded = serde_json::to_string(&record).unwrap();
-        assert!(
-            encoded.contains(if timeout {
-                "TaskDeadlineExceeded"
-            } else {
-                "TaskStepLimitExceeded"
-            }),
-            "{encoded}"
-        );
-        assert_eq!(
-            runner.calls(),
-            2,
-            "one Start per task; limit is enforced before reduce"
-        );
-        assert!(
-            f.dispatch
-                .get(&dispatch_id(&first))
-                .await
-                .unwrap()
-                .unwrap()
-                .view
-                .control
-                .cancel
-                .is_some()
-        );
-        assert!(matches!(
-            f.coordination
-                .load_control(&session().sid)
-                .await
-                .unwrap()
-                .unwrap()
-                .control
-                .mode,
-            ControlMode::Normal
-        ));
-    }
+            .unwrap()
+            .view
+            .control
+            .cancel
+            .is_some()
+    );
+    assert!(matches!(
+        f.coordination
+            .load_control(&session().sid)
+            .await
+            .unwrap()
+            .unwrap()
+            .control
+            .mode,
+        ControlMode::Normal
+    ));
 }
 
 #[tokio::test(start_paused = true)]

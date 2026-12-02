@@ -33,6 +33,13 @@ bound to their recorded heads; they do not certify the new head.
 > earlier StrictLease/time/permanent-tombstone requirements. Earlier verification
 > below records the implementation tested then; it is not evidence for the new provider.
 
+> Runner step limit amendment: [Runner SPI D6](../2026-11-26-distributed-runner-spi/spec.md#confirmed-decisions-d1d6)
+> removes the step limit in all modes. The historical L-G1 step-limit result
+> below no longer describes current behavior. Current regressions are
+> `state_machine_completes_beyond_the_legacy_step_limit` and
+> `task_timeout_finalizes_without_isolation_and_allows_next_task` in
+> [processor_lifecycle.rs](../../crates/services/bcs-dist-worker/tests/processor_lifecycle.rs).
+
 ## 口径与本轮边界
 
 - L0：静态生产源码或契约审查。L1：纯状态转换、序列化上界或确定性契约测试。L2：公共 Worker/Store/TaskFeed/DbArchive 生产实现与内存故障 transport、SQLite 的组合测试。L3：已保存的真实 PROXY conformance 或选定多 Worker 功能/故障运行记录。测试名中的 `real_providers` 只说明使用公共生产类型，不能自行升级为 L3。

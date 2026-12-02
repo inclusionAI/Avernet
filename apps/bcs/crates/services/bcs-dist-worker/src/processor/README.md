@@ -38,12 +38,13 @@ Only after the archive receipt matches the frozen result does the Worker commit
 `Done` with terminal append and snapshot publication still owed. Replay finishes
 both without new input. The completed `Done` and its outbox may remain in an
 idle checkpoint; the next business commit retires them. Cleanup alone neither
-schedules a wake nor advances the checkpoint sequence. Metadata/count exhaustion, cancellation and task timeout use the same
-independent finalizer and do not require the Runner to cooperate. For Direct A2A,
-Runner evaluations count as steps for diagnostics but are not capped: each streamed
-Delta can require a separate evaluation. Other modes still enforce the frozen
-`SessionLimits.max_task_steps` before reducing. The field remains required for
-existing session contracts; task deadlines, output bounds and queue limits still apply.
+schedules a wake nor advances the checkpoint sequence. Metadata/count exhaustion,
+cancellation and task timeout use the same independent finalizer and do not require
+the Runner to cooperate. The Worker counts Runner evaluations for diagnostics but
+never caps them, regardless of mode. A streamed Delta can require its own evaluation
+without advancing a workflow. `SessionLimits.max_task_steps` remains required for
+compatibility but is not an execution limit. Task deadlines, output bounds and queue
+limits still apply.
 
 Raw Thinking is temporary output: it advances raw sequence/consumed and
 emits a Thinking event, but does not call Runner, charge durable-output usage or

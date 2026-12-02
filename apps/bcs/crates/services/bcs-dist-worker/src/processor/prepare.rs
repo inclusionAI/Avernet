@@ -460,28 +460,7 @@ impl WorkerProcessor {
             .iter_mut()
             .find(|t| t.tid == metadata.tid)
             .ok_or_else(|| err("runner_task_missing"))?;
-        // Direct A2A reduces each streaming update, not just workflow steps.
-        if spec.mode_envelope.mode != CollaborationMode::DirectA2a
-            && task.steps >= spec.limits.max_task_steps
-        {
-            let candidate = finalize_independently(
-                &base,
-                &metadata,
-                TerminalStatus::Failed,
-                "TaskStepLimitExceeded",
-                now,
-                slot.completed.as_ref(),
-            )
-            .map_err(store_error)?;
-            slot.prepared = Some(Prepared {
-                candidate,
-                finalizing: true,
-                id: CommitId(uuid::Uuid::new_v4().to_string()),
-                purpose: self.ordinary_purpose(slot)?,
-            });
-            return Ok(());
-        }
-        // For capped modes the check above guarantees this increment cannot overflow.
+        // A Runner evaluation may only relay a stream update. Count it for diagnostics.
         task.steps = task.steps.saturating_add(1);
         let purpose = self.ordinary_purpose(slot)?;
         let config = if let Some(config) = &slot.mode_config {

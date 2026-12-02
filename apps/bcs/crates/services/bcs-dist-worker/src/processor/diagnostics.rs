@@ -82,6 +82,7 @@ fn terminal_reason(status: TerminalStatus, result: &Payload) -> &'static str {
     // Log only fixed codes, never a dynamic code, message, payload or Blob reference.
     if let Payload::Inline(value) = result {
         match value.get("code").and_then(serde_json::Value::as_str) {
+            // A terminal result frozen before an upgrade can still carry this code.
             Some("TaskStepLimitExceeded") => return "TaskStepLimitExceeded",
             Some("TaskDeadlineExceeded") => return "TaskDeadlineExceeded",
             Some("DispatchDeadlineExceeded") => return "DispatchDeadlineExceeded",
