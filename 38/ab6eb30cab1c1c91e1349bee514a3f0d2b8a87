@@ -1,0 +1,34 @@
+apps/baas/src/secbaas/community/adapters/web/routers/open_api/message_router.py
+  s_d2603bf1113d21::t_c772e971161bba 494
+apps/baas/tests/unit/adapters/web/open_api/test_message_ws_polling.py
+  s_d2603bf1113d21::t_c772e971161bba 83-92,109-110,129-130,151,159,169,311-315,324
+apps/baas/src/secbaas/community/core/service/bot_run/_async_chat_client.py
+  s_d2603bf1113d21::t_c772e971161bba 33
+apps/baas/src/secbaas/community/core/service/bot_run/_bot_websocket_client.py
+  s_d2603bf1113d21::t_fcbe7bdfefec89 551
+  s_d2603bf1113d21::t_03a5d3563f5e70 560
+  s_d2603bf1113d21::t_6d2d8a77ed042b 541
+  s_d2603bf1113d21::t_c772e971161bba 87,378,381,384
+apps/baas/docs/flows/message-result-polling.md
+  s_d2603bf1113d21::t_c772e971161bba 27-29,38-42
+apps/baas/src/secbaas/community/core/service/bot_run/_async_chat_client_transport.py
+  s_d2603bf1113d21::t_c772e971161bba 43
+apps/baas/src/secbaas/community/core/service/bot_run/_async_chat_events.py
+  s_d2603bf1113d21::t_c772e971161bba 182,187,189
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "38ab6eb30cab1c1c91e1349bee514a3f0d2b8a87",
+  "prompts": {},
+  "sessions": {
+    "s_d2603bf1113d21": {
+      "agent_id": {
+        "tool": "codefuse",
+        "id": "e1614772-d24c-4c9e-a2a5-5bfd031e4b55",
+        "model": "GLM-5.3:glink_domestic"
+      },
+      "human_author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}
