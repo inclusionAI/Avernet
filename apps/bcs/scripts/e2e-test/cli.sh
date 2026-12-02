@@ -45,19 +45,30 @@ test_cli_list() {
     local BCS_CLI_STDOUT_SAVED="$BCS_CLI_STDOUT"
     # Per-fixture filtered presence via discover --query (no first-page dependence).
     # Skip the caller (CEO): discover excludes the caller's own bot by design.
-    local hit=0; local total=4; local q; local d_out
+    local hit=0
+    local total=5
+    local u
     for u in "$BOT_PM_UUID" "$BOT_ENG_UUID" "$BOT_QA_UUID" "$BOT_CS_UUID"; do
-        q="${u%%:*}"
-        d_out=$(bcs_cli CEO discover --query "$q" 2>/dev/null)
+        # bcs_cli stores output in BCS_CLI_STDOUT in the current shell; run it
+        # directly instead of in a command substitution, which would discard that
+        # assignment in a subshell.
+        if ! bcs_cli CEO discover --query "$u"; then
+            fail "bcs-cli discover for fixture $u exited $BCS_CLI_EXIT"
+            TESTS_FAILED=$((TESTS_FAILED+1))
+            TESTS_TOTAL=$((TESTS_TOTAL+1))
+            return 1
+        fi
         if _cli_contains "$BCS_CLI_STDOUT" "$u"; then hit=$((hit+1)); fi
     done
     # Also confirm the caller (CEO) exists via the list we already fetched.
-    _cli_contains "$BCS_CLI_STDOUT_SAVED" "$BOT_CEO_UUID" && hit=$((hit+1)) && total=$((total+1))
+    if _cli_contains "$BCS_CLI_STDOUT_SAVED" "$BOT_CEO_UUID"; then
+        hit=$((hit+1))
+    fi
     if [[ "$hit" -eq "$total" ]]; then
         pass "bcs-cli list structure OK + discover found $((total-1)) non-caller fixtures + CEO in list"
         TESTS_PASSED=$((TESTS_PASSED+1))
     else
-        fail "bcs-cli list matched $hit/$total fixtures via discover"
+        fail "bcs-cli list matched $hit/$total fixtures via discover/list"
         TESTS_FAILED=$((TESTS_FAILED+1))
     fi
     TESTS_TOTAL=$((TESTS_TOTAL+1))

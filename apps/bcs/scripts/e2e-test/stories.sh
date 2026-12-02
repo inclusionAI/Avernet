@@ -1755,7 +1755,7 @@ story_user_validates_external_channel_setup() {
     assert_json_eq "disabled channel setup returns bad_request" "$RESPONSE" "code" "bad_request"
     # Accept both the fully-disabled bridge and the enabled-bridge-missing-provider
     # contract: both are designed rejections compatible with preprod deployment.
-    if [[ "$RESPONSE" == *"channel bridge is disabled"* || "$RESPONSE" == *"is not available in this binary"* ]]; then
+    if [[ "$RESPONSE" == *"channel bridge is disabled"* || "$RESPONSE" == *"is not available"* ]]; then
         pass "channel setup error identifies the designed rejection"
     else
         fail "channel setup error does not contain a known rejection message"

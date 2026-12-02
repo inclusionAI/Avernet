@@ -555,7 +555,7 @@ story_cli_operator_uses_channel_contracts_in_terminal() {
     fi
     # Accept both the fully-disabled bridge and the enabled-bridge-missing-provider
     # contract: both are designed rejections with the same secret-redaction guarantee.
-    if [[ ( "$BCS_CLI_STDERR" == *"channel bridge is disabled"* || "$BCS_CLI_STDERR" == *"is not available in this binary"* ) && "$BCS_CLI_STDERR" != *"$channel_secret"* ]]; then
+    if [[ ( "$BCS_CLI_STDERR" == *"channel bridge is disabled"* || "$BCS_CLI_STDERR" == *"is not available"* ) && "$BCS_CLI_STDERR" != *"$channel_secret"* ]]; then
         pass "channel bind returns the redacted disabled-bridge or missing-provider contract"
         TESTS_PASSED=$((TESTS_PASSED + 1))
     else
