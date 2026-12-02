@@ -7,7 +7,7 @@
 use tracing::{info, warn};
 
 use bcs_config::resolve_env_str as resolve_env;
-use bcs_db_api::{DbRow, DbSqlFlavor, DbValue as Value, db_get_column, db_get_column_opt};
+use bcs_db_api::{DbRow, DbValue as Value, db_get_column, db_get_column_opt};
 use bcs_service_api::{BotCapabilities, ServiceError, ServiceResult};
 
 use super::PersistentBotRepo;
@@ -42,7 +42,6 @@ pub(super) fn project_capabilities_columns(
     bot_uuid: &str,
     caps: &BotCapabilities,
     hidden: bool,
-    flavor: DbSqlFlavor,
 ) -> ServiceResult<CapabilitiesColumns> {
     let bot_info = BotInfo {
         summary: caps.summary.clone(),
@@ -57,7 +56,7 @@ pub(super) fn project_capabilities_columns(
     };
     let bot_info_json = serde_json::to_string(&bot_info)
         .map_err(|e| ServiceError::InternalError(e.to_string()))?;
-    let (bot_info_assignment, bot_info_params) = bot_info_json_set(flavor, vec![
+    let (bot_info_assignment, bot_info_params) = bot_info_json_set(vec![
         ("$.summary", serde_json::to_value(&bot_info.summary)?),
         ("$.domains", serde_json::to_value(&bot_info.domains)?),
         ("$.skills", serde_json::to_value(&bot_info.skills)?),
@@ -110,9 +109,8 @@ pub(super) struct ProfileColumns {
 pub(super) fn project_profile_columns(
     bot_uuid: &str,
     caps: &BotCapabilities,
-    flavor: DbSqlFlavor,
 ) -> ServiceResult<ProfileColumns> {
-    let (bot_info_assignment, bot_info_params) = bot_info_json_set(flavor, vec![
+    let (bot_info_assignment, bot_info_params) = bot_info_json_set(vec![
         ("$.summary", serde_json::to_value(&caps.summary)?),
         ("$.domains", serde_json::to_value(&caps.domains)?),
         ("$.skills", serde_json::to_value(&caps.skills)?),
@@ -156,7 +154,7 @@ impl PersistentBotRepo {
             .map(|created_by| created_by.to_string())
             .or(existing_created_by);
 
-        let columns = project_capabilities_columns(bot_uuid, caps, hidden, self.flavor)?;
+        let columns = project_capabilities_columns(bot_uuid, caps, hidden)?;
 
         // Check if record exists
         let exists = self.exists_in_db(bot_uuid).await;
