@@ -52,12 +52,12 @@ from agentclaw.community.core.bot_management.codefuse_write import (
 )
 from agentclaw.community.core.desktop_bot.device_status_client import DeviceStatusClient
 from agentclaw.community.core.desktop_bot.status_mapping import map_baas_to_display
+from agentclaw.community.core.bot_management.services.accs_registry_service import (
+    AccsBotRegistryService,
+)
 
 if TYPE_CHECKING:
     from agentclaw.community.core.skill_center.factories import SkillSetServiceFactory
-    from agentclaw.community.core.bot_management.services.accs_registry_service import (
-        AccsBotRegistryService,
-    )
     from agentclaw.community.core.bot_management.services.bcn_service import BcnService
     from agentclaw.community.core.bot_management.services.cleanup_service import BotCleanupService
     from agentclaw.community.core.repository.protocols.publishing import BotPublishRepositoryProtocol
@@ -1565,15 +1565,16 @@ class BotService(BotServiceProtocol):
                         bot_id,
                         user_id,
                     )
-                    # accs register 是 upsert，幂等重入时无差别重放：上一轮注册
-                    # 失败的 Bot 由这次重试收敛（accs 侧不产生部分状态）。
+                    # accs v2：幂等键由行 gmt_modified 派生，幂等重入时无差别
+                    # 重放同一事实（同 key 同 revision），上一轮失败的同步由
+                    # 这次重试收敛（ensure/join 均为期望态写入，语义幂等）。
                     self._sync_bot_to_accs_registry(
                         bot_id=bot_id,
                         owner_id=user_id,
-                        bot_name=existing_bot.get("bot_name"),
                         ext=existing_bot.get("ext"),
                         template_config=None,
                         log_context="create_bot.reentry",
+                        fact_modified=existing_bot.get("gmt_modified"),
                     )
                     return existing_bot
                 self._initialize_capability_installations(
@@ -2239,15 +2240,15 @@ class BotService(BotServiceProtocol):
                     f"[bot_service.create_bot] Memory initialization completed for bot {bot_id}"
                 )
 
-            # 设备已分配、bot 行定稿之后镜像到 accs（架构建 team / 应用入 team）。
-            # 放在末段：与 BCN 注册同档 best-effort，失败不回滚、不阻断。
+            # 设备已分配、bot 行定稿之后镜像到 accs 受管 Team（架构建队 / 应用
+            # 入队）。放在末段：与 BCN 注册同档 best-effort，失败不回滚、不阻断。
             self._sync_bot_to_accs_registry(
                 bot_id=bot_id,
                 owner_id=user_id,
-                bot_name=resolved_bot_name,
                 ext=bot_record.get("ext"),
                 template_config=template_config,
                 log_context="create_bot",
+                fact_modified=bot_record.get("gmt_modified"),
             )
             return bot_record
         except BotServiceError:
@@ -4379,9 +4380,13 @@ class BotService(BotServiceProtocol):
 
             self._sync_provider_bot_delete_to_bcn(bot_id, user_id, **provider_address)
 
-            # soft_delete 已成立后向 accs 发 tombstone（撤 access/grants、出
-            # team）；与 BCN 同档 best-effort。非注册类 Bot accs 幂等返回成功。
-            self._sync_bot_delete_to_accs(bot_id, resource_owner_id)
+            # soft_delete 已成立后向 accs 发权威注销（出受管队、登记注销屏
+            # 障；架构 Bot 同时归档其专属队）；与 BCN 同档 best-effort。
+            self._sync_bot_delete_to_accs(
+                bot_id,
+                resource_owner_id,
+                fact_modified=(bot or {}).get("gmt_modified") if isinstance(bot, dict) else None,
+            )
 
             # 清理关联的脏数据（仅限非 default bot）
             # default bot 是用户的默认 Bot，删除它通常是"重启"逻辑，应保留技能和配置
@@ -4514,76 +4519,114 @@ class BotService(BotServiceProtocol):
         *,
         bot_id: str,
         owner_id: str,
-        bot_name: Optional[str],
         ext: Any,
         template_config: Optional[Dict[str, Any]],
         log_context: str,
+        fact_modified: Any = None,
     ) -> None:
-        """注册类 Bot（架构/应用）创建后向 accs 镜像目录与 team 归属。
+        """注册类 Bot（架构/应用）创建后向 accs 受管 Team 建队/入队（v2）。
 
-        - 架构 Bot：ext.is_domain_bot → kind=architect（accs 建 team）。
-        - 应用 Bot：template_config 携带 architect_bot_id → kind=application
-          （accs 入对应架构 team）。质检 Bot 的判定与父归属在 corp 质检修域
-          （另挂 QualityBotCreateExtension），此处不涉及。
-        - 其余形态：与 accs 目录无关，跳过（accs 侧本来就不该有）。
-        best-effort：失败记 event=accs_register_failed，不阻断；upsert 语义
-        支持创建幂等重入时无差别重放。
+        - 架构 Bot：``ext.is_domain_bot`` → ``teams:ensure``
+          （coordinator=agent:<botId>，owner 收为初始成员）。
+        - 应用 Bot：``architect_bot_id`` 可测定 → ``memberships:change``
+          入目标架构师队（不传 role，落通用成员角色）。
+        - 质检 Bot 的判定与父归属在 corp 质检修域（另挂
+          QualityBotCreateExtension），此处不涉及。
+        - 其余形态：与 accs 受管绑定无关，跳过。
+
+        幂等头由触发行 ``gmt_modified`` 派生（fact_modified）：同一提交事实
+        重试同 key 同 revision，跨进程可从行重算。best-effort：失败记
+        ``event=accs_ensure_failed / accs_join_failed``，不阻断主流程。
         """
         accs_registry = self._accs_client()
         if accs_registry is None:
             return
         ext_dict = self._accs_ext_dict(ext)
         try:
+            revision = AccsBotRegistryService.revision_from_timestamp(fact_modified)
             if ext_dict.get("is_domain_bot") is True:
-                kind, architect_bot_id = "architect", None
-            else:
-                architect_bot_id = self._accs_resolve_architect(
-                    template_config=template_config, bot_id=bot_id
+                # 建/取架构师队，仅发协调者：team 的 human 成员是 accs 侧独立
+                # 概念（≠ OCB 协作者/owner 事实），不由 OCB 驱动。
+                accs_registry.ensure_team(
+                    coordinator_ref=f"agent:{bot_id}",
+                    idempotency_key=AccsBotRegistryService.build_idempotency_key(
+                        "ensure", bot_id, revision
+                    ),
+                    revision=revision,
                 )
-                if not architect_bot_id:
-                    logger.info(
-                        "[bot_service._sync_bot_to_accs_registry] %s bot %s not an "
-                        "accs-registry kind (no is_domain_bot / architect_bot_id), skip",
-                        log_context, bot_id,
-                    )
-                    return
-                kind = "application"
-            accs_registry.register_bot(
-                bot_id=bot_id,
-                owner_workno=owner_id,
-                name=bot_name or bot_id,
-                bot_kind=kind,
-                architect_bot_id=architect_bot_id,
-                avatar_url=ext_dict.get("avatar_url"),
+                logger.info(
+                    "[bot_service._sync_bot_to_accs_registry] %s bot %s ensured "
+                    "accs team (coordinator only)",
+                    log_context, bot_id,
+                )
+                return
+            architect_bot_id = self._accs_resolve_architect(
+                template_config=template_config, bot_id=bot_id
+            )
+            if not architect_bot_id:
+                logger.info(
+                    "[bot_service._sync_bot_to_accs_registry] %s bot %s not an "
+                    "accs-registry kind (no is_domain_bot / architect_bot_id), skip",
+                    log_context, bot_id,
+                )
+                return
+            accs_registry.join(
+                to_ref=f"agent:{architect_bot_id}",
+                members=[{"principalRef": f"agent:{bot_id}"}],
+                idempotency_key=AccsBotRegistryService.build_idempotency_key(
+                    "join", bot_id, revision
+                ),
+                revision=revision,
             )
             logger.info(
-                "[bot_service._sync_bot_to_accs_registry] %s bot %s registered to "
-                "accs as kind=%s architect=%s",
-                log_context, bot_id, kind, architect_bot_id,
+                "[bot_service._sync_bot_to_accs_registry] %s bot %s joined accs "
+                "team of architect %s",
+                log_context, bot_id, architect_bot_id,
             )
         except Exception as e:
+            fact = "accs_ensure_failed" if ext_dict.get("is_domain_bot") is True \
+                else "accs_join_failed"
             logger.error(
-                "event=accs_register_failed bot_id=%s kind_context=%s owner=%s "
+                "event=%s bot_id=%s kind_context=%s owner=%s "
                 "error_type=%s error=%s",
-                bot_id, log_context, owner_id, type(e).__name__, e,
+                fact, bot_id, log_context, owner_id, type(e).__name__, e,
             )
 
-    def _sync_bot_delete_to_accs(self, bot_id: str, user_id: str) -> None:
-        """删除后向 accs 发 tombstone（撤 access/grants、出 team，架构 Bot
-        则由 accs 归档 team）。不区分注册类 —— 非注册类 Bot accs 侧幂等返回
-        成功，无差别重放是安全的。"""
+    def _sync_bot_delete_to_accs(
+        self,
+        bot_id: str,
+        user_id: str,
+        fact_modified: Any = None,
+    ) -> None:
+        """软删成立后向 accs 发权威注销（v2 ``retire_principal``）：清除该
+        主体在受管队的有效关系并登记注销屏障；架构 Bot 的主体注销同时把
+        其专属队置 archived（即"删除 team"，accs 契约语义）。accs 对未入队
+        主体同样 204，无差别重放安全；default bot 的删除是"重启"语义且
+        从未注册，跳过。协作者增删不同步（team 的 human 成员是 accs 侧
+        独立概念，≠ OCB 协作者），此处不涉及。
+        """
         accs_registry = self._accs_client()
         if accs_registry is None:
             return
+        if bot_id == "default":
+            return
         try:
-            accs_registry.unregister_bot(bot_id=bot_id, owner_workno=user_id)
+            revision = AccsBotRegistryService.revision_from_timestamp(fact_modified)
+            accs_registry.retire_principal(
+                principal_ref=f"agent:{bot_id}",
+                idempotency_key=AccsBotRegistryService.build_idempotency_key(
+                    "retire", bot_id, revision
+                ),
+                revision=revision,
+            )
             logger.info(
-                "[bot_service._sync_bot_delete_to_accs] bot %s unregistered from accs",
+                "[bot_service._sync_bot_delete_to_accs] bot %s retired from accs "
+                "managed teams",
                 bot_id,
             )
         except Exception as e:
             logger.error(
-                "event=accs_unregister_failed bot_id=%s owner=%s error_type=%s error=%s",
+                "event=accs_retire_failed bot_id=%s owner=%s error_type=%s error=%s",
                 bot_id, user_id, type(e).__name__, e,
             )
 

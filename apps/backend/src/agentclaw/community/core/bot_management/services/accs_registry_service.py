@@ -1,29 +1,37 @@
-"""ACCS 生命周期同步客户端 — OCB → accservice 的 S2S 通道。
+"""ACCS 受管 Team 关系同步客户端（v2）— OCB → accservice 的 S2S 通道。
 
-OCB 侧 Bot 生命周期事实（架构/应用/质检 Bot 的创建、删除、改绑）与协作者
-授权的唯一出口组件。规格见 agentcoding 仓
-``docs/specs/2026-12-01-ocb-accs-lifecycle-sync.md``（approved），accs 侧
-契约是四个原子接口：
+契约：accservice PR #116 冻结的 ``contracts/internal-team-membership.json``
+（spec §14.1）。四条服务路由，全部在 ``/internal/v1`` 下；本服务**只**发这些
+字段 —— 契约对 JSON body 与 query 拒绝未知字段，schemaVersion / tenantId /
+environment / source / name / ownerRef 一律不出网：
 
-- ``POST /internal/bots:register``   架构/应用/质检 Bot 落目录 + 入 team
-- ``POST /internal/bots:unregister`` tombstone（撤 access/grants、出 team）
-- ``POST /internal/bots:rebind``     应用 Bot（连带质检子 Bot）原子换 team
-- ``POST /internal/bots:sync-collaborators``  协作者快照全量替换
+- ``POST /internal/v1/teams:ensure``               建/取专属队（架构 Bot 开通）
+- ``POST /internal/v1/memberships:change``          入队/退队/整组移动（204）
+- ``DELETE /internal/v1/principals/{ref}/memberships`` 权威注销（独立的 cleanup 凭证）
+- ``GET  /internal/v1/team-bindings``               对账读面（仅读，无幂等头）
 
 语义约定：
 
-- **未配置即跳过**：``base_url`` 为空（devbox、未接入环境）时所有方法
-  直接返回 ``False``，不打错误日志 —— 该环境本来就没有 accs 可同步。
-- **幂等可重放**：四个接口都是纯 upsert/全量替换语义，accs 按 owner +
-  botId 收敛，同一事实的重复推送天然幂等；无版本号/操作键 —— 这是消费者
-  唯一的内部 S2S 通道，结构变更与 accs 同节奏双端同步着陆，漂移防护交给
-  accs 侧严格 DTO 校验（缺字段/未知字段直接 4xx）。
-- **失败上抛**：非 2xx 抛 :class:`AccsRegistryError`，由挂载点按 best-effort
-  约定捕获 —— accs 故障绝不阻断 OCB 主流程（对齐 BCN 注册档位）。
+- **未配置即跳过**：``base_url`` 为空（devbox、未接入环境）时所有方法直接
+  返回 ``False``，不打错误日志。
+- **幂等键 + 来源版本**（仅写操作）：同一已提交事实重试必须同
+  ``Idempotency-Key`` 同 ``Source-Revision`` —— 键按
+  ``ocb-{fact}-{factKey}-{revision}`` 从事实行可重建（跨进程无需落盘），
+  revision 取触发行 ``gmt_modified`` 的 Unix 毫秒（DB 时间、单写库，无多机
+  墙钟问题）。同 key 异内容会被 accs 以 ``IDEMPOTENCY_CONFLICT`` 拒绝 ——
+  客户端侧严禁为绕过冲突重新造 key。
+- **双凭证**：POST/GET 用 ``token``；DELETE 用独立的 ``cleanup_token``
+  （OCB cleanup 仅允许 ``agent:`` 前缀主体）。
+- **错误分类**：非 2xx 抛 :class:`AccsRegistryError`（含错误码解析），挂载
+  点按 §14.1 的动作表处置 —— accs 故障绝不阻断 OCB 主流程。
 """
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Dict, Iterable, List, Mapping, Optional, Tuple
+import hashlib
+import time
+from datetime import datetime
+from typing import Any, Dict, List, Mapping, Optional, Sequence
+from urllib.parse import quote, urlencode
 
 from agentclaw.community.plugin_api.http_client import (
     HttpClient,
@@ -38,19 +46,59 @@ from agentclaw.community.log import get_logger
 
 logger = get_logger()
 
+#: accs 契约给写操作的成员上限。
+MAX_MEMBERS_PER_REQUEST = 500
+
+#: 挂载点按错误码决定的动作类型（§14.1 动作表）。
+RETRY_AFTER_ENSURE = "retry_after_ensure"
+STOP_FOR_HUMANS = "stop_for_humans"
+RECONCILE_LATER = "reconcile_later"
+FIX_INPUT = "fix_input"
+RETRY_TRANSIENT = "retry_transient"
+
 
 class AccsRegistryError(Exception):
-    """accs S2S 调用失败（非 2xx / 网络异常）。调用方按 best-effort 捕获。"""
+    """accs S2S 调用失败（非 2xx / 网络异常）。
+
+    ``code`` 从错误体解析（TARGET_TEAM_MISSING / IDEMPOTENCY_CONFLICT / …）；
+    ``action`` 是 §14.1 动作表给出的处置建议，挂载点据此分支。
+    """
 
     def __init__(self, operation: str, status: Optional[int], detail: str):
         self.operation = operation
         self.status = status
         self.detail = detail
-        super().__init__(f"accs {operation} failed: status={status} detail={detail}")
+        self.code = _parse_error_code(detail)
+        self.action = _action_for(self.code, status)
+        super().__init__(f"accs {operation} failed: status={status} code={self.code} detail={detail}")
+
+
+def _parse_error_code(detail: str) -> Optional[str]:
+    for token in ("TARGET_TEAM_MISSING", "TEAM_ARCHIVED", "COORDINATOR_CONFLICT",
+                  "STALE_CHANGE", "IDEMPOTENCY_CONFLICT", "INVALID_SCHEMA"):
+        if token in (detail or ""):
+            return token
+    return None
+
+
+def _action_for(code: Optional[str], status: Optional[int]) -> str:
+    if code == "TARGET_TEAM_MISSING":
+        return RETRY_AFTER_ENSURE
+    if code in ("TEAM_ARCHIVED", "COORDINATOR_CONFLICT", "IDEMPOTENCY_CONFLICT"):
+        # IDEMPOTENCY_CONFLICT：同 key 异内容重放被拒——严禁造新 key 绕过，
+        # 必须停下让人工裁决键生成口径。
+        return STOP_FOR_HUMANS
+    if code == "STALE_CHANGE":
+        return RECONCILE_LATER
+    if code == "INVALID_SCHEMA":
+        return FIX_INPUT
+    if status in (401, 403):
+        return STOP_FOR_HUMANS
+    return RETRY_TRANSIENT
 
 
 class AccsBotRegistryService:
-    """OCB → ACCS 的受信单写入方客户端（DI 单例，装配方式同 BcnService）。"""
+    """OCB → ACCS 受管 Team 关系的唯一出口客户端（DI 单例）。"""
 
     def __init__(
         self,
@@ -60,9 +108,10 @@ class AccsBotRegistryService:
     ):
         """Args:
             http_client: accs_registry-qualified :class:`HttpClient`
-                （``base_url`` 即 accs 服务地址，本服务只发相对路径）。
-            config: :class:`AccsRegistryConfig` — accs base_url + S2S token。
-            timeout: 每请求超时（秒）。挂载点为同步调用，超时不宜大。
+                （base_url 即 accs 服务裸域名，本服务只发相对路径）。
+            config: :class:`AccsRegistryConfig` — base_url + 双服务 token。
+            timeout: 每请求超时（秒）。挂载点为同步调用，超时不宜大；
+                对账读面继承同一预算。
         """
         self._http = http_client
         # None → 空配置：与 BcnConfig 同口径，"未配置"是合法部署形态。
@@ -78,180 +127,251 @@ class AccsBotRegistryService:
         """accs 地址未配置 ⇒ 同步整层跳过（合法形态，不算失败）。"""
         return bool(self._config.base_url.strip())
 
+    # ── 幂等键 / 来源版本（写操作公共头）────────────────────────────────
+
+    @classmethod
+    def build_idempotency_key(cls, fact: str, fact_key: str, revision: int) -> str:
+        """稳定幂等键：同一已提交事实重试同 key，跨进程可从事实行重建。
+
+        契约约束：非空、无空格、printable ASCII、≤128 bytes。
+        """
+        key = f"ocb-{fact}-{fact_key}-{revision}"[:128]
+        return key
+
+    @classmethod
+    def build_group_fact_key(cls, bot_ids: Sequence[str]) -> str:
+        """组操作（换绑）的事实键：排序后成员集的短摘要 —— 组内容决定键。
+
+        用法：``build_idempotency_key("move", build_group_fact_key(ids), rev)``。
+        """
+        return hashlib.sha256("|".join(sorted(bot_ids)).encode()).hexdigest()[:16]
+
+    @classmethod
+    def revision_from_timestamp(cls, value: Any) -> int:
+        """触发行 ``gmt_modified`` → 正 u64（Unix 毫秒）。
+
+        行时间是 DB 写入时间（单写库），同一提交事实重试时值稳定、事实
+        更新则自然前进——满足 accs 的来源序号可比性。解析不了时退化为进程
+        时间并打告警（仍满足正 u64，但重试会前移版本，accs 不会拒收）。
+        """
+        if isinstance(value, datetime):
+            return int(value.timestamp() * 1000)
+        if isinstance(value, str) and value.strip():
+            try:
+                return int(
+                    datetime.fromisoformat(value.strip().replace("Z", "+00:00")).timestamp() * 1000
+                )
+            except ValueError:
+                pass
+        logger.warning(
+            "[AccsRegistryService] unparseable gmt_modified %r, falling back to wall clock",
+            value,
+        )
+        return int(time.time() * 1000)
+
     # ── 内部 ────────────────────────────────────────────────────────────
 
-    def _headers(self) -> Dict[str, str]:
+    def _headers(
+        self,
+        token: str,
+        *,
+        write: bool,
+        idempotency_key: str = "",
+        revision: int = 0,
+    ) -> Dict[str, str]:
         headers = {"Content-Type": "application/json"}
-        if self._config.token:
-            headers["Authorization"] = f"Bearer {self._config.token}"
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+        if write:
+            headers["Idempotency-Key"] = idempotency_key
+            headers["Source-Revision"] = str(revision)
         return headers
+
+    def _raise(self, operation: str, e: Exception) -> None:
+        if isinstance(e, HttpClientStatusError):
+            status = e.response.status_code if e.response is not None else None
+            body = (e.response.text[:300] if e.response is not None else "") or ""
+            raise AccsRegistryError(operation, status, body) from e
+        raise AccsRegistryError(operation, None, type(e).__name__) from e
 
     def _check_configured(self, operation: str) -> bool:
         if self.is_configured:
             return True
         logger.info(
-            "[AccsBotRegistryService] %s skipped: ACCSERVICE_BASE_URL not configured",
+            "[AccsBotRegistryService] %s skipped: accs base_url not configured",
             operation,
         )
         return False
 
-    def _request(
-        self,
-        operation: str,
-        path: str,
-        payload: Mapping[str, Any],
-    ) -> "HttpClientResponseLike":
-        """发一次 S2S 请求（全族 POST）；2xx 返回响应对象，失败统一抛错。"""
+    def _post(self, operation: str, path: str, payload: Mapping[str, Any],
+              *, idempotency_key: str, revision: int) -> None:
         try:
             response = self._http.post(
-                path, json=dict(payload), headers=self._headers(), timeout=self._timeout
+                path,
+                json=dict(payload),
+                headers=self._headers(
+                    self._config.token, write=True,
+                    idempotency_key=idempotency_key, revision=revision,
+                ),
+                timeout=self._timeout,
             )
             response.raise_for_status()
-            return response
-        except HttpClientStatusError as e:
-            status = e.response.status_code if e.response is not None else None
-            body = (e.response.text[:300] if e.response is not None else "") or ""
-            raise AccsRegistryError(operation, status, body) from e
-        except (HttpClientTimeoutError, HttpClientRequestError) as e:
-            raise AccsRegistryError(operation, None, type(e).__name__) from e
+        except (HttpClientStatusError, HttpClientTimeoutError, HttpClientRequestError) as e:
+            self._raise(operation, e)
 
-    # ── 公有 API（未配置返回 False，成功 True，失败抛 AccsRegistryError）──
+    # ── 公有 API（未配置返回 False；成功 True；失败抛 AccsRegistryError）──
 
-    def register_bot(
+    def ensure_team(
         self,
         *,
-        bot_id: str,
-        owner_workno: str,
-        name: str,
-        bot_kind: str,
-        architect_bot_id: Optional[str] = None,
-        member_role: Optional[str] = None,
-        avatar_url: Optional[str] = None,
+        coordinator_ref: str,
+        member_refs: Sequence[str] = (),
+        idempotency_key: str,
+        revision: int,
     ) -> bool:
-        """Bot 落 accs 目录（upsert access + 按 kind 建/入 team）。
+        """建/取架构 Bot 的专属队（``teams:ensure``，200 → 契约由 accs 幂等保证）。
 
-        Args:
-            bot_kind: "architect" | "application"。
-            architect_bot_id: application 必填（accs 侧定位 team）。
-            member_role: team 成员 role；application 缺省 "application"，
-                质检 Bot 传 "quality"（按工厂 related 条目 bot_role）。
+        memberRefs 可为空且 OCB 通常不发：team 的 human 成员是 accs 侧独立
+        概念（≠ OCB 协作者），不由 OCB 事实驱动。active 绑定已存在时原样
+        返回 teamId、不重装成员、不复活退出者与 archived 队。
         """
-        if not self._check_configured("register_bot"):
+        if not self._check_configured("ensure_team"):
             return False
-        payload = {
-            "botId": bot_id,
-            "ownerRef": f"human:{owner_workno}",
-            "name": name,
-            "botKind": bot_kind,
-        }
-        if architect_bot_id:
-            payload["architectBotId"] = architect_bot_id
-        if member_role:
-            payload["memberRole"] = member_role
-        if avatar_url:
-            payload["avatarUrl"] = avatar_url
-        self._request("register_bot", "/internal/bots:register", payload)
+        payload: Dict[str, Any] = {"coordinatorRef": coordinator_ref}
+        if member_refs:
+            payload["memberRefs"] = list(member_refs)
+        self._post("ensure_team", "/internal/v1/teams:ensure", payload,
+                   idempotency_key=idempotency_key, revision=revision)
         return True
 
-    def unregister_bot(self, *, bot_id: str, owner_workno: str) -> bool:
-        """Bot 撤出 accs（tombstone access/grants + 出 team；架构 Bot 归档 team）。
-
-        accs 侧幂等：Bot 本就未登记时同样返回成功 —— 删除链据此可无条件重放。
-        """
-        if not self._check_configured("unregister_bot"):
-            return False
-        payload = {
-            "botId": bot_id,
-            "ownerRef": f"human:{owner_workno}",
-        }
-        self._request("unregister_bot", "/internal/bots:unregister", payload)
-        return True
-
-    def rebind_bot(
+    def change_memberships(
         self,
         *,
-        bot_id: str,
-        from_architect_bot_id: str,
-        to_architect_bot_id: str,
-        target_architect_name: str,
-        target_architect_owner_workno: str,
-        child_bot_ids: Iterable[str] = (),
+        from_ref: Optional[str],
+        to_ref: Optional[str],
+        members: Sequence[Mapping[str, Any]],
+        idempotency_key: str,
+        revision: int,
+        operation: str = "change_memberships",
     ) -> bool:
-        """应用 Bot（连带质检子 Bot）原子换 team；access 与 grants 不动。
+        """入队(to)/退队(from)/整组移动(both)——``memberships:change``，204。
 
-        target_architect 是**契约上的选填快照**：accs 只在目标架构师 team
-        尚不存在、需要 ensure 补建时才消费它（coordinator/owner 都取自
-        这里）；team 已存在时忽略。OCB 侧数据现成（rebind 校验时已持目标
-        架构师 bot 行），总是携带 —— 让缺 team 的分支一次请求闭环。
+        members: ``[{principalRef, role?}]``，1..500 互异；role 非空 trimmed
+        ≤64 —— 质检子首次入队与随父移动都显式带 "quality"（重写同值幂等），
+        应用主体不传 role。整组原子：任一子项失败整组不写。
+        ``operation`` 只影响异常里的事实名，便于日志区分 join/leave/move。
         """
-        if not self._check_configured("rebind_bot"):
+        if not self._check_configured(operation):
             return False
-        payload = {
-            "botId": bot_id,
-            "fromArchitectBotId": from_architect_bot_id,
-            "toArchitectBotId": to_architect_bot_id,
-            "targetArchitect": {
-                "name": target_architect_name,
-                "ownerRef": f"human:{target_architect_owner_workno}",
-            },
-            "childBotIds": list(child_bot_ids),
-        }
-        self._request("rebind_bot", "/internal/bots:rebind", payload)
-        return True
-
-    def sync_collaborators(
-        self,
-        *,
-        bot_id: str,
-        owner_workno: str,
-        collaborators: List[Tuple[str, str]],
-    ) -> bool:
-        """协作者快照全量替换（全量收敛式，改 role/增/删统一一次推平）。
-
-        Args:
-            collaborators: ``(user_id, role)`` 全量列表（调用方从源真理仓储
-                直接取，不在此查库 —— 推的就是"应然"）。
-
-        role 的语义解释权在 accs：OCB 只透传协作者角色（admin/member/…），
-        role → canView/canInvoke/canManage 的能力映射是 accs 的内部决定
-        （与 import 工具的既有惯例对齐），OCB 侧不持有该知识 —— 新增角色
-        或调整映射都不需要动 OCB。
-        accs 侧语义：ownerRef 与库内 owner 不一致 → 拒绝；Bot 未登记 →
-        ``not_registered``（no-op 返回 False，不算失败 —— 未入 accs 的 Bot
-        本就不该有 accs 协作者）。
-        """
-        if not self._check_configured("sync_collaborators"):
-            return False
-        payload = {
-            "botId": bot_id,
-            "ownerRef": f"human:{owner_workno}",
-            "collaborators": [
-                {"principalRef": f"human:{user_id}", "role": role}
-                for user_id, role in collaborators
-            ],
-        }
-        try:
-            self._request(
-                "sync_collaborators", "/internal/bots:sync-collaborators", payload
+        if not members or len(members) > MAX_MEMBERS_PER_REQUEST:
+            raise AccsRegistryError(
+                operation, None,
+                f"members must be 1..{MAX_MEMBERS_PER_REQUEST}, got {len(members)}",
             )
-        except AccsRegistryError as e:
-            # 未登记 Bot 的协作者推送是次序窗口（比 register 先到）而非欠账，
-            # log info 让位、由 register 落目录后无需补推（全量推在下一
-            # 次任何协作者变更时自然收敛）。
-            if e.status == 404 and "not_registered" in (e.detail or ""):
-                logger.info(
-                    "[AccsBotRegistryService.sync_collaborators] bot %s not "
-                    "registered in accs yet, skip collaborator push",
-                    bot_id,
-                )
-                return False
-            raise
+        payload: Dict[str, Any] = {"members": [dict(m) for m in members]}
+        if from_ref:
+            payload["from"] = from_ref
+        if to_ref:
+            payload["to"] = to_ref
+        self._post(operation, "/internal/v1/memberships:change", payload,
+                   idempotency_key=idempotency_key, revision=revision)
         return True
 
+    # 挂载点语义薄壳（spec §14.1 命名），全部汇入 change_memberships 单路由。
 
-if TYPE_CHECKING:  # pragma: no cover - 类型注解占位
-    from typing import Protocol
+    def join(
+        self, *, to_ref: str, members: Sequence[Mapping[str, Any]],
+        idempotency_key: str, revision: int,
+    ) -> bool:
+        """应用/质检 Bot 首次入目标架构师队。"""
+        return self.change_memberships(
+            from_ref=None, to_ref=to_ref, members=members,
+            idempotency_key=idempotency_key, revision=revision, operation="join",
+        )
 
-    class HttpClientResponseLike(Protocol):
-        @property
-        def status_code(self) -> int: ...
+    def leave(
+        self, *, from_ref: str, members: Sequence[Mapping[str, Any]],
+        idempotency_key: str, revision: int,
+    ) -> bool:
+        """退出某队（对账清位 / 回滚场景）。"""
+        return self.change_memberships(
+            from_ref=from_ref, to_ref=None, members=members,
+            idempotency_key=idempotency_key, revision=revision, operation="leave",
+        )
+
+    def move(
+        self, *, from_ref: str, to_ref: str, members: Sequence[Mapping[str, Any]],
+        idempotency_key: str, revision: int,
+    ) -> bool:
+        """换绑：应用 Bot + 其质检子（随行 role:"quality"）整组原子移动。"""
+        return self.change_memberships(
+            from_ref=from_ref, to_ref=to_ref, members=members,
+            idempotency_key=idempotency_key, revision=revision, operation="move",
+        )
+
+    def retire_principal(
+        self,
+        *,
+        principal_ref: str,
+        idempotency_key: str,
+        revision: int,
+    ) -> bool:
+        """权威注销（``DELETE /principals/{ref}/memberships``，204）。
+
+        归档该主体的专属队、清除其在其它队的有效关系，重复/从未入队均成功
+        且登记注销屏障（防延迟创建）。principalRef 作**单段单次**编码：
+        ``agent:B`` → ``agent%3AB``（quote 一次，严禁双重编码）。凭证用
+        独立的 ``cleanup_token``；OCB cleanup 仅允许 ``agent:`` 前缀。
+        """
+        if not self._check_configured("retire_principal"):
+            return False
+        if not principal_ref.startswith("agent:"):
+            raise AccsRegistryError(
+                "retire_principal", None, f"OCB cleanup permits agent: only, got {principal_ref}"
+            )
+        path = f"/internal/v1/principals/{quote(principal_ref, safe='')}/memberships"
+        try:
+            response = self._http.delete(
+                path,
+                headers=self._headers(
+                    self._config.cleanup_token, write=True,
+                    idempotency_key=idempotency_key, revision=revision,
+                ),
+                timeout=self._timeout,
+            )
+            response.raise_for_status()
+        except (HttpClientStatusError, HttpClientTimeoutError, HttpClientRequestError) as e:
+            self._raise("retire_principal", e)
+        return True
+
+    def list_team_bindings(
+        self,
+        *,
+        coordinator_ref: Optional[str] = None,
+        limit: int = 50,
+        cursor: Optional[str] = None,
+    ) -> Optional[List[Dict[str, Any]]]:
+        """对账读面（``GET /team-bindings``）；未配置返回 None。
+
+        仅返回本来源（service:ocb）受管绑定与成员，含 archived；空页不是
+        删除证据。items 与 nextCursor 语义见契约；调用方循环 nextCursor。
+        """
+        if not self._check_configured("list_team_bindings"):
+            return None
+        params: Dict[str, Any] = {}
+        if coordinator_ref:
+            params["coordinatorRef"] = coordinator_ref
+        if cursor:
+            params["cursor"] = cursor
+        params["limit"] = max(1, min(100, limit))
+        try:
+            response = self._http.get(
+                f"/internal/v1/team-bindings?{urlencode(params)}",
+                headers=self._headers(self._config.token, write=False),
+                timeout=self._timeout,
+            )
+            response.raise_for_status()
+        except (HttpClientStatusError, HttpClientTimeoutError, HttpClientRequestError) as e:
+            self._raise("list_team_bindings", e)
+        data = response.json() if response.text else {}
+        return data.get("items") if isinstance(data, dict) else None

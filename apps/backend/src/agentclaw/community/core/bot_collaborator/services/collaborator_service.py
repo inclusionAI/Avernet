@@ -36,7 +36,6 @@ from agentclaw.community.core.bot_collaborator.services.explicit_standing import
 from agentclaw.community.core.bot_collaborator.services.editor_policy import (
     EditorPolicy,
 )
-from agentclaw.community.core.bot_collaborator.services.accs_collaborator_push import push_collaborators_to_accs
 from agentclaw.community.core.bot_collaborator.services.collaborator_query_mixin import (
     CollaboratorQueryMixin,
 )
@@ -60,7 +59,6 @@ if TYPE_CHECKING:
     from agentclaw.community.core.bot_collaborator.services.credentials_admins_writer import (
         DeviceCredentialsAdminsWriter as DeviceCredentialsAdminsWriter,
     )
-    from agentclaw.community.core.bot_management.services.accs_registry_service import AccsBotRegistryService
 
 logger = get_logger()
 
@@ -106,7 +104,6 @@ class CollaboratorService(
         manager_sync: BotManagerSyncProtocol,
         member_management_capability_service: MemberManagementCapabilityService
         | None = None,
-        accs_registry: AccsBotRegistryService | None = None,
     ) -> None:
         """初始化服务。
 
@@ -122,7 +119,6 @@ class CollaboratorService(
                 （``BotManagerSyncProtocol``）。只在业务提交成功后的回调里
                 送出，失败绝不上抛、也绝不包住仓储写；未启用时注入
                 ``DisabledBotManagerSync``。
-            accs_registry: OCB → accs S2S 客户端（None ⇒ no-op，同"未配置 accs"）。
             member_management_capability_service: 成员管理能力服务，用于协调通用能力与各引擎定制逻辑。
         """
         self._collaborator_repo = collaborator_repo
@@ -130,7 +126,6 @@ class CollaboratorService(
         self._passport_plugin = passport_plugin
         self._creds_writer = credentials_admins_writer
         self._manager_sync = manager_sync
-        self._accs_registry = accs_registry
         self._effects = CollaborationEffects(
             passport_plugin=passport_plugin,
             credentials_admins_writer=credentials_admins_writer,
@@ -989,12 +984,6 @@ class CollaboratorService(
             "[on_collaboration_changed] Collaborators: %s",
             [{"user_id": c.user_id, "role": c.role} for c in collaborators],
         )
-
-        # accs 协作者快照全量推送（best-effort 语义见 accs_collaborator_push）。
-        push_collaborators_to_accs(
-            getattr(self, "_accs_registry", None), bot_id=bot_id,
-            owner_workno=owner_id_from_bot,
-            collaborators=[(c.user_id, c.role) for c in collaborators])
 
         # 4. 结果列表 + Passport / .credentials 同步（原第 2-5 段，原样提取）。
         return self._effects.apply(bot_id, owner_id_from_bot, collaborators)
