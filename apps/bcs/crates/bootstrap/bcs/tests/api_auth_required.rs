@@ -239,6 +239,21 @@ fn test_utils_constructor_requires_explicit_auth() {
     let _ = BcsServer::new_allowing_private_outbound_for_tests(BcsConfig::default());
 }
 
+#[test]
+#[should_panic(expected = "api.auth")]
+fn public_test_utils_constructor_requires_explicit_auth() {
+    let _ = BcsServer::new(BcsConfig::default());
+}
+
+#[test]
+#[should_panic(expected = "api.auth is required for test server startup")]
+fn secret_access_test_constructor_requires_explicit_auth() {
+    let _ = BcsServer::new_with_secret_access_for_tests(
+        BcsConfig::default(),
+        Arc::new(bcs_secret_local::NoopSecretAccess),
+    );
+}
+
 // ── Positive: parser and offline admin config loading ────────────────────────
 
 #[test]

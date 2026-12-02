@@ -579,6 +579,14 @@ case "${1:-start}" in
         # Check prerequisites first
         check_prerequisites || exit 1
 
+        # Resolve the paired Principal signing keys BEFORE any writes to bot
+        # profiles or the plugin link. Non-local branches must not inject the
+        # dev placeholder, so gate the resolver on the local launcher path
+        # (start_bcs re-resolves defensively before its stop-port step).
+        if [ "$(effective_server_env)" = "local" ]; then
+            bcs_resolve_local_principal_env || exit $?
+        fi
+
         info "Setting up environment..."
 
         # Link BCN plugin to system extensions
