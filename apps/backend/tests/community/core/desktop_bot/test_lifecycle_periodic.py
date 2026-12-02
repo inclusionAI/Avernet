@@ -1,7 +1,8 @@
 """Unit tests for DesktopBotLifecycle periodic health scan."""
 import asyncio
 import logging
-import time
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from unittest.mock import MagicMock, patch
 
@@ -90,7 +91,7 @@ class TestPeriodicScanAllBots:
         }
 
         with patch("agentclaw.community.core.desktop_bot.lifecycle.asyncio.sleep"):
-            await lifecycle._scan_all_bots()
+            await lifecycle._scan_all_bots(threading.Event())
 
         # b1 and b3 checked, b2 (RELEASED) skipped
         assert svc.query_device_status.call_count == 2
@@ -111,7 +112,7 @@ class TestPeriodicScanAllBots:
         }
 
         with patch("agentclaw.community.core.desktop_bot.lifecycle.asyncio.sleep"):
-            await lifecycle._scan_all_bots()
+            await lifecycle._scan_all_bots(threading.Event())
 
         # All bots from both pages checked
         assert svc.query_device_status.call_count == _SCAN_BATCH_SIZE + 3
@@ -136,7 +137,7 @@ class TestPeriodicScanAllBots:
         }
 
         with patch("agentclaw.community.core.desktop_bot.lifecycle.asyncio.sleep"):
-            await lifecycle._scan_all_bots()
+            await lifecycle._scan_all_bots(threading.Event())
 
         # b1 skipped (recent), b2 and b3 checked
         assert svc.query_device_status.call_count == 2
@@ -156,7 +157,7 @@ class TestPeriodicScanAllBots:
         ]
 
         with patch("agentclaw.community.core.desktop_bot.lifecycle.asyncio.sleep"):
-            await lifecycle._scan_all_bots()
+            await lifecycle._scan_all_bots(threading.Event())
 
         # b1 failed but b2 still checked
         assert svc._apply_decision.call_count == 1
@@ -170,7 +171,7 @@ class TestPeriodicScanAllBots:
         svc.query_device_status.side_effect = DesktopBotOrphanError("not found")
 
         with patch("agentclaw.community.core.desktop_bot.lifecycle.asyncio.sleep"):
-            await lifecycle._scan_all_bots()
+            await lifecycle._scan_all_bots(threading.Event())
 
         svc._apply_decision.assert_called_once()
         call_args = svc._apply_decision.call_args[0]
@@ -186,7 +187,7 @@ class TestPeriodicScanAllBots:
         bot_repo.search_bots.return_value = (1, bots)
 
         with patch("agentclaw.community.core.desktop_bot.lifecycle.asyncio.sleep"):
-            await lifecycle._scan_all_bots()
+            await lifecycle._scan_all_bots(threading.Event())
 
         svc.query_device_status.assert_not_called()
 
@@ -272,7 +273,7 @@ class TestKillSwitches:
         }
 
         with patch("agentclaw.community.core.desktop_bot.lifecycle.asyncio.sleep"):
-            await lifecycle._scan_all_bots()
+            await lifecycle._scan_all_bots(threading.Event())
 
         assert svc.query_device_status.call_count == 2
         svc._apply_decision.assert_not_called()
@@ -295,7 +296,7 @@ class TestKillSwitches:
         }
 
         with patch("agentclaw.community.core.desktop_bot.lifecycle.asyncio.sleep"):
-            await lifecycle._scan_all_bots()
+            await lifecycle._scan_all_bots(threading.Event())
 
         # all three queried (visibility for everyone)
         assert svc.query_device_status.call_count == 3
@@ -319,7 +320,7 @@ class TestKillSwitches:
         }
 
         with patch("agentclaw.community.core.desktop_bot.lifecycle.asyncio.sleep"):
-            await lifecycle._scan_all_bots()
+            await lifecycle._scan_all_bots(threading.Event())
 
         assert svc.query_device_status.call_count == 2
         svc._apply_decision.assert_not_called()
@@ -340,7 +341,7 @@ class TestKillSwitches:
         }
 
         with patch("agentclaw.community.core.desktop_bot.lifecycle.asyncio.sleep"):
-            await lifecycle._scan_all_bots()
+            await lifecycle._scan_all_bots(threading.Event())
 
         assert svc._apply_decision.call_count == 2
 
@@ -357,7 +358,7 @@ class TestKillSwitches:
         }
 
         with patch("agentclaw.community.core.desktop_bot.lifecycle.asyncio.sleep"):
-            await lifecycle._scan_all_bots()
+            await lifecycle._scan_all_bots(threading.Event())
 
         svc._apply_decision.assert_not_called()
 
@@ -534,7 +535,7 @@ class TestPendingTransitionProtection:
         }
 
         with patch("agentclaw.community.core.desktop_bot.lifecycle.asyncio.sleep"):
-            await lifecycle._scan_all_bots()
+            await lifecycle._scan_all_bots(threading.Event())
 
         svc._apply_decision.assert_called_once()
         decision = svc._apply_decision.call_args[0][4]
@@ -557,7 +558,7 @@ class TestPendingTransitionProtection:
         }
 
         with patch("agentclaw.community.core.desktop_bot.lifecycle.asyncio.sleep"):
-            await lifecycle._scan_all_bots()
+            await lifecycle._scan_all_bots(threading.Event())
 
         svc._apply_decision.assert_called_once()
         decision = svc._apply_decision.call_args[0][4]
@@ -576,7 +577,7 @@ class TestPendingTransitionProtection:
         }
 
         with patch("agentclaw.community.core.desktop_bot.lifecycle.asyncio.sleep"):
-            await lifecycle._scan_all_bots()
+            await lifecycle._scan_all_bots(threading.Event())
 
         svc._apply_decision.assert_called_once()
         decision = svc._apply_decision.call_args[0][4]
@@ -598,7 +599,7 @@ class TestPendingTransitionProtection:
         }
 
         with patch("agentclaw.community.core.desktop_bot.lifecycle.asyncio.sleep"):
-            await lifecycle._scan_all_bots()
+            await lifecycle._scan_all_bots(threading.Event())
 
         svc._apply_decision.assert_called_once()
         decision = svc._apply_decision.call_args[0][4]
@@ -618,7 +619,7 @@ class TestPendingTransitionProtection:
         }
 
         with patch("agentclaw.community.core.desktop_bot.lifecycle.asyncio.sleep"):
-            await lifecycle._scan_all_bots()
+            await lifecycle._scan_all_bots(threading.Event())
 
         svc._apply_decision.assert_called_once()
         decision = svc._apply_decision.call_args[0][4]
@@ -673,6 +674,7 @@ class TestCheckOneBot:
             bot, sem, datetime.now(),
             lifecycle._scan_cfg.apply_owner_whitelist,
             lifecycle._scan_cfg.global_dry_run,
+            threading.Event(),
         )
 
         assert tag == "applied"
@@ -689,6 +691,7 @@ class TestCheckOneBot:
             bot, sem, datetime.now(),
             lifecycle._scan_cfg.apply_owner_whitelist,
             lifecycle._scan_cfg.global_dry_run,
+            threading.Event(),
         )
 
         assert tag == "failed"
@@ -705,6 +708,7 @@ class TestCheckOneBot:
             bot, sem, datetime.now(),
             lifecycle._scan_cfg.apply_owner_whitelist,
             lifecycle._scan_cfg.global_dry_run,
+            threading.Event(),
         )
 
         assert tag == "applied"
@@ -726,7 +730,7 @@ class TestCheckOneBot:
 
         tag = await lifecycle._check_one_bot(
             bot, sem, datetime.now(),
-            cfg.apply_owner_whitelist, cfg.global_dry_run,
+            cfg.apply_owner_whitelist, cfg.global_dry_run, threading.Event(),
         )
 
         assert tag == "log_only"
@@ -747,6 +751,7 @@ class TestCheckOneBot:
             bot, sem, datetime.now(),
             lifecycle._scan_cfg.apply_owner_whitelist,
             lifecycle._scan_cfg.global_dry_run,
+            threading.Event(),
         )
 
         assert tag == "applied"
@@ -766,7 +771,7 @@ class TestConcurrentScan:
             "bot_status": "ACTIVE", "device_status": "ALL_ONLINE",
         }
 
-        await lifecycle._scan_all_bots()
+        await lifecycle._scan_all_bots(threading.Event())
 
         assert svc.query_device_status.call_count == 10
         assert svc._apply_decision.call_count == 10
@@ -774,7 +779,6 @@ class TestConcurrentScan:
     @pytest.mark.asyncio
     async def test_concurrency_capped_at_limit(self):
         from agentclaw.community.core.desktop_bot.lifecycle import _SCAN_CONCURRENCY
-        import threading
         # log_only 配置:走过滤+查询但不调 _apply_decision,
         # 避免每个 bot 第二次 to_thread 放大线程池压力,聚焦验证查询并发上限。
         cfg = DesktopBotPeriodicScanConfig(
@@ -784,27 +788,34 @@ class TestConcurrentScan:
         bots = [_make_bot(f"b{i}", status="ACTIVE") for i in range(_SCAN_CONCURRENCY * 2)]
         bot_repo.search_bots.return_value = (len(bots), bots)
 
+        # Hold the first five requests open until all five have started.
         lock = threading.Lock()
+        first_wave_started = asyncio.Event()
+        finish_query = threading.Event()
+        loop = asyncio.get_running_loop()
         state = {"current": 0, "peak": 0}
 
         def slow_query(device_id):
             with lock:
                 state["current"] += 1
-                if state["current"] > state["peak"]:
-                    state["peak"] = state["current"]
-            time.sleep(0.05)
+                state["peak"] = max(state["current"], state["peak"])
+                if state["current"] == 5:
+                    loop.call_soon_threadsafe(first_wave_started.set)
+            assert finish_query.wait(timeout=5)
             with lock:
                 state["current"] -= 1
             return {"bot_status": "ACTIVE", "device_status": "ALL_ONLINE"}
 
         svc.query_device_status.side_effect = slow_query
+        task = asyncio.create_task(lifecycle._scan_all_bots(threading.Event()))
+        try:
+            await asyncio.wait_for(first_wave_started.wait(), timeout=2)
+            assert svc.query_device_status.call_count == 5
+        finally:
+            finish_query.set()
+            await asyncio.wait_for(task, timeout=2)
 
-        await lifecycle._scan_all_bots()
-
-        # 峰值并发不得超过 Semaphore 上限
-        assert state["peak"] <= _SCAN_CONCURRENCY
-        # 但确实发生了并发(不是串行的 1)
-        assert state["peak"] > 1
+        assert state["peak"] == 5
 
     @pytest.mark.asyncio
     async def test_single_failure_does_not_block_others(self):
@@ -821,7 +832,7 @@ class TestConcurrentScan:
 
         svc.query_device_status.side_effect = query
 
-        await lifecycle._scan_all_bots()
+        await lifecycle._scan_all_bots(threading.Event())
 
         assert svc._apply_decision.call_count == 1
 
@@ -838,7 +849,7 @@ class TestConcurrentScan:
             "bot_status": "ACTIVE", "device_status": "ALL_ONLINE",
         }
 
-        await lifecycle._scan_all_bots()
+        await lifecycle._scan_all_bots(threading.Event())
 
         assert svc.query_device_status.call_count == _SCAN_BATCH_SIZE + 3
         assert bot_repo.search_bots.call_count == 2
@@ -858,7 +869,7 @@ class TestConcurrentScan:
             "bot_status": "ACTIVE", "device_status": "ALL_ONLINE",
         }
 
-        await lifecycle._scan_all_bots()
+        await lifecycle._scan_all_bots(threading.Event())
 
         assert svc.query_device_status.call_count == 1
 
@@ -921,3 +932,79 @@ class TestEnvScopedKeys:
         # pre read its OWN (empty) ts key, saw no recent scan, and ran.
         cache.get.assert_called_once_with(lc._scan_ts_key)
         assert lc._bot_repo.search_bots.called  # scan actually ran
+
+
+@pytest.mark.asyncio
+async def test_slow_baas_scan_renews_lease_past_initial_ttl(monkeypatch):
+    from agentclaw.community.core.desktop_bot import lifecycle as scan_module
+    from agentclaw.community.plugins.local.cache import MemoryCachePlugin
+
+    monkeypatch.setattr(scan_module, "_SCAN_LOCK_TTL_SECONDS", 1)
+    monkeypatch.setattr(scan_module, "_SCAN_LOCK_RENEW_INTERVAL_SECONDS", 0.05)
+    cache = MemoryCachePlugin()
+    lifecycle, bot_repo, svc = _make_lifecycle(cache=cache)
+    contender, contender_repo, _ = _make_lifecycle(cache=cache)
+    bot_repo.search_bots.return_value = (5, [_make_bot(f"slow-{i}") for i in range(5)])
+    all_queries_started = asyncio.Event()
+    started = threading.Barrier(5, action=lambda: loop.call_soon_threadsafe(all_queries_started.set()))
+    finish_query = threading.Event()
+    loop = asyncio.get_running_loop()
+
+    loop.set_default_executor(ThreadPoolExecutor(max_workers=5))
+
+    def slow_query(_device_id):
+        started.wait(timeout=5)
+        assert finish_query.wait(timeout=5)
+        return {"bot_status": "ACTIVE", "device_status": "ALL_ONLINE"}
+
+    svc.query_device_status.side_effect = slow_query
+    round_task = asyncio.create_task(lifecycle._guarded_scan())
+    try:
+        await asyncio.wait_for(all_queries_started.wait(), timeout=2)
+        await asyncio.sleep(1.1)
+        await contender._guarded_scan()
+        contender_repo.search_bots.assert_not_called()
+        svc._apply_decision.assert_not_called()
+    finally:
+        finish_query.set()
+        await asyncio.wait_for(round_task, timeout=2)
+
+    assert svc._apply_decision.call_count == 5
+    assert cache.get(lifecycle._scan_ts_key) is not None
+    assert cache.acquire_lock_strict(lifecycle._scan_lock_key) is not None
+
+
+@pytest.mark.asyncio
+async def test_scan_stops_queries_and_writes_after_losing_lease(monkeypatch):
+    from agentclaw.community.core.desktop_bot import lifecycle as scan_module
+
+    current_stop_checks = None
+    monkeypatch.setattr(scan_module, "_SCAN_LOCK_RENEW_INTERVAL_SECONDS", 0.05)
+    cache = MagicMock()
+    cache.acquire_lock_strict.return_value = "token"
+    cache.get.return_value = None
+    lifecycle, bot_repo, svc = _make_lifecycle(cache=cache)
+    bot_repo.search_bots.return_value = (6, [_make_bot(f"b{i}") for i in range(6)])
+
+
+    original_scan = lifecycle._scan_all_bots
+
+    async def observe_round(stop_checks):
+        nonlocal current_stop_checks
+        current_stop_checks = stop_checks
+        await original_scan(stop_checks)
+
+    def slow_query(_device_id):
+        assert current_stop_checks is not None and current_stop_checks.wait(timeout=5)
+        return {"bot_status": "ACTIVE", "device_status": "ALL_ONLINE"}
+
+    cache.renew_lock_strict.return_value = False
+    monkeypatch.setattr(lifecycle, "_scan_all_bots", observe_round)
+    svc.query_device_status.side_effect = slow_query
+    await asyncio.wait_for(lifecycle._guarded_scan(), timeout=2)
+
+    cache.renew_lock_strict.assert_called_once()
+    assert svc.query_device_status.call_count <= 5
+    svc._apply_decision.assert_not_called()
+    cache.set.assert_not_called()
+    cache.release_lock.assert_called_once_with(lifecycle._scan_lock_key, "token")
