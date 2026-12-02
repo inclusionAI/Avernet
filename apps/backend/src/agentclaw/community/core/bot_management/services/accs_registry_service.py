@@ -8,14 +8,16 @@ OCB 侧 Bot 生命周期事实（架构/应用/质检 Bot 的创建、删除、�
 - ``POST /internal/bots:register``   架构/应用/质检 Bot 落目录 + 入 team
 - ``POST /internal/bots:unregister`` tombstone（撤 access/grants、出 team）
 - ``POST /internal/bots:rebind``     应用 Bot（连带质检子 Bot）原子换 team
-- ``PUT  /internal/bots/{botId}/grants`` 协作者授权全量替换
+- ``POST /internal/bots:sync-collaborators``  协作者快照全量替换
 
 语义约定：
 
 - **未配置即跳过**：``base_url`` 为空（devbox、未接入环境）时所有方法
   直接返回 ``False``，不打错误日志 —— 该环境本来就没有 accs 可同步。
-- **幂等可重放**：register/unregister/rebind 由 accs 按 owner + botId 收敛，
-  ``operationKey`` 每次新生成（accs 台账按 key 记录一次操作，不承担去重）。
+- **幂等可重放**：四个接口都是纯 upsert/全量替换语义，accs 按 owner +
+  botId 收敛，同一事实的重复推送天然幂等；无版本号/操作键 —— 这是消费者
+  唯一的内部 S2S 通道，结构变更与 accs 同节奏双端同步着陆，漂移防护交给
+  accs 侧严格 DTO 校验（缺字段/未知字段直接 4xx）。
 - **失败上抛**：非 2xx 抛 :class:`AccsRegistryError`，由挂载点按 best-effort
   约定捕获 —— accs 故障绝不阻断 OCB 主流程（对齐 BCN 注册档位）。
 """
@@ -30,22 +32,11 @@ from agentclaw.community.plugin_api.http_client import (
     HttpClientTimeoutError,
 )
 
-if TYPE_CHECKING:
-    from agentclaw.community.di.config import AccsRegistryConfig
+from agentclaw.community.di.accs_registry_config import AccsRegistryConfig
 
 from agentclaw.community.log import get_logger
 
 logger = get_logger()
-
-#: 协作者 role → accs grant 能力映射（与 import 工具
-#: ``prepare-bot-access-migration.py`` 的既有惯例保持一字不差，不另造语义）。
-_ROLE_GRANTS: Dict[str, Tuple[bool, bool, bool]] = {
-    # role: (can_view, can_invoke, can_manage)
-    "admin": (True, True, True),
-    "member": (True, True, False),
-}
-#: 未知 role 的保守回落：比 member 少 manage 之外的差异一律按 member。
-_FALLBACK_ROLE_GRANTS = (True, True, False)
 
 
 class AccsRegistryError(Exception):
@@ -73,8 +64,6 @@ class AccsBotRegistryService:
             config: :class:`AccsRegistryConfig` — accs base_url + S2S token。
             timeout: 每请求超时（秒）。挂载点为同步调用，超时不宜大。
         """
-        from agentclaw.community.di.config import AccsRegistryConfig
-
         self._http = http_client
         # None → 空配置：与 BcnConfig 同口径，"未配置"是合法部署形态。
         self._config = config if config is not None else AccsRegistryConfig()
@@ -109,20 +98,14 @@ class AccsBotRegistryService:
     def _request(
         self,
         operation: str,
-        method: str,
         path: str,
         payload: Mapping[str, Any],
     ) -> "HttpClientResponseLike":
-        """发一次 S2S 请求；2xx 返回响应对象，非 2xx / 网络异常统一抛错。"""
+        """发一次 S2S 请求（全族 POST）；2xx 返回响应对象，失败统一抛错。"""
         try:
-            if method == "PUT":
-                response = self._http.put(
-                    path, json=dict(payload), headers=self._headers(), timeout=self._timeout
-                )
-            else:
-                response = self._http.post(
-                    path, json=dict(payload), headers=self._headers(), timeout=self._timeout
-                )
+            response = self._http.post(
+                path, json=dict(payload), headers=self._headers(), timeout=self._timeout
+            )
             response.raise_for_status()
             return response
         except HttpClientStatusError as e:
@@ -156,7 +139,6 @@ class AccsBotRegistryService:
         if not self._check_configured("register_bot"):
             return False
         payload = {
-            "operationKey": _new_operation_key(),
             "botId": bot_id,
             "ownerRef": f"human:{owner_workno}",
             "name": name,
@@ -168,7 +150,7 @@ class AccsBotRegistryService:
             payload["memberRole"] = member_role
         if avatar_url:
             payload["avatarUrl"] = avatar_url
-        self._request("register_bot", "POST", "/internal/bots:register", payload)
+        self._request("register_bot", "/internal/bots:register", payload)
         return True
 
     def unregister_bot(self, *, bot_id: str, owner_workno: str) -> bool:
@@ -179,11 +161,10 @@ class AccsBotRegistryService:
         if not self._check_configured("unregister_bot"):
             return False
         payload = {
-            "operationKey": _new_operation_key(),
             "botId": bot_id,
             "ownerRef": f"human:{owner_workno}",
         }
-        self._request("unregister_bot", "POST", "/internal/bots:unregister", payload)
+        self._request("unregister_bot", "/internal/bots:unregister", payload)
         return True
 
     def rebind_bot(
@@ -198,12 +179,14 @@ class AccsBotRegistryService:
     ) -> bool:
         """应用 Bot（连带质检子 Bot）原子换 team；access 与 grants 不动。
 
-        target_architect 快照让 accs 在目标 team 尚不存在时按此 ensure。
+        target_architect 是**契约上的选填快照**：accs 只在目标架构师 team
+        尚不存在、需要 ensure 补建时才消费它（coordinator/owner 都取自
+        这里）；team 已存在时忽略。OCB 侧数据现成（rebind 校验时已持目标
+        架构师 bot 行），总是携带 —— 让缺 team 的分支一次请求闭环。
         """
         if not self._check_configured("rebind_bot"):
             return False
         payload = {
-            "operationKey": _new_operation_key(),
             "botId": bot_id,
             "fromArchitectBotId": from_architect_bot_id,
             "toArchitectBotId": to_architect_bot_id,
@@ -213,69 +196,57 @@ class AccsBotRegistryService:
             },
             "childBotIds": list(child_bot_ids),
         }
-        self._request("rebind_bot", "POST", "/internal/bots:rebind", payload)
+        self._request("rebind_bot", "/internal/bots:rebind", payload)
         return True
 
-    def sync_grants(
+    def sync_collaborators(
         self,
         *,
         bot_id: str,
         owner_workno: str,
         collaborators: List[Tuple[str, str]],
     ) -> bool:
-        """协作者授权全量替换（全量收敛式，改 role/增/删统一一次推平）。
+        """协作者快照全量替换（全量收敛式，改 role/增/删统一一次推平）。
 
         Args:
             collaborators: ``(user_id, role)`` 全量列表（调用方从源真理仓储
                 直接取，不在此查库 —— 推的就是"应然"）。
 
+        role 的语义解释权在 accs：OCB 只透传协作者角色（admin/member/…），
+        role → canView/canInvoke/canManage 的能力映射是 accs 的内部决定
+        （与 import 工具的既有惯例对齐），OCB 侧不持有该知识 —— 新增角色
+        或调整映射都不需要动 OCB。
         accs 侧语义：ownerRef 与库内 owner 不一致 → 拒绝；Bot 未登记 →
         ``not_registered``（no-op 返回 False，不算失败 —— 未入 accs 的 Bot
-        本就不该有 accs 授权）。
+        本就不该有 accs 协作者）。
         """
-        if not self._check_configured("sync_grants"):
+        if not self._check_configured("sync_collaborators"):
             return False
-        grants = []
-        for user_id, role in collaborators:
-            can_view, can_invoke, can_manage = _ROLE_GRANTS.get(role, _FALLBACK_ROLE_GRANTS)
-            if role not in _ROLE_GRANTS:
-                logger.warning(
-                    "[AccsBotRegistryService.sync_grants] unknown role %r for bot %s "
-                    "user %s, falling back to member grants",
-                    role, bot_id, user_id,
-                )
-            grants.append({
-                "principalRef": f"human:{user_id}",
-                "canView": can_view,
-                "canInvoke": can_invoke,
-                "canManage": can_manage,
-            })
         payload = {
+            "botId": bot_id,
             "ownerRef": f"human:{owner_workno}",
-            "grants": grants,
+            "collaborators": [
+                {"principalRef": f"human:{user_id}", "role": role}
+                for user_id, role in collaborators
+            ],
         }
-        path = f"/internal/bots/{bot_id}/grants"
         try:
-            self._request("sync_grants", "PUT", path, payload)
+            self._request(
+                "sync_collaborators", "/internal/bots:sync-collaborators", payload
+            )
         except AccsRegistryError as e:
-            # 未登记 Bot 的授权推送是次序窗口（比 register 先到）而非欠账，
+            # 未登记 Bot 的协作者推送是次序窗口（比 register 先到）而非欠账，
             # log info 让位、由 register 落目录后无需补推（全量推在下一
             # 次任何协作者变更时自然收敛）。
             if e.status == 404 and "not_registered" in (e.detail or ""):
                 logger.info(
-                    "[AccsBotRegistryService.sync_grants] bot %s not registered "
-                    "in accs yet, skip grant push",
+                    "[AccsBotRegistryService.sync_collaborators] bot %s not "
+                    "registered in accs yet, skip collaborator push",
                     bot_id,
                 )
                 return False
             raise
         return True
-
-
-def _new_operation_key() -> str:
-    import uuid
-
-    return f"ocb-{uuid.uuid4()}"
 
 
 if TYPE_CHECKING:  # pragma: no cover - 类型注解占位

@@ -138,6 +138,7 @@ from agentclaw.community.core.repository.protocols.bot import TemplateRepository
 from agentclaw.community.core.bot_management.services.accs_registry_service import (
     AccsBotRegistryService,
 )
+from agentclaw.community.di.accs_registry_config import AccsRegistryConfig
 from agentclaw.community.core.bot_management.services.bcn_service import BcnService
 from agentclaw.community.core.bot_management.services.bot_service import BotService
 from agentclaw.community.core.repository.protocols.identity import (
@@ -492,7 +493,7 @@ class BotManagementModule(Module):
     def accs_bot_registry_service(
         self,
         http_client: Annotated[HttpClient, QUALIFIER_ACCS_REGISTRY],
-        accs_registry_config: cfg.AccsRegistryConfig,
+        accs_registry_config: AccsRegistryConfig,
     ) -> AccsBotRegistryService:
         """OCB → accs S2S 客户端（accs_registry-qualified HttpClient + 配置）。"""
         return AccsBotRegistryService(

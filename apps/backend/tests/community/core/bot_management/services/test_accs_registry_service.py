@@ -3,7 +3,7 @@
 规格：agentcoding docs/specs/2026-12-01-ocb-accs-lifecycle-sync.md
 - 未配置（空 base_url）⇒ 整层跳过，不发请求、不打错误。
 - 非 2xx / 网络异常 ⇒ AccsRegistryError，由挂载点 best-effort 捕获。
-- sync_grants 的 404 not_registered ⇒ no-op（次序窗口，非欠账）。
+- sync_collaborators 的 404 not_registered ⇒ no-op（次序窗口，非欠账）。
 """
 from unittest.mock import MagicMock
 
@@ -14,7 +14,7 @@ from agentclaw.community.core.bot_management.services.accs_registry_service impo
     AccsRegistryError,
 )
 from agentclaw.community.core.bot_management.services.bot_service import BotService
-from agentclaw.community.di.config import AccsRegistryConfig
+from agentclaw.community.di.accs_registry_config import AccsRegistryConfig
 
 CONFIGURED = AccsRegistryConfig(base_url="https://accs.example", token="s2s-token")
 PATH_REGISTER = "/internal/bots:register"
@@ -56,7 +56,7 @@ def _service(config: AccsRegistryConfig = CONFIGURED, http: MagicMock | None = N
             target_architect_name="A2",
             target_architect_owner_workno="u",
         ),
-        lambda svc: svc.sync_grants(bot_id="b", owner_workno="u", collaborators=[("u2", "member")]),
+        lambda svc: svc.sync_collaborators(bot_id="b", owner_workno="u", collaborators=[("u2", "member")]),
     ],
 )
 def test_unconfigured_skips_every_method_without_request(call):
@@ -86,8 +86,6 @@ def test_register_posts_the_contract_payload():
     assert payload["architectBotId"] == "arch-1"
     assert payload["memberRole"] == "quality"
     assert payload["avatarUrl"] == "https://a/b.png"
-    # operationKey 必带且每次独立（accs 台账记录一次操作，不承担去重）
-    assert payload["operationKey"]
     assert kwargs["headers"]["Authorization"] == "Bearer s2s-token"
 
 
@@ -111,26 +109,27 @@ def test_unregister_and_rebind_post_atomic_payloads():
     assert payload["targetArchitect"] == {"name": "新架构", "ownerRef": "human:u2"}
 
 
-def test_sync_grants_maps_admin_member_and_falls_back_on_unknown_role():
+def test_sync_collaborators_passes_roles_through_for_accs_to_interpret():
     svc, client = _service()
-    assert svc.sync_grants(
+    assert svc.sync_collaborators(
         bot_id="b",
         owner_workno="u",
         collaborators=[("u1", "admin"), ("u2", "member"), ("u3", "stranger")],
     ) is True
-    path, kwargs = client.put.call_args.args, client.put.call_args.kwargs
-    assert path[0] == "/internal/bots/b/grants"
-    assert kwargs["json"]["grants"] == [
-        {"principalRef": "human:u1", "canView": True, "canInvoke": True, "canManage": True},
-        {"principalRef": "human:u2", "canView": True, "canInvoke": True, "canManage": False},
-        {"principalRef": "human:u3", "canView": True, "canInvoke": True, "canManage": False},
+    path, kwargs = client.post.call_args.args, client.post.call_args.kwargs
+    assert path[0] == "/internal/bots:sync-collaborators"
+    # role 原样透传 —— canView/canInvoke/canManage 的映射是 accs 的决定
+    assert kwargs["json"]["collaborators"] == [
+        {"principalRef": "human:u1", "role": "admin"},
+        {"principalRef": "human:u2", "role": "member"},
+        {"principalRef": "human:u3", "role": "stranger"},
     ]
 
 
-def test_sync_grants_treats_not_registered_as_noop_not_a_debt():
+def test_sync_collaborators_treats_not_registered_as_noop_not_a_debt():
     svc, client = _service()
-    client.put.return_value = _response(status=404, text='{"code":"not_registered"}')
-    assert svc.sync_grants(bot_id="b", owner_workno="u", collaborators=[]) is False
+    client.post.return_value = _response(status=404, text='{"code":"not_registered"}')
+    assert svc.sync_collaborators(bot_id="b", owner_workno="u", collaborators=[]) is False
 
 
 def test_non_2xx_raises_registry_error_with_status_and_body():

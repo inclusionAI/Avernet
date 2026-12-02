@@ -36,6 +36,7 @@ from agentclaw.community.core.bot_collaborator.services.explicit_standing import
 from agentclaw.community.core.bot_collaborator.services.editor_policy import (
     EditorPolicy,
 )
+from agentclaw.community.core.bot_collaborator.services.accs_collaborator_push import push_collaborators_to_accs
 from agentclaw.community.core.bot_collaborator.services.collaborator_query_mixin import (
     CollaboratorQueryMixin,
 )
@@ -57,11 +58,9 @@ from agentclaw.community.core.bot_collaborator.collaborator_service_protocol imp
 if TYPE_CHECKING:
     from agentclaw.community.plugins.passport import PassportPlugin
     from agentclaw.community.core.bot_collaborator.services.credentials_admins_writer import (
-        DeviceCredentialsAdminsWriter,
+        DeviceCredentialsAdminsWriter as DeviceCredentialsAdminsWriter,
     )
-    from agentclaw.community.core.bot_management.services.accs_registry_service import (
-        AccsBotRegistryService,
-    )
+    from agentclaw.community.core.bot_management.services.accs_registry_service import AccsBotRegistryService
 
 logger = get_logger()
 
@@ -107,9 +106,7 @@ class CollaboratorService(
         manager_sync: BotManagerSyncProtocol,
         member_management_capability_service: MemberManagementCapabilityService
         | None = None,
-        # accs S2S 客户端：生产经 DI 显式注入；None（直构造的测试/无同步
-        # 部署）时全量推送挂载点 no-op，与"未配置 accs"同语义。
-        accs_registry: "AccsBotRegistryService | None" = None,
+        accs_registry: AccsBotRegistryService | None = None,
     ) -> None:
         """初始化服务。
 
@@ -125,9 +122,7 @@ class CollaboratorService(
                 （``BotManagerSyncProtocol``）。只在业务提交成功后的回调里
                 送出，失败绝不上抛、也绝不包住仓储写；未启用时注入
                 ``DisabledBotManagerSync``。
-            accs_registry: OCB → accs S2S 客户端。同样只在提交成功后的
-                回调里使用（全量收敛推协作者授权），best-effort 失败不上抛；
-                未配置 accs（``base_url`` 空）时服务层自身跳过。
+            accs_registry: OCB → accs S2S 客户端（None ⇒ no-op，同"未配置 accs"）。
             member_management_capability_service: 成员管理能力服务，用于协调通用能力与各引擎定制逻辑。
         """
         self._collaborator_repo = collaborator_repo
@@ -995,39 +990,11 @@ class CollaboratorService(
             [{"user_id": c.user_id, "role": c.role} for c in collaborators],
         )
 
-        # 3.5 accs 授权全量收敛推送（唯一挂载点，覆盖 add/update/remove/leave
-        # 全部写入入口 —— 本回调只在仓储写提交后到达，全量推即把 accs 的
-        # grants 集合推平为本地源真理）。best-effort：失败只记结构化日志，
-        # 绝不改变业务结果；未配置 accs 或 Bot 尚未登记（not_registered）
-        # 由服务层静默跳过，待 register 后的下一次协作者变更自然收敛。
-        self._sync_collaborators_to_accs(
-            bot_id=bot_id,
+        # accs 协作者快照全量推送（best-effort 语义见 accs_collaborator_push）。
+        push_collaborators_to_accs(
+            getattr(self, "_accs_registry", None), bot_id=bot_id,
             owner_workno=owner_id_from_bot,
-            collaborators=[(c.user_id, c.role) for c in collaborators],
-        )
+            collaborators=[(c.user_id, c.role) for c in collaborators])
 
         # 4. 结果列表 + Passport / .credentials 同步（原第 2-5 段，原样提取）。
         return self._effects.apply(bot_id, owner_id_from_bot, collaborators)
-
-    def _sync_collaborators_to_accs(
-        self,
-        *,
-        bot_id: str,
-        owner_workno: str,
-        collaborators: List[tuple[str, str]],
-    ) -> None:
-        """协作者授权全量推送到 accs（best-effort，视角与 manager_sync 一致）。"""
-        accs_registry = getattr(self, "_accs_registry", None)
-        if accs_registry is None:
-            return
-        try:
-            accs_registry.sync_grants(
-                bot_id=bot_id,
-                owner_workno=owner_workno,
-                collaborators=collaborators,
-            )
-        except Exception as e:
-            logger.error(
-                "event=accs_grants_sync_failed bot_id=%s owner=%s error_type=%s error=%s",
-                bot_id, owner_workno, type(e).__name__, e,
-            )
