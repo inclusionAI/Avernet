@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/inclusionAI/Avernet/blob/dev/apps/bcs/specs/2026-12-01-group-a2a-publication/call-metadata.v1.schema.json",
+  "title": "BCS includeProgress on SendMessageRequest.metadata",
+  "type": "object",
+  "properties": {
+    "includeProgress": {"type": "boolean", "default": false}
+  },
+  "additionalProperties": true
+}
