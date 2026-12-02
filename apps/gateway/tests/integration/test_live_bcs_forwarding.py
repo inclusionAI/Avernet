@@ -72,12 +72,12 @@ _CALLER_PARAMS = '{"caller":{"id":"order-service"}}'
 # parameter Schema $ids (the .schema.json URLs) appear only inside the
 # Card declaration's params.metadataSchema.$ref.
 _U = (
-    "https://github.com/inclusionAI/Avernet/blob/dev/apps/bcs/specs/"
-    "2026-12-01-group-a2a-publication/group-caller.v1.md"
+    "https://github.com/inclusionAI/Avernet/blob/dev/apps/bcs/assets/group-a2a/"
+    "group-caller.v1.md"
 )
 _P = (
-    "https://github.com/inclusionAI/Avernet/blob/dev/apps/bcs/specs/"
-    "2026-12-01-group-a2a-publication/call-metadata.v1.md"
+    "https://github.com/inclusionAI/Avernet/blob/dev/apps/bcs/assets/group-a2a/"
+    "call-metadata.v1.md"
 )
 
 

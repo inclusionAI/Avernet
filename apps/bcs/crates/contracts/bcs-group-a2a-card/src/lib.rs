@@ -32,18 +32,18 @@ pub const GROUP_A2A_CARD_SEGMENT: &str = "agent-card.json";
 /// (the `.schema.json` URL) appears ONLY as the declaration's
 /// `params.metadataSchema.$ref`; two constants per extension keep the
 /// roles apart.
-pub const GROUP_CALLER_EXTENSION_URI: &str = "https://github.com/inclusionAI/Avernet/blob/dev/apps/bcs/specs/2026-12-01-group-a2a-publication/group-caller.v1.md";
+pub const GROUP_CALLER_EXTENSION_URI: &str = "https://github.com/inclusionAI/Avernet/blob/dev/apps/bcs/assets/group-a2a/group-caller.v1.md";
 /// The U parameter Schema's `$id` — the value of the declaration's
 /// `params.metadataSchema.$ref`, never an extension URI.
-pub const GROUP_CALLER_SCHEMA_ID: &str = "https://github.com/inclusionAI/Avernet/blob/dev/apps/bcs/specs/2026-12-01-group-a2a-publication/group-caller.v1.schema.json";
+pub const GROUP_CALLER_SCHEMA_ID: &str = "https://github.com/inclusionAI/Avernet/blob/dev/apps/bcs/assets/group-a2a/group-caller.v1.schema.json";
 
 /// Optional public-progress extension P (spec §5): same `required:false`
 /// so clients that never send `includeProgress` can still select the
 /// interface; its URI is the normative-doc URL and its parameter Schema
 /// `$id` travels only inside `params.metadataSchema.$ref`.
-pub const CALL_METADATA_EXTENSION_URI: &str = "https://github.com/inclusionAI/Avernet/blob/dev/apps/bcs/specs/2026-12-01-group-a2a-publication/call-metadata.v1.md";
+pub const CALL_METADATA_EXTENSION_URI: &str = "https://github.com/inclusionAI/Avernet/blob/dev/apps/bcs/assets/group-a2a/call-metadata.v1.md";
 /// The P parameter Schema's `$id` — `params.metadataSchema.$ref` only.
-pub const CALL_METADATA_SCHEMA_ID: &str = "https://github.com/inclusionAI/Avernet/blob/dev/apps/bcs/specs/2026-12-01-group-a2a-publication/call-metadata.v1.schema.json";
+pub const CALL_METADATA_SCHEMA_ID: &str = "https://github.com/inclusionAI/Avernet/blob/dev/apps/bcs/assets/group-a2a/call-metadata.v1.schema.json";
 
 /// The one fixed, non-sensitive skill a collaboration group publishes.
 pub const GROUP_A2A_SKILL_ID: &str = "group.execute";
@@ -310,6 +310,23 @@ mod tests {
         assert!(!text.contains("tenant"), "no tenant declaration");
         assert!(!text.contains("LOCAL"), "no LOCAL projection inheritance");
         assert!(!text.contains("security"), "no interface-level security");
+    }
+
+    #[test]
+    fn extension_identifiers_match_the_published_assets() {
+        for (uri, schema_id, document, schema) in [
+            (GROUP_CALLER_EXTENSION_URI, GROUP_CALLER_SCHEMA_ID,
+             include_str!("../../../../assets/group-a2a/group-caller.v1.md"),
+             include_str!("../../../../assets/group-a2a/group-caller.v1.schema.json")),
+            (CALL_METADATA_EXTENSION_URI, CALL_METADATA_SCHEMA_ID,
+             include_str!("../../../../assets/group-a2a/call-metadata.v1.md"),
+             include_str!("../../../../assets/group-a2a/call-metadata.v1.schema.json")),
+        ] {
+            let declaration = document.lines().find(|line| line.starts_with("URI")).expect("document URI");
+            assert!(declaration.contains(&format!("`{uri}`")), "{uri}");
+            let schema: serde_json::Value = serde_json::from_str(schema).expect("parameter schema");
+            assert_eq!(schema["$id"].as_str(), Some(schema_id));
+        }
     }
 
     #[test]

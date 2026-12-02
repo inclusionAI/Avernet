@@ -34,7 +34,8 @@ organizing facts agreed in the shipped contract sources:
 - `GET G/agent-card.json` — anonymous; content negotiation
   (`application/json` / `application/a2a+json`); no credentials declared;
   one `HTTP+JSON`/`1.0` interface at the trusted public base + `G`;
-  required extension U and optional extension P declared by their
+  [required caller extension U](../../assets/group-a2a/group-caller.v1.md) and
+  [optional progress extension P](../../assets/group-a2a/call-metadata.v1.md) declared by their
   normative-doc URIs with `params.metadataSchema.$ref` pointing at the
   parameter Schema `$id`s.
 - `POST G/message:send`, `POST G/message:stream`,

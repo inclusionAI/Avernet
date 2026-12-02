@@ -1,8 +1,8 @@
 # BCS 群 A2A 调用方扩展 v1（一期设计，未上线）
 
-URI（下文记为 `U`）：`https://github.com/inclusionAI/Avernet/blob/dev/apps/bcs/specs/2026-12-01-group-a2a-publication/group-caller.v1.md`
+URI（下文记为 `U`）：`https://github.com/inclusionAI/Avernet/blob/dev/apps/bcs/assets/group-a2a/group-caller.v1.md`
 
-仅适用于 [BCS 群 HTTP+JSON 调用](spec.md)。每次操作只自报一个 `caller`，形状为 `{"id":"order-service","name":"订单服务"}`；它可以指应用或 Bot，不需要注册，不是凭据，也不构成访问控制。没有 `callerTenant`。标准 `AgentInterface.tenant` 是目标路由标识，与扩展无关；一期群接口不声明它，客户端不传。不要把本扩展用于注册时的 [Agent 来源分类](../../../../docs/specs/a2a/extensions/source-agent/v2.md)。
+仅适用于 [BCS 群 HTTP+JSON 调用](../../api-contracts/a2a/group-publication.md)。每次操作只自报一个 `caller`，形状为 `{"id":"order-service","name":"订单服务"}`；它可以指应用或 Bot，不需要注册，不是凭据，也不构成访问控制。没有 `callerTenant`。标准 `AgentInterface.tenant` 是目标路由标识，与扩展无关；一期群接口不声明它，客户端不传。不要把本扩展用于注册时的 [Agent 来源分类](../../../../docs/specs/a2a/extensions/source-agent/v2.md)。
 
 ## 声明与使用
 
@@ -21,7 +21,7 @@ URI（下文记为 `U`）：`https://github.com/inclusionAI/Avernet/blob/dev/app
 POST /message:send HTTP/1.1
 Content-Type: application/a2a+json
 A2A-Version: 1.0
-A2A-Extensions: https://github.com/inclusionAI/Avernet/blob/dev/apps/bcs/specs/2026-12-01-group-a2a-publication/group-caller.v1.md, https://github.com/inclusionAI/Avernet/blob/dev/apps/bcs/specs/2026-12-01-group-a2a-publication/call-metadata.v1.md
+A2A-Extensions: https://github.com/inclusionAI/Avernet/blob/dev/apps/bcs/assets/group-a2a/group-caller.v1.md, https://github.com/inclusionAI/Avernet/blob/dev/apps/bcs/assets/group-a2a/call-metadata.v1.md
 ```
 
 ```json
@@ -29,7 +29,7 @@ A2A-Extensions: https://github.com/inclusionAI/Avernet/blob/dev/apps/bcs/specs/2
   "message": {"messageId":"order-42","role":"ROLE_USER","parts":[{"text":"检查订单"}]},
   "metadata": {
     "includeProgress": true,
-    "https://github.com/inclusionAI/Avernet/blob/dev/apps/bcs/specs/2026-12-01-group-a2a-publication/group-caller.v1.md": {"caller":{"id":"order-service"}}
+    "https://github.com/inclusionAI/Avernet/blob/dev/apps/bcs/assets/group-a2a/group-caller.v1.md": {"caller":{"id":"order-service"}}
   }
 }
 ```
@@ -40,7 +40,7 @@ A2A-Extensions: https://github.com/inclusionAI/Avernet/blob/dev/apps/bcs/specs/2
 GET /tasks HTTP/1.1
 Accept: application/a2a+json
 A2A-Version: 1.0
-A2A-Extensions: https://github.com/inclusionAI/Avernet/blob/dev/apps/bcs/specs/2026-12-01-group-a2a-publication/group-caller.v1.md
+A2A-Extensions: https://github.com/inclusionAI/Avernet/blob/dev/apps/bcs/assets/group-a2a/group-caller.v1.md
 BCS-Group-Caller-Params: {"caller":{"id":"order-service"}}
 ```
 
