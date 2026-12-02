@@ -194,14 +194,15 @@ describe('BotTable 表格结构', () => {
     expect(screen.getByRole('link', { name: '打开客户端' })).toBeInTheDocument();
   });
 
-  test('机器人信息列渲染 40px DiceBear 头像（dmore 稿）、名称与 entityKey', () => {
+  test('机器人信息列渲染 40px DiceBear 头像（dmore 稿）、名称与唯一性 ID', () => {
     renderTable(bot);
 
     const avatar = dataRow().querySelector('img');
     expect(avatar).toHaveAttribute('src', expect.stringMatching(/^data:image\/svg\+xml/));
     expect(avatar).toHaveClass('size-10', 'rounded-full');
     expect(screen.getByText('Openclaw Bot')).toBeInTheDocument();
-    expect(screen.getByText(bot.entityKey)).toBeInTheDocument();
+    // 全站唯一口径 {bot_id}:{entity_id}；该行 wire 无 entity_id → 回落裸 bot_id。
+    expect(screen.getByText(bot.id)).toBeInTheDocument();
   });
 
   test('没有数据时只渲染表头,空态由页面承担', () => {
