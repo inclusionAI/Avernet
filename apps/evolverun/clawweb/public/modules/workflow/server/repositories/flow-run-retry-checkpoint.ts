@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { IDatabase } from '@avernet/clawweb-shared/server/db';
+import { exactRecoveryColumn, findRecoveryRetryReceipt, hasFencedRetryGeneration, insertRecoveryRetryReceipt, type RecoveryRetryAdmission } from './run-recovery-retry-admission.js';
 
 export class RetryCheckpointInvalid extends Error {}
 class SavedCheckpointConflict extends Error {}
@@ -69,11 +70,11 @@ function prepareCheckpoint(row: SavedRun, next: State, stateJson: string, previo
 
 /** Canonical and historical state are one generation-bearing parent-row CAS. */
 export async function resumeWithCheckpoint(
-  db: IDatabase, flowId: string, nextEpoch: number, stateJson: string,
+  db: IDatabase, flowId: string, nextEpoch: number, stateJson: string, recovery?: RecoveryRetryAdmission,
 ): Promise<'resumed' | 'not_found' | 'conflict'> {
   const next = validateRetryCheckpoint(stateJson, nextEpoch);
   return db.transaction(async tx => {
-    const exact = (column: string) => tx.dialect.driver === 'mysql2' ? `BINARY ${column} = BINARY ?` : `${column} COLLATE BINARY = ?`;
+    const exact = (column: string) => exactRecoveryColumn(tx, column);
     const [row] = await tx.query<SavedRun>(
       `SELECT status, retry_epoch, workflow_id, state_json, params_json, completed_at FROM flow_runs
        WHERE ${exact('flow_id')}${tx.dialect.driver === 'mysql2' ? ' FOR UPDATE' : ''}`, [flowId]);
@@ -84,8 +85,14 @@ export async function resumeWithCheckpoint(
     if (['cancelled', 'canceled'].includes(row.status.trim().toLowerCase())
       || ['_fanoutIdentity', '_fanoutRevision'].some(key => Object.hasOwn(next, key))) return 'conflict';
     // Replayed admission is not permission to roll back this attempt's progress.
-    if (row.status === 'running' && row.retry_epoch === nextEpoch && row.completed_at === null) return 'resumed';
-    if ((row.retry_epoch ?? 0) !== nextEpoch - 1) return 'conflict';
+    const identity = { flowId, workflowId: row.workflow_id };
+    if (row.status === 'running' && row.retry_epoch === nextEpoch && row.completed_at === null) {
+      const replay = recovery ? await findRecoveryRetryReceipt(tx, identity, nextEpoch, recovery)
+        : !await hasFencedRetryGeneration(tx, flowId, nextEpoch);
+      return replay ? 'resumed' : 'conflict';
+    }
+    if ((row.retry_epoch ?? 0) !== nextEpoch - 1
+      || (recovery && (row.status !== 'failed' || row.completed_at == null || row.completed_at <= 0))) return 'conflict';
     let checkpoint: { stateJson: string; paramsJson: string | null };
     try { checkpoint = prepareCheckpoint(row, next, stateJson, nextEpoch - 1); }
     catch (error) { if (error instanceof SavedCheckpointConflict) return 'conflict'; throw error; }
@@ -95,10 +102,20 @@ export async function resumeWithCheckpoint(
       if (value === null) conditions.push(`${column} IS NULL`);
       else { conditions.push(typeof value === 'string' ? exact(column) : `${column} = ?`); params.push(value); }
     }
+    if (recovery) {
+      conditions.push('parent_flow_id IS NULL');
+      // Do not filter failure before selecting the latest attempt: a manual retry can reset attempt numbering.
+      const latestStatus = `(SELECT status FROM node_executions WHERE ${exact('flow_id')} AND ${exact('workflow_id')}
+        AND ${exact('node_id')} ORDER BY started_at DESC, id DESC LIMIT 1)`;
+      conditions.push(exact(latestStatus));
+      params.push(flowId, row.workflow_id, recovery.nodeId, 'failed');
+    }
     const result = await tx.exec(
       `UPDATE flow_runs SET status = 'running', retry_epoch = ?, state_json = ?, params_json = ?, completed_at = NULL, gmt_modified = ?
        WHERE ${conditions.join(' AND ')}`, [nextEpoch, checkpoint.stateJson, checkpoint.paramsJson, tx.dialect.now(), ...params]);
     if (!Number.isSafeInteger(result.affectedRows) || result.affectedRows < 0 || result.affectedRows > 1) throw new Error('Invalid retry checkpoint affectedRows');
-    return result.affectedRows === 1 ? 'resumed' : 'conflict';
+    if (result.affectedRows !== 1) return 'conflict';
+    if (recovery) await insertRecoveryRetryReceipt(tx, identity, nextEpoch, recovery);
+    return 'resumed';
   });
 }

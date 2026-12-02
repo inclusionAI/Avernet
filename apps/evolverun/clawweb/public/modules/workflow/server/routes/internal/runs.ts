@@ -12,6 +12,7 @@ import { parseParentRelation, ParentRelationError } from '../../services/parent-
 import { Router, type Request, type Response } from "express";
 import { FlowRunRepository } from "../../repositories/flow-run-repository.js";
 import { FanoutStorageError, type FanoutAdmissionConfig } from "../../repositories/fanout-state-repository.js";
+import { createInternalRecoveryRetryRouter } from "./recovery-retry.js";
 import { createInternalFanoutsRouter } from "./fanouts.js";
 import { NodeExecutionRepository } from "../../repositories/node-execution-repository.js";
 import { apiLog, apiLogBody, RUN_COMPLETION_LOG_PATH } from "../internal-logger.js";
@@ -61,6 +62,7 @@ export function createInternalRunsRouter(
   ordinaryAuth?: OrdinaryRequestAuth,
 ): Router {
   const router = Router();
+  router.use(createInternalRecoveryRetryRouter(flowRunRepo));
   router.use(createInternalFanoutsRouter(flowRunRepo?.fanoutState?.withAdmissionConfig(flowControlConfig) ?? null, flowRunRepo?.runLogs ?? null));
 
   const ready = () => !!flowRunRepo && !!ordinaryAuth && typeof ordinaryAuth.authenticate === "function"
@@ -276,7 +278,9 @@ export function createInternalRunsRouter(
         return;
       }
       const registered = await flowRunRepo.insertForRequest(req.body, run);
-      const ok = registered !== null || await flowRunRepo.insert(run);
+      // Only the trusted engine's direct root registration can capture launch origin.
+      // The repository derives it from the same routing fields as the insert.
+      const ok = registered !== null || await flowRunRepo.insert(run, { engineLaunch: true });
       if (!ok) {
         apiLog("WRITE", "/runs", { status: 500, error: "Failed to insert flow run", flow_id, workflow_id }, undefined, res);
         res.status(500).json({ success: false, error: "Internal Server Error", message: "Failed to insert flow run" });
@@ -681,6 +685,10 @@ export function createInternalRunsRouter(
       return;
     }
     try {
+      if (req.body != null && Object.hasOwn(req.body, 'recovery')) {
+        res.status(400).json({ success: false, error: 'Bad Request', message: 'Recovery requires its dedicated admission endpoint' });
+        return;
+      }
       const retryEpoch = (req.body as { retry_epoch?: unknown })?.retry_epoch;
       if (!Number.isSafeInteger(retryEpoch) || (retryEpoch as number) < 1) {
         res.status(400).json({ success: false, error: "Bad Request", message: "retry_epoch must be a positive safe integer" });

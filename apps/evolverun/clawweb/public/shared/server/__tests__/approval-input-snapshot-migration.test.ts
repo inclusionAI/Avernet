@@ -10,13 +10,11 @@ import { approvalInputSnapshotDdl, approvalInputSnapshotMigrations } from '../sc
 const migration = approvalInputSnapshotMigrations[0];
 afterEach(() => vi.restoreAllMocks());
 
-it('registers v161 exactly once beyond every assembled migration', () => {
+it('registers v161 exactly once and keeps v160 retired', () => {
   const all = registry.collectMigrations();
   expect(migration.version).toBe(161);
   expect(all.filter(m => m.version === 161)).toEqual([migration]);
-  const allOthers = all.filter(m => m !== migration);
-  expect(migration.version).toBeGreaterThan(Math.max(...allOthers.map(m => m.version)));
-  expect(all.at(-1)).toBe(migration);
+  expect(all.some(m => m.version === 160)).toBe(false);
 });
 
 it('rejects a duplicate v161 without weakening existing registry guards', () => {
@@ -43,7 +41,6 @@ it('upgrades the real v159 registry to v161 without changing consumption schema,
       params_json: null, input_json: null, input_snapshot_at: null, notification_ids: null, notification_names: null, comment: null });
     expect(raw.prepare('SELECT * FROM schema_version WHERE version < 161 ORDER BY version').all()).toEqual(ledger);
     expect(raw.prepare("SELECT sql FROM sqlite_master WHERE name='idx_approval_cards_polling'").get()).toEqual(index);
-    expect(raw.prepare('SELECT MAX(version) AS version FROM schema_version').get()).toEqual({ version: 161 });
     expect(raw.prepare('SELECT COUNT(*) AS n FROM schema_version WHERE version=161').get()).toEqual({ n: 1 });
     expect(raw.prepare('SELECT * FROM schema_version WHERE version=160').all()).toEqual([]);
     await runMigrations(db, 'sqlite');
@@ -69,7 +66,7 @@ it('migrates a real SQLite database, keeps history NULL and permits old writers'
     expect(recipients()).toEqual([{ params_json: null, input_json: null, input_snapshot_at: null, notification_ids: null, notification_names: null }]);
     raw.exec("INSERT INTO approval_cards (flow_id,node_id,workflow_id,approver_ids,created_at) VALUES ('old-writer','n','wf','456',2)");
     expect(recipients()[1]).toEqual(recipients()[0]);
-    expect(raw.prepare('SELECT MAX(version) AS version FROM schema_version').get()).toEqual({ version: 161 });
+    expect(raw.prepare('SELECT COUNT(*) AS n FROM schema_version WHERE version=161').get()).toEqual({ n: 1 });
   } finally { await db.close(); }
 });
 
@@ -91,7 +88,7 @@ it.each(['params_json', 'notification_ids', 'comment'])('does not claim v161 aft
   try {
     // Replay unpublished v161 and fail the selected additive DDL on a real facade.
     await runMigrations(db, 'sqlite');
-    raw.exec('DELETE FROM schema_version WHERE version = 161');
+    raw.exec('DELETE FROM schema_version WHERE version >= 161');
     const originalExec = db.exec.bind(db);
     const failure = new Error('permission denied');
     vi.spyOn(db, 'exec').mockImplementation((sql, params) => sql.includes(`ADD COLUMN ${column} `)

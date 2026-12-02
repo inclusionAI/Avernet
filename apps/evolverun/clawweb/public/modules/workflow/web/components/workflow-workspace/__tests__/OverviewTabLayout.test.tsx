@@ -1,7 +1,9 @@
-import { act, render, screen, within, waitFor } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import type { ReactElement } from 'react'
+import { act, render as renderWithWrapper, screen, within, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
   useWorkflowHealth: vi.fn(),
@@ -9,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   analyze: { isPending: false, isError: false, error: null as Error | null, variables: undefined as { flowId: string } | undefined, mutate: vi.fn(), reset: vi.fn() },
 }))
 
+vi.mock('../../../hooks/callback-compensation/useCallbackCompensationIdentity', () => ({ useCallbackCompensationIdentity: () => null }))
 vi.mock('../../../api/hooks', () => ({
   useWorkflowHealth: mocks.useWorkflowHealth,
   useWorkflowHealthTrend: () => ({ data: [] }),
@@ -18,18 +21,24 @@ vi.mock('../../../api/hooks', () => ({
   useEligibleBotsForAnalyze: () => ({ data: { bots: [{ botId: 'origin', botName: 'Origin Bot', env: 'prod' }] }, isLoading: false }),
 }))
 vi.mock('../../SuccessTrendCard', () => ({ SuccessTrendCard: ({ days, currentDetail }: { days?: number; currentDetail?: string }) => <div><span>成功率趋势 · {days}天</span><span>{currentDetail}</span></div> }))
-vi.mock('../../NodeAnalysisPanel', () => ({ default: () => <div>节点分析</div> }))
+vi.mock('../../NodeAnalysisPanel', () => ({ NodeAnalysisPanel: () => <div>节点分析内容</div> }))
 vi.mock('@avernet/workflow/web/api/hooks', () => ({
   useEligibleBotsForAnalyze: () => ({ data: { bots: [{ botId: 'origin', botName: 'Origin Bot', env: 'prod' }] }, isLoading: false }),
 }))
 vi.mock('@avernet/clawweb-shared/web/api/hooks', () => ({
   useDeleteFlowRun: () => ({ mutate: vi.fn(), isPending: false }),
-  useRerunFlowRun: () => ({ mutate: vi.fn(), isPending: false }),
   useRunArchive: () => ({ data: null, isLoading: false, isError: false, error: null }),
   useFlowApprovals: () => ({ data: { items: [] }, isLoading: false }),
 }))
 
 import OverviewTab from '../OverviewTab'
+
+function render(ui: ReactElement) {
+  const client = new QueryClient()
+  return renderWithWrapper(ui, { wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider> })
+}
+
+afterEach(() => vi.unstubAllGlobals())
 
 const health = {
     overallScore: 50,
@@ -94,6 +103,48 @@ describe('task escort overview layout', () => {
     act(() => mocks.analyze.mutate.mock.calls[0][1].onSuccess())
     expect(screen.queryByText('选择 Bot 分析运行')).not.toBeInTheDocument()
     expect(screen.getByText('run-1')).toBeInTheDocument()
+  })
+
+  it.each([
+    { outcome: 'accepted', response: () => Response.json({ ok: true, messageId: 'receipt-1', newFlowId: null }), message: '尚未确认新 Run' },
+    { outcome: 'uncertain', response: () => Response.json({ error: 'dispatch_uncertain' }, { status: 502 }), message: 'Bot 可能已收到请求' },
+  ])('holds an $outcome rerun until the operator revisits and confirms verification', async ({ response, message }) => {
+    mockQueries()
+    mocks.useFlowRuns().data.runs = [{ flow_id: 'run-1', workflow_id: workflow.workflow_id, origin_bot_id: 'origin:owner',
+      status: 'failed', node_count: 1, failed_count: 1, succeeded_count: 0 }]
+    let respond!: (response: Response) => void
+    const network = vi.fn()
+      .mockImplementationOnce(() => new Promise<Response>(resolve => { respond = resolve }))
+      .mockResolvedValueOnce(Response.json({ error: 'dispatch_rejected' }, { status: 502 }))
+    vi.stubGlobal('fetch', network)
+    render(<MemoryRouter><OverviewTab workflow={workflow} /></MemoryRouter>)
+    const user = userEvent.setup()
+    const row = () => within(screen.getByRole('row', { name: /run-1/ }))
+    const rerun = () => row().getByTitle('重跑：重新发送原始命令到 Bot')
+    await user.click(rerun())
+    await waitFor(() => expect(network).toHaveBeenCalledExactlyOnceWith('/api/runs/run-1/rerun', expect.objectContaining({
+      method: 'POST', headers: expect.objectContaining({ 'x-run-recovery-csrf': '1' }),
+    })))
+    await waitFor(() => expect(rerun()).toHaveTextContent('发送中'))
+    expect(rerun()).toBeDisabled()
+    respond(response())
+    expect(await row().findByRole('status')).toHaveTextContent(message)
+    expect(rerun()).toBeDisabled()
+    await user.click(rerun())
+    expect(network).toHaveBeenCalledTimes(1)
+    expect(row().queryByRole('button', { name: '我已核对运行记录' })).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '节点分析', exact: true }))
+    await user.click(screen.getByRole('button', { name: '运行列表', exact: true }))
+    expect(rerun()).toBeDisabled()
+    expect(row().getByRole('status')).toHaveTextContent('刷新运行列表并核对是否已出现新 Run')
+    await user.click(row().getByRole('button', { name: '我已核对运行记录' }))
+    expect(rerun()).toBeEnabled()
+    expect(network).toHaveBeenCalledTimes(1)
+    await user.click(rerun())
+    expect(await row().findByRole('alert')).toHaveTextContent('Bot 拒绝了重跑请求')
+    expect(rerun()).toBeEnabled()
+    expect(network).toHaveBeenCalledTimes(2)
   })
 
   it('retains submitted filters and pagination on return, isolated by workflow', async () => {

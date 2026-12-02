@@ -2,6 +2,8 @@ import { render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
 
+vi.mock('../../../hooks/useSingleRunRecovery', () => ({ useSingleRunRecovery: () => ({ send: vi.fn(), locked: false }) }))
+vi.mock('../../../hooks/callback-compensation/useCallbackCompensationIdentity', () => ({ useCallbackCompensationIdentity: () => null }))
 vi.mock('../../../api/hooks', () => ({
   useAnalyzeRun: () => ({ isPending: false, isError: false }),
   useWorkflowHealth: () => ({ data: null }),
@@ -35,7 +37,6 @@ vi.mock('../../SuccessTrendCard', () => ({ SuccessTrendCard: () => <div>成功�
 vi.mock('../../NodeAnalysisPanel', () => ({ default: () => <div>节点分析</div> }))
 vi.mock('@avernet/clawweb-shared/web/api/hooks', () => ({
   useDeleteFlowRun: () => ({ mutate: vi.fn(), isPending: false }),
-  useRerunFlowRun: () => ({ mutate: vi.fn(), isPending: false }),
   useRunArchive: () => ({ data: null, isLoading: false, isError: false, error: null }),
   useFlowApprovals: () => ({ data: { items: [] }, isLoading: false }),
 }))

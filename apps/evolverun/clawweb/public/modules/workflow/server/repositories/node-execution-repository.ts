@@ -157,18 +157,30 @@ export class NodeExecutionRepository {
     );
   }
 
-  async findLatestByFlowId(flowId: string): Promise<NodeExecutionRow[]> {
+  async findLatestByFlowId(flowId: string, ordering: "legacy" | "execution-time" = "legacy"): Promise<NodeExecutionRow[]> {
     try {
+      if (ordering === "legacy") {
+        return await this.db.query<NodeExecutionRow>(
+          `SELECT ne.* FROM node_executions ne
+           INNER JOIN (
+             SELECT node_id, MAX(attempt) AS max_attempt, MAX(id) AS max_id
+             FROM node_executions
+             WHERE flow_id = ?
+             GROUP BY node_id
+           ) latest ON ne.node_id = latest.node_id AND ne.attempt = latest.max_attempt AND ne.id = latest.max_id AND ne.flow_id = ?
+           ORDER BY ne.started_at ASC`,
+          [flowId, flowId],
+        );
+      }
+      // Recovery may reset attempt numbers. The failed-node picker uses execution chronology.
       return await this.db.query<NodeExecutionRow>(
         `SELECT ne.* FROM node_executions ne
-         INNER JOIN (
-           SELECT node_id, MAX(attempt) AS max_attempt, MAX(id) AS max_id
-           FROM node_executions
-           WHERE flow_id = ?
-           GROUP BY node_id
-         ) latest ON ne.node_id = latest.node_id AND ne.attempt = latest.max_attempt AND ne.id = latest.max_id AND ne.flow_id = ?
-         ORDER BY ne.started_at ASC`,
-        [flowId, flowId],
+         WHERE ne.flow_id = ? AND ne.id = (
+           SELECT candidate.id FROM node_executions candidate
+           WHERE candidate.flow_id = ne.flow_id AND candidate.node_id = ne.node_id
+           ORDER BY candidate.started_at DESC, candidate.id DESC LIMIT 1
+         ) ORDER BY ne.started_at ASC, ne.id ASC`,
+        [flowId],
       );
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);

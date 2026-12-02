@@ -13,7 +13,8 @@ it('rejects delayed completion and watchdog writes from the previous retry attem
     current_phase TEXT, result_json TEXT, input_json TEXT, succeeded_count INTEGER, failed_count INTEGER,
     state_json TEXT DEFAULT '{"effectiveFlowTimeoutMinutes":1}'
   );
-  INSERT INTO flow_runs (flow_id, status, retry_epoch) VALUES ('flow', 'failed', 0);`);
+  INSERT INTO flow_runs (flow_id, status, retry_epoch) VALUES ('flow', 'failed', 0);
+  CREATE TABLE flow_events (flow_id TEXT, event_type TEXT, event_id TEXT);`);
   const db = new SqliteDatabase(raw);
   try {
     const runs = new FlowRunRepository(db);

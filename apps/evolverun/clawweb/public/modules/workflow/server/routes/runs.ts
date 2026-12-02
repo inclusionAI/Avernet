@@ -1,5 +1,5 @@
 import { captureApiError, errorStack } from "./error-log-format.js";
-import { createRunBaasRouter, computeAvailableInterventions } from "./run-baas-routes.js";
+import { createRunBaasRouter, computeAvailableInterventions, type RunRecoveryHttpOptions } from "./run-baas-routes.js";
 import type { RunSubworkflowsReader } from "../contracts/run-subworkflows.js";
 import { createRunReadRouter } from "../services/run-read-http.js";
 import { registerRunExecutionRecord } from "./run-execution-record.js";
@@ -84,6 +84,8 @@ export interface RunsRouterOptions {
   executionRecordConfigRepo?: Pick<AppConfigRepository, "findByKey"> | null;
   /** Enable only on mounts with verified per-run view authorization. */
   exposeRuntimeMetadata?: boolean;
+  /** Verified host actions; recovery is disabled on mounts without this option. */
+  runRecovery?: RunRecoveryHttpOptions;
 }
 
 export function createRunsRouter(
@@ -103,14 +105,13 @@ export function createRunsRouter(
   const router = Router();
   const exposeRuntimeMetadata = options.exposeRuntimeMetadata === true;
   const effectiveRunSubviews = runSubviews ?? (facadeRepo && 'listRuns' in facadeRepo ? facadeRepo : null);
-  const effectiveFacadeRepo = facadeRepo && !('listRuns' in facadeRepo) ? facadeRepo : null;
   registerRunExecutionRecord(router, flowRunRepo, nodeExecRepo, {
     executionRecordConfigRepo: options.executionRecordConfigRepo,
     restrictFanoutPayloads: Boolean(effectiveRunSubviews),
   });
   router.use(createRunReadRouter(flowRunRepo, nodeExecRepo, eventRepo, botPermRepo, workflowSpecRepo,
     executionStepLogRepo, effectiveRunSubviews, exposeRuntimeMetadata));
-  router.use(createRunBaasRouter(flowRunRepo, eventRepo, effectiveFacadeRepo));
+  router.use(createRunBaasRouter(flowRunRepo, eventRepo, options.runRecovery ?? null, botPermRepo));
 
   /** GET / — list flow runs, filtered by view permission if botOwnerId provided */
   router.get("/", asyncHandler(async (_req: Request, res: Response) => {
@@ -336,7 +337,9 @@ export function createRunsRouter(
         res.status(404).json({ error: "Not Found", message: `Flow ${req.params.flowId} not found` });
         return;
       }
-      const nodes = await nodeExecRepo.findLatestByFlowId(run.flow_id);
+      const nodes = run.status === "failed" || (run.retry_epoch ?? 0) > 0
+        ? await nodeExecRepo.findLatestByFlowId(run.flow_id, "execution-time")
+        : await nodeExecRepo.findLatestByFlowId(run.flow_id);
       const availableInterventions = computeAvailableInterventions(run);
       // Never expose credentials_json; add safe derived fields
       const safeRun = toSafeRunFields(fixDurationMs(run) as Record<string, unknown>);

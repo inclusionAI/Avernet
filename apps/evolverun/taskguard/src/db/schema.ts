@@ -1,4 +1,5 @@
 import { approvalCardSnapshotMigrations } from "./migrations/approval-card-snapshot.js";
+import { sqliteLaunchOriginMigration } from "./migrations/launch-origin.js";
 /**
  * Schema DDL for workflow engine tables.
  *
@@ -892,4 +893,5 @@ END`,
     ],
   },
   ...approvalCardSnapshotMigrations,
+  sqliteLaunchOriginMigration,
 ];

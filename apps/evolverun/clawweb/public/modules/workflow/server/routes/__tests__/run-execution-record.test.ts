@@ -365,4 +365,16 @@ describe("GET /api/runs/:flowId/execution-record", () => {
     expect(body.run).not.toHaveProperty("credentials_json");
     expect(body.nodes.map((row: { id: number }) => row.id)).toEqual([12, 13]);
   });
+
+  it("uses execution chronology for the failed-node picker without changing the detail envelope", async () => {
+    const latest = vi.spyOn(nodeRepo, "findLatestByFlowId");
+    raw.prepare("UPDATE flow_runs SET status = 'failed' WHERE flow_id = 'fixture-flow'").run();
+    const response = await fetch(`${baseUrl}/api/runs/fixture-flow`);
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(Object.keys(body).sort()).toEqual(["availableInterventions", "nodes", "run"]);
+    expect(body.run.status).toBe("failed");
+    expect(latest).toHaveBeenCalledWith("fixture-flow", "execution-time");
+    expect(body.nodes.map((row: { id: number }) => row.id)).toEqual([13, 11]);
+  });
 });

@@ -1,7 +1,8 @@
+import { useSingleRunRecovery } from '../../hooks/useSingleRunRecovery'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAnalyzeRun, useAnalysisProgress, useFlowRuns, useWorkflowHealth } from '../../api/hooks'
-import { useDeleteFlowRun, useRerunFlowRun, useFlowApprovals } from '@avernet/clawweb-shared/web/api/hooks'
+import { useDeleteFlowRun, useFlowApprovals } from '@avernet/clawweb-shared/web/api/hooks'
 import AnalyzeRunBotModal from '../AnalyzeRunBotModal'
 import AutoHealPanel from '../AutoHealPanel'
 import ApprovalSlidePanel from '../ApprovalSlidePanel'
@@ -16,6 +17,7 @@ import { formatTimeShort, formatDuration } from '../../utils/time'
 import type { FlowRun, WorkflowTypeRow } from '@avernet/clawweb-shared/web/types'
 import TimeRangeFilter, { toTimeRange } from '../TimeRangeFilter'
 import { CallbackCompensation } from '../callback-compensation/CallbackCompensation'
+import { RunRecoveryEntry } from '../run-recovery/RunRecoveryEntry'
 
 function TrendTabs({
   workflowId,
@@ -86,7 +88,7 @@ function RunRow({ run, onAnalyze, onAutoHeal, onApproval, dispatching, busy, onA
   const progressQuery = useAnalysisProgress(run.flow_id, status === 'analyzing')
   const progress = progressQuery.data?.progress ?? null
   const deleteMutation = useDeleteFlowRun()
-  const rerunMutation = useRerunFlowRun()
+  const recovery = useSingleRunRecovery(run)
   const [confirming, setConfirming] = useState(false)
   useEffect(() => {
     if (status === 'analyzing' && ['completed', 'failed', 'insufficient_evidence'].includes(progressQuery.data?.status ?? '')) {
@@ -115,10 +117,10 @@ function RunRow({ run, onAnalyze, onAutoHeal, onApproval, dispatching, busy, onA
     setConfirming(false)
   }, [])
 
-  const handleRerun = useCallback((e: React.MouseEvent) => {
+  function handleRerun(e: React.MouseEvent) {
     e.stopPropagation()
-    rerunMutation.mutate(run.flow_id)
-  }, [rerunMutation, run.flow_id])
+    recovery.send({ mode: 'rerun' })
+  }
 
   const handleAutoHeal = useCallback((e: React.MouseEvent) => {
     e.stopPropagation()
@@ -199,11 +201,11 @@ function RunRow({ run, onAnalyze, onAutoHeal, onApproval, dispatching, busy, onA
             <button
               type="button"
               onClick={handleRerun}
-              disabled={rerunMutation.isPending}
+              disabled={recovery.locked}
               className="rounded border border-green-200 px-1.5 py-1 text-xs text-green-600 hover:border-green-400 hover:bg-green-50 disabled:cursor-not-allowed disabled:opacity-50"
               title="重跑：重新发送原始命令到 Bot"
             >
-              {rerunMutation.isPending ? '⏳' : '🔄'}
+              {recovery.pendingMode === 'rerun' ? '发送中…' : '🔄'}
             </button>
           )}
           {/* 自动修复（中止） */}
@@ -258,6 +260,17 @@ function RunRow({ run, onAnalyze, onAutoHeal, onApproval, dispatching, busy, onA
             </button>
           )}
         </div>
+        {recovery.notice && (
+          <div className="mt-1 max-w-64 whitespace-normal text-xs">
+            <p role={recovery.rejected ? 'alert' : 'status'} className={recovery.rejected ? 'text-destructive' : 'text-foreground'}>
+              {recovery.notice} {recovery.verifyHint}
+            </p>
+            {recovery.needsReview && (
+              <button type="button" className="mt-1 rounded border border-input bg-background px-2 py-1 text-foreground"
+                onClick={event => { event.stopPropagation(); recovery.acknowledgeReview() }}>我已核对运行记录</button>
+            )}
+          </div>
+        )}
       </td>
     </tr>
   )
@@ -536,7 +549,7 @@ function OverviewContent({ workflow }: OverviewTabProps) {
       </div>
 
       <div className="rounded-lg border border-gray-200 bg-white shadow-sm">
-          <div className="flex items-center justify-between border-b border-slate-200 px-4 py-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-4 py-2.5">
           <div className="flex items-center gap-1">
             <button
               onClick={() => setActiveSubTab('runs')}
@@ -553,6 +566,7 @@ function OverviewContent({ workflow }: OverviewTabProps) {
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <CallbackCompensation workflowId={workflowId} title={workflow.workflow_title ?? undefined} visible={activeSubTab === 'runs'} />
+            {activeSubTab === 'runs' && <RunRecoveryEntry workflowId={workflowId} title={workflow.workflow_title ?? undefined} />}
             <button
               onClick={() => { void refetch(); void refetchMetrics() }}
               disabled={isRefreshing}

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { SchemaMigrator } from "../../src/db/migrator.js";
 import { applyApprovalCardSnapshotMigration, approvalCardSnapshotMigrations } from "../../src/db/migrations/approval-card-snapshot.js";
+import { sqliteLaunchOriginMigration } from "../../src/db/migrations/launch-origin.js";
 import { adaptDdl, migrations } from "../../src/db/schema.js";
 import { SqliteDatabase } from "../../src/db/sqlite-database.js";
 import type { IDatabase, Row } from "../../src/db/types.js";
@@ -22,6 +23,7 @@ async function memory(t: TestContext, previous = true) {
     await db.exec("CREATE TABLE schema_version (version INTEGER NOT NULL, description TEXT)");
     await db.exec("INSERT INTO schema_version (version) VALUES (?)", [version - 1]);
     await db.exec("CREATE TABLE approval_cards (id INTEGER PRIMARY KEY)");
+    await db.exec("CREATE TABLE flow_runs (flow_id TEXT PRIMARY KEY, retry_epoch INTEGER NOT NULL DEFAULT 0, state_json TEXT)");
     await db.exec("INSERT INTO approval_cards (id) VALUES (1)");
   }
   return db;
@@ -50,8 +52,8 @@ function intercept(db: IDatabase, failure: (kind: "query" | "exec", sql: string)
   };
 }
 
-test("versions unique, ascending; snapshot is last; both manual scripts match the exact runtime DDL", async () => {
-  assert.equal(migrations.at(-1)?.version, version);
+test("versions unique, ascending; v37 snapshot scripts match the exact runtime DDL", async () => {
+  assert.deepEqual(migrations.filter(m => m.version === version), approvalCardSnapshotMigrations);
   const versions = migrations.map((m) => m.version);
   assert.equal(new Set(versions).size, versions.length);
   assert.deepEqual(versions, [...versions].sort((a, b) => a - b));
@@ -92,11 +94,11 @@ test("snapshot follows the published retry fence without relabelling its ledger 
   const db = await memory(t);
   const publishedDescription = "Add flow retry epoch closeout fence and optional state snapshot";
   await db.exec("UPDATE schema_version SET description = ? WHERE version = ?", [publishedDescription, version - 1]);
-  await db.exec("CREATE TABLE flow_runs (flow_id TEXT PRIMARY KEY, retry_epoch INTEGER NOT NULL DEFAULT 0, state_json TEXT)");
   await db.exec("INSERT INTO flow_runs (flow_id, retry_epoch, state_json) VALUES ('fenced', 7, 'keep published state')");
   const fence = await db.query("SELECT * FROM schema_version WHERE version = ?", [version - 1]);
-  const nativeSchema = await db.query("PRAGMA table_info(flow_runs)");
-  const nativeState = await db.query("SELECT * FROM flow_runs");
+  const nativeSchema = await db.query<Row>("PRAGMA table_info(flow_runs)");
+  const nativeColumns = nativeSchema.map(row => row.name);
+  const nativeState = await db.query("SELECT flow_id, retry_epoch, state_json FROM flow_runs");
   const registeredFence = migrations.find(m => m.version === version - 1);
   if (registeredFence) {
     assert.equal(registeredFence.description, publishedDescription);
@@ -104,9 +106,9 @@ test("snapshot follows the published retry fence without relabelling its ledger 
   }
   await runTwice(db);
   assert.deepEqual(await db.query("SELECT * FROM schema_version WHERE version = ?", [version - 1]), fence);
-  assert.deepEqual(await db.query("PRAGMA table_info(flow_runs)"), nativeSchema);
-  assert.deepEqual(await db.query("SELECT * FROM flow_runs"), nativeState);
-  assert.deepEqual((await db.query<{ version: number }>("SELECT version FROM schema_version ORDER BY version")).map(row => row.version), [version - 1, version]);
+  assert.deepEqual((await db.query<Row>("PRAGMA table_info(flow_runs)")).filter(row => nativeColumns.includes(row.name)), nativeSchema);
+  assert.deepEqual(await db.query("SELECT flow_id, retry_epoch, state_json FROM flow_runs"), nativeState);
+  assert.deepEqual((await db.query<{ version: number }>("SELECT version FROM schema_version ORDER BY version")).map(row => row.version), [version - 1, version, sqliteLaunchOriginMigration.version]);
 });
 
 test("fresh SQLite runs the complete registered migration chain twice", async (t) => {
@@ -262,6 +264,7 @@ test("shared ClawWeb ledger above/colliding engine version still validates and r
 test("SQLite existing ledger and five preinstalled columns need no CREATE on either runtime start", async (t) => {
   const db = await memory(t);
   await db.exec(await sqlFile("sqlite"));
+  for (const sql of sqliteLaunchOriginMigration.sql) await db.exec(sql);
   const writes: string[] = [];
   const managed = intercept(db, (kind, sql) => {
     if (kind !== "exec") return;
@@ -270,7 +273,7 @@ test("SQLite existing ledger and five preinstalled columns need no CREATE on eit
   });
   await runTwice(managed);
   await assertNulls(db);
-  assert.deepEqual(writes, ["INSERT INTO schema_version (version, description) VALUES (?, ?)"]);
+  assert.deepEqual(writes, Array(2).fill("INSERT INTO schema_version (version, description) VALUES (?, ?)"));
 });
 
 test("SQLite existing empty ledger also avoids CREATE while fresh schema upgrades", async (t) => {

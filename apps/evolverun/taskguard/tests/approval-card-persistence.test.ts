@@ -460,7 +460,7 @@ test("additive migration leaves historical cards NULL and is ordered after the r
   const migrator = new SchemaMigrator(db, "sqlite");
   await migrator.migrate();
   await migrator.migrate();
-  assert.equal(await migrator.getCurrentVersion(), version);
+  assert.equal(await migrator.getCurrentVersion(), migrations.at(-1)?.version);
   const stored = await row(db, 1);
   for (const key of snapshotColumns) assert.equal(stored[key], null);
   assert.deepEqual(Object.fromEntries(Object.keys(before).map(key => [key, stored[key]])), before);
@@ -472,11 +472,11 @@ test("additive migration leaves historical cards NULL and is ordered after the r
     assert.equal(column.dflt_value, "NULL");
     assert.equal(column.type, key === "input_snapshot_at" ? "INTEGER" : "TEXT");
   }
-  assert.equal(migrations.at(-1)?.version, version);
   const versions = migrations.map(m => m.version);
   assert.equal(new Set(versions).size, versions.length);
   assert.deepEqual(versions, [...versions].sort((a, b) => a - b));
-  assert.ok(migrations.at(-2)!.version < version, "snapshot follows registered history; reserved published fence versions may be absent from this old checkout");
+  const snapshotIndex = versions.indexOf(version);
+  assert.ok(snapshotIndex > 0 && migrations[snapshotIndex - 1].version < version, "snapshot follows registered history");
   const recorded = await db.query("SELECT version FROM schema_version WHERE version = ?", [version]);
   assert.equal(recorded.length, 1);
   for (const sql of approvalCardSnapshotMigrations[0].sql) {

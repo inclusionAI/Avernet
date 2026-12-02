@@ -59,7 +59,7 @@ describe('fanout HTTP reads against durable SQLite state', () => {
       id INTEGER PRIMARY KEY, flow_id TEXT, workflow_id TEXT, workflow_title TEXT, status TEXT,
       origin_bot_id TEXT, state_json TEXT, input_json TEXT, result_json TEXT, params_json TEXT,
       credentials_json TEXT, origin_session_key TEXT, origin_session_id TEXT, started_at INTEGER,
-      completed_at INTEGER, total_duration_ms INTEGER, node_count INTEGER, succeeded_count INTEGER,
+      completed_at INTEGER, retry_epoch INTEGER NOT NULL DEFAULT 0, total_duration_ms INTEGER, node_count INTEGER, succeeded_count INTEGER,
       failed_count INTEGER, total_token_usage INTEGER, triggered_by TEXT, identity_key TEXT, current_phase TEXT,
       user_id TEXT, plugin_version TEXT, engine TEXT, workflow_version INTEGER, workflow_deploy_number INTEGER,
       gmt_create INTEGER, gmt_modified INTEGER, evolution_analysis_status TEXT, ordinary_run_marker TEXT, parent_run_marker TEXT, child_run_marker TEXT, extension_field TEXT);

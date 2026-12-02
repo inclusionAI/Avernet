@@ -19,6 +19,7 @@ beforeAll(async () => {
     total_token_usage INTEGER, succeeded_count INTEGER, failed_count INTEGER, input_json TEXT);
     INSERT INTO flow_runs (flow_id,status,started_at,completed_at,result_json,gmt_modified)
     VALUES ('flow','failed',123,456,'old result',1);
+    CREATE TABLE flow_events (flow_id TEXT, event_type TEXT, event_id TEXT);
     CREATE TABLE node_executions (flow_id TEXT, node_id TEXT, status TEXT);
     INSERT INTO node_executions VALUES ('flow','node','failed')`);
   const app = express();

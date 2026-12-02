@@ -1,10 +1,12 @@
 import { matchesRetryEpoch, withRetryEpochRead } from './flow-run-write-fence.js';
 import { writeRunMirror } from './flow-run-mirror.js';
 import { resumeWithCheckpoint } from './flow-run-retry-checkpoint.js';
+import { hasFencedRetryGeneration, type RecoveryRetryAdmission } from './run-recovery-retry-admission.js';
 import { writeRunStatus } from './flow-run-status.js';
 import { completeFlowRun } from './flow-run-completion.js';
 import { writeTimeoutFailure, type CompletionOutcome } from './flow-run-timeout-write.js';
 import { normalizeFlowRunLineage } from '../services/flow-run-lineage.js';
+import { captureRecoveryLaunchOrigin } from '../services/run-recovery-provenance.js';
 import { normalizeFlowRunMarkers } from '../services/flow-run-markers.js';
 import { OrdinaryRunRequestService } from '../services/ordinary-run-request.js';
 import { WorkflowSnapshotRepository } from '@avernet/clawweb-shared/server/services/workflow-snapshot';
@@ -27,6 +29,13 @@ function isMissingEvolutionAnalysisStatusColumn(message: string): boolean {
     || normalized.includes("no such column: evolution_analysis_status");
 }
 
+function isMissingLaunchOriginColumn(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const { code, errno } = error as Error & { code?: string; errno?: number };
+  if (code === 'SQLITE_ERROR') return /\bhas no column named launch_origin_json$/i.test(error.message);
+  return (code === 'ER_BAD_FIELD_ERROR' || errno === 1054) && /Unknown column 'launch_origin_json' in 'field list'/i.test(error.message);
+}
+
 /** Internal selection for execution-record guards; state is never part of the callback DTO. */
 export type ExecutionRecordSnapshot = ExecutionRecordFlowRun & {
   state_json: string | null;
@@ -45,6 +54,7 @@ export type FlowRunRow = {
   env: string | null;
   tag: string | null;
   status: string;
+  retry_epoch?: number | null;
   triggered_by: string | null;
   params_json: string | null;
   input_json: string | null;
@@ -62,6 +72,8 @@ export type FlowRunRow = {
   origin_session_key: string | null;
   origin_session_id: string | null;
   origin_bot_id: string | null;
+  /** Strict recovery read only. Absent on pre-migration installations. */
+  launch_origin_json?: string | null;
   user_id: string | null;
   plugin_version: string | null;
   engine: string | null;
@@ -266,21 +278,29 @@ export class FlowRunRepository {
    */
   async findFullByFlowId(flowId: string): Promise<FlowRunRow | null> {
     try {
-      const rows = await this.db.query<FlowRunRow>(
-        "SELECT * FROM flow_runs WHERE flow_id = ?",
-        [flowId],
-      );
-      if (!rows[0]) return null;
-      // SELECT * must retain legacy fields, but internal incarnation markers
-      // are never part of a flow-run response or a repository caller's data.
-      const { ordinary_run_marker: _ordinaryMarker, parent_run_marker: _parentMarker,
-        child_run_marker: _childMarker, ...run } = rows[0] as FlowRunRow & Record<string, unknown>;
-      return run as FlowRunRow;
+      const row = await this.findFullByFlowIdStrict(flowId);
+      if (!row) return null;
+      const { launch_origin_json: _launchOrigin, ...run } = row;
+      return run;
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       console.warn(`[db] FlowRunRepository.findFullByFlowId failed: ${msg}`);
       return null;
     }
+  }
+
+  /** Read provenance for recovery without turning a database failure into a missing run. */
+  async findFullByFlowIdStrict(flowId: string): Promise<FlowRunRow | null> {
+    const rows = await this.db.query<FlowRunRow>(
+      "SELECT * FROM flow_runs WHERE flow_id = ?",
+      [flowId],
+    );
+    if (!rows[0]) return null;
+    // SELECT * must retain legacy fields, but internal incarnation markers
+    // are never part of a flow-run response or a repository caller's data.
+    const { ordinary_run_marker: _ordinaryMarker, parent_run_marker: _parentMarker,
+      child_run_marker: _childMarker, ...run } = rows[0] as FlowRunRow & Record<string, unknown>;
+    return run as FlowRunRow;
   }
 
   /** Callback fields plus same-snapshot internal state. Never reads credentials; failures propagate. */
@@ -429,17 +449,20 @@ export class FlowRunRepository {
 
   // ── Write methods (best-effort: catch errors, log, return false) ──
 
-  async insert(run: FlowRunInsert): Promise<boolean> {
+  async insert(run: FlowRunInsert, options?: { engineLaunch: true }): Promise<boolean> {
     try {
       const markers = normalizeFlowRunMarkers(run);
       const lineage = normalizeFlowRunLineage(run);
+      const launchOrigin = options?.engineLaunch && lineage.parent_flow_id === null && lineage.root_flow_id === null
+        && run.status === 'running' && (run.triggeredBy === 'workflow' || /^facade:[a-z0-9_][a-z0-9_-]*$/.test(run.triggeredBy ?? ''))
+        ? captureRecoveryLaunchOrigin(run) : null;
       // The run must not survive a failed snapshot read/write. Transaction-bound
       // repositories reuse their caller's transaction for purpose registration.
       return await this.db.transaction(async tx => {
         const now = tx.dialect.now();
-        await tx.exec(
-          `INSERT INTO flow_runs (flow_id, workflow_id, workflow_title, status, state_json, params_json, input_json, node_count, triggered_by, identity_key, current_phase, started_at, credentials_json, origin_session_key, origin_session_id, origin_bot_id, user_id, plugin_version, engine, workflow_version, workflow_deploy_number, env, tag, parent_flow_id, root_flow_id, gmt_create, gmt_modified)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        const insert = (origin: string | null) => tx.exec(
+          `INSERT INTO flow_runs (flow_id, workflow_id, workflow_title, status, state_json, params_json, input_json, node_count, triggered_by, identity_key, current_phase, started_at, credentials_json, origin_session_key, origin_session_id, origin_bot_id, user_id, plugin_version, engine, workflow_version, workflow_deploy_number, env, tag, parent_flow_id, root_flow_id, gmt_create, gmt_modified${origin === null ? '' : ', launch_origin_json'})
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${origin === null ? '' : ', ?'})`,
           [
             run.flowId,
             run.workflowId,
@@ -468,8 +491,17 @@ export class FlowRunRepository {
             lineage.root_flow_id,
             now,
             now,
+            ...(origin === null ? [] : [origin]),
           ],
         );
+        try { await insert(launchOrigin); }
+        catch (error) {
+          if (launchOrigin === null || !isMissingLaunchOriginColumn(error)) throw error;
+          // An unprovisioned managed DB must not interrupt ordinary launches.
+          // Do not manufacture evidence later from the changeable routing columns.
+          console.warn('[db] Run recovery launch origin unavailable: apply the flow_runs migration');
+          await insert(null);
+        }
         await new WorkflowSnapshotRepository(tx).associateRun(run.flowId);
         return true;
       });
@@ -623,10 +655,18 @@ export class FlowRunRepository {
       [retryEpoch, now, flowId, retryEpoch - 1],
     );
     if (result.affectedRows > 0) return 'resumed';
-    const rows = await this.db.query<{ status: string; retry_epoch: number | null }>('SELECT status, retry_epoch FROM flow_runs WHERE flow_id = ?', [flowId]);
+    const rows = await this.db.query<{ flow_id: string; status: string; retry_epoch: number | null }>(
+      'SELECT flow_id, status, retry_epoch FROM flow_runs WHERE flow_id = ?', [flowId]);
     if (!rows.length) return 'not_found';
-    // A lost response may replay the same retry; an older or skipped epoch must not reopen it.
-    return rows[0].status === 'running' && rows[0].retry_epoch === retryEpoch ? 'resumed' : 'conflict';
+    // Use the stored ID for receipt lookup even when a legacy DB lookup folds the path ID's case.
+    const replay = rows[0].status === 'running' && rows[0].retry_epoch === retryEpoch
+      && !await hasFencedRetryGeneration(this.db, rows[0].flow_id, retryEpoch);
+    return replay ? 'resumed' : 'conflict';
+  }
+
+  async resumeRecoveryRetry(flowId: string, retryEpoch: number, stateJson: string, recovery: RecoveryRetryAdmission) {
+    if (!Number.isSafeInteger(retryEpoch) || retryEpoch < 1) throw new TypeError('retry_epoch must be a positive safe integer');
+    return resumeWithCheckpoint(this.db, flowId, retryEpoch, stateJson, recovery);
   }
 
   async deleteByFlowId(flowId: string): Promise<boolean> {

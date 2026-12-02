@@ -2,6 +2,7 @@ import type { IDatabase } from '../types.js';
 import { nowForDb } from '../types.js';
 import { expectedRetryEpoch } from './retry-epoch.js';
 import { prepareRetryCheckpoint, validateRetryCheckpoint } from './retry-checkpoint.js';
+import { hasRecoveryRetryReceiptForEpoch } from './recovery-retry-admission.js';
 
 export type RetryResumeOutcome = 'resumed' | 'not_found' | 'conflict';
 const live = "status IN ('running', 'waiting', 'blocked', 'pending') AND completed_at IS NULL";
@@ -31,13 +32,15 @@ export async function resumeRunForRetry(db: IDatabase, flowId: string, nextEpoch
   if (nextEpoch < 1) throw new TypeError('retry epoch must advance to a positive safe integer');
   if (stateJson !== undefined) validateRetryCheckpoint(stateJson, nextEpoch);
   return db.transaction(async tx => {
-    type SavedRun = { status: string; retry_epoch: number; workflow_id: string; state_json: string | null; params_json: string | null };
+    type SavedRun = { flow_id: string; status: string; retry_epoch: number; workflow_id: string; state_json: string | null; params_json: string | null };
     const [row] = await tx.query<SavedRun>(
-      'SELECT status, retry_epoch, workflow_id, state_json, params_json FROM flow_runs WHERE flow_id = ?', [flowId],
+      'SELECT flow_id, status, retry_epoch, workflow_id, state_json, params_json FROM flow_runs WHERE flow_id = ?', [flowId],
     );
     if (!row) return 'not_found';
-    // A lost-response replay cannot replace checkpoints from the running generation.
-    if (row.retry_epoch === nextEpoch && row.status === 'running') return 'resumed';
+    // A legacy replay cannot claim a strict admission (including with a case-folded input ID).
+    if (row.retry_epoch === nextEpoch && row.status === 'running') {
+      return await hasRecoveryRetryReceiptForEpoch(tx, row.flow_id, row.workflow_id, nextEpoch) ? 'conflict' : 'resumed';
+    }
     if (row.retry_epoch !== nextEpoch - 1 || ['cancelled', 'canceled'].includes(row.status.trim().toLowerCase())) return 'conflict';
     const checkpoint = prepareRetryCheckpoint(row, nextEpoch, stateJson);
     const result = await tx.exec(

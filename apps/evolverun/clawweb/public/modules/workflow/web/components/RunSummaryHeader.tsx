@@ -1,16 +1,20 @@
-import { useCallback, useState } from 'react'
-import type { FlowRun } from '@avernet/clawweb-shared/web/types'
+import { useCallback, useId, useState } from 'react'
+import type { FlowRun, NodeExecution } from '@avernet/clawweb-shared/web/types'
 import StatusBadge from '@avernet/workflow/web/components/StatusBadge'
 import RunMarkers from './RunMarkers'
-import { useDeleteFlowRun, useRerunFlowRun, useAbortFlowRun } from '@avernet/clawweb-shared/web/api/hooks'
+import { useDeleteFlowRun, useAbortFlowRun } from '@avernet/clawweb-shared/web/api/hooks'
 import type { RunRuntimeMetadata } from '../../shared/run-runtime-metadata'
 import type { RunLaunchMetadata } from '../../shared/run-launch-metadata'
 import RunLaunchDetails from './RunLaunchDetails'
 import { formatTime, formatDuration } from '@avernet/workflow/web/utils/time'
+import { useSingleRunRecovery, type RecoveryRun } from '../hooks/useSingleRunRecovery'
+
+type RecoveryNode = NodeExecution & { id?: number }
 
 interface RunSummaryHeaderProps {
-  run: FlowRun & Partial<RunRuntimeMetadata> & Partial<RunLaunchMetadata>
+  run: FlowRun & RecoveryRun & Partial<RunRuntimeMetadata> & Partial<RunLaunchMetadata>
   nodeCount: number
+  nodes?: readonly RecoveryNode[]
   succeededCount?: number
   failedCount?: number
   onAutoHeal?: (run: FlowRun) => void
@@ -20,6 +24,13 @@ interface RunSummaryHeaderProps {
 }
 
 const actionClass = 'inline-flex min-h-8 items-center justify-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50'
+function startTime(value: string | number | null) {
+  if (value === null) return -Infinity
+  const n = Number(value)
+  const parsed = Number.isFinite(n) ? (n < 1e12 ? n * 1000 : n) : Date.parse(String(value))
+  return Number.isFinite(parsed) ? parsed : -Infinity
+}
+
 const neutralActionClass = `${actionClass} border-input bg-card text-muted-foreground hover:bg-muted hover:text-foreground`
 const dangerActionClass = `${actionClass} border-destructive/25 bg-card text-destructive hover:border-destructive/50 hover:bg-destructive/10`
 const confirmActionClass = `${actionClass} border-destructive bg-destructive text-primary-foreground hover:bg-destructive/90`
@@ -29,15 +40,41 @@ export default function RunSummaryHeader(props: RunSummaryHeaderProps) {
   return <RunScopedSummaryHeader key={props.run.flow_id} {...props} />
 }
 
-function RunScopedSummaryHeader({ run, nodeCount, succeededCount, failedCount, onAutoHeal, onApproval, pendingApprovalCount = 0, readOnly = false }: RunSummaryHeaderProps) {
+function RunScopedSummaryHeader({ run, nodeCount, nodes = [], succeededCount, failedCount, onAutoHeal, onApproval, pendingApprovalCount = 0, readOnly = false }: RunSummaryHeaderProps) {
   const succeeded = succeededCount ?? run.succeeded_count
   const failed = failedCount ?? run.failed_count
   const succeededPct = nodeCount > 0 ? Math.round((succeeded / nodeCount) * 100) : 0
   const failedPct = nodeCount > 0 ? Math.round((failed / nodeCount) * 100) : 0
 
   const deleteMutation = useDeleteFlowRun()
-  const rerunMutation = useRerunFlowRun()
+  const recovery = useSingleRunRecovery(run, !readOnly)
   const abortMutation = useAbortFlowRun()
+  const retryFormId = useId()
+  const [retryChoice, setRetryChoice] = useState<{ nodeId: string; impressionKey: string; expectedEpoch: number } | null>(null)
+  // Only this Run Detail picker (which receives the run and its nodes together) uses legacy epoch 0.
+  // A present but invalid value is not a legacy omission.
+  const displayedEpoch = run.retry_epoch === undefined ? 0 : run.retry_epoch
+  const validEpoch = typeof displayedEpoch === 'number' && Number.isSafeInteger(displayedEpoch) &&
+    displayedEpoch >= 0 && displayedEpoch < Number.MAX_SAFE_INTEGER
+  const currentChoice = retryChoice && retryChoice.impressionKey === recovery.impressionKey && retryChoice.expectedEpoch === displayedEpoch
+    ? retryChoice : null
+  // Discard the old confirmation even if a later refetch returns to the old impression.
+  if (retryChoice && !currentChoice) setRetryChoice(null)
+  const choosingRetry = !!currentChoice && (!recovery.locked || recovery.pendingMode === 'retry')
+  const latestNodes = new Map<string, RecoveryNode>()
+  for (const node of nodes) {
+    const previous = latestNodes.get(node.node_id)
+    // Match the server's latest-row ordering; attempt numbers may restart after manual retry.
+    if (!previous || startTime(node.started_at) > startTime(previous.started_at) ||
+      (startTime(node.started_at) === startTime(previous.started_at) &&
+        (Number.isSafeInteger(node.id) && Number.isSafeInteger(previous.id) ? node.id > previous.id :
+          previous.status === 'failed' && node.status !== 'failed'))) {
+      latestNodes.set(node.node_id, node)
+    }
+  }
+  const failedNodes = [...latestNodes.values()].filter(node => node.status === 'failed')
+  const canRetry = run.status === 'failed' && !!run.origin_bot_id && failedNodes.length > 0
+  const retryNodeId = failedNodes.some(node => node.node_id === currentChoice?.nodeId) ? currentChoice.nodeId : ''
   const [confirming, setConfirming] = useState(false)
   const [confirmingAbort, setConfirmingAbort] = useState(false)
 
@@ -58,8 +95,8 @@ function RunScopedSummaryHeader({ run, nodeCount, succeededCount, failedCount, o
 
   const handleRerun = useCallback((e: React.MouseEvent) => {
     e.stopPropagation()
-    rerunMutation.mutate(run.flow_id)
-  }, [rerunMutation, run.flow_id])
+    recovery.send({ mode: 'rerun' })
+  }, [recovery])
 
   const handleAbort = useCallback((e: React.MouseEvent) => {
     e.stopPropagation()
@@ -113,11 +150,23 @@ function RunScopedSummaryHeader({ run, nodeCount, succeededCount, failedCount, o
             <button
               type="button"
               onClick={handleRerun}
-              disabled={rerunMutation.isPending}
+              disabled={recovery.locked}
               className={`${actionClass} border-success/25 bg-card text-success hover:border-success/50 hover:bg-success/10`}
               title="重跑：重新发送原始命令到 Bot"
             >
-              {rerunMutation.isPending ? '⏳' : '🔄 重跑'}
+              {recovery.pendingMode === 'rerun' ? '发送重跑命令中…' : '🔄 重跑'}
+            </button>
+          )}
+          {canRetry && (
+            <button type="button" className={neutralActionClass} aria-expanded={choosingRetry} aria-controls={choosingRetry ? retryFormId : undefined}
+              disabled={!validEpoch || recovery.locked} title={validEpoch ? undefined : '无法确认 Run 的重试代次，请刷新运行详情。'} onClick={() => {
+                if (!validEpoch || recovery.locked) return
+                setRetryChoice(choosingRetry ? null : {
+                  nodeId: failedNodes.length === 1 ? failedNodes[0].node_id : '',
+                  impressionKey: recovery.impressionKey, expectedEpoch: displayedEpoch,
+                })
+              }}>
+              重试失败节点
             </button>
           )}
           {!readOnly && isAbortable && (
@@ -202,6 +251,45 @@ function RunScopedSummaryHeader({ run, nodeCount, succeededCount, failedCount, o
               🗑 删除
             </button>
           ))}
+        </div>
+      )}
+
+      {!readOnly && choosingRetry && canRetry && (
+        <form id={retryFormId} aria-label="重试失败节点" className="mt-3 flex flex-wrap items-end justify-end gap-2 rounded-lg border border-border bg-muted/40 p-3 text-xs"
+          onSubmit={event => {
+            event.preventDefault()
+            if (!currentChoice || !retryNodeId || recovery.locked) return
+            recovery.send({ mode: 'retry', nodeId: retryNodeId, expectedEpoch: currentChoice.expectedEpoch })
+          }}>
+          {failedNodes.length === 1 && retryNodeId ? <p className="mr-auto self-center text-muted-foreground">
+            在原 Run 中继续：<code className="break-all text-foreground">{retryNodeId}</code>
+          </p> : <label className="mr-auto flex min-w-0 flex-col gap-1 text-muted-foreground">
+            选择失败节点
+            <select className="max-w-full rounded-md border border-input bg-background p-1.5 text-foreground" value={retryNodeId}
+              disabled={recovery.locked} onChange={event => {
+                if (currentChoice) setRetryChoice({ ...currentChoice, nodeId: event.target.value })
+              }}>
+              <option value="">请选择一个节点</option>
+              {failedNodes.map(node => <option key={node.node_id} value={node.node_id}>
+                {node.node_title && node.node_title !== node.node_id ? `${node.node_title} · ${node.node_id}` : node.node_id}
+              </option>)}
+            </select>
+          </label>}
+          <button type="button" className={neutralActionClass} disabled={recovery.locked} onClick={() => setRetryChoice(null)}>取消重试</button>
+          <button type="submit" className={`${actionClass} border-primary bg-primary text-primary-foreground hover:bg-primary/90`}
+            disabled={!retryNodeId || recovery.locked}>
+            {recovery.pendingMode === 'retry' ? '发送重试请求中…' : '确认重试'}
+          </button>
+        </form>
+      )}
+      {!readOnly && recovery.notice && (
+        <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
+          <p role={recovery.rejected ? 'alert' : 'status'} className={`text-xs ${recovery.rejected ? 'text-destructive' : 'text-foreground'}`}>
+            {recovery.notice} {recovery.verifyHint}
+          </p>
+          {recovery.needsReview && (
+            <button type="button" className={neutralActionClass} onClick={recovery.acknowledgeReview}>我已核对运行记录</button>
+          )}
         </div>
       )}
 

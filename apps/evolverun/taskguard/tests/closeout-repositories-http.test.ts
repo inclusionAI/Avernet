@@ -1,17 +1,20 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { generateKeyPairSync, verify } from "node:crypto";
 import { createServer } from "node:http";
 import { ApiClient } from "../src/db/api-client.js";
 import { FlowRunApiRepository } from "../src/db/api-repositories/flow-run-api-repository.js";
 import { NodeExecutionApiRepository } from "../src/db/api-repositories/node-execution-api-repository.js";
 
 type Request = { method: string; path: string; body: any };
-async function fixture(t: any, handler: (request: Request) => { status?: number; body: unknown }) {
+async function fixture(t: any, handler: (request: Request) => { status?: number; body: unknown }, privateKeyB64?: string) {
   const requests: Request[] = [];
+  const wire: { raw: string; timestamp: string | string[] | undefined; signature: string | string[] | undefined }[] = [];
   const server = createServer(async (req, res) => {
     let raw = ""; for await (const chunk of req) raw += chunk;
     const request = { method: req.method!, path: req.url!, body: raw ? JSON.parse(raw) : undefined };
     requests.push(request);
+    wire.push({ raw, timestamp: req.headers["x-timestamp"], signature: req.headers["x-signature"] });
     const response = handler(request);
     res.writeHead(response.status ?? 200, { "content-type": "application/json" });
     res.end(JSON.stringify(response.body));
@@ -19,11 +22,62 @@ async function fixture(t: any, handler: (request: Request) => { status?: number;
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   t.after(() => new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())));
   const { port } = server.address() as { port: number };
-  const client = new ApiClient({ baseUrl: `http://127.0.0.1:${port}`, maxRetries: 1 });
-  return { requests, runs: new FlowRunApiRepository(client), nodes: new NodeExecutionApiRepository(client) };
+  const client = new ApiClient({ baseUrl: `http://127.0.0.1:${port}`, maxRetries: 1, privateKeyB64 });
+  return { requests, wire, runs: new FlowRunApiRepository(client), nodes: new NodeExecutionApiRepository(client) };
 }
 const completion = { status: "succeeded", currentPhase: "done", completedAt: 50 };
 const reap = { reason: "timeout", currentPhase: "timeout", completedAt: 50 };
+
+test("HTTP registration signs original Bot and session for the server's launch snapshot", async t => {
+  const keys = generateKeyPairSync("ed25519");
+  const privateKeyB64 = Buffer.from(keys.privateKey.export({ type: "pkcs8", format: "pem" })).toString("base64");
+  const { runs, requests, wire } = await fixture(t, () => ({ status: 201, body: { success: true } }), privateKeyB64);
+  const sessionId = "74313981-7237-45c3-a949-a899b959afc2";
+  const sessionKey = `agent:main:session:${sessionId}:user:owner`;
+  assert.equal(await runs.insert({ flowId: "taskguard-run", workflowId: "fixture-workflow", status: "running",
+    triggeredBy: "workflow", startedAt: 1_796_176_800, originBotId: "fixture-bot:owner", originSessionId: sessionId,
+    originSessionKey: sessionKey, inputJson: '{"message":"review this fixture"}' }), true);
+  assert.deepEqual(requests, [{ method: "POST", path: "/api/internal/runs", body: {
+    flow_id: "taskguard-run", workflow_id: "fixture-workflow", status: "running", triggered_by: "workflow",
+    input_json: '{"message":"review this fixture"}', node_count: 0, started_at: 1_796_176_800,
+    origin_session_key: sessionKey, origin_session_id: sessionId, origin_bot_id: "fixture-bot:owner",
+  } }]);
+  const [{ raw, timestamp, signature }] = wire;
+  assert.equal(typeof timestamp, "string");
+  assert.equal(typeof signature, "string");
+  assert.match(timestamp, /^[1-9]\d+$/);
+  assert.ok(verify(null, Buffer.from(`${timestamp}.${raw}`), keys.publicKey, Buffer.from(signature, "base64")));
+});
+
+test("strict retry uses only the new endpoint and passes a correlated epoch checkpoint", async t => {
+  const { runs, requests } = await fixture(t, () => ({ body: { success: true } }));
+  const recovery = { requestId: "Request-1", nodeId: "_Node.1:2~3" };
+  const stateJson = '{"workflowId":"workflow","retryEpoch":8}';
+  assert.equal(await runs.resumeRecoveryRetry("_Flow.1:2~3", 8, stateJson, recovery), "resumed");
+  assert.deepEqual(requests, [{ method: "PUT", path: "/api/internal/runs/_Flow.1%3A2~3/recovery-retry-resume",
+    body: { flow_id: "_Flow.1:2~3", retry_epoch: 8, state_json: stateJson, recovery } }]);
+});
+
+test("strict retry rejects old-server and ambiguous acknowledgements without falling back", async t => {
+  const replies = [{ status: 404, body: { success: false } }, { status: 409, body: { success: false } },
+    { status: 200, body: {} }, { status: 200, body: { success: 1 } }, { status: 200, body: { success: false } },
+    { status: 204, body: null }, { status: 301, body: { success: true } }];
+  let idx = 0;
+  const { runs, requests } = await fixture(t, () => replies[idx++]);
+  for (const { status } of replies) {
+    await assert.rejects(runs.resumeRecoveryRetry("Flow", 8, '{"retryEpoch":8}', { requestId: "req", nodeId: "node" }),
+      (error: { status?: number }) => error.status === status);
+  }
+  assert.equal(requests.length, replies.length);
+  assert.ok(requests.every(request => request.method === "PUT" && request.path.endsWith("/recovery-retry-resume")));
+});
+
+test("a response-normalizing legacy transport cannot send a strict retry", async () => {
+  const unsupported = async (): Promise<never> => { throw new Error("request must not be sent"); };
+  const runs = new FlowRunApiRepository({ get: unsupported, post: unsupported, put: unsupported, delete: unsupported });
+  await assert.rejects(runs.resumeRecoveryRetry("Flow", 1, '{"retryEpoch":1}', { requestId: "req", nodeId: "node" }),
+    /transport with explicit success acknowledgement/);
+});
 
 test("HTTP writes carry current_phase/retry_epoch, preserving positional customErrorText", async t => {
   const { requests, runs, nodes } = await fixture(t, () => ({ body: { success: true, data: { claimed: true, reconciled: 2 } } }));

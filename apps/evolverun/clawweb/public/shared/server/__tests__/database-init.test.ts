@@ -35,6 +35,7 @@ vi.mock("../schema-distributed-lock.js", () => ({ distributedLockMigrations: [] 
 vi.mock("../schema-aistudio-train.js", () => ({ aistudioTrainMigrations: [] }));
 vi.mock("../schema-approval-consumption.js", () => ({ approvalConsumptionMigrations: [] }));
 vi.mock("../schema-approval-input-snapshot.js", () => ({ approvalInputSnapshotMigrations: [] }));
+vi.mock("../schema-run-recovery-batch.js", () => ({ runRecoveryBatchMigrations: [] }));
 
 import { closeDatabase, initDatabase } from "../db.js";
 const ledgerInsert = "INSERT INTO schema_version (version, description) VALUES (?, ?)";

@@ -2,6 +2,8 @@ import { flowTimeoutElapsedMs } from "./recovery/timeout-clock.js";
 import { claimAsyncDriver, assertDriverCloseoutCurrent, asyncDriverRetryEpoch, markDriverCloseoutAdmitted, observeDriverPromise } from "./recovery/async-driver.js";
 import { stateAttemptEpoch } from "./db/repositories/retry-epoch.js";
 import { admitManualRetry } from "./recovery/manual-retry.js";
+import { requireRecoveryRetryRequest, type RetryCommandOptions } from "./recovery/retry-request.js";
+import { assertRecoveryRetryCheckpoint } from "./recovery/strict-retry.js";
 import { reapTimedOutRuns } from "./recovery/timeout-sweep.js";
 import { capturedRetryEpoch, captureStateAttempt } from "./recovery/attempt.js";
 import { CompletionPersistenceError, CompletionRejectedError, persistBeforePublish, retryTerminalWrite } from "./recovery/completion.js";
@@ -2708,8 +2710,9 @@ function ensureFlowStateDefaults(state: FlowState): FlowState {
   return state;
 }
 
-function parseFlowState(flow: Record<string, unknown>): FlowState {
-  const state = ensureFlowStateDefaults(parseRawFlowState(flow) as FlowState);
+function parseFlowState(flow: Record<string, unknown>, copy = false): FlowState {
+  const raw = parseRawFlowState(flow) as FlowState;
+  const state = ensureFlowStateDefaults(copy ? structuredClone(raw) : raw);
   captureStateAttempt(flow, state);
   return state;
 }
@@ -6345,12 +6348,16 @@ async function inferSingleCommandFlow(deps: ControllerDeps): Promise<Record<stri
   return null;
 }
 
-async function loadWorkflowForState(deps: ControllerDeps, state: FlowState): Promise<WorkflowSpec> {
+async function loadWorkflowForState(deps: ControllerDeps, state: FlowState, requireOriginal = false): Promise<WorkflowSpec> {
+  if (requireOriginal && (state.workflowSnapshot ? state.workflowSnapshot.id !== state.workflowId : !state.workflowPin?.workflowDigest)) {
+    throw new Error("Recovery retry requires the original workflow definition");
+  }
   if (state.workflowSnapshot) return state.workflowSnapshot;
   const lookup = await findWorkflowLookup(deps, state.workflowId);
   if (!lookup) {
     throw new Error(`Workflow "${state.workflowId}" pack 未安装或未被发现`);
   }
+  if (requireOriginal && !lookup.resolved) throw new Error("Recovery retry requires a verified workflow digest");
   if (lookup.resolved) {
     if (state.workflowPin?.workflowDigest && state.workflowPin.workflowDigest !== lookup.resolved.digest) {
       throw new Error(
@@ -7747,12 +7754,17 @@ export function validateRetrySegmentGraph(
 
 export async function handleRetry(
   deps: ControllerDeps,
-  params: { nodeId?: string; flowId?: string; reason?: string; useCurrentDef?: boolean; debug?: boolean; inputOverrides?: Record<string, string> },
+  params: RetryCommandOptions,
 ): Promise<string> {
-  const flow = await readCommandFlow(deps, params.flowId);
+  const recovery = params.recoveryEpoch === undefined ? undefined : requireRecoveryRetryRequest(params);
+  const repository = _flowRunRepository;
+  if (recovery && typeof repository?.resumeRecoveryRetry !== "function") throw new Error("Recovery retry requires a recovery-capable flow run repository");
+  const flow = recovery ? await deps.boundTaskFlow.get(recovery.flowId) : await readCommandFlow(deps, params.flowId);
+  if (!flow) throw new Error("Recovery retry flow not found in the bound session");
   const flowId = readFlowId(flow);
   const revision = typeof flow.revision === "number" ? flow.revision : 1;
-  const state = parseFlowState(flow);
+  const state = parseFlowState(flow, !!recovery);
+  if (recovery) assertRecoveryRetryCheckpoint(flow, state, deps.sessionKey, recovery);
   let workflow: WorkflowSpec;
   let currentResolved: ResolvedWorkflow | undefined = undefined;
   if (params.useCurrentDef) {
@@ -7760,7 +7772,7 @@ export async function handleRetry(
     workflow = lookup.workflow;
     currentResolved = lookup.resolved;
   } else {
-    workflow = await loadWorkflowForState(deps, state);
+    workflow = await loadWorkflowForState(deps, state, !!recovery);
   }
   // digest 守卫：--use-current-def 不带 --debug 时，若本地 pack 与采用的 DB 定义 digest 不同，提示加 --debug，避免默默跑旧版本
   let digestWarning = "";
@@ -7770,8 +7782,7 @@ export async function handleRetry(
       digestWarning = `⚠️ 本地 pack 与采用的 DB 定义不同（digest 不一致）。若想运行本地版本，请加 --debug；否则本次结果基于 DB 版本。\n`;
     }
   }
-  const selectedNodeId = findRetryTargetNodeId(workflow, state, params.nodeId);
-  const targetNodeId = promoteLoopRuntimeRetryTarget(state, selectedNodeId);
+  const targetNodeId = recovery?.nodeId ?? promoteLoopRuntimeRetryTarget(state, findRetryTargetNodeId(workflow, state, params.nodeId));
   const targetNode = workflow.nodes.find((node) => node.id === targetNodeId);
   if (!targetNode) throw new Error(`节点 ${targetNodeId} 不存在`);
 
@@ -7798,7 +7809,8 @@ export async function handleRetry(
   state.currentPhase = targetNode.phase;
   state.businessStatus = targetNode.businessStatus ?? state.businessStatus;
 
-  await admitManualRetry(_flowRunRepository, flowId, state);
+  await admitManualRetry(recovery ? repository : _flowRunRepository, flowId, state,
+    recovery && { requestId: recovery.requestId, nodeId: recovery.nodeId });
 
   const reason = params.reason ?? "用户手动重试";
   // 出处审计：用新定义续跑时，记录 continuedWithCurrentDef（不覆盖 workflowPin/workflowSnapshot）

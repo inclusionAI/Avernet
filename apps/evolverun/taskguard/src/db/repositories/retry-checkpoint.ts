@@ -1,4 +1,5 @@
 import { stateAttemptEpoch, nextAttemptState } from './retry-epoch.js';
+import { isRecoveryRequestId, isRecoveryRunToken, type RecoveryRetryAdmission } from '../../recovery/retry-request.js';
 
 function parseObject(value: unknown): Record<string, unknown> {
   const parsed: unknown = typeof value === 'string' ? JSON.parse(value) : value;
@@ -12,6 +13,17 @@ export function validateRetryCheckpoint(stateJson: string, nextEpoch: number, wo
   if (stateAttemptEpoch(state) !== nextEpoch) throw new Error('Retry checkpoint attempt mismatch');
   if (workflowId && state.workflowId != null && state.workflowId !== workflowId) throw new Error('Retry checkpoint identity mismatch');
   return state;
+}
+
+export function validateRecoveryRetryAdmission(
+  flowId: string, nextEpoch: number, stateJson: string, recovery: RecoveryRetryAdmission,
+): void {
+  if (!Number.isSafeInteger(nextEpoch) || nextEpoch < 1) throw new TypeError('retry epoch must advance to a positive safe integer');
+  if (!isRecoveryRunToken(flowId) || !isRecoveryRunToken(recovery?.nodeId) || !isRecoveryRequestId(recovery?.requestId)) {
+    throw new TypeError('Invalid recovery retry correlation');
+  }
+  if (typeof stateJson !== 'string') throw new TypeError('Recovery retry requires a checkpoint JSON string');
+  validateRetryCheckpoint(stateJson, nextEpoch);
 }
 
 /** Retry admission updates both canonical and historical state in the same row CAS. */

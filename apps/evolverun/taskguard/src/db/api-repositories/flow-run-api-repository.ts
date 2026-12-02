@@ -4,13 +4,14 @@
  * Calls evolvetrace's /api/internal/runs endpoints.
  * When ApiClient has no privateKeyB64, requests are sent unsigned.
  */
-import type { ApiClient } from "../api-client.js";
+import type { IApiClient } from "../api-client/types.js";
 import { FlowRunRepository, type FlowRunRow, type FlowRunInsert, type FlowRunCompletion, type FindFlowRunsOptions } from "../repositories/flow-run-repository.js";
 import type { IFlowRunRepository, FlowRunReapFields } from "../repositories/types.js";
 import { safeJsonStringify } from "../safe-json.js";
 import { expectedRetryEpoch } from "../repositories/retry-epoch.js";
 import { assertWriteAccepted } from "./write-response.js";
-import { validateRetryCheckpoint } from "../repositories/retry-checkpoint.js";
+import { validateRecoveryRetryAdmission, validateRetryCheckpoint } from "../repositories/retry-checkpoint.js";
+import type { RecoveryRetryAdmission } from "../../recovery/retry-request.js";
 
 // ── API Request/Response types ──
 
@@ -37,7 +38,7 @@ type InternalRunBody = {
 // ── Repository ──
 
 export class FlowRunApiRepository implements IFlowRunRepository {
-  constructor(private api: ApiClient) {}
+  constructor(private api: IApiClient) {}
 
   private normalizeRow(row: any): FlowRunRow {
     return {
@@ -216,6 +217,17 @@ export class FlowRunApiRepository implements IFlowRunRepository {
     const resp = await this.api.put(`/api/internal/runs/${encodeURIComponent(flowId)}/retry-resume`,
       { retry_epoch: retryEpoch, ...(stateJson === undefined ? {} : { state_json: stateJson }) });
     assertWriteAccepted(resp, "resumeForRetry");
+    return 'resumed';
+  }
+
+  async resumeRecoveryRetry(flowId: string, retryEpoch: number, stateJson: string, recovery: RecoveryRetryAdmission): Promise<'resumed'> {
+    validateRecoveryRetryAdmission(flowId, retryEpoch, stateJson, recovery);
+    if (!this.api.putWithExplicitSuccess) throw new Error("Recovery retry requires a transport with explicit success acknowledgement");
+    const { requestId, nodeId } = recovery;
+    // Request signing covers the JSON body, not the route path.
+    const resp = await this.api.putWithExplicitSuccess(`/api/internal/runs/${encodeURIComponent(flowId)}/recovery-retry-resume`,
+      { flow_id: flowId, retry_epoch: retryEpoch, state_json: stateJson, recovery: { requestId, nodeId } });
+    assertWriteAccepted(resp, "resumeRecoveryRetry");
     return 'resumed';
   }
 
