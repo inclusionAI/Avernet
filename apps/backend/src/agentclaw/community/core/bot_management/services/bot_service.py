@@ -5228,11 +5228,6 @@ class BotService(BotServiceProtocol):
             self._assert_guarded_lifecycle_mutable(
                 current_bot or bot, guarded=require_active_binding_id is not None,
             )
-            # Under-lock verification: the backup must still match the binding
-            # and container identity we are about to replace. On failure the
-            # existing except/finally below releases the lock untouched.
-            if verify_restart_backup is not None:
-                verify_restart_backup()
             in_place = (
                 binding_id
                 and current_device_provider == BAAS_DEVICE_PROVIDER
@@ -5248,6 +5243,11 @@ class BotService(BotServiceProtocol):
                     bool(in_place),
                     expected_binding_id=require_active_binding_id,
                 )
+            # Under-lock verification: the backup must still match the binding
+            # and container identity we are about to replace. On failure the
+            # existing except/finally below releases the lock untouched.
+            if verify_restart_backup is not None:
+                verify_restart_backup()
             if bot.get("bot_type") == "service" and not self.is_teclaw_bot(
                 bot.get("active_engine")
             ):

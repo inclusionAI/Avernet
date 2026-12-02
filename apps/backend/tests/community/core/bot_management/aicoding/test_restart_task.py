@@ -948,6 +948,7 @@ async def test_require_active_binding_id_enqueues_standard_coding_restart_when_i
     queued = s.queue.find_by_idempotency_key(TASK_TYPE, task_key("b", "o"))
     assert queued is not None
     assert queued.kind == TASK_TYPE
+    assert queued.payload["require_active_binding_id"] == 7
     assert result["restart_in_progress"] is True
     s.service.restart_bot.assert_not_called()
 
@@ -956,6 +957,56 @@ async def test_require_active_binding_id_enqueues_standard_coding_restart_when_i
         await BotService.restart_bot_async(
             s.service, bot_id="b", user_id="o", require_active_binding_id=7,
         )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("bot_patch", "binding_patch", "expected_bot_status"),
+    [
+        ({"status": "STOPPED"}, {}, "STOPPED"),
+        ({"status": "FAILED"}, {}, "FAILED"),
+        ({}, {"status": "PENDING"}, "ACTIVE"),
+        ({}, {"status": "STOPPED"}, "ACTIVE"),
+    ],
+)
+async def test_guarded_coding_restart_fails_without_mutation_when_active_state_changes_after_enqueue(
+    setup, bot_patch, binding_patch, expected_bot_status,
+):
+    s = setup
+    await BotService.restart_bot_async(
+        s.service, bot_id="b", user_id="o", require_active_binding_id=7,
+    )
+    queued = s.queue.find_by_idempotency_key(TASK_TYPE, task_key("b", "o"))
+    s.repo.bot.update(bot_patch)
+    s.binding.update(binding_patch)
+
+    result = s.handler.handle(queued.payload)
+    assert isinstance(result, Fail)
+    s.service.restart_bot.assert_not_called()
+    assert s.repo.bot["status"] == expected_bot_status
+
+
+@pytest.mark.asyncio
+async def test_guarded_coding_fallback_provider_reschedules_on_lock_held_and_forwards_guard(setup):
+    from agentclaw.community.core.bot_management.errors import DeviceRestartDeferred
+
+    s = setup
+    s.binding["device_provider"] = "custom_provider"
+    await BotService.restart_bot_async(
+        s.service, bot_id="b", user_id="o", require_active_binding_id=7,
+    )
+    queued = s.queue.find_by_idempotency_key(TASK_TYPE, task_key("b", "o"))
+
+    s.service.restart_bot.side_effect = DeviceRestartDeferred("lifecycle_lock_held")
+    rescheduled = s.handler.handle(queued.payload)
+    assert isinstance(rescheduled, Reschedule)
+    assert s.service.restart_bot.call_args.kwargs["require_active_binding_id"] == 7
+    assert journal(s.repo.bot)["phase"] == "BACKING_UP"
+
+    s.service.restart_bot.side_effect = DeviceRestartDeferred("target_changed")
+    failed = s.handler.handle(queued.payload)
+    assert isinstance(failed, Fail)
+    assert s.repo.bot["status"] == "ACTIVE"
 
 
 @pytest.mark.asyncio
