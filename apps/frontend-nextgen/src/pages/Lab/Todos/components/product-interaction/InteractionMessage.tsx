@@ -13,14 +13,12 @@ import {
 interface InteractionMessageProps {
   interaction: TodoProductInteraction;
   blocking: boolean;
-  humanName: string;
   onCancel: (interactionId: string) => Promise<boolean> | boolean;
 }
 
 export function InteractionMessage({
   interaction,
   blocking,
-  humanName,
   onCancel,
 }: InteractionMessageProps) {
   const isStopRequest = interaction.kind === 'stop_request';
@@ -54,7 +52,7 @@ export function InteractionMessage({
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-sm font-medium text-foreground">
-              {interaction.actorName || humanName}
+              {interaction.actorName || interaction.actorId}
             </span>
             {isStopRequest ? (
               <Badge className="border border-warning/30 bg-warning/10 px-1.5 py-0.5 text-[10px] text-warning">

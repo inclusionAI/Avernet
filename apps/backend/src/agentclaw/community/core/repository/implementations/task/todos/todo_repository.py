@@ -473,18 +473,21 @@ class TodoRepository(TodoRepositoryProtocol):
         *,
         statuses: tuple[TodoStatus, ...],
         limit: int,
+        excluded_todo_ids: tuple[str, ...] = (),
     ) -> tuple[TodoRecord, ...]:
         if not statuses:
             return ()
         if type(limit) is not int or limit < 1:
             raise ValueError("limit must be a positive integer")
         with self._db.orm_session() as db:
+            query = self._scoped_query(db).filter(
+                TodoModel.status.in_([status.value for status in statuses]),
+                TodoModel.product_collet_id.isnot(None),
+            )
+            if excluded_todo_ids:
+                query = query.filter(TodoModel.todo_id.notin_(excluded_todo_ids))
             rows = (
-                self._scoped_query(db)
-                .filter(
-                    TodoModel.status.in_([status.value for status in statuses]),
-                    TodoModel.product_collet_id.isnot(None),
-                )
+                query
                 .order_by(asc(TodoModel.gmt_create), asc(TodoModel.id))
                 .limit(limit)
                 .all()

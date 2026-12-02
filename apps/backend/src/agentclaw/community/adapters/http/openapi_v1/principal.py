@@ -163,6 +163,16 @@ def caller_owner_id(principal: Principal) -> str:
     return str(user_id)
 
 
+def caller_user_display_name(principal: Principal) -> str:
+    """Return a stable display-name snapshot for the verified end user."""
+    user = getattr(principal, "user", None)
+    for field in ("display_name", "full_name", "username"):
+        value = getattr(user, field, None)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return caller_owner_id(principal)
+
+
 def caller_names_a_user(principal: Principal) -> bool:
     """Whether the credential names an end user, tolerantly.
 
