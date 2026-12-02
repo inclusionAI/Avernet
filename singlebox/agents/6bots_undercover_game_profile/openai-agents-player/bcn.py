@@ -236,16 +236,24 @@ class BotConnection:
         def consume_result(task: asyncio.Task) -> None:
             if not task.cancelled():
                 task.exception()
-                if run.outcome in {"aborted", "timeout", "disconnected"}:
+                if run.outcome in {"aborted", "timeout", "disconnected", "abstained_at_deadline"}:
                     run_audit("late_result_discarded")
 
         worker.add_done_callback(consume_result)
         try:
-            remaining = max(0, run.timeout - (time.monotonic() - run.started))
-            done, _ = await asyncio.wait({worker}, timeout=remaining)
-            if not done or time.monotonic() - run.started >= run.timeout:
+            deadline = run.started + run.timeout
+            can_abstain = run.game_task.kind == "vote" and run.game_task.allow_abstain
+            # Leave time to deliver the legal abstention while BCS still accepts the result.
+            reserve = min(1.0, run.timeout / 5) if can_abstain else 0.0
+            done, _ = await asyncio.wait({worker}, timeout=max(0, deadline - time.monotonic() - reserve))
+            if time.monotonic() >= deadline or (not done and not can_abstain):
                 if self.claim(run, "timeout"):
                     await self.run_event(run, "error", errorCode="TIMEOUT", errorMessage="player run timed out")
+                return
+            if not done:
+                if self.claim(run, "abstained_at_deadline"):
+                    run_audit("fallback_abstain", reason="model_deadline")
+                    await self.run_event(run, "final", content="我弃权", stopReason="complete")
                 return
             try:
                 reply = worker.result()

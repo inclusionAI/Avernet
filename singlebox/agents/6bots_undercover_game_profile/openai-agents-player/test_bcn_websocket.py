@@ -59,8 +59,8 @@ class WebSocketTest(unittest.IsolatedAsyncioTestCase):
         }))
         return socket
 
-    async def send_vote(self, socket, run_id, request_id):
-        frame = send_task(run_id, VOTE)
+    async def send_vote(self, socket, run_id, request_id, text=VOTE, **overrides):
+        frame = send_task(run_id, text, **overrides)
         frame["id"] = request_id
         await socket.send(json.dumps(frame))
         self.assertEqual(await self.read_frame(socket), {
@@ -122,6 +122,43 @@ class WebSocketTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(reply["ok"], reply)
         await self.assert_vote(socket, "structured")
         self.assertEqual(inputs, [VOTE])
+
+    async def test_vote_deadline_abstains_only_when_the_referee_allows_it(self):
+        cancelled = asyncio.Event()
+        release = asyncio.Event()
+        late = asyncio.Event()
+
+        async def decide(task, session, audit):
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                cancelled.set()
+                await release.wait()
+                late.set()
+                return "我投2号"
+
+        await self.start_player(decide)
+        socket = await self.connect_player()
+        pk = VOTE.replace("第 1 轮投票", "第 1 轮 PK 投票")
+        for run_id, text, state in (("normal", VOTE, "final"), ("pk", pk, "error")):
+            with self.subTest(run_id=run_id):
+                cancelled.clear()
+                release.clear()
+                late.clear()
+                await self.send_vote(socket, run_id, f"send-{run_id}", text, timeout_ms=600)
+                try:
+                    packet = (await self.read_frame(socket))["payload"]
+                    self.assertEqual((packet["runId"], packet["sessionId"], packet["state"]), (run_id, SESSION, state))
+                    if state == "final":
+                        self.assertEqual(packet["content"], "我弃权")
+                    else:
+                        self.assertEqual(packet["errorCode"], "TIMEOUT")
+                    await asyncio.wait_for(cancelled.wait(), 2)
+                finally:
+                    release.set()
+                    await asyncio.wait_for(late.wait(), 2)
+                with self.assertRaises(asyncio.TimeoutError):
+                    await asyncio.wait_for(socket.recv(), 0.1)
 
     async def test_abort_discards_late_vote_on_the_wire(self):
         started = asyncio.Event()
