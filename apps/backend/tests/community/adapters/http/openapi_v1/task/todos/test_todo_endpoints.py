@@ -1483,6 +1483,7 @@ async def test_todo_progress_route_projects_stable_service_value():
         principal={"user_id": "human_1"},
         user_id="human_1",
         expanded_stage_code="stage_1",
+        rollout_id=7,
         message_limit=25,
         service=service,
     )
@@ -1493,6 +1494,7 @@ async def test_todo_progress_route_projects_stable_service_value():
             "todo_id": "todo_1",
             "actor_id": "human_1",
             "expanded_stage_code": "stage_1",
+            "rollout_id": 7,
             "limit": 25,
         }
     ]

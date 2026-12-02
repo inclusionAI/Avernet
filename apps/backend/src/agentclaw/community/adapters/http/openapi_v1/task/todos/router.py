@@ -651,6 +651,11 @@ async def get_todo_progress(
         max_length=256,
         description="Optional persisted stage code whose sub-step projection loads.",
     ),
+    rollout_id: int | None = Query(
+        default=None,
+        ge=1,
+        description="Optional plan rollout to expand instead of the runtime focus.",
+    ),
     message_limit: int = Query(
         default=50,
         ge=1,
@@ -667,6 +672,7 @@ async def get_todo_progress(
         todo_id=todo_id,
         actor_id=actor_id,
         expanded_stage_code=expanded_stage_code,
+        rollout_id=rollout_id,
         limit=message_limit,
     )
     return envelope(TodoProgressResponse.from_record(progress), request)

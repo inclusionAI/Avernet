@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from agentclaw.community.core.task.todos.models import TodoStatus
 from agentclaw.community.core.task.todos.progress_models import (
     TodoProgress,
+    TodoRolloutSummary,
     TodoStageProgress,
 )
 
@@ -187,6 +188,47 @@ class TodoStageProgressResponse(BaseModel):
         )
 
 
+class TodoRolloutSummaryResponse(BaseModel):
+    """One plan/ColletRollout summary shown beside the stage timeline."""
+
+    rollout_id: int = Field(description="ColletRollout identity.")
+    ordinal: int = Field(description="Stable ordinal inside the Collet.")
+    title: str = Field(description="Bounded plan title.")
+    status: TodoProgressStageStatusSchema = Field(description="Rollout state.")
+    is_focus: bool = Field(description="Whether this rollout is the runtime focus.")
+    is_winner: bool = Field(description="Whether this rollout was selected as winner.")
+    selected: bool = Field(description="Whether this summary is currently expanded.")
+    plan_digest: str | None = Field(
+        default=None, description="Frozen MultiRollout plan digest when available."
+    )
+    outputs: list[TodoProgressOutputResponse] = Field(
+        default_factory=list,
+        description="Bounded artifact references produced by this rollout.",
+    )
+
+    @classmethod
+    def from_record(cls, record: TodoRolloutSummary) -> "TodoRolloutSummaryResponse":
+        return cls(
+            rollout_id=record.rollout_id,
+            ordinal=record.ordinal,
+            title=record.title,
+            status=record.status.value,
+            is_focus=record.is_focus,
+            is_winner=record.is_winner,
+            selected=record.selected,
+            plan_digest=record.plan_digest,
+            outputs=[
+                TodoProgressOutputResponse(
+                    artifact_id=output.artifact_id,
+                    kind=output.kind,
+                    name=output.name,
+                    summary=output.summary,
+                )
+                for output in record.outputs
+            ],
+        )
+
+
 class TodoProgressResponse(BaseModel):
     """Complete progress projection for one Product or Legacy Todo."""
 
@@ -214,6 +256,18 @@ class TodoProgressResponse(BaseModel):
         default=None,
         description="Product runtime stopped fact when available.",
     )
+    rollouts: list[TodoRolloutSummaryResponse] = Field(
+        default_factory=list,
+        description="All plan rollouts visible to the product, stable by ordinal.",
+    )
+    focus_rollout_id: int | None = Field(
+        default=None,
+        description="Current runtime focus rollout identity.",
+    )
+    selected_rollout_id: int | None = Field(
+        default=None,
+        description="Rollout whose stage details this response expands.",
+    )
     stages: list[TodoStageProgressResponse] = Field(
         description="Product-owned stage skeleton with runtime state."
     )
@@ -235,6 +289,12 @@ class TodoProgressResponse(BaseModel):
             current_stage_code=record.current_stage_code,
             rollout_revision=record.rollout_revision,
             stopped=record.stopped,
+            rollouts=[
+                TodoRolloutSummaryResponse.from_record(rollout)
+                for rollout in record.rollouts
+            ],
+            focus_rollout_id=record.focus_rollout_id,
+            selected_rollout_id=record.selected_rollout_id,
             stages=[
                 TodoStageProgressResponse.from_record(stage) for stage in record.stages
             ],

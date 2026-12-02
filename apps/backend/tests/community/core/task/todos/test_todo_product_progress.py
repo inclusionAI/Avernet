@@ -239,11 +239,13 @@ class RecordingProductProfiles:
         *,
         rollouts: list[ColletRollout] | None = None,
         metadata: object = "present",
+        control: dict[str, Any] | None = None,
         details: StageRolloutDetails | None = None,
         failure: Exception | None = None,
     ) -> None:
         self.rollouts = rollouts or [_rollout(rollout_id=500), _rollout(rollout_id=501)]
         self.metadata = metadata
+        self.control = control
         self.details = details or StageRolloutDetails(
             stage_rollout_id=1001,
             session_id="session_1",
@@ -276,7 +278,13 @@ class RecordingProductProfiles:
         if not all_rollout:
             values = [values[-1]]
         if self.metadata == "present":
-            return RolloutList(values, 4, current_rollout_id, False)
+            return RolloutList(
+                values,
+                4,
+                current_rollout_id,
+                False,
+                multi_rollout_control=self.control,
+            )
         return values
 
     async def query_stage_rollout_details(
@@ -355,15 +363,69 @@ def test_rollout_parser_rejects_missing_metadata() -> None:
         parse_product_rollouts([_rollout()])
 
 
-def test_service_queries_current_rollout_and_reads_persisted_projection() -> None:
-    products = RecordingProductProfiles()
-    projection = RecordingProjection()
-    service = TodoProductProgressService(
-        todos=_Todos(_todo()),
-        bot_teams=_BotTeams(),
-        product_profiles=products,
-        projection=projection,
+def test_service_exposes_all_plan_rollouts_and_expands_selected_one() -> None:
+    first = _rollout(rollout_id=500)
+    first = ColletRollout(
+        first.collet_id,
+        first.rollout_id,
+        [
+            _runtime_stage(0, status=StatusEnum.ACCEPTANCE_SUCCEED),
+            _runtime_stage(1, status=StatusEnum.RUNNING, stage_rollout_id=2001),
+        ],
+        "方案标题：页面优先\n方案内容：先做页面",
+        StatusEnum.RUNNING,
     )
+    second = _rollout(rollout_id=501)
+    products = RecordingProductProfiles(
+        rollouts=[first, second],
+        control={
+            "strategy": "parallel_best_of",
+            "focus": 501,
+            "winner": None,
+            "candidates": [
+                {"rollout_id": 500, "ordinal": 1, "plan_digest": "a" * 64},
+                {"rollout_id": 501, "ordinal": 2, "plan_digest": "b" * 64},
+            ],
+        },
+    )
+    service, _todos, _teams, _profiles = _service(products=products)
+
+    progress = asyncio_run(
+        service.get_progress(
+            todo_id="todo_1", actor_id="human_1", rollout_id=500, limit=25
+        )
+    )
+
+    assert progress.selected_rollout_id == 500
+    assert progress.focus_rollout_id == 501
+    assert [(item.rollout_id, item.title) for item in progress.rollouts] == [
+        (500, "页面优先"),
+        (501, "todo snapshot"),
+    ]
+    assert progress.rollouts[0].selected is True
+    assert progress.rollouts[1].is_focus is True
+    assert products.calls[-1]["stage_rollout_id"] == 2001
+
+
+def test_adaptive_history_is_not_projected_as_plan_cards() -> None:
+    products = RecordingProductProfiles(
+        rollouts=[_rollout(rollout_id=500)],
+        control={
+            "strategy": "adaptive_until_accepted",
+            "focus": 500,
+            "candidates": [{"rollout_id": 500, "ordinal": 1}],
+        },
+    )
+    service, _todos, _teams, _profiles = _service(products=products)
+
+    progress = asyncio_run(service.get_progress(todo_id="todo_1", actor_id="human_1"))
+
+    assert progress.rollouts == ()
+    assert progress.selected_rollout_id == 500
+
+
+def test_service_queries_current_rollout_and_only_the_current_stage_details() -> None:
+    service, _todos, _teams, products = _service()
 
     progress = asyncio_run(
         service.get_progress(todo_id="todo_1", actor_id="human_1", limit=25)

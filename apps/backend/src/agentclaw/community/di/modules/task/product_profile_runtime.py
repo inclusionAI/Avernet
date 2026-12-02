@@ -111,6 +111,9 @@ from agentclaw.community.core.task.context_collab.l6_products.product_profile_se
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.candidate_skills import (
     ProductProfileCandidateSkills,
 )
+from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.plan_bot import (
+    ProductPlanBot,
+)
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.service import (
     ProductProfileService,
 )
@@ -331,6 +334,21 @@ class ProductProfileRuntimeModule(Module):
 
     @singleton
     @provider
+    @inject
+    def plan_bot(
+        self, injector: Injector, configs: TaskConfigRepositoryProtocol
+    ) -> ProductPlanBot:
+        bot = self._optional(injector, OpenApiBotDeliveryPort)
+        bots = self._optional(injector, BotRepository)
+        return ProductPlanBot(
+            configs,
+            get_current_env(),
+            bot,
+            BotRepositoryRolloutIdentity(bots) if bots is not None else None,
+        )
+
+    @singleton
+    @provider
     def service(
         self,
         repository: ProductProfileRepository,
@@ -343,6 +361,7 @@ class ProductProfileRuntimeModule(Module):
         activity: ProductInteractionActivity,
         collaboration_runtime: DslProductRuntime,
         platform_auto: PlatformAutoService,
+        planner: ProductPlanBot,
     ) -> ProductProfileServiceProtocol:
         return ProductProfileService(
             repository,
@@ -355,6 +374,7 @@ class ProductProfileRuntimeModule(Module):
             activity=activity,
             collaboration_runtime=collaboration_runtime,
             platform_auto=platform_auto,
+            planner=planner,
         )
 
     @singleton

@@ -41,10 +41,12 @@ from agentclaw.community.core.task.context_collab.l4_context_primitives.product_
 )
 from agentclaw.community.core.task.context_collab.l5_methods.multi_rollout_contracts import (
     AdjustmentProposal,
+    CandidateScore,
     StrategyDescriptor,
 )
 from agentclaw.community.core.task.context_collab.l5_methods.multi_rollout_policy import (
     AdaptiveUntilAccepted,
+    ParallelBestOf,
 )
 from agentclaw.community.core.task.context_collab.l5_methods.rollout_contracts import (
     Adjustment,
@@ -67,6 +69,7 @@ from .replanning_conversation import (
     ReplanningConversationRepository,
     wait_for_replanning_run,
 )
+from .plan_bot_constants import PLAN_SELECTION_REF
 from .stage_replanning import (
     parse_replanning_result,
     render_replanning_request,
@@ -148,7 +151,12 @@ class OpenApiProgressEvidence:
 
 
 class AdaptiveStageImprovementStrategy:
-    """Call the configured dedicated replanning Bot, never the Stage executor."""
+    """Hosted strategy adapter for adaptive iteration and plan-Bot fan-out.
+
+    Adaptive profiles call the configured replanning Bot, never the Stage
+    executor. Plan-Bot profiles use deterministic ordinal selection over
+    candidates that already passed frozen trusted acceptance.
+    """
 
     _REFERENCE = "stage-improvement-agent@1"
     _RUBRIC = "human-feedback-stage-improvement@1"
@@ -170,6 +178,22 @@ class AdaptiveStageImprovementStrategy:
 
     def require(self, policy, stages, context) -> StrategyDescriptor:
         del context
+        if type(policy.strategy) is ParallelBestOf:
+            if policy.strategy.selection_ref != PLAN_SELECTION_REF:
+                raise Invalid("parallel selection capability is not installed")
+            if any(
+                candidate.agent_type != "bot"
+                for stage in stages
+                for candidate in stage.candidates
+            ):
+                raise Invalid("plan fan-out only installs Bot execution candidates")
+            return StrategyDescriptor(
+                reference=PLAN_SELECTION_REF,
+                rubric="plan-bot/first-accepted@1",
+                evaluator_ref="trusted-evidence/v1",
+                minimum=0,
+                maximum=1,
+            )
         if (
             type(policy.strategy) is not AdaptiveUntilAccepted
             or policy.strategy.adaptation_ref != self._REFERENCE
@@ -190,9 +214,20 @@ class AdaptiveStageImprovementStrategy:
             maximum=1,
         )
 
-    async def evaluate(self, *args):
-        del args
-        raise Invalid("adaptive strategy does not select parallel candidates")
+    async def evaluate(self, descriptor, snapshot, qualified, context):
+        del snapshot, context
+        if (
+            type(descriptor) is not StrategyDescriptor
+            or descriptor.reference != PLAN_SELECTION_REF
+        ):
+            raise Invalid("adaptive strategy does not select parallel candidates")
+        # Every qualified candidate already passed frozen trusted acceptance.
+        # The controller breaks equal scores by candidate ordinal, so the
+        # earliest qualified plan wins deterministically without a new Agent.
+        return tuple(
+            CandidateScore(rollout_id, 1, "passed frozen trusted acceptance")
+            for rollout_id in qualified
+        )
 
     @runtime_logged
     async def propose_adjustment(
@@ -433,6 +468,14 @@ class AdaptiveProductFeedbackInteraction:
     async def propose(self, snapshot, content, context):
         if snapshot.stopped:
             raise Conflict("rollout has been stopped")
+        if snapshot.multi is not None and isinstance(
+            snapshot.multi.policy.strategy, ParallelBestOf
+        ):
+            # A plan batch only accepts explicit human stop; producing another
+            # candidate or editing a plan would be a different strategy.
+            return await FeedbackShutdownInteraction().propose(
+                snapshot, content, context
+            )
         failed = tuple(
             stage.name
             for stage in snapshot.current().stages

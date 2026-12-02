@@ -78,6 +78,7 @@ internal_dependencies:
   - agentclaw.community.core.task.context_collab
   - agentclaw.community.core.task.task_runner.client
   - agentclaw.community.core.task.task_config
+  - agentclaw.community.core.task.domain.json_extract
   - agentclaw.community.utils.avernet_tenant
 ```
 
@@ -220,6 +221,39 @@ creation still works without Bot runtime capabilities; with one, notification
 failure is visible even though Profile persistence has already succeeded. No
 DDL, HTTP body or response-field change is required. See the
 [creation/notification tests](../../../../../../../../tests/community/core/task/context_collab/product_profile_service/test_candidate_skills.py).
+
+## Plan-Bot rollout fan-out
+
+An environment-scoped `single_string` task config named `to_do_task_plan_bot`
+can expand one Collet input into several distinct candidate plans before any
+candidate exists:
+
+```json
+{"plan_bot_id": "<bot identity>", "multi_rollout": 3, "max_concurrency": 3, "timeout_seconds": 300}
+```
+
+- `plan_bot_id` blank or the row absent keeps the existing interactive
+  AdaptiveUntilAccepted composition and one rollout.
+- A configured plan Bot makes Profile creation install a
+  `ParallelBestOf` composition whose selection is the deterministic
+  `plan-bot-fanout/first-accepted@1` capability. `create_product_collet` calls
+  the Bot once with the unchanged Todo content and requires exactly
+  `multi_rollout` strict JSON plans (`todo-plan@1`). The plan text becomes each
+  candidate ColletRollout's content; candidates keep independent sessions,
+  artifacts and concurrency admission.
+- The Bot response is untrusted: schema, count, uniqueness, titles and 16 KiB
+  content bounds are validated before persistence. A malformed config, failed
+  run or wrong plan count fails the Collet creation and remains retryable by the
+  Todo product; no partial plan batch is stored.
+- Selection requires frozen trusted acceptance. Equal qualified candidates are
+  resolved by candidate ordinal, never by completion order. Human input on a
+  plan batch can only request an explicit stop; it cannot silently create a new
+  plan or edit the frozen graph.
+
+The Todo progress read model exposes every rollout as a bounded plan summary
+(`rollouts`, `focus_rollout_id`, `selected_rollout_id`). `GET /todos/{id}/progress`
+accepts an optional `rollout_id` to expand a non-focus plan's stages without
+moving the runtime focus.
 
 ## Creation, queries and revision metadata
 
