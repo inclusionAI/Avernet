@@ -147,6 +147,9 @@ export interface TodoArtifactDto extends BackendUnknownRecord {
   kind?: string;
   content?: BackendUnknownRecord;
   created_at?: string;
+  /** Opaque backend content fingerprint used to detect preview content updates. */
+  content_version?: string;
+  updated_at?: string;
 }
 
 export interface TodoPageDto {

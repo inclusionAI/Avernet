@@ -168,6 +168,10 @@ interface TodoArtifactBase {
   executionId: string;
   artifactName: string;
   createdAt: string;
+  /** Opaque content fingerprint from the backend; changes when artifact content changes. */
+  contentVersion?: string;
+  /** Backend record update time; Product runtime may use the owning Todo update time. */
+  updatedAt?: string;
 }
 
 export type TodoArtifact =

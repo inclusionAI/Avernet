@@ -1217,6 +1217,10 @@ async def test_list_artifacts_returns_public_content_without_storage_id():
         "size": 4,
         "is_final_artifact": True,
     }
+    # Opaque version and update time let the workbench detect content changes
+    # without re-reading the file bytes during polling.
+    assert payload.data[0].content_version == "hash"
+    assert payload.data[0].updated_at == NOW.isoformat()
     assert service.calls == [
         {
             "op": "list_artifacts",

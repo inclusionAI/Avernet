@@ -259,7 +259,17 @@ export function mapTodoArtifactDto(dto: TodoArtifactDto): TodoArtifact | null {
   const kind = stringValue(dto.kind).toLowerCase();
   const content = recordValue(dto.content);
   const isFinalArtifact = Boolean(content.is_final_artifact);
-  const base = { artifactId, todoId, executionId, artifactName, createdAt };
+  const contentVersion = stringValue(dto.content_version);
+  const updatedAt = stringValue(dto.updated_at);
+  const base = {
+    artifactId,
+    todoId,
+    executionId,
+    artifactName,
+    createdAt,
+    contentVersion: contentVersion || undefined,
+    updatedAt: updatedAt || undefined,
+  };
 
   if (!artifactId || !todoId || !executionId) return null;
   if (kind === 'text') {

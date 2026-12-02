@@ -55,9 +55,15 @@ def _artifact_content_hash(
     *,
     artifact_name: str,
     content: dict[str, object],
+    file_content_sha256: str | None = None,
 ) -> str:
+    payload: dict[str, object] = {"artifact_name": artifact_name, "content": content}
+    if file_content_sha256 is not None:
+        # Public file content only carries display metadata, so include the bytes'
+        # digest in the opaque version to detect same-name/same-size replacements.
+        payload["file_content_sha256"] = file_content_sha256
     canonical = json.dumps(
-        {"artifact_name": artifact_name, "content": content},
+        payload,
         ensure_ascii=False,
         sort_keys=True,
         separators=(",", ":"),
@@ -75,6 +81,7 @@ def _product_artifacts(
     for rollout in rollouts:
         for stage in rollout.stages:
             for index, artifact in enumerate(stage.artifacts, start=1):
+                file_content_sha256: str | None = None
                 if isinstance(artifact.content, ArtifactContentText):
                     kind = TodoArtifactKind.TEXT
                     content = {"text": artifact.content.text}
@@ -92,6 +99,13 @@ def _product_artifacts(
                     )
                 elif isinstance(artifact.content, ArtifactContentFile):
                     kind = TodoArtifactKind.FILE
+                    file_content_sha256 = hashlib.sha256(
+                        (
+                            f"{artifact.content.artifact_id}\n"
+                            f"{artifact.content.storage_path}\n"
+                            f"{artifact.content.file_content}"
+                        ).encode("utf-8")
+                    ).hexdigest()
                     content = {
                         "file_name": artifact.content.file_name,
                         "file_type": artifact.content.file_type,
@@ -121,6 +135,7 @@ def _product_artifacts(
                         content_hash=_artifact_content_hash(
                             artifact_name=artifact.name,
                             content=normalized_content,
+                            file_content_sha256=file_content_sha256,
                         ),
                         creator=stage.assignee_uuid,
                         created_at=todo.updated_at,
