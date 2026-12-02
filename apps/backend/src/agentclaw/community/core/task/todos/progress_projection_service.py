@@ -50,11 +50,7 @@ from agentclaw.community.log import get_logger
 
 logger = get_logger()
 
-_ACTIVE_PRODUCT_STATUSES = (
-    TodoStatus.IN_PROGRESS,
-    TodoStatus.PENDING_ACTION,
-    TodoStatus.INTERRUPTED,
-)
+_ACTIVE_PRODUCT_STATUSES = (TodoStatus.IN_PROGRESS,)
 _LIVE_RUNTIME_STATUSES = {
     StatusEnum.CREATE,
     StatusEnum.RUNNING,
@@ -93,26 +89,32 @@ class TodoProgressProjectionService:
             raise ValueError("now must be timezone-aware")
         if batch_size < 1 or message_limit < 1:
             raise ValueError("run dimensions must be positive")
-        todos = self._todos.list_product_todos_by_statuses(
-            statuses=_ACTIVE_PRODUCT_STATUSES,
-            limit=batch_size,
-        )
         inspected = 0
         updated = 0
         failures: list[str] = []
-        for todo in todos:
-            inspected += 1
-            try:
-                changed = await self._project_todo(
-                    todo,
-                    now=now,
-                    message_limit=message_limit,
-                )
-                if changed:
-                    updated += 1
-            except Exception as exc:  # noqa: BLE001 - isolate one Todo
-                failures.append(todo.todo_id)
-                _log_projection_failure(todo.todo_id, exc)
+        inspected_todo_ids: list[str] = []
+        while True:
+            todos = self._todos.list_product_todos_by_statuses(
+                statuses=_ACTIVE_PRODUCT_STATUSES,
+                limit=batch_size,
+                excluded_todo_ids=tuple(inspected_todo_ids),
+            )
+            if not todos:
+                break
+            for todo in todos:
+                inspected_todo_ids.append(todo.todo_id)
+                inspected += 1
+                try:
+                    changed = await self._project_todo(
+                        todo,
+                        now=now,
+                        message_limit=message_limit,
+                    )
+                    if changed:
+                        updated += 1
+                except Exception as exc:  # noqa: BLE001 - isolate one Todo
+                    failures.append(todo.todo_id)
+                    _log_projection_failure(todo.todo_id, exc)
         return (
             {"inspected": inspected, "updated": updated, "failed": len(failures)},
             tuple(failures),

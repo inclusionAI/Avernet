@@ -113,6 +113,7 @@ describe('mapTodoProgressDto contract', () => {
 describe('mapTodoProductInteractionDto contract', () => {
   const interaction = {
     interaction_id: 'pi-1',
+    client_request_id: 'client-request-1',
     todo_id: 'todo-1',
     kind: 'human_message',
     actor_id: '149844',
@@ -130,6 +131,7 @@ describe('mapTodoProductInteractionDto contract', () => {
   it('映射 Product 互动并保留协议响应', () => {
     expect(mapTodoProductInteractionDto(interaction)).toEqual({
       interactionId: 'pi-1',
+      clientRequestId: 'client-request-1',
       todoId: 'todo-1',
       kind: 'human_message',
       actorId: '149844',

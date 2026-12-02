@@ -56,10 +56,22 @@ class TodoStateSyncConfig:
     lock_ttl: int = 240
 
 
+@dataclass(frozen=True)
+class TodoProductInteractionRetryConfig:
+    """Distributed backend loop that recovers ambiguous interactions."""
+
+    enabled: bool = True
+    interval: int = 2
+    interval_jitter: int = 1
+    batch_size: int = 50
+    lock_ttl: int = 120
+
+
 __all__ = [
     "TodoDimaSourceConfig",
     "TodoSchedulerConfig",
     "TodoAutoImportSchedulerConfig",
     "TodoProgressProjectionConfig",
+    "TodoProductInteractionRetryConfig",
     "TodoStateSyncConfig",
 ]
