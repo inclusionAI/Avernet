@@ -172,6 +172,7 @@ impl bcs_service_api::GroupQueryService for FakeGroupQuery {
             initial_run: None,
             originator: group.originator.clone(),
             visibility: group.visibility.clone(),
+            support_a2a: false,
             human_mention_notify_mode: Default::default(),
         })
     }

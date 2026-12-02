@@ -134,6 +134,7 @@ async fn rig_with_authority(
             group_kind: None,
             group_strategy: Some(GroupStrategy::Chat),
             visibility: Some("private".into()),
+            support_a2a: false,
             provisioning: false,
         })
         .await

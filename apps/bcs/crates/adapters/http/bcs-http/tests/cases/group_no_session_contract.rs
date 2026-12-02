@@ -307,6 +307,124 @@ async fn create_notify_mode_is_ignored_for_legacy_dm() {
     }
 }
 
+#[tokio::test]
+async fn create_support_a2a_omitted_or_explicit_false_defaults_to_false() {
+    for explicit in [None, Some(false)] {
+        let fixture = Fixture::new().await;
+        let mut request = group_request("chat");
+        request["visibility"] = json!("public");
+        if let Some(value) = explicit {
+            request["supportA2A"] = json!(value);
+        }
+        let (status, created) = fixture.request("POST", "/groups", request).await;
+        assert_eq!(status, StatusCode::OK, "{created}");
+        assert_eq!(created["supportA2A"], false, "{explicit:?}");
+        let saved = fixture.groups.get("new-group").await.unwrap();
+        assert!(!saved.support_a2a, "{explicit:?}");
+        let (status, detail) = fixture.request("GET", "/groups/new-group", Value::Null).await;
+        assert_eq!(status, StatusCode::OK, "{detail}");
+        assert_eq!(detail["supportA2A"], false, "{explicit:?}");
+    }
+}
+
+#[tokio::test]
+async fn create_support_a2a_explicit_true_public_normal_persists_the_switch() {
+    let fixture = Fixture::new().await;
+    let mut request = group_request("chat");
+    request["visibility"] = json!("public");
+    request["supportA2A"] = json!(true);
+    let (status, created) = fixture.request("POST", "/groups", request).await;
+    assert_eq!(status, StatusCode::OK, "{created}");
+    assert_eq!(created["supportA2A"], true);
+    assert!(fixture.groups.get("new-group").await.unwrap().support_a2a);
+    let (status, detail) = fixture.request("GET", "/groups/new-group", Value::Null).await;
+    assert_eq!(status, StatusCode::OK, "{detail}");
+    assert_eq!(detail["supportA2A"], true);
+}
+
+#[tokio::test]
+async fn create_support_a2a_true_is_rejected_without_public_normal_visibility() {
+    // A private normal Group (the visibility default) rejects an explicit
+    // enable before any Group or Definition write.
+    let fixture = Fixture::new().await;
+    let mut request = group_request("chat");
+    request["supportA2A"] = json!(true);
+    let (status, body) = fixture.request("POST", "/groups", request).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert!(fixture.groups.get("new-group").await.is_none());
+
+    // A DM creation rejects an explicit enable before the DM pair is reused
+    // or written.
+    let fixture = Fixture::new().await;
+    let (status, body) = fixture
+        .request(
+            "POST",
+            "/groups",
+            json!({
+                "group_kind": "dm",
+                "target_actor_id": "member-bot",
+                "supportA2A": true
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+}
+
+#[tokio::test]
+async fn create_support_a2a_true_rejects_unroutable_group_ids_before_writes() {
+    let invalid_ids = [
+        "team/blue".to_string(),
+        "team%2Fblue".to_string(),
+        ".".to_string(),
+        String::new(),
+        " ".to_string(),
+        "订单".to_string(),
+        "a".repeat(65),
+    ];
+    for id in invalid_ids.iter() {
+        let fixture = Fixture::new().await;
+        let mut request = group_request("chat");
+        request["visibility"] = json!("public");
+        request["id"] = json!(id);
+        request["supportA2A"] = json!(true);
+        let (status, body) = fixture.request("POST", "/groups", request).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{id}: {body}");
+        assert!(
+            String::from(body.to_string()).contains("group_a2a_id_unsupported"),
+            "{id}: the management error must name group_a2a_id_unsupported: {body}"
+        );
+        assert!(fixture.groups.get(id).await.is_none(), "{id}");
+    }
+
+    // Boundary ids (one byte, 64 bytes) remain publishable when enabled.
+    for id in ["a".to_string(), "b".repeat(64)] {
+        let fixture = Fixture::new().await;
+        let mut request = group_request("chat");
+        request["visibility"] = json!("public");
+        request["id"] = json!(id);
+        request["supportA2A"] = json!(true);
+        let (status, created) = fixture.request("POST", "/groups", request).await;
+        assert_eq!(status, StatusCode::OK, "{id}: {created}");
+        assert_eq!(created["supportA2A"], true, "{id}");
+        assert!(fixture.groups.get(&id).await.unwrap().support_a2a, "{id}");
+    }
+}
+
+#[tokio::test]
+async fn create_without_a2a_enablement_keeps_legacy_group_ids_working() {
+    // The ID whitelist only gates manual enablement (group A2A publication
+    // spec §3 地址限制); an existing legacy ID may stay disabled.
+    for id in ["team/blue", "订单"] {
+        let fixture = Fixture::new().await;
+        let mut request = group_request("chat");
+        request["id"] = json!(id);
+        let (status, created) = fixture.request("POST", "/groups", request).await;
+        assert_eq!(status, StatusCode::OK, "{id}: {created}");
+        assert_eq!(created["supportA2A"], false, "{id}");
+        assert!(!fixture.groups.get(id).await.unwrap().support_a2a, "{id}");
+    }
+}
+
 async fn assert_group_only_then_explicit_session(strategy: &str) {
     let fixture = Fixture::new().await;
     let (status, created) = fixture

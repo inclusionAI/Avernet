@@ -22,6 +22,7 @@ pub use bot_control_plane::*;
 pub use agent_registration::*;
 pub use error::{ServiceError, ServiceResult};
 pub use event::*;
+pub use group_publication::*;
 
 /// One current Group row and its optional stored Card template, read together.
 /// A missing template is valid for Chat/DM and historical unbackfilled Groups.
@@ -67,6 +68,12 @@ pub struct GroupMutableFieldsPatch {
     /// No `Option<Option<_>>` is needed because `null` is rejected at the
     /// HTTP boundary and there is no "clear to null" state.
     pub human_mention_notify_mode: Option<HumanMentionNotifyMode>,
+    /// Whether the group is configured as an A2A Agent (spec §3).
+    /// `None` preserves the stored value; `Some(true)` is only accepted on
+    /// a `normal` + `public` group and is validated against the
+    /// post-commit visibility in the same transaction. A PATCH that turns
+    /// the group private clears the stored switch in the same commit.
+    pub support_a2a: Option<bool>,
 }
 
 /// Read-only snapshot of the Group policy that controls whether
@@ -82,6 +89,8 @@ pub struct GroupHumanNotifyPolicy {
 
 pub mod a2a_bot;
 pub mod a2a_card_projection;
+
+pub mod group_publication;
 
 pub mod run_budget;
 

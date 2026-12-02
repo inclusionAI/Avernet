@@ -2440,6 +2440,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tracing",
+ "url",
 ]
 
 [[package]]
@@ -2597,7 +2598,7 @@ dependencies = [
 
 [[package]]
 name = "bcs-service-api"
-version = "9.0.0"
+version = "11.0.0"
 dependencies = [
  "async-trait",
  "bcs-config-api",

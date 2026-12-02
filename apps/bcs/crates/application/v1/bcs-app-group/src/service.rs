@@ -454,6 +454,13 @@ impl GroupService for GroupServiceImpl {
         self.update_impl(command).await
     }
 
+    async fn disable_a2a(
+        &self,
+        command: DisableGroupA2a,
+    ) -> Result<GroupA2aSettingReceipt, ApplicationError> {
+        self.disable_a2a_impl(command).await
+    }
+
     async fn delete(&self, command: DeleteGroup) -> Result<DeleteResult, ApplicationError> {
         let principal = self.resolve_principal(&command.caller).await?;
         let Some(group) = self
