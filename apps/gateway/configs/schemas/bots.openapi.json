@@ -6,26 +6,19 @@
         "description": "Sparse updates to the Bot’s explicit MCP overrides.",
         "properties": {
           "headers": {
-            "anyOf": [
-              {
-                "additionalProperties": {
-                  "anyOf": [
-                    {
-                      "type": "string"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
                 },
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Header changes by case-insensitive name. Null preserves headers; null values clear individual overrides.",
-            "title": "Headers"
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "description": "Header changes by case-insensitive name. Null values clear individual overrides.",
+            "title": "Headers",
+            "type": "object"
           },
           "url": {
             "anyOf": [
