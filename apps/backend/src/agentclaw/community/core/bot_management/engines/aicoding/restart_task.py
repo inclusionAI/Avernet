@@ -41,6 +41,7 @@ from .restart_state import (
     RestartState,
     RestartSuperseded,
     current_restart,
+    is_guarded_target_active,
     journal,
     supports,
     task_key,
@@ -87,6 +88,8 @@ def _failure_message(error: Exception, *, fenced: bool) -> str:
         "helper_disappeared": "备份期间容器备份能力消失",
         "mount_changed": "备份期间挂载状态已变化",
         "missing_device": "无法定位旧容器",
+        "lifecycle_in_progress": "Bot 状态正在变更中",
+        "lifecycle_lock_held": "Bot 正在执行其他生命周期操作",
     }.get(reason, "重启备份或前置检查失败")
     return f"{detail}，本次重启已终止，旧容器未销毁"
 
@@ -204,6 +207,8 @@ class AicodingDurableRestartMixin:
             # Physical identity is already on the binding, exactly as release
             # resolves it. No BaaS inventory or sandbox-list request is needed.
             payload["sandbox_id"] = (binding.get("device_props") or {}).get("sandbox_id")
+        if required_binding_id is not None:
+            payload["require_active_binding_id"] = required_binding_id
         task, created = services.task_queue.enqueue(
             TASK_TYPE,
             payload,
@@ -309,6 +314,7 @@ class AicodingRestartHandler:
             # under-lock verifier fence a second time immediately before mutation.
             bot = service.get_bot(state.bot_id, state.owner_id)
             binding = bot.get("device_binding") or {}
+            required_binding_id = payload.get("require_active_binding_id")
             if (
                 bot.get("binding_id") != payload["binding_id"]
                 or bot.get("active_engine") != payload["engine"]
@@ -317,6 +323,11 @@ class AicodingRestartHandler:
                 or (
                     payload["provider"] == "arca" and "sandbox_id" in payload
                     and (binding.get("device_props") or {}).get("sandbox_id") != payload["sandbox_id"]
+                )
+                or not is_guarded_target_active(
+                    bot,
+                    required_binding_id=required_binding_id,
+                    binding=binding,
                 )
             ):
                 state.fail("重启目标已变化，本次重启已终止，旧容器未销毁")
@@ -340,6 +351,7 @@ class AicodingRestartHandler:
                     bot_id=state.bot_id,
                     user_id=state.owner_id,
                     nick_name=payload.get("nick_name"),
+                    require_active_binding_id=required_binding_id,
                 )
             if not execution.fenced:
                 # Existing lock/activation guards may return without handing off.
@@ -349,6 +361,20 @@ class AicodingRestartHandler:
             return Reschedule(POLL_SECONDS)
         except RestartSuperseded:
             return self._superseded(state)
+        except DeviceRestartDeferred as error:
+            if execution.fenced:
+                self._capture_completion(state, payload)
+                return Reschedule(POLL_SECONDS)
+            if error.reason == "lifecycle_lock_held":
+                return Reschedule(POLL_SECONDS)
+            message = _failure_message(error, fenced=False)
+            log_restart_failure(
+                error, bot_id=state.bot_id, operation_id=state.operation_id, owner_id=state.owner_id,
+                target_id=payload.get("device_id"), sandbox_id=payload.get("sandbox_id"),
+                binding_id=payload.get("binding_id"), phase="task_failed",
+            )
+            state.fail(message)
+            return Fail(message)
         except Exception as error:
             rejection = find_rejection(error)
             if rejection is not None:
