@@ -1,14 +1,13 @@
 use super::*;
 
 // MySQL commits ALTER separately. With group writers quiesced during upgrade,
-// a retry after ALTER verifies the column and resumes the data transaction.
+// a retry after ALTER verifies the column before recording the DDL.
 pub(super) async fn apply_group_support(
     db: &dyn DbPlugin,
     plan: &MysqlMigrationPlan,
     sql: &[String],
 ) -> Result<()> {
-    use bcs_db_api::DbTransactionStep::Execute;
-    let [add_column, backfill] = sql else {
+    let [add_column] = sql else {
         bail!("unexpected group_support_a2a migration")
     };
     let previous = load_applied_mysql_migrations(db)
@@ -33,14 +32,5 @@ pub(super) async fn apply_group_support(
         anyhow::ensure!(previous.is_none(), "missing column from recorded MySQL 055");
         db.execute(DbStatement::new(add_column)).await?;
     }
-    let mut steps = vec![];
-    if previous.is_none() {
-        steps.push(Execute(DbStatement::new(backfill)));
-    }
-    steps.push(Execute(DbStatement::with_params(
-        "INSERT INTO bcs_schema_migrations (version, name, dialect, checksum) VALUES (?, ?, 'mysql', ?)",
-        vec![DbValue::from(i64::from(plan.version)), DbValue::from(plan.name.as_str()), DbValue::from(plan.checksum.as_str())],
-    )));
-    db.transaction(steps).await?;
-    Ok(())
+    ensure_mysql_migration_record(db, plan).await
 }

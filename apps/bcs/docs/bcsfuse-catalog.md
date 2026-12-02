@@ -82,10 +82,31 @@ legacy address or the configured public base;
 object fields left over from a legacy group card require DELETE before PUT, since
 Fuse merges objects recursively. No DB lock spans the HTTP call.
 
+**One-time initialization of historical public groups.** SQLite 053 and MySQL
+056 only add `bcs_groups.support_a2a` (`NOT NULL DEFAULT FALSE`). Neither
+`bcs-admin db migrate` nor SQLite startup enables any groups. For each environment
+upgrading from before the switch:
+
+1. Pause group writes, including creation and administrator PATCHes. Apply the
+   schema migration and review the candidate count with `SELECT COUNT(*) FROM
+   bcs_groups WHERE env = ? AND group_kind = 'normal' AND visibility = 'public'
+   AND support_a2a = 0`, binding the target environment.
+2. Before reopening writes, run [the separate backfill SQL](../scripts/backfill_group_support_a2a.sql)
+   **once** with the same bound `env`. In a SQL console without parameter binding,
+   replace the single `?` with the reviewed, quoted environment name before executing.
+   Verify the affected rows against the reviewed count and record completion in
+   the rollout work order. Fresh databases need no
+   backfill. Skip environments that already ran the original inline backfill
+   (SQLite 052 or the earlier 053; MySQL 055 or the earlier 056). Their migration
+   records are accepted unchanged; the script excludes these databases too.
+3. Resume group writes. Do not repeat the blanket update afterward: a new group
+   or an administrator's explicit opt-out is also `false`. If the cutover was
+   missed, review individual historical IDs and use the management PATCH instead.
+
 Use an exclusive catalog namespace and non-overlapping Agent/Group IDs. Reading the
 source type can detect an existing conflict but is not a distributed CAS. Before
-cutover, stop old LOCAL writers and verify provenance of historical IDs. Backfill
-sets local switches; it does not send network requests. To publish unchanged
+cutover, stop old LOCAL writers and verify provenance of historical IDs. The
+manual backfill only sets local switches; it does not enqueue Fuse writes. To publish unchanged
 historical rows, reissue a real group change and read the source card by ID. When
 switching bases/targets, first disable and verify removal **on the old deployment**,
 then re-enable on the new deployment. A card from another base is not auto-adopted. After a crash, exhausted retries or an ambiguous response, check

@@ -29,6 +29,17 @@ const RETAINED: &[(i64, &str, &str)] = &[
     ),
 ];
 
+// The first 053 also backfilled groups. Preserve that completed record rather
+// than replaying it or replacing its checksum. Pin both revisions.
+pub(super) fn is_previous_revision(
+    migration: &SqliteMigration, current: &str, recorded: &str,
+) -> bool {
+    migration.version == 53
+        && migration.name == "group_support_a2a"
+        && current == "eba583769a44d1d97ee57371ac13136fbbbb04ac4606123d3b7aa1c61a72b1a2"
+        && recorded == "694f6f20bc69ab257bc4e52335d8c06e9ec6374bc5430752b1b7830dfa262525"
+}
+
 async fn retained_switch_initialized(db: &dyn DbPlugin) -> DbResult<bool> {
     let mut initialized = false;
     for &(version, name, checksum) in RETAINED {
@@ -54,9 +65,9 @@ pub(super) async fn apply(db: &dyn DbPlugin, record: DbStatement) -> DbResult<()
         ))
         .await?;
     } else {
-        for sql in bcs_db_api::split_sql_statements(GROUP_SUPPORT_SQL) {
-            steps.push(DbTransactionStep::Execute(DbStatement::new(sql)));
-        }
+        steps.push(DbTransactionStep::Execute(DbStatement::new(
+            GROUP_SUPPORT_SQL,
+        )));
     }
     steps.push(DbTransactionStep::Execute(record));
     db.transaction(steps).await?;
@@ -67,6 +78,13 @@ pub(super) async fn apply(db: &dyn DbPlugin, record: DbStatement) -> DbResult<()
 mod tests {
     use super::*;
     use bcs_db_local::LocalSqliteDbPlugin;
+
+    const BACKFILL: &str = include_str!("../../../../scripts/backfill_group_support_a2a.sql");
+
+    async fn manual_backfill(db: &dyn DbPlugin) -> DbResult<u64> {
+        let statement = DbStatement::with_params(BACKFILL, vec!["local".into()]);
+        Ok(db.execute(statement).await?.affected_rows)
+    }
 
     async fn before_switch() -> DbResult<LocalSqliteDbPlugin> {
         let db = LocalSqliteDbPlugin::new()?;
@@ -82,13 +100,18 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn backfills_only_once_and_creates_no_execution_or_publisher_tables() -> DbResult<()> {
+    async fn migration_defaults_off_and_only_the_manual_script_enables_historical_groups() -> DbResult<()> {
         let db = before_switch().await?;
+        db.execute(DbStatement::new("INSERT INTO bcs_groups (env, group_id, status, driver_bot, visibility, group_kind) VALUES ('local','private','active','driver','private','normal'), ('local','dm','active','driver','public','dm'), ('other','another-env','active','driver','public','normal')")).await?;
         let tables = "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name";
         let before = db.query(DbStatement::new(tables)).await?;
         run_sqlite_migrations(&db).await?;
         assert_eq!(before, db.query(DbStatement::new(tables)).await?);
         let flag = "SELECT support_a2a FROM bcs_groups WHERE group_id='old'";
+        let enabled = "SELECT group_id FROM bcs_groups WHERE support_a2a = 1";
+        assert!(db.query(DbStatement::new(enabled)).await?.is_empty());
+        assert_eq!(manual_backfill(&db).await?, 1);
+        assert_eq!(db.query(DbStatement::new(enabled)).await?.len(), 1);
         assert!(db_get_column::<bool>(
             &db.query(DbStatement::new(flag)).await?[0],
             "support_a2a"
@@ -115,7 +138,8 @@ mod tests {
                 "SELECT support_a2a FROM bcs_groups WHERE group_id='old'",
             ))
             .await?;
-        assert!(db_get_column::<bool>(&row[0], "support_a2a")?);
+        assert!(!db_get_column::<bool>(&row[0], "support_a2a")?);
+        assert_eq!(manual_backfill(&db).await?, 1);
         assert!(
             db.query(DbStatement::new(
                 "SELECT name FROM sqlite_master WHERE name GLOB 'bcs_fsm_*'"
@@ -123,6 +147,24 @@ mod tests {
             .await?
             .is_empty()
         );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn inline_backfill_053_is_recognized_but_never_replayed_or_rewritten() -> DbResult<()> {
+        let db = before_switch().await?;
+        db.execute(DbStatement::new(GROUP_SUPPORT_SQL)).await?;
+        // Model a database that ran 053 before this change and where the admin closed 'old'.
+        db.execute(DbStatement::new("INSERT INTO bcs_schema_migrations(version,name,dialect,checksum) VALUES (53,'group_support_a2a','sqlite','694f6f20bc69ab257bc4e52335d8c06e9ec6374bc5430752b1b7830dfa262525')")).await?;
+        let history = "SELECT * FROM bcs_schema_migrations WHERE version=53";
+        let recorded = db.query(DbStatement::new(history)).await?;
+        run_sqlite_migrations(&db).await?;
+        assert_eq!(db.query(DbStatement::new(history)).await?, recorded);
+        assert_eq!(manual_backfill(&db).await?, 0);
+        let enabled = db.query(DbStatement::new("SELECT group_id FROM bcs_groups WHERE support_a2a=1")).await?;
+        assert!(enabled.is_empty());
+        db.execute(DbStatement::new("UPDATE bcs_schema_migrations SET checksum='unknown' WHERE version=53")).await?;
+        assert!(check_sqlite_migrations(&db).await.is_err());
         Ok(())
     }
 
@@ -140,6 +182,7 @@ mod tests {
         let before = db.query(DbStatement::new(history)).await?;
         run_sqlite_migrations(&db).await?;
         assert_eq!(db.query(DbStatement::new(history)).await?, before);
+        assert_eq!(manual_backfill(&db).await?, 0);
         let row = db
             .query(DbStatement::new(
                 "SELECT support_a2a FROM bcs_groups WHERE group_id='old'",

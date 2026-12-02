@@ -15,7 +15,7 @@
 - [V1 Group DTO](../../crates/adapters/http/bcs-api-http/src/v1/openapi/dto/group.rs) 保留逐群开关，normal create 默认为 private。保留现有 Group 管理授权与可见性约束。
 - [Group store 模板](../../crates/services/bcs-group-store/src/card_template.rs) 和 [Group/Card 快照](../../crates/services/bcs-group-store/src/card_snapshot.rs)服务现有 LOCAL 投影；[Fuse 合同](../../docs/bcsfuse-catalog.md)仅在通用 v2 发布 Group，v1 不发。[旧同步器](../../crates/services/bcs-fusion/src/core/card_sync.rs)的 Agent 和 Group 都可能按裸 ID DELETE，不能仅替换 Group 分支就声称隔离。
 - [现有分布式 Gateway](../../crates/adapters/http/bcs-dist-gateway-http/src/lib.rs) 是另一条 JSON-RPC 绑定。新群路由在[普通 BCS 宿主](../../crates/adapters/http/bcs-api-http/src/v1/mod.rs)独立挂载；[外层 Gateway](../../../gateway/configs/application.yaml)转发，不负责为 BCS 授予操作权限。约束：[BCS 架构](../../docs/arch/README.md)、[决策索引](../../docs/adr/README.md)、[API 合同](../../api-contracts/README.md)。
-- **迁移范围：** 只在 `bcs_groups` 添加 `support_a2a` 并一次性回填。SQLite 053 / MySQL 056 不执行 #4285 的 FSM DDL，也不占用两个旧分支的已提交编号。
+- **迁移范围：** 只在 `bcs_groups` 添加 `support_a2a`，不运行数据 UPDATE；存量回填单独执行。SQLite 053 / MySQL 056 不执行 #4285 的 FSM DDL，也不占用两个旧分支的已提交编号。
 
 ## 3. 开关、标识和有效发布
 
@@ -36,7 +36,7 @@
 1. 显式修改 `supportA2A` 或修改可见性时，在主库同一提交边界重判当前 kind、visibility、开关和 Group 版本；即便请求看似 no-op 也不能只比对 `Group.version` 后返回进程缓存。返回实际锁定/提交的值。条件已变更时拒绝或报冲突，不通知目录。
 2. 管理员单独 `PATCH {"supportA2A":false}` 是撤卡操作。它沿用相同的群管理授权，但不要求存在默认 FSM 定义或 Runner。两条管理入口都返回 200，包含该次提交的回执 `{group_id, version, visibility, supportA2A:false}`；V1 沿用管理 envelope，原生返回裸回执。例：V1 成功响应的 `data` 为 `{"group_id":"orders","version":9,"visibility":"public","supportA2A":false}`。该响应仅用于这个新字段的单独关闭请求；其他 PATCH 成功仍返回原详情。不得伪造必填的 `collaboration` 详情，也不得已提交撤卡再因读不到定义报失败。重复关闭返回主库当前回执，不推进群版本。历史损坏群的普通详情 GET 可以继续按原合同报配置错误。
 
-**历史数据仅初始化一次。** 在升级切点，已有 `group_kind='normal' AND visibility='public'` 的行**全部置 true**，私有群和 DM 均为 false。不按策略、生命周期、ID 可寻址性、是否已有 LOCAL 模板或 Fuse 登记筛选；例如一个 public 但已关闭的群会读到 true，但不出卡。迁移仅更新本地数据库，不发网络请求。升级时暂停群写入；回填和版本记录一起提交。大表需预留 UPDATE 的锁持有时间及事务日志空间。已经完成旧版一期迁移的库保留管理员决定，不重复回填，也不删除已存在的表。若旧预览在升级中断、记录与列结构不一致，先用原版本完成升级或从备份恢复，不手工伪造迁移记录。
+**历史数据在上线窗口单独初始化一次。** 迁移只加默认 false 的列，BCS 启动和 `db migrate` 都不替历史群打开开关。需要承接历史配置的环境，暂停群写入、完成 DDL 后，在恢复写入前按[目录运行手册](../../docs/bcsfuse-catalog.md)执行[独立回填 SQL](../../scripts/backfill_group_support_a2a.sql)：仅对该环境升级时已有的 `group_kind='normal' AND visibility='public'` 置 true，不按策略、生命周期、ID 或 Fuse 登记筛选。该操作不发目录通知；私有群、DM 和恢复写入后的新群仍默认 false。完成后不得重跑，以免覆盖管理员后续的 PATCH false。已执行旧版自动回填的库跳过，不改写其迁移记录或开关。
 
 **地址限制。** 手工开启只接受 ASCII `[A-Za-z0-9_-]{1,64}` 的 ID（字节），原值和大小写不变；已 public 但 ID 不合格时返回管理面 400 `group_a2a_id_unsupported`。历史 public normal 的字段仍按上条回填；不合格 ID 保留原值，既不发布不可用 URL，也不猜测编码去操作旧源卡。依据见[现有 HTTP 转发](../../../gateway/src/gateway/community/adapters/web/_forward.py)。
 

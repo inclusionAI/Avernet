@@ -226,6 +226,7 @@ pub(super) fn validate_mysql_migration_record(
         && !is_legacy_actor_identity_record(plan, applied)
         && !is_legacy_bot_authority_record(plan, applied)
         && !is_retired_task_lookup_record(plan, applied)
+        && !is_group_support_backfill_revision(plan, applied)
     {
         bail!(
             "mysql migration checksum mismatch for version {:03} ({}): applied={}, current={}",
@@ -236,6 +237,15 @@ pub(super) fn validate_mysql_migration_record(
         );
     }
     Ok(())
+}
+
+// Completed 056 with the original inline UPDATE is schema-equivalent. Only
+// this exact pair is compatible; never rewrite the historical record.
+fn is_group_support_backfill_revision(plan: &MysqlMigrationPlan, applied: &AppliedMysqlMigration) -> bool {
+    plan.version == 56 && applied.version == 56 && plan.name == "group_support_a2a"
+        && applied.name == plan.name && applied.dialect == "mysql"
+        && plan.checksum == "060923f6ed19bbf5962e99d1fdba539a7bf01f4d214a793406838620f83a7a30"
+        && applied.checksum == "1446dd375a1212854cfd97e1788e8af5e4322ca8804c2f13e5d0592696ca72d5"
 }
 
 // These exact baseline/index revisions retain their historical records.
