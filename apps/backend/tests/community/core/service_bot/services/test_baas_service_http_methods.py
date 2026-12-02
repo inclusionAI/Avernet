@@ -441,6 +441,8 @@ def test_present_arca_sandbox_uses_read_only_physical_readiness(command_result, 
     command.status_code = 200
     http.set_response("get", info)
     http.set_response("post", command)
+    assert service.read_arca_probe_status("physical@8", timeout=3, allow_loopback=False) == "unknown"
+    assert not http.calls_to("post")
     assert service.read_arca_probe_status("physical@8", timeout=3) == expected
     call = http.calls_to("post")[-1]
     assert call.args == ("/api/v1/paas/devices/physical@8/commands",)
