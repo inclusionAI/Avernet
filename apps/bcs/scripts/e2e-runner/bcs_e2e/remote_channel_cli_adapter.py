@@ -280,7 +280,8 @@ class RemoteChannelCliAdapter:
         """CEO unbinds only the run-derived absent binding under the bridge."""
         result = self.runner.execute(CHANNEL_CLI_UNBIND_MISSING_OPERATION)
         data = result["data"] if isinstance(result, dict) else None
-        if data != {"ok": True, "binding_id": self.runner.missing}:
+        if (data is None or data.get("ok") is not True
+                or data.get("binding_id") != self.runner.missing):
             raise RunStateError(
                 "channel CLI missing-binding unbind acknowledgement is not exact")
         evidence = self._step(result, "unbind-missing").evidence

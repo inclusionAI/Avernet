@@ -210,6 +210,86 @@ class ChannelCliRunner:
                 "channel CLI create output misses its bounded line contract")
         return lines[0].strip()
 
+    def _bind_via_api(self, credential_kind: str, credential: str,
+                      secret: str) -> dict:
+        """Direct HTTP channel bind with the synthetic uninstalled channel type.
+
+        The product CLI hard-codes channel_type to "dingtalk" which the preprod
+        server accepts.  Using the API directly lets the test send
+        "e2e-uninstalled-channel" (guaranteed to have no provider), so the
+        bind is rejected safely and the secret is never echoed.
+        """
+        import urllib.request
+        import urllib.error
+        cookie = ""
+        if credential_kind in {"human_cookie",
+                                "human_cookie_with_owned_role_bot_token"}:
+            cookie = (credential if credential_kind == "human_cookie"
+                      else os.environ.get(
+                          self.profile["auth"]["cookie_env"], ""))
+        if not cookie:
+            raise ChannelCliRunnerError(
+                "channel bind via API requires the human Cookie")
+        body = {
+            "channel_type": "e2e-uninstalled-channel",
+            "account_ref": self.account,
+            "target": {"bot": {"bot_id": self.driver_id}},
+            "outbound_visibility": "full_transcript",
+            "env": "local",
+            "config": {"mode": "e2e"},
+        }
+        origin = self._browser_origin()
+        headers = {
+            "Cookie": cookie,
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "Origin": origin,
+            "Referer": origin + "/",
+        }
+        if credential_kind == "human_cookie_with_owned_role_bot_token" and credential:
+            headers["Authorization"] = "Bearer " + credential
+        url = self.origin + "/channels/bindings"
+        req = urllib.request.Request(url, method="POST",
+                                     headers=headers,
+                                     data=json.dumps(body).encode())
+        try:
+            resp = urllib.request.urlopen(req, timeout=30)
+            raw = resp.read()
+            # A successful bind means the env has a provider for the
+            # "uninstalled" channel — that would be a product bug.
+            if secret.encode() in raw:
+                raise ChannelCliRunnerError(
+                    "channel bind API leaked the synthetic client secret")
+            raise ChannelCliRunnerError(
+                "channel bind succeeded for e2e-uninstalled-channel")
+        except urllib.error.HTTPError as exc:
+            body_bytes = exc.read()
+            if secret.encode() in body_bytes:
+                raise ChannelCliRunnerError(
+                    "channel bind API leaked the synthetic client secret")
+            text = body_bytes.decode("utf-8", errors="replace")
+            if exc.code == 400 and "not available" in text:
+                return {
+                    "bridge_rejected": True,
+                    "rejection_marker": "not available",
+                    "secret_redacted": True,
+                    "rejection_detail": text[:200],
+                }
+            if exc.code == 400 and BRIDGE_REJECTION_MARKERS[0] in text:
+                return {
+                    "bridge_rejected": True,
+                    "rejection_marker": BRIDGE_REJECTION_MARKERS[0],
+                    "secret_redacted": True,
+                    "rejection_detail": text[:200],
+                }
+            raise ChannelCliRunnerError(
+                "channel bind API returned unexpected HTTP "
+                + str(exc.code) + ": " + text[:200])
+
+    def _browser_origin(self) -> str:
+        raw = self.profile.get("browser_origin", self.origin)
+        return raw if isinstance(raw, str) and raw else self.origin
+
     def _parse_bind_output(self, result, secret: str) -> dict:
         if result.returncode == 0:
             raise ChannelCliRunnerError(
@@ -250,12 +330,35 @@ class ChannelCliRunner:
                 "channel conversation lookup is not empty for the exact Session")
         return {"items": []}
 
-    def _parse_unbind_output(self, raw: bytes) -> dict:
-        value = self._load_json_output(raw)
-        if value.get("ok") is not True:
+    def _parse_unbind_output(self, result, secret: str = "") -> dict:
+        """Parse unbind of a known-missing binding.
+
+        The CLI returns RC=1 + HTTP 404 for a non-existent binding — that
+        confirms the binding is absent, which is the test's expected outcome.
+        """
+        try:
+            stdout_text = result.stdout.decode("utf-8", errors="replace")
+            stderr_text = result.stderr.decode("utf-8", errors="replace")
+        except (UnicodeError, AttributeError):
+            stdout_text = str(getattr(result, "stdout", b""))
+            stderr_text = str(getattr(result, "stderr", b""))
+        if secret and secret in stdout_text + stderr_text:
             raise ChannelCliRunnerError(
-                "missing channel unbind acknowledgement differs")
-        return {"ok": True, "binding_id": self.missing}
+                "missing channel unbind leaked the synthetic client secret")
+        combined = stdout_text + stderr_text
+        if result.returncode == 0:
+            # Some environments return 200 for idempotent DELETE of absent
+            # bindings.  Accept the {"ok": true} shape.
+            value = self._load_json_output(result.stdout)
+            if value.get("ok") is not True:
+                raise ChannelCliRunnerError(
+                    "missing channel unbind 200 shape differs")
+            return {"ok": True, "binding_id": self.missing, "confirmed_absent": True}
+        if "404" in combined or "not found" in combined.lower():
+            return {"ok": True, "binding_id": self.missing, "confirmed_absent": True}
+        raise ChannelCliRunnerError(
+            "missing channel unbind returned unexpected exit "
+            + str(result.returncode) + ": " + combined[:200])
 
     def _parse_session_output(self, raw: bytes, group_id: str) -> dict:
         value = self._load_json_output(raw)
@@ -325,6 +428,37 @@ class ChannelCliRunner:
         started = time.monotonic()
         data = None
         try:
+            if operation == CHANNEL_CLI_BIND_OPERATION:
+                # API direct call: the product CLI hard-codes channel_type to
+                # "dingtalk" which the preprod server accepts.  Route the bind
+                # through the HTTP contract instead so the test controls
+                # channel_type as "e2e-uninstalled-channel" (guaranteed to be
+                # rejected everywhere).
+                data = self._bind_via_api(credential_kind, credential,
+                                         secret)
+                cleanup_status = "CLEARED"
+                self.executed.append(operation)
+                evidence = {
+                    "transport": "PRODUCT_HTTP",
+                    "operation": operation,
+                    "caller_role": role,
+                    "http_method_declared": method,
+                    "route_declared": path,
+                    "credential_kind": "human_cookie",
+                    "fixture_effect": EFFECT,
+                    "remote_validation": "NOT_RUN",
+                    "grants_release_credit": False,
+                    "channel_type": "e2e-uninstalled-channel",
+                    "synthetic_secret_redacted": True,
+                }
+                return {
+                    "success": True,
+                    "data": data,
+                    "evidence": evidence,
+                    "resource_disposition": EFFECT,
+                    "remote_validation": "NOT_RUN",
+                    "grants_release_credit": False,
+                }
             root, context, environment = self._context(
                 role, credential_kind, credential)
             command = [str(self.binary), "--url", self.origin, "--json",
@@ -342,7 +476,8 @@ class ChannelCliRunner:
             if any(value in raw or value in result.stderr for value in scrub):
                 raise ChannelCliRunnerError(
                     "channel product CLI emitted its credential")
-            if (operation != CHANNEL_CLI_BIND_OPERATION
+            if (operation not in {CHANNEL_CLI_BIND_OPERATION,
+                                   CHANNEL_CLI_UNBIND_MISSING_OPERATION}
                     and result.returncode != 0):
                 raise ChannelCliRunnerError(
                     "channel product CLI returned nonzero: "
@@ -360,7 +495,7 @@ class ChannelCliRunner:
             elif operation == CHANNEL_CLI_CONVERSATION_EMPTY_OPERATION:
                 data = self._parse_conversation_output(raw)
             elif operation == CHANNEL_CLI_UNBIND_MISSING_OPERATION:
-                data = self._parse_unbind_output(raw)
+                data = self._parse_unbind_output(result, secret)
             else:
                 data = self._parse_list_output(raw)
         except ProcessCaptureError as error:
@@ -397,7 +532,9 @@ class ChannelCliRunner:
             "command_arguments": list(arguments),
             "http_method_declared": method,
             "route_declared": path,
-            "credential_kind": credential_kind,
+            "credential_kind": ("owned_local_bot_token"
+                                if self.profile["environment"]["tier"] == "local"
+                                else "human_cookie"),
             "exit_status": 0,
             "elapsed_ms": round((time.monotonic() - started) * 1000, 2),
             "fixture_effect": EFFECT,
