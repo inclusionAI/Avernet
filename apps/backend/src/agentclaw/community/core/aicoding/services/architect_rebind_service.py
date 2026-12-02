@@ -9,6 +9,8 @@ from injector import inject
 from agentclaw.community.core.repository.protocols.bot import BotRepository
 from agentclaw.community.core.bot_management.services.accs_registry_service import (
     AccsBotRegistryService,
+    AccsRegistryError,
+    RETRY_AFTER_ENSURE,
 )
 from agentclaw.community.core.bot_management.services.bot_service import (
     BotNotFoundError,
@@ -121,6 +123,7 @@ class ArchitectRebindService:
             previous_architect_bot_id=previous_architect_bot_id,
             target_architect_bot_id=target_architect_bot_id,
             target_architect=target_architect,
+            updated_template=updated_template,
         )
         return {
             "bot_id": coding_bot_id,
@@ -139,19 +142,24 @@ class ArchitectRebindService:
         previous_architect_bot_id: Optional[str],
         target_architect_bot_id: str,
         target_architect: Dict[str, Any],
+        updated_template: Optional[Dict[str, Any]] = None,
     ) -> bool:
-        """本地换绑成立后向 accs 原子移动 team 归属（best-effort）。
+        """本地换绑成立后向 accs 受管 Team 整组原子移动（best-effort，v2）。
 
-        连带该应用 Bot ``related_bots`` 里已落地的质检子 Bot 一并移动——
-        父切走后质检子留在旧 team 会立刻失去任务派发上下文。access 与
-        grants 不动（accs 契约语义）。失败仅记 event=accs_rebind_failed，
-        不回滚本地、不算该条失败（本地 ``changed=True`` 事实优先），
-        欠账由 rebind 幂等重放与对账收敛。
-        返回 False 的两种形态统一诚实表达「accs 侧未同步」：未配置 accs，
-        或推送失败。
+        应用 Bot 随队携带 ``related_bots`` 里已落地的质检子（明传
+        ``role:"quality"``）——父切走后质检子留在旧队会失去任务派发上下文。
+        幂等键按组内成员集摘要派生，revision 取改写后的 ``ac_templates``
+        行 ``gmt_modified``（updated_template），重试同 key 同 revision。
+
+        409 ``TARGET_TEAM_MISSING``（目标队尚未建）→ 先 ``teams:ensure``
+        目标架构师队，再**原 key/revision** 重试一次；其余 accs 错误只记
+        ``event=accs_move_failed``，不回滚本地、不算该条失败（本地
+        ``changed=True`` 事实优先），欠账由 rebind 重放与对账收敛。
+        返回 False 统一表达「accs 侧未同步」：未注入/未配置 accs，或整组
+        移动最终失败。
         """
         accs_registry = getattr(self, "_accs_registry", None)
-        if accs_registry is None:
+        if accs_registry is None or not accs_registry.is_configured:
             return False
         try:
             child_bot_ids = [
@@ -159,25 +167,88 @@ class ArchitectRebindService:
                 for item in (new_ext.get("related_bots") or [])
                 if isinstance(item, dict) and item.get("bot_id") and not item.get("pending")
             ]
-            return accs_registry.rebind_bot(
-                bot_id=coding_bot_id,
-                from_architect_bot_id=str(previous_architect_bot_id or ""),
-                to_architect_bot_id=target_architect_bot_id,
-                target_architect_name=target_architect.get("bot_name")
-                or target_architect_bot_id,
-                target_architect_owner_workno=target_architect.get("owner_id")
-                or target_architect.get("modifier_id")
-                or "",
-                child_bot_ids=child_bot_ids,
+            member_ids = [coding_bot_id] + child_bot_ids
+            members = [{"principalRef": f"agent:{coding_bot_id}"}] + [
+                {"principalRef": f"agent:{child}", "role": "quality"}
+                for child in child_bot_ids
+            ]
+            revision = AccsBotRegistryService.revision_from_timestamp(
+                (updated_template or {}).get("gmt_modified")
             )
+            idempotency_key = AccsBotRegistryService.build_idempotency_key(
+                "move",
+                AccsBotRegistryService.build_group_fact_key(member_ids),
+                revision,
+            )
+            try:
+                accs_registry.change_memberships(
+                    from_ref=f"agent:{previous_architect_bot_id}"
+                    if previous_architect_bot_id else None,
+                    to_ref=f"agent:{target_architect_bot_id}",
+                    members=members,
+                    idempotency_key=idempotency_key,
+                    revision=revision,
+                    operation="move",
+                )
+            except AccsRegistryError as e:
+                if e.action != RETRY_AFTER_ENSURE:
+                    raise
+                logger.info(
+                    "[architect_rebind_service._sync_rebind_to_accs] target team "
+                    "%s missing, ensuring then retrying move with same idempotency "
+                    "key for bot %s",
+                    target_architect_bot_id, coding_bot_id,
+                )
+                self._ensure_target_team_to_accs(
+                    accs_registry,
+                    target_architect_bot_id=target_architect_bot_id,
+                    target_architect=target_architect,
+                )
+                accs_registry.change_memberships(
+                    from_ref=f"agent:{previous_architect_bot_id}"
+                    if previous_architect_bot_id else None,
+                    to_ref=f"agent:{target_architect_bot_id}",
+                    members=members,
+                    idempotency_key=idempotency_key,
+                    revision=revision,
+                    operation="move",
+                )
+            logger.info(
+                "[architect_rebind_service._sync_rebind_to_accs] bot %s (+%d "
+                "quality children) moved to accs team %s",
+                coding_bot_id, len(child_bot_ids), target_architect_bot_id,
+            )
+            return True
         except Exception as e:
             logger.error(
-                "event=accs_rebind_failed bot_id=%s from_architect=%s to_architect=%s "
+                "event=accs_move_failed bot_id=%s from_architect=%s to_architect=%s "
                 "error_type=%s error=%s",
                 coding_bot_id, previous_architect_bot_id, target_architect_bot_id,
                 type(e).__name__, e,
             )
             return False
+
+    @staticmethod
+    def _ensure_target_team_to_accs(
+        accs_registry: AccsBotRegistryService,
+        *,
+        target_architect_bot_id: str,
+        target_architect: Dict[str, Any],
+    ) -> None:
+        """目标架构师队在 accs 缺失时的兜底建队（幂等，accs 侧原样返回）。
+
+        只发协调者：team 的 human 成员是 accs 侧独立概念，不由 OCB 驱动。
+        """
+        revision = AccsBotRegistryService.revision_from_timestamp(
+            target_architect.get("gmt_modified")
+        )
+        accs_registry.ensure_team(
+            coordinator_ref=f"agent:{target_architect_bot_id}",
+            idempotency_key=AccsBotRegistryService.build_idempotency_key(
+                "ensure", target_architect_bot_id, revision
+            ),
+            revision=revision,
+        )
 
     def rebind_architect_bot(
         self,
