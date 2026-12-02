@@ -1,0 +1,30 @@
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/README.md
+  s_5acef21790c935::t_b9091c883a482d 72
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/lib.rs
+  s_5acef21790c935::t_439faf8bc53fe1 35,49-55,72,93
+  s_5acef21790c935::t_c9473653782386 91
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/dev_execution.rs
+  s_5acef21790c935::t_439faf8bc53fe1 62,74,154-162,191
+  s_5acef21790c935::t_4aa678fe1f265c 79
+  s_5acef21790c935::t_a7c77a6c2dc2fb 192
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/src/main.rs
+  s_5acef21790c935::t_439faf8bc53fe1 14,28,171
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/README.md
+  s_5acef21790c935::t_9e1900fdfa2200 51-54
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "66bb6ea91754bd6c97b488891225d0c678017b53",
+  "prompts": {},
+  "sessions": {
+    "s_5acef21790c935": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22d41-7dc0-7da2-9188-cd5935391447",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}
