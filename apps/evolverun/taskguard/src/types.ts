@@ -1289,6 +1289,8 @@ export type NodeState = {
    *  for storage in `node_executions.error_text`. */
   warnings?: ExecutionWarning[];
   waitKind?: string;
+  /** Exact persisted card-web approval round; never inferred from delivery order. */
+  approvalCardId?: number;
   /** @deprecated Executor-level flow control removed. Kept for backward compatibility with persisted state. */
   fcSlotPreAcquired?: boolean;
   waitPrompt?: string;
@@ -1301,6 +1303,8 @@ export type NodeState = {
    *  single-use — consumed on first successful callback or expired by the
    *  timeout poller. */
   callbackToken?: string;
+  /** An interrupted card-web callback claim must be reconciled, not replayed. */
+  approvalCallbackClaim?: "applying";
   childSessionKey?: string | null;
   progressMessageIds?: string[];
   postActions?: Record<string, ActionState>;
@@ -1724,7 +1728,7 @@ export type ExecutionWarning = {
 export type ExecutorResult = {
   status: "succeeded" | "waiting" | "failed";
   result?: Record<string, unknown>;
-  waitConfig?: { prompt: string; hint?: string; waitKind?: string };
+  waitConfig?: { prompt: string; hint?: string; waitKind?: string; approvalCardId?: number };
   error?: string;
   /** Raw Error object preserved for complete stack trace logging in JSONL. */
   rawError?: unknown;
@@ -1881,7 +1885,7 @@ export type ControllerAction =
   | { action: "reject"; note?: string; flowId?: string }
   | { action: "reopen"; workflowId: string; params: Record<string, string> }
   | { action: "resume"; flowId: string; revision: number }
-  | { action: "bcs-callback"; flowId: string; nodeId: string; result: Record<string, unknown> }
+  | { action: "bcs-callback"; flowId: string; nodeId: string; result: Record<string, unknown>; approvalCardId?: number }
   | { action: "async-callback"; flowId: string; nodeId: string; callbackToken: string; result: Record<string, unknown>; userId?: string }
   | { action: "inspect"; flowId?: string; analyze?: boolean; full?: boolean }
   | { action: "debug"; flowId?: string; full?: boolean }

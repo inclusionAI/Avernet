@@ -397,8 +397,8 @@ class AvernetBotPlatform(ChatLegMixin, BotPlatform):
         run_id, agent_id, attempt = _split_spawn_key(idempotency_key)
         bot_id = bot_id_for(run_id, agent_id, attempt)
         # One persona per (run, spec): the idempotency key derives the bot id,
-        # so retries rebind the same creation. The platform caps bot_name at
-        # 32 chars and a spec-derived name can exceed it: bot_name is the
+        # so retries rebind the same creation. The platform caps bot_name length
+        # and a spec-derived name can exceed it: bot_name is the
         # id-format digest (28 chars); the composite label rides bot_desc.
         bot_name = bot_id
         bot_desc_label = f"{spec.name}-{_idem_digest(idempotency_key, 8)}"

@@ -423,11 +423,17 @@ from agentclaw.community.api.task.todo_template_service import (
 from agentclaw.community.api.task.todo_bot_team_service import (
     TodoBotTeamServiceProtocol,
 )
+from agentclaw.community.core.task.todos.bot_team_template_lifecycle_protocol import (
+    TodoBotTeamTemplateLifecycleProtocol,
+)
 from agentclaw.community.api.task.todo_product_creation_service import (
     TodoProductCreationServiceProtocol,
 )
 from agentclaw.community.api.task.todo_product_state_sync_service import (
     TodoProductStateSyncServiceProtocol,
+)
+from agentclaw.community.api.task.todo_artifact_query_service import (
+    TodoArtifactQueryServiceProtocol,
 )
 from agentclaw.community.core.task.todos.services.todo_bot_team_service import (
     TodoBotTeamService,
@@ -437,6 +443,9 @@ from agentclaw.community.core.task.todos.services.todo_product_creation_service 
 )
 from agentclaw.community.core.task.todos.product_state_sync_service import (
     TodoProductStateSyncService,
+)
+from agentclaw.community.core.task.todos.services.todo_artifact_query_service import (
+    TodoArtifactQueryService,
 )
 from agentclaw.community.core.task.todos.services.todo_template_service import (
     TodoTemplateService,
@@ -459,13 +468,20 @@ from agentclaw.community.core.task.context_collab.l6_products.artifact_object_fi
 )
 
 
+from agentclaw.community.api.bot_retirement import BotRetirementProtocol
+from agentclaw.community.core.service_bot.services.bot_retirement import BotRetirementService
+
+
 _PAIRS = [
+    (BotRetirementProtocol, BotRetirementService),
     (ContextCollabArtifactObjectFileServiceProtocol, ContextCollabArtifactObjectFileService),
     (RolloutProgressServiceProtocol, RolloutEngine),
+    (TodoArtifactQueryServiceProtocol, TodoArtifactQueryService),
     (ProductProfileServiceProtocol, ProductProfileService),
     (TodoProductCreationServiceProtocol, TodoProductCreationService),
     (TodoProductStateSyncServiceProtocol, TodoProductStateSyncService),
     (TodoBotTeamServiceProtocol, TodoBotTeamService),
+    (TodoBotTeamTemplateLifecycleProtocol, TodoTemplateService),
     (TodoTemplateManagementServiceProtocol, TodoTemplateService),
     (TaskCommissionServiceProtocol, TaskCommissionService),
     (EngineSessionFilesProtocol, EngineSessionFilesService),

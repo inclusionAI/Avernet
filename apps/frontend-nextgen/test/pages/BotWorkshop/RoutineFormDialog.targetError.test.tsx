@@ -130,3 +130,20 @@ it('编辑任务时运行实例保持固定，不出现多选', () => {
   expect(screen.getByText(/执行目标已固定/)).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: '运行实例' })).not.toBeInTheDocument();
 });
+
+it('切换执行频率输入方式不丢失其他字段，自定义频率切回预设时恢复默认值', () => {
+  renderDialog(buildContext({ bot_type: 'personal', caller_mode: false }));
+  fillForm();
+  fireEvent.click(screen.getByRole('button', { name: '自定义 Cron' }));
+  const initialCron = (screen.getByLabelText('Cron 表达式') as HTMLInputElement).value;
+  fireEvent.change(screen.getByLabelText('Cron 表达式'), { target: { value: '17 3 * * 2' } });
+  expect(screen.getByLabelText('Cron 表达式')).toHaveValue('17 3 * * 2');
+  fireEvent.click(screen.getByRole('button', { name: '常用频率' }));
+  expect(screen.queryByLabelText('Cron 表达式')).not.toBeInTheDocument();
+  expect(screen.getByRole('combobox', { name: '常用执行频率' })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '自定义 Cron' }));
+  expect(screen.getByLabelText('Cron 表达式')).toHaveValue(initialCron);
+  expect(screen.getByLabelText('任务名称')).toHaveValue('每日站会日报');
+  expect(screen.getByLabelText('执行指令')).toHaveValue('总结今天群里的重点讨论');
+  expect(screen.getByRole('button', { name: '保存' })).toBeEnabled();
+});

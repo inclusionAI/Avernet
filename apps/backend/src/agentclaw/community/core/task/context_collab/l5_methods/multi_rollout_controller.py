@@ -267,7 +267,7 @@ class MultiRolloutController:
         )
         payload = {
             "qualified": qualified,
-            "evidence": digest([asdict(r) for r in snapshot.rollouts]),
+            "evidence": digest([r.to_dict() for r in snapshot.rollouts]),
             "descriptor": asdict(c.descriptor),
         }
         fence = await self.reserve(

@@ -70,6 +70,7 @@ def rebuilt_service(h):
         h.execution,
         h.interaction,
         OpenApiStageSessionMessages(h.bot),
+        candidate_skills=h.candidate_skills,
     )
 
 

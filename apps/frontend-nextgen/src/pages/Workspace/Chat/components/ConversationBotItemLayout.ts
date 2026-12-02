@@ -6,7 +6,7 @@ import type { ConversationOrigin, ConversationSessionScope } from '@/domain/conv
 
 export interface BotRowLayoutInputs {
   isManaged: boolean;
-  /** 管理视角的只读分组（others：无操作组按钮、无菜单）。 */
+  /** 管理视角的只读分组（others：无新建会话等会话类操作；「Bot 管理」管理动作保留）。 */
   isOthers: boolean;
   canFavorite: boolean;
   origin: ConversationOrigin;
@@ -67,7 +67,9 @@ export function resolveBotRowLayout(inputs: BotRowLayoutInputs): BotRowLayout {
   const searchActive = sessionKey !== '';
   const searchVisible = scope === 'all' || (scope === 'archived' && supportsArchives);
   const showFilter = isManaged || canFavorite;
-  const showMenu = hasManagement && !isOthers;
+  // 「Bot 管理」是管理动作而非会话动作,不随只读视角隐藏(归属筛选切到他人发起后,
+  // owner 仍应可从行直达管理页;新建会话等会话类入口维持只读隐藏)。
+  const showMenu = hasManagement;
   const showRemoveFriend = canRemoveFriend && !isOthers;
   // 操作区渲染门控:可用行走既有会话入口;不可用 Bot 仅保留常驻可达入口(「Bot 管理」
   // 运维直达 / 好友行「移除好友」——移除只作用于好友关系维度,不依赖 Bot 服务可用性)。

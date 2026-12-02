@@ -16,6 +16,7 @@ launching, and product boundaries.
 
 ## Workflow safety
 
+- [HTTP callback subscriptions](public/modules/workflow/docs/http-callback-notifications.md): configure workflow and platform lifecycle subscriptions, including opt-in workflow cancellation, without changing existing defaults.
 - [DingTalk notification evidence](public/modules/workflow/docs/dingtalk-notifications.md): run-level and approval-node send/response history, read queries, and confirmed idempotent resends; existing run-log archive and schema unchanged.
 
 - [Terminal callback compensation](public/modules/workflow/docs/callback-compensation.md): administrator-only notification recovery in the native ClawWeb run overview for terminal runs: time ranges recover missing terminal-event logs, while explicit run IDs allow deliberate resend despite existing logs, reusing existing callback URL/signing configuration and callback logs; progress is page-local, with no new tables.

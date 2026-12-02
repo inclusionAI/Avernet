@@ -18,6 +18,7 @@ from agentclaw.community.core.task.todos.models import TodoRecord, TodoStatus
 from agentclaw.community.core.task.todos.product_creation_protocol import (
     TodoProductCreationServiceProtocol,
 )
+from agentclaw.community.core.task.todos.resource_control import TodoResourceControl
 from agentclaw.community.di.todo_config import TodoSchedulerConfig
 from agentclaw.community.kernel.lifecycle import LifecycleBase
 from agentclaw.community.log import get_logger
@@ -35,11 +36,13 @@ class TodoScheduler(LifecycleBase):
         creation: TodoProductCreationServiceProtocol,
         cache: CachePlugin,
         config: TodoSchedulerConfig,
+        resources: TodoResourceControl,
     ) -> None:
         self._repository = repository
         self._creation = creation
         self._cache = cache
         self._config = config
+        self._resources = resources
         self._logger = get_logger()
         self._started = False
         self._loop_task: asyncio.Task[None] | None = None
@@ -100,8 +103,8 @@ class TodoScheduler(LifecycleBase):
         errors = 0
         processed = 0
         try:
+            errors, processed = await self._schedule_not_started(lease_lost)
             for status in (
-                TodoStatus.NOT_STARTED,
                 TodoStatus.IN_PROGRESS,
                 TodoStatus.PENDING_ACTION,
             ):
@@ -137,6 +140,61 @@ class TodoScheduler(LifecycleBase):
                     self._logger.warning(
                         "[todo][scheduler] lease release failed or expired"
                     )
+
+    async def _schedule_not_started(self, lease_lost: asyncio.Event) -> tuple[int, int]:
+        """Refill FIFO batches past full teams without retrying failed rows inline."""
+        excluded_templates: set[str] = set()
+        attempted: set[str] = set()
+        errors = processed = 0
+        while processed < self._config.batch_size and not lease_lost.is_set():
+            limit = self._config.batch_size - processed
+            filters: dict[str, tuple[str, ...]] = {}
+            if excluded_templates:
+                filters["excluded_template_ids"] = tuple(sorted(excluded_templates))
+            if attempted:
+                filters["excluded_todo_ids"] = tuple(sorted(attempted))
+            todos = await asyncio.to_thread(
+                self._repository.list_todos_by_status,
+                status=TodoStatus.NOT_STARTED,
+                limit=limit,
+                **filters,
+            )
+            if not todos:
+                break
+            for todo in todos:
+                if lease_lost.is_set():
+                    break
+                if todo.template_id in excluded_templates:
+                    continue
+                try:
+                    allowed = await asyncio.to_thread(self._resources.can_start, todo)
+                except Exception as exc:  # noqa: BLE001 - fail this team closed
+                    errors += 1
+                    processed += 1
+                    attempted.add(todo.todo_id)
+                    if todo.template_id:
+                        excluded_templates.add(todo.template_id)
+                    self._logger.error(
+                        "[todo][scheduler] resource check failed todo=%s template=%s error_type=%s",
+                        todo.todo_id,
+                        todo.template_id,
+                        type(exc).__name__,
+                    )
+                    continue
+                if not allowed:
+                    excluded_templates.add(todo.template_id)
+                    self._logger.info(
+                        "[todo][scheduler] team at capacity template=%s; retry next tick",
+                        todo.template_id,
+                    )
+                    continue
+                result = await self._process((todo,), self._prepare, lease_lost)
+                errors += result[0]
+                processed += result[1]
+                attempted.add(todo.todo_id)
+            if len(todos) < limit:
+                break
+        return errors, processed
 
     async def _process(
         self,

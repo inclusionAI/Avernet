@@ -16,6 +16,7 @@ pub(crate) async fn submit(
     caller: &GatewayCaller,
     request: SubmitInput,
 ) -> Result<AdmissionReceipt, GatewayError> {
+    let received_at = (gateway.now)();
     let scope = scope_of(caller)?;
     check_request_id(&request.message_id)?;
     if request.target.id().is_empty() {
@@ -27,7 +28,7 @@ pub(crate) async fn submit(
         (Some(sid), None) => {
             parse_session(sid)?;
             gateway.check_target(&scope, sid, &request.target).await?;
-            new_task(&scope, &request, sid.clone(), None)
+            new_task(&scope, &request, sid.clone(), None, received_at)
         }
         (None, None) => {
             let sid = session_id(&scope, &request.target, &request.message_id, gateway.config.shard_count);
@@ -39,7 +40,7 @@ pub(crate) async fn submit(
                     _ => return Err(error),
                 },
             };
-            new_task(&scope, &request, sid, spec)
+            new_task(&scope, &request, sid, spec, received_at)
         }
     };
     let CoreAdmission(receipt) = gateway
@@ -63,6 +64,7 @@ pub(crate) async fn cancel(
         reason: request.reason.clone(),
     };
     let command = AdmitTaskCommand {
+        received_at: None,
         input: InputEnvelope {
             schema_version: SCHEMA_VERSION,
             input_id: cancel_input_id(&scope, &request.tid, &sid, &request.request_id),
@@ -119,9 +121,11 @@ fn new_task(
     request: &SubmitInput,
     sid: Sid,
     spec: Option<FrozenSessionProposal>,
+    received_at: TimestampMillis,
 ) -> AdmitTaskCommand {
     let tid = task_id(&sid, &request.message_id);
     AdmitTaskCommand {
+        received_at: Some(received_at),
         input: InputEnvelope {
             schema_version: SCHEMA_VERSION,
             input_id: user_input_id(scope, &request.target, &sid, &request.message_id),
@@ -168,6 +172,7 @@ async fn reply(
         }
     };
     Ok(AdmitTaskCommand {
+        received_at: None,
         input: InputEnvelope {
             schema_version: SCHEMA_VERSION,
             input_id: reply_input_id(scope, tid, &sid, &request.message_id),

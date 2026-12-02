@@ -237,6 +237,9 @@ impl BlobStorePort for Script {
 
 #[async_trait]
 impl TaskPublisherPort for Script {
+    async fn publish_working(&self, request: PublishCommittedWorking) -> Result<IdempotentWrite, StoreError> {
+        self.call("TaskPublisherPort::publish_working", (request,))
+    }
     async fn append(&self, request: AppendCommittedEvents) -> Result<AppendOutcome, StoreError> {
         self.call("TaskPublisherPort::append", (request,))
     }

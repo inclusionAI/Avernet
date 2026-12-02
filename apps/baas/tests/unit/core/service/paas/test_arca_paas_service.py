@@ -415,3 +415,59 @@ def test__safe_repr__repr_fails():
     result = _safe_repr(BadRepr())
     assert "<repr failed:" in result
     assert "boom" in result
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("phase", "expected"),
+    [
+        ("exact_before_exec", "DEVICE_CONNECTION_FAILED"),
+        ("different_before_exec", "PLATFORM_UNAVAILABLE"),
+        ("opaque_before_exec", "PLATFORM_UNAVAILABLE"),
+        ("target_after_dispatch", "PLATFORM_UNAVAILABLE"),
+        ("timeout_after_dispatch", "COMMAND_TIMEOUT"),
+    ],
+)
+async def test_execute_command_separates_confirmed_physical_connect_failure(
+    arca_credentials, mock_plugin, mock_sandbox, phase, expected,
+):
+    from secbaas.community.spi.sandbox.arca import (
+        ArcaSandboxConnectionError,
+        ArcaSandboxTimeoutError,
+    )
+
+    if phase == "exact_before_exec":
+        mock_plugin.connect_sync_sandbox.side_effect = ArcaSandboxConnectionError("physical")
+    elif phase == "different_before_exec":
+        mock_plugin.connect_sync_sandbox.side_effect = ArcaSandboxConnectionError("not-physical")
+    elif phase == "opaque_before_exec":
+        mock_plugin.connect_sync_sandbox.side_effect = ArcaSandboxError("shared connection failure")
+    elif phase == "target_after_dispatch":
+        mock_sandbox.exec_command.side_effect = ArcaSandboxConnectionError("physical")
+    else:
+        mock_sandbox.exec_command.side_effect = ArcaSandboxTimeoutError("command timed out")
+    service = ArcaPaasService(arca_credentials, mock_plugin)
+
+    with pytest.raises(PaasError) as error:
+        await service.execute_command("physical", "true")
+    assert error.value.code.value == expected
+    if phase.endswith("before_exec"):
+        mock_sandbox.exec_command.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("sandbox_error", "expected"),
+    [("physical", "DEVICE_CONNECTION_FAILED"), ("not-physical", "PLATFORM_UNAVAILABLE")],
+)
+async def test_get_device_info_separates_confirmed_physical_connect_failure(
+    arca_credentials, mock_plugin, sandbox_error, expected,
+):
+    from secbaas.community.spi.sandbox.arca import ArcaSandboxConnectionError
+
+    mock_plugin.connect_sync_sandbox.side_effect = ArcaSandboxConnectionError(sandbox_error)
+    service = ArcaPaasService(arca_credentials, mock_plugin)
+
+    with pytest.raises(PaasError) as error:
+        await service.get_device_info("physical")
+    assert error.value.code.value == expected

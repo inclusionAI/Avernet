@@ -17,25 +17,50 @@ pub(super) struct OccupiedSlot {
 
 impl StoreInboxProducer {
     pub(super) async fn advance(&self, key: &str, new: bool) -> Result<AdmitOutcome, StoreError> {
+        self.advance_from(key, new, None).await
+    }
+
+    pub(super) async fn advance_from(&self, key: &str, new: bool,
+        mut confirmed: Option<(bcs_store_api::Version, AdmissionRecord)>,
+    ) -> Result<AdmitOutcome, StoreError> {
         let mut budget = EqBudget::new();
         let mut publish_hint = new;
         let mut helped_slot = false;
         loop {
             budget.attempt(key).await?;
-            let (v, c) = budget
-                .io(key, self.admission_record(key))
-                .await?
-                .ok_or_else(|| invalid("admission_missing"))?;
+            let (v, c) = match confirmed.take() {
+                Some(record) => record,
+                None => budget.io(key, self.admission_record(key)).await?
+                    .ok_or_else(|| invalid("admission_missing"))?,
+            };
             // A retry that helps finish an incomplete admission must make
             // the Session discoverable even if the creator disconnected.
-            publish_hint |= c.decision.is_none();
-            match budget.io(key, self.progress(v, c, key, new)).await? {
+            // A Connector retry may be the first to finish publication after a
+            // durable terminal decision. Re-hint that SID, never re-activate it.
+            publish_hint |= c.decision.is_none() || (c.connector.is_some() && matches!(
+                &c.request.input.body, InputBody::Agent { event }
+                    if matches!(event.kind, AgentEventKind::Final | AgentEventKind::Error)
+            ));
+            // A durable decision ends the admission-transition episode.
+            // Publication and slot release each have their own finite EQ budget;
+            // neither may inherit time already spent rereading that decision.
+            let progress = if c.decision.is_some() {
+                self.progress(v, c, key, new).await?
+            } else {
+                budget.io(key, self.progress(v, c, key, new)).await?
+            };
+            let progress = if let Progress::AppendGranted(written, record) = progress {
+                let append_budget = EqBudget::new();
+                append_budget.io(key, self.apply_granted_append(written, *record, key)).await?
+            } else { progress };
+            match progress {
+                Progress::AppendGranted(_, _) => return Err(invalid("unexpected_append_grant")),
                 Progress::Done(outcome) => {
                     if publish_hint
                         && let AdmitOutcome::Accepted(receipt) | AdmitOutcome::Duplicate(receipt) =
                             &outcome
                     {
-                        let _ = self.hint(&receipt.sid, Some(self.inner.clock.now())).await;
+                        let _ = self.wake(&receipt.sid).await;
                     }
                     return Ok(outcome);
                 }
@@ -46,9 +71,12 @@ impl StoreInboxProducer {
                         return Err(unknown(key));
                     }
                     helped_slot = true;
-                    budget.io(key, self.help_slot(slot)).await?;
+                    self.help_slot(slot).await?;
                 }
-                Progress::Changed => budget = EqBudget::new(),
+                Progress::Changed(written, record) => {
+                    confirmed = Some((written, *record));
+                    budget = EqBudget::new();
+                }
                 Progress::Retry => {}
             }
         }
@@ -137,11 +165,13 @@ impl StoreInboxProducer {
 
     async fn help_slot(&self, occupied: OccupiedSlot) -> Result<(), StoreError> {
         let key = &occupied.key;
-        // A normal Start takes at most ten visits from Created to slot release.
-        // Every successful phase is durable if the caller's time budget runs out.
+        // At most one foreign admission and twelve visits, with one bounded
+        // transition window. A durable decision then permits two independently
+        // bounded completion operations, just as on the caller's own path.
+        let budget = EqBudget::new();
         for _ in 0..12 {
-            let (v, c) = self
-                .admission_record(key)
+            let (v, c) = budget
+                .io(key, self.admission_record(key))
                 .await?
                 .ok_or_else(|| invalid("slot_admission_missing"))?;
             if c.sid() != &occupied.sid
@@ -150,11 +180,20 @@ impl StoreInboxProducer {
             {
                 return Err(invalid("admission_slot_mismatch"));
             }
-            match self.progress(v, c, key, false).await? {
-                Progress::Changed => continue,
+            let progress = if c.decision.is_some() {
+                self.progress(v, c, key, false).await?
+            } else {
+                budget.io(key, self.progress(v, c, key, false)).await?
+            };
+            let progress = if let Progress::AppendGranted(written, record) = progress {
+                budget.io(key, self.apply_granted_append(written, *record, key)).await?
+            } else { progress };
+            match progress {
+                Progress::AppendGranted(_, _) => return Err(invalid("unexpected_append_grant")),
+                Progress::Changed(_, _) => continue,
                 Progress::Done(outcome) => {
                     if matches!(outcome, AdmitOutcome::Duplicate(_)) {
-                        let _ = self.hint(&occupied.sid, Some(self.inner.clock.now())).await;
+                        let _ = self.wake(&occupied.sid).await;
                     }
                     return Ok(());
                 }

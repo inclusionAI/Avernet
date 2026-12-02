@@ -11,6 +11,9 @@ import jwt
 from injector import singleton
 
 from agentclaw.community.adapters.http.openapi_v1.dependencies import PRINCIPAL_HEADER
+from agentclaw.community.api.task.todo_artifact_query_service import (
+    TodoArtifactQueryServiceProtocol,
+)
 from agentclaw.community.api.task.todo_artifact_service import (
     TodoArtifactServiceProtocol,
 )
@@ -200,6 +203,17 @@ def _artifact_record(
     )
 
 
+class _FixedTodoArtifactQuery:
+    async def list_artifacts(self, **_kwargs: Any) -> tuple[TodoArtifactRecord, ...]:
+        return (_artifact_record(kind=TodoArtifactKind.FILE),)
+
+    async def read_file(self, **_kwargs: Any) -> TodoArtifactDownload:
+        return TodoArtifactDownload(
+            record=_artifact_record(kind=TodoArtifactKind.FILE),
+            payload=b"report",
+        )
+
+
 class _FixedTodoArtifacts:
     def issue_execution(self, **_kwargs: Any) -> TodoExecutionCredential:
         return TodoExecutionCredential(execution_id="todoexec_1", token="todo-token")
@@ -282,6 +296,11 @@ class _FixedTodoSources:
 
 def _bind_artifact_world(world) -> None:
     _enable_public_auth(world)
+    world.injector.binder.bind(
+        TodoArtifactQueryServiceProtocol,
+        to=_FixedTodoArtifactQuery(),
+        scope=singleton,
+    )
     world.injector.binder.bind(
         TodoArtifactServiceProtocol,
         to=_FixedTodoArtifacts(),

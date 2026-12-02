@@ -279,3 +279,53 @@ async def test_python_creation_rejects_removed_composition_argument(multi, keywo
             )
     with multi.repository.db.orm_session() as session:
         assert session.query(ProductConfigurationRow).count() == 0
+
+
+@pytest.mark.asyncio
+async def test_manual_review_keeps_last_stage_and_controller_pending(
+    multi, monkeypatch
+):
+    from agentclaw.community.core.task.context_collab.l4_context_primitives.product_status import (
+        EventTypeEnum as E,
+    )
+    from agentclaw.community.core.task.context_collab.l4_context_primitives.progress_event import (
+        ProgressEvent,
+    )
+    from agentclaw.community.core.task.context_collab.l5_methods.rollout_contracts import (
+        ReportContext,
+    )
+    from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.snapshot_codec import (
+        decode_snapshot,
+        encode_snapshot,
+    )
+
+    h = multi
+    stages = STAGES.replace(
+        "depends_on: []", "need_manual_review: true\n    depends_on: []"
+    )
+    rid = await create_default(h, stages)
+    await h.engine.advance(h.collet.id, h.owner, rollout_id=rid)
+    stage = saved(h).current().stages[0]
+    result = await h.engine.report(
+        ProgressEvent(E.RUN_FINISHED, stage.stage_rollout_id, [], [], ""),
+        ReportContext(h.owner, "completed-awaiting-human"),
+    )
+    pending = decode_snapshot(encode_snapshot(saved(h)))
+    assert result["type"] == "RUN_FINISHED"
+    assert pending.specs[0].need_manual_review is True
+    assert pending.current().status is S.RUN_FINISHED
+    # The active MultiRollout controller remains RUNNING while review is pending.
+    assert pending.collet.status is S.RUNNING
+    assert pending.multi.phase not in {"SUCCEEDED", "WAITING_FEEDBACK", "FAILED"}
+    assert len(pending.rollouts) == len(h.calls) == 1
+    await h.engine.advance(h.collet.id, h.owner, rollout_id=rid)
+    h.bot.get_session_runtime_status.assert_not_awaited()
+    assert saved(h).current().stages[0].status is S.RUN_FINISHED
+    from agentclaw.community.core.task.context_collab.l5_methods import rollout_engine
+
+    review_time = pending.records[0].lease_until + 1
+    assert review_time < pending.multi.deadline
+    monkeypatch.setattr(rollout_engine, "time", lambda: review_time)
+    await h.engine.report(*report(h, stage, request="human-approved"))
+    assert saved(h).multi.phase == "SUCCEEDED"
+    assert saved(h).collet.status is S.ACCEPTANCE_SUCCEED

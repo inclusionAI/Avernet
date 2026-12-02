@@ -168,6 +168,10 @@ test("SQLite upgrade backfills historical rows without changing existing state s
   await db.connect(); t.after(() => db.close());
   await db.exec("CREATE TABLE schema_version (version INTEGER, description TEXT)");
   await db.exec("INSERT INTO schema_version (version) VALUES (?)", [35]);
+  // v35 also owns approval_cards; current migration runs the preserved v36
+  // closeout fence followed by the additive v37 approval snapshot.
+  await db.exec("CREATE TABLE approval_cards (id INTEGER PRIMARY KEY)");
+  await db.exec("INSERT INTO approval_cards (id) VALUES (1)");
   await db.exec("CREATE TABLE flow_runs (flow_id TEXT, params_json TEXT)");
   const state = '{"_clawmind_state":"persisted legacy state"}';
   await db.exec("INSERT INTO flow_runs (flow_id, params_json) VALUES (?, ?)", ["historical", state]);
@@ -175,6 +179,9 @@ test("SQLite upgrade backfills historical rows without changing existing state s
   const [row] = await db.query<any>("SELECT retry_epoch, state_json, params_json FROM flow_runs");
   assert.equal(row.retry_epoch, 0); assert.equal(row.state_json, null);
   assert.equal(row.params_json, state);
+  assert.deepEqual((await db.query<{ version: number }>("SELECT version FROM schema_version ORDER BY version")).map(r => r.version), [35, 36, 37]);
+  const [card] = await db.query("SELECT params_json, input_json, input_snapshot_at, notification_ids, notification_names FROM approval_cards");
+  assert.deepEqual({ ...card }, { params_json: null, input_json: null, input_snapshot_at: null, notification_ids: null, notification_names: null });
 });
 
 test('status mirrors cannot reopen any settled epoch; only retry admission advances generation', async t => {

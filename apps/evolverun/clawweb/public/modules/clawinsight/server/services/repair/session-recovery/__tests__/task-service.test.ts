@@ -1,4 +1,5 @@
 import { recoveryTargetSnapshot } from "../agent-service.js";
+import { notificationBotConfig } from "./bot-config-fixture.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SessionRecoveryError } from "../errors.js";
 import { DingTalkCardNotDispatchedError } from "../../../notifications/dingtalk-sender.js";
@@ -39,6 +40,36 @@ function setup(callbackFails = false, now = () => 100) {
 }
 
 describe("self-healing task orchestration", () => {
+  it("enriches a page from its verified directory scope without confusing equal IDs across owners or environments", async () => {
+    const { service, deps } = setup();
+    const item = { taskId: 'SR-name', botId: 'default', entityId: 'owner', env: 'prod', sessionKey: 'original',
+      status: 'completed' as const, phase: 'verify' as const, effect: 'recovered' as const, createdAt: 1 };
+    deps.tasks.listTasks = vi.fn().mockResolvedValue({ items: [item], total: 1, page: 1, pageSize: 20 });
+    deps.resolveSpaceTaskTargets = vi.fn().mockResolvedValue([
+      { bot_id: 'default', entity_id: 'owner', env: 'pre', botName: 'Pre Bot' },
+      { bot_id: 'default', entity_id: 'other', env: 'prod', botName: 'Other Owner Bot' },
+      { bot_id: 'default', entity_id: 'owner', env: 'prod', botName: 'Directory Bot' },
+    ]);
+    deps.resolveBotName = vi.fn();
+    expect((await service.listTasks({ spaceId: '97' }, actor)).items[0]).toEqual({ ...item, botName: 'Directory Bot' });
+    expect(deps.resolveSpaceTaskTargets).toHaveBeenCalledOnce();
+    expect(deps.resolveBotName).not.toHaveBeenCalled();
+    expect((await service.listTasks({}, actor)).items[0]).toEqual(item);
+  });
+  it("looks up a detail name only after authorization and never persists it into the recovery request", async () => {
+    const { service, deps, records } = setup();
+    const { task_id } = await service.create(request, actor); await flush();
+    deps.resolveBotName = vi.fn().mockResolvedValue('Directory Bot');
+    await expect(service.detail(task_id, { userId: 'stranger', isAdmin: false })).rejects.toMatchObject({ status: 403 });
+    expect(deps.resolveBotName).not.toHaveBeenCalled();
+    expect(await service.detail(task_id, actor)).toMatchObject({ botName: 'Directory Bot' });
+    expect(deps.resolveBotName).toHaveBeenCalledExactlyOnceWith(request.target);
+    expect(records.get(task_id)!.request).not.toHaveProperty('botName');
+    expect(records.get(task_id)!).not.toHaveProperty('botName');
+    deps.resolveBotName = vi.fn().mockRejectedValue(new Error('directory unavailable'));
+    expect(await service.detail(task_id, actor)).not.toHaveProperty('botName');
+  });
+
   it("resolves an authenticated space scope and keeps unscoped legacy reads unchanged", async () => {
     const { service, deps } = setup();
     const page = { items: [], total: 0, page: 1, pageSize: 20 };
@@ -261,9 +292,61 @@ describe("self-healing task orchestration", () => {
     const allEvents = output.mock.calls.map(([_scope, job, event, fields]) => ({ job, event, ...fields }));
     const events = allEvents.filter(event => event.job === "session_recovery_task");
     expect(events).toEqual([expect.objectContaining({ job: "session_recovery_task", event: "CREATE_FAILED", outcome: "failed",
-      count: 1, eventId: "evt", botId: "default", environment: "pre", targetEnvironment: "prod", errorCode: "TARGET_LOOKUP_FAILED" })]);
+      count: 1, eventId: "evt", botId: "default", ownerId: "owner", teamKey: "default", pool: "normal",
+      environment: "pre", targetEnvironment: "prod", errorCode: "TARGET_LOOKUP_FAILED" })]);
     expect(events[0].reason).toContain("target resolution failed");
     expect(JSON.stringify(allEvents)).not.toMatch(/PRIVATE_DIAGNOSIS|private-value/);
+  });
+
+  it.each(["high", "normal"] as const)("keeps the resolved %s pool on failed creation without another configuration read", async pool => {
+    const output = vi.mocked(logRepairEvent).mockClear();
+    const { service, deps } = setup();
+    const teamKey = pool === "high" ? "97" : "default";
+    const bots = notificationBotConfig(JSON.stringify({ team_key: teamKey }));
+    const find = vi.spyOn(bots, "find");
+    const app = { findByKey: vi.fn(async (key: string) => key === "session_recovery_teams"
+      ? { enabled: 1, config_json: JSON.stringify({ teams: { "97": { high_protection: true }, default: {} } }) } : null) };
+    deps.botConfigurations = bots; deps.handbookConfig = app;
+    const error = new Error("target lookup unavailable");
+    deps.resolveTarget = vi.fn().mockRejectedValue(error);
+    await expect(service.create(request, actor)).rejects.toBe(error);
+    const failures = output.mock.calls.filter(([, , event]) => event === "CREATE_FAILED");
+    expect(failures).toHaveLength(1);
+    expect(failures[0][3]).toMatchObject({ pool, teamKey, ownerId: "owner", count: 1 });
+    expect(find).toHaveBeenCalledOnce();
+    expect(app.findByKey.mock.calls.filter(([key]) => key === "session_recovery_teams")).toHaveLength(1);
+  });
+
+  it("marks creation failures before team resolution as unknown without doing a logging lookup", async () => {
+    const output = vi.mocked(logRepairEvent).mockClear();
+    const { service, deps } = setup();
+    const unavailable = new Error("admission unavailable");
+    const findByKey = vi.fn();
+    deps.handbookConfig = { findByKey };
+    deps.authorizeCreation = async () => { throw unavailable; };
+    await expect(service.create(request, actor)).rejects.toBe(unavailable);
+    const failures = output.mock.calls.filter(([, , event]) => event === "CREATE_FAILED");
+    expect(failures).toHaveLength(1);
+    expect(failures[0][3]).toMatchObject({ pool: "unknown", ownerId: "owner", count: 1 });
+    expect(findByKey).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { pool: "high", teamKey: "97" }, { pool: "normal", teamKey: "default" }, { pool: undefined, teamKey: undefined },
+  ] as const)("logs execution failure from the saved pool $pool without resolving current policy", async metadata => {
+    const output = vi.mocked(logRepairEvent).mockClear();
+    const { service, deps, records } = setup();
+    const { task_id } = await service.create(request, actor); await flush();
+    const saved = records.get(task_id)!;
+    saved.quotaPool = metadata.pool; saved.teamKey = metadata.teamKey;
+    const findByKey = vi.fn().mockRejectedValue(new Error("policy offline"));
+    deps.handbookConfig = { findByKey };
+    await service.executionFailure(task_id, "execution unavailable", undefined, false, undefined, "AIS_EXECUTION_FAILED");
+    const failures = output.mock.calls.filter(([, , event]) => event === "EXECUTION_FAILED");
+    expect(failures).toHaveLength(1);
+    expect(failures[0][3]).toMatchObject({ pool: metadata.pool ?? "unknown", ownerId: "owner", count: 1 });
+    expect(failures[0][3]?.teamKey).toBe(metadata.teamKey);
+    expect(findByKey).not.toHaveBeenCalled();
   });
 
   it("does not count accepted duplicates, invalid inputs or expected conflicts as creation failures", async () => {

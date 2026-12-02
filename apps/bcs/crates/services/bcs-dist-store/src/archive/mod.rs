@@ -93,6 +93,8 @@ impl BlobStorePort for DbArchiveStore {
 
 #[async_trait]
 impl ResultStorePort for DbArchiveStore {
+    fn verifies_live_control(&self) -> bool { true }
+
     async fn save_final(
         &self,
         source: EffectSource,
@@ -117,20 +119,20 @@ impl ResultStorePort for DbArchiveStore {
             source: provenance,
             bytes,
         };
+        let kind = EffectKind::SaveResult { record: record.clone() };
+        let guarded = source.control_revision.is_some();
+        if guarded {
+            self.verifier.verify(&source, &kind).await?;
+        }
         // Retained completion evidence authorizes late replay after the outbox
         // has advanced. Same task and different content/source is a conflict.
         let outcome = if let Some(existing) = self.read_object(&reference.key).await? {
             compare(&existing, &row)
+        } else if guarded {
+            self.check_references(&record).await?;
+            self.insert_object(&row).await?
         } else {
-            match self
-                .verifier
-                .verify(
-                    &source,
-                    &EffectKind::SaveResult {
-                        record: record.clone(),
-                    },
-                )
-                .await
+            match self.verifier.verify(&source, &kind).await
             {
                 Ok(()) => {
                     self.check_references(&record).await?;

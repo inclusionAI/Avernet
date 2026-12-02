@@ -56,6 +56,7 @@ from agentclaw.community.core.task.context_collab.l6_products.profile_record imp
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.contracts import (
     ProductProfileServiceProtocol,
     InteractiveResult,
+    ReviewApprovalResult,
     StageRolloutDetails,
     RolloutList,
 )
@@ -67,11 +68,12 @@ from agentclaw.community.core.task.context_collab.l6_products.product_profile_se
 )
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.ports import (
     ProductProfileRepository,
+    ProductInteractionActivity,
 )
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.snapshot_codec import (
     canonical,
 )
-
+from .candidate_skills import ProductProfileCandidateSkills
 
 from ...l5_methods.replanning_context import SCHEMA as ITERATION_SCHEMA
 from ...l5_methods.stage_replanning import validate_stage_adjustments
@@ -97,6 +99,9 @@ class ProductProfileService(ProductProfileServiceProtocol):
         interaction: RolloutInteractionPort,
         messages: StageSessionMessagesPort,
         multi_rollout: MultiRolloutController | None = None,
+        *,
+        candidate_skills: ProductProfileCandidateSkills,
+        activity: ProductInteractionActivity | None = None,
     ) -> None:
         self._repository = repository
         self._authorization = authorization
@@ -104,6 +109,8 @@ class ProductProfileService(ProductProfileServiceProtocol):
         self._interaction = interaction
         self._messages = messages
         self._multi_rollout = multi_rollout
+        self._candidate_skills = candidate_skills
+        self._activity = activity
         self._engine = RolloutEngine(repository, execution, authorization)
 
     async def create_product_profile(
@@ -140,6 +147,8 @@ class ProductProfileService(ProductProfileServiceProtocol):
                 existing_profile is not None,
             )
             if existing_profile is not None:
+                step = "candidate-skill-instructions"
+                await self._candidate_skills.notify(existing_profile, context)
                 logger.info(
                     "CONTEXT_COLLAB， product_profile.create.complete operation_id=%s profile_id=%d existing=true",
                     operation_id,
@@ -178,6 +187,8 @@ class ProductProfileService(ProductProfileServiceProtocol):
                 context,
                 operation_id,
             )
+            step = "candidate-skill-instructions"
+            await self._candidate_skills.notify(profile, context)
             logger.info(
                 "CONTEXT_COLLAB， product_profile.create.complete operation_id=%s profile_id=%d stage_count=%d",
                 operation_id,
@@ -458,7 +469,7 @@ class ProductProfileService(ProductProfileServiceProtocol):
             else logger.error
         )
         log(
-            "CONTEXT_COLLAB， %s.error operation_id=%s step=%s error_type=%s error_site=%s",
+            "CONTEXT_COLLAB_ERROR, %s.error operation_id=%s step=%s error_type=%s error_site=%s",
             operation_name,
             operation_id,
             step,
@@ -480,6 +491,7 @@ class ProductProfileService(ProductProfileServiceProtocol):
             context,
         )
 
+    @runtime_logged
     async def query_collet_rollout(
         self, collet_id: int, all_rollout: bool = True
     ) -> list[ColletRollout]:
@@ -500,6 +512,23 @@ class ProductProfileService(ProductProfileServiceProtocol):
             snapshot.current_rollout_id,
             snapshot.stopped,
             multi_rollout_control=control_metadata(snapshot),
+        )
+
+    @runtime_logged
+    async def approve_stage_review(
+        self,
+        stage_rollout_id: int,
+        review_id: str,
+    ) -> ReviewApprovalResult:
+        context = current_actor_context()
+        positive_id(stage_rollout_id)
+        text(review_id, maximum=128)
+        result = await self._engine.approve_stage_review(
+            stage_rollout_id, review_id, context
+        )
+        return ReviewApprovalResult(
+            stage_rollout_id=stage_rollout_id,
+            revision=result["revision"],
         )
 
     @runtime_logged
@@ -532,6 +561,29 @@ class ProductProfileService(ProductProfileServiceProtocol):
             return InteractiveResult(A(replay["type"]), replay["message"])
         if snapshot.current_rollout_id != collet_rollout_id:
             raise Conflict("stale rollout")
+        if self._activity is not None and context.actor.principal_type == "human":
+            try:
+                await asyncio.to_thread(
+                    self._activity.record,
+                    snapshot.collet.id,
+                    collet_rollout_id,
+                    interactive_uuid,
+                    interactive_context,
+                    context,
+                )
+            except Conflict:
+                # A concurrent identical call may have committed a successor
+                # between the replay read and the activity reservation.
+                accepted = await asyncio.to_thread(
+                    self._repository.replay,
+                    interactive_uuid,
+                    "interactive",
+                    payload,
+                    context,
+                )
+                if accepted is None:
+                    raise
+                return InteractiveResult(A(accepted["type"]), accepted["message"])
         if snapshot.multi:
             if self._multi_rollout is None:
                 raise Invalid("MultiRollout controller is not installed")
@@ -685,6 +737,7 @@ class ProductProfileService(ProductProfileServiceProtocol):
             await self._engine.advance(snapshot.collet.id, context)
         return InteractiveResult(A(committed["type"]), committed["message"])
 
+    @runtime_logged
     async def query_stage_rollout_details(
         self, stage_rollout_id: int, *, limit: int = 50
     ) -> StageRolloutDetails:

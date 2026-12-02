@@ -1,14 +1,19 @@
-//! Deterministic failures preserve evidence in the independent control header.
+//! A diagnostic never writes control, acknowledges delivery or executes an effect.
 use super::engine::*;
 use crate::runtime::err;
-use bcs_dist_encoding::{digest_fields, hex_of};
-use bcs_dist_model::*;
-use bcs_service_api::{port::repo::distributed::control::*, types::dist_runtime::RuntimeError};
+use bcs_service_api::types::dist_runtime::RuntimeError;
+
 pub(super) fn requires_block(code: &str) -> bool {
     matches!(
         code,
         "store_invalid"
             | "store_format"
+            | "runner_corrupt_state"
+            | "runner_unsupported_format"
+            | "runner_invalid_workflow"
+            | "runner_task_phase"
+            | "persisted_output_invalid"
+            | "runner_panicked"
             | "checkpoint_proof_missing"
             | "checkpoint_content_changed"
             | "risk_begin_conflict"
@@ -18,6 +23,8 @@ pub(super) fn requires_block(code: &str) -> bool {
             | "task_snapshot_missing"
             | "task_snapshot_identity"
             | "frozen_task_limits"
+            | "task_deadline_conflict"
+            | "task_deadline_missing"
             | "session_capacity_profile"
             | "thinking_projection"
             | "display_format"
@@ -38,49 +45,14 @@ pub(super) fn requires_block(code: &str) -> bool {
 }
 impl WorkerProcessor {
     pub(super) async fn block(&self, slot: &mut Slot, code: &str) -> Result<(), RuntimeError> {
-        self.load_current_control(slot).await?;
-        let control = slot
-            .control
-            .as_ref()
-            .ok_or_else(|| err("control_missing"))?;
-        if matches!(control.control.mode, ControlMode::Blocked { .. }) {
-            return Ok(());
+        let owner = &slot.acquired.ownership;
+        tracing::warn!(sid=%owner.sid.0, head=slot.acquired.envelope.checkpoint.commit_seq.0, code,
+            "Worker deferred Session; admission, checkpoint and outbox are unchanged");
+        // A still-unknown write/settlement must keep its identity for readback.
+        // Everything else is either pure preparation or replayable from the head.
+        if slot.pending.is_none() && slot.settlement.is_none() && slot.risk_begin.is_none() && slot.risk_outcome.is_none() {
+            self.runtime.park_diagnostic(owner).await?;
         }
-        let hash = digest_fields(&[
-            b"diagnostic:v1",
-            control.owner.sid.0.as_bytes(),
-            &control.head.0.to_be_bytes(),
-            control.checkpoint_digest.0.as_bytes(),
-            code.as_bytes(),
-        ]);
-        let attempt = AttemptIdentity {
-            id: RequestId(format!("diagnostic-{}", hex_of(&hash))),
-            head: control.head,
-            state_digest: control.checkpoint_digest.clone(),
-            input_digest: Digest("none".into()),
-            context_digest: Digest(format!("code:{code}")),
-            frozen_now: self.frozen_now(slot),
-        };
-        let outcome = AttemptOutcome::Uninterpretable {
-            code: code.into(),
-            isolation_id: RequestId(format!("blocked-{}", hex_of(&hash))),
-        };
-        let result = self
-            .io(self
-                .ports
-                .control
-                .isolate(Self::guard(control), attempt, outcome))
-            .await?;
-        self.accept_control(slot, result).await?;
-        // Nothing from the rejected candidate can acquire authority after this
-        // persisted revision/mode fence. Keep the committed checkpoint/outbox.
-        slot.prepared = None;
-        slot.evaluation = None;
-        slot.risk_outcome = None;
-        if slot.round_started && slot.pending.is_none() {
-            self.runtime.round_aborted(&slot.acquired.ownership)?;
-            slot.round_started = false;
-        }
-        Ok(())
+        Err(err(code))
     }
 }

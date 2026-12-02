@@ -126,7 +126,7 @@ export function TodoAutomationEditor({
               disabled={schedulerBots.length === 0}
             >
               <SelectTrigger aria-label="选择定时任务执行者">
-                <SelectValue placeholder="请选择创建者名下的 Bot" />
+                <SelectValue placeholder="请选择当前空间可用的 Bot" />
               </SelectTrigger>
               <SelectContent>
                 {schedulerBots.map((bot) => (
@@ -137,7 +137,7 @@ export function TodoAutomationEditor({
               </SelectContent>
             </Select>
             <span className="block text-xs font-normal text-muted-foreground">
-              仅展示当前创建者名下的 Bot，用于执行定时扫描与导入。
+              仅展示当前空间可用的 Bot，用于执行定时扫描与导入。
             </span>
           </label>
           <label className="block space-y-1.5 text-sm font-medium text-foreground">

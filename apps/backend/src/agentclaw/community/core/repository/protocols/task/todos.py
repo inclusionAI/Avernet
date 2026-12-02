@@ -80,8 +80,23 @@ class TodoRepositoryProtocol(Protocol):
         *,
         status: TodoStatus,
         limit: int,
+        excluded_template_ids: tuple[str, ...] = (),
+        excluded_todo_ids: tuple[str, ...] = (),
     ) -> tuple[TodoRecord, ...]:
-        """Return the oldest persisted Todos in one state for scheduler work."""
+        """Return oldest-first rows, excluding teams/attempts before limiting.
+
+        Exclusions are tick-local scheduler filters, not persisted queue state.
+        Creation-time ties are ordered by the database row ID.
+        """
+        ...
+
+    @abstractmethod
+    def count_active_todos_by_template(self, *, template_id: str) -> int:
+        """Count all in_progress + pending_action rows for the scoped team.
+
+        Includes all revisions and Spaces sharing the template_id within the
+        current tenant/environment, regardless of Product runtime binding.
+        """
         ...
 
     @abstractmethod

@@ -49,6 +49,9 @@ impl std::ops::DerefMut for StoredCheckpoint {
 struct CachedSession {
     holder: ShardOwner,
     checkpoint: Option<Versioned<StoredCheckpoint>>,
+    locally_committed: bool,
+    // Highest output effect attempted from this locally confirmed commit.
+    last_output_attempt: u32,
     uncertain_acquisition: bool,
     known_checkpoint: bool,
 }
@@ -232,6 +235,11 @@ impl CoordinationStore {
             .and_then(|entry| entry.checkpoint.clone()))
     }
     fn remember(&self, sid: &Sid, value: Versioned<StoredCheckpoint>) -> Result<(), StoreError> {
+        self.remember_checkpoint(sid, value, false)
+    }
+    fn remember_checkpoint(
+        &self, sid: &Sid, value: Versioned<StoredCheckpoint>, locally_committed: bool,
+    ) -> Result<(), StoreError> {
         let mut cache = self
             .cache
             .lock()
@@ -246,6 +254,8 @@ impl CoordinationStore {
         {
             entry.known_checkpoint = true;
             entry.checkpoint = Some(value);
+            entry.locally_committed = locally_committed;
+            entry.last_output_attempt = 0;
         }
         Ok(())
     }
@@ -267,6 +277,7 @@ impl CoordinationStore {
             entry.known_checkpoint = true;
             if invalidate {
                 entry.checkpoint = None;
+                entry.locally_committed = false;
             }
         }
         Ok(())
@@ -284,6 +295,7 @@ impl CoordinationStore {
                 return Ok(false);
             }
             entry.holder = holder.clone();
+            entry.locally_committed = false;
         } else {
             if cache.len() >= self.config.max_cached_sessions {
                 return Err(not_applied("session_cache_capacity"));
@@ -293,6 +305,8 @@ impl CoordinationStore {
                 CachedSession {
                     holder: holder.clone(),
                     checkpoint: None,
+                    locally_committed: false,
+                    last_output_attempt: 0,
                     uncertain_acquisition: false,
                     known_checkpoint: false,
                 },

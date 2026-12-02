@@ -60,6 +60,13 @@ pub struct DispatchSequence {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum EffectKind {
+    /// The initial Working event and its covering task snapshot share one committed identity.
+    PublishWorking {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        previous: Option<EventId>,
+        event: OutputEvent,
+        snapshot: TaskSnapshot,
+    },
     AppendEvents {
         previous: Option<EventId>,
         events: Vec<OutputEvent>,
@@ -153,6 +160,12 @@ pub struct CheckpointEnvelope {
     pub owner: ShardOwner,
     pub checkpoint: Checkpoint,
     pub recovery: RecoveryMetadata,
+}
+
+/// Checkpoint and its independently fenced control state from one read, without ownership.
+pub struct RecoveryRead {
+    pub envelope: CheckpointEnvelope,
+    pub control_mode: Option<super::control::ControlMode>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -286,6 +299,12 @@ pub trait SessionStorePort: Send + Sync {
         request_id: &RequestId,
     ) -> Result<SessionTransferOutcome, StoreError>;
     async fn load(&self, sid: &Sid) -> Result<Option<CheckpointEnvelope>, StoreError>;
+    /// Read-only recovery snapshot. Providers that colocate the control fence can
+    /// distinguish unfinished isolation from an intentionally parked session in one read.
+    /// None for the control mode means the adapter only exposes legacy recovery metadata.
+    async fn load_for_recovery(&self, sid: &Sid) -> Result<Option<RecoveryRead>, StoreError> {
+        Ok(self.load(sid).await?.map(|envelope| RecoveryRead { envelope, control_mode: None }))
+    }
     /// Atomically validate sid-to-shard membership, the sealed owner's exact
     /// node/incarnation/epoch, and expected_commit_seq AND
     /// write the full candidate with commit_seq=expected_commit_seq+1 (no overflow).
@@ -295,6 +314,9 @@ pub trait SessionStorePort: Send + Sync {
     /// proof of success. Preserve independently updated recovery metadata, except
     /// for an atomic failure-streak reset when this commit makes business progress.
     async fn commit(&self, request: CommitRequest) -> Result<CommitOutcome, StoreError>;
+    /// Optional local observation of this exact ordinary commit. Suitable for
+    /// speculative computation guarded by commit CAS, never for authorizing effects.
+    fn committed_control(&self, _proof: &CommitReceipt) -> Option<super::control::ControlSnapshot> { None }
     async fn resolve_commit(
         &self,
         owner: &SessionOwnership,

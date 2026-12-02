@@ -43,6 +43,9 @@ from agentclaw.community.di.modules.task.product_profile_runtime import (
 )
 from agentclaw.community.plugin_api.database import DatabasePlugin
 
+from agentclaw.community.core.task.task_config.repository import TaskConfigRepository
+from agentclaw.community.core.task.task_config.repository_protocol import TaskConfigRepositoryProtocol
+
 from .helpers import persist_profile
 
 pytestmark = pytest.mark.asyncio
@@ -251,8 +254,9 @@ async def test_real_session_adapter_is_called_with_saved_route(created):
         lifecycle_stage="production",
     )
     assert h.calls[0]["bot_id"] == "worker-a:actual-owner"
+    assert "message_id" not in h.calls[0]
     assert (
-        h.calls[0]["message_id"]
+        h.calls[0]["metadata"]["product_stage_attempt"]
         == h.repository.get_collet(h.collet.id).records[0].attempt
     )
     h.bot.get_session_messages.side_effect = TimeoutError("upstream timeout")
@@ -276,6 +280,7 @@ async def test_di_resolves_protocol_and_single_storage_instance(runtime):
     h = runtime
     injector = Injector([ProductProfileRuntimeModule()], auto_bind=False)
     injector.binder.bind(DatabasePlugin, to=h.repository.db)
+    injector.binder.bind(TaskConfigRepositoryProtocol, to=TaskConfigRepository(h.repository.db))
     service = injector.get(ProductProfileServiceProtocol)
     assert isinstance(service, ProductProfileServiceProtocol)
     assert injector.get(ProductProfileServiceProtocol) is service

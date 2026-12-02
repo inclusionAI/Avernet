@@ -143,6 +143,7 @@ pub fn final_effect() -> (EffectSource, FinalTaskRecord) {
 }
 pub fn source_for(commit: &CommitReceipt, record: &FinalTaskRecord) -> EffectSource {
     EffectSource {
+        control_revision: None,
         commit: commit.clone(),
         effect_id: EffectId {
             sid: record.sid.clone(),

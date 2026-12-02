@@ -58,7 +58,7 @@ from agentclaw.community.core.task.context_collab.l5_methods.hosted_rollout_capa
     ChannelFeedbackNotifications,
     FeedbackShutdownInteraction,
     OpenApiCandidateIsolation,
-    OwnedBotProductRuntimeAuthorization,
+    BotProductRuntimeAuthorization,
     OpenApiProgressEvidence,
 )
 from agentclaw.community.core.task.context_collab.l5_methods.multi_rollout_contracts import (
@@ -82,6 +82,9 @@ from agentclaw.community.core.task.context_collab.l6_products.product_profile_se
     OpenApiStageSessionMessages,
     RoutedStageSessionMessages,
 )
+from agentclaw.community.core.task.context_collab.l6_products.persistence.replanning_conversations import (
+    SqlReplanningConversations,
+)
 from agentclaw.community.core.task.context_collab.l6_products.persistence.product_business_repository_adapter import (
     ProductBusinessRepositoryAdapter,
 )
@@ -90,6 +93,10 @@ from agentclaw.community.core.task.context_collab.l6_products.persistence.produc
 )
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.ports import (
     ProductProfileRepository,
+    ProductInteractionActivity,
+)
+from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.candidate_skills import (
+    ProductProfileCandidateSkills,
 )
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.service import (
     ProductProfileService,
@@ -107,6 +114,11 @@ logger = get_logger()
 
 class ProductProfileRuntimeModule(Module):
     """Install the same product logic and resolve only installed host ports."""
+
+    def configure(self, binder):
+        from .collet_harness import ColletHarnessModule
+
+        binder.install(ColletHarnessModule())
 
     @staticmethod
     def _optional(injector: Injector, interface):
@@ -139,7 +151,7 @@ class ProductProfileRuntimeModule(Module):
         bots = self._optional(injector, BotRepository)
         if bots is None:
             return OwnerProductRuntimeAuthorization()
-        return OwnedBotProductRuntimeAuthorization(BotRepositoryRolloutIdentity(bots))
+        return BotProductRuntimeAuthorization(BotRepositoryRolloutIdentity(bots))
 
     @singleton
     @provider
@@ -172,9 +184,14 @@ class ProductProfileRuntimeModule(Module):
         configs = self._optional(injector, TaskConfigRepositoryProtocol)
         if configs is None:
             return UnavailableMultiRolloutStrategy()
+        if self._optional(injector, DatabasePlugin) is None:
+            return UnavailableMultiRolloutStrategy()
         identities = BotRepositoryRolloutIdentity(bots)
+        conversations = SqlReplanningConversations(
+            injector.get(SqlProductBusinessRepository)
+        )
         return AdaptiveStageImprovementStrategy(
-            bot, identities, configs, get_current_env()
+            bot, identities, configs, get_current_env(), conversations
         )
 
     @singleton
@@ -265,6 +282,21 @@ class ProductProfileRuntimeModule(Module):
 
     @singleton
     @provider
+    @inject
+    def candidate_skills(
+        self, injector: Injector, configs: TaskConfigRepositoryProtocol
+    ) -> ProductProfileCandidateSkills:
+        bot = self._optional(injector, OpenApiBotDeliveryPort)
+        bots = self._optional(injector, BotRepository)
+        return ProductProfileCandidateSkills(
+            configs,
+            get_current_env(),
+            bot,
+            BotRepositoryRolloutIdentity(bots) if bots is not None else None,
+        )
+
+    @singleton
+    @provider
     def service(
         self,
         repository: ProductProfileRepository,
@@ -273,6 +305,8 @@ class ProductProfileRuntimeModule(Module):
         interaction: RolloutInteractionPort,
         messages: StageSessionMessagesPort,
         multi_rollout: MultiRolloutController,
+        candidate_skills: ProductProfileCandidateSkills,
+        activity: ProductInteractionActivity,
     ) -> ProductProfileServiceProtocol:
         return ProductProfileService(
             repository,
@@ -281,6 +315,8 @@ class ProductProfileRuntimeModule(Module):
             interaction,
             messages,
             multi_rollout,
+            candidate_skills=candidate_skills,
+            activity=activity,
         )
 
     @singleton

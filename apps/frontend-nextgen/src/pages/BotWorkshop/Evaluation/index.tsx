@@ -12,8 +12,15 @@ import { Spin } from '@/components/ui/Spin';
 import { useBotWorkshopRequestIdentity } from '@/hooks/useBotWorkshopEditorIdentity';
 import { useServiceBotEval } from '@/hooks/useServiceBotEval';
 import { history, useParams, useSearchParams } from '@umijs/max';
+import {
+  formatFileSize,
+  MAX_TOTAL_FILE_BYTES,
+  REPORT_MAX_FILE_COUNT,
+  SAMPLE_MAX_FILE_COUNT,
+  validateEvalUploadFiles,
+} from './evalFilesValidation';
 import { RefreshCw } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 type EvalTab = 'simple_cert_submit' | 'restart_eval' | 'eval_history';
 
@@ -56,10 +63,41 @@ const EvaluationPage: React.FC = () => {
     ? activeTab
     : options[0]?.value ?? 'eval_history';
 
-  const hasSimpleFiles = Boolean(sampleFiles?.length && reportFile);
+  const uploadValidation = useMemo(
+    () => validateEvalUploadFiles(sampleFiles, reportFile),
+    [sampleFiles, reportFile],
+  );
+  const hasUploadValidationErrors = Boolean(
+    uploadValidation.sampleError || uploadValidation.reportError || uploadValidation.totalError,
+  );
+  const uploadFileCount = (sampleFiles?.length ?? 0) + (reportFile ? 1 : 0);
+  const uploadTotalBytes = useMemo(
+    () => [...(sampleFiles ?? []), ...(reportFile ? [reportFile] : [])]
+      .reduce((sum, file) => sum + file.size, 0),
+    [sampleFiles, reportFile],
+  );
+  const hasSimpleFiles = Boolean(
+    sampleFiles?.length && reportFile && !hasUploadValidationErrors,
+  );
+  const uploadLocked = evaluation.submitting || evaluation.isSubmissionProcessing;
   const ownerPermission = detail?.owner_permission as { operable?: boolean } | undefined;
 
+  const removeSampleFile = (file: File) => {
+    if (uploadLocked) return;
+    setSampleFiles((current) => current?.filter((item) => item !== file));
+  };
+
+  useEffect(() => {
+    if (evaluation.submission?.task_status?.toUpperCase() !== 'SUCCESS') return;
+    setSampleFiles(undefined);
+    setReportFile(undefined);
+  }, [evaluation.submission?.task_status]);
+
   const submitSimple = async () => {
+    if (evaluation.isSubmissionProcessing) return;
+
+    const validation = validateEvalUploadFiles(sampleFiles, reportFile);
+    if (validation.sampleError || validation.reportError || validation.totalError) return;
     if (!sampleFiles?.length || !reportFile) return;
     await evaluation.submit(sampleFiles, [reportFile], 'manual_simple_cert');
   };
@@ -169,22 +207,56 @@ const EvaluationPage: React.FC = () => {
                           label="评测样本集"
                           accept=".jsonl,.csv,.xls,.xlsx"
                           supportedFileTypes="JSONL、CSV、Excel"
-                          hint="支持一次选择多个文件"
+                          hint={`支持一次选择多个文件；最多${SAMPLE_MAX_FILE_COUNT}个文件，单文件≤24MiB`}
+                          disabled={uploadLocked}
+                          error={uploadValidation.sampleError}
                           files={sampleFiles}
+                          maxFiles={SAMPLE_MAX_FILE_COUNT}
                           multiple
                           onFilesSelect={setSampleFiles}
+                          onFileRemove={removeSampleFile}
                         />
                         <EvalFileInput
                           label="评测结果报告"
                           accept=".html,.htm,.md,.markdown,.json,.txt,.pdf,.xls,.xlsx,.doc,.docx"
                           supportedFileTypes="HTML、Markdown、JSON、TXT、PDF、Excel、Word"
+                          hint={`仅支持${REPORT_MAX_FILE_COUNT}个文件，单文件≤24MiB`}
+                          disabled={uploadLocked}
+                          error={uploadValidation.reportError}
                           file={reportFile}
+                          maxFiles={REPORT_MAX_FILE_COUNT}
                           onSelect={setReportFile}
+                          onFileRemove={() => {
+                            if (uploadLocked) return;
+                            setReportFile(undefined);
+                          }}
                         />
                       </div>
-                      <div className="flex flex-wrap justify-end gap-2">
-                        <Button onClick={() => void submitSimple()} disabled={!hasSimpleFiles || evaluation.submitting}>
-                          {evaluation.submitting ? '提交中…' : '提交认证审核'}
+                      {uploadValidation.totalError ? (
+                        <p className="m-0 text-xs leading-5 text-destructive" role="alert">
+                          {uploadValidation.totalError}
+                        </p>
+                      ) : null}
+                      {uploadFileCount ? (
+                        <p className="m-0 text-xs text-muted-foreground">
+                          将上传 {uploadFileCount} 个文件，合计 {formatFileSize(uploadTotalBytes)} / {formatFileSize(MAX_TOTAL_FILE_BYTES)}
+                        </p>
+                      ) : null}
+                      <div className="flex flex-wrap items-center justify-end gap-2">
+                        {evaluation.isSubmissionProcessing ? (
+                          <span className="text-xs text-muted-foreground">
+                            当前认证仍在处理中，完成后可再次提交
+                          </span>
+                        ) : null}
+                        <Button
+                          onClick={() => void submitSimple()}
+                          disabled={!hasSimpleFiles || uploadLocked}
+                        >
+                          {evaluation.submitting
+                            ? '提交中…'
+                            : evaluation.isSubmissionProcessing
+                            ? '认证处理中…'
+                            : '提交认证审核'}
                         </Button>
                       </div>
                     </div>

@@ -104,7 +104,10 @@ fn gateway(f: &Fixture, directory: Arc<Directory>) -> Router {
         directory,
         bcs_app_dist_gateway::DistGatewayConfig::new(1),
     )
-    .unwrap();
+    .unwrap().with_clock({
+        let clock = f.clock.clone();
+        Arc::new(move || bcs_dist_store::inbox::Clock::now(clock.as_ref()))
+    });
     bcs_dist_gateway_http::router(
         Arc::new(gateway),
         bcs_dist_gateway_http::GatewayHttpConfig::new("http://localhost"),
@@ -265,6 +268,10 @@ async fn direct_rounds_stream_and_resume_on_the_original_downstream_context() {
     let connector = ConnectorEngine::new(
         config,
         ConnectorPorts {
+            now: {
+                let clock = f.clock.clone();
+                Arc::new(move || bcs_dist_store::inbox::Clock::now(clock.as_ref()))
+            },
             queue: Arc::new(f.queue.clone()),
             inbox: f.inbox.clone(),
             agent: Arc::new(client),
@@ -404,3 +411,6 @@ impl bcs_service_api::port::dist_runtime::DistWorkerPeerPort for NoConnectorPeer
         Err(bcs_service_api::types::dist_runtime::RuntimeError { code: "peer_offline".into() })
     }
 }
+
+#[path = "direct_a2a_chain/stream_io_probe.rs"]
+mod stream_io_probe;

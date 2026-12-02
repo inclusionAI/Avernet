@@ -5,6 +5,8 @@
 )]
 mod common;
 mod dispatch_support;
+#[path = "dispatch_faults/schedule.rs"]
+mod schedule;
 mod task_feed_support;
 use bcs_dist_model::*;
 use bcs_dist_store::dispatch::DispatchConfig;
@@ -15,7 +17,7 @@ use std::{num::NonZeroU32, time::Duration};
 
 #[tokio::test]
 async fn every_create_lost_reply_preserves_the_original_identity() {
-    for lost in 1..=4 {
+    for lost in 1..=2 { // dispatch mutation and schedule registration
         let f = Fixture::new().await;
         let spec = spec();
         let source = f
@@ -38,7 +40,7 @@ async fn every_create_lost_reply_preserves_the_original_identity() {
     }
 }
 #[tokio::test]
-async fn receipt_recheck_covers_outbox_advance_after_initial_absent_read() {
+async fn concurrent_create_reconciles_receipt_after_outbox_advance() {
     let f = Fixture::new().await;
     let spec = spec();
     let source = f
@@ -48,8 +50,8 @@ async fn receipt_recheck_covers_outbox_advance_after_initial_absent_read() {
         .remove(0);
     let request = CreateCommittedDispatch { source, spec };
     let pause = f.base.storage.pause_after(
-        "json.get",
-        &f.base.layout.disp(&request.spec.did).unwrap(),
+        "document.read",
+        &f.base.layout.ckpt(&request.spec.sid).unwrap(),
         1,
     );
     let board = f.reopen();
@@ -86,7 +88,7 @@ async fn fabricated_proof_does_not_authorize_a_dispatch() {
 }
 #[tokio::test]
 async fn cancel_unknown_then_lost_write_replay_keeps_receipt_after_terminal() {
-    for lost in 1..=3 {
+    for lost in 1..=2 {
         let f = Fixture::new().await;
         f.create().await;
         let cancel = f.cancel(2).await;
@@ -175,14 +177,9 @@ async fn receipt_capacity_is_reserved_before_an_intent_and_cancel_has_headroom()
         board.push_input(first).await.unwrap(),
         ControlOutcome::AlreadyApplied
     );
-    let root = f
-        .base
-        .storage
-        .read_document(&f.base.layout.dispatch_journal(ShardId(42)))
-        .await
-        .unwrap()
-        .unwrap();
-    assert!(root.value["pending"].as_array().unwrap().is_empty());
+    let raw = f.base.storage.read_document(&f.base.layout.disp(&spec().did).unwrap())
+        .await.unwrap().unwrap();
+    assert_eq!(raw.value["receipts"].as_array().unwrap().len(), 3);
 }
 #[tokio::test]
 async fn independently_scanning_restarts_rotate_past_unreadable_dispatches() {
@@ -223,7 +220,7 @@ async fn independently_scanning_restarts_rotate_past_unreadable_dispatches() {
 }
 
 #[tokio::test]
-async fn scan_persists_partial_phase_progress_at_thirty_ms_per_document_io() {
+async fn scan_resumes_bounded_index_pages_at_thirty_ms_per_document_io() {
     let f = Fixture::new().await;
     for seq in 1..=5 {
         let mut spec = spec();
@@ -261,7 +258,7 @@ async fn scan_persists_partial_phase_progress_at_thirty_ms_per_document_io() {
         )
         .unwrap();
         let result = board
-            .scan_due(ShardId(42), TimestampMillis(1), page())
+            .scan_due(ShardId(42), TimestampMillis(1), PageRequest { after: None, limit: NonZeroU32::MIN })
             .await
             .unwrap();
         seen.extend(result.items.into_iter().map(|d| d.0));
@@ -340,68 +337,6 @@ async fn pending_redelivery_does_not_spawn_a_second_local_delivery() {
     feed.ack(&original[0]).await.unwrap();
 }
 #[tokio::test]
-async fn slow_scan_repairs_an_intent_without_restarting_its_completed_prefix() {
-    let f = Fixture::new().await;
-    let source = f
-        .base
-        .commit(1, vec![EffectKind::CreateDispatch { spec: spec() }])
-        .await
-        .remove(0);
-    f.base.storage.fail_write(2);
-    assert!(
-        f.board
-            .create(CreateCommittedDispatch {
-                source,
-                spec: spec()
-            })
-            .await
-            .is_err()
-    );
-    let mut found = false;
-    for _ in 0..16 {
-        let board = bcs_dist_store::dispatch::StoreDispatch::new(
-            bcs_dist_store::dispatch::DispatchStores {
-                scan_budget: std::sync::Arc::new(
-                    bcs_dist_store::budget::SharedScanBudget::new(
-                        bcs_dist_store::budget::ScanBudgetConfig::default(),
-                    )
-                    .unwrap(),
-                ),
-                documents: std::sync::Arc::new(SlowDocuments {
-                    inner: f.base.storage.clone(),
-                    delay: Duration::from_millis(30),
-                }),
-                streams: f.base.storage.clone(),
-                index: f.base.storage.clone(),
-                membership: f.membership.clone(),
-            },
-            f.base.layout.clone(),
-            DispatchConfig::default(),
-        )
-        .unwrap();
-        if board
-            .scan_due(ShardId(42), TimestampMillis(1), page())
-            .await
-            .unwrap()
-            .items
-            .contains(&spec().did)
-        {
-            found = true;
-            break;
-        }
-    }
-    assert!(found);
-    let root = f
-        .base
-        .storage
-        .read_document(&f.base.layout.dispatch_journal(ShardId(42)))
-        .await
-        .unwrap()
-        .unwrap();
-    assert!(root.value["pending"].as_array().unwrap().is_empty());
-}
-
-#[tokio::test]
 async fn one_permanently_hanging_dispatch_does_not_block_healthy_siblings() {
     let f = Fixture::new().await;
     for seq in 1..=3 {
@@ -455,28 +390,27 @@ async fn one_permanently_hanging_dispatch_does_not_block_healthy_siblings() {
     assert_eq!(seen.len(), 2);
 }
 #[tokio::test]
-async fn unknown_cursor_save_does_not_skip_the_only_dispatch_forever() {
+async fn unknown_cursor_save_still_discovers_all_dispatches_across_restarts() {
     let f = Fixture::new().await;
-    f.create().await;
+    let first = f.create().await.spec.did;
+    let mut second = spec();
+    second.did.0.push('b');
+    let source = f.base.commit(2, vec![EffectKind::CreateDispatch { spec: second.clone() }])
+        .await.remove(0);
+    let second_did = second.did.clone();
+    f.board.create(CreateCommittedDispatch { source, spec: second }).await.unwrap();
+    let one = || PageRequest { after: None, limit: NonZeroU32::MIN };
     f.base.storage.lose_write(1);
-    let _ = f
-        .board
-        .scan_due(ShardId(42), TimestampMillis(1), page())
-        .await;
-    let mut found = false;
-    for _ in 0..4 {
-        if f.reopen()
-            .scan_due(ShardId(42), TimestampMillis(1), page())
-            .await
-            .unwrap()
-            .items
-            .contains(&spec().did)
-        {
-            found = true;
-            break;
-        }
+    assert!(matches!(
+        f.board.scan_due(ShardId(42), TimestampMillis(1), one()).await,
+        Err(StoreError::OutcomeUnknown { .. })
+    ));
+    let mut seen = std::collections::BTreeSet::new();
+    for _ in 0..3 {
+        let page = f.reopen().scan_due(ShardId(42), TimestampMillis(1), one()).await.unwrap();
+        seen.extend(page.items.into_iter().map(|did| did.0));
     }
-    assert!(found);
+    assert_eq!(seen, [first.0, second_did.0].into_iter().collect());
 }
 #[tokio::test]
 async fn rejected_input_does_not_reserve_a_sequence_for_future_valid_input() {
@@ -545,6 +479,10 @@ async fn lost_or_trimmed_command_hints_do_not_remove_independent_recovery() {
             .items
             .contains(&spec().did)
     );
+    // Append 129 is the next scheduled trim after the first one.
+    for _ in 0..127 {
+        f.board.notify(&spec().pool, &spec().did).await.unwrap();
+    }
     f.base.storage.fail_write(2);
     assert!(matches!(
         f.board.notify(&spec().pool, &spec().did).await,
@@ -582,23 +520,16 @@ async fn encoded_remote_and_terminal_evidence_respect_reserved_capacity() {
         }
     }
     assert!(stopped);
-    let root = f
-        .base
-        .storage
-        .read_document(&f.base.layout.dispatch_journal(ShardId(42)))
-        .await
-        .unwrap()
-        .unwrap();
-    assert!(root.value["pending"].as_array().unwrap().is_empty());
+
 }
 #[tokio::test]
-async fn completed_retry_is_not_reported_not_applied_when_hint_read_fails() {
+async fn completed_retry_registers_the_confirmed_generation_without_another_dispatch_read() {
     let f = Fixture::new().await;
     let request = f.create().await;
     let key = f.base.layout.disp(&spec().did).unwrap();
     let pause = f.base.storage.pause_after(
-        "document.read",
-        &f.base.layout.dispatch_journal(ShardId(42)),
+        "json.get",
+        &key,
         1,
     );
     let board = f.reopen();
@@ -665,8 +596,8 @@ async fn canceled_scan_keeps_completed_reads_in_the_same_provider() {
     let f = Fixture::new().await;
     f.create().await;
     f.base.storage.clear();
-    let journal = f.base.layout.dispatch_journal(ShardId(42));
-    let pause = f.base.storage.pause_after("document.read", &journal, 1);
+    let cursor = f.base.layout.dispatch_scan(ShardId(42));
+    let pause = f.base.storage.pause_after("document.read", &cursor, 1);
     {
         let scan = f.board.scan_due(ShardId(42), TimestampMillis(1), page());
         tokio::pin!(scan);
@@ -695,11 +626,11 @@ async fn canceled_scan_keeps_completed_reads_in_the_same_provider() {
         .storage
         .calls()
         .iter()
-        .filter(|c| **c == format!("document.read {journal}"))
+        .filter(|c| **c == format!("document.read {cursor}"))
         .count();
     assert_eq!(
         reads, 1,
-        "canceling the caller must retain its completed journal read"
+        "canceling the caller must retain its completed cursor read"
     );
 }
 
@@ -746,7 +677,7 @@ async fn canceling_after_an_item_is_staged_keeps_it_for_the_next_poll() {
 }
 
 #[tokio::test]
-async fn a_new_provider_resumes_the_durable_selected_dispatch_after_cancellation() {
+async fn a_new_provider_rediscovers_the_due_dispatch_after_cancellation() {
     let f = Fixture::new().await;
     f.create().await;
     let pause = f.base.storage.pause_after(
@@ -770,9 +701,8 @@ async fn a_new_provider_resumes_the_durable_selected_dispatch_after_cancellation
         .storage
         .read_document(&f.base.layout.dispatch_scan(ShardId(42)))
         .await
-        .unwrap()
         .unwrap();
-    assert_eq!(stored.value["work"]["phase"], "Read");
+    assert!(stored.is_none(), "one-page scans do not write a cursor");
     let result = f
         .reopen()
         .scan_due(ShardId(42), TimestampMillis(1), page())
@@ -823,7 +753,7 @@ async fn dropping_a_provider_releases_its_retained_scan_and_io_permit() {
 #[tokio::test]
 async fn retained_dispatch_scans_have_bounded_jobs_and_reclaim_idle_slots() {
     let f = Fixture::new().await;
-    let board = slow_scan_board(&f, Duration::from_millis(80));
+    let board = slow_scan_board(&f, Duration::from_millis(150));
     tokio::time::pause();
     for shard in [ShardId(41), ShardId(42)] {
         assert!(
@@ -865,82 +795,9 @@ async fn retained_dispatch_scans_have_bounded_jobs_and_reclaim_idle_slots() {
 }
 
 #[tokio::test]
-async fn delayed_dispatch_scan_keeps_its_fixed_cut_while_the_journal_grows() {
-    let f = Fixture::new().await;
-    f.create().await;
-    let board = slow_scan_board(&f, Duration::from_millis(80));
-    for _ in 0..3 {
-        assert!(
-            board
-                .scan_due(ShardId(42), TimestampMillis(1), page())
-                .await
-                .unwrap()
-                .items
-                .is_empty()
-        );
-    }
-    let cursor = f
-        .base
-        .storage
-        .read_document(&f.base.layout.dispatch_scan(ShardId(42)))
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(cursor.value["cut"], 1);
-    let mut second = spec();
-    second.did = Did(format!("{}.d2", common::TID));
-    let source = f
-        .base
-        .commit(
-            2,
-            vec![EffectKind::CreateDispatch {
-                spec: second.clone(),
-            }],
-        )
-        .await
-        .remove(0);
-    f.board
-        .create(CreateCommittedDispatch {
-            source,
-            spec: second.clone(),
-        })
-        .await
-        .unwrap();
-    let mut seen = vec![];
-    let mut complete = false;
-    for _ in 0..12 {
-        let result = board
-            .scan_due(ShardId(42), TimestampMillis(1), page())
-            .await
-            .unwrap();
-        seen.extend(result.items);
-        if result.next.is_none() {
-            complete = true;
-            break;
-        }
-    }
-    assert!(complete);
-    assert_eq!(seen, vec![spec().did]);
-    let mut next_round = false;
-    for _ in 0..20 {
-        next_round |= board
-            .scan_due(ShardId(42), TimestampMillis(1), page())
-            .await
-            .unwrap()
-            .items
-            .contains(&second.did);
-        if next_round {
-            break;
-        }
-    }
-    assert!(next_round);
-}
-
-
-#[tokio::test]
 async fn completed_slow_phase_releases_capacity_for_a_waiting_shard() {
     let f = Fixture::new().await;
-    let board = slow_scan_board(&f, Duration::from_millis(80));
+    let board = slow_scan_board(&f, Duration::from_millis(150));
     tokio::time::pause();
     for shard in [ShardId(41), ShardId(42)] {
         assert!(

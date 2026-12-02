@@ -173,7 +173,7 @@ def test_configured_disabled_branches_only_warn_on_actual_failure(
         app.execute(SearchCommand("bill", 1, "search"), VerifiedIdentity("caller"))
     )
     summaries = timing_logs()
-    assert summaries[-1]["reason"] == ("degraded" if failure else "ok")
+    assert result.status == summaries[-1]["reason"] == ("degraded" if failure else "ok")
     records = [
         json.loads(r.message) for r in caplog.records if r.name == "search_core.events"
     ]
@@ -228,7 +228,7 @@ def test_embedding_timeout_preserves_keyword_result_and_timing(timing_logs):
     assert result.items[0].item_id == "a"
     assert result.reasons == ("embedding_unavailable", "embedding_timeout")
     log = timing_logs()[-1]
-    assert log["reason"] == "degraded"
+    assert result.status == log["reason"] == "degraded"
     stages = log["sample"]["stages"]
     assert stages["embedding"]["outcome"] == "timeout"
     assert stages["embedding"]["elapsed_ms"] >= 5

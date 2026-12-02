@@ -219,7 +219,7 @@ async def query_rollouts(
     result = await service.query_collet_rollout(collet_id, all_rollout)
     return envelope(
         {
-            "rollouts": [asdict(r) for r in result],
+            "rollouts": [r.to_dict() for r in result],
             "revision": result.revision,
             "current_rollout_id": result.current_rollout_id,
             "stopped": result.stopped,

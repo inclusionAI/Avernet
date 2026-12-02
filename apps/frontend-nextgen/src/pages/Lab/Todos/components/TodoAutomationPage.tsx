@@ -147,7 +147,7 @@ export function TodoAutomationPage({ spaceId, executorOptions, schedulerBots, on
       <div className="flex items-center justify-end">
         <Button
           leftIcon={<Plus className="size-3.5" aria-hidden />}
-          disabled={!spaceId || executorOptions.length === 0 || schedulerBots.length === 0}
+          disabled={!spaceId}
           onClick={() => setEditing('create')}
         >
           创建自动化

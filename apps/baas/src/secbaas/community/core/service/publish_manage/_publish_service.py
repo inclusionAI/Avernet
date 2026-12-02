@@ -87,23 +87,10 @@ logger = get_logger("core-service")
 
 _BOT_PUBLISH_LOCK_EXPIRE_SECONDS = 300
 
-# Detached ChangeFlow pre-check tasks: kept alive until completion so the
+# Detached observer pre-check tasks: kept alive until completion so the
 # event loop does not garbage-collect them mid-flight. The set is best-effort
 # and not awaited at shutdown — on_pre_check is advisory and observe-only.
 _CF_PRE_CHECK_TASKS: set[Any] = set()
-
-
-def stage_display_name(batch: Any) -> str:
-    """Simplified ChangeFlow stage name for a batch (第N批, N=batch_index).
-
-    ChangeFlow observes batches by index; the internal stage key (PREPUB,
-    GRAY, PROD_FIRST_BATCH, …) is irrelevant to the change review.
-    """
-    try:
-        idx = int(getattr(batch, "batch_index", 0)) or 0
-    except Exception:
-        idx = 0
-    return f"第{idx}批"
 
 
 @runtime_checkable
@@ -247,6 +234,11 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
         """Initialize with injected dependencies."""
         self._lock_service: PublishLockService = lock_service or _NoOpLockService()
         self._cf_observer: Any = cf_observer or _NoopChangeFlowObserver()
+        logger.info(
+            "[changeflow] ChangeFlowObserver loaded: %s (cf_observer=%s)",
+            type(self._cf_observer).__name__,
+            cf_observer is not None,
+        )
         self._bot_repo = bot_repo
         self._device_repo = device_repo
         self._rel_repo = rel_repo
@@ -351,7 +343,7 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
     # read it back and skip themselves when registration did not happen.
     # ====================================================================
 
-    def _cf_read_change_id(self, extra_config: dict[str, Any] | None) -> str | None:
+    def _read_observer_change_id(self, extra_config: dict[str, Any] | None) -> str | None:
         """Return the ChangeFlow change_id persisted for this publish, or None."""
         if not extra_config:
             return None
@@ -361,7 +353,7 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
         change_id = cf.get("change_id")
         return str(change_id) if change_id else None
 
-    def _cf_persist(
+    def _persist_observer_extra(
         self,
         *,
         tenant: str,
@@ -385,7 +377,7 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                 exc_info=True,
             )
 
-    async def _cf_report_terminal(
+    async def _fire_on_publish_terminal(
         self,
         *,
         tenant: str,
@@ -412,23 +404,16 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                 publish_record = self._publish_repo.get_by_id(publish_id, tenant, env)
             if publish_record is None:
                 return
-            change_id = self._cf_read_change_id(publish_record.extra_config)
+            change_id = self._read_observer_change_id(publish_record.extra_config)
             if not change_id:
                 return
-            outcome_map = {
-                PublishStatus.SUCCESS.value: "success",
-                PublishStatus.FAILED.value: "failed",
-                PublishStatus.REJECTED.value: "cancelled",
-                PublishStatus.REVOKED.value: "cancelled",
-            }
-            outcome = outcome_map.get(status, "failed")
             occurred_at = datetime.now()
             from secbaas.community.spi.changeflow import TerminalCtx
 
             ctx = TerminalCtx(
                 publish_id=publish_id,
                 change_id=change_id,
-                outcome=outcome,
+                outcome=status,
                 reason=reason,
                 occurred_at=occurred_at,
             )
@@ -440,7 +425,7 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                 cf = {}
                 extra_config["cf"] = cf
             cf["terminal_reported"] = True
-            self._cf_persist(
+            self._persist_observer_extra(
                 tenant=tenant,
                 env=env,
                 publish_id=publish_id,
@@ -453,21 +438,22 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                 exc_info=True,
             )
 
-    def _cf_build_stages(
+    def _collect_publish_batches(
         self,
         *,
         tenant: str,
         env: str,
         publish_id: int,
     ) -> list[dict[str, Any]]:
-        """Build the ChangeFlow release plan from persisted batch + record rows.
+        """Collect raw BaaS batch rows for the publish observer.
 
-        Returns a list of ``{"name": "第N批", "batches": [{"index": N,
-        "targets": [device_uuid, ...]}]}`` entries, one per batch, ordered by
-        ``batch_index``. Best-effort: any read failure yields an empty list so
-        register never blocks the publish.
+        Returns a list of ``{"batch_index": int (0-based), "stage": str,
+        "targets": [device_uuid, ...]}`` entries, one per batch in
+        ``batch_index`` order. These are raw BaaS-domain facts; the observer
+        maps them onto its wire protocol. Best-effort: any read failure yields
+        an empty list so register never blocks the publish.
         """
-        stages: list[dict[str, Any]] = []
+        batches: list[dict[str, Any]] = []
         try:
             batch_rows = self._publish_batch_repo.list_by_publish_id(
                 publish_id, tenant, env
@@ -483,33 +469,29 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                     for r in records
                     if (r.extra_config or {}).get("device_uuid")
                 ]
-                stages.append(
+                batches.append(
                     {
-                        "name": f"第{b.batch_index}批",
-                        "batches": [
-                            {
-                                "index": b.batch_index,
-                                "targets": targets,
-                            }
-                        ],
+                        "batch_index": b.batch_index,
+                        "stage": b.stage,
+                        "targets": targets,
                     }
                 )
         except Exception:
             logger.warning(
-                f"[cf] Failed to build ChangeFlow stages for publish {publish_id}",
+                f"[cf] Failed to collect publish batches for publish {publish_id}",
                 exc_info=True,
             )
             return []
-        return stages
+        return batches
 
-    async def _cf_on_register(
+    async def _fire_on_register(
         self,
         *,
         tenant: str,
         env: str,
         publish_record: Any,
         publish_type_str: str,
-        stages: list[dict[str, Any]],
+        batches: list[dict[str, Any]],
         operator: str,
     ) -> None:
         """Call ``on_register`` and persist the returned change_id (non-blocking).
@@ -521,8 +503,6 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
         """
         from secbaas.community.spi.changeflow import PublishCtx
 
-        last_pub_id = publish_record.last_publish_id
-        previous_version = f"v{last_pub_id}" if last_pub_id else ""
         ctx = PublishCtx(
             publish_id=publish_record.id,
             tenant="alipay",
@@ -532,10 +512,8 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
             bot_name=publish_record.name,
             instance_count=publish_record.replica_desired or 0,
             operator=publish_record.creator,
-            candidate_version=f"v{publish_record.id}",
-            previous_version=previous_version,
-            revision=f"pub-{publish_record.id}",
-            stages=stages,
+            last_publish_id=publish_record.last_publish_id,
+            batches=batches,
         )
         change_id: str | None
         try:
@@ -562,7 +540,7 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
         cf["registered_at"] = datetime.now().isoformat()
         cf["terminal_reported"] = False
         cf["batches"] = {}
-        self._cf_persist(
+        self._persist_observer_extra(
             tenant=tenant,
             env=env,
             publish_id=publish_record.id,
@@ -570,7 +548,7 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
             modifier=operator,
         )
 
-    def _cf_fire_pre_check(
+    def _fire_on_pre_check(
         self,
         *,
         tenant: str,
@@ -585,7 +563,7 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
         happened). The task is created with ``asyncio.create_task`` so its
         outcome never blocks the batch. Construction errors are logged.
         """
-        change_id = self._cf_read_change_id(publish_record.extra_config)
+        change_id = self._read_observer_change_id(publish_record.extra_config)
         if not change_id:
             return
         try:
@@ -603,13 +581,12 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
             ctx = BatchCtx(
                 publish_id=publish_id,
                 change_id=change_id,
-                stage=stage_display_name(batch),
+                stage=batch.stage,
                 batch_index=batch.batch_index,
                 targets=targets,
-                candidate_version=f"v{publish_id}",
                 bot_name=publish_record.name,
             )
-            task = asyncio.create_task(self._cf_pre_check_safe(ctx))
+            task = asyncio.create_task(self._run_pre_check_safe(ctx))
             _CF_PRE_CHECK_TASKS.add(task)
             task.add_done_callback(_CF_PRE_CHECK_TASKS.discard)
         except Exception:
@@ -619,7 +596,7 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                 exc_info=True,
             )
 
-    async def _cf_pre_check_safe(self, ctx: Any) -> None:
+    async def _run_pre_check_safe(self, ctx: Any) -> None:
         """Run on_pre_check and swallow any observer failure."""
         try:
             await self._cf_observer.on_pre_check(ctx)
@@ -630,7 +607,7 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                 exc_info=True,
             )
 
-    async def _cf_report_batch_result(
+    async def _fire_on_batch_result(
         self,
         *,
         tenant: str,
@@ -651,7 +628,7 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
             publish_record = self._publish_repo.get_by_id(publish_id, tenant, env)
             if publish_record is None:
                 return
-            change_id = self._cf_read_change_id(publish_record.extra_config)
+            change_id = self._read_observer_change_id(publish_record.extra_config)
             if not change_id:
                 return
             record_repo = self._publish_record_repo
@@ -661,24 +638,15 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
             device_states: list[dict[str, Any]] = []
             error_text: str | None = None
             for r in records:
-                rs = r.result_status
-                if rs == PublishRecordResult.SUCCESS.value:
-                    state = "succeeded"
-                elif rs == PublishRecordResult.FAILED.value:
-                    state = "failed"
+                if r.result_status == PublishRecordResult.FAILED.value:
                     if error_text is None and r.result_message:
                         error_text = r.result_message
-                else:
-                    state = "unknown"
                 device_states.append(
                     {
                         "device_uuid": (r.extra_config or {}).get("device_uuid"),
-                        "state": state,
+                        "state": r.result_status,
                     }
                 )
-            outcome = (
-                "succeeded" if batch_status == BatchStatus.COMPLETED.value else "failed"
-            )
             if error_text:
                 error_text = error_text[:500]
             from secbaas.community.spi.changeflow import BatchCtx
@@ -686,12 +654,11 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
             ctx = BatchCtx(
                 publish_id=publish_id,
                 change_id=change_id,
-                stage=stage_display_name(batch),
+                stage=batch.stage,
                 batch_index=batch.batch_index,
                 targets=[d["device_uuid"] for d in device_states if d["device_uuid"]],
-                candidate_version=f"v{publish_id}",
                 bot_name=publish_record.name,
-                outcome=outcome,
+                outcome=batch_status,
                 device_states=device_states,
                 error=error_text,
                 occurred_at=batch.gmt_complete,
@@ -925,7 +892,7 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                         f"Orphan publish {active_publish.id} cleaned up — "
                         f"marked as FAILED"
                     )
-                    await self._cf_report_terminal(
+                    await self._fire_on_publish_terminal(
                         tenant=tenant,
                         env=env,
                         publish_id=active_publish.id,
@@ -989,7 +956,7 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                         f"FAILED — timed-out records processed and publish marked "
                         f"as FAILED"
                     )
-                    await self._cf_report_terminal(
+                    await self._fire_on_publish_terminal(
                         tenant=tenant,
                         env=env,
                         publish_id=active_publish.id,
@@ -1375,19 +1342,20 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
             if publish_stage == "online" and publish_type.value in (
                 "CREATE",
                 "UPDATE",
+                "RESTART",
             ):
                 # Build the frozen release plan (stages/batches/targets) from
-                # the just-persisted batch + record rows so ChangeFlow sees the
+                # the just-persisted batch + record rows so the observer sees the
                 # real device mapping, not an empty placeholder.
-                cf_stages = self._cf_build_stages(
+                cf_batches = self._collect_publish_batches(
                     tenant=tenant, env=env, publish_id=publish_id
                 )
-                await self._cf_on_register(
+                await self._fire_on_register(
                     tenant=tenant,
                     env=env,
                     publish_record=publish_record,
                     publish_type_str=publish_type.value,
-                    stages=cf_stages,
+                    batches=cf_batches,
                     operator=operator,
                 )
         except Exception:
@@ -2476,7 +2444,7 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
 
         logger.info(f"Publish {publish_id} rejected by {operator}: {reason}")
 
-        await self._cf_report_terminal(
+        await self._fire_on_publish_terminal(
             tenant=tenant,
             env=env,
             publish_id=publish_id,
@@ -2544,7 +2512,7 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
 
         logger.info(f"Publish {publish_id} revoked by {operator}: {reason}")
 
-        await self._cf_report_terminal(
+        await self._fire_on_publish_terminal(
             tenant=tenant,
             env=env,
             publish_id=publish_id,
@@ -3326,7 +3294,7 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
             # ChangeFlow pre-check hook (observe-only, fire-and-forget).
             # Advisory only — must never gate the batch. Skips itself when no
             # cf.change_id was persisted by register.
-            self._cf_fire_pre_check(
+            self._fire_on_pre_check(
                 tenant=tenant,
                 env=env,
                 publish_id=publish_id,
@@ -3555,7 +3523,7 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                     f"for publish_id={publish_id}: {cleanup_err}"
                 )
 
-            await self._cf_report_terminal(
+            await self._fire_on_publish_terminal(
                 tenant=tenant,
                 env=env,
                 publish_id=publish_id,
@@ -5314,7 +5282,7 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
         # Reports the per-batch outcome + per-device states once the batch
         # reaches a terminal status. Skips itself when no cf.change_id exists.
         if batch:
-            await self._cf_report_batch_result(
+            await self._fire_on_batch_result(
                 tenant=tenant,
                 env=env,
                 publish_id=publish_id,
@@ -5477,7 +5445,7 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                     operator="callback",
                 )
             logger.info(f"Publish {publish_id} → FAILED")
-            await self._cf_report_terminal(
+            await self._fire_on_publish_terminal(
                 tenant=tenant,
                 env=env,
                 publish_id=publish_id,
@@ -5984,7 +5952,7 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                                 f"for bot {publish_record.bot_id}"
                             )
 
-        await self._cf_report_terminal(
+        await self._fire_on_publish_terminal(
             tenant=tenant,
             env=env,
             publish_id=publish_id,

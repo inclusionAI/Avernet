@@ -101,26 +101,25 @@ describe("workflow route exception logging without response changes", () => {
     expect(console.warn).not.toHaveBeenCalled();
   });
 
-  it("preserves a real repository's thrown write error in both API and direct console logs", async () => {
+  it("propagates a real repository write failure while keeping the API failure operation-only", async () => {
     const error = persistenceFailureOrigin();
     const db = {
       query: vi.fn().mockResolvedValue([]),
       exec: vi.fn().mockRejectedValue(error),
+      transaction: fn => fn(db),
     } as unknown as IDatabase;
     const base = await listen(createInternalApprovalCardsRouter(new ApprovalCardRepository(db)));
     const response = await post(base, { flow_id: "flow-1", node_id: "review", workflow_id: "wf-1", approver_ids: "owner-1" });
     expect(response.status).toBe(500);
-    expect(await response.json()).toEqual({ success: false, error: "Internal Server Error", message: error.message });
+    expect(await response.json()).toEqual({ success: false, error: "Internal Server Error", message: "Approval card creation failed" });
     expect(db.exec).toHaveBeenCalledOnce();
-    expect(diagnostics).toEqual([{ message: error.message, stack: error.stack, stackSource: "exception" }]);
-    expect(console.error).toHaveBeenCalledWith("%s %s", "[internal-api] WRITE /approval-cards 500", error.stack);
-    expect(console.error).toHaveBeenCalledWith("[approval-cards] insert failed: %s", error.message, expect.any(Object), error.stack);
-    expect(lastFileLog().line).toContain(" ERROR [internal-api] ");
-    expect(lastFileLog().entry).toMatchObject({ httpStatus: 500, error: error.message, stack: error.stack, stackSource: "exception" });
-    expect(lastFileLog().entry.stack).toContain("persistenceFailureOrigin");
-    // Both the new API error line and its existing direct companion stay whitelist-only.
-    expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toMatch(/private-|Authorization|cookies|config|token/);
-    expect(lastFileLog().line).not.toMatch(/private-|Authorization|cookies|config|token/);
+    expect(diagnostics).toEqual([undefined]);
+    expect(console.error).toHaveBeenCalledTimes(2);
+    expect(console.error).toHaveBeenCalledWith("[approval-card] create failed");
+    expect(console.error).toHaveBeenCalledWith("[approval-cards] insert failed");
+    // Neither response, diagnostics, console calls, nor the retained file batch expose the driver error extensions.
+    expect(JSON.stringify([diagnostics, vi.mocked(console.error).mock.calls, files.appendFile.mock.calls]))
+      .not.toMatch(/private-|Authorization|cookies|config|token|persistenceFailureOrigin/);
   });
 
   it("keeps httpStatus-only validation failures at WARN with the original 400 envelope", async () => {

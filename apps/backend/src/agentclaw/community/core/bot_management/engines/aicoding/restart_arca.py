@@ -58,12 +58,13 @@ class BoundArcaRestartExecutor:
 
     def __init__(
         self, *, bindings: ArcaRestartBindings, transport: ArcaRestartTransport, binding_id: int,
-        device_id: str, sandbox_id: str,
+        device_id: str, sandbox_id: str, require_active: bool = False,
     ) -> None:
         self._bindings = bindings
         self._binding_id = binding_id
         self._device_id = device_id
         self._sandbox_id = sandbox_id
+        self._require_active = require_active
         self.verify()
         transport.require_available()
         self._transport = transport
@@ -73,13 +74,14 @@ class BoundArcaRestartExecutor:
             binding = self._bindings.get_device(binding_id=self._binding_id)
         except Exception as error:
             raise RestartBackupTargetChanged("Cannot read restart binding") from error
+        allowed_statuses = {"ACTIVE"} if self._require_active else {"ACTIVE", "PENDING", "FAILED", "STOPPED"}
         if (
             binding is None
             or not self._sandbox_id
             or binding.device_id != self._device_id
             or binding.device_provider != "arca"
             or (binding.device_props or {}).get("sandbox_id") != self._sandbox_id
-            or binding.status not in {"ACTIVE", "PENDING", "FAILED", "STOPPED"}
+            or binding.status not in allowed_statuses
         ):
             raise RestartBackupTargetChanged("Arca restart target changed")
 

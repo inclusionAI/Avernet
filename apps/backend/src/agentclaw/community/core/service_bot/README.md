@@ -10,6 +10,19 @@ legacy owner/entity lookup; service-source mismatches fail closed.
 
 Service-bot domain — bot publication facade, BAAS service binding, sub-resource management.
 
+## Administrator retirement
+
+`BotRetirementProtocol` is an additive super-admin-only Service API, consumed by
+the management HTTP adapter. Its lazy lifecycle registers versioned durable handlers;
+ordinary product lifecycle calls do not perform new queries. Personal deletion
+and service offline/approval/release/deletion reuse their existing domain paths.
+Service Bots default to online offline only; `delete_after_offline=true` also
+cleans verification/evaluation resources and logically deletes the draft. Personal
+Bots still delete regardless of this service-specific flag.
+Admission, queue deduplication, polling bounds, protected states and provider
+acceptance versus physical destruction are specified in the
+[retirement contract](../../../../../docs/openapi-v1/admin-bot-retirement.md).
+
 ## Container-list request scheduling
 
 `GET /openapi/v1/bots/{bot_id}/containers` awaits the synchronous publication
@@ -42,11 +55,25 @@ retry/error path. Explicit `BOT_NOT_FOUND`/`DEVICE_NOT_FOUND` during UPDATE reta
 the existing recreation fallback. Issuing UPDATE does not declare publication
 success; the existing workflow progress and callback results remain authoritative.
 
+## Reset a failed publication
+
+The OpenAPI lifecycle reset resolves an explicit entity and positive integer
+publication version to the authorized service Bot's immutable source PK. It
+reuses `BotPublishService.update_publish_status_with_ext` for `failed -> draft`,
+with the original ext snapshot as the optimistic-lock condition, an empty
+`source_status`, and all other ext fields preserved. Missing versions never
+fall back to the latest publication. Non-failed versions and concurrent writes
+conflict; the operation starts no build, restart or provider task. The existing
+MEMBER and collaborative edit-lock requirements still apply. See the
+[public lifecycle contract](../../../../../docs/openapi-v1/service-bot-openapi-contract.zh-CN.md).
+
 ## Context Boundary
 
 ```yaml
 purpose: "Service-bot domain — bot publication facade, BAAS service binding, sub-resource management."
 provides:
+  - "BotRetirementProtocol"
+  - "BotRetirementService"
   - "FileCountService"
   - "BuildIgnoreService"
   - "PublishIgnoreService"
@@ -80,6 +107,8 @@ consumes:
   - "PassportPlugin"
   - "UserListRepositoryProtocol"
 internal_dependencies:
+  - agentclaw.community.core.access.admin_scopes  # administrator retirement admission
+  - agentclaw.community.core.repository.protocols.platform  # durable retirement status
   - agentclaw.community.plugin_api.database
   - agentclaw.community.plugin_api.service_bot_release_audit
   - agentclaw.community.core.bot_knowledge.protocols    # optional best-effort stage selection Service API
@@ -225,6 +254,38 @@ lock check. A result whose `allowed` is not `True` raises
 `ServicePublicationGateBlockedError`; a `PENDING` gate status raises
 `ServicePublicationGatePendingError`. Both errors expose only the plugin's
 `gate_result` projection and map to HTTP 403/403210 and 409/409210.
+
+### Standard-evaluation task lifecycle
+
+A standard-run task is driven by `ServiceBotEvalService` and the quality
+`TaskProcessor`, not by the release-gate precheck. The service creates or reuses
+the Eval-zone environment with `default_tag=eval` and a 240-minute TTL
+(`_STANDARD_EVAL_ENV_TTL_MINUTES`, matching the OCB eval-env switch default),
+then starts MASA and polls `/eval/progress`. Progress polling is adaptive:
+15 seconds for the first five minutes after `task_created`, then 60 seconds;
+the 30-minute bound applies only to environment preparation, not to a running
+evaluation. Intermediate progress is persisted only when it differs from the
+stored `ext`, so long runs do not write on every poll.
+
+`standard_eval_snapshots.py` derives the five client-facing steps — create
+environment, confirm sample set, execute evaluation, evaluation report, save
+result — from the task status, environment build status, MASA progress, report
+URL and save status. It also attaches a step-specific error and strips routing
+headers, device IDs and infrastructure bindings from the environment projection.
+The task status and this projection are the contract; the frontend does not
+call MASA directly.
+
+`create_standard_task` reuses the latest active standard-evaluation task
+(`init`/`env_preparing`/`env_ready`/`task_created`/`task_executed`) for the same
+Bot version and restarts its driver instead of creating a duplicate task and
+environment. This makes execution/report retries idempotent. The processor
+persists the MASA `eval_start_env` and passes the same `env` to
+`/eval/progress`, so a task stuck at `task_created` can advance; terminal tasks
+are never reused.
+
+Verification:
+`tests/community/core/service_bot/services/test_service_bot_eval_service.py`
+and `tests/community/core/quality/test_task_processor.py`.
 
 ## Publish operation ledger (#197)
 

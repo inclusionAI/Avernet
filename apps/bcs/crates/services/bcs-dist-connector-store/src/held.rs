@@ -39,7 +39,7 @@ use crate::shared::{Shared, Wrote};
 use async_trait::async_trait;
 use bcs_dist_model::*;
 use bcs_dist_store::version;
-use bcs_service_api::core::dist_connector::INPUT_MAYBE_SENT;
+use bcs_service_api::core::dist_connector::{INPUT_MAYBE_SENT, START_DEADLINE_EXPIRED};
 use bcs_service_api::port::repo::distributed::common::{IdempotentWrite, StoreError};
 use bcs_service_api::port::repo::distributed::dispatch::{
     AcceptanceEvidence, HeldDispatchPort, HolderError, SendOperation, SendPermit,
@@ -72,6 +72,7 @@ pub struct StoreHeldDispatch {
     /// memory only: it tells this handle's own intent apart from a former
     /// generation's in `begin_send`.
     own_input_intent: Option<InputSeq>,
+    first_start: Option<SendPermit>,
 }
 
 /// What a transition decided from one read of the document.
@@ -109,7 +110,18 @@ impl StoreHeldDispatch {
             view: holder_view(view),
             version,
             own_input_intent: None,
+            first_start: None,
         }
+    }
+
+    /// Only the successful exact claim can attach this local, non-reconstructible permit.
+    pub(crate) fn with_first_start(mut self, request_id: RequestId) -> Self {
+        self.first_start = Some(SendPermit {
+            did: self.view.spec.did.clone(),
+            holder: self.holder.clone(),
+            operation: SendOperation::Start { request_id },
+        });
+        self
     }
 
     /// The version this handle last read or wrote.
@@ -208,6 +220,10 @@ impl HeldDispatchPort for StoreHeldDispatch {
         &self.holder
     }
 
+    fn take_first_start(&mut self) -> Option<SendPermit> {
+        self.first_start.take()
+    }
+
     async fn refresh(&mut self) -> Result<DispatchView, HolderError> {
         self.read_fenced().await?;
         Ok(self.view.clone())
@@ -252,10 +268,14 @@ impl HeldDispatchPort for StoreHeldDispatch {
             // handle's own, even if the write's answer is lost.
             self.own_input_intent = self.own_input_intent.max(Some(*seq));
         }
+        let clock = self.shared.clock.clone();
         let permit = self.transition(None, |doc| {
             let execution = &doc.view.execution;
             match &operation {
                 SendOperation::Start { .. } => match execution.phase {
+                    DispatchPhase::Claimed | DispatchPhase::Sending if clock.now() >= doc.view.spec.deadline => {
+                        invalid(START_DEADLINE_EXPIRED)
+                    }
                     DispatchPhase::Claimed => {
                         let mut next = execution.clone();
                         next.phase = DispatchPhase::Sending;

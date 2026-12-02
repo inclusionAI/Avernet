@@ -102,7 +102,7 @@ async def test_search_bots_uses_configured_temporary_duty_fallback_without_overl
         relay_token="generation-1",
     )
 
-    assert [candidate.bot_id for candidate in candidates] == ["bot-1", "bot-2", "bot-3"]
+    assert [candidate.bot_id for candidate in candidates] == ["bot-2", "bot-3"]
     _, _, _, payload, _ = service._graph.events[-1]
     assert payload["candidate_source"] == "search_plus_fallback"
     assert payload["fallback_candidate_count"] == 2
@@ -133,6 +133,57 @@ async def test_search_bots_does_not_add_fallback_candidates_when_search_overlaps
 
 
 @pytest.mark.asyncio
+async def test_search_bots_returns_only_matched_duty_candidates(monkeypatch) -> None:
+    monkeypatch.setenv("SERVER_ENV", "prod")
+    service = _Service()
+    service._temporary_duty_candidates = (
+        BotCandidate(bot_id="bot-1", name="Risk Bot", description="duty"),
+        BotCandidate(bot_id="bot-2", name="Other Duty", description="duty"),
+        BotCandidate(bot_id="bot-3", name="Third Duty", description="duty"),
+    )
+    class _TwoCandidateSearch:
+        async def search_catalog(self, query, *, viewer_actor_type=None, viewer_actor_id=None, visibility=None):
+            return {
+                "candidates": [
+                    {
+                        "bot_uuid": "bot-1",
+                        "bot_name": "Risk Bot",
+                        "bot_desc": "risk analysis",
+                        "recommend": {"score": "0.91"},
+                    },
+                    {
+                        "bot_uuid": "bot-2",
+                        "bot_name": "Other Duty",
+                        "bot_desc": "other duty",
+                        "recommend": {"score": "0.88"},
+                    },
+                    {
+                        "bot_uuid": "bot-9",
+                        "bot_name": "Not Duty",
+                        "bot_desc": "unrelated",
+                        "recommend": {"score": "0.95"},
+                    },
+                ],
+                "raw_item_count": 3,
+                "failed_keywords": [],
+            }
+
+    service._relay_adapter = SimpleNamespace(search=_TwoCandidateSearch())
+
+    candidates = await service.search_bots(
+        query="payment risk",
+        task_id="task-1",
+        node_id="node-1",
+        relay_token="generation-1",
+    )
+    assert [candidate.bot_id for candidate in candidates] == ["bot-1", "bot-2"]
+    _, _, _, payload, _ = service._graph.events[-1]
+    assert payload["candidate_source"] == "search"
+    assert payload["fallback_candidate_count"] == 0
+    assert [item["bot_id"] for item in payload["candidates"]] == ["bot-1", "bot-2"]
+
+
+@pytest.mark.asyncio
 async def test_search_bots_uses_pre_temporary_duty_fallback(
     monkeypatch,
 ) -> None:
@@ -149,7 +200,7 @@ async def test_search_bots_uses_pre_temporary_duty_fallback(
         relay_token="generation-1",
     )
 
-    assert [candidate.bot_id for candidate in candidates] == ["bot-1", "bot-2"]
+    assert [candidate.bot_id for candidate in candidates] == ["bot-2"]
     _, _, _, payload, _ = service._graph.events[-1]
     assert payload["candidate_source"] == "search_plus_fallback"
     assert payload["fallback_candidate_count"] == 1

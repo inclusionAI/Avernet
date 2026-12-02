@@ -2,6 +2,16 @@
 
 ## Provides
 
+V1 HTTP server spans in the standalone runtime use the global context
+propagator initialized by telemetry. Embedded tracer setup and response IDs
+follow the [V1 response contract](../../../api-contracts/README.md).
+For deployments behind a TLS-terminating proxy, `telemetry.trusted_proxy_ips`
+lists the immediate socket peer IPs that overwrite `X-Forwarded-Proto` with
+the original scheme. The list defaults to empty. An IPv4 address and its
+IPv4-mapped IPv6 form identify the same peer. A single `http` or `https`
+value from a listed peer determines the span's `url.scheme`. All other requests
+use the URI scheme when present or the local HTTP listener scheme.
+
 - Native `/collaboration/user` composition with the existing BCS Human browser
   auth chain and existing V1 Bot/Group services. Its verifier rejects Bot, Actor,
   Gateway and Draft credentials; it never promotes a Bot's owner to the caller.
@@ -361,7 +371,10 @@ Caller principals and task ownership retain their existing meaning. Worker
 executes the persisted input without repeating Gateway authorization.
 
 All three roles use the same cluster, namespace and SQL Result/Blob archive.
-The Worker and its durable scan providers share one scan budget. The host drives
+Each Worker incarnation has its own `CoordinationStore`. Its Inbox, TaskFeed and
+Dispatch providers reuse checkpoints confirmed by that instance. A cold Worker
+recovers from shared storage. The Worker and its durable scan providers share
+one scan budget. The host drives
 the Worker, processor, supervisor and Connector lifecycles and supplies the
 peer client for the registered Worker instance. Connector resolves the current
 registered agent endpoint and credentials when it calls the agent. Agent IDs are

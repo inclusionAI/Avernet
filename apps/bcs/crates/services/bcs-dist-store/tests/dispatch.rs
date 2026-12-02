@@ -13,7 +13,7 @@ async fn creation_retains_provenance_and_repairs_missing_schedule() {
     let request = f.create().await;
     f.base
         .storage
-        .remove(&f.base.layout.sched(ShardId(42)), &[spec().did.0.clone()])
+        .remove(&f.base.layout.sched(ShardId(42)), &[format!("1/{}", spec().did.0)])
         .await
         .unwrap();
     f.base.commit(2, vec![]).await;
@@ -35,41 +35,6 @@ async fn creation_retains_provenance_and_repairs_missing_schedule() {
         f.board.create(changed).await.unwrap(),
         IdempotentWrite::ContentConflict
     );
-}
-
-#[tokio::test]
-async fn a_persisted_create_intent_survives_failure_and_independent_scan() {
-    let f = Fixture::new().await;
-    let spec = spec();
-    let source = f
-        .base
-        .commit(
-            1,
-            vec![
-                bcs_service_api::port::repo::distributed::session::EffectKind::CreateDispatch {
-                    spec: spec.clone(),
-                },
-            ],
-        )
-        .await
-        .remove(0);
-    f.base.storage.fail_write(2);
-    assert!(matches!(
-        f.board
-            .create(CreateCommittedDispatch {
-                source,
-                spec: spec.clone()
-            })
-            .await,
-        Err(StoreError::OutcomeUnknown { .. })
-    ));
-    let due = f
-        .reopen()
-        .scan_due(ShardId(42), TimestampMillis(1), page())
-        .await
-        .unwrap();
-    assert!(due.items.contains(&spec.did));
-    assert!(f.board.get(&spec.did).await.unwrap().is_some());
 }
 
 #[tokio::test]
@@ -328,4 +293,57 @@ async fn takeover_preserves_a_concurrent_worker_cancel_in_the_same_document() {
     assert_eq!(raw.value["spec"]["did"], spec().did.0);
     assert_eq!(raw.value["receipts"].as_array().unwrap().len(), 2);
     assert!(raw.value.get("view").is_none() && raw.value.get("data").is_none());
+}
+
+#[tokio::test]
+async fn create_registers_schedule_and_notifies_from_confirmed_route() {
+    let f = Fixture::new().await;
+    f.base.storage.clear();
+    let first = f.create().await.spec;
+    f.board.notify(&first.pool, &first.did).await.unwrap();
+    let sched = f.base.layout.sched(ShardId(42));
+    let check = |did: &Did| {
+        let calls = f.base.storage.calls();
+        let disp = f.base.layout.disp(did).unwrap();
+        assert!(!calls.contains(&format!("json.get {disp}")), "{calls:?}");
+        assert!(calls.contains(&format!("zset.add {sched}")), "{calls:?}");
+    };
+    check(&first.did);
+    let mut second = first.clone();
+    second.did.0.push('b');
+    let source = f.base.commit(2, vec![bcs_service_api::port::repo::distributed::session::EffectKind::CreateDispatch { spec: second.clone() }]).await.remove(0);
+    f.base.storage.clear();
+    f.board.create(CreateCommittedDispatch { source, spec: second.clone() }).await.unwrap();
+    assert!(f.board.notify(&PoolId("wrong".into()), &second.did).await.is_err());
+    f.base.storage.fail_write(1);
+    assert!(f.board.notify(&second.pool, &second.did).await.is_err());
+    check(&second.did);
+    // A new process has no cached route. The registered dispatch remains discoverable after a lost command.
+    let cold = f.reopen();
+    assert!(cold.notify(&PoolId("wrong".into()), &second.did).await.is_err());
+    assert!(cold.scan_due(ShardId(42), TimestampMillis(1), page()).await.unwrap().items.contains(&second.did));
+}
+
+#[tokio::test]
+async fn every_command_appends_but_each_stream_trims_only_about_every_128() {
+    use bcs_service_api::port::repo::distributed::session::EffectKind;
+    let f = Fixture::new().await;
+    let first = f.create().await.spec;
+    let mut second = first.clone();
+    second.did.0.push('b');
+    second.pool = PoolId("second".into());
+    let source = f.base.commit(2, vec![EffectKind::CreateDispatch { spec: second.clone() }]).await.remove(0);
+    f.board.create(CreateCommittedDispatch { source, spec: second.clone() }).await.unwrap();
+    f.base.storage.clear();
+    for _ in 0..256 {
+        for spec in [&first, &second] {
+            f.board.notify(&spec.pool, &spec.did).await.unwrap();
+        }
+    }
+    let calls = f.base.storage.calls();
+    for spec in [&first, &second] {
+        let key = f.base.layout.command(&spec.pool, 0).unwrap();
+        assert_eq!(calls.iter().filter(|c| **c == format!("stream.append {key}")).count(), 256);
+        assert_eq!(calls.iter().filter(|c| **c == format!("stream.trim {key}")).count(), 2);
+    }
 }

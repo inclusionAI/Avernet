@@ -57,3 +57,21 @@ class ProductProfileRepository(RolloutRepository, Protocol):
         *,
         multi_setup: MultiRolloutSetup | None = None,
     ) -> RuntimeSnapshot: ...
+
+
+class ProductInteractionActivity(Protocol):
+    """Durably note human input before planning; replays keep the first timestamp.
+
+    This audit is not a transition or successful-operation receipt. It retains
+    activity on proposal failure, without advancing the runtime CAS revision.
+    Automated callers must not be recorded as human messages.
+    """
+
+    def record(
+        self,
+        collet_id: int,
+        rollout_id: int,
+        request_id: str,
+        content: str,
+        context: ActorContext,
+    ) -> None: ...

@@ -51,6 +51,7 @@ pub fn proof() -> CommitReceipt {
 
 pub fn source() -> EffectSource {
     EffectSource {
+        control_revision: None,
         commit: proof(),
         effect_id: EffectId {
             sid: owner().sid,
@@ -123,6 +124,7 @@ pub fn task_view() -> TaskView {
 
 pub fn snapshot() -> TaskSnapshot {
     TaskSnapshot {
+        deadline: None,
         schema_version: 1,
         scope: scope(),
         sid: owner().sid,

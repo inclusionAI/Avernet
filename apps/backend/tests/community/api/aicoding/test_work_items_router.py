@@ -20,6 +20,7 @@ from agentclaw.community.core.aicoding.work_item_bots import (
 )
 from agentclaw.community.core.aicoding.services.work_items_service import (
     AICodingWorkItemsService,
+    WorkItemsProcessInflightLimiter,
 )
 from agentclaw.community.core.auth.models import AuthenticatedIdentity
 from agentclaw.community.core.devices.services.device_context_resolver import (
@@ -72,6 +73,8 @@ def _transport(response=None, side_effect=None):
 
 
 def _client(test_injector, mock_user, bot_lister, resolver, transport):
+    bot_lister.enumerate_bot_targets.return_value = bot_lister.list_bot_targets.return_value
+    bot_lister.select_online_targets.side_effect = lambda selected: selected
     app = FastAPI()
     app.include_router(router)
 
@@ -81,7 +84,12 @@ def _client(test_injector, mock_user, bot_lister, resolver, transport):
             binder.bind(DeviceAdapterTransport, to=transport)
             binder.bind(
                 AICodingWorkItemsServiceProtocol,
-                to=AICodingWorkItemsService(bot_lister, resolver, transport),
+                to=AICodingWorkItemsService(
+                    bot_lister,
+                    resolver,
+                    transport,
+                    WorkItemsProcessInflightLimiter(24),
+                ),
             )
 
     injector = Injector([_TestModule()], parent=test_injector)
@@ -90,7 +98,9 @@ def _client(test_injector, mock_user, bot_lister, resolver, transport):
     return TestClient(app)
 
 
-def _session(session_id, updated_at, run_status, title=None, user_id="315629"):
+def _session(
+    session_id, updated_at, run_status, title=None, user_id="315629", message_count=2
+):
     return {
         "id": session_id,
         "title": title or session_id,
@@ -98,6 +108,7 @@ def _session(session_id, updated_at, run_status, title=None, user_id="315629"):
         "gmt_modified": updated_at,
         "cwd": "/workspace/app",
         "model": "GLM-5.2",
+        "message_count": message_count,
         "ext_info": {"dimaItemId": "dima-1"},
         "run_status": run_status,
     }
@@ -142,6 +153,13 @@ def test_work_items_passes_the_query_to_relay_and_applies_fallback_filters(
     ]
     assert payload["items"][0]["run_status"] == "futureStatus"
     assert payload["items"][0]["source"] == "mine"
+    assert payload["items"][0]["message_count"] == 2
+    assert payload["items"][0]["runtime_target"] == {
+        "kind": "personal",
+        "stage": "draft",
+        "publish_id": None,
+        "device_uuid": None,
+    }
     assert payload["items"][0]["updated_at_ms"] == 1_794_000_003_000
     assert payload["bots"][0]["count"] == 2
     assert payload["bots"][0]["status"] == "ok"
@@ -310,11 +328,15 @@ def test_malformed_engine_response_is_an_isolated_bot_error(test_injector, mock_
 async def test_local_probe_transport_error_text_is_not_returned():
     bot_lister = MagicMock(spec=WorkItemsBotLister)
     bot_lister.list_bot_targets.return_value = [_target()]
+    bot_lister.enumerate_bot_targets.return_value = [_target()]
+    bot_lister.select_online_targets.side_effect = lambda selected: selected
     resolver = _resolver(_ctx(provider="local", conn_info={"type": "local"}))
     transport = _transport(
         side_effect=RuntimeError("secret_token=secret Authorization: Bearer abc")
     )
-    service = AICodingWorkItemsService(bot_lister, resolver, transport)
+    service = AICodingWorkItemsService(
+        bot_lister, resolver, transport, WorkItemsProcessInflightLimiter(24)
+    )
 
     data = await service.get_work_items(
         current_user_id="315629",
@@ -333,20 +355,27 @@ async def test_local_probe_transport_error_text_is_not_returned():
 
 
 def test_fanout_remains_bounded_and_concurrent(test_injector, mock_user):
-    targets = [_target(f"bot-{index}", f"Bot {index}") for index in range(20)]
+    targets = [_target(f"bot-{index}", f"Bot {index}") for index in range(49)]
     lister = MagicMock(spec=WorkItemsBotLister)
     lister.list_bot_targets.return_value = targets
 
     active = 0
     max_active = 0
+    release = asyncio.Event()
 
     async def invoke(conn_info, method, path, params=None, timeout=None):
         nonlocal active, max_active
         active += 1
         max_active = max(max_active, active)
-        await asyncio.sleep(0)
-        active -= 1
-        return {"success": True, "data": []}
+        try:
+            if active == 24:
+                # A scheduling yield alone does not reliably overlap all 24
+                # workers. Hold the first full batch until the ceiling is real.
+                asyncio.get_running_loop().call_later(0.02, release.set)
+            await release.wait()
+            return {"success": True, "data": []}
+        finally:
+            active -= 1
 
     resolver = _resolver()
     transport = _transport(side_effect=invoke)
@@ -356,7 +385,7 @@ def test_fanout_remains_bounded_and_concurrent(test_injector, mock_user):
 
     assert response.status_code == 200
     assert len(response.json()["data"]["bots"]) == len(targets)
-    assert max_active <= 12
+    assert max_active == 24
     assert max_active > 1
 
 
@@ -367,7 +396,7 @@ def test_invalid_source_token_is_rejected(test_injector, mock_user):
     response = client.get("/api/v1/aicoding/work-items", params={"source": "mine,all"})
 
     assert response.status_code == 400
-    lister.list_bot_targets.assert_not_called()
+    lister.enumerate_bot_targets.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -390,4 +419,4 @@ def test_invalid_numeric_query_is_rejected_with_400(test_injector, mock_user, pa
 
     assert response.status_code == 400
     assert response.json()["detail"]["code"] == "INVALID_QUERY"
-    lister.list_bot_targets.assert_not_called()
+    lister.enumerate_bot_targets.assert_not_called()

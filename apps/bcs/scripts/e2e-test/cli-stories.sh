@@ -517,8 +517,10 @@ story_cli_operator_validates_channel_management() {
         TESTS_TOTAL=$((TESTS_TOTAL + 1))
         return
     fi
-    if [[ "$BCS_CLI_STDERR" == *"channel bridge is disabled"* && "$BCS_CLI_STDERR" != *"not-a-real-secret"* ]]; then
-        pass "CLI channel bind returns the redacted disabled-bridge contract"
+    # Accept both the fully-disabled bridge and the enabled-bridge-missing-provider
+    # contract: both are designed rejections with the same secret-redaction guarantee.
+    if [[ ( "$BCS_CLI_STDERR" == *"channel bridge is disabled"* || "$BCS_CLI_STDERR" == *"channel provider"*"is not available"* ) && "$BCS_CLI_STDERR" != *"not-a-real-secret"* ]]; then
+        pass "CLI channel bind returns the redacted disabled-bridge or missing-provider contract"
         TESTS_PASSED=$((TESTS_PASSED + 1))
     else
         fail "CLI channel bind error is unexpected or leaked its secret: $(printf '%s' "$BCS_CLI_STDERR" | head -c 240)"

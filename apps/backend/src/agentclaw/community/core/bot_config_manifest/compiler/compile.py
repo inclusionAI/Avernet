@@ -140,7 +140,7 @@ class ManifestCompiler(DesiredStateCompiler):
             ctx,
             source_session=SourceSession(
                 sources=parsed.get("sources") or {},
-                baselines=self._baselines(ctx),
+                baselines=lambda: self._baselines(ctx),
                 git=self._git(),
             ),
         )

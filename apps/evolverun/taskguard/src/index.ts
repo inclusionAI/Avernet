@@ -188,6 +188,7 @@ import {
 import { executeSubworkflow, type SubworkflowDeps } from "./executors/subworkflow.js";
 import { executeBcsRoute } from "./executors/bcs-route.js";
 import { executeApprovalCardDingtalk } from "./executors/approval-card-dingtalk.js";
+import { insertApprovalCard } from "./card/approval-card-persistence.js";
 import { executeApprovalCardWeb, type ApprovalCardWebApi } from "./executors/approval-card-web.js";
 import { buildApprovalCardData, renderAixUICard } from "./approval-card-data.js";
 import { validateApprover, extractSenderIdFromMessage } from "./approver-validator.js";
@@ -1557,51 +1558,10 @@ export function createExecutorDispatch(
           clawwebUrl: loadConfig().app.api.clawwebUrl,
           corpId: loadConfig().app.api.corpId,
           insertApprovalCard: async (card) => {
-            // If clawweb API is configured, write via internal API; otherwise write DB directly
             const cfg = loadConfig().app;
-            if (cfg.api.baseUrl) {
-              const apiClient = createApiClient(cfg.api);
-              const res = await apiClient.post<{ id: number }>("/approval-cards", {
-                flow_id: card.flowId,
-                node_id: card.nodeId,
-                workflow_id: card.workflowId,
-                workflow_title: card.workflowTitle ?? null,
-                approval_type: card.approvalType ?? null,
-                message: card.message ?? null,
-                card_fields_json: card.cardFields ? JSON.stringify(card.cardFields) : null,
-                approver_ids: card.approverIds.join(","),
-                approver_names: card.approverNames?.join(",") ?? null,
-                approval_policy: card.approvalPolicy ?? "any",
-                delivery_mode: card.deliveryMode ?? "card-web",
-              });
-              if (!res.ok) {
-                throw new Error(`API insertApprovalCard failed: ${res.error ?? `HTTP ${res.status}`}`);
-              }
-              return res.data?.id ?? 0;
-            }
-            const db = getDatabase();
-            if (!db) throw new Error("Database not available for approval card insertion");
-            const result = await db.exec(
-              `INSERT INTO approval_cards
-                (flow_id, node_id, workflow_id, workflow_title, approval_type, message,
-                 card_fields_json, approver_ids, approver_names, approval_policy,
-                 approved_by, rejected_by, status, delivery_mode, created_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', '', 'pending', ?, unixepoch())`,
-              [
-                card.flowId,
-                card.nodeId,
-                card.workflowId,
-                card.workflowTitle ?? null,
-                card.approvalType ?? null,
-                card.message ?? null,
-                card.cardFields ? JSON.stringify(card.cardFields) : null,
-                card.approverIds.join(","),
-                card.approverNames?.join(",") ?? null,
-                card.approvalPolicy ?? "any",
-                card.deliveryMode ?? "card-web",
-              ],
-            );
-            return result.insertId ?? 0;
+            return insertApprovalCard(card, cfg.api.baseUrl
+              ? { mode: "api", client: createApiClient(cfg.api) }
+              : { mode: "direct", db: getDatabase() });
           },
         };
         const webResult = await executeApprovalCardWeb(node, templateCtx, webApi, flowState, flowId, { workflow });

@@ -9,7 +9,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ErrorBox, Section } from '../shared';
 import { RecoveryDiagnosis, RecoveryOutcome } from './RecoveryDetailSections';
 import { RecoveryHistory, RecoveryPlans } from './RecoveryHistory';
-import { OriginalSessionLink } from './RecoveryList';
+import { OriginalSessionLink } from './RecoveryBot';
 import { RecoveryOwnerAction, RecoveryPlanView, StopRecovery } from './RecoveryPlan';
 
 export function RecoveryDetail({ taskId, onBack }: { taskId: string; onBack(): void }) {
@@ -85,6 +85,7 @@ export function RecoveryDetail({ taskId, onBack }: { taskId: string; onBack(): v
   }
 
   const target = task?.request.target;
+  const botName = task?.botName?.trim();
   const state = task ? recoveryStatus(task) : undefined;
   const created = task?.timeline.find((event) => event.kind === 'created');
   const latest = task?.timeline.reduce<RecoveryTask['timeline'][number] | undefined>(
@@ -113,12 +114,14 @@ export function RecoveryDetail({ taskId, onBack }: { taskId: string; onBack(): v
           </div>
           {task && target && (
             <div className="mt-2 flex flex-wrap items-center gap-2 break-all text-xs text-muted-foreground">
+              {botName && <span className="font-medium text-foreground">{botName}</span>}
               <span>{target.bot_id}</span>
               <span>任务 {task.taskId}</span>
               <OriginalSessionLink
                 botId={target.bot_id}
                 ownerId={target.entity_id}
                 sessionKey={task.request.session_key}
+                env={target.env}
               />
             </div>
           )}
@@ -153,9 +156,10 @@ export function RecoveryDetail({ taskId, onBack }: { taskId: string; onBack(): v
       {task && target && (
         <div className="space-y-7">
           <Section title="任务信息">
-            <dl className="m-0 grid grid-cols-2 gap-3 sm:grid-cols-3">
+            <dl className="m-0 grid grid-cols-2 gap-3 lg:grid-cols-4">
               {[
-                ['Bot', target.bot_id],
+                ['Bot 名称', botName || '—'],
+                ['Bot ID', target.bot_id],
                 ['创建时间', recoveryTime(created?.at_ms)],
                 ['最近更新', recoveryTime(yielded?.at_ms ?? latest?.at_ms)],
               ].map(([label, value]) => (

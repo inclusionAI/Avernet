@@ -21,13 +21,13 @@ function nextNodeCode(nodes: BotTeamNode[]): string {
   return `node_${index}`;
 }
 
-export function emptyBotTeamNode(nodes: BotTeamNode[], botId = ''): BotTeamNode {
+export function emptyBotTeamNode(nodes: BotTeamNode[]): BotTeamNode {
   const code = nextNodeCode(nodes);
   const displayIndex = nodes.length + 1;
   return {
     code,
     name: `节点 ${displayIndex}`,
-    botIds: botId ? [botId] : [],
+    botIds: [],
     approvalRequired: false,
     completionGate: '',
   };

@@ -81,7 +81,10 @@ def test_relay_prompt_forbids_dispatch_for_terminal_and_bbs_plans() -> None:
     assert "S6 只有在 target_node_id 非空且 bbs_publish_pending=false" in prompt
     assert "task_completed=true、task_hung=true 或 bbs_publish_pending=true" in prompt
     assert "不得调用 dispatch" in prompt
-    assert "成功响应中的 data.handoff_display 是当前棒 S6 用户可见交接进度的数据" in prompt
+    assert "本棒直接按对应出口输出最终结论" in prompt
+    assert "不得读取、不生成、不输出 handoff_display 或交接进度" in prompt
+    assert "只有 POST /api/v1/collaboration/tasks/dispatch 的成功响应中的" in prompt
+    assert "data.handoff_display 是当前棒 S6 用户可见交接进度的数据" in prompt
     assert "本棒 `## 【本棒执行结论】` 的结尾必须输出 **交接进度**" in prompt
     assert "所有用户入口渠道使用同一输出格式" in prompt
     assert "交接进度仅使用 data.handoff_display.subject" in prompt

@@ -88,4 +88,21 @@ class IdentityFilePort(Protocol):
     ) -> Any: ...
 
 
-__all__ = ["IdentityFilePort"]
+@runtime_checkable
+class IdentityFileSnapshotPort(IdentityFilePort, Protocol):
+    """Identity stores that already read the bodies while listing file presence."""
+
+    @abstractmethod
+    async def read_bot_file_contents(
+        self,
+        entity_type: str,
+        entity_id: str,
+        bot_id: str,
+        owner_id: str,
+        *,
+        engine_type: str | None = None,
+        stage: str = "draft",
+    ) -> dict[str, str]: ...
+
+
+__all__ = ["IdentityFilePort", "IdentityFileSnapshotPort"]

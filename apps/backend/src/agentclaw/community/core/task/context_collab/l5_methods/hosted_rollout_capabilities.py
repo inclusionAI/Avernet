@@ -2,7 +2,7 @@
 
 These adapters are composition-root seams over installed infrastructure:
 
-* Bot identity and authority come from the scoped Bot repository.
+* Bot identity and current ownership come from the scoped Bot repository.
 * Progress verification accepts authenticated users without an owner check; Bot
   library callers retain their allocated executor/owner checks.
 * The stage-improvement decision is an actual Bot call that must return a typed
@@ -60,14 +60,16 @@ from agentclaw.community.core.task.context_collab.l1_interoperate_deliver.openap
 )
 
 from agentclaw.community.log import get_logger
-from .runtime_logging import runtime_logged
+from .runtime_logging import runtime_logged, runtime_span
 from .multi_rollout_state import validate_proposal
 from .feedback_shutdown import is_explicit_shutdown_request, require_shutdown_request
+from .replanning_conversation import (
+    ReplanningConversationRepository,
+    wait_for_replanning_run,
+)
 from .stage_replanning import (
-    FAILURE_STATUSES,
     parse_replanning_result,
-    render_replanning_prompt,
-    requires_adjustment,
+    render_replanning_request,
 )
 
 
@@ -88,7 +90,11 @@ class BotRepositoryRolloutIdentity(RolloutIdentityPort):
         if not raw_bot_id.strip():
             raise Invalid("configured Bot candidate has no Bot identity")
         owner = explicit_owner if explicit_owner.strip() else ""
-        if not owner:
+        if owner:
+            matches = self._bots.list_matches_by_current_owner(raw_bot_id, owner)
+            if len(matches) != 1:
+                raise Invalid("configured Bot candidate has no unique live owner match")
+        else:
             state, repository_owner = self._bots.classify_forum_recipient(raw_bot_id)
             if state != "live":
                 raise Invalid(f"configured Bot candidate is {state}")
@@ -98,16 +104,14 @@ class BotRepositoryRolloutIdentity(RolloutIdentityPort):
         return ExecutionIdentity(raw_bot_id, owner, "online")
 
 
-class OwnedBotProductRuntimeAuthorization(OwnerProductRuntimeAuthorization):
-    """Trusted callers plus a persisted, owner-scoped candidate participation grant."""
+class BotProductRuntimeAuthorization(OwnerProductRuntimeAuthorization):
+    """Validate candidate identities without a caller/Collet ownership restriction."""
 
     def __init__(self, identity: BotRepositoryRolloutIdentity) -> None:
         self._identity = identity
 
     def check_candidate(self, candidate, context, snapshot) -> None:
-        identity = self._identity.resolve(candidate, context)
-        if identity.owner_id != snapshot.owner.principal_id:
-            raise Forbidden("Bot candidate is not owned by the recorded product owner")
+        self._identity.resolve(candidate, context)
 
 
 class OpenApiProgressEvidence:
@@ -156,11 +160,13 @@ class AdaptiveStageImprovementStrategy:
         identities: BotRepositoryRolloutIdentity,
         configs: TaskConfigRepositoryProtocol,
         env: str,
+        conversations: ReplanningConversationRepository,
     ) -> None:
         self._bot = bot
         self._identities = identities
         self._configs = configs
         self._env = env
+        self._conversations = conversations
 
     def require(self, policy, stages, context) -> StrategyDescriptor:
         del context
@@ -194,38 +200,104 @@ class AdaptiveStageImprovementStrategy:
     ) -> AdjustmentProposal:
         if reference != self._REFERENCE:
             raise Invalid("stage improvement capability reference changed")
-        if (
-            not requires_adjustment(snapshot)
-            and snapshot.current().status is not S.ACCEPTANCE_SUCCEED
-        ):
-            raise Invalid("replanning requires a failed or successfully accepted task")
         identity = await asyncio.to_thread(self._planning_identity, context)
-        prompt = render_replanning_prompt(snapshot, feedback)
+        prompt = render_replanning_request(snapshot, feedback)
         logger.info(
             "CONTEXT_COLLAB， multi_rollout.improvement.dispatch collet_id=%d rollout_id=%d status=%s",
             snapshot.collet.id,
             snapshot.current_rollout_id,
             snapshot.current().status.value,
         )
-        run = await self._bot.send_and_wait_async(
-            bot_id=f"{identity.bot_id}:{identity.owner_id}",
-            message=prompt,
-            metadata={
-                "product_collet_id": snapshot.collet.id,
-                "product_rollout_id": snapshot.current_rollout_id,
-                "product_capability": self._REFERENCE,
-                "lifecycle_stage": identity.lifecycle_stage,
-            },
-            timeout=180,
+        # Keep the loaded rollout in bootstrap idempotency, not the skill message.
+        request_digest = sha256(
+            json.dumps(
+                {
+                    "message": prompt,
+                    "actor": context.actor.to_dict(),
+                    "rollout_id": snapshot.current_rollout_id,
+                },
+                sort_keys=True,
+                ensure_ascii=False,
+            ).encode()
+        ).hexdigest()
+        conversation = await asyncio.to_thread(
+            self._conversations.reserve,
+            snapshot.collet.id,
+            identity,
+            request_digest,
+            context,
         )
-        proposal = parse_replanning_result(run, snapshot, feedback=feedback)
-        logger.info(
-            "CONTEXT_COLLAB， multi_rollout.improvement.parsed collet_id=%d rollout_id=%d action=%s patch_count=%d rerun_count=%d",
+        metadata = {
+            "product_collet_id": snapshot.collet.id,
+            "product_rollout_id": snapshot.current_rollout_id,
+            "product_capability": self._REFERENCE,
+            "lifecycle_stage": identity.lifecycle_stage,
+        }
+        send_options = {}
+        if conversation.session_id is not None:
+            metadata["session_id"] = conversation.session_id
+            # The bound conversation already has the task context. Follow-ups
+            # contain only the user's original text, even after reconstruction.
+            prompt = feedback
+        else:
+            send_options["message_id"] = conversation.first_message_id
+        with runtime_span(
+            "replanning.bot.call",
+            snapshot=snapshot,
+            bot_id=identity.bot_id,
+            metadata=metadata,
+        ):
+            sent = await self._bot.send_message(
+                bot_id=f"{identity.bot_id}:{identity.owner_id}",
+                message=prompt,
+                metadata=metadata,
+                **send_options,
+            )
+            if type(sent.session_id) is not str or not sent.session_id.strip():
+                raise Invalid("replanning Bot returned no real session")
+            if (
+                conversation.session_id is not None
+                and sent.session_id != conversation.session_id
+            ):
+                raise Invalid("replanning Bot changed the Collet conversation session")
+            if type(sent.run_id) is not str or not sent.run_id.strip():
+                raise Invalid("replanning Bot returned no real run")
+            await asyncio.to_thread(
+                self._conversations.bind, conversation, sent.session_id
+            )
+            run = await wait_for_replanning_run(self._bot, sent.run_id)
+        # The provider result is untrusted. Log its shape/status before parsing,
+        # then only validated action enums/counts, never its prose or credentials.
+        status = run["status"].upper()
+        log = logger.info if status == "COMPLETED" else logger.error
+        prefix = (
+            "CONTEXT_COLLAB， " if status == "COMPLETED" else "CONTEXT_COLLAB_ERROR, "
+        )
+        log(
+            "%sreplanning.bot.result collet_id=%d rollout_id=%d run_id=%r status=%s result_type=%s",
+            prefix,
             snapshot.collet.id,
             snapshot.current_rollout_id,
-            proposal.type.value,
-            len(proposal.patches),
-            len(proposal.rerun),
+            sent.run_id,
+            status,
+            type(run.get("result")).__name__,
+        )
+        proposal = parse_replanning_result(run, snapshot, feedback=feedback)
+        result_summary = {
+            "action": proposal.type.value,
+            "patch_count": len(proposal.patches),
+            "rerun_count": len(proposal.rerun),
+            "stage_actions": [
+                {"stage_index": index, "action": stage.type.value}
+                for index, stage in enumerate(proposal.stage_adjustments)
+            ],
+        }
+        logger.info(
+            "CONTEXT_COLLAB， multi_rollout.improvement.parsed collet_id=%d rollout_id=%d run_id=%r result=%s",
+            snapshot.collet.id,
+            snapshot.current_rollout_id,
+            sent.run_id,
+            json.dumps(result_summary, sort_keys=True),
         )
         return proposal
 
@@ -339,7 +411,11 @@ class FeedbackShutdownInteraction:
         del snapshot, context
         if is_explicit_shutdown_request(content):
             return Adjustment(
-                A.SHUTDOWN, "Authenticated human explicitly requested shutdown."
+                A.SHUTDOWN,
+                "我已经收到你的互动反馈，针对当前任务，作出如下决策:\n"
+                "结论：停止任务。\n"
+                "方案：不再推进后续执行；正在运行的任务将请求取消。\n"
+                "原因：你已明确要求停止任务。",
             )
         return Adjustment(
             A.DO_NOTHING,
@@ -360,25 +436,13 @@ class AdaptiveProductFeedbackInteraction:
         failed = tuple(
             stage.name
             for stage in snapshot.current().stages
-            if stage.status in FAILURE_STATUSES
+            if stage.status in {S.ACCEPTANCE_FAILED, S.RUN_FAILED}
         )
         shutdown = await FeedbackShutdownInteraction().propose(
             snapshot, content, context
         )
         if shutdown.type is A.SHUTDOWN:
             return shutdown
-        if (
-            not requires_adjustment(snapshot)
-            and snapshot.current().status is not S.ACCEPTANCE_SUCCEED
-        ):
-            # Product Todo dialogs accept comments while runtime is still live.
-            # No failed graph node can be improved yet, so a normal comment only
-            # becomes a durable receipt; the explicit trusted shutdown wording is
-            # still the one privileged out-of-feedback action.
-            return Adjustment(
-                A.DO_NOTHING,
-                "反馈已记录。当前阶段尚未进入等待人工修复状态，本次反馈不会调整执行计划。",
-            )
         proposal = await self._strategy.propose_adjustment(
             self._strategy._REFERENCE, snapshot, content, context
         )

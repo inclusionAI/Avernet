@@ -7,6 +7,7 @@ import { capturedRetryEpoch, captureStateAttempt } from "./recovery/attempt.js";
 import { CompletionPersistenceError, CompletionRejectedError, persistBeforePublish, retryTerminalWrite } from "./recovery/completion.js";
 import { loadRunningSnapshot, withFlowScan } from "./recovery/scan.js";
 import { resolveFlowTimeoutPolicy, freezeFlowTimeoutMinutes } from "./recovery/flow-timeout.js";
+import { approvalCardWaitId, assertApprovalCardBinding, type ApprovalCallbackContext } from "./card/approval-card-binding.js";
 import { existsSync, readFileSync } from "node:fs";
 import * as fs from "node:fs/promises";
 import { homedir } from "node:os";
@@ -2573,7 +2574,7 @@ function appendFlowEvent(
     data?: Record<string, unknown>;
     error?: string | null;
   },
-  options: { log?: boolean; rawError?: unknown } = {},
+  options: { log?: boolean; rawError?: unknown; deferPublish?: boolean } = {},
 ): FlowEvent {
   state.flowEvents ??= [];
   flowEventSeq += 1;
@@ -2585,6 +2586,14 @@ function appendFlowEvent(
     ...event,
   };
   state.flowEvents.push(record);
+  if (!options.deferPublish) publishFlowEvent(record, options);
+  if (state.flowEvents.length > MAX_FLOW_EVENTS) {
+    state.flowEvents.splice(0, state.flowEvents.length - MAX_FLOW_EVENTS);
+  }
+  return record;
+}
+
+function publishFlowEvent(record: FlowEvent, options: { log?: boolean; rawError?: unknown } = {}): void {
   if (options.log !== false) {
     void appendWorkflowJsonlLog(buildWorkflowLogRecord({ event: record, sessionKey: _sessionKey, botId: _botId, ownerId: _ownerId, rawError: options.rawError })).catch(() => { /* best-effort log */ });
   }
@@ -2603,10 +2612,6 @@ function appendFlowEvent(
       error: record.error ?? null,
     }).catch(() => { /* best-effort, ignore */ });
   }
-  if (state.flowEvents.length > MAX_FLOW_EVENTS) {
-    state.flowEvents.splice(0, state.flowEvents.length - MAX_FLOW_EVENTS);
-  }
-  return record;
 }
 
 export const appendFlowEventForTest = appendFlowEvent;
@@ -9079,12 +9084,17 @@ export async function handleBcsCallback(
   flowId: string,
   nodeId: string,
   result: Record<string, unknown>,
+  context?: ApprovalCallbackContext,
 ): Promise<string> {
   const flow = await deps.boundTaskFlow.get(flowId);
   if (!flow) throw new Error(`Flow ${flowId} not found`);
 
   let revision = flow.revision as number;
   const state = parseFlowState(flow);
+  const cardWeb = assertApprovalCardBinding(state.nodeStates[nodeId], result, context);
+  if (cardWeb && Object.values(state.nodeStates).some(ns => ns.approvalCallbackClaim === "applying")) {
+    throw new Error(`APPROVAL_CALLBACK_OUTCOME_UNCERTAIN: ${flowId}/${nodeId}`);
+  }
 
   const workflow = await loadWorkflowForState(deps, state);
   let effectiveWorkflow = buildEffectiveWorkflow(workflow, state);
@@ -9092,6 +9102,17 @@ export async function handleBcsCallback(
 
   if (state.nodeStates[nodeId]?.status === "succeeded" || state.nodeStates[nodeId]?.status === "failed") {
     return `${nodeId} 已处于终态(${state.nodeStates[nodeId]?.status})，跳过回写`;
+  }
+
+  // Fence cross-process re-entry before hooks/events, using the revision read
+  // with the card binding. A concurrent new wait invalidates this claim.
+  if (cardWeb) {
+    const claimed = { ...state.nodeStates[nodeId], status: "postActionsRunning" as const, approvalCallbackClaim: "applying" as const };
+    const claim = await deps.boundTaskFlow.resume({ flowId, expectedRevision: revision, status: "running",
+      stateJson: JSON.stringify({ ...state, nodeStates: { ...state.nodeStates, [nodeId]: claimed } }) });
+    if (!claim.applied) throw new Error("revision 冲突，请重试");
+    revision = Number(claim.flow.revision);
+    state.nodeStates[nodeId] = claimed;
   }
 
   if (node) {
@@ -9103,6 +9124,7 @@ export async function handleBcsCallback(
       node,
       result,
       executorType: state.nodeStates[nodeId]?.executor ?? resolveExecutorType(node, state.executionMode),
+      strictRevision: cardWeb,
     });
     if (contractOutcome) return `${nodeId} 输出不符合契约，流程已失败`;
   }
@@ -9168,6 +9190,8 @@ export async function handleBcsCallback(
     if (hookOutcome.blocked) return `${nodeId} 后置动作失败，流程已阻塞`;
     revision = hookOutcome.revision;
   }
+
+  if (cardWeb) state.nodeStates[nodeId].approvalCallbackClaim = undefined;
 
   effectiveWorkflow = buildEffectiveWorkflow(workflow, state);
   applyPhaseAndStatus(effectiveWorkflow, state);
@@ -10609,6 +10633,8 @@ async function failNodeOutputContract(params: {
   result: Record<string, unknown> | undefined;
   executorType: string;
   persistFailure?: boolean;
+  /** A claimed callback may fail only its exact revision, never a replacement wait. */
+  strictRevision?: boolean;
 }): Promise<NodeOutcome | null> {
   const contractIssues = validateOutputContractResult(params.node.outputContract, params.result, params.node.id);
   if (contractIssues.length === 0) return null;
@@ -10621,9 +10647,10 @@ async function failNodeOutputContract(params: {
     completedAt: now(),
     result: params.result,
     error,
+    ...(params.strictRevision ? { approvalCallbackClaim: undefined } : {}),
   };
   appendAuditLog(params.state, params.node.id, "output-contract-failed", error);
-  appendFlowEvent(params.state, {
+  const contractFailureEvent = appendFlowEvent(params.state, {
     type: "node_output_contract_failed",
     flowId: params.flowId,
     workflowId: params.state.workflowId,
@@ -10634,11 +10661,11 @@ async function failNodeOutputContract(params: {
       resultPath,
     },
     error,
-  });
+  }, { deferPublish: params.strictRevision });
   // Emit node_failed event so HTTP callback and node_executions are updated.
   // executeNodeWithRetry does NOT emit node_failed for output-contract failures
   // (it returns the result as "succeeded"), so we must emit it here.
-  emitNodeEvent("node_failed", {
+  const emitFailure = () => emitNodeEvent("node_failed", {
     flowId: params.flowId,
     workflowId: params.state.workflowId,
     nodeId: params.node.id,
@@ -10653,12 +10680,26 @@ async function failNodeOutputContract(params: {
     embeddedSessionKey: deriveEmbeddedSessionKey(params.deps.sessionKey, params.node.id, params.flowId, params.executorType),
     systemContext: { failureReason: "output-contract-failed", willRetry: false },
   });
+  if (!params.strictRevision) emitFailure();
 
   if (params.persistFailure ?? true) {
-    await failWithRevisionRetry(params.deps, params.flowId, params.revision, params.state, {
-      blockedSummary: `${params.node.title} 失败: ${error}`,
-      endedAt: now(),
-    });
+    if (params.strictRevision) {
+      // Do not rebase this card's failure onto a newer card/generation.
+      const failed = await params.deps.boundTaskFlow.fail({
+        flowId: params.flowId, expectedRevision: params.revision, status: "failed",
+        stateJson: JSON.stringify(params.state), blockedSummary: `${params.node.title} 失败: ${error}`, endedAt: now(),
+      });
+      assertFlowStateUpdateApplied(failed);
+      // The event is already in the committed state, but must not reach logs or
+      // the timeline repository for a CAS-rejected, superseded callback.
+      publishFlowEvent(contractFailureEvent);
+      emitFailure();
+    } else {
+      await failWithRevisionRetry(params.deps, params.flowId, params.revision, params.state, {
+        blockedSummary: `${params.node.title} 失败: ${error}`,
+        endedAt: now(),
+      });
+    }
     await params.deps.chatInject(`${params.node.title} 执行失败: ${error}`, `${params.flowId}:${params.node.id}:failed`);
   }
 
@@ -10687,6 +10728,7 @@ async function handleNodeResult(
       ...state.nodeStates[node.id],
       status: "waiting",
       waitKind: result.waitConfig?.waitKind,
+      approvalCardId: approvalCardWaitId(result.waitConfig),
       waitPrompt: prompt,
       waitInputSchema: node.executor.type === "human" ? node.executor.inputSchema : undefined,
       waitSaveAs: node.executor.type === "human" ? node.executor.saveAs : undefined,
@@ -11508,6 +11550,8 @@ function reconcileStaleApprovalNodes(
 
     const ns = state.nodeStates[node.id];
     if (!ns || isTerminalNodeStatus(ns.status)) continue;
+    // A card-web wait needs its own bound decision, never a stale sibling result.
+    if (ns.waitKind === "card-web" || ns.approvalCardId !== undefined) continue;
 
     // Only compensate approval-type nodes (bcs-route, collaboration, human)
     const executorType = ns.executor ?? node.executor.type;

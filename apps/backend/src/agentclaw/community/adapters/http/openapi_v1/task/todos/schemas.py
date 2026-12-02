@@ -468,7 +468,10 @@ class CompleteTodoStageRequest(BaseModel):
     )
     result: dict[str, object] = Field(
         default_factory=dict,
-        description="Optional structured completion result supplied by the Human.",
+        description=(
+            "Optional structured completion result supplied by the Human. Hidden "
+            "Product approval stages require result.approved to be a boolean."
+        ),
     )
 
 

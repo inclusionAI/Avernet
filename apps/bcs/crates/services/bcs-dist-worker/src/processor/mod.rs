@@ -23,6 +23,7 @@ mod control;
 mod diagnostics;
 mod drive;
 mod engine;
+mod events;
 mod observations;
 mod prepare;
 mod replay;

@@ -39,6 +39,11 @@
 //!   engine asking a live actor to tick now, because a hint for its call
 //!   arrived.
 //!
+//! Renewal ticks skip missed intervals rather than bursting after slow IO.
+//! Controlled `membership_latency` tests cover slow reads, slow hint batches,
+//! transient renewal errors and an in-flight claim during drain. They measure
+//! scheduling, not provider outage timing or pool capacity.
+//!
 //! # Where to start reading
 //!
 //! 1. [`engine`]: the main loop (receive → claim → ack), drain and snapshot;
@@ -53,7 +58,6 @@
 //! - [`identity`]: stable request, input and interaction ids (re-exported
 //!   from `bcs_dist_encoding::connector`).
 //! - [`config`]: settings and ports.
-//! - [`delayed`]: the explicit stub of a contract that is not final (D2).
 //!
 //! The per-call actor lives in the private modules `call`, `send`, `control`
 //! and `report`; they all add methods to the one `Call` type.
@@ -64,7 +68,6 @@ mod report;
 mod send;
 
 pub mod config;
-pub mod delayed;
 pub mod engine;
 pub mod identity;
 pub mod rules;

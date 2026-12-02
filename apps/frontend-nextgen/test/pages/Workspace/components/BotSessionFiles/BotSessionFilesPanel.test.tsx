@@ -1,4 +1,5 @@
 /** @jest-environment jsdom */
+import type { BotEditorResource } from '@/domain/botEditor';
 import { BotSessionFilesPanel } from '@/pages/Workspace/components/BotSessionFiles/BotSessionFilesPanel';
 import type { BotSessionFileView } from '@/services/workspace/botSessionFileService';
 import { describe, expect, it, jest } from '@jest/globals';
@@ -245,5 +246,66 @@ describe('BotSessionFilesPanel（单聊「资源管理」右侧副屏）', () =>
       />,
     );
     expect(onOpen).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('BotSessionFilesPanel「Bot 资源目录」Tab（openspec add-chat-drawer-bot-resource-tab）', () => {
+  const directoryResources: BotEditorResource[] = [
+    { path: 'AGENTS.md', parentPath: '', name: 'AGENTS.md', type: 'file' },
+    { path: 'docs', parentPath: '', name: 'docs', type: 'folder' },
+  ];
+  /** 只读树数据源 mock：面板只消费结果形状，不感知 hook 细节。 */
+  const botResources = {
+    resources: directoryResources,
+    loadingPaths: [] as string[],
+    loadedPaths: [''],
+    errors: {} as Record<string, string>,
+    rootReady: true,
+    hidden: false,
+    loadDirectory: jest.fn().mockResolvedValue(undefined),
+    retry: jest.fn().mockResolvedValue(undefined),
+    preview: jest.fn().mockResolvedValue({ kind: 'text' as const, content: '# hi', contentType: 'text/markdown' }),
+    download: jest.fn().mockResolvedValue(undefined),
+    copyPath: jest.fn().mockResolvedValue(undefined),
+  };
+
+  it('未传 tab 数据源（好友 Bot / 不支持文件能力）不渲染来源 Tab，会话视图原样', () => {
+    render(<BotSessionFilesPanel {...baseProps} />);
+    expect(screen.queryByRole('tablist', { name: '资源来源' })).not.toBeInTheDocument();
+    expect(screen.getAllByText('手法还原结果.json').length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('非好友 Bot 双 Tab：默认停会话资源，目录树内容不露出', () => {
+    render(<BotSessionFilesPanel {...baseProps} botResources={botResources} botResourceTabEnabled />);
+    const tablist = screen.getByRole('tablist', { name: '资源来源' });
+    expect(tablist).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: '会话资源' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'Bot 资源目录' })).toHaveAttribute('aria-selected', 'false');
+    expect(screen.getAllByText('手法还原结果.json').length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryAllByText('AGENTS.md').length).toBe(0);
+  });
+
+  it('切换到「Bot 资源目录」→ 只读树接管主体，会话列表隐藏', () => {
+    render(<BotSessionFilesPanel {...baseProps} botResources={botResources} botResourceTabEnabled />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Bot 资源目录' }));
+    expect(screen.getByRole('tab', { name: 'Bot 资源目录' })).toHaveAttribute('aria-selected', 'true');
+    // 行内名称与 sr-only 全路径两处文本命中（root 级文件 path===name）
+    expect(screen.getAllByText('AGENTS.md').length).toBeGreaterThanOrEqual(1);
+    // 会话资源列表与上传入口隐藏（目录 Tab 为只读躯壳）
+    expect(screen.queryAllByText('手法还原结果.json').length).toBe(0);
+    expect(screen.queryByRole('button', { name: '上传文件' })).not.toBeInTheDocument();
+  });
+
+  it('首拉 404 收起（tabEnabled 翻 false）自动退回会话资源且 Tab 栏消失', () => {
+    const { rerender } = render(
+      <BotSessionFilesPanel {...baseProps} botResources={botResources} botResourceTabEnabled />,
+    );
+    fireEvent.click(screen.getByRole('tab', { name: 'Bot 资源目录' }));
+    expect(screen.getAllByText('AGENTS.md').length).toBeGreaterThanOrEqual(1);
+
+    rerender(<BotSessionFilesPanel {...baseProps} botResources={botResources} />);
+    expect(screen.queryByRole('tablist', { name: '资源来源' })).not.toBeInTheDocument();
+    expect(screen.getAllByText('手法还原结果.json').length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryAllByText('AGENTS.md').length).toBe(0);
   });
 });

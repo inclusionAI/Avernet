@@ -3,6 +3,7 @@
 from datetime import datetime, timezone as _tz
 from typing import Any
 from .converter_run_content import run_content
+from .schemas_engine_properties import project_engine_properties
 
 from .schemas import (
     Routine, RoutineRun, ScheduleTrigger, _coerce_timeout_secs,
@@ -74,6 +75,8 @@ def _map_routine(data: dict) -> Routine:
         enabled=bool(data.get("enabled", False)),
         timezone=sched.get("tz") or None,
         model=str(model) if model else None,
+        runtime=payload.get("runtime") if isinstance(payload.get("runtime"), str) else None,
+        engine_properties=project_engine_properties(data.get("engine_properties")),
         timeout_secs=timeout_secs,
         next_run_at=_ms_to_iso(next_run_ms) or None,
         gmt_create=_ms_to_iso(data.get("created_at_ms")),

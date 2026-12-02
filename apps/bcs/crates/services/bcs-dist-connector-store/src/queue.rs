@@ -1,17 +1,10 @@
 //! The `DispatchQueuePort` provider: the fenced claim of a dispatch.
 //!
-//! A claim writes holder `{me, epoch + 1}` at version `(epoch + 1) × 10^9`.
-//! Two Connectors claiming at once write the same version and equal is
-//! rejected, so exactly one wins; every write of a former holder is below the
-//! new version and is rejected from then on.
-//!
-//! Example: say the dispatch is still in band 0 (only Worker writes so far,
-//! all below 10^9). The first claim takes epoch 1 and writes at 1 000 000 000; the holder's own
-//! writes then go to 1 000 000 001, 1 000 000 002, ... A takeover (or a
-//! resume) takes epoch 2 and writes at 2 000 000 000; from then on every
-//! write of the epoch-1 holder (at `read + 1`, inside band 1) is rejected.
-//! This is spec rules B1 (one holder generation at a time) and B18 (a stale
-//! holder can change nothing).
+//! A first claim from a pristine inline dispatch compares its exact revision,
+//! even if it takes the ordinary `Claimed` path. Only the winning write can
+//! also establish `Sending`. Other claims, takeovers and resumes jump to the
+//! next epoch band. The holder epoch is explicit in either case; stale writes
+//! cannot cross the takeover fence (B1, B18).
 //!
 //! Where this sits: the Connector engine reads a hint from the command feed
 //! (`notifications`), calls `claim`, and on `Acquired`
@@ -60,10 +53,10 @@ use bcs_dist_store::layout::KeyLayout;
 use bcs_dist_store::version;
 use bcs_service_api::port::repo::distributed::common::StoreError;
 use bcs_service_api::port::repo::distributed::dispatch::{
-    ClaimOutcome, CommandFeedPort, DispatchClaimRequest, DispatchQueuePort, ResumeOwnedDispatch,
+    ClaimOutcome, CommandFeedPort, DispatchClaimRequest, DispatchQueuePort, FirstStartCheck, ResumeOwnedDispatch,
 };
 use bcs_service_api::port::repo::distributed::ownership::{Liveness, MembershipPort, ShardClaim, ShardLeasePort};
-use bcs_store_api::StoreCapability;
+use bcs_store_api::{StoreCapability, WriteCondition};
 use bcs_store_api::json::JsonStorePlugin;
 use bcs_store_api::stream::StreamStorePlugin;
 use bcs_store_api::zset::ZSetStorePlugin;
@@ -221,8 +214,8 @@ impl StoreDispatchQueue {
         }
     }
 
-    /// Writes holder `{me, epoch}` at the claim version, then reads the
-    /// document back: the handle starts from what is stored now, not from the
+    /// A definite combined CAS needs no readback (its input was exact).
+    /// For an ordinary claim, write the holder and read the document back: the handle starts from what is stored now, not from the
     /// claimant's earlier read (a former holder may have written in between).
     /// `None` = lost a race.
     ///
@@ -244,6 +237,7 @@ impl StoreDispatchQueue {
         doc: &DispatchDoc,
         me: &Instance,
         epoch: HolderEpoch,
+        ready: Option<RequestId>,
     ) -> Result<Option<ClaimOutcome>, StoreError> {
         let did = &doc.view.spec.did;
         let holder = Holder {
@@ -253,8 +247,36 @@ impl StoreDispatchQueue {
         // Listed right before the claim, so the index never misses a call.
         held_index::add(&self.shared, &doc.view.spec.pool, did).await?;
         let first_claim = doc.view.execution.phase == DispatchPhase::Created;
-        let mutation = crate::doc::claim_write(&holder, first_claim, !doc.has_connector)?;
-        let wrote = self.shared.mutate(did, version::claim(epoch)?, mutation).await?;
+        let ready = ready.filter(|_| self.shared.clock.now() < doc.view.spec.deadline);
+        let initial_phase = first_claim.then_some(if ready.is_some() {
+            DispatchPhase::Sending
+        } else {
+            DispatchPhase::Claimed
+        });
+        let mutation = crate::doc::claim_write(&holder, initial_phase, !doc.has_connector)?;
+        // Even an ordinary claimer of this same pristine revision must use EQ.
+        // A delayed GT epoch jump could overwrite a winner and regress Sending.
+        let condition = if fresh_for_start(doc) {
+            version::next(doc.version)?;
+            WriteCondition::Version(doc.version)
+        } else {
+            WriteCondition::Newer(version::claim(epoch)?)
+        };
+        let wrote = self.shared.mutate(did, condition, mutation).await?;
+        if let Some(request_id) = ready {
+            return match wrote {
+                Wrote::Applied(version) => {
+                    let mut view = doc.view.clone();
+                    view.execution.holder = Some(holder.clone());
+                    view.execution.phase = DispatchPhase::Sending;
+                    let held = StoreHeldDispatch::new(self.shared.clone(), holder, view, version)
+                        .with_first_start(request_id);
+                    Ok(Some(ClaimOutcome::Acquired(Box::new(held))))
+                }
+                Wrote::Rejected => Ok(None),
+                Wrote::Unknown => Err(StoreError::OutcomeUnknown { operation_id: did.0.clone() }),
+            };
+        }
         let unknown = matches!(wrote, Wrote::Unknown);
         let claimed = match wrote {
             Wrote::Rejected => None,
@@ -306,13 +328,13 @@ impl StoreDispatchQueue {
     ///   over only if that instance is proven dead, else `HeldByOther`;
     /// - otherwise (no holder) -> claim at the next epoch.
     ///
-    /// A proof is checked once, before anything is written: a stale one
-    /// answers `NotOwner`.
+    /// A stale proof answers `NotOwner`. Recheck after a successful async
+    /// preflight before using it for the combined claim.
     ///
     /// A lost race goes to the next round. When every round lost, a final
     /// read answers with whoever holds it now (or the dead holder last seen);
     /// with no holder at all it is `NotApplied` (`disp_claim_contended`).
-    async fn decide_claim(&self, request: &DispatchClaimRequest) -> Result<ClaimOutcome, StoreError> {
+    async fn decide_claim(&self, request: &DispatchClaimRequest, check: Option<&dyn FirstStartCheck>) -> Result<ClaimOutcome, StoreError> {
         if let Some(proof) = &request.partition
             && (proof.owner.instance != request.me || !self.owns_partition(&request.did, proof).await?)
         {
@@ -324,6 +346,9 @@ impl StoreDispatchQueue {
             let Some(doc) = self.shared.read(&request.did).await? else {
                 return Ok(ClaimOutcome::NotFound);
             };
+            if doc.view.spec.did != request.did {
+                return Err(StoreError::Invalid { code: "dispatch_identity_mismatch".into() });
+            }
             if doc.view.execution.phase == DispatchPhase::Ended {
                 // A listing left behind (its removal failed) is cleaned here.
                 self.unlist(&doc.view.spec.pool, &request.did).await;
@@ -338,7 +363,16 @@ impl StoreDispatchQueue {
                 }
                 last_holder = Some(holder.clone());
             }
-            if let Some(outcome) = self.take(&doc, &request.me, next_epoch(&doc)?).await? {
+            let ready = if let (Some(check), Some(proof)) = (check, &request.partition)
+                && fresh_for_start(&doc) && self.shared.clock.now() < doc.view.spec.deadline
+            {
+                let ready = check.ready(&doc.view.spec).await;
+                if ready.is_some() && !self.owns_partition(&request.did, proof).await? {
+                    return Ok(ClaimOutcome::NotOwner);
+                }
+                ready
+            } else { None };
+            if let Some(outcome) = self.take(&doc, &request.me, next_epoch(&doc)?, ready).await? {
                 return Ok(outcome);
             }
         }
@@ -355,6 +389,23 @@ impl StoreDispatchQueue {
             },
         }
     }
+}
+
+/// Revision one is the create-only revision of PersistentJsonMerge. Never
+/// treat an edited, previously held or partially initialized record as new.
+fn fresh_for_start(doc: &DispatchDoc) -> bool {
+    let exec = &doc.view.execution;
+    doc.version == version::CREATE
+        && !doc.has_connector
+        && exec.phase == DispatchPhase::Created
+        && exec.holder.is_none()
+        && exec.remote.is_none()
+        && exec.confirmed_input_through.is_none()
+        && exec.outcome.is_none()
+        && exec.cancellation == CancelObservation::NotSent
+        && doc.view.control.cancel.is_none()
+        && doc.view.control.pending_input.is_empty()
+        && matches!(doc.view.spec.request, Payload::Inline(_))
 }
 
 /// The epoch a new claim takes: one above the stored holder epoch and above
@@ -388,7 +439,13 @@ impl DispatchQueuePort for StoreDispatchQueue {
     async fn claim(&self, request: DispatchClaimRequest) -> Result<ClaimOutcome, StoreError> {
         // Validate the id before anything is read or written.
         self.shared.layout.disp(&request.did)?;
-        self.decide_claim(&request).await
+        self.decide_claim(&request, None).await
+    }
+
+    async fn claim_with_start(&self, request: DispatchClaimRequest, check: &dyn FirstStartCheck)
+        -> Result<ClaimOutcome, StoreError> {
+        self.shared.layout.disp(&request.did)?;
+        self.decide_claim(&request, Some(check)).await
     }
 
     /// Restarts a call this process holds but no actor runs (the actor died,
@@ -423,7 +480,7 @@ impl DispatchQueuePort for StoreDispatchQueue {
                 });
             }
         }
-        match self.take(&doc, me, next_epoch(&doc)?).await? {
+        match self.take(&doc, me, next_epoch(&doc)?, None).await? {
             Some(outcome) => Ok(outcome),
             None => match self.shared.read(&request.did).await? {
                 None => Ok(ClaimOutcome::NotFound),

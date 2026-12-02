@@ -6,6 +6,15 @@ export type BotDeployment = 'local' | 'cloud';
 export type BotServiceMode = 'non-service' | 'service';
 export type BotLifecycle = 'draft' | 'deploying' | 'prestable' | 'running' | 'offline' | 'failed' | 'unknown';
 export type BotRuntimeStage = 'draft' | 'verify' | 'online';
+/**
+ * 资源接口的运行环境寻址（openspec add-chat-drawer-bot-resource-tab）。
+ * 层级：Domain（本人）→ API Controller / Service / Hook 消费方向均合法；
+ * stage=会话运行阶段（后端缺省 draft）、device_uuid=多实例服务 Bot 的选中实例。
+ */
+export interface ResourceRuntimeScope {
+  stage?: BotRuntimeStage;
+  deviceUuid?: string;
+}
 export const serviceBotStageLabel: Record<BotRuntimeStage, string> = {
   draft: '草稿',
   verify: '试运行',

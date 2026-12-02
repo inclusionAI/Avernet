@@ -348,3 +348,51 @@ test.each([
   const url = new URL(String(fetchSpy.mock.calls[0][0]), 'http://localhost');
   expect(url.searchParams.get('owner_id')).toBe('owner-77');
 });
+
+// 会话侧只读资源目录（openspec add-chat-drawer-bot-resource-tab）：
+// chat 视角按会话运行环境寻址（stage=会话运行阶段、device_uuid=选中实例）；
+// workshop 编辑面不传时不新增 query 键，现状形态逐字节保持。
+// 注：文件尾部的顶层测试区（上方 describe 已闭合）不受其 afterEach 恢复圈约束，
+// mutations 块的 spy 调用会跨用例残留 —— 本 describe 自带恢复，先清桩再断言 calls[0]。
+describe('资源接口运行环境寻址（add-chat-drawer-bot-resource-tab）', () => {
+  const readScope = { stage: 'online' as const, deviceUuid: 'dev-9' };
+
+  beforeEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  test('listResources 携带会话运行环境寻址', async () => {
+    const fetchSpy = jest.spyOn(globalThis, 'fetch').mockImplementation(ok);
+    await botEditorController.listResources('bot-1', 'docs', 'owner-1', false, readScope);
+    expect(fetchSpy).toHaveBeenCalledWith(
+      '/openapi/v1/bots/bot-1/resources?path=docs&page=1&page_size=100&owner_id=owner-1&stage=online&device_uuid=dev-9',
+      expect.objectContaining({ method: 'GET' }),
+    );
+  });
+
+  test.each([
+    ['preview', () => botEditorController.previewResource('bot-1', 'docs/a.md', 'owner-1', readScope)],
+    ['file download', () => botEditorController.downloadResource('bot-1', 'docs/a.md', 'owner-1', readScope)],
+    ['directory download', () => botEditorController.downloadResourceDirectory('bot-1', 'docs', 'owner-1', readScope)],
+  ])('%s 携带 stage 与 device_uuid（与 owner_id 并存）', async (_label, invoke) => {
+    const fetchSpy = jest.spyOn(globalThis, 'fetch').mockImplementation(ok);
+    await invoke();
+    const url = new URL(String(fetchSpy.mock.calls[0][0]), 'http://localhost');
+    expect(url.searchParams.get('stage')).toBe('online');
+    expect(url.searchParams.get('device_uuid')).toBe('dev-9');
+    expect(url.searchParams.get('owner_id')).toBe('owner-1');
+  });
+
+  test.each([
+    ['list', () => botEditorController.listResources('bot-1', 'docs')],
+    ['preview', () => botEditorController.previewResource('bot-1', 'docs/a.md')],
+    ['file download', () => botEditorController.downloadResource('bot-1', 'docs/a.md')],
+    ['directory download', () => botEditorController.downloadResourceDirectory('bot-1', 'docs')],
+  ])('%s 未传寻址时不新增 query 键（workshop 编辑面现状保持）', async (_label, invoke) => {
+    const fetchSpy = jest.spyOn(globalThis, 'fetch').mockImplementation(ok);
+    await invoke();
+    const url = new URL(String(fetchSpy.mock.calls[0][0]), 'http://localhost');
+    expect(url.searchParams.has('stage')).toBe(false);
+    expect(url.searchParams.has('device_uuid')).toBe(false);
+  });
+});

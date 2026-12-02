@@ -2,10 +2,11 @@
 import express, { type Router } from "express";
 import { once } from "node:events";
 import type { Server } from "node:http";
-import { format, inspect } from "node:util";
+import { format } from "node:util";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createDashboardRouter } from "../dashboard.js";
 import { createInternalApprovalCardsRouter } from "../internal/approval-cards.js";
+import { apiLog } from "../internal-logger.js";
 import { createInternalDeployHistoryRouter } from "../internal/deploy-history.js";
 import { createInternalRunsRouter } from "../internal/runs.js";
 import { createRunBaasRouter } from "../run-baas-routes.js";
@@ -242,16 +243,23 @@ describe("route console format strings treat request-derived values as data", ()
     expect(console.error).not.toHaveBeenCalled();
   });
 
-  it("retains approval-card response, exact metadata whitelist, literal message and original stack", async () => {
+  it("keeps approval-card failure response and logging operation-only", async () => {
     const error = Object.assign(originalFailure(), { code: "DB_FAILURE", sqlMessage: message });
-    const repo = { findPendingByFlowNode: vi.fn().mockResolvedValue(null), create: vi.fn().mockRejectedValue(error) };
+    const repo = {
+      findPendingForCreation: vi.fn().mockResolvedValue(null),
+      createWithReconciliation: vi.fn().mockRejectedValue(error),
+    };
     const base = await listen(createInternalApprovalCardsRouter(repo as never));
     const response = await send(base, "POST", { flow_id: id, node_id: id, workflow_id: id, approver_ids: "owner-1" });
     expect(response.status).toBe(500);
-    expect(await response.json()).toEqual({ success: false, error: "Internal Server Error", message: error.message, code: error.code, detail: error.sqlMessage });
-    const metadata = { code: error.code, sqlMessage: error.sqlMessage, flow_id: id, node_id: id, workflow_id: id };
-    expectDiagnostic("error", "[approval-cards] insert failed: %s", [error.message, metadata], error,
-      `[approval-cards] insert failed: ${error.message} ${inspect(metadata)}`);
-    expect(console.warn).not.toHaveBeenCalled();
+    expect(await response.json()).toEqual({ success: false, error: "Internal Server Error", message: "Approval card creation failed" });
+    expect(console.error).toHaveBeenCalledTimes(1);
+    expect(console.error).toHaveBeenCalledWith("[approval-cards] insert failed");
+    expect(vi.mocked(apiLog).mock.calls).toEqual([
+      ["WRITE", "/approval-cards", { approverCount: 1, notificationCount: null }],
+    ]);
+    // Driver message/code/SQL and the original stack must remain unobserved.
+    expect(JSON.stringify([vi.mocked(console.error).mock.calls, vi.mocked(apiLog).mock.calls]))
+      .not.toMatch(/failure-%|private-|Authorization|config|token|originalFailure/);
   });
 });

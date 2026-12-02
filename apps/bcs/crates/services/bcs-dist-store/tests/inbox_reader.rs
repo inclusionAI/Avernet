@@ -381,3 +381,24 @@ async fn reader_and_watch_capacity_is_shared_across_open_feeds() {
     drop(a);
     assert!(p.open(ShardId(42)).await.is_ok());
 }
+
+#[tokio::test]
+async fn shard_wakes_target_one_inbox_and_do_not_consume_sibling_input() {
+    let p = provider(Arc::new(Recorder::default()));
+    p.admit(request("wake-a")).await.unwrap();
+    let second = another(request("wake-b"));
+    let b = second.input.sid.clone();
+    p.admit(second).await.unwrap();
+    let page = p.read_wakes(ShardId(42), None, Duration::ZERO).await.unwrap();
+    assert_eq!(page.sids, vec![Sid(SID.into()), b.clone()]);
+    let empty = p.read_wakes(ShardId(42), page.through, Duration::ZERO).await.unwrap();
+    assert!(empty.sids.is_empty());
+    assert_eq!(empty.through, page.through);
+    let mut feed = p.open(ShardId(42)).await.unwrap();
+    feed.watch(Sid(SID.into()), None).await.unwrap();
+    feed.watch(b.clone(), None).await.unwrap();
+    let batch = feed.next_for(&b, limits()).await.unwrap();
+    assert_eq!(batch.sessions.len(), 1);
+    assert_eq!(batch.sessions[0].sid, b);
+    assert_eq!(feed.next_for(&Sid(SID.into()), limits()).await.unwrap().sessions[0].entries[0].input_id.0, "wake-a");
+}

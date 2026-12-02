@@ -1,7 +1,7 @@
 import { Points } from '@/tracking/points';
 import { TrackExpo } from '@/tracking/TrackExpo';
-import { useLocation } from '@umijs/max';
-import { useState } from 'react';
+import { history, useLocation } from '@umijs/max';
+import { useEffect, useRef, useState } from 'react';
 import DomainList from './DomainList';
 import RecoveryWorkspace from './Recovery';
 import { EvolutionModeSwitch, EvolutionTabs, sessionRecoveryEnabled } from './shared';
@@ -10,7 +10,12 @@ import { TaskTypePicker } from './TaskTypePicker';
 import { useEvolutionContext } from './useEvolutionContext';
 import VersionList from './VersionList';
 
-function EvolutionFactoryContent({ context }: { context: ReturnType<typeof useEvolutionContext> }) {
+const recoverySpaceQueryKeys = ['recoveryBot', 'recoveryEnv', 'recoveryBotName', 'recoveryPage', 'recoveryTaskId'];
+
+function EvolutionFactoryContent({ context, recoveryScopeChanging }: {
+  context: ReturnType<typeof useEvolutionContext>;
+  recoveryScopeChanging: boolean;
+}) {
   const location = useLocation();
   const selectedTab = new URLSearchParams(location.search).get('tab');
   const recoveryEnabled = sessionRecoveryEnabled();
@@ -47,7 +52,7 @@ function EvolutionFactoryContent({ context }: { context: ReturnType<typeof useEv
           <RecoveryWorkspace
             spaceId={context.spaceId}
             ready={context.ready}
-            loading={context.loading}
+            loading={context.loading || recoveryScopeChanging}
             error={context.error}
           />
         ) : (
@@ -61,5 +66,22 @@ function EvolutionFactoryContent({ context }: { context: ReturnType<typeof useEv
 
 export default function EvolutionFactory() {
   const context = useEvolutionContext();
-  return <EvolutionFactoryContent key={context.key} context={context} />;
+  const location = useLocation();
+  const previousSpace = useRef<string>();
+  const spaceId = context.ready && context.spaceId ? String(context.spaceId) : undefined;
+  const params = new URLSearchParams(location.search);
+  const recoveryScopeChanging = Boolean(spaceId && previousSpace.current && previousSpace.current !== spaceId
+    && recoverySpaceQueryKeys.some(key => params.has(key)));
+  useEffect(() => {
+    if (!spaceId) return;
+    if (recoveryScopeChanging) {
+      const next = new URLSearchParams(location.search);
+      for (const key of recoverySpaceQueryKeys) next.delete(key);
+      const search = next.toString();
+      history.replace(`${location.pathname}${search ? `?${search}` : ''}${location.hash || ''}`);
+      return;
+    }
+    previousSpace.current = spaceId;
+  }, [spaceId, recoveryScopeChanging, location.pathname, location.search, location.hash]);
+  return <EvolutionFactoryContent key={context.key} context={context} recoveryScopeChanging={recoveryScopeChanging} />;
 }

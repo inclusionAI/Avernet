@@ -642,3 +642,59 @@ def test_default_confirmation_distinguishes_noop_exclusion_from_unrelated_set_cr
     assert repeated.changed is True
     assert repeated.details["default_removed"] is False
     assert repeated.details["default_changed"] is False
+
+
+def test_snapshot_select_count_stays_flat_as_sets_and_git_skills_grow():
+    from sqlalchemy import event
+    from agentclaw.community.core.models.skill import Skill, SkillSet, SkillSetSkill
+
+    counts = []
+    for size in (1, 5, 20):
+        db = _Database()
+        with db.transactional_orm_session() as session:
+            for n in range(1, size + 1):
+                session.add_all([
+                    SkillSet(id=n, name=f"set-{n}", user_id="owner", bolt_id="bot",
+                             engine_type="openclaw", env="dev"),
+                    Skill(id=n, name=f"git-{n}", git_path=f"https://example.org/{n}.git",
+                          user_id="owner", bolt_id="bot", env="dev"),
+                    SkillSetSkill(skill_set_id=n, skill_id=n, env="dev"),
+                ])
+        selects = []
+
+        @event.listens_for(db.engine, "before_cursor_execute")
+        def record_select(_conn, _cursor, sql, _params, _ctx, _many):
+            if sql.lstrip().upper().startswith("SELECT"):
+                selects.append(sql)
+
+        snapshot = CapabilityDesiredStateRepository(db).read_apply_snapshot(
+            scope=SCOPE, platform_default_codes=frozenset()
+        )
+        assert len(snapshot.sets) == size
+        assert snapshot.persistent_skill_ids == frozenset(range(1, size + 1))
+        counts.append(len(selects))
+    assert counts[0] == counts[1] == counts[2], counts
+
+
+def test_snapshot_unions_id_and_uuid_references_across_scoped_sets():
+    from agentclaw.community.core.models.skill import Skill, SkillSetSkill
+
+    db = _Database()
+    with db.transactional_orm_session() as session:
+        for n in (1, 2, 3):
+            session.add(Skill(id=n, name=f"skill-{n}", git_path=f"local://{n}",
+                              skill_uuid=f"uuid-{n}", user_id="owner", bolt_id="bot", env="dev"))
+        session.add_all([
+            SkillSetSkill(skill_set_id=10, skill_id=1, skill_uuid="uuid-2", env="dev"),
+            SkillSetSkill(skill_set_id=11, skill_id=9, skill_uuid="uuid-1", env="dev"),
+            SkillSetSkill(skill_set_id=12, skill_id=2, skill_uuid="uuid-1", env="other"),
+        ])
+    from agentclaw.community.utils.avernet_tenant import avernet_tenant_scope
+    with avernet_tenant_scope("other"), db.transactional_orm_session() as session:
+        session.add(SkillSetSkill(skill_set_id=13, skill_id=2, skill_uuid="uuid-1", env="dev"))
+    snapshot = CapabilityDesiredStateRepository(db).read_apply_snapshot(
+        scope=SCOPE, platform_default_codes=frozenset()
+    )
+    assert snapshot.local_skill_set_references == {
+        1: frozenset({10, 11}), 2: frozenset({10}), 3: frozenset()
+    }

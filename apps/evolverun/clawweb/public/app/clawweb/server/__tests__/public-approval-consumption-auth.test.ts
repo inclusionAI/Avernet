@@ -7,6 +7,7 @@ import Database from 'better-sqlite3';
 import express from 'express';
 import { SqliteDatabase, runMigrations, type IDatabase } from '@avernet/clawweb-shared/server/db';
 import { ApprovalCardRepository } from '@avernet/workflow/server/repositories/approval-card-repository';
+import { AdminUserRepository } from '@avernet/clawweb-shared/server/repositories/admin-user-repository';
 import { invalidateResolvedCache } from '@avernet/workflow/server/routes/internal/approval-cards';
 import type { ClawWebLifecycle } from '../bootstrap.js';
 
@@ -49,6 +50,7 @@ function signed(body?: unknown, timestamp = String(Date.now()), privateKey: KeyO
 }
 async function start(environment: 'dev' | 'pre' | 'prod', key = publicKeyB64) {
   state.publicKeyB64 = key;
+  vi.stubEnv('CLAWWEB_PUBLIC_BASE_URL', environment === 'dev' ? 'http://localhost:3001' : 'https://clawweb.alipay.com');
   lifecycle = await createClawWebBootstrap().start({ environment, profile: 'public',
     config: { auth: { admins: ['fixture-admin'] } }, configSources: [] });
   if (!server.listening) await once(server, 'listening');
@@ -241,7 +243,13 @@ it.each([['approved', 2], ['rejected', 3]] as const)(
     expect(card).toMatchObject({ id, processed_at: Math.floor(now / 1000) });
     const { processed_at: _processed, gmt_modified: _modified, ...audit } = card! as typeof card & { gmt_modified: number };
     const original = before.find((row: { id: number }) => row.id === id) as Record<string, unknown>;
-    const { processed_at: _oldProcessed, gmt_modified: _oldModified, ...oldAudit } = original;
+    const {
+      processed_at: _oldProcessed, gmt_modified: _oldModified,
+      params_json: _params, input_json: _input, input_snapshot_at: _inputAt,
+      notification_ids: _notificationIds, notification_names: _notificationNames,
+      ...oldAudit
+    } = original;
+    // The legacy reader intentionally omits immutable snapshot columns.
     expect(audit).toEqual(oldAudit);
     for (const [index, query] of queries.entries()) {
       expect(await pollIds(query)).toEqual(initialIds[index].filter(value => value !== id));
@@ -280,23 +288,73 @@ it('accepts signed JSON card creation only after verifying the actual payload', 
     .toMatchObject({ flow_id: 'new-flow', status: 'pending', processed_at: null });
 });
 
-it.each(['dev', 'prod'] as const)('leaves the user-facing approval pages and session authorization unchanged in %s', async environment => {
+it.each(['dev', 'prod'] as const)('keeps user-facing approval details and CSRF-before-auth semantics in %s', async environment => {
   await start(environment);
+  const publicOrigin = environment === 'dev' ? 'http://localhost:3001' : 'https://clawweb.alipay.com';
   const detail = await fetch(base + '/api/approval/4');
   expect(detail.status).toBe(200); expect(await detail.json()).toMatchObject({ id: 4, status: 'pending' });
   const body = { action: 'approve' };
-  const response = await fetch(base + '/api/approval/4/resolve/session', { method: 'POST',
+  const noOrigin = await fetch(base + '/api/approval/4/resolve/session', { method: 'POST',
     headers: { 'Content-Type': 'application/json', cookie: 'staff_id=stranger' }, body: JSON.stringify(body) });
-  // A dev session reaches the existing approver check without an engine signature.
-  // Production still has no verified browser session, even if the engine signs.
+  expect(noOrigin.status).toBe(403);
+  const response = await fetch(base + '/api/approval/4/resolve/session', { method: 'POST',
+    headers: { 'Content-Type': 'application/json', cookie: 'staff_id=stranger', Origin: publicOrigin,
+      'Sec-Fetch-Site': 'same-origin' }, body: JSON.stringify(body) });
+  // A dev session reaches the actor check; production still has no verified browser session.
   expect(response.status).toBe(environment === 'dev' ? 403 : 401);
   if (environment === 'prod') {
     const engine = await fetch(base + '/api/approval/4/resolve/session', { method: 'POST',
-      headers: { 'Content-Type': 'application/json', cookie: 'staff_id=reviewer', ...signed(body) }, body: JSON.stringify(body) });
+      headers: { 'Content-Type': 'application/json', cookie: 'staff_id=reviewer', Origin: publicOrigin,
+        'Sec-Fetch-Site': 'same-origin', ...signed(body) }, body: JSON.stringify(body) });
     expect(engine.status).toBe(401);
   }
   expect(await new ApprovalCardRepository(state.db!).findById(4))
     .toMatchObject({ status: 'pending', processed_at: null });
+});
+
+it('mounts authenticated workbench routes before legacy approval endpoints and ignores spoofed identity headers', async () => {
+  await start('dev');
+  const publicOrigin = 'http://localhost:3001';
+  const hasRole = vi.spyOn(AdminUserRepository.prototype, 'hasRole');
+  const adminSearch = await fetch(base + '/api/approval/search?role=notifier', {
+    headers: { cookie: 'staff_id=fixture-admin', Origin: publicOrigin, 'Sec-Fetch-Site': 'same-origin' },
+  });
+  expect(adminSearch.status).toBe(200);
+  expect(await adminSearch.json()).toMatchObject({ role: 'notifier', items: [] });
+  expect(hasRole).toHaveBeenLastCalledWith(['fixture-admin', 'fixture-admin'], 'admin');
+
+  const spoofed = await fetch(base + '/api/approval/search?role=notifier', {
+    headers: { cookie: 'staff_id=stranger', 'X-User-Id': 'fixture-admin', 'X-Is-Admin': 'true',
+      Origin: publicOrigin, 'Sec-Fetch-Site': 'same-origin' },
+  });
+  expect(spoofed.status).toBe(200);
+  expect(await spoofed.json()).toMatchObject({ role: 'notifier', items: [] });
+  expect(hasRole).toHaveBeenLastCalledWith(['stranger', 'stranger'], 'admin');
+
+  const workbenchDetail = await fetch(base + '/api/approval/workbench/4', {
+    headers: { cookie: 'staff_id=reviewer', Origin: publicOrigin, 'Sec-Fetch-Site': 'same-origin' },
+  });
+  expect(workbenchDetail.status).toBe(200);
+  const workbenchBody = await workbenchDetail.json();
+  expect(workbenchBody).toMatchObject({ id: 4, canAct: true });
+  expect(workbenchBody).not.toHaveProperty('params_json');
+
+  raw.prepare('UPDATE approval_cards SET notification_ids = ?, notification_names = ? WHERE id = 4')
+    .run('100,200', 'Notify One,');
+  const legacyDetail = await fetch(base + '/api/approval/4', {
+    headers: { cookie: 'staff_id=reviewer', Origin: publicOrigin, 'Sec-Fetch-Site': 'same-origin' },
+  });
+  expect(legacyDetail.status).toBe(200);
+  const legacyBody = await legacyDetail.json();
+  expect(legacyBody).toMatchObject({ notificationIds: ['100', '200'], notificationNames: ['Notify One', ''] });
+  expect(legacyBody).not.toHaveProperty('params_json');
+  expect(legacyBody).not.toHaveProperty('paramsJson');
+
+  const legacyByFlow = await fetch(base + '/api/approval/by-flow/flow-pending?empId=reviewer', {
+    headers: { cookie: 'staff_id=reviewer', Origin: publicOrigin, 'Sec-Fetch-Site': 'same-origin' },
+  });
+  expect(legacyByFlow.status).toBe(200);
+  expect(await legacyByFlow.json()).toMatchObject({ items: [{ id: 4, isApprover: true, notificationIds: ['100', '200'] }] });
 });
 
 it('retains the existing unsigned dev socket-loopback policy only when no key is configured', async () => {

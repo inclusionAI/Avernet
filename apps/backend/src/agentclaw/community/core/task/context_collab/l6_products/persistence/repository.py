@@ -473,9 +473,9 @@ class ContextCollabRepository:
                     collet, facts = _collet_from_row(row)
                 except ContextCollabValidationError as error:
                     _logger.warning(
-                        "skip undecodable collab context row %s in product listing: %s",
+                        "CONTEXT_COLLAB_ERROR, product.list.undecodable collet_id=%s error_type=%s",
                         row.collab_context_id,
-                        error,
+                        type(error).__name__,
                     )
                     continue
                 if creation_product_kind(facts) != product_kind:

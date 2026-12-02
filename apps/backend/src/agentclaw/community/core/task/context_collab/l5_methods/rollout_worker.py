@@ -185,8 +185,8 @@ class RolloutIntentWorker:
         except Conflict as exc:
             # Safe CAS contention/in-flight work is retryable, not discarded due
             # to an unrelated sibling's aggregate revision.
-            logger.info(
-                "CONTEXT_COLLAB， worker.intent.retry intent_id=%d kind=%s error_type=%s",
+            logger.warning(
+                "CONTEXT_COLLAB_ERROR, worker.intent.retry intent_id=%d kind=%s error_type=%s",
                 intent["id"],
                 intent.get("kind", "unknown"),
                 type(exc).__name__,

@@ -56,6 +56,9 @@ pub struct ScriptedAgent {
     pub calls: Mutex<Vec<String>>,
     pub caps: Mutex<Option<DownstreamCapabilities>>,
     pub starts: Mutex<VecDeque<Reply>>,
+    /// Optional downstream admission ledger for testing a lost first response.
+    pub dedup_store: Option<Arc<bcs_test_support::store_model::Model>>,
+    pub admissions: std::sync::atomic::AtomicUsize,
     pub inputs: Mutex<VecDeque<Reply>>,
     /// Answers to `query(ByTask)`; the last one repeats.
     pub tasks: Mutex<VecDeque<QueryOutcome>>,
@@ -184,6 +187,21 @@ impl DistAgentClientPort for ScriptedAgent {
         if let Some(gate) = gate {
             let _ = gate.await;
         }
+        if let Some(store) = &self.dedup_store {
+            use bcs_store_api::{WriteOutcome, document::DocumentStorePlugin};
+            let key = format!("remote:{}:{}", target.0, request.request_id.0);
+            let content = json!({"context": request.context_id, "payload": request.payload});
+            match store.create_document(&key, &content).await.unwrap() {
+                WriteOutcome::Applied { .. } => {
+                    self.admissions.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    return SendOutcome::OutcomeUnknown { code: "lost_admission_reply".into() };
+                }
+                WriteOutcome::ConditionNotMet => {
+                    assert_eq!(store.read_document(&key).await.unwrap().unwrap().value, content);
+                    return SendOutcome::Completed { result: Payload::Inline(json!({"state":"completed"})) };
+                }
+            }
+        }
         let reply = self.starts.lock().unwrap().pop_front();
         Self::outcome(reply)
     }
@@ -301,6 +319,8 @@ pub struct LocalPeers {
     pub offers: Mutex<Vec<String>>,
     /// While set, an offer never gets an answer.
     pub hang: std::sync::atomic::AtomicBool,
+    /// Nodes whose offers never get an answer (listed peers that hang).
+    pub silent: Mutex<Vec<String>>,
 }
 
 impl LocalPeers {
@@ -320,7 +340,8 @@ impl bcs_service_api::port::dist_runtime::DistWorkerPeerPort for LocalPeers {
             .lock()
             .unwrap()
             .push(format!("{} -> {}", request.from.shard.0, target.instance.node));
-        if self.hang.load(std::sync::atomic::Ordering::SeqCst) {
+        let silent = self.silent.lock().unwrap().contains(&target.instance.node);
+        if silent || self.hang.load(std::sync::atomic::Ordering::SeqCst) {
             std::future::pending::<()>().await;
         }
         let engine = self.engines.lock().unwrap().get(&target.instance.node).cloned();
@@ -341,6 +362,7 @@ impl bcs_service_api::port::dist_runtime::DistWorkerPeerPort for LocalPeers {
 }
 
 pub struct Rig {
+    pub now: Arc<dyn Fn() -> TimestampMillis + Send + Sync>,
     pub store: Arc<Recorder>,
     pub worker: WorkerFixture,
     pub agent: Arc<ScriptedAgent>,
@@ -350,6 +372,8 @@ pub struct Rig {
     pub owners: MemoryOwners,
     pub peers: Arc<LocalPeers>,
     pub config: ConnectorConfig,
+    /// Command partition count of the pool (1 unless a test sets more).
+    pub partitions: u32,
 }
 
 impl Rig {
@@ -389,6 +413,7 @@ impl Rig {
         config.handoff_reserve = Duration::from_millis(100);
         config.control_address = "http://conn-03.example.test:8080".into();
         Self {
+            now: Arc::new(|| TimestampMillis(NOW)),
             worker: WorkerFixture::new(&store),
             agent: Arc::new(ScriptedAgent::new(&store)),
             blobs: Arc::new(MemoryBlobs::default()),
@@ -396,12 +421,13 @@ impl Rig {
             owners: MemoryOwners::default(),
             peers: Arc::new(LocalPeers::default()),
             config,
+            partitions: 1,
             store,
         }
     }
 
     pub fn board_config(&self) -> bcs_dist_connector_store::DispatchBoardConfig {
-        let mut board = config(1);
+        let mut board = config(self.partitions);
         // This Connector also takes over its own unacked hints quickly.
         board.reclaim_every = Duration::from_millis(20);
         board.reclaim_min_idle = Duration::from_millis(20);
@@ -426,6 +452,7 @@ impl Rig {
 
     pub fn ports(&self) -> ConnectorPorts {
         ConnectorPorts {
+            now: self.now.clone(),
             queue: Arc::new(queue_owned(
                 &self.store,
                 self.membership.clone(),

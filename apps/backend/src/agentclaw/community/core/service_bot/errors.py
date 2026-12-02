@@ -56,6 +56,14 @@ class ServicePublicationGateBlockedError(ServicePublicationError):
         )
 
 
+class BotRetirementError(Exception):
+    """Administrative retirement refusal; code is an adapter-neutral error category."""
+
+    def __init__(self, message: str, status_code: int = 409):
+        super().__init__(message)
+        self.status_code = status_code
+
+
 class ServicePublicationGatePendingError(ServicePublicationError):
     """The unified evaluation gate has a decision still in progress."""
 

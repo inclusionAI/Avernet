@@ -19,6 +19,14 @@ than silently dropped, so a reader can tell "not applicable" from "not run":
               so it is counted again and listed under skip_overridden
   test_code - test-only sources (tests/, benches/, examples/, *_tests.rs)
   unmapped  - any other Rust source missing from the report
+
+Within measured files, lines whose enclosing item is gated to test code by
+``#[cfg(test)]`` or a cfg requiring test-only compilation (e.g.
+``#[cfg(any(test, feature = "test-utils"))]``) are classified like
+``test_code`` files: they may be compiled into instrumented builds, but the
+production E2E stack never executes them, so they are excluded from the
+changed-line denominator. This is the item-level form of the ``*_tests.rs``
+convention above; plain production lines are always counted.
 """
 
 import os
@@ -26,6 +34,8 @@ import re
 import subprocess
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
+
+from rust_test_cfg import cfg_test_lines
 
 BCS_PREFIX = "apps/bcs/"
 _HUNK = re.compile(r"\+(\d+)(?:,(\d+))?")
@@ -68,6 +78,7 @@ class ChangedLineResult:
     skipped: list = field(default_factory=list)
     skip_overridden: list = field(default_factory=list)
     test_code: list = field(default_factory=list)
+    test_cfg: list = field(default_factory=list)  # "path (N lines)" of cfg-gated items
     unmapped: list = field(default_factory=list)
 
     @property
@@ -101,6 +112,7 @@ class ChangedLineResult:
             "skipped_files": sorted(self.skipped),
             "skip_overridden_files": sorted(self.skip_overridden),
             "test_files": sorted(self.test_code),
+            "test_cfg_items": sorted(self.test_cfg),
             "unmapped_files": sorted(self.unmapped),
         }
 
@@ -175,7 +187,7 @@ def load_cobertura(path, bcs_dir=None):
     return coverage
 
 
-def measure(changed, coverage, ignore_regex=None, skip_regex=None):
+def measure(changed, coverage, ignore_regex=None, skip_regex=None, repo_root=None):
     ignore = re.compile(ignore_regex) if ignore_regex else None
     skip = re.compile(skip_regex) if skip_regex else None
     result = ChangedLineResult()
@@ -197,6 +209,17 @@ def measure(changed, coverage, ignore_regex=None, skip_regex=None):
                 result.unmapped.append(path)
             continue
         instrumentable = [n for n in lines if n in hits]
+        if repo_root and instrumentable and path.endswith(".rs"):
+            try:
+                # LLVM counts LF bytes; universal-newline translation would also count lone CRs.
+                with open(os.path.join(repo_root, BCS_PREFIX, path), encoding="utf-8", newline="") as handle:
+                    gated = cfg_test_lines(handle.read())
+            except OSError:
+                gated = set()
+            instrumentable = [n for n in instrumentable if n not in gated]
+            removed = len([n for n in lines if n in hits and n in gated])
+            if removed:
+                result.test_cfg.append(f"{path} ({removed} lines)")
         result.files.append(FileResult(
             path=path,
             changed=len(lines),

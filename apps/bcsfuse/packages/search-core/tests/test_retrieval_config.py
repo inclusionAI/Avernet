@@ -2,13 +2,18 @@
 
 import json
 from itertools import product
+from unittest.mock import AsyncMock
 
 import pytest
+from search_core.api.models import SearchResult, VerifiedIdentity
+from search_core.application.cache import CachedRetrieval, SearchCaches
 from search_core.application.emergency import (
     EmergencyControl,
     EmergencyPolicy,
     RetrievalSwitches,
+    SearchCachePolicy,
 )
+from search_core.application.search import CatalogSearchApplication, CatalogSearchCommand
 
 
 def control(*, fallback=True):
@@ -198,3 +203,55 @@ def test_startup_fallback_default_does_not_require_a_config_callback(enabled):
     )
     assert c.update_retrieval({})
     assert c.for_request({}).policy.retrieval.empty_result_fallback_enabled is enabled
+
+
+@pytest.mark.parametrize(
+    "stage,reason",
+    [
+        ("keyword_enabled", "keyword_disabled_by_emergency"),
+        ("vector_enabled", "vector_disabled_by_emergency"),
+        ("rerank_enabled", "reranker_disabled_by_emergency"),
+    ],
+)
+def test_denial_only_when_requested_or_default_on(stage, reason):
+    c = control()
+    assert c.update_retrieval({stage: True})
+    assert c.update({"retrieval": {stage: False}})
+    assert c.for_request({}).emergency_reasons == (reason,)
+    assert c.for_request({stage: False}).emergency_reasons == ()
+
+
+@pytest.mark.asyncio
+async def test_same_cached_result_reports_each_requests_denials():
+    defaults = RetrievalSwitches(
+        keyword_enabled=True, vector_enabled=False, rerank_enabled=False
+    )
+    source = AsyncMock()
+    source.retrieve.return_value = SearchResult(
+        status="degraded", reasons=("vector_disabled",)
+    )
+    state = SearchCaches(
+        result_entries=4, result_bytes=4096, embedding_entries=1, embedding_bytes=4096
+    )
+    base = control().current.policy
+    cache, _, _ = state.configure(
+        SearchCachePolicy.model_validate({"result": {"ttl_ms": 60000}})
+    )
+    cached = CachedRetrieval(source, cache, state)
+    c = EmergencyControl(base, lambda policy: cached, request_defaults=defaults)
+    assert c.update({"retrieval": defaults.pipeline_switches()})
+    app = CatalogSearchApplication(c, emergency=c)
+    for overrides, denial in [
+        ({"vector_enabled": True}, ("vector_disabled_by_emergency",)),
+        ({}, ()),
+        ({"vector_enabled": False}, ()),
+        ({"rerank_enabled": True}, ("reranker_disabled_by_emergency",)),
+    ]:
+        result = await app.execute(
+            CatalogSearchCommand("bill", 1, "search", retrieval=overrides),
+            VerifiedIdentity("caller"),
+        )
+        assert result.status == ("degraded" if denial else "ok")
+        assert result.reasons == ("vector_disabled", "reranker_disabled", *denial)
+        assert result.effective.retrieval.vector_enabled is False
+    source.retrieve.assert_awaited_once()

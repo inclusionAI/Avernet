@@ -3,8 +3,8 @@
 //! Order (the core contract): persist send intent → call the agent → record
 //! acceptance → report events → on every poll forward replies and carry out
 //! cancels → admit the terminal event → finish. A lost holder stops at once
-//! and writes nothing more. The actor enforces no deadline: that is the
-//! Worker's, and reaches the call as a cancel (B13).
+//! and writes nothing more. Expiry gates Start; only a cancel in `disp`
+//! authorizes canceling an existing remote task (B13).
 //!
 //! Life of an actor:
 //!
@@ -48,7 +48,6 @@
 //!   repeated remote action, so the actor keeps working meanwhile.
 
 use crate::config::{Backoff, ConnectorConfig, ConnectorPorts};
-use crate::delayed::{self, UnresolvedKind};
 use bcs_dist_model::*;
 use bcs_service_api::core::dist_connector::{ReportCursor, ResumeStep};
 use bcs_service_api::port::dist_agent::RemoteEventStream;
@@ -58,6 +57,16 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tokio::sync::Notify;
 use tokio::time::Instant;
+
+/// Why a call cannot be resolved by the Connector. Applies to the start
+/// (first message) and to a human reply alike.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum UnresolvedKind {
+    /// The send may or may not have reached the agent, and may not be repeated.
+    Uncertain,
+    /// The send definitely did not reach the agent, after bounded retries.
+    NotSent,
+}
 
 /// What the engine can see of a running actor. Shared between the actor's
 /// task (writer) and the engine (reader) through an `Arc`.
@@ -123,6 +132,8 @@ pub(crate) struct Call {
     /// Holder epoch and last seq of the events reported by this actor; seq
     /// restarts at 1 for every new holder generation (B7).
     pub cursor: ReportCursor,
+    /// Scoped to this holder. Set only after the first Delta's durable append succeeds.
+    pub reported_delta: bool,
     /// The open stream of agent events, if any. Set when a start or a reply
     /// returned a stream (`send.rs::accepted`, `control.rs::send_input`) or by
     /// a re-subscribe (`send.rs::reattach`); cleared when the stream fails or
@@ -167,6 +178,11 @@ pub(crate) struct Call {
     /// Also set when the call was accepted but no remote task id is stored.
     /// A failed reply uses `input_blocked` instead.
     pub unresolved: Option<UnresolvedKind>,
+    /// The specific code of the last start whose outcome was unknown (say
+    /// `stream_ended_before_first_event`), kept for the `call unresolved` log
+    /// whose own code is the policy's (`start_outcome_unknown`). Cleared
+    /// once an acceptance is recorded.
+    pub start_cause: Option<String>,
     /// The remote task is known but the agent offers no way to follow it.
     /// Replies and cancels are still carried out.
     pub blind: bool,
@@ -239,6 +255,7 @@ impl Call {
             poke,
             yielding,
             cursor,
+            reported_delta: false,
             events: None,
             reattach_due: false,
             polling: false,
@@ -251,6 +268,7 @@ impl Call {
             retry_after: None,
             retry_backoff: std::time::Duration::ZERO,
             unresolved: None,
+            start_cause: None,
             blind: false,
             conflicted: false,
             waiting_ticks: 0,
@@ -509,33 +527,32 @@ impl Call {
         }
     }
 
-    /// The remote task is known but cannot be followed: report it (D2) and
-    /// keep serving replies and cancels. The call stays in `accepted` and
-    /// counts as a pending effect; the tick no longer re-attaches or polls.
+    /// The remote task is known but cannot be followed: log it and keep
+    /// serving replies and cancels. The call stays in `accepted` and counts
+    /// as a pending effect; the tick no longer re-attaches or polls.
     pub async fn mark_blind(&mut self, code: &str) {
         self.blind = true;
         self.polling = false;
         self.status.pending_effect.store(true, Ordering::SeqCst);
-        self.report_unresolved(UnresolvedKind::Uncertain, code).await;
+        self.log_unresolved(UnresolvedKind::Uncertain, code);
     }
 
-    /// The call cannot be resolved here: report it (D2), keep it held. The
-    /// D2 report is a stub today, so the Worker is not told; `disp` keeps the
-    /// truth and the Worker's deadline becomes a cancel.
+    /// The call cannot be resolved here: log it and keep it held. The Worker
+    /// is not told; `disp` keeps the truth and the Worker's deadline becomes
+    /// a cancel.
     pub async fn mark_unresolved(&mut self, kind: UnresolvedKind, code: &str) {
         self.unresolved = Some(kind);
         self.status.pending_effect.store(true, Ordering::SeqCst);
-        self.report_unresolved(kind, code).await;
+        self.log_unresolved(kind, code);
     }
 
-    /// Calls the D2 stub and logs its (expected) failure with `code`.
-    pub async fn report_unresolved(&mut self, kind: UnresolvedKind, code: &str) {
-        if let Err(error) = delayed::report_unresolved(self.did(), kind).await {
-            tracing::warn!(
-                did = %self.did().0, ?kind, code, ?error,
-                "call unresolved; it stays in its phase until the Worker acts"
-            );
-        }
+    /// Logs that this call is stuck, with `code` saying why. The only signal
+    /// of it outside `disp` and `pending_effects`.
+    pub fn log_unresolved(&self, kind: UnresolvedKind, code: &str) {
+        tracing::warn!(
+            did = %self.did().0, ?kind, code, cause = self.start_cause.as_deref(),
+            "call unresolved; it stays in its phase until the Worker acts"
+        );
     }
 
     /// Sets `pending_effect` from the actor's flags and from `view`: a stuck

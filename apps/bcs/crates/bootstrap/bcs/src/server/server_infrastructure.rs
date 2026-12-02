@@ -959,7 +959,7 @@ impl BcsServer {
         });
 
         delivery_startup_guard.0 = None;
-        Ok(Self { config, state })
+        Ok(Self { config, state, v1_tracer: None })
     }
 
 }

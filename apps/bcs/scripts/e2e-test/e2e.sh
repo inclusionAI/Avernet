@@ -92,6 +92,14 @@ source "$SCRIPT_DIR/session_owner_story.sh"
 source "$SCRIPT_DIR/service_policy_story.sh"
 source "$SCRIPT_DIR/edge_permission.sh"
 
+story_v1_http_tracing() {
+    local result=0
+    uv run --script "$SCRIPT_DIR/v1_http_tracing_story.py" \
+        "${BCS_BIN:-$SCRIPT_DIR/../../target/debug/bcs}" || result=$?
+    assert_eq "V1 response trace IDs match the exported HTTP server spans" "$result" "0"
+}
+E2E_TESTS_STORIES+=(story_v1_http_tracing)
+
 # Both registration paths share parent identity while each child keeps its own
 # credential and lifecycle. Run through the live server used by Singlebox.
 story_provider_operator_manages_subbots() {

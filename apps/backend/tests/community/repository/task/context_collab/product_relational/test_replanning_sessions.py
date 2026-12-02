@@ -2,6 +2,7 @@
 
 from datetime import datetime, timedelta
 from dataclasses import replace
+from uuid import UUID
 
 import pytest
 import pytest_asyncio
@@ -89,7 +90,8 @@ async def runtime(business, replanning_configs):
 
 
 def plan(h, action="OPTIMIZE", second="OPTIMIZE"):
-    h.bot.send_and_wait_async.return_value = {
+    h.bot.get_run.return_value = {
+        "status": "COMPLETED",
         "result": {
             "content": {
                 "schema_version": "todo-replan@1",
@@ -156,6 +158,7 @@ async def test_successor_inherits_corresponding_sessions_and_dispatches_stage_on
         old = h.adapter.get_collet(h.collet.id).current()
         await accept(h, old.stages[0])  # dispatches original build
         old = h.adapter.get_collet(h.collet.id).current()
+        old_run_ids = dict(h.bot.runs)
         terminal(h, old)
         plan(h, second=second)
         result = await h.service.interactive(
@@ -168,7 +171,15 @@ async def test_successor_inherits_corresponding_sessions_and_dispatches_stage_on
         )
         call = h.bot.send_message.await_args.kwargs
         assert call["metadata"]["session_id"] == old.stages[0].session_id
-        assert call["message_id"] != f"stage-execution:{old.stages[0].stage_rollout_id}"
+        assert "message_id" not in call
+        sent = next(
+            record.route
+            for record in h.adapter.get_collet(h.collet.id).records
+            if record.stage_id == current.stages[0].stage_rollout_id
+        )
+        assert sent.run_id == h.bot.runs[sent.session_id]
+        assert UUID(sent.run_id).version == 4
+        assert sent.run_id != old_run_ids[sent.session_id]
         assert call["bot_id"] == "worker:creator"
         assert "补齐遗漏场景" in call["message"] and "只修改设计部分" in call["message"]
         assert "只修改构建部分" not in call["message"]
@@ -179,6 +190,14 @@ async def test_successor_inherits_corresponding_sessions_and_dispatches_stage_on
         # A fresh service must treat inherited build as a pending send, not observe its old run.
         assemble(h, replanning_configs)
         saved = h.adapter.get_collet(h.collet.id)
+        assert (
+            next(
+                record.route
+                for record in saved.records
+                if record.stage_id == current.stages[0].stage_rollout_id
+            )
+            == sent
+        )
         pending = next(
             r for r in saved.records if r.stage_id == current.stages[1].stage_rollout_id
         )
@@ -251,8 +270,19 @@ async def test_redo_after_multiple_iterations_uses_original_collet_and_latest_fe
         assert_text(call["message"])
 
 
+def fail_only_worker_send(h):
+    send = h.bot.send_message.side_effect
+
+    async def dispatch(**kwargs):
+        if kwargs["metadata"].get("product_capability") == "stage-improvement-agent@1":
+            return await send(**kwargs)
+        raise TimeoutError("worker response lost")
+
+    h.bot.send_message.side_effect = dispatch
+
+
 @pytest.mark.asyncio
-async def test_unknown_continuation_reconstructs_and_reconciles_same_session_key_and_payload(
+async def test_unknown_continuation_reconstructs_and_reconciles_same_session_and_payload(
     runtime, replanning_configs
 ):
     h = runtime
@@ -260,7 +290,7 @@ async def test_unknown_continuation_reconstructs_and_reconciles_same_session_key
         old = h.adapter.get_collet(h.collet.id).current()
         terminal(h, old, S.RUN_FAILED)
         plan(h)
-        h.bot.send_message.side_effect = TimeoutError("response lost")
+        fail_only_worker_send(h)
         with pytest.raises(TimeoutError):
             await h.service.interactive(old.rollout_id, "lost-reply", "继续改进")
         first = h.bot.send_message.await_args.kwargs.copy()
@@ -280,7 +310,9 @@ async def test_unknown_continuation_reconstructs_and_reconciles_same_session_key
         assert h.bot.send_message.await_args.kwargs == first
         new = h.adapter.get_collet(h.collet.id)
         live = next(r for r in new.records if r.stage_id == stage.stage_rollout_id)
-        assert live.route.run_id == first["message_id"]
+        assert "message_id" not in first
+        assert live.route.run_id == h.bot.runs[live.route.session_id]
+        assert UUID(live.route.run_id).version == 4
         assert live.route.run_id != record.continuation.run_id
         assert live.dispatch_state == "delivered" and live.continuation is None
 
@@ -292,7 +324,7 @@ async def test_inherited_session_is_validated_against_real_predecessor(runtime):
         old = h.adapter.get_collet(h.collet.id).current()
         terminal(h, old, S.RUN_FAILED)
         plan(h)
-        h.bot.send_message.side_effect = TimeoutError()
+        fail_only_worker_send(h)
         with pytest.raises(TimeoutError):
             await h.service.interactive(old.rollout_id, "reserve", "继续改进")
         with h.db.orm_session() as session:

@@ -17,6 +17,7 @@ impl StoreInboxProducer {
         shard: ShardId,
         page: PageRequest,
     ) -> Result<Page<Sid>, StoreError> {
+        let started = tokio::time::Instant::now();
         if page.limit.get() > 128 {
             return Err(invalid("page_limit"));
         }
@@ -36,8 +37,11 @@ impl StoreInboxProducer {
             .scan_budget
             .claim_log_page(ScanClass::Discovery, page.limit)?
             .ok_or_else(deferred)?;
+        // This is one provider IO, not a cooperative 100ms polling slice.
+        // Use the same finite read budget as Session documents; canceling every
+        // healthy remote read at a scheduler tick prevents any discovery.
         let entries = tokio::time::timeout(
-            std::time::Duration::from_millis(100),
+            std::time::Duration::from_millis(500),
             self.inner.zset.range(
                 &self.inner.layout.active(shard),
                 &ZSetRange {
@@ -51,13 +55,7 @@ impl StoreInboxProducer {
         .await
         .map_err(|_| unknown("pending_scan"))?
         .map_err(|e| crate::error::from_read(&e))?;
-        let items = entries
-            .iter()
-            .filter_map(|entry| {
-                let sid = Sid(entry.member.clone());
-                (crate::layout::KeyLayout::shard_of(&sid).ok() == Some(shard)).then_some(sid)
-            })
-            .collect::<Vec<_>>();
+        let items = self.discovery_items(shard, &entries)?;
         let next = entries
             .last()
             .filter(|_| entries.len() == limit.get() as usize)
@@ -67,6 +65,21 @@ impl StoreInboxProducer {
                     .map_err(|_| invalid("pending_cursor"))
             })
             .transpose()?;
+        // The current discovery page gets its budget first. Retirement is
+        // opportunistic and cannot revoke a successful read or prevent future
+        // discovery when removal fails. Drop both permits before taking a new one.
+        drop(_permit);
+        drop(_scan_io);
+        // Leave a margin inside the standard 500ms Worker page timeout.
+        // A slow or canceled best-effort removal is safe to retry by exact member.
+        let cleanup_deadline = started + std::time::Duration::from_millis(450);
+        if tokio::time::Instant::now() < cleanup_deadline {
+            match tokio::time::timeout_at(cleanup_deadline, self.cleanup_discovery(shard)).await {
+                Ok(Ok(_)) => {}
+                Ok(Err(error)) => tracing::warn!(%error, shard=shard.0, "Deferred retired discovery cleanup"),
+                Err(_) => tracing::warn!(shard=shard.0, "Retired discovery cleanup exceeded page budget"),
+            }
+        }
         Ok(Page { items, next })
     }
 }

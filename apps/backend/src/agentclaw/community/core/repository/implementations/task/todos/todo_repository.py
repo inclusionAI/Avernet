@@ -443,16 +443,30 @@ class TodoRepository(TodoRepositoryProtocol):
         *,
         status: TodoStatus,
         limit: int,
+        excluded_template_ids: tuple[str, ...] = (),
+        excluded_todo_ids: tuple[str, ...] = (),
     ) -> tuple[TodoRecord, ...]:
         with self._db.orm_session() as db:
+            query = self._scoped_query(db).filter(TodoModel.status == status.value)
+            if excluded_template_ids:
+                query = query.filter(TodoModel.template_id.notin_(excluded_template_ids))
+            if excluded_todo_ids:
+                query = query.filter(TodoModel.todo_id.notin_(excluded_todo_ids))
             rows = (
-                self._scoped_query(db)
-                .filter(TodoModel.status == status.value)
-                .order_by(asc(TodoModel.gmt_create), asc(TodoModel.id))
+                query.order_by(asc(TodoModel.gmt_create), asc(TodoModel.id))
                 .limit(limit)
                 .all()
             )
             return tuple(row.to_record() for row in rows)
+
+    def count_active_todos_by_template(self, *, template_id: str) -> int:
+        with self._db.orm_session() as db:
+            return self._scoped_query(db).filter(
+                TodoModel.template_id == template_id,
+                TodoModel.status.in_(
+                    (TodoStatus.IN_PROGRESS.value, TodoStatus.PENDING_ACTION.value)
+                ),
+            ).count()
 
     def list_product_todos_by_statuses(
         self,

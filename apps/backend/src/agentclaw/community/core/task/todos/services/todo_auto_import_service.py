@@ -31,6 +31,7 @@ from agentclaw.community.core.task.todos.auto_import_models import (
 from agentclaw.community.core.task.todos.auto_import_service_protocol import (
     TodoAutoImportServiceProtocol,
 )
+from agentclaw.community.core.task.todos.bot_scope import resolve_todo_bot
 from agentclaw.community.core.task.todos.bot_team_models import (
     BotTeamDetail,
     BotTeamStatus,
@@ -40,8 +41,6 @@ from agentclaw.community.core.task.todos.bot_team_service_protocol import (
 )
 from agentclaw.community.core.task.todos.errors import (
     TodoAutoImportRuleDisabledError,
-    TodoBotAmbiguousError,
-    TodoBotScopeError,
     TodoSourceAlreadyImportedError,
     TodoTemplateStateConflictError,
     TodoTemplateValidationError,
@@ -111,7 +110,7 @@ class TodoAutoImportService(TodoAutoImportServiceProtocol):
             trigger_interval_seconds
         )
         normalized_cron = _cron_expression(cron_expression)
-        self._space_access.require_space_member(
+        space, _member = self._space_access.require_space_member(
             space_id=normalized_space_id,
             user_id=actor,
         )
@@ -120,8 +119,9 @@ class TodoAutoImportService(TodoAutoImportServiceProtocol):
             space_id=normalized_space_id,
             actor_id=actor,
         )
-        _require_creator_owned_bot(
+        resolve_todo_bot(
             bot_repository=self._bot_repository,
+            space=space,
             actor_id=actor,
             bot_id=selected_scheduler_bot_id,
         )
@@ -197,7 +197,7 @@ class TodoAutoImportService(TodoAutoImportServiceProtocol):
             rule_id=normalized_rule_id,
             created_by=actor,
         )
-        self._space_access.require_space_member(
+        space, _member = self._space_access.require_space_member(
             space_id=rule.space_id,
             user_id=actor,
         )
@@ -252,8 +252,9 @@ class TodoAutoImportService(TodoAutoImportServiceProtocol):
                 actor_id=actor,
             )
         if selected_scheduler_bot_id is not None:
-            _require_creator_owned_bot(
+            resolve_todo_bot(
                 bot_repository=self._bot_repository,
+                space=space,
                 actor_id=actor,
                 bot_id=selected_scheduler_bot_id,
             )
@@ -513,18 +514,6 @@ def _containers(values: object) -> tuple[str, ...]:
         if len(container_id) > MAX_TODO_SOURCE_CONTAINER_ID_LENGTH:
             raise ValidationError("source container id exceeds the maximum length")
     return containers
-
-
-def _require_creator_owned_bot(
-    *, bot_repository: BotRepository, actor_id: str, bot_id: str
-) -> None:
-    matches = bot_repository.list_matches_by_current_owner(bot_id, actor_id)
-    if not matches:
-        raise TodoBotScopeError("Scheduler Bot must be owned by the rule creator")
-    if len(matches) > 1:
-        raise TodoBotAmbiguousError(
-            "Scheduler Bot id is ambiguous for the rule creator"
-        )
 
 
 def _trigger_interval_seconds(value: object) -> int:

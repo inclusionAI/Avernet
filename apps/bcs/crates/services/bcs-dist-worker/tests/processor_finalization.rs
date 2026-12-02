@@ -141,7 +141,7 @@ async fn partial_committed_cancel_batch_survives_takeover_without_rerunning_or_c
 }
 
 #[tokio::test(start_paused = true)]
-async fn conflicting_cancel_effect_blocks_instead_of_publishing_a_false_terminal() {
+async fn conflicting_cancel_effect_pauses_only_this_sid_without_publishing_a_false_terminal() {
     let runner = Runner::new(Mode::Wait);
     let f = Fixture::new(runner.clone()).await;
     let board = board::Board::new(&f);
@@ -157,20 +157,15 @@ async fn conflicting_cancel_effect_blocks_instead_of_publishing_a_false_terminal
     until_status(&f, &p, &tid, TaskStatus::Working).await;
     board.conflict.store(true, Ordering::SeqCst);
     send(&f, &tid, "cancel", InputBody::Cancel { reason: None }).await;
+    let mut reported = false;
     for _ in 0..60 {
         f.runtime.tick().await.unwrap();
-        let _ = p.tick().await;
+        reported |= p.tick().await.is_err_and(|e| e.code == "dispatch_control_conflict");
     }
-    assert!(matches!(
-        f.coordination
-            .load_control(&session().sid)
-            .await
-            .unwrap()
-            .unwrap()
-            .control
-            .mode,
-        ControlMode::Blocked { .. }
-    ));
+    assert!(reported);
+    let control = f.coordination.load_control(&session().sid).await.unwrap().unwrap().control;
+    assert!(matches!(control.mode, ControlMode::Normal) && control.active_attempt.is_none());
+    assert!(f.checkpoint().await.outbox.unwrap().effects.iter().any(|e| matches!(&e.kind, EffectKind::RequestCancel { .. })));
     assert_eq!(f.snapshot(&tid).await.content.status, TaskStatus::Working);
     assert!(
         f.archive

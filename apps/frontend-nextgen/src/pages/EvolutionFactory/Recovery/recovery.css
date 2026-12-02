@@ -6,7 +6,7 @@
   display: none;
 }
 
-@container recovery-list (min-width: 850px) {
+@container recovery-list (min-width: 930px) {
   .tc-recovery-list-table {
     display: block;
   }

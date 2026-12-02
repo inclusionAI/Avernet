@@ -1,15 +1,29 @@
 """Bootstrap/archive and object-storage IO used by GitSync."""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
-import requests
+import shutil
 import subprocess
+import tempfile
 from pathlib import Path
+
+import requests
 
 from agentclaw.community.log import get_logger
 
 logger = get_logger()
+_RETAINED_SKILLS_DIR = ".retained-skills"
+
+
+def _rsync_path_pattern(relative: Path) -> str:
+    path = relative.as_posix()
+    # rsync interprets backslash escapes only when a wildcard is present.
+    if any(char in path for char in "*?["):
+        path = "".join("\\" + char if char in "\\*?[]" else char for char in path)
+    return f"/{path}"
+
 
 class GitSyncStorageIO:
     async def _check_zip_exists(self) -> bool:
@@ -197,59 +211,175 @@ class GitSyncStorageIO:
     # Sync - Periodic synchronization
     # ==========================================================================
 
-    async def _sync_to_oss_async(self):
-        """Background sync to OSS (non-blocking)."""
-        try:
-            await self._run_sync(self._sync_to_oss_sync)
-        except Exception as e:
-            logger.warning(f"[GitSyncService] OSS sync failed: {e}")
+    def _sync_publish_skills_repo(
+        self, retained_paths: list[str], discovered_git_paths: set[str]
+    ) -> None:
+        source_dir = self.config.skills_target
+        shared_dir = self.config.skills_oss.resolve()
+        retained = []
+        for git_path in retained_paths:
+            relative = Path(git_path.removeprefix("git://"))
+            if not relative.parts or relative.is_absolute() or ".." in relative.parts:
+                logger.warning("[GitSyncService] Invalid retained skill path: %s", relative)
+                continue
+            cache_key = hashlib.sha256(git_path.encode()).hexdigest()
+            cached = shared_dir / _RETAINED_SKILLS_DIR / cache_key
+            if (cached / "package").resolve() != cached / "package":
+                raise RuntimeError(f"Invalid retained package storage: {relative}")
+            complete = (cached / ".complete").is_file()
+            previous = cached / "package" if complete else shared_dir / relative
+            previous = previous.resolve()
+            if previous == shared_dir or not previous.is_relative_to(shared_dir):
+                logger.warning("[GitSyncService] Retained skill escapes shared storage: %s", relative)
+                continue
+            if (previous / "SKILL.md").is_file():
+                retained.append((relative, cached, previous, complete))
 
-    def _sync_to_oss_sync(self):
-        """Sync local disk to OSS (background task)."""
-        logger.info("[GitSyncService] Starting background OSS sync...")
+        if not retained:
+            self._sync_publish_snapshot(source_dir, retained=False)
+            return
+
+        # Keep the Git checkout clean so later scans can still detect missing
+        # sources. Both delivery formats must include the same retained packages.
+        with tempfile.TemporaryDirectory(prefix="skills-publish-") as staging:
+            snapshot = Path(staging).resolve() / "skills-repo"
+            shutil.copytree(
+                source_dir,
+                snapshot,
+                symlinks=True,
+                ignore=lambda directory, _: [_RETAINED_SKILLS_DIR]
+                if Path(directory) == source_dir else [],
+            )
+            cache = snapshot / _RETAINED_SKILLS_DIR
+            cache.mkdir()
+            git_skill_dirs = {Path(path.removeprefix("git://")) for path in discovered_git_paths}
+            for relative, cached, previous, complete in sorted(retained):
+                # Pin the last good package separately from the merged tree.
+                # Otherwise the next sync can restore an outdated Git subskill.
+                staged = cache / cached.name
+                original = staged / "package"
+                shutil.copytree(previous, original, symlinks=True)
+                if not complete:
+                    # Seed and verify completion before the merged tree becomes
+                    # visible. A retry discards any incomplete prior pin.
+                    package = cached / "package"
+                    package.mkdir(parents=True, exist_ok=True)
+                    self._rsync_subtree(
+                        original, package, strict=True, options=("--delete", "--ignore-times")
+                    )
+                    (cached / ".complete").touch()
+                (staged / ".complete").touch()
+                ancestor_paths = (relative, *relative.parents)
+                if not git_skill_dirs.isdisjoint(ancestor_paths):
+                    logger.warning(
+                        "[GitSyncService] Retained package kept in snapshot only to preserve current Git package: %s",
+                        relative,
+                    )
+                    continue
+                children = {
+                    path.relative_to(relative)
+                    for path in git_skill_dirs
+                    if path != relative and path.is_relative_to(relative)
+                }
+                if any(
+                    (snapshot / prefix).is_symlink()
+                    and any(path.is_relative_to(prefix) for path in git_skill_dirs)
+                    for prefix in ancestor_paths
+                ):
+                    logger.warning(
+                        "[GitSyncService] Retained package kept in snapshot only to preserve Git symlink: %s",
+                        relative,
+                    )
+                    continue
+                self._restore_retained_package(snapshot, relative, original, children)
+            self._sync_publish_snapshot(snapshot, retained=True)
+
+    def _restore_retained_package(
+        self, snapshot: Path, relative: Path, previous: Path, git_children: set[Path]
+    ) -> None:
+        # Current Git packages own their entire subtree, including when the
+        # retained package had a file or symlink at an ancestor directory.
+        parent = snapshot
+        for part in relative.parts[:-1]:
+            parent /= part
+            if parent.is_symlink() or (parent.exists() and not parent.is_dir()):
+                logger.warning("[GitSyncService] Retained skill replaces colliding path: %s", relative)
+                parent.unlink()
+            parent.mkdir(exist_ok=True)
+        destination = parent / relative.name
+        if destination.is_symlink() or (destination.exists() and not destination.is_dir()):
+            destination.unlink()
+        destination.mkdir(exist_ok=True)
+
+        filters = [f"--exclude={_rsync_path_pattern(child)}" for child in sorted(git_children)]
+        child_ancestors = {ancestor for child in git_children for ancestor in child.parents if ancestor.parts}
+        for ancestor in sorted(child_ancestors):
+            pattern = _rsync_path_pattern(ancestor)
+            if not (destination / ancestor).is_symlink():
+                filters.append(f"--include={pattern}/")
+            filters.append(f"--exclude={pattern}")
+        self._rsync_subtree(
+            previous, destination, strict=True, options=("--force", "--ignore-times", *filters)
+        )
+
+    def _sync_publish_snapshot(self, source_dir: Path, *, retained: bool) -> None:
+        self._sync_upload_skills_repo_to_oss(source_dir)
+        self._sync_refresh_meta_to_oss()
 
         for subtree in self.config.subtrees:
             name = subtree["name"]
-            local_dir = subtree["target_dir"]
             oss_dir = subtree.get("oss_dir")
-
             if not oss_dir:
                 continue
-
+            if name == "skills":
+                oss_dir.mkdir(parents=True, exist_ok=True)
+                retained_cache = oss_dir / _RETAINED_SKILLS_DIR
+                clearing_retained = (
+                    not retained and retained_cache.is_dir() and not retained_cache.is_symlink()
+                )
+                options = ("--delete",)
+                if clearing_retained:
+                    # Keep the cache until the copy succeeds so retries still verify bytes.
+                    options += (f"--exclude=/{_RETAINED_SKILLS_DIR}",)
+                elif not retained:
+                    options += (f"--filter=H /{_RETAINED_SKILLS_DIR}",)
+                # Bytes can change without a size or mtime change when entering,
+                # updating, or leaving a retained snapshot.
+                if retained or clearing_retained:
+                    options += ("--checksum",)
+                self._rsync_subtree(source_dir, oss_dir, strict=True, options=options)
+                if clearing_retained:
+                    shutil.rmtree(retained_cache)
+                logger.info("[GitSyncService] OSS sync complete: %s", name)
+                continue
             try:
                 oss_dir.mkdir(parents=True, exist_ok=True)
-                result = subprocess.run(
-                    ["rsync", "-rltD", "--delete",
-                     "--exclude=.git", "--exclude=.gitignore",
-                     "--exclude=.fuse_hidden*",  # fuse 删除占用文件，传输中会消失
-                     "--exclude=.*.*.*",  # editor temp files
-                     str(local_dir) + "/", str(oss_dir) + "/"],
-                    capture_output=True,
-                    text=True
-                )
-                if result.returncode == 0:
-                    logger.info(f"[GitSyncService] OSS sync complete: {name}")
-                elif result.returncode == 24:
-                    # rsync exit 24 = "some files vanished before transfer";
-                    # expected noise under fuse-mounted OSS, treat as acceptable.
-                    logger.warning(
-                        f"[GitSyncService] OSS sync {name}: some source files vanished "
-                        f"during transfer (rsync 24), treated as acceptable"
-                    )
-                else:
-                    logger.warning(f"[GitSyncService] OSS sync failed for {name}: {result.stderr}")
-            except Exception as e:
-                logger.warning(f"[GitSyncService] OSS sync error for {name}: {e}")
+                self._rsync_subtree(subtree["target_dir"], oss_dir, strict=False)
+            except (OSError, RuntimeError) as exc:
+                logger.warning("[GitSyncService] OSS sync failed for %s: %s", name, exc)
 
-        logger.info("[GitSyncService] Background OSS sync finished")
+    @staticmethod
+    def _rsync_subtree(
+        source: Path, destination: Path, *, strict: bool, options: tuple[str, ...] = ("--delete",)
+    ) -> None:
+        result = subprocess.run(
+            ["rsync", "-rltD", *options,
+             "--exclude=.git", "--exclude=.gitignore", "--exclude=.fuse_hidden*",
+             "--exclude=.*.*.*", str(source) + "/", str(destination) + "/"],
+            capture_output=True,
+        )
+        if result.returncode == 24 and not strict:
+            logger.warning("[GitSyncService] Agent files vanished during OSS sync (rsync 24)")
+            return
+        if result.returncode != 0:
+            raise RuntimeError(result.stderr.decode("utf-8", errors="replace"))
 
-    def _sync_upload_skills_repo_to_oss(self) -> None:
+    def _sync_upload_skills_repo_to_oss(self, source_dir: Path) -> None:
         if self._oss_storage is None:
             raise RuntimeError(
                 "Skills-repo OSS upload failed: oss_storage plugin not configured"
             )
 
-        source_dir = self.config.skills_target
         if not source_dir.exists():
             raise RuntimeError(f"Skills target directory does not exist: {source_dir}")
         tar_output = Path.home() / f"aiworkbench_{os.getpid()}.tar.gz"
@@ -261,7 +391,7 @@ class GitSyncStorageIO:
             # text=True 会在 stdout/stderr 解码处抛 UnicodeDecodeError → 误判 clone 失败。
             # 用 bytes 捕获，仅出错时 replace 解码报错信息。
             result = subprocess.run(
-                ["tar", "-czf", str(tar_output), "."],
+                ["tar", "-czf", str(tar_output), "--exclude", f"./{_RETAINED_SKILLS_DIR}", "."],
                 cwd=source_dir,
                 capture_output=True,
             )

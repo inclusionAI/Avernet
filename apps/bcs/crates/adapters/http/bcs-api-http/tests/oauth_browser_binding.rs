@@ -48,6 +48,9 @@ mod noops {
     include!("oauth_browser_binding/noops.rs");
 }
 
+#[path = "oauth_browser_binding/callback_query.rs"]
+mod callback_query;
+
 use noops::{NoopFriendshipService, NoopGroupService, NoopInvitationService, NoopMessageService,
             NoopRegisterService, NoopSessionService};
 

@@ -1,17 +1,17 @@
 import { BotSubpageShell } from '@/components/BotWorkshop/BotSubpageShell';
 import { Button } from '@/components/ui/Button';
 import { Empty } from '@/components/ui/Empty';
-import { addressFromKey, isStage, type OperationResult, type ManagedRoutine } from '@/services/botScheduledTasks/types';
-import { LockKeyhole } from 'lucide-react';
+import { describeFailure } from '@/services/botScheduledTasks/results';
+import { addressFromKey, isStage, type ManagedRoutine, type OperationResult } from '@/services/botScheduledTasks/types';
 import { history, useLocation } from '@umijs/max';
+import { LockKeyhole } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { RoutineActions } from './RoutineActions';
-import { RoutineList } from './RoutineList';
-import { notifyRoutineResult } from './notifyRoutineResult';
-import { describeFailure } from '@/services/botScheduledTasks/results';
 import { RoutineDetail } from './RoutineDetail';
 import { RoutineFormDialog } from './RoutineFormDialog';
+import { RoutineList } from './RoutineList';
+import { notifyRoutineResult } from './notifyRoutineResult';
 import { useScheduledTasks } from './useScheduledTasks';
 
 const ScheduledTasksPage = () => {
@@ -161,6 +161,7 @@ const ScheduledTasksPage = () => {
             <RoutineList
               tasks={state.tasks}
               total={state.total}
+              showTotal={state.showTotal}
               page={page}
               pageSize={pageSize}
               stage={stage}

@@ -23,8 +23,8 @@ impl WorkerTaskAdmission {
         &self,
         scope: &TaskScope,
         command: &TaskAdmissionCommand,
+        now: TimestampMillis,
     ) -> Result<AdmitRequest, StoreError> {
-        let now = (self.now)();
         let input = command.input.clone();
         let create_session = command
             .create_session
@@ -53,6 +53,7 @@ impl WorkerTaskAdmission {
             })
             .transpose()?;
         let create_task = command.start_task.then(|| TaskSnapshot {
+            deadline: None,
             schema_version: 1,
             scope: scope.clone(),
             sid: input.sid.clone(),
@@ -117,6 +118,7 @@ impl TaskAdmissionCoreService for WorkerTaskAdmission {
         scope: &TaskScope,
         command: TaskAdmissionCommand,
     ) -> Result<AdmitOutcome, StoreError> {
+        let received_at = command.received_at.unwrap_or_else(|| (self.now)());
         if command.start_task != matches!(command.input.body, InputBody::User { .. })
             || (!command.start_task && command.create_session.is_some())
         {
@@ -125,14 +127,17 @@ impl TaskAdmissionCoreService for WorkerTaskAdmission {
         if let Some(original) = self.inbox.lookup(scope, &command.input.input_id).await? {
             return self.recover(scope, &command, original).await;
         }
-        let outcome = self.inbox.admit(self.initialize(scope, &command)?).await?;
-        if outcome == AdmitOutcome::ContentConflict {
-            // A missing lookup is observational, not a reservation. Another
-            // concurrent producer may have selected its initialization first.
+        let request = self.initialize(scope, &command, received_at)?;
+        let outcome = self.inbox.admit(request).await;
+        if matches!(outcome, Ok(AdmitOutcome::ContentConflict))
+            || matches!(&outcome, Err(StoreError::Invalid { code }) if code == "task_deadline_range")
+        {
+            // The initial miss is not a reservation: another gateway may have
+            // won with a valid earlier timestamp, even if our budget overflows.
             if let Some(original) = self.inbox.lookup(scope, &command.input.input_id).await? {
                 return self.recover(scope, &command, original).await;
             }
         }
-        Ok(outcome)
+        outcome
     }
 }

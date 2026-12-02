@@ -4,17 +4,20 @@ import type {
   ImportDimaTodosInput,
   SaveBotTeamInput,
   CreateTodoInteractionInput,
+  CompleteTodoStageReviewInput,
   CreateTodoProductInteractionInput,
   TodoAcceptanceInput,
   TodoListQuery,
   TodoAutoImportRuleStatus,
   UpdateTodoAutoImportRuleInput,
 } from '@/domain/todos/models';
+import { TASK_READ_API_BASE } from '@/services/tasks/taskConfig';
 import { userScopedParams as buildUserScopedParams } from '../bots/botController';
 import { backendRequest } from '../httpClient';
 import type { BackendApiEnvelope, BackendApiPage, BackendUnknownRecord } from '../types';
 
-// Todo 工作台统一使用 Engine 登录态契约，不复用 OpenAPI。
+// Todo 产品界面默认走产品公开 OpenAPI；仅在本地 direct-Engine 排障时跟随
+// /api/v1/collaboration/tasks 配置使用内面镜像。
 
 /**
  * Todo 域请求必须携带显式 user_id。
@@ -28,10 +31,16 @@ function userScopedParams(params: BackendUnknownRecord = {}) {
   }
   return scoped;
 }
-const TODO_INTERNAL_API_BASE = '/api/v1/collaboration/tasks';
-const TODO_API_BASE = `${TODO_INTERNAL_API_BASE}/todos`;
-const BOT_TEAM_API_BASE = `${TODO_INTERNAL_API_BASE}/bot-teams`;
-const TODO_SPACES_API_PATH = `${TODO_INTERNAL_API_BASE}/spaces`;
+const INTERNAL_TASK_API_BASE = '/api/v1/collaboration/tasks';
+const INTERNAL_DIRECT_ENGINE = TASK_READ_API_BASE === INTERNAL_TASK_API_BASE;
+const TODO_API_BASE = `${TASK_READ_API_BASE}/todos`;
+const BOT_TEAM_API_BASE = `${TASK_READ_API_BASE}/bot-teams`;
+const TODO_SPACES_API_PATH = INTERNAL_DIRECT_ENGINE
+  ? `${TASK_READ_API_BASE}/spaces`
+  : '/openapi/v1/bots/spaces';
+const TODO_BOTS_API_PATH = INTERNAL_DIRECT_ENGINE
+  ? `${TASK_READ_API_BASE}/bots`
+  : '/openapi/v1/bots/all';
 
 
 export interface BotTeamNodeDto extends BackendUnknownRecord {
@@ -166,10 +175,41 @@ export interface TodoProductInteractionDto extends BackendUnknownRecord {
   updated_at?: string;
 }
 
+export interface TodoProductInteractionTimelineEventDto extends BackendUnknownRecord {
+  event_id?: string;
+  todo_id?: string;
+  event_type?: string;
+  occurred_at?: string;
+  title?: string;
+  stage_code?: string | null;
+  stage_name?: string | null;
+  description?: string | null;
+  artifact_id?: string | null;
+  rollout_id?: number | string | null;
+  trigger_interaction_id?: string | null;
+}
+
+export interface TodoProductInteractionSessionDto extends BackendUnknownRecord {
+  session_id?: string;
+  speaker?: string;
+  started_at?: string;
+  actor_id?: string | null;
+  actor_name?: string | null;
+  interaction_ids?: string[];
+  event_ids?: string[];
+}
+
+export interface TodoProductInteractionTimelineDto extends BackendUnknownRecord {
+  events?: TodoProductInteractionTimelineEventDto[];
+  sessions?: TodoProductInteractionSessionDto[];
+  error_code?: string | null;
+}
+
 export interface TodoProductInteractionPageDto extends BackendUnknownRecord {
   items?: TodoProductInteractionDto[];
   can_send?: boolean;
   blocking_interaction_id?: string | null;
+  timeline?: TodoProductInteractionTimelineDto;
 }
 
 export interface TodoProgressDto extends BackendUnknownRecord {
@@ -244,7 +284,7 @@ export interface TodoAutoImportRuleDto extends BackendUnknownRecord {
 export const TODO_ENDPOINTS = {
   spaces: TODO_SPACES_API_PATH,
   spaceMembers: (spaceId: number | string) => `${TODO_SPACES_API_PATH}/${encodeURIComponent(String(spaceId))}/members`,
-  bots: `${TODO_INTERNAL_API_BASE}/bots`,
+  bots: TODO_BOTS_API_PATH,
   list: TODO_API_BASE,
   detail: (todoId: string) => `${TODO_API_BASE}/${encodeURIComponent(todoId)}`,
   progress: (todoId: string) => `${TODO_API_BASE}/${encodeURIComponent(todoId)}/progress`,
@@ -252,6 +292,8 @@ export const TODO_ENDPOINTS = {
   productInteractionCancel: (todoId: string, interactionId: string) =>
     `${TODO_API_BASE}/${encodeURIComponent(todoId)}/product-interactions/${encodeURIComponent(interactionId)}/cancel`,
   acceptance: (todoId: string) => `${TODO_API_BASE}/${encodeURIComponent(todoId)}/acceptance`,
+  stageComplete: (todoId: string, stageInstanceId: string) =>
+    `${TODO_API_BASE}/${encodeURIComponent(todoId)}/stages/${encodeURIComponent(stageInstanceId)}/complete`,
   interactions: (todoId: string) => `${TODO_API_BASE}/${encodeURIComponent(todoId)}/interactions`,
   events: (todoId: string) => `${TODO_API_BASE}/${encodeURIComponent(todoId)}/events`,
   run: (todoId: string) => `${TODO_API_BASE}/${encodeURIComponent(todoId)}/run`,
@@ -277,7 +319,7 @@ export const TODO_ENDPOINTS = {
 export function listTodoSpaces() {
   return backendRequest<BackendApiEnvelope<TodoSpacePageDto | TodoSpaceDto[]>>(TODO_ENDPOINTS.spaces, {
     method: 'GET',
-    params: { page_no: 1, page_size: 100, scope: 'accessible' },
+    params: userScopedParams({ page_no: 1, page_size: 100, scope: 'accessible' }),
     operation: 'list-todo-spaces',
     retryOnTransient: true,
   });
@@ -400,6 +442,27 @@ export function createTodoProductInteraction(todoId: string, input: CreateTodoPr
       operation: 'create-todo-product-interaction',
     },
   );
+}
+
+export function completeTodoStageReview(
+  todoId: string,
+  stageInstanceId: string,
+  idempotencyKey: string,
+  input: CompleteTodoStageReviewInput,
+) {
+  const summary = input.approved
+    ? input.reason?.trim() || '人工审核通过'
+    : input.reason?.trim() || '人工审核不通过';
+  return backendRequest<BackendApiEnvelope<TodoDto>>(TODO_ENDPOINTS.stageComplete(todoId, stageInstanceId), {
+    method: 'POST',
+    params: userScopedParams(),
+    data: {
+      summary,
+      idempotency_key: idempotencyKey,
+      result: { approved: input.approved, reason: summary },
+    },
+    operation: 'complete-todo-stage-review',
+  });
 }
 
 export function cancelTodoProductInteraction(todoId: string, interactionId: string) {

@@ -13,13 +13,22 @@ function JsonEvidence({ label, value }: { label: string; value: unknown }) {
   )
 }
 
+function GroupReadEvidence({ attempt }: { attempt: DingTalkAttempt }) {
+  if (attempt.readUserCount === undefined && attempt.pagesQueried === undefined && attempt.hasMore === undefined) return null
+  return <>
+    {attempt.readUserCount !== undefined && <dd className="mt-1">已读 {attempt.readUserCount} 人</dd>}
+    {attempt.pagesQueried !== undefined && <dd className="mt-1 text-muted-foreground">已查询 {attempt.pagesQueried} 页</dd>}
+    <dd className="mt-1 text-muted-foreground">{attempt.hasMore ? '部分查询：仍有更多已读记录，人数仅代表已查询部分。' : '仅返回已读名单，无全员总数，不能推断全部已读或未读。'}</dd>
+  </>
+}
+
 export function NotificationStatus({ attempt, queryFailed = false }: { attempt: DingTalkAttempt; queryFailed?: boolean }) {
   const reading = queryFailed ? 'unknown' : attempt.readStatus
   return (
     <dl className="grid grid-cols-1 gap-3 rounded-md border border-border bg-muted/40 p-3 text-xs sm:grid-cols-3">
       <div><dt className="text-muted-foreground">01 发送请求</dt><dd className="mt-1">已记录{attempt.httpStatus != null ? ` · HTTP ${attempt.httpStatus}` : ' · 响应未知'}</dd></div>
       <div><dt className="text-muted-foreground">02 平台受理</dt><dd className="mt-1">{outcomeLabel[attempt.outcome] ?? '受理状态未知'}</dd><dd className="mt-1 text-muted-foreground">不等于终端送达</dd></div>
-      <div><dt className="text-muted-foreground">03 阅读状态</dt><dd className="mt-1">{reading === 'read' ? '已读' : reading === 'unread' ? '未读' : '阅读状态未知'}</dd><dd className="mt-1 text-muted-foreground">送达未知</dd></div>
+      <div><dt className="text-muted-foreground">03 阅读状态</dt><dd className="mt-1">{reading === 'read' ? '已读' : reading === 'unread' ? '未读' : '阅读状态未知'}</dd>{!queryFailed && <GroupReadEvidence attempt={attempt} />}<dd className="mt-1 text-muted-foreground">送达未知</dd></div>
     </dl>
   )
 }
@@ -36,7 +45,7 @@ export default function AttemptEvidence({ attempt, index }: { attempt: DingTalkA
           <div><dt className="text-muted-foreground">processQueryKey</dt><dd className="font-mono">{attempt.processQueryKey || '未保存回执，无可用证据'}</dd></div>
           <div><dt className="text-muted-foreground">请求时间</dt><dd>{formatTime(attempt.requestedAt)}</dd></div>
           <div><dt className="text-muted-foreground">返回时间 / HTTP</dt><dd>{formatTime(attempt.responseAt ?? null)} / {attempt.httpStatus ?? '未知'}</dd></div>
-          <div><dt className="text-muted-foreground">历史查询时间 / 阅读结果</dt><dd>{formatTime(attempt.queryAt ?? null)} / {attempt.readStatus === 'read' ? '已读' : attempt.readStatus === 'unread' ? '未读' : '未知'}</dd></div>
+          <div><dt className="text-muted-foreground">历史查询时间 / 阅读结果</dt><dd>{formatTime(attempt.queryAt ?? null)} / {attempt.readStatus === 'read' ? '已读' : attempt.readStatus === 'unread' ? '未读' : '未知'}</dd><GroupReadEvidence attempt={attempt} /></div>
           <div><dt className="text-muted-foreground">已读时间</dt><dd>{formatTime(attempt.readAt ?? null)}</dd></div>
         </dl>
         <div className="grid min-w-0 gap-2 md:grid-cols-2">

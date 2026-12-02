@@ -11,7 +11,7 @@ import { getBotConnection } from '@/services/backendApi/bots/privateBotSessionCo
 import { getBotIamToken } from '@/services/backendApi/privateChat/iamTokenController';
 import { OpenClawProvider, type ConnectionStatusEvent, type OpenClawProviderConfig } from '@tc-chat/adapters';
 import type { ChatMessage, ChatProvider, PromptFileRef, ResourceReference } from '@tc-chat/core';
-import { installCompleteFallback } from './botChatCompleteFallback';
+import { installBotChatRunLifecycle } from './botChatRunLifecycle';
 import type { ConversationSessionRequestRange } from '@/domain/conversation/types';
 import {
   BOT_MESSAGE_PAGE_SIZE,
@@ -156,7 +156,7 @@ export class BotChatProvider implements ChatProvider<BotChatRequest> {
   private readonly cancelOutcomeListeners = new Set<(outcome: CancelOutcome) => void>();
   private unsubscribeInnerConnection?: () => void;
   private state: BotChatState = { phase: 'idle', error: null };
-  private teardownFallback?: () => void;
+  private teardownRunLifecycle?: () => void;
   private historyPage = 0;
   private loadedHistoryRawCount = 0;
   private historyTotal = 0;
@@ -387,7 +387,9 @@ export class BotChatProvider implements ChatProvider<BotChatRequest> {
     inner.onMessage = (message) => this.onMessage?.(message);
     inner.onComplete = (messages) => this.onComplete?.(messages);
     inner.onError = (error) => this.onError?.(error);
-    this.teardownFallback = installCompleteFallback(inner, (msgs) => this.onComplete?.(msgs));
+    if (!(inner as { isA2aProvider?: boolean }).isA2aProvider) {
+      this.teardownRunLifecycle = installBotChatRunLifecycle(inner, this.options.sessionId);
+    }
     this.unsubscribeInnerConnection?.();
     this.unsubscribeInnerConnection = inner.subscribeToConnectionStatus((event) => {
       if (event.status === 'connected') this.setState({ phase: 'ready', error: null });
@@ -458,8 +460,8 @@ export class BotChatProvider implements ChatProvider<BotChatRequest> {
     if (this.desktopReconnectTimer) clearTimeout(this.desktopReconnectTimer);
     this.desktopReconnectTimer = undefined;
     this.connectionEpoch += 1;
-    this.teardownFallback?.();
-    this.teardownFallback = undefined;
+    this.teardownRunLifecycle?.();
+    this.teardownRunLifecycle = undefined;
     this.unsubscribeInnerConnection?.();
     this.unsubscribeInnerConnection = undefined;
     // CONNECTING 状态直接 close 会让 SDK reject 1006。进行中的 connect 自己在 epoch
@@ -476,8 +478,8 @@ export class BotChatProvider implements ChatProvider<BotChatRequest> {
 
   private disconnectInner(inner: OpenClawProvider): void {
     if (this.inner === inner) {
-      this.teardownFallback?.();
-      this.teardownFallback = undefined;
+      this.teardownRunLifecycle?.();
+      this.teardownRunLifecycle = undefined;
       this.unsubscribeInnerConnection?.();
       this.unsubscribeInnerConnection = undefined;
     }

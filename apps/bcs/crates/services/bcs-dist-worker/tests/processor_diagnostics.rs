@@ -1,0 +1,67 @@
+#![allow(clippy::unwrap_used, reason = "real processor diagnostic assertions")]
+mod processor_support;
+mod support;
+use processor_support::{Fixture, FinishingRunner};
+use bcs_dist_model::TaskStatus;
+use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex};
+use tracing::{Event, Metadata, Subscriber, field::{Field, Visit}, span::{Attributes, Id, Record}};
+use tracing::instrument::WithSubscriber;
+
+#[derive(Clone, Default)]
+struct Events(Arc<Mutex<Vec<String>>>);
+struct Fields(String);
+impl Visit for Fields {
+    fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
+        self.0.push_str(&format!("{}={value:?} ", field.name()));
+    }
+}
+impl Subscriber for Events {
+    fn enabled(&self, _: &Metadata<'_>) -> bool { true }
+    fn new_span(&self, _: &Attributes<'_>) -> Id { Id::from_u64(1) }
+    fn record(&self, _: &Id, _: &Record<'_>) {}
+    fn record_follows_from(&self, _: &Id, _: &Id) {}
+    fn enter(&self, _: &Id) {}
+    fn exit(&self, _: &Id) {}
+    fn event(&self, event: &Event<'_>) {
+        let mut fields = Fields(String::new());
+        event.record(&mut fields);
+        self.0.lock().unwrap().push(fields.0);
+    }
+}
+
+
+#[tokio::test(start_paused = true)]
+async fn processor_reports_input_failures_and_visit_progress_without_payloads() {
+    let events = Events::default();
+    async {
+        let f = Fixture::new(Arc::new(FinishingRunner { text: 64, ..Default::default() })).await;
+        let tid = f.admit("diagnostic-request-body").await;
+        f.warm().await;
+        f.consumer.fail.store(true, Ordering::SeqCst);
+        let mut failed = false;
+        for _ in 0..100 {
+            if f.step().await.is_err() { failed = true; }
+            if f.snapshot(&tid).await.content.status == TaskStatus::Completed { break; }
+        }
+        assert!(failed, "reader fault must actually reach the processor");
+        assert_eq!(f.snapshot(&tid).await.content.status, TaskStatus::Completed);
+    }.with_subscriber(events.clone()).await;
+    let lines = events.0.lock().unwrap();
+    let input_failure = lines.iter().find(|line| line.contains("Worker processor timing")
+        && line.contains("read_code=store_not_applied"))
+        .expect("input-stage failure must be distinguishable from session-step failure");
+    for field in ["read_ms=", "acquisition_ms=", "visits_ms=", "elapsed_ms=", "slots=", "selected="] {
+        assert!(input_failure.contains(field), "missing {field}: {input_failure}");
+    }
+    let visits: Vec<_> = lines.iter().filter(|line| line.contains("Worker session step timing")).collect();
+    assert!(!visits.is_empty(), "missing per-session progress evidence");
+    assert!(visits.iter().any(|l| l.contains("prepared=true")));
+    assert!(visits.iter().any(|l| l.contains("effects_pending=true")));
+    assert!(visits.iter().any(|l| l.contains("ack_pending=true")));
+    for line in visits {
+        assert!(line.contains("head_before=") && line.contains("head_after=") && line.contains("elapsed_ms="));
+    }
+    assert!(lines.iter().all(|line| !line.contains("diagnostic-request-body")
+        && !line.contains(&"x".repeat(64)) && !line.contains("finished")), "payload leaked into diagnostics");
+}

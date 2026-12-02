@@ -7,10 +7,15 @@ from typing import Any, Protocol
 class PublishCtx:
     """Context for the register hook (online publish creation).
 
-    Carries the fields needed to call ChangeFlow register: the publish identity
-    tuple, the bot identity, the frozen release plan (stages/batches/targets),
-    and the declared initiator. Observe-only — the observer MUST NOT block the
-    publish even if ChangeFlow is unreachable.
+    Carries raw BaaS publish-domain facts: the publish identity tuple, the bot
+    identity, the frozen release plan (raw batch rows) and the declared
+    initiator. ``batches`` is a list of ``{"batch_index": int (0-based),
+    "stage": str (raw PublishStage key), "targets": [device_uuid]}`` entries.
+    The observer maps these onto its own wire protocol and derives any
+    protocol-specific identifiers (revision, candidate_version, …) itself.
+
+    Observe-only — the observer MUST NOT block the publish even if it is
+    unreachable.
     """
 
     __slots__ = (
@@ -22,10 +27,8 @@ class PublishCtx:
         "bot_name",
         "instance_count",
         "operator",
-        "candidate_version",
-        "previous_version",
-        "revision",
-        "stages",
+        "last_publish_id",
+        "batches",
     )
 
     def __init__(
@@ -39,10 +42,8 @@ class PublishCtx:
         bot_name: str | None,
         instance_count: int,
         operator: str,
-        candidate_version: str,
-        previous_version: str,
-        revision: str,
-        stages: list[dict[str, Any]],
+        last_publish_id: int | None,
+        batches: list[dict[str, Any]],
     ) -> None:
         self.publish_id = publish_id
         self.tenant = tenant
@@ -52,14 +53,20 @@ class PublishCtx:
         self.bot_name = bot_name
         self.instance_count = instance_count
         self.operator = operator
-        self.candidate_version = candidate_version
-        self.previous_version = previous_version
-        self.revision = revision
-        self.stages = stages
+        self.last_publish_id = last_publish_id
+        self.batches = batches
 
 
 class BatchCtx:
-    """Context for the pre-check and batch-result hooks (per batch)."""
+    """Context for the pre-check and batch-result hooks (per batch).
+
+    Carries raw BaaS values: ``stage`` is the batch's raw PublishStage key,
+    ``batch_index`` is 0-based, ``outcome`` is a raw BatchStatus value, and
+    ``device_states[].state`` is a raw PublishRecordResult value. ``change_id``
+    is the observer correlation id persisted after register (None ⇒ the later
+    hooks skip themselves). ``outcome`` and ``device_states`` are meaningful
+    for the batch-result hook.
+    """
 
     __slots__ = (
         "publish_id",
@@ -67,7 +74,6 @@ class BatchCtx:
         "stage",
         "batch_index",
         "targets",
-        "candidate_version",
         "bot_name",
         "outcome",
         "device_states",
@@ -83,7 +89,6 @@ class BatchCtx:
         stage: str,
         batch_index: int,
         targets: list[str],
-        candidate_version: str,
         bot_name: str | None = None,
         outcome: str | None = None,
         device_states: list[dict[str, Any]] | None = None,
@@ -95,7 +100,6 @@ class BatchCtx:
         self.stage = stage
         self.batch_index = batch_index
         self.targets = targets
-        self.candidate_version = candidate_version
         self.bot_name = bot_name
         self.outcome = outcome
         self.device_states = device_states
@@ -104,7 +108,12 @@ class BatchCtx:
 
 
 class TerminalCtx:
-    """Context for the publish-terminal hook (publish reaches a terminal state)."""
+    """Context for the publish-terminal hook (publish reaches a terminal state).
+
+    ``outcome`` is a raw PublishStatus value; the observer maps it onto its
+    wire protocol. ``change_id`` is the observer correlation id persisted after
+    register (None ⇒ the terminal hook skips itself).
+    """
 
     __slots__ = ("publish_id", "change_id", "outcome", "reason", "occurred_at")
 
@@ -125,12 +134,11 @@ class TerminalCtx:
 
 
 class ChangeFlowObserver(Protocol):
-    """Observe-only ChangeFlow integration hook for the BaaS publish lifecycle.
+    """Observe-only integration hook for the BaaS publish lifecycle.
 
-    ChangeFlow records facts and returns risk judgements; it never drives the
-    publish. Implementations MUST be non-blocking: any failure (ChangeFlow
-    unreachable, 4xx/5xx, verdict=risk) is logged/altered and the publish
-    proceeds unchanged. The community default is NoopChangeFlowObserver.
+    The community publish service calls these hooks with raw BaaS-domain facts
+    on the ctx. The observer owns any protocol-specific mapping. Observe-only —
+    the observer MUST NOT block the publish even if it is unreachable.
 
     Implementations:
     - NoopChangeFlowObserver: community no-op (OSS purity, Rule 20/21).
@@ -142,18 +150,14 @@ class ChangeFlowObserver(Protocol):
         """Called when an online publish is created.
 
         Returns the ChangeFlow change_id on success (persisted by the caller
-        into baas_publish.extra_config["cf"]["change_id"]); returns None on
+        into ``baas_publish.extra_config["cf"]["change_id"]``); returns None on
         failure — the caller then skips subsequent batch/terminal reports for
         this publish and alerts, without blocking the publish.
         """
         ...
 
     async def on_pre_check(self, ctx: BatchCtx) -> None:
-        """Called before each batch goes live (kind=pre, fire-and-forget).
-
-        Non-blocking: the verdict is advisory only and never gates the publish.
-        pending is recorded once without convergence.
-        """
+        """Called before each batch goes live (advisory, fire-and-forget)."""
         ...
 
     async def on_batch_result(self, ctx: BatchCtx) -> None:
@@ -161,5 +165,5 @@ class ChangeFlowObserver(Protocol):
         ...
 
     async def on_publish_terminal(self, ctx: TerminalCtx) -> None:
-        """Called when the publish reaches a terminal state (success/failed/cancelled)."""
+        """Called when the publish reaches a terminal state."""
         ...

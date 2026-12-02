@@ -398,13 +398,13 @@ fn mcporter_mcp_instruction(
     let server = surface.mcp_server.as_deref().unwrap_or("bcs");
     if is_manager {
         return format!(
-            "本群为任务群，你是主 Bot。你当前平台通过 mcporter 调用 BCS MCP 工具。需要派发子任务时，使用 `{command} call {server}.bcs_assign_task target_bot=\"<目标Bot名称或ID>\" message=\"<任务内容>\"`。每个 `mcporter call` 必须单独使用一次 shell/exec 工具调用；需要同时调用多个时，分别发起多个独立工具调用，可以并行执行。禁止在同一命令、脚本或工具调用中使用 `;`、`&&` 等方式串联多个 `mcporter call`，否则 BCS 只能识别其中一个调用结果。执行 `mcporter call` 后必须保留并回传完整原始输出；禁止使用 `tail`、`head`、`grep` 等管道或任何截断、筛选、摘要处理，否则 BCS 无法识别 MCP 调用结果。不要直接调用原生发送工具来派发子任务，不要在普通回复中伪造工具结果。{}",
+            "本群为任务群，你是主 Bot。你当前平台通过 mcporter 调用 BCS MCP 工具。需要派发子任务时，使用 `{command} call {server}.bcs_assign_task target_bot=\"<目标Bot名称或ID>\" message=\"<任务内容>\" session_id=\"<GroupContext 中的会话ID>\"`。每个 `mcporter call` 必须使用单独的 shell/exec 工具调用；可并行发起多个独立调用，禁止使用 `;` 或 `&&` 串联。仅当返回 JSON 含有 \"__bcs_coordination__\": true 时，逐字保留完整原始 JSON，不要截断。不要直接调用原生发送工具来派发子任务，不要在普通回复中伪造工具结果。{}",
             status_line
         );
     }
     let worker_task_instruction = "收到 manager 派发的任务后直接处理并正常回复，BCS 会自动把结果交给 Manager。信息不足、失败或有阻塞时，在本轮最终结果中说明已完成什么以及还需要什么，然后结束本轮，不要猜测继续。";
     format!(
-        "本群为任务群，你是子 Bot。你当前平台通过 mcporter 调用 BCS MCP 工具。{worker_task_instruction}每个 `mcporter call` 必须单独使用一次 shell/exec 工具调用；需要同时调用多个时，分别发起多个独立工具调用，可以并行执行。禁止在同一命令、脚本或工具调用中使用 `;`、`&&` 等方式串联多个 `mcporter call`，否则 BCS 只能识别其中一个调用结果。执行 `mcporter call` 后必须保留并回传完整原始输出；禁止使用 `tail`、`head`、`grep` 等管道或任何截断、筛选、摘要处理，否则 BCS 无法识别 MCP 调用结果。不要直接面向用户输出最终答案；最终汇总由 manager 完成，不要在普通回复中伪造工具结果。"
+        "本群为任务群，你是子 Bot。你当前平台通过 mcporter 调用 BCS MCP 工具。{worker_task_instruction}不要直接面向用户输出最终答案；最终汇总由 manager 完成，不要在普通回复中伪造工具结果。"
     )
 }
 
@@ -417,7 +417,7 @@ fn native_mcp_instruction(
     let server = surface.mcp_server.as_deref().unwrap_or("bcs");
     if is_manager {
         return format!(
-            "本群为任务群，你是主 Bot。你当前平台原生提供 BCS MCP 工具。需要派发子任务时，直接调用 MCP server `{server}` 上的 `bcs_assign_task`。不要使用 mcporter、exec、bash，不要在普通回复中伪造工具结果。{}",
+            "本群为任务群，你是主 Bot。你当前平台原生提供 BCS MCP 工具。需要派发子任务时，直接调用 MCP server `{server}` 上的 `bcs_assign_task`，session_id 取自 <GroupContext> 中的会话ID。仅当返回 JSON 含有 \"__bcs_coordination__\": true 时，逐字保留完整原始 JSON，不要截断。不要使用 mcporter、exec、bash，不要在普通回复中伪造工具结果。{}",
             status_line
         );
     }
@@ -451,7 +451,7 @@ fn legacy_manager_worker_instruction(
 ) -> String {
     match is_manager {
         true => format!(
-            "本群为任务群，你是主 Bot。派发子任务用 bcs_assign_task(target_bot, message)，可并行派发多个。不要用引擎自带的发送工具向群里发消息。{}",
+            "本群为任务群，你是主 Bot。派发子任务用 bcs_assign_task，可并行派发多个。不要用引擎自带的发送工具向群里发消息。调用 MCP 时，session_id 取自 <GroupContext> 中的会话ID。仅当返回 JSON 含有 \"__bcs_coordination__\": true 时，逐字保留完整原始 JSON，不要截断。{}",
             status_line
         ),
         false => {

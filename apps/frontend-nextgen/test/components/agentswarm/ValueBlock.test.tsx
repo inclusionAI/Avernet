@@ -4,10 +4,19 @@ import { render, screen } from '@testing-library/react';
 import { ValueBlock } from '@/components/agentswarm/ValueBlock';
 
 describe('ValueBlock（阶段产出/最终结果渲染）', () => {
-  test('字符串按正文渲染，而不是代码块', () => {
+  test('字符串以代码块原样呈现', () => {
     render(<ValueBlock value="hello" label="产出" empty="空" />);
-    expect(screen.getByText('hello')).toBeInTheDocument();
-    expect(document.querySelector('pre')).toBeNull();
+    // 产出是取走用的数据：等宽块原样呈现，不带浮层
+    const pre = document.querySelector('pre');
+    expect(pre).toBeInTheDocument();
+    expect(pre?.textContent).toBe('hello');
+    expect(document.querySelector('button')).toBeNull();
+  });
+
+  test('多行文本保留换行与缩进', () => {
+    const value = '标题\n  - 列表项\n  - 另一项';
+    render(<ValueBlock value={value} label="结果" empty="空" />);
+    expect(document.querySelector('pre')?.textContent).toBe(value);
   });
 
   test('{"text": "..."} 取出正文，原始 JSON 收进折叠区', () => {

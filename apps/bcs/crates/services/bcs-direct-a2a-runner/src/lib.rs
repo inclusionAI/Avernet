@@ -88,23 +88,17 @@ impl CollaborationModeRunnerService for DirectA2aRunner {
         downstream_generation: u64,
         state: &Self::State,
         inputs: &[RunnerInput],
-        now: TimestampMillis,
+        _now: TimestampMillis,
     ) -> Result<TypedDecision<Self::State>, RunnerError> {
         let did = Did(format!("{}.agent.1", tid.0));
         let mut state = state.clone();
         let mut actions = Vec::new();
         for input in inputs {
             match input {
-                RunnerInput::Start { tid: task, payload }
+                RunnerInput::Start { tid: task, payload, deadline }
                     if task == tid && state.deadline.is_none() =>
                 {
-                    let duration = i64::try_from(spec.limits.task_timeout_millis)
-                        .map_err(|_| invalid("direct_dispatch_deadline"))?;
-                    let deadline = TimestampMillis(
-                        now.0
-                            .checked_add(duration)
-                            .ok_or_else(|| invalid("direct_dispatch_deadline"))?,
-                    );
+                    let deadline = *deadline;
                     state.deadline = Some(deadline);
                     actions.push(ActionIntent::StartDispatch(DispatchRequest {
                         schema_version: DISPATCH_SCHEMA_VERSION,

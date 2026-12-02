@@ -893,7 +893,7 @@ export function createWorkflowsRouter(
       // Validate URL format
       try { new URL(url); } catch { res.status(400).json({ error: "Bad Request", message: "url must be a valid URL" }); return; }
       // Validate notifyOn event values
-      const VALID_NOTIFY_EVENTS = new Set(["workflow_started", "node_started", "node_succeeded", "node_failed", "node_skipped", "workflow_succeeded", "workflow_failed"]);
+      const VALID_NOTIFY_EVENTS = new Set(["workflow_started", "node_started", "node_succeeded", "node_failed", "node_skipped", "workflow_succeeded", "workflow_failed", "workflow_cancelled"]);
       const invalidEvents = notifyOn.filter((e: string) => !VALID_NOTIFY_EVENTS.has(e));
       if (invalidEvents.length > 0) {
         res.status(400).json({ error: "Bad Request", message: `Invalid notifyOn events: ${invalidEvents.join(", ")}` });

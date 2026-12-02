@@ -22,6 +22,7 @@ import type { BotCopyRetryResult } from '@/services/backendApi/bots/botControlle
 import { BackendRequestError } from '@/services/backendApi/httpClient';
 import type { BackendUnknownRecord } from '@/services/backendApi/types';
 import { isSameHumanIdentity } from '@/domain/userIdentity';
+import { BOT_NAME_MAX_LEN } from '@/utils/botName';
 import { runAfterCreateActions } from './agentCodingAfterCreateService';
 import { agentCodingTemplateService, type AgentCodingTemplate } from './agentCodingTemplateService';
 import { botAvatarService } from './botAvatarService';
@@ -280,7 +281,7 @@ export const botWorkshopService = {
     const name = input.name.trim();
     if (!name) throw new Error('请输入 Bot 名称');
     if (name.includes('@')) throw new Error('Bot 名称不能包含 @');
-    if (name.length > 40) throw new Error('Bot 名称不能超过 40 个字符');
+    if (name.length > BOT_NAME_MAX_LEN) throw new Error(`Bot 名称不能超过 ${BOT_NAME_MAX_LEN} 个字符`);
     const description = input.description.trim();
     // 后端 extra="forbid":excludes 必须进 request_detail,avatar_url 不进 body。
     const request_detail = input.excludes.length ? { excludes: input.excludes } : undefined;

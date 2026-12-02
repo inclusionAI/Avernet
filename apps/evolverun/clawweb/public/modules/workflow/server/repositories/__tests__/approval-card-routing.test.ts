@@ -13,9 +13,24 @@ describe("resolved approval-card routing", () => {
       CREATE TABLE approval_cards (
         id INTEGER PRIMARY KEY,
         flow_id TEXT NOT NULL,
+        node_id TEXT,
+        workflow_id TEXT,
+        workflow_title TEXT,
+        approval_type TEXT,
+        message TEXT,
+        card_fields_json TEXT,
+        approver_ids TEXT,
+        approver_names TEXT,
+        approval_policy TEXT,
+        approved_by TEXT,
+        rejected_by TEXT,
         status TEXT NOT NULL,
         delivery_mode TEXT NOT NULL,
+        created_at INTEGER,
         resolved_at INTEGER,
+        comment TEXT,
+        gmt_create INTEGER,
+        gmt_modified INTEGER,
         processed_at INTEGER
       );
       CREATE TABLE flow_runs (flow_id TEXT PRIMARY KEY, origin_bot_id TEXT, status TEXT);
@@ -71,7 +86,7 @@ function consumptionFixture() {
       approved_by TEXT DEFAULT '', rejected_by TEXT DEFAULT '',
       status TEXT NOT NULL, delivery_mode TEXT DEFAULT 'card-web',
       created_at INTEGER DEFAULT 100, resolved_at INTEGER DEFAULT 200,
-      processed_at INTEGER, comment TEXT, gmt_modified INTEGER DEFAULT 100
+      processed_at INTEGER, comment TEXT, gmt_create INTEGER, gmt_modified INTEGER DEFAULT 100
     );
     CREATE TABLE flow_runs (flow_id TEXT PRIMARY KEY, origin_bot_id TEXT, status TEXT);
   `);

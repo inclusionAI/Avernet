@@ -24,7 +24,153 @@
 /apps/gateway/ @cassiuscai @xxxxpenny @totalfrank @liveandevil @vzvince
 /apps/evolverun/ @archer910517-ctrl @wienyang @fudp @3h-william @ZhaosenLin @XIEAN99
 
+# Backend domain rules include the default reviewers explicitly.
+# Keep shared APIs, manifests, infrastructure and CI under the Backend fallback.
+
+# Service Bot lifecycle and publication
+/apps/backend/**/community/**/service_bot/ @totalfrank @xianmuyq @FreddieSun @yhzhang35
+/apps/backend/**/community/**/service_publications/ @totalfrank @xianmuyq @FreddieSun @yhzhang35
+/apps/backend/**/community/**/service_envs/ @totalfrank @xianmuyq @FreddieSun @yhzhang35
+/apps/backend/**/community/**/service_eval/ @totalfrank @xianmuyq @FreddieSun @yhzhang35
+/apps/backend/src/agentclaw/community/api/baas_service.py @totalfrank @xianmuyq @FreddieSun @yhzhang35
+/apps/backend/src/agentclaw/community/api/service_publication_facade.py @totalfrank @xianmuyq @FreddieSun @yhzhang35
+/apps/backend/src/agentclaw/community/api/service_bot_eval.py @totalfrank @xianmuyq @FreddieSun @yhzhang35
+/apps/backend/sql/2026_11_13_service_bot_release_audit.sql @totalfrank @xianmuyq @FreddieSun @yhzhang35
+
+# Skills, MCP and CLI (FreddieSun is in the Backend reviewer group)
+/apps/backend/**/community/**/skill_center/ @totalfrank @xianmuyq @FreddieSun
+/apps/backend/**/community/**/skills_pool/ @totalfrank @xianmuyq @FreddieSun
+/apps/backend/**/community/**/skills/ @totalfrank @xianmuyq @FreddieSun
+/apps/backend/**/community/**/skill_sets/ @totalfrank @xianmuyq @FreddieSun
+/apps/backend/**/community/**/mcp/ @totalfrank @xianmuyq @FreddieSun
+/apps/backend/**/community/**/acli_clis/ @totalfrank @xianmuyq @FreddieSun
+/apps/backend/**/community/**/cli_tools/ @totalfrank @xianmuyq @FreddieSun
+/apps/backend/src/agentclaw/community/api/acli_cli_service.py @totalfrank @xianmuyq @FreddieSun
+/apps/backend/src/agentclaw/community/api/mcp_*.py @totalfrank @xianmuyq @FreddieSun
+/apps/backend/src/agentclaw/community/adapters/http/openapi_v1/bots/acli_clis.py @totalfrank @xianmuyq @FreddieSun
+/apps/backend/src/agentclaw/community/adapters/http/openapi_v1/bots/cli_tools.py @totalfrank @xianmuyq @FreddieSun
+/apps/backend/src/agentclaw/community/adapters/http/openapi_v1/bots/schemas_acli_clis.py @totalfrank @xianmuyq @FreddieSun
+/apps/backend/src/agentclaw/community/adapters/http/openapi_v1/bots/schemas_cli_tools.py @totalfrank @xianmuyq @FreddieSun
+/apps/backend/src/agentclaw/community/adapters/http/openapi_v1/market/acli_clis.py @totalfrank @xianmuyq @FreddieSun
+
+# Bot management
+/apps/backend/**/community/**/bot_management/ @totalfrank @xianmuyq @FreddieSun @liaoxianhao
+/apps/backend/**/community/**/bot_copy/ @totalfrank @xianmuyq @FreddieSun @liaoxianhao
+/apps/backend/**/community/**/bot_collaborator/ @totalfrank @xianmuyq @FreddieSun @liaoxianhao
+/apps/backend/**/community/**/bot_inventory/ @totalfrank @xianmuyq @FreddieSun @liaoxianhao
+/apps/backend/**/community/**/bot_overview/ @totalfrank @xianmuyq @FreddieSun @liaoxianhao
+/apps/backend/**/community/**/bot_startup_script/ @totalfrank @xianmuyq @FreddieSun @liaoxianhao
+/apps/backend/**/community/**/collaborating_bots/ @totalfrank @xianmuyq @FreddieSun @liaoxianhao
+/apps/backend/**/community/**/collaboration_bots/ @totalfrank @xianmuyq @FreddieSun @liaoxianhao
+/apps/backend/src/agentclaw/community/adapters/http/openapi_v1/bots/collaboration_repair.py @totalfrank @xianmuyq @FreddieSun @liaoxianhao
+/apps/backend/src/agentclaw/community/adapters/http/openapi_v1/bots/copy.py @totalfrank @xianmuyq @FreddieSun @liaoxianhao
+/apps/backend/src/agentclaw/community/adapters/http/openapi_v1/bots/overview.py @totalfrank @xianmuyq @FreddieSun @liaoxianhao
+/apps/backend/src/agentclaw/community/adapters/http/openapi_v1/bots/schemas_inventory.py @totalfrank @xianmuyq @FreddieSun @liaoxianhao
+/apps/backend/src/agentclaw/community/adapters/http/openapi_v1/bots/startup_script_support.py @totalfrank @xianmuyq @FreddieSun @liaoxianhao
+
+# Identity, authorization and risk
+/apps/backend/**/community/**/access/ @totalfrank @xianmuyq @FreddieSun @liaoxianhao
+/apps/backend/**/community/**/auth/ @totalfrank @xianmuyq @FreddieSun @liaoxianhao
+/apps/backend/**/community/**/bot_app_grant/ @totalfrank @xianmuyq @FreddieSun @liaoxianhao
+/apps/backend/**/community/**/bot_public/ @totalfrank @xianmuyq @FreddieSun @liaoxianhao
+/apps/backend/**/community/**/bot_public_risk/ @totalfrank @xianmuyq @FreddieSun @liaoxianhao
+/apps/backend/**/community/**/caller_identity/ @totalfrank @xianmuyq @FreddieSun @liaoxianhao
+/apps/backend/**/community/**/execution_identity/ @totalfrank @xianmuyq @FreddieSun @liaoxianhao
+/apps/backend/**/community/**/gateway_principal/ @totalfrank @xianmuyq @FreddieSun @liaoxianhao
+/apps/backend/**/community/**/token_exchange/ @totalfrank @xianmuyq @FreddieSun @liaoxianhao
+/apps/backend/**/community/**/authorized_apps/ @totalfrank @xianmuyq @FreddieSun @liaoxianhao
+/apps/backend/**/community/**/bot_access_check/ @totalfrank @xianmuyq @FreddieSun @liaoxianhao
+/apps/backend/**/community/**/identity/ @totalfrank @xianmuyq @FreddieSun @liaoxianhao
+/apps/backend/**/community/**/openapi_v1/token/ @totalfrank @xianmuyq @FreddieSun @liaoxianhao
+/apps/backend/src/agentclaw/community/adapters/http/openapi_v1/bots/caller_token_expiry.py @totalfrank @xianmuyq @FreddieSun @liaoxianhao
+/apps/backend/src/agentclaw/community/adapters/http/openapi_v1/bots/source_bot_access.py @totalfrank @xianmuyq @FreddieSun @liaoxianhao
+
+# Devices, containers and runtime
+/apps/backend/**/community/**/devices/ @totalfrank @xianmuyq @FreddieSun @evilcoda
+/apps/backend/**/community/**/desktop/ @totalfrank @xianmuyq @FreddieSun @evilcoda
+/apps/backend/**/community/**/desktop_bot/ @totalfrank @xianmuyq @FreddieSun @evilcoda
+/apps/backend/**/community/**/engine_runtime/ @totalfrank @xianmuyq @FreddieSun @evilcoda
+/apps/backend/**/community/**/runtime_binding/ @totalfrank @xianmuyq @FreddieSun @evilcoda
+/apps/backend/**/community/**/openapi_v1/containers/ @totalfrank @xianmuyq @FreddieSun @evilcoda
+/apps/backend/src/agentclaw/community/api/device_config_service.py @totalfrank @xianmuyq @FreddieSun @evilcoda
+/apps/backend/src/agentclaw/community/api/device_service.py @totalfrank @xianmuyq @FreddieSun @evilcoda
+/apps/backend/src/agentclaw/community/api/engine_runtime_service.py @totalfrank @xianmuyq @FreddieSun @evilcoda
+/apps/backend/src/agentclaw/community/api/runtime_layout_probe_service.py @totalfrank @xianmuyq @FreddieSun @evilcoda
+/apps/backend/src/agentclaw/community/adapters/http/openapi_v1/bots/router_runtime.py @totalfrank @xianmuyq @FreddieSun @evilcoda
+
+# Conversations, messages and channels
+/apps/backend/**/community/**/bot_chat/ @totalfrank @xianmuyq @FreddieSun @liaoxianhao
+/apps/backend/**/community/**/bot_chats/ @totalfrank @xianmuyq @FreddieSun @liaoxianhao
+/apps/backend/**/community/**/group_chat/ @totalfrank @xianmuyq @FreddieSun @liaoxianhao
+/apps/backend/**/community/**/grt_chat/ @totalfrank @xianmuyq @FreddieSun @liaoxianhao
+/apps/backend/**/community/**/expert_chat/ @totalfrank @xianmuyq @FreddieSun @liaoxianhao
+/apps/backend/**/community/**/session_resources/ @totalfrank @xianmuyq @FreddieSun @liaoxianhao
+/apps/backend/**/community/**/bot_message_feedback/ @totalfrank @xianmuyq @FreddieSun @liaoxianhao
+/apps/backend/**/community/**/channel/ @totalfrank @xianmuyq @FreddieSun @liaoxianhao
+/apps/backend/**/community/**/channels/ @totalfrank @xianmuyq @FreddieSun @liaoxianhao
+/apps/backend/**/community/**/notify/ @totalfrank @xianmuyq @FreddieSun @liaoxianhao
+/apps/backend/src/agentclaw/community/api/bot_chat_service.py @totalfrank @xianmuyq @FreddieSun @liaoxianhao
+/apps/backend/src/agentclaw/community/api/channel_service.py @totalfrank @xianmuyq @FreddieSun @liaoxianhao
+/apps/backend/src/agentclaw/community/api/expert_chat_service.py @totalfrank @xianmuyq @FreddieSun @liaoxianhao
+/apps/backend/src/agentclaw/community/api/expert_chat_instance_service.py @totalfrank @xianmuyq @FreddieSun @liaoxianhao
+
+# Cron and routines
+/apps/backend/**/community/**/cron/ @totalfrank @xianmuyq @FreddieSun @yhzhang35
+/apps/backend/**/community/**/routines/ @totalfrank @xianmuyq @FreddieSun @yhzhang35
+/apps/backend/src/agentclaw/community/api/cron_admin_service.py @totalfrank @xianmuyq @FreddieSun @yhzhang35
+/apps/backend/src/agentclaw/community/api/cron_relay_service.py @totalfrank @xianmuyq @FreddieSun @yhzhang35
+
+# Spaces and general file management
+/apps/backend/**/community/**/spaces/ @totalfrank @xianmuyq @FreddieSun @liaoxianhao
+/apps/backend/**/community/**/workspace/ @totalfrank @xianmuyq @FreddieSun @liaoxianhao
+/apps/backend/**/community/**/spaces_internal/ @totalfrank @xianmuyq @FreddieSun @liaoxianhao
+/apps/backend/**/community/**/spaces_management/ @totalfrank @xianmuyq @FreddieSun @liaoxianhao
+/apps/backend/**/community/**/storage/ @totalfrank @xianmuyq @FreddieSun @liaoxianhao
+/apps/backend/**/community/**/content_store/ @totalfrank @xianmuyq @FreddieSun @liaoxianhao
+/apps/backend/**/community/**/nas_usage/ @totalfrank @xianmuyq @FreddieSun @liaoxianhao
+/apps/backend/**/community/**/oss_to_nas/ @totalfrank @xianmuyq @FreddieSun @liaoxianhao
+/apps/backend/**/community/**/tc_file_upload_integrations/ @totalfrank @xianmuyq @FreddieSun @liaoxianhao
+/apps/backend/src/agentclaw/community/api/workspace_service.py @totalfrank @xianmuyq @FreddieSun @liaoxianhao
+/apps/backend/src/agentclaw/community/api/space_service.py @totalfrank @xianmuyq @FreddieSun @liaoxianhao
+/apps/backend/src/agentclaw/community/api/space_management_service.py @totalfrank @xianmuyq @FreddieSun @liaoxianhao
+/apps/backend/src/agentclaw/community/api/oss_to_nas_migration_service.py @totalfrank @xianmuyq @FreddieSun @liaoxianhao
+/apps/backend/src/agentclaw/community/api/oss_to_nas_switch_service.py @totalfrank @xianmuyq @FreddieSun @liaoxianhao
+
+# Knowledge bases
+/apps/backend/**/community/**/bot_knowledge/ @totalfrank @xianmuyq @FreddieSun @qiaoyifan
+/apps/backend/**/community/**/space_knowledge/ @totalfrank @xianmuyq @FreddieSun @qiaoyifan
+/apps/backend/**/community/**/knowledge_management/ @totalfrank @xianmuyq @FreddieSun @qiaoyifan
+/apps/backend/src/agentclaw/community/api/bot_knowledge_service.py @totalfrank @xianmuyq @FreddieSun @qiaoyifan
+/apps/backend/src/agentclaw/community/api/space_knowledge_service.py @totalfrank @xianmuyq @FreddieSun @qiaoyifan
+/apps/backend/src/agentclaw/community/api/knowledge_management_service.py @totalfrank @xianmuyq @FreddieSun @qiaoyifan
+/apps/backend/tests/community/endpoints/test_bot_knowledge_router.py @totalfrank @xianmuyq @FreddieSun @qiaoyifan
+/apps/backend/tests/community/endpoints/test_knowledge_*.py @totalfrank @xianmuyq @FreddieSun @qiaoyifan
+/apps/backend/tests/community/endpoints/test_space_knowledge.py @totalfrank @xianmuyq @FreddieSun @qiaoyifan
+/apps/backend/tests/community/contracts/test_knowledge_catalog.py @totalfrank @xianmuyq @FreddieSun @qiaoyifan
+/apps/backend/tests/community/contracts/test_space_knowledge.py @totalfrank @xianmuyq @FreddieSun @qiaoyifan
+/apps/backend/sql/2026_10_22_bot_knowledge*.sql @totalfrank @xianmuyq @FreddieSun @qiaoyifan
+/apps/backend/src/agentclaw/community/core/spaces/sql/2026_10_24_space_knowledge_sync.sql @totalfrank @xianmuyq @FreddieSun @qiaoyifan
+
+# Backend AICoding interfaces
+/apps/backend/src/agentclaw/community/api/aicoding/ @totalfrank @xianmuyq @FreddieSun @xuxiaodao
+/apps/backend/src/agentclaw/community/core/aicoding/ @totalfrank @xianmuyq @FreddieSun @xuxiaodao
+/apps/backend/src/agentclaw/community/adapters/http/aicoding/ @totalfrank @xianmuyq @FreddieSun @xuxiaodao
+/apps/backend/src/agentclaw/community/adapters/http/openapi_v1/aicoding/ @totalfrank @xianmuyq @FreddieSun @xuxiaodao
+/apps/backend/tests/community/api/aicoding/ @totalfrank @xianmuyq @FreddieSun @xuxiaodao
+/apps/backend/tests/community/core/aicoding/ @totalfrank @xianmuyq @FreddieSun @xuxiaodao
+
 # Task goal-driven execution framework — dedicated owners.
 /apps/backend/**/community/**/task/ @totalfrank @regrecall @msjbear @jiangj0627 @guok974-dot @WEN6Lev57q4
 /apps/backend/specs/*task*/ @totalfrank @regrecall @msjbear @jiangj0627 @guok974-dot @WEN6Lev57q4
-/apps/backend/src/agentclaw/community/**/{task*.py, test_*task*.py} @totalfrank @regrecall @msjbear @jiangj0627 @guok974-dot @WEN6Lev57q4
+/apps/backend/src/agentclaw/community/adapters/http/openapi_v1/admission_task_routes.py @totalfrank @regrecall @msjbear @jiangj0627 @guok974-dot @WEN6Lev57q4
+/apps/backend/src/agentclaw/community/adapters/http/openapi_v1/authorization_rules_task.py @totalfrank @regrecall @msjbear @jiangj0627 @guok974-dot @WEN6Lev57q4
+/apps/backend/tests/community/endpoints/test_openapi_task_endpoints.py @totalfrank @regrecall @msjbear @jiangj0627 @guok974-dot @WEN6Lev57q4
+/apps/backend/tests/community/endpoints/test_task_internal_router.py @totalfrank @regrecall @msjbear @jiangj0627 @guok974-dot @WEN6Lev57q4
+
+# Shared task queue has a dedicated reviewer group.
+/apps/backend/**/community/**/task_queue/ @totalfrank @xianmuyq
+/apps/backend/specs/2026-08-04-task-queue-idempotency/ @totalfrank @xianmuyq
+/apps/backend/src/agentclaw/community/core/repository/implementations/platform/task_queue.py @totalfrank @xianmuyq
+/apps/backend/src/agentclaw/community/di/modules/task_queue_module.py @totalfrank @xianmuyq
+/apps/backend/tests/community/di/test_task_queue_app_config_provider.py @totalfrank @xianmuyq
+/apps/backend/tests/community/repository/platform/test_task_queue_repository.py @totalfrank @xianmuyq

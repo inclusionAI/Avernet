@@ -79,7 +79,13 @@ async def probe_group_deliveries(
     if not queried:
         return unknown("missing_delivery_source")
     if not deliveries:
-        return unknown("missing_coordinator_delivery")
+        # A retained request exists but no coordinator delivery was admitted.
+        # This is recoverable execution silence, not merely an unreadable group;
+        # allow the standard unknown ladder to resume the same session.
+        return RuntimeProbeResult(
+            state="unknown", source=source, status="unknown",
+            detail={"reason": "missing_coordinator_delivery"},
+        )
     if any(not row.get("run_id") or not row.get("delivery_id") or row.get("message_id") not in queried
            for row in deliveries):
         return unknown("invalid_delivery_identity")

@@ -98,7 +98,8 @@ export const ConversationSessionRow = React.memo(function ConversationSessionRow
         onClick={onSelect}
         className={cn(
           'relative flex h-8 min-w-0 flex-1 items-center justify-start gap-2 rounded-md pl-2 pr-2 text-left hover:bg-transparent',
-          showInitiator && 'h-auto min-h-12 py-1.5',
+          // 2026-11-30 验收微调:他人发起只读行不再拉高成两行,发起人徽标与标题同行(徽标居左),
+          // 行高与交互式行一致(h-8)。
           // 标题左缘对齐一级名称：16px 外距 + 36px 头像槽 + 8px 间隔 = 52px margin + 8px padding。
           // 仅界定点击范围,hover 背景已移交全宽胶囊。
           favorite ? 'ml-[52px] mr-2' : 'ml-[52px] mr-4',
@@ -119,12 +120,12 @@ export const ConversationSessionRow = React.memo(function ConversationSessionRow
         {(() => {
           // AgentCoding-only display helper: ordinary rows keep the plain title node.
           const titleElement = showInitiator ? (
-            <span className="w-full truncate">{session.title}</span>
+            <span className="min-w-0 flex-1 truncate">{session.title}</span>
           ) : (
             session.title
           );
           const codingTitleElement = (
-            <span className={cn('block truncate', showInitiator && 'w-full')}>{session.title}</span>
+            <span className={cn('block truncate', showInitiator && 'min-w-0 flex-1')}>{session.title}</span>
           );
           const titleNode = showFullTitleTooltip ? (
             <OverflowTooltip delayDuration={350}>{codingTitleElement}</OverflowTooltip>
@@ -138,7 +139,10 @@ export const ConversationSessionRow = React.memo(function ConversationSessionRow
                 // 选中行标题点亮 #09090B（2026-11-02 稿 = text-foreground，twMerge 后发覆盖）：
                 // 与 6% 灰阶选中胶囊共同构成选中锚点，不加粗维持稿「选中不加黑加粗」的克制。
                 selected && 'text-foreground',
-                showInitiator && 'flex flex-col items-start gap-1',
+                // 2026-11-30 验收微调:发起人徽标与标题同行、展示在标题左侧(原为标题下方第二行)。
+                // DOM 保持标题在前——可访问名仍以会话标题开头(读屏主信息优先,测试同锚定此契约),
+                // flex-row-reverse 仅反转视觉次序;徽标 shrink-0,标题 min-w-0 flex-1 truncate 承接截断。
+                showInitiator && 'flex flex-row-reverse items-center gap-1',
               )}
             >
               {titleNode}

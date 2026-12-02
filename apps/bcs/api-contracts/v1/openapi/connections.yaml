@@ -29,6 +29,7 @@ SessionConnectionTokenEnvelope:
       type: string
     data:
       $ref: "#/SessionConnectionToken"
+    traceId: {$ref: '../shared.yaml#/TraceId'}
     request_id:
       $ref: ../shared.yaml#/RequestId
 

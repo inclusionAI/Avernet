@@ -9,8 +9,14 @@ async def _empty_files(_self, *_args, **_kwargs):
     return ()
 
 
+async def _empty_identity_contents(_self, *_args, **_kwargs) -> dict[str, str]:
+    return {}
+
+
 def seed_empty_identity(world) -> None:
-    bind_overrides(world, IdentityService, {"list_bot_files": _empty_files})
+    bind_overrides(
+        world, IdentityService, {"read_bot_file_contents": _empty_identity_contents}
+    )
 
 
 def seed_empty_manifest_device(world) -> None:

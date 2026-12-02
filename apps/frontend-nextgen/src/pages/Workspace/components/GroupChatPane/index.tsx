@@ -169,6 +169,7 @@ export function GroupChatPane(props: GroupChatPaneProps) {
         <GroupHeader
           selectedGroup={group}
           selectedSession={session}
+          activeIdentity={activeIdentity ?? null}
           connectionStatus={connectionStatus}
           historyOnly={historyOnly}
           onOpenSessionList={onOpenSessionList}
@@ -184,7 +185,6 @@ export function GroupChatPane(props: GroupChatPaneProps) {
           onRequestShareGroup={onRequestShareGroup}
           onRequestShareSession={onRequestShareSession}
         />
-
         <GroupChatMessageArea
           session={session}
           group={group}

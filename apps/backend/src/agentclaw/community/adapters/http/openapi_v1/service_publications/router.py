@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from typing import Annotated, Any
+from time import monotonic
 
-from fastapi import APIRouter, Path, Request
+from fastapi import APIRouter, Path, Query, Request
+from starlette.concurrency import run_in_threadpool
 
 from agentclaw.community.adapters.http.openapi_v1.contracts import (
     BotIdPath,
@@ -29,6 +31,9 @@ from agentclaw.community.api.service_publication_facade import (
 from agentclaw.community.api.service_edit_lock_service import (
     ServiceEditLockServiceProtocol,
 )
+from agentclaw.community.log import get_logger
+from agentclaw.community.adapters.http.openapi_v1.response_envelope import trace_id
+from agentclaw.community.adapters.http.openapi_v1.responses import mapped_error_response
 from agentclaw.community.di import Injected
 
 from .schemas import (
@@ -36,6 +41,7 @@ from .schemas import (
     EditLockRelease,
     LifecycleAdvanceRequest,
     LifecycleRestartRequest,
+    LifecycleResetToDraftRequest,
     ServiceBotConfig,
     ServiceBotConfigUpdate,
     ServicePublication,
@@ -269,6 +275,49 @@ async def retry_lifecycle(
 ) -> Envelope[ServicePublicationOperation]:
     result = await facade.retry(bot_id, actor_id=actor_id, owner_id=owner_id)
     return accepted(ServicePublicationOperation.model_validate(result), request)
+
+
+@router.post("/reset-to-draft", response_model=Envelope[ServicePublication])
+@envelope_errors
+async def reset_failed_publication_to_draft(
+    bot_id: BotIdPath,
+    body: LifecycleResetToDraftRequest,
+    request: Request,
+    actor_id: UserIdDep,
+    owner_id: OwnerIdDep,
+    entity_id: Annotated[str, Query(min_length=1, description="Exact entity owning the service Bot.")],
+    facade: ServicePublicationFacadeProtocol = Injected(ServicePublicationFacadeProtocol),
+) -> Envelope[ServicePublication]:
+    """Return one failed service-Bot version to draft without starting a deployment."""
+    logger = get_logger()
+    started = monotonic()
+    fields = {
+        "system": "backend", "direction": "inbound", "operation": "reset_failed_to_draft",
+        "method": "POST", "route": "/openapi/v1/bots/{bot_id}/lifecycle/reset-to-draft",
+        "trace_id": trace_id(request), "actor_id": actor_id, "bot_id": bot_id,
+        "entity_id": entity_id, "version": body.version,
+        "source_status": "failed", "target_status": "draft",
+    }
+    logger.info("service_publication.reset.request fields=%s", fields)
+    try:
+        result = await run_in_threadpool(
+            facade.reset_failed_to_draft, bot_id, body.version,
+            actor_id=actor_id, entity_id=owner_id,
+        )
+        data = ServicePublication.model_validate(result)
+    except Exception as exc:
+        response = mapped_error_response(exc, request)
+        logger.warning(
+            "service_publication.reset.failed fields=%s error_type=%s status=%s elapsed_ms=%.3f",
+            fields, type(exc).__name__, response.status_code if response is not None else 500,
+            (monotonic() - started) * 1000,
+        )
+        raise
+    logger.info(
+        "service_publication.reset.succeeded fields=%s publication_id=%s status=200 response=%s elapsed_ms=%.3f",
+        fields, data.publication_id, data.model_dump(mode="json"), (monotonic() - started) * 1000,
+    )
+    return envelope(data, request)
 
 
 @router.delete("", response_model=Envelope[Deleted])

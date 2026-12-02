@@ -233,14 +233,16 @@ def resolve_stage_bind_id(
     )
 
 
-def published_stage_binding(
+def published_stage_record(
     records: Sequence[Any], *, bot_id: str, stage: str, env: str,
     binding_is_active: Callable[[int], bool],
-) -> int:
-    """Pure stage selection shared by runtime addressing and catalog filtering.
+) -> tuple[Any, int]:
+    """The record and binding of a stage's live runtime, or raise.
 
-    Records must be newest-first and scoped to one exact Bot primary key/env.
-    Availability is publication/binding selection, not a heartbeat probe.
+    This batch/caller-side helper is for consumers that already have
+    owner-scoped publication records. Its selection rule is the same rule
+    :func:`resolve_stage_bind_id` uses; it must never guess across Bots,
+    owners, or publish records.
     """
     if stage not in {STAGE_ONLINE, STAGE_VERIFY}:
         raise ValueError(f"not a published stage: {stage!r}")
@@ -252,44 +254,46 @@ def published_stage_binding(
         if record is not None:
             bind_id = _record_binding(record, bot_id=bot_id, stage=stage)
             if bind_id > 0:
-                return bind_id
+                return record, bind_id
         raise EngineStageNotLiveError(
             f"no live online runtime for bot={bot_id} env={env}"
         )
 
-    # stage == STAGE_VERIFY: a validating release decides outright. Its
-    # binding may not be written yet (mid-publish) — that is "not live yet",
-    # NOT a licence to answer from the outgoing release: cron consults the
-    # retained record only when *no* validating record exists
-    # (`_get_retained_verify_publish_record`), and falling through here would
-    # silently serve the previous runtime and then flip once the new binding
-    # lands.
     record = next(
         (r for r in records if r.status == PublishStatus.VALIDATING.value), None
     )
     if record is not None:
         bind_id = _record_binding(record, bot_id=bot_id, stage=stage)
         if bind_id > 0:
-            return bind_id
+            return record, bind_id
         raise EngineStageNotLiveError(
             f"verify runtime not yet bound for bot={bot_id} "
             f"publish_id={record.id}"
         )
 
-    # Nothing validating — the promoted record's retained verify runtime, but
-    # only while its binding is ACTIVE. A released retained runtime is a dead
-    # stage, not a "retry later": without the status check it would resolve
-    # and then fail as device-not-ready, promising a retry that never helps.
     record = next(
         (r for r in records if r.status == PublishStatus.SUCCESS.value), None
     )
     if record is not None:
         bind_id = _record_binding(record, bot_id=bot_id, stage=stage)
         if bind_id > 0 and binding_is_active(bind_id):
-            return bind_id
+            return record, bind_id
     raise EngineStageNotLiveError(
         f"no live verify runtime for bot={bot_id} env={env}"
     )
+
+
+def published_stage_binding(
+    records: Sequence[Any], *, bot_id: str, stage: str, env: str,
+    binding_is_active: Callable[[int], bool],
+) -> int:
+    """Pure selection helper returning the live stage binding id."""
+    record, bind_id = published_stage_record(
+        records, bot_id=bot_id, stage=stage, env=env,
+        binding_is_active=binding_is_active,
+    )
+    return bind_id
+
 
 
 def _binding_is_active(binding_repo: DeviceBindingRepository, bind_id: int) -> bool:
@@ -438,6 +442,8 @@ __all__ = [
     "require_known_stage",
     "require_stage_addressable",
     "require_stage_writable",
+    "published_stage_binding",
+    "published_stage_record",
     "resolve_stage_bind_id",
     "resolve_stage_device_context",
 ]

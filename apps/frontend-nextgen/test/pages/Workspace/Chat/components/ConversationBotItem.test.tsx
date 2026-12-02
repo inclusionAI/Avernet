@@ -616,7 +616,7 @@ describe('ConversationBotItem 「Bot 管理」前置直达（#2990 还原,2026-1
     );
   });
 
-  it('origin=others 只读视角不渲染「跳转至 Bot 管理」入口', () => {
+  it('origin=others 只读视角仍渲染「跳转至 Bot 管理」入口(管理动作不随只读隐藏)', () => {
     render(
       <ConversationBotItem
         bot={{ ...bot, spaceId: '101' }}
@@ -638,8 +638,9 @@ describe('ConversationBotItem 「Bot 管理」前置直达（#2990 还原,2026-1
         onOpenBotManagement={noop}
       />,
     );
-    // 只读视角检索/筛选保留,「跳转至 Bot 管理」不渲染。
-    expect(screen.queryByRole('button', { name: '跳转至 Bot 管理' })).not.toBeInTheDocument();
+    // 只读视角新建会话不渲染;「跳转至 Bot 管理」是管理动作,owner 直达保留。
+    expect(screen.queryByRole('button', { name: '新建会话' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '跳转至 Bot 管理' })).toBeInTheDocument();
   });
 });
 

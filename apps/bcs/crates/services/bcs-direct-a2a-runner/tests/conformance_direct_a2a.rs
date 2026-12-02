@@ -109,7 +109,7 @@ impl Task {
 
     async fn start(&mut self) -> Deadline {
         let payload = Payload::Inline(json!({"parts":[{"text":"hello"}]}));
-        let d = self.reduce(RunnerInput::Start { tid: tid(), payload: payload.clone() }).await;
+        let d = self.reduce(RunnerInput::Start { tid: tid(), deadline: TimestampMillis(850), payload: payload.clone() }).await;
         let [ActionIntent::StartDispatch(call)] = &d.actions[..] else {
             panic!("expected a single dispatch")
         };
@@ -118,7 +118,7 @@ impl Task {
         assert_eq!(call.did.0, "task.agent.1");
         assert_eq!(call.downstream_context.as_deref(), Some("session:2"));
         assert_eq!(call.request, payload);
-        assert_eq!(call.deadline, TimestampMillis(1100));
+        assert_eq!(call.deadline, TimestampMillis(850));
         assert_eq!(d.next_deadlines.len(), 1);
         d.next_deadlines[0].clone()
     }
@@ -377,7 +377,7 @@ fn config_requires_the_selected_agent_to_be_authorized() {
 
 #[tokio::test]
 async fn conformance_direct_a2a_replays_the_same_start() {
-    let input = RunnerInput::Start { tid: tid(), payload: Payload::Inline(json!("hello")) };
+    let input = RunnerInput::Start { tid: tid(), deadline: TimestampMillis(850), payload: Payload::Inline(json!("hello")) };
     collaboration_mode_runner_service_contract_tests(&DirectA2aRunner, &spec(), &tid(), &[input])
         .await.unwrap();
 }

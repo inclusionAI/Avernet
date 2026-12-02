@@ -132,10 +132,6 @@ impl KeyLayout {
     pub fn task_terminal_append(&self, tid: &Tid) -> Result<String, StoreError> {
         self.by_prefixed_id("task-terminal-append", &tid.0)
     }
-    pub fn task_terminal_publish(&self, tid: &Tid) -> Result<String, StoreError> {
-        self.by_prefixed_id("task-terminal-publish", &tid.0)
-
-    }
     /// A dispatch id starts with its task id, so it also names the shard.
     pub fn disp(&self, did: &Did) -> Result<String, StoreError> {
         self.by_prefixed_id("disp", &did.0)
@@ -242,12 +238,6 @@ impl KeyLayout {
         self.by_session("tasks", sid)
     }
 
-    pub fn task_display_ev(&self, tid: &Tid) -> Result<String, StoreError> {
-        self.by_prefixed_id("task-display-ev", &tid.0)
-    }
-    pub fn output_head(&self, sid: &Sid) -> Result<String, StoreError> {
-        self.by_session("output-head", sid)
-    }
     pub fn task_retention(&self, tid: &Tid) -> Result<String, StoreError> {
         self.by_prefixed_id("task-retention", &tid.0)
     }
@@ -268,9 +258,6 @@ impl KeyLayout {
 
     pub fn schedule(&self, sid: &Sid) -> Result<String, StoreError> {
         self.by_session("schedule", sid)
-    }
-    pub fn dispatch_journal(&self, shard: ShardId) -> String {
-        format!("{}:dispatch-journal", self.shard_prefix(shard))
     }
     pub fn dispatch_scan(&self, shard: ShardId) -> String {
         format!("{}:dispatch-scan", self.shard_prefix(shard))

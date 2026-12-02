@@ -4,6 +4,7 @@ import { SqliteDatabase, runMigrations } from '../db.js';
 import * as registry from '../db/migrations-registry.js';
 import { migrations } from '../schema.js';
 import { approvalConsumptionColumnDdl, approvalConsumptionMigrations } from '../schema-approval-consumption.js';
+import { approvalInputSnapshotMigrations } from '../schema-approval-input-snapshot.js';
 
 const opened: SqliteDatabase[] = [];
 const ledgerInsert = 'INSERT INTO schema_version (version, description) VALUES (?, ?)';
@@ -92,14 +93,15 @@ afterEach(async () => {
 });
 
 describe('callback compensation requires no managed schema', () => {
-  it('ends the normal registry at approval v159 without a compensation registration', () => {
+  it('keeps compensation unregistered alongside approval consumption and input snapshots', () => {
     const collected = registry.collectMigrations();
     expect(collected.filter(m => m.version >= 158)).toEqual([
       expect.objectContaining({ version: 158 }),
       approvalConsumptionMigrations[0],
+      approvalInputSnapshotMigrations[0],
     ]);
     expect(registry.allMigrations).toEqual(collected);
-    expect(Math.max(...collected.map(m => m.version))).toBe(159);
+    expect(Math.max(...collected.map(m => m.version))).toBe(161);
     expect(collected.flatMap(m => m.sql).join('\n')).not.toContain('workflow_callback_compensation_');
   });
 
@@ -110,7 +112,7 @@ describe('callback compensation requires no managed schema', () => {
     finally { registrations.pop(); }
   });
 
-  it.each([0, 158, 159] as const)('runs the normal registry from v%i without creating compensation tables or recording v160', async current => {
+  it.each([0, 158, 159] as const)('runs the normal registry from v%i without creating compensation tables while recording approval inputs v161', async current => {
     const db = current === 0 ? emptyDatabase() : await databaseThrough(current);
     const exec = vi.spyOn(db, 'exec');
 
@@ -118,32 +120,37 @@ describe('callback compensation requires no managed schema', () => {
     await runMigrations(db, 'sqlite');
 
     expect(await db.query('SELECT name FROM sqlite_master WHERE name GLOB ?', [callbackTablePattern])).toEqual([]);
-    expect(await db.query('SELECT MAX(version) AS version FROM schema_version')).toEqual([{ version: 159 }]);
+    expect(await db.query('SELECT MAX(version) AS version FROM schema_version')).toEqual([{ version: 161 }]);
     expect(await db.query('SELECT version, description FROM schema_version WHERE version >= 159')).toEqual([
       { version: 159, description: approvalConsumptionMigrations[0].description },
+      { version: 161, description: approvalInputSnapshotMigrations[0].description },
     ]);
     expect(exec.mock.calls.some(([sql]) => sql.includes('workflow_callback_compensation_'))).toBe(false);
     expect(exec.mock.calls.filter(([sql, params]) => sql === ledgerInsert && Number(params?.[0]) >= 159)
-      .map(([, params]) => params)).toEqual(current < 159 ? [[159, approvalConsumptionMigrations[0].description]] : []);
+      .map(([, params]) => params)).toEqual([...(current < 159 ? [[159, approvalConsumptionMigrations[0].description]] : []),
+        [161, approvalInputSnapshotMigrations[0].description]]);
     expect(exec.mock.calls.filter(([sql]) => sql === db.dialect.renderDdl(approvalConsumptionColumnDdl)))
       .toHaveLength(current < 159 ? 1 : 0);
   });
 
-  it('leaves deployed approval v159 schema, data and ledger unchanged', async () => {
+  it('preserves deployed v159 decisions, consumption columns/index and historical ledger across input migration', async () => {
     const db = await databaseThrough(159);
     await db.exec(`INSERT INTO approval_cards
       (flow_id, node_id, workflow_id, approver_ids, created_at, status, processed_at)
       VALUES ('preserved-run', 'approval-node', 'workflow-a', '[]', 100, 'approved', 123)`);
     const rows = await db.query('SELECT * FROM approval_cards ORDER BY id');
     const ledger = await db.query('SELECT * FROM schema_version ORDER BY id');
-    const schema = await db.query('SELECT * FROM sqlite_master ORDER BY name');
+    const consumption = await db.query("SELECT * FROM sqlite_master WHERE name='idx_approval_cards_polling'");
+    const processed = (await db.query<{ name: string }>('PRAGMA table_info(approval_cards)')).find(column => column.name === 'processed_at');
 
     await runMigrations(db, 'sqlite');
     await runMigrations(db, 'sqlite');
 
-    expect(await db.query('SELECT * FROM approval_cards ORDER BY id')).toEqual(rows);
-    expect(await db.query('SELECT * FROM schema_version ORDER BY id')).toEqual(ledger);
-    expect(await db.query('SELECT * FROM sqlite_master ORDER BY name')).toEqual(schema);
+    expect(await db.query('SELECT * FROM approval_cards ORDER BY id')).toEqual(rows.map(row => ({ ...row,
+      params_json: null, input_json: null, input_snapshot_at: null, notification_ids: null, notification_names: null, comment: null })));
+    expect(await db.query('SELECT * FROM schema_version WHERE version < 161 ORDER BY id')).toEqual(ledger);
+    expect(await db.query("SELECT * FROM sqlite_master WHERE name='idx_approval_cards_polling'")).toEqual(consumption);
+    expect((await db.query<{ name: string }>('PRAGMA table_info(approval_cards)')).find(column => column.name === 'processed_at')).toEqual(processed);
   });
 
   it.each([
@@ -151,24 +158,38 @@ describe('callback compensation requires no managed schema', () => {
     { label: 'externally provisioned tables without v160', tables: legacyTables, recorded: false },
     { label: 'partially provisioned tables without v160', tables: legacyTables.slice(0, 1), recorded: false },
     { label: 'recorded v160 with absent tables', tables: [], recorded: true },
-  ])('never drops, repairs or mutates $label', async ({ tables, recorded }) => {
+  ])('applies snapshot v161 without mutating callback history in $label', async ({ tables, recorded }) => {
     const db = await databaseThrough(159);
     for (const { sql } of tables) await db.exec(sql);
     if (recorded) await db.exec(ledgerInsert, [160, 'Add workflow terminal callback compensation metadata and leases']);
     const rows = await Promise.all(tables.map(({ name }) => db.query(`SELECT * FROM ${name} ORDER BY id`)));
+    await db.exec(`INSERT INTO approval_cards
+      (flow_id, node_id, workflow_id, approver_ids, created_at, status, processed_at)
+      VALUES ('legacy-callback-run', 'approval-node', 'workflow-a', '123', 99, 'approved', 123)`);
+    const approvals = await db.query('SELECT * FROM approval_cards ORDER BY id');
     const ledger = await db.query('SELECT * FROM schema_version ORDER BY id');
-    const schema = await db.query('SELECT * FROM sqlite_master ORDER BY name');
-    const sequences = await db.query('SELECT * FROM sqlite_sequence ORDER BY name');
+    const schema = await db.query('SELECT * FROM sqlite_master WHERE tbl_name GLOB ? ORDER BY name', [callbackTablePattern]);
+    const sequences = await db.query("SELECT * FROM sqlite_sequence WHERE name != 'schema_version' ORDER BY name");
     const exec = vi.spyOn(db, 'exec');
 
     await runMigrations(db, 'sqlite');
     await runMigrations(db, 'sqlite');
 
     expect(exec.mock.calls.some(([sql]) => sql.includes('workflow_callback_compensation_'))).toBe(false);
-    expect(exec.mock.calls.some(([sql, params]) => sql === ledgerInsert && Number(params?.[0]) >= 159)).toBe(false);
+    expect(exec.mock.calls.filter(([sql]) => sql === ledgerInsert).map(([, params]) => params)).toEqual([[161, approvalInputSnapshotMigrations[0].description]]);
     expect(await Promise.all(tables.map(({ name }) => db.query(`SELECT * FROM ${name} ORDER BY id`)))).toEqual(rows);
-    expect(await db.query('SELECT * FROM schema_version ORDER BY id')).toEqual(ledger);
-    expect(await db.query('SELECT * FROM sqlite_master ORDER BY name')).toEqual(schema);
-    expect(await db.query('SELECT * FROM sqlite_sequence ORDER BY name')).toEqual(sequences);
+    expect(await db.query('SELECT * FROM schema_version WHERE version < 161 ORDER BY id')).toEqual(ledger);
+    expect(await db.query('SELECT version, description FROM schema_version WHERE version = 160')).toEqual(recorded ? [{ version: 160,
+      description: 'Add workflow terminal callback compensation metadata and leases' }] : []);
+    expect(await db.query('SELECT version, description FROM schema_version WHERE version = 161')).toEqual([{ version: 161,
+      description: approvalInputSnapshotMigrations[0].description }]);
+    expect(await db.query('SELECT * FROM approval_cards ORDER BY id')).toEqual(approvals.map(row => ({ ...row,
+      params_json: null, input_json: null, input_snapshot_at: null, notification_ids: null, notification_names: null, comment: null })));
+    const columns = await db.query<{ name: string; type: string; notnull: number }>('PRAGMA table_info(approval_cards)');
+    for (const name of ['params_json', 'input_json', 'input_snapshot_at', 'notification_ids', 'notification_names', 'comment']) {
+      expect(columns.find(column => column.name === name)).toMatchObject({ name, type: name === 'input_snapshot_at' ? 'INTEGER' : 'TEXT', notnull: 0 });
+    }
+    expect(await db.query('SELECT * FROM sqlite_master WHERE tbl_name GLOB ? ORDER BY name', [callbackTablePattern])).toEqual(schema);
+    expect(await db.query("SELECT * FROM sqlite_sequence WHERE name != 'schema_version' ORDER BY name")).toEqual(sequences);
   });
 });
