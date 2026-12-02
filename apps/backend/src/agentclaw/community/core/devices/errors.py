@@ -31,10 +31,6 @@ class DeviceReleaseError(DeviceServiceError):
     """设备释放错误"""
 
 
-class GuardedDeviceReleaseTargetChanged(DeviceReleaseError):
-    """The binding no longer identifies the ARCA sandbox authorized for release."""
-
-
 class DeviceExecShellError(DeviceServiceError):
     """脚本执行错误"""
 

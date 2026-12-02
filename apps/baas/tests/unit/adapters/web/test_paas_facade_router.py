@@ -1242,3 +1242,25 @@ class TestGenericExceptionHandlers:
         assert response.status_code == 500
         data = response.json()
         assert data["detail"]["error"] == "RATE_LIMITED"
+
+    def test_device_connection_failed_maps_to_502_with_context(self, client, mock_facade):
+        """DEVICE_CONNECTION_FAILED maps to HTTP 502 with structured context."""
+        mock_facade["get_device_info"].side_effect = DeviceFacadeException(
+            operation="get_device_info",
+            platform_type="ARCA",
+            template_id=42,
+            paas_device_id="ARCA-123@42",
+            original_error=PaasError(
+                ErrorCode.DEVICE_CONNECTION_FAILED,
+                "Physical provider confirmed this sandbox could not be connected",
+            ),
+        )
+
+        response = client.get("/api/v1/paas/devices/ARCA-123@42/info")
+
+        assert response.status_code == 502
+        detail = response.json()["detail"]
+        assert detail["error_code"] == "DEVICE_CONNECTION_FAILED"
+        assert detail["context"]["operation"] == "get_device_info"
+        assert detail["context"]["platform_type"] == "ARCA"
+        assert detail["context"]["paas_device_id"] == "ARCA-123@42"

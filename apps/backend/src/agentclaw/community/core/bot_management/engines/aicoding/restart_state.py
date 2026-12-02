@@ -12,16 +12,11 @@ from contextvars import ContextVar
 from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import Any, Callable
-from agentclaw.community.core.bot_management.passport_device_update import (
-    GuardedAicodingRecovery,
-    GuardedAicodingRestartPort,
-)
 from agentclaw.community.utils.avernet_tenant import get_current_avernet_tenant
 from agentclaw.community.core.bot_management.engines.restart_contract import BLOCKING, journal as recycle_journal
 
 KEY = "coding_restart"
 TASK_TYPE = "aicoding.bot.restart"
-GUARDED_TASK_TYPE = "aicoding.bot.restart.passport_recovery"
 ENGINES = frozenset({"aicoding", "claude_code"})
 IN_PROGRESS = frozenset({"QUEUED", "BACKING_UP", "RESTARTING", "WAITING_READY"})
 TERMINAL = frozenset({"SUCCEEDED", "FAILED"})
@@ -137,10 +132,6 @@ def published_warning_reporter(services, *, publish_id, guard_id):
     return report
 
 
-class GuardedAicodingAdmissionDenied(RuntimeError):
-    """Passport recovery declined before any serving-state or device mutation."""
-
-
 class RestartSuperseded(RuntimeError):
     """This delivery no longer owns the journal; it must not issue side effects."""
 
@@ -173,7 +164,7 @@ class RestartState:
                 # Monotone across concurrent deliveries and CAS retries.
                 ext[KEY]['fastdisk_targets'] = sorted(set(old.get('fastdisk_targets', []))
                                                     | set(changes['fastdisk_targets']))
-            if changes.get('phase') == 'RESTARTING' and not old.get('recovery_fault_id'):
+            if changes.get('phase') == 'RESTARTING':
                 # Startup markers belong to the replacement only after mutation
                 # is authorized; backup-only failures preserve the old markers.
                 ext.pop('start_status', None)
@@ -195,12 +186,7 @@ class RestartState:
                 and bot.get("active_engine") == old.get("engine", bot.get("active_engine"))
                 and bot.get("binding_id") == target_binding
             )
-            if (
-                failed
-                and owns_target
-                and not ext[KEY]['runtime_preserved']
-                and not old.get("recovery_fault_id")
-            ):
+            if failed and owns_target and not ext[KEY]['runtime_preserved']:
                 ext["start_status"] = "FAILED"
                 ext["start_message"] = changes["error_message"]
             updated = self.repository.compare_and_set_ext(
@@ -228,15 +214,6 @@ class RestartState:
                 return self._sync_status(bot)
             if int(old.get("task_id") or 0) >= task_id:
                 raise RestartSuperseded("A newer restart owns this Bot")
-            recovery = payload.get("device_recovery")
-            # The two task types have separate dedup keys. An already-live
-            # operation owns the shared Bot journal, regardless of its origin.
-            if (
-                old.get("phase") in IN_PROGRESS
-                and bool(old.get("recovery_fault_id")) != bool(recovery)
-                and float(old.get("started_at") or 0) + BUSINESS_TIMEOUT > payload["started_at"]
-            ):
-                raise RestartSuperseded("Another restart owns the Bot journal")
             matches = (
                 supports(bot)
                 and recycle_journal(bot).get("phase") not in BLOCKING
@@ -255,8 +232,6 @@ class RestartState:
                 "engine": payload["engine"],
                 "started_at": payload["started_at"],
             }
-            if recovery is not None:
-                record["recovery_fault_id"] = recovery["fault_id"]
             ext = deepcopy(bot.get("ext") or {})
             ext[KEY] = record
             result = self.repository.compare_and_set_ext(
@@ -279,13 +254,7 @@ class RestartState:
         """
         record = journal(bot)
         phase = record.get("phase")
-        # Background Passport observations can outlive a physical binding.
-        # Provider lifecycle owns the serving state; record only its outcome here.
-        if (
-            phase != "FAILED"
-            or record.get("runtime_preserved") is True
-            or record.get("recovery_fault_id")
-        ):
+        if phase != "FAILED" or record.get("runtime_preserved") is True:
             return bot
         target = record.get("failed_binding_id", record.get("binding_id"))
         current = self.read()
@@ -331,9 +300,6 @@ class RestartExecution:
     # response after the durable mutation fence. It is never used for recovery.
     fenced: bool = False
     verify_backup: Callable[[], None] | None = None
-    recovery: GuardedAicodingRecovery | None = None
-    recovery_port: GuardedAicodingRestartPort | None = None
-    target_provider: str | None = None
 
     @property
     def operation_id(self) -> str:
@@ -370,26 +336,12 @@ class RestartExecution:
             or bot.get("active_engine") != self.payload["engine"]
         ):
             raise RuntimeError("重启目标已变化，禁止替换")
-        if self.recovery is not None:
-            record = journal(bot)
-            if (
-                record.get("operation_id") != self.operation_id
-                or record.get("phase") != "BACKING_UP"
-            ):
-                raise RestartSuperseded("Restart operation or phase changed")
-            if self.recovery_port is None or not self.recovery_port.claim(
-                self.recovery, bot=bot, owner_id=self.state.owner_id,
-                provider=self.payload["provider"], target_provider=self.target_provider,
-            ):
-                raise GuardedAicodingAdmissionDenied("Passport recovery guard declined")
         self.state.update({"BACKING_UP"}, phase="RESTARTING")
         self.fenced = True
-        if self.recovery is not None:
-            # The exact ARCA release and the BaaS workflow own serving state.
-            # A journal claim authorizes the attempt but proves no effect yet.
-            return
+        # The old runtime is retained through backup. Only the mutation owner
+        # enters the existing deployment state, immediately before provider I/O.
         if self.state.repository.update_by_owner(
-            self.state.bot_id, self.state.owner_id, {'status': 'PENDING'},
+            self.state.bot_id, self.state.owner_id, {'status': 'PENDING'}
         ) is None:
             raise RestartSuperseded('Bot disappeared before restart submission')
 

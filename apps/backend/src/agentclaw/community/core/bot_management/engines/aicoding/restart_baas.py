@@ -32,11 +32,11 @@ class RestartSubmissionRejected(RuntimeError):
     """The provider explicitly rejected the request; do not await a publish."""
 
 
-def rejection_status(error: Exception, *, exclusive: bool = False) -> int | None:
+def rejection_status(error: Exception) -> int | None:
     """Walk wrappers without persisting transport bodies, URLs or credentials.
 
-    Timeouts, generic conflicts and server errors may follow an accepted
-    mutation. The exclusive endpoint has a distinct precondition response.
+    Timeouts, conflict/idempotency responses and server errors are deliberately
+    NOT definitive: they may follow an accepted provider mutation.
     """
     seen = set()
     while error is not None and id(error) not in seen:
@@ -45,14 +45,6 @@ def rejection_status(error: Exception, *, exclusive: bool = False) -> int | None
         status = getattr(response, "status_code", None)
         if isinstance(status, int) and status in {400, 401, 403, 404, 422}:
             return status
-        if exclusive and status == 409:
-            try:
-                body = response.json()
-            except ValueError:
-                body = None
-            detail = body.get("detail") if isinstance(body, dict) else None
-            if isinstance(detail, dict) and detail.get("error_code") == "EXCLUSIVE_UPDATE_CONFLICT":
-                return status
         error = error.__cause__ or error.__context__
     return None
 
@@ -89,10 +81,7 @@ class AicodingSubmissionMixin:
         execution = current_restart.get()
         if execution is None or execution.payload["provider"] != "baas":
             return
-        status = (
-            rejection_status(error, exclusive=execution.payload.get("device_recovery") is not None)
-            if execution.fenced else None
-        )
+        status = rejection_status(error) if execution.fenced else None
         if execution.fenced and status is None:
             return
         bot = execution.state.read()
@@ -167,7 +156,6 @@ class AicodingBaasRestart:
 
         service = self.service
         state = execution.state
-        execution.target_provider = "baas"
         self._validate_binding(bot)
         ctx, strategy = resolve_restart_strategy(bot)
         execution.check_target(ctx, bot["binding_id"])
@@ -195,7 +183,6 @@ class AicodingBaasRestart:
                 user_id=state.owner_id,
                 binding_id=bot["binding_id"],
                 bot=bot,
-                **({"recovery": execution.recovery} if execution.recovery is not None else {}),
             )
             if isinstance(prepared, BaasRestartInProgress):
                 return prepared.bot
@@ -219,18 +206,6 @@ class AicodingBaasRestart:
         )
         service = self.service
         binding_id = execution.payload["binding_id"]
-        if execution.recovery is not None:
-            service._device_binding_repo.clear_baas_restart_intent_if_matches(
-                binding_id=binding_id,
-                publish_id=None,
-                request_id=prepared.request_id,
-                keys=(
-                    RESTART_REQUEST_ID_KEY,
-                    RESTART_WORKFLOW_BASELINE_KEY,
-                    RESTART_IMAGE_POLICY_ON_SUCCESS_KEY,
-                ),
-            )
-            return
         binding = service._device_service_provider().get_device(binding_id=binding_id)
         props = _field(binding, "device_props", {}) or {}
         if props.get(RESTART_REQUEST_ID_KEY) != prepared.request_id:
@@ -254,12 +229,6 @@ class AicodingBaasRestart:
         )
         service, state = self.service, execution.state
         binding_id = execution.payload["binding_id"]
-        guarded = execution.recovery is not None
-        if guarded:
-            self._check_current_binding(execution)
-            strategy.before_restart_submission(ctx)
-            if prepared.register_provider is not None:
-                prepared.register_provider()
         try:
             service._task_queue_service.enqueue(
                 BAAS_RESTART_PUBLISH_POLL_TASK,
@@ -273,13 +242,11 @@ class AicodingBaasRestart:
                     image_policy_on_success=prepared.image_policy_on_success,
                     request_id=prepared.request_id,
                     workflow_baseline=prepared.workflow_baseline,
-                    **({"require_request_match": True} if guarded else {}),
                 ),
                 deadline_seconds=86400,
                 delay_seconds=2,
             )
-            if not guarded:
-                execution.check_target(ctx, binding_id)
+            execution.check_target(ctx, binding_id)
             service._device_binding_repo.update_device_props(
                 binding_id=binding_id,
                 props={
@@ -289,16 +256,16 @@ class AicodingBaasRestart:
                     RESTART_IMAGE_POLICY_ON_SUCCESS_KEY: prepared.image_policy_on_success,
                 },
             )
-            if not guarded:
-                self._check_current_binding(execution)
-                strategy.before_restart_submission(ctx)
-                service._device_binding_repo.update_status(
-                    binding_id=binding_id,
-                    status=DeviceBindingStatus.PENDING,
-                )
-            operation = "update-exclusive-device" if guarded else "update"
+            # Keep both serving states intact until the FINAL receipt/target check.
+            # The coding mutation fence changes Bot.PENDING only after it passes.
+            self._check_current_binding(execution)
+            strategy.before_restart_submission(ctx)
+            service._device_binding_repo.update_status(
+                binding_id=binding_id,
+                status=DeviceBindingStatus.PENDING,
+            )
             result = service._baas_service_provider().post_bots_api(
-                path=f"/api/v1/bots/{prepared.bot_uuid}/{operation}",
+                path=f"/api/v1/bots/{prepared.bot_uuid}/update",
                 payload=prepared.request_payload,
                 action="coding_restart",
             )
@@ -314,22 +281,13 @@ class AicodingBaasRestart:
         )
         if publish_id is not None:
             try:
-                if guarded:
-                    if str(publish_id).isdecimal() and int(publish_id) > 0:
-                        service._device_binding_repo.adopt_baas_restart_publish_if_matches(
-                            binding_id=binding_id,
-                            request_id=prepared.request_id,
-                            workflow_baseline=prepared.workflow_baseline,
-                            publish_id=int(publish_id),
-                        )
-                else:
-                    service._device_binding_repo.update_device_props(
-                        binding_id=binding_id,
-                        props={
-                            "publish_id": str(publish_id),
-                            "restart_publish_id": str(publish_id),
-                        },
-                    )
+                service._device_binding_repo.update_device_props(
+                    binding_id=binding_id,
+                    props={
+                        "publish_id": str(publish_id),
+                        "restart_publish_id": str(publish_id),
+                    },
+                )
             except Exception:
                 # Existing durable provider poller adopts this accepted request;
                 # never replay POST because its local response write failed.

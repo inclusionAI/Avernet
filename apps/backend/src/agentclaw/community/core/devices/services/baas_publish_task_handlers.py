@@ -13,7 +13,6 @@ from agentclaw.community.core.devices.services.baas_restart_support import (
     RESTART_IMAGE_POLICY_ON_SUCCESS_KEY,
     RESTART_REQUEST_ID_KEY,
     RESTART_WORKFLOW_BASELINE_KEY,
-    build_restart_publish_poll_payload as build_restart_publish_poll_payload,
     read_bot_ext_snapshot,
     read_restart_codefuse_token,
     resolve_restart_image_policy,
@@ -116,6 +115,36 @@ def build_create_init_payload(
         "owner_id": owner_id,
         "publish_id": publish_id,
     }
+
+
+def build_restart_publish_poll_payload(
+    *,
+    binding_id: int,
+    bot_id: str,
+    owner_id: str,
+    publish_id: int | None,
+    started_at_epoch_s: float,
+    bot_uuid: str | None,
+    image_policy_on_success: str | None = None,
+    request_id: str | None = None,
+    workflow_baseline: int | None = None,
+) -> dict:
+    payload = {
+        "binding_id": binding_id,
+        "bot_id": bot_id,
+        "owner_id": owner_id,
+        "started_at_epoch_s": started_at_epoch_s,
+        "bot_uuid": bot_uuid,
+    }
+    if publish_id is not None:
+        payload["publish_id"] = publish_id
+    if image_policy_on_success is not None:
+        payload["image_policy_on_success"] = image_policy_on_success
+    if request_id is not None:
+        payload["request_id"] = request_id
+    if workflow_baseline is not None:
+        payload["workflow_baseline"] = workflow_baseline
+    return payload
 
 
 def _require_int(payload: Optional[dict], key: str) -> int:
@@ -376,7 +405,6 @@ class BaasRestartPublishPollHandler:
             image_policy_on_success,
             request_id,
             workflow_baseline,
-            require_request_match,
         ) = parsed
 
         binding = self._binding_repository.get_by_id(binding_id)
@@ -406,11 +434,8 @@ class BaasRestartPublishPollHandler:
                 bot_uuid=bot_uuid,
                 request_id=request_id,
                 workflow_baseline=workflow_baseline,
-                require_request_match=require_request_match,
             )
             if isinstance(publish_id, Fail):
-                if require_request_match:
-                    return self._finish_guarded_observation(binding_id, None, request_id)
                 persisted = self._persist_failed(
                     bot_id=bot_id,
                     owner_id=owner_id,
@@ -434,8 +459,6 @@ class BaasRestartPublishPollHandler:
                     timeout_s=_RESTART_PUBLISH_TIMEOUT_SECONDS,
                     clock=self._clock,
                 ):
-                    if require_request_match:
-                        return self._finish_guarded_observation(binding_id, None, request_id)
                     persisted = self._persist_failed(
                         bot_id=bot_id,
                         owner_id=owner_id,
@@ -484,8 +507,6 @@ class BaasRestartPublishPollHandler:
             timeout_s=_RESTART_PUBLISH_TIMEOUT_SECONDS,
             clock=self._clock,
         ):
-            if require_request_match:
-                return self._finish_guarded_observation(binding_id, publish_id, request_id)
             persisted = self._persist_failed(
                 bot_id=bot_id,
                 owner_id=owner_id,
@@ -524,7 +545,6 @@ class BaasRestartPublishPollHandler:
             bot_uuid=bot_uuid,
             bot=bot,
             image_policy_on_success=image_policy_on_success,
-            require_request_match=require_request_match,
         )
 
     def _parse_payload(
@@ -540,14 +560,8 @@ class BaasRestartPublishPollHandler:
         str | None,
         str | None,
         int | None,
-        bool,
     ] | Fail:
         try:
-            require_request_match = (
-                payload.get("require_request_match", False) if isinstance(payload, dict) else False
-            )
-            if type(require_request_match) is not bool:
-                raise ValueError("require_request_match must be boolean")
             return (
                 _require_int(payload, "binding_id"),
                 _require_str(payload, "bot_id"),
@@ -558,7 +572,6 @@ class BaasRestartPublishPollHandler:
                 _optional_str(payload, "image_policy_on_success"),
                 _optional_str(payload, "request_id"),
                 _optional_int(payload, "workflow_baseline"),
-                require_request_match,
             )
         except (KeyError, ValueError) as exc:
             return Fail(f"invalid payload: {exc}")
@@ -571,7 +584,6 @@ class BaasRestartPublishPollHandler:
         bot_uuid: str | None,
         request_id: str | None,
         workflow_baseline: int | None,
-        require_request_match: bool,
     ) -> int | TaskOutcome:
         """Resolve the stored workflow id or adopt the one issued after baseline."""
         if binding is None:
@@ -598,13 +610,6 @@ class BaasRestartPublishPollHandler:
             and str(workflow.get("id", "")).isdigit()
             and int(workflow["id"]) > workflow_baseline
             and workflow.get("publish_type") in {"UPDATE", "RESTART", "CREATE"}
-            and (
-                not require_request_match
-                or (
-                    workflow.get("publish_type") == "UPDATE"
-                    and workflow.get("request_id") == request_id
-                )
-            )
         ]
         if not candidates:
             return Reschedule(self._poll_delay_seconds)
@@ -630,20 +635,6 @@ class BaasRestartPublishPollHandler:
             publish_id,
         )
         return publish_id
-
-    def _finish_guarded_observation(
-        self, binding_id: int, publish_id: int | None, request_id: str | None,
-        *, outcome: str = "outcome_unknown",
-    ) -> TaskOutcome:
-        logger.warning(
-            "Guarded BaaS restart observation ended outcome=%s binding_id=%s publish_id=%s request_id=%s",
-            outcome, binding_id, publish_id, request_id,
-        )
-        if not self._clear_restart_recovery_intent(
-            binding_id=binding_id, publish_id=publish_id, request_id=request_id,
-        ):
-            return Retry("BaaS restart intent clear CAS conflict")
-        return Complete()
 
     def _clear_restart_recovery_intent(
         self,
@@ -719,7 +710,6 @@ class BaasRestartPublishPollHandler:
         bot_uuid: str | None,
         bot: Any,
         image_policy_on_success: str | None = None,
-        require_request_match: bool = False,
     ) -> TaskOutcome:
         if status == DeviceBindingStatus.ACTIVE.value:
             codefuse_token = read_restart_codefuse_token(
@@ -741,10 +731,6 @@ class BaasRestartPublishPollHandler:
                     publish_id,
                     write_err,
                 )
-                if require_request_match:
-                    return self._finish_guarded_observation(
-                        binding_id, publish_id, request_id, outcome="post_publish_token_update_failed",
-                    )
                 persisted = self._persist_failed(
                     bot_id=bot_id,
                     owner_id=owner_id,
@@ -780,12 +766,6 @@ class BaasRestartPublishPollHandler:
                 image_policy_on_success=image_policy_on_success,
             )
         if status == DeviceBindingStatus.FAILED.value:
-            # A failed workflow may have rejected a stale target before touching
-            # the device. The matching logical binding can still be serving.
-            if require_request_match:
-                return self._finish_guarded_observation(
-                    binding_id, publish_id, request_id, outcome="publish_failed",
-                )
             persisted = self._persist_failed(
                 bot_id=bot_id,
                 owner_id=owner_id,

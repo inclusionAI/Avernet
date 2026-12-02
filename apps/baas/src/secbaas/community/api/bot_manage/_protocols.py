@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 from secbaas.community.api.device_manage import DeviceListResponse
-from secbaas.community.api.publish_manage import ExclusiveUpdateTarget, RestartScope
+from secbaas.community.api.publish_manage import RestartScope
 
 if TYPE_CHECKING:
     from ._models import BotClusterCreate, BotRecord, BotStatus
@@ -176,8 +176,6 @@ class BotManageService(Protocol):
         bot_config: BotConfig | None = None,
         request_id: str | None = None,
         template_uuid: str | None = None,
-        *,
-        expected_recovery_target: ExclusiveUpdateTarget | None = None,
     ) -> UpdateBotResponse:
         """Update Bot metadata and config."""
         ...
@@ -217,10 +215,8 @@ class BotManageService(Protocol):
         self,
         tenant: str,
         bot_uuid: str,
-        *,
-        require_exclusive: bool = False,
     ) -> list[DeviceListResponse]:
-        """List devices for the Bot; an exclusive lookup is empty unless safe to update."""
+        """List devices for all bot records matching a bot_uuid."""
         ...
 
     async def list_devices_by_bot_id(

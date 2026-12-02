@@ -94,13 +94,6 @@ class DeviceBindingRepository(Protocol):
         ...
 
     @abstractmethod
-    def release_arca_binding_if_current(
-        self, *, binding_id: int, sandbox_id: str, release_reason: str | None, released_by: str,
-    ) -> bool:
-        """Release only the current active ARCA binding for the exact sandbox."""
-        ...
-
-    @abstractmethod
     def update_status(self, *, binding_id: int, status: str) -> None:
         """更新设备绑定状态."""
         ...
@@ -135,17 +128,6 @@ class DeviceBindingRepository(Protocol):
         optional entity and identity properties are checked in the same
         transaction as the merge. Bindings have no tenant column: authorizing
         the owning Bot in its trusted tenant is the caller's responsibility.
-        """
-        ...
-
-    @abstractmethod
-    def has_exclusive_active_device_binding(
-        self, *, binding_id: int, env: str, device_id: str, sandbox_id: str,
-    ) -> bool:
-        """Check environment-wide live binding and Bot aliases before restart.
-
-        This deliberately checks all tenants for competing references. Provider
-        inventory and its restart scope must also be verified by the caller.
         """
         ...
 

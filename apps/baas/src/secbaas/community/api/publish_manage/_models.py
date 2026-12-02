@@ -95,18 +95,6 @@ class StageConfig(BaseModel):
     )
 
 
-class ExclusiveUpdateTarget(BaseModel):
-    """Physical and logical identity of the only device an update may affect."""
-
-    device_uuid: str = Field(min_length=1, max_length=128)
-    sandbox_id: str = Field(
-        min_length=1, max_length=128, pattern=r"^[a-zA-Z0-9_-]+(?:@[0-9]+)?$"
-    )
-
-    def matches(self, *, device_uuid: str, sandbox_id: str | None) -> bool:
-        return self.device_uuid == device_uuid and self.sandbox_id == sandbox_id
-
-
 class PublishConfig(BaseModel):
     """Complete publish configuration for extra_config JSON field.
 
@@ -166,7 +154,6 @@ class PublishConfig(BaseModel):
 
     # UPDATE-specific: ID of the new PENDING bot record created during create_publish
     target_bot_id: int | None = None
-    expected_recovery_target: ExclusiveUpdateTarget | None = None
 
     # UPDATE_DEVICE and SCALE_DOWN: explicit list of device UUIDs targeted by this publish
     target_device_uuids: list[str] | None = None
@@ -333,7 +320,7 @@ class BotPublishSummary(BaseModel):
     """Lightweight publish descriptor for the by-bot listing.
 
     Carries only what an idempotency/reconciliation caller needs to difference
-    a bot's publish workflows (id, type, status, creation time, and recovery request ID) — no per-row
+    a bot's publish workflows (id, type, status, creation time) — no per-row
     stage query or full config, so listing a bot's whole publish history stays
     cheap.
     """
@@ -343,7 +330,6 @@ class BotPublishSummary(BaseModel):
     publish_type: str = Field(..., description="Type of publish")
     status: str = Field(..., description="Current lifecycle status")
     gmt_create: datetime = Field(..., description="Creation timestamp")
-    request_id: str = Field(default="", description="Recovery request ID for correlation")
 
     model_config = ConfigDict(from_attributes=True, populate_by_name=True)
 
@@ -600,9 +586,6 @@ class DeviceCallbackRequest(BaseModel):
     stdout: str | None = Field(default=None, description="Hook stdout")
     stderr: str | None = Field(default=None, description="Hook stderr")
     tenant: str = Field(..., description="Tenant name for isolation")
-    provider_device_id: str | None = Field(
-        default=None, description="Physical source of a guarded start hook"
-    )
 
     model_config = ConfigDict(populate_by_name=True)
 

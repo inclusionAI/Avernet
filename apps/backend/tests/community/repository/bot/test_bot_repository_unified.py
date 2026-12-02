@@ -1051,50 +1051,29 @@ def test_count_cloud_bots_in_personal_space_explicit_env(repo, db):
     )
 
 
-def test_update_by_owner_cannot_clear_replaced_binding(repo):
-    bot = repo.insert(_data(binding_id=42))
-    bot_id, owner_id = bot["bot_id"], bot["owner_id"]
-    assert repo.update_by_owner(bot_id, owner_id, {"binding_id": 43}, expected_binding_id=42)
-    assert repo.update_by_owner(bot_id, owner_id, {"binding_id": None}, expected_binding_id=42) is None
-    assert repo.get_by_id_and_owner(bot_id, owner_id)["binding_id"] == 43
+def test_get_by_id_and_owner_include_tenant_populates_only_unique_match(repo):
+    from agentclaw.community.utils.avernet_tenant import avernet_tenant_scope
 
+    with avernet_tenant_scope("tenant-alpha"):
+        repo.insert(_data(bot_id="shared-bot", owner_id="emp1"))
 
-def test_arca_release_and_bot_reset_are_fenced_to_the_physical_device(repo, db):
-    from agentclaw.community.core.repository.implementations.devices.device import DeviceRepository
+    without_tenant = repo.get_by_id_and_owner(
+        "shared-bot", "emp1", execution_options={"skip_avernet_tenant_guard": True},
+    )
+    assert "avernet_tenant" not in without_tenant
 
-    bindings = DeviceRepository(db)
-    binding_id = bindings.insert_binding(
-        entity_id="staff_x", entity_type="staff", device_id="logical-device", device_provider="arca",
-        env=get_current_env(), status="ACTIVE", device_props={"sandbox_id": "old-sandbox"},
-        apply_reason=None, applied_by="emp1",
+    unique = repo.get_by_id_and_owner(
+        "shared-bot", "emp1",
+        execution_options={"skip_avernet_tenant_guard": True},
+        include_tenant=True,
     )
-    repo.insert(_data(binding_id=binding_id))
-    clear_bot = {"binding_id": None, "device_id": None, "status": "PENDING"}
-    expected = {
-        "expected_binding_id": binding_id,
-        "expected_released_arca_sandbox_id": "old-sandbox",
-    }
+    assert unique["avernet_tenant"] == "tenant-alpha"
 
-    assert repo.update_by_owner("bot-1", "emp1", clear_bot, **expected) is None
-    assert bindings.release_arca_binding_if_current(
-        binding_id=binding_id, sandbox_id="old-sandbox", release_reason="recovery", released_by="emp1",
+    with avernet_tenant_scope("tenant-beta"):
+        repo.insert(_data(bot_id="shared-bot", owner_id="emp1"))
+    ambiguous = repo.get_by_id_and_owner(
+        "shared-bot", "emp1",
+        execution_options={"skip_avernet_tenant_guard": True},
+        include_tenant=True,
     )
-    bindings.reuse_binding(
-        binding_id=binding_id, device_props={"sandbox_id": "new-sandbox"},
-        apply_reason=None, applied_by="emp1", status="ACTIVE",
-    )
-
-    assert not bindings.release_arca_binding_if_current(
-        binding_id=binding_id, sandbox_id="old-sandbox", release_reason="stale", released_by="emp1",
-    )
-    assert repo.update_by_owner("bot-1", "emp1", clear_bot, **expected) is None
-    assert repo.get_by_id_and_owner("bot-1", "emp1")["binding_id"] == binding_id
-    assert bindings.get_by_id(binding_id).status == "ACTIVE"
-    assert bindings.release_arca_binding_if_current(
-        binding_id=binding_id, sandbox_id="new-sandbox", release_reason="current", released_by="emp1",
-    )
-    updated = repo.update_by_owner(
-        "bot-1", "emp1", clear_bot, expected_binding_id=binding_id,
-        expected_released_arca_sandbox_id="new-sandbox",
-    )
-    assert updated["binding_id"] is None
+    assert "avernet_tenant" not in ambiguous

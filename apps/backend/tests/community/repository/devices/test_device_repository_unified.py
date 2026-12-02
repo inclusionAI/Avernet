@@ -2677,40 +2677,29 @@ def test_passport_recovery_survives_generic_writes_and_binding_reuse(repo):
     )
     assert repo.get_by_id(binding_id).device_props == {"sandbox_id": "sbx-1", "passport_recovery": claimed}
 
-
-def test_restart_scope_rejects_cross_tenant_alias_and_published_reference(repo, db):
-    from agentclaw.community.core.service_bot.repository.models import BotPublishModel, PublishStatus
-    from agentclaw.community.utils.avernet_tenant import avernet_tenant_scope
-
-    BotPublishModel.__table__.create(db._factory.kw["bind"])
-    binding_id = repo.insert_binding(**_binding(
-        device_id="logical", device_props={"sandbox_id": "sandbox@1"}, status="ACTIVE",
-    ))
-    _bot(db, binding_id=binding_id, device_id="logical")
-    target = dict(binding_id=binding_id, env="dev", device_id="logical", sandbox_id="sandbox@1")
-    assert repo.has_exclusive_active_device_binding(**target)
-
-    alias_id = repo.insert_binding(**_binding(
-        device_id="different", device_props={"sandbox_id": "sandbox@841"}, status="PENDING",
-    ))
-    assert not repo.has_exclusive_active_device_binding(**target)
-    repo.release_binding(binding_id=alias_id, release_reason=None, released_by="owner")
-    assert repo.has_exclusive_active_device_binding(**target)
-
-    with avernet_tenant_scope("another-tenant"):
-        _bot(db, bot_id="other-bot", binding_id=binding_id, device_id="shared")
-    assert not repo.has_exclusive_active_device_binding(**target)
-
-    with db.orm_session() as session:
-        session.query(BotModel).filter_by(bot_id="other-bot").execution_options(
-            skip_avernet_tenant_guard=True,
-        ).update({"is_delete": 1})
-        session.add(BotPublishModel(
-            source_bot_pk=1, source_bot_id="bot-1", publish_bot_id="bot-1-online",
-            name="Published", owner_id="owner", permission_owner="owner", env="dev",
-            status=PublishStatus.SUCCESS, ext=json.dumps({"binding": {"online": binding_id}}),
-        ))
-    assert not repo.has_exclusive_active_device_binding(**target)
+    # Verify mismatch guards and gmt_modified update on CAS (row is PENDING after reuse_binding).
+    assert not repo.compare_and_set_device_property(
+        binding_id=binding_id, device_id="dev-abc", device_provider="arca",
+        status="PENDING", key="passport_recovery", expected=claimed, value=None,
+        identity_props={"sandbox_id": "wrong"},
+    )
+    assert not repo.compare_and_set_device_property(
+        binding_id=binding_id, device_id="dev-abc", device_provider="arca",
+        status="PENDING", key="passport_recovery", expected=claimed, value=None,
+        entity_id="wrong-entity",
+    )
+    with repo._db.orm_session() as db:
+        db.query(EntityDeviceBinding).filter(EntityDeviceBinding.id == binding_id).update(
+            {EntityDeviceBinding.gmt_modified: datetime(2020, 1, 1, tzinfo=timezone.utc)}
+        )
+    assert repo.compare_and_set_device_property(
+        binding_id=binding_id, device_id="dev-abc", device_provider="arca",
+        status="PENDING", key="passport_recovery", expected=claimed, value={"resolved": True},
+        identity_props={"sandbox_id": "sbx-1"}, entity_id="staff-1",
+    )
+    cas_updated = repo.get_by_id(binding_id)
+    assert cas_updated.device_props["passport_recovery"] == {"resolved": True}
+    assert cas_updated.gmt_modified.year >= 2026
 
 
 def test_device_repository_reads_its_database_as_a_unix_clock(repo):

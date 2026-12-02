@@ -366,11 +366,9 @@ class BotRepository(Protocol):
 
     @abstractmethod
     def update_by_owner(
-        self, bot_id: str, owner_id: str, update_data: Dict[str, Any],
-        *, expected_binding_id: int | None = None,
-        expected_released_arca_sandbox_id: str | None = None,
+        self, bot_id: str, owner_id: str, update_data: Dict[str, Any]
     ) -> Optional[Dict[str, Any]]:
-        """Update an owned Bot, optionally fenced to its current released ARCA target."""
+        """Update bot record by bot_id and owner_id."""
         ...
 
     @abstractmethod
