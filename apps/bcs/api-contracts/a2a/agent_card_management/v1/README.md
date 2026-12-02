@@ -29,6 +29,13 @@ the optional `traceId` field when the service has a reportable trace.
 | `UpdateAgentCardMetadata` | `PATCH /api/v1/collaboration/a2a/agents/{bot_id}/agent-card/metadata` |
 | `RefreshAgentCard` | `POST /api/v1/collaboration/a2a/agents/{bot_id}/agent-card:refresh` |
 
+The generated response models project the envelope metadata next to the
+domain payload: `request_id` (tag 1) identifies the HTTP request, and
+`trace_id` (tag 5 on every response message) carries the optional envelope
+`traceId` for troubleshooting. It stays empty when the server omits the
+field (untraced request or older deployment) and is an opaque handle, never
+a request identity.
+
 ## Identity and metadata semantics
 
 - The public field is `agent_id`; generated Java models use `agentId`.
