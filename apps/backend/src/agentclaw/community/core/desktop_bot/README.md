@@ -12,6 +12,7 @@ consumes:
   - "BotRepository"
   - "DeviceService"
   - "BaasService"
+  - "BaaS-qualified HttpClient"
   - "SkillCenter factories"
   - "PassportPlugin"
 internal_dependencies:
@@ -32,6 +33,7 @@ internal_dependencies:
   - agentclaw.community.kernel.lifecycle
   - agentclaw.community.log
   - agentclaw.community.plugin_api.cache
+  - agentclaw.community.plugin_api.http_client
   - agentclaw.community.plugin_api.passport
   - agentclaw.community.utils.avernet_tenant
   - agentclaw.community.utils.env_utils
@@ -45,3 +47,7 @@ the current Bot and binding, it publishes the existing
 ``RuntimeProjectionRequestedEvent`` as a best-effort wake-up. Event delivery
 failure never rolls back the confirmed ACTIVE state; Desktop Skill Recovery's
 low-frequency sweep is the missed-event fallback.
+
+Periodic health scans use the shared BaaS HTTP pool and check up to five bots
+concurrently. Workers renew the scan lease while a round is in flight, and
+stop scheduling checks or writes when ownership cannot be confirmed.
