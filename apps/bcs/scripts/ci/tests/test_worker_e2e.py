@@ -36,6 +36,7 @@ def valid_report():
             'graceful_handoff_preserves_pending_task', 'human_reply_dispatch_input_once',
             'holder_input_acceptance_and_cancel_unknown', 'live_follow_snapshot_trim_gap_restore',
             'sending_unknown_late_evidence_without_rerun',
+            'terminal_checkpoint_diagnostics_are_payload_free',
         ],
     }
 

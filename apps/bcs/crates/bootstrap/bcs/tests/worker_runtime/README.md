@@ -7,10 +7,14 @@ is the explicit in-memory Store mock; Result/Blob use the existing SQLite provid
 and migration chain. No test fixture is added to production startup.
 
 The external [process story](../../../../../scripts/e2e-test/worker_runtime_story.py)
-drives JSON-lines commands over stdin/stdout and checks document CAS/projection,
-normal and large-AppendText archive/restore, duplicate admission with a frozen
-deadline, late Cancel, independent cancellation, task-local invalid Runner
-failure, unsupported Runner state without Inbox consumption or automatic Session
+drives JSON-lines commands over stdin/stdout and captures structured terminal
+checkpoint diagnostics separately on stderr. It checks that each tested task logs
+one confirmed terminal event with the expected IDs, status, reason and step count,
+without logging arbitrary Runner result codes or messages. The story also checks
+document CAS/projection, normal and large-AppendText archive/restore, duplicate
+admission with a frozen deadline, late Cancel, independent cancellation,
+task-local invalid Runner failure, unsupported Runner state without Inbox
+consumption or automatic Session
 isolation, control-query authorization, takeover by a second Worker incarnation
 sharing the same memory Store, and graceful handoff with a pending task.
 The Store mock traces the Processor's checkpoint and Inbox operations for one
