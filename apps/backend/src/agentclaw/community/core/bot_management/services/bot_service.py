@@ -55,6 +55,9 @@ from agentclaw.community.core.desktop_bot.status_mapping import map_baas_to_disp
 
 if TYPE_CHECKING:
     from agentclaw.community.core.skill_center.factories import SkillSetServiceFactory
+    from agentclaw.community.core.bot_management.services.accs_registry_service import (
+        AccsBotRegistryService,
+    )
     from agentclaw.community.core.bot_management.services.bcn_service import BcnService
     from agentclaw.community.core.bot_management.services.cleanup_service import BotCleanupService
     from agentclaw.community.core.repository.protocols.publishing import BotPublishRepositoryProtocol
@@ -405,6 +408,9 @@ class BotService(BotServiceProtocol):
         restart_backup_dependencies: "RestartBackupDependencies | None" = None,
         scheduled_caller_refresh: ScheduledCallerRefreshProtocol | None = None,
         passport_device_update_observer: Callable[[PassportDeviceUpdate], None] | None = None,
+        # accs S2S 客户端：生产经 DI 显式注入；None（直构造的测试/无同步
+        # 部署）时挂载点整体 no-op，与"未配置 accs"同语义。
+        accs_registry: "AccsBotRegistryService | None" = None,
     ) -> None:
         self._repository = repository
         self._scheduled_caller_refresh = scheduled_caller_refresh
@@ -422,6 +428,7 @@ class BotService(BotServiceProtocol):
         self._skill_set_factory = skill_set_factory
         self._cleanup_service = cleanup_service
         self._bcn_service = bcn_service
+        self._accs_registry = accs_registry
         self._bot_publish_repo = bot_publish_repo
         self._passport_plugin = passport_plugin
         self._caller_identity_repo = caller_identity_repo
@@ -1558,6 +1565,16 @@ class BotService(BotServiceProtocol):
                         bot_id,
                         user_id,
                     )
+                    # accs register 是 upsert，幂等重入时无差别重放：上一轮注册
+                    # 失败的 Bot 由这次重试收敛（accs 侧不产生部分状态）。
+                    self._sync_bot_to_accs_registry(
+                        bot_id=bot_id,
+                        owner_id=user_id,
+                        bot_name=existing_bot.get("bot_name"),
+                        ext=existing_bot.get("ext"),
+                        template_config=None,
+                        log_context="create_bot.reentry",
+                    )
                     return existing_bot
                 self._initialize_capability_installations(
                     bot_id=bot_id, owner_id=user_id, bot=existing_bot
@@ -2222,6 +2239,16 @@ class BotService(BotServiceProtocol):
                     f"[bot_service.create_bot] Memory initialization completed for bot {bot_id}"
                 )
 
+            # 设备已分配、bot 行定稿之后镜像到 accs（架构建 team / 应用入 team）。
+            # 放在末段：与 BCN 注册同档 best-effort，失败不回滚、不阻断。
+            self._sync_bot_to_accs_registry(
+                bot_id=bot_id,
+                owner_id=user_id,
+                bot_name=resolved_bot_name,
+                ext=bot_record.get("ext"),
+                template_config=template_config,
+                log_context="create_bot",
+            )
             return bot_record
         except BotServiceError:
             # The caller releases the provisioning claim.  The Bot/layout
@@ -4352,6 +4379,10 @@ class BotService(BotServiceProtocol):
 
             self._sync_provider_bot_delete_to_bcn(bot_id, user_id, **provider_address)
 
+            # soft_delete 已成立后向 accs 发 tombstone（撤 access/grants、出
+            # team）；与 BCN 同档 best-effort。非注册类 Bot accs 幂等返回成功。
+            self._sync_bot_delete_to_accs(bot_id, resource_owner_id)
+
             # 清理关联的脏数据（仅限非 default bot）
             # default bot 是用户的默认 Bot，删除它通常是"重启"逻辑，应保留技能和配置
             if bot_id != "default":
@@ -4430,6 +4461,130 @@ class BotService(BotServiceProtocol):
                 "created on bot %s while it was being deleted",
                 raced,
                 bot_id,
+            )
+
+    # ── ACCS 生命周期同步（best-effort 档，对齐 BCN 注册）───────────────────
+    # 规格：agentcoding docs/specs/2026-12-01-ocb-accs-lifecycle-sync.md。
+    # 未配置 accs（AccsBotRegistryService.is_configured=False）时服务层自身跳过；
+    # accs 故障只记结构化日志，绝不阻断创建/删除主流程，欠账由对账收敛。
+
+    @staticmethod
+    def _accs_ext_dict(ext: Any) -> Dict[str, Any]:
+        """ext 兼容解析（历史行可能是 str）——口径与重绑链 ext 处理一致。"""
+        if isinstance(ext, dict):
+            return ext
+        if isinstance(ext, str):
+            try:
+                parsed = json.loads(ext)
+                return parsed if isinstance(parsed, dict) else {}
+            except (ValueError, TypeError):
+                return {}
+        return {}
+
+    def _accs_resolve_architect(
+        self,
+        *,
+        template_config: Optional[Dict[str, Any]],
+        bot_id: str,
+    ) -> Optional[str]:
+        """应用 Bot 关联的架构师 id；优先调用方持有的 template_config，
+        未知时按需回查 ac_templates（创建幂等重入路径使用）。"""
+        for source in (template_config, (template_config or {}).get("ext")):
+            if isinstance(source, dict):
+                architect = source.get("architect_bot_id")
+                if architect:
+                    return str(architect)
+        if template_config is not None:
+            return None
+        try:
+            template = self._template_service.get_template(bot_id)
+        except Exception:
+            return None
+        ext = (template or {}).get("ext")
+        if isinstance(ext, dict) and ext.get("architect_bot_id"):
+            return str(ext["architect_bot_id"])
+        return None
+
+    def _accs_client(self) -> "AccsBotRegistryService | None":
+        """accs 客户端；直构造（测试/无同步部署）时为 None，挂载点 no-op。"""
+        return getattr(self, "_accs_registry", None)
+
+    def _sync_bot_to_accs_registry(
+        self,
+        *,
+        bot_id: str,
+        owner_id: str,
+        bot_name: Optional[str],
+        ext: Any,
+        template_config: Optional[Dict[str, Any]],
+        log_context: str,
+    ) -> None:
+        """注册类 Bot（架构/应用）创建后向 accs 镜像目录与 team 归属。
+
+        - 架构 Bot：ext.is_domain_bot → kind=architect（accs 建 team）。
+        - 应用 Bot：template_config 携带 architect_bot_id → kind=application
+          （accs 入对应架构 team）。质检 Bot 的判定与父归属在 corp 质检修域
+          （另挂 QualityBotCreateExtension），此处不涉及。
+        - 其余形态：与 accs 目录无关，跳过（accs 侧本来就不该有）。
+        best-effort：失败记 event=accs_register_failed，不阻断；upsert 语义
+        支持创建幂等重入时无差别重放。
+        """
+        accs_registry = self._accs_client()
+        if accs_registry is None:
+            return
+        ext_dict = self._accs_ext_dict(ext)
+        try:
+            if ext_dict.get("is_domain_bot") is True:
+                kind, architect_bot_id = "architect", None
+            else:
+                architect_bot_id = self._accs_resolve_architect(
+                    template_config=template_config, bot_id=bot_id
+                )
+                if not architect_bot_id:
+                    logger.info(
+                        "[bot_service._sync_bot_to_accs_registry] %s bot %s not an "
+                        "accs-registry kind (no is_domain_bot / architect_bot_id), skip",
+                        log_context, bot_id,
+                    )
+                    return
+                kind = "application"
+            accs_registry.register_bot(
+                bot_id=bot_id,
+                owner_workno=owner_id,
+                name=bot_name or bot_id,
+                bot_kind=kind,
+                architect_bot_id=architect_bot_id,
+                avatar_url=ext_dict.get("avatar_url"),
+            )
+            logger.info(
+                "[bot_service._sync_bot_to_accs_registry] %s bot %s registered to "
+                "accs as kind=%s architect=%s",
+                log_context, bot_id, kind, architect_bot_id,
+            )
+        except Exception as e:
+            logger.error(
+                "event=accs_register_failed bot_id=%s kind_context=%s owner=%s "
+                "error_type=%s error=%s",
+                bot_id, log_context, owner_id, type(e).__name__, e,
+            )
+
+    def _sync_bot_delete_to_accs(self, bot_id: str, user_id: str) -> None:
+        """删除后向 accs 发 tombstone（撤 access/grants、出 team，架构 Bot
+        则由 accs 归档 team）。不区分注册类 —— 非注册类 Bot accs 侧幂等返回
+        成功，无差别重放是安全的。"""
+        accs_registry = self._accs_client()
+        if accs_registry is None:
+            return
+        try:
+            accs_registry.unregister_bot(bot_id=bot_id, owner_workno=user_id)
+            logger.info(
+                "[bot_service._sync_bot_delete_to_accs] bot %s unregistered from accs",
+                bot_id,
+            )
+        except Exception as e:
+            logger.error(
+                "event=accs_unregister_failed bot_id=%s owner=%s error_type=%s error=%s",
+                bot_id, user_id, type(e).__name__, e,
             )
 
     def _sync_provider_bot_delete_to_bcn(

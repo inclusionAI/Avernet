@@ -37,6 +37,7 @@ def _make_service() -> ArchitectRebindService:
     svc = ArchitectRebindService.__new__(ArchitectRebindService)
     svc._repository = MagicMock()
     svc._template_service = MagicMock()
+    svc._accs_registry = MagicMock()
     return svc
 
 
@@ -149,7 +150,7 @@ class TestRebindCodingBotToArchitect:
         svc = _make_service()
         svc._repository.get_by_id.return_value = None
         with pytest.raises(BotNotFoundError):
-            svc._rebind_coding_bot_to_architect("missing", ARCH_ID, OPERATOR)
+            svc._rebind_coding_bot_to_architect("missing", ARCH_ID, OPERATOR, target_architect={"bot_id": TARGET_ID, "bot_name": "T", "owner_id": OPERATOR})
         # owner check moved to architect side -> not used here
         svc._repository.get_by_id_and_owner.assert_not_called()
 
@@ -157,7 +158,7 @@ class TestRebindCodingBotToArchitect:
         svc = _make_service()
         svc._repository.get_by_id.return_value = _coding_bot(template_type="other")
         with pytest.raises(BotServiceError):
-            svc._rebind_coding_bot_to_architect("c1", ARCH_ID, OPERATOR)
+            svc._rebind_coding_bot_to_architect("c1", ARCH_ID, OPERATOR, target_architect={"bot_id": TARGET_ID, "bot_name": "T", "owner_id": OPERATOR})
         svc._template_service.get_template.assert_not_called()
 
     def test_template_missing_raises_service_error(self):
@@ -165,7 +166,7 @@ class TestRebindCodingBotToArchitect:
         svc._repository.get_by_id.return_value = _coding_bot()
         svc._template_service.get_template.return_value = None
         with pytest.raises(BotServiceError):
-            svc._rebind_coding_bot_to_architect("c1", ARCH_ID, OPERATOR)
+            svc._rebind_coding_bot_to_architect("c1", ARCH_ID, OPERATOR, target_architect={"bot_id": TARGET_ID, "bot_name": "T", "owner_id": OPERATOR})
 
     def test_ext_not_dict_is_coerced_and_rebinds(self):
         svc = _make_service()
@@ -174,7 +175,7 @@ class TestRebindCodingBotToArchitect:
         svc._template_service.update_template.return_value = {
             "bot_id": "c1", "ext": {"architect_bot_id": ARCH_ID}
         }
-        result = svc._rebind_coding_bot_to_architect("c1", ARCH_ID, OPERATOR)
+        result = svc._rebind_coding_bot_to_architect("c1", ARCH_ID, OPERATOR, target_architect={"bot_id": TARGET_ID, "bot_name": "T", "owner_id": OPERATOR})
         assert result["changed"] is True
         # ext None -> coerced to {} -> only architect_bot_id set
         new_ext = svc._template_service.update_template.call_args.args[1]
@@ -186,7 +187,7 @@ class TestRebindCodingBotToArchitect:
         svc._template_service.get_template.return_value = _template(
             ext={"architect_bot_id": ARCH_ID}
         )
-        result = svc._rebind_coding_bot_to_architect("c1", ARCH_ID, OPERATOR)
+        result = svc._rebind_coding_bot_to_architect("c1", ARCH_ID, OPERATOR, target_architect={"bot_id": TARGET_ID, "bot_name": "T", "owner_id": OPERATOR})
         assert result["changed"] is False
         assert result["previous_architect_bot_id"] == ARCH_ID
         svc._template_service.update_template.assert_not_called()
@@ -199,7 +200,7 @@ class TestRebindCodingBotToArchitect:
         )
         updated = {"bot_id": "c1", "ext": {"architect_bot_id": ARCH_ID, "token": "enc:v1:abc"}}
         svc._template_service.update_template.return_value = updated
-        result = svc._rebind_coding_bot_to_architect("c1", ARCH_ID, OPERATOR)
+        result = svc._rebind_coding_bot_to_architect("c1", ARCH_ID, OPERATOR, target_architect={"bot_id": TARGET_ID, "bot_name": "T", "owner_id": OPERATOR})
         assert result["changed"] is True
         assert result["previous_architect_bot_id"] == "old"
         assert result["template"] is updated
@@ -378,6 +379,7 @@ class TestRebindArchitectBotBatch:
             raise AssertionError(f"unexpected update call for {bid}")
 
         svc._template_service.update_template.side_effect = _update
+        svc._accs_registry.rebind_bot.return_value = True
 
         result = svc.rebind_architect_bot_batch(
             ["c1", "c2", "c3", "c4", "c5"], ARCH_ID, TARGET_ID, OPERATOR
@@ -393,6 +395,7 @@ class TestRebindArchitectBotBatch:
             "changed": True,
             "previous_architect_bot_id": "old",
             "architect_bot_id": TARGET_ID,
+            "accs_synced": True,
         }
         assert by_id["c2"]["success"] is False and by_id["c2"]["error_code"] == "not_found"
         assert by_id["c3"]["success"] is False and by_id["c3"]["error_code"] == "invalid"
@@ -402,3 +405,79 @@ class TestRebindArchitectBotBatch:
         assert "token" not in by_id["c1"]
         # source owner-scoped check happened exactly once for the whole batch
         assert svc._repository.get_by_id_and_owner.call_count == 1
+
+
+# ===========================================================================
+# accs rebind 同步（changed=True 后原子移动，best-effort）
+# ===========================================================================
+class TestAccsRebindSync:
+    def test_changed_bot_moves_with_quality_children(self):
+        svc = _make_service()
+        svc._accs_registry.rebind_bot.return_value = True
+        svc._repository.get_by_id.return_value = _coding_bot()
+        svc._template_service.get_template.return_value = _template(
+            ext={
+                "architect_bot_id": "old",
+                "related_bots": [
+                    {"bot_id": "qc-1", "template_key": "k"},
+                    {"bot_id": None, "template_key": "k", "pending": True},
+                    {"bot_id": "qc-2", "template_key": "k", "pending": True},
+                ],
+            }
+        )
+        result = svc._rebind_coding_bot_to_architect(
+            "c1", TARGET_ID, OPERATOR,
+            target_architect={"bot_id": TARGET_ID, "bot_name": "T", "owner_id": "u9"},
+        )
+        assert result["accs_synced"] is True
+        _, kwargs = svc._accs_registry.rebind_bot.call_args
+        assert kwargs["bot_id"] == "c1"
+        assert kwargs["from_architect_bot_id"] == "old"
+        assert kwargs["to_architect_bot_id"] == TARGET_ID
+        assert kwargs["target_architect_name"] == "T"
+        assert kwargs["target_architect_owner_workno"] == "u9"
+        # pending 槽位（bot_id 为空或显式 pending）不随父移动
+        assert kwargs["child_bot_ids"] == ["qc-1"]
+
+    def test_noop_rebind_never_touches_accs(self):
+        svc = _make_service()
+        svc._repository.get_by_id.return_value = _coding_bot()
+        svc._template_service.get_template.return_value = _template(
+            ext={"architect_bot_id": ARCH_ID}
+        )
+        result = svc._rebind_coding_bot_to_architect(
+            "c1", ARCH_ID, OPERATOR,
+            target_architect={"bot_id": TARGET_ID, "bot_name": "T", "owner_id": OPERATOR},
+        )
+        assert result["changed"] is False
+        assert result["accs_synced"] is False
+        svc._accs_registry.rebind_bot.assert_not_called()
+
+    def test_accs_failure_is_reported_not_raised(self):
+        svc = _make_service()
+        svc._accs_registry.rebind_bot.side_effect = RuntimeError("accs down")
+        svc._repository.get_by_id.return_value = _coding_bot()
+        svc._template_service.get_template.return_value = _template(
+            ext={"architect_bot_id": "old"}
+        )
+        result = svc._rebind_coding_bot_to_architect(
+            "c1", TARGET_ID, OPERATOR,
+            target_architect={"bot_id": TARGET_ID, "bot_name": "T", "owner_id": OPERATOR},
+        )
+        # 本地 changed=True 的事实优先；accs 欠帐显式可见
+        assert result["changed"] is True
+        assert result["accs_synced"] is False
+
+    def test_unconfigured_accs_reports_not_synced(self):
+        svc = _make_service()
+        svc._accs_registry.rebind_bot.return_value = False
+        svc._repository.get_by_id.return_value = _coding_bot()
+        svc._template_service.get_template.return_value = _template(
+            ext={"architect_bot_id": "old"}
+        )
+        result = svc._rebind_coding_bot_to_architect(
+            "c1", TARGET_ID, OPERATOR,
+            target_architect={"bot_id": TARGET_ID, "bot_name": "T", "owner_id": OPERATOR},
+        )
+        assert result["changed"] is True
+        assert result["accs_synced"] is False
