@@ -104,7 +104,14 @@ class CancellationToken(Protocol):
     def is_set(self) -> bool: ...
 
 
+class NativeTask(Protocol):
+    async def ensure(self) -> dict[str, Any]: ...
+    async def observe(self) -> dict[str, Any]: ...
+    async def result(self) -> dict[str, Any]: ...
+
+
 class StrategyContext(Protocol):
+    native_task: NativeTask | None
     run_id: str
     params: dict[str, Any]
     attempt: int

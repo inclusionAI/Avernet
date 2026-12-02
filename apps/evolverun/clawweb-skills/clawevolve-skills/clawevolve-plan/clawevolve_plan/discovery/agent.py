@@ -62,6 +62,7 @@ _AGENT_LIST_TIMEOUT_SECONDS = int(os.environ.get("CLAWEVOLVE_PLAN_AGENT_LIST_TIM
 _AGENT_ADD_TIMEOUT_SECONDS = int(os.environ.get("CLAWEVOLVE_PLAN_AGENT_ADD_TIMEOUT", "120"))
 _AGENT_DELETE_TIMEOUT_SECONDS = int(os.environ.get("CLAWEVOLVE_PLAN_AGENT_DELETE_TIMEOUT", "60"))
 _REGISTRATION_LOCK_TIMEOUT_SECONDS = int(os.environ.get("CLAWEVOLVE_PLAN_AGENT_LOCK_TIMEOUT", "60"))
+_GATEWAY_LIST_TIMEOUT_SECONDS = int(os.environ.get("CLAWEVOLVE_PLAN_GATEWAY_LIST_TIMEOUT", "5"))
 _GATEWAY_VISIBILITY_DELAYS_SECONDS = (0.5, 1.0, 1.0, 2.0, 2.0, 3.0, 3.0)
 _DEFAULT_AGENT_NAME = "clawevolve-plan-discovery"
 
@@ -121,6 +122,9 @@ def _run_cli_agent_message(
     # default. Do not introduce a provider-specific model from the Skill.
     model = os.environ.get("CLAWEVOLVE_PLAN_DISCOVERY_MODEL", "").strip()
     env = _openclaw_env()
+    transport = env.get("CLAWEVOLVE_PLAN_AGENT_TRANSPORT", "local")
+    if transport not in {"local", "gateway"}:
+        raise ValueError("CLAWEVOLVE_PLAN_AGENT_TRANSPORT must be local or gateway")
     diagnostics: dict[str, Any] = {
         "transport": "openclaw-cli",
         "openclawPath": openclaw_path,
@@ -206,34 +210,35 @@ def _run_cli_agent_message(
             diagnostics["workspaceBootstrapCleanedAfterAdd"] = cleaned
 
         bootstrap_before_agent = _snapshot_workspace_bootstrap(workspace)
-        local_timeout = _require_remaining_timeout(started_at, timeout_seconds)
-        local_cmd = _agent_command(
-            openclaw_path=openclaw_path,
-            agent_id=agent_id,
-            session_id=session_id,
-            message=message,
-            local=True,
-            timeout_seconds=local_timeout,
-        )
-        diagnostics["localAgentCmd"] = _display_agent_command(local_cmd, message)
-        logger.info(
-            "discovery local agent message start",
-            agent_id=agent_id,
-            session_id=session_id,
-        )
-        proc = _run_command(
-            local_cmd,
-            timeout=local_timeout,
-            env=env,
-            cwd=workspace,
-        )
-        _record_command(diagnostics, "localAgent", proc, output_limit=3000)
+        if transport == "local":
+            local_timeout = _require_remaining_timeout(started_at, timeout_seconds)
+            local_cmd = _agent_command(
+                openclaw_path=openclaw_path,
+                agent_id=agent_id,
+                session_id=session_id,
+                message=message,
+                local=True,
+                timeout_seconds=local_timeout,
+            )
+            diagnostics["localAgentCmd"] = _display_agent_command(local_cmd, message)
+            logger.info(
+                "discovery local agent message start",
+                agent_id=agent_id,
+                session_id=session_id,
+            )
+            proc = _run_command(
+                local_cmd,
+                timeout=local_timeout,
+                env=env,
+                cwd=workspace,
+            )
+            _record_command(diagnostics, "localAgent", proc, output_limit=3000)
 
-        if _command_succeeded(proc):
+        if transport == "local" and _command_succeeded(proc):
             diagnostics["agentExecution"] = "local-success"
-        elif _should_fallback_to_gateway(proc):
+        elif transport == "gateway" or _should_fallback_to_gateway(proc):
             selected_transport = "gateway"
-            diagnostics["localFallbackReason"] = _command_failure_reason(proc)
+            diagnostics["localFallbackReason"] = "explicit-gateway-transport" if transport == "gateway" else _command_failure_reason(proc)
             visible = _wait_gateway_agent_visible(
                 openclaw_path=openclaw_path,
                 agent_id=agent_id,
@@ -438,11 +443,11 @@ def _wait_gateway_agent_visible(
                 "--params",
                 "{}",
                 "--timeout",
-                "5000",
+                str(_GATEWAY_LIST_TIMEOUT_SECONDS * 1000),
                 "--json",
             ],
             timeout=min(
-                10, _require_remaining_timeout(started_at, timeout_seconds)
+                _GATEWAY_LIST_TIMEOUT_SECONDS + 5, _require_remaining_timeout(started_at, timeout_seconds)
             ),
             env=env,
             cwd=None,

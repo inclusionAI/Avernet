@@ -77,6 +77,7 @@ class Platform:
     snapshot_lane: SnapshotLane | None = None  # opt-in isolated, live registry
 
     strategy_publisher: StrategyPublisher | None = None
+    native_tasks: Any = None
 
     async def close(self) -> None:
         """Override to release provider resources after runner shutdown."""
