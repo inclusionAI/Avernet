@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import time
 import unittest
 from unittest.mock import patch
 
@@ -122,6 +123,75 @@ class WebSocketTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(reply["ok"], reply)
         await self.assert_vote(socket, "structured")
         self.assertEqual(inputs, [VOTE])
+
+    async def test_wire_timestamp_rejects_expired_and_shortens_remaining_budget(self):
+        budgets = []
+
+        async def decide(task, session, audit):
+            budgets.append(task.deadline - time.monotonic())
+            return "我投2号"
+
+        await self.start_player(decide)
+        socket = await self.connect_player()
+
+        def dated_vote(run_id, age_ms):
+            frame = send_task(run_id, VOTE, timeout_ms=3000)
+            frame["params"]["message"]["timestamp"] = time.time_ns() // 1_000_000 - age_ms
+            return frame
+
+        await socket.send(json.dumps(dated_vote("expired", 3800)))
+        error = await self.read_frame(socket)
+        self.assertFalse(error["ok"])
+        self.assertEqual(error["error"]["code"], "TIMEOUT")
+        self.assertEqual(budgets, [])
+
+        for malformed in (None, True, "1700000000000", -1):
+            with self.subTest(timestamp=malformed):
+                frame = dated_vote("malformed", 0)
+                frame["params"]["message"]["timestamp"] = malformed
+                await socket.send(json.dumps(frame))
+                rejected = await self.read_frame(socket)
+                self.assertFalse(rejected["ok"])
+                self.assertEqual(rejected["error"]["code"], "INVALID_REQUEST")
+        self.assertEqual(budgets, [])
+
+        for run_id, age in (("part-spent", 1900), ("ahead-of-clock", -5000)):
+            await socket.send(json.dumps(dated_vote(run_id, age)))
+            self.assertTrue((await self.read_frame(socket))["ok"])
+            await self.assert_vote(socket, run_id)
+        self.assertGreater(budgets[0], 0)
+        self.assertLessEqual(budgets[0], 1.11)
+        self.assertLessEqual(budgets[1], 3.0)
+
+        await socket.send(json.dumps(dated_vote("part-spent", 4000)))
+        self.assertEqual((await self.read_frame(socket))["payload"], {"run_id": "part-spent"})
+        with self.assertRaises(asyncio.TimeoutError):
+            await asyncio.wait_for(socket.recv(), 0.1)
+        self.assertEqual(len(budgets), 2)
+
+    async def test_manager_dispatch_uses_epoch_seconds_and_default_budget(self):
+        calls = []
+
+        async def decide(task, session, audit):
+            calls.append(task.node)
+            return "我投2号"
+
+        await self.start_player(decide)
+        socket = await self.connect_player()
+        for run_id, age in (("old-dispatch", 181), ("fresh-dispatch", 1)):
+            frame = send_task(run_id, VOTE)
+            frame["params"]["timeout_ms"] = None
+            frame["params"]["message"]["timestamp"] = int(time.time()) - age
+            await socket.send(json.dumps(frame))
+            receipt = await self.read_frame(socket)
+            if age > 180:
+                self.assertFalse(receipt["ok"])
+                self.assertEqual(receipt["error"]["code"], "TIMEOUT")
+                self.assertEqual(calls, [])
+            else:
+                self.assertTrue(receipt["ok"])
+                await self.assert_vote(socket, run_id)
+        self.assertEqual(calls, ["vote_4"])
 
     async def test_vote_deadline_abstains_only_when_the_referee_allows_it(self):
         cancelled = asyncio.Event()

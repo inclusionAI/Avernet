@@ -13,7 +13,7 @@ from openai import APIConnectionError, AsyncOpenAI
 from websockets.asyncio.server import serve
 
 from main import CheckFailed, Settings, check
-from player import AgentsPlayer, InvalidOutput, Runner, parse_task
+from player import AgentsPlayer, InvalidOutput, Runner, parse_task, vote_prompt
 from test_player import SESSION, SPEECH, VOTE
 
 
@@ -79,6 +79,37 @@ class AgentsSDKTest(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaises(InvalidOutput):
                     await player(parse_task(EULOGY), SESSION, lambda *_args, **_kw: None)
 
+    async def test_eulogy_checks_model_claims_against_the_named_speakers_words(self):
+        def answer(text):
+            return SimpleNamespace(final_output_as=lambda _type: text)
+
+        task = parse_task(EULOGY)
+        correct = "2号那句『带去修车』让我在意。"
+        async with AsyncOpenAI(api_key="fixture", base_url="http://127.0.0.1:1/v1") as client:
+            player = AgentsPlayer(client, "fixture")
+            with patch.object(Runner, "run", return_value=answer("晚上出门偶尔会带。")):
+                await player(parse_task(SPEECH), SESSION, lambda *_args, **_kw: None)
+            for draft in ("我怀疑2号说的「从来不怕下雨」。", "3号那句「带去修车」很奇怪。",
+                          "这局太冤了。", "4号那句「偶尔会用到」让我在意。",
+                          "二十二号说的「带去修车」很奇怪。",
+                          "2号说的「带去修车」和「从来不怕下雨」对不上。"):
+                audits = []
+                with self.subTest(draft=draft), patch.object(Runner, "run", side_effect=[answer(draft), answer(correct)]) as model:
+                    reply = await player(task, SESSION, lambda event, **fields: audits.append((event, fields)))
+                    self.assertEqual(reply, correct)
+                    self.assertEqual(model.await_count, 2)
+                    self.assertEqual(audits[0][0], "draft_rejected")
+
+            for good in (correct, "我怀疑二号，常常带去修车这句话让我在意。", "二号说的「常常带去修车。」让我在意。"):
+                with self.subTest(good=good), patch.object(Runner, "run", return_value=answer(good)) as model:
+                    self.assertEqual(await player(task, SESSION, lambda *_args, **_kw: None), good)
+                    self.assertEqual(model.await_count, 1)
+
+            with patch.object(Runner, "run", return_value=answer("这局太冤了。")) as model:
+                reply = await player(task, SESSION, lambda *_args, **_kw: None)
+                self.assertEqual(reply, "我怀疑2号说的「常常带去修车」。")
+                self.assertEqual(model.await_count, 2)
+
     async def test_illegal_vote_gets_one_correction_through_responses(self):
         requests = []
         audits = []
@@ -129,7 +160,12 @@ class AgentsSDKTest(unittest.IsolatedAsyncioTestCase):
         delivered = requests[0]["input"][0]["content"]
         self.assertIn("这是已公布的发言", delivered)
         self.assertIn('"eligible_seats": [1, 2]', delivered)
-        for discarded in ("未公布的上游票面", "原始私有内容", "手电筒"):
+        self.assertIn("手电筒", delivered)
+        self.assertIn("前后矛盾", delivered)
+        self.assertIn("与自己词的特征不符", delivered)
+        other_card = vote_prompt(parse_task(task.replace("手电筒", "露营灯")))
+        self.assertEqual(other_card, delivered.replace("手电筒", "露营灯"))
+        for discarded in ("未公布的上游票面", "原始私有内容"):
             self.assertNotIn(discarded, delivered)
         self.assertIn("上一稿未通过规则检查", json.dumps(requests[1]["input"], ensure_ascii=False))
 

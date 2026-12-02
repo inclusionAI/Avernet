@@ -174,8 +174,22 @@ class BotConnection:
             timeout_ms = 180_000
         if type(timeout_ms) is not int or timeout_ms <= 0:
             raise InvalidTask("invalid_timeout")
-        game_task = parse_task(task_text(params))
         started = time.monotonic()
+        message = params.get("message")
+        if isinstance(message, dict) and "timestamp" in message:
+            sent_ms = message["timestamp"]
+            if type(sent_ms) is not int or sent_ms < 0:
+                raise InvalidTask("invalid_message_timestamp")
+            # BCS task.dispatch emits Unix seconds, state-machine nodes emit milliseconds.
+            if sent_ms < 100_000_000_000:
+                sent_ms *= 1000
+            # Convert BCS wall time to the remaining monotonic budget once, on receipt.
+            timeout_ms -= max(0, time.time_ns() // 1_000_000 - sent_ms)
+            if timeout_ms <= 0:
+                audit("task_rejected", reason="deadline_elapsed", session_id=session, run_id=run_id)
+                await self.error(request_id, "TIMEOUT", "task expired before acceptance")
+                return
+        game_task = parse_task(task_text(params))
         timeout = timeout_ms / 1000
         game_task = replace(game_task, deadline=started + timeout)
         run = Run(run_id, session, game_task, timeout, started)
@@ -231,26 +245,28 @@ class BotConnection:
         def run_audit(event: str, **fields) -> None:
             audit(event, session_id=run.session, run_id=run.id, node=run.game_task.node, **fields)
 
-        worker = asyncio.create_task(self.decide(run.game_task, run.session, run_audit))
-
         def consume_result(task: asyncio.Task) -> None:
             if not task.cancelled():
                 task.exception()
                 if run.outcome in {"aborted", "timeout", "disconnected", "abstained_at_deadline"}:
                     run_audit("late_result_discarded")
 
-        worker.add_done_callback(consume_result)
+        worker = None
         try:
             deadline = run.started + run.timeout
             can_abstain = run.game_task.kind == "vote" and run.game_task.allow_abstain
             # Leave time to deliver the legal abstention while BCS still accepts the result.
             reserve = min(1.0, run.timeout / 5) if can_abstain else 0.0
-            done, _ = await asyncio.wait({worker}, timeout=max(0, deadline - time.monotonic() - reserve))
-            if time.monotonic() >= deadline or (not done and not can_abstain):
+            model_budget = deadline - time.monotonic() - reserve
+            if model_budget > 0:
+                worker = asyncio.create_task(self.decide(run.game_task, run.session, run_audit))
+                worker.add_done_callback(consume_result)
+                await asyncio.wait({worker}, timeout=model_budget)
+            if time.monotonic() >= deadline or (not can_abstain and (worker is None or not worker.done())):
                 if self.claim(run, "timeout"):
                     await self.run_event(run, "error", errorCode="TIMEOUT", errorMessage="player run timed out")
                 return
-            if not done:
+            if worker is None or not worker.done():
                 if self.claim(run, "abstained_at_deadline"):
                     run_audit("fallback_abstain", reason="model_deadline")
                     await self.run_event(run, "final", content="我弃权", stopReason="complete")
@@ -266,7 +282,7 @@ class BotConnection:
                 if self.claim(run, "final"):
                     await self.run_event(run, "final", content=reply, stopReason="complete")
         finally:
-            if not worker.done():
+            if worker is not None and not worker.done():
                 worker.cancel()
 
     @staticmethod

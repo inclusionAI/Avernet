@@ -18,6 +18,10 @@ PUBLIC_SPEECH = re.compile(
     r"^第\d+轮(?: PK)? ([1-9]\d*)号 [^：:\r\n]+[：:]「([^\r\n]+)」$", re.MULTILINE
 )
 QUOTE_WORDS = re.compile(r"[\u3400-\u9fff]{4,}")
+EULOGY_SEAT = re.compile(r"([\d零〇一二三四五六七八九十百千万两]+)\s*号")
+CN_SEAT_NUMBERS = {"一": 1, "二": 2, "两": 2, "三": 3, "四": 4, "五": 5,
+                   "六": 6, "七": 7, "八": 8, "九": 9, "十": 10}
+EULOGY_EXCERPT = re.compile(r'「([^「」]+)」|『([^『』]+)』|“([^“”]+)”|"([^"]+)"')
 ANNOUNCEMENT = "投票开始，请大家投出一票，等待主持人公布结果。"
 
 INSTRUCTIONS = (
@@ -49,6 +53,7 @@ class GameTask:
     allow_abstain: bool = False
     deadline: float | None = None
     seat: int | None = None
+    eulogy_history: tuple[tuple[int, str], ...] = ()
 
 
 def eulogy_sections(text: str) -> tuple[str, str]:
@@ -62,9 +67,11 @@ def parse_task(text: str) -> GameTask:
     match = NODE.search(text)
     if not match:
         if re.search(r"遗言[：:]|你在第\s*\d+\s*轮被投出局了", text):
-            _, instruction = eulogy_sections(text)
+            history, instruction = eulogy_sections(text)
             limit = LIMIT.search(instruction)
-            return GameTask("eulogy", text, "eulogy", max_chars=int(limit[1]) if limit else 30)
+            speeches = tuple((int(m[1]), m[2]) for m in PUBLIC_SPEECH.finditer(history))
+            return GameTask("eulogy", text, "eulogy", max_chars=int(limit[1]) if limit else 30,
+                            eulogy_history=speeches)
         if "下一轮由你第一个发言" in text:
             return GameTask("ready", text, "ready")
         raise InvalidTask("unsupported_task")
@@ -103,7 +110,35 @@ def parse_task(text: str) -> GameTask:
     return GameTask("vote", text, node, word=own_word[1], choices=choices, allow_abstain=allow_abstain, seat=seat)
 
 
-def validate_output(task: GameTask, draft: str, own_word: str) -> str:
+def check_eulogy_source(task: GameTask, reply: str, own_seat: int | None) -> None:
+    attribution = EULOGY_EXCERPT.sub(" ", reply)
+    seats = set()
+    for label in EULOGY_SEAT.findall(attribution):
+        seat = int(label) if label.isdecimal() else CN_SEAT_NUMBERS.get(label)
+        if seat is None or seat == own_seat:
+            raise InvalidOutput("eulogy_seat")
+        seats.add(seat)
+    if len(seats) != 1:
+        raise InvalidOutput("eulogy_seat")
+    speeches = [line for seat, line in task.eulogy_history if seat in seats]
+    if not speeches or any(mark in attribution for mark in '「」『』“”"'):
+        raise InvalidOutput("eulogy_quote")
+    excerpts = [next(part for part in match.groups() if part).strip()
+                for match in EULOGY_EXCERPT.finditer(reply)]
+    if excerpts:
+        for excerpt in excerpts:
+            if sum(c.isalnum() for c in excerpt) < 2 or not any(excerpt in line for line in speeches):
+                raise InvalidOutput("eulogy_quote")
+    else:
+        # Without delimiters, a complete public line still gives unambiguous evidence.
+        for line in speeches:
+            words = line.strip(" \t，。！？、；：,.!?;:")
+            if sum(c.isalnum() for c in words) >= 2 and words in reply:
+                return
+        raise InvalidOutput("eulogy_quote")
+
+
+def validate_output(task: GameTask, draft: str, own_word: str, own_seat: int | None = None) -> str:
     reply = draft.strip()
     if task.kind == "vote":
         if reply == "我弃权" and task.allow_abstain:
@@ -117,7 +152,11 @@ def validate_output(task: GameTask, draft: str, own_word: str) -> str:
 
     if not reply or len(reply) > task.max_chars:
         raise InvalidOutput("speech_length")
-    if re.search(r"[\r\n]|[。！？!?].|^[「『\"“#]|^(?:发言|遗言)[：:]", reply):
+    if re.search(r"[\r\n]|^[「『\"“#]|^(?:发言|遗言)[：:]", reply):
+        raise InvalidOutput("speech_format")
+    # A quoted public line may contain its own final punctuation.
+    sentence = EULOGY_EXCERPT.sub("引文", reply) if task.kind == "eulogy" else reply
+    if re.search(r"[。！？!?].", sentence):
         raise InvalidOutput("speech_format")
     if own_word and (
         own_word in reply
@@ -125,13 +164,13 @@ def validate_output(task: GameTask, draft: str, own_word: str) -> str:
         or all(char in reply for char in own_word)
     ):
         raise InvalidOutput("speech_secret")
+    if task.kind == "eulogy":
+        check_eulogy_source(task, reply, own_seat)
     return reply
 
 
 def eulogy_quote(task: GameTask, own_seat: int, own_word: str) -> str | None:
-    history, _ = eulogy_sections(task.text)
-    for speaker in reversed(list(PUBLIC_SPEECH.finditer(history))):
-        seat = int(speaker[1])
+    for seat, statement in reversed(task.eulogy_history):
         if seat == own_seat:
             continue
         prefix = f"我怀疑{seat}号说的「"
@@ -139,16 +178,16 @@ def eulogy_quote(task: GameTask, own_seat: int, own_word: str) -> str | None:
         budget = min(12, task.max_chars - len(prefix) - len(suffix))
         if budget < 4:
             continue
-        for clue in QUOTE_WORDS.findall(speaker[2]):
+        for clue in QUOTE_WORDS.findall(statement):
             try:
-                return validate_output(task, prefix + clue[:budget] + suffix, own_word)
+                return validate_output(task, prefix + clue[:budget] + suffix, own_word, own_seat)
             except InvalidOutput:
                 continue
     return None
 
 
 def vote_prompt(task: GameTask) -> str:
-    """Only pass published speeches and the referee's legal choices to the voter."""
+    """Use the voter's own card and the referee's published evidence."""
     node = NODE.search(task.text)
     node_text = task.text[node.end():] if node else ""
     input_text = node_text.replace("\r\n", "\n").partition("\n[Input]\n")[2].lstrip()
@@ -183,11 +222,15 @@ def vote_prompt(task: GameTask) -> str:
                 "stage": "PK" if entry.get("stage") == "pk" else "常规",
                 "speeches": utterances,
             })
-    rule = "没有可用发言时可以只说「我弃权」。" if task.allow_abstain else "本次是 PK 投票，禁止弃权。"
+    rule = "只有全部历轮均无可用描述或无合法目标时才弃权。" if task.allow_abstain else "本次是 PK 投票，禁止弃权。"
     return (
-        f"根据公开发言选择一名合法候选，只输出「我投N号」。{rule}\n"
+        "依次看历轮发言有无前后矛盾、与自己词的特征不符、与其他玩家共同特征不相容。"
+        "证据弱或并列也从合法候选中选一人，不固定选最小号。话少、风格和钝度本身不算嫌疑。"
+        f"本人席位与词牌仅供私下判断，公开只交「我投N号」或规则允许的「我弃权」。{rule}\n"
         + json.dumps({
             "round": public.get("round") if type(public.get("round")) is int else None,
+            "own_seat": task.seat,
+            "own_word": task.word,
             "eligible_seats": task.choices,
             "published_speeches": rounds,
         }, ensure_ascii=False)
@@ -221,8 +264,10 @@ class AgentsPlayer:
             return "我弃权"
 
         prompt = vote_prompt(task) if task.kind == "vote" else task.text
-        if task.kind == "eulogy" and own_word:
-            prompt += f"\n仅供检查禁词，你自己收到的牌词是【{own_word}】。不得在遗言中提到它。"
+        if task.kind == "eulogy":
+            prompt += "\n点名一位其他玩家，用「」引用该座位公开说过的连续几个字。"
+            if own_word:
+                prompt += f"\n仅供检查禁词，你自己收到的牌词是【{own_word}】。不得在遗言中提到它。"
         quote = eulogy_quote(task, own_seat, own_word) if task.kind == "eulogy" and own_seat and own_word else None
         pk_vote = task.kind == "vote" and not task.allow_abstain
         attempt_limit = 3 if pk_vote else 2
@@ -241,7 +286,7 @@ class AgentsPlayer:
                 raise
             longest_request = max(longest_request, time.monotonic() - started)
             try:
-                return validate_output(task, result.final_output_as(str), own_word)
+                return validate_output(task, result.final_output_as(str), own_word, own_seat)
             except InvalidOutput as error:
                 audit("draft_rejected", reason=str(error), attempt=attempt)
                 if attempt == attempt_limit:

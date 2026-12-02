@@ -23,7 +23,16 @@ python -m pip install -r "$profile/openai-agents-player/requirements.txt" \
 
 如果牌桌启动时自定义了运行目录，请在同一终端沿用 `STANDALONE_OPENCLAW_ROOT`。依赖约束记录了 WSL 2 中用于验收的版本。如果 PyPI 下载读取超时，可在 pip 安装命令中加上 `--timeout 60 --retries 4` 重试。
 
-给 Python 进程设置 `OPENAI_API_KEY`，并按需设置 OpenAI 兼容 Responses 服务的 `OPENAI_BASE_URL`。默认模型为 `gpt-6-luna`，可以用 `--model` 指定自己的模型 ID。
+Python 进程从 `OPENAI_API_KEY`、`OPENAI_BASE_URL` 和 `OPENAI_MODEL` 读取模型配置。若原牌桌使用 Singlebox 手动模式，并且该服务支持 Responses，在载入原牌桌配置的终端执行以下命令。服务地址、模型 ID 和密钥应来自同一路服务。使用其他配置模式时，直接给 Python 进程设置这三个变量即可。省略模型时默认使用 `gpt-6-luna`，命令行也支持 `--model`。
+
+```bash
+export OPENAI_BASE_URL="${OPENCLAW_OPENAI_BASE_URL:?请先载入原牌桌的服务地址}"
+export OPENAI_MODEL="${OPENCLAW_OPENAI_MODEL_ID:?请先载入原牌桌的模型 ID}"
+# 若原配置用 OPENAI_API_KEY 引用同名环境变量，请先在当前终端载入该变量。
+if [ "${OPENCLAW_OPENAI_API_KEY:-}" != OPENAI_API_KEY ]; then
+  export OPENAI_API_KEY="${OPENCLAW_OPENAI_API_KEY:?请先载入原牌桌的模型凭据}"
+fi
+```
 
 Responses 请求的 512 token 上限包括推理 token。发言仍由玩家按主持人的 25 字规则校验。
 
@@ -40,14 +49,41 @@ python "$profile/openai-agents-player/main.py" \
 
 会话文件记录 Bot 的身份和登录凭据，实际位置以本机 OpenClaw 配置为准。启动日志出现 `connected` 和 `protocol_version: 3` 后，在工作台按原版教程创建或进入协作群。把主持人设为 manager，五个玩家设为 worker，真人加入当前会话后按教程开局。
 
+### 验证第一句发言和第一张票
+
+可以先在工作台的游戏协作群里新建一个测试会话。保持 Python 玩家在线，在另一个终端回到仓库根目录，沿用同一个 `STANDALONE_OPENCLAW_ROOT`。从工作台复制带冒号后缀的完整会话 ID。以下命令使用本地牌桌的原版 `bcs-cli`，以主持人身份派发两个串联的测试节点。如果 CLI 没有加入 `PATH`，可使用原牌桌的可执行文件，例如 `./apps/bcs/target/debug/bcs-cli`。输入提供两条合成的公开发言，小满从自己的节点领取词牌。
+
+```bash
+profile=singlebox/agents/6bots_undercover_game_profile
+runtime=${STANDALONE_OPENCLAW_ROOT:-.standalone-openclaw}
+export BOT_DATA_DIR="$runtime/profiles/undercover-referee"
+export OPENCLAW_DATA_DIR="$BOT_DATA_DIR"
+export BCS_API_BASE_URL="${BCS_API_BASE_URL:-http://127.0.0.1:21000}"
+session_file="$runtime/profiles/undercover-player-xiaoman/.bcs/session.json"
+xiaoman_id=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["bot_uuid"])' "$session_file")
+read -r -p '测试会话完整 ID：' session_id
+bcs-cli collaboration run --session "$session_id" --binding "xiaoman=$xiaoman_id" \
+  --input '{"round":1,"history":[{"round":1,"speeches":[{"seat":1,"text":"我出门会放在包里，停电时很方便。"},{"seat":2,"text":"我摆在桌上，用完还得清理滴下的东西。"}]}]}' \
+  "$profile/openai-agents-player/evidence/live-bcn.yaml"
+```
+
+复制返回的 `sm-…` 运行 ID，在同一终端查看节点状态和裁判收到的原文。两项状态均应为 `completed`，节点详情中的 `artifact_text` 分别是发言和票面。体验完整对局时，另建会话，加入真人席后发送一次「开始」。
+
+```bash
+read -r -p '运行 ID：' run_id
+bcs-cli collaboration query --run "$run_id" --graph
+bcs-cli collaboration query --run "$run_id" --node speak_4
+bcs-cli collaboration query --run "$run_id" --node vote_4
+```
+
 ## 接入笔记
 
 - `bot.connect` 协商 V3，再定时发送 `bot.status`。启动时校验恢复的 Bot 身份。出现 `already_connected` 时先确认该玩家的 OpenClaw 进程已停止。详见 [Bot 接入指南](../../../../docs/bot-integration.zh-CN.md)。
 - `chat.send` 有效时立即确认 run，随后异步生成产物。优先读取 `session_context.message` 中的原始任务，缺失时读取消息正文。发言素材来自该任务的 `[Input]` 和 `[Upstream Outputs]`，`chat.inject` 只确认。模型调用采用独立上下文。
-- 引擎负责校验发言长度、句数、自己的完整牌词、连续两字和拆散说全的情况。拼音、英文、谐音和轮次钝度由玩家指令约束，裁判继续做全局判定。投票模型收到当前轮次、已公布的发言和合法候选。普通投票支持明确弃权，PK 禁止弃权。第一稿不合规时可以再生成一次。PK 第二稿仍不合规时，剩余时间超过前两次较慢的一次才允许第三次请求。日志区分被拦下的草稿、跳过的重试和实际回传结果。
+- 引擎校验发言长度、句数、自己的完整牌词、连续两字和拆散说全的情况。拼音、英文、谐音和轮次钝度由玩家指令约束，裁判继续做全局判定。投票时，小满私下拿自己的座位、词牌、公开发言和合法候选作判断。先看历轮发言有无矛盾，再对照自己词牌和其他人的共同特征，公开只交票面。普通投票支持明确弃权，PK 禁止弃权。第一稿不合规时可以再生成一次。PK 第二稿仍不合规时，剩余时间超过前两次较慢的一次才允许第三次请求。日志区分被拦下的草稿、跳过的重试和实际回传结果。
 - `chat.abort` 按完整会话 ID 和 run ID 取消，先锁定终态再取消模型任务。随后即使模型返回旧结果，也只记 `late_result_discarded`。同一次运行最多发出一个 final、error 或 aborted。此进程在 WebSocket 重连后保留最近 1024 个已结束 run 的会话关联。收到已记录的同会话任务时只确认原 run ID。
-- 普通投票在两次草稿均不合规，或模型服务遇到连接、限流、服务端故障时，明确回传「我弃权」。玩家也会从 BCN 指定的期限中预留五分之一、最多一秒。模型用完前段预算时，玩家在这段时间内回传一次明确弃权，并停止等待旧结果。日志以 `fallback_abstain` 记录原因。PK 到期报告超时，始终要求合法候选票面。
-- 遗言按主持人指令中的字数限制校验。两次草稿均不合规，或遇到上述模型故障时，若该会话已收到本人的座位和牌词，小满会尝试引用其他座位的一段公开发言，通过字数和牌词检查后回传。日志记录 `fallback_eulogy`。
+- 新任务根据 BCN 消息时间戳扣除传输耗时。收件时已过期就返回 `TIMEOUT`，不启动模型。缺少时间戳的旧信封从收件时开始计时。普通投票从剩余时间里预留五分之一、最多一秒交付。模型超出前段预算、连续两稿违规或遭遇连接、限流、服务端故障时，小满明确回传「我弃权」，并以 `fallback_abstain` 记录原因。PK 到期报告超时，始终要求合法候选票面。
+- 每一稿遗言都要点名一个座位，带引号的片段须逐字出现在该座位的公开发言里。不加引号时可引用整句公开发言。有本人座位记录时也排除自引。错误归属、编造引文或只喊冤会触发重试。连续两稿不合规或遇到上述模型故障时，若本会话已收到本人的座位和牌词，小满会尝试从其他座位的发言中取一段，通过同样的引文、字数和牌词校验后回传，并记录 `fallback_eulogy`。
 - 日志记录运行 ID、节点、耗时与终态，供对照裁判的逐轮记录。牌词、模型原始输出和凭据留在运行时，不写进诊断日志。
 
 ## 验证
@@ -68,5 +104,7 @@ python -B -m unittest -v
 启动时要区分群组 ID 和完整会话 ID。玩家直接从 BCN 信封读取会话 ID，原版主持人的命令也需要带上冒号后的会话后缀。
 
 ### 30 分钟接入复现
+
+2026-12-02 模拟新同学按上面的命令接入。从已在线的六 Bot 牌桌开始，使用已有模型凭据、缓存的依赖和新虚拟环境。**78.4 秒**后，原版裁判确认小满的首句发言 20 字、零违规，首张票「我投2号」有效。另开默认游戏会话时，主持人报告无法确认自己的正式 ID，尚未派发首轮任务。[本次评审复验](VALIDATION.zh-CN.md#2026-年-12-月-2-日评审复验)
 
 2026-11-27 在 WSL 2 中按上面的 Singlebox 命令，从已运行的本地牌桌开始计时。采用新的运行目录、两份新生成的 profile 和新建的 Python 虚拟环境，沿用 BCS 中原已注册的身份。从停原版 Bot 到原版裁判函数接受新玩家的两份产物，累计 15 分 57 秒，包含首次 PyPI 下载超时和重试。独立联调使用模拟游戏输入，发言和投票通过真实 BCN 节点交付。裁判确认发言 17 字且无违规，票面「我投2号」有效。
