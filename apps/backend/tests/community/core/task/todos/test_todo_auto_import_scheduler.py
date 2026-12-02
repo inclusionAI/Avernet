@@ -13,6 +13,7 @@ from agentclaw.community.core.task.todos.auto_import_bot_dispatch import (
 from agentclaw.community.core.task.todos.auto_import_models import (
     TodoAutoImportRuleRecord,
     TodoAutoImportRuleStatus,
+    TodoAutoImportScheduleType,
     TodoAutoImportTriggerStatus,
 )
 from agentclaw.community.core.task.todos.auto_import_scheduler import (
@@ -26,13 +27,16 @@ NOW = datetime(2026, 11, 27, 12, 0, tzinfo=timezone.utc)
 def _rule(**overrides: Any) -> TodoAutoImportRuleRecord:
     values: dict[str, Any] = {
         "rule_id": "rule_1",
+        "name": "自动导入",
         "space_id": 7,
         "source_container_ids": ("W1", "P1"),
         "filter_text": "高优研发事项",
         "bot_id": "team_1",
         "scheduler_bot_id": "scheduler_bot",
         "trigger_interval_seconds": 1800,
+        "schedule_type": TodoAutoImportScheduleType.INTERVAL,
         "cron_expression": "*/30 * * * *",
+        "timeout_secs": 1800,
         "status": TodoAutoImportRuleStatus.ENABLED,
         "cursor_updated_at": None,
         "created_by": "user_1",
@@ -167,6 +171,8 @@ def test_dispatch_loads_skill_and_sends_only_dynamic_scan_context() -> None:
     assert payload == {
         "action": "todo.auto_import.scan",
         "rule_id": "rule_1",
+        "rule_name": "自动导入",
+        "timeout_secs": 1800,
         "space_id": 7,
         "source_type": "dima",
         "source_container_ids": ["W1", "P1"],

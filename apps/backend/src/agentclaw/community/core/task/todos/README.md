@@ -280,9 +280,11 @@ permission. Each rule keeps two Bot roles separate: `bot_id` is the Space-eligib
 Bot assigned to imported Todos, while `scheduler_bot_id` is a Bot available in the
 current Space and selected to execute the scheduled automation. The service
 validates both scopes independently. `trigger_interval_seconds` is the interval
-between automation triggers, not a Todo or Bot execution timeout; the optional
-five-field `cron_expression` is an additional scheduling hint for the external
-Agent. Rule-bound Todo creation takes `space_id`, `bot_id`, and `created_by` only
+between automation triggers for `schedule_type="interval"`, not a Todo or Bot
+execution timeout; `schedule_type="cron"` evaluates the five-field
+`cron_expression` in the backend scheduler. `name` is a required display
+name and `timeout_secs` bounds one dispatch; both are passed to the scheduler
+Bot. Rule-bound Todo creation takes `space_id`, `bot_id`, and `created_by` only
 from the rule; the caller cannot override them. An external Agent scans every
 configured Dima container, interprets the natural-language filter, creates
 matching Todos, and writes one checkpoint per processed item. It should query Dima with
