@@ -60,6 +60,17 @@ existing membership state and are hidden in restricted single-Group views.
 The filter popover contains only Group kinds; its active indicator reflects
 only the kind filter. See the [sidebar filter tests](test/pages/Workspace/components/GroupSidebar/GroupSidebar.filterPopover.test.tsx).
 
+## Collaboration chat title and avatars
+
+The chat header shows the selected Session title and its own member avatars
+and counts. With no Session selected, it shows the Group name and roster.
+When only a total is available, the header does not infer a user/Bot split.
+The empty Session screen uses the Group list's avatar rendering: member
+images when available, with the same ID-seeded fallback for Bots. It keeps
+its existing three-avatar limit and overflow count. See the
+[header](test/pages/Workspace/components/GroupHeader.test.tsx) and
+[empty state](test/pages/Workspace/components/GroupChatPane/GroupChatEmptyState.test.tsx) tests.
+
 ## Leaving a collaboration Session
 
 [Session leave](src/services/workspace/sessionService.ts) succeeds when the
