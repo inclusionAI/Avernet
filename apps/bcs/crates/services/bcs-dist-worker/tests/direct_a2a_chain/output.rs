@@ -118,6 +118,51 @@ async fn mixed_output_survives_blob_storage_follow_and_final_restore() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn direct_a2a_stream_completes_at_and_above_the_legacy_step_limit() {
+    for count in [100, 120] {
+        let (f, app, tid) = setup().await;
+        let request = Request::post("/a2a/agents/analyst")
+            .header("content-type", "application/json")
+            .body(Body::from(json!({
+                "jsonrpc":"2.0", "id":"stream", "method":"SubscribeToTask", "params":{"id":tid.0},
+            }).to_string()))
+            .unwrap();
+        let response = app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.headers()["content-type"], "text/event-stream");
+
+        report(&f, &tid, 1, AgentEventKind::Snapshot,
+            json!({"task":{"status":{"state":"TASK_STATE_WORKING"},"artifacts":[]}})).await;
+        let expected: Vec<_> = (0..count).map(|index| format!("delta-{index:010}")).collect();
+        for (index, text) in expected.iter().enumerate() {
+            report(&f, &tid, index as u64 + 2, AgentEventKind::Delta,
+                json!({"artifact":{"artifactId":"answer","parts":[{"text":text}]},"append":index != 0})).await;
+        }
+        // No final artifact replacement: a missed Delta cannot be hidden by Final.
+        report(&f, &tid, count as u64 + 2, AgentEventKind::Final, json!({"state":"completed"})).await;
+
+        let (task, body) = tokio::join!(
+            terminal(&f, &app, &tid),
+            tokio::time::timeout(Duration::from_secs(15), axum::body::to_bytes(response.into_body(), 1 << 20)),
+        );
+        assert_eq!(task["status"]["state"], "TASK_STATE_COMPLETED", "{count} Deltas");
+        let full_text = expected.concat();
+        assert_eq!(full_text.len(), count * 16);
+        assert_eq!(task["artifacts"][0]["parts"], json!([{"text":full_text}]));
+        let frames: Vec<Value> = std::str::from_utf8(&body.unwrap().unwrap()).unwrap().lines()
+            .filter_map(|line| line.strip_prefix("data: "))
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert_eq!(frames.last().unwrap()["result"]["statusUpdate"]["status"]["state"], "TASK_STATE_COMPLETED");
+        let streamed: Vec<_> = frames.iter()
+            .filter_map(|frame| frame["result"]["artifactUpdate"]["artifact"]["parts"].as_array())
+            .flatten().map(|part| part["text"].as_str().unwrap()).collect();
+        assert_eq!(streamed, expected);
+        let dispatch = f.dispatch.get(&Did(format!("{}.agent.1", tid.0))).await.unwrap().unwrap();
+        assert!(dispatch.view.control.cancel.is_none(), "successful streaming must not request cancel");
+    }
+}
+
+#[tokio::test(start_paused = true)]
 async fn final_artifact_action_limit_counts_the_finish_action() {
     for (count, expected) in [(31, "TASK_STATE_COMPLETED"), (32, "TASK_STATE_FAILED")] {
         let (f, app, tid) = setup().await;
