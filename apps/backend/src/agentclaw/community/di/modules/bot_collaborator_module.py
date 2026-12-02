@@ -16,6 +16,9 @@ bindings exist so production routes can use ``Injected(...)``.
 from __future__ import annotations
 
 from agentclaw.community.core.bot_management.addressing import BotAddressResolverProtocol
+from agentclaw.community.core.bot_management.services.accs_registry_service import (
+    AccsBotRegistryService,
+)
 from injector import Binder, Injector, Module, inject, provider, singleton
 
 from agentclaw.community.api.collaborator_lock_service import (
@@ -167,6 +170,7 @@ class BotCollaboratorModule(Module):
         credentials_admins_writer: DeviceCredentialsAdminsWriter,
         space_access_service: SpaceAccessServiceProtocol,
         manager_sync: BotManagerSyncProtocol,
+        accs_registry: AccsBotRegistryService,
         member_management_capability_service: MemberManagementCapabilityService,
     ) -> CollaboratorService:
         """Construct ``CollaboratorService``.
@@ -179,6 +183,10 @@ class BotCollaboratorModule(Module):
         (``BotManagerSyncProtocol``)：feature 关闭或栈不可用时由
         ``BotManagerSyncModule`` 绑定 ``DisabledBotManagerSync``（零资源），
         协作变更回调把同步请求只送进这个入口、失败不上抛。
+
+        ``accs_registry`` 是 OCB → accs 的 S2S 客户端：协作者授权的全量
+        收敛推送同样只发生在提交成功后的回调里，未配置 accs 时服务层
+        自身跳过（与 manager_sync 的 best-effort 视角一致）。
         """
         return CollaboratorService(
             collaborator_repo=collaborator_repo,
@@ -187,6 +195,7 @@ class BotCollaboratorModule(Module):
             credentials_admins_writer=credentials_admins_writer,
             space_access_service=space_access_service,
             manager_sync=manager_sync,
+            accs_registry=accs_registry,
             member_management_capability_service=member_management_capability_service,
         )
 

@@ -135,6 +135,9 @@ from agentclaw.community.core.repository.protocols.bot import (
     BotConfigManifestApplyRepositoryProtocol,
 )
 from agentclaw.community.core.repository.protocols.bot import TemplateRepository
+from agentclaw.community.core.bot_management.services.accs_registry_service import (
+    AccsBotRegistryService,
+)
 from agentclaw.community.core.bot_management.services.bcn_service import BcnService
 from agentclaw.community.core.bot_management.services.bot_service import BotService
 from agentclaw.community.core.repository.protocols.identity import (
@@ -221,7 +224,11 @@ from agentclaw.community.core.devices.services.device_accessor import DeviceAcce
 from agentclaw.community.plugin_api.database import DatabasePlugin
 from agentclaw.community.plugin_api.drm import DRMReaderPlugin
 from agentclaw.community.plugin_api.auth_relationship import AuthRelationshipPlugin
-from agentclaw.community.plugin_api.http_client import QUALIFIER_BCN, HttpClient
+from agentclaw.community.plugin_api.http_client import (
+    QUALIFIER_ACCS_REGISTRY,
+    QUALIFIER_BCN,
+    HttpClient,
+)
 from agentclaw.community.plugin_api.passport import PassportPlugin
 from agentclaw.community.plugin_api.skill_repo_sync import SkillRepoSyncPlugin
 from agentclaw.community.core.repository.implementations.bot.bot import (
@@ -481,6 +488,19 @@ class BotManagementModule(Module):
 
     @singleton
     @provider
+    @inject
+    def accs_bot_registry_service(
+        self,
+        http_client: Annotated[HttpClient, QUALIFIER_ACCS_REGISTRY],
+        accs_registry_config: cfg.AccsRegistryConfig,
+    ) -> AccsBotRegistryService:
+        """OCB → accs S2S 客户端（accs_registry-qualified HttpClient + 配置）。"""
+        return AccsBotRegistryService(
+            http_client=http_client, config=accs_registry_config
+        )
+
+    @singleton
+    @provider
     def restart_backup_dependencies(self, injector: Injector) -> RestartBackupDependencies:
         # Store factories only: no provider is resolved for non-coding engines,
         # and coding resolves just its selected backend within the strategy.
@@ -503,6 +523,7 @@ class BotManagementModule(Module):
         skill_set_factory: SkillSetServiceFactory,
         cleanup_service: BotCleanupService,
         bcn_service: BcnService,
+        accs_bot_registry_service: AccsBotRegistryService,
         bot_publish_repo: BotPublishRepositoryProtocol,
         passport_plugin: PassportPlugin,
         oss_record_repo: OssToNasRecordRepository,
@@ -539,6 +560,7 @@ class BotManagementModule(Module):
             skill_set_factory=skill_set_factory,
             cleanup_service=cleanup_service,
             bcn_service=bcn_service,
+            accs_registry=accs_bot_registry_service,
             bot_publish_repo=bot_publish_repo,
             passport_plugin=passport_plugin,
             oss_record_repo=oss_record_repo,

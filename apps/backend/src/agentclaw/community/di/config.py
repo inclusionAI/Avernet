@@ -96,6 +96,22 @@ class BcnConfig:
     provider_registration_enabled: bool = False
 
 
+@dataclass(frozen=True)
+class AccsRegistryConfig:
+    """ACCS 协作平面的 S2S 同步入口（``accs_registry`` user_config block）。
+
+    OCB 侧 Bot 生命周期/协作者事实向 accservice 单向镜像（规格见
+    agentcoding 仓 ``docs/specs/2026-12-01-ocb-accs-lifecycle-sync.md``）：
+    ``base_url`` 是本部署的 accs 服务地址，``token`` 是 accs 网关签发的
+    服务 token。两者都由部署 overlay（SOFAPy ``user_config``）注入，
+    **绝不落库、绝不透传前端**。空 ``base_url`` ⇒ 同步整层跳过 ——
+    devbox 与未接入环境的合法形态，与 BcnConfig 的降级口径一致。
+    """
+
+    base_url: str = ""
+    token: str = ""
+
+
 # ── Task runner dispatch (community, public) ────────────────────────────
 #
 # ``openapi_bot`` / ``bcs_client`` blocks — task ``single_bot`` / ``coop_group``

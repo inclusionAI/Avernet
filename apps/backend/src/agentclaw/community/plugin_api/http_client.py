@@ -171,6 +171,7 @@ QUALIFIER_BCN = "bcn"
 QUALIFIER_GENERAL = "general"
 QUALIFIER_MASA_AGENT_EVAL = "masa_agent_eval"
 QUALIFIER_CLAWWEB = "clawweb"
+QUALIFIER_ACCS_REGISTRY = "accs_registry"
 """General-purpose HttpClient with ``base_url=""`` — callers pass full absolute
 URLs so no base-URL prefix is prepended. Use when the target host varies
 per-call (e.g. BaaS ``invoke_http`` / ``get_http_info`` where the container

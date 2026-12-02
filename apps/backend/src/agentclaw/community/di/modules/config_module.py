@@ -362,6 +362,19 @@ class ConfigModule(Module):
 
     @singleton
     @provider
+    def accs_registry(self) -> cfg.AccsRegistryConfig:
+        """accs 协作平面 S2S 通道配置（中性空缺省；部署 overlay 写
+        ``user_config.accs_registry`` 注入 base_url + 服务 token）。空
+        base_url ⇒ 同步整层跳过。"""
+        block = _block("accs_registry")
+        defaults = cfg.AccsRegistryConfig()
+        return cfg.AccsRegistryConfig(
+            base_url=block.get("base_url", defaults.base_url),
+            token=block.get("token", defaults.token),
+        )
+
+    @singleton
+    @provider
     def llm_harness(self) -> cfg.LLMHarnessConfig:
         """Harness LLM config (neutral empty defaults; corp env overlays set the
         endpoint/secret name via the ``llm`` yaml block)."""
