@@ -35,9 +35,9 @@ class BotMcpConfigWrite(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    headers: dict[str, StrictStr | None] = Field(
+    headers: dict[str, StrictStr | None] | None = Field(
         default_factory=dict,
-        description="Header changes by case-insensitive name. Null values clear individual overrides.",
+        description="Header changes by case-insensitive name. Null preserves headers; null values clear individual overrides.",
         repr=False,
     )
     url: StrictStr | None = Field(
@@ -95,10 +95,13 @@ async def put_bot_mcp_config(
     service: MCPScopedConfigServiceProtocol = Injected(MCPScopedConfigServiceProtocol),
 ) -> Envelope[BotMcpConfigWriteResult]:
     """Patch the addressed Bot's MCP overrides and project if the MCP is effective."""
+    patch = credential_body.model_dump(exclude_unset=True)
+    if patch.get("headers", {}) is None:
+        del patch["headers"]
     updated = await service.patch_bot(
         bot=bot,
         server_code=server_code,
-        patch=cast(BotMCPConfigPatch, credential_body.model_dump(exclude_unset=True)),
+        patch=cast(BotMCPConfigPatch, patch),
     )
     return envelope(
         BotMcpConfigWriteResult(
