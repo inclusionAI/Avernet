@@ -275,4 +275,16 @@ pub trait GroupRepoPort: Send + Sync {
             "Group authorization snapshot reads are not implemented".to_string(),
         ))
     }
+
+    /// Current group and catalog labels in one authoritative read. Only a
+    /// missing group returns None; read/decoding errors must never withdraw a card.
+    async fn read_publication_snapshot(
+        &self,
+        _group_id: &str,
+    ) -> ServiceResult<Option<crate::types::group_publication::GroupPublicationSnapshot>>
+    {
+        Err(ServiceError::InternalError(
+            "Group publication snapshot reads are not configured".to_string(),
+        ))
+    }
 }

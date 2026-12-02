@@ -11,29 +11,82 @@ pub(super) fn apply_memory_group_mutation(
 ) -> ServiceResult<()> {
     match mutation {
         GroupEventfulMutation::PatchMutableFields(patch) => {
+            let mut changed = patch.catalog_labels.is_some();
             if let Some(label) = &patch.label {
+                changed |= group.label.as_ref() != Some(label);
                 group.label = Some(label.clone());
             }
             if let Some(context) = &patch.context {
+                changed |= group.context.as_ref() != Some(context);
                 group.context = Some(context.clone());
             }
             if let Some(opening_message) = &patch.opening_message {
+                changed |= group.opening_message != *opening_message;
                 group.opening_message = opening_message.clone();
             }
+            // Spec §3: validate the explicit switch against the post-commit
+            // candidate (post-patch visibility) BEFORE the private flip clears
+            // it, so a `private + true` combination is rejected as one unit.
+            if let Some(supported) = patch.support_a2a {
+                let effective_visibility = patch
+                    .visibility
+                    .as_deref()
+                    .unwrap_or(&group.visibility)
+                    .to_string();
+                if supported
+                    && (group.group_kind != GroupKind::Normal
+                        || effective_visibility != "public")
+                {
+                    return Err(ServiceError::InvalidOperation {
+                        message: "support_a2a requires a public normal collaboration group"
+                            .to_string(),
+                        request_id: None,
+                    });
+                }
+            }
             if let Some(visibility) = &patch.visibility {
+                changed |= group.visibility != *visibility;
                 group.visibility = visibility.clone();
+                if group.visibility != "public" {
+                    group.support_a2a = false;
+                }
+            }
+            if let Some(supported) = patch.support_a2a {
+                changed |= group.support_a2a != supported;
+                group.support_a2a = supported;
             }
             if let Some(delivery) = patch.default_bot_final_delivery {
+                let current = group
+                    .routing_policy
+                    .as_ref()
+                    .map(|policy| policy.default_bot_final_delivery)
+                    .unwrap_or_default();
+                changed |= current != delivery;
                 group
                     .routing_policy
                     .get_or_insert_with(Default::default)
                     .default_bot_final_delivery = delivery;
             }
             if let Some(mode) = patch.human_mention_notify_mode {
+                changed |= group.human_mention_notify_mode != mode;
                 group.human_mention_notify_mode = mode;
             }
+            if !changed {
+                return Err(ServiceError::Conflict(format!(
+                    "Group '{}' mutation is already applied",
+                    group.id
+                )));
+            }
         }
-        GroupEventfulMutation::UpdateStatus(status) => group.status = *status,
+        GroupEventfulMutation::UpdateStatus(status) => {
+            if group.status == *status {
+                return Err(ServiceError::Conflict(format!(
+                    "Group '{}' mutation is already applied",
+                    group.id
+                )));
+            }
+            group.status = *status;
+        }
         GroupEventfulMutation::AddParticipant {
             participant,
             actor_is_public,
@@ -106,6 +159,16 @@ pub(super) fn apply_memory_group_mutation(
             }
         }
         GroupEventfulMutation::UpdateRoutingPolicy(policy) => {
+            let current = serde_json::to_value(&group.routing_policy)
+                .map_err(|error| ServiceError::InternalError(error.to_string()))?;
+            let requested = serde_json::to_value(Some(policy))
+                .map_err(|error| ServiceError::InternalError(error.to_string()))?;
+            if current == requested {
+                return Err(ServiceError::Conflict(format!(
+                    "Group '{}' mutation is already applied",
+                    group.id
+                )));
+            }
             group.routing_policy = Some(policy.clone());
         }
         GroupEventfulMutation::Delete => {}

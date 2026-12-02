@@ -269,7 +269,18 @@ async fn sqlite_group_cards_lifecycle_and_rollback() {
 async fn mysql_group_cards_full_chain_lifecycle_and_rollback() {
     let database = mysql_chain::MysqlConformanceDb::open_empty().await;
     let versions = database.apply_full_migration_chain().await;
-    assert_eq!(versions.last(), Some(&48));
+    assert_eq!(versions.last(), Some(&56));
+    // The ordinary utf8mb4 collation matches an ASCII alias to this older ID.
+    // It must not make an unaddressable Group manually publishable.
+    let repo = store(database.plugin.clone(), DbSqlFlavor::Mysql, ENV);
+    let mut historical = group("café", GroupStrategy::Chat);
+    historical.visibility = "public".into();
+    repo.upsert(historical).await.unwrap();
+    assert_eq!(repo.read_publication_snapshot("cafe").await.unwrap().unwrap().group_id, "café");
+    assert!(repo.patch_mutable_fields("cafe", GroupMutableFieldsPatch {
+        support_a2a: Some(true), ..Default::default()
+    }).await.is_err());
+    assert!(!repo.read_publication_snapshot("café").await.unwrap().unwrap().support_a2a);
     lifecycle(database.plugin.clone(), DbSqlFlavor::Mysql).await;
     failures_and_cost(database.plugin.clone(), DbSqlFlavor::Mysql).await;
     database.close().await;

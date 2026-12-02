@@ -17,6 +17,7 @@ use bcs_service_api::application::v1::{
     ManagerWorkerConfiguration, Membership, MembershipFilter,
     NormalGroupSummary, Page, Participant as V1Participant, ParticipantSummary,
     PreparedGroupEventSubscriptions,
+    DisableGroupA2a, GroupA2aSettingReceipt,
     Principal,
     StateMachineConfiguration, StateMachineDefinition, StateMachineDefinitionReference,
     StateMachineParticipantBinding, UpdateGroup, UpdateGroupParticipant,

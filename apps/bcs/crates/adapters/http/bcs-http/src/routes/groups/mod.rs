@@ -17,6 +17,7 @@ use bcs_service_api::application::v1::{
     CreateCollaborationGroup, CreateDirectMessageGroup, CreateGroup as V1CreateGroup,
     CreateGroupSpec, CreateParticipant, EventPayload, EventPayloadMode, EventSinkInput,
     GroupDeliveryPolicy, GroupDetail as V1GroupDetail, GroupPatch, GroupVisibility,
+    DisableGroupA2a,
     InlineGroupEventSubscriptionRequest, ManagerWorkerConfiguration,
     ParticipantRole as V1ParticipantRole, StateMachineConfiguration, StateMachineDefinition,
     StateMachineDefinitionContent, StateMachineParticipantBinding, UpdateGroup,

@@ -941,6 +941,7 @@ CollaborationGroupDetail:
     - participants
     - driver_bot_uuid
     - collaboration
+    - supportA2A
     - human_mention_notify_mode
     - created_at
     - updated_at
@@ -974,6 +975,13 @@ CollaborationGroupDetail:
       type: string
     collaboration:
       $ref: "#/CollaborationConfiguration"
+    supportA2A:
+      type: boolean
+      description: >-
+        Whether this normal collaboration Group is configured as an A2A
+        Agent: the actual persisted value, never implied from visibility.
+        Direct-message Groups never carry the field — a DM can never be
+        configured as an A2A Agent.
     human_mention_notify_mode:
       $ref: "#/HumanMentionNotifyMode"
     created_at:
@@ -1152,6 +1160,58 @@ GroupDetailEnvelope:
       type: string
     data:
       $ref: "#/GroupDetail"
+    traceId: {$ref: './shared.yaml#/TraceId'}
+    request_id:
+      type: string
+
+GroupA2aSettingReceipt:
+  type: object
+  additionalProperties: false
+  required:
+    - group_id
+    - version
+    - visibility
+    - supportA2A
+  description: >-
+    Management receipt of a standalone A2A withdrawal: a Group PATCH whose
+    body carried exactly `{"supportA2A": false}`. `version` is the Group
+    version locked by this commit — a repeated close reports the current
+    version without advancing it. Only the withdrawal returns this shape;
+    every other successful PATCH keeps returning the Group detail.
+  properties:
+    group_id:
+      type: string
+    version:
+      type: integer
+    visibility:
+      $ref: "#/GroupVisibility"
+    supportA2A:
+      type: boolean
+      const: false
+
+GroupUpdateEnvelope:
+  type: object
+  additionalProperties: false
+  required:
+    - code
+    - message
+    - data
+    - request_id
+  properties:
+    code:
+      const: 20000
+    message:
+      type: string
+    data:
+      description: >-
+        Updated Group detail — or, for the standalone A2A withdrawal
+        request `{"supportA2A": false}` only, the withdrawal receipt. The
+        receipt is distinguished by its closed field set: it has no `kind`
+        tag and no collaboration detail field.
+      oneOf:
+        - $ref: "#/CollaborationGroupDetail"
+        - $ref: "#/DirectMessageGroupDetail"
+        - $ref: "#/GroupA2aSettingReceipt"
     traceId: {$ref: './shared.yaml#/TraceId'}
     request_id:
       type: string

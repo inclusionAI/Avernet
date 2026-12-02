@@ -121,6 +121,9 @@ impl GroupServiceImpl {
             driver_bot_owner,
             driver_bot_owner_name,
             collaboration,
+            // The switch is read from the same authoritative Group
+            // detail/commit snapshot this projection is built from (spec §3).
+            support_a2a: group.support_a2a,
             human_mention_notify_mode: common.human_mention_notify_mode,
             created_at: common.created_at,
             updated_at: common.updated_at,

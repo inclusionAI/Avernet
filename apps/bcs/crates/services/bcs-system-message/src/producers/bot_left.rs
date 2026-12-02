@@ -119,6 +119,7 @@ mod tests {
             version: 0,
             record_status: "active".to_string(),
             visibility: "private".to_string(),
+            support_a2a: false,
         };
 
         let event = SystemMessageEvent::BotLeft {
@@ -185,6 +186,7 @@ mod tests {
             version: 0,
             record_status: "active".to_string(),
             visibility: "private".to_string(),
+            support_a2a: false,
         };
 
         let event = SystemMessageEvent::BotLeft {

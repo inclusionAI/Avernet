@@ -109,6 +109,7 @@ fn create_cmd(
         group_kind: None,
         group_strategy: None,
         visibility: None,
+        support_a2a: false,
         provisioning: false,
     }
 }
@@ -267,6 +268,7 @@ async fn create_group_sponsorship_requires_current_edge() {
             group_kind: None,
             group_strategy: None,
             visibility: None,
+            support_a2a: false,
             provisioning: false,
         })
         .await
@@ -376,6 +378,7 @@ async fn public_group_rejects_non_public_controlled_bot() {
             group_kind: None,
             group_strategy: None,
             visibility: Some("public".into()),
+            support_a2a: false,
             provisioning: false,
         })
         .await;
@@ -413,6 +416,7 @@ async fn public_group_rejects_non_public_controlled_bot() {
             group_kind: None,
             group_strategy: None,
             visibility: Some("private".into()),
+            support_a2a: false,
             provisioning: false,
         })
         .await

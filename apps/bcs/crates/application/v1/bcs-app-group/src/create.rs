@@ -170,6 +170,11 @@ impl GroupServiceImpl {
             .management
             .create_group(GroupCreateCommand {
                 catalog_labels,
+                // The V1 normal create has no "preserve" state: an omitted
+                // switch is a concrete `false` here (resolved at command
+                // assembly), while the management use case still validates
+                // an explicit enable against the final kind/visibility.
+                support_a2a: request.support_a2a.unwrap_or(false),
                 human_mention_notify_mode: request.human_mention_notify_mode,
                 create_initial_session: true,
                 group_id,

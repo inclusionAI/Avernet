@@ -44,6 +44,7 @@ impl BcsClient {
             auto_start_on_service_invocation: None,
             start_initial_run: None,
             visibility: None,
+            support_a2a: None,
             event_subscriptions: Vec::new(),
         };
 
@@ -135,6 +136,7 @@ impl BcsClient {
             context: context.map(|s| s.to_string()),
             opening_message: None,
             topic: topic.map(|s| s.to_string()),
+            support_a2a: None,
             group_kind: None,
             group_strategy: group_strategy.map(str::to_string),
             originator: None,

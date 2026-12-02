@@ -1073,6 +1073,7 @@ mod tests {
             version: 1,
             record_status: "active".to_string(),
             visibility: "protected".to_string(),
+            support_a2a: false,
         };
         group_repo.upsert(group).await.expect("upsert group");
 

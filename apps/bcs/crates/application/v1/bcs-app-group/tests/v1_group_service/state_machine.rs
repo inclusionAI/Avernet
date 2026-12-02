@@ -17,6 +17,7 @@ async fn state_machine_create_without_runtime_fails_before_persisting_group() {
                 context: None,
                 opening_message: None,
                 visibility: GroupVisibility::Private,
+                support_a2a: None,
                 driver_bot_uuid: "driver".into(),
                 participants: vec![CreateParticipant {
                     actor_id: "worker".into(),
@@ -66,6 +67,7 @@ async fn state_machine_create_rejects_duplicate_participant_binding_names() {
                 context: None,
                 opening_message: None,
                 visibility: GroupVisibility::Private,
+                support_a2a: None,
                 driver_bot_uuid: "driver".into(),
                 participants: vec![CreateParticipant {
                     actor_id: "worker".into(),
@@ -126,6 +128,7 @@ async fn state_machine_runtime_failure_rolls_back_created_group() {
                 context: None,
                 opening_message: None,
                 visibility: GroupVisibility::Private,
+                support_a2a: None,
                 driver_bot_uuid: "driver".into(),
                 participants: vec![CreateParticipant {
                     actor_id: "worker".into(),
@@ -173,6 +176,7 @@ async fn state_machine_create_configures_runtime_and_returns_typed_detail() {
                 context: Some("Execute the workflow".into()),
                 opening_message: None,
                 visibility: GroupVisibility::Private,
+                support_a2a: None,
                 driver_bot_uuid: "driver".into(),
                 participants: vec![CreateParticipant {
                     actor_id: "worker".into(),
@@ -275,6 +279,7 @@ async fn state_machine_create_with_inline_yaml_returns_persisted_definition_ref(
                 context: None,
                 opening_message: None,
                 visibility: GroupVisibility::Private,
+                support_a2a: None,
                 driver_bot_uuid: "driver".into(),
                 participants: vec![CreateParticipant {
                     actor_id: "worker".into(),
@@ -339,6 +344,7 @@ async fn state_machine_create_defers_initial_run_until_required_channel_is_bound
                 context: None,
                 opening_message: None,
                 visibility: GroupVisibility::Private,
+                support_a2a: None,
                 driver_bot_uuid: "driver".into(),
                 participants: vec![CreateParticipant {
                     actor_id: "worker".into(),
@@ -389,6 +395,7 @@ async fn state_machine_create_rejects_human_actors_in_bot_bindings() {
                 context: None,
                 opening_message: None,
                 visibility: GroupVisibility::Private,
+                support_a2a: None,
                 driver_bot_uuid: "driver".into(),
                 participants: vec![CreateParticipant {
                     actor_id: "human_staff-1".into(),
@@ -443,6 +450,7 @@ async fn state_machine_create_preserves_authenticated_human_in_audit_and_start()
                 context: Some("Review the release".into()),
                 opening_message: None,
                 visibility: GroupVisibility::Private,
+                support_a2a: None,
                 driver_bot_uuid: "driver".into(),
                 participants: vec![CreateParticipant {
                     actor_id: "worker".into(),
@@ -515,6 +523,7 @@ async fn state_machine_create_does_not_reread_runtime_for_its_response() {
                 context: None,
                 opening_message: None,
                 visibility: GroupVisibility::Private,
+                support_a2a: None,
                 driver_bot_uuid: "driver".into(),
                 participants: vec![CreateParticipant {
                     actor_id: "worker".into(),
@@ -559,6 +568,7 @@ async fn state_machine_start_failure_removes_runtime_session_and_group() {
                 context: None,
                 opening_message: None,
                 visibility: GroupVisibility::Private,
+                support_a2a: None,
                 driver_bot_uuid: "driver".into(),
                 participants: vec![CreateParticipant {
                     actor_id: "worker".into(),
@@ -630,6 +640,7 @@ async fn deleting_state_machine_group_cancels_runs_and_removes_runtime_state() {
                 context: None,
                 opening_message: None,
                 visibility: GroupVisibility::Private,
+                support_a2a: None,
                 driver_bot_uuid: "driver".into(),
                 participants: vec![CreateParticipant {
                     actor_id: "worker".into(),

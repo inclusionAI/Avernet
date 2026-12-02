@@ -22,6 +22,7 @@
                 context: None,
                 opening_message: None,
                 visibility: GroupVisibility::Private,
+                support_a2a: None,
                 driver_bot_uuid: driver.into(),
                 participants,
                 collaboration: CollaborationConfiguration::Chat(ChatConfiguration {

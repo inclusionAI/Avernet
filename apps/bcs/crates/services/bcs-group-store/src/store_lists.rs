@@ -70,11 +70,11 @@ impl MySqlGroupStore {
                     gp.bot_uuid, gp.role, gs.routing_policy_json, gs.context, gs.opening_message_json, \
                     gs.service_group_uuid, gs.service_mode, gs.version, gs.record_status, \
                     gs.created_ts, gs.updated_ts, \
-                    gp.actor_kind, gp.mode, gp.tags_json, gp.message_view_scope, gs.group_kind, gs.dm_pair_key, gs.group_strategy, gs.visibility, gs.human_mention_notify_mode \
+                    gp.actor_kind, gp.mode, gp.tags_json, gp.message_view_scope, gs.group_kind, gs.dm_pair_key, gs.group_strategy, gs.visibility, gs.human_mention_notify_mode, gs.support_a2a \
              FROM (SELECT group_id, label, status, driver_bot, originator, routing_policy_json, context, opening_message_json, \
                           service_group_uuid, service_mode, version, record_status, \
                           {} AS created_ts, {} AS updated_ts, \
-                          group_kind, dm_pair_key, group_strategy, visibility, human_mention_notify_mode \
+                          group_kind, dm_pair_key, group_strategy, visibility, human_mention_notify_mode, support_a2a \
                    FROM bcs_groups WHERE env = ?{} LIMIT ? OFFSET ?) gs \
              LEFT JOIN bcs_group_participants gp ON gs.group_id = gp.group_id AND gp.env = ?",
             self.flavor.unix_ts("gmt_create"),
@@ -219,7 +219,7 @@ impl MySqlGroupStore {
             "SELECT group_id, label, status, driver_bot, originator, routing_policy_json, context, opening_message_json, \
                               service_group_uuid, service_mode, version, record_status, \
                               {} AS created_ts, {} AS updated_ts, \
-                              group_kind, dm_pair_key, group_strategy, visibility, human_mention_notify_mode \
+                              group_kind, dm_pair_key, group_strategy, visibility, human_mention_notify_mode, support_a2a \
                        FROM bcs_groups WHERE env = ?",
             self.flavor.unix_ts("gmt_create"),
             self.flavor.unix_ts("gmt_modified"),
@@ -253,7 +253,7 @@ impl MySqlGroupStore {
                     gp.bot_uuid, gp.role, gs.routing_policy_json, gs.context, gs.opening_message_json, \
                     gs.service_group_uuid, gs.service_mode, gs.version, gs.record_status, \
                     gs.created_ts, gs.updated_ts, \
-                    gp.actor_kind, gp.mode, gp.tags_json, gp.message_view_scope, gs.group_kind, gs.dm_pair_key, gs.group_strategy, gs.visibility, gs.human_mention_notify_mode \
+                    gp.actor_kind, gp.mode, gp.tags_json, gp.message_view_scope, gs.group_kind, gs.dm_pair_key, gs.group_strategy, gs.visibility, gs.human_mention_notify_mode, gs.support_a2a \
              FROM ({}) gs \
              LEFT JOIN bcs_group_participants gp ON gs.group_id = gp.group_id AND gp.env = ?",
             inner_sql

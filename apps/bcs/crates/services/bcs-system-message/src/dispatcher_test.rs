@@ -332,6 +332,7 @@ async fn dispatch_bot_joined_delivers_to_all_participants() {
         version: 0,
         record_status: "active".to_string(),
         visibility: "private".to_string(),
+        support_a2a: false,
     };
 
     let event = SystemMessageEvent::BotJoined {
@@ -435,6 +436,7 @@ async fn dispatch_bot_joined_persists_per_recipient_and_ws_shows_notification_on
         version: 0,
         record_status: "active".to_string(),
         visibility: "private".to_string(),
+        support_a2a: false,
     };
     let event = SystemMessageEvent::BotJoined {
         group_id: group.id.clone(),
@@ -548,6 +550,7 @@ async fn dispatch_bot_left_with_no_recipients_persists_public_record_and_pushes_
         version: 0,
         record_status: "active".to_string(),
         visibility: "private".to_string(),
+        support_a2a: false,
     };
     let event = SystemMessageEvent::BotLeft {
         group_id: group.id.clone(),
@@ -1037,6 +1040,7 @@ async fn dispatch_send_system_message_records_run_context_for_provider_callback(
         version: 0,
         record_status: "active".to_string(),
         visibility: "private".to_string(),
+        support_a2a: false,
     };
     let event = SystemMessageEvent::GenericNotification {
         group_id: group.id.clone(),
@@ -1141,6 +1145,7 @@ async fn deprecated_stream_gray_setting_keeps_system_message_send_delivery() {
         version: 0,
         record_status: "active".to_string(),
         visibility: "private".to_string(),
+        support_a2a: false,
     };
     let event = SystemMessageEvent::GenericNotification {
         group_id: group.id.clone(),
@@ -1207,6 +1212,7 @@ async fn dispatch_send_system_message_to_websocket_records_run_context_and_retur
         version: 0,
         record_status: "active".to_string(),
         visibility: "private".to_string(),
+        support_a2a: false,
     };
     let event = SystemMessageEvent::GenericNotification {
         group_id: group.id.clone(),
@@ -1302,6 +1308,7 @@ async fn dispatch_failed_send_system_message_does_not_leave_active_run_context()
         version: 0,
         record_status: "active".to_string(),
         visibility: "private".to_string(),
+        support_a2a: false,
     };
     let event = SystemMessageEvent::GenericNotification {
         group_id: group.id.clone(),
@@ -1383,6 +1390,7 @@ async fn dispatch_failed_provider_send_notifies_frontend_without_active_run_cont
         version: 0,
         record_status: "active".to_string(),
         visibility: "private".to_string(),
+        support_a2a: false,
     };
     let event = SystemMessageEvent::GenericNotification {
         group_id: group.id.clone(),
@@ -1471,6 +1479,7 @@ async fn dispatch_inject_system_message_does_not_record_run_context() {
         version: 0,
         record_status: "active".to_string(),
         visibility: "private".to_string(),
+        support_a2a: false,
     };
     let event = SystemMessageEvent::GenericNotification {
         group_id: group.id.clone(),

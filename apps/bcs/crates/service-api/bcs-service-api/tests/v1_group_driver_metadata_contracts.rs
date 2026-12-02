@@ -50,6 +50,9 @@ fn summary_and_detail_round_trip_populated_metadata() {
     detail["catalog_labels"] = json!({});
     detail["driver_bot_owner"] = json!("human_owner");
     detail["driver_bot_owner_name"] = json!("Owner Name");
+    // The collaboration detail now always emits the persisted `supportA2A`;
+    // the deserialization test above covers older payloads without it.
+    detail["supportA2A"] = json!(false);
     let typed: GroupDetail = serde_json::from_value(detail.clone()).expect("detail");
     assert_eq!(serde_json::to_value(typed).expect("detail value"), detail);
 }

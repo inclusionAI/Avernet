@@ -117,6 +117,12 @@ pub struct LegacyUpdateGroupRequest {
     pub delivery_policy: Option<LegacyGroupDeliveryPolicyRequest>,
     #[serde(default, deserialize_with = "deserialize_present_non_null")]
     pub human_mention_notify_mode: Option<bcs_service_api::HumanMentionNotifyMode>,
+    /// Whether the Group is configured as an A2A Agent; the wire key is
+    /// exactly `supportA2A`. Omission preserves the stored switch (the
+    /// patch keeps `None`), and only the standalone `false` request is the
+    /// withdrawal receipt.
+    #[serde(rename = "supportA2A", default, deserialize_with = "deserialize_present_non_null")]
+    pub support_a2a: Option<bool>,
 }
 
 pub(crate) fn deserialize_present_nullable<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
@@ -147,6 +153,7 @@ impl From<LegacyUpdateGroupRequest> for GroupPatch {
                 bot_final_delivery: policy.bot_final_delivery,
             }),
             human_mention_notify_mode: value.human_mention_notify_mode,
+            support_a2a: value.support_a2a,
         }
     }
 }

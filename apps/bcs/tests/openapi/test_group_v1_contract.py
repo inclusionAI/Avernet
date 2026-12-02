@@ -150,7 +150,11 @@ def test_group_contract_keeps_the_approved_compatibility_surface() -> None:
         contract["paths"][GROUP_PATH]["patch"]["responses"]["400"][
             "x-error-codes"
         ]
-    ) == {"invalid_request", "invalid_opening_message"}
+    ) == {
+        "invalid_request",
+        "invalid_opening_message",
+        "group_a2a_id_unsupported",
+    }
     assert set(
         contract["paths"][GROUP_PATH]["patch"]["responses"][
             "404"
@@ -267,7 +271,10 @@ def test_group_detail_uses_human_or_owned_bot_resource_access() -> None:
     assert forbidden["x-error-codes"] == ["forbidden"]
     description = forbidden["description"]
     assert "HumanOrOwnedBot Principal" in description
-    assert "participant relation" in description
+    # The current owning contract describes the session-based read relations
+    # with this wording (the historical "participant relation" phrasing was
+    # reworded when owner-mode reads moved onto session participation).
+    assert "participation in any Session of this Group" in description
     assert "Bot management actor" in description
 
 
@@ -476,9 +483,11 @@ def test_update_group_accepts_only_the_current_patch_fields() -> None:
     assert schema["additionalProperties"] is False
     assert schema["minProperties"] == 1
     assert schema["properties"]["context"] == {"type": "string"}
+    # `catalog_labels` joined the PATCH field set with the configured
+    # catalog-labels plan; `supportA2A` is the group A2A switch (spec §3).
     assert set(schema["properties"]) == {
         "name", "context", "opening_message", "visibility", "delivery_policy",
-        "human_mention_notify_mode",
+        "human_mention_notify_mode", "catalog_labels", "supportA2A",
     }
 
 
@@ -572,3 +581,72 @@ def test_public_groups_path_does_not_collide_with_group_id_path() -> None:
     # {group_id} parameter on /groups/{group_id} cannot shadow it.
     assert PUBLIC_GROUPS_PATH in contract["paths"]
     assert "/openapi/v1/collaboration/groups/public" not in contract["paths"]
+
+
+def test_group_support_a2_a_is_omittable_but_never_null() -> None:
+    contract = load_contract(CONTRACT_ROOT)
+
+    update = contract["paths"][GROUP_PATH]["patch"]["requestBody"]["content"][
+        "application/json"
+    ]["schema"]
+    patch_field = update["properties"]["supportA2A"]
+    assert patch_field["type"] == "boolean"
+    assert "oneOf" not in patch_field
+    assert "supportA2A" not in update.get("required", [])
+
+    create_variants = contract["paths"][GROUPS_PATH]["post"]["requestBody"][
+        "content"
+    ]["application/json"]["schema"]["oneOf"]
+    normal, dm = create_variants
+    create_field = normal["properties"]["supportA2A"]
+    assert create_field["type"] == "boolean"
+    assert "oneOf" not in create_field
+    assert "supportA2A" not in normal["required"]
+    # A DM create does not accept the field: DM Groups are never A2A Agents.
+    assert "supportA2A" not in dm["properties"]
+
+
+def test_group_support_a2_a_is_required_on_the_normal_detail_variant() -> None:
+    contract = load_contract(CONTRACT_ROOT)
+
+    detail_variants = contract["paths"][GROUP_PATH]["get"]["responses"]["200"][
+        "content"
+    ]["application/json"]["schema"]["properties"]["data"]["oneOf"]
+    collaboration_detail, dm_detail = detail_variants
+    assert "supportA2A" in collaboration_detail["required"]
+    assert collaboration_detail["properties"]["supportA2A"]["type"] == "boolean"
+    # The switch is a normal-collaboration property; DM details do not carry it.
+    assert "supportA2A" not in dm_detail["properties"]
+
+    create_detail = contract["paths"][GROUPS_PATH]["post"]["responses"]["201"][
+        "content"
+    ]["application/json"]["schema"]["properties"]["data"]["oneOf"][0]
+    assert create_detail["properties"]["supportA2A"]["type"] == "boolean"
+    assert "supportA2A" in create_detail["required"]
+
+
+def test_standalone_a2_a_withdrawal_returns_a_receipt_variant() -> None:
+    contract = load_contract(CONTRACT_ROOT)
+    patch_response = contract["paths"][GROUP_PATH]["patch"]["responses"]["200"][
+        "content"
+    ]["application/json"]["schema"]["properties"]["data"]
+
+    one_of = patch_response["oneOf"]
+    assert len(one_of) == 3
+    collaboration_detail, dm_detail, receipt = one_of
+    assert collaboration_detail["properties"]["kind"]["const"] == "normal"
+    assert dm_detail["properties"]["kind"]["const"] == "dm"
+    assert set(receipt["required"]) == {
+        "group_id",
+        "version",
+        "visibility",
+        "supportA2A",
+    }
+    assert receipt["additionalProperties"] is False
+    assert receipt["properties"]["supportA2A"]["const"] is False
+    assert receipt["properties"]["version"]["type"] == "integer"
+    # Only the withdrawal returns the receipt: every other successful patch
+    # keeps the ordinary detail, and `kind` stays required on both detail
+    # variants to keep the union disjoint.
+    assert "kind" in collaboration_detail["required"]
+    assert "kind" in dm_detail["required"]
