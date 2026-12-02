@@ -81,6 +81,9 @@ and cancellation-safe process cleanup. The connection only releases its own
 consumer; it never stops the shared DWS bus or other subscriptions. History reads
 do not mark messages read. Sending is explicitly constructed and never started
 by imports, connection supervision or ordinary chat.
+Text projections without a nonblank string body retain their observed ID and
+sender activity, but do not create a reply turn. Scope and identity checks
+still apply.
 `HostingCommandProcess` provides the bounded argv runner; `DwsProcess` preserves
 the DWS-specific environment and credential directory. Internal notification
 composition can reuse the runner without inheriting DWS configuration.
