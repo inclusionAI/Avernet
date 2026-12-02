@@ -33,6 +33,4 @@ def test_bot_mcp_config_is_published_and_admits_an_app(method):
         assert set(schema["properties"]) == {"url", "headers"}
         assert schema["additionalProperties"] is False
         assert not schema.get("required")
-        assert {
-            part.get("type") for part in schema["properties"]["headers"]["anyOf"]
-        } == {"object", "null"}
+        assert schema["properties"]["headers"]["type"] == "object"
