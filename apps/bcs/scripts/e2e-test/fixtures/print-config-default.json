@@ -246,7 +246,8 @@
     "enabled": true,
     "service_name": "bcn",
     "otlp_traces_endpoint": null,
-    "extra_headers": {}
+    "extra_headers": {},
+    "trusted_proxy_ips": []
   },
   "bcsfuse": {
     "enabled": false,
