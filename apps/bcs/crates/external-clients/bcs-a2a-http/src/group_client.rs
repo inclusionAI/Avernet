@@ -216,6 +216,9 @@ impl GroupRestClient {
         if let Some(length) = request.history_length {
             query.push(("historyLength", length.to_string()));
         }
+        if let Some(after) = &request.status_timestamp_after {
+            query.push(("statusTimestampAfter", after.to_rfc3339()));
+        }
         if request.include_artifacts == Some(true) {
             query.push(("includeArtifacts", "true".to_string()));
         }
@@ -323,7 +326,11 @@ fn json_ascii_string(value: &str) -> String {
                 out.push_str(&format!("\\u{:04x}", c as u32));
             }
             c if (c as u32) < 0x7f => out.push(c),
-            c => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => {
+                for unit in c.encode_utf16(&mut [0; 2]) {
+                    out.push_str(&format!("\\u{unit:04x}"));
+                }
+            }
         }
     }
     out.push('"');

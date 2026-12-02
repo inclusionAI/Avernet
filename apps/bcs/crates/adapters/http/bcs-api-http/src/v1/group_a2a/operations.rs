@@ -74,6 +74,14 @@ pub(crate) fn router() -> Router<crate::v1::common::ApiState> {
             "/api/v1/collaboration/a2a/groups/{group_id}/extendedAgentCard",
             get(extended_card_unsupported),
         )
+        .route(
+            "/api/v1/collaboration/a2a/groups/{group_id}/tasks/{task_id}/pushNotificationConfigs",
+            get(push_unsupported).post(push_unsupported),
+        )
+        .route(
+            "/api/v1/collaboration/a2a/groups/{group_id}/tasks/{task_id}/pushNotificationConfigs/{config_id}",
+            get(push_unsupported).delete(push_unsupported),
+        )
         // Rejected request bodies never reach a parser, so they cannot
         // consume a messageId.
         .layer(DefaultBodyLimit::max(MAX_REQUEST_BYTES))
@@ -133,19 +141,15 @@ fn parse_send_request(
     // The operation never carries an identity copy (spec §5): the caller
     // carrier and the P-owned field are lifted out; unrelated metadata
     // namespaces - including every message.metadata key - stay untouched.
-    let request = strip_caller_carrier(&body);
-    let message = body.get("message").cloned().unwrap_or_else(|| serde_json::json!({}));
+    let model: a2a::SendMessageRequest = serde::Deserialize::deserialize(&body)
+        .map_err(|_| GroupA2aError::InvalidCallParameters)?;
+    if model.configuration.as_ref().and_then(|c| c.history_length).is_some_and(|n| n < 0) {
+        return Err(GroupA2aError::InvalidCallParameters.into());
+    }
     let send = GroupSendOperation {
-        request,
-        message_id: message
-            .get("messageId")
-            .and_then(serde_json::Value::as_str)
-            .unwrap_or_default()
-            .to_string(),
-        context_id: message
-            .get("contextId")
-            .and_then(serde_json::Value::as_str)
-            .map(str::to_string),
+        request: strip_caller_carrier(body),
+        message_id: model.message.message_id,
+        context_id: model.message.context_id,
         include_progress: progress,
     };
     let operation = if streaming {
@@ -206,21 +210,20 @@ fn parse_send_message_shape(body: &serde_json::Value) -> Result<(), GroupA2aErro
 /// Remove the group extension parameters from the request copy handed to
 /// the use case: `metadata[U]` (the caller carrier) and
 /// `metadata.includeProgress` (owned by P, lifted into the operation).
-fn strip_caller_carrier(body: &serde_json::Value) -> serde_json::Value {
+fn strip_caller_carrier(body: serde_json::Value) -> serde_json::Value {
     strip_metadata_keys(body, [GROUP_CALLER_EXTENSION_URI, "includeProgress"])
 }
 
 /// Remove ONLY the caller carrier from a request copy: the task-addressed
 /// operations own no progress flag, so nothing else is lifted or dropped.
-fn strip_caller_parameter(body: &serde_json::Value) -> serde_json::Value {
+fn strip_caller_parameter(body: serde_json::Value) -> serde_json::Value {
     strip_metadata_keys(body, [GROUP_CALLER_EXTENSION_URI])
 }
 
 fn strip_metadata_keys<'a>(
-    body: &serde_json::Value,
+    mut request: serde_json::Value,
     keys: impl IntoIterator<Item = &'a str>,
 ) -> serde_json::Value {
-    let mut request = body.clone();
     let Some(metadata) = request
         .get_mut("metadata")
         .and_then(serde_json::Value::as_object_mut)
@@ -308,7 +311,10 @@ async fn list_tasks(
     // a bare query caller); the original query parameters - standard
     // pagination included - travel unchanged to the seam. The P-reserved
     // `includeProgress` key never rides the query of this operation.
-    let parameters = collect_query(query.as_deref().unwrap_or_default());
+    let parameters = match collect_query(query.as_deref().unwrap_or_default(), true) {
+        Ok(parameters) => parameters,
+        Err(error) => return error.into_response_with_extensions(admitted.negotiation.activated()),
+    };
     if reserved_progress_in_query(&parameters) {
         return GroupA2aError::InvalidCallParameters
             .into_response_with_extensions(admitted.negotiation.activated());
@@ -344,7 +350,10 @@ async fn get_task(
                 .into_response_with_extensions(admitted.negotiation.activated())
         }
     };
-    let parameters = collect_query(query.as_deref().unwrap_or_default());
+    let parameters = match collect_query(query.as_deref().unwrap_or_default(), false) {
+        Ok(parameters) => parameters,
+        Err(error) => return error.into_response_with_extensions(admitted.negotiation.activated()),
+    };
     if reserved_progress_in_query(&parameters) {
         return GroupA2aError::InvalidCallParameters
             .into_response_with_extensions(admitted.negotiation.activated());
@@ -379,6 +388,10 @@ fn task_segment_without_action(task_ref: &str) -> Option<String> {
     if task_ref.contains(':') { None } else { Some(task_ref.to_string()) }
 }
 
+
+async fn push_unsupported() -> Response {
+    GroupA2aError::PushNotificationNotSupported.into_response()
+}
 
 /// The undeclared extended Card address: the group Card publishes no
 /// extended projection, so the request answers the standard capability
@@ -473,7 +486,7 @@ async fn task_addressed(
     // field never reaches this point (rejected above), so nothing is
     // silently dropped from the wire copy.
     let parameters = match address {
-        TaskAddress::Cancel => strip_caller_parameter(&body),
+        TaskAddress::Cancel => strip_caller_parameter(body),
         TaskAddress::Subscribe => body,
     };
     let operation = match address {
@@ -500,16 +513,26 @@ fn param_task(task_id: String, parameters: serde_json::Value) -> Box<GroupTaskOp
     Box::new(GroupTaskOperation { task_id, parameters })
 }
 
-/// The original GET query, preserved key by key with values as received;
-/// a caller value in the query is just one more ignored parameter, never
-/// a caller source.
-fn collect_query(raw: &str) -> serde_json::Value {
+/// Validate the standard filter types before reaching the execution service.
+/// The handoff keeps decoded query strings, not form-encoded URL fragments.
+fn collect_query(raw: &str, list: bool) -> Result<serde_json::Value, GroupA2aError> {
+    use GroupA2aError::InvalidCallParameters as Invalid;
     let mut object = serde_json::Map::new();
-    for pair in raw.split('&').filter(|pair| !pair.is_empty()) {
-        let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
-        object.insert(key.to_string(), serde_json::Value::String(value.to_string()));
+    for (key, value) in url::form_urlencoded::parse(raw.as_bytes()) {
+        let valid = match key.as_ref() {
+            "historyLength" => value.parse::<i32>().is_ok_and(|n| n >= 0),
+            "pageSize" if list => value.parse::<i32>().is_ok_and(|n| (1..=100).contains(&n)),
+            "includeArtifacts" if list => matches!(value.as_ref(), "true" | "false"),
+            "statusTimestampAfter" if list => time::OffsetDateTime::parse(&value, &time::format_description::well_known::Rfc3339).is_ok(),
+            "status" if list => !value.is_empty() && serde_json::from_value::<a2a::TaskState>(serde_json::json!(value)).is_ok(),
+            "caller" => continue, // never copy an untrusted query caller into the handoff
+            _ => true,
+        };
+        if !valid || object.insert(key.into_owned(), value.into_owned().into()).is_some() {
+            return Err(Invalid);
+        }
     }
-    serde_json::Value::Object(object)
+    Ok(serde_json::Value::Object(object))
 }
 
 fn finish(

@@ -588,6 +588,7 @@ dependencies = [
 name = "bcs-api-http"
 version = "0.1.4-beta.3"
 dependencies = [
+ "a2a-lf",
  "async-trait",
  "axum",
  "bcs-app-a2a-bot",

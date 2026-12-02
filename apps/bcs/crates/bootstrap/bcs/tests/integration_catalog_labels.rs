@@ -6,13 +6,25 @@ use bcs::{BcsConfig,BcsServer};
 use bcs_fuse_client::BcsFuseApiVersion;
 use bcs_service_api::types::catalog_labels::{CatalogLabelPolicy,CatalogLabelRule};
 use serde_json::{Value,json};
-#[derive(Clone,Default)]struct Catalog {remote_card:Arc<Mutex<Value>>,calls:Arc<Mutex<Vec<(String,Value)>>>,fail:Arc<AtomicBool>}
-async fn catalog(State(state):State<Catalog>,uri:Uri,headers:axum::http::HeaderMap,body:Bytes)->(StatusCode,Json<Value>){
+#[derive(Clone,Default)]struct Catalog {remote_card:Arc<Mutex<Value>>,saved:Arc<Mutex<std::collections::HashMap<String,Value>>>,calls:Arc<Mutex<Vec<(String,Value)>>>,fail:Arc<AtomicBool>}
+async fn catalog(State(state):State<Catalog>,uri:Uri,method:axum::http::Method,headers:axum::http::HeaderMap,body:Bytes)->(StatusCode,Json<Value>){
     if uri.path()=="/remote-card" {
         assert!(headers.get("authorization").is_none(),"Provider credentials must not reach the Card host");
         return (StatusCode::OK,Json(state.remote_card.lock().unwrap().clone()));
     }
-    let body=serde_json::from_slice(&body).unwrap_or(Value::Null);state.calls.lock().unwrap().push((uri.path().into(),body));
+    if method == axum::http::Method::GET {
+        return match state.saved.lock().unwrap().get(uri.path()).cloned() {
+            Some(card) => (StatusCode::OK, Json(card)),
+            None => (StatusCode::NOT_FOUND, Json(json!({"detail":"Card not found"}))),
+        };
+    }
+    let body:Value=serde_json::from_slice(&body).unwrap_or(Value::Null);state.calls.lock().unwrap().push((uri.path().into(),body.clone()));
+    if !state.fail.load(Ordering::SeqCst) {
+        if method == axum::http::Method::PUT {
+            let mut stored = body; stored["card_version"] = json!(1);
+            state.saved.lock().unwrap().insert(uri.path().into(), stored);
+        } else if method == axum::http::Method::DELETE { state.saved.lock().unwrap().remove(uri.path()); }
+    }
     (if state.fail.load(Ordering::SeqCst){StatusCode::SERVICE_UNAVAILABLE}else{StatusCode::ACCEPTED},Json(json!({"saved":true,"card_version":1,"deleted":true})))
 }
 async fn payload(state:&Catalog,from:usize,id:&str,stage:Option<&str>)->Value {
@@ -49,6 +61,9 @@ async fn agent_http_persistence_retry_restart_and_full_payload(){
     config.session_files.backend.insert("data_dir".into(),toml::Value::String(dir.path().join("files").display().to_string()));
     config.database.sqlite.path=dir.path().join("state.sqlite").display().to_string();config.a2a_allow_anonymous=true;
     config.catalog_label_policy=Arc::new(CatalogLabelPolicy::new([("stage".into(),CatalogLabelRule {allowed_values:vec!["trial".into(),"running".into()],allow_multiple:false})].into()).unwrap());
+    config.group_publication.enabled=true;
+    config.group_publication.public_base_url=Some("https://gateway.example.test".into());
+    config.group_publication.documentation_url=Some("https://gateway.example.test/docs".into());
     config.bcsfuse.enabled=true;config.bcsfuse.api_version=BcsFuseApiVersion::V2;config.bcsfuse.url=url.clone();config.bcsfuse.sync_timeout_ms=200;
     let (addr,server,state)=BcsServer::new_with_storage(config.clone()).await.unwrap().run_on_random_port_with_state().await.unwrap();
     let provider=state.services.provider_management.register_provider(bcs_service_api::RegisterProviderCommand {
@@ -67,7 +82,7 @@ async fn agent_http_persistence_retry_restart_and_full_payload(){
     let group_labels=serde_json::from_value(json!({"stage":["trial"]})).unwrap();
     state.services.group.upsert_with_catalog_labels(group,Some(group_labels)).await.unwrap();
     let from=count(&mock);
-    state.services.group.patch_mutable_fields("labels-group",bcs_service_api::GroupMutableFieldsPatch {visibility:Some("public".into()),..Default::default()}).await.unwrap();
+    state.services.group.patch_mutable_fields("labels-group",bcs_service_api::GroupMutableFieldsPatch {visibility:Some("public".into()),support_a2a:Some(true),..Default::default()}).await.unwrap();
     let group_payload=payload(&mock,from,"labels-group",Some("trial")).await;
     assert_eq!(group_payload["labels"],json!({"stage":["trial"],"visibility":["public"]}));
     let from=count(&mock);

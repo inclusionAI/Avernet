@@ -114,23 +114,28 @@ pub fn agent_card(bot: &BotControlPlaneRecord, agent_card: Option<&Value>) -> Re
     }))
 }
 
-/// Configured only when the ordinary host serves the public group HTTP interface.
+/// Group publication and source-ownership checks for a configured v2 catalog.
 #[derive(Clone)]
 pub struct GroupCatalogProjection {
     pub service: Arc<dyn bcs_service_api::application::group_publication::GroupPublicationService>,
-    pub public_base: String,
+    pub public_base: Option<String>,
+    pub enabled: bool,
     pub documentation_url: Option<String>,
 }
 
 impl GroupCatalogProjection {
     async fn card(&self, id: &str) -> Result<Option<CardWriteRequest>, String> {
         use bcs_service_api::application::group_publication::PublicationError;
+        // A disabled HTTP entry cannot publish, but its notifications must
+        // still withdraw proven local source cards from the v2 catalog.
+        if !self.enabled { return Ok(None); }
+        let base = self.public_base.as_deref().ok_or("missing group publication base")?;
         let group = match self.service.published(id).await {
             Ok(group) => group,
             Err(PublicationError::NotPublished) => return Ok(None),
             Err(PublicationError::DependencyUnavailable(error)) => return Err(error),
         };
-        let card = bcs_group_a2a_card::documented_group_card(&self.public_base, &group.group_id,
+        let card = bcs_group_a2a_card::documented_group_card(base, &group.group_id,
             &group.display_name, self.documentation_url.as_deref()).map_err(|e| e.to_string())?;
         let mut card = serde_json::to_value(card).map_err(|e| e.to_string())?;
         card["groupId"] = json!(group.group_id);
@@ -143,12 +148,15 @@ impl GroupCatalogProjection {
 // Same class is not enough: do not adopt an unrelated group already using
 // this ID. Legacy BCS LOCAL cards in an operator-isolated namespace have
 // the same groupId and a single local://groups/{id} interface.
-fn matches_group_source(card: &Value, id: &str, public_base: &str) -> bool {
+fn matches_group_source(card: &Value, id: &str, public_base: Option<&str>) -> bool {
     if card.get("groupId").and_then(Value::as_str) != Some(id) { return false; }
     let Some([interface]) = card.get("supportedInterfaces").and_then(Value::as_array).map(Vec::as_slice) else { return false; };
     let expected = match interface.get("protocolBinding").and_then(Value::as_str) {
         Some("LOCAL") => format!("local://groups/{id}"),
-        Some("HTTP+JSON") => format!("{}{}/{id}", public_base.trim().trim_end_matches('/'), bcs_group_a2a_card::GROUP_A2A_GROUP_PATH),
+        Some("HTTP+JSON") => {
+            let Some(base) = public_base.filter(|b| !b.trim().is_empty()) else { return false; };
+            format!("{}{}/{id}", base.trim().trim_end_matches('/'), bcs_group_a2a_card::GROUP_A2A_GROUP_PATH)
+        }
         _ => return false,
     };
     interface.get("url").and_then(Value::as_str) == Some(expected.as_str())
@@ -218,13 +226,13 @@ async fn publish(
     // or withdraw an observed card of the other resource class. This check is not
     // a distributed lock; deployments must still allocate non-overlapping IDs.
     let mut card = card;
-    if let Some(groups) = groups {
+    if let Some(groups) = groups.filter(|g| g.enabled || g.public_base.is_some() || matches!(resource, Resource::Group(_))) {
         let source = client.get_card(id).await.map_err(|e| e.to_string())?;
         if source.is_none() && card.is_none() { return Ok(()); }
         if let Some(source) = source {
             let kind = match resource { Resource::Agent(_) => "agent", Resource::Group(_) => "group" };
             if source.resource_type != kind ||
-                (kind == "group" && !matches_group_source(&source.card, id, &groups.public_base)) {
+                (kind == "group" && !matches_group_source(&source.card, id, groups.public_base.as_deref())) {
                 tracing::warn!(id, expected = kind, actual = %source.resource_type, "catalog ID conflict: leaving source untouched");
                 return Ok(());
             }
@@ -293,10 +301,13 @@ mod tests {
     fn same_type_is_not_proof_of_a_managed_group_card() {
         let source = json!({"groupId":"g", "supportedInterfaces":[{"protocolBinding":"HTTP+JSON",
             "url":"https://a.invalid/api/v1/collaboration/a2a/groups/g"}]});
-        assert!(matches_group_source(&source, "g", "https://a.invalid/"));
-        assert!(!matches_group_source(&source, "g", "https://b.invalid"));
-        assert!(!matches_group_source(&source, "other", "https://a.invalid"));
-        assert!(!matches_group_source(&json!({"groupId":"g"}), "g", "https://a.invalid"));
+        assert!(matches_group_source(&source, "g", Some("https://a.invalid/")));
+        assert!(!matches_group_source(&source, "g", Some("https://b.invalid")));
+        assert!(!matches_group_source(&source, "other", Some("https://a.invalid")));
+        assert!(!matches_group_source(&source, "g", None));
+        let legacy = json!({"groupId":"g", "supportedInterfaces":[{"protocolBinding":"LOCAL", "url":"local://groups/g"}]});
+        assert!(matches_group_source(&legacy, "g", None));
+        assert!(!matches_group_source(&json!({"groupId":"g"}), "g", Some("https://a.invalid")));
     }
 
     #[test]

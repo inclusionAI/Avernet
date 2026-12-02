@@ -243,16 +243,16 @@ async fn failures_and_cost(db: Arc<dyn DbPlugin>, flavor: DbSqlFlavor) {
         repo.upsert(sized).await.unwrap();
         let tx = probe.transactions.lock().unwrap();
         let sql = tx.last().unwrap();
-        assert_eq!(sql.len(), 4 + count);
+        assert_eq!(sql.len(), 3 + count);
         assert_eq!(sql.iter().filter(|s| s.contains("bcs_group_agent_cards")).count(), 1);
         assert!(!sql.iter().any(|s| s.contains("bcs_bots") || s.contains("bcs_collaboration_definitions")));
     }
     repo.update_label("size-1", Some("updated".into())).await.unwrap();
-    assert_eq!(probe.transactions.lock().unwrap().last().unwrap().len(), 3);
+    assert_eq!(probe.transactions.lock().unwrap().last().unwrap().len(), 2);
     repo.patch_mutable_fields("size-1", GroupMutableFieldsPatch { context: Some("updated goal".into()), ..Default::default() }).await.unwrap();
-    assert_eq!(probe.transactions.lock().unwrap().last().unwrap().len(), 3);
+    assert_eq!(probe.transactions.lock().unwrap().last().unwrap().len(), 2);
     repo.delete("size-1").await.unwrap();
-    assert_eq!(probe.transactions.lock().unwrap().last().unwrap().len(), 4);
+    assert_eq!(probe.transactions.lock().unwrap().last().unwrap().len(), 3);
 }
 
 #[tokio::test]
@@ -269,7 +269,18 @@ async fn sqlite_group_cards_lifecycle_and_rollback() {
 async fn mysql_group_cards_full_chain_lifecycle_and_rollback() {
     let database = mysql_chain::MysqlConformanceDb::open_empty().await;
     let versions = database.apply_full_migration_chain().await;
-    assert_eq!(versions.last(), Some(&48));
+    assert_eq!(versions.last(), Some(&56));
+    // The ordinary utf8mb4 collation matches an ASCII alias to this older ID.
+    // It must not make an unaddressable Group manually publishable.
+    let repo = store(database.plugin.clone(), DbSqlFlavor::Mysql, ENV);
+    let mut historical = group("café", GroupStrategy::Chat);
+    historical.visibility = "public".into();
+    repo.upsert(historical).await.unwrap();
+    assert_eq!(repo.read_publication_snapshot("cafe").await.unwrap().unwrap().group_id, "café");
+    assert!(repo.patch_mutable_fields("cafe", GroupMutableFieldsPatch {
+        support_a2a: Some(true), ..Default::default()
+    }).await.is_err());
+    assert!(!repo.read_publication_snapshot("café").await.unwrap().unwrap().support_a2a);
     lifecycle(database.plugin.clone(), DbSqlFlavor::Mysql).await;
     failures_and_cost(database.plugin.clone(), DbSqlFlavor::Mysql).await;
     database.close().await;

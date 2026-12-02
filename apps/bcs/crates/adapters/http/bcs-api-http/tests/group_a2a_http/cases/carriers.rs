@@ -177,7 +177,7 @@ async fn list_get_and_subscribe_carry_the_caller_in_one_header() {
         .clone()
         .oneshot(request(
             "GET",
-            &format!("{GROUP}/tasks?pageToken=next&historyLength=11&caller=impersonator"),
+            &format!("{GROUP}/tasks?pageToken=x%2By+z&historyLength=11&caller=impersonator"),
             &headers,
             None,
         ))
@@ -189,7 +189,8 @@ async fn list_get_and_subscribe_carry_the_caller_in_one_header() {
     match &calls[0].operation {
         GroupOperation::List(operation) => {
             assert_eq!(calls[0].caller.id, "order-service", "the header carrier wins");
-            assert_eq!(operation.parameters["pageToken"], "next");
+            assert_eq!(operation.parameters["pageToken"], "x+y z");
+            assert!(operation.parameters.get("caller").is_none());
             assert_eq!(operation.parameters["historyLength"], "11");
         }
         other => panic!("unexpected operation: {other:?}"),

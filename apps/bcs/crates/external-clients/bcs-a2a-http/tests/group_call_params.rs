@@ -268,11 +268,12 @@ async fn list_get_and_cancel_keep_their_binding_carriers_exactly() {
     // single caller header (non-ASCII JSON-escaped) and no query caller.
     let (url, captured) = server(1, not_configured_503()).await;
     let client = group_client(format!("{url}/groups/orders"));
-    let caller = GroupCaller::new("订单服务-92").with_name("阅");
+    let caller = GroupCaller::new("订单🚀服务-92").with_name("阅");
     let mut list = list_request();
     list.context_id = Some("ctx-7".to_string());
     list.page_token = Some("next".to_string());
     list.history_length = Some(11);
+    list.status_timestamp_after = Some("2026-12-01T01:02:03Z".parse().unwrap());
     assert!(client.list_tasks(&caller, &list).await.is_err());
     let captured = captured.await.unwrap();
     assert!(captured[0].request_line().starts_with("GET /groups/orders/tasks"));
@@ -280,6 +281,7 @@ async fn list_get_and_cancel_keep_their_binding_carriers_exactly() {
     assert!(query.contains("contextId=ctx-7"), "{query}");
     assert!(query.contains("pageToken=next"), "{query}");
     assert!(query.contains("historyLength=11"), "{query}");
+    assert!(query.contains("statusTimestampAfter=2026-12-01T01%3A02%3A03%2B00%3A00"), "{query}");
     assert!(!query.contains("caller"), "no bare query caller");
     let header = captured[0].header("BCS-Group-Caller-Params").unwrap();
     assert!(
@@ -287,7 +289,7 @@ async fn list_get_and_cancel_keep_their_binding_carriers_exactly() {
         "non-ASCII caller data rides JSON-escaped inside one header: {header}"
     );
     let parsed: Value = serde_json::from_str(&header).unwrap();
-    assert_eq!(parsed["caller"]["id"], "订单服务-92");
+    assert_eq!(parsed["caller"]["id"], "订单🚀服务-92");
     assert_eq!(parsed["caller"]["name"], "阅");
     assert_eq!(captured[0].header("A2A-Extensions").unwrap(), U);
 

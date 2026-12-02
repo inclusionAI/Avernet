@@ -76,7 +76,10 @@ Both resource types use the existing post-commit `CardChangeQueue`. The group
 switch is authoritative in BCS; success of a management PATCH or DELETE is not a
 Fuse acknowledgement. No startup scan, persistent queue, ownership ledger, admin
 release or replay command is installed. A group snapshot read failure retries; it
-never means DELETE. The sender checks the source type on a group-enabled target.
+never means DELETE. Even when `[group_publication].enabled=false`, a group notification still checks
+and withdraws a proven local source on its configured v2 target; it never creates a
+new card in this mode. Retain `public_base_url` until HTTP cards for that base have
+been removed. Without a base only the known legacy LOCAL address proves ownership.
 For Group cards the groupId and advertised interface must also match the local
 legacy address or the configured public base;
 object fields left over from a legacy group card require DELETE before PUT, since
@@ -262,3 +265,8 @@ python3 apps/bcs/scripts/e2e-test/fuse_cards_story.py --binary apps/bcs/target/d
 See [configured catalog labels](catalog-labels.md) for the shared dictionary,
 operation-specific omission table, atomic persistence and complete custom-plus-system
 labels. Payload completeness does not prove downstream stale-key removal.
+
+The caller coverage companion also runs `scripts/e2e-test/group_publication_story.py`
+with the ordinary `bcs` and sibling `bcs-caller-e2e` binaries. It verifies the
+registered HTTP card, real Gateway negotiation and all six SDK calls against the
+same instrumented processes used for coverage (without a nested Cargo build).

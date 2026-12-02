@@ -222,6 +222,9 @@ fn apply_db_group_mutation_candidate(
             // true` combination is rejected as one unit instead of silently
             // downgraded.
             if let Some(supported) = patch.support_a2a {
+                if supported && !bcs_service_api::types::is_supported_a2a_group_id(&group.id) {
+                    return Err(ServiceError::InvalidOperation { message: "group_a2a_id_unsupported".into(), request_id: None });
+                }
                 if supported
                     && (group.group_kind != bcs_service_api::GroupKind::Normal
                         || group.visibility != "public")
