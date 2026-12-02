@@ -114,14 +114,19 @@ historical summaries and Human dialogs.
 `ac_todo_product_interaction` is the local authoritative record for Product-Todo
 Human dialogs. Each row is created under the owning Todo row lock and only one
 row in `sending`, `delivery_unknown`, or `cancel_requested` may exist per Todo
-(single-flight). The local interaction ID is also the Product protocol
-`request_id`; it does not use a Context event ID, execution ID, or frontend-supplied
-ID. Before calling `interactive()` the service queries the Collet's runtime
-metadata and persists `collet_rollout_id` plus `expected_revision`. Protocol
-timeouts become `delivery_unknown`, which keeps the send lock; stale revisions
-and explicit runtime failures become `failed`. Only a protocol `SHUTDOWN` result
-projects the stop target and Todo as cancelled. Stop requests use the deterministic
-ID `{interaction_id}:shutdown:v1`, so repeated cancel clicks are idempotent.
+(single-flight). The frontend supplies a stable `client_request_id` as its
+idempotency key; retries with that key return the existing row, while the Backend
+still generates the local `interaction_id` used as the Product protocol
+`request_id`. The POST request only persists the row as `sending` and returns it.
+The distributed interaction scheduler then queries the Collet runtime, persists
+`collet_rollout_id` plus `expected_revision`, and calls `interactive()`. The
+frontend polls the interaction page to recover the durable final result after a
+refresh or request timeout. Protocol timeouts become `delivery_unknown`, which
+keeps the send lock and is retried until the delivery deadline; stale revisions,
+explicit runtime failures, and expired delivery become `failed`. Only a protocol
+`SHUTDOWN` result projects the stop target and Todo as cancelled. Stop requests
+use the deterministic ID `{interaction_id}:shutdown:v1`, so repeated cancel clicks
+are idempotent.
 Legacy Context Todos continue to use the original interaction event flow and never
 write the Product interaction table; Product Todos never post
 `user_interaction.posted`.
@@ -435,6 +440,7 @@ provides:
   - TodoProductStateSyncScheduler
   - TodoProductInteractionServiceProtocol
   - TodoProductInteractionService
+  - TodoProductInteractionScheduler
   - TodoNotificationPublisherProtocol
   - TodoNotificationPublisher
   - TodoExecutorSelection

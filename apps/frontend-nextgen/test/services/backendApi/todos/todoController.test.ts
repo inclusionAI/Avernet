@@ -4,6 +4,7 @@ import {
   createTodoAutoImportRule,
   createTodo,
   createTodoInteraction,
+  createTodoProductInteraction,
   getTodo,
   getTodoSourceDraft,
   importDimaTodos,
@@ -412,6 +413,28 @@ describe('todoController', () => {
       },
       operation: 'create-todo-interaction',
     });
+  });
+
+  it('创建 Product 互动时下发稳定 client request id', async () => {
+    await createTodoProductInteraction('todo/1', {
+      clientRequestId: 'client-request-1',
+      message: '补充价格来源',
+      replyToInteractionId: 'interaction-1',
+    });
+
+    expect(request).toHaveBeenCalledWith(
+      '/openapi/v1/collaboration/tasks/todos/todo%2F1/product-interactions',
+      {
+        method: 'POST',
+        params: userParams,
+        data: {
+          client_request_id: 'client-request-1',
+          message: '补充价格来源',
+          reply_to_interaction_id: 'interaction-1',
+        },
+        operation: 'create-todo-product-interaction',
+      },
+    );
   });
 
   it('查询事件时下发当前用户', async () => {

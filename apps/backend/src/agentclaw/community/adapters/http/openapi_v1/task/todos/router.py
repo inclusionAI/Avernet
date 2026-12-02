@@ -699,12 +699,13 @@ async def create_todo_product_interaction(
         TodoProductInteractionServiceProtocol
     ),
 ) -> Envelope[TodoProductInteractionResponseSchema]:
-    """Persist and send one Human Product interaction under single-flight."""
+    """Persist one Human Product interaction for asynchronous delivery."""
     actor_id = call_user(user_id=user_id, principal=principal)
     result = await service.send_interaction(
         todo_id=todo_id,
         actor_id=actor_id,
         actor_name=caller_user_display_name(principal),
+        client_request_id=body.client_request_id,
         message=body.message,
         reply_to_interaction_id=body.reply_to_interaction_id,
     )

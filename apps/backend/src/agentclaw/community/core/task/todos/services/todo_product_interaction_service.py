@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass, replace
+from datetime import datetime, timedelta, timezone
 
 from injector import inject
 
@@ -50,9 +51,11 @@ from agentclaw.community.core.task.todos.product_creation_models import (
     resolve_todo_runtime_kind,
 )
 from agentclaw.community.core.task.todos.product_interaction_models import (
+    MAX_PRODUCT_INTERACTION_CLIENT_REQUEST_ID_LENGTH,
     MAX_PRODUCT_INTERACTION_ID_LENGTH,
     MAX_PRODUCT_INTERACTION_MESSAGE_LENGTH,
     TodoProductInteraction,
+    TodoProductInteractionDeliveryState,
     TodoProductInteractionKind,
     TodoProductInteractionPage,
     TodoProductInteractionSession,
@@ -87,6 +90,11 @@ _MAX_TIMELINE_TEXT_LENGTH = 200
 _EXECUTION_INTERACTION_TYPES = frozenset(
     {AdjustTypeEnum.OPTIMIZE.value, AdjustTypeEnum.RE_DO.value}
 )
+_DELIVERY_LEASE_SECONDS = 120
+_DELIVERY_ATTEMPT_TIMEOUT_SECONDS = 60
+_DELIVERY_DEADLINE_SECONDS = 5 * 60
+_MAX_DELIVERY_ATTEMPTS = 3
+_RETRY_BACKOFF_SECONDS = 10
 _EVENT_SORT_ORDER = {
     TodoProductInteractionTimelineEventType.TODO_STARTED: 0,
     TodoProductInteractionTimelineEventType.STAGE_STARTED: 1,
@@ -165,6 +173,7 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
         todo_id: str,
         actor_id: str,
         actor_name: str,
+        client_request_id: str,
         message: str,
         reply_to_interaction_id: str | None = None,
     ) -> TodoProductInteraction:
@@ -172,6 +181,11 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
         normalized_actor = self._required(actor_id, "actor_id", MAX_ACTOR_ID_LENGTH)
         normalized_actor_name = self._required(
             actor_name, "actor_name", MAX_ACTOR_NAME_LENGTH
+        )
+        normalized_client_request_id = self._required(
+            client_request_id,
+            "client_request_id",
+            MAX_PRODUCT_INTERACTION_CLIENT_REQUEST_ID_LENGTH,
         )
         normalized_message = self._required(
             message,
@@ -194,6 +208,7 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
             self._repository.create_interaction_single_flight,
             todo_id=normalized_todo,
             interaction_id=interaction_id,
+            client_request_id=normalized_client_request_id,
             kind=TodoProductInteractionKind.HUMAN_MESSAGE,
             actor_id=normalized_actor,
             actor_name=normalized_actor_name,
@@ -201,7 +216,7 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
             product_collet_id=self._collet_id(todo),
             reply_to_interaction_id=normalized_reply,
         )
-        return await self._deliver(interaction, normalized_actor)
+        return interaction
 
     async def cancel_interaction(
         self,
@@ -236,9 +251,7 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
             message=_STOP_MESSAGE,
             product_collet_id=self._collet_id(todo),
         )
-        if interaction.delivery_state.value != "sending":
-            return interaction
-        return await self._deliver(interaction, normalized_actor, stop_target=True)
+        return interaction
 
     async def _deliver(
         self,
@@ -246,7 +259,17 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
         actor_id: str,
         *,
         stop_target: bool = False,
+        now: datetime | None = None,
     ) -> TodoProductInteraction:
+        now = _require_utc_now(now)
+        interaction = await asyncio.to_thread(
+            self._repository.begin_delivery_attempt,
+            interaction_id=interaction.interaction_id,
+            now=now,
+            delivery_deadline_at=now
+            + timedelta(seconds=_DELIVERY_DEADLINE_SECONDS),
+            lease_until=now + timedelta(seconds=_DELIVERY_LEASE_SECONDS),
+        )
         context = ActorContext(
             actor=PrincipalRef("human", actor_id),
             source=_PRODUCT_SOURCE,
@@ -259,7 +282,11 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
                 )
             runtime = parse_product_rollouts(raw_rollouts)
         except Exception:
-            return await self._fail(interaction, "product_runtime_unavailable")
+            return await self._retry(
+                interaction,
+                "product_runtime_unavailable",
+                now=now,
+            )
 
         interaction = await asyncio.to_thread(
             self._repository.save_rollout_fence,
@@ -278,9 +305,17 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
         except ContextCollabVersionConflict:
             return await self._fail(interaction, "stale_rollout_revision")
         except (ConnectionError, TimeoutError, asyncio.TimeoutError):
-            return await self._unknown(interaction, "interaction_delivery_unknown")
+            return await self._retry(
+                interaction,
+                "interaction_delivery_unknown",
+                now=now,
+            )
         except Exception:
-            return await self._fail(interaction, "product_interaction_unavailable")
+            return await self._retry(
+                interaction,
+                "product_interaction_unavailable",
+                now=now,
+            )
 
         try:
             adjust = AdjustTypeEnum(result.type)
@@ -302,6 +337,75 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
                 )
             await self._cancel_todo(interaction, actor_id)
         return completed
+
+    async def recover_due_interactions(
+        self,
+        *,
+        now: datetime,
+        batch_size: int,
+    ) -> dict[str, int | tuple[str, ...]]:
+        if now.tzinfo is None:
+            raise ValueError("now must be timezone-aware")
+        if batch_size <= 0:
+            raise ValueError("batch_size must be positive")
+        due = await asyncio.to_thread(
+            self._repository.list_due_interactions,
+            now=now,
+            limit=batch_size,
+        )
+        succeeded = 0
+        retry_scheduled = 0
+        failed = 0
+        for interaction in due:
+            if self._delivery_expired(interaction, now):
+                result = await self._fail(
+                    interaction,
+                    "product_interaction_timeout",
+                )
+            else:
+                try:
+                    result = await asyncio.wait_for(
+                        self._deliver(
+                            interaction,
+                            interaction.actor_id,
+                            stop_target=(
+                                interaction.kind
+                                is TodoProductInteractionKind.STOP_REQUEST
+                            ),
+                            now=now,
+                        ),
+                        timeout=_DELIVERY_ATTEMPT_TIMEOUT_SECONDS,
+                    )
+                except TimeoutError:
+                    current = await asyncio.to_thread(
+                        self._repository.get_interaction,
+                        todo_id=interaction.todo_id,
+                        interaction_id=interaction.interaction_id,
+                    )
+                    result = await self._retry(
+                        current,
+                        "interaction_delivery_unknown",
+                        now=now,
+                    )
+            if result.delivery_state is (
+                TodoProductInteractionDeliveryState.SUCCEEDED
+            ):
+                succeeded += 1
+            elif result.delivery_state is (
+                TodoProductInteractionDeliveryState.DELIVERY_UNKNOWN
+            ):
+                retry_scheduled += 1
+            elif result.delivery_state is (
+                TodoProductInteractionDeliveryState.FAILED
+            ):
+                failed += 1
+        return {
+            "due": len(due),
+            "succeeded": succeeded,
+            "retry_scheduled": retry_scheduled,
+            "failed": failed,
+            "failed_interactions": (),
+        }
 
     async def _timeline(
         self,
@@ -424,14 +528,41 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
             failure_code=failure_code,
         )
 
-    async def _unknown(
-        self, interaction: TodoProductInteraction, failure_code: str
+    async def _retry(
+        self,
+        interaction: TodoProductInteraction,
+        failure_code: str,
+        *,
+        now: datetime,
     ) -> TodoProductInteraction:
+        if self._delivery_expired(interaction, now):
+            return await self._fail(interaction, "product_interaction_timeout")
+        delay = max(
+            _RETRY_BACKOFF_SECONDS,
+            _RETRY_BACKOFF_SECONDS << min(interaction.attempt_count, 5),
+        )
+        next_retry_at = now + timedelta(seconds=delay)
+        deadline = _parse_interaction_datetime(
+            interaction.delivery_deadline_at
+        ) or (now + timedelta(seconds=_DELIVERY_DEADLINE_SECONDS))
+        if next_retry_at > deadline:
+            return await self._fail(interaction, "product_interaction_timeout")
         return await asyncio.to_thread(
-            self._repository.mark_delivery_unknown,
+            self._repository.schedule_retry,
             interaction_id=interaction.interaction_id,
             failure_code=failure_code,
+            next_retry_at=next_retry_at,
         )
+
+    @staticmethod
+    def _delivery_expired(
+        interaction: TodoProductInteraction,
+        now: datetime,
+    ) -> bool:
+        if interaction.attempt_count >= _MAX_DELIVERY_ATTEMPTS:
+            return True
+        deadline = _parse_interaction_datetime(interaction.delivery_deadline_at)
+        return deadline is not None and now >= deadline
 
     async def _cancel_todo(
         self, interaction: TodoProductInteraction, actor_id: str
@@ -802,6 +933,23 @@ def _timeline_sessions(
         for index, session in enumerate(interaction_sessions)
     )
     return tuple(sessions)
+
+
+def _require_utc_now(value: datetime | None) -> datetime:
+    if value is None:
+        return datetime.now(timezone.utc)
+    if value.tzinfo is None:
+        raise ValueError("now must be timezone-aware")
+    return value
+
+
+def _parse_interaction_datetime(value: str | None) -> datetime | None:
+    if value is None:
+        return None
+    parsed = datetime.fromisoformat(value)
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
 
 
 def _timeline_sort_key(
