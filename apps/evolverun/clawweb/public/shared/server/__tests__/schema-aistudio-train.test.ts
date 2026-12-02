@@ -3,6 +3,7 @@ import Database from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
 import { distributedLockMigrations } from '../schema-distributed-lock.js';
 import { approvalConsumptionMigrations } from '../schema-approval-consumption.js';
+import { approvalInputSnapshotDdl } from '../schema-approval-input-snapshot.js';
 import { aistudioTrainMigrations } from '../schema-aistudio-train.js';
 import { workflowSnapshotMigrations } from '../schema-workflow-snapshot.js';
 import { readFileSync } from 'node:fs';
@@ -38,6 +39,7 @@ describe('AIStudio schema migration', () => {
       await distributedLockMigrations[0].migrate!(db);
       seedLegacyApprovalCards(raw);
       await approvalConsumptionMigrations[0].migrate!(db);
+      for (const ddl of approvalInputSnapshotDdl) await db.exec(db.dialect.renderDdl(ddl));
       const schema=raw.prepare('SELECT * FROM sqlite_master ORDER BY name').all();
       await runMigrations(db,'sqlite');
       expect(raw.prepare('SELECT MAX(version) AS v FROM schema_version').get()).toEqual({v:Math.max(...allMigrations.map(m => m.version))});
@@ -70,6 +72,7 @@ describe('AIStudio schema migration', () => {
       await distributedLockMigrations[0].migrate!(db);
       seedLegacyApprovalCards(raw);
       await approvalConsumptionMigrations[0].migrate!(db);
+      for (const ddl of approvalInputSnapshotDdl) await db.exec(db.dialect.renderDdl(ddl));
       const schema=raw.prepare('SELECT * FROM sqlite_master ORDER BY name').all();
       const ledger=raw.prepare('SELECT * FROM schema_version ORDER BY id').all();
       await runMigrations(db,'sqlite');

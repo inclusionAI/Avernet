@@ -76,6 +76,111 @@ If isolation is impossible, do not deploy this check-removal server independentl
 Nginx emergency filtering remains off by default; no built-in runtime feature
 flag is introduced. Follow the [release gate](../../../../docs/workflow-timeout-write-policy.md#release-gate-and-rollback).
 
+## Approval card creation inputs and notification targets (v161)
+
+`POST /approval-cards` remains protected by the host's existing internal
+API authentication. The writer reports resolved `notification_ids` and optional
+positionally aligned `notification_names` as CSV strings. They are notification
+**targets**, not delivery receipts. Omission preserves SQL NULL (unknown), for
+both legacy writers and historical rows; never infer approvers, Owner or current
+workflow defaults. Explicit null, names without IDs, invalid field types and an
+explicitly empty card-web target list are rejected. Legacy null handling for
+other optional display fields remains unchanged.
+
+A pending `(flow_id, node_id)` card is reused only when both target lists are
+unknown (both stored IDs and names are NULL and the request omits targets), or
+known lists have exactly the same **ID/name pairs and duplicate multiplicity**.
+Reordering whole ID/name pairs together is allowed; renaming, mismatched pairs,
+reordering IDs alone, changed duplicate counts, historical known IDs with NULL
+or misaligned names, and either known/unknown transition return HTTP 409 with
+`NOTIFICATION_RECIPIENTS_RECONCILE_REQUIRED`. Leading zeros are not normalized
+for this retry-persistence check: `00123` and `123` differ. The separate
+permission-ID normalization contract is unchanged. Stored targets, names,
+inputs and collection timestamp are never overwritten on reuse or conflict;
+reconcile explicitly before sending to different pairs. Pending creation is
+serialized in one transaction, and MySQL-compatible writers lock the owning
+`flow_runs` row before the pending lookup, preventing a concurrent duplicate.
+
+Only a genuinely new card reads `flow_runs.params_json` and `input_json` once,
+sanitizes each field and stores them in `approval_cards` with `input_snapshot_at`
+(Unix seconds). These are **run inputs collected when creating the approval
+card** (审批卡创建时采集的运行输入), not a promise of the original startup-time
+values and not a live-run join. Idempotent reuse neither rereads the source nor
+refreshes inputs or timestamp. A missing source can produce NULL; a database
+read/write failure fails creation rather than masquerading as missing history.
+The request cannot supply an arbitrary replacement snapshot. Historical NULL
+rows are not backfilled from newer run records.
+
+The pure sanitizer checks each field's UTF-8 budget both **before parsing** and
+**after sanitized serialization**: at most **16_777_215 bytes**, depth **64** and
+**16_384 visited nodes**. It recursively removes entire `_clawmind_state`
+runtime subtrees and redacts credential values as `[REDACTED]`; it never unwraps
+runtime state. Missing, malformed, non-finite, over-budget or structurally unsafe
+input becomes NULL per field, not truncated JSON. Valid JSON scalars, arrays and
+objects survive. Key-based redaction is not a guarantee against secrets embedded
+in arbitrary free text.
+
+Workbench input visibility and keyword matching remain restricted to the actual
+authenticated card approver or a verified administrator. A notifier-only user
+can read card/personnel/task state but receives NULL inputs; nonempty
+`inputKeyword` must not match hidden inputs. Authorization and sanitized keyword
+matching precede pagination, preventing raw/hidden input matches from leaking
+through results. A query role or target employee ID never grants input or
+approval authority; approval actions still require the authenticated actor's
+real permission. See the [workbench contract](approval-workbench.md) for the
+two tabs, role-specific state and admin scope.
+
+Workbench pagination also caps the total **authorized sanitized input retained per
+page at 32 MiB** (the UTF-8 sum of returned `paramsJson` and `inputJson`, not a
+whole-response size cap). `limit` is a maximum item count, not a promised page
+length: a shorter page may still carry `nextCursor`, which callers must follow.
+An overflowing matching card stays intact for the next page; the cursor remains
+at the last returned card, so JSON is never truncated and no card is dropped.
+Each field still permits **16_777_215 bytes**; two fields in one card fit just
+below **32 MiB**. The production raw scan batch is **2** cards, at most about
+**64 MiB** of raw input before JS string/JSON overhead. These are separate scan
+and retained-page bounds, not a total 16 MiB page limit or permission to retain
+100 maximum-size cards without a byte budget.
+
+The unshipped approval migration uses **v161 only**. Preserve all published
+v153–v160 identities, especially historical callback-compensation v160 with the
+exact description `Add workflow terminal callback compensation metadata and leases`.
+Although callback160 is absent from the current registry, real installations can
+retain that ledger entry. Reusing160 would make the MAX(version) cursor skip the
+new columns. The fix is a new161, not a warning, repurposed history or manual
+ledger deletion/rewrite.
+
+The current canonical old baseline has other migrations through v152 and still
+uses its original assembly; **152 -> 161** is a legal gap without synthetic
+v153–v160 entries. Authoritative GitHub `dev=8a2b43f573` currently registers v153
+workflowAI, v154 botDiagnosis, v157 lineage, v158 distributed-lock and v159
+approval-consumption. Formal dev assembles through `db/migrations-registry.ts`;
+append this feature there without replacing existing assembly or guards.
+**159 -> 161** is legal and does not fabricate160. An installation with historical
+callback160 instead applies **160 -> 161**, preserving the old ledger identity.
+
+Both roots have passed the full shared suite and typecheck. Real SQLite
+regressions cover canonical152 -> 161, clean-dev159 -> 161 and installed legacy
+callback160 -> new161, including reruns. They preserve historical approval rows,
+callback tables/data/indexes and original ledger160, add nullable snapshot/target
+columns and record161 only once. These are separate baseline results, not claims
+of production MySQL/ZDAS migration, host wiring or rollout.
+
+The unshipped v161 DDL is available as relative, handoff-ready scripts:
+[MySQL](../../../shared/scripts/sql/migrate_v161_approval_inputs_mysql.sql) and
+[SQLite](../../../shared/scripts/sql/migrate_v161_approval_inputs_sqlite.sql).
+MySQL uses nullable MEDIUMTEXT for both input fields, BIGINT for the Unix-second
+metadata, and TEXT for both notification fields. SQLite uses TEXT/INTEGER/TEXT.
+The scripts also include a missing `comment TEXT` compatibility column for
+older public installations. Inspect the physical schema and execute **only
+missing-column statements**; skip existing columns and let the application
+migration runner verify/write its ledger, never edit the ledger manually.
+Before rollout verify actual column types and nullability, particularly any
+preexisting input TEXT columns; column presence or a ledger version alone does
+not prove the MEDIUMTEXT contract. No production migration, deployment or
+historical backfill is asserted here. This approval-card migration does not
+change the separate run-version and retry contracts below.
+
 ## Restart recovery retry compatibility
 
 Execution generations are part of the terminal-closeout contract. Current ClawMind and

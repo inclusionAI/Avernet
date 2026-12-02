@@ -58,6 +58,8 @@ function makeRepo(opts: {
   const queries: InsertCall[] = [];
 
   const db = {
+    dbType: "sqlite",
+    transaction: async (fn: (db: unknown) => Promise<unknown>) => fn(db),
     query: async (sql: string, params: unknown[]) => {
       queries.push({ sql, params });
       if (
@@ -134,7 +136,15 @@ describe("POST /approval-cards", () => {
 
     expect(res.status).toBe(201);
     expect(await res.json()).toEqual({ success: true, data: { id: 123 } });
-    expect(queries.length).toBe(1);
+    expect(queries).toHaveLength(3);
+    expect(queries[0].sql).toContain("FROM approval_cards WHERE flow_id = ? AND node_id = ? AND status = 'pending'");
+    expect(queries[0].params).toEqual(["flow-1", "review"]);
+    expect(queries[1].sql).toContain("SELECT id, notification_ids, notification_names");
+    expect(queries[1].sql).toContain("WHERE flow_id = ? AND node_id = ? AND status = 'pending'");
+    expect(queries[2]).toEqual({
+      sql: "SELECT params_json, input_json FROM flow_runs WHERE flow_id = ? LIMIT 1",
+      params: ["flow-1"],
+    });
     expect(inserts.length).toBe(1);
   });
 
@@ -273,7 +283,7 @@ function sqliteFixture() {
       approved_by TEXT DEFAULT '', rejected_by TEXT DEFAULT '',
       status TEXT NOT NULL, delivery_mode TEXT DEFAULT 'card-web',
       created_at INTEGER DEFAULT 100, resolved_at INTEGER,
-      processed_at INTEGER, comment TEXT DEFAULT 'preserve review', gmt_modified INTEGER DEFAULT 100
+      processed_at INTEGER, comment TEXT DEFAULT 'preserve review', gmt_create INTEGER, gmt_modified INTEGER DEFAULT 100
     );
     CREATE TABLE flow_runs (flow_id TEXT PRIMARY KEY, origin_bot_id TEXT, status TEXT);
   `);
@@ -473,7 +483,7 @@ describe("approval poller consumption over HTTP with SQLite", () => {
       BEGIN SELECT RAISE(ABORT, 'ack persistence failed'); END;`);
     const response = await acknowledge(base, 1, { consumed: true });
     expect(response.status).toBe(500);
-    expect(await response.json()).toMatchObject({ success: false, message: "ack persistence failed" });
+    expect(await response.json()).toMatchObject({ success: false, message: "Approval card operation failed" });
     expect(await repo.findById(1)).toEqual(history);
     expect(await pollIds(base)).toEqual([1]);
     expect(find).toHaveBeenCalledTimes(1);
@@ -507,7 +517,7 @@ describe("approval poller consumption over HTTP with SQLite", () => {
     vi.spyOn(db, "query").mockRejectedValue(new Error("ack verification failed"));
     const response = await acknowledge(base, 1, { consumed: true });
     expect(response.status).toBe(500);
-    expect(await response.json()).toMatchObject({ success: false, message: "ack verification failed" });
+    expect(await response.json()).toMatchObject({ success: false, message: "Approval card operation failed" });
     expect(await pollIds(base)).toEqual([1]);
     expect(find).toHaveBeenCalledTimes(1);
   });
@@ -519,7 +529,7 @@ describe("approval poller consumption over HTTP with SQLite", () => {
     vi.spyOn(db, "query").mockRejectedValueOnce(new Error("poll read failed"));
     const response = await fetch(`${base}/resolved`);
     expect(response.status).toBe(500);
-    expect(await response.json()).toMatchObject({ success: false, message: "poll read failed" });
+    expect(await response.json()).toMatchObject({ success: false, message: "Approval card operation failed" });
     expect(await pollIds(base)).toEqual([1]);
   });
 
@@ -680,7 +690,7 @@ describe("legacy and explicit consumption protocol over HTTP", () => {
     vi.spyOn(db, "query").mockRejectedValue(new Error("legacy eligibility failed"));
     const response = await acknowledge(base, 1, {});
     expect(response.status).toBe(500);
-    expect(await response.json()).toMatchObject({ success: false, message: "legacy eligibility failed" });
+    expect(await response.json()).toMatchObject({ success: false, message: "Approval card operation failed" });
     expect(exec).not.toHaveBeenCalled();
     expect(await pollIds(base)).toEqual([1]);
     expect(find).toHaveBeenCalledTimes(1);

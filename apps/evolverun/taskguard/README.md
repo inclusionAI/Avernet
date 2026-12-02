@@ -17,6 +17,9 @@ taskguard is a YAML-defined Directed Acyclic Graph (DAG) workflow orchestration 
 ## Guides
 
 - [Flow timeout and terminal-write admission](docs/flow-timeout-closeout.md) — frozen budgets, historical compatibility, epoch-fenced scans/completion, manual retry, tests and limits.
+- [Card-web round binding](docs/card-web-approval-binding.md) — persisted card identity, replay isolation, host callback contract and community stub boundary.
+
+- [Approval snapshot migration](docs/approval-snapshot-migration.md) — v37 snapshot after the published v36 closeout fence; manual/runtime handoff, shared-schema compatibility, failure semantics and focused tests.
 - [Subworkflow fanout v1](docs/subworkflow-fanout.md) — configuration, explicit release locks, result contracts, tests, and platform integration requirements.
 
 ## Architecture
