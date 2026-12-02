@@ -694,7 +694,7 @@ impl BotControlPlaneRepoPort for PersistentBotRepo {
                 }
             }
             if !json_updates.is_empty() {
-                let (assignment, json_params) = bot_info_json_set(json_updates)?;
+                let (assignment, json_params) = bot_info_json_set(self.flavor, json_updates)?;
                 assignments.push(assignment);
                 params.extend(json_params);
             }

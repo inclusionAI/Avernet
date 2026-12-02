@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use tracing::debug;
-use bcs_db_api::DbValue as Value;
+use bcs_db_api::{DbSqlFlavor, DbValue as Value};
 use bcs_service_api::{
     BindingChannels, BotCapabilities, RegisteredBot, ServiceError, ServiceResult, Skill,
 };
@@ -82,7 +82,26 @@ pub fn caller_config_cache_statistics() -> [u64; 6] {
 /// Maximum time before a bot registration expires (5 minutes).
 const BOT_EXPIRY: Duration = Duration::from_secs(300);
 
+/// Normalize object text and legacy JSON-string-wrapped object text before JSON_SET.
+/// All CASE branches remain text: OceanBase otherwise coerces an object-valued
+/// TEXT column into a JSON string before JSON_SET can update any paths.
+fn bot_info_object_sql(flavor: DbSqlFlavor) -> String {
+    let decoded = match flavor {
+        DbSqlFlavor::Mysql => "JSON_UNQUOTE(bot_info)",
+        DbSqlFlavor::Sqlite => "json_extract(bot_info, '$')",
+    };
+    format!(
+        "JSON_EXTRACT(CASE WHEN JSON_VALID(bot_info) THEN \
+           CASE WHEN JSON_VALID({decoded}) THEN \
+             CASE WHEN LOWER(JSON_TYPE({decoded})) = 'object' \
+               THEN {decoded} ELSE '{{}}' END \
+             ELSE '{{}}' END \
+           ELSE '{{}}' END, '$')"
+    )
+}
+
 pub(crate) fn bot_info_json_set(
+    flavor: DbSqlFlavor,
     updates: Vec<(&'static str, serde_json::Value)>,
 ) -> ServiceResult<(String, Vec<Value>)> {
     let mut expressions = Vec::with_capacity(updates.len());
@@ -95,13 +114,29 @@ pub(crate) fn bot_info_json_set(
     }
     Ok((
         format!(
-            "bot_info = JSON_SET(\
-             CASE WHEN JSON_VALID(bot_info) AND LOWER(JSON_TYPE(bot_info)) = 'object' \
-                  THEN bot_info ELSE JSON_OBJECT() END, {})",
-            expressions.join(", ")
+            "bot_info = JSON_SET({}, {})",
+            bot_info_object_sql(flavor), expressions.join(", ")
         ),
         params,
     ))
+}
+
+#[cfg(test)]
+mod bot_info_json_set_tests {
+    use super::*;
+
+    #[test]
+    fn mysql_parses_bot_info_only_after_text_case_and_sqlite_uses_its_json_dialect() {
+        let (mysql, _) = bot_info_json_set(DbSqlFlavor::Mysql,
+            vec![("$.name", serde_json::json!("Agent"))]).unwrap();
+        assert!(mysql.contains("JSON_SET(JSON_EXTRACT(CASE WHEN JSON_VALID(bot_info)"));
+        assert!(mysql.contains("JSON_UNQUOTE(bot_info)"));
+        assert!(!mysql.contains("ELSE JSON_OBJECT()"));
+        let (sqlite, _) = bot_info_json_set(DbSqlFlavor::Sqlite,
+            vec![("$.name", serde_json::json!("Agent"))]).unwrap();
+        assert!(sqlite.contains("json_extract(bot_info, '$')"));
+        assert!(!sqlite.contains("JSON_UNQUOTE"));
+    }
 }
 
 fn serialized_string_value<T: Serialize>(value: &T) -> ServiceResult<String> {

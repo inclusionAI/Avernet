@@ -111,7 +111,7 @@ impl A2aBotRepoPort for DbA2aBotStore {
     }
     async fn synchronize_card_projection(&self,record:&A2aBotRecord)->ServiceResult<()> {
         let name=bcs_service_api::types::a2a_names::card_bot_name(&record.agent_card).map_err(|message|ServiceError::InvalidOperation {message:message.into(),request_id:None})?;
-        let (bot_info_assignment,bot_info_values)=crate::bot_info_json_set(card_bot_info_updates(&name,&record.agent_card)?)?;
+        let (bot_info_assignment,bot_info_values)=crate::bot_info_json_set(self.flavor, card_bot_info_updates(&name,&record.agent_card)?)?;
         let mut params=vec![name.into()];
         params.extend(bot_info_values);
         params.push(self.env.clone().into());params.push(record.bot_uuid.clone().into());
@@ -219,9 +219,9 @@ pub(crate) fn validate_registration_card(bot:&bcs_service_api::bot_provider::Bot
     bcs_service_api::types::a2a_bot::a2a_management::source_agent(&card.agent_card)?;
     Ok(())
 }
-pub(crate) fn registration_card_steps(card:&A2aBotRecord,env:&str)->ServiceResult<Vec<bcs_db_api::DbTransactionStep>> {
+pub(crate) fn registration_card_steps(card:&A2aBotRecord,env:&str,flavor:DbSqlFlavor)->ServiceResult<Vec<bcs_db_api::DbTransactionStep>> {
     let name=bcs_service_api::types::a2a_names::card_bot_name(&card.agent_card).map_err(error)?;
-    let (bot_info_assignment,bot_info_values)=crate::bot_info_json_set(card_bot_info_updates(&name,&card.agent_card)?)?;
+    let (bot_info_assignment,bot_info_values)=crate::bot_info_json_set(flavor, card_bot_info_updates(&name,&card.agent_card)?)?;
     let mut params=vec![name.into()];
     params.extend(bot_info_values);
     params.push(serde_json::to_string(&card.agent_card).map_err(error)?.into());
@@ -266,7 +266,7 @@ impl DbA2aBotStore {
         // public, but the first Card attachment must commit the API's default
         // protected visibility. The override path keeps its explicit value.
         let visibility_assignment=format!("visibility='{}',",visibility.unwrap_or(record.visibility).as_str());
-        let (bot_info_assignment,bot_info_values)=crate::bot_info_json_set(card_bot_info_updates(&name,&record.agent_card)?)?;
+        let (bot_info_assignment,bot_info_values)=crate::bot_info_json_set(self.flavor, card_bot_info_updates(&name,&record.agent_card)?)?;
         let mut params=vec![name.into()];
         params.extend(bot_info_values);
         params.push(serde_json::to_string(&record.agent_card).map_err(error)?.into());

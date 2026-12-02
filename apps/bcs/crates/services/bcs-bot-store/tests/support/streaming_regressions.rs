@@ -97,7 +97,7 @@ async fn coverage_memory_promotion_disk_failure_keeps_mock_credentials_and_disco
 #[tokio::test]
 async fn coverage_persistent_owner_registration_rotates_tokens_without_reassigning_ownership() {
     let db = sqlite_db().await;
-    let repo = PersistentBotRepo::new(db.clone());
+    let repo = PersistentBotRepo::with_sql_flavor(db.clone(), bcs_db_api::DbSqlFlavor::Sqlite);
     repo.register_with_owner_and_token("owned".into(), BotCapabilities::default(), "original-owner", "old-token").await.unwrap();
     let capabilities = BotCapabilities { name: Some("Updated".into()), summary: Some("Description".into()),
         domains: vec!["domain".into()], scopes: vec!["scope".into()], visibility: "public".into(),
@@ -112,7 +112,7 @@ async fn coverage_persistent_owner_registration_rotates_tokens_without_reassigni
     assert_eq!(bot.capabilities.scopes, ["scope"]);
     assert_eq!(repo.find_bot_by_agent_code("agent-code").await.as_deref(), Some("owned"));
     assert!(repo.find_bot_by_agent_code("").await.is_none());
-    let reloaded = PersistentBotRepo::new(db);
+    let reloaded = PersistentBotRepo::with_sql_flavor(db, bcs_db_api::DbSqlFlavor::Sqlite);
     assert_eq!(reloaded.load_token("owned").await.as_deref(), Some("new-token"));
     assert_eq!(reloaded.get("owned").await.unwrap().created_by.as_deref(), Some("original-owner"));
 }
@@ -129,7 +129,7 @@ async fn coverage_persistent_human_backfill_is_idempotent_and_name_repair_update
     repo.update_human_name("staff", "Repaired name").await.unwrap();
     assert_eq!(repo.get("human_staff").await.unwrap().capabilities.name.as_deref(), Some("Repaired name"));
     assert!(!repo.ensure_human_actor("staff", "Ignored").await.unwrap().created);
-    let reloaded = PersistentBotRepo::new(db.clone());
+    let reloaded = PersistentBotRepo::with_sql_flavor(db.clone(), bcs_db_api::DbSqlFlavor::Sqlite);
     assert_eq!(reloaded.get("human_staff").await.unwrap().capabilities.name.as_deref(), Some("Repaired name"));
     db.execute(DbStatement::new("CREATE TRIGGER reject_name BEFORE UPDATE OF name ON bcs_bots BEGIN SELECT RAISE(ABORT, 'injected name failure'); END")).await.unwrap();
     assert!(repo.update_human_name("staff", "Rejected name").await.is_err());
@@ -140,7 +140,7 @@ async fn coverage_persistent_human_backfill_is_idempotent_and_name_repair_update
 async fn coverage_persistent_streaming_reconnects_without_allowing_tokenless_takeover() {
     let (_, rows) = capture_request_logs("streaming-regression", async {
             let db = sqlite_db().await;
-            let repo = PersistentBotRepo::new(db.clone());
+            let repo = PersistentBotRepo::with_sql_flavor(db.clone(), bcs_db_api::DbSqlFlavor::Sqlite);
             let token = repo.connect_or_promote_streaming("fresh".into()).await.unwrap();
             assert!(repo.is_connected("fresh").await);
             assert!(matches!(repo.connect_or_promote_streaming("fresh".into()).await, Err(ConnectStreamError::AlreadyConnected(_))));
@@ -168,10 +168,10 @@ async fn coverage_persistent_streaming_reconnects_without_allowing_tokenless_tak
             repo.register_with_owner_and_token("persisted".into(), capabilities, "owner", &mock_token()).await.unwrap();
             // A new repository has no runtime cache: promotion must hydrate
             // from durable identity and persist the replacement before publish.
-            let restarted = PersistentBotRepo::new(db.clone());
+            let restarted = PersistentBotRepo::with_sql_flavor(db.clone(), bcs_db_api::DbSqlFlavor::Sqlite);
             let promoted = restarted.connect_or_promote_streaming("persisted".into()).await.unwrap();
             assert!(!bcs_service_api::is_mock_token(&promoted));
-            let restarted_again = PersistentBotRepo::new(db);
+            let restarted_again = PersistentBotRepo::with_sql_flavor(db, bcs_db_api::DbSqlFlavor::Sqlite);
             assert!(matches!(restarted_again.connect_or_promote_streaming("persisted".into()).await, Err(ConnectStreamError::AlreadyRegistered(_))));
             assert_eq!(restarted_again.reconnect_streaming(promoted.clone()).await.unwrap().1, promoted);
             assert_eq!(restarted_again.get("persisted").await.unwrap().capabilities.name.as_deref(), Some("Persisted name"));
@@ -185,14 +185,14 @@ async fn coverage_persistent_streaming_reconnects_without_allowing_tokenless_tak
 async fn coverage_persistent_mock_promotion_write_failure_keeps_the_original_identity() {
     let (_, rows) = capture_request_logs("failed-streaming-regression", async {
             let db = sqlite_db().await;
-            let repo = PersistentBotRepo::new(db.clone());
+            let repo = PersistentBotRepo::with_sql_flavor(db.clone(), bcs_db_api::DbSqlFlavor::Sqlite);
             let original = mock_token();
             repo.register_with_owner_and_token("blocked".into(), BotCapabilities::default(), "owner", &original).await.unwrap();
             db.execute(DbStatement::new("CREATE TRIGGER reject_token_promotion BEFORE UPDATE OF session_token ON bcs_bots BEGIN SELECT RAISE(ABORT, 'injected token write failure'); END")).await.unwrap();
             assert!(matches!(repo.connect_or_promote_streaming("blocked".into()).await, Err(ConnectStreamError::InternalError(_))));
             assert_eq!(repo.load_token("blocked").await.as_deref(), Some(original.as_str()));
             assert!(!repo.is_connected("blocked").await);
-            let restarted = PersistentBotRepo::new(db);
+            let restarted = PersistentBotRepo::with_sql_flavor(db, bcs_db_api::DbSqlFlavor::Sqlite);
             assert_eq!(restarted.load_token("blocked").await.as_deref(), Some(original.as_str()));
     }).await;
     assert!(rows.iter().any(|row| row["fields"]["message"].as_str().is_some_and(|message| message.contains("promote_mock DB persist failed"))));
