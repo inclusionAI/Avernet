@@ -46,7 +46,6 @@ from secbaas.community.api.health_check.bot import (
 )
 from secbaas.community.api.publish_manage import (
     DEFAULT_CALLBACK_TIMEOUT_SECONDS,
-    ExclusiveUpdateTarget,
     PublishConfig,
     PublishService,
     PublishStatus,
@@ -943,8 +942,6 @@ class DefaultBotManagementService(BotManageService):
         bot_config: BotConfig | None = None,
         request_id: str | None = None,
         template_uuid: str | None = None,
-        *,
-        expected_recovery_target: ExclusiveUpdateTarget | None = None,
     ) -> UpdateBotResponse:
         """Update Bot metadata and config.
 
@@ -977,15 +974,6 @@ class DefaultBotManagementService(BotManageService):
         record = self._get_operational_bot_record_by_uuid_for_update(bot_uuid, tenant)
         if record is None:
             raise BotNotFoundError(bot_uuid)
-        if expected_recovery_target is not None and (
-            record.status != BotStatus.ACTIVE.value
-            or (bot_config is None and template_uuid is None)
-            or bot_name is not None
-            or bot_desc is not None
-        ):
-            raise ValueError(
-                "Exclusive UPDATE requires an active Bot and a config mutation"
-            )
 
         bot_id = record.id
         bot_repo = self._bot_repo
@@ -1093,13 +1081,8 @@ class DefaultBotManagementService(BotManageService):
                 )
                 or DEFAULT_CALLBACK_TIMEOUT_SECONDS,
                 auto_approve=stored_config.auto_approve_publish,
-                publish_max_retry_times=(
-                    0
-                    if expected_recovery_target is not None
-                    else stored_config.publish_max_retry_times or 0
-                ),
+                publish_max_retry_times=stored_config.publish_max_retry_times or 0,
                 template_uuid=template_uuid,
-                expected_recovery_target=expected_recovery_target,
                 publish_stage=stored_config.publish_stage,
             )
 
@@ -1653,8 +1636,6 @@ class DefaultBotManagementService(BotManageService):
         self,
         tenant: str,
         bot_uuid: str,
-        *,
-        require_exclusive: bool = False,
     ) -> list[DeviceListResponse]:
         """List devices for all bot records matching a bot_uuid.
 
@@ -1662,30 +1643,6 @@ class DefaultBotManagementService(BotManageService):
         Returns a list of DeviceListResponse, one per matching bot record.
         """
         env = get_current_env()
-        if require_exclusive:
-            record = self._get_operational_bot_record_by_uuid_for_update(
-                bot_uuid, tenant
-            )
-            if record is None or record.status != BotStatus.ACTIVE.value:
-                return []
-            devices = self._device_repo.list_by_bot_id(
-                bot_id=record.id, tenant=tenant, env=env
-            )
-            if len(devices) != 1 or not self._device_repo.is_exclusive_arca_device(
-                bot_id=record.id,
-                tenant=tenant,
-                env=env,
-                device=devices[0],
-            ):
-                return []
-            return [
-                DeviceListResponse(
-                    items=[device_record_to_response(devices[0])],
-                    total=1,
-                    page=1,
-                    page_size=1,
-                )
-            ]
         logger.info(
             f"Listing devices by bot_uuid: tenant={tenant}, bot_uuid={bot_uuid}"
         )

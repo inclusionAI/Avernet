@@ -25,7 +25,7 @@ not the internal database id.
 from typing import Annotated
 
 from dependency_injector.wiring import inject
-from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from pydantic import BaseModel, Field
 
 from secbaas.community.api import ApiResponse, BaseRequest
@@ -50,7 +50,6 @@ from secbaas.community.api.device_manage import (
 )
 from secbaas.community.api.publish_manage import (
     BotPublishSummary,
-    ExclusiveUpdateTarget,
     PublishService,
     RestartScope,
 )
@@ -95,10 +94,6 @@ class UpdateBotRequest(BaseModel):
 
     # Bot config for entity and deploy settings
     config: BotConfig | None = Field(default=None, description="Bot configuration")
-
-
-class ExclusiveUpdateBotRequest(UpdateBotRequest):
-    expected_recovery_target: ExclusiveUpdateTarget
 
 
 class ScaleBotRequest(BaseRequest):
@@ -455,38 +450,6 @@ async def update_bot(
     return ApiResponse(data=bot)
 
 
-@router.post(
-    "/{bot_uuid}/update-exclusive-device",
-    response_model=ApiResponse[UpdateBotResponse],
-)
-@inject
-async def update_bot_exclusive_device(
-    bot_uuid: Annotated[str, Path(description="Bot UUID")],
-    tenant: Annotated[str, Query(description="Tenant name")],
-    request: ExclusiveUpdateBotRequest,
-    service: BotManageService = Depends(
-        Provide[ApplicationContainer.services.bot_management_service]
-    ),
-) -> ApiResponse[UpdateBotResponse]:
-    """Perform a Bot UPDATE only if the pinned device remains active and exclusive."""
-    try:
-        bot = await service.update_bot(
-            tenant=tenant,
-            bot_uuid=bot_uuid,
-            operator=request.operator,
-            bot_config=request.config,
-            request_id=request.request_id,
-            template_uuid=request.template_uuid,
-            expected_recovery_target=request.expected_recovery_target,
-        )
-    except ValueError as exc:
-        raise HTTPException(
-            status_code=409,
-            detail={"error_code": "EXCLUSIVE_UPDATE_CONFLICT", "message": str(exc)},
-        ) from exc
-    return ApiResponse(data=bot)
-
-
 @router.post("/{bot_uuid}/scale", response_model=ApiResponse[ScaleBotResponse])
 @inject
 async def scale_bot(
@@ -595,12 +558,8 @@ async def get_bot_device_status(
 @router.get("/{bot_uuid}/devices", response_model=ApiResponse[list[DeviceListResponse]])
 @inject
 async def get_bot_devices_by_uuid(
-    response: Response,
     bot_uuid: Annotated[str, Path(description="Bot UUID")],
     tenant: Annotated[str, Query(description="Tenant name")] = ...,  # type: ignore[assignment]
-    require_exclusive: Annotated[
-        bool, Query(description="Require proof of one exclusive active ARCA device")
-    ] = False,
     service: BotManageService = Depends(
         Provide[ApplicationContainer.services.bot_management_service]
     ),
@@ -610,31 +569,10 @@ async def get_bot_devices_by_uuid(
     A bot_uuid may map to multiple records (different statuses).
     Returns a list of device lists, one per matching bot record.
     """
-    if require_exclusive:
-        result = await service.list_devices_by_bot_uuid(
-            tenant=tenant,
-            bot_uuid=bot_uuid,
-            require_exclusive=True,
-        )
-        if result:
-            response.headers["x-baas-exclusive-device-inventory"] = "1"
-        if len(result) == 1 and result[0].total == 1 and len(result[0].items) == 1:
-            device = result[0].items[0]
-            props = device.provider_device_props or {}
-            publish_id = props.get("exclusive_update_publish_id")
-            if (
-                type(publish_id) is int
-                and publish_id > 0
-                and device.status == "ACTIVE"
-                and (device.provider_type or "").upper() == "ARCA"
-                and device.provider_device_id
-                and props.get("sandbox_id") == device.provider_device_id
-            ):
-                response.headers["x-baas-exclusive-update-publish-id"] = str(publish_id)
-    else:
-        result = await service.list_devices_by_bot_uuid(
-            tenant=tenant, bot_uuid=bot_uuid
-        )
+    result = await service.list_devices_by_bot_uuid(
+        tenant=tenant,
+        bot_uuid=bot_uuid,
+    )
     for batch in result:
         batch.items = [to_public_device_response(d) for d in batch.items]
     return ApiResponse(data=result)

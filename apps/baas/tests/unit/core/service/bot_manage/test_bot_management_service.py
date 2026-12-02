@@ -20,7 +20,6 @@ from secbaas.community.api.device_manage import DeployConfig, DeviceStatus
 from secbaas.community.api.device_manage._models import ResourceSpecification
 from secbaas.community.api.publish_manage import (
     DEFAULT_CALLBACK_TIMEOUT_SECONDS,
-    ExclusiveUpdateTarget,
     PublishStatus,
     PublishType,
     RestartScope,
@@ -1447,38 +1446,6 @@ class TestUpdateBot:
 
         assert result is not None
         mock_bot_repo.update_bot.assert_called_once()
-
-    @pytest.mark.asyncio
-    @pytest.mark.parametrize(
-        ("bot_status", "changes"),
-        [("ACTIVE", {"bot_name": "Changed name"}), ("FAILED", {"bot_config": BotConfig()})],
-    )
-    async def test_exclusive_update_rejects_metadata_or_inactive_bot(self, bot_status, changes):
-        bot_repo = MagicMock()
-        bot_repo.get_by_bot_uuid.return_value = MagicMock(id=1, status=bot_status)
-        device_repo = MagicMock()
-        device_repo.list_by_bot_id.return_value = [MagicMock()]
-        publish_service = AsyncMock()
-        service = _make_service(
-            bot_repo=bot_repo, device_repo=device_repo, publish_service=publish_service
-        )
-
-        with pytest.raises(
-            ValueError, match="requires an active Bot and a config mutation"
-        ):
-            await service.update_bot(
-                tenant="test_tenant",
-                bot_uuid="BOT-001",
-                operator="owner",
-                request_id="fixture-operation",
-                expected_recovery_target=ExclusiveUpdateTarget(
-                    device_uuid="DEV-001", sandbox_id="sandbox-1"
-                ),
-                **changes,
-            )
-
-        bot_repo.update_bot.assert_not_called()
-        publish_service.create_publish.assert_not_awaited()
 
 
 class TestRestartBot:
@@ -3292,14 +3259,11 @@ class TestListDevicesByBotUuid:
     """Tests for BotManagementService.list_devices_by_bot_uuid"""
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize(
-        "scope", ["unrestricted", "exclusive", "shared", "inactive", "multiple"]
-    )
-    async def test_single_record(self, scope):
+    async def test_single_record(self):
         """Test return device list response for a single bot record"""
         mock_record = MagicMock()
         mock_record.id = 1
-        mock_record.status = "FAILED" if scope == "inactive" else "ACTIVE"
+        mock_record.status = "ACTIVE"
 
         mock_device = MagicMock()
         mock_device.device_uuid = "DEV-001"
@@ -3327,14 +3291,8 @@ class TestListDevicesByBotUuid:
 
         mock_bot_repo = MagicMock()
         mock_bot_repo.list_by_bot_uuid.return_value = [mock_record]
-        mock_bot_repo.get_by_bot_uuid.side_effect = (
-            lambda **query: mock_record if query["status"] == mock_record.status else None
-        )
         mock_device_repo = MagicMock()
         mock_device_repo.list_by_bot_id.return_value = [mock_device]
-        if scope == "multiple":
-            mock_device_repo.list_by_bot_id.return_value.append(MagicMock())
-        mock_device_repo.is_exclusive_arca_device.return_value = scope == "exclusive"
         service = _make_service(
             bot_repo=mock_bot_repo,
             device_repo=mock_device_repo,
@@ -3343,15 +3301,11 @@ class TestListDevicesByBotUuid:
         results = await service.list_devices_by_bot_uuid(
             tenant="test_tenant",
             bot_uuid="BOT-001",
-            require_exclusive=scope != "unrestricted",
         )
 
-        if scope in {"unrestricted", "exclusive"}:
-            assert len(results) == 1
-            assert results[0].total == 1
-            assert [device.device_uuid for device in results[0].items] == ["DEV-001"]
-        else:
-            assert results == []
+        assert len(results) == 1
+        assert results[0].total == 1
+        assert len(results[0].items) == 1
 
     @pytest.mark.asyncio
     async def test_not_found(self):

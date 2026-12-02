@@ -21,7 +21,6 @@ from agentclaw.community.core.bot_management.errors import DeviceRestartDeferred
 from agentclaw.community.core.bot_management.passport_device_update import (
     PassportDeviceUpdate,
     observe_passport_device_update,
-    replacement_apply_reason,
 )
 from agentclaw.community.core.bot_management.engines.registry import assert_lifecycle_mutable
 from agentclaw.community.core.bot_management.engines.provisioning import held_resource_lock, serialize_resource_release
@@ -136,7 +135,6 @@ from agentclaw.community.core.service_bot.services.publish_exceptions import (
 from agentclaw.community.utils.env_utils import get_current_env
 from agentclaw.community.core.devices.errors import (
     DeviceNotFoundError,
-    GuardedDeviceReleaseTargetChanged,
     InvalidDeviceStatusError,
     DeviceLimitExceededError,
     ResourceInsufficientError,
@@ -1036,6 +1034,22 @@ class BotService(BotServiceProtocol):
                 bot_id, owner_id, e,
             )
             return []
+
+    def is_restart_lock_held(self, env: str, entity_id: str, bot_id: str) -> bool:
+        """Return whether a fresh Bot restart/release lock row is currently held."""
+        repo = getattr(self, "_restart_lock_repo", None)
+        if repo is None or repo.get(env, entity_id, bot_id) is None:
+            return False
+        return repo.get_if_stale(env, entity_id, bot_id, RESTART_LOCK_TTL_SECONDS) is None
+
+    @staticmethod
+    def _assert_guarded_lifecycle_mutable(bot: dict, *, guarded: bool) -> None:
+        try:
+            assert_lifecycle_mutable(bot)
+        except BotInvalidLifecycleStateError as exc:
+            if guarded:
+                raise DeviceRestartDeferred("lifecycle_in_progress") from exc
+            raise
 
     def _try_acquire_restart_lock(
         self, env: str, entity_id: str, bot_id: str, holder_user_id: str
@@ -2236,8 +2250,6 @@ class BotService(BotServiceProtocol):
         restart_lock_key: Optional[Tuple[str, str, str, str]] = None,
         bot_ext_override: Optional[Dict[str, Any]] = None,
         extra_configs: Optional[Dict[str, Any]] = None,
-        *,
-        recovery_operation_id: str | None = None,
     ):
         """
         Allocate device asynchronously in background thread.
@@ -2385,11 +2397,7 @@ class BotService(BotServiceProtocol):
                     f"force_nas={resolved_force_nas}"
                 )
                 apply_kwargs = {
-                    "apply_reason": (
-                        replacement_apply_reason(recovery_operation_id)
-                        if recovery_operation_id
-                        else f"Create bot: {bot_name or bot_id}"
-                    ),
+                    "apply_reason": f"Create bot: {bot_name or bot_id}",
                     "entity_id": entity_id,
                     "entity_type": entity_type,
                     "operator": operator,
@@ -4593,9 +4601,6 @@ class BotService(BotServiceProtocol):
         user_id: str,
         nick_name: Optional[str] = None,
         release_reason: Optional[str] = None,
-        *,
-        expected_binding_id: int | None = None,
-        expected_arca_sandbox_id: str | None = None,
     ) -> bool:
         """Stop a bot by releasing its current device and resetting status to PENDING.
 
@@ -4635,35 +4640,24 @@ class BotService(BotServiceProtocol):
 
         # Release current device if binding exists
         binding_id = bot.get("binding_id")
-        if expected_binding_id is not None and binding_id != expected_binding_id:
-            raise DeviceRestartDeferred("target_changed")
         release_failed = False
         if binding_id:
             try:
                 service = self._device_service_provider()
-                binding = (
-                    service.get_device(binding_id=binding_id)
-                    if expected_arca_sandbox_id is None else None
-                )
-                if expected_arca_sandbox_id is not None or (binding and binding.status in [
+                binding = service.get_device(binding_id=binding_id)
+                if binding and binding.status in [
                     DeviceBindingStatus.ACTIVE.value,
                     DeviceBindingStatus.PENDING.value,
                     DeviceBindingStatus.FAILED.value,
                     DeviceBindingStatus.STOPPED.value,
-                ]):
+                ]:
                     operator = _compose_operator_context(user_id, resolved_nick_name)
                     service.release_device(
                         binding_id=binding_id,
                         release_reason=reason,
                         operator=operator,
-                        **(
-                            {"expected_arca_sandbox_id": expected_arca_sandbox_id}
-                            if expected_arca_sandbox_id is not None else {}
-                        ),
                     )
                     logger.info(f"[bot_service.stop_bot] Released device for binding {binding_id}")
-            except GuardedDeviceReleaseTargetChanged as e:
-                raise DeviceRestartDeferred("target_changed") from e
             except BotNotFoundError:
                 logger.info(f"[bot_service.stop_bot] Device binding {binding_id} not found, treating as already released")
             except InvalidDeviceStatusError as e:
@@ -4673,20 +4667,11 @@ class BotService(BotServiceProtocol):
                 release_failed = True
 
         # Reset bot status to PENDING and clear binding info
-        updated = self._repository.update_by_owner(
-            bot_id, user_id, {
-                "status": "PENDING",
-                "binding_id": None,
-                "device_id": None,
-            },
-            **({"expected_binding_id": expected_binding_id} if expected_binding_id is not None else {}),
-            **(
-                {"expected_released_arca_sandbox_id": expected_arca_sandbox_id}
-                if expected_arca_sandbox_id is not None else {}
-            ),
-        )
-        if expected_binding_id is not None and updated is None:
-            raise DeviceRestartDeferred("target_changed")
+        self._repository.update_by_owner(bot_id, user_id, {
+            "status": "PENDING",
+            "binding_id": None,
+            "device_id": None,
+        })
         logger.info(f"[bot_service.stop_bot] Bot {bot_id} status reset to PENDING")
 
         return not release_failed
@@ -4821,8 +4806,6 @@ class BotService(BotServiceProtocol):
         restart_lock_key: Optional[Tuple[str, str, str, str]] = None,
         bot_ext_override: Optional[Dict[str, Any]] = None,
         extra_configs: Optional[Dict[str, Any]] = None,
-        *,
-        recovery_operation_id: str | None = None,
     ) -> Dict[str, Any]:
         """Start a bot by triggering async device allocation.
 
@@ -4909,7 +4892,6 @@ class BotService(BotServiceProtocol):
             restart_lock_key=restart_lock_key,
             bot_ext_override=bot_ext_override,
             extra_configs=extra_configs,
-            **({"recovery_operation_id": recovery_operation_id} if recovery_operation_id else {}),
         )
 
         # The allocation thread is now spawned and (for the restart flow) owns
@@ -4937,10 +4919,10 @@ class BotService(BotServiceProtocol):
     async def restart_bot_async(self, **kwargs) -> Dict[str, Any]:
         """HTTP adapter entrypoint; retain the synchronous lifecycle and engine policy."""
         bot = self.get_bot(kwargs['bot_id'], kwargs['user_id'])
-        assert_lifecycle_mutable(bot)
+        self._assert_guarded_lifecycle_mutable(
+            bot, guarded=kwargs.get("require_active_binding_id") is not None,
+        )
         ctx, strategy = resolve_restart_strategy(bot)
-        if kwargs.get("device_recovery") is not None and strategy.supports_guarded_device_restart:
-            raise DeviceRestartDeferred("target_changed")
         from agentclaw.community.core.bot_management.engines.restart_contract import RestartServices
 
         return await strategy.execute_restart(
@@ -4962,10 +4944,7 @@ class BotService(BotServiceProtocol):
         nick_name: Optional[str] = None,
         extra_configs: Optional[Dict[str, Any]] = None,
         *,
-        before_device_restart: Callable[[dict, str, str | None], bool] | None = None,
-        recovery_operation_id: str | None = None,
-        recovery_baas_target: tuple[str, str] | None = None,
-        recovery_arca_sandbox_id: str | None = None,
+        require_active_binding_id: int | None = None,
     ) -> Dict[str, Any]:
         """
         Restart a bot by releasing current device and allocating a new one.
@@ -4975,14 +4954,9 @@ class BotService(BotServiceProtocol):
             user_id: User ID for permission check (must be the owner)
             nick_name: Nick name for device allocation (optional, defaults to user_id)
             extra_configs: Optional engine-agnostic restart extension envelope
-            before_device_restart: Admission under the Bot lock, after backup
-                verification. It receives the fresh Bot, the current provider,
-                and the effective restart provider, or raises DeviceRestartDeferred
-                when an existing operation prevents admission.
-            recovery_arca_sandbox_id: Exact physical target for guarded ARCA release.
-            recovery_operation_id: Optional correlation ID for a guarded restart.
-            recovery_baas_target: BaaS device UUID and sandbox ID for a guarded
-                in-place restart. BaaS must still verify the exact scope.
+            require_active_binding_id: Optional active binding guard for automated
+                recovery. When set, defers unless the Bot and this binding remain
+                ACTIVE and idle before and after acquiring the Bot restart lock.
 
         Returns:
             Updated bot record with PENDING status (device allocation in progress)
@@ -4990,14 +4964,8 @@ class BotService(BotServiceProtocol):
         Raises:
             BotNotFoundError: If bot not found
             BotServiceError: If restart fails
+            DeviceRestartDeferred: If require_active_binding_id preconditions are not met
         """
-        if recovery_operation_id is not None and (
-            before_device_restart is None
-            or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", recovery_operation_id)
-        ):
-            raise ValueError("Invalid guarded restart operation ID")
-        if recovery_baas_target is not None and before_device_restart is None:
-            raise ValueError("A BaaS recovery target requires a restart guard")
         if not user_id:
             raise BotServiceError("User ID is required for restarting bot")
 
@@ -5006,7 +4974,16 @@ class BotService(BotServiceProtocol):
         if not bot:
             raise BotNotFoundError(f"Bot not found: {bot_id}")
 
-        assert_lifecycle_mutable(bot)
+        self._assert_guarded_lifecycle_mutable(
+            bot, guarded=require_active_binding_id is not None,
+        )
+
+        if require_active_binding_id is not None:
+            if (
+                bot.get("bot_type") not in {"personal", "service"}
+                or bot.get("binding_id") != require_active_binding_id
+            ):
+                raise DeviceRestartDeferred("target_changed")
 
         if self.is_teclaw_bot(bot.get("active_engine")):
             logger.warning(
@@ -5024,7 +5001,7 @@ class BotService(BotServiceProtocol):
             )
 
         bot_status = str(bot.get("status") or "").upper()
-        if before_device_restart is not None and bot_status != "ACTIVE":
+        if require_active_binding_id is not None and bot_status != "ACTIVE":
             raise DeviceRestartDeferred("lifecycle_in_progress")
         # REACTIVATING is an explicit lifecycle operation. PENDING is not:
         # failed startup reporting can strand a bot there indefinitely, so a
@@ -5066,8 +5043,6 @@ class BotService(BotServiceProtocol):
             template_type=bot.get("template_type"),
             template_config=None,
         )
-        if before_device_restart is not None and not strategy.supports_guarded_device_restart:
-            raise DeviceRestartDeferred("engine_requires_durable_restart")
         try:
             strategy.apply_restart_extra_configs(
                 ctx,
@@ -5108,16 +5083,19 @@ class BotService(BotServiceProtocol):
         current_device_provider = None
         binding_id = bot.get("binding_id")
         recovered_without_binding = False
-        if before_device_restart is not None and not binding_id:
-            raise DeviceRestartDeferred("target_changed")
         if binding_id:
-            current_device_provider, binding_status = (
-                self._resolve_current_device_restart_context(
-                    bot_id=bot_id,
-                    binding_id=binding_id,
+            try:
+                current_device_provider, binding_status = (
+                    self._resolve_current_device_restart_context(
+                        bot_id=bot_id,
+                        binding_id=binding_id,
+                    )
                 )
-            )
-            if before_device_restart is not None and binding_status != "ACTIVE":
+            except BotServiceError as exc:
+                if require_active_binding_id is not None:
+                    raise DeviceRestartDeferred("target_changed") from exc
+                raise
+            if require_active_binding_id is not None and binding_status != DeviceBindingStatus.ACTIVE.value:
                 raise DeviceRestartDeferred("lifecycle_in_progress")
             # An ACTIVE bot with a PENDING binding is still converging. When
             # both records are PENDING, however, allow the explicit restart to
@@ -5209,7 +5187,7 @@ class BotService(BotServiceProtocol):
         # behaves identically to the first click (no duplicate sandbox/binding).
         lock = self._try_acquire_restart_lock(env, entity_id, bot_id, user_id)
         if lock is None:
-            if before_device_restart is not None:
+            if require_active_binding_id is not None:
                 raise DeviceRestartDeferred("lifecycle_lock_held")
             logger.info(
                 "[bot_service.restart_bot] Restart already in progress for bot %s "
@@ -5247,7 +5225,9 @@ class BotService(BotServiceProtocol):
         resource_token = held_resource_lock.set((env, entity_id, bot_id, user_id))
         try:
             current_bot = self._repository.get_by_id_and_owner(bot_id, user_id)
-            assert_lifecycle_mutable(current_bot or bot)
+            self._assert_guarded_lifecycle_mutable(
+                current_bot or bot, guarded=require_active_binding_id is not None,
+            )
             # Under-lock verification: the backup must still match the binding
             # and container identity we are about to replace. On failure the
             # existing except/finally below releases the lock untouched.
@@ -5258,32 +5238,16 @@ class BotService(BotServiceProtocol):
                 and current_device_provider == BAAS_DEVICE_PROVIDER
                 and self._baas_service_provider is not None
             )
-            before_baas_mutation = None
-            if before_device_restart is not None:
+            if require_active_binding_id is not None:
                 if current_device_provider is None:
                     raise DeviceRestartDeferred("target_changed")
-                if bool(in_place) != (recovery_baas_target is not None):
-                    raise DeviceRestartDeferred("physical_target_required")
-                if (current_device_provider == ARCA_DEVICE_PROVIDER) != bool(recovery_arca_sandbox_id):
-                    raise DeviceRestartDeferred("physical_target_required")
-                current_bot = self._read_guarded_restart_bot(
-                    bot, current_bot, current_device_provider, bool(in_place),
+                bot = self._read_guarded_restart_bot(
+                    bot,
+                    current_bot,
+                    current_device_provider,
+                    bool(in_place),
+                    expected_binding_id=require_active_binding_id,
                 )
-                bot = current_bot
-                if in_place:
-                    def before_baas_mutation() -> None:
-                        latest_bot = self._read_guarded_restart_bot(
-                            current_bot, self._repository.get_by_id_and_owner(bot_id, user_id),
-                            current_device_provider, True,
-                        )
-                        if not before_device_restart(
-                            latest_bot, current_device_provider, current_device_provider,
-                        ):
-                            raise DeviceRestartDeferred("guard_declined")
-                elif not before_device_restart(
-                    current_bot, current_device_provider, restart_target_provider,
-                ):
-                    raise DeviceRestartDeferred("guard_declined")
             if bot.get("bot_type") == "service" and not self.is_teclaw_bot(
                 bot.get("active_engine")
             ):
@@ -5294,29 +5258,16 @@ class BotService(BotServiceProtocol):
                 # 同步完成、无 async 接管，handed_off 保持 False → finally 当场释放锁。
                 updated_bot = self._restart_bot_baas(
                     bot_id=bot_id, user_id=user_id, binding_id=binding_id, bot=bot,
-                    **({
-                        "recovery_operation_id": recovery_operation_id,
-                        "expected_recovery_target": recovery_baas_target,
-                        "before_device_mutation": before_baas_mutation,
-                    } if before_baas_mutation is not None else {}),
                 )
                 logger.info(f"[bot_service.restart_bot] Bot {bot_id} in-place restart via BaaS, binding preserved")
                 return updated_bot
             release_ok = True
             if not recovered_without_binding:
-                release_reason = f"Bot {bot_id} restarted"
-                if recovery_operation_id:
-                    release_reason += f" [recovery:{recovery_operation_id}]"
                 release_ok = self.stop_bot(
                     bot_id=bot_id,
                     user_id=user_id,
                     nick_name=nick_name,
-                    release_reason=release_reason,
-                    **({"expected_binding_id": binding_id} if before_device_restart is not None else {}),
-                    **(
-                        {"expected_arca_sandbox_id": recovery_arca_sandbox_id}
-                        if before_device_restart is not None and recovery_arca_sandbox_id is not None else {}
-                    ),
+                    release_reason=f"Bot {bot_id} restarted",
                 )
             else:
                 # There is no current binding to release, but the asynchronous
@@ -5346,7 +5297,6 @@ class BotService(BotServiceProtocol):
                     else None
                 ),
                 extra_configs=extra_configs,
-                **({"recovery_operation_id": recovery_operation_id} if recovery_operation_id else {}),
             )
             handed_off = True
 
@@ -5372,19 +5322,32 @@ class BotService(BotServiceProtocol):
                 self._restart_lock_repo.release(env, entity_id, bot_id, lock.lock_token)
 
     def _read_guarded_restart_bot(
-        self, previous: dict, current: dict | None, provider: str, in_place: bool,
+        self,
+        previous: dict,
+        current: dict | None,
+        provider: str,
+        in_place: bool,
+        *,
+        expected_binding_id: int,
     ) -> dict:
-        if current is None or any(
-            current.get(key) != previous.get(key)
-            for key in (
-                "binding_id", "device_id", "entity_id", "owner_id",
-                "bot_type", "active_engine", "template_type",
+        if (
+            current is None
+            or current.get("binding_id") != expected_binding_id
+            or current.get("bot_type") not in {"personal", "service"}
+            or any(
+                current.get(key) != previous.get(key)
+                for key in (
+                    "binding_id", "device_id", "entity_id", "owner_id",
+                    "bot_type", "active_engine", "template_type",
+                )
             )
         ):
             raise DeviceRestartDeferred("target_changed")
         if str(current.get("status") or "").upper() != "ACTIVE":
             raise DeviceRestartDeferred("lifecycle_in_progress")
-        binding = self._device_service_provider().get_device(binding_id=current["binding_id"])
+        binding = self._device_service_provider().get_device(binding_id=expected_binding_id)
+        if binding is None:
+            raise DeviceRestartDeferred("target_changed")
         if isinstance(binding, dict):
             binding_provider = binding.get("device_provider")
             status = binding.get("status")
@@ -5395,7 +5358,9 @@ class BotService(BotServiceProtocol):
             props = getattr(binding, "device_props", None)
         if binding_provider != provider:
             raise DeviceRestartDeferred("target_changed")
-        if status != "ACTIVE" or (in_place and self._has_durable_baas_restart_intent(props)):
+        if status != DeviceBindingStatus.ACTIVE.value or (
+            in_place and self._has_durable_baas_restart_intent(props)
+        ):
             raise DeviceRestartDeferred("lifecycle_in_progress")
         return current
 
@@ -5418,12 +5383,7 @@ class BotService(BotServiceProtocol):
             and baseline >= 0
         )
 
-    def _restart_bot_baas(
-        self, *, bot_id: str, user_id: str, binding_id: int, bot: Dict[str, Any],
-        recovery_operation_id: str | None = None,
-        expected_recovery_target: tuple[str, str] | None = None,
-        before_device_mutation: Callable[[], None] | None = None,
-    ) -> Dict[str, Any]:
+    def _restart_bot_baas(self, *, bot_id: str, user_id: str, binding_id: int, bot: Dict[str, Any]) -> Dict[str, Any]:
         """BaaS 原地重启：调 BaasService.upgrade_bot（走 /update）不 destroy、不 release binding。
 
         bot_uuid/device_uuid 不变 → session NAS 目录复用 → 历史 session 留存。
@@ -5454,8 +5414,6 @@ class BotService(BotServiceProtocol):
         restart_request_id = binding_props.get(RESTART_REQUEST_ID_KEY)
         restart_workflow_baseline = binding_props.get(RESTART_WORKFLOW_BASELINE_KEY)
         if self._has_durable_baas_restart_intent(binding_props):
-            if recovery_operation_id is not None:
-                raise DeviceRestartDeferred("lifecycle_in_progress")
             logger.info(
                 "[bot_service._restart_bot_baas] restart already has a durable "
                 "recovery intent: bot_id=%s binding_id=%s request_id=%s baseline=%s",
@@ -5579,7 +5537,7 @@ class BotService(BotServiceProtocol):
         )
 
         import uuid as _uuid
-        request_id = recovery_operation_id or _uuid.uuid4().hex
+        request_id = _uuid.uuid4().hex
         template_uuid = self._resolve_baas_restart_template_uuid(
             bot_id=bot_id,
             user_id=user_id,
@@ -5603,8 +5561,6 @@ class BotService(BotServiceProtocol):
             upgrade_kwargs["stage"] = restart_stage
         if template_uuid is not None:
             upgrade_kwargs["template_uuid"] = template_uuid
-        if expected_recovery_target is not None:
-            upgrade_kwargs["expected_recovery_target"] = expected_recovery_target
         image_policy_on_success = (
             DEFAULT_IMAGE_POLICY_VALUE
             if bot_type == "service"
@@ -5641,8 +5597,6 @@ class BotService(BotServiceProtocol):
         task_queue_service = self._task_queue_service
         if task_queue_service is None:
             raise BotServiceError("BaaS restart task queue service is unavailable")
-        if before_device_mutation is not None:
-            before_device_mutation()
         started_at_epoch_s = time.time()
         try:
             task_queue_service.enqueue(
@@ -5657,7 +5611,6 @@ class BotService(BotServiceProtocol):
                     image_policy_on_success=image_policy_on_success,
                     request_id=request_id,
                     workflow_baseline=workflow_baseline,
-                    require_request_match=recovery_operation_id is not None,
                 ),
                 deadline_seconds=86400,
                 delay_seconds=2,
@@ -5668,31 +5621,6 @@ class BotService(BotServiceProtocol):
                 f"could not be persisted: {e}"
             ) from e
 
-        restart_intent_props = {
-            RESTART_REQUEST_ID_KEY: request_id,
-            RESTART_WORKFLOW_BASELINE_KEY: workflow_baseline,
-            "restart_publish_id": None,
-            RESTART_IMAGE_POLICY_ON_SUCCESS_KEY: image_policy_on_success,
-        }
-        if recovery_operation_id is not None:
-            # Keep the live status while the strict provider endpoint can still
-            # reject the request. Only its confirmed workflow owns the terminal update.
-            self._device_binding_repo.update_device_props(
-                binding_id=binding_id, props=restart_intent_props,
-            )
-            result = baas_service.upgrade_bot(**upgrade_kwargs)
-            publish_id = result.get("publish_id") if isinstance(result, dict) else None
-            current = dict(self._repository.get_by_id_and_owner(bot_id, user_id) or {})
-            if str(publish_id or "").isdecimal() and int(publish_id) > 0:
-                self._device_binding_repo.adopt_baas_restart_publish_if_matches(
-                    binding_id=binding_id,
-                    request_id=request_id,
-                    workflow_baseline=workflow_baseline,
-                    publish_id=int(publish_id),
-                )
-                current["status"] = DeviceBindingStatus.PENDING.value
-            return current
-
         previous_binding_status = (
             binding.get("status")
             if isinstance(binding, dict)
@@ -5702,14 +5630,19 @@ class BotService(BotServiceProtocol):
         try:
             self._device_binding_repo.update_device_props(
                 binding_id=binding_id,
-                props={**restart_intent_props, "envs": extra_envs},
+                props={
+                    RESTART_REQUEST_ID_KEY: request_id,
+                    RESTART_WORKFLOW_BASELINE_KEY: workflow_baseline,
+                    "restart_publish_id": None,
+                    RESTART_IMAGE_POLICY_ON_SUCCESS_KEY: image_policy_on_success,
+                    "envs": extra_envs,
+                },
             )
             self._device_binding_repo.update_status(
                 binding_id=binding_id, status=DeviceBindingStatus.PENDING
             )
             if self._repository.update_by_owner(
-                bot_id, user_id, {"status": DeviceBindingStatus.PENDING.value},
-                **({"expected_binding_id": binding_id} if before_device_mutation is not None else {}),
+                bot_id, user_id, {"status": DeviceBindingStatus.PENDING.value}
             ) is None:
                 raise BotServiceError(f"Bot not found while preparing restart: {bot_id}")
         except Exception as e:
@@ -5729,8 +5662,7 @@ class BotService(BotServiceProtocol):
                     status=previous_binding_status or DeviceBindingStatus.ACTIVE.value,
                 )
                 self._repository.update_by_owner(
-                    bot_id, user_id, {"status": previous_bot_status},
-                    **({"expected_binding_id": binding_id} if before_device_mutation is not None else {}),
+                    bot_id, user_id, {"status": previous_bot_status}
                 )
             except Exception:
                 logger.exception(

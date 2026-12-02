@@ -453,3 +453,21 @@ async def test_execute_command_separates_confirmed_physical_connect_failure(
     assert error.value.code.value == expected
     if phase.endswith("before_exec"):
         mock_sandbox.exec_command.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("sandbox_error", "expected"),
+    [("physical", "DEVICE_CONNECTION_FAILED"), ("not-physical", "PLATFORM_UNAVAILABLE")],
+)
+async def test_get_device_info_separates_confirmed_physical_connect_failure(
+    arca_credentials, mock_plugin, sandbox_error, expected,
+):
+    from secbaas.community.spi.sandbox.arca import ArcaSandboxConnectionError
+
+    mock_plugin.connect_sync_sandbox.side_effect = ArcaSandboxConnectionError(sandbox_error)
+    service = ArcaPaasService(arca_credentials, mock_plugin)
+
+    with pytest.raises(PaasError) as error:
+        await service.get_device_info("physical")
+    assert error.value.code.value == expected

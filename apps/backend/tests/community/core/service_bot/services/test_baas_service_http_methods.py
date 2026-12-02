@@ -404,62 +404,6 @@ class TestBaasServiceHttpMethods:
 
 
 @pytest.mark.unit
-def test_exclusive_restart_inventory_requires_an_explicit_provider_confirmation():
-    from agentclaw.community.api.baas_service import BaasServiceError
-
-    service, http = _make_service()
-    target = {"device_uuid": "fixture-device", "status": "ACTIVE", "provider_device_id": "fixture@1"}
-    response = _resp([{"items": [target], "total": 1, "page": 1, "page_size": 1}])
-    response.headers = {}
-    http.set_response("get", response)
-
-    with pytest.raises(BaasServiceError, match="exclusive"):
-        service.list_devices_by_bot_uuid("fixture-bot", require_exclusive=True, timeout=4.0)
-    assert service.list_devices_by_bot_uuid("fixture-bot") == [target]
-
-    response.headers = {"x-baas-exclusive-device-inventory": "1"}
-    assert service.list_devices_by_bot_uuid("fixture-bot", require_exclusive=True, timeout=4.0) == [target]
-    assert http.calls_to("get")[-1].kwargs == {
-        "params": {"tenant": "tnt", "require_exclusive": "true"}, "timeout": 4.0,
-    }
-
-
-@pytest.mark.unit
-def test_guarded_upgrade_uses_route_unsupported_by_legacy_provider():
-    service, http = _make_service()
-    http.set_response("post", _resp({"publish_id": 9}))
-
-    result = service.upgrade_bot(
-        bot_uuid="BOT-fixture",
-        bot={
-            "id": 1, "bot_id": "fixture", "bot_name": "Fixture",
-            "entity_id": "staff-fixture", "entity_type": "staff", "active_engine": "openclaw",
-            "bot_type": "personal",
-        },
-        owner_id="owner",
-        request_id="fixture-recovery-operation",
-        migration_path=None,
-        expected_recovery_target=("fixture-device", "physical@8"),
-    )
-    assert result == {"publish_id": 9}
-    call = http.calls_to("post")[0]
-    assert call.args[0] == "/api/v1/bots/BOT-fixture/update-exclusive-device"
-    assert call.kwargs["json"]["expected_recovery_target"] == {
-        "device_uuid": "fixture-device", "sandbox_id": "physical@8",
-    }
-
-
-@pytest.mark.unit
-def test_workflow_correlation_is_read_from_existing_publish_detail():
-    service, http = _make_service()
-    http.set_response("get", _resp({"request_id": "fixture-recovery-operation"}))
-    assert service.get_publish_request_id(9, timeout=4) == "fixture-recovery-operation"
-    call = http.calls_to("get")[0]
-    assert call.args == ("/api/v1/publishes/9",)
-    assert call.kwargs["timeout"] == 4
-
-
-@pytest.mark.unit
 def test_arca_probe_requires_the_provider_to_attest_the_exact_missing_target():
     service, http = _make_service()
     routed = "physical@8"
@@ -529,30 +473,3 @@ def test_arca_loopback_pre_exec_loss_requires_exact_physical_provider_evidence(
     http.set_response("get", info)
     http.set_response("post", command)
     assert service.read_arca_probe_status("physical@8", timeout=3) == expected
-
-
-@pytest.mark.parametrize(
-    ("header", "expected"),
-    [("24", 24), (None, None), ("0", None), ("-24", None), ("²", None), ("24.1", None)],
-)
-def test_exclusive_inventory_uses_only_the_guarded_publish_header(header, expected):
-    service, http = _make_service()
-    target = {
-        "device_uuid": "fixture-device",
-        "provider_device_id": "physical@1",
-        "exclusive_update_publish_id": 999,
-    }
-    response = _resp([{"items": [target], "total": 1}])
-    response.headers = {"x-baas-exclusive-device-inventory": "1"}
-    if header is not None:
-        response.headers["x-baas-exclusive-update-publish-id"] = header
-    http.set_response("get", response)
-
-    strict = service.list_devices_by_bot_uuid("fixture-bot", require_exclusive=True)[0]
-    if expected is None:
-        assert "exclusive_update_publish_id" not in strict
-    else:
-        assert strict["exclusive_update_publish_id"] == expected
-    assert strict["provider_device_id"] == "physical@1"
-    assert service.list_devices_by_bot_uuid("fixture-bot") == [target]
-    assert target["exclusive_update_publish_id"] == 999

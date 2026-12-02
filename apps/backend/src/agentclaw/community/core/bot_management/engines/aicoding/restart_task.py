@@ -9,18 +9,12 @@ from __future__ import annotations
 import asyncio
 import time
 import uuid
-from dataclasses import asdict
 from typing import Callable
 
 from agentclaw.community.core.bot_management.bot_service_protocol import (
     BotServiceProtocol,
 )
 from agentclaw.community.core.bot_management.errors import DeviceRestartDeferred
-from agentclaw.community.core.bot_management.passport_device_update import (
-    GuardedAicodingRecovery,
-    GuardedAicodingRestartPort,
-    replacement_apply_reason,
-)
 from agentclaw.community.core.bot_management.readiness import is_bot_ready
 from agentclaw.community.core.task_queue.types import (
     Complete,
@@ -34,12 +28,11 @@ from agentclaw.community.utils.avernet_tenant import (
     avernet_tenant_scope,
     get_current_avernet_tenant,
 )
+from agentclaw.community.utils.env_utils import get_current_env
 
 from .restart_state import (
     BUSINESS_TIMEOUT,
     ENGINES,
-    GUARDED_TASK_TYPE,
-    GuardedAicodingAdmissionDenied,
     IN_PROGRESS,
     TASK_DEADLINE,
     TASK_TYPE,
@@ -99,9 +92,6 @@ def _failure_message(error: Exception, *, fenced: bool) -> str:
 
 
 class AicodingDurableRestartMixin:
-    # Its worker owns a separate operation journal and mutation fence.
-    supports_guarded_device_restart = False
-
     async def execute_restart(self, ctx, restart, *, services=None, **kwargs):
         if str(ctx.active_engine or "").strip().lower() not in ENGINES:
             return restart(**kwargs)
@@ -119,11 +109,27 @@ class AicodingDurableRestartMixin:
         )
 
         bot_id, owner_id = kwargs["bot_id"], kwargs["user_id"]
+        required_binding_id = kwargs.get("require_active_binding_id")
         bot = services.get_bot(bot_id, owner_id)
         from agentclaw.community.core.bot_management.engines.restart_contract import assert_not_recycling
-        assert_not_recycling(bot)
+        try:
+            assert_not_recycling(bot)
+        except BotInvalidLifecycleStateError as exc:
+            if required_binding_id is not None:
+                raise DeviceRestartDeferred("lifecycle_in_progress") from exc
+            raise
         if not supports(bot) or bot.get("active_engine") != ctx.active_engine:
+            if required_binding_id is not None:
+                raise DeviceRestartDeferred("target_changed")
             raise BotServiceError("Bot 引擎已变化，请重新提交重启")
+        if required_binding_id is not None:
+            if (
+                bot.get("bot_type") not in {"personal", "service"}
+                or bot.get("binding_id") != required_binding_id
+            ):
+                raise DeviceRestartDeferred("target_changed")
+            if bot.get("status") != "ACTIVE":
+                raise DeviceRestartDeferred("lifecycle_in_progress")
         if bot.get("bot_type") == "desktop":
             raise BotServiceError("Desktop Bot must use DesktopBotService")
         if not bot.get("entity_id"):
@@ -135,16 +141,26 @@ class AicodingDurableRestartMixin:
 
         binding = bot.get("device_binding") or {}
         if bot.get("binding_id") is not None and not binding.get("device_id"):
+            if required_binding_id is not None:
+                raise DeviceRestartDeferred("target_changed")
             raise BotServiceError("无法确认当前设备绑定，未提交重启")
-        recovery = kwargs.get("device_recovery")
-        task_type = GUARDED_TASK_TYPE if recovery is not None else TASK_TYPE
+        if required_binding_id is not None:
+            if (
+                binding.get("status") != "ACTIVE"
+                or journal(bot).get("phase") in IN_PROGRESS
+            ):
+                raise DeviceRestartDeferred("lifecycle_in_progress")
+            lock_check = getattr(services.lifecycle, "is_restart_lock_held", None)
+            if callable(lock_check) and lock_check(get_current_env(), str(bot["entity_id"]), bot_id) is True:
+                raise DeviceRestartDeferred("lifecycle_lock_held")
         key = task_key(bot_id, owner_id)
-        for kind in (TASK_TYPE, GUARDED_TASK_TYPE):
-            existing = services.task_queue.find_by_idempotency_key(kind, key)
-            if existing is not None and existing.status not in TERMINAL_STATUSES:
-                return self._accept_task(services.repository, existing, recovery)
-        if recovery is not None:
-            self._validate_recovery_target(bot, binding, recovery)
+        existing = services.task_queue.find_by_idempotency_key(TASK_TYPE, key)
+        if existing is not None and existing.status not in TERMINAL_STATUSES:
+            if required_binding_id is not None:
+                raise DeviceRestartDeferred("lifecycle_in_progress")
+            payload = existing.payload
+            result = _state(services.repository, payload).ensure(payload, existing.id)
+            return self._accepted(result)
 
         # No old binding means no backup to wait for. Keep historical unbound
         # provider recovery intact instead of changing its FAILED input to
@@ -163,11 +179,13 @@ class AicodingDurableRestartMixin:
         )
         # Run the existing provider preparation BEFORE accepting the task or
         # stopping business processes. Do not persist credential-bearing requests.
-        if recovery is None and binding.get("device_provider") == "baas":
+        if binding.get("device_provider") == "baas":
             from .restart_baas import AicodingBaasRestart
 
             in_progress = AicodingBaasRestart(services.lifecycle).preflight(bot, owner_id)
             if in_progress is not None:
+                if required_binding_id is not None:
+                    raise DeviceRestartDeferred("lifecycle_in_progress")
                 return in_progress
         payload = {
             "bot_id": bot_id,
@@ -186,49 +204,18 @@ class AicodingDurableRestartMixin:
             # Physical identity is already on the binding, exactly as release
             # resolves it. No BaaS inventory or sandbox-list request is needed.
             payload["sandbox_id"] = (binding.get("device_props") or {}).get("sandbox_id")
-        if recovery is not None:
-            payload["device_recovery"] = asdict(recovery)
-        task, _created = services.task_queue.enqueue(
-            task_type,
+        task, created = services.task_queue.enqueue(
+            TASK_TYPE,
             payload,
             deadline_seconds=TASK_DEADLINE,
             idempotency_key=key,
         )
-        return self._accept_task(services.repository, task, recovery)
-
-    @staticmethod
-    def _validate_recovery_target(bot, binding, recovery):
-        if (
-            not isinstance(recovery, GuardedAicodingRecovery)
-            or bot.get("bot_type") not in {"personal", "service"}
-            or bot.get("binding_id") is None
-            or bot.get("status") != "ACTIVE"
-            or binding.get("status") != "ACTIVE"
-        ):
-            raise DeviceRestartDeferred("target_changed")
-        provider = binding.get("device_provider")
-        if provider == "baas" and recovery.baas_device_uuid is not None:
-            return
-        if (
-            provider == "arca" and recovery.baas_device_uuid is None
-            and (binding.get("device_props") or {}).get("sandbox_id") == recovery.sandbox_id
-        ):
-            return
-        raise DeviceRestartDeferred("physical_target_required")
-
-    def _accept_task(self, repository, task, recovery):
-        # The task returned by enqueue owns its payload. The shared journal
-        # additionally arbitrates manual and automatic tasks that race enqueue.
-        state = _state(repository, task.payload)
-        try:
-            bot = state.ensure(task.payload, task.id)
-        except RestartSuperseded:
-            bot = state.read()
-        result = self._accepted(bot)
-        if recovery is not None and journal(bot).get("recovery_fault_id") == recovery.fault_id:
-            if journal(bot).get("phase") in IN_PROGRESS:
-                result["recovery_fault_id"] = recovery.fault_id
-        return result
+        if required_binding_id is not None and not created:
+            raise DeviceRestartDeferred("lifecycle_in_progress")
+        # A concurrent submit may have won queue dedup. Its payload, never ours,
+        # owns the operation/target, even if its HTTP process died before CAS.
+        result = _state(services.repository, task.payload).ensure(task.payload, task.id)
+        return self._accepted(result)
 
     def _accepted(self, bot):
         result = dict(bot)
@@ -251,16 +238,12 @@ class AicodingRestartHandler:
         bot_service_provider: Callable[[], BotServiceProtocol],
         publish_progress: Callable[[int], dict],
         clock=time.time,
-        recovery_port: Callable[[], GuardedAicodingRestartPort] | None = None,
-        publish_request_id: Callable[[int], str | None] | None = None,
     ):
         self.repository = repository
         self.task_queue = task_queue
         self.bot_service_provider = bot_service_provider
         self.publish_progress = publish_progress
         self.clock = clock
-        self.recovery_port = recovery_port
-        self.publish_request_id = publish_request_id
 
     def handle(self, payload):
         if (
@@ -279,18 +262,10 @@ class AicodingRestartHandler:
             return Fail("invalid coding restart payload")
         if str(payload["engine"]).strip().lower() not in ENGINES:
             return Fail("not a coding restart")
-        recovery = None
-        if self.task_type == GUARDED_TASK_TYPE:
-            try:
-                recovery = GuardedAicodingRecovery(**(payload.get("device_recovery") or {}))
-            except (TypeError, ValueError):
-                return Fail("invalid guarded coding restart payload")
-        elif "device_recovery" in payload:
-            return Fail("guarded coding restart requires its own task type")
         state = _state(self.repository, payload)
         try:
             task = self.task_queue.find_by_idempotency_key(
-                self.task_type, task_key(state.bot_id, state.owner_id)
+                TASK_TYPE, task_key(state.bot_id, state.owner_id)
             )
             if task is None or task.payload.get("operation_id") != state.operation_id:
                 return Complete()
@@ -321,15 +296,12 @@ class AicodingRestartHandler:
                 # never release the key merely because a delivery saw the fence.
                 return Reschedule(POLL_SECONDS)
             state.update({"QUEUED", "BACKING_UP"}, phase="BACKING_UP")
-            return self._execute(state, payload, recovery)
+            return self._execute(state, payload)
         except RestartSuperseded:
             return self._superseded(state)
 
-    def _execute(self, state, payload, recovery=None):
-        execution = RestartExecution(
-            state, payload, recovery=recovery,
-            recovery_port=self.recovery_port() if recovery is not None and self.recovery_port else None,
-        )
+    def _execute(self, state, payload):
+        execution = RestartExecution(state, payload)
         context_reset_handle = current_restart.set(execution)
         try:
             service = self.bot_service_provider()
@@ -377,16 +349,6 @@ class AicodingRestartHandler:
             return Reschedule(POLL_SECONDS)
         except RestartSuperseded:
             return self._superseded(state)
-        except GuardedAicodingAdmissionDenied:
-            try:
-                state.update(
-                    {"BACKING_UP"},
-                    phase="FAILED",
-                    error_message="已跳过本次自动恢复，旧容器未执行替换",
-                )
-            except RestartSuperseded:
-                return self._superseded(state)
-            return Complete()
         except Exception as error:
             rejection = find_rejection(error)
             if rejection is not None:
@@ -429,7 +391,6 @@ class AicodingRestartHandler:
         bot = self.bot_service_provider().get_bot(state.bot_id, state.owner_id)
         binding = bot.get("device_binding") or {}
         props = binding.get("device_props") or {}
-        recovery = payload.get("device_recovery")
         if payload["provider"] == "baas":
             if bot.get("binding_id") != payload["binding_id"]:
                 return
@@ -440,12 +401,7 @@ class AicodingRestartHandler:
                 publish_id is not None
                 and str(publish_id) != str(record.get("source_publish_id"))
             )
-            if recovery is not None:
-                if request_id != recovery["fault_id"]:
-                    if request_id is not None or not self._publish_has_recovery_id(publish_id, recovery["fault_id"]):
-                        return
-                    request_id = recovery["fault_id"]
-            elif not new_request and not (result is not None and new_publish):
+            if not new_request and not (result is not None and new_publish):
                 return
             handoff = {
                 "provider": "baas", "binding_id": payload["binding_id"],
@@ -454,40 +410,16 @@ class AicodingRestartHandler:
                 "workflow_baseline": props.get("restart_workflow_baseline"),
             }
         else:
+            # A failed stop/start call cannot prove allocation was submitted.
+            if result is None:
+                return
             target = bot.get("binding_id")
-            if recovery is not None:
-                # ARCA can reuse the binding row. The replacement apply marker,
-                # not a logical binding-ID change, identifies this allocation.
-                if (
-                    binding.get("apply_reason") != replacement_apply_reason(recovery["fault_id"])
-                    or not props.get("sandbox_id")
-                    or props["sandbox_id"] == recovery["sandbox_id"]
-                ):
-                    if result is None:
-                        return
-                    target = None
-            else:
-                if result is None:
-                    return
-                if target == payload["binding_id"]:
-                    target = None
             handoff = {
                 "provider": "allocation",
                 "source_binding_id": payload["binding_id"],
-                "binding_id": target,
+                "binding_id": target if target != payload["binding_id"] else None,
             }
-            if recovery is not None:
-                handoff["source_sandbox_id"] = recovery["sandbox_id"]
         state.update({"RESTARTING"}, phase="WAITING_READY", handoff=handoff)
-
-    def _publish_has_recovery_id(self, publish_id, fault_id):
-        if self.publish_request_id is None or not str(publish_id or "").isdigit():
-            return False
-        try:
-            return self.publish_request_id(int(publish_id)) == fault_id
-        except Exception:
-            logger.warning("Could not verify BaaS coding restart operation")
-            return False
 
     @staticmethod
     def _superseded(state):
@@ -531,10 +463,6 @@ class AicodingRestartHandler:
                         and str(adopted or "").isdigit()
                         and isinstance(baseline, int)
                         and int(adopted) > baseline
-                        and (
-                            not record.get("recovery_fault_id")
-                            or self._publish_has_recovery_id(adopted, record["recovery_fault_id"])
-                        )
                     ):
                         # The existing provider poller may finish and clear its
                         # intent before this observer sees it. The captured
@@ -580,17 +508,9 @@ class AicodingRestartHandler:
                 return Reschedule(POLL_SECONDS)
         else:
             expected = handoff.get("binding_id")
-            fault_id = record.get("recovery_fault_id")
-            if fault_id and bot.get("binding_id") is not None:
-                if (
-                    binding.get("apply_reason") != replacement_apply_reason(fault_id)
-                    or not props.get("sandbox_id")
-                    or props["sandbox_id"] == handoff.get("source_sandbox_id")
-                ):
-                    return Reschedule(POLL_SECONDS)
             if expected is None and bot.get("binding_id") is not None:
                 # Allocation persists its new binding asynchronously.
-                if not fault_id and bot["binding_id"] == handoff["source_binding_id"]:
+                if bot["binding_id"] == handoff["source_binding_id"]:
                     return Reschedule(POLL_SECONDS)
                 handoff = {**handoff, "binding_id": bot["binding_id"]}
                 state.update({"WAITING_READY"}, handoff=handoff)
@@ -612,16 +532,9 @@ class AicodingRestartHandler:
         return Reschedule(POLL_SECONDS)
 
 
-class GuardedAicodingRestartHandler(AicodingRestartHandler):
-    task_type = GUARDED_TASK_TYPE
-
-
 class AicodingRestartLifecycle(LifecycleBase):
-    def __init__(self, registry, handler, guarded_handler=None):
+    def __init__(self, registry, handler):
         self.registry, self.handler = registry, handler
-        self.guarded_handler = guarded_handler
 
     async def bootstrap(self):
         self.registry.register(self.handler, wake_on_enqueue=True)
-        if self.guarded_handler is not None:
-            self.registry.register(self.guarded_handler, wake_on_enqueue=True)

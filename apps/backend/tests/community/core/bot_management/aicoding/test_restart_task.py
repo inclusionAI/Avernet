@@ -938,19 +938,78 @@ async def test_arca_pre_rollout_task_without_sandbox_snapshot_can_recover(setup)
 
 
 @pytest.mark.asyncio
-async def test_passport_recovery_admits_separate_guarded_task_without_mutating_runtime(setup):
-    from agentclaw.community.core.bot_management.passport_device_update import GuardedAicodingRecovery
-    from agentclaw.community.core.bot_management.engines.aicoding.restart_state import GUARDED_TASK_TYPE
+async def test_require_active_binding_id_enqueues_standard_coding_restart_when_idle(setup):
+    from agentclaw.community.core.bot_management.errors import DeviceRestartDeferred
 
     s = setup
-    recovery = GuardedAicodingRecovery("fault-1", "sandbox-7", "device-7")
-    result = await BotService.restart_bot_async(s.service, bot_id="b", user_id="o", device_recovery=recovery)
-    queued = s.queue.find_by_idempotency_key(GUARDED_TASK_TYPE, task_key("b", "o"))
-
-    assert result["recovery_fault_id"] == "fault-1"
-    assert queued.kind == GUARDED_TASK_TYPE
-    assert queued.payload["device_recovery"] == {
-        "fault_id": "fault-1", "sandbox_id": "sandbox-7", "baas_device_uuid": "device-7",
-    }
-    assert s.repo.bot["status"] == "ACTIVE"
+    result = await BotService.restart_bot_async(
+        s.service, bot_id="b", user_id="o", require_active_binding_id=7,
+    )
+    queued = s.queue.find_by_idempotency_key(TASK_TYPE, task_key("b", "o"))
+    assert queued is not None
+    assert queued.kind == TASK_TYPE
+    assert result["restart_in_progress"] is True
     s.service.restart_bot.assert_not_called()
+
+    # Subsequent guarded call defers instead of coalescing onto the in-flight manual/auto task.
+    with pytest.raises(DeviceRestartDeferred, match="lifecycle_in_progress"):
+        await BotService.restart_bot_async(
+            s.service, bot_id="b", user_id="o", require_active_binding_id=7,
+        )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("bot_patch", "binding_patch", "expected_reason"),
+    [
+        ({"binding_id": 8}, {}, "target_changed"),
+        ({"bot_type": "desktop"}, {}, "target_changed"),
+        ({"status": "STOPPED"}, {}, "lifecycle_in_progress"),
+        ({}, {"status": "PENDING"}, "lifecycle_in_progress"),
+    ],
+)
+async def test_require_active_binding_id_defers_when_coding_bot_or_binding_not_ready(
+    setup, bot_patch, binding_patch, expected_reason,
+):
+    from agentclaw.community.core.bot_management.errors import DeviceRestartDeferred
+
+    s = setup
+    s.repo.bot.update(bot_patch)
+    s.binding.update(binding_patch)
+
+    with pytest.raises(DeviceRestartDeferred, match=expected_reason):
+        await BotService.restart_bot_async(
+            s.service, bot_id="b", user_id="o", require_active_binding_id=7,
+        )
+    assert s.queue.find_by_idempotency_key(TASK_TYPE, task_key("b", "o")) is None
+    s.service.restart_bot.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_require_active_binding_id_defers_when_coding_bot_recycling_unbound_or_lock_held(setup):
+    from agentclaw.community.core.bot_management.errors import DeviceRestartDeferred
+
+    s = setup
+    # 1. Recycling Bot defers instead of raising BotInvalidLifecycleStateError.
+    s.repo.bot["ext"] = {"recycle": {"phase": "BACKING_UP"}}
+    with pytest.raises(DeviceRestartDeferred, match="lifecycle_in_progress"):
+        await BotService.restart_bot_async(
+            s.service, bot_id="b", user_id="o", require_active_binding_id=7,
+        )
+
+    # 2. Missing device_binding payload defers as target_changed.
+    s.repo.bot["ext"] = {}
+    s.binding.pop("device_id")
+    with pytest.raises(DeviceRestartDeferred, match="target_changed"):
+        await BotService.restart_bot_async(
+            s.service, bot_id="b", user_id="o", require_active_binding_id=7,
+        )
+
+    # 3. Held Bot restart lock (e.g. concurrent release) defers as lifecycle_lock_held.
+    s.binding["device_id"] = "sandbox-7"
+    s.service.is_restart_lock_held = Mock(return_value=True)
+    with pytest.raises(DeviceRestartDeferred, match="lifecycle_lock_held"):
+        await BotService.restart_bot_async(
+            s.service, bot_id="b", user_id="o", require_active_binding_id=7,
+        )
+    assert s.queue.find_by_idempotency_key(TASK_TYPE, task_key("b", "o")) is None

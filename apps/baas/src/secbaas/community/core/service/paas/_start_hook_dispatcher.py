@@ -63,9 +63,6 @@ mkdir -p "$(dirname "$LOG_FILE")" 2>/dev/null || LOG_FILE="/tmp/start_wrapper_$$
 export _HOOK_DEVICE_UUID="$DEVICE_UUID"
 export _HOOK_PUBLISH_ID="$PUBLISH_ID"
 export _HOOK_TENANT="$TENANT"
-{% if callback_provider_device_id %}
-export _HOOK_PROVIDER_DEVICE_ID={{ callback_provider_device_id }}
-{% endif %}
 
 log_info "Wrapper started, publish_id=$PUBLISH_ID"
 
@@ -150,9 +147,6 @@ try:
         "stderr": os.environ.get("_HOOK_STDERR", ""),
         "tenant": os.environ["_HOOK_TENANT"]
     }
-    provider_device_id = os.environ.get("_HOOK_PROVIDER_DEVICE_ID")
-    if provider_device_id:
-        data["provider_device_id"] = provider_device_id
     print(json.dumps(data, ensure_ascii=False))
 except Exception as e:
     print(f"JSON build error: {e}", file=sys.stderr)
@@ -249,8 +243,6 @@ def _generate_wrapper_script(
     rendered_hook: str,
     callback_server: str,
     tenant: str,
-    *,
-    callback_provider_device_id: str | None = None,
 ) -> str:
     """Generate wrapper script by rendering the Jinja2 template.
 
@@ -285,9 +277,6 @@ def _generate_wrapper_script(
         rendered_hook=rendered_hook,
         callback_server=callback_server,
         tenant=tenant,
-        callback_provider_device_id=(
-            shlex.quote(callback_provider_device_id) if callback_provider_device_id else None
-        ),
     )
 
 
@@ -398,8 +387,6 @@ def dispatch_start_hook(
     facade: PaasServiceFacade,
     callback_handler: DeviceCallbackHandler,
     publish_id: int | None = None,
-    *,
-    pin_callback_target: bool = False,
 ) -> None:
     """Dispatch after_create_cmd_hook using wrapper script.
 
@@ -423,10 +410,6 @@ def dispatch_start_hook(
         callback_handler: Device callback handler for failure reporting
     """
 
-    callback_target = (
-        {"callback_provider_device_id": provider_device_id} if pin_callback_target else {}
-    )
-
     def _run_hook() -> None:
         """Generate and execute wrapper script."""
         try:
@@ -440,7 +423,6 @@ def dispatch_start_hook(
                 rendered_hook=rendered_hook,
                 callback_server=callback_server,
                 tenant=tenant,
-                **callback_target,
             )
 
             logger.info(
@@ -471,7 +453,6 @@ def dispatch_start_hook(
                     stderr=stderr,
                     tenant=tenant,
                     callback_handler=callback_handler,
-                    **callback_target,
                 )
             else:
                 # Wrapper dispatched successfully
@@ -492,7 +473,6 @@ def dispatch_start_hook(
                 stderr=str(e),
                 tenant=tenant,
                 callback_handler=callback_handler,
-                **callback_target,
             )
 
     thread = threading.Thread(
@@ -512,8 +492,6 @@ def _report_failure(
     stderr: str | None,
     tenant: str,
     callback_handler: DeviceCallbackHandler,
-    *,
-    callback_provider_device_id: str | None = None,
 ) -> None:
     """Report hook launch failure via internal callback.
 
@@ -544,11 +522,6 @@ def _report_failure(
                 stdout=stdout,
                 stderr=stderr,
                 tenant=tenant,
-                **(
-                    {"provider_device_id": callback_provider_device_id}
-                    if callback_provider_device_id is not None
-                    else {}
-                ),
             )
 
             return await callback_handler.handle(callback)

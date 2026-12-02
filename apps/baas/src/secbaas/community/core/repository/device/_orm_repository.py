@@ -341,8 +341,6 @@ class OrmDeviceRepository(OrmConnectionMixin, DeviceRepository):
         extra_config: dict[str, Any] | None = None,
         status: str | None = None,
         err_msg: str | None = None,
-        expected_provider_device_id: str | None = None,
-        expected_status: str | None = None,
     ) -> int:
         log.info(
             "update_device: device_id=%s, tenant=%s, env=%s, status=%s",
@@ -385,17 +383,17 @@ class OrmDeviceRepository(OrmConnectionMixin, DeviceRepository):
                 self._MAX_ERR_MSG_TOTAL_BYTES,
             )
 
-        query = self._session.query(DeviceModel).filter(
-            DeviceModel.id == device_id,
-            DeviceModel.tenant == tenant,
-            DeviceModel.env == env,
-            DeviceModel.is_deleted == 0,
+        result = (
+            self._session.query(DeviceModel)
+            .filter(
+                DeviceModel.id == device_id,
+                DeviceModel.tenant == tenant,
+                DeviceModel.env == env,
+                DeviceModel.is_deleted == 0,
+            )
+            .update(values, synchronize_session=False)
         )
-        if expected_provider_device_id is not None:
-            query = query.filter(DeviceModel.provider_device_id == expected_provider_device_id)
-        if expected_status is not None:
-            query = query.filter(DeviceModel.status == expected_status)
-        result = int(query.update(values, synchronize_session=False))
+        result = int(result)
         log.info("[device:update_device] result: %s rows", result)
         return result
 
@@ -726,78 +724,6 @@ class OrmDeviceRepository(OrmConnectionMixin, DeviceRepository):
         items = [r.to_record() for r in rows]
         log.info("[device:list_by_bot_id] result: %s rows", len(items))
         return items
-
-    @with_orm_session
-    def is_exclusive_arca_device(
-        self,
-        *,
-        bot_id: int,
-        tenant: str,
-        env: str,
-        device: DeviceRecord,
-        expected_status: str = DeviceStatus.ACTIVE.value,
-    ) -> bool:
-        from sqlalchemy import or_
-
-        from secbaas.community.core.repository.bot_device_rel import BotDeviceRelModel
-
-        if (
-            device.tenant != tenant
-            or device.env != env
-            or device.status != expected_status
-            or (device.provider_type or "").upper() != "ARCA"
-            or not device.provider_device_id
-        ):
-            return False
-        physical_id = device.provider_device_id.split("@", 1)[0]
-        if not physical_id:
-            return False
-        # Check the reverse relation and duplicate physical routes in one read.
-        # The candidate must be scoped to the authorized tenant above. An alias
-        # in any tenant vetoes exclusivity without returning another tenant's data.
-        owners = (
-            self._session.query(
-                DeviceModel.id,
-                DeviceModel.device_uuid,
-                DeviceModel.tenant,
-                DeviceModel.status,
-                DeviceModel.provider_type,
-                DeviceModel.provider_device_id,
-                BotDeviceRelModel.bot_id,
-                BotDeviceRelModel.tenant,
-            )
-            .select_from(DeviceModel)
-            .outerjoin(
-                BotDeviceRelModel,
-                (BotDeviceRelModel.device_uuid == DeviceModel.device_uuid)
-                & (BotDeviceRelModel.env == DeviceModel.env)
-                & (BotDeviceRelModel.is_deleted == 0),
-            )
-            .filter(
-                DeviceModel.env == env,
-                DeviceModel.is_deleted == 0,
-                or_(
-                    DeviceModel.provider_device_id == physical_id,
-                    DeviceModel.provider_device_id.startswith(
-                        physical_id + "@", autoescape=True
-                    ),
-                ),
-            )
-            .limit(2)
-            .all()
-        )
-        return owners == [
-            (
-                device.id,
-                device.device_uuid,
-                tenant,
-                expected_status,
-                device.provider_type,
-                device.provider_device_id,
-                bot_id,
-                tenant,
-            )
-        ]
 
     @with_orm_session
     def list_active_devices_by_bot_id(self, *, bot_id: int) -> list[DeviceRecord]:

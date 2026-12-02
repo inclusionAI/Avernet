@@ -17,21 +17,16 @@ change the permissions of the underlying filesystem.
 
 ## Guarded device restart
 
-A background caller can supply a restart guard when it already knows the
-target binding and needs to reject a stale decision. The existing restart
-path verifies its backup and current Bot and binding under the Bot lifecycle
-lock. The guard receives the current Bot and the effective provider before
-device mutation. Engines with a separate durable restart workflow defer
-a synchronous guarded attempt. A deferred attempt has its own outcome, so a manual
-operation's PENDING result cannot be mistaken for an admitted automatic
-restart. A supplied correlation ID follows the replacement release reason or
-the BaaS in-place request.
+A background caller can supply `require_active_binding_id` to `restart_bot` /
+`restart_bot_async` so automatic recovery defers with `DeviceRestartDeferred`
+whenever the Bot or binding is no longer `ACTIVE`, the binding changed, the
+Bot restart lock is held, or an existing BaaS/coding restart is already in
+flight. When preconditions pass, it executes the standard restart lifecycle.
 
-A recovery marker is binding-private. Write it through the row-locked
-property compare-and-set with the expected device, provider, status, and
-physical identity. Ordinary property updates and binding reuse preserve
-the marker. Check environment-wide Bot and binding aliases as well as
-provider inventory before admitting a restart.
+A recovery marker is binding-private (`device_props.passport_recovery`). Write
+it through the row-locked property compare-and-set with the expected device,
+provider, status, and physical identity. Ordinary property updates and binding
+reuse preserve the marker.
 
 ## Staff template overrides
 

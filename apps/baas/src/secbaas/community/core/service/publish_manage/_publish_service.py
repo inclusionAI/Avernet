@@ -811,7 +811,6 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                 bot_id=bot_id,
                 publish_type=publish_type,
                 operator=operator,
-                request_id=request_id,
                 config=config,
                 env=env,
             )
@@ -824,35 +823,9 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
         bot_id: int,
         publish_type: PublishType,
         operator: str,
-        request_id: str,
         config: PublishConfig | None,
         env: str,
     ) -> PublishResponse:
-        pinned_update = config.expected_recovery_target if config is not None else None
-        if pinned_update is not None:
-            devices = self._device_repo.list_by_bot_id(
-                bot_id=bot_id, tenant=tenant, env=env
-            )
-            if (
-                publish_type != PublishType.UPDATE
-                or bot.replica_desired != 1
-                or len(devices) != 1
-                or not pinned_update.matches(
-                    device_uuid=devices[0].device_uuid,
-                    sandbox_id=devices[0].provider_device_id,
-                )
-                or not self._device_repo.is_exclusive_arca_device(
-                    bot_id=bot_id,
-                    tenant=tenant,
-                    env=env,
-                    device=devices[0],
-                )
-            ):
-                raise ValueError(
-                    "Exclusive UPDATE target is no longer active and exclusive"
-                )
-            config.publish_max_retry_times = 0
-
         # Step 2: Check for concurrent active publish (SVC-PUB-15).
         # Generation-coverage per design D5.1: an UPDATE publish's bot_id is
         # its SOURCE bot row id, so a single-id lookup can miss a non-terminal
@@ -883,10 +856,6 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
             if not actives:
                 break
             active_publish = actives[0]
-            if pinned_update is not None:
-                raise PublishConflictError(
-                    "An active publish already owns the exclusive UPDATE target"
-                )
             processed_active_ids.add(active_publish.id)
             # Check if active publish is an orphan (has no batch records),
             # which indicates the previous create_publish call was interrupted
@@ -1209,8 +1178,6 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
         # Snapshot config after replica_desired inference (must be AFTER
         # the elif needs_device_count block so corrected values are captured)
         extra_config = config.model_dump(exclude_none=True) if config else {}
-        if pinned_update is not None:
-            extra_config["recovery_request_id"] = request_id
         if publish_type in (PublishType.UPDATE, PublishType.UPDATE_DEVICE):
             from secbaas.community.core.service.bot_manage import merge_deploy_config
 
@@ -1409,9 +1376,6 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
             modifier=publish_record.modifier,
             gmt_create=publish_record.gmt_create,
             gmt_modified=publish_record.gmt_modified,
-            request_id=(publish_record.extra_config or {}).get(
-                "recovery_request_id", ""
-            ),
         )
 
     def _generate_batches(
@@ -1712,18 +1676,6 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                     DeviceStatus.STOPPED.value,
                 )
             ]
-            pinned_update = (
-                publish_config.expected_recovery_target if publish_config else None
-            )
-            if pinned_update is not None:
-                eligible_devices = [
-                    device
-                    for device in eligible_devices
-                    if pinned_update.matches(
-                        device_uuid=device.device_uuid,
-                        sandbox_id=device.provider_device_id,
-                    )
-                ]
             event_type = PublishEventType.UPDATE.value
             logger.info(
                 f"[create_device_records] UPDATE publish_id={publish_id} "
@@ -2224,9 +2176,6 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
             modifier=publish_record.modifier,
             gmt_create=publish_record.gmt_create,
             gmt_modified=publish_record.gmt_modified,
-            request_id=(publish_record.extra_config or {}).get(
-                "recovery_request_id", ""
-            ),
         )
 
     async def _refresh_publish_response(
@@ -2270,9 +2219,6 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
             modifier=publish_record.modifier,
             gmt_create=publish_record.gmt_create,
             gmt_modified=publish_record.gmt_modified,
-            request_id=(publish_record.extra_config or {}).get(
-                "recovery_request_id", ""
-            ),
         )
 
     async def approve_stage(
@@ -3227,9 +3173,6 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
             for publish_record in self._publish_repo.list_by_bot_id(
                 bot_id=bot_record.id, tenant=tenant, env=env
             ):
-                recovery_request = (getattr(publish_record, "extra_config", None) or {}).get(
-                    "recovery_request_id"
-                )
                 summaries.append(
                     BotPublishSummary(
                         id=publish_record.id,
@@ -3237,7 +3180,6 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                         publish_type=publish_record.publish_type,
                         status=publish_record.status,
                         gmt_create=publish_record.gmt_create,
-                        request_id=recovery_request if isinstance(recovery_request, str) else "",
                     )
                 )
 
@@ -4045,32 +3987,6 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
             device_repo.get_by_ids(device_ids, tenant, env) if device_ids else {}
         )
 
-        pinned_update = (publish_record.extra_config or {}).get(
-            "expected_recovery_target"
-        )
-        if pinned_update is not None:
-            device = device_map.get(pending_records[0].device_id)
-            if (
-                len(pending_records) != 1
-                or device is None
-                or device.device_uuid != pinned_update.get("device_uuid")
-                or device.provider_device_id != pinned_update.get("sandbox_id")
-                or not device_repo.is_exclusive_arca_device(
-                    bot_id=bot_record.id,
-                    tenant=tenant,
-                    env=env,
-                    device=device,
-                )
-            ):
-                return BatchResult(
-                    success=False,
-                    processed_count=0,
-                    failed_count=len(pending_records),
-                    error_message="Exclusive UPDATE target no longer matches",
-                )
-
-        pinned_sandbox = pinned_update["sandbox_id"] if pinned_update is not None else None
-
         processed = 0
         failed = 0
 
@@ -4091,13 +4007,12 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                     f"Setting device {device_record.id} (uuid={device_record.device_uuid}, "
                     f"publish_id={publish_record.id}) to UPDATING"
                 )
-                if pinned_sandbox is None:
-                    device_repo.update_status_by_device_uuid(
-                        device_uuid=device_record.device_uuid,
-                        tenant=tenant,
-                        env=env,
-                        status=DeviceStatus.UPDATING.value,
-                    )
+                device_repo.update_status_by_device_uuid(
+                    device_uuid=device_record.device_uuid,
+                    tenant=tenant,
+                    env=env,
+                    status=DeviceStatus.UPDATING.value,
+                )
 
                 new_device_extra_config = DeviceConfig(
                     template_uuid=target_bot_record.template_uuid
@@ -4111,14 +4026,7 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                     env=env,
                     extra_config=new_device_extra_config.model_dump(exclude_none=True),
                     modifier=operator,
-                    **({
-                        "status": DeviceStatus.UPDATING.value,
-                        "expected_provider_device_id": pinned_sandbox,
-                        "expected_status": DeviceStatus.ACTIVE.value,
-                    } if pinned_sandbox is not None else {}),
                 )
-                if pinned_sandbox is not None and updated_rows != 1:
-                    raise ValueError("Exclusive UPDATE target changed before preparing device")
                 if updated_rows == 0:
                     logger.warning(
                         f"Device configuration update affected no rows "
@@ -4126,14 +4034,6 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                         f"tenant={tenant}, env={env})"
                     )
                 image_config_ready = True
-                if pinned_sandbox is not None:
-                    record_repo.update_extra_config(
-                        record_id=record.id, tenant=tenant, env=env, modifier=operator,
-                        extra_config={
-                            **(getattr(record, "extra_config", None) or {}),
-                            "exclusive_device_update": True,
-                        },
-                    )
                 # Only expose PROCESSING after the configuration write returns
                 # without raising; a zero-row result is warning-only.
                 record_repo.update_result(
@@ -4165,9 +4065,6 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                     device_uuid=device_record.device_uuid,
                     modifier=operator,
                     publish_id=publish_id,
-                    **({
-                        "exclusive_target": (bot_record.id, pinned_sandbox),
-                    } if pinned_sandbox is not None else {}),
                 )
 
                 if update_result.status == DeviceStatus.FAILED.value:
@@ -4193,7 +4090,7 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
             except Exception as e:
                 # Never retry provider provisioning with stale configuration
                 # after a failed persistence write.
-                retried = pinned_sandbox is None and image_config_ready and await self._drive_record_attempt(
+                retried = image_config_ready and await self._drive_record_attempt(
                     record=record,
                     tenant=tenant,
                     operator=operator,
@@ -4210,20 +4107,12 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                 logger.error(f"Failed to update device {device_record.id}: {e}")
 
                 try:
-                    if pinned_sandbox is None:
-                        device_repo.update_status_by_device_uuid(
-                            device_uuid=device_record.device_uuid,
-                            tenant=tenant,
-                            env=env,
-                            status=DeviceStatus.FAILED.value,
-                        )
-                    elif image_config_ready:
-                        device_repo.update_device(
-                            device_id=device_record.id, tenant=tenant, env=env,
-                            modifier=operator, status=DeviceStatus.FAILED.value,
-                            expected_provider_device_id=pinned_sandbox,
-                            expected_status=DeviceStatus.UPDATING.value,
-                        )
+                    device_repo.update_status_by_device_uuid(
+                        device_uuid=device_record.device_uuid,
+                        tenant=tenant,
+                        env=env,
+                        status=DeviceStatus.FAILED.value,
+                    )
                 except Exception as rollback_err:
                     logger.error(
                         f"Failed to roll back status for device {device_record.id}: {rollback_err}"
@@ -5182,11 +5071,6 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
         self,
         callback: DeviceCallbackRequest,
     ) -> dict[str, str]:
-        return await self._handle_device_callback(callback, timed_out=False)
-
-    async def _handle_device_callback(
-        self, callback: DeviceCallbackRequest, *, timed_out: bool,
-    ) -> dict[str, str]:
         """Handle start hook callback from async workers or external systems.
 
         Drives the state update chain:
@@ -5258,43 +5142,28 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
             )
             return {"status": "ignored", "reason": "no PROCESSING record found"}
 
-        # Only the physical replacement from this publish may update its device row.
-        record_config = getattr(publish_record, "extra_config", None)
-        guarded = isinstance(record_config, dict) and record_config.get("exclusive_device_update") is True
-        physical_props = getattr(device, "provider_device_props", None)
-        matches = True
-        if guarded:
-            matches = (
-                isinstance(physical_props, dict)
-                and physical_props.get("exclusive_update_publish_id") == callback.publish_id
-                and bool(device.provider_device_id)
-                and physical_props.get("sandbox_id") == device.provider_device_id
-                and device.status in {DeviceStatus.PENDING.value, DeviceStatus.ACTIVE.value}
-                and (timed_out or callback.provider_device_id == device.provider_device_id)
-            )
-        success = normalized_status == "SUCCESS"
-        err_msg = None if success else (callback.stderr or "Start hook failed")
-        if matches:
-            new_status = DeviceStatus.ACTIVE.value if success else DeviceStatus.FAILED.value
-            rows = device_repo.update_device(
+        # Update device status
+        if normalized_status == "SUCCESS":
+            device_repo.update_device(
                 device_id=device.id,
                 tenant=tenant,
                 env=tenant_env,
                 modifier="callback",
-                status=new_status,
-                **({"err_msg": err_msg} if err_msg is not None else {}),
-                **({
-                    "expected_provider_device_id": device.provider_device_id,
-                    "expected_status": device.status,
-                } if guarded else {}),
+                status=DeviceStatus.ACTIVE.value,
             )
-            if guarded and rows != 1:
-                return {"status": "ignored", "reason": "exclusive update target changed"}
-            logger.info(f"Device {callback.device_uuid} set to {new_status} via callback")
-        if guarded and not matches and not timed_out:
-            return {"status": "ignored", "reason": "exclusive update target changed"}
+            logger.info(f"Device {callback.device_uuid} set to ACTIVE via callback")
+        else:
+            err_msg = callback.stderr or "Start hook failed"
+            device_repo.update_device(
+                device_id=device.id,
+                tenant=tenant,
+                env=tenant_env,
+                modifier="callback",
+                status=DeviceStatus.FAILED.value,
+                err_msg=err_msg,
+            )
+            logger.info(f"Device {callback.device_uuid} set to FAILED via callback")
 
-        if not success and not guarded:
             retried = await self._drive_record_attempt(
                 record=publish_record,
                 tenant=tenant,
@@ -6159,11 +6028,7 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
             )
 
             try:
-                record_config = getattr(record, "extra_config", None)
-                if isinstance(record_config, dict) and record_config.get("exclusive_device_update") is True:
-                    result = await self._handle_device_callback(callback, timed_out=True)
-                else:
-                    result = await self.handle_device_callback(callback)
+                result = await self.handle_device_callback(callback)
                 logger.info(
                     f"[timeout] Synthetic FAILED callback processed for "
                     f"record={record.id}, device_uuid={record.device_uuid}, "

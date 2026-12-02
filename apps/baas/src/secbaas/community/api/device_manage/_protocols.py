@@ -89,8 +89,6 @@ class DeviceService(Protocol):
         device_uuid: str,
         modifier: str = "system",
         publish_id: int | None = None,
-        *,
-        exclusive_target: tuple[int, str] | None = None,
     ) -> DeviceResponse:
         """Update device configuration and apply changes.
 

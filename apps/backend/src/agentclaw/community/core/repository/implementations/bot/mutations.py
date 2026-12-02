@@ -9,8 +9,6 @@ from agentclaw.community.core.spaces.repository.models import SpaceModel
 from agentclaw.community.core.bot_management.owner_handoff.guard import (
     assert_bot_mutable,
 )
-from agentclaw.community.core.repository.implementations.devices.guarded_lifecycle import begin_guarded_transaction
-from agentclaw.community.core.repository.implementations.devices.guarded_restart import lock_arca_binding
 from agentclaw.community.log import get_logger
 from agentclaw.community.utils.env_utils import get_current_env
 
@@ -51,12 +49,8 @@ class BotMutationRepositoryMixin:
             assert_bot_mutable({"ext": bot.ext})
 
     def update_by_owner(
-        self, bot_id: str, owner_id: str, update_data: Dict[str, Any],
-        *, expected_binding_id: int | None = None,
-        expected_released_arca_sandbox_id: str | None = None,
+        self, bot_id: str, owner_id: str, update_data: Dict[str, Any]
     ) -> Optional[Dict[str, Any]]:
-        if expected_released_arca_sandbox_id is not None and expected_binding_id is None:
-            raise ValueError("A guarded ARCA pointer update requires the binding ID")
         values: dict = {}
         for field in _UPDATE_ALLOWED_FIELDS:
             if field in update_data:
@@ -66,32 +60,21 @@ class BotMutationRepositoryMixin:
                 values[getattr(self.Model, field)] = v
 
         if not values:
-            current = self.get_by_id_and_owner(bot_id, owner_id)
-            if expected_binding_id is not None and (
-                current is None or current.get("binding_id") != expected_binding_id
-            ):
-                return None
-            return current
+            return self.get_by_id_and_owner(bot_id, owner_id)
 
         values[self.Model.gmt_modified] = func.now()
         with self._db.orm_session() as db:
-            if expected_released_arca_sandbox_id is not None:
-                begin_guarded_transaction(db, purpose="Guarded Bot binding reset")
-                if lock_arca_binding(
-                    db, binding_id=expected_binding_id, sandbox_id=expected_released_arca_sandbox_id,
-                    status="RELEASED", env=get_current_env(),
-                ) is None:
-                    return None
             self._assert_mutable_rows(db, bot_id=bot_id, owner_id=owner_id)
-            query = db.query(self.Model).filter(
-                self.Model.bot_id == bot_id,
-                self.Model.owner_id == owner_id,
-                self.Model.is_delete == 0,
-                self._env(),
+            rowcount = (
+                db.query(self.Model)
+                .filter(
+                    self.Model.bot_id == bot_id,
+                    self.Model.owner_id == owner_id,
+                    self.Model.is_delete == 0,
+                    self._env(),
+                )
+                .update(values, synchronize_session=False)
             )
-            if expected_binding_id is not None:
-                query = query.filter(self.Model.binding_id == expected_binding_id)
-            rowcount = query.update(values, synchronize_session=False)
         if rowcount == 0:
             return None
         return self.get_by_id_and_owner(bot_id, owner_id)
