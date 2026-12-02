@@ -226,7 +226,6 @@ function replyContent(entry: TargetEntry): string {
 export function indexReplyReferences(
   entries: InteractionEntry[],
   botName: string,
-  humanName: string,
 ): Map<string, InteractionReplyReference> {
   const indexed = new Map<string, InteractionReplyReference>();
   entries.forEach((entry, index) => {
@@ -240,8 +239,8 @@ export function indexReplyReferences(
         entry.kind === 'artifact'
           ? '产物'
           : entry.event.actorType === 'bot'
-            ? botName
-            : humanName,
+            ? entry.event.actorName?.trim() || botName
+            : entry.event.actorName?.trim() || entry.event.actorId || '未知用户',
       content: replyContent(entry),
     });
   });
@@ -252,7 +251,6 @@ export function rejectionQuote(
   target: TodoAcceptanceTarget,
   entryByTarget: Map<string, TargetEntry>,
   botName: string,
-  humanName: string,
 ): { label: string; content: string } {
   const referenced = entryByTarget.get(targetKey(target));
   if (!referenced) {
@@ -266,7 +264,10 @@ export function rejectionQuote(
     return { label: '产物', content: previewText(`${presentation.title} · ${presentation.meta}`) };
   }
   return {
-    label: referenced.event.actorType === 'bot' ? botName : humanName,
+    label:
+      referenced.event.actorType === 'bot'
+        ? referenced.event.actorName?.trim() || botName
+        : referenced.event.actorName?.trim() || referenced.event.actorId || '未知用户',
     content: previewText(interactionContent(referenced.event)) || '该互动未包含文本内容。',
   };
 }

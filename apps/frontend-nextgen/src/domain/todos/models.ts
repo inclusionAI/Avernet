@@ -234,6 +234,8 @@ export interface TodoEvent {
   eventType: string;
   actorId: string;
   actorType: TodoActorType;
+  /** Sender-name snapshot stored on the event; never the current viewer. */
+  actorName?: string;
   content: string;
   executionId: string;
   contextVersion?: number;

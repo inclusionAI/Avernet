@@ -128,6 +128,7 @@ export interface TodoEventDto extends BackendUnknownRecord {
   event_type?: string;
   actor_id?: string;
   actor_type?: string;
+  actor_name?: string | null;
   content?: string;
   execution_id?: string;
   context_version?: number | null;

@@ -107,6 +107,27 @@ def _context(
     )
 
 
+def test_event_record_projects_persisted_sender_name_without_viewer_fallback() -> None:
+    human = _event(
+        1,
+        "user_interaction.posted",
+        payload={"content": "hello", "author_name": " User One "},
+    )
+    bot = _event(
+        2,
+        "task.started",
+        actor_id="bot_1",
+        actor_type="bot",
+        payload={"bot_name": "Review Bot"},
+    )
+
+    human_record = TodoService._to_event_record(human)
+    bot_record = TodoService._to_event_record(bot)
+
+    assert human_record.actor_name == "User One"
+    assert bot_record.actor_name == "Review Bot"
+
+
 class FakeSpaceAccess:
     def __init__(self, space=None) -> None:
         self.space = space or _space()
@@ -1016,6 +1037,36 @@ def test_submit_acceptance_appends_decision_event_before_projecting_todo(
         "message": message,
         "author_id": "user_1",
     }
+
+
+def test_submit_acceptance_persists_author_name_snapshot_in_decision_event() -> None:
+    todo = _todo(
+        status=TodoStatus.PENDING_ACCEPTANCE,
+        collab_context_id="context_todo_1",
+    )
+    service, _, _, _, collaboration, _ = _service(
+        todos=(todo,),
+        contexts=(_context(),),
+    )
+
+    service.submit_acceptance(
+        todo_id="todo_1",
+        actor_id="user_1",
+        author_name="User One",
+        verdict=AcceptanceVerdict.REJECTED,
+        decision_id="decision_1",
+        message="please revise",
+        targets=(
+            TodoAcceptanceTarget(
+                kind=TodoAcceptanceTargetKind.EVENT,
+                target_id="event_2",
+                floor=2,
+            ),
+        ),
+    )
+
+    _, request = collaboration.append_calls[0]
+    assert request.payload["author_name"] == "User One"
 
 
 def test_submit_acceptance_same_decision_id_reuses_event_without_duplicate_append():

@@ -150,6 +150,7 @@ async def test_send_route_does_not_accept_request_or_runtime_identity():
         request=_request(),
         response=_make_response(),
         principal={"user_id": "human_1"},
+        actor_name="Human One",
         user_id="human_1",
         service=service,
     )
@@ -157,6 +158,7 @@ async def test_send_route_does_not_accept_request_or_runtime_identity():
     assert "interaction_id" not in service.calls[-1]
     assert "rollout_id" not in service.calls[-1]
     assert service.calls[-1]["message"] == "请重新执行"
+    assert service.calls[-1]["actor_name"] == "Human One"
     assert result.data.delivery_state == "succeeded"
     inspect.signature(create_todo_product_interaction)
     assert result.code == 201000
@@ -171,6 +173,7 @@ async def test_cancel_route_addresses_one_local_stop_interaction():
         interaction_id="int_1",
         request=_request(),
         principal={"user_id": "human_1"},
+        actor_name="Human One",
         user_id="human_1",
         service=service,
     )
@@ -180,6 +183,7 @@ async def test_cancel_route_addresses_one_local_stop_interaction():
             "op": "cancel",
             "todo_id": "todo_1",
             "actor_id": "human_1",
+            "actor_name": "Human One",
             "interaction_id": "int_1",
         }
     ]

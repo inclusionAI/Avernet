@@ -373,6 +373,7 @@ class TodoService(TodoServiceProtocol):
         *,
         todo_id: str,
         actor_id: str,
+        author_name: str | None = None,
         verdict: AcceptanceVerdict | str,
         decision_id: str,
         message: str | None,
@@ -383,6 +384,9 @@ class TodoService(TodoServiceProtocol):
             todo_id=todo_id, actor_id=actor_id, env=env
         )
         normalized_verdict = self._verdict(verdict)
+        normalized_author_name = self._optional_text(
+            author_name, "author_name", MAX_ACTOR_NAME_LENGTH
+        )
         normalized_decision_id = self._required_text(
             decision_id,
             "decision_id",
@@ -426,6 +430,8 @@ class TodoService(TodoServiceProtocol):
                 "author_id": normalized_actor_id,
                 "targets": self._target_payloads(normalized_targets),
             }
+            if normalized_author_name is not None:
+                payload["author_name"] = normalized_author_name
             try:
                 decision_event = self._collaboration.append_event(
                     collab_context_id=context_id,
@@ -526,6 +532,7 @@ class TodoService(TodoServiceProtocol):
             event_type=event.event_type,
             actor_id=event.actor_id,
             actor_type=event.actor_type,
+            actor_name=TodoService._event_actor_name(event),
             content=event.content,
             execution_id=event.execution_id,
             context_version=event.context_version,
@@ -541,6 +548,19 @@ class TodoService(TodoServiceProtocol):
             created_at=event.created_at,
             payload=dict(event.payload),
         )
+
+    @staticmethod
+    def _event_actor_name(event: TodoCollaborationEvent) -> str | None:
+        """Return the persisted sender-name snapshot, never a viewer identity."""
+        payload = event.payload if isinstance(event.payload, dict) else {}
+        key = "bot_name" if event.actor_type == "bot" else "author_name"
+        value = payload.get(key)
+        if not isinstance(value, str):
+            return None
+        normalized = value.strip()
+        if not normalized:
+            return None
+        return normalized[:MAX_ACTOR_NAME_LENGTH]
 
     @classmethod
     def _interaction_mentions(

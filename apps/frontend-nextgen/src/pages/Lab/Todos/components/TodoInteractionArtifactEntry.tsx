@@ -35,8 +35,6 @@ interface TodoInteractionArtifactEntryProps {
   entry: Extract<InteractionEntry, { kind: 'artifact' }>;
   botId: string;
   botName: string;
-  humanName: string;
-  humanAvatarUrl?: string;
   busy: boolean;
   onOpenFile: (artifact: Extract<TodoArtifact, { kind: 'file' }>) => void;
 }
@@ -45,8 +43,6 @@ export function TodoInteractionArtifactEntry({
   entry,
   botId,
   botName,
-  humanName,
-  humanAvatarUrl,
   busy,
   onOpenFile,
 }: TodoInteractionArtifactEntryProps) {
@@ -57,10 +53,10 @@ export function TodoInteractionArtifactEntry({
       <TodoInteractionActorHeader
         actor="bot"
         createdAt={createdAt}
+        actorId={entry.event?.actorId}
+        actorName={entry.event?.actorName}
         botId={actorBotId}
         botName={botName}
-        humanName={humanName}
-        humanAvatarUrl={humanAvatarUrl}
       />
       <div className="mt-3 pl-[52px]">
         {entry.artifact.kind === 'text' ? (

@@ -233,12 +233,17 @@ export function mapTodoEventDto(dto: TodoEventDto): TodoEvent {
         .filter((item): item is TodoEvent['artifacts'][number] => item !== null)
     : [];
   const status = stringValue(dto.status);
+  const payload = recordValue(dto.payload);
+  const payloadAuthorName = payload.author_name;
   return {
     eventId: stringValue(dto.event_id),
     eventSeq: numberValue(dto.event_seq),
     eventType: stringValue(dto.event_type, 'event'),
     actorId: stringValue(dto.actor_id),
     actorType: stringValue(dto.actor_type).toLowerCase() || 'human',
+    actorName:
+      stringValue(dto.actor_name) ||
+      (typeof payloadAuthorName === 'string' && payloadAuthorName ? payloadAuthorName : undefined),
     content: stringValue(dto.content),
     executionId: stringValue(dto.execution_id),
     contextVersion:
@@ -246,7 +251,7 @@ export function mapTodoEventDto(dto: TodoEventDto): TodoEvent {
     status: status || undefined,
     createdAt: stringValue(dto.created_at),
     artifacts,
-    payload: recordValue(dto.payload),
+    payload,
   };
 }
 

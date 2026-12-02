@@ -1,7 +1,6 @@
 import { Button, Card, Empty, Spin } from '@/components/ui';
 import type { TodoAcceptanceTarget } from '@/domain/todos/models';
 import { canInteractWithTodo } from '@/domain/todos/status';
-import { useHumanIdentity } from '@/hooks/useHumanIdentity';
 import { useSpaceContext } from '@/hooks/useSpaceContext';
 import { useTodoDetail } from '@/hooks/useTodoDetail';
 import { useLocation, useParams } from '@umijs/max';
@@ -29,7 +28,6 @@ export default function TodoDetailPage() {
   const { todoId } = useParams<{ todoId: string }>();
   const location = useLocation();
   const currentSpace = useSpaceContext((state) => state.currentSpace);
-  const { identity: humanIdentity } = useHumanIdentity();
   const [view, setView] = useState<DetailView>('progress');
   const [rejectionMode, setRejectionMode] = useState(false);
   const [rejectionMessage, setRejectionMessage] = useState('');
@@ -180,7 +178,6 @@ export default function TodoDetailPage() {
                       todoStatus={todo.status}
                       loading={detail.mutationLoading}
                       error={detail.productInteractionError}
-                      humanName={humanIdentity?.displayName || '我'}
                       timeline={detail.productInteractionPage?.timeline}
                       onCancel={detail.productStopInteraction}
                       onRetry={() => void detail.refreshProductInteractions()}
@@ -201,8 +198,6 @@ export default function TodoDetailPage() {
                       artifacts={detail.artifacts}
                       botId={todo.botId}
                       botName={todo.templateId ? todo.templateName || todo.templateId : todo.botName || todo.botId}
-                      humanName={humanIdentity?.displayName || '我'}
-                      humanAvatarUrl={humanIdentity?.avatarUrl}
                       enabled={canInteractWithTodo(todo.status)}
                       loading={detail.mutationLoading}
                       mentionBots={detail.mentionBots}

@@ -76,7 +76,6 @@ function renderTimeline(currentTimeline = timeline) {
     <TodoProductInteractionTimelineView
       timeline={currentTimeline}
       interactions={[interaction]}
-      humanName="风太"
       onCancel={jest.fn()}
     />
   );
@@ -220,7 +219,6 @@ describe('TodoProductInteractionTimelineView', () => {
           thirdInteraction,
           outerInteraction,
         ]}
-        humanName="风太"
         onCancel={jest.fn()}
       />,
     );
@@ -250,5 +248,38 @@ describe('TodoProductInteractionTimelineView', () => {
     expect(content.indexOf('进度：已完成补充维度')).toBeLessThan(
       content.indexOf('不用回复，我测试下'),
     );
+  });
+
+  it('历史 Human 互动缺少名称快照时降级展示稳定身份，不借用当前查看人', () => {
+    const staleInteraction: TodoProductInteraction = {
+      ...interaction,
+      interactionId: 'interaction-stale',
+      actorId: '149844',
+      actorName: undefined,
+    };
+    const staleTimeline: TodoProductInteractionTimeline = {
+      ...timeline,
+      sessions: [
+        timeline.sessions[0],
+        {
+          ...timeline.sessions[1],
+          actorId: '149844',
+          actorName: undefined,
+          interactionIds: [staleInteraction.interactionId],
+          eventIds: [],
+        },
+      ],
+    };
+
+    render(
+      <TodoProductInteractionTimelineView
+        timeline={staleTimeline}
+        interactions={[staleInteraction]}
+        onCancel={jest.fn()}
+      />,
+    );
+
+    expect(screen.getByText('149844')).toBeInTheDocument();
+    expect(screen.queryByText('风太')).not.toBeInTheDocument();
   });
 });

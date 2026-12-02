@@ -19,6 +19,7 @@ from agentclaw.community.adapters.http.openapi_v1.dependencies import (
     require_principal,
 )
 from agentclaw.community.adapters.http.openapi_v1.principal import (
+    OwnerNameDep,
     call_user,
     USER_ID_DESCRIPTION,
     caller_owner_id,
@@ -34,12 +35,6 @@ from agentclaw.community.adapters.http.openapi_v1.responses import (
 )
 from agentclaw.community.api.task.todo_artifact_query_service import (
     TodoArtifactQueryServiceProtocol,
-)
-from agentclaw.community.api.task.todo_auto_import_service import (
-    TodoAutoImportServiceProtocol,
-)
-from agentclaw.community.api.task.todo_product_creation_service import (
-    TodoProductCreationServiceProtocol,
 )
 from agentclaw.community.api.task.todo_auto_import_service import (
     TodoAutoImportServiceProtocol,
@@ -693,6 +688,7 @@ async def create_todo_product_interaction(
     request: Request,
     response: Response,
     principal: PrincipalDep,
+    actor_name: OwnerNameDep,
     user_id: str = Query(min_length=1, description=USER_ID_DESCRIPTION),
     service: TodoProductInteractionServiceProtocol = Injected(
         TodoProductInteractionServiceProtocol
@@ -703,6 +699,7 @@ async def create_todo_product_interaction(
     result = await service.send_interaction(
         todo_id=todo_id,
         actor_id=actor_id,
+        actor_name=actor_name,
         message=body.message,
         reply_to_interaction_id=body.reply_to_interaction_id,
     )
@@ -720,6 +717,7 @@ async def cancel_todo_product_interaction(
     interaction_id: Annotated[str, Path(description="In-flight interaction to stop.")],
     request: Request,
     principal: PrincipalDep,
+    actor_name: OwnerNameDep,
     user_id: str = Query(min_length=1, description=USER_ID_DESCRIPTION),
     service: TodoProductInteractionServiceProtocol = Injected(
         TodoProductInteractionServiceProtocol
@@ -730,6 +728,7 @@ async def cancel_todo_product_interaction(
     result = await service.cancel_interaction(
         todo_id=todo_id,
         actor_id=actor_id,
+        actor_name=actor_name,
         interaction_id=interaction_id,
     )
     return envelope(TodoProductInteractionResponseSchema.from_record(result), request)
@@ -852,6 +851,7 @@ async def create_todo_interaction(
     request: Request,
     response: Response,
     principal: PrincipalDep,
+    actor_name: OwnerNameDep,
     user_id: str = Query(min_length=1, description=USER_ID_DESCRIPTION),
     service: TodoServiceProtocol = Injected(TodoServiceProtocol),
 ) -> Envelope[TodoInteractionResponse]:
@@ -860,7 +860,7 @@ async def create_todo_interaction(
     event = await service.create_interaction(
         todo_id=todo_id,
         actor_id=actor_id,
-        author_name=None,
+        author_name=actor_name,
         message=body.message,
         reply_to_event_id=body.reply_to_event_id,
         mentions=tuple(
@@ -882,6 +882,7 @@ async def submit_todo_acceptance(
     body: SubmitTodoAcceptanceRequest,
     request: Request,
     principal: PrincipalDep,
+    actor_name: OwnerNameDep,
     user_id: str = Query(min_length=1, description=USER_ID_DESCRIPTION),
     service: TodoServiceProtocol = Injected(TodoServiceProtocol),
 ) -> Envelope[TodoResponse]:
@@ -891,6 +892,7 @@ async def submit_todo_acceptance(
         service.submit_acceptance,
         todo_id=todo_id,
         actor_id=actor_id,
+        author_name=actor_name,
         verdict=body.verdict,
         decision_id=body.decision_id,
         message=body.message,

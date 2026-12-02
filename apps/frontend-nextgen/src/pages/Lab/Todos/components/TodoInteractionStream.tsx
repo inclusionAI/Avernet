@@ -20,18 +20,16 @@ function RejectionQuotes({
   targets,
   entryByTarget,
   botName,
-  humanName,
 }: {
   targets: TodoAcceptanceTarget[];
   entryByTarget: Map<string, TargetEntry>;
   botName: string;
-  humanName: string;
 }) {
   if (targets.length === 0) return null;
   return (
     <div className="mt-3 space-y-2" role="group" aria-label="问题引用">
       {targets.map((target) => {
-        const quote = rejectionQuote(target, entryByTarget, botName, humanName);
+        const quote = rejectionQuote(target, entryByTarget, botName);
         return (
           <blockquote
             key={targetKey(target)}
@@ -136,8 +134,6 @@ interface TodoInteractionStreamProps {
   rejectionMode: boolean;
   botId: string;
   botName: string;
-  humanName: string;
-  humanAvatarUrl?: string;
   busyArtifactId: string | null;
   replyReferences: Map<string, InteractionReplyReference>;
   replyEnabled: boolean;
@@ -153,8 +149,6 @@ export function TodoInteractionStream({
   rejectionMode,
   botId,
   botName,
-  humanName,
-  humanAvatarUrl,
   busyArtifactId,
   replyReferences,
   replyEnabled,
@@ -210,10 +204,10 @@ export function TodoInteractionStream({
                 <TodoInteractionActorHeader
                   actor={entry.event.actorType === 'bot' ? 'bot' : 'human'}
                   createdAt={entry.event.createdAt}
-                  botId={botId}
+                  actorId={entry.event.actorId}
+                  actorName={entry.event.actorName}
+                  botId={entry.event.actorId || botId}
                   botName={botName}
-                  humanName={humanName}
-                  humanAvatarUrl={humanAvatarUrl}
                 />
                 <div className="pl-[52px]">
                   {entry.event.eventType === 'task.rejected' ? (
@@ -227,7 +221,6 @@ export function TodoInteractionStream({
                     targets={rejectionTargets(entry.event)}
                     entryByTarget={entryByTarget}
                     botName={botName}
-                    humanName={humanName}
                   />
                   {replyReference ? (
                     <ReplyAction
@@ -244,8 +237,6 @@ export function TodoInteractionStream({
                   entry={entry}
                   botId={botId}
                   botName={botName}
-                  humanName={humanName}
-                  humanAvatarUrl={humanAvatarUrl}
                   busy={busyArtifactId === entry.artifact.artifactId}
                   onOpenFile={onOpenFile}
                 />
