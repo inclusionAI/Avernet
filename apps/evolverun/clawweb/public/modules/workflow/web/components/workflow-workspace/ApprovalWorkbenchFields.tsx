@@ -1,12 +1,14 @@
+import type { ApprovalNotificationFields } from '../../api/approval-notification'
+
 export type ApprovalRole = 'approver' | 'notifier'
 export type PersonalStatus = 'pending' | 'approved' | 'rejected'
-export type ApprovalItem = {
+export type ApprovalItem = ApprovalNotificationFields & {
   cardId: number; flowId: string; nodeId: string; workflowId: string; workflowTitle: string | null
   message: string | null; approverIds: string[]; status: string; personalStatus: PersonalStatus | null
   matchedApprovers?: Array<{empId: string; personalStatus: PersonalStatus}>
   actionability?: 'available' | 'unknown' | 'none'; createdAt: string; approvalUrl: string
   // Missing permission fields fail closed; NULL recipients or snapshots remain unavailable, not inferred.
-  notificationIds?: string[] | null; notificationNames?: string[] | null; approverNames?: string[]
+  approverNames?: string[]
   paramsJson?: string | null; inputJson?: string | null; inputSnapshotAt?: number | null
   taskStatus?: PersonalStatus; canAct?: boolean
 }
@@ -26,8 +28,7 @@ export function ApprovalItemStatus({item, role}: {item: ApprovalItem; role: Appr
 }
 
 export function ApprovalPeople({ids, names}: {ids?: string[] | null; names?: string[] | null}) {
-  if (ids == null) return <span className="text-muted-foreground">历史任务未记录</span>
-  if (!ids.length) return <span className="text-muted-foreground">—</span>
+  if (!ids?.length) return <span className="text-muted-foreground">—</span>
   return <div className="space-y-1">{ids.map((id, index) => {
     const name = names?.[index]?.trim()
     return <div key={id} className="break-words">{name && name !== id ? `${name} (${id})` : id}</div>

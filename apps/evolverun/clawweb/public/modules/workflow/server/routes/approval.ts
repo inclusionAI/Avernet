@@ -2,9 +2,10 @@
  * Approval API routes — card-web delivery endpoints.
  *
  * Shared approval endpoints; the host supplies platform-specific identity exchange.
- *   GET  /api/approval/:id         — get approval details
- *   POST /api/approval/:id/resolve — execute an authorized approval action
- *   GET  /api/approval/:id/status  — poll approval status
+ *   GET  /api/approval/:id             — get approval details
+ *   GET  /api/approval/by-flow/:flowId  — list approval details for a run
+ *   POST /api/approval/:id/resolve     — execute an authorized approval action
+ *   GET  /api/approval/:id/status      — poll approval status
  *
  * All data is read from/written to the approval_cards database table.
  * workflow runtime creates the row when sending the approval; clawweb serves the UI
@@ -13,16 +14,18 @@
 
 import { Router, type Request, type Response, type ErrorRequestHandler } from "express";
 import type { IDatabase } from "@avernet/clawweb-shared/server/db";
-import { ApprovalCardRepository } from "../repositories/approval-card-repository.js";
+import { ApprovalCardRepository, type ApprovalCardRow } from "../repositories/approval-card-repository.js";
 import { asyncHandler } from "@avernet/clawweb-shared/server/middleware/async-handler";
 import { parseApprovalCardContent } from "../../shared/approval-display.js";
+import { approvalOrigins, isTrustedApprovalRead, type ApprovalOriginOptions } from "./approval-read-origin.js";
 import { invalidateResolvedCache } from "./internal/approval-cards.js";
+import { normalizeApprovalEmployee } from "../services/approval-workbench.js";
 
 export type ApprovalIdentityResult =
   | { ok: true; userId: string }
   | { ok: false; error: string };
 
-export type ApprovalRouterOptions = {
+export type ApprovalRouterOptions = ApprovalOriginOptions & {
   dingTalk?: {
     clientId: string;
     corpId: string;
@@ -36,6 +39,38 @@ export type ApprovalRouterOptions = {
 export function createApprovalRouter(db: IDatabase, options: ApprovalRouterOptions = {}): Router {
   const router = Router();
   const repo = new ApprovalCardRepository(db);
+  const trustedOrigins = approvalOrigins(options);
+  const useDirectOrigin = options.publicBaseUrl === undefined && options.trustedOrigins === undefined;
+
+  async function resolveRecipientViewer(req: Request): Promise<string> {
+    // As with the existing session CSRF check, only Express's explicitly
+    // trusted protocol may be used in the direct-host fallback. Never read raw forwarding headers.
+    const host = useDirectOrigin ? req.get("host") : undefined;
+    const directOrigin = host ? `${req.protocol}://${host}` : undefined;
+    if (!isTrustedApprovalRead(req, trustedOrigins, directOrigin)) return "";
+    try {
+      const identity = await options.resolveSessionIdentity?.(req);
+      return identity?.ok ? identity.userId.trim() : "";
+    } catch {
+      // Failure to verify disables the optional projection, not the existing card view.
+      return "";
+    }
+  }
+
+  function visibleNotificationRecipients(card: ApprovalCardRow, viewer: string) {
+    if (!viewer) return {};
+    const ids = card.notification_ids == null ? null : card.notification_ids.split(",").map(id => id.trim());
+    const notificationIds = ids?.filter(Boolean) ?? null;
+    if (!repo.isApprover(card, viewer) && !notificationIds?.some(id =>
+      normalizeApprovalEmployee(id) === normalizeApprovalEmployee(viewer))) return {};
+
+    const names = card.notification_names?.split(",");
+    return {
+      notificationIds,
+      // Drop an empty ID and its name together, and retain blank names for UI ID fallback.
+      notificationNames: names && ids ? ids.flatMap((id, index) => id ? [names[index]?.trim() ?? ""] : []) : null,
+    };
+  }
 
   type ResolveBody = {
     action: "approve" | "reject";
@@ -126,7 +161,9 @@ export function createApprovalRouter(db: IDatabase, options: ApprovalRouterOptio
       return;
     }
 
-    const cards = await repo.findByFlowId(flowId);
+    res.setHeader("Cache-Control", "no-store");
+    const viewer = await resolveRecipientViewer(req);
+    const cards = await repo.findByFlowId(flowId, { includeNotificationRecipients: Boolean(viewer) });
     const empId = String(req.query.empId ?? "");
 
     const items = cards.map((card) => {
@@ -151,6 +188,7 @@ export function createApprovalRouter(db: IDatabase, options: ApprovalRouterOptio
         ...(display ? { display } : {}),
         approverIds,
         approverNames,
+        ...visibleNotificationRecipients(card, viewer),
         approvalPolicy: card.approval_policy,
         approvedBy,
         rejectedBy,
@@ -186,7 +224,9 @@ export function createApprovalRouter(db: IDatabase, options: ApprovalRouterOptio
       return;
     }
 
-    const card = await repo.findById(id);
+    res.setHeader("Cache-Control", "no-store");
+    const viewer = await resolveRecipientViewer(req);
+    const card = await repo.findById(id, { includeNotificationRecipients: Boolean(viewer) });
     if (!card) {
       res.status(404).json({ error: "Not Found", message: "审批记录未找到" });
       return;
@@ -232,6 +272,7 @@ export function createApprovalRouter(db: IDatabase, options: ApprovalRouterOptio
       ...(display ? { display } : {}),
       approverIds,
       approverNames,
+      ...visibleNotificationRecipients(card, viewer),
       approvalPolicy: card.approval_policy,
       approvedBy,
       rejectedBy,

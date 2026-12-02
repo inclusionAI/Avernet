@@ -33,6 +33,8 @@ it('uses the server-verified ClawWeb session without requesting DingTalk auth', 
         cardFields: [],
         approverIds: ['reviewer'],
         approverNames: ['审核人'],
+        notificationIds: ['1007', '1008'],
+        notificationNames: ['通知用户', ''],
         approvalPolicy: 'any',
         approvedBy: [],
         rejectedBy: [],
@@ -49,12 +51,44 @@ it('uses the server-verified ClawWeb session without requesting DingTalk auth', 
     run={{ flow_id: 'flow-1', workflow_id: 'test', workflow_title: '审核流程', status: 'running' } as never}
     onClose={() => undefined}
   />)
+  expect(await screen.findByText('通知人')).toBeVisible()
+  expect(screen.getByText('通知用户 (1007)')).toBeVisible()
+  expect(screen.getByText('1008')).toBeVisible()
   await userEvent.click(await screen.findByRole('button', { name: '通过' }))
 
   const resolveRequest = requests.find((request) => request.url.endsWith('/resolve/session'))
   expect(resolveRequest?.body).toEqual({ action: 'approve' })
   expect(requests.some((request) => request.url.endsWith('/auth/dingtalk/config'))).toBe(false)
   expect(requests.some((request) => request.url.includes('empId='))).toBe(false)
+})
+
+it('hides the previous card’s recipients and actions while the next card is loading or fails', async () => {
+  let finishNext!: (response: Response) => void
+  const nextCard = new Promise<Response>(resolve => { finishNext = resolve })
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    if (String(input) === '/api/approval/2') return nextCard
+    return Response.json({ id: 1, nodeId: 'review', status: 'pending', approvalType: 'HUMAN_CONFIRM',
+      cardFields: [], approverIds: ['reviewer'], approverNames: ['审核人'], approvedBy: [], rejectedBy: [],
+      notificationIds: ['1007'], notificationNames: ['上一个审批的通知人'] })
+  }))
+  const run = { flow_id: 'flow-1', workflow_id: 'test', workflow_title: '审核流程' }
+  const onClose = vi.fn()
+  const show = (id: number) => <ApprovalSlidePanel card={{ id }} run={run} onClose={onClose} />
+  const { rerender } = render(show(1))
+  expect(await screen.findByText('上一个审批的通知人 (1007)')).toBeVisible()
+  expect(screen.getByRole('button', { name: '通过' })).toBeEnabled()
+
+  rerender(show(2))
+  const expectNoPreviousCard = () => {
+    expect(screen.queryByText('上一个审批的通知人 (1007)')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '通过' })).not.toBeInTheDocument()
+  }
+  expect(screen.getByText('加载审批信息...')).toBeVisible()
+  expectNoPreviousCard()
+
+  finishNext(Response.json({ message: '新审批暂不可用' }, { status: 503 }))
+  expect(await screen.findByText('新审批暂不可用')).toBeVisible()
+  expectNoPreviousCard()
 })
 
 it.each([

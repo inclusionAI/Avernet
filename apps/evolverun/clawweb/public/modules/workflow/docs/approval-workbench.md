@@ -115,7 +115,8 @@ GET /api/approval/search?role=approver&personalStatus=pending&limit=20
 
 姓名 CSV 保留首、中、尾空槽以按索引配对工号；例如 `Alex,,Chris` 投影为
 `["Alex", "", "Chris"]`，不能将 Chris 错配给第二个工号。缺姓名时展示工号。
-通知名单未知显示「历史任务未记录」，不从审批人或 Owner 推断。
+通知名单缺失、为 NULL 或为空时统一显示「—」，不报错，也不从审批人或 Owner 推断。
+通知名单不影响审批权限或操作。
 
 `personalStatus` 仍表示被查询审批人的个人状态；仅通知身份无个人审批状态，返回 NULL。
 全部人员响应顶层 `scope: "all"`、`personalStatus: null`，每张卡一次；审批人视角
@@ -239,7 +240,8 @@ GET 列表与详情保留同源读取、认证与 `Cache-Control: no-store`。�
 
 后续 Skill/Bot 代用户查询仍须验证服务间认证、用户及管理员角色的可信委托、权限边界和实际
 挂载部署，再提供调用方式与端到端证据。当前不能宣称 Skill 已可安全调用，不允许任意 `empId`
-或自报管理员绕过本人范围，也不承诺 Skill 代审批。旧公开详情及动作端点不扩大输入投影或通知权限。
+或自报管理员绕过本人范围，也不承诺 Skill 代审批。运行卡片及独立审批页的旧详情读取不返回
+输入快照；仅已验证的该卡审批人或通知人可见[通知名单](approval-handler-visibility.md)。动作与轮询契约不变。
 
 参考实现：`server/routes/approval-workbench.ts`、`server/services/approval-workbench.ts`、
 `server/repositories/approval-workbench-store.ts`、`server/repositories/approval-card-repository.ts`、

@@ -284,6 +284,7 @@ export function createClawWebBootstrap(options: { sessionRecovery?: SessionRecov
         return { userId: identity.userId, isAdmin };
       }, { publicBaseUrl }));
       app.use("/api/approval", createApprovalRouter(db, {
+        publicBaseUrl,
         resolveSessionIdentity: async (request) => {
           const identity = resolveAuthMeIdentity(request, { environment: context.environment });
           return identity
