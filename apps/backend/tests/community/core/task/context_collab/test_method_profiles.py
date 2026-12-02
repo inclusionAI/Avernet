@@ -49,19 +49,24 @@ def test_parse_method_kinds_rejects_unknown(wire):
         parse_method_kinds(wire)
 
 
-def test_registry_covers_four_core_methods():
+def test_registry_covers_four_core_methods_and_local_extensions():
     assert set(METHOD_PROFILE_REGISTRY) == {
         "Single",
         "Group",
         "Open",
         "Swarm",
         "MultiRollout",
+        "Relay",
     }
 
 
 def test_profile_declares_composition_relations_and_primitives():
     for name, profile in METHOD_PROFILE_REGISTRY.items():
-        assert profile.profile_version == ("1.0" if name == "MultiRollout" else "0.2")
+        expected_version = {
+            "MultiRollout": "1.0",
+            "Relay": "0.1",
+        }.get(name, "0.2")
+        assert profile.profile_version == expected_version
         assert profile.composable_relations  # 非空，与 Task 3 矩阵行一致（Task 3 再钉）
         assert set(profile.primitives_used) <= {
             "Task",
@@ -81,6 +86,7 @@ def test_profile_declares_participation_model_and_capabilities():
             "stage",
             "admission",
             "body",
+            "relay",
         }
         assert profile.method_kind == name
         assert profile.capabilities

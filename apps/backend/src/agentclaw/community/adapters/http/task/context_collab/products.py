@@ -17,6 +17,7 @@ from agentclaw.community.adapters.http.task.product_profiles import (
     authenticated_actor,
     create_collet,
     create_profile,
+    create_relay_profile,
     interactive,
     query_rollouts,
     stage_messages,
@@ -60,6 +61,13 @@ _authenticated_routes.add_api_route(
     methods=["POST"],
     response_model=Envelope[dict],
     summary="Create a product profile with the default static Swarm composition",
+)
+_authenticated_routes.add_api_route(
+    "/product_profiles/relay",
+    create_relay_profile,
+    methods=["POST"],
+    response_model=Envelope[dict],
+    summary="Create a goal-only Relay product profile (no workflow/stage graph)",
 )
 _authenticated_routes.add_api_route(
     "/collets",

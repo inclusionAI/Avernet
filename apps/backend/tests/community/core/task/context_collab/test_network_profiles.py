@@ -52,13 +52,14 @@ def test_method_kind_rejects_unknown_wire_values(bad):
         MethodKind.from_wire(bad)
 
 
-def test_method_kind_has_four_core_and_one_local_extension():
+def test_method_kind_has_four_core_and_two_local_extensions():
     assert MethodKind.__members__ == {
         "SINGLE": MethodKind.SINGLE,
         "GROUP": MethodKind.GROUP,
         "SWARM": MethodKind.SWARM,
         "OPEN": MethodKind.OPEN,
         "MULTI_ROLLOUT": MethodKind.MULTI_ROLLOUT,
+        "RELAY": MethodKind.RELAY,
     }
     assert {kind.value for kind in MethodKind} == {
         "Single",
@@ -66,6 +67,7 @@ def test_method_kind_has_four_core_and_one_local_extension():
         "Swarm",
         "Open",
         "MultiRollout",
+        "Relay",
     }
 
 

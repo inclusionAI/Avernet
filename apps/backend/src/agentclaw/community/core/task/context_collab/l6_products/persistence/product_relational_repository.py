@@ -62,6 +62,7 @@ from ..product_profile import ProductProfileStatus
 from ..profile_record import ProductProfileRecord
 from ..product_profile_service.configuration import compile_configuration, multi_policy
 from ..product_profile_service.profile_config_yaml import encode_config
+from ..relay_product import is_relay_profile_yaml
 from ..product_profile_service.snapshot_codec import canonical, load, MAX_SNAPSHOT_BYTES
 from .product_relational_models import (
     ProductProfileRow,
@@ -311,6 +312,11 @@ class SqlProductBusinessRepository:
             profile = stored.definition
             if stored.status is not ProductProfileStatus.ONLINE:
                 raise Invalid("only ONLINE ProductProfiles accept new Collets")
+            if is_relay_profile_yaml(profile.stages):
+                raise Invalid(
+                    "relay ProductProfiles require the relay execution adapter; "
+                    "profile authoring is available but Collet creation is not wired"
+                )
             specs, _policy = compile_configuration(profile.composition, profile.stages)
             row = ColletRow(
                 **axes,
@@ -391,6 +397,10 @@ class SqlProductBusinessRepository:
     def _read(self, session, root, axes) -> ProductBusinessHistory:
         self._root(session, root.id, axes)
         profile = self._profile(session, root.product_profile_id, axes).definition
+        if is_relay_profile_yaml(profile.stages):
+            raise Invalid(
+                "relay ProductProfiles require the relay execution adapter"
+            )
         specs, _policy = compile_configuration(profile.composition, profile.stages)
         selected_multi = multi_policy(profile.composition)
         maximum = selected_multi.limits.max_rollouts if selected_multi else 32

@@ -42,6 +42,34 @@ def client(runtime):
 BASE = "/api/v1/collaboration/task/products"
 
 
+def test_http_create_relay_profile_has_no_workflow(client):
+    response = client.post(
+        BASE + "/profiles/relay",
+        json={
+            "name": "relay-team:v1",
+            "goal": "implement the module",
+            "relay_config": {
+                "max_legs": 4,
+                "deadline_secs": 600,
+                "leg_timeout_secs": 120,
+                "auto_terminate_on_idle_secs": 180,
+                "initial_agent_query": {
+                    "required_capabilities": ["code_generation"],
+                    "preferred_agent_tags": ["backend"],
+                },
+            },
+        },
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert data["name"] == "relay-team:v1"
+    assert "mode: relay" in data["stages"]
+    assert "stages:" not in data["stages"]
+    assert [item["profile"]["method"] for item in data["composition"]["required_methods"]] == [
+        "Relay"
+    ]
+
+
 def test_http_legacy_query_messages_and_interaction_are_wired(client, created):
     h = created
     profile = {"id": h.profile.id}

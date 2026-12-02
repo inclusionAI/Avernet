@@ -1,5 +1,19 @@
 # Context collaboration: authority, telemetry and read projections
 
+## Relay (ACCS-306)
+
+`l5_methods/relay_profile.py` defines the decentralized sequential baton model
+and its three state machines; `l5_methods/relay_runner.py` implements the
+transport-free Initiate/Accept/Complete/Query/Handoff/Decline/Declare/Expire/
+Terminate service over injected repository, L2 query and event ports. L6 adds a
+goal-only Relay Profile (`l6_products/relay_product.py`) with the same durable
+Profile table and a dedicated `context-collab/relay@1` config schema. Profile
+authoring is available now; Collet creation for relay Profiles is deliberately
+blocked until the host installs the relay execution adapter described in
+[the implementation spec](../../../../../../specs/2026-12-03-context-collab-relay-mode/spec.md).
+The protocol remains side-effect free at Query and explicit at Handoff; candidate
+matching is never authorization.
+
 ## Product runtime v2 (2026-11-26)
 
 The new [ProductProfileService](l6_products/product_profile_service/README.md)

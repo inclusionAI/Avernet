@@ -161,7 +161,8 @@ def test_matrix_covers_exactly_the_pinned_rows():
         ("Swarm", CompositionRelation.ESCALATE),
     }
     assert set(COMPOSITION_MATRIX) == expected | {
-        ("MultiRollout", CompositionRelation.NEST)
+        ("MultiRollout", CompositionRelation.NEST),
+        ("Relay", CompositionRelation.DELEGATE_TO),
     }
 
 

@@ -25,6 +25,11 @@ from agentclaw.community.core.task.context_collab.l2_agent_network.network_refs 
 from agentclaw.community.core.task.context_collab.l6_products.product_profile import (
     ProductProfileStatus,
 )
+from agentclaw.community.core.task.context_collab.l5_methods.relay_profile import (
+    RelayAgentQuery,
+    RelayCompletionCriteria,
+    RelayConfig,
+)
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.configuration import (
     encode_profile,
     encode_profile_response,
@@ -121,6 +126,52 @@ class ColletCreate(ProductRequest):
     )
 
 
+class RelayQueryInput(ProductRequest):
+    required_capabilities: list[str] = Field(
+        default_factory=list,
+        max_length=50,
+        description="L2 capability hints used only to query candidates.",
+    )
+    preferred_agent_tags: list[str] = Field(
+        default_factory=list,
+        max_length=50,
+        description="Optional L2 ranking tags; never an authorization grant.",
+    )
+    allow_fallback: bool = Field(
+        default=True,
+        description="Whether an unmatched initial query may fall back to any visible agent.",
+    )
+    max_candidates: int = Field(default=10, ge=1, le=50)
+
+
+class RelayCriteriaInput(ProductRequest):
+    description: str = Field(min_length=1, max_length=4096)
+    artifact_patterns: list[str] = Field(default_factory=list, max_length=100)
+
+
+class RelayOptionsInput(ProductRequest):
+    max_legs: int = Field(default=10, ge=1, le=100)
+    deadline_secs: int = Field(default=7200, ge=1, le=604800)
+    leg_timeout_secs: int = Field(default=1800, ge=1, le=604800)
+    auto_terminate_on_idle_secs: int = Field(default=3600, ge=1, le=604800)
+    initial_agent_query: RelayQueryInput = Field(default_factory=RelayQueryInput)
+    completion_criteria: RelayCriteriaInput | None = None
+
+
+class RelayProfileCreate(ProductRequest):
+    name: str = Field(
+        min_length=1,
+        max_length=256,
+        description="ProductProfile configuration name; the goal is the only task input.",
+    )
+    goal: str | None = Field(
+        default=None,
+        max_length=32768,
+        description="Optional goal pinned in the Profile; omit when each task supplies it.",
+    )
+    relay_config: RelayOptionsInput = Field(default_factory=RelayOptionsInput)
+
+
 class Interaction(ProductRequest):
     interactive_uuid: str = Field(
         min_length=1,
@@ -151,6 +202,53 @@ async def create_profile(
     result = await service.create_product_profile(
         private_body.name,
         private_body.stages,
+    )
+    return envelope(encode_profile(result), request)
+
+
+@router.post("/profiles/relay", response_model=Envelope[dict])
+@envelope_errors
+async def create_relay_profile(
+    private_body: RelayProfileCreate,
+    request: Request,
+    service: ProductProfileServiceProtocol = Injected(ProductProfileServiceProtocol),
+) -> Envelope[dict]:
+    logger.info(
+        "product_profile.http.create_relay.start path=%r request_id=%r caller_request_id=%r goal_bytes=%d",
+        request.url.path,
+        trace_id(request),
+        request.headers.get("X-Request-ID", ""),
+        _payload_size(private_body.goal or ""),
+    )
+    options = private_body.relay_config
+    criteria = options.completion_criteria
+    result = await service.create_relay_product_profile(
+        private_body.name,
+        private_body.goal,
+        RelayConfig(
+            max_legs=options.max_legs,
+            deadline_secs=options.deadline_secs,
+            leg_timeout_secs=options.leg_timeout_secs,
+            auto_terminate_on_idle_secs=options.auto_terminate_on_idle_secs,
+            initial_agent_query=RelayAgentQuery(
+                required_capabilities=tuple(
+                    options.initial_agent_query.required_capabilities
+                ),
+                preferred_agent_tags=tuple(
+                    options.initial_agent_query.preferred_agent_tags
+                ),
+                allow_fallback=options.initial_agent_query.allow_fallback,
+                max_candidates=options.initial_agent_query.max_candidates,
+            ),
+            completion_criteria=(
+                None
+                if criteria is None
+                else RelayCompletionCriteria(
+                    description=criteria.description,
+                    artifact_patterns=tuple(criteria.artifact_patterns),
+                )
+            ),
+        ),
     )
     return envelope(encode_profile(result), request)
 
