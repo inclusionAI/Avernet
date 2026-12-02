@@ -1,3 +1,4 @@
+import { compositeBotId } from '@/components/Common/CopyableBotId';
 import { resolveBotAvatarUrl } from '@/domain/botAvatar';
 import type {
   BotSearchMode,
@@ -158,9 +159,8 @@ export function resolveFriendRequestBotId(
   const explicitBotUuid = value.bot_uuid?.trim();
   if (explicitBotUuid) return explicitBotUuid;
 
-  const botId = value.bot_id?.trim() ?? '';
-  const entityId = value.entity_id?.trim() ?? '';
-  return botId && entityId ? `${botId}:${entityId}` : botId;
+  // 与全站展示口径同一权威组合函数（wire 已有复合值时上面已直接复用）。
+  return compositeBotId(value.bot_id?.trim(), value.entity_id?.trim());
 }
 
 /** Map only the fields confirmed by the Bot Catalog Search contract. */
