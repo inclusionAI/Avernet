@@ -8,6 +8,8 @@ When a change yields verified reusable knowledge, update its owning documentatio
 
 ## Existing change records
 
+- [Group as an Agent 第一期：HTTP 入口与 Fuse 注册](2026-12-01-group-a2a-publication/spec.md) 和[实施计划](2026-12-01-group-a2a-publication/plan.md) — public 协作群通过独立开关开放 A2A，历史 public 协作群一次性回填；Fuse 同步沿用提交后内存通知，FSM 执行另行交付。
+
 - [Direct A2A implementation amendment](2026-11-26-distributed-runner-spi/implementation.md) — SPEC #4469 delivery scope for PR #4509; production authorization remains deferred under #4544.
 
 - [2026-11-20 retained membership](2026-11-20-retained-membership-lease/spec.md) — adopted CAS termination, synchronized client clock and 30-day retention amendment.
