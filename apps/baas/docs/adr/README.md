@@ -39,6 +39,7 @@ Scope rules:
 | [0017](0017-exact-bot-claim.md) | Exact bot claim for service principals | accepted | all | `app.bot_id` claim matches inside the resource-key scope; narrows a token to the one bot it addresses, never a bypass |
 | [0018](0018-session-runtime-observation.md) | Session runtime observation through the Bot boundary | accepted | all | Read-only Engine activity through Bot authorization, lifecycle routing and session affinity; no recovery credentials |
 | [0019](0019-accepted-device-failure-skip.md) | Accepted device failure (`SKIPPED`) and `SUCCESS` ≠ full capacity | accepted | all | Operator may accept a device failure so a publish continues; record becomes `SKIPPED`, device stays `FAILED`, capacity gap exposed via `replica_shortfall` |
+| [0020](0020-arca-instance-observation.md) | Target-bound ARCA instance observation | proposed | all | Distinguish provider responses from BaaS errors using a signed exact-target observation. |
 
 **Number collision:** two ADR files use number 0016 —
 `0016-chat-transport-state-ownership.md` (accepted, dated 2026-11-03) and

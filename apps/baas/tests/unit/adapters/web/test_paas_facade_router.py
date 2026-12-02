@@ -1264,3 +1264,51 @@ class TestGenericExceptionHandlers:
         assert detail["context"]["operation"] == "get_device_info"
         assert detail["context"]["platform_type"] == "ARCA"
         assert detail["context"]["paas_device_id"] == "ARCA-123@42"
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("target", "status"),
+    [
+        (None, 401),
+        ("ARCA_sandbox@5:20003", 403),
+        ("arca-instance-observation:sandbox@6", 403),
+        ("arca-instance-observation:sandbox@5", 200),
+    ],
+)
+def test_arca_instance_observation_requires_exact_operation_and_route(
+    client, mock_facade, target, status,
+):
+    from unittest.mock import Mock
+
+    import jwt
+
+    key = "test-signing-key-for-instance-observation"
+    facade = mock_facade["_mock"]
+    facade.read_arca_instance_observation.return_value = (500, None)
+    for route in iter_api_routes(app):
+        if route.path.endswith("/arca-instance-observation"):
+            for dependency in route.dependant.dependencies:
+                if dependency.name == "secrets":
+                    app.dependency_overrides[dependency.call] = lambda: Mock(
+                        get_secret=Mock(return_value=key)
+                    )
+    headers = {}
+    if target:
+        token = jwt.encode(
+            {"target": target, "exp": datetime.now(UTC) + timedelta(minutes=1)},
+            key,
+            algorithm="HS256",
+        )
+        headers["Authorization"] = f"Bearer {token}"
+
+    response = client.get("/api/v1/paas/devices/sandbox@5/arca-instance-observation", headers=headers)
+
+    assert response.status_code == status
+    if status == 200:
+        assert response.json() == {
+            "paas_device_id": "sandbox@5", "upstream_status": 500, "instance_status": None,
+        }
+        facade.read_arca_instance_observation.assert_awaited_once_with("sandbox@5")
+    else:
+        facade.read_arca_instance_observation.assert_not_awaited()

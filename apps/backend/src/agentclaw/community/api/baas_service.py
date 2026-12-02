@@ -134,6 +134,12 @@ class BaasServiceProtocol(Protocol):
         """Query publish progress for a workflow id."""
         ...
 
+    def read_arca_instance_observation(
+        self, sandbox_id: str, *, timeout: float, token: str,
+    ) -> tuple[int | None, str | None]:
+        """Return the upstream HTTP status and lifecycle state for the exact route."""
+        ...
+
     def read_arca_probe_status(
         self, sandbox_id: str, *, timeout: float, info_only: bool = False,
     ) -> Literal["unreachable", "starting", "ready", "auth", "route_or_tenant", "unknown"]:

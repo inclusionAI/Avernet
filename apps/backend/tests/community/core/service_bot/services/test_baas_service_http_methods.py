@@ -475,3 +475,27 @@ def test_arca_loopback_pre_exec_loss_requires_exact_physical_provider_evidence(
     http.set_response("get", info)
     http.set_response("post", command)
     assert service.read_arca_probe_status("physical@8", timeout=3) == expected
+
+
+@pytest.mark.parametrize(
+    ("outer_status", "routed_id", "upstream_status", "expected"),
+    [
+        (200, "physical@8", 500, (500, None)),
+        (200, "other@8", 500, (None, None)),
+        (500, "physical@8", 500, (None, None)),
+        (502, "physical@8", 500, (None, None)),
+    ],
+)
+def test_instance_observation_distinguishes_upstream_error_from_baas_error(
+    outer_status, routed_id, upstream_status, expected,
+):
+    service, http = _make_service()
+    response = MagicMock(status_code=outer_status)
+    response.json.return_value = {
+        "paas_device_id": routed_id,
+        "upstream_status": upstream_status,
+        "instance_status": None,
+    }
+    http.set_response("get", response)
+    assert service.read_arca_instance_observation("physical@8", timeout=5, token="test-token") == expected
+    assert http.calls_to("get")[-1].args == ("/api/v1/paas/devices/physical@8/arca-instance-observation",)

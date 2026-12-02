@@ -107,6 +107,10 @@ class ArcaSandboxPlugin(Protocol):
         or wrap it in its own asyncio.to_thread() when called standalone.
     """
 
+    def read_instance_observation(self, sandbox_id: str) -> tuple[int | None, str | None]:
+        """Read provider HTTP status and identity-checked instance status if supported."""
+        return None, None
+
     def create_sync_sandbox(
         self,
         template_id: str,

@@ -1404,6 +1404,26 @@ class BaasService:  # pragma: no cover
             raise
         return False
 
+    def read_arca_instance_observation(
+        self, sandbox_id: str, *, timeout: float, token: str,
+    ) -> tuple[int | None, str | None]:
+        path = f"/api/v1/paas/devices/{quote(sandbox_id, safe='@')}/arca-instance-observation"
+        try:
+            response = self._http.get(path, headers={"Authorization": f"Bearer {token}"}, timeout=timeout)
+            if response.status_code != 200:
+                return None, None
+            body = response.json()
+        except (httpx.HTTPError, ValueError):
+            return None, None
+        if not isinstance(body, dict) or body.get("paas_device_id") != sandbox_id:
+            return None, None
+        upstream_status = body.get("upstream_status")
+        instance_status = body.get("instance_status")
+        return (
+            upstream_status if isinstance(upstream_status, int) else None,
+            instance_status if isinstance(instance_status, str) else None,
+        )
+
     def read_arca_probe_status(
         self, sandbox_id: str, *, timeout: float, info_only: bool = False,
     ) -> Literal["unreachable", "starting", "ready", "auth", "route_or_tenant", "unknown"]:

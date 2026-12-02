@@ -24,6 +24,7 @@ from dependency_injector.wiring import Provide, inject
 from fastapi import (
     APIRouter,
     Depends,
+    Header,
     HTTPException,
     Path,
     Query,
@@ -34,6 +35,7 @@ from fastapi import (
 from pydantic import BaseModel, Field
 
 from secbaas.community.api import ApiResponse, SuccessResponse
+from secbaas.community.api.api_gateway import verify_jwt_token
 from secbaas.community.api.device_manage import (
     ArcaCreationResult,
     ArcaDeviceConfig,
@@ -51,6 +53,7 @@ from secbaas.community.api.device_manage import (
 )
 from secbaas.community.bootstrap import ApplicationContainer
 from secbaas.community.logger import get_logger
+from secbaas.community.spi.secret import SecretStorePlugin
 
 logger = get_logger("router")
 
@@ -572,6 +575,42 @@ async def get_ws_connection_info(
                 "message": str(e),
             },
         )
+
+
+class ArcaInstanceObservation(BaseModel):
+    paas_device_id: str
+    upstream_status: int | None
+    instance_status: str | None
+
+
+@router.get("/devices/{paas_device_id}/arca-instance-observation")
+@inject
+async def read_arca_instance_observation(
+    paas_device_id: Annotated[str, Path()],
+    authorization: Annotated[str | None, Header()] = None,
+    facade: PaasServiceFacade = Depends(Provide[ApplicationContainer.services.paas_facade]),
+    secrets: SecretStorePlugin = Depends(Provide[ApplicationContainer.plugins.secret_plugin]),
+) -> ArcaInstanceObservation:
+    scheme, _, token = (authorization or "").partition(" ")
+    if scheme.lower() != "bearer" or not token:
+        raise HTTPException(status_code=401, detail="Observation token required")
+    key = secrets.get_secret("other_manual_agentclawproxy_proxypass_secret")
+    if not key:
+        raise HTTPException(status_code=503, detail="Observation authentication unavailable")
+    valid, _, claims = verify_jwt_token(token, key)
+    if (
+        not valid
+        or not claims
+        or claims.get("target") != f"arca-instance-observation:{paas_device_id}"
+        or "exp" not in claims
+    ):
+        raise HTTPException(status_code=403, detail="Observation token is invalid for this device")
+    upstream_status, instance_status = await facade.read_arca_instance_observation(paas_device_id)
+    return ArcaInstanceObservation(
+        paas_device_id=paas_device_id,
+        upstream_status=upstream_status,
+        instance_status=instance_status,
+    )
 
 
 @router.get(
