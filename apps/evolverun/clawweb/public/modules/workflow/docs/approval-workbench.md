@@ -73,6 +73,14 @@
 前端请求 `GET /api/approval/search`。宿主必须挂载工作台路由到 `/api/approval`，并提供
 可信的认证用户及管理员身份解析器；浏览器工号、自报管理员请求头或角色筛选均不是凭据。
 
+宿主可传入 `trustedOrigins`，为工作台读取和两个会话审批端点配置浏览器来源。每项必须是
+精确序列化的 HTTP(S) origin（如 `https://approvals.example`），不允许通配符、路径（包括末尾
+`/`）、查询、片段或凭据；无效配置在创建路由时拒绝。显式列表完全替代 `publicBaseUrl` 的
+origin（空列表不信任任何来源）；省略列表则仅信任 `publicBaseUrl` 的 origin。审批链接仍用
+`publicBaseUrl` 生成。GET 列表和详情允许省略 `Origin`，但若提供则必须在名单中；若提供
+`Sec-Fetch-Site`，仅允许 `same-origin` 或 `none`。两个会话审批 POST 必须提供名单中的
+`Origin`，且 `Sec-Fetch-Site` 若提供则必须是 `same-origin`。来源检查失败返回 403。
+
 | 参数 | 说明 |
 | --- | --- |
 | `role` | `approver`（默认）或 `notifier`，决定按哪种名单匹配工号；响应顶层回显有效 `role`。不授予新权限。 |
