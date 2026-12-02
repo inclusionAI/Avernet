@@ -766,6 +766,13 @@ class TodoEventResponse(BaseModel):
         description="Identifier of the human, Bot, or system that produced the event."
     )
     actor_type: str = Field(description="Actor kind, such as human, bot, or system.")
+    actor_name: str | None = Field(
+        default=None,
+        description=(
+            "Display-name snapshot captured when the event was written; never the "
+            "current viewer's identity."
+        ),
+    )
     content: str = Field(
         description="Primary text or status content carried by the event."
     )
@@ -793,6 +800,7 @@ class TodoEventResponse(BaseModel):
             event_type=record.event_type,
             actor_id=record.actor_id,
             actor_type=record.actor_type,
+            actor_name=record.actor_name,
             content=record.content,
             execution_id=record.execution_id,
             context_version=record.context_version,

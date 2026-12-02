@@ -145,3 +145,4 @@ class TodoEventRecord:
     artifacts: tuple[TodoArtifactRecord, ...]
     created_at: str
     payload: dict[str, object] = field(default_factory=dict)
+    actor_name: str | None = None

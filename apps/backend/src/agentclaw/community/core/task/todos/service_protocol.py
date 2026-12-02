@@ -94,6 +94,7 @@ class TodoServiceProtocol(Protocol):
         *,
         todo_id: str,
         actor_id: str,
+        author_name: str | None = None,
         verdict: AcceptanceVerdict | str,
         decision_id: str,
         message: str | None,

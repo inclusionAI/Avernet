@@ -229,18 +229,32 @@ beforeEach(() => {
     { id: 'bot-1', ownerId: 'actual-owner-id' } as unknown as BotDomain,
   ]);
   mockedService.loadTodoInteractions.mockResolvedValue([
-    event(1, { eventType: 'task.created', actorType: 'human', content: '整理三款产品的定价与功能矩阵' }),
+    event(1, {
+      eventType: 'task.created',
+      actorType: 'human',
+      actorId: 'human-1',
+      actorName: '风太',
+      content: '整理三款产品的定价与功能矩阵',
+    }),
     artifactEvent(3, artifacts[0], '产出文本：已完成三款产品的定价对比。'),
     artifactEvent(4, artifacts[1], '产出文件：定价与功能矩阵.xlsx'),
     artifactEvent(5, artifacts[2], '产出链接：产品官网'),
     artifactEvent(6, artifacts[3], '产出代码：pricing-analysis'),
     event(7, { eventType: 'task.completed', actorType: 'bot', content: '' }),
-    event(8, { eventType: 'user_interaction.posted', actorType: 'human', content: '请补充价格来源' }),
+    event(8, {
+      eventType: 'user_interaction.posted',
+      actorType: 'human',
+      actorId: 'human-1',
+      actorName: '风太',
+      content: '请补充价格来源',
+    }),
   ]);
   mockedService.loadTodoEvents.mockResolvedValue([
     event(1, {
       eventType: 'task.created',
       actorType: 'human',
+      actorId: 'human-1',
+      actorName: '风太',
       content: '整理三款产品的定价与功能矩阵',
     }),
     event(2, { eventType: 'task.started', content: '开始采集竞品资料' }),
@@ -249,7 +263,13 @@ beforeEach(() => {
     artifactEvent(5, artifacts[2], '产出链接：产品官网'),
     artifactEvent(6, artifacts[3], '产出代码：pricing-analysis'),
     event(7, { eventType: 'task.completed', content: '', status: 'pending_action' }),
-    event(8, { eventType: 'user_interaction.posted', actorType: 'human', content: '请补充价格来源' }),
+    event(8, {
+      eventType: 'user_interaction.posted',
+      actorType: 'human',
+      actorId: 'human-1',
+      actorName: '风太',
+      content: '请补充价格来源',
+    }),
   ]);
   mockedService.loadTodoArtifacts.mockResolvedValue(artifacts);
   mockedService.loadTodoProgress.mockResolvedValue(todoProgress);
@@ -378,21 +398,66 @@ describe('TodoDetailPage', () => {
     });
   });
 
+  it('历史互动缺少发送人花名时按稳定身份降级，不回退到当前查看人', async () => {
+    mockedService.loadTodoInteractions.mockResolvedValue([
+      event(1, {
+        eventType: 'user_interaction.posted',
+        actorType: 'human',
+        actorId: '149844',
+        actorName: undefined,
+        content: '这是一条缺少花名的历史互动',
+      }),
+    ]);
+    mockedService.loadTodoEvents.mockResolvedValue([
+      event(1, {
+        eventType: 'user_interaction.posted',
+        actorType: 'human',
+        actorId: '149844',
+        actorName: undefined,
+        content: '这是一条缺少花名的历史互动',
+      }),
+    ]);
+
+    render(<TodoDetailPage />);
+    await screen.findByRole('heading', { name: 'Q3 竞品分析' });
+    fireEvent.click(screen.getByRole('tab', { name: '互动' }));
+
+    const messageFloor = screen.getByText('这是一条缺少花名的历史互动').closest('li') as HTMLElement;
+    expect(within(messageFloor).getByText('149844')).toBeInTheDocument();
+    expect(within(messageFloor).queryByText('风太')).not.toBeInTheDocument();
+  });
+
   it('展示刷新后持久化的回复引用', async () => {
     mockedService.loadTodoInteractions.mockResolvedValue([
-      event(1, { eventType: 'task.created', actorType: 'human', content: todo.description }),
+      event(1, {
+        eventType: 'task.created',
+        actorType: 'human',
+        actorId: 'human-1',
+        actorName: '风太',
+        content: todo.description,
+      }),
       event(2, {
         eventType: 'user_interaction.posted',
         actorType: 'human',
+        actorId: 'human-1',
+        actorName: '风太',
         content: '请继续核验',
         payload: { reply_to_event_id: 'event-1' },
       }),
     ]);
     mockedService.loadTodoEvents.mockResolvedValue([
-      event(1, { eventType: 'task.created', actorType: 'human', content: todo.description }),
+      event(1, {
+        eventType: 'task.created',
+        actorType: 'human',
+        actorId: 'human-1',
+        actorName: '风太',
+        content: todo.description,
+      }),
       event(2, {
         eventType: 'user_interaction.posted',
         actorType: 'human',
+        actorId: 'human-1',
+        actorName: '风太',
         content: '请继续核验',
         payload: { reply_to_event_id: 'event-1' },
       }),

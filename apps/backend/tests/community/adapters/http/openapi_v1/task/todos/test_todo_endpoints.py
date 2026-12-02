@@ -118,6 +118,7 @@ def _event() -> TodoEventRecord:
         event_type="task.completed",
         actor_id="bot_1",
         actor_type="bot",
+        actor_name="Release Bot",
         content="done",
         execution_id="execution_1",
         context_version=2,
@@ -163,13 +164,14 @@ def _interaction_event() -> TodoEventRecord:
         event_type="user_interaction.posted",
         actor_id="human_1",
         actor_type="human",
+        actor_name="Human One",
         content="Please revise section 2",
         execution_id="execution_1",
         context_version=2,
         status=None,
         artifacts=(),
         created_at="2026-11-10T07:55:00Z",
-        payload={"content": "Please revise section 2"},
+        payload={"content": "Please revise section 2", "author_name": "Human One"},
     )
 
 
@@ -997,6 +999,7 @@ async def test_events_and_interactions_project_b_event_records():
     assert events.data[0].execution_id == "execution_1"
     assert events.data[0].context_version == 2
     assert events.data[0].status == "pending_acceptance"
+    assert events.data[0].actor_name == "Release Bot"
     assert events.data[0].artifacts[0].name == "report.docx"
     assert events.data[0].artifacts[0].url == "/files/report.docx"
     assert "payload" not in events.data[0].model_dump()
@@ -1006,7 +1009,11 @@ async def test_events_and_interactions_project_b_event_records():
     ]
     assert history.code == 200000
     assert history.data[0].event_type == "user_interaction.posted"
-    assert history.data[0].payload == {"content": "Please revise section 2"}
+    assert history.data[0].actor_name == "Human One"
+    assert history.data[0].payload == {
+        "content": "Please revise section 2",
+        "author_name": "Human One",
+    }
 
 
 @pytest.mark.asyncio
@@ -1022,6 +1029,7 @@ async def test_create_interaction_uses_message_only_and_returns_created_event():
         ),
         response=response,
         principal={"user_id": "human_1"},
+        actor_name="Human One",
         user_id="human_1",
         service=service,
     )
@@ -1037,7 +1045,7 @@ async def test_create_interaction_uses_message_only_and_returns_created_event():
             "op": "create_interaction",
             "todo_id": "todo_1",
             "actor_id": "human_1",
-            "author_name": None,
+            "author_name": "Human One",
             "message": "Please include the rollback plan",
             "reply_to_event_id": None,
             "mentions": (),
@@ -1062,6 +1070,7 @@ async def test_create_interaction_maps_reply_and_structured_mentions():
         ),
         response=response,
         principal={"user_id": "human_1"},
+        actor_name="Human One",
         user_id="human_1",
         service=service,
     )
@@ -1096,6 +1105,7 @@ async def test_acceptance_returns_updated_todo_and_passes_verdict():
             "POST", "/openapi/v1/collaboration/tasks/todos/todo_1/acceptance"
         ),
         principal={"user_id": "human_1"},
+        actor_name="Human One",
         user_id="human_1",
         service=service,
     )
@@ -1107,6 +1117,7 @@ async def test_acceptance_returns_updated_todo_and_passes_verdict():
             "op": "submit_acceptance",
             "todo_id": "todo_1",
             "actor_id": "human_1",
+            "author_name": "Human One",
             "verdict": AcceptanceVerdict.APPROVED,
             "decision_id": "decision_1",
             "message": "Looks good",
@@ -1134,6 +1145,7 @@ async def test_rejection_forwards_full_message_and_stable_targets():
             "POST", "/openapi/v1/collaboration/tasks/todos/todo_1/acceptance"
         ),
         principal={"user_id": "human_1"},
+        actor_name="Human One",
         user_id="human_1",
         service=service,
     )

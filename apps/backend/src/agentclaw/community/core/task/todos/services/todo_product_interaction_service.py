@@ -41,6 +41,7 @@ from agentclaw.community.core.task.todos.errors import (
 )
 from agentclaw.community.core.task.todos.models import (
     MAX_ACTOR_ID_LENGTH,
+    MAX_ACTOR_NAME_LENGTH,
     MAX_TODO_ID_LENGTH,
     TodoRecord,
 )
@@ -163,6 +164,7 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
         *,
         todo_id: str,
         actor_id: str,
+        actor_name: str | None = None,
         message: str,
         reply_to_interaction_id: str | None = None,
     ) -> TodoProductInteraction:
@@ -172,6 +174,11 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
             message,
             "message",
             MAX_PRODUCT_INTERACTION_MESSAGE_LENGTH,
+        )
+        normalized_actor_name = self._optional(
+            actor_name,
+            "actor_name",
+            MAX_ACTOR_NAME_LENGTH,
         )
         normalized_reply = self._optional(
             reply_to_interaction_id,
@@ -191,7 +198,7 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
             interaction_id=interaction_id,
             kind=TodoProductInteractionKind.HUMAN_MESSAGE,
             actor_id=normalized_actor,
-            actor_name=None,
+            actor_name=normalized_actor_name,
             message=normalized_message,
             product_collet_id=self._collet_id(todo),
             reply_to_interaction_id=normalized_reply,
@@ -203,12 +210,18 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
         *,
         todo_id: str,
         actor_id: str,
+        actor_name: str | None = None,
         interaction_id: str,
     ) -> TodoProductInteraction:
         normalized_todo = self._required(todo_id, "todo_id", MAX_TODO_ID_LENGTH)
         normalized_actor = self._required(actor_id, "actor_id", MAX_ACTOR_ID_LENGTH)
         normalized_interaction = self._required(
             interaction_id, "interaction_id", MAX_PRODUCT_INTERACTION_ID_LENGTH
+        )
+        normalized_actor_name = self._optional(
+            actor_name,
+            "actor_name",
+            MAX_ACTOR_NAME_LENGTH,
         )
         todo = await asyncio.to_thread(
             self._todos.get_todo,
@@ -223,7 +236,7 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
             interaction_id=normalized_interaction,
             stop_interaction_id=stop_id,
             actor_id=normalized_actor,
-            actor_name=None,
+            actor_name=normalized_actor_name,
             message=_STOP_MESSAGE,
             product_collet_id=self._collet_id(todo),
         )

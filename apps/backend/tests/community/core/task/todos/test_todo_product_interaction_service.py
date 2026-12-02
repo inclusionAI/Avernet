@@ -879,6 +879,22 @@ def test_send_uses_local_request_id_and_current_rollout_metadata() -> None:
     assert repository.rows[result.interaction_id].request_message == "请重新执行"
 
 
+def test_send_persists_actor_name_snapshot_from_authenticated_caller() -> None:
+    service, repository, _products, _stages, _projection = _service()
+
+    result = asyncio.run(
+        service.send_interaction(
+            todo_id="todo_1",
+            actor_id="human_1",
+            actor_name=" 风太 ",
+            message="请重新执行",
+        )
+    )
+
+    assert repository.rows[result.interaction_id].actor_id == "human_1"
+    assert repository.rows[result.interaction_id].actor_name == "风太"
+
+
 def test_version_conflict_is_failed_not_replayed() -> None:
     service, repository, _products, _stages, _projection = _service(
         product=_ProductProfiles(
