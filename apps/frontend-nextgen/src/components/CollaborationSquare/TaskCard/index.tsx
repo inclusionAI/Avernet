@@ -1,14 +1,25 @@
+import { TaskMiniTimeBars, TaskTimeBar } from '@/components/CollaborationSquare/TimeBar';
+import { TaskVersionsPanel } from '@/components/CollaborationSquare/TaskVersionsPanel';
 import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/Card';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/Tooltip';
+import {
+  computeTaskDurations,
+  formatTaskDuration,
+  formatTaskTime,
+} from '@/domain/collaborationSquare/taskTime';
 import {
   getPublicTaskStatusPresentation,
   type PlazaTaskStatus,
   type PublicTask,
   type TaskStatusTone,
 } from '@/domain/collaborationSquare/types';
+import { useTaskClock } from '@/hooks/useTaskClock';
+import { useCollaborationSquareStore } from '@/stores/collaborationSquareStore';
 import { cn } from '@/utils/cn';
-import { Bot } from 'lucide-react';
+import { Bot, Layers } from 'lucide-react';
+import { useState } from 'react';
 
 type BadgeTone = 'neutral' | 'primary' | 'success' | 'warning';
 
@@ -80,6 +91,29 @@ export interface TaskCardProps {
 
 export default function TaskCard({ task, onOpenDetail }: TaskCardProps) {
   const claimed = Boolean(task.claimedBotName);
+  const now = useTaskClock(task);
+  const timeDisplayMode = useCollaborationSquareStore((state) => state.timeDisplayMode);
+  const durations = computeTaskDurations(task, now);
+  const rollouts = task.rollouts ?? [];
+  const hasMultipleRollouts = rollouts.length > 1;
+  const [showVersions, setShowVersions] = useState(false);
+  const [activeRolloutId, setActiveRolloutId] = useState<string | undefined>(rollouts[0]?.id);
+
+  const durationLabels: string[] = [];
+  if (task.status === 'pending_claim' && durations.waitingMs !== undefined) {
+    durationLabels.push(`等待 ${formatTaskDuration(durations.waitingMs)}`);
+  } else {
+    if (durations.executionMs !== undefined) {
+      durationLabels.push(`执行 ${formatTaskDuration(durations.executionMs)}`);
+    }
+    if (task.status === 'reviewing' && durations.acceptanceMs !== undefined) {
+      durationLabels.push(`验收 ${formatTaskDuration(durations.acceptanceMs)}`);
+    }
+  }
+  if (task.status === 'completed' && durations.totalMs !== undefined) {
+    durationLabels.push(`总计 ${formatTaskDuration(durations.totalMs)}`);
+  }
+
   return (
     <Card className="flex h-full min-w-0 flex-col">
       <CardHeader className="gap-2 p-4 pb-0">
@@ -100,7 +134,21 @@ export default function TaskCard({ task, onOpenDetail }: TaskCardProps) {
             </p>
           </div>
         </div>
-        <TaskStatusBadge status={task.status} />
+        <div className="flex items-center justify-between gap-2">
+          <TaskStatusBadge status={task.status} />
+          {hasMultipleRollouts && (
+            <Button
+              size="sm"
+              variant="outline"
+              aria-expanded={showVersions}
+              aria-label={`查看 ${rollouts.length} 个版本`}
+              onClick={() => setShowVersions((value) => !value)}
+              leftIcon={<Layers aria-hidden className="h-3.5 w-3.5" />}
+            >
+              {rollouts.length} 版本
+            </Button>
+          )}
+        </div>
       </CardHeader>
       <CardContent className="flex flex-1 flex-col gap-3 p-4 pt-3">
         {/* goal 即详情入口：hover/focus 弹 Tooltip 显示未截断的完整目标；点击/Enter/Space 打开只读详情弹层。 */}
@@ -125,6 +173,31 @@ export default function TaskCard({ task, onOpenDetail }: TaskCardProps) {
             {task.goal ? <TooltipContent className="max-w-xs break-words">{task.goal}</TooltipContent> : null}
           </Tooltip>
         </TooltipProvider>
+
+        <div className="space-y-1.5">
+          <TaskTimeBar task={task} now={now} />
+          {durationLabels.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground" aria-label="任务耗时">
+              {durationLabels.map((label) => (
+                <Badge key={label} tone="neutral" className="font-mono font-normal">
+                  {label}
+                </Badge>
+              ))}
+            </div>
+          )}
+          {hasMultipleRollouts && <TaskMiniTimeBars task={task} now={now} />}
+        </div>
+
+        {hasMultipleRollouts && showVersions && (
+          <TaskVersionsPanel
+            rollouts={rollouts}
+            activeId={activeRolloutId}
+            now={now}
+            compact
+            onSelect={(rollout) => setActiveRolloutId(rollout.id)}
+          />
+        )}
+
         <div className="mt-auto border-t border-divider pt-3">
           <p className="m-0 mb-2 text-xs font-medium text-muted-foreground">验收标准</p>
           {task.acceptanceCriteria.length > 0 ? (
@@ -141,18 +214,18 @@ export default function TaskCard({ task, onOpenDetail }: TaskCardProps) {
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
             <TaskAvatar size="sm" />
             <span className="min-w-0 truncate">{task.claimedBotName}</span>
-            {task.claimedAt && <span className="shrink-0">认领于 {formatTaskDate(task.claimedAt)}</span>}
+            {task.claimedAt && <span className="shrink-0">认领于 {formatTaskTime(task.claimedAt, timeDisplayMode, now)}</span>}
           </div>
         )}
         {task.completedAt && (
           <p className="m-0 text-xs text-muted-foreground">
-            {getTaskEndTimeLabel(task.status)}：{formatTaskDate(task.completedAt)}
+            {getTaskEndTimeLabel(task.status)}：{formatTaskTime(task.completedAt, timeDisplayMode, now)}
           </p>
         )}
       </CardContent>
       <CardFooter className="flex-wrap items-center justify-start gap-2 p-3">
         <div className="flex flex-row flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
-          <span>发布于 {formatTaskDate(task.publishedAt)}</span>
+          <span>发布于 {formatTaskTime(task.publishedAt, timeDisplayMode, now)}</span>
           <span aria-hidden>·</span>
           <span>{claimed ? `认领：${task.claimedBotName}` : '等待认领'}</span>
         </div>

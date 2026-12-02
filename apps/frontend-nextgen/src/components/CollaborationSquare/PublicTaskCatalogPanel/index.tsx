@@ -6,7 +6,12 @@ import { Card } from '@/components/ui/Card';
 import { Empty } from '@/components/ui/Empty';
 import { Segmented } from '@/components/ui/Segmented';
 import { Skeleton } from '@/components/ui/Skeleton';
-import { TASK_STATUS_CONFIG, type PublicTask, type TaskStatusFilter } from '@/domain/collaborationSquare/types';
+import {
+  TASK_STATUS_CONFIG,
+  type PublicTask,
+  type TaskStatusFilter,
+  type TaskTimeDisplayMode,
+} from '@/domain/collaborationSquare/types';
 import { RefreshCw } from 'lucide-react';
 
 const STATUS_OPTIONS: { value: TaskStatusFilter; label: string }[] = [
@@ -24,6 +29,9 @@ export interface TaskCatalogViewModel {
   taskStatusFilter: TaskStatusFilter;
   setTaskQuery: (query: string) => void;
   setTaskStatusFilter: (filter: TaskStatusFilter) => void;
+  /** 时间展示偏好与切换入口（相对/绝对），由 Shell 从 store 注入。 */
+  timeDisplayMode: TaskTimeDisplayMode;
+  setTimeDisplayMode: (mode: TaskTimeDisplayMode) => void;
   resetTaskFilters: () => void;
   loading: boolean;
   error: string | null;
@@ -77,13 +85,24 @@ export function PublicTaskCatalogPanel({ vm }: { vm: TaskCatalogViewModel }) {
     <>
       <div className="flex min-h-8 flex-col gap-3 md:flex-row md:flex-nowrap md:items-center md:justify-between">
         <SquareSearchBar resource="task" query={taskQuery} onQueryChange={vm.setTaskQuery} className="flex-1" />
-        <Segmented
-          aria-label="任务状态筛选"
-          value={taskStatusFilter}
-          className="shrink-0"
-          options={STATUS_OPTIONS}
-          onChange={vm.setTaskStatusFilter}
-        />
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <Segmented
+            aria-label="时间格式"
+            value={vm.timeDisplayMode}
+            options={[
+              { value: 'relative', label: '相对时间' },
+              { value: 'absolute', label: '绝对时间' },
+            ]}
+            onChange={vm.setTimeDisplayMode}
+          />
+          <Segmented
+            aria-label="任务状态筛选"
+            value={taskStatusFilter}
+            className="shrink-0"
+            options={STATUS_OPTIONS}
+            onChange={vm.setTaskStatusFilter}
+          />
+        </div>
       </div>
 
       {vm.loading && <TaskLoadingState />}

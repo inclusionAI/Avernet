@@ -78,6 +78,8 @@ export function SquarePageShell({ resource }: SquarePageShellProps) {
     taskStatusFilter: square.taskStatusFilter,
     setTaskQuery: (query) => square.setTaskQuery(query),
     setTaskStatusFilter: square.setTaskStatusFilter,
+    timeDisplayMode: square.timeDisplayMode,
+    setTimeDisplayMode: square.setTimeDisplayMode,
     resetTaskFilters: square.resetTaskFilters,
     loading: square.loading,
     error: square.error,

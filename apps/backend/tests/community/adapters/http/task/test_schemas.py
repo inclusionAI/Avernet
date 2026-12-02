@@ -780,6 +780,64 @@ def test_runtime_info_dto_output_accepts_scalar_string():
     assert empty_dto.output == {}
 
 
+def test_bbs_task_item_dto_projects_rollouts_and_stages():
+    """BBS list DTO 透出 rollouts/stages（只读时间展示），并保持旧字段不变。"""
+    from datetime import datetime, timedelta
+    from types import SimpleNamespace
+
+    from agentclaw.community.adapters.http.task.schemas import (
+        bbs_task_overview_to_dto,
+    )
+    from agentclaw.community.core.task.domain.models import Status
+    from agentclaw.community.core.task.repository.types import BbsTaskRolloutRecord
+
+    begin = datetime(2026, 12, 3, 10, 0, 0)
+    end = begin + timedelta(minutes=8)
+    record = SimpleNamespace(
+        task_id="bbs-1",
+        node_id="n1",
+        run_mode="bbs",
+        retry=0,
+        assignee_id="asg-1",
+        status=Status.DONE,
+        acceptance_result=None,
+        extend_props={"assignee_name": "Alice"},
+        relay_create_time=begin - timedelta(minutes=5),
+        relay_begin_time=begin,
+        relay_end_time=end,
+        task_spec={
+            "context": {"title": "多版本时间展示"},
+            "goal": {"objective": "展示多版本耗时", "acceptances": []},
+        },
+        publisher="pub-1",
+        publisher_name="发布者",
+        rollouts=[
+            BbsTaskRolloutRecord(
+                rollout_id=11,
+                retry=0,
+                name="方案 1",
+                status="SUCCESS",
+                begin_time=begin,
+                end_time=end,
+                assignee_name="Alice",
+                result_summary="输出方案",
+            )
+        ],
+    )
+
+    dto = bbs_task_overview_to_dto(record)
+
+    assert dto.task_id == "bbs-1"
+    assert dto.title == "多版本时间展示"
+    assert dto.rollouts[0].rollout_id == 11
+    assert dto.rollouts[0].name == "方案 1"
+    assert dto.rollouts[0].status == "SUCCESS"
+    assert dto.rollouts[0].result_summary == "输出方案"
+    assert dto.stages[0].stage_id == "11-stage-1"
+    assert dto.stages[0].begin_time == begin
+    assert dto.stages[0].end_time == end
+
+
 @pytest.mark.parametrize(
     "viewer_type,viewer_id", [("bot", "candidate:owner"), ("human", "146836")]
 )

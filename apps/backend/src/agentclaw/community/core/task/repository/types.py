@@ -133,6 +133,24 @@ class TaskNodeRunInfoRecord:
 
 
 @dataclass(frozen=True)
+class BbsTaskRolloutRecord:
+    """BBS 任务同一节点下的一次执行尝试（run_info 行），供前端多版本时间展示。
+
+    ``rollout_id`` 取 ``task_node_run_info.id``（稳定且全局唯一）；``retry`` 为原始重试序号。
+    仅做只读投影，不引入新的版本/调度语义。
+    """
+
+    rollout_id: int
+    retry: int
+    name: str
+    status: str
+    begin_time: Optional[datetime]
+    end_time: Optional[datetime]
+    assignee_name: Optional[str] = None
+    result_summary: Optional[str] = None
+
+
+@dataclass(frozen=True)
 class BbsTaskOverviewRecord:
     """``GET /bbs/list`` 后端联合投影:`task_node_run_info` (run_mode='bbs') ⋈ `task_node`,
     再按 task_id 补 `task_info.owner_bot_id`(publisher)。忠实映射给定 SQL 的列别名。
@@ -156,6 +174,7 @@ class BbsTaskOverviewRecord:
     publisher: Optional[str]  # task_info.owner_bot_id(缺失 → None)
     owner_user_id: Optional[str] = None  # task_info.owner_user_id;供 service 批量查 name(不进 DTO)
     publisher_name: Optional[str] = None  # 发布方 bot 名称(service enrich;缺失/降级 → None)
+    rollouts: list[BbsTaskRolloutRecord] = field(default_factory=list)
 
 
 @dataclass

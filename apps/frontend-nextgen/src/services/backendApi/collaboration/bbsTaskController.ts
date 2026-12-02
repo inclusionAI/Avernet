@@ -18,6 +18,33 @@ export interface BbsTaskAcceptanceItem {
   description?: string;
 }
 
+/** 版本内的阶段时间节点（后端扩展 `rollouts[].stages` / `stages`）。 */
+export interface BbsTaskStageItem {
+  stage_id?: string;
+  id?: string;
+  name?: string;
+  stage_name?: string;
+  /** 后端运行态；前端 mapper 归一为 pending/running/completed/failed/unknown。 */
+  status?: string;
+  begin_time?: string;
+  end_time?: string;
+  artifact_url?: string;
+}
+
+/** 同一任务下的一个执行版本（多 Rollout / 多次尝试）。 */
+export interface BbsTaskRolloutItem {
+  rollout_id?: string | number;
+  id?: string | number;
+  name?: string;
+  plan_name?: string;
+  status?: string;
+  begin_time?: string;
+  end_time?: string;
+  assignee_name?: string;
+  result_summary?: string;
+  stages?: BbsTaskStageItem[];
+}
+
 export interface BbsTaskItem {
   task_id?: string;
   /** 解析自 task_spec.context.title；缺失由 mapper 回退「未命名任务」。 */
@@ -42,6 +69,10 @@ export interface BbsTaskItem {
   relay_begin_time?: string;
   /** 承接结束时间（完成时间）。 */
   relay_end_time?: string;
+  /** 多版本列表（后端扩展，可选）；单版本/后端未就绪时缺省，前端不展示版本入口。 */
+  rollouts?: BbsTaskRolloutItem[];
+  /** 当前版本阶段列表（后端扩展，可选）；缺失时时间线降级为认领/结束两个节点。 */
+  stages?: BbsTaskStageItem[];
   /** 扩展属性；其中 `output` 为任务产出内容（详情页展示），其余内部字段不进入领域模型。 */
   extend_props?: Record<string, unknown> | null;
 }
