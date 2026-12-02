@@ -362,3 +362,24 @@ DEP-1/DEP-6（既有 crate 依赖越白名单）、LINT-1（既有 `use crate::c
 
 修复后 CI 全绿（21 项 check 全 PASS，含 Singlebox coverage 25m13s 与 BCS
 unit tests 23m59s）。合并门槛剩余：评审批准。
+
+### 7.10 2026-12-02 测量修正拆分与合并后 rebase
+
+按评审切片诉求，把 E2E 测量修正拆为独立小 PR：分支
+`fix/e2e-changed-line-cfg-test-gates`（2 提交，用户手动推送后 PR
+[#4646](https://github.com/inclusionAI/Avernet/pull/4646) 以 squash
+`bbc6913440` 合并）。随后大分支 rebase 到 `origin/dev@bbc6913440`
+（另含 release merge 与其余上游提交）；冲突三处均如实合入：
+`sqlite_story_server.py` 保留成对注入并追加 `extra_env` 覆盖步骤、
+`unit-tests.yml` 两个新增 CI 步骤并存保留。本分支内的重复测量修正提交按
+patch-id 跳过（文件与上游零差异）。
+
+合并后新基线全量重验证：`bcs` 包在 release 相关上游出现 5 个新增失败
+（均为与早先同类、默认 config 撞必填边界的上游新测试：
+`network_tracing_tests` 4 个变体 + `v1_global_propagator`），由
+`bd3b3aead7` 统一注入共享 test-gateway fixture 适配；随后 lib 376/0，
+两个目标 binary 全绿。其余回归与 7.2.2 相同命令全部 PASS（shell/python
+八套件、uv 契约 31/0、CI pytest 22、launcher 8、gate helper 25/25）、
+workspace `--all-targets --all-features` 编译 exit 0；`bcs` 包最终全量
+复扫 **909 passed / 0 failed**（此前 904/5 → 全绿；另四包在 7.9 后重跑时
+1323/0）。
