@@ -246,15 +246,11 @@ def test_invalid_patch_never_reaches_storage(mcp, payload):
     mcp.commands.patch_bot.assert_not_called()
 
 
-@pytest.mark.parametrize("payload, expected", [
-    ({"headers": None}, {}),
-    ({"headers": None, "url": None}, {"url": None}),
-    ({"headers": {"X-Region": None}}, {"headers": {"X-Region": None}}),
-])
-def test_null_headers_preserve_overrides_without_changing_url_semantics(mcp, payload, expected):
+@pytest.mark.parametrize("payload", [{"headers": None}, {"headers": None, "url": None}])
+def test_null_headers_are_rejected_before_any_write(mcp, payload):
     response = mcp.client.put(PATH, json=payload)
-    assert response.status_code == 200, response.json()
-    assert mcp.commands.patch_bot.call_args.kwargs["patch"] == expected
+    assert response.status_code == 422
+    mcp.commands.patch_bot.assert_not_called()
 
 
 def test_clear_is_saved_even_when_catalog_lookup_for_projection_fails(mcp):
