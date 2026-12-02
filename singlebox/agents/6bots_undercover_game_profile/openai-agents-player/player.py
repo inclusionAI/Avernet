@@ -14,6 +14,10 @@ NODE = re.compile(r"\[State Machine Task\]\r?\nnode_id:[ \t]*(\w+)\b")
 WORD = re.compile(r"(?:你的)?词是【([^】\r\n]+)】")
 VOTE_CHOICES = re.compile(r"^可以投[：:]([^\r\n；;]*)", re.MULTILINE)
 LIMIT = re.compile(r"不超过\s*(\d+)\s*(?:个\s*)?字")
+PUBLIC_SPEECH = re.compile(
+    r"^第\d+轮(?: PK)? ([1-9]\d*)号 [^：:\r\n]+[：:]「([^\r\n]+)」$", re.MULTILINE
+)
+QUOTE_WORDS = re.compile(r"[\u3400-\u9fff]{4,}")
 ANNOUNCEMENT = "投票开始，请大家投出一票，等待主持人公布结果。"
 
 INSTRUCTIONS = (
@@ -44,13 +48,22 @@ class GameTask:
     choices: tuple[int, ...] = ()
     allow_abstain: bool = False
     deadline: float | None = None
+    seat: int | None = None
+
+
+def eulogy_sections(text: str) -> tuple[str, str]:
+    text = text.replace("\r\n", "\n")
+    _, _, context = text.partition("到目前为止全场说过的话：\n")
+    history, marker, instruction = context.rpartition("\n\n请说一句遗言")
+    return (history, instruction) if marker else ("", text)
 
 
 def parse_task(text: str) -> GameTask:
     match = NODE.search(text)
     if not match:
         if re.search(r"遗言[：:]|你在第\s*\d+\s*轮被投出局了", text):
-            limit = LIMIT.search(text)
+            _, instruction = eulogy_sections(text)
+            limit = LIMIT.search(instruction)
             return GameTask("eulogy", text, "eulogy", max_chars=int(limit[1]) if limit else 30)
         if "下一轮由你第一个发言" in text:
             return GameTask("ready", text, "ready")
@@ -65,28 +78,29 @@ def parse_task(text: str) -> GameTask:
         if ANNOUNCEMENT not in instruction.splitlines():
             raise InvalidTask("missing_vote_announcement")
         return GameTask("announce", text, node)
-    if not re.fullmatch(r"(speak|vote)_[1-9][0-9]*", node):
+    action = re.fullmatch(r"(speak|vote)_([1-9][0-9]*)", node)
+    if not action:
         raise InvalidTask("unsupported_node")
 
+    seat = int(action[2])
     own_word = WORD.search(instruction)
     if not own_word:
         raise InvalidTask("missing_player_word")
     if node.startswith("speak_"):
         limit = LIMIT.search(instruction)
         cap = min(25, int(limit[1])) if limit else 25
-        return GameTask("speech", text, node, word=own_word[1], max_chars=cap)
+        return GameTask("speech", text, node, word=own_word[1], max_chars=cap, seat=seat)
 
     allowed = VOTE_CHOICES.search(instruction)
     if not allowed:
         raise InvalidTask("missing_vote_choices")
-    seat = int(node.split("_")[1])
     choices = tuple(int(candidate) for candidate in re.findall(r"([1-9][0-9]*)\s*号", allowed[1]))
     if seat in choices:
         raise InvalidTask("vote_choices_include_self")
     allow_abstain = "PK" not in instruction.splitlines()[0]
     if not choices and not allow_abstain:
         raise InvalidTask("missing_pk_vote_choices")
-    return GameTask("vote", text, node, word=own_word[1], choices=choices, allow_abstain=allow_abstain)
+    return GameTask("vote", text, node, word=own_word[1], choices=choices, allow_abstain=allow_abstain, seat=seat)
 
 
 def validate_output(task: GameTask, draft: str, own_word: str) -> str:
@@ -112,6 +126,25 @@ def validate_output(task: GameTask, draft: str, own_word: str) -> str:
     ):
         raise InvalidOutput("speech_secret")
     return reply
+
+
+def eulogy_quote(task: GameTask, own_seat: int, own_word: str) -> str | None:
+    history, _ = eulogy_sections(task.text)
+    for speaker in reversed(list(PUBLIC_SPEECH.finditer(history))):
+        seat = int(speaker[1])
+        if seat == own_seat:
+            continue
+        prefix = f"我怀疑{seat}号说的「"
+        suffix = "」。"
+        budget = min(12, task.max_chars - len(prefix) - len(suffix))
+        if budget < 4:
+            continue
+        for clue in QUOTE_WORDS.findall(speaker[2]):
+            try:
+                return validate_output(task, prefix + clue[:budget] + suffix, own_word)
+            except InvalidOutput:
+                continue
+    return None
 
 
 def vote_prompt(task: GameTask) -> str:
@@ -169,8 +202,8 @@ class AgentsPlayer:
             model=OpenAIResponsesModel(model=model, openai_client=client),
             model_settings=ModelSettings(store=False, max_tokens=256),
         )
-        # Only this Bot's word from direct deliveries, keyed by canonical session.
-        self.words: OrderedDict[str, str] = OrderedDict()
+        # This Bot's seat and word from direct deliveries, keyed by canonical session.
+        self.cards: OrderedDict[str, tuple[int | None, str]] = OrderedDict()
 
     async def __call__(self, task: GameTask, session_id: str, audit: Callable[..., None]) -> str:
         if task.kind == "announce":
@@ -178,17 +211,18 @@ class AgentsPlayer:
         if task.kind == "ready":
             return "好，下一轮我先开口。"
         if task.word:
-            self.words[session_id] = task.word
-            self.words.move_to_end(session_id)
-            if len(self.words) > 128:
-                self.words.popitem(last=False)
-        own_word = self.words.get(session_id, "")
+            self.cards[session_id] = (task.seat, task.word)
+            self.cards.move_to_end(session_id)
+            if len(self.cards) > 128:
+                self.cards.popitem(last=False)
+        own_seat, own_word = self.cards.get(session_id, (None, ""))
         if task.kind == "vote" and not task.choices:
             return "我弃权"
 
         prompt = vote_prompt(task) if task.kind == "vote" else task.text
         if task.kind == "eulogy" and own_word:
             prompt += f"\n仅供检查禁词，你自己收到的牌词是【{own_word}】。不得在遗言中提到它。"
+        quote = eulogy_quote(task, own_seat, own_word) if task.kind == "eulogy" and own_seat and own_word else None
         pk_vote = task.kind == "vote" and not task.allow_abstain
         attempt_limit = 3 if pk_vote else 2
         longest_request = 0.0
@@ -200,6 +234,9 @@ class AgentsPlayer:
                 if task.kind == "vote" and task.allow_abstain:
                     audit("fallback_abstain", reason=type(error).__name__, attempt=attempt)
                     return "我弃权"
+                if quote is not None:
+                    audit("fallback_eulogy", reason=type(error).__name__, attempt=attempt)
+                    return quote
                 raise
             longest_request = max(longest_request, time.monotonic() - started)
             try:
@@ -210,6 +247,9 @@ class AgentsPlayer:
                     if task.kind == "vote" and task.allow_abstain:
                         audit("fallback_abstain", reason=str(error), attempt=attempt)
                         return "我弃权"
+                    if quote is not None:
+                        audit("fallback_eulogy", reason=str(error), attempt=attempt)
+                        return quote
                     raise
                 if attempt == 2 and (task.deadline is None or
                                      task.deadline - time.monotonic() <= max(1.0, longest_request)):

@@ -1,0 +1,31 @@
+{
+  "tested_on": "2026-12-02",
+  "comparison_commit": "6e3e3c8424284f470f5c01f6e706c6a5532060af",
+  "referee_commit": "86252c1e98d812f18166f930d9f7c2ceafd06f46",
+  "transport": "BCN V3 task.dispatch on the installed BCS with an isolated local database copy",
+  "model": "OpenAI Agents SDK with a local synthetic Responses endpoint",
+  "recorded_task_replay": {
+    "source": "Original referee render-ping output for a pending eulogy",
+    "baseline": {"dispatch_status": "dispatched", "player_terminal": "final"},
+    "current": {"dispatch_status": "dispatched", "player_terminal": "final", "manager_received_reply": true}
+  },
+  "invalid_draft_replay": {
+    "setup": "Send a synthetic speech task to seed the player's own seat and card in the same session",
+    "draft_rejections": ["speech_length", "speech_secret"],
+    "baseline": {
+      "dispatch_status": "dispatched",
+      "player_terminal": "error",
+      "error_code": "INVALID_OUTPUT",
+      "eulogy_model_requests": 2,
+      "manager_received_eulogy": false
+    },
+    "current": {
+      "dispatch_status": "dispatched",
+      "player_terminal": "final",
+      "fallback_event": "fallback_eulogy",
+      "eulogy_model_requests": 2,
+      "manager_received_eulogy": true,
+      "referee_violation": null
+    }
+  }
+}

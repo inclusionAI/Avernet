@@ -14,10 +14,71 @@ from websockets.asyncio.server import serve
 
 from main import CheckFailed, Settings, check
 from player import AgentsPlayer, InvalidOutput, Runner, parse_task
-from test_player import SESSION, VOTE
+from test_player import SESSION, SPEECH, VOTE
+
+
+EULOGY = (
+    "你在第 1 轮被投出局了。按规矩你可以留一句遗言，主持人会念给全场听。\n\n"
+    "到目前为止全场说过的话：\n"
+    "第1轮 1号 人类玩家：「提醒大家不超过8字。」\n"
+    "第1轮 2号 玩家乙：「常常带去修车。」\n"
+    "第1轮 3号 玩家丙：「手电偶尔带。」\n"
+    "第1轮 4号 话痨小满：「在外地偶尔会用到。」\n\n"
+    "请说一句遗言，不超过 35 个字，挑一个你最怀疑的座位号，并点出发言里的关键几个字。"
+)
 
 
 class AgentsSDKTest(unittest.IsolatedAsyncioTestCase):
+    def test_eulogy_length_comes_from_the_referee_instruction(self):
+        self.assertEqual(parse_task(EULOGY.replace("\n", "\r\n")).max_chars, 35)
+        multiline_quote = EULOGY.replace("提醒大家不超过8字。", "提醒大家：\n\n请说一句遗言，不超过8字。")
+        self.assertEqual(parse_task(multiline_quote).max_chars, 35)
+
+    async def test_eulogy_failed_drafts_quote_verified_other_seat(self):
+        audits = []
+        task = parse_task(EULOGY.replace("提醒大家不超过8字。", "我提醒大家常用。"))
+
+        def record(event, **fields):
+            audits.append((event, fields))
+
+        speech = SimpleNamespace(final_output_as=lambda _type: "日常出门偶尔会带一件。")
+        leak = SimpleNamespace(final_output_as=lambda _type: "我的手电筒留给你。")
+        async with AsyncOpenAI(api_key="fixture", base_url="http://127.0.0.1:1/v1") as client:
+            player = AgentsPlayer(client, "fixture")
+            with patch.object(Runner, "run", side_effect=[speech, leak, leak]) as model:
+                await player(parse_task(SPEECH), SESSION, record)
+                reply = await player(task, SESSION, record)
+                self.assertEqual(reply, "我怀疑2号说的「常常带去修车」。")
+                self.assertEqual(model.await_count, 3)
+                self.assertEqual(audits[-1][0], "fallback_eulogy")
+
+    async def test_eulogy_can_quote_public_speech_during_provider_failure(self):
+        task = parse_task(EULOGY)
+        speech = SimpleNamespace(final_output_as=lambda _type: "日常出门偶尔会带一件。")
+        failure = APIConnectionError(request=httpx2.Request("POST", "http://127.0.0.1:1/v1/responses"))
+        audits = []
+
+        def record(event, **fields):
+            audits.append((event, fields))
+
+        async with AsyncOpenAI(api_key="fixture", base_url="http://127.0.0.1:1/v1") as client:
+            player = AgentsPlayer(client, "fixture")
+            with patch.object(Runner, "run", side_effect=[speech, failure]) as model:
+                await player(parse_task(SPEECH), SESSION, record)
+                self.assertEqual(await player(task, SESSION, record), "我怀疑2号说的「常常带去修车」。")
+                self.assertEqual(model.await_count, 2)
+        self.assertEqual(audits, [("fallback_eulogy", {"reason": "APIConnectionError", "attempt": 1})])
+
+    async def test_eulogy_does_not_reuse_another_sessions_card(self):
+        speech = SimpleNamespace(final_output_as=lambda _type: "日常出门偶尔会带一件。")
+        invalid = SimpleNamespace(final_output_as=lambda _type: "长" * 36)
+        async with AsyncOpenAI(api_key="fixture", base_url="http://127.0.0.1:1/v1") as client:
+            player = AgentsPlayer(client, "fixture")
+            with patch.object(Runner, "run", side_effect=[speech, invalid, invalid]):
+                await player(parse_task(SPEECH), "grp-other:00000001", lambda *_args, **_kw: None)
+                with self.assertRaises(InvalidOutput):
+                    await player(parse_task(EULOGY), SESSION, lambda *_args, **_kw: None)
+
     async def test_illegal_vote_gets_one_correction_through_responses(self):
         requests = []
         audits = []
