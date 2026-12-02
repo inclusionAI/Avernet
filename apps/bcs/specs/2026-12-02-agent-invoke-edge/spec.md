@@ -1,6 +1,6 @@
 # Bot→Bot 单向调用授权边：`GrantKind::AgentInvoke`（设计 Spec）
 
-> 状态：待评审草案，修订 2（回应对 `1f91075a` 的设计评审）。不包含业务代码，本分支与 `dev` 均未交付任何本文描述的行为。
+> 状态：待实施前技术定稿，修订 3（在修订 2 基础上落实已确认的环境兼容与非法旧记录处理要求）。不包含业务代码，本分支与 `dev` 均未交付任何本文描述的行为。
 > 代码基线：`dev=30a6fdf5d`。本文引用的文件与 `9a5b72db` 相比没有改动。
 > 本文**替代**此前"专用非 default profile（`name="agentInvoke"`）"草案的承载方式；该草案中已确认的产品要求**原样沿用**（§0.1），不因更换承载方式而改变。
 > [inclusionAI/Avernet#4428](https://github.com/inclusionAI/Avernet/pull/4428)（Draft）仅作为运行时部分的**参考实现**。它须按 §9 与本文对齐，并在新基线上重新验证；其中的"已实现/已验收"表述不能视为本方案已完成。
@@ -16,11 +16,12 @@
 | R2 | 授权内容固定：等同 default profile 初始 wildcard allow 的关系放行语义，不跟随 default 后续修订；`originator_policy_type=any`，`originator_policy_data=NULL`。 |
 | R3 | add、remove、get 三个管理操作一律要求 `请求 Provider P == provider(A) == provider(B)`。跨 Provider 一律拒绝，不创建 pending 边或审批记录。 |
 | R4 | 全类型入/出度对端列表：当前环境任一有效 Provider 可查询任一 Bot；去重、分页，只返回 Bot ID；设 page size 上限、限流和访问日志。 |
-| R5 | 环境：使用服务端解析并在启动时核对的 E，全链路一致，并写入日志。请求中的 env 只能用来比对，不一致即拒绝。 |
+| R5 | 环境按入口沿用或定义：既有 `/admission` 保持请求 env 优先、未提供时使用服务端环境的现有实现；本次新增的 agent_invoke 判定使用该入口已解析的环境。新增管理接口、对端列表使用服务端 E，请求 env 仅作一致性比对；直接 A2A 沿用现有服务端环境处理。日志记录本次操作实际使用的环境（§4.5）。 |
 | R6 | 日志分两层：存储层覆盖 `edge_grants` 的应用内写路径，在 DB 成功或事务提交后输出 text 明细，带 env 和 traceId；业务层在 agentInvoke 管理和好友管理完成后输出业务日志，带可信的 User/Provider。DB 成功即业务成功，日志尽力而为。 |
 | R7 | MQ 通知可后置；不做通用 Event Topic/Listener。 |
 | R8 | 本期不改群邀请、建群、群成员、Session anchor 的授权；带 `organization_code` 的组织路径不自动接入边判定。 |
 | R9 | 直连 A2A 的目标是"好友 OR 任一**具备直接调用放行语义**的有效 A→B 边"。首期只新增 agentInvoke 这一种确定类型；其它类型维持既有行为，以后按明确语义逐类纳入。不得退化为"表里有任意一行就放行"。 |
+| R10 | 管理写入不得将形状非法的旧记录当作正常授权恢复、幂等成功或撤销；校验与实际条件写入必须一致。发现非法记录返回完整性错误，本次操作不修改该记录、不自动修复。 |
 
 ### 0.2 本文的设计选择（评审认可方向）
 
@@ -83,7 +84,10 @@ agent_invoke(A,B,E)      = E 中存在 from=A, to=B, grant_kind='agent_invoke', 
 ### 2.2 形状校验
 
 - 写入前校验，拒绝任何不符合 §2.1 的 agent_invoke 行（可参考 #4428 的 `validate_agent_invoke_shape`，需改为 `any`）。
-- 读取时再次校验：精确读取中任一 agent_invoke 行非法，整次读取返回完整性错误（§3.4）。
+- 读取时再次校验：运行时 approved 读取中任一 agent_invoke 行非法，整次读取返回完整性错误（§3.4）。
+- **管理读取与写入（R10）**：对目标 from/to/env/kind 的旧记录做完整形状校验，不能通过只筛 `ref=0` 或合法状态将非法记录隐藏为 absent。合法 approved/revoked 行按正常管理流程处理；任一非法行返回完整性错误，不能报 Unchanged、Reactivated 或 Revoked。
+- 条件写入必须与上述校验一致，不能仅在前置读取时校验，随后只按唯一键和 status 无保护地更新；INSERT 也不能绕过已发现的非法同 pair 记录另建一条规范记录并报成功。
+- 本次管理操作不修改已发现的非法记录，不补齐、覆盖或修复字段；记录完整性错误及可信定位信息，不输出敏感字段。需要修复时走独立、明确授权的处置流程，本期不新增修复平台。
 
 ### 2.3 Schema
 
@@ -109,7 +113,7 @@ agent_invoke(A,B,E)      = E 中存在 from=A, to=B, grant_kind='agent_invoke', 
 |---|---|---|
 | `ensure_target_reachable`（同步 `chat()`、`start_async_chat()`、排队受理、`prepare_direct` 发送前重检共用） | protected/private 分支：`are_friends OR agent_invoke` | 一致 |
 | `ensure_organization_target_reachable`（带 `organization_code`） | **不改**（R8） | #4428 在 private 分支加了 agent_invoke，须撤回 |
-| `/admission` → `check_admission` | same-owner 分支之后，命中 agent_invoke 时返回 `AuthzGrantRef{kind: AgentInvoke, ref_id: 0, source: EdgeGrant}`；其它类型维持旧行为 | 一致 |
+| `/admission` → `check_admission` | 既有接口及请求 env 优先的解析逻辑不变；使用已解析环境，在 same-owner 分支之后命中 agent_invoke 时返回 `AuthzGrantRef{kind: AgentInvoke, ref_id: 0, source: EdgeGrant}`；其它类型维持旧行为 | 授权识别参考；环境行为按 §4.5 回归 |
 | `build_authz_context` | 保留 AgentInvoke ref；当前无生产调用方 | 一致 |
 | 群/Session、Connect、好友列表、candidate、friend markers、镜像 | 不改，只做回归 | — |
 
@@ -141,7 +145,6 @@ WHERE from_id = ? AND to_id = ? AND env = ? AND grant_kind = 'agent_invoke' AND 
 ### 3.5 已知既有问题（不在本文）
 
 - `/admission` 对"仅有反向 default 边"的好友会拒绝（`is_authorized` 只看 A→B）。
-- `/admission` 接受查询参数 `env`，并会用它替换服务端环境（`bcs-http/src/routes/admission.rs:20`），与 R5 不一致，见 §11-1。
 
 ## 4. 管理能力
 
@@ -182,12 +185,14 @@ conformance 测试放在 `bcs-test-support/src/contract/repo/`，MySQL 与 SQLit
 
 现有 DB 插件的事务是固定步骤列表，不支持读后分支（`plugin-api/bcs-db-api`）。因此每个结果都以**本请求执行的那一条条件 SQL** 为生效点，不依赖交互式事务或行锁。下文"按键"指 `(from,to,env,'agent_invoke',0)` 加逐字节残差条件。
 
+**管理完整性前提（R10）**：add/remove/get 均按 §2.2 校验目标旧记录（包括 revoked，不按 ref=0 隐藏非法行），先判定完整性，再判定状态与 outcome。下文 `<合法形状条件>` 指被更新行满足 §2.1 的字段约束（包括 rules/policy 的值及 NULL 约束），须与校验器一致；只有状态符合而形状不合法的记录不能被 UPDATE 命中。条件写入未命中时，通过管理读取区分非法记录、无行和合法并发状态变化，非法记录立即报完整性错误，不进入并发重试。实现时应验证读取与条件写入之间的竞态，不能仅依赖一次前置校验。
+
 **approve（add）**，最多尝试 3 次：
 
-1. 执行 `UPDATE … SET status='approved' WHERE <按键> AND status='revoked'`。影响 1 行 → **Reactivated**（before=revoked，after=approved），按键回读 `edge_id`（agent_invoke 行不会被删，id 稳定）。
+1. 执行 `UPDATE … SET status='approved' WHERE <按键> AND <合法形状条件> AND status='revoked'`。影响 1 行 → **Reactivated**（before=revoked，after=approved），按键回读 `edge_id`（agent_invoke 行不会被删，id 稳定）。
 2. 否则执行**普通 INSERT** 写入规范行。不用 `INSERT IGNORE`（MySQL 会把部分数据错误降级为警告），也不用盲 UPSERT。
    - 成功 → **Created**（before=无，after=approved），`edge_id` 取 `last_insert_id`，取不到则按键回读。
-   - 报唯一键冲突（`DbError::is_duplicate_key`，`bcs-db-api/src/lib.rs:81`）→ 做一次精确读取：
+   - 报唯一键冲突（`DbError::is_duplicate_key`，`bcs-db-api/src/lib.rs:81`）→ 做一次管理精确读取，先校验形状，再判断状态：
      - approved → **Unchanged**（before=after=approved，来自读取）；
      - revoked（步骤 1 之后被并发撤销）→ 重试；
      - 形状非法 → 完整性错误。
@@ -196,8 +201,8 @@ conformance 测试放在 `bcs-test-support/src/contract/repo/`，MySQL 与 SQLit
 
 **revoke（remove）**，最多尝试 3 次：
 
-1. 执行 `UPDATE … SET status='revoked' WHERE <按键> AND status='approved'`。影响 1 行 → **Revoked**（before=approved，after=revoked）。
-2. 否则精确读取：无行 → **Absent**；revoked → **Unchanged**；approved（被并发恢复）→ 重试。
+1. 执行 `UPDATE … SET status='revoked' WHERE <按键> AND <合法形状条件> AND status='approved'`。影响 1 行 → **Revoked**（before=approved，after=revoked）。
+2. 否则管理精确读取并先校验形状：非法 → 完整性错误且不修改；无行 → **Absent**；合法 revoked → **Unchanged**；合法 approved（被并发恢复）→ 重试。
 3. 3 次都未完成 → 409。
 
 **为什么结果准确：**
@@ -237,10 +242,24 @@ conformance 测试放在 `bcs-test-support/src/contract/repo/`，MySQL 与 SQLit
 
 所以不存在"换绑后无人可管理"的路径，R3 不需要放宽。**Bot 退役**时绑定被置为 `disabled`（`bot_provider_storage.rs:695`）：管理操作返回 403，运行时查不到目标，边自然失效；同一 Provider 恢复该 Bot 后，边重新生效、也可以再被管理。这与好友边的行为一致（重新激活保留 runtime 边）。
 
-### 4.5 环境（R5）
+### 4.5 环境（R5）：保留既有入口行为
 
-- Service、repo、A2A 判定和两层日志统一使用启动时解析的 E，即 bootstrap 的 `crate::env::resolve_env()`，也就是传给 edge store 和 A2A 的 `edge_permission_env`。
-- 新接口不需要 env 参数；如果请求带了 env，只做比对，不一致 → 400。响应和日志回显 E。
+**既有 `/admission` 不新增接口，也不修改环境解析规则。** 现有路由（`crates/adapters/http/bcs-http/src/routes/admission.rs:20`）已经实现：
+
+```rust
+let env = q.env.unwrap_or_else(|| state.manifest_env.clone());
+```
+
+即请求提供 env 时使用请求值，未提供时使用服务端环境。该值随后传给 `check_admission`。本次新增的 agent_invoke 识别复用这个已经解析出的环境，按其对应的数据判定；不增加“必须等于服务端环境”的限制，也不把该行为视为待修复问题。这里描述的是数据环境的选择，不要求改变现有数据库连接或存储隔离实现。
+
+| 入口 | 本期环境行为 |
+|---|---|
+| 既有 `/admission` | 沿用请求 env 优先、未提供时使用 `state.manifest_env`；好友/profile/rules 的既有判定与新增 agent_invoke 判定使用传入的同一环境 |
+| 新增 agentInvoke 管理接口、全类型对端列表 | 使用启动时解析的服务端 E；请求无需带 env，若携带则只比对，不一致 → 400；响应回显 E |
+| 直接 A2A | 沿用现有服务端 `edge_permission_env`，不因 `/admission` 的既有能力新增请求环境覆盖 |
+
+- 新管理 service、repo、对端列表及直接 A2A 使用的 E 来自现有 bootstrap 环境解析（`crate::env::resolve_env()`）；不另造一套解析机制。
+- 同一次操作的查询和判定复用入口确定的环境，相关日志中的 `env` 记录**实际使用的环境**；不能用服务端默认值覆盖 `/admission` 请求实际选定的环境。
 - 现有解析在未配置时会回退为 `dev`。部署检查项：生产实例必须显式配置环境，并在启动日志中核对解析值。本文不修改解析逻辑。
 
 ### 4.6 REST 草案（路径、DTO、Bot 标识在实施前按 v1 契约定稿）
@@ -400,6 +419,7 @@ P1～P4 都属于本期，MQ 后置。每个阶段都在 MySQL 和 SQLite 上验
 - **R9 边界**：非 default profile 边、rules 边、owner/manager、revoked 边在直连 A2A 中不放行（与现状一致）；/admission 对它们的行为与现状一致。
 - **入口**：同步 `chat()`、异步 `start_async_chat()`、排队受理、`prepare_direct` 重检、`/admission` 分别测；组织路径保持原行为。
 - **回归**：hidden、same_owner Forbidden、interceptor；群/Session、好友列表、Connect 不受影响，也不把 agent_invoke 显示为好友。
+- **既有 `/admission` 环境回归**：不传 env 使用服务端环境；显式传同环境使用该环境；显式传不同环境按请求环境判定，不因不同而返回 400。同一 A/B 在两个环境中授予不同的边，验证既有关系判定和新增 agent_invoke 识别都使用入口已解析的环境，相关日志不得误记为服务端默认环境。不新增环境参数校验规则。
 - **兼容**：§7.2 的复核清单。
 
 ### P2 — 管理能力、runtime 边存储日志、业务日志、指标
@@ -410,12 +430,18 @@ P1～P4 都属于本期，MQ 后置。每个阶段都在 MySQL 和 SQLite 上验
   - 只匹配一端、两端各异、无绑定、绑定已禁用（含 Bot 退役）、Provider 已禁用 → 403，且无写入、无 profile 或边副作用；
   - 依赖失败 → 500。
 - **结果与并发**：五种 outcome 都覆盖；§4.2 的三组并发测试。
+- **管理完整性（R10）**：
+  - 合法 revoked 行 add → Reactivated，edge_id 不变；合法 approved 行 add → Unchanged。
+  - 非法 revoked 行 add → 完整性错误，所有原字段保持不变，不另建规范行掩盖错误。
+  - 非法 approved 行 add/remove → 完整性错误，不能报正常 Unchanged/Revoked，原记录保持不变；get 同样不得返回正常记录或 absent。
+  - 覆盖非零 ref、非 NULL rules、错误 policy/data 及非法 status；管理读取不能因过滤条件而漏掉这些行。
+  - 用受控故障注入覆盖前置读取后、条件更新前记录变为非法的情况，证明不能只靠前置校验；合法记录的幂等与并发测试继续通过。
 - **日志**：
   - 两层字段齐全，`change` 分类正确（不会把 none/unknown 记成变化）；
   - 按 `trace_id` 可关联，各层不各自生成 trace；
   - 日志写失败时 DB 操作仍成功；无敏感字段；
   - §6.2 矩阵中 P2 范围内的路径都已覆盖，并明确标注为**部分覆盖**。
-- **环境**：E 回显正确；请求带不一致的 env → 400。
+- **新管理接口环境**：E 回显正确；请求带不一致的 env → 400。此项不适用于保持现有参数优先行为的 `/admission`（P1 单独回归）。
 - **发布**：§7.1 的顺序，§7.3 的回滚演练。
 
 ### P3 — 对端列表
@@ -437,16 +463,17 @@ MQ/CDC 通知选型与 OCB 联调。
 
 ## 11. 待确认与实施前定稿
 
-### 需要产品确认
+### 已确认，不再列为开放问题
 
-1. **`/admission` 的 `env` 查询参数**：现有路由允许调用方用 `env` 参数替换服务端环境（`bcs-http/src/routes/admission.rs:20`），与 R5"请求 env 只能比对"不一致。本期是否顺带收紧为"只能比对，不一致拒绝"？
-   - 建议：本期不改，作为既有行为记录。收紧可能影响现有调用方，而且它与 agent_invoke 无关（该参数只决定读哪个环境的数据，各环境内部的判定是一致的）。
+- `/admission` 是既有接口，直接沿用已经实现的请求 env 优先逻辑，本次只扩展授权类型识别（R5、§4.5）。
+- 管理写入不恢复、撤销或自动修复非法旧记录；校验与实际条件写入一致，返回完整性错误并保留原记录（R10、§2.2、§4.2）。
 
 ### 实施前的技术定稿（不涉及产品范围）
 
-2. REST 路径、DTO，以及 Bot 标识用 BCS `bot_id` 还是同时支持 `provider_bot_ref`（按 v1 契约）。
-3. 对端列表的限流机制：网关是否已有按 Provider 的限流可以复用。
-4. 对端列表是否需要新增覆盖索引（看 §5 的测量结果）。
+1. REST 路径、DTO，以及 Bot 标识用 BCS `bot_id` 还是同时支持 `provider_bot_ref`（按 v1 契约）。
+2. 对端列表的限流机制：网关是否已有按 Provider 的限流可以复用。
+3. 对端列表是否需要新增覆盖索引（看 §5 的测量结果）。
+4. §4.2 写入已明确提交成功后，补查 `edge_id` 失败的返回方式仍需定稿：不得将补充信息读取失败等同于写入未生效；应明确采用可缺省 ID 的响应还是让必要返回信息与写入结果一起取得，并补故障测试。实际写入失败或提交结果不明仍须传播，不能伪装成功。本项尚未确定具体实现，不因本次文档修订视为已解决。
 
 ### 以后另议（不阻塞本期）
 
