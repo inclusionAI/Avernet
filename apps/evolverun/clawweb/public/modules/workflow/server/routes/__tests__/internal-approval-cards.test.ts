@@ -135,7 +135,7 @@ describe("POST /approval-cards", () => {
     });
 
     expect(res.status).toBe(201);
-    expect(await res.json()).toEqual({ success: true, data: { id: 123 } });
+    expect(await res.json()).toEqual({ success: true, data: { id: 123, snapshot_capability: "approval-input-snapshot-v45" } });
     expect(queries).toHaveLength(3);
     expect(queries[0].sql).toContain("FROM approval_cards WHERE flow_id = ? AND node_id = ? AND status = 'pending'");
     expect(queries[0].params).toEqual(["flow-1", "review"]);
@@ -178,7 +178,7 @@ describe("POST /approval-cards", () => {
     });
 
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ success: true, data: { id: 777 } });
+    expect(await res.json()).toEqual({ success: true, data: { id: 777, snapshot_capability: "approval-input-snapshot-v45" } });
     expect(queries.length).toBe(1);
     expect(inserts.length).toBe(0);
   });

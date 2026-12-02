@@ -87,6 +87,15 @@ workflow defaults. Explicit null, names without IDs, invalid field types and an
 explicitly empty card-web target list are rejected. Legacy null handling for
 other optional display fields remains unchanged.
 
+The creation success envelope is `{ "success": true, "data": { "id": <cardId>,
+"snapshot_capability": "approval-input-snapshot-v45" } }`. The capability is
+required by snapshot-aware ClawMind writers to distinguish this endpoint from
+older servers that return only an ID. It is present on HTTP 201 for a committed
+new card and HTTP 200 for successful pending-card reuse, including reuse after
+a concurrent creation. It denotes the supported snapshot and recipient
+persistence protocol, not a claim that legacy NULL snapshots were backfilled.
+Failures and recipient reconciliation conflicts do not advertise success.
+
 A pending `(flow_id, node_id)` card is reused only when both target lists are
 unknown (both stored IDs and names are NULL and the request omits targets), or
 known lists have exactly the same **ID/name pairs and duplicate multiplicity**.
