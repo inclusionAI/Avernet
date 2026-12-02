@@ -130,8 +130,10 @@ can change the control revision before the local Working projection is published
 
 The application facade compares the caller's bound source and target incarnations.
 The runtime checks `source_done` against the exact persisted handoff source.
-`DistWorkerPeerPort` supplies the replaceable outgoing transport. Credentials and
-endpoint policy belong to its adapter/composition, not this crate. Control routes
+`DistWorkerPeerPort` (the role-neutral `DistPeerPort` handoff plus the Worker's
+`source_done`) supplies the replaceable outgoing transport; `HttpWorkerPeer` in
+`bcs-dist-peer-client` is the HTTP one. Credentials and endpoint policy belong to
+its adapter/composition, not this crate. Control routes
 must bind the exact instance via authentication or a channel restricted to
 mutually trusted Workers.
 

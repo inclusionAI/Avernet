@@ -22,7 +22,7 @@
 use bcs_dist_model::{Did, Instance, PoolId, TimestampMillis};
 use bcs_service_api::core::dist_connector::DistConnectorCoreService;
 use bcs_service_api::port::dist_agent::DistAgentClientPort;
-use bcs_service_api::port::dist_runtime::DistWorkerPeerPort;
+use bcs_service_api::port::dist_runtime::DistPeerPort;
 use bcs_service_api::port::repo::distributed::dispatch::DispatchQueuePort;
 use bcs_service_api::port::repo::distributed::inbox::InboxProducerPort;
 use bcs_service_api::port::repo::distributed::ownership::{MembershipPort, ShardLeasePort};
@@ -153,8 +153,8 @@ pub struct ConnectorPorts {
     /// `CoordinationStore` built `with_partition_owners(pool)`.
     pub partitions: Arc<dyn ShardLeasePort>,
     /// Reaches another Connector's control endpoint to offer it a partition
-    /// on drain (`HttpWorkerPeer::connector`).
-    pub peers: Arc<dyn DistWorkerPeerPort>,
+    /// on drain (`HttpPeer::connector`).
+    pub peers: Arc<dyn DistPeerPort>,
     /// Immutable blobs: large event payloads, and requests or replies the
     /// Worker stored by reference.
     pub blobs: Arc<dyn BlobStorePort>,
