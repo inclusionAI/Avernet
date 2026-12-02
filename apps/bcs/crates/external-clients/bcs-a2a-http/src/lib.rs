@@ -12,6 +12,7 @@ mod transport_error;
 #[cfg(feature = "dist-agent")]
 pub mod dist_agent;
 pub mod card;
+pub mod group_client;
 pub mod projection;
 pub mod card_fetch;
 mod subscribe;
