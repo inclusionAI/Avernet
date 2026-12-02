@@ -82,6 +82,7 @@ impl DirectA2aStores {
         Ok(bcs_dist_gateway_http::router(Arc::new(app), http))
     }
 
+    /// Supply one coordination store per Worker incarnation over the shared backend.
     pub async fn worker(
         &self,
         node: String,
@@ -93,11 +94,20 @@ impl DirectA2aStores {
         budget: Arc<SharedScanBudget>,
         dispatch: Arc<StoreDispatch>,
     ) -> Result<(Arc<WorkerRuntime>, WorkerProcessor, DispatchSupervisor), RuntimeError> {
+        let bind_error = |e: bcs_service_api::port::repo::distributed::common::StoreError| {
+            RuntimeError { code: e.to_string() }
+        };
+        let inbox = Arc::new((*self.inbox).clone()
+            .with_session_store(self.coordination.clone()).map_err(bind_error)?);
+        let feed = Arc::new((*self.feed).clone()
+            .with_confirmed_working_commits(self.coordination.clone()).map_err(bind_error)?);
+        let dispatch = Arc::new((*dispatch).clone()
+            .with_session_store(self.coordination.clone()).map_err(bind_error)?);
         let supervisor = DispatchSupervisor::new(
             SupervisorPorts {
                 dispatch: dispatch.clone(),
                 sessions: self.coordination.clone(),
-                inbox: self.inbox.clone(),
+                inbox: inbox.clone(),
                 membership: self.coordination.clone(),
                 scan_budget: budget.clone(),
                 now: Arc::new(|| SystemClock.now()),
@@ -118,8 +128,8 @@ impl DirectA2aStores {
             self.coordination.clone(),
             self.coordination.clone(),
             self.coordination.clone(),
-            self.inbox.clone(),
-            self.inbox.clone(),
+            inbox.clone(),
+            inbox.clone(),
             make_peers,
             Arc::new(|_| Ok(Checkpoint::empty())),
         )
@@ -130,11 +140,11 @@ impl DirectA2aStores {
             control: self.coordination.clone(),
             scan_budget: budget,
             admission: Arc::new(StoreAdmissionControl::new(
-                (*self.inbox).clone(),
-                self.feed.clone(),
+                (*inbox).clone(),
+                feed.clone(),
             )),
-            tasks: self.feed.clone(),
-            output: self.feed.clone(),
+            tasks: feed.clone(),
+            output: feed,
             blobs: self.archive.clone(),
             results: self.archive.clone(),
             dispatch,

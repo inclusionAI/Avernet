@@ -371,7 +371,10 @@ Caller principals and task ownership retain their existing meaning. Worker
 executes the persisted input without repeating Gateway authorization.
 
 All three roles use the same cluster, namespace and SQL Result/Blob archive.
-The Worker and its durable scan providers share one scan budget. The host drives
+Each Worker incarnation has its own `CoordinationStore`. Its Inbox, TaskFeed and
+Dispatch providers reuse checkpoints confirmed by that instance. A cold Worker
+recovers from shared storage. The Worker and its durable scan providers share
+one scan budget. The host drives
 the Worker, processor, supervisor and Connector lifecycles and supplies the
 peer client for the registered Worker instance. Connector resolves the current
 registered agent endpoint and credentials when it calls the agent. Agent IDs are

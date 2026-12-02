@@ -13,6 +13,11 @@ deadline, late Cancel, independent cancellation, task-local invalid Runner
 failure, unsupported Runner state without Inbox consumption or automatic Session
 isolation, control-query authorization, takeover by a second Worker incarnation
 sharing the same memory Store, and graceful handoff with a pending task.
+The Store mock traces the Processor's checkpoint and Inbox operations for one
+Session. On takeover the new Worker reads the durable checkpoint before consuming
+the queued Cancel. For a fresh Start on that Worker and on the Direct Worker,
+the story verifies that dispatch or output publication and cursor confirmation
+finish without rereading the checkpoint between its CAS and the next Inbox poll.
 The handoff driver keeps the source processor running during drain so recovery
 and committed effects can reach a quiescent transfer point; new source rounds
 remain fenced by the runtime. Stopping that processor can leave drain unfinished
