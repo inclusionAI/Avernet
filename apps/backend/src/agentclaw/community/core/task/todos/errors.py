@@ -138,9 +138,20 @@ class TodoProductInteractionTerminalTodoError(Conflict):
 class TodoProductRuntimeNotReadyError(Conflict):
     """A Product Todo has no runtime Collet yet and cannot interact."""
 
+    # ``DomainError.__init__`` requires ``detail`` positionally, so a bare
+    # ``raise TodoProductRuntimeNotReadyError()`` produced a TypeError that
+    # escaped the 409 mapping as a 500 (online 2026-12-02). The default keeps
+    # every raise site — current and future — inside the published contract.
+    def __init__(self, detail: str = "Todo product runtime is not ready") -> None:
+        super().__init__(detail)
+
 
 class TodoProductInvalidRuntimeBindingError(Conflict):
     """The Todo's Product and Context runtime bindings conflict."""
+
+    # Same construction bug class as TodoProductRuntimeNotReadyError above.
+    def __init__(self, detail: str = "Todo runtime binding is invalid") -> None:
+        super().__init__(detail)
 
 
 class TodoProductRuntimeUnavailableError(InternalError):
