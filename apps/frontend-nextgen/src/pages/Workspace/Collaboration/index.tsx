@@ -10,6 +10,7 @@ import { useWorkspacePage } from '@/pages/Workspace/hooks/useWorkspacePage';
 import { reloadCurrentTab } from '@/utils/redirectCurrentTab';
 import { history } from '@umijs/max';
 import { useEffect, useState } from 'react';
+import './focus.css';
 
 export default function CollaborationPage(): JSX.Element {
   const { identity } = useHumanIdentity();
@@ -26,7 +27,7 @@ export default function CollaborationPage(): JSX.Element {
   // 指定 Human 尚未出现在身份列表时，不挂载另一身份的群/会话请求。
   if (!urlHydrated && hydrationError) {
     return (
-      <div className="flex h-full items-center justify-center">
+      <div data-collaboration-workspace className="flex h-full items-center justify-center">
         <Empty title="无法打开指定协作区" description={hydrationError} action={
           <div className="flex gap-2">
             <Button size="sm" onClick={reloadCurrentTab}>刷新页面</Button>
@@ -37,11 +38,15 @@ export default function CollaborationPage(): JSX.Element {
     );
   }
   if (!urlHydrated) {
-    return <div className="flex h-full items-center justify-center"><Spin tip="正在打开协作区…" /></div>;
+    return (
+      <div data-collaboration-workspace className="flex h-full items-center justify-center">
+        <Spin tip="正在打开协作区…" />
+      </div>
+    );
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div data-collaboration-workspace className="flex h-full min-h-0 flex-col">
       <div className="flex min-h-0 flex-1">
         <GroupWorkspaceArea
           sessionLocationRequest={sessionLocationRequest}

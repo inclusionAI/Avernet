@@ -71,6 +71,15 @@ its existing three-avatar limit and overflow count. See the
 [header](test/pages/Workspace/components/GroupHeader.test.tsx) and
 [empty state](test/pages/Workspace/components/GroupChatPane/GroupChatEmptyState.test.tsx) tests.
 
+## Collaboration keyboard focus
+
+The [collaboration routes](src/pages/Workspace/Collaboration) use the brand-blue
+focus token for controls, including menus, dialogs, and mobile drawers rendered
+through portals. Native controls get a blue keyboard-focus outline unless they
+provide their own focus style. This does not change persistent selection or
+pressed-state backgrounds, validation colors, or the focus theme on other
+routes. See the [focus theme tests](test/pages/Workspace/Collaboration/focusTheme.test.ts).
+
 ## Leaving a collaboration Session
 
 [Session leave](src/services/workspace/sessionService.ts) succeeds when the
