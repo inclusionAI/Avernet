@@ -248,6 +248,16 @@ class BotPublishRepository(
             records = [r.to_record() for r in rows]
         return [self._resolve_record(r) for r in records]
 
+    def list_retirement_candidates(
+        self, source_bot_pk: int, env: str,
+    ) -> List[BotPublishRecord]:
+        with self._db.orm_session() as db:
+            rows = (db.query(self.Model).filter(
+                self.Model.source_bot_pk == source_bot_pk,
+                self.Model.env == env,
+            ).order_by(self.Model.id.desc()).limit(101).all())
+            return [row.to_record() for row in rows]
+
     def get_by_source_bot_and_version(
         self, source_bot_pk: int, version: int, env: str
     ) -> Optional[BotPublishRecord]:

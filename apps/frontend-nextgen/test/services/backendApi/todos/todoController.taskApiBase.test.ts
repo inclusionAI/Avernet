@@ -38,7 +38,7 @@ describe('todoController task API path', () => {
     });
   });
 
-  test('all Todo endpoints use the Engine internal API instead of OpenAPI', () => {
+  test('all Todo endpoints follow the configured public Task OpenAPI by default', () => {
     Object.defineProperty(globalThis, 'TEAMCLAW_TASK_API_BASE', {
       configurable: true,
       value: '/openapi/v1/collaboration/tasks',
@@ -47,16 +47,13 @@ describe('todoController task API path', () => {
     jest.isolateModules(() => {
       // eslint-disable-next-line @typescript-eslint/no-var-requires
       const { TODO_ENDPOINTS } = require('@/services/backendApi/todos/todoController');
-      expect(TODO_ENDPOINTS.spaces).toBe('/api/v1/collaboration/tasks/spaces');
-      expect(TODO_ENDPOINTS.spaceMembers('1')).toBe('/api/v1/collaboration/tasks/spaces/1/members');
-      expect(TODO_ENDPOINTS.bots).toBe('/api/v1/collaboration/tasks/bots');
-      expect(TODO_ENDPOINTS.list).toBe('/api/v1/collaboration/tasks/todos');
-      expect(TODO_ENDPOINTS.botTeams).toBe('/api/v1/collaboration/tasks/bot-teams');
+      expect(TODO_ENDPOINTS.spaces).toBe('/openapi/v1/bots/spaces');
+      expect(TODO_ENDPOINTS.spaceMembers('1')).toBe('/openapi/v1/bots/spaces/1/members');
+      expect(TODO_ENDPOINTS.bots).toBe('/openapi/v1/bots/all');
+      expect(TODO_ENDPOINTS.list).toBe('/openapi/v1/collaboration/tasks/todos');
+      expect(TODO_ENDPOINTS.botTeams).toBe('/openapi/v1/collaboration/tasks/bot-teams');
       expect(TODO_ENDPOINTS.dimaAutoImportRules).toBe(
-        '/api/v1/collaboration/tasks/todos/sources/dima/auto-import-rules',
-      );
-      expect(Object.values(TODO_ENDPOINTS).filter((endpoint) => typeof endpoint === 'string')).not.toEqual(
-        expect.arrayContaining([expect.stringContaining('/openapi/')]),
+        '/openapi/v1/collaboration/tasks/todos/sources/dima/auto-import-rules',
       );
     });
   });

@@ -60,6 +60,11 @@ from agentclaw.community.core.task.context_collab.l1_interoperate_deliver.openap
     BotSessionRuntimeStatus,
 )
 
+from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.candidate_skills import (
+    ProductProfileCandidateSkills,
+)
+from agentclaw.community.core.task.task_config.repository import TaskConfigRepository
+
 STAGES = """stages:
   - name: analysis
     candidates:
@@ -151,12 +156,15 @@ def runtime(db):
         )
     )
     repository = SqlProductRuntimeRepository(db)
+    configs = TaskConfigRepository(db)
+    candidate_skills = ProductProfileCandidateSkills(configs, "pre", bot, Identities())
     service = ProductProfileService(
         repository,
         authorization,
         execution,
         interaction,
         OpenApiStageSessionMessages(bot),
+        candidate_skills=candidate_skills,
     )
     engine = RolloutEngine(repository, execution, authorization)
     composition = MethodCompositionTemplate(
@@ -169,6 +177,7 @@ def runtime(db):
     )
     runtime = SimpleNamespace(
         owner=owner,
+        candidate_skills=candidate_skills,
         bot=bot,
         calls=calls,
         state=state,

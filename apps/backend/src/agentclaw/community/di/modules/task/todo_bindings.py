@@ -16,6 +16,7 @@ from agentclaw.community.core.repository.implementations.task.todos import (
     TodoRepository,
     TodoTemplateRepository,
 )
+from agentclaw.community.core.repository.protocols.bot import BotRepository
 from agentclaw.community.core.repository.protocols.task.todo_artifacts import (
     TodoArtifactRepositoryProtocol,
 )
@@ -39,6 +40,9 @@ from agentclaw.community.core.task.context_collab.executor import (
     ContextCollabExecutor,
     UnavailableContextCollabExecutor,
 )
+from agentclaw.community.core.task.context_collab.l6_products.artifact_object_file_service import (
+    ContextCollabArtifactObjectFileServiceProtocol,
+)
 from agentclaw.community.core.task.context_collab.l6_products.persistence.repository import (
     ContextCollabRepositoryProtocol,
 )
@@ -46,6 +50,9 @@ from agentclaw.community.core.task.context_collab.l6_products.product_profile_se
     ProductProfileServiceProtocol,
 )
 from agentclaw.community.core.task.forum.shared.protocols import BbsLLMProtocol
+from agentclaw.community.core.task.task_config.repository_protocol import (
+    TaskConfigRepositoryProtocol,
+)
 from agentclaw.community.core.task.task_runner.client.ports import (
     OpenApiBotPort,
     BcsClientPort,
@@ -70,6 +77,9 @@ from agentclaw.community.core.task.task_context.task_artifact.artifact_object_st
 from agentclaw.community.core.task.todos.artifact_service_protocol import (
     TodoArtifactServiceProtocol,
 )
+from agentclaw.community.core.task.todos.artifact_query_protocol import (
+    TodoArtifactQueryServiceProtocol,
+)
 from agentclaw.community.core.task.todos.auto_import_bot_dispatch import (
     TodoAutoImportBotDispatchProtocol,
     TodoAutoImportBotDispatchService,
@@ -83,6 +93,9 @@ from agentclaw.community.core.task.todos.auto_import_service_protocol import (
 )
 from agentclaw.community.core.task.todos.bot_team_service_protocol import (
     TodoBotTeamServiceProtocol,
+)
+from agentclaw.community.core.task.todos.bot_team_template_lifecycle_protocol import (
+    TodoBotTeamTemplateLifecycleProtocol,
 )
 from agentclaw.community.core.task.todos.collaboration.in_process import (
     InProcessTodoCollaborationAdapter,
@@ -124,6 +137,7 @@ from agentclaw.community.core.task.todos.product_state_sync_service import (
 from agentclaw.community.core.task.todos.product_progress_protocol import (
     TodoProductProgressServiceProtocol,
 )
+from agentclaw.community.core.task.todos.resource_control import TodoResourceControl
 from agentclaw.community.core.task.todos.scheduler import TodoScheduler
 from agentclaw.community.core.task.todos.stage_outcome_protocol import (
     TodoStageServiceProtocol,
@@ -149,6 +163,9 @@ from agentclaw.community.core.task.todos.services.dima_source_client import (
 )
 from agentclaw.community.core.task.todos.services.todo_artifact_service import (
     TodoArtifactService,
+)
+from agentclaw.community.core.task.todos.services.todo_artifact_query_service import (
+    TodoArtifactQueryService,
 )
 from agentclaw.community.core.task.todos.services.todo_auto_import_service import (
     TodoAutoImportService,
@@ -191,16 +208,24 @@ from agentclaw.community.core.task.todos.services.todo_template_service import (
 from agentclaw.community.di.modules.config_module import _as_bool, _as_int, _block
 from agentclaw.community.di.todo_config import (
     TodoAutoImportSchedulerConfig,
+    TodoDimaSourceConfig,
     TodoProgressProjectionConfig,
     TodoSchedulerConfig,
     TodoStateSyncConfig,
 )
 from agentclaw.community.plugin_api.cache import CachePlugin
+from agentclaw.community.utils.env_utils import get_current_env
 
 logger = logging.getLogger("task.todo")
 
 _TODO_KEYS = frozenset(
-    {"scheduler", "auto_import_scheduler", "progress_projection", "state_sync"}
+    {
+        "scheduler",
+        "auto_import_scheduler",
+        "progress_projection",
+        "state_sync",
+        "dima_source",
+    }
 )
 _SCHEDULER_KEYS = frozenset(field.name for field in fields(TodoSchedulerConfig))
 _AUTO_IMPORT_SCHEDULER_KEYS = frozenset(
@@ -280,6 +305,11 @@ class TaskTodoBindings(Module):
             scope=singleton,
         )
         binder.bind(
+            TodoBotTeamTemplateLifecycleProtocol,
+            to=TodoTemplateService,
+            scope=singleton,
+        )
+        binder.bind(
             TodoBotTeamProductCompositionFactory,
             to=TodoBotTeamProductCompositionFactory,
             scope=singleton,
@@ -353,6 +383,23 @@ class TaskTodoBindings(Module):
             bot_tokens=bot_tokens,
             backend_url=task_dispatch.backend_url,
         )
+
+    @singleton
+    @provider
+    def todo_dima_source_config(self) -> TodoDimaSourceConfig:
+        default = TodoDimaSourceConfig()
+        todo = _mapping(_block("todo"), where="todo")
+        _reject_unknown(todo, where="todo", allowed=_TODO_KEYS)
+        source = _mapping(todo.get("dima_source", {}), where="todo.dima_source")
+        _reject_unknown(
+            source,
+            where="todo.dima_source",
+            allowed=frozenset({"gateway_referer"}),
+        )
+        referer = source.get("gateway_referer", default.gateway_referer)
+        if not isinstance(referer, str):
+            raise ValueError("todo.dima_source.gateway_referer must be a string")
+        return TodoDimaSourceConfig(gateway_referer=referer.strip())
 
     @singleton
     @provider
@@ -472,6 +519,7 @@ class TaskTodoBindings(Module):
         self,
         injector: Injector,
         task_dispatch: TaskDispatchConfig,
+        bot_repository: BotRepository,
     ) -> TodoAutoImportBotDispatchProtocol:
         try:
             bot = injector.get(OpenApiBotPort)
@@ -485,6 +533,7 @@ class TaskTodoBindings(Module):
             return UnavailableTodoAutoImportBotDispatch("OpenApiBotPort resolved to None")
         return TodoAutoImportBotDispatchService(
             bot,
+            bot_repository,
             backend_base_url=task_dispatch.backend_url,
         )
 
@@ -696,6 +745,22 @@ class TaskTodoBindings(Module):
 
     @singleton
     @provider
+    def todo_artifact_query_service(
+        self,
+        todos: TodoServiceProtocol,
+        artifacts: TodoArtifactServiceProtocol,
+        product_profiles: ProductProfileServiceProtocol,
+        context_artifacts: ContextCollabArtifactObjectFileServiceProtocol,
+    ) -> TodoArtifactQueryServiceProtocol:
+        return TodoArtifactQueryService(
+            todos=todos,
+            artifacts=artifacts,
+            product_profiles=product_profiles,
+            context_artifacts=context_artifacts,
+        )
+
+    @singleton
+    @provider
     @inject
     def todo_collaboration_port(
         self,
@@ -717,8 +782,10 @@ class TaskTodoBindings(Module):
         creation: TodoProductCreationServiceProtocol,
         cache: CachePlugin,
         config: TodoSchedulerConfig,
+        configs: TaskConfigRepositoryProtocol,
     ) -> TodoScheduler:
-        return TodoScheduler(repository, creation, cache, config)
+        resources = TodoResourceControl(repository, configs, get_current_env())
+        return TodoScheduler(repository, creation, cache, config, resources)
 
 
 def _mapping(value: Any, *, where: str) -> dict[str, Any]:

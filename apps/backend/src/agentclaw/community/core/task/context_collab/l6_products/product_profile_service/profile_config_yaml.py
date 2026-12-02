@@ -36,9 +36,11 @@ def stages_config(stages: str) -> list[dict]:
                     for candidate in spec.candidates
                 ],
                 "depends_on": list(spec.depends_on),
+                **({"need_manual_review": True} if spec.need_manual_review else {}),
                 "acceptance": [
                     {"condition": condition} for condition in spec.conditions
                 ],
+                "review_required": spec.review_required,
             }
         )
     return results

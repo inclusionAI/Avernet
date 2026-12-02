@@ -23,7 +23,7 @@ function pickTodoSpace(spaces: TodoSpace[], preferredId: number | undefined): To
   );
 }
 
-/** Todo 专用空间上下文：只读 Task Engine `/api/v1`，不触发 Admin Space OpenAPI。 */
+/** Todo 专用空间上下文：只读产品 Space 公开 OpenAPI，和社区入口使用同一产品网关。 */
 export function useTodoSpaces() {
   const preferredId = useRef(readPreferredSpaceId());
   const requestId = useRef(0);

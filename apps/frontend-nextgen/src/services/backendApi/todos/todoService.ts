@@ -4,6 +4,7 @@ import type {
   CreateTodoAutoImportRuleInput,
   CreateTodoInput,
   CreateTodoInteractionInput,
+  CompleteTodoStageReviewInput,
   CreateTodoProductInteractionInput,
   DimaImportResult,
   ImportDimaTodosInput,
@@ -30,6 +31,7 @@ import {
   createTodoAutoImportRule as createTodoAutoImportRuleRequest,
   archiveBotTeam,
   cancelTodoProductInteraction as cancelTodoProductInteractionRequest,
+  completeTodoStageReview as completeTodoStageReviewRequest,
   createTodo,
   createBotTeam,
   createTodoInteraction,
@@ -250,6 +252,21 @@ export async function loadTodoProductInteractionPage(
   return mapTodoProductInteractionPageDto(
     unwrap<TodoProductInteractionPageDto>(await listTodoProductInteractions(todoId, page, pageSize), path),
   );
+}
+
+export async function completeTodoStageReview(
+  todoId: string,
+  stageInstanceId: string,
+  idempotencyKey: string,
+  input: CompleteTodoStageReviewInput,
+): Promise<TodoRecord> {
+  const response = await completeTodoStageReviewRequest(
+    todoId,
+    stageInstanceId,
+    idempotencyKey,
+    input,
+  );
+  return mapTodoDto(unwrap(response, TODO_ENDPOINTS.stageComplete(todoId, stageInstanceId)));
 }
 
 export async function addTodoProductInteraction(

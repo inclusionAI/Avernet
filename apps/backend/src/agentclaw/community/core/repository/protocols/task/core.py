@@ -66,8 +66,9 @@ class TaskInfoRepositoryProtocol(Protocol):
         *,
         owner_user_id: Optional[str] = None,
         keyword: Optional[str] = None,
+        task_ids: Optional[Sequence[str]] = None,
     ) -> list["TaskInfoRecord"]:
-        """Return newest-first records, optionally filtered by statuses, owner, and keyword."""
+        """Return newest-first records, optionally filtered by statuses, owner, keyword, and task IDs."""
         ...
 
     @abstractmethod
@@ -77,13 +78,15 @@ class TaskInfoRepositoryProtocol(Protocol):
         *,
         owner_user_id: Optional[str] = None,
         keyword: Optional[str] = None,
+        task_ids: Optional[Sequence[str]] = None,
         page: int = 1,
         page_size: int = 20,
     ) -> tuple[list["TaskInfoRecord"], int]:
         """Return one newest-first page (1-based, ``page_size`` items) plus total count.
 
         ``status`` accepts a set of runtime states: an empty/None set means no
-        filter. ``keyword`` is normalized and applied before count/pagination."""
+        filter. ``task_ids`` accepts exact IDs: an empty/None set means no filter.
+        ``keyword`` is normalized and applied before count/pagination."""
         ...
 
     @abstractmethod
@@ -95,6 +98,15 @@ class TaskInfoRepositoryProtocol(Protocol):
         limit: int = 100,
     ) -> list["TaskInfoRecord"]:
         """Rows in one or more statuses, newest ``gmt_modified`` first (dashboard query)."""
+        ...
+
+    @abstractmethod
+    def list_running_relay(
+        self,
+        *,
+        created_since: datetime,
+    ) -> list["TaskInfoRecord"]:
+        """Running Relay rows for this environment/app, oldest ``gmt_create`` first."""
         ...
 
 
@@ -405,7 +417,7 @@ class TaskGraphRepositoryProtocol(Protocol):
         instance_id: str,
         lease_seconds: int,
     ) -> bool:
-        """Claim a recovery lease for one task."""
+        """Claim the durable execution lease for one task."""
         ...
 
     @abstractmethod
@@ -416,12 +428,12 @@ class TaskGraphRepositoryProtocol(Protocol):
         instance_id: str,
         lease_seconds: int,
     ) -> bool:
-        """Extend a lease owned by this instance."""
+        """Extend the durable execution lease owned by this instance."""
         ...
 
     @abstractmethod
     def release_lease(self, task_id: str, *, instance_id: str) -> bool:
-        """Release a lease owned by this instance."""
+        """Release the durable execution lease owned by this instance."""
         ...
 
     @abstractmethod

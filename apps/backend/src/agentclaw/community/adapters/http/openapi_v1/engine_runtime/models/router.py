@@ -77,6 +77,8 @@ def _map_model(data: dict[str, Any]) -> Model:
         model_id=str(data.get("id", "")),
         name=str(data.get("name") or ""),
         provider=str(data.get("provider") or ""),
+        runtime=data.get("runtime") if isinstance(data.get("runtime"), str) else None,
+        engine=[item for item in data["engine"] if isinstance(item, str)] if isinstance(data.get("engine"), list) else None,
     )
 
 

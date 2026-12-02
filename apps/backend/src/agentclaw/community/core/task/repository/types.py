@@ -51,6 +51,7 @@ class TaskInfoRecord:
     graph_extend_props: Optional[dict[str, Any]] = None
     graph_version: int = 0
     lease_owner: Optional[str] = None
+    harness_owner: Optional[str] = None
     lease_until: Optional[int] = None
     heartbeat_at: Optional[int] = None
     env: str = field(default_factory=get_current_env)

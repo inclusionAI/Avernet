@@ -73,6 +73,15 @@ and [Session service](test/services/workspace/sessionService.test.ts).
 
 ## Group and Session invitation links
 
+The Group header and Group management panel enable **分享协作群** only when
+the selected role appears in the Group roster, using list member summaries
+until full details are available. Public visibility, management permission,
+and Session-only participation do not count as Group membership. Switching
+to a non-member closes any open Group share popover and disables the button
+with the hint “当前角色不是协作群成员”. Session sharing is unchanged. See the
+[header](test/pages/Workspace/components/GroupHeader.test.tsx) and
+[management panel](test/pages/Workspace/components/ManagePanel/GroupManagePanel.test.tsx) tests.
+
 The [invitation landing hook](src/pages/Workspace/hooks/useInviteAccept.ts) first
 calls the authenticated, read-only [BCS invitation preflight](../bcs/api-contracts/v1/openapi/invitations.yaml).
 BCS determines whether the signed-in Human is already a participant of the exact
@@ -457,6 +466,13 @@ sending onboarding instructions to the Bot.
 
 ## Evolution pages
 
+Recovery settings and the Bot filter share a Bot identity view: name, full Bot
+ID, Owner staff ID and engine/environment. Non-service Bots, service Bots,
+desktop Bots and explicit collaborators use primary, warning, success and purple
+badges respectively.
+The collaboration badge uses host-verified metadata, never Owner inequality or
+configuration eligibility. An unverified or absent Owner verification displays a dash.
+
 The [evolution pages](src/pages/EvolutionFactory/index.tsx) keep the existing
 space-scoped API and task controls. Task filters expose only supported category
 and status values. Missing scores remain unassessed; missing deltas are not
@@ -583,3 +599,80 @@ never relabeled as `entity_id`. Lists, Caller metadata and task operations use
 one address scope. Edit-lock reads use the current Owner returned by Bot detail
 as `owner_id`, independently of the stable resource address. The acting user's
 identity and existing management/lock requirements are unchanged.
+
+## Todo detail Product interaction
+
+Product interaction comments are submitted optimistically: valid input is
+cleared immediately and the local bubble shows `发送中`; failed sends keep the
+bubble in `发送失败` and restore the text for retry. The interaction view always
+renders the Backend-owned product timeline as the Todo assistant history before
+and after Human intervention, labels it “待办助手”, collapses older stage groups,
+and never uses the Product Bot team or template name as the conversation partner.
+Human dialogs remain the same Todo assistant conversation.
+
+When Progress reports a visible Product stage as manual-review
+`pending_action` and provides `reviewStageInstanceId`, the interaction view places
+a warning-styled review card above the timeline. The card shows
+“{阶段名}已完成，等待审核” with “审核不通过” and “确认通过” buttons.
+Each button calls the existing Todo stage-complete API with the hidden approval
+stage instance ID, a stable retry idempotency key, and the boolean human verdict;
+Backend wraps the verdict into the Product protocol progress event, then the UI
+refreshes progress and Todo state.
+
+## Todo progress child details
+
+Progress stage details are loaded for one stage at a time. The UI merges the
+returned snapshot with previously loaded details by stable `stageRolloutId`, so
+polling the current stage does not erase already loaded historical step cards,
+and expanding an older stage does not replace the current stage's displayed
+details. A loaded historical stage with no persisted step cards shows an explicit
+“暂无子步骤记录” empty state instead of looking like a failed request.
+
+## Single-chat run completion and silent periods
+
+The [WS lifecycle guard](src/services/workspace/botChatRunLifecycle.ts) keeps a
+request busy across tool, item, command-output and lifecycle `end` events. Only
+the matching chat terminal ends the run; SDK versions that skip empty
+error/aborted frames are reconciled at that boundary. The guard synchronizes
+inner Provider and outer Chat completion/error callbacks and discards foreign
+run/session terminals. A2A keeps its own recovery and cancellation implementation.
+
+WS requests opt into the existing `resumeEnabled` protocol. A server-issued
+read ticket stays in memory and enables `chat.status` after a 15-second event
+silence. Running status does not complete the UI. Reconnection waits for the
+protocol handshake, then uses `chat.resume`; replay sequence numbers prevent
+duplicate content. Neither status checks nor reconnect resend the user message.
+Older runtimes without tickets receive no status probes; they still require a
+chat terminal or explicit stop. Exhausted reconnect or failed recovery reports
+an error rather than pretending the engine finished successfully. A missing or
+expired recovery record does not prove the underlying work stopped.
+
+The [run indicator](src/components/Workspace/ChatPanel/ChatRunIndicator.tsx)
+provides animated dots and elapsed wait time independently of message blocks,
+including before the first assistant output. The composer shows an icon-only
+stop button beside the disabled send button during a run; both use the existing
+request state and stop callback. The indicator timer updates
+only that small component. Read-only history has no run controls. There is no
+text-based completion inference or per-token polling.
+
+Regression coverage: [lifecycle](test/services/workspace/botChatRunLifecycle.test.ts),
+[real SDK state transitions](test/services/workspace/botChatRunLifecycle.sdk.test.ts)
+and [silent-run controls](test/components/Workspace/ChatRunIndicator.test.tsx).
+Production diagnosis still requires matching run IDs, receive times and UI state;
+these tests do not establish the cause of an individual deployed incident.
+
+## Scheduled-task extensions
+
+The optional [RoutineExtension](src/capabilities/routines.ts) resolves from the
+Bot routine context. Without a registered extension, generic editor, list and
+save behavior remain unchanged. Extensions may initialize form state, render
+fields/model choices/details, provide readable commands and filter loaded rows.
+Filtering does not rewrite server pagination totals. Serialization explicitly
+picks command, runtime and engine properties; extensions cannot replace target,
+Caller, permissions or lock checks.
+
+The [Routine API schemas](../backend/src/agentclaw/community/adapters/http/openapi_v1/routines/schemas.py)
+add optional runtime and typed, allowlisted business engine properties. Omitted
+or null update fields preserve existing runtime policy. Model metadata may carry
+runtime and supported engines; the host does not infer runtime from labels.
+Deploy compatible backend support before an extension that sends these fields.

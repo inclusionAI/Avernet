@@ -29,6 +29,12 @@ from agentclaw.community.core.task.todos.models import TodoRecord, TodoStatus
 from agentclaw.community.core.task.todos.progress_models import (
     TodoProgressStageStatus,
 )
+from agentclaw.community.core.task.todos.progress_projection_models import (
+    TodoProgressPhase,
+    current_projection_phase,
+    phase_model_version,
+    visible_projection_steps,
+)
 from agentclaw.community.core.task.todos.progress_summary import (
     TodoProgressLLMProtocol,
     message_digest,
@@ -49,9 +55,12 @@ _ACTIVE_PRODUCT_STATUSES = (
     TodoStatus.PENDING_ACTION,
     TodoStatus.INTERRUPTED,
 )
-_ACTIVE_RUNTIME_STATUSES = {
+_LIVE_RUNTIME_STATUSES = {
     StatusEnum.CREATE,
     StatusEnum.RUNNING,
+    StatusEnum.REVIEWING,
+}
+_FINALIZABLE_RUNTIME_STATUSES = {
     StatusEnum.RUN_FINISHED,
     StatusEnum.RUN_FAILED,
     StatusEnum.ACCEPTANCE_FAILED,
@@ -129,14 +138,7 @@ class TodoProgressProjectionService:
                 True,
             )
         runtime = parse_product_rollouts(rollouts)
-        stage = next(
-            (
-                item
-                for item in runtime.current.stages
-                if item.status in _ACTIVE_RUNTIME_STATUSES and bool(item.session_id)
-            ),
-            None,
-        )
+        stage = _select_projection_stage(runtime.current.stages)
         if stage is None or not stage.session_id:
             return False
         initial_summary = "阶段开始执行" if stage.status is StatusEnum.CREATE else ""
@@ -144,12 +146,25 @@ class TodoProgressProjectionService:
             todo_id=todo.todo_id,
             stage_rollout_id=stage.stage_rollout_id,
         )
-        if rows:
-            initial_summary = rows[-1].title
-        initial_ongoing = rows[-1].detail if rows else "正在执行当前阶段"
+        visible_rows = visible_projection_steps(rows)
+        previous_phase = current_projection_phase(rows)
+        milestones = tuple(row.title for row in visible_rows)
+        if visible_rows:
+            initial_summary = visible_rows[-1].title
+        initial_ongoing = "正在执行当前阶段"
         cursor = self._projection.get_cursor(
             todo_id=todo.todo_id,
             stage_rollout_id=stage.stage_rollout_id,
+        )
+        logger.info(
+            "[todo][progress-projection] querying stage details "
+            "todo_id=%s stage_code=%s stage_rollout_id=%s "
+            "session_id=%s message_limit=%s",
+            todo.todo_id,
+            stage.name,
+            stage.stage_rollout_id,
+            stage.session_id,
+            message_limit,
         )
         with actor_context_scope(context):
             details = await self._product_profiles.query_stage_rollout_details(
@@ -183,8 +198,10 @@ class TodoProgressProjectionService:
         increment = await self._llm.summarize_progress(
             stage_name=stage.name,
             stage_status=stage.status.value,
+            previous_phase=previous_phase,
             previous_summary=previous_summary,
             previous_ongoing=previous_ongoing,
+            milestones=milestones,
             messages=details.messages,
             now=now,
         )
@@ -203,21 +220,36 @@ class TodoProgressProjectionService:
             return True
 
         occurred_at = _occurred_at(details.messages, now)
-        self._projection.append_step(
-            progress_step_id=f"tps_{hashlib.sha256(digest.encode()).hexdigest()[:32]}",
+        record = self._projection.upsert_step(
+            progress_step_id=_phase_progress_step_id(
+                todo_id=todo.todo_id,
+                stage_rollout_id=stage.stage_rollout_id,
+                phase=increment.phase,
+            ),
             todo_id=todo.todo_id,
             stage_rollout_id=stage.stage_rollout_id,
             stage_code=stage.name,
             status=status,
             title=increment.summary,
-            detail=f"{increment.summary}\n当前正在进行：{increment.ongoing}",
+            detail="",
             occurred_at=occurred_at,
-            model_version=increment.model_version,
+            model_version=phase_model_version(increment.model_version, increment.phase),
             last_message_id=last_message_id,
             last_message_digest=digest,
             previous_summary=increment.summary,
             previous_ongoing=increment.ongoing,
             last_seen_at=now,
+        )
+        logger.info(
+            "[todo][progress-projection] appended summary step "
+            "todo_id=%s stage_rollout_id=%s step_id=%s stage_code=%s "
+            "status=%s occurred_at=%s",
+            todo.todo_id,
+            stage.stage_rollout_id,
+            record.progress_step_id,
+            record.stage_code,
+            record.status.value,
+            record.occurred_at,
         )
         return True
 
@@ -230,6 +262,39 @@ def _log_projection_failure(todo_id: str, exc: BaseException) -> None:
         type(exc).__name__,
         runtime_error_site(exc),
     )
+
+
+def _select_projection_stage(stages: list[Any]) -> Any | None:
+    live_stage = next(
+        (
+            item
+            for item in stages
+            if item.status in _LIVE_RUNTIME_STATUSES and bool(item.session_id)
+        ),
+        None,
+    )
+    if live_stage is not None:
+        return live_stage
+    return next(
+        (
+            item
+            for item in reversed(stages)
+            if item.status in _FINALIZABLE_RUNTIME_STATUSES and bool(item.session_id)
+        ),
+        None,
+    )
+
+
+def _phase_progress_step_id(
+    *,
+    todo_id: str,
+    stage_rollout_id: int,
+    phase: TodoProgressPhase,
+) -> str:
+    digest = hashlib.sha256(
+        f"{todo_id}:{stage_rollout_id}:{phase.value}".encode()
+    ).hexdigest()[:32]
+    return f"tps_{phase.value}_{digest}"
 
 
 def _last_message_id(messages: list[Any]) -> str:

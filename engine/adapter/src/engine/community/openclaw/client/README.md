@@ -37,7 +37,7 @@ by individually dispatched turns for these Adapter-managed requests.
 read-only `agent.wait(runId, timeoutMs=0)` confirms the entire direct dispatch.
 A positive wait is unsafe in this version: it can return an intermediate
 lifecycle result before compaction/retry completes. Queries start at the first
-terminal, retry transient query failures within the existing chat timeout, and
+terminal, retry transient query failures while the original connection is intact, and
 never resend generation. Subsequent same-run assistant text supplies the final
 answer when the retry has no second chat final. Existing child/announce handling
 still runs before the session slot is released.
@@ -50,6 +50,23 @@ is removed when the consumer leaves. Admission is bounded to 1024
 active/unconfirmed sessions and 32 requests per session; slow-consumer output
 is capped at 1.5 MiB while the observer continues independently.
 
+The delivery deadline (20 minutes by default, or `timeoutMs`) ends only delivery:
+it reports `DISPATCH_UNCONFIRMED` once and detaches the caller. The original
+worker keeps the session lock, root identity, child receipts and announce
+listeners until the **whole turn** settles. No old generation is retried and no
+late reply is sent to the closed caller. New requests during late observation
+are rejected without dispatch; already admitted requests keep their bounded
+queue wait. Verified late completion releases the slot even if the user returns
+after Gateway's completion cache expires. There is no separate five-minute
+recovery cutoff. Observers remain subject to the process-wide admission cap.
+
+Root completion alone cannot release running children or outstanding announces,
+including children spawned after delivery expires. A root failure ends delivery
+but retains the observer for unresolved children. An announce arriving before
+root verification is held, preserving its answer, not turned into an early final.
+Diagnostics distinguish `delivery_expired_observing` from
+`late_observation_finished` (`settled=true/false`).
+
 Limits:
 
 - Only the validated version with advertised `agent.wait` enables this behavior;
@@ -57,20 +74,14 @@ Limits:
 - Another Adapter process, cron/channel/BCS writer, or Adapter restart bypasses
   the local queue. Native queued empty finals have no reliable next-run identity.
   They are reported as `DISPATCH_UNCONFIRMED`, never guessed from session/time.
-- An unconfirmed dispatch retains its run identity and blocks new sends. A later
-  request rechecks that exact run via a bounded, read-only zero wait under the
-  session lock (failed probes are rate-limited). A valid terminal result releases
-  the slot for the new request only: no old generation or final is replayed.
-  Successful results also require evidence of the original execution; native
-  queued empty finals cannot unlock the slot. Unresolved children/announces,
-  unavailable/expired results and failed probes remain blocked for inspection.
+- Connection loss/replacement terminates observation without unlocking. A new
+  socket or caller cannot recover solely from a root `agent.wait` result: child
+  events may have been missed. Malformed/rejected completion results, unknown
+  cached ACKs and execution without correlated start/answer evidence also remain
+  blocked. Missing terminal/announce evidence on an intact connection keeps the
+  observer and lock; elapsed time alone never proves completion.
   Operator recovery must first verify the original execution; restarting an
   Adapter clears only local state and does not cancel Gateway work.
-- After a correlated dispatch times out, its worker also probes for up to five
-  more minutes, without delaying the timeout response or replaying output. This
-  preserves late completion proof before Gateway's cache expires, even when the
-  user returns much later. Token-client retirement waits for this bounded worker.
-  Unresolved children/announces are not reconciled from root completion alone.
 - Cached ACKs are not proof the original task ended. For queued requests already
   acknowledged locally, a cached upstream response becomes `CHAT_REQUEST_CACHED`
   rather than a second ACK or a fabricated successful answer.

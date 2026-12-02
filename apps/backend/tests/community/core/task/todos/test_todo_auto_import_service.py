@@ -68,14 +68,22 @@ class _Access:
 
 
 class _Bots:
-    def list_matches_by_current_owner(self, bot_id: str, owner_id: str):
-        if bot_id == "scheduler_bot" and owner_id == "user_1":
-            return [{"bot_id": bot_id, "owner_id": owner_id}]
-        if bot_id == "ambiguous_scheduler" and owner_id == "user_1":
+    def list_live_by_bot_id(self, bot_id: str):
+        if bot_id == "scheduler_bot":
             return [
-                {"bot_id": bot_id, "owner_id": owner_id},
-                {"bot_id": bot_id, "owner_id": owner_id},
+                {
+                    "bot_id": bot_id,
+                    "owner_id": "user_2",
+                    "space_id": 7,
+                }
             ]
+        if bot_id == "ambiguous_scheduler":
+            return [
+                {"bot_id": bot_id, "owner_id": "user_2", "space_id": 7},
+                {"bot_id": bot_id, "owner_id": "user_3", "space_id": 7},
+            ]
+        if bot_id == "other_space_scheduler":
+            return [{"bot_id": bot_id, "owner_id": "user_2", "space_id": 8}]
         return []
 
 
@@ -341,11 +349,11 @@ def test_rule_schedule_validation(field: str, value: object, message: str) -> No
 @pytest.mark.parametrize(
     ("scheduler_bot_id", "error_type"),
     [
-        ("other_bot", TodoBotScopeError),
+        ("other_space_scheduler", TodoBotScopeError),
         ("ambiguous_scheduler", TodoBotAmbiguousError),
     ],
 )
-def test_rule_scheduler_must_be_uniquely_owned_by_creator(
+def test_rule_scheduler_must_be_uniquely_available_in_space(
     scheduler_bot_id: str,
     error_type: type[Exception],
 ) -> None:

@@ -16,6 +16,7 @@ function request<T>(url: string, options: BackendRequestOptions = {}) {
 export const recoveryApi = {
   list: (
     params: {
+      spaceId: string;
       page: number;
       pageSize: number;
       botId?: string;

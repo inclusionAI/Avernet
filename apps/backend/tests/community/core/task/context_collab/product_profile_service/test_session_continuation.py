@@ -32,10 +32,10 @@ OLD = SessionRoute(
 
 
 @pytest.mark.asyncio
-async def test_continuation_sends_new_message_key_to_old_session(runtime):
+async def test_continuation_sends_fresh_message_to_old_session(runtime):
     h = runtime
     h.bot.send_message.side_effect = None
-    h.bot.send_message.return_value = BotSendResult("new-run", OLD.session_id)
+    h.bot.send_message.return_value = BotSendResult("provider-new-run", OLD.session_id)
     route = await h.execution.start(
         "openapi-bot/v1",
         AgentRef("bot", "worker-a"),
@@ -44,10 +44,10 @@ async def test_continuation_sends_new_message_key_to_old_session(runtime):
         h.owner,
         continuation=OLD,
     )
-    assert route == replace(OLD, run_id="new-run")
+    assert route == replace(OLD, run_id="provider-new-run")
     call = h.bot.send_message.await_args.kwargs
     assert call["bot_id"] == "worker-a:actual-owner"
-    assert call["message_id"] == "new-run"
+    assert "message_id" not in call
     assert call["metadata"] == {
         "session_id": "old-session",
         "product_stage_attempt": "new-run",
@@ -111,6 +111,11 @@ async def test_snapshot_codec_keeps_old_snapshot_compatibility_and_pending_targe
     for record in old_data["records"]:
         assert "continuation" not in record
     assert decode_snapshot(canonical(old_data)).records == snapshot.records
+
+    old_data["specs"][0].pop("review_required", None)
+    old_snapshot = decode_snapshot(canonical(old_data))
+    assert old_snapshot.specs == snapshot.specs
+    assert old_snapshot.specs[0].review_required is False
     stage = snapshot.current().stages[0]
     replace_stage(snapshot, replace(stage, session_id=OLD.session_id))
     record = next(r for r in snapshot.records if r.stage_id == stage.stage_rollout_id)

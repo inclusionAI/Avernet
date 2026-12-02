@@ -19,6 +19,7 @@ if TYPE_CHECKING:
 log = logging.getLogger("openclaw-client")
 _DEFAULT_EARLY_FINAL_GRACE_SECONDS = 3.0
 _DEFAULT_CHAT_STREAM_TIMEOUT_SECONDS = 20 * 60
+_DISPATCH_OBSERVER_POLL_SECONDS = 0.5
 
 def _summarize_attachments(attachments: Any) -> dict[str, Any]:
     if attachments is None:
@@ -127,6 +128,7 @@ async def chat_stream_events(
     allowed_run_ids: set[str] = {expected_run_id}
     trusted_parent_session_keys: set[str] = {session_key}
     pending_early_final: Optional[EventFrame] = None
+    pending_dispatch_final: EventFrame | None = None
     emitted_non_terminal = False
     early_final_grace_seconds = 0 if completion else _get_early_final_grace_seconds()
     filter_drop_count = 0
@@ -298,6 +300,7 @@ async def chat_stream_events(
         nonlocal revision, merge_check, retry_probe, retry_check
         nonlocal done, emitted_non_terminal, filter_drop_count
         nonlocal pending_compaction_finals, pending_early_final
+        nonlocal pending_dispatch_final
         nonlocal suppressed_compaction_lifecycle_ends, waiting_for_subagent_resume
         if done:
             return
@@ -385,6 +388,8 @@ async def chat_stream_events(
             return
 
         is_continuation_event = is_parent_continuation(event.event, payload)
+        if is_continuation_event:
+            pending_dispatch_final = None
         if authorize_parent_resume(event, payload):
             is_foreground_run = True
         if (
@@ -451,13 +456,24 @@ async def chat_stream_events(
             log.info("[chat_stream][terminal_recv] %s", event_summary(event, payload))
 
         if state in ("error", "aborted"):
-            # Hard stop — always terminate regardless of pending announces.
+            # End delivery on failure, but a verified root failure does not
+            # prove that its children have stopped. Keep observing those runs.
             payload["_source_event"] = event.event
             event_queue.put_nowait(event)
-            done = True
-            event_queue.put_nowait(None)
+            if not (completion and completion.confirmed
+                    and (children.pending_count or children.unannounced_count)):
+                done = True
+                event_queue.put_nowait(None)
 
         elif state == "final":
+            if (dispatch_settled and pending_dispatch_final is not None
+                    and not children.pending_count and not children.unannounced_count):
+                # Preserve the actual child/continuation answer if its receipt
+                # arrived before the root's read-only completion check.
+                event = pending_dispatch_final
+                payload = event.payload or {}
+                pending_dispatch_final = None
+                is_foreground_run = payload.get("runId") in allowed_run_ids
             payload_run_id = payload.get("runId", "")
             if is_foreground_run and resumed_parent_run_id and payload_run_id != resumed_parent_run_id:
                 log.info("[chat_stream][stale_parent_final] runId=%s", payload_run_id)
@@ -511,6 +527,10 @@ async def chat_stream_events(
                     payload.get("runId", "")[:40],
                 )
             else:
+                if completion is not None and not completion.confirmed:
+                    pending_dispatch_final = event
+                    log.info("[chat_stream][final_waiting_dispatch] runId=%s", payload_run_id)
+                    return
                 payload["_source_event"] = event.event
                 if (
                     not emitted_non_terminal
@@ -593,7 +613,7 @@ async def chat_stream_events(
             bool(idempotency_key),
         )
         if completion is not None:
-            completion.sent = True
+            completion.begin()
         response = await self.send_request("chat.send", params)
         if completion is not None:
             completion.accept(response)
@@ -607,6 +627,7 @@ async def chat_stream_events(
                     # Cached ACKs have no live subscription. Preserve the caller's
                     # existing ACK behavior, but do not authorize a new dispatch.
                     completion.confirmed = completion.cached_confirmed
+                    completion.settled = completion.cached_confirmed
                 return
             if early_overflow:
                 raise BufferError("OpenClaw pre-ACK event buffer exceeded")
@@ -652,7 +673,7 @@ async def chat_stream_events(
         )
         if completion is not None:
             completion.task = asyncio.create_task(completion.watch(
-                lambda event: on_chat_event(event, dispatch_settled=True), timeout,
+                lambda event: on_chat_event(event, dispatch_settled=True),
             ))
         while True:
             try:
@@ -661,10 +682,15 @@ async def chat_stream_events(
                     if pending_early_final is not None
                     else timeout
                 )
-                if completion is not None and not completion.finished.is_set():
-                    # Let the completion monitor report its bounded failure first.
-                    wait_timeout = timeout + 1
+                if completion is not None:
+                    # Delivery has its own deadline in the serializer. Preserve
+                    # the same root/child observer until the whole turn settles.
+                    wait_timeout = _DISPATCH_OBSERVER_POLL_SECONDS
+                    if not completion.connection_intact():
+                        raise ConnectionError("OpenClaw dispatch observation interrupted")
                 event = await asyncio.wait_for(event_queue.get(), timeout=wait_timeout)
+                if completion is not None and not completion.connection_intact():
+                    raise ConnectionError("OpenClaw dispatch observation interrupted")
                 if isinstance(event, MergedAnnounce):
                     probe = event
                     if done or revision != probe.revision:
@@ -672,6 +698,11 @@ async def chat_stream_events(
                     event = probe.event
                     event.payload["_source_event"] = "chat"
                     log.info("[chat_stream][merged_announce_final] verified=true")
+                    if completion is not None:
+                        children.cover_completed()
+                        if not completion.confirmed:
+                            pending_dispatch_final = event
+                            continue
                     done = True
                 if event is None:
                     if pending_early_final is not None:
@@ -726,9 +757,19 @@ async def chat_stream_events(
                     payload_run_id = payload.get("runId", "")
                     if isinstance(payload_run_id, str) and payload_run_id.startswith("inject-"):
                         continue
+                    if completion is not None:
+                        if not done:
+                            continue
+                        completion.settled = (completion.confirmed
+                                              and not children.pending_count
+                                              and not children.unannounced_count)
                     break
 
             except asyncio.TimeoutError:
+                if completion is not None:
+                    if not completion.connection_intact():
+                        raise ConnectionError("OpenClaw dispatch observation interrupted")
+                    continue
                 if pending_early_final is not None:
                     payload = pending_early_final.payload or {}
                     log.info(
@@ -784,7 +825,6 @@ async def chat_stream_events(
     finally:
         done = True
         if completion is not None:
-            completion.unresolved_children = bool(children.pending_count or children.unannounced_count)
             await completion.close()
         if retry_check is not None:
             retry_check.cancel()

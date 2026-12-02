@@ -122,35 +122,34 @@ export function ComputeConfigForm({
           of a 1024px viewport and the form's own controls wrapped. It now grows
           with the viewport and only holds at 320 from xl up. */}
       <div className="grid min-h-0 flex-1 grid-cols-1 gap-6 overflow-y-auto px-5 py-4 xl:grid-cols-[minmax(0,1fr)_minmax(280px,360px)]">
-      <fieldset disabled={submitting} className="min-h-0 space-y-6">
-        <GoalSection
-          draft={draft}
-          onChange={onChange}
-          tenant={tenant}
-          definitions={definitions}
-          showFieldErrors={showFieldErrors}
-          issueFor={issueFor}
-        />
+        {/* One grid cell holding both left-hand sections: the grid has exactly
+            two columns, so a third child would have wrapped into the settings
+            column's row and pushed the layout apart. */}
+        <fieldset disabled={submitting} className="m-0 min-h-0 min-w-0 space-y-6 border-0 p-0">
+          <GoalSection
+            draft={draft}
+            onChange={onChange}
+            tenant={tenant}
+            definitions={definitions}
+            showFieldErrors={showFieldErrors}
+            issueFor={issueFor}
+          />
 
-
-
-
+          <RosterSection
+            draft={draft}
+            onChange={onChange}
+            showFieldErrors={showFieldErrors}
+            duplicateNames={duplicateNames}
+            manifestIssue={manifestIssue}
+            issueFor={issueFor}
+            onManageDefinitions={onManageDefinitions}
+            onNameBlur={onNameBlur}
+            tenant={tenant}
+            definitions={definitions}
+            focusAgent={focusAgent}
+            onFocusHandled={() => setFocusAgent(null)}
+          />
         </fieldset>
-
-        <RosterSection
-          draft={draft}
-          onChange={onChange}
-          showFieldErrors={showFieldErrors}
-          duplicateNames={duplicateNames}
-          manifestIssue={manifestIssue}
-          issueFor={issueFor}
-          onManageDefinitions={onManageDefinitions}
-          onNameBlur={onNameBlur}
-          tenant={tenant}
-          definitions={definitions}
-          focusAgent={focusAgent}
-          onFocusHandled={() => setFocusAgent(null)}
-        />
 
         <RunSettingsColumn
           draft={draft}

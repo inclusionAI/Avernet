@@ -33,6 +33,7 @@ provides:
   - "DeviceService"
   - "DeviceBindingRepository protocol"
   - "Engine health & readiness services"
+  - "SandboxInstanceProbe"
   - "Device error types"
   - "Device event types"
   - "LayoutInitializationConfirmationProtocol"
@@ -42,6 +43,7 @@ consumes:
   - "StoragePath"
   - "SystemConfig"
   - "BaasService"
+  - "TracerPlugin"
   - "PassportPlugin"
   - "DeviceAccessor (models only)"
   - "Layout initialization confirmation implementation"
@@ -81,6 +83,7 @@ internal_dependencies:
   - agentclaw.community.plugin_api.outbound_rules    # OutboundRuleProvider (kernel rule) injected into ArcaDeviceService (B6)
   - agentclaw.community.plugin_api.eval_env    # DYNAMIC_ENV_TAG_KEY 常量引用（eval 设备路由）
   - agentclaw.community.plugin_api.passport
+  - agentclaw.community.plugin_api.tracer  # correlation for instance diagnostics
   - agentclaw.community.plugin_api.sandbox_runtime    # SandboxRuntimeClient — ARCA SDK I/O seam (B6)
   - agentclaw.community.plugin_api.secret_resolver    # build_outbound_operation_rule 接 SecretResolver, 收口 Mist→layotto 硬依赖
   - agentclaw.community.utils

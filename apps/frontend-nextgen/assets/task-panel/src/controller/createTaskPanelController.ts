@@ -48,11 +48,15 @@ export function createTaskPanelController(host: TaskPanelHost) {
       navByTask: { ...snapshot.navByTask, [id]: snapshot.navByTask[id] ?? emptyNav() } });
     if (present) host.present({ ...tab, params: { ...tab.params, userId: host.getViewer()?.userId } }, source);
   };
-  const loadRecords = async (generation: number, signal = recoveryAbort.signal) => {
+  const loadRecords = async (
+    generation: number,
+    signal = recoveryAbort.signal,
+    taskIds?: readonly string[],
+  ) => {
     const owner = snapshot.conversation?.sessionId.match(/:user:([^:]+)$/)?.[1] || viewerId;
     if (!owner) return [];
     try {
-      const records = await client.list(owner, signal);
+      const records = await client.list(owner, signal, taskIds);
       if (!disposed && generation === epoch && !signal.aborted) update({ records });
       return records;
     } catch (error) {
@@ -137,7 +141,7 @@ export function createTaskPanelController(host: TaskPanelHost) {
       update({ associatedTaskIds: [...new Set([...ids, ...snapshot.associatedTaskIds])] });
       if (ids.length) {
         let records: TaskListRecord[] = [];
-        try { records = await loadRecords(generation, signal); } catch { /* task id is already authoritative; metadata is supplemental */ }
+        try { records = await loadRecords(generation, signal, ids); } catch { /* task id is already authoritative; metadata is supplemental */ }
         if (!isCurrent()) return;
         const created = new Map(records.map(record => [record.task_id, Date.parse((record.gmt_create ?? '').replace(' ', 'T'))]));
         // by_session is newest-first by association update, not task creation.

@@ -6,6 +6,10 @@ import uuid
 from dataclasses import dataclass
 from typing import Any
 
+from agentclaw.community.core.task.context_collab.runtime_logging import (
+    runtime_logged,
+    runtime_span,
+)
 from agentclaw.community.core.task.domain.identity import compose_bot_identity
 from agentclaw.community.core.task.task_runner.client.bcs_bot_token_provider import (
     BcsBotTokenProvider,
@@ -109,6 +113,7 @@ class ContextCollabExecutor:
         self._bot_tokens = bot_tokens
         self._backend_url = backend_url
 
+    @runtime_logged
     async def run(self, request: ContextCollabRunRequest) -> ContextCollabRunResult:
         bot_id = self._driver_identity(request)
         message = self._delivery_message(
@@ -117,17 +122,18 @@ class ContextCollabExecutor:
             resume=False,
         )
         try:
-            result = await self._openapi_bot.send_message(
-                bot_id=bot_id,
-                message=message,
-                metadata=self._runtime_metadata(request),
-                message_id=str(
-                    uuid.uuid5(
-                        uuid.NAMESPACE_URL,
-                        f"avernet-todo-context:{request.collab_context_id}",
-                    )
-                ),
-            )
+            with runtime_span("executor.dispatch.api", bot_id=bot_id, request=request):
+                result = await self._openapi_bot.send_message(
+                    bot_id=bot_id,
+                    message=message,
+                    metadata=self._runtime_metadata(request),
+                    message_id=str(
+                        uuid.uuid5(
+                            uuid.NAMESPACE_URL,
+                            f"avernet-todo-context:{request.collab_context_id}",
+                        )
+                    ),
+                )
         except OpenApiBotError as exc:
             raise ContextCollabExecutorError(
                 "Context executor direct delivery failed"
@@ -144,6 +150,7 @@ class ContextCollabExecutor:
             session_id=session_id,
         )
 
+    @runtime_logged
     async def resume(
         self, request: ContextCollabResumeRequest
     ) -> ContextCollabRunResult:
@@ -164,12 +171,13 @@ class ContextCollabExecutor:
             }
         )
         try:
-            result = await self._openapi_bot.send_message(
-                bot_id=bot_id,
-                message=message,
-                metadata=metadata,
-                message_id=request.interaction_event_id,
-            )
+            with runtime_span("executor.dispatch.api", bot_id=bot_id, request=request):
+                result = await self._openapi_bot.send_message(
+                    bot_id=bot_id,
+                    message=message,
+                    metadata=metadata,
+                    message_id=request.interaction_event_id,
+                )
         except OpenApiBotError as exc:
             raise ContextCollabExecutorError(
                 "Context executor direct session resume failed"
@@ -190,6 +198,7 @@ class ContextCollabExecutor:
             session_id=request.session_id,
         )
 
+    @runtime_logged
     async def get_run(
         self,
         run_id: str | None = None,
@@ -245,12 +254,13 @@ class ContextCollabExecutor:
             resume=True,
         )
         try:
-            result = await bcs.send_session_chat(
-                request.session_id,
-                message=message,
-                caller_bearer=token,
-                idempotency_key=request.interaction_event_id,
-            )
+            with runtime_span("executor.resume.api", request=request):
+                result = await bcs.send_session_chat(
+                    request.session_id,
+                    message=message,
+                    caller_bearer=token,
+                    idempotency_key=request.interaction_event_id,
+                )
         except BcsClientError as exc:
             raise ContextCollabExecutorError(
                 "Context executor legacy session resume failed"

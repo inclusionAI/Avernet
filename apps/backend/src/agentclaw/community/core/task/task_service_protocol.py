@@ -1,6 +1,7 @@
 """对外任务服务契约(任务中心 TaskService facade)。对齐 plan §3.7 + 任务中心文档 yugg6dorsxo8sgmp。"""
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Protocol, runtime_checkable
 
 from agentclaw.community.core.task.domain.models import (
@@ -74,8 +75,9 @@ class TaskServiceProtocol(Protocol):
         owner_user_id: "str | None" = None,
         *,
         keyword: "str | None" = None,
+        task_ids: "Sequence[str] | None" = None,
     ) -> list[TaskInfoRecord]:
-        """列持久化任务记录,可选按状态、owner 和关键字过滤。"""
+        """列持久化任务记录,可选按状态、owner、关键字和 task_id 集合过滤。"""
         ...
 
     def list_tasks_page(
@@ -86,8 +88,9 @@ class TaskServiceProtocol(Protocol):
         page_size: int = 20,
         *,
         keyword: "str | None" = None,
+        task_ids: "Sequence[str] | None" = None,
     ) -> tuple[list[TaskInfoRecord], int]:
-        """列持久化任务记录的一页(1-based),可选按状态、owner 和关键字过滤,返回 (items, total)。"""
+        """列持久化任务记录的一页(1-based),可选按状态、owner、关键字和 task_id 集合过滤,返回 (items, total)。"""
         ...
 
     def list_bbs_tasks(

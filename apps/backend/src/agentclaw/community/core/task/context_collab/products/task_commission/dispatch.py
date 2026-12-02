@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import logging
 
+from ...runtime_logging import runtime_logged, runtime_span
+
 from injector import inject
 
 from agentclaw.community.core.task.context_collab.errors import (
@@ -71,6 +73,7 @@ class A2aTaskDispatch(TaskDispatchPort):
     def __init__(self, a2a_delivery: A2aDeliveryPort) -> None:
         self._delivery = a2a_delivery
 
+    @runtime_logged
     def dispatch_task_info(self, info: DispatchedTaskInfo) -> None:
         import uuid as _uuid
 
@@ -113,7 +116,8 @@ class A2aTaskDispatch(TaskDispatchPort):
                 ],
             }
         )
-        result = self._delivery.send_message(card, message, envelope)
+        with runtime_span("task_commission.dispatch.api", collet_id=info.collet_id):
+            result = self._delivery.send_message(card, message, envelope)
         # 失败如实上抛:status 语义位(REJECTED/FAILED)与 error 任一出现
         # 即拒——协议严格面允许"无 error 的 REJECTED",不得静默吞。
         if result.status in {"REJECTED", "FAILED"} or result.error is not None:

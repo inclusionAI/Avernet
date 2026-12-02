@@ -70,9 +70,16 @@ class _Repository:
         self.list_calls: list[tuple[TodoStatus, int]] = []
         self.transition_calls: list[dict[str, Any]] = []
 
-    def list_todos_by_status(self, *, status: TodoStatus, limit: int):
+    def list_todos_by_status(
+        self, *, status: TodoStatus, limit: int,
+        excluded_template_ids=(), excluded_todo_ids=(),
+    ):
         self.list_calls.append((status, limit))
-        return self.rows.get(status, ())[:limit]
+        return tuple(
+            todo for todo in self.rows.get(status, ())
+            if todo.template_id not in excluded_template_ids
+            and todo.todo_id not in excluded_todo_ids
+        )[:limit]
 
     def transition_status(self, **kwargs: Any) -> TodoRecord:
         self.transition_calls.append(kwargs)
@@ -128,6 +135,11 @@ class _Creation:
         return result.todo
 
 
+class _Resources:
+    def can_start(self, todo: TodoRecord) -> bool:
+        return True
+
+
 class _Cache:
     def __init__(
         self,
@@ -170,7 +182,7 @@ async def test_todo_scheduler_only_uses_product_runtime_and_receiver_actor_scope
         }
     )
     creation = _Creation()
-    scheduler = TodoScheduler(repository, creation, _Cache(), _config())
+    scheduler = TodoScheduler(repository, creation, _Cache(), _config(), _Resources())
 
     result = await scheduler.run_once()
 
@@ -196,7 +208,7 @@ async def test_todo_scheduler_rejects_invalid_product_runtime():
         {TodoStatus.NOT_STARTED: (_todo("bad", TodoStatus.NOT_STARTED),)}
     )
     creation = _Creation(status=TodoProductColletStatus.BINDING_CONFLICT)
-    scheduler = TodoScheduler(repository, creation, _Cache(), _config())
+    scheduler = TodoScheduler(repository, creation, _Cache(), _config(), _Resources())
 
     result = await scheduler.run_once()
 
@@ -214,7 +226,7 @@ async def test_todo_scheduler_keeps_one_todo_failure_from_stopping_the_batch():
         }
     )
     creation = _Creation(failures={"p1"})
-    scheduler = TodoScheduler(repository, creation, _Cache(), _config())
+    scheduler = TodoScheduler(repository, creation, _Cache(), _config(), _Resources())
 
     result = await scheduler.run_once()
 
@@ -231,7 +243,7 @@ async def test_todo_scheduler_lock_held_skips_work():
     )
     creation = _Creation()
     cache = _Cache(token=None)
-    scheduler = TodoScheduler(repository, creation, cache, _config())
+    scheduler = TodoScheduler(repository, creation, cache, _config(), _Resources())
 
     result = await scheduler.run_once()
 
@@ -251,7 +263,7 @@ async def test_todo_scheduler_lease_loss_stops_remaining_work():
     )
     creation = _Creation(delay=0.05)
     cache = _Cache(renew_result=False)
-    scheduler = TodoScheduler(repository, creation, cache, _config(heartbeat=0.01))
+    scheduler = TodoScheduler(repository, creation, cache, _config(heartbeat=0.01), _Resources())
     result = await scheduler.run_once()
     assert result["status"] == "lease_lost"
     assert len(creation.calls) == 1
@@ -261,7 +273,7 @@ async def test_todo_scheduler_lease_loss_stops_remaining_work():
 
 @pytest.mark.asyncio
 async def test_todo_scheduler_disabled_lifecycle_does_not_start_loop():
-    scheduler = TodoScheduler(_Repository(), _Creation(), _Cache(), _config())
+    scheduler = TodoScheduler(_Repository(), _Creation(), _Cache(), _config(), _Resources())
     await scheduler.startup()
     await scheduler.shutdown()
     assert scheduler._loop_task is None
@@ -270,7 +282,7 @@ async def test_todo_scheduler_disabled_lifecycle_does_not_start_loop():
 @pytest.mark.asyncio
 async def test_todo_scheduler_enabled_lifecycle_starts_and_shuts_down_loop():
     scheduler = TodoScheduler(
-        _Repository(), _Creation(), _Cache(), _config(enabled=True)
+        _Repository(), _Creation(), _Cache(), _config(enabled=True), _Resources()
     )
     await scheduler.startup()
     assert scheduler._loop_task is not None
@@ -280,7 +292,7 @@ async def test_todo_scheduler_enabled_lifecycle_starts_and_shuts_down_loop():
 
 @pytest.mark.asyncio
 async def test_todo_scheduler_loop_survives_one_failed_tick(monkeypatch):
-    scheduler = TodoScheduler(_Repository(), _Creation(), _Cache(), _config())
+    scheduler = TodoScheduler(_Repository(), _Creation(), _Cache(), _config(), _Resources())
     calls = 0
 
     async def no_sleep(_delay: float) -> None:
@@ -304,3 +316,22 @@ async def test_todo_scheduler_loop_survives_one_failed_tick(monkeypatch):
     await scheduler._loop()
 
     assert calls == 2
+
+
+@pytest.mark.asyncio
+async def test_lease_lost_during_resource_check_does_not_start_todo():
+    import time
+
+    class SlowResources:
+        def can_start(self, todo):
+            time.sleep(0.05)
+            return True
+
+    repository = _Repository({TodoStatus.NOT_STARTED: (_todo("p1", TodoStatus.NOT_STARTED),)})
+    creation = _Creation()
+    cache = _Cache(renew_result=False)
+    scheduler = TodoScheduler(repository, creation, cache, _config(heartbeat=0.01), SlowResources())
+
+    result = await scheduler.run_once()
+    assert result["status"] == "lease_lost"
+    assert creation.calls == []

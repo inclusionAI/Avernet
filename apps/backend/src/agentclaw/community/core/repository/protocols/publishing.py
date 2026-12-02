@@ -171,6 +171,17 @@ class BotPublishRepositoryProtocol(Protocol):
         ...
 
     @abstractmethod
+    def list_retirement_candidates(
+        self, source_bot_pk: int, env: str,
+    ) -> List[BotPublishRecord]:
+        """Read at most 101 exact-source records, without hydrating build artifacts.
+
+        Administrative retirement refuses histories over 100; the sentinel row
+        prevents a partial history from being mistaken for the complete one.
+        """
+        ...
+
+    @abstractmethod
     def get_by_source_bot_and_version(
         self, source_bot_pk: int, version: int, env: str
     ) -> Optional[BotPublishRecord]:

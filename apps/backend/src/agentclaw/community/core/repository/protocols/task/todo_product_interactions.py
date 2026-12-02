@@ -52,6 +52,11 @@ class TodoProductInteractionRepositoryProtocol(Protocol):
     ) -> tuple[TodoProductInteraction, ...]: ...
 
     @abstractmethod
+    def list_all_interactions(
+        self, *, todo_id: str
+    ) -> tuple[TodoProductInteraction, ...]: ...
+
+    @abstractmethod
     def get_blocking_interaction(self, *, todo_id: str) -> TodoProductInteraction | None: ...
 
     @abstractmethod

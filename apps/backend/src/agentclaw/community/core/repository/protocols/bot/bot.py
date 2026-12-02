@@ -188,6 +188,16 @@ class BotRepository(Protocol):
         ...
 
     @abstractmethod
+    def get_live_bots_by_pks(self, bot_pks: list[int]) -> list[dict[str, Any]]:
+        """Read all live Bots for exact primary keys in one query.
+
+        Primary keys are immutable row identities and avoid the shared-``bot_id``
+        ambiguity. The query remains environment/tenant scoped, soft-deleted rows
+        are excluded, and the result retains the full projection callers need.
+        An empty input returns an empty list without a database read.
+        """
+
+    @abstractmethod
     def page_live_bots_by_pks(
         self, bot_pks: list[int], *, exclude_owner_id: str, entity_pairs: list[tuple[str, str]] | None,
         page: int, page_size: int, stage: str | None = None,

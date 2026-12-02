@@ -316,12 +316,18 @@ export interface TodoAcceptanceInput {
   targets: TodoAcceptanceTarget[];
 }
 
+export interface CompleteTodoStageReviewInput {
+  approved: boolean;
+  reason?: string;
+}
+
 export type TodoProgressRuntimeKind = 'product_collet' | 'product_runtime_pending' | 'legacy_context' | 'invalid_binding';
 
 export type TodoProgressStageStatus =
   | 'not_started'
   | 'in_progress'
   | 'pending_action'
+  | 'reviewing'
   | 'interrupted'
   | 'completed'
   | 'cancelled'
@@ -369,7 +375,10 @@ export interface TodoStageProgress {
   messagesComplete?: boolean;
   ignoredMessageCount: number;
   updatedAt?: string;
+  stageRolloutId?: number;
   sessionId?: string;
+  reviewRequired: boolean;
+  reviewStageInstanceId?: string;
 }
 
 export interface TodoProgress {
@@ -415,7 +424,8 @@ export interface TodoProductInteraction {
   actorName?: string;
   requestMessage: string;
   deliveryState: TodoProductInteractionDeliveryState;
-  productColletId: number;
+  /** Server-owned identity. Undefined only for a local optimistic item before persistence. */
+  productColletId?: number;
   colletRolloutId?: number;
   expectedRevision?: number;
   targetInteractionId?: string;
@@ -425,10 +435,49 @@ export interface TodoProductInteraction {
   updatedAt: string;
 }
 
+export type TodoProductInteractionTimelineEventType =
+  | 'todo_started'
+  | 'stage_started'
+  | 'progress'
+  | 'artifact';
+
+export interface TodoProductInteractionTimelineEvent {
+  eventId: string;
+  todoId: string;
+  eventType: TodoProductInteractionTimelineEventType;
+  occurredAt: string;
+  title: string;
+  stageCode?: string;
+  stageName?: string;
+  description?: string;
+  artifactId?: string;
+  rolloutId?: number;
+  triggerInteractionId?: string;
+}
+
+export type TodoProductInteractionSessionSpeaker = 'todo_assistant' | 'human';
+
+export interface TodoProductInteractionSession {
+  sessionId: string;
+  speaker: TodoProductInteractionSessionSpeaker;
+  startedAt: string;
+  actorId?: string;
+  actorName?: string;
+  interactionIds: string[];
+  eventIds: string[];
+}
+
+export interface TodoProductInteractionTimeline {
+  events: TodoProductInteractionTimelineEvent[];
+  sessions: TodoProductInteractionSession[];
+  errorCode?: string;
+}
+
 export interface TodoProductInteractionPage {
   items: TodoProductInteraction[];
   canSend: boolean;
   blockingInteractionId?: string;
+  timeline: TodoProductInteractionTimeline;
 }
 
 export interface CreateTodoProductInteractionInput {

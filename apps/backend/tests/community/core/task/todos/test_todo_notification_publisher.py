@@ -17,11 +17,16 @@ class RecordingWorkOrders:
     def __init__(self, failure: Exception | None = None) -> None:
         self.calls: list[dict[str, object]] = []
         self.failure = failure
+        self.notices: dict[tuple[str, str], dict[str, object]] = {}
 
     def merge_notice(self, **kwargs):
         self.calls.append(kwargs)
         if self.failure is not None:
             raise self.failure
+        key = (kwargs["recipient_user_id"], kwargs["group_id"])
+        current = self.notices.get(key)
+        next_content = kwargs["content_factory"](current)
+        self.notices[key] = next_content
         return 1
 
 
@@ -99,7 +104,17 @@ def test_publisher_uses_delivered_key_as_inbox_group() -> None:
     assert kwargs["title"] == "待办需要人工处理"
     content_factory = kwargs["content_factory"]
     content = content_factory(None)
-    assert content["text"] == "请进入待办处理当前阶段"
+    assert content["text"] == (
+        "待办标题：待办需要人工处理\n"
+        "通知类型：待办需要人工处理\n"
+        "当前阶段：stage_1\n"
+        "状态说明：请进入待办处理当前阶段\n"
+        "处理动作：请进入待办确认并处理当前阶段。\n\n"
+        "待办 ID：todo_1\n"
+        "Space ID：7\n"
+        "执行轮次：7\n"
+        "阶段执行 ID：1001"
+    )
     assert content["target"] == {"todoId": "todo_1", "focus": "interaction"}
 
     assert len(sender.calls) == 1
@@ -111,7 +126,35 @@ def test_publisher_uses_delivered_key_as_inbox_group() -> None:
         == "https://frontend.example/lab/todos/todo_1?focus=interaction"
     )
     assert message.extra["card_biz_id"].startswith("todo_")
-    assert '"workitem_name": "待办需要人工处理"' in message.extra["card_data"]
+    card_data = message.extra["card_data"]
+    assert '"workitem_name": "待办需要人工处理"' in card_data
+    assert "待办 ID：todo_1" in card_data
+    assert "当前阶段：stage_1" in card_data
+
+
+def test_identical_event_only_attempts_external_card_once() -> None:
+    work_orders = RecordingWorkOrders()
+    publisher, sender = _publisher(work_orders)
+    event = _event()
+
+    first = publisher.publish(event)
+    second = publisher.publish(event)
+
+    assert first.status is TodoNotificationPublishStatus.PUBLISHED
+    assert second.status is TodoNotificationPublishStatus.ALREADY_PUBLISHED
+    assert len(work_orders.calls) == 2
+    assert len(sender.calls) == 1
+
+
+def test_changed_event_fact_attempts_another_external_card() -> None:
+    work_orders = RecordingWorkOrders()
+    publisher, sender = _publisher(work_orders)
+
+    publisher.publish(_event())
+    publisher.publish(_event(action_version="stage_1:pending_action:2"))
+
+    assert len(work_orders.calls) == 2
+    assert len(sender.calls) == 2
 
 
 def test_missing_recipient_is_skipped_and_does_not_touch_inbox() -> None:

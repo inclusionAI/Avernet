@@ -18,7 +18,7 @@ import {
   type RunDetailDTO,
 } from '@/services/agentswarm/types';
 import { ChevronRight } from 'lucide-react';
-import { outputAsText, outputPreview } from '@/components/agentswarm/runLog';
+import { firstContentLine, outputAsText, payloadPreview } from '@/components/agentswarm/runLog';
 
 /** The library page a catalog entry links to; the page owns its own route. */
 const BASE = '/agent-compute';
@@ -114,7 +114,7 @@ export function AgentDetailPane({ agent }: { agent: AgentDetailDTO }) {
           <QuoteDisclosure
             label="指令"
             value={agent.objective}
-            preview={agent.objective.split('\n')[0]}
+            preview={firstContentLine(agent.objective)}
             tone="muted"
           />
         ) : null}
@@ -124,8 +124,7 @@ export function AgentDetailPane({ agent }: { agent: AgentDetailDTO }) {
           <QuoteDisclosure
             label="输出"
             value={outputAsText(agent.output)}
-            preview={outputPreview(agent.output)}
-            mono
+            preview={payloadPreview(agent.output)}
           />
         )}
       </section>

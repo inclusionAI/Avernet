@@ -67,7 +67,7 @@ async def create_bot_team(
     user_id: UserIdDep,
     service: TodoBotTeamServiceProtocol = Injected(TodoBotTeamServiceProtocol),
 ) -> Envelope[BotTeamDetailResponse]:
-    """Create a Bot team and publish its first revision as a Space Admin."""
+    """Create a Bot team and publish its first revision as a Space member."""
     detail = await service.create_bot_team(
         space_id=body.space_id,
         actor_id=user_id,
@@ -147,7 +147,7 @@ async def update_bot_team(
     user_id: UserIdDep,
     service: TodoBotTeamServiceProtocol = Injected(TodoBotTeamServiceProtocol),
 ) -> Envelope[BotTeamDetailResponse]:
-    """Publish a new immutable Bot team revision as a Space Admin."""
+    """Publish a new immutable Bot team revision as a Space member."""
     detail = await service.update_bot_team(
         bot_team_id=bot_team_id,
         actor_id=user_id,

@@ -1,5 +1,6 @@
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { Textarea } from '@/components/ui/Textarea';
 import type { RecoveryPlan, RecoveryTask } from '@/domain/recovery/types';
 import { type ReactNode, useState } from 'react';
 import { MarkdownReport } from '../OutputPrimitives';
@@ -169,8 +170,8 @@ export function RecoveryPlanView({
           <p className="mb-3 text-sm text-muted-foreground">确认后，自愈助手将按上述范围与安排执行。</p>
           <details className="mb-3">
             <summary className="cursor-pointer text-sm">补充信息或处理说明（可选）</summary>
-            <textarea
-              className="mt-2 w-full rounded-md border border-border bg-background p-2 text-sm"
+            <Textarea
+              className="mt-2 text-sm"
               aria-label="补充信息或处理说明"
               maxLength={4000}
               value={feedback}
@@ -236,10 +237,10 @@ export function RecoveryOwnerAction({
             <>
               <details>
                 <summary className="cursor-pointer text-sm">补充处理说明（可选）</summary>
-                <textarea
+                <Textarea
                   aria-label="补充处理说明"
                   maxLength={4000}
-                  className="mt-2 w-full rounded-md border border-border bg-background p-2 text-sm"
+                  className="mt-2 text-sm"
                   value={feedback}
                   onChange={(event) => setFeedback(event.target.value)}
                 />
