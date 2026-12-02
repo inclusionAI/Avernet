@@ -172,17 +172,12 @@ outbound security interceptor chain. Cache publication is field-wise for
 the same reason: profile fields publish wholesale after the durable write
 like the legacy save path, while the live entry's current
 `agent_code`/`agent_token` are preserved (Memory: the record file keeps
-them with live-entry precedence, file fallback). Card registration/replacement,
-unchanged-card synchronization and provider Card admission use
-`card_bot_info_json_set`: it normalizes object text or a legacy
-JSON-string-wrapped object into an object before updating named keys.
-On MySQL/OceanBase, JSON parsing must happen *after* a text-only CASE to avoid
-coercing the object into a JSON string; SQLite uses its own JSON extraction.
-This keeps unrelated siblings (including private identity keys) on partial
-Card writes. No extra DB round trips, schema changes or automatic bulk backfill.
-The registry, profile and control-plane write paths keep the legacy
-`bot_info_json_set` and are deliberately out of scope here.
-`AvatarChange::Keep` never
+them with live-entry precedence, file fallback). Card writes
+(registration/replacement, unchanged-card sync, provider admission) go through
+`card_bot_info_json_set`, which normalizes `bot_info` to a JSON object before
+`JSON_SET`, so partial Card writes preserve sibling keys across dialects; the
+registry/profile/control-plane paths still use the legacy `bot_info_json_set`,
+whose SQL does not guarantee that. `AvatarChange::Keep` never
 appears in the SET clause, and token/owner/audit fields are never part of
 the statement. The committed profile write refreshes the process-local
 binding-channel reverse index through the same `sync_binding_channel_index`
