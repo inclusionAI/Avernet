@@ -801,6 +801,8 @@ mod tests {
             admin_invocation_runs: Arc::new(bcs_http::state::AdminInvocationStore::default()),
             connect_service: Arc::new(bcs_test_support::NoopConnectService),
             admission_service: Arc::new(bcs_test_support::NoopAdmissionService),
+            #[cfg(any(test, feature = "test-utils"))]
+            memory_group_repo: None,
         })
     }
 

@@ -803,6 +803,7 @@ impl BcsServer {
             bot_authority.hook.clone(),
             bot_authority.core.clone(),
         );
+        let openapi_v1 = attach_group_publication(&config, openapi_v1, sessions.clone());
 
         // Build services bundle
         let message_flow = maybe_wrap_message_flow(&config, message_flow);
@@ -956,6 +957,8 @@ impl BcsServer {
             admin_invocation_runs,
             connect_service,
             admission_service,
+            #[cfg(any(test, feature = "test-utils"))]
+            memory_group_repo: None,
         });
 
         delivery_startup_guard.0 = None;
