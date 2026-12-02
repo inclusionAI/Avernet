@@ -25,6 +25,8 @@ python -m pip install -r "$profile/openai-agents-player/requirements.txt" \
 
 给 Python 进程设置 `OPENAI_API_KEY`，并按需设置 OpenAI 兼容 Responses 服务的 `OPENAI_BASE_URL`。默认模型为 `gpt-6-luna`，可以用 `--model` 指定自己的模型 ID。
 
+Responses 请求的 512 token 上限包括推理 token。发言仍由玩家按主持人的 25 字规则校验。
+
 开局前先运行一次自检。它会短暂连接 BCN，确认恢复的是小满的身份及 V3 能力，断开后用一个合成票面验证实际 Responses 模型。看到 `check_passed` 后即可启动玩家。自检只协商身份，不开启牌局或回传游戏结果。
 
 ```bash

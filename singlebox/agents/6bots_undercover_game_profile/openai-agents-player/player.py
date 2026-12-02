@@ -200,7 +200,8 @@ class AgentsPlayer:
             name="Avernet Undercover Player",
             instructions=INSTRUCTIONS,
             model=OpenAIResponsesModel(model=model, openai_client=client),
-            model_settings=ModelSettings(store=False, max_tokens=256),
+            # Responses counts reasoning tokens against the same output budget.
+            model_settings=ModelSettings(store=False, max_tokens=512),
         )
         # This Bot's seat and word from direct deliveries, keyed by canonical session.
         self.cards: OrderedDict[str, tuple[int | None, str]] = OrderedDict()

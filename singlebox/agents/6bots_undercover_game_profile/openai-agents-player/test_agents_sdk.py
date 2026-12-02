@@ -125,6 +125,7 @@ class AgentsSDKTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(answer, "我投2号")
         self.assertEqual(audits, [("draft_rejected", {"reason": "vote_target", "attempt": 1})])
         self.assertEqual([(body["model"], body["store"]) for body in requests], [("fixture", False)] * 2)
+        self.assertEqual([body["max_output_tokens"] for body in requests], [512, 512])
         delivered = requests[0]["input"][0]["content"]
         self.assertIn("这是已公布的发言", delivered)
         self.assertIn('"eligible_seats": [1, 2]', delivered)
