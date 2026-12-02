@@ -113,6 +113,56 @@ pub(super) async fn mysql_schema_migrations_exists(db: &dyn DbPlugin) -> Result<
     Ok(count > 0)
 }
 
+// Frozen records from #4285 and the superseded #4682 preview. Recognize
+// only their exact identities; they are never pending or executed on fresh DBs.
+const PREVIEW_HISTORY: &[(i64, &str, &str)] = &[
+    (50, "fsm_node_history", "a7d8c980edb43634148f53bded899e191cf1d6c41e7ae9a801c1c98fe3e470a6"),
+    (51, "fsm_workflow_revision", "4654ed528679f04551fa76d0d8e72d3dc31fb2d7e584fa8f1eba9d4a82f9fa7b"),
+    (52, "fsm_task_artifacts", "3ab591b425038c6179ca46276216fba27e877cf16bec7ec539794f1e6cb78332"),
+    (53, "fsm_task_artifact_pins", "63587893cab2b3bb1fd168c7cb15b89a0b82195d098c670b340e8e0abf68a672"),
+    (54, "fsm_archive_listing_bootstrap", "2164e8b5dd9e06811fd213c2d068b04596b0aa25b3f37ff2d74b9762154c711c"),
+    (55, "group_a2a_publication", "bf5f861b5777741be170533d47a22f7a61f8b96ca785d73b08c2aee765e09924"),
+];
+
+pub(super) fn is_retained_preview(row: &AppliedMysqlMigration) -> bool {
+    row.dialect == "mysql" && PREVIEW_HISTORY.contains(&(row.version, row.name.as_str(), row.checksum.as_str()))
+}
+
+fn preview_uses_dev_slot(plan: &MysqlMigrationPlan, row: &AppliedMysqlMigration) -> bool {
+    i64::from(plan.version) == row.version && is_retained_preview(row) && matches!(
+        (plan.version, plan.name.as_str(), plan.checksum.as_str()),
+        (50, "retire_legacy_friendship", "fd0d33348e9590ed2ffed5c2be2f7e33aebbb6cffa2a4c819571f0b9c589aa85") |
+        (51, "retire_legacy_friendship_etl_views", "a42a875622ab5e588e260a52aeebfc381b07a8b36b25161d312599a0893cb4bc") |
+        (52, "collaboration_checkpoint_progress_version", "fed93642c6a930a52a36017050426e630a8de9e5e613718bec43943937624ad5"))
+}
+
+/// A retained preview row is not evidence that dev's migration ran. On those
+/// databases only, check the actual catalog and run outstanding DDL
+/// without overwriting the immutable preview ledger entry.
+pub(super) async fn live_mysql_report(db: &dyn DbPlugin, datasource: String, plans: Vec<MysqlMigrationPlan>,
+    applied: Vec<AppliedMysqlMigration>, all_selected: bool) -> Result<MysqlMigrationCheckReport> {
+    let collisions: Vec<_> = plans.iter().filter(|plan| applied.iter().any(|row| preview_uses_dev_slot(plan, row))).cloned().collect();
+    let mut report = build_mysql_migration_report(datasource, plans, applied, all_selected)?;
+    for plan in collisions {
+        if plan.version == 52 {
+            let rows = db.query(DbStatement::new("SELECT LOWER(COLUMN_TYPE) AS kind, IS_NULLABLE AS nullable, COLUMN_DEFAULT AS default_value FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='bcs_collaboration_delivery_checkpoints' AND column_name='progress_version'")).await?;
+            if let Some(column) = rows.first() {
+                anyhow::ensure!(db_get_column::<String>(column, "kind")? == "bigint" && db_get_column::<String>(column, "nullable")? == "NO"
+                    && db_get_column::<String>(column, "default_value")? == "0", "incompatible checkpoint progress_version");
+            } else { report.pending_versions.push(plan); }
+            continue;
+        }
+        let query = if plan.version == 50 {
+            "SELECT 1 FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name IN ('bcs_friendships','bcs_friend_requests') LIMIT 1"
+        } else {
+            "SELECT 1 FROM information_schema.views WHERE table_schema=DATABASE() AND table_name IN ('v_ac_bot_map','v_ac_bot_friend_latest','v_bcs_friend_requests_latest') LIMIT 1"
+        };
+        if !db.query(DbStatement::new(query)).await?.is_empty() { report.pending_versions.push(plan); }
+    }
+    report.pending_versions.sort_by_key(|plan| plan.version);
+    Ok(report)
+}
+
 pub(super) fn build_mysql_migration_report(
     datasource: String,
     plans: Vec<MysqlMigrationPlan>,
@@ -131,6 +181,9 @@ pub(super) fn build_mysql_migration_report(
 
     for applied in &applied_versions {
         let Some(plan) = plans_by_version.get(&applied.version) else {
+            if is_retained_preview(applied) {
+                continue;
+            }
             extra_versions.push(applied.version);
             continue;
         };
@@ -194,6 +247,7 @@ pub(super) fn validate_mysql_migration_record(
             );
         }
     }
+    if preview_uses_dev_slot(plan, applied) { return Ok(()); }
     if applied.name != plan.name {
         bail!(
             "mysql migration name mismatch for version {:03}: applied={}, current={}",
@@ -208,6 +262,7 @@ pub(super) fn validate_mysql_migration_record(
         && !is_legacy_actor_identity_record(plan, applied)
         && !is_legacy_bot_authority_record(plan, applied)
         && !is_retired_task_lookup_record(plan, applied)
+        && !is_group_support_backfill_revision(plan, applied)
     {
         bail!(
             "mysql migration checksum mismatch for version {:03} ({}): applied={}, current={}",
@@ -218,6 +273,15 @@ pub(super) fn validate_mysql_migration_record(
         );
     }
     Ok(())
+}
+
+// Completed 056 with the original inline UPDATE is schema-equivalent. Only
+// this exact pair is compatible; never rewrite the historical record.
+fn is_group_support_backfill_revision(plan: &MysqlMigrationPlan, applied: &AppliedMysqlMigration) -> bool {
+    plan.version == 56 && applied.version == 56 && plan.name == "group_support_a2a"
+        && applied.name == plan.name && applied.dialect == "mysql"
+        && plan.checksum == "060923f6ed19bbf5962e99d1fdba539a7bf01f4d214a793406838620f83a7a30"
+        && applied.checksum == "1446dd375a1212854cfd97e1788e8af5e4322ca8804c2f13e5d0592696ca72d5"
 }
 
 // These exact baseline/index revisions retain their historical records.

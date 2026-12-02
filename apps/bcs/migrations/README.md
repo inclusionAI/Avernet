@@ -2,6 +2,18 @@
 
 This directory contains BCS database schema migrations.
 
+Group A2A publication adds only `bcs_groups.support_a2a` (default false) in
+SQLite 053 / MySQL 056. The retained preview and the dev retirement chain
+use the same numeric slots (SQLite 048/049; MySQL 050/051/052) for different operations.
+Only for the exact archived preview names and checksums, check/apply inspect the
+retired objects and the checkpoint `progress_version` column. If retirement or
+column creation is pending, apply executes the corresponding frozen DDL; it never rewrites the preview ledger row. The normal dev
+history still uses the original retirement name and checksum. The historical-data `UPDATE` is a separate operator
+step, not part of schema migration or startup. See the [group cutover
+procedure](../docs/bcsfuse-catalog.md#group-rollout-and-failure-handling).
+Databases that already recorded the inline-backfill revision from `459651e424`
+keep that exact checksum and must not rerun the backfill.
+
 Bot-owned Provider storage adds MySQL/OceanBase `029_bot_provider_storage.sql`
 and SQLite `030_bot_provider_storage.sql`. These extend `bcs_bots` with Provider
 identity, connection mode, webhook metadata and environment-scoped uniqueness;
@@ -618,7 +630,7 @@ Each migration is recorded only after all of its steps succeed. Re-running
 startup must be idempotent, and checksum mismatches fail startup.
 
 The current SQLite migration chain records consecutive versions `001` through
-`048` (48 versions total).
+`049`, then `053` (50 active versions total).
 Versions whose schema is already created by the startup bootstrap record
 progress as no-ops; version `007` repairs the HumanInput output metadata on
 existing databases, versions `008` and `009` add their tables through the
