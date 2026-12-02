@@ -1,13 +1,16 @@
 import type { BotRuntimeStage } from '@/domain/botWorkshop';
 import { Button, Empty, IconButton, Skeleton } from '@/components/ui';
 import { TooltipProvider } from '@/components/ui/Tooltip';
+import type { UseBotSessionBotResourcesResult } from '@/pages/Workspace/hooks/useBotSessionBotResources';
 import { useBotSessionFilePreview } from '@/pages/Workspace/hooks/useBotSessionFilePreview';
 import type { BotSessionFileView } from '@/services/workspace/botSessionFileService';
 import { cn } from '@/utils/cn';
 import { FileText, FolderOpen, Upload, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { PreviewPane } from '../GroupChatPane/SessionFilesPreviewPane';
+import { BotResourceDirectoryPane } from './BotResourceDirectoryPane';
 import { BotSessionFilesRow } from './BotSessionFilesRow';
+import { ResourceSourceTabs } from './ResourceSourceTabs';
 import {
   getSessionFileCategory,
   SESSION_FILE_CATEGORY_LABELS,
@@ -34,6 +37,9 @@ export interface BotSessionFilesPanelProps {
   onReference: (file: BotSessionFileView) => void;
   /** 跳转 Bot 完整资源目录入口；不传则不渲染（好友 Bot 等场景）。 */
   resourceJump?: BotResourceJump;
+  /** 「Bot 资源目录」只读 Tab 数据源（add-chat-drawer-bot-resource-tab）；缺省/false 时无 Tab 栏、单视图原样。 */
+  botResources?: UseBotSessionBotResourcesResult;
+  botResourceTabEnabled?: boolean;
 }
 
 /** 资源面板 → Bot 完整资源目录的跳转入口状态：露出、置灰原因与执行均由上层 Hook 决定。 */
@@ -70,9 +76,14 @@ export function BotSessionFilesPanel({
   onDownload,
   onReference,
   resourceJump,
+  botResources,
+  botResourceTabEnabled,
 }: BotSessionFilesPanelProps) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [category, setCategory] = useState<SessionFileCategory | 'all'>('all');
+  const [resourceTab, setResourceTab] = useState<'session' | 'directory'>('session');
+  const showResourceTabs = Boolean(botResources && botResourceTabEnabled);
+  const activeResourceTab = showResourceTabs && resourceTab === 'directory' ? 'directory' : 'session';
   // 面板挂载即触发一次列表刷新（对齐旧 Modal 的 open 转变 effect 语义；
   // 副屏面板由父级条件渲染，挂载 == 打开）。
   // sessionId 入依赖：副屏保持打开时切换会话（组件不卸载），列表已被 resetForSession
@@ -162,7 +173,12 @@ export function BotSessionFilesPanel({
         />
       </div>
 
-      {selectedFile ? (
+      {/* 来源 Tab（openspec add-chat-drawer-bot-resource-tab）：非好友 Bot 露出，形态在 ResourceSourceTabs。 */}
+      {showResourceTabs ? <ResourceSourceTabs value={activeResourceTab} onChange={setResourceTab} /> : null}
+
+      {activeResourceTab === 'directory' && botResources ? (
+        <BotResourceDirectoryPane source={botResources} />
+      ) : selectedFile ? (
         /* 预览视图（下钻）：返回导航合并进 PreviewPane 头部，预览独享全部可用高度（无独立导航层）。 */
         <div data-testid="session-files-preview" className="flex min-h-0 flex-1 flex-col">
           <PreviewPane

@@ -1,5 +1,6 @@
 import { WORKSPACE_RIGHT_PANEL_LAYOUT } from '@/components/Workspace/workspacePanelLayout';
 import type { BotRuntimeStage } from '@/domain/botWorkshop';
+import type { UseBotSessionBotResourcesResult } from '@/pages/Workspace/hooks/useBotSessionBotResources';
 import type { UseBotSessionFileUploadResult } from '@/pages/Workspace/hooks/useBotSessionFileUpload';
 import type { UseBotSessionFilesResult } from '@/pages/Workspace/hooks/useBotSessionFiles';
 import type { BotSessionFileView } from '@/services/workspace/botSessionFileService';
@@ -29,6 +30,10 @@ interface BotSessionFileOverlaysProps {
   onReference(file: BotSessionFileView): void;
   /** 跳转 Bot 完整资源目录入口；不传则不渲染（好友 Bot 等场景）。 */
   resourceJump?: BotResourceJump;
+  /** 「Bot 资源目录」只读 Tab（openspec add-chat-drawer-bot-resource-tab）。
+   *  botResourceTabEnabled 传 false 或缺省时面板保持单视图原样（好友 Bot / 不支持文件能力）。 */
+  botResources?: UseBotSessionBotResourcesResult;
+  botResourceTabEnabled?: boolean;
 }
 
 /**
@@ -78,6 +83,8 @@ export function BotSessionFileOverlays(props: BotSessionFileOverlaysProps) {
             onDownload={(file) => void files.downloadFile(file)}
             onReference={props.onReference}
             resourceJump={props.resourceJump}
+            botResources={props.botResources}
+            botResourceTabEnabled={props.botResourceTabEnabled}
           />
         ) : null}
       </ResizableWorkspaceSidebar>
