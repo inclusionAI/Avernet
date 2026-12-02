@@ -49,7 +49,7 @@ from secbaas.community.api.device_manage import (
     DeviceListResponse,
     DeviceResponse,
 )
-from secbaas.community.api.publish_manage import RestartScope
+from secbaas.community.api.publish_manage import ExclusiveUpdateTarget, RestartScope
 from secbaas.community.bootstrap import Provide
 from tests.unit.adapters.web.conftest import iter_api_routes
 
@@ -2141,6 +2141,37 @@ async def test_exclusive_update_requires_the_device_identity(mock_service):
     assert changed.status_code == 409
     assert changed.json()["detail"]["error_code"] == "EXCLUSIVE_UPDATE_CONFLICT"
     assert mock_service.update_bot.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_exclusive_update_returns_the_accepted_publish(mock_service):
+    mock_service.update_bot.return_value = UpdateBotResponse(
+        **_make_bot_response().model_dump(), publish_id=24
+    )
+    target = {"device_uuid": "fixture-device", "sandbox_id": "physical@8"}
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        response = await client.post(
+            "/api/v1/bots/BOT-001/update-exclusive-device?tenant=test_tenant",
+            json={
+                "operator": "owner",
+                "request_id": "fixture-operation",
+                "config": {},
+                "expected_recovery_target": target,
+            },
+        )
+
+    assert response.status_code == 200
+    assert response.json()["data"]["publish_id"] == 24
+    mock_service.update_bot.assert_awaited_once_with(
+        tenant="test_tenant",
+        bot_uuid="BOT-001",
+        operator="owner",
+        bot_config=BotConfig(),
+        request_id="fixture-operation",
+        template_uuid=None,
+        expected_recovery_target=ExclusiveUpdateTarget(**target),
+    )
 
 
 @pytest.mark.asyncio

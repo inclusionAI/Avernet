@@ -11426,9 +11426,11 @@ async def test_guarded_update_rejects_changed_scope_before_any_publish_write(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("config_cas_matches", [True, False])
-async def test_guarded_update_does_not_disrupt_device_rebound_during_drain(
-    mock_record_repo, config_cas_matches,
+@pytest.mark.parametrize(
+    "drift_at", ["before_batch", "config_write", "during_drain", "before_destroy"]
+)
+async def test_guarded_update_does_not_disrupt_rebound_device(
+    mock_record_repo, drift_at
 ):
     from secbaas.community.api.device_manage import DeviceStatus
     from secbaas.community.api.template_manage import ArcaTemplateConfig
@@ -11443,11 +11445,13 @@ async def test_guarded_update_does_not_disrupt_device_rebound_during_drain(
     )
     rebound = SimpleNamespace(**{**vars(pinned), "provider_device_id": "other@1",
                                 "status": DeviceStatus.UPDATING.value})
-    device_repo.get_by_ids.return_value = {10: pinned}
+    device_repo.get_by_ids.return_value = {
+        10: rebound if drift_at == "before_batch" else pinned
+    }
     device_repo.get_by_id.return_value = pinned
     device_repo.get_by_device_uuid.return_value = pinned
     device_repo.is_exclusive_arca_device.return_value = True
-    device_repo.update_device.return_value = int(config_cas_matches)
+    device_repo.update_device.return_value = int(drift_at != "config_write")
     mock_record_repo.list_by_publish_id_and_batch_id.return_value = [
         SimpleNamespace(id=200, device_id=10, device_uuid="device-1")
     ]
@@ -11465,9 +11469,11 @@ async def test_guarded_update_does_not_disrupt_device_rebound_during_drain(
     )
 
     async def drain(**_kwargs):
-        assert config_cas_matches
-        device_repo.get_by_id.return_value = rebound
-        device_repo.get_by_device_uuid.return_value = rebound
+        assert drift_at in {"during_drain", "before_destroy"}
+        if drift_at == "during_drain":
+            device_repo.get_by_device_uuid.return_value = rebound
+        else:
+            device_repo.get_by_id.return_value = rebound
         return DrainResult(success=True, sessions_remaining=0, duration_seconds=0.1,
                            timeout_reached=False)
 
@@ -11487,6 +11493,9 @@ async def test_guarded_update_does_not_disrupt_device_rebound_during_drain(
     facade.create_device.assert_not_awaited()
     facade.execute_command.assert_not_awaited()
     assert result.failed_count == 1
+    if drift_at == "before_batch":
+        assert result.error_message == "Exclusive UPDATE target no longer matches"
+        device_repo.update_device.assert_not_called()
 
 
 
