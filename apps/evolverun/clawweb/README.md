@@ -14,6 +14,10 @@ launching, and product boundaries.
   package build/check, and test entry points. Package exports normally use `dist`;
   the timeout policy documents a source-only server regression command.
 
+## ClawInsight approval notifications
+
+Search for `Insight DingTalk admin-approved notification` with the improvement ID. An accepted response includes a `processQueryKey` for tracing the request. A missing receipt leaves delivery unconfirmed. Rejected sends report the HTTP status and available provider error code, or identify an invalid recipient without logging its ID. Provider acceptance does not establish delivery or readership.
+
 ## Workflow safety
 
 - [HTTP callback subscriptions](public/modules/workflow/docs/http-callback-notifications.md): configure workflow and platform lifecycle subscriptions, including opt-in workflow cancellation, without changing existing defaults.

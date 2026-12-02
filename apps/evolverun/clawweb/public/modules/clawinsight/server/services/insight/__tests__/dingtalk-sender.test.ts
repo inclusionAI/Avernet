@@ -158,6 +158,27 @@ describe("DingTalkSender", () => {
     );
   });
 
+  it.each([
+    [400, JSON.stringify({ code: "invalidUserId", message: "upstream request details" }),
+      "DingTalk send message HTTP 400 (invalidUserId)"],
+    [502, "Bad Gateway", "DingTalk send message HTTP 502"],
+    [200, JSON.stringify({ processQueryKey: "receipt-1", invalidStaffIdList: ["000123"] }),
+      "DingTalk send message rejected: invalid recipient"],
+  ])("reports the notification failure for HTTP %i", async (status, body, message) => {
+    globalThis.fetch = vi.fn(async input => String(input).endsWith("/oauth2/accessToken")
+      ? Response.json({ accessToken: "access-token", expireIn: 7200 })
+      : new Response(body, { status })) as typeof fetch;
+    const sender = new DingTalkSender({
+      appKey: "app-key",
+      appSecret: "app-secret",
+      robotCode: "robot-code",
+      apiBaseUrl: "https://api.dingtalk.test",
+      publicBaseUrl: "https://clawweb-pre.test",
+    });
+    const send = sender.sendNotification({ recipientUserId: "123", title: "Approval", text: "Review complete" });
+    await expect(send).rejects.toThrow(new Error(message));
+  });
+
   it("accepts business-provided notification content and reuses the token cache", async () => {
     const calls: Array<{ url: string; init?: RequestInit }> = [];
     globalThis.fetch = vi.fn(async (input, init) => {

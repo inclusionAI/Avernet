@@ -151,9 +151,16 @@ export class DingTalkNotificationSender {
     } catch (error) {
       throw new Error(`DingTalk send message request failed: ${describeNetworkError(error)}`, { cause: error });
     }
-    const body = await response.json() as Record<string, unknown>;
     if (!response.ok) {
-      throw new Error(`DingTalk send message HTTP ${response.status}`);
+      const body = await response.json().catch(() => null) as Record<string, unknown> | null;
+      const code = body?.code ?? body?.errcode;
+      const codeText = typeof code === "string" || typeof code === "number" ? String(code) : "";
+      const detail = /^[A-Za-z0-9_.-]{1,80}$/.test(codeText) ? ` (${codeText})` : "";
+      throw new Error(`DingTalk send message HTTP ${response.status}${detail}`);
+    }
+    const body = await response.json() as Record<string, unknown>;
+    if (Array.isArray(body.invalidStaffIdList) && body.invalidStaffIdList.length > 0) {
+      throw new Error("DingTalk send message rejected: invalid recipient");
     }
     if (body.success === false && !body.processQueryKey) {
       throw new Error(`DingTalk send message rejected: ${String(body.errmsg ?? body.message ?? "unknown error")}`);

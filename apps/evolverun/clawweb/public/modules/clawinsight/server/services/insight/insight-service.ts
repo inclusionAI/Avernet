@@ -859,6 +859,12 @@ export class InsightService {
       userGuidance: improvement.suggestedAction ?? improvement.userGuidance,
       evidenceCount: improvement.evidenceCount,
       actionType: improvement.actionType,
+    }).then(({ processQueryKey }) => {
+      if (processQueryKey) {
+        console.log(`[clawweb] Insight DingTalk admin-approved notification accepted improvement=${improvement.improvementId} processQueryKey=${processQueryKey}`);
+      } else {
+        console.warn(`[clawweb] Insight DingTalk admin-approved notification receipt missing improvement=${improvement.improvementId}`);
+      }
     }).catch((error) => {
       console.warn(`[clawweb] Insight DingTalk admin-approved notification failed improvement=${improvement.improvementId}: ${error instanceof Error ? error.message : String(error)}`);
     });
