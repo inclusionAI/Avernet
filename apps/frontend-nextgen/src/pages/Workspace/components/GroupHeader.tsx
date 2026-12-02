@@ -23,7 +23,7 @@ import {
   Users,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { GroupAvatarStack } from './GroupSidebar/GroupItem';
+import { GroupAvatarStack } from './GroupSidebar/GroupAvatarStack';
 import { GroupHeaderIcon } from './GroupHeaderIcon';
 import { GroupSessionIdPill } from './GroupSessionIdPill';
 import { getGroupShareDisabledReason } from './groupSharing';
@@ -71,7 +71,7 @@ export interface GroupHeaderProps {
  * 历史消息由右缘 GroupHistorySidebar 承载；顶栏连接状态与对话页同形，输入帽条保留重连操作。
  *
  * 窄宽让位（container query 量外层 wrapper 宽度而非 viewport，副屏/管理面板挤压主区时同样生效）：
- * ① 群名/ID 胶囊各自 min-w-0 + truncate，胶囊对齐 chat 行为（胶囊有 40px 内在地板，退化到仅复制钮）；
+ * ① 标题/ID 胶囊各自 min-w-0 + truncate，胶囊对齐 chat 行为（胶囊有 40px 内在地板，退化到仅复制钮）；
  * ② <32.5rem 收起次级成员徽标（管理面板仍可见）；③ <30rem 折成两行（身份行 + 图标行），
  * 图标钮与复制入口任何宽度不隐藏。header 自身不能查询自身，断点容器是外层命名 wrapper。
  * ④（2026-10-19 窄宽反馈）「已连接」文案与 ② 同断点收纳为仅绿点（视口 <lg 恒收纳）：
@@ -107,11 +107,15 @@ export function GroupHeader({
     if (groupShareBlocked) setShareOpen(false);
   }, [groupShareBlocked]);
 
-  // 展示口径：优先列表成员摘要（缺省回退完整明细），人数用接口权威计数并保留显式 0。
-  const participants = selectedGroup ? getDisplayParticipants(selectedGroup) : [];
+  // 已选会话时不借用群成员；摘要不可用才回退同一对象的完整成员。
+  const subject = selectedSession ?? selectedGroup;
+  const title = selectedSession?.title ?? selectedGroup?.name;
+  const participants = subject ? getDisplayParticipants(subject) : [];
   const humans = participants.filter((participant) => participant.kind === 'human').length;
   const bots = participants.filter((participant) => participant.kind === 'bot').length;
-  const totalCount = getParticipantDisplayCount(selectedGroup?.participantCount, participants);
+  const totalCount = getParticipantDisplayCount(subject?.participantCount, participants);
+  const memberCount = participants.length ? humans : totalCount;
+  const memberCountLabel = participants.length ? '用户' : '成员';
 
   const handleShareSession = () => {
     setShareTarget('session');
@@ -147,19 +151,19 @@ export function GroupHeader({
               <div
                 role="group"
                 className="flex h-8 min-w-0 items-center gap-2 rounded-[10px] bg-card px-2.5"
-                aria-label={`协作群 ${selectedGroup.name}`}
+                aria-label={`${selectedSession ? '会话' : '协作群'} ${title}`}
               >
                 <GroupAvatarStack participants={participants} totalCount={totalCount} />
                 <span className="min-w-0 shrink truncate text-[13px] leading-[18px] text-content-strong">
-                  {selectedGroup.name}
+                  {title}
                 </span>
                 {selectedSession ? <GroupSessionIdPill sessionId={selectedSession.sessionId} /> : null}
                 {participants.length > 0 || totalCount > 0 ? (
                   <span className="@max-[32.5rem]/group-header:hidden flex shrink-0 items-center gap-2">
                     <span aria-hidden className="h-3 w-px bg-foreground/10" />
-                    <span className="flex items-center gap-1" aria-label={`${humans || totalCount} 用户`}>
+                    <span className="flex items-center gap-1" aria-label={`${memberCount} ${memberCountLabel}`}>
                       <Users className="h-3 w-3 text-zinc-400" aria-hidden />
-                      <span className="text-xs leading-4 text-zinc-400">{humans || totalCount}</span>
+                      <span className="text-xs leading-4 text-zinc-400">{memberCount}</span>
                     </span>
                     {bots > 0 ? (
                       <span className="flex items-center gap-1" aria-label={`${bots} Bot`}>
