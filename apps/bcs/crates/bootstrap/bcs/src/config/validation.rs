@@ -218,19 +218,10 @@ pub(super) fn validate_group_publication_environment_policy(
         .ok_or_else(|| {
             "group_publication.documentation_url is required when the entry is enabled".to_string()
         })?;
+    validate_http_base_url(documentation_url, "group_publication.documentation_url")?;
     let documentation_url = url::Url::parse(documentation_url).map_err(|error| {
         format!("group_publication.documentation_url must be an absolute URL: {error}")
     })?;
-    if !matches!(documentation_url.scheme(), "http" | "https")
-        || documentation_url.host_str().is_none()
-        || documentation_url.query().is_some()
-        || documentation_url.fragment().is_some()
-    {
-        return Err(
-            "group_publication.documentation_url must be an absolute http(s) URL without query or fragment"
-                .to_string(),
-        );
-    }
     if production && documentation_url.scheme() != "https" {
         return Err(
             "group_publication.documentation_url must be https outside local/development"

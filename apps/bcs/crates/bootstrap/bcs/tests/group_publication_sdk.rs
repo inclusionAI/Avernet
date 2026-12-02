@@ -9,16 +9,12 @@
 //! non-standard reason onto its internal generic code WITHOUT losing the
 //! typed ErrorInfo detail (spec §5: 不能因此丢失 detail).
 //!
-//! The two story tests at the bottom run ONLY when the
-//! `group_publication_story.py` harness injects the live outer-Gateway
-//! endpoints — they are the SDK legs of the story (traffic provably
-//! traverses the Gateway, not direct BCS).
+//! The live Gateway SDK leg runs in the test-only caller companion.
 
 mod helpers;
 
 use std::sync::Arc;
 
-use a2a_e2e_sdk as a2a;
 use reqwest_e2e as reqwest;
 use bcs_a2a_http::card_fetch::HttpA2aCardFetcher;
 use bcs_a2a_http::group_client::{
@@ -90,80 +86,9 @@ async fn start_fixture(group_id: &str, drifted_record_status: Option<&str>) -> F
     }
 }
 
-fn send_request(message_id: &str) -> a2a::SendMessageRequest {
-    a2a::SendMessageRequest {
-        message: a2a::Message {
-            message_id: message_id.to_string(),
-            role: a2a::Role::User,
-            parts: vec![a2a::Part::text("检查订单")],
-            context_id: None,
-            task_id: None,
-            metadata: None,
-            extensions: None,
-            reference_task_ids: None,
-        },
-        configuration: None,
-        metadata: None,
-        tenant: None,
-    }
-}
-
-fn get_request(id: &str) -> a2a::GetTaskRequest {
-    a2a::GetTaskRequest {
-        id: a2a::TaskId::from(id),
-        history_length: None,
-        tenant: None,
-    }
-}
-
-fn cancel_request(id: &str) -> a2a::CancelTaskRequest {
-    a2a::CancelTaskRequest { id: a2a::TaskId::from(id), metadata: None, tenant: None }
-}
-
-fn subscribe_request(id: &str) -> a2a::SubscribeToTaskRequest {
-    a2a::SubscribeToTaskRequest { id: a2a::TaskId::from(id), tenant: None }
-}
-
-fn list_request() -> a2a::ListTasksRequest {
-    a2a::ListTasksRequest {
-        context_id: None,
-        status: None,
-        page_size: None,
-        page_token: None,
-        history_length: None,
-        status_timestamp_after: None,
-        include_artifacts: None,
-        tenant: None,
-    }
-}
-
-/// The A2AError the wrapper surfaces for a typed BCS reason: the pinned SDK
-/// maps an unknown reason onto its internal generic code, and the
-/// ErrorInfo detail MUST survive with reason + domain intact.
-fn assert_retained_typed_detail(error: &a2a::A2AError, expected_reason: &str) {
-    assert_eq!(
-        error.code,
-        a2a::error_code::INTERNAL_ERROR,
-        "{expected_reason}: the SDK's internal generic mapping for non-standard reasons"
-    );
-    let details = error
-        .details
-        .as_ref()
-        .unwrap_or_else(|| panic!("{expected_reason}: the SDK must not drop the details[]"));
-    let matching: Vec<_> = details
-        .iter()
-        .filter(|detail| {
-            detail.type_url == "type.googleapis.com/google.rpc.ErrorInfo"
-                && detail.value.get("reason").and_then(serde_json::Value::as_str) == Some(expected_reason)
-        })
-        .collect();
-    assert_eq!(matching.len(), 1, "{expected_reason}: exactly one matching ErrorInfo");
-    assert_eq!(
-        matching[0].value.get("domain").and_then(serde_json::Value::as_str),
-        Some("bcs.avernet.com"),
-        "{expected_reason}: the BCS reason domain survives"
-    );
-}
+#[path = "caller_channel/group_requests.rs"]
+mod group_requests;
+use group_requests::*;
 
 async fn session_total(state: &Arc<bcs::server::BcsServerState>) -> u64 {
     state
@@ -376,103 +301,4 @@ async fn sdk_sees_the_withdrawal_as_group_not_published() {
         .expect_err("a withdrawn group refuses the same URL");
     assert_retained_typed_detail(&error, "GROUP_NOT_PUBLISHED");
     fixture.handle.abort();
-}
-
-// ---------------------------------------------------------------------------
-// Story legs: run by scripts/e2e-test/group_publication_story.py, which
-// starts the REAL outer Gateway (and the generic Fuse fixture) and injects
-// the live endpoints. Traffic provably traverses the Gateway: the ONLY
-// address these tests know is the Gateway's.
-// ---------------------------------------------------------------------------
-
-const STORY_CARD_URL: &str = "GROUP_PUBLICATION_STORY_CARD_URL";
-const STORY_GROUP_ID: &str = "GROUP_PUBLICATION_STORY_GROUP_ID";
-const STORY_GATEWAY_BASE: &str = "GROUP_PUBLICATION_STORY_GATEWAY_BASE";
-
-#[ignore = "run via scripts/e2e-test/group_publication_story.py (injects the live Gateway endpoints)"]
-#[tokio::test]
-async fn story_sdk_fetches_and_calls_six_operations_through_the_real_gateway() {
-    let card_url = std::env::var(STORY_CARD_URL)
-        .unwrap_or_else(|_| panic!("{STORY_CARD_URL} must name the live Gateway card URL"));
-    let group_id = std::env::var(STORY_GROUP_ID)
-        .unwrap_or_else(|_| panic!("{STORY_GROUP_ID} must name the story group"));
-    let gateway_base = std::env::var(STORY_GATEWAY_BASE)
-        .unwrap_or_else(|_| panic!("{STORY_GATEWAY_BASE} must name the live Gateway's public base"));
-
-    // The REAL fetcher pulls the Card from the live Gateway with no
-    // operator credentials and selects the HTTP+JSON interface whose URL
-    // is the GATEWAY's — the only address the calls below ever use; the
-    // harness proves the traffic really traverses that listener.
-    let fetcher = HttpA2aCardFetcher::new(
-        OutboundUrlGuard::allowing_private_networks_for_tests(),
-        vec![U.into()],
-    );
-    let validated = fetcher
-        .fetch(&card_url, false)
-        .await
-        .expect("the live Gateway serves the published Card anonymously");
-    let interface_url = validated.interface.url.clone();
-    assert!(interface_url.contains(&group_id), "the card addresses the story group: {interface_url}");
-    assert!(
-        interface_url.starts_with(gateway_base.trim_end_matches('/')),
-        "the interface URL is the Gateway base + G, never direct BCS: {interface_url}"
-    );
-
-    let transport = reqwest::Client::builder().no_proxy().build().unwrap();
-    let client = bind_group_rest_client(transport, interface_url.clone());
-    let caller = GroupCaller::new("order-service").with_name("订单服务");
-
-    // The send families keep the typed phase-1 refusal through the Gateway.
-    let error = client
-        .send_message(&caller, &send_request("story-sdk-send"), GroupProgress::Include(true))
-        .await
-        .expect_err("through the Gateway, the phase-1 seam refuses");
-    assert_retained_typed_detail(&error, "GROUP_EXECUTION_NOT_CONFIGURED");
-    let error = match client
-        .send_streaming_message(&caller, &send_request("story-sdk-stream"), GroupProgress::Omitted)
-        .await
-    {
-        Ok(_) => panic!("a pre-stream failure through the Gateway never opens an SSE"),
-        Err(error) => error,
-    };
-    assert_retained_typed_detail(&error, "GROUP_EXECUTION_NOT_CONFIGURED");
-
-    let error = client
-        .get_task(&caller, &get_request("story-task-1"))
-        .await
-        .expect_err("get through the Gateway refuses");
-    assert_retained_typed_detail(&error, "GROUP_EXECUTION_NOT_CONFIGURED");
-    let error = client
-        .cancel_task(&caller, &cancel_request("story-task-1"))
-        .await
-        .expect_err("cancel through the Gateway refuses");
-    assert_retained_typed_detail(&error, "GROUP_EXECUTION_NOT_CONFIGURED");
-    let error = client
-        .subscribe_to_task(&caller, &subscribe_request("story-task-1"))
-        .await
-        .err()
-        .expect("subscribe through the Gateway refuses");
-    assert_retained_typed_detail(&error, "GROUP_EXECUTION_NOT_CONFIGURED");
-    let error = client
-        .list_tasks(&caller, &list_request())
-        .await
-        .expect_err("list through the Gateway refuses");
-    assert_retained_typed_detail(&error, "GROUP_EXECUTION_NOT_CONFIGURED");
-
-    // The raw HTTP List companion through the same Gateway (this assert
-    // exists at the adapter already; here it pins the MEDIA of the story).
-    let response = reqwest::Client::builder()
-        .no_proxy()
-        .build()
-        .unwrap()
-        .get(format!("{interface_url}/tasks"))
-        .header("a2a-version", "1.0")
-        .header("a2a-extensions", U)
-        .header("bcs-group-caller-params", "{\"caller\":{\"id\":\"order-service\"}}")
-        .send()
-        .await
-        .expect("raw list through the Gateway");
-    assert_eq!(response.status(), reqwest::StatusCode::SERVICE_UNAVAILABLE);
-    assert_eq!(response.headers()["content-type"], "application/json");
-    println!("GROUP_PUBLICATION_STORY_SDK_LEG=PASS");
 }

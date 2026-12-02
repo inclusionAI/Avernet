@@ -110,3 +110,11 @@ def test_group_patch_declares_optional_replace_and_clear_labels(label_contracts)
     assert labels["type"] == "object"  # {} is a valid explicit clear; null is not.
     assert labels.get("minProperties", 0) == 0
     assert labels["additionalProperties"]["oneOf"][0]["items"]["type"] == "string"
+
+
+def test_published_group_a2a_management_contract(label_contracts):
+    published, generated = label_contracts
+    groups = "/openapi/v1/collaboration/groups"
+    for path, method in [(groups, "post"), (groups + "/{group_id}", "get"), (groups + "/{group_id}", "patch")]:
+        assert published["paths"][path][method] == generated["paths"][path][method]
+    assert published["components"]["schemas"]["GroupDetail"] == generated["components"]["schemas"]["GroupDetail"]

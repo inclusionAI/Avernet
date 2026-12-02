@@ -89,6 +89,10 @@ mod tests {
             "http documentationUrl must be rejected in prod"
         );
         assert!(validate_loaded_config_for_environment(&config, Environment::Local).is_ok());
+        config.group_publication.documentation_url = Some("https://name:password@docs.example.test/help".into());
+        for profile in [Environment::Local, Environment::Prod] {
+            assert!(validate_loaded_config_for_environment(&config, profile).is_err());
+        }
         // Disabled entries escape the whole policy.
         config.group_publication.enabled = false;
         assert!(validate_loaded_config_for_environment(&config, Environment::Prod).is_ok());

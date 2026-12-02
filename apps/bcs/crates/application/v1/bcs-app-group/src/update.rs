@@ -42,7 +42,7 @@ impl GroupServiceImpl {
             // no trim, no decode, no rename — before any Group write or
             // definition save. Authorization is by relation, not by strategy:
             // every normal collaboration strategy may enable.
-            if !bcs_service_api::types::is_supported_a2a_group_id(&command.group_id) {
+            if command.group_id != group.id || !bcs_service_api::types::is_supported_a2a_group_id(&group.id) {
                 return Err(ApplicationError::invalid(
                     "group_a2a_id_unsupported",
                     format!(

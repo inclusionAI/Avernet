@@ -9,6 +9,7 @@ from __future__ import annotations
 import http.client
 import json
 import os
+import secrets
 import signal
 import socket
 import sqlite3
@@ -187,7 +188,7 @@ class GroupPublicationFixture:
         self.gateway_port = reserve_port()
         self.tls_port = reserve_port()
         self.bcs_port = reserve_port()
-        self.fuse_token = "story-fuse-operator-" + uuid.uuid4().hex
+        self.fuse_token = secrets.token_urlsafe(32)
         self.fuse_url = f"http://127.0.0.1:{self.fuse_port}"
         self.gateway_url = f"http://127.0.0.1:{self.gateway_port}"
         self.tls_url = f"https://127.0.0.1:{self.tls_port}"

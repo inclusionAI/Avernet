@@ -59,6 +59,9 @@ impl MySqlGroupStore {
         if let Some(support) = patch.support_a2a {
             if let Some(current) = &patch_current {
                 if support {
+                    if current.id != id || !bcs_service_api::types::is_supported_a2a_group_id(&current.id) {
+                        return Err(ServiceError::InvalidOperation { message: "group_a2a_id_unsupported".into(), request_id: None });
+                    }
                     let effective_visibility =
                         patch.visibility.as_deref().unwrap_or(&current.visibility);
                     if current.group_kind != bcs_service_api::GroupKind::Normal

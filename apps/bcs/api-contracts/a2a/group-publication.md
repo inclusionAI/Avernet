@@ -55,15 +55,9 @@ organizing facts agreed in the shipped contract sources:
 - Catalog registration is asynchronous and best effort; after a restart there is no
   replay of lost notifications. See [catalog operations](../../docs/bcsfuse-catalog.md).
 
-## Gateway schema snapshot state (honest drift record, 2026-12-02)
+## Gateway management schema
 
-Regenerating the Gateway-owned `apps/gateway/configs/schemas/bcn.openapi.json`
-from this contract is a wholesale export (the dump tool has no per-route
-mode). The committed snapshot currently lags the contract on routes
-unrelated to this work (`/collaboration/me`, `/collaboration/invitations/{token}`,
-and 27 further changed path items), so a wholesale regeneration would
-smuggle that drift. The snapshot is therefore NOT republished by the
-first-phase group-publication change; the related group-patch lag
-(`supportA2A` absent from the committed snapshot's
-`/collaboration/groups/{group_id}` patch) is recorded here and goes
-through PR-time coordination before the next snapshot regeneration.
+The published `apps/gateway/configs/schemas/bcn.openapi.json` includes the generated
+Group create, detail and PATCH operations, including the opt-out receipt. Gateway
+contract tests compare these operations and the shared GroupDetail component to
+a fresh BCS dump; unrelated catalog drift is not part of this publication.

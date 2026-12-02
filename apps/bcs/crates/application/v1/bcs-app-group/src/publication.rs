@@ -35,7 +35,7 @@ impl GroupPublicationService for GroupPublicationServiceImpl {
         let Some(snapshot) = snapshot else {
             return Err(PublicationError::NotPublished);
         };
-        if snapshot.group_kind != GroupKind::Normal {
+        if snapshot.group_id != group || snapshot.group_kind != GroupKind::Normal {
             return Err(PublicationError::NotPublished);
         }
         // Decode-validity precedes every publication gate: an unrecognized

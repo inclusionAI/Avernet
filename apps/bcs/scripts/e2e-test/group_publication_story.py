@@ -197,6 +197,100 @@ class GroupPublicationStory(GroupPublicationFixture):
             f"the typed refusals changed NO call-side tables (changed elsewhere: {sorted(changed)})",
         )
 
+    def phase_protocol_contract(self) -> None:
+        group = "a2a-story"
+        for method, path in [("POST", "/tasks/sample/pushNotificationConfigs"),
+                             ("GET", "/tasks/sample/pushNotificationConfigs"),
+                             ("GET", "/tasks/sample/pushNotificationConfigs/config"),
+                             ("DELETE", "/tasks/sample/pushNotificationConfigs/config")]:
+            status, _, raw = self.call_with_header_params(group, path, method)
+            self.step.that(status == 400, f"{method} {path} must return a capability error")
+            self.assert_error_contract(json.loads(raw), status, "PUSH_NOTIFICATION_NOT_SUPPORTED")
+        for query in ["?pageSize=oops", "?pageSize=0", "?pageSize=101", "?historyLength=-1",
+                      "?includeArtifacts=later", "?status=UNKNOWN", "?statusTimestampAfter=yesterday",
+                      "?pageToken=a&pageToken=b", "?%69ncludeProgress=false"]:
+            status, _, raw = self.call_with_header_params(group, "/tasks", "GET", query=query)
+            self.step.that(status == 400, f"invalid query accepted: {query}")
+            self.assert_error_contract(json.loads(raw), status, "INVALID_CALL_PARAMETERS")
+        base = self.gateway_url + self.group_path(group, "/message:send")
+        headers = {"a2a-version": "1.0", "a2a-extensions": U, "content-type": "application/json"}
+        for message_fields, config, reason in [
+            ({"contextId": 22}, {}, "INVALID_CALL_PARAMETERS"),
+            ({"taskId": {}}, {}, "INVALID_CALL_PARAMETERS"),
+            ({"role": "OTHER"}, {}, "INVALID_CALL_PARAMETERS"),
+            ({"parts": []}, {}, "INVALID_CALL_PARAMETERS"),
+            ({"parts": [{"text": "a", "data": "b"}]}, {}, "INVALID_CALL_PARAMETERS"),
+            ({}, {"historyLength": -1}, "INVALID_CALL_PARAMETERS"),
+            ({}, {"returnImmediately": []}, "INVALID_CALL_PARAMETERS"),
+            ({}, {"acceptedOutputModes": ["image/png"]}, "CONTENT_TYPE_NOT_SUPPORTED"),
+            ({}, {"taskPushNotificationConfig": {}}, "PUSH_NOTIFICATION_NOT_SUPPORTED"),
+        ]:
+            message = {"messageId": "invalid", "role": "ROLE_USER", "parts": [{"text": "test"}], **message_fields}
+            status, _, payload = urllib_json("POST", base, headers=headers, body={
+                "message": message, "configuration": config, "metadata": {U: {"caller": {"id": "check"}}},
+            })
+            self.step.that(status == 400, f"invalid send returned {status}")
+            self.assert_error_contract(payload, status, reason)
+
+    def phase_fault_boundaries(self) -> None:
+        # A corrupt snapshot is not a revoked card. The anonymous HTTP plane
+        # distinguishes a dependency error from a legitimate withdrawal.
+        group = "a2a-story"
+        with sqlite3.connect(self.db_path) as db:
+            for field, bad in [("status", "unknown"), ("record_status", "unknown"),
+                               ("visibility", "unknown"), ("group_strategy", "unknown")]:
+                (previous,) = db.execute(f"SELECT {field} FROM bcs_groups WHERE group_id=?", (group,)).fetchone()
+                db.execute(f"UPDATE bcs_groups SET {field}=? WHERE group_id=?", (bad, group))
+                db.commit()
+                try:
+                    status, _, body = urllib_json("GET", self.card_url(group))
+                    self.step.that(status == 503, f"{field} corruption is not a 404")
+                    self.assert_error_contract(body, 503, "PUBLICATION_UNAVAILABLE")
+                    self.call_send_expect(group, "/message:send", 503, "PUBLICATION_UNAVAILABLE")
+                finally:
+                    db.execute(f"UPDATE bcs_groups SET {field}=? WHERE group_id=?", (previous, group))
+                    db.commit()
+        for accept, expected in [("image/png", 406), ("application/*, application/a2a+json;q=0", 200)]:
+            status, headers, _ = urllib_json("GET", self.card_url(group), headers={"Accept": accept})
+            self.step.that(status == expected, "Card Accept negotiation")
+            if status == 200:
+                self.step.that(headers["content-type"] == "application/json", "honor the excluded representation")
+        headers = {"a2a-version": "1.0", "a2a-extensions": U, "content-type": "application/json"}
+        base = self.gateway_url + self.group_path(group)
+        for caller in [{}, {"id": " "}, {"id": "x", "unknown": 2}, {"id": "x", "name": None}]:
+            status, _, raw = self.call_with_header_params(group, "/tasks", "GET", raw_headers=[
+                *headers.items(), ("bcs-group-caller-params", json.dumps({"caller": caller})),
+            ])
+            self.step.that(status == 400, "malformed caller rejected before task lookup")
+            self.assert_error_contract(json.loads(raw), 400, "INVALID_CALL_PARAMETERS")
+        for changes, expected, reason in [({"a2a-version": "0.3"}, 400, "VERSION_NOT_SUPPORTED"),
+                                         ({"content-type": "text/html"}, 400, "CONTENT_TYPE_NOT_SUPPORTED"),
+                                         ({"accept": "text/html"}, 406, "CONTENT_TYPE_NOT_SUPPORTED")]:
+            status, _, body = urllib_json("POST", base + "/message:send", headers={**headers, **changes}, body={})
+            self.step.that(status == expected, "transport rejection precedes the executor")
+            self.assert_error_contract(body, expected, reason)
+        status, _, body = urllib_json("GET", base + "/extendedAgentCard", headers=headers)
+        self.step.that(status == 400, "unsupported extended card")
+        self.assert_error_contract(body, 400, "UNSUPPORTED_OPERATION")
+
+    def phase_disabled_entry_cleanup(self) -> None:
+        # Same v2 target and base, but no HTTP publication surface after restart.
+        config = json.loads(self.config_path.read_text())
+        config["group_publication"]["enabled"] = False
+        disabled = self.root / "bcs-config-disabled.json"
+        disabled.write_text(json.dumps(config))
+        group = "retire-after-restart"
+        self.create_group(group, visibility="public")
+        self.patch_group(group, {"supportA2A": True})
+        self.wait_for_catalog_card(group)
+        self.stop_bcs()
+        self.start_bcs(disabled)
+        self.bcs_request("DELETE", f"/groups/{group}?bot_id={self.bot}")
+        self.wait_card_gone(group)
+        self.step.that("DELETE" in self.fuse_methods(group), "a disabled entry still withdraws its own source")
+        self.stop_bcs()
+        self.start_bcs(self.config_path)
+
     def phase_toggles(self) -> None:
         receipt = self.patch_group("a2a-story", {"supportA2A": False})
         self.step.that(
@@ -508,11 +602,8 @@ runtime:
             }
         )
         result = subprocess.run(
-            [
-                "cargo", "test", "-p", "bcs", "--test", "group_publication_sdk",
-                "--", "--ignored", "--nocapture", "story",
-            ],
-            cwd=BCS_DIR, env=env, capture_output=True, text=True, timeout=1200,
+            [str(self.binary.with_name("bcs-caller-e2e")), "--group-publication-sdk"],
+            cwd=BCS_DIR, env=env, capture_output=True, text=True, timeout=120,
         )
         self.step.that(
             result.returncode == 0,
@@ -739,6 +830,9 @@ runtime:
         print(f"[ok] identity separation ({self.step.checks} checks)", flush=True)
         self.phase_zero_side_effects()
         print(f"[ok] zero-side-effect typed refusals ({self.step.checks} checks)", flush=True)
+        self.phase_protocol_contract()
+        self.phase_fault_boundaries()
+        self.phase_disabled_entry_cleanup()
         self.phase_toggles()
         print(f"[ok] independent toggles ({self.step.checks} checks)", flush=True)
         self.phase_legacy_replacement()
