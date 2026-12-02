@@ -56,7 +56,6 @@ from ._internal_protocols import (
 from ._ws_failure import WsErrorChunk
 
 if TYPE_CHECKING:
-    from secbaas.community.core.repository.bot_run_queue import BotRunQueueRecord
     from secbaas.community.core.repository.bot_run_queue_chunk import (
         BotRunQueueChunkRepository,
     )
@@ -399,7 +398,6 @@ class BotRunRequestExecutor:
             elif stream:
                 await self._do_send_stream(
                     run,
-                    record,
                     bot_service,
                     session_id,
                     timeout_sec,
@@ -427,21 +425,13 @@ class BotRunRequestExecutor:
             self._repo.update_timeout(run.run_id, "Task execution timeout")
         except Exception as e:
             logger.exception("[BotRunExecutor] failed run_id=%s: %s", run.run_id, e)
-            self._update_error(record, str(e), exception_ws_error_code(e))
+            self._update_error(run.run_id, str(e), exception_ws_error_code(e))
 
-    def _update_error(
-        self, record: BotRunQueueRecord, error: str, error_code: str | None
-    ) -> None:
-        # Legacy workers have no claim ID, so their errors keep the old write.
-        if error_code is None or not record.claim_id or not record.assigned_worker:
-            self._repo.update_error(record.run_id, error)
+    def _update_error(self, run_id: str, error: str, error_code: str | None) -> None:
+        if error_code is None:
+            self._repo.update_error(run_id, error)
             return
-        self._repo.update_error(
-            record.run_id,
-            error,
-            error_code=error_code,
-            queue_claim=(record.claim_id, record.assigned_worker),
-        )
+        self._repo.update_error(run_id, error, error_code=error_code)
 
     async def _do_send(
         self,
@@ -521,7 +511,6 @@ class BotRunRequestExecutor:
     async def _do_send_stream(
         self,
         run: Any,
-        record: BotRunQueueRecord,
         bot_service: Any,
         session_id: str,
         timeout_sec: float | None,
@@ -704,7 +693,7 @@ class BotRunRequestExecutor:
             if isinstance(error_chunk, WsErrorChunk):
                 error_code = error_chunk.error_code
             self._update_error(
-                record, error_chunk.content or "stream error", error_code
+                run.run_id, error_chunk.content or "stream error", error_code
             )
         else:
             self._repo.update_result(
