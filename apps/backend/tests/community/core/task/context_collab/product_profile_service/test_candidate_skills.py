@@ -11,6 +11,7 @@ from agentclaw.community.core.task.context_collab.errors import (
 )
 from agentclaw.community.core.task.context_collab.l1_interoperate_deliver.openapi_bot_delivery import (
     BotSendResult,
+    OpenApiBotError,
 )
 from agentclaw.community.core.task.context_collab.l5_methods.rollout_contracts import (
     ExecutionIdentity,
@@ -21,7 +22,6 @@ from agentclaw.community.core.task.context_collab.l6_products.product_profile_se
 )
 from agentclaw.community.core.task.task_config.repository import TaskConfigRepository
 from agentclaw.community.core.task.task_config.service import TaskConfigService
-from agentclaw.community.core.task.task_runner.client.ports import OpenApiBotError
 from agentclaw.community.utils.avernet_tenant import avernet_tenant_scope
 
 CONFIG_NAME = "to_do_task_pre_install_skill"
