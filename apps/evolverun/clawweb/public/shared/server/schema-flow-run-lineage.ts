@@ -36,7 +36,9 @@ async function compatibleColumns(db: IDatabase): Promise<Set<string>> {
     column_name: string; data_type: string; max_length: number | string | null;
     is_nullable: string; column_default: string | null; extra: string; generation_expression: string | null;
   }>(`SELECT COLUMN_NAME AS column_name, DATA_TYPE AS data_type, CHARACTER_MAXIMUM_LENGTH AS max_length,
-    IS_NULLABLE AS is_nullable, COLUMN_DEFAULT AS column_default, EXTRA AS extra,
+    IS_NULLABLE AS is_nullable,
+    CASE WHEN VERSION() LIKE '%MariaDB%' AND BINARY COLUMN_DEFAULT = 'NULL' THEN NULL
+         ELSE COLUMN_DEFAULT END AS column_default, EXTRA AS extra,
     GENERATION_EXPRESSION AS generation_expression FROM information_schema.COLUMNS
     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'flow_runs'
       AND COLUMN_NAME IN ('parent_flow_id', 'root_flow_id')`);
