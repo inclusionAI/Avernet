@@ -2,6 +2,7 @@ pub mod a2a;
 pub mod bot_authority;
 pub mod common;
 pub mod gateway_principal;
+pub mod group_a2a;
 pub mod group_session_connection;
 pub mod internal;
 pub mod openapi;
@@ -46,12 +47,19 @@ pub fn router(state: ApiState) -> Router {
             state.clone(),
             verify_principal::<ApiState>,
         ));
-    Router::new()
+    // The anonymous public group A2A Card route mounts ONLY when the
+    // composition root attached the publication projection; it never takes
+    // the management envelope, the invite gate or a principal boundary.
+    let mut public_v1 = Router::new()
         .merge(protected)
         .merge(authority_protected)
         .merge(openapi::public_router())
         .merge(internal::public_router())
-        .merge(a2a::router())
+        .merge(a2a::router());
+    if state.group_publication.is_some() {
+        public_v1 = public_v1.merge(group_a2a::router());
+    }
+    public_v1
         .with_state(state)
         .merge(drafts)
         .route_layer(middleware::from_fn(common::with_response_trace_id))

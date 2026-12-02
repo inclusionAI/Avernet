@@ -24,6 +24,7 @@ members = [
     # contracts
     "crates/contracts/bcs-dist-model",
     "crates/contracts/bcs-domain",
+    "crates/contracts/bcs-group-a2a-card",
     "crates/contracts/bcs-protocol",
     # services
     "crates/services/bcs-dist-store",
@@ -348,6 +349,7 @@ ding-logger    = { path = "crates/auxiliary/ding-logger" }
 bcs-service-api  = { path = "crates/service-api/bcs-service-api" }
 bcs-services-container = { path = "crates/service-api/bcs-services-container" }
 bcs-domain       = { path = "crates/contracts/bcs-domain" }
+bcs-group-a2a-card = { path = "crates/contracts/bcs-group-a2a-card" }
 bcs-protocol     = { path = "crates/contracts/bcs-protocol" }
 bcs-config-api   = { path = "crates/service-api/bcs-config-api" }
 bcs-test-support = { path = "crates/test-support/bcs-test-support" }

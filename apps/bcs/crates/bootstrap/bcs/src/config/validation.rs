@@ -123,6 +123,13 @@ pub(super) fn validate_loaded_config_for_environment(
     environment: crate::config_loader::Environment,
 ) -> Result<(), Box<dyn std::error::Error>> {
     validate_loaded_config(config)?;
+    validate_group_publication_environment_policy(config, environment).map_err(|error| {
+        Box::new(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            error,
+        ))
+            as Box<dyn std::error::Error>
+    })?;
     if let Some(test_user) = &config.a2a_test_user {
         if !matches!(environment, crate::config_loader::Environment::Pre) {
             return Err(crate::BcsError::InvalidConfig("a2a_test_user is pre-release only".into()).into());
@@ -139,6 +146,98 @@ pub(super) fn validate_loaded_config_for_environment(
         Box::new(std::io::Error::new(std::io::ErrorKind::InvalidInput, error))
             as Box<dyn std::error::Error>
     })
+}
+
+/// Validate the trusted group A2A publication addresses per deployment
+/// profile (group A2A publication spec §4). Local/development keeps the
+/// lexical URL shape but may serve loopback `http` (the explicit test
+/// profile); pre/prod/gray additionally require an external `https` base
+/// with no userinfo, query or fragment and no loopback or intranet IP
+/// host, plus an `https` documentation URL.
+pub(super) fn validate_group_publication_environment_policy(
+    config: &BcsConfig,
+    environment: crate::config_loader::Environment,
+) -> Result<(), String> {
+    let publication = &config.group_publication;
+    if !publication.enabled {
+        return Ok(());
+    }
+    let production = matches!(
+        environment,
+        crate::config_loader::Environment::Pre
+            | crate::config_loader::Environment::Prod
+            | crate::config_loader::Environment::Gray
+    );
+    let base = publication
+        .public_base_url
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| {
+            "group_publication.public_base_url is required when the entry is enabled".to_string()
+        })?;
+    let base_url = url::Url::parse(base)
+        .map_err(|error| format!("group_publication.public_base_url must be an absolute http(s) URL: {error}"))?;
+    if !matches!(base_url.scheme(), "http" | "https") || base_url.host_str().is_none() {
+        return Err(
+            "group_publication.public_base_url must be an absolute http(s) URL".to_string(),
+        );
+    }
+    if !base_url.username().is_empty() || base_url.password().is_some() {
+        return Err(
+            "group_publication.public_base_url must not contain userinfo".to_string(),
+        );
+    }
+    if base_url.query().is_some() || base_url.fragment().is_some() {
+        return Err(
+            "group_publication.public_base_url must not contain query or fragment".to_string(),
+        );
+    }
+    if production {
+        if base_url.scheme() != "https" {
+            return Err(
+                "group_publication.public_base_url must be https outside local/development"
+                    .to_string(),
+            );
+        }
+        // Host-literal policy check only (DNS is resolved per outbound
+        // attempt, never at startup): rejects loopback and intranet IP
+        // bases and `localhost` names through the shared outbound guard.
+        bcs_route_security::OutboundUrlGuard::strict()
+            .validate_configured_http_url(base)
+            .map_err(|_| {
+                "group_publication.public_base_url must be an external address outside local/development"
+                    .to_string()
+            })?;
+    }
+    let documentation_url = publication
+        .documentation_url
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| {
+            "group_publication.documentation_url is required when the entry is enabled".to_string()
+        })?;
+    let documentation_url = url::Url::parse(documentation_url).map_err(|error| {
+        format!("group_publication.documentation_url must be an absolute URL: {error}")
+    })?;
+    if !matches!(documentation_url.scheme(), "http" | "https")
+        || documentation_url.host_str().is_none()
+        || documentation_url.query().is_some()
+        || documentation_url.fragment().is_some()
+    {
+        return Err(
+            "group_publication.documentation_url must be an absolute http(s) URL without query or fragment"
+                .to_string(),
+        );
+    }
+    if production && documentation_url.scheme() != "https" {
+        return Err(
+            "group_publication.documentation_url must be https outside local/development"
+                .to_string(),
+        );
+    }
+    Ok(())
 }
 
 pub(super) fn validate_eventing_environment_policy(

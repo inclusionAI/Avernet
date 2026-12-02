@@ -399,6 +399,7 @@ dependencies = [
  "bcs-fuse-client",
  "bcs-fusion",
  "bcs-group",
+ "bcs-group-a2a-card",
  "bcs-group-context-store",
  "bcs-group-store",
  "bcs-http",
@@ -597,6 +598,7 @@ dependencies = [
  "bcs-config-api",
  "bcs-db-api",
  "bcs-domain",
+ "bcs-group-a2a-card",
  "bcs-network-tracing",
  "bcs-observability",
  "bcs-service-api",
@@ -2018,6 +2020,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bcs-group-a2a-card"
+version = "0.1.4-beta.3"
+dependencies = [
+ "serde",
+ "serde_json",
+ "url",
+]
+
+[[package]]
 name = "bcs-group-context-store"
 version = "0.1.4-beta.3"
 dependencies = [
@@ -2844,6 +2855,7 @@ dependencies = [
  "bcs-edge-permission-store",
  "bcs-fuse-client",
  "bcs-fusion",
+ "bcs-group-a2a-card",
  "bcs-human-notify-api",
  "bcs-jwt",
  "bcs-llm-api",

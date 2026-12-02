@@ -394,6 +394,11 @@ pub struct BcsConfig {
     /// when gray-list mode is enabled.
     #[serde(default)]
     pub provider_stream_gray_created_by: Vec<String>,
+
+    /// Trusted group A2A publication entry configuration (spec §3/§4/§6.5):
+    /// the anonymous public Card route plus its trusted addresses.
+    #[serde(default)]
+    pub group_publication: super::group_publication::GroupPublicationConfig,
 }
 
 fn default_bind() -> String {
@@ -547,6 +552,7 @@ impl Default for BcsConfig {
             uplink: Default::default(),
             provider_stream_gray_enabled: default_provider_stream_gray_enabled(),
             provider_stream_gray_created_by: Vec::new(),
+            group_publication: Default::default(),
         }
     }
 }

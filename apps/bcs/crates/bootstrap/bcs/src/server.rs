@@ -175,6 +175,7 @@ mod channel_wiring;
 mod a2a_wiring;
 mod catalog_wiring;
 mod auth_resources;
+mod group_publication_wiring;
 mod infrastructure_helpers;
 mod http_middleware;
 mod lifecycle_wiring;
@@ -194,6 +195,7 @@ mod ws_handlers;
 
 use auth_resources::*;
 use channel_wiring::*;
+use group_publication_wiring::*;
 use http_middleware::*;
 use lifecycle_wiring::*;
 use output_admission_wiring::*;

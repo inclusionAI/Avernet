@@ -396,8 +396,13 @@ impl GroupProvisioningReconciler {
 mod authorization;
 mod avatar;
 mod create;
+mod group_a2a;
 mod projections;
+mod publication;
 mod service;
+
+pub use group_a2a::{GROUP_EXECUTION_NOT_CONFIGURED, GroupCallServiceImpl, UnconfiguredGroupExecution};
+pub use publication::GroupPublicationServiceImpl;
 
 #[cfg(test)]
 mod tests;

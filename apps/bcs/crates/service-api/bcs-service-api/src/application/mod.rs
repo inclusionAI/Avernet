@@ -18,6 +18,8 @@ pub mod error;
 pub mod friends;
 pub mod group_management;
 pub mod group_message;
+pub mod group_a2a;
+pub mod group_publication;
 pub mod human_actor;
 pub mod interaction;
 pub mod invite;
