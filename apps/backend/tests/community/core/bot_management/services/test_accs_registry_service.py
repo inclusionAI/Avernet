@@ -89,7 +89,6 @@ def test_register_posts_the_contract_payload():
     # operationKey 必带且每次独立（accs 台账记录一次操作，不承担去重）
     assert payload["operationKey"]
     assert kwargs["headers"]["Authorization"] == "Bearer s2s-token"
-    assert payload["schemaVersion"] == 1
 
 
 def test_unregister_and_rebind_post_atomic_payloads():

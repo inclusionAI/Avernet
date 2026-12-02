@@ -46,7 +46,6 @@ _ROLE_GRANTS: Dict[str, Tuple[bool, bool, bool]] = {
 }
 #: 未知 role 的保守回落：比 member 少 manage 之外的差异一律按 member。
 _FALLBACK_ROLE_GRANTS = (True, True, False)
-_SCHEMA_VERSION = 1
 
 
 class AccsRegistryError(Exception):
@@ -157,7 +156,6 @@ class AccsBotRegistryService:
         if not self._check_configured("register_bot"):
             return False
         payload = {
-            "schemaVersion": _SCHEMA_VERSION,
             "operationKey": _new_operation_key(),
             "botId": bot_id,
             "ownerRef": f"human:{owner_workno}",
@@ -181,7 +179,6 @@ class AccsBotRegistryService:
         if not self._check_configured("unregister_bot"):
             return False
         payload = {
-            "schemaVersion": _SCHEMA_VERSION,
             "operationKey": _new_operation_key(),
             "botId": bot_id,
             "ownerRef": f"human:{owner_workno}",
@@ -206,7 +203,6 @@ class AccsBotRegistryService:
         if not self._check_configured("rebind_bot"):
             return False
         payload = {
-            "schemaVersion": _SCHEMA_VERSION,
             "operationKey": _new_operation_key(),
             "botId": bot_id,
             "fromArchitectBotId": from_architect_bot_id,
@@ -255,7 +251,6 @@ class AccsBotRegistryService:
                 "canManage": can_manage,
             })
         payload = {
-            "schemaVersion": _SCHEMA_VERSION,
             "ownerRef": f"human:{owner_workno}",
             "grants": grants,
         }
