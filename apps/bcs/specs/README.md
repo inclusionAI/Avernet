@@ -54,6 +54,7 @@ These entries are task-specific records. Inspect their individual status, eviden
 
 - [2026-11-11-edge-friend-cutover](2026-11-11-edge-friend-cutover/spec.md)
 - [2026-11-11-legacy-friend-cutover-fixes](2026-11-11-legacy-friend-cutover-fixes/spec.md)
+- [2026-11-11-v1-api-auth-local-config-cutover](2026-11-11-v1-api-auth-local-config-cutover/spec.md)
 
 - [2026-11-12-bcs-large-file-split](2026-11-12-bcs-large-file-split/)（draft）：[spec](2026-11-12-bcs-large-file-split/spec.md)、[plan](2026-11-12-bcs-large-file-split/plan.md)。
 - [2026-11-13 AgentCard Fuse synchronization (proposed)](2026-11-13-agentcard-fuse-sync/spec.md)
