@@ -383,3 +383,10 @@ patch-id 跳过（文件与上游零差异）。
 workspace `--all-targets --all-features` 编译 exit 0；`bcs` 包最终全量
 复扫 **909 passed / 0 failed**（此前 904/5 → 全绿；另四包在 7.9 后重跑时
 1323/0）。
+
+后续 CI 一轮出现第二次 coverage 失败，根因是 release merge 新增 telemetry
+字段使 checked-in `--print-config` fixture 漂移，`build_e2e_companions.sh`
+的 drift guard 如实拒绝并终止伴随构建（命中塌陷导致 changed-line 指标
+52.78%）；以新基线二进制重生成 fixture（`79249ea`）后复跑：
+**CI 21 项 check 全 PASS**（含 Singlebox coverage 28m31s、BCS unit 19m39s、
+CodeQL）。**当前合并门槛仅剩评审批准。**
