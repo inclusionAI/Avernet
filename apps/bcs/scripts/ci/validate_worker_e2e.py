@@ -20,6 +20,7 @@ REQUIRED_CHECKS = {
     'append_archive_restore_and_late_cancel',
     'cancel_independent_of_runner',
     'invalid_runner_decision_fails_only_current_task',
+    'terminal_checkpoint_diagnostics_are_payload_free',
     'unsupported_runner_state_does_not_isolate_or_consume',
     'memory_store_worker_takeover',
     'graceful_handoff_preserves_pending_task',
