@@ -1,7 +1,7 @@
 //! Durable DispatchBoard over public document, index and stream plugins.
 mod control;
 mod indexed;
-mod journal;
+mod effect;
 mod scan;
 mod scan_scheduler;
 mod storage;
@@ -28,7 +28,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// Worker journals use exact document CAS; shared dispatch records use persistent object merge.
+/// Scan cursors use document CAS and dispatch records use persistent object merge.
 pub trait DispatchDocuments: DocumentStorePlugin + JsonStorePlugin {}
 impl<T: DocumentStorePlugin + JsonStorePlugin> DispatchDocuments for T {}
 
@@ -42,14 +42,9 @@ pub struct DispatchStores {
 }
 #[derive(Debug, Clone)]
 pub struct DispatchConfig {
-    /// Select at namespace creation. Every Worker and Supervisor must agree.
-    pub journal_free: bool,
     pub command_streams: crate::command::CommandStreams,
-    pub max_dispatches: usize,
     pub max_receipts: usize,
     pub receipt_bytes: usize,
-    pub max_pending: usize,
-    pub pending_bytes: usize,
     pub pool_size: usize,
     pub local_io: usize,
     pub io_timeout: Duration,
@@ -57,13 +52,9 @@ pub struct DispatchConfig {
 impl Default for DispatchConfig {
     fn default() -> Self {
         Self {
-            journal_free: false,
             command_streams: crate::command::CommandStreams::new(NonZeroU32::MIN),
-            max_dispatches: 1024,
             max_receipts: 256,
             receipt_bytes: 512 * 1024,
-            max_pending: 64,
-            pending_bytes: 512 * 1024,
             pool_size: 32,
             local_io: 8,
             io_timeout: Duration::from_millis(500),
@@ -89,16 +80,10 @@ impl StoreDispatch {
         layout: KeyLayout,
         config: DispatchConfig,
     ) -> Result<Self, StoreError> {
-        if config.max_dispatches == 0
-            || config.max_dispatches > 1024
-            || config.max_receipts < 16
+        if config.max_receipts < 16
             || config.max_receipts > 256
             || config.receipt_bytes < 128 * 1024
             || config.receipt_bytes > 512 * 1024
-            || config.max_pending < 8
-            || config.max_pending > 64
-            || config.pending_bytes < 128 * 1024
-            || config.pending_bytes > 512 * 1024
             || config.local_io == 0
             || config.local_io > 8
             || config.local_io > config.pool_size / 4
@@ -171,34 +156,9 @@ struct Receipt {
     intent: Intent,
     result: ReceiptResult,
 }
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct Directory {
-    did: Did,
-    receipts: usize,
-    bytes: usize,
-}
-// One immutable notification route and at most one clean directory snapshot
-// per provider. Only an exact-version replacement can consume the snapshot.
 struct ConfirmedCreate {
     did: Did,
     pool: PoolId,
-    shard: ShardId,
-    journal: Option<Versioned<Journal>>,
-}
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct Journal {
-    schema_version: u32,
-    directory: Vec<Directory>,
-    pending: Vec<Intent>,
-}
-impl Default for Journal {
-    fn default() -> Self {
-        Self {
-            schema_version: 1,
-            directory: vec![],
-            pending: vec![],
-        }
-    }
 }
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct ConnectorEvidence {
@@ -264,13 +224,6 @@ fn bytes<T: Serialize>(value: &T) -> Result<usize, StoreError> {
     serde_json::to_vec(value)
         .map(|v| v.len())
         .map_err(|_| invalid("dispatch_encoding"))
-}
-fn format(version: u32) -> Result<(), StoreError> {
-    if version == 1 {
-        Ok(())
-    } else {
-        Err(StoreError::UnsupportedFormat { format: version })
-    }
 }
 struct Budget {
     start: Instant,

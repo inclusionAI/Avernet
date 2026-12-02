@@ -109,64 +109,6 @@ impl StoreDispatch {
         }
         Ok(doc)
     }
-    pub(super) async fn journal(
-        &self,
-        shard: ShardId,
-    ) -> Result<(Option<Version>, Journal), StoreError> {
-        match self
-            .read::<Journal>(&self.layout.dispatch_journal(shard))
-            .await?
-        {
-            Some(d) => {
-                format(d.value.schema_version)?;
-                Ok((Some(d.version), d.value))
-            }
-            None => Ok((None, Journal::default())),
-        }
-    }
-    pub(super) async fn hint(&self, doc: &Document) -> Result<(), StoreError> {
-        let shard = KeyLayout::shard_of(&doc.view.spec.sid)?;
-        self.hint_due(shard, &doc.view.spec.did, doc.due).await
-    }
-    pub(super) async fn hint_due(
-        &self,
-        shard: ShardId,
-        did: &Did,
-        due: Option<TimestampMillis>,
-    ) -> Result<(), StoreError> {
-        let key = self.layout.sched(shard);
-        self.io(
-            async {
-                match due {
-                    Some(due) => {
-                        self.stores
-                            .index
-                            .add(
-                                &key,
-                                &[ZSetEntry {
-                                    member: did.0.clone(),
-                                    score: due.0 as f64,
-                                }],
-                                ZAddMode::Upsert,
-                            )
-                            .await
-                            .map_err(|e| crate::error::from_write(&e, &key))?;
-                    }
-                    None => {
-                        self.stores
-                            .index
-                            .remove(&key, std::slice::from_ref(&did.0))
-                            .await
-                            .map_err(|e| crate::error::from_write(&e, &key))?;
-                    }
-                }
-                Ok(())
-            },
-            true,
-            &key,
-        )
-        .await
-    }
     /// Worker-only fields are patched under the exact version observed. Never
     /// copy execution or Connector state back over an intervening takeover.
     pub(super) async fn mutate_disp(

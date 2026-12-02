@@ -32,27 +32,15 @@ impl StoreTaskFeed {
             let previous_cut = existing
                 .as_ref()
                 .and_then(|row| row.value.stream_cut.clone());
-            let (boundary, removed, legacy_head) = if self.config.stream_output {
-                (
-                    previous_cut.as_ref().map(|cut| cut.keep_from),
-                    previous_cut.as_ref().and_then(|cut| cut.removed_through),
-                    None,
-                )
-            } else {
-                let (_, head) = self.head(&request.sid).await?;
-                (head.keep_from, head.removed_through, head.completed_head)
-            };
+            let boundary = previous_cut.as_ref().map(|cut| cut.keep_from);
+            let removed = previous_cut.as_ref().and_then(|cut| cut.removed_through);
             if let Some(boundary) = boundary
                 && boundary >= request.keep_from
             {
                 self.trim_stream(&main_stream, boundary).await?;
                 return Ok(TrimOutcome::AlreadyTrimmed);
             }
-            let head = if self.config.stream_output {
-                self.stream_tail(&main_stream).await?
-            } else {
-                legacy_head
-            };
+            let head = self.stream_tail(&main_stream).await?;
             let Some(fixed_head) = head.filter(|id| *id >= request.keep_from) else {
                 return Ok(TrimOutcome::NotCovered);
             };
@@ -67,7 +55,6 @@ impl StoreTaskFeed {
                 keep_from: request.keep_from,
                 fixed_head,
                 after: removed,
-                verified_through: removed,
                 stream_cut: previous_cut,
                 complete: false,
             };
@@ -96,7 +83,7 @@ impl StoreTaskFeed {
         for _ in 0..self.config.scan_pages {
             let page = self
                 .stored_page(
-                    &self.layout.ev(&request.sid)?,
+                    &main_stream,
                     progress.value.after,
                     progress.value.fixed_head,
                 )
@@ -121,11 +108,7 @@ impl StoreTaskFeed {
                 } else {
                     let proof_key = self.layout.effect_completion(&stored.effect)?;
                     if !completions.contains_key(&proof_key) {
-                        let proof = if self.config.stream_output {
-                            self.stream_event_completion(&stored.effect, &stored.event).await?
-                        } else {
-                            self.completion(&stored.effect).await?
-                        };
+                        let proof = self.stream_event_completion(&stored.effect, &stored.event).await?;
                         let Some(proof) = proof else {
                             return Ok(TrimOutcome::NotCovered);
                         };
@@ -134,7 +117,7 @@ impl StoreTaskFeed {
                     let covered = match completions.get(&proof_key).map(|proof| &proof.operation) {
                         Some(CompletedOperation::Append { first, last, .. }) =>
                             (*first..=*last).contains(&stored.event.id),
-                        Some(CompletedOperation::WorkingV2 { event, tid }) =>
+                        Some(CompletedOperation::Working { event, tid }) =>
                             *event == stored.event.id && *tid == stored.event.tid,
                         _ => false,
                     };
@@ -159,7 +142,7 @@ impl StoreTaskFeed {
                 }
                 through = Some(event.id);
             }
-            for (tid, (last, task)) in &tasks {
+            for (last, task) in tasks.values() {
                 if task.snapshot_event_id.is_none_or(|covered| covered < *last) {
                     return Ok(TrimOutcome::NotCovered);
                 }
@@ -170,26 +153,14 @@ impl StoreTaskFeed {
                     self.final_record(task, reference, status).await?;
                 }
                 self.advance_task_retention(task, *last).await?;
-                // Each display stream has its own already-persisted boundary;
-                // failure leaves extra bytes and a safe logical Gap. Main-stream
-                // deletion waits for the entire fixed cut below.
-                if !self.config.stream_output {
-                    self.trim_display_through(&self.layout.task_display_ev(tid)?, *last).await?;
-                }
             }
             let mut candidate = progress.value.clone();
             candidate.after = through;
-            candidate.verified_through = through;
             if finished {
-                if self.config.stream_output {
-                    candidate.stream_cut = Some(SessionTrimCut {
-                        keep_from: target,
-                        removed_through: through,
-                    });
-                } else {
-                    self.advance_session_retention(&request.sid, target, through).await?;
-                    self.trim_stream(&main_stream, target).await?;
-                }
+                candidate.stream_cut = Some(SessionTrimCut {
+                    keep_from: target,
+                    removed_through: through,
+                });
                 candidate.complete = true;
             }
             if !self
@@ -199,10 +170,8 @@ impl StoreTaskFeed {
                 return Err(unknown(&key));
             }
             if finished {
-                if self.config.stream_output {
-                    // Persist the logical cut first. A retry can safely repeat native trim.
-                    self.trim_stream(&main_stream, target).await?;
-                }
+                // Persist the logical cut first. A retry can safely repeat native trim.
+                self.trim_stream(&main_stream, target).await?;
                 return Ok(if target == request.keep_from {
                     TrimOutcome::Trimmed
                 } else {
@@ -251,49 +220,6 @@ impl StoreTaskFeed {
                 return Ok(());
             }
         }
-    }
-    async fn advance_session_retention(
-        &self,
-        sid: &Sid,
-        boundary: EventId,
-        through: Option<EventId>,
-    ) -> Result<(), StoreError> {
-        let key = self.layout.output_head(sid)?;
-        let mut budget = CasBudget::new();
-        loop {
-            budget.attempt(&key).await?;
-            let (version, mut head) = budget.io(&key, self.head(sid)).await?;
-            if head.keep_from.is_some_and(|value| value >= boundary) {
-                return Ok(());
-            }
-            if head.completed_head.is_none_or(|value| value < boundary) {
-                return Err(invalid("trim_uncompleted_head"));
-            }
-            head.keep_from = Some(boundary);
-            head.removed_through = head.removed_through.max(through);
-            if budget
-                .io(&key, self.write(&key, version, &head, &key))
-                .await?
-            {
-                return Ok(());
-            }
-        }
-    }
-    async fn trim_display_through(&self, key: &str, through: EventId) -> Result<(), StoreError> {
-        // Stream's minor component is u64: index+1 is representable even at
-        // EventId's u32 maximum, and removes only this verified prefix.
-        let boundary = StreamId {
-            major: through.commit.0,
-            minor: u64::from(through.index.get()) + 1,
-        };
-        tokio::time::timeout(
-            self.config.io_timeout,
-            self.stores.streams.trim(key, TrimPolicy::Before(boundary)),
-        )
-        .await
-        .map_err(|_| unknown(key))?
-        .map_err(|error| crate::error::from_write(&error, key))?;
-        Ok(())
     }
     async fn trim_stream(&self, key: &str, boundary: EventId) -> Result<(), StoreError> {
         tokio::time::timeout(

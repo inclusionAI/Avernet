@@ -22,7 +22,6 @@ pub(super) struct StreamSource {
     #[serde(flatten)]
     pub(super) effect: EffectId,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    // Keep the original wire name so rows from the final-answer POC still replay.
     pub(super) final_body: Option<FinalBodyStamp>,
 }
 
@@ -102,9 +101,6 @@ impl StoreTaskFeed {
         let OutputBody::Artifact { class: OutputClass::Output, .. } = &event.body else {
             return Ok(false);
         };
-        if !self.config.stream_output {
-            return Ok(false);
-        }
         // The first text fragment may be an upsert; subsequent fragments append.
         // One stream append persists the entire effect and its replay evidence.
         if Self::single_text_output(&request.events) {
@@ -198,8 +194,7 @@ impl StoreTaskFeed {
             return Ok(None);
         };
         let effect = &request.source.effect_id;
-        if !self.config.stream_output
-            || !matches!(
+        if !matches!(
                 event.body,
                 OutputBody::Artifact {
                     class: OutputClass::Output,

@@ -57,12 +57,6 @@ pub struct TaskFeedConfig {
     pub io_timeout: Duration,
     pub poll_interval: Duration,
     pub max_followers: usize,
-    /// Read and publish by actual stream positions in a dedicated namespace.
-    pub stream_output: bool,
-    /// Use the durable append completion to advance the visible head.
-    pub defer_append_head_update: bool,
-    /// Store terminal publication completion in the per-task marker.
-    pub compact_terminal_publication: bool,
 }
 impl Default for TaskFeedConfig {
     fn default() -> Self {
@@ -74,9 +68,6 @@ impl Default for TaskFeedConfig {
             io_timeout: Duration::from_secs(2),
             poll_interval: Duration::from_millis(250),
             max_followers: 128,
-            stream_output: false,
-            defer_append_head_update: false,
-            compact_terminal_publication: false,
         }
     }
 }
@@ -142,7 +133,7 @@ impl StoreTaskFeed {
     }
 
     fn take_first_output_attempt(&self, source: &EffectSource) -> bool {
-        self.config.stream_output && source.control_revision.is_some()
+        source.control_revision.is_some()
             && self.working_commits.as_ref().is_some_and(|sessions| sessions.take_first_output_attempt(source))
     }
 
@@ -158,57 +149,8 @@ impl StoreTaskFeed {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-struct AppendReservation {
-    identity: String,
-    digest: Digest,
-    effect: EffectId,
-    previous: Option<EventId>,
-    first: EventId,
-    last: EventId,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    visible_on_completion: bool,
-}
-impl AppendReservation {
-    fn append_completion(&self) -> Completion {
-        Completion {
-            schema_version: 1,
-            identity: self.identity.clone(),
-            digest: self.digest.clone(),
-            operation: CompletedOperation::Append {
-                previous: self.previous,
-                first: self.first,
-                last: self.last,
-            },
-        }
-    }
-}
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct OutputHead {
-    schema_version: u32,
-    completed_head: Option<EventId>,
-    keep_from: Option<EventId>,
-    removed_through: Option<EventId>,
-    pending: Option<AppendReservation>,
-    // Append-side provenance only, not a completion. Needed if snapshot CAS or
-    // completion creation is interrupted after advancing the first visible head.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    first_working: Option<Digest>,
-}
-impl Default for OutputHead {
-    fn default() -> Self {
-        Self {
-            schema_version: 1,
-            completed_head: None,
-            keep_from: None,
-            removed_through: None,
-            pending: None,
-            first_working: None,
-        }
-    }
-}
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 enum CompletedOperation {
-    WorkingV2 { event: EventId, tid: Tid },
+    Working { event: EventId, tid: Tid },
     Append {
         previous: Option<EventId>,
         first: EventId,
@@ -239,7 +181,6 @@ struct TrimProgress {
     keep_from: EventId,
     fixed_head: EventId,
     after: Option<EventId>,
-    verified_through: Option<EventId>,
     /// The last published cut remains valid while checking the next one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     stream_cut: Option<SessionTrimCut>,
@@ -256,7 +197,7 @@ struct SessionTrimCut {
 impl TaskPublisherPort for StoreTaskFeed {
     fn verifies_live_control(&self) -> bool { true }
 
-    async fn publish_working_v2(&self, request: PublishCommittedWorkingV2) -> Result<IdempotentWrite, StoreError> {
+    async fn publish_working(&self, request: PublishCommittedWorking) -> Result<IdempotentWrite, StoreError> {
         self.first_working(request).await
     }
     async fn append(&self, request: AppendCommittedEvents) -> Result<AppendOutcome, StoreError> {

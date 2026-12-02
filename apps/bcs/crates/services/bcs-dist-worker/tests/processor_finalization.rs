@@ -283,6 +283,8 @@ async fn local_terminal_keeps_sending_or_cancel_unknown_supervised_until_definit
                 CancelObservation::OutcomeUnknown
             );
         }
+        // Observe a fresh index sweep after the previous Supervisor visit.
+        tokio::time::advance(Duration::from_secs(1)).await;
         assert!(
             f.dispatch
                 .scan_due(
@@ -310,6 +312,7 @@ async fn local_terminal_keeps_sending_or_cancel_unknown_supervised_until_definit
         )
         .await
         .unwrap();
+        tokio::time::advance(Duration::from_secs(1)).await;
         let mut successor = DispatchSupervisor::new(
             SupervisorPorts {
                 dispatch: board.clone(),
@@ -336,6 +339,8 @@ async fn local_terminal_keeps_sending_or_cancel_unknown_supervised_until_definit
             f.archive.get_final(&session().scope, &tid).await.unwrap(),
             Some(final_record)
         );
+        // Observe a fresh index sweep after the previous Supervisor visit.
+        tokio::time::advance(Duration::from_secs(1)).await;
         assert!(
             f.dispatch
                 .scan_due(

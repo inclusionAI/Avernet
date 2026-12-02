@@ -4,7 +4,7 @@ use bcs_dist_model::*;
 use futures::stream::BoxStream;
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct PublishCommittedWorkingV2 {
+pub struct PublishCommittedWorking {
     pub source: EffectSource,
     pub previous: Option<EventId>,
     pub event: OutputEvent,
@@ -57,16 +57,15 @@ pub enum TrimOutcome {
 #[async_trait]
 pub trait TaskPublisherPort: Send + Sync {
     /// The provider checks the optional control revision in EffectSource along
-    /// with effect provenance, including on retries. The explicitly enabled
-    /// MVP initial Working and first-attempt text Delta publications can use
+    /// with effect provenance, including on retries. Initial Working and
+    /// first-attempt text Delta publications can use
     /// an exact, locally confirmed ordinary commit for both checks.
     fn verifies_live_control(&self) -> bool { false }
 
-    /// Reserve after the exact visible predecessor, or resume the matching
-    /// reservation. First output requires an absent head and empty streams.
-    /// Success proves both appends, the visible head, and the Task snapshot.
-    /// No multi-key atomicity.
-    async fn publish_working_v2(&self, request: PublishCommittedWorkingV2)
+    /// Append the initial Working event after its committed predecessor, then
+    /// publish its covering task snapshot. A retry can finish either write
+    /// from the same committed effect.
+    async fn publish_working(&self, request: PublishCommittedWorking)
         -> Result<IdempotentWrite, StoreError>;
     /// Older ID alone is NOT AlreadyApplied. Partial batches resume in order;
     /// compacted success needs evidence of a previously completed batch.

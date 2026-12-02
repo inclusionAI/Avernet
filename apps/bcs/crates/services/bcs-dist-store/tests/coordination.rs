@@ -121,7 +121,6 @@ fn commit(session: &AcquiredSession, seq: u64) -> CommitRequest {
 #[tokio::test]
 async fn stream_namespace_rejects_a_fork_and_an_unpublished_output_position() {
     let (_, store) = setup();
-    let store = store.with_stream_output(true);
     register(&store, "a").await;
     let claim = claim(&store, "a", None).await;
     let session = acquire(&store, &claim).await;

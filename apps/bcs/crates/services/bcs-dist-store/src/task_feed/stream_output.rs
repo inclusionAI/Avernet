@@ -1,4 +1,4 @@
-//! In the stream-based format, a durable outbox fixes the event IDs and the
+//! The durable outbox fixes the event IDs and the
 //! stream itself rejects insertion behind its last ID, including after trim.
 use super::*;
 
@@ -64,11 +64,21 @@ impl StoreTaskFeed {
         {
             return Ok(Some(proof));
         }
-        let generic = self.completion(effect).await?;
-        if generic.is_none() && matches!(event.body, OutputBody::Status { status: TaskStatus::Working, .. }) {
+        if let Some(proof) = self.completion(effect).await? {
+            let CompletedOperation::Append { first, last, .. } = proof.operation else {
+                return Err(invalid("output_event_receipt"));
+            };
+            if first == last && (matches!(event.body, OutputBody::Terminal { .. })
+                || Self::single_text_output(std::slice::from_ref(event)))
+            {
+                return Err(invalid("output_event_receipt"));
+            }
+            return Ok(Some(proof));
+        }
+        if matches!(event.body, OutputBody::Status { status: TaskStatus::Working, .. }) {
             return self.working_completion_for(&event.tid, effect).await;
         }
-        Ok(generic)
+        Ok(None)
     }
 
     async fn row_completed(&self, sid: &Sid, row: &StreamEntry) -> Result<bool, StoreError> {
@@ -79,7 +89,7 @@ impl StoreTaskFeed {
         let proof = self.stream_event_completion(&stored.effect, &event).await?;
         Ok(proof.is_some_and(|p| match p.operation {
             CompletedOperation::Append { first, last, .. } => (first..=last).contains(&event.id),
-            CompletedOperation::WorkingV2 { tid, event: id } => tid == event.tid && id == event.id,
+            CompletedOperation::Working { tid, event: id } => tid == event.tid && id == event.id,
             _ => false,
         }))
     }

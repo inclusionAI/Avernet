@@ -2,14 +2,9 @@
 mod common;
 mod task_feed_support;
 use bcs_dist_model::*;
-use bcs_dist_store::task_feed::TaskFeedConfig;
 use bcs_service_api::port::repo::distributed::task_feed::*;
 use common::*;
 use task_feed_support::*;
-
-fn config() -> TaskFeedConfig {
-    TaskFeedConfig { stream_output: true, ..Default::default() }
-}
 
 #[tokio::test]
 async fn cold_replay_finishes_each_partial_append_exactly_once() {
@@ -19,8 +14,8 @@ async fn cold_replay_finishes_each_partial_append_exactly_once() {
             let request = f.append_request(1, None, text_events(1)).await;
             f.storage.clear();
             if lose_reply { f.storage.lose_write(boundary) } else { f.storage.fail_write(boundary) };
-            let _ = f.with_config(config()).append(request.clone()).await;
-            let reopened = f.with_config(config());
+            let _ = f.reopen().append(request.clone()).await;
+            let reopened = f.reopen();
             assert!(matches!(reopened.append(request).await.unwrap(),
                 AppendOutcome::Appended | AppendOutcome::AlreadyApplied));
             let RestoredTask::Live { view, .. } = reopened.restore(&scope(), &Tid(TID.into())).await.unwrap().unwrap()
@@ -38,9 +33,9 @@ async fn a_cold_successor_requires_its_predecessor_to_have_finished() {
     let first = f.append_request(1, None, text_events(1)).await;
     // The session stream contains both entries. The completion write fails.
     f.storage.fail_write(3);
-    assert!(f.with_config(config()).append(first).await.is_err());
+    assert!(f.reopen().append(first).await.is_err());
     let next = f.append_request(2, Some(event_id(1, 2)), text_events(2)).await;
-    assert_eq!(f.with_config(config()).append(next).await.unwrap(), AppendOutcome::OutOfOrder);
+    assert_eq!(f.reopen().append(next).await.unwrap(), AppendOutcome::OutOfOrder);
 }
 
 #[tokio::test]
@@ -50,12 +45,12 @@ async fn individual_text_deltas_replay_from_the_stream_without_completion_docume
     let f = Fixture::new().await;
     let first = f.append_request(1, None, vec![text_events(1).remove(0)]).await;
     f.storage.lose_write(1);
-    assert_eq!(f.with_config(config()).append(first.clone()).await.unwrap(), AppendOutcome::Appended);
+    assert_eq!(f.reopen().append(first.clone()).await.unwrap(), AppendOutcome::Appended);
     let next = f.append_request(2, Some(first.events[0].id), vec![text_events(2).remove(1)]).await;
-    assert_eq!(f.with_config(config()).append(next.clone()).await.unwrap(), AppendOutcome::Appended);
+    assert_eq!(f.reopen().append(next.clone()).await.unwrap(), AppendOutcome::Appended);
     f.commit(3, vec![]).await;
 
-    let cold = f.with_config(config());
+    let cold = f.reopen();
     for request in [&first, &next] {
         let key = f.layout.effect_completion(&request.source.effect_id).unwrap();
         assert!(f.storage.read_document(&key).await.unwrap().is_none(), "unexpected Delta receipt {key}");
@@ -82,7 +77,7 @@ async fn a_cold_delta_publisher_checks_the_checkpoint_and_rejects_a_stale_contro
     let checkpoint_read = format!("document.read {}", f.layout.ckpt(&delta.source.commit.sid).unwrap());
     delta.source.control_revision = Some(1);
     f.storage.clear();
-    assert!(matches!(f.with_config(config()).append_delta(delta.clone()).await,
+    assert!(matches!(f.reopen().append_delta(delta.clone()).await,
         Err(bcs_service_api::port::repo::distributed::common::StoreError::NotApplied { code })
             if code == "effect_control_changed"));
     assert!(f.storage.calls().iter().any(|op| op == &checkpoint_read));
@@ -90,6 +85,6 @@ async fn a_cold_delta_publisher_checks_the_checkpoint_and_rejects_a_stale_contro
 
     delta.source.control_revision = Some(0);
     f.storage.clear();
-    assert_eq!(f.with_config(config()).append_delta(delta).await.unwrap(), AppendOutcome::Appended);
+    assert_eq!(f.reopen().append_delta(delta).await.unwrap(), AppendOutcome::Appended);
     assert!(f.storage.calls().iter().any(|op| op == &checkpoint_read));
 }

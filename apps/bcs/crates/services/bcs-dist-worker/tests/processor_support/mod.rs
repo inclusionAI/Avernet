@@ -255,7 +255,7 @@ impl Fixture {
         shards: Vec<ShardId>,
     ) -> Self {
         Self::with_coordination_documents(
-            runner, readers, watches, receipts, shards, |model| model, TaskFeedConfig::default(),
+            runner, readers, watches, receipts, shards, |model| model,
         ).await
     }
     pub async fn with_coordination_documents(
@@ -265,7 +265,6 @@ impl Fixture {
         receipts: usize,
         shards: Vec<ShardId>,
         documents: impl FnOnce(Arc<Model>) -> Arc<dyn bcs_store_api::document::DocumentStorePlugin>,
-        output_config: TaskFeedConfig,
     ) -> Self {
         let model = Arc::new(Model::default());
         let coordination_documents = documents(model.clone());
@@ -278,10 +277,9 @@ impl Fixture {
         );
         let layout = KeyLayout::new("processor", "test").unwrap();
         let clock = Arc::new(ClockAt(AtomicI64::new(1000)));
-        let stream_output = output_config.stream_output;
         let coordination = Arc::new(
             CoordinationStore::new(coordination_documents, model.clone(), model.clone(), layout.clone())
-                .unwrap().with_stream_output(stream_output),
+                .unwrap(),
         );
         let control = Arc::new(FaultControl {
             inner: coordination.clone(),
@@ -343,7 +341,7 @@ impl Fixture {
             },
             Arc::new(OutputProjectionService),
             layout.clone(),
-            output_config,
+            TaskFeedConfig::default(),
         ).unwrap();
         let feed = Arc::new(if shared_documents {
             feed.with_confirmed_working_commits(coordination.clone()).unwrap()
@@ -390,7 +388,7 @@ impl Fixture {
                 membership: coordination.clone(),
             },
             layout.clone(),
-            DispatchConfig { journal_free: stream_output, ..DispatchConfig::default() },
+            DispatchConfig::default(),
         )
         .unwrap();
         let dispatch = Arc::new(if shared_documents {

@@ -749,12 +749,12 @@ fn first_working_is_one_covered_effect_but_a_later_round_keeps_the_prior_head() 
     let effects = first.outbox.unwrap().effects;
     assert_eq!(effects.len(), 1);
     let body = serde_json::to_value(&effects[0].kind).unwrap();
-    assert_eq!(body["kind"], "publish_working_v2");
+    assert_eq!(body["kind"], "publish_working");
     assert_eq!(body["event"]["id"], body["snapshot"]["snapshot_event_id"]);
     let mut later = initial();
     later.commit_seq = CommitSeq(4);
     later.last_event_id = Some(EventId { commit: CommitSeq(3), index: std::num::NonZeroU32::MIN });
     let effects = make(&later).outbox.unwrap().effects;
-    assert!(matches!(&effects[..], [Effect { kind: EffectKind::PublishWorkingV2 { previous, event, snapshot }, .. }]
+    assert!(matches!(&effects[..], [Effect { kind: EffectKind::PublishWorking { previous, event, snapshot }, .. }]
         if *previous == later.last_event_id && snapshot.snapshot_event_id == Some(event.id)));
 }

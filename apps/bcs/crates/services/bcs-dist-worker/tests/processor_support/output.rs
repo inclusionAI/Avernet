@@ -24,8 +24,8 @@ impl TaskPublisherPort for FaultPublisher {
         self.combined_control.load(Ordering::SeqCst) && self.inner.verifies_live_control()
     }
 
-    async fn publish_working_v2(&self, r: PublishCommittedWorkingV2) -> Result<IdempotentWrite, StoreError> {
-        self.inner.publish_working_v2(r).await
+    async fn publish_working(&self, r: PublishCommittedWorking) -> Result<IdempotentWrite, StoreError> {
+        self.inner.publish_working(r).await
     }
     async fn append(&self, r: AppendCommittedEvents) -> Result<AppendOutcome, StoreError> {
         self.attempt_append(r, false).await

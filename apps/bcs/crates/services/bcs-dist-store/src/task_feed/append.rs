@@ -1,10 +1,5 @@
 use super::*;
-use storage::{MAX_EVENT_BYTES, bounded_bytes, display_event};
-
-enum ReserveOutcome {
-    Reserved(Option<Version>, OutputHead),
-    Finished(AppendOutcome),
-}
+use storage::{MAX_EVENT_BYTES, bounded_bytes};
 
 impl StoreTaskFeed {
     pub(super) async fn append_batch(
@@ -43,7 +38,7 @@ impl StoreTaskFeed {
             },
         };
         let verified = request.source.control_revision.is_some();
-        let local_delta = from_delta && self.config.stream_output && Self::single_text_output(&request.events)
+        let local_delta = from_delta && Self::single_text_output(&request.events)
             && self.working_commits.as_ref().is_some_and(|sessions| sessions.has_local_output_commit(&request.source, &kind))
             && self.take_first_output_attempt(&request.source);
         let mut stamp_body = local_delta || (verified && self.verify_append(&request, &kind).await?);
@@ -53,7 +48,7 @@ impl StoreTaskFeed {
             return Ok(outcome);
         }
         if request.source.content_digest != digest {
-            return self.classify_rejected_append(&request, invalid("output_effect_digest")).await;
+            return self.classify_rejected_append(&request, &digest, invalid("output_effect_digest")).await;
         }
         if !verified {
             match self.verify_append(&request, &kind).await {
@@ -62,11 +57,11 @@ impl StoreTaskFeed {
                     if let Some(outcome) = self.replayed_append(&request, &kind, &completion, last).await? {
                         return Ok(outcome);
                     }
-                    return self.classify_rejected_append(&request, error).await;
+                    return self.classify_rejected_append(&request, &digest, error).await;
                 }
             }
         }
-        let mut body_receipt = if stamp_body {
+        let body_receipt = if stamp_body {
             Some(FinalBodyReceipt::new(&request.source.effect_id, &request.events[0], request.previous, &completion)?)
         } else { None };
         let mut previous = request.previous;
@@ -106,64 +101,41 @@ impl StoreTaskFeed {
             .await?;
             encoded.push(bounded_bytes(event, MAX_EVENT_BYTES)?);
         }
-        let reserved = if self.config.stream_output {
-            if !self.stream_predecessor(&request.source.commit.sid, request.previous, first).await? {
-                // Another publisher may have completed and trimmed this exact
-                // batch after our authority check. Its receipt still proves replay.
-                return Ok(self.replayed_append(&request, &kind, &completion, last).await?
-                    .unwrap_or(AppendOutcome::OutOfOrder));
-            }
-            None
-        } else {
-            match self.reserve_append(&request, &completion, &kind, first, last).await? {
-                ReserveOutcome::Reserved(version, head) => Some((version, head)),
-                ReserveOutcome::Finished(outcome) => return Ok(outcome),
-            }
-        };
+        if !self.stream_predecessor(&request.source.commit.sid, request.previous, first).await? {
+            // A concurrent publisher may have completed and trimmed this batch.
+            return Ok(self.replayed_append(&request, &kind, &completion, last).await?
+                .unwrap_or(AppendOutcome::OutOfOrder));
+        }
         for (event, bytes) in request.events.iter().zip(encoded) {
-            let display_bytes = (!self.config.stream_output && display_event(event)).then(|| bytes.clone());
-            let exact_format = self.append_stamped(
+            self.append_stamped(
                 &self.layout.ev(&request.source.commit.sid)?,
                 event.id,
                 &request.source.effect_id,
                 bytes,
                 body_receipt.as_ref().map(|r| &r.stamp),
             ).await?;
-            if !exact_format { body_receipt = None; }
-            // Readers of the original head-based format restore from the display stream.
-            if let Some(bytes) = display_bytes {
-                self.append_one(
-                    &self.layout.task_display_ev(&event.tid)?,
-                    event.id,
-                    &request.source.effect_id,
-                    bytes,
-                )
-                .await?;
-            }
         }
         if body_receipt.is_none() && self.compact_append_task(&request.events).is_none() {
             self.complete(&request.source.effect_id, &completion).await?;
         }
-        if let Some(reserved) = reserved {
-            if !reserved.1.pending.as_ref().is_some_and(|pending| pending.visible_on_completion) {
-                self.finish_append(&request.source, &completion, Some(reserved)).await?;
-            }
-        }
         self.retain_terminal(&request.source, kind, completion, false)
             .await.map_err(|error| after_write(error, "terminal_append_marker"))?;
-        if self.config.stream_output {
-            self.remember_stream_output(&request.source.commit.sid, last, body_receipt);
-        }
+        self.remember_stream_output(&request.source.commit.sid, last, body_receipt);
         Ok(AppendOutcome::Appended)
     }
 
     // On rejection, a changed shape may hide the original proof locator.
     // Finding that effect can establish a conflict, never authorize new output.
     async fn classify_rejected_append(
-        &self, request: &AppendCommittedEvents, error: StoreError,
+        &self, request: &AppendCommittedEvents, requested: &Digest, error: StoreError,
     ) -> Result<AppendOutcome, StoreError> {
-        if !matches!(error, StoreError::Invalid { .. }) || !self.config.stream_output { return Err(error); }
+        if !matches!(error, StoreError::Invalid { .. }) { return Err(error); }
         let effect = &request.source.effect_id;
+        // A changed request can hide the original batch receipt behind a
+        // singleton shape. A different durable digest still proves conflict.
+        if self.completion(effect).await?.is_some_and(|receipt| &receipt.digest != requested) {
+            return Ok(AppendOutcome::ContentConflict);
+        }
         let prefix = format!("{}.", effect.sid.0);
         let mut checked = std::collections::BTreeSet::new();
         for event in &request.events {
@@ -187,114 +159,22 @@ impl StoreTaskFeed {
         if let Some(outcome) = self.replayed_body(request, completion).await? {
             return Ok(Some(outcome));
         }
-        let marker = match self.compact_append_task(&request.events) {
-            Some(tid) => self.terminal_append_completion(&request.source.effect_id, tid, None).await?,
-            None => None,
+        let (found, may_owe_marker) = match self.compact_append_task(&request.events) {
+            Some(tid) => (
+                self.terminal_append_completion(&request.source.effect_id, tid, None).await?, false,
+            ),
+            None if Self::single_text_output(&request.events) => return Ok(None),
+            None => (self.completion(&request.source.effect_id).await?, true),
         };
-        let repair_marker = marker.is_none();
-        let found = match marker {
-            Some(proof) => proof,
-            None => {
-                let Some(proof) = self.completion(&request.source.effect_id).await? else {
-                    return Ok(None);
-                };
-                proof
-            }
-        };
+        let Some(found) = found else { return Ok(None) };
         if &found != completion { return Ok(Some(AppendOutcome::ContentConflict)); }
-        let removed = self.replayed_removal(&request.source, completion).await?;
-        if repair_marker {
-            // Earlier formats wrote the generic receipt before the terminal marker.
+        let removed = self.stream_removed_through(&request.source.commit.sid).await?;
+        if may_owe_marker && request.events.iter().any(|event| matches!(event.body, OutputBody::Terminal { .. })) {
+            // A multi-event batch writes its shared receipt before per-task terminal markers.
             self.retain_terminal(&request.source, kind.clone(), completion.clone(), true)
                 .await.map_err(|error| after_write(error, "terminal_append_marker"))?;
         }
         self.append_replay_outcome(request, last, removed).map(Some)
-    }
-
-    async fn reserve_append(
-        &self,
-        request: &AppendCommittedEvents,
-        completion: &Completion,
-        kind: &EffectKind,
-        first: EventId,
-        last: EventId,
-    ) -> Result<ReserveOutcome, StoreError> {
-        let reservation = AppendReservation {
-            identity: completion.identity.clone(),
-            digest: completion.digest.clone(),
-            effect: request.source.effect_id.clone(),
-            previous: request.previous,
-            first,
-            last,
-            visible_on_completion: self.config.defer_append_head_update,
-        };
-        let key = self.layout.output_head(&request.source.commit.sid)?;
-        let mut budget = CasBudget::new();
-        let reserved = loop {
-            budget.attempt(&key).await?;
-            let (version, mut head) = budget
-                .io(&key, self.head(&request.source.commit.sid))
-                .await?;
-            if let Some(pending) = &head.pending {
-                // A reopened writer follows the format of the existing reservation.
-                let mut expected = reservation.clone();
-                expected.visible_on_completion = pending.visible_on_completion;
-                if pending != &expected {
-                    return Ok(ReserveOutcome::Finished(AppendOutcome::OutOfOrder));
-                }
-                break (version, head);
-            }
-            if head.completed_head != request.previous {
-                // A same-effect writer may have completed after our first lookup.
-                if head.completed_head.is_some_and(|visible| visible >= last)
-                    && self.completion(&request.source.effect_id).await?.as_ref() == Some(completion)
-                {
-                    self.retain_terminal(&request.source, kind.clone(), completion.clone(), true)
-                        .await.map_err(|error| after_write(error, "terminal_append_marker"))?;
-                    return Ok(ReserveOutcome::Finished(self.append_replay_outcome(request, last, head.removed_through)?));
-                }
-                return Ok(ReserveOutcome::Finished(AppendOutcome::OutOfOrder));
-            }
-            if version.is_none() {
-                // A lost head must not authorize resetting an extant stream.
-                let existing = budget
-                    .io(&key, async {
-                        self.stores
-                            .streams
-                            .range(
-                                &self.layout.ev(&request.source.commit.sid)?,
-                                Bound::Unbounded,
-                                Bound::Unbounded,
-                                NonZeroU32::MIN,
-                                true,
-                            )
-                            .await
-                            .map_err(|e| crate::error::from_read(&e))
-                    })
-                    .await?;
-                if !existing.entries.is_empty() {
-                    return Err(invalid("output_head_missing"));
-                }
-            }
-            head.first_working = None;
-            head.pending = Some(reservation.clone());
-            if let Some(written) = budget
-                .io(&key, self.write_version(&key, version, &head, &key))
-                .await?
-            {
-                break (Some(written), head);
-            }
-        };
-        Ok(ReserveOutcome::Reserved(reserved.0, reserved.1))
-    }
-
-    async fn replayed_removal(
-        &self, source: &EffectSource, completion: &Completion,
-    ) -> Result<Option<EventId>, StoreError> {
-        if self.config.stream_output {
-            return self.stream_removed_through(&source.commit.sid).await;
-        }
-        Ok(self.finish_append(source, completion, None).await?.removed_through)
     }
 
     pub(super) async fn append_one(
@@ -304,12 +184,12 @@ impl StoreTaskFeed {
         effect: &EffectId,
         bytes: Vec<u8>,
     ) -> Result<(), StoreError> {
-        self.append_stamped(key, id, effect, bytes, None).await.map(drop)
+        self.append_stamped(key, id, effect, bytes, None).await
     }
     async fn append_stamped(
         &self, key: &str, id: EventId, effect: &EffectId, bytes: Vec<u8>, stamp: Option<&FinalBodyStamp>,
-    ) -> Result<bool, StoreError> {
-        let mut fields = BTreeMap::from([
+    ) -> Result<(), StoreError> {
+        let fields = BTreeMap::from([
             ("event".to_owned(), bytes),
             ("effect".to_owned(), bounded_bytes(&StreamSource { effect: effect.clone(), final_body: stamp.cloned() }, 1024)?),
         ]);
@@ -321,7 +201,7 @@ impl StoreTaskFeed {
         )
         .await;
         match result {
-            Ok(Ok(actual)) if actual == stream_id(id) => return Ok(true),
+            Ok(Ok(actual)) if actual == stream_id(id) => return Ok(()),
             Ok(Err(
                 bcs_store_api::StoreError::IdNotIncreasing
                 | bcs_store_api::StoreError::OutcomeUnknown(_),
@@ -351,13 +231,7 @@ impl StoreTaskFeed {
                     && page.entries[0].id == stream_id(id)
                     && page.entries[0].fields == fields =>
             {
-                Ok(true)
-            }
-            Ok(page) if stamp.is_some() && page.entries.len() == 1 && page.entries[0].id == stream_id(id) => {
-                // A previous writer may have appended the legacy row and crashed
-                // before its separate completion. Finish it in the original format.
-                fields.insert("effect".into(), bounded_bytes(effect, 1024)?);
-                if page.entries[0].fields == fields { Ok(false) } else { Err(invalid("output_existing_content_conflict")) }
+                Ok(())
             }
             Ok(page) if !page.entries.is_empty() => {
                 Err(invalid("output_existing_content_conflict"))
@@ -366,55 +240,6 @@ impl StoreTaskFeed {
         }
     }
 
-    async fn finish_append(
-        &self,
-        source: &EffectSource,
-        completion: &Completion,
-        mut reserved: Option<(Option<Version>, OutputHead)>,
-    ) -> Result<OutputHead, StoreError> {
-        let CompletedOperation::Append {
-            previous,
-            first,
-            last,
-        } = completion.operation
-        else {
-            return Err(invalid("output_completion_kind"));
-        };
-        let key = self.layout.output_head(&source.commit.sid)?;
-        let mut budget = CasBudget::new();
-        loop {
-            budget.attempt(&key).await?;
-            let (version, mut head) = match reserved.take() {
-                Some(confirmed) => confirmed,
-                None => budget.io(&key, self.head_with_completion(
-                    &source.commit.sid, Some((&source.effect_id, completion)),
-                )).await?,
-            };
-            if head.completed_head.is_some_and(|id| id >= last) {
-                return Ok(head);
-            }
-            let expected = AppendReservation {
-                identity: completion.identity.clone(),
-                digest: completion.digest.clone(),
-                effect: source.effect_id.clone(),
-                previous,
-                first,
-                last,
-                visible_on_completion: false,
-            };
-            if head.pending.as_ref() != Some(&expected) || head.completed_head != previous {
-                return Err(invalid("output_completion_head"));
-            }
-            head.completed_head = Some(last);
-            head.pending = None;
-            if budget
-                .io(&key, self.write(&key, version, &head, &key))
-                .await?
-            {
-                return Ok(head);
-            }
-        }
-    }
     fn append_replay_outcome(
         &self,
         request: &AppendCommittedEvents,

@@ -103,6 +103,12 @@ async fn missing_terminal_evidence_is_not_invented_and_old_revision_is_reloaded(
     assert!(h.board.reschedule_calls.lock().unwrap().is_empty());
     h.board.fake_evidence.store(false, Ordering::SeqCst);
     h.board.old_revision.store(true, Ordering::SeqCst);
+    // The completed schedule sweep waits a second before revisiting this shard.
+    tokio::time::advance(std::time::Duration::from_secs(1)).await;
+    h.drive(&mut s, 24).await;
+    assert_eq!(h.inbox.requests.lock().unwrap().len(), 1);
+    // The stale revision left the dispatch due for the following sweep.
+    tokio::time::advance(std::time::Duration::from_secs(1)).await;
     h.drive(&mut s, 24).await;
     assert_eq!(h.inbox.requests.lock().unwrap().len(), 2);
     let requests = h.inbox.requests.lock().unwrap().clone();
@@ -199,6 +205,8 @@ async fn reconstructing_the_supervisor_after_unknown_return_keeps_the_same_busin
     }
     drop(first);
     let mut replacement = h.supervisor();
+    // Both Supervisors use the same store and its sweep cadence.
+    tokio::time::advance(std::time::Duration::from_secs(1)).await;
     h.drive(&mut replacement, 20).await;
     let requests = h.inbox.requests.lock().unwrap().clone();
     assert_eq!(requests.len(), 2);
@@ -546,10 +554,7 @@ async fn partial_index_page_yields_to_the_next_shard_before_draining_a_hot_shard
                 membership: h.members.clone(),
             },
             layout,
-            DispatchConfig {
-                journal_free: true,
-                ..Default::default()
-            },
+            DispatchConfig::default(),
         )
         .unwrap(),
     );

@@ -204,7 +204,7 @@ pub(super) fn apply_decision(
         let snapshot = published(metadata, content.clone(), task.output_usage, candidate.commit_seq,
             candidate.last_event_id, now);
         if let Some(event) = outputs.pop() {
-            kinds.push(EffectKind::PublishWorkingV2 { previous: before.last_event_id, event, snapshot });
+            kinds.push(EffectKind::PublishWorking { previous: before.last_event_id, event, snapshot });
         } else {
             kinds.push(EffectKind::PublishSnapshot { snapshot });
         }

@@ -71,10 +71,10 @@ pub(super) fn validate_batch(
             return Err(EffectFailure::Blocked("outbox_effect_identity"));
         }
         match &effect.kind {
-            EffectKind::PublishWorkingV2 { .. } if appended || published => {
+            EffectKind::PublishWorking { .. } if appended || published => {
                 return Err(EffectFailure::Blocked("outbox_output_order"));
             }
-            EffectKind::PublishWorkingV2 { .. } | EffectKind::PublishSnapshot { .. } => published = true,
+            EffectKind::PublishWorking { .. } | EffectKind::PublishSnapshot { .. } => published = true,
             EffectKind::AppendEvents { .. } if published => {
                 return Err(EffectFailure::Blocked("outbox_output_order"));
             }
@@ -95,7 +95,7 @@ impl EffectPorts {
     pub(super) fn can_verify_control(&self, effect: &Effect) -> bool {
         match effect.kind {
             EffectKind::AppendEvents { .. } | EffectKind::PublishSnapshot { .. }
-            | EffectKind::PublishWorkingV2 { .. } => self.output.verifies_live_control(),
+            | EffectKind::PublishWorking { .. } => self.output.verifies_live_control(),
             EffectKind::CreateDispatch { .. } | EffectKind::RequestCancel { .. }
             | EffectKind::PushInput { .. } => self.dispatch.verifies_live_control(),
             EffectKind::SaveResult { .. } => self.results.verifies_live_control(),
@@ -183,12 +183,12 @@ impl EffectPorts {
         delta_tid: Option<&Tid>,
     ) -> Result<Option<(Tid, BlobRef)>, EffectFailure> {
         match kind {
-            EffectKind::PublishWorkingV2 { previous, event, snapshot } => {
+            EffectKind::PublishWorking { previous, event, snapshot } => {
                 // Only a fresh live publication proves the version written on this path.
                 // Recovery, duplicate receipts and superseded snapshots use current storage.
                 *last_publication = None;
                 let live = source.control_revision.is_some();
-                let outcome = self.output.publish_working_v2(PublishCommittedWorkingV2 {
+                let outcome = self.output.publish_working(PublishCommittedWorking {
                     source, previous: *previous, event: event.clone(), snapshot: snapshot.clone(),
                 }).await?;
                 if outcome == IdempotentWrite::ContentConflict {

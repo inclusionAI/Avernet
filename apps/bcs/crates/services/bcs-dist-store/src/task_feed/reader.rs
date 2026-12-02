@@ -202,7 +202,7 @@ impl StoreTaskFeed {
                 .display(&task.content.snapshot, &task.output_limits)
                 .await?;
             let mut content = task.content.clone();
-            if point_lookup && self.config.stream_output && content.status == TaskStatus::Submitted
+            if point_lookup && content.status == TaskStatus::Submitted
                 && task.source_commit == CommitSeq(0) && task.snapshot_event_id.is_none()
             {
                 content.snapshot = Payload::Inline(encode_json(&display)?);
@@ -210,22 +210,12 @@ impl StoreTaskFeed {
                     content, covered_through: None };
                 return Ok(Some(RestoredTask::Live { view, cursor: self.cursor(&task.sid, tid, None)? }));
             }
-            let stream_key = if self.config.stream_output {
-                self.layout.ev(&task.sid)?
-            } else {
-                self.layout.task_display_ev(tid)?
-            };
-            let final_snapshot = self.config.stream_output && terminal_status(content.status).is_some();
+            let stream_key = self.layout.ev(&task.sid)?;
+            let final_snapshot = terminal_status(content.status).is_some();
             let through = if final_snapshot {
                 task.snapshot_event_id
-            } else if self.config.stream_output {
-                self.stream_tail(&stream_key).await?.max(task.snapshot_event_id)
             } else {
-                let (_, head) = self.head(&task.sid).await?;
-                if task.snapshot_event_id > head.completed_head {
-                    return Err(invalid("snapshot_ahead_of_output"));
-                }
-                head.completed_head
+                self.stream_tail(&stream_key).await?.max(task.snapshot_event_id)
             };
             if !final_snapshot && self.has_gap(&task, task.snapshot_event_id).await? {
                 continue;
@@ -248,19 +238,12 @@ impl StoreTaskFeed {
                     if events.is_empty() {
                         // A concurrent trim can remove the display cut. Retry with the
                         // current snapshot, rather than minting a cursor past unseen rows.
-                        if self.config.stream_output {
-                            break;
-                        }
-                        finished = true;
                         break;
                     }
                     for event in events {
                         after = Some(event.id);
-                        if self.config.stream_output && (event.tid != *tid || !storage::display_event(&event)) {
+                        if event.tid != *tid || !storage::display_event(&event) {
                             continue;
-                        }
-                        if event.tid != *tid {
-                            return Err(invalid("display_stream_task"));
                         }
                         covered = after;
                         self.fold(&task, &mut content, &mut display, event).await?;
@@ -268,7 +251,7 @@ impl StoreTaskFeed {
                     finished = after == Some(through);
                 }
                 if !finished {
-                    if self.config.stream_output && self.has_gap(&task, task.snapshot_event_id).await? {
+                    if self.has_gap(&task, task.snapshot_event_id).await? {
                         continue;
                     }
                     return Err(unavailable("restore_page_budget"));
@@ -281,14 +264,13 @@ impl StoreTaskFeed {
             }
             // Follow must still deliver trailing Thinking for this task. The last
             // scanned session row can be newer than this task's rendered view.
-            let covered_through = if self.config.stream_output { covered } else { through };
             content.snapshot = Payload::Inline(encode_json(&display)?);
             let view = TaskView {
                 scope: scope.clone(),
                 sid: task.sid.clone(),
                 tid: tid.clone(),
                 content,
-                covered_through,
+                covered_through: covered,
             };
             if let Some(status) = terminal_status(view.content.status) {
                 let reference = view
@@ -303,7 +285,7 @@ impl StoreTaskFeed {
                 return Ok(Some(RestoredTask::Final(view)));
             }
             return Ok(Some(RestoredTask::Live {
-                cursor: self.cursor(&task.sid, tid, covered_through)?,
+                cursor: self.cursor(&task.sid, tid, covered)?,
                 view,
             }));
         }
@@ -325,11 +307,7 @@ impl StoreTaskFeed {
         if self.has_gap(&task.value, after).await? {
             return Ok(ResumeCheck::Gap);
         }
-        if self.config.stream_output {
-            self.validate_stream_position(&cursor.sid, after).await?;
-        } else if after > self.head(&cursor.sid).await?.1.completed_head {
-            return Err(invalid("output_cursor_future"));
-        }
+        self.validate_stream_position(&cursor.sid, after).await?;
         Ok(ResumeCheck::Valid)
     }
 
@@ -458,9 +436,7 @@ impl TaskReaderPort for StoreTaskFeed {
             self.projection
                 .validate_task_limits(task, &task.output_limits)
                 .map_err(|_| invalid("task_snapshot_limits"))?;
-            if self.config.stream_output {
-                self.remember_submitted(stored);
-            }
+            self.remember_submitted(stored);
         }
         Ok(stored.map(|stored| stored.value.snapshot))
     }

@@ -93,22 +93,22 @@ async fn drive(worker: &Fixture, app: &Router, id: &str, want: &str, stage: &'st
 #[tokio::test]
 async fn measure_stream_io() {
     let count = std::env::var("PROBE_DELTAS").unwrap_or_else(|_| "0".into()).parse().unwrap();
-    run_probe(std::env::var_os("PROBE_STREAM_OUTPUT").is_some(), count, false).await;
+    run_probe(count, false).await;
 }
 
 #[tokio::test]
 async fn zero_delta_worker_write_and_replay() {
-    run_probe(true, 0, false).await;
-    run_probe(true, 0, true).await;
+    run_probe(0, false).await;
+    run_probe(0, true).await;
 }
 
 #[tokio::test]
 async fn one_text_delta_uses_the_committed_checkpoint_and_replays_a_lost_reply() {
-    run_probe(true, 1, false).await;
-    run_probe(true, 1, true).await;
+    run_probe(1, false).await;
+    run_probe(1, true).await;
 }
 
-async fn run_probe(stream_output: bool, count: usize, lose_append: bool) {
+async fn run_probe(count: usize, lose_append: bool) {
     let f = Fixture::with_coordination_documents(
         Arc::new(RunnerRegistry::new(DirectA2aRunner)),
         64,
@@ -116,12 +116,6 @@ async fn run_probe(stream_output: bool, count: usize, lose_append: bool) {
         256,
         vec![ShardId(0)],
         |model| model,
-        bcs_dist_store::task_feed::TaskFeedConfig {
-            stream_output,
-            defer_append_head_update: std::env::var_os("PROBE_DEFER_HEAD").is_some(),
-            compact_terminal_publication: std::env::var_os("PROBE_COMPACT_PUBLICATION").is_some(),
-            ..Default::default()
-        },
     )
     .await;
     f.model.measure_io.store(true, Ordering::Relaxed);
@@ -180,7 +174,7 @@ async fn run_probe(stream_output: bool, count: usize, lose_append: bool) {
             .scope("gateway", send(&app, text, context.as_deref(), None))
             .await;
         let tid = r["result"]["task"]["id"].as_str().unwrap();
-        if stream_output && count == 0 && text == "measure" {
+        if count == 0 && text == "measure" {
             let view = IO_MEASUREMENT_STAGE.scope("queued_get", rpc(&app, "GetTask", json!({"id":tid}))).await;
             assert_eq!(view["result"]["status"]["state"], "TASK_STATE_SUBMITTED", "{view}");
             let log = f.model.store_operations.lock().unwrap();
@@ -284,7 +278,7 @@ async fn run_probe(stream_output: bool, count: usize, lose_append: bool) {
             let lengths = groups.values().copied().collect::<Vec<_>>();
             println!("BATCHES|{lengths:?}");
             let log = f.model.store_operations.lock().unwrap().clone();
-            if stream_output && count == 1 && !inject_append {
+            if count == 1 && !inject_append {
                 let before_delta_output: Vec<_> = log.iter()
                     .filter(|op| op.starts_with("worker_final|"))
                     .take_while(|op| !(op.contains("|stream.append|") && op.contains(":ev:")))
@@ -294,7 +288,7 @@ async fn run_probe(stream_output: bool, count: usize, lose_append: bool) {
                 assert!(before_delta_output[commit + 1..].iter().all(|op| !op.contains(":ckpt:")),
                     "unexpected checkpoint read before publishing the committed Delta: {before_delta_output:?}");
             }
-            if count == 0 && !lose_working && stream_output {
+            if count == 0 && !lose_working {
                 // The tick may first replay the preceding task. Start the count
                 // when the Worker fetches this task's Start from the inbox.
                 let start: Vec<_> = log.iter().filter(|op| op.starts_with("worker_start|"))

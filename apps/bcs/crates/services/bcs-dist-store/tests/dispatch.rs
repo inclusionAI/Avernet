@@ -13,7 +13,7 @@ async fn creation_retains_provenance_and_repairs_missing_schedule() {
     let request = f.create().await;
     f.base
         .storage
-        .remove(&f.base.layout.sched(ShardId(42)), &[spec().did.0.clone()])
+        .remove(&f.base.layout.sched(ShardId(42)), &[format!("1/{}", spec().did.0)])
         .await
         .unwrap();
     f.base.commit(2, vec![]).await;
@@ -35,41 +35,6 @@ async fn creation_retains_provenance_and_repairs_missing_schedule() {
         f.board.create(changed).await.unwrap(),
         IdempotentWrite::ContentConflict
     );
-}
-
-#[tokio::test]
-async fn a_persisted_create_intent_survives_failure_and_independent_scan() {
-    let f = Fixture::new().await;
-    let spec = spec();
-    let source = f
-        .base
-        .commit(
-            1,
-            vec![
-                bcs_service_api::port::repo::distributed::session::EffectKind::CreateDispatch {
-                    spec: spec.clone(),
-                },
-            ],
-        )
-        .await
-        .remove(0);
-    f.base.storage.fail_write(2);
-    assert!(matches!(
-        f.board
-            .create(CreateCommittedDispatch {
-                source,
-                spec: spec.clone()
-            })
-            .await,
-        Err(StoreError::OutcomeUnknown { .. })
-    ));
-    let due = f
-        .reopen()
-        .scan_due(ShardId(42), TimestampMillis(1), page())
-        .await
-        .unwrap();
-    assert!(due.items.contains(&spec.did));
-    assert!(f.board.get(&spec.did).await.unwrap().is_some());
 }
 
 #[tokio::test]
@@ -331,21 +296,19 @@ async fn takeover_preserves_a_concurrent_worker_cancel_in_the_same_document() {
 }
 
 #[tokio::test]
-async fn fresh_create_uses_the_reservation_and_create_receipt_not_dispatch_reads() {
+async fn create_registers_schedule_and_notifies_from_confirmed_route() {
     let f = Fixture::new().await;
     f.base.storage.clear();
     let first = f.create().await.spec;
     f.board.notify(&first.pool, &first.did).await.unwrap();
-    let journal = f.base.layout.dispatch_journal(ShardId(42));
     let sched = f.base.layout.sched(ShardId(42));
-    let check = |expected_reads, did: &Did| {
+    let check = |did: &Did| {
         let calls = f.base.storage.calls();
         let disp = f.base.layout.disp(did).unwrap();
-        assert_eq!(calls.iter().filter(|c| **c == format!("document.read {journal}")).count(), expected_reads, "{calls:?}");
         assert!(!calls.contains(&format!("json.get {disp}")), "{calls:?}");
-        assert!(!calls.contains(&format!("zset.add {sched}")), "{calls:?}");
+        assert!(calls.contains(&format!("zset.add {sched}")), "{calls:?}");
     };
-    check(1, &first.did);
+    check(&first.did);
     let mut second = first.clone();
     second.did.0.push('b');
     let source = f.base.commit(2, vec![bcs_service_api::port::repo::distributed::session::EffectKind::CreateDispatch { spec: second.clone() }]).await.remove(0);
@@ -354,34 +317,11 @@ async fn fresh_create_uses_the_reservation_and_create_receipt_not_dispatch_reads
     assert!(f.board.notify(&PoolId("wrong".into()), &second.did).await.is_err());
     f.base.storage.fail_write(1);
     assert!(f.board.notify(&second.pool, &second.did).await.is_err());
-    check(0, &second.did);
-    // A new process has no cached route. Directory scanning works without a command or an index hint.
+    check(&second.did);
+    // A new process has no cached route. The registered dispatch remains discoverable after a lost command.
     let cold = f.reopen();
     assert!(cold.notify(&PoolId("wrong".into()), &second.did).await.is_err());
     assert!(cold.scan_due(ShardId(42), TimestampMillis(1), page()).await.unwrap().items.contains(&second.did));
-}
-
-#[tokio::test]
-async fn stale_cached_reservation_cannot_replace_another_workers_registration() {
-    use bcs_service_api::port::repo::distributed::session::EffectKind;
-    use bcs_store_api::document::DocumentStorePlugin;
-    let f = Fixture::new().await;
-    let first = f.create().await.spec;
-    let other = f.reopen();
-    let journal = f.base.layout.dispatch_journal(ShardId(42));
-    for (sequence, provider) in [(2, &other), (3, &f.board)] {
-        let mut spec = first.clone();
-        spec.did.0.push_str(&sequence.to_string());
-        let source = f.base.commit(sequence, vec![EffectKind::CreateDispatch { spec: spec.clone() }]).await.remove(0);
-        f.base.storage.clear();
-        assert_eq!(provider.create(CreateCommittedDispatch { source, spec }).await.unwrap(), IdempotentWrite::Applied);
-    }
-    let calls = f.base.storage.calls();
-    let ops: Vec<_> = calls.iter().filter_map(|s| s.split_once(' ')).filter(|(_, key)| *key == journal).map(|(op, _)| op).collect();
-    assert_eq!(ops, ["document.replace", "document.read", "document.replace", "document.replace"]);
-    let value = f.base.storage.read_document(&journal).await.unwrap().unwrap().value;
-    assert_eq!(value["directory"].as_array().unwrap().len(), 3);
-    assert!(value["directory"].as_array().unwrap().iter().all(|d| d["receipts"] == 1));
 }
 
 #[tokio::test]
@@ -406,37 +346,4 @@ async fn every_command_appends_but_each_stream_trims_only_about_every_128() {
         assert_eq!(calls.iter().filter(|c| **c == format!("stream.append {key}")).count(), 256);
         assert_eq!(calls.iter().filter(|c| **c == format!("stream.trim {key}")).count(), 2);
     }
-}
-
-#[tokio::test]
-async fn cleanup_retries_a_stale_journal_read_without_consuming_another_intent() {
-    use bcs_service_api::port::repo::distributed::session::EffectKind;
-    use bcs_store_api::document::DocumentStorePlugin;
-    let f = Fixture::new().await;
-    let a = spec();
-    let mut b = a.clone();
-    b.did.0.push('b');
-    let sources = f.base.commit(1, vec![
-        EffectKind::CreateDispatch { spec: a.clone() },
-        EffectKind::CreateDispatch { spec: b.clone() },
-    ]).await;
-    let first = CreateCommittedDispatch { source: sources[0].clone(), spec: a };
-    let second = CreateCommittedDispatch { source: sources[1].clone(), spec: b };
-    let journal = f.base.layout.dispatch_journal(ShardId(42));
-    let pause = f.base.storage.pause_after("document.create", &journal, 1); // A has reserved the older version
-    let board = f.reopen();
-    let create = tokio::spawn(async move { board.create(first).await });
-    pause.reached().await;
-    f.base.storage.fail_write(2); // B reserved in the journal; its dispatch write did not land
-    assert!(f.board.create(second.clone()).await.is_err());
-    pause.resume();
-    assert_eq!(create.await.unwrap().unwrap(), IdempotentWrite::Applied);
-    let root = f.base.storage.read_document(&journal).await.unwrap().unwrap().value;
-    let pending = root["pending"].as_array().unwrap();
-    assert_eq!(pending.len(), 1);
-    assert_eq!(pending[0]["effect"], serde_json::to_value(&second.source.effect_id).unwrap());
-    assert_eq!(f.reopen().create(second).await.unwrap(), IdempotentWrite::Applied);
-    let root = f.base.storage.read_document(&journal).await.unwrap().unwrap().value;
-    assert!(root["pending"].as_array().unwrap().is_empty());
-    assert!(root["directory"].as_array().unwrap().iter().all(|d| d["receipts"] == 1));
 }

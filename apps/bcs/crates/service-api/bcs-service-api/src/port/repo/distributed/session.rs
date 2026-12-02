@@ -60,8 +60,8 @@ pub struct DispatchSequence {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum EffectKind {
-    /// Both streams and the covering snapshot share one committed identity.
-    PublishWorkingV2 {
+    /// The initial Working event and its covering task snapshot share one committed identity.
+    PublishWorking {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         previous: Option<EventId>,
         event: OutputEvent,

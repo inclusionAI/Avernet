@@ -121,28 +121,23 @@ impl StoreTaskFeed {
             self.io(self.verifier.verify(source, &kind)).await?;
         }
         let first_terminal = terminal && self.take_first_output_attempt(source);
-        if !first_terminal && terminal && (self.config.compact_terminal_publication || self.config.stream_output)
-            && let Some(outcome) = self.replay_compact_publication(source, snapshot, &kind, &completion).await?
+        if !first_terminal && terminal
+            && let Some(outcome) = self.replay_terminal_publication(source, snapshot, &kind, &completion).await?
         {
             return Ok(outcome);
         }
-        if !first_terminal && let Some(existing) = self.completion(&source.effect_id).await? {
-            return self.replay_snapshot(source, snapshot, kind, completion, existing).await;
+        if !terminal && let Some(existing) = self.completion(&source.effect_id).await? {
+            return Ok(Self::compare_publication(&existing, &completion));
         }
         if source.content_digest != completion.digest {
-            if terminal && !self.config.compact_terminal_publication
-                && let Some(outcome) = self.replay_compact_publication(source, snapshot, &kind, &completion).await?
-            {
-                return Ok(outcome);
-            }
             return Err(invalid("snapshot_effect_digest"));
         }
         if !verified && let Err(error) = self.io(self.verifier.verify(source, &kind)).await {
-            if terminal && let Some(outcome) = self.replay_compact_publication(source, snapshot, &kind, &completion).await? {
+            if terminal && let Some(outcome) = self.replay_terminal_publication(source, snapshot, &kind, &completion).await? {
                 return Ok(outcome);
             }
-            if let Some(existing) = self.completion(&source.effect_id).await? {
-                return self.replay_snapshot(source, snapshot, kind, completion, existing).await;
+            if !terminal && let Some(existing) = self.completion(&source.effect_id).await? {
+                return Ok(Self::compare_publication(&existing, &completion));
             }
             return Err(error);
         }
@@ -166,14 +161,10 @@ impl StoreTaskFeed {
         } else if snapshot.content.result_ref.is_some() {
             return Err(invalid("nonterminal_result_ref"));
         }
-        let covered = if self.config.stream_output {
-            if let Some(status) = terminal_status(snapshot.content.status) {
-                self.stream_terminal_covers(snapshot, status).await?
-            } else {
-                self.stream_covers(&snapshot.sid, snapshot.snapshot_event_id).await?
-            }
+        let covered = if let Some(status) = terminal_status(snapshot.content.status) {
+            self.stream_terminal_covers(snapshot, status).await?
         } else {
-            snapshot.snapshot_event_id <= self.head(&snapshot.sid).await?.1.completed_head
+            self.stream_covers(&snapshot.sid, snapshot.snapshot_event_id).await?
         };
         if !covered {
             return Err(unavailable("snapshot_append_incomplete"));
@@ -210,9 +201,9 @@ impl StoreTaskFeed {
                 if current.value.snapshot != *snapshot {
                     return Ok(PublishOutcome::ContentConflict);
                 }
-                if terminal && self.config.stream_output
-                    && let Some(marker) = terminal::TerminalMarker::publication(&current.value)
-                {
+                if terminal {
+                    let marker = terminal::TerminalMarker::publication(&current.value)
+                        .ok_or_else(|| invalid("terminal_publication_missing"))?;
                     self.verify_marker(&marker).await?;
                     return Ok(if marker.effect == source.effect_id && marker.completion == completion {
                         PublishOutcome::AlreadyApplied
@@ -220,12 +211,7 @@ impl StoreTaskFeed {
                         PublishOutcome::ContentConflict
                     });
                 }
-                if terminal && !self.config.compact_terminal_publication
-                    && let Some(outcome) = self.replay_compact_publication(source, snapshot, &kind, &completion).await?
-                {
-                    return Ok(outcome);
-                }
-                self.complete_publication(source, kind, completion, terminal).await?;
+                self.complete(&source.effect_id, &completion).await?;
                 return Ok(PublishOutcome::AlreadyApplied);
             }
             if snapshot.snapshot_event_id < current.value.snapshot.snapshot_event_id
@@ -238,7 +224,7 @@ impl StoreTaskFeed {
             let updated = StoredTask {
                 snapshot: snapshot.clone(),
                 first_working_receipt: current.value.first_working_receipt,
-                terminal_publication: (terminal && self.config.stream_output).then(|| StoredEffectReceipt {
+                terminal_publication: terminal.then(|| StoredEffectReceipt {
                     effect: source.effect_id.clone(), completion: completion.clone(),
                 }),
             };
@@ -249,41 +235,22 @@ impl StoreTaskFeed {
                 )
                 .await?
             {
-                if !(terminal && self.config.stream_output) {
-                    self.complete_publication(source, kind, completion, terminal).await?;
+                if !terminal {
+                    self.complete(&source.effect_id, &completion).await?;
                 }
                 return Ok(PublishOutcome::Published);
             }
         }
     }
 
-    async fn complete_publication(
-        &self,
-        source: &EffectSource,
-        kind: EffectKind,
-        completion: Completion,
-        terminal: bool,
-    ) -> Result<(), StoreError> {
-        let compact = terminal && self.config.compact_terminal_publication;
-        if !compact {
-            self.complete(&source.effect_id, &completion).await?;
-        }
-        if terminal {
-            self.retain_terminal_marker(source, kind, completion, false, compact)
-                .await.map_err(|error| after_write(error, "terminal_publish_marker"))?;
-        }
-        Ok(())
-    }
-
-    async fn replay_compact_publication(
+    async fn replay_terminal_publication(
         &self,
         source: &EffectSource,
         snapshot: &TaskSnapshot,
         kind: &EffectKind,
         completion: &Completion,
     ) -> Result<Option<PublishOutcome>, StoreError> {
-        if self.config.stream_output
-            && let Some(task) = self.scoped_stored_task(&snapshot.scope, &snapshot.tid).await?
+        if let Some(task) = self.scoped_stored_task(&snapshot.scope, &snapshot.tid).await?
             && let Some(marker) = terminal::TerminalMarker::publication(&task.value)
         {
             self.verify_marker(&marker).await?;
@@ -295,44 +262,11 @@ impl StoreTaskFeed {
                 PublishOutcome::ContentConflict
             }));
         }
-        let key = self.layout.task_terminal_publish(&snapshot.tid)?;
-        let Some(marker) = self.read::<terminal::TerminalMarker>(&key).await?.map(|stored| stored.value)
-            .filter(|marker| marker.publication_is_completion)
-        else {
-            return Ok(None);
-        };
-        self.verify_marker(&marker).await?;
-        if marker.effect != source.effect_id || marker.kind != *kind || marker.completion != *completion
-            || !self.task(&snapshot.scope, &snapshot.tid).await?.is_some_and(|stored| stored.value == *snapshot)
-        {
-            return Ok(Some(PublishOutcome::ContentConflict));
-        }
-        Ok(Some(PublishOutcome::AlreadyApplied))
+        Ok(None)
     }
 
-    async fn replay_snapshot(
-        &self,
-        source: &EffectSource,
-        snapshot: &TaskSnapshot,
-        kind: EffectKind,
-        completion: Completion,
-        existing: Completion,
-    ) -> Result<PublishOutcome, StoreError> {
-        if existing != completion {
-            return Ok(PublishOutcome::ContentConflict);
-        }
-        // Older records could mark a superseded terminal snapshot complete.
-        // Only the exact current terminal Task is evidence of publication.
-        if terminal_status(snapshot.content.status).is_some() {
-            if !self.task(&snapshot.scope, &snapshot.tid).await?
-                .is_some_and(|stored| stored.value == *snapshot)
-            {
-                return Ok(PublishOutcome::ContentConflict);
-            }
-            self.retain_terminal(source, kind, completion, true)
-                .await.map_err(|e| after_write(e, "terminal_publish_marker"))?;
-        }
-        Ok(PublishOutcome::AlreadyApplied)
+    fn compare_publication(existing: &Completion, requested: &Completion) -> PublishOutcome {
+        if existing == requested { PublishOutcome::AlreadyApplied } else { PublishOutcome::ContentConflict }
     }
 
 }

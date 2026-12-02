@@ -3,21 +3,13 @@ mod common;
 mod task_feed_support;
 
 use bcs_dist_model::*;
-use bcs_dist_store::task_feed::{StoreTaskFeed, TaskFeedConfig};
 use bcs_service_api::port::repo::distributed::{common::IdempotentWrite, session::*, task_feed::*};
 use bcs_store_api::{document::DocumentStorePlugin, stream::*};
 use common::*;
 use std::{num::NonZeroU32, ops::Bound};
 use task_feed_support::*;
 
-fn reopen(f: &Fixture) -> StoreTaskFeed {
-    f.with_config(TaskFeedConfig {
-        stream_output: true,
-        ..Default::default()
-    })
-}
-
-async fn working(f: &Fixture) -> PublishCommittedWorkingV2 {
+async fn working(f: &Fixture) -> PublishCommittedWorking {
     let mut snapshot = task();
     snapshot.source_commit = CommitSeq(3);
     snapshot.content.status = TaskStatus::Working;
@@ -33,7 +25,7 @@ async fn working(f: &Fixture) -> PublishCommittedWorkingV2 {
     let source = f
         .commit(
             3,
-            vec![EffectKind::PublishWorkingV2 {
+            vec![EffectKind::PublishWorking {
                 previous: None,
                 event: event.clone(),
                 snapshot: snapshot.clone(),
@@ -41,7 +33,7 @@ async fn working(f: &Fixture) -> PublishCommittedWorkingV2 {
         )
         .await
         .remove(0);
-    PublishCommittedWorkingV2 {
+    PublishCommittedWorking {
         source,
         previous: None,
         event,
@@ -50,9 +42,9 @@ async fn working(f: &Fixture) -> PublishCommittedWorkingV2 {
 }
 
 #[tokio::test]
-async fn uses_admission_snapshot_and_exactly_three_writes_in_order() {
+async fn uses_admission_snapshot_and_exactly_two_writes_in_order() {
     let f = Fixture::new().await;
-    let feed = reopen(&f);
+    let feed = f.reopen();
     let r = working(&f).await;
     let task_key = f.layout.task(&r.snapshot.tid).unwrap();
     feed.load_snapshot(&scope(), &r.event.tid)
@@ -61,7 +53,7 @@ async fn uses_admission_snapshot_and_exactly_three_writes_in_order() {
         .unwrap();
     f.storage.clear();
     assert_eq!(
-        feed.publish_working_v2(r.clone()).await.unwrap(),
+        feed.publish_working(r.clone()).await.unwrap(),
         IdempotentWrite::Applied
     );
     let calls = f.storage.calls();
@@ -99,7 +91,7 @@ async fn cold_replay_repairs_partial_working_and_verifies_ambiguous_snapshot_cas
             } else {
                 f.storage.fail_write(at)
             }
-            let outcome = reopen(&f).publish_working_v2(r.clone()).await;
+            let outcome = f.reopen().publish_working(r.clone()).await;
             if !lose {
                 assert!(outcome.is_err());
                 let row = f
@@ -111,11 +103,11 @@ async fn cold_replay_repairs_partial_working_and_verifies_ambiguous_snapshot_cas
                 assert!(row.value.get("first_working_receipt").is_none());
             }
             assert_ne!(
-                reopen(&f).publish_working_v2(r.clone()).await.unwrap(),
+                f.reopen().publish_working(r.clone()).await.unwrap(),
                 IdempotentWrite::ContentConflict
             );
             assert_eq!(
-                reopen(&f).publish_working_v2(r.clone()).await.unwrap(),
+                f.reopen().publish_working(r.clone()).await.unwrap(),
                 IdempotentWrite::AlreadyApplied
             );
             let key = f.layout.ev(&r.snapshot.sid).unwrap();
@@ -143,7 +135,7 @@ async fn cold_replay_repairs_partial_working_and_verifies_ambiguous_snapshot_cas
 #[tokio::test]
 async fn stale_cached_version_never_overwrites_another_write() {
     let f = Fixture::new().await;
-    let feed = reopen(&f);
+    let feed = f.reopen();
     let r = working(&f).await;
     feed.load_snapshot(&scope(), &r.event.tid).await.unwrap();
     let key = f.layout.task(&r.event.tid).unwrap();
@@ -153,13 +145,13 @@ async fn stale_cached_version_never_overwrites_another_write() {
         .replace_document(&key, row.version, &row.value)
         .await
         .unwrap();
-    assert!(feed.publish_working_v2(r.clone()).await.is_err());
+    assert!(feed.publish_working(r.clone()).await.is_err());
     assert_eq!(
         f.storage.read_document(&key).await.unwrap().unwrap().value,
         row.value
     );
     assert_eq!(
-        reopen(&f).publish_working_v2(r).await.unwrap(),
+        f.reopen().publish_working(r).await.unwrap(),
         IdempotentWrite::Applied
     );
 }
@@ -167,9 +159,9 @@ async fn stale_cached_version_never_overwrites_another_write() {
 #[tokio::test]
 async fn later_snapshot_and_trim_retain_exact_working_receipt() {
     let f = Fixture::new().await;
-    let feed = reopen(&f);
+    let feed = f.reopen();
     let r = working(&f).await;
-    feed.publish_working_v2(r.clone()).await.unwrap();
+    feed.publish_working(r.clone()).await.unwrap();
     let next = f.append_request(4, Some(r.event.id), text_events(4)).await;
     assert_eq!(feed.append(next).await.unwrap(), AppendOutcome::Appended);
     let mut next_snapshot = r.snapshot.clone();
@@ -202,20 +194,20 @@ async fn later_snapshot_and_trim_retain_exact_working_receipt() {
         TrimOutcome::Trimmed
     );
     assert_eq!(
-        reopen(&f).publish_working_v2(r.clone()).await.unwrap(),
+        f.reopen().publish_working(r.clone()).await.unwrap(),
         IdempotentWrite::AlreadyApplied
     );
     let mut different = r;
     different.snapshot.updated_at = TimestampMillis(77);
     assert_eq!(
-        reopen(&f).publish_working_v2(different).await.unwrap(),
+        f.reopen().publish_working(different).await.unwrap(),
         IdempotentWrite::ContentConflict
     );
 }
 
 async fn terminal_requests(
     f: &Fixture,
-    r: &PublishCommittedWorkingV2,
+    r: &PublishCommittedWorking,
 ) -> (AppendCommittedEvents, PublishCommittedSnapshot) {
     use bcs_service_api::port::repo::distributed::result::{ResultStorePort, SavedResult};
     let mut snapshot = r.snapshot.clone();
@@ -293,9 +285,9 @@ async fn terminal_requests(
 #[tokio::test]
 async fn terminal_snapshot_requires_its_own_terminal_event_to_be_durable() {
     let f = Fixture::new().await;
-    let feed = reopen(&f);
+    let feed = f.reopen();
     let r = working(&f).await;
-    feed.publish_working_v2(r.clone()).await.unwrap();
+    feed.publish_working(r.clone()).await.unwrap();
     let (append, publication) = terminal_requests(&f, &r).await;
     // Even an authorized publication cannot outrun the terminal append.
     assert!(feed.publish(publication.clone()).await.is_err());
@@ -314,7 +306,7 @@ async fn terminal_snapshot_requires_its_own_terminal_event_to_be_durable() {
             .await
             .remove(0);
         assert!(
-            reopen(&f)
+            f.reopen()
                 .publish(PublishCommittedSnapshot { snapshot, source })
                 .await
                 .is_err()
@@ -339,7 +331,7 @@ async fn terminal_snapshot_requires_its_own_terminal_event_to_be_durable() {
         .await
         .remove(0);
     assert_eq!(
-        reopen(&f)
+        f.reopen()
             .publish(PublishCommittedSnapshot {
                 snapshot: later,
                 source
@@ -354,8 +346,8 @@ async fn terminal_snapshot_requires_its_own_terminal_event_to_be_durable() {
 async fn paused_worker_cannot_republish_working_after_a_different_worker_finishes() {
     for trim in [false, true] {
         let f = Fixture::new().await;
-        let slow = reopen(&f);
-        let fast = reopen(&f);
+        let slow = f.reopen();
+        let fast = f.reopen();
         let r = working(&f).await;
         slow.load_snapshot(&scope(), &r.event.tid).await.unwrap();
         let main = f.layout.ev(&r.snapshot.sid).unwrap();
@@ -364,7 +356,7 @@ async fn paused_worker_cannot_republish_working_after_a_different_worker_finishe
         // Restore can already see the status in the stream while the task CAS is pending.
         let paused = f.storage.pause_after("stream.append", &main, 1);
         let replay = r.clone();
-        let writer = tokio::spawn(async move { slow.publish_working_v2(replay).await });
+        let writer = tokio::spawn(async move { slow.publish_working(replay).await });
         paused.reached().await;
         let view = fast.get_view(&scope(), &r.snapshot.tid).await.unwrap().unwrap();
         assert_eq!(view.content.status, TaskStatus::Submitted);
@@ -378,7 +370,7 @@ async fn paused_worker_cannot_republish_working_after_a_different_worker_finishe
             Some(RestoredTask::Live { view, .. }) if view.content.status == TaskStatus::Working)
         );
         assert_eq!(
-            fast.publish_working_v2(r.clone()).await.unwrap(),
+            fast.publish_working(r.clone()).await.unwrap(),
             IdempotentWrite::Applied
         );
         let (append, publication) = terminal_requests(&f, &r).await;
@@ -404,7 +396,7 @@ async fn paused_worker_cannot_republish_working_after_a_different_worker_finishe
         f.storage.model.measure_io.store(true, std::sync::atomic::Ordering::Relaxed);
         f.storage.model.store_operations.lock().unwrap().clear();
         assert!(
-            matches!(reopen(&f).restore(&scope(), &r.snapshot.tid).await.unwrap(),
+            matches!(f.reopen().restore(&scope(), &r.snapshot.tid).await.unwrap(),
             Some(RestoredTask::Final(view)) if view.content.status == TaskStatus::Completed)
         );
         assert!(f.storage.model.store_operations.lock().unwrap().iter().all(|op| !op.contains("|stream.range|")),
@@ -442,8 +434,8 @@ async fn paused_worker_cannot_republish_working_after_a_different_worker_finishe
 async fn writer_hint_requires_exact_publication_owner_and_preserves_current_read() {
     use bcs_service_api::port::repo::distributed::common::SessionOwnership;
     let f = Fixture::new().await;
-    let writer = reopen(&f);
-    let other = reopen(&f);
+    let writer = f.reopen();
+    let other = f.reopen();
     let r = working(&f).await;
     let tid = &r.event.tid;
     let owner = SessionOwnership {
@@ -451,7 +443,7 @@ async fn writer_hint_requires_exact_publication_owner_and_preserves_current_read
         shard: ShardId(42),
         owner: r.source.commit.owner.clone(),
     };
-    writer.publish_working_v2(r.clone()).await.unwrap();
+    writer.publish_working(r.clone()).await.unwrap();
     let commit = r.snapshot.source_commit;
     assert_eq!(writer.locally_published_snapshot(&scope(), tid, &owner, commit), Some(r.snapshot.clone()));
     assert!(other.locally_published_snapshot(&scope(), tid, &owner, commit).is_none());
@@ -490,9 +482,9 @@ async fn writer_hint_requires_exact_publication_owner_and_preserves_current_read
 async fn ambiguous_snapshot_cas_discards_local_hint_until_a_known_publication() {
     use bcs_service_api::port::repo::distributed::common::SessionOwnership;
     let f = Fixture::new().await;
-    let writer = reopen(&f);
+    let writer = f.reopen();
     let r = working(&f).await;
-    writer.publish_working_v2(r.clone()).await.unwrap();
+    writer.publish_working(r.clone()).await.unwrap();
     let owner = SessionOwnership {
         sid: r.snapshot.sid.clone(),
         shard: ShardId(42),

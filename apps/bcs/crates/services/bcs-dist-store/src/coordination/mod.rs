@@ -90,15 +90,8 @@ pub struct CoordinationStore {
     /// Whose owner records `ShardLeasePort` manages: the Worker's shards
     /// (`None`) or the Connector partitions of one pool.
     partitions: Option<PoolId>,
-    validate_stream_output: bool,
 }
 impl CoordinationStore {
-    /// The checkpoint CAS also fixes a single sequence of stream output IDs.
-    pub fn with_stream_output(mut self, enabled: bool) -> Self {
-        self.validate_stream_output = enabled;
-        self
-    }
-
     /// Makes `ShardLeasePort` manage the Connector partitions of `pool`
     /// instead of the Worker's shards: a `ShardId` is then a partition
     /// number and the owner record is `bcn:v1:<c>:<ns>:<pool>:p<nnnn>:owner`.
@@ -172,7 +165,6 @@ impl CoordinationStore {
             cache: Mutex::new(HashMap::new()),
             timers: Mutex::new(HashMap::new()),
             partitions: None,
-            validate_stream_output: false,
         })
     }
     async fn read<T: DeserializeOwned>(

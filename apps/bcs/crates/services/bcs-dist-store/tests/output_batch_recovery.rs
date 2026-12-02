@@ -3,22 +3,17 @@ mod common;
 mod task_feed_support;
 
 use bcs_dist_model::*;
-use bcs_dist_store::task_feed::TaskFeedConfig;
 use bcs_service_api::port::repo::distributed::task_feed::*;
 use bcs_store_api::document::DocumentStorePlugin;
 use common::*;
 use task_feed_support::*;
 
 #[tokio::test]
-async fn one_head_write_keeps_partial_batches_invisible_and_reopens_after_lost_completion() {
+async fn stream_readers_can_resume_a_partial_batch_after_lost_completion() {
     let f = Fixture::new().await;
-    let writer = f.with_config(TaskFeedConfig {
-        defer_append_head_update: true,
-        ..Default::default()
-    });
+    let writer = f.reopen();
     let sid = Sid(SID.into());
     let tid = Tid(TID.into());
-    let head = f.layout.output_head(&sid).unwrap();
     let first = f.append_request(1, None, text_events(1)).await;
     let pause = f.storage.pause_after("stream.append", &f.layout.ev(&sid).unwrap(), 1);
     f.storage.clear();
@@ -28,45 +23,32 @@ async fn one_head_write_keeps_partial_batches_invisible_and_reopens_after_lost_c
     let Some(RestoredTask::Live { view, .. }) = f.reopen().restore(&scope(), &tid).await.unwrap() else {
         panic!("live task");
     };
-    assert!(display(&view).units.is_empty());
+    assert_eq!(display(&view).units[0].content, serde_json::json!("he"));
+    assert_eq!(view.covered_through, Some(event_id(1, 1)));
     pause.resume();
     assert_eq!(pending.await.unwrap().unwrap(), AppendOutcome::Appended);
-    assert_eq!(f.storage.calls().iter().filter(|call|
-        (call.starts_with("document.create ") || call.starts_with("document.replace "))
-            && call.ends_with(&head)).count(), 1);
-    let raw = f.storage.read_document(&head).await.unwrap().unwrap();
-    assert!(raw.value["completed_head"].is_null());
-    assert_eq!(raw.value["pending"]["visible_on_completion"], true);
     let Some(RestoredTask::Live { view, .. }) = f.reopen().restore(&scope(), &tid).await.unwrap() else {
         panic!("live task");
     };
     assert_eq!(display(&view).units[0].content, serde_json::json!("hello"));
 
-    let writer = f.with_config(TaskFeedConfig { defer_append_head_update: true, ..Default::default() });
+    let writer = f.reopen();
     let next = f.append_request(2, Some(event_id(1, 2)), text_events(2)).await;
-    // A two-event batch writes its reservation, both streams for each event,
-    // then the completion. Its lost reply cannot trigger another head write.
+    // Each row is appended once, followed by the shared completion.
     f.storage.clear();
-    f.storage.lose_write(6);
+    f.storage.lose_write(3);
     assert_eq!(writer.append(next.clone()).await.unwrap(), AppendOutcome::Appended);
-    let raw = f.storage.read_document(&head).await.unwrap().unwrap();
-    assert_eq!(raw.value["completed_head"], serde_json::to_value(event_id(1, 2)).unwrap());
     assert_eq!(f.reopen().append(next).await.unwrap(), AppendOutcome::AlreadyApplied);
     assert_eq!(
         f.reopen().append(first).await.unwrap(),
         AppendOutcome::AlreadyApplied,
     );
-    assert_eq!(f.storage.calls().iter().filter(|call|
-        call.starts_with("document.replace ") && call.ends_with(&head)).count(), 1);
 }
 
 #[tokio::test]
-async fn retry_after_partial_append_can_reopen_with_default_writer_settings() {
+async fn retry_after_partial_append_validates_the_batch_completion_digest() {
     let f = Fixture::new().await;
-    let writer = f.with_config(TaskFeedConfig {
-        defer_append_head_update: true,
-        ..Default::default()
-    });
+    let writer = f.reopen();
     let request = f.append_request(1, None, text_events(1)).await;
     f.storage.clear();
     f.storage.fail_write(3);
@@ -79,5 +61,5 @@ async fn retry_after_partial_append_can_reopen_with_default_writer_settings() {
     let mut forged = receipt.value.clone();
     forged["digest"] = serde_json::json!("different");
     f.storage.replace_document(&key, receipt.version, &forged).await.unwrap();
-    assert!(reopened.restore(&scope(), &Tid(TID.into())).await.is_err());
+    assert_eq!(reopened.append(request).await.unwrap(), AppendOutcome::ContentConflict);
 }

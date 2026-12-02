@@ -11,10 +11,6 @@ pub(super) struct TerminalMarker {
     pub(super) kind: EffectKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) final_body: Option<FinalBodyReceipt>,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub(super) publication_is_completion: bool,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    append_is_completion: bool,
 }
 impl TerminalMarker {
     fn terminal_for(&self, sid: &Sid, tid: &Tid) -> Result<&OutputEvent, StoreError> {
@@ -53,8 +49,6 @@ impl TerminalMarker {
             effect: receipt.effect.clone(),
             completion: receipt.completion.clone(),
             kind: EffectKind::PublishSnapshot { snapshot: task.snapshot.clone() },
-            publication_is_completion: true,
-            append_is_completion: false,
             final_body: None,
         })
     }
@@ -67,7 +61,7 @@ impl TerminalMarker {
 impl StoreTaskFeed {
     pub(super) fn compact_append_task<'a>(&self, events: &'a [OutputEvent]) -> Option<&'a Tid> {
         match events {
-            [OutputEvent { tid, body: OutputBody::Terminal { .. }, .. }] if self.config.stream_output => Some(tid),
+            [OutputEvent { tid, body: OutputBody::Terminal { .. }, .. }] => Some(tid),
             _ => None,
         }
     }
@@ -97,30 +91,13 @@ impl StoreTaskFeed {
         completion: Completion,
         replay: bool,
     ) -> Result<(), StoreError> {
-        self.retain_terminal_marker(source, kind, completion, replay, false).await
-    }
-
-    pub(super) async fn retain_terminal_marker(
-        &self,
-        source: &EffectSource,
-        kind: EffectKind,
-        completion: Completion,
-        replay: bool,
-        publication_is_completion: bool,
-    ) -> Result<(), StoreError> {
-        let tids = match &kind {
-            EffectKind::AppendEvents { events, .. } => events
-                .iter()
-                .filter(|e| matches!(e.body, OutputBody::Terminal { .. }))
-                .map(|e| e.tid.clone())
-                .collect::<Vec<_>>(),
-            EffectKind::PublishSnapshot { snapshot }
-                if publish::terminal_status(snapshot.content.status).is_some() =>
-            {
-                vec![snapshot.tid.clone()]
-            }
-            _ => return Ok(()),
+        let EffectKind::AppendEvents { previous, events } = &kind else {
+            return Err(invalid("terminal_append_kind"));
         };
+        let tids: Vec<_> = events.iter()
+            .filter(|event| matches!(event.body, OutputBody::Terminal { .. }))
+            .map(|event| event.tid.clone())
+            .collect();
         if tids.is_empty() {
             return Ok(());
         }
@@ -129,27 +106,18 @@ impl StoreTaskFeed {
         {
             return Err(invalid("terminal_completion_conflict"));
         }
-        let append_is_completion = matches!(&kind, EffectKind::AppendEvents { events, .. }
-            if self.compact_append_task(events).is_some());
-        let final_body = match &kind {
-            EffectKind::AppendEvents { previous, events } if append_is_completion => {
-                self.body_before_terminal(&events[0].tid, &source.commit.sid, *previous).await?
-            }
-            _ => None,
+        let final_body = match self.compact_append_task(events) {
+            Some(tid) => self.body_before_terminal(tid, &source.commit.sid, *previous).await?,
+            None => None,
         };
         let marker = TerminalMarker {
             final_body,
-            append_is_completion,
             effect: source.effect_id.clone(),
             completion,
             kind,
-            publication_is_completion,
         };
         for tid in tids {
-            let key = match marker.kind {
-                EffectKind::AppendEvents { .. } => self.layout.task_terminal_append(&tid)?,
-                _ => self.layout.task_terminal_publish(&tid)?,
-            };
+            let key = self.layout.task_terminal_append(&tid)?;
             if replay
                 && let Some(existing) = self.read::<TerminalMarker>(&key).await?
             {
@@ -174,8 +142,7 @@ impl StoreTaskFeed {
                     }
                 },
             }
-            if self.config.stream_output
-                && let Ok(event) = marker.terminal_for(&source.commit.sid, &tid)
+            if let Ok(event) = marker.terminal_for(&source.commit.sid, &tid)
                 && let Ok(mut cached) = self.terminal_output.lock()
             {
                 *cached = Some((source.commit.sid.clone(), event.clone()));
@@ -214,32 +181,25 @@ impl StoreTaskFeed {
         let completion = &marker.completion;
         if let Some(body) = &marker.final_body {
             let terminal = marker.terminal_for(&marker.effect.sid, &body.tid)?;
-            if !marker.append_is_completion || body.effect.sid != marker.effect.sid
+            if !matches!(&marker.kind, EffectKind::AppendEvents { events, .. } if self.compact_append_task(events).is_some())
+                || body.effect.sid != marker.effect.sid
                 || body.event.commit != body.effect.commit || body.event >= terminal.id
                 || !matches!(&marker.kind, EffectKind::AppendEvents { previous, .. } if *previous == Some(body.event))
             {
                 return Err(invalid("terminal_final_body_receipt"));
             }
         }
-        if marker.append_is_completion {
-            if marker.publication_is_completion || !matches!(&marker.kind,
-                EffectKind::AppendEvents { events, .. } if matches!(events.as_slice(),
-                    [OutputEvent { body: OutputBody::Terminal { .. }, .. }]))
-            {
-                return Err(invalid("terminal_append_kind"));
+        match &marker.kind {
+            EffectKind::AppendEvents { events, .. } if self.compact_append_task(events).is_some() => {}
+            EffectKind::AppendEvents { .. } => {
+                let stored = self.completion(&marker.effect).await?
+                    .ok_or_else(|| unavailable("terminal_completion_missing"))?;
+                if stored != *completion {
+                    return Err(invalid("terminal_marker_digest"));
+                }
             }
-        } else if marker.publication_is_completion {
-            if !matches!(&marker.kind, EffectKind::PublishSnapshot { snapshot }
-                if publish::terminal_status(snapshot.content.status).is_some())
-            {
-                return Err(invalid("terminal_publication_kind"));
-            }
-        } else {
-            let stored = self.completion(&marker.effect).await?
-                .ok_or_else(|| unavailable("terminal_completion_missing"))?;
-            if stored != *completion {
-                return Err(invalid("terminal_marker_digest"));
-            }
+            EffectKind::PublishSnapshot { snapshot } if publish::terminal_status(snapshot.content.status).is_some() => {}
+            _ => return Err(invalid("terminal_marker_kind")),
         }
         if completion.schema_version != 1
             || completion.digest != digest_json(&encode_json(&marker.kind)?)
@@ -277,14 +237,7 @@ impl StoreTaskFeed {
         else {
             return Ok(None);
         };
-        let publication = match embedded {
-            Some(marker) => marker,
-            None => {
-                let key = self.layout.task_terminal_publish(tid)?;
-                let Some(marker) = self.read::<TerminalMarker>(&key).await? else { return Ok(None) };
-                marker.value
-            }
-        };
+        let Some(publication) = embedded else { return Ok(None) };
         self.verify_marker(&append).await?;
         self.verify_marker(&publication).await?;
         let EffectKind::PublishSnapshot { snapshot } = &publication.kind else {
@@ -327,11 +280,6 @@ impl StoreTaskFeed {
             .await?;
         if self.display(&record.snapshot, &task.output_limits).await? != display {
             return Err(invalid("terminal_archive_display"));
-        }
-        if !self.config.stream_output
-            && self.head(&task.sid).await?.1.completed_head.is_none_or(|id| id < event.id)
-        {
-            return Err(invalid("terminal_head_coverage"));
         }
         Ok(Some(TerminalTaskEvidence {
             scope: scope.clone(),

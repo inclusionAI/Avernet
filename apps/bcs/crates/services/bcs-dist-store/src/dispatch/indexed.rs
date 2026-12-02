@@ -1,4 +1,4 @@
-//! Journal-free dispatch discovery on a fresh namespace.
+//! Dispatch discovery through the generation-fenced schedule index.
 use super::{scan::Step, *};
 use sha2::{Digest as _, Sha256};
 use std::ops::Bound;
@@ -126,7 +126,7 @@ impl StoreDispatch {
         .map_err(|e| after_write(e, &key))
     }
 
-    pub(super) async fn execute_indexed(
+    pub(super) async fn execute(
         &self,
         intent: &Intent,
     ) -> Result<(ReceiptResult, bool), StoreError> {
@@ -144,8 +144,6 @@ impl StoreDispatch {
             *slot = Some(ConfirmedCreate {
                 did: did.clone(),
                 pool: spec.pool.clone(),
-                shard,
-                journal: None,
             });
         }
         Ok((result, new))
@@ -189,15 +187,17 @@ impl StoreDispatch {
         Ok(doc.due.filter(|due| due.0 <= now.0).map(|_| did))
     }
 
-    pub(super) async fn indexed_scan_step(
+    pub(super) async fn scan_step(
         &self,
         shard: ShardId,
         now: TimestampMillis,
-        cursor_key: &str,
         limit: u32,
     ) -> Result<Step, StoreError> {
         use bcs_service_api::port::repo::distributed::budget::ScanClass;
-        let stored = self.read::<Cursor>(cursor_key).await?;
+        // A retained scan keeps its IO permit across canceled polls.
+        let _scan_io = self.stores.scan_budget.try_io().ok_or_else(|| unavailable("scan_io_busy"))?;
+        let cursor_key = self.layout.dispatch_scan(shard);
+        let stored = self.read::<Cursor>(&cursor_key).await?;
         let version = stored.as_ref().map(|s| s.version);
         let mut cursor = stored.map(|s| s.value).unwrap_or_default();
         let key = self.layout.sched(shard);
@@ -258,7 +258,7 @@ impl StoreDispatch {
         }
         if (!finished || mid_sweep)
             && self
-                .write_version(cursor_key, version, &cursor)
+                .write_version(&cursor_key, version, &cursor)
                 .await?
                 .is_none()
         {

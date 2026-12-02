@@ -94,45 +94,6 @@ impl StoreTaskFeed {
             WriteOutcome::ConditionNotMet => None,
         })
     }
-    pub(super) async fn head(
-        &self,
-        sid: &Sid,
-    ) -> Result<(Option<Version>, OutputHead), StoreError> {
-        self.head_with_completion(sid, None).await
-    }
-    pub(super) async fn head_with_completion(
-        &self,
-        sid: &Sid,
-        known: Option<(&EffectId, &Completion)>,
-    ) -> Result<(Option<Version>, OutputHead), StoreError> {
-        let Some(stored) = self.read::<OutputHead>(&self.layout.output_head(sid)?).await? else {
-            return Ok((None, OutputHead::default()));
-        };
-        let mut head = stored.value;
-        if let Some(pending) = &head.pending
-            && pending.visible_on_completion
-        {
-            let loaded;
-            let completion = match known {
-                Some((effect, completion)) if *effect == pending.effect => Some(completion),
-                _ => {
-                    loaded = self.completion(&pending.effect).await?;
-                    loaded.as_ref()
-                }
-            };
-            if let Some(completion) = completion {
-                if pending.effect.sid != *sid
-                    || head.completed_head != pending.previous
-                    || *completion != pending.append_completion()
-                {
-                    return Err(invalid("output_completion_head"));
-                }
-                head.completed_head = Some(pending.last);
-                head.pending = None;
-            }
-        }
-        Ok((Some(stored.version), head))
-    }
     pub(super) async fn task(
         &self,
         scope: &TaskScope,

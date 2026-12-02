@@ -4,7 +4,7 @@ impl DispatchControlPort for StoreDispatch {
     fn verifies_live_control(&self) -> bool { true }
 
     fn scan_can_yield(&self, shard: ShardId) -> bool {
-        self.config.journal_free && self.scans.scheduler().is_ok_and(|s| s.can_yield(shard))
+        self.scans.scheduler().is_ok_and(|s| s.can_yield(shard))
     }
 
     fn scan_budget_profile(
@@ -24,7 +24,6 @@ impl DispatchControlPort for StoreDispatch {
             )
             .await?;
         if let Some(result) = existing {
-            self.repair_existing(&intent).await?;
             return Ok(write_result(result, false));
         }
         let (result, new) = self.execute(&intent).await?;
@@ -54,7 +53,6 @@ impl DispatchControlPort for StoreDispatch {
             )
             .await?;
         if let Some(result) = existing {
-            self.repair_existing(&intent).await?;
             return Ok(control_result(result, false));
         }
         let (result, new) = self.execute(&intent).await?;
@@ -81,7 +79,6 @@ impl DispatchControlPort for StoreDispatch {
             )
             .await?;
         if let Some(result) = existing {
-            self.repair_existing(&intent).await?;
             return Ok(control_result(result, false));
         }
         let (result, new) = self.execute(&intent).await?;
@@ -183,33 +180,14 @@ impl DispatchControlPort for StoreDispatch {
         {
             return Ok(RecheckOutcome::NeedsRecheck);
         }
-        if self.config.journal_free {
-            if ended {
-                self.remove_generation(KeyLayout::shard_of(&doc.value.view.spec.sid)?, did, doc.value.receipts.len()).await?;
-            }
-        } else {
-            let _ = self.hint(&doc.value).await;
+        if ended {
+            self.remove_generation(KeyLayout::shard_of(&doc.value.view.spec.sid)?, did, doc.value.receipts.len()).await?;
         }
         Ok(if ended {
             RecheckOutcome::Ended
         } else {
             RecheckOutcome::Applied
         })
-    }
-}
-impl StoreDispatch {
-    pub(super) async fn repair_existing(&self, intent: &Intent) -> Result<(), StoreError> {
-        if self.config.journal_free {
-            // The receipt read already repaired this exact generation.
-            return Ok(());
-        }
-        // Normally the directory survives forever. A lost create reply still follows
-        // this path and finishes the root slot before reporting success.
-        self.clear_pending(intent).await?;
-        if let Ok(Some(doc)) = self.document(intent.did()?).await {
-            let _ = self.hint(&doc.value).await;
-        }
-        Ok(())
     }
 }
 fn write_result(result: ReceiptResult, new: bool) -> IdempotentWrite {

@@ -36,7 +36,7 @@ impl StoreTaskFeed {
                 return Err(invalid("task_scope"));
             }
             if let Some(receipt) = &row.value.first_working_receipt {
-                let CompletedOperation::WorkingV2 { event, tid } = &receipt.completion.operation
+                let CompletedOperation::Working { event, tid } = &receipt.completion.operation
                 else {
                     return Err(invalid("first_working_receipt"));
                 };
@@ -111,9 +111,6 @@ impl StoreTaskFeed {
     pub(super) async fn write_task(
         &self, key: &str, expected: Version, task: StoredTask, source: &EffectSource,
     ) -> Result<bool, StoreError> {
-        if !self.config.stream_output {
-            return self.write(key, Some(expected), &task, key).await;
-        }
         if let Ok(mut cache) = self.published_task.lock() {
             cache.take_if(|(_, row)| row.value.snapshot.tid == task.snapshot.tid && row.version <= expected);
         }

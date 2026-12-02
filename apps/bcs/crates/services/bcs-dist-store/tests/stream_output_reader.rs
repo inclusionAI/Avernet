@@ -12,7 +12,6 @@ use task_feed_support::*;
 
 fn config() -> TaskFeedConfig {
     TaskFeedConfig {
-        stream_output: true,
         page_entries: 1,
         ..TaskFeedConfig::default()
     }
@@ -191,7 +190,7 @@ async fn queued_get_ignores_a_busy_sessions_history_and_subscribe_keeps_its_curs
     waiting.tid = Tid(format!("{SID}.queued"));
     f.storage.create_document(&f.layout.task(&waiting.tid).unwrap(),
         &serde_json::to_value(&waiting).unwrap()).await.unwrap();
-    let feed = f.with_config(TaskFeedConfig { stream_output: true, ..Default::default() });
+    let feed = f.reopen();
     let template = text_events(1).remove(0);
     let mut previous = None;
     for commit in 1..=7 {

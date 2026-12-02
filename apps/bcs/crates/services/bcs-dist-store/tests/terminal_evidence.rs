@@ -108,9 +108,9 @@ async fn closure_requires_both_terminal_publication_and_real_retained_completion
     bcs_test_support::contract::distributed::runtime_safety::terminal_task_evidence_port_contract_tests(&f.feed,&scope(),&tid,Some(proof.clone())).await.unwrap();
     assert_eq!(proof.terminal_event, event_id(2, 1));
     assert_eq!(proof.source_commit, CommitSeq(2));
-    let key = f.layout.task_terminal_publish(&tid).unwrap();
+    let key = f.layout.task(&tid).unwrap();
     let mut marker = f.storage.read_document(&key).await.unwrap().unwrap();
-    marker.value["completion"]["digest"] = serde_json::json!("forged");
+    marker.value["terminal_publication"]["completion"]["digest"] = serde_json::json!("forged");
     f.storage
         .replace_document(&key, marker.version, &marker.value)
         .await
@@ -118,14 +118,14 @@ async fn closure_requires_both_terminal_publication_and_real_retained_completion
     assert!(f.feed.terminal_evidence(&scope(), &tid).await.is_err());
 }
 #[tokio::test]
-async fn lost_terminal_marker_reply_is_repaired_and_proof_survives_trim() {
+async fn lost_terminal_task_reply_is_recovered_and_proof_survives_trim() {
     let f = Fixture::new().await;
     let tid = Tid(TID.into());
     let (append, publish) = terminal(&f).await;
     f.feed.append(append.clone()).await.unwrap();
-    // Publish writes task, completion, then marker. Lost marker reply is resolved
-    // by the provider's exact immutable content read, or the identical replay.
-    f.storage.lose_write(3);
+    // The task CAS carries the publication receipt even when the reply is lost.
+    f.storage.clear();
+    f.storage.lose_write(1);
     let _ = f.feed.publish(publish.clone()).await;
     f.feed.publish(publish).await.unwrap();
     let before = f
@@ -175,84 +175,13 @@ async fn a_newer_nonterminal_snapshot_does_not_prove_owed_terminal_publication()
 }
 
 #[tokio::test]
-async fn replay_does_not_repair_a_terminal_marker_against_a_different_task_snapshot() {
-    let f = Fixture::new().await;
-    let (append, publish) = terminal(&f).await;
-    f.feed.append(append).await.unwrap();
-    // Lose the marker write, but leave the old, real completion in place.
-    f.storage.fail_write(3);
-    assert!(f.feed.publish(publish.clone()).await.is_err());
-    let key = f.layout.task(&publish.snapshot.tid).unwrap();
-    let mut stored = f.storage.read_document(&key).await.unwrap().unwrap();
-    stored.value["source_commit"] = serde_json::json!(3);
-    f.storage.replace_document(&key, stored.version, &stored.value).await.unwrap();
-    assert_eq!(f.reopen().publish(publish.clone()).await.unwrap(), PublishOutcome::ContentConflict);
-    assert!(f.storage.read_document(&f.layout.task_terminal_publish(&publish.snapshot.tid).unwrap()).await.unwrap().is_none());
-}
-
-#[tokio::test]
-async fn compact_publication_retries_both_writes_without_a_second_receipt() {
-    use bcs_dist_store::task_feed::TaskFeedConfig;
-
-    for (write, lose_reply) in [(1, true), (2, true), (2, false)] {
-        let f = Fixture::new().await;
-        let (append, publish) = terminal(&f).await;
-        let writer = f.with_config(TaskFeedConfig {
-            compact_terminal_publication: true,
-            ..Default::default()
-        });
-        let receipt_key = f.layout.effect_completion(&publish.source.effect_id).unwrap();
-        let marker_key = f.layout.task_terminal_publish(&publish.snapshot.tid).unwrap();
-        writer.append(append).await.unwrap();
-        f.storage.clear();
-        if lose_reply {
-            f.storage.lose_write(write);
-        } else {
-            f.storage.fail_write(write);
-        }
-        let _ = writer.publish(publish.clone()).await;
-        if !lose_reply {
-            // Task CAS succeeded, yet the failed proof cannot authorize closure.
-            assert!(f.feed.terminal_evidence(&scope(), &publish.snapshot.tid).await.unwrap().is_none());
-        }
-        writer.publish(publish.clone()).await.unwrap();
-        assert!(f.storage.read_document(&receipt_key).await.unwrap().is_none());
-        let marker = f.storage.read_document(&marker_key).await.unwrap().unwrap();
-        assert_eq!(marker.value["publication_is_completion"], true);
-
-        f.commit(3, vec![]).await;
-        assert_eq!(f.reopen().publish(publish.clone()).await.unwrap(), PublishOutcome::AlreadyApplied);
-        let proof = f.reopen().terminal_evidence(&scope(), &publish.snapshot.tid).await.unwrap().unwrap();
-        assert_eq!(proof.terminal_event, event_id(2, 1));
-        f.feed.trim(RetentionRequest {
-            sid: Sid(SID.into()),
-            keep_from: event_id(3, 1),
-        }).await.unwrap();
-        assert_eq!(
-            f.reopen().terminal_evidence(&scope(), &publish.snapshot.tid).await.unwrap(),
-            Some(proof),
-        );
-        let mut changed = publish;
-        changed.snapshot.updated_at = TimestampMillis(91);
-        assert_eq!(f.reopen().publish(changed).await.unwrap(), PublishOutcome::ContentConflict);
-    }
-}
-
-#[tokio::test]
 async fn stream_output_terminal_restore_and_evidence_survive_reopen() {
-    use bcs_dist_store::task_feed::TaskFeedConfig;
-
     let f = Fixture::new().await;
-    let config = TaskFeedConfig {
-        stream_output: true,
-        compact_terminal_publication: true,
-        ..TaskFeedConfig::default()
-    };
     let tid = Tid(TID.into());
     let (append, publish) = terminal(&f).await;
-    let writer = f.with_config(config.clone());
+    let writer = f.reopen();
     writer.append(append).await.unwrap();
-    let reopened = f.with_config(config);
+    let reopened = f.reopen();
     assert!(reopened.terminal_evidence(&scope(), &tid).await.unwrap().is_none());
     writer.publish(publish).await.unwrap();
     let proof = reopened.terminal_evidence(&scope(), &tid).await.unwrap().unwrap();
@@ -264,14 +193,6 @@ async fn stream_output_terminal_restore_and_evidence_survive_reopen() {
     assert!(f.storage.calls().iter().all(|op| !op.contains("output-head")));
 }
 
-fn stream_feed(f: &Fixture) -> bcs_dist_store::task_feed::StoreTaskFeed {
-    f.with_config(bcs_dist_store::task_feed::TaskFeedConfig {
-        stream_output: true,
-        compact_terminal_publication: true,
-        ..Default::default()
-    })
-}
-
 #[tokio::test]
 async fn terminal_receipts_share_the_marker_and_task_after_restart_and_trim() {
     let f = Fixture::new().await;
@@ -279,23 +200,22 @@ async fn terminal_receipts_share_the_marker_and_task_after_restart_and_trim() {
     let tid = publish.snapshot.tid.clone();
     let sid = publish.snapshot.sid.clone();
     let terminal = append.events[0].id;
-    let writer = stream_feed(&f);
+    let writer = f.reopen();
     writer.append(append.clone()).await.unwrap();
     writer.publish(publish.clone()).await.unwrap();
     let marker_key = f.layout.task_terminal_append(&tid).unwrap();
     let marker = f.storage.read_document(&marker_key).await.unwrap().unwrap();
-    assert_eq!(marker.value["append_is_completion"], true);
+    assert_eq!(marker.value["effect"], serde_json::to_value(&append.source.effect_id).unwrap());
     for key in [
         f.layout.effect_completion(&append.source.effect_id).unwrap(),
         f.layout.effect_completion(&publish.source.effect_id).unwrap(),
-        f.layout.task_terminal_publish(&tid).unwrap(),
     ] {
         assert!(f.storage.read_document(&key).await.unwrap().is_none(), "{key}");
     }
     let task_key = f.layout.task(&tid).unwrap();
     let task = f.storage.read_document(&task_key).await.unwrap().unwrap();
     assert_eq!(task.value["terminal_publication"]["effect"], serde_json::to_value(&publish.source.effect_id).unwrap());
-    let reader = stream_feed(&f);
+    let reader = f.reopen();
     let before = reader.terminal_evidence(&scope(), &tid).await.unwrap().unwrap();
     let mut second = text_events(3).remove(0);
     let other_tid = Tid(format!("{SID}.next"));
@@ -308,7 +228,7 @@ async fn terminal_receipts_share_the_marker_and_task_after_restart_and_trim() {
     // A reopened writer must verify the old terminal predecessor before append.
     assert_eq!(reader.append(next).await.unwrap(), AppendOutcome::Appended);
     assert_eq!(reader.trim(RetentionRequest { sid: sid.clone(), keep_from: cut }).await.unwrap(), TrimOutcome::Trimmed);
-    let cold = stream_feed(&f);
+    let cold = f.reopen();
     let AppendOutcome::Compacted(proof) = cold.append(append.clone()).await.unwrap() else {
         panic!("expected a compacted append");
     };
@@ -362,12 +282,12 @@ async fn cold_replay_recovers_each_single_stream_terminal_write() {
             let f = Fixture::new().await;
             let (append, publish) = terminal(&f).await;
             let tid = publish.snapshot.tid.clone();
-            let feed = stream_feed(&f);
+            let feed = f.reopen();
             if lose_reply { f.storage.lose_write(boundary); } else { f.storage.fail_write(boundary); }
             if feed.append(append.clone()).await.is_ok() {
                 let _ = feed.publish(publish.clone()).await;
             }
-            let cold = stream_feed(&f);
+            let cold = f.reopen();
             if !lose_reply {
                 assert!(cold.terminal_evidence(&scope(), &tid).await.unwrap().is_none());
             }
@@ -379,23 +299,39 @@ async fn cold_replay_recovers_each_single_stream_terminal_write() {
 }
 
 #[tokio::test]
-async fn stream_reader_preserves_existing_terminal_proofs_after_outbox_advances() {
-    use bcs_dist_store::task_feed::TaskFeedConfig;
-    for compact_terminal_publication in [false, true] {
-        let f = Fixture::new().await;
-        let (append, publish) = terminal(&f).await;
-        // Produce the earlier separate completion/marker documents.
-        let old = f.with_config(TaskFeedConfig { compact_terminal_publication, ..Default::default() });
-        let tid = publish.snapshot.tid.clone();
-        old.append(append.clone()).await.unwrap();
-        old.publish(publish.clone()).await.unwrap();
-        let before = old.terminal_evidence(&scope(), &tid).await.unwrap().unwrap();
-        f.commit(3, vec![]).await;
-        let cold = stream_feed(&f);
-        assert_eq!(cold.append(append).await.unwrap(), AppendOutcome::AlreadyApplied);
-        assert_eq!(cold.publish(publish).await.unwrap(), PublishOutcome::AlreadyApplied);
-        assert_eq!(cold.terminal_evidence(&scope(), &tid).await.unwrap(), Some(before));
-    }
+async fn replay_repairs_a_multi_event_terminal_marker_after_the_batch_receipt_is_durable() {
+    let f = Fixture::new().await;
+    let (mut append, mut publish) = terminal(&f).await;
+    let tid = publish.snapshot.tid.clone();
+    let mut terminal = append.events.remove(0);
+    terminal.id = event_id(2, 2);
+    publish.snapshot.snapshot_event_id = Some(terminal.id);
+    append.events = vec![OutputEvent {
+        tid: tid.clone(),
+        id: event_id(2, 1),
+        body: OutputBody::Status { status: TaskStatus::Working, interactions: vec![] },
+    }, terminal];
+    let sources = f.commit(2, vec![
+        EffectKind::AppendEvents { previous: None, events: append.events.clone() },
+        EffectKind::PublishSnapshot { snapshot: publish.snapshot.clone() },
+    ]).await;
+    append.source = sources[0].clone();
+    publish.source = sources[1].clone();
+
+    f.storage.clear();
+    f.storage.fail_write(4);
+    assert!(f.feed.append(append.clone()).await.is_err());
+    let receipt_key = f.layout.effect_completion(&append.source.effect_id).unwrap();
+    let marker_key = f.layout.task_terminal_append(&tid).unwrap();
+    assert!(f.storage.read_document(&receipt_key).await.unwrap().is_some());
+    assert!(f.storage.read_document(&marker_key).await.unwrap().is_none());
+    assert!(f.reopen().publish(publish.clone()).await.is_err());
+
+    let cold = f.reopen();
+    assert_eq!(cold.append(append).await.unwrap(), AppendOutcome::AlreadyApplied);
+    assert!(f.storage.read_document(&marker_key).await.unwrap().is_some());
+    assert_eq!(cold.publish(publish).await.unwrap(), PublishOutcome::Published);
+    assert_eq!(cold.terminal_evidence(&scope(), &tid).await.unwrap().unwrap().terminal_event, event_id(2, 2));
 }
 
 #[tokio::test]
@@ -419,7 +355,7 @@ async fn final_body_moves_from_the_exact_stream_row_to_the_terminal_marker_befor
     let answer = AppendCommittedEvents { source: sources[0].clone(), previous: None, events: vec![body.clone()] };
     let generic = f.layout.effect_completion(&answer.source.effect_id).unwrap();
     f.storage.lose_write(1);
-    assert_eq!(stream_feed(&f).append(answer.clone()).await.unwrap(), AppendOutcome::Appended);
+    assert_eq!(f.reopen().append(answer.clone()).await.unwrap(), AppendOutcome::Appended);
     assert!(f.storage.read_document(&generic).await.unwrap().is_none());
     let SavedResult::Saved(reference) = f.archive.save_final(sources[1].clone(), record).await.unwrap() else { panic!("archive") };
     snapshot.content.status = TaskStatus::Completed;
@@ -434,15 +370,15 @@ async fn final_body_moves_from_the_exact_stream_row_to_the_terminal_marker_befor
     // The answer's checkpoint is already gone, and the marker does not exist yet.
     let mut changed = answer.clone();
     changed.events[0] = text_events(7).remove(0);
-    assert_eq!(stream_feed(&f).append(answer.clone()).await.unwrap(), AppendOutcome::AlreadyApplied);
-    assert_eq!(stream_feed(&f).append(changed.clone()).await.unwrap(), AppendOutcome::ContentConflict);
+    assert_eq!(f.reopen().append(answer.clone()).await.unwrap(), AppendOutcome::AlreadyApplied);
+    assert_eq!(f.reopen().append(changed.clone()).await.unwrap(), AppendOutcome::ContentConflict);
     let finish = AppendCommittedEvents { source: sources[0].clone(), previous, events: vec![terminal.clone()] };
     f.storage.fail_write(2);
-    assert!(stream_feed(&f).append(finish.clone()).await.is_err());
+    assert!(f.reopen().append(finish.clone()).await.is_err());
     let cut = RetentionRequest { sid: snapshot.sid.clone(), keep_from: terminal.id };
-    assert_eq!(stream_feed(&f).trim(cut.clone()).await.unwrap(), TrimOutcome::NotCovered);
-    assert_eq!(stream_feed(&f).append(finish).await.unwrap(), AppendOutcome::Appended);
-    assert_eq!(stream_feed(&f).publish(PublishCommittedSnapshot { source: sources[1].clone(), snapshot })
+    assert_eq!(f.reopen().trim(cut.clone()).await.unwrap(), TrimOutcome::NotCovered);
+    assert_eq!(f.reopen().append(finish).await.unwrap(), AppendOutcome::Appended);
+    assert_eq!(f.reopen().publish(PublishCommittedSnapshot { source: sources[1].clone(), snapshot })
         .await.unwrap(), PublishOutcome::Published);
     let key = f.layout.task_terminal_append(&tid).unwrap();
     let marker = f.storage.read_document(&key).await.unwrap().unwrap();
@@ -450,21 +386,21 @@ async fn final_body_moves_from_the_exact_stream_row_to_the_terminal_marker_befor
     let mut incomplete = marker.value.clone();
     incomplete.as_object_mut().unwrap().remove("final_body");
     f.storage.replace_document(&key, marker.version, &incomplete).await.unwrap();
-    assert_eq!(stream_feed(&f).trim(cut.clone()).await.unwrap(), TrimOutcome::NotCovered);
+    assert_eq!(f.reopen().trim(cut.clone()).await.unwrap(), TrimOutcome::NotCovered);
     let incomplete = f.storage.read_document(&key).await.unwrap().unwrap();
     f.storage.replace_document(&key, incomplete.version, &marker.value).await.unwrap();
-    assert_eq!(stream_feed(&f).trim(cut).await.unwrap(), TrimOutcome::Trimmed);
-    let AppendOutcome::Compacted(certificate) = stream_feed(&f).append(answer).await.unwrap() else { panic!("missing proof") };
+    assert_eq!(f.reopen().trim(cut).await.unwrap(), TrimOutcome::Trimmed);
+    let AppendOutcome::Compacted(certificate) = f.reopen().append(answer).await.unwrap() else { panic!("missing proof") };
     assert_eq!(certificate.proof, key);
     let mut changed_shape = changed.clone();
     changed_shape.events[0].body = OutputBody::Status { status: TaskStatus::Working, interactions: vec![] };
-    assert_eq!(stream_feed(&f).append(changed_shape).await.unwrap(), AppendOutcome::ContentConflict);
-    assert_eq!(stream_feed(&f).append(changed).await.unwrap(), AppendOutcome::ContentConflict);
+    assert_eq!(f.reopen().append(changed_shape).await.unwrap(), AppendOutcome::ContentConflict);
+    assert_eq!(f.reopen().append(changed).await.unwrap(), AppendOutcome::ContentConflict);
     assert!(f.storage.read_document(&generic).await.unwrap().is_none());
 }
 
 #[tokio::test]
-async fn an_existing_final_body_without_a_stamp_finishes_with_its_original_receipt() {
+async fn a_final_body_missing_its_stamp_conflicts_on_replay() {
     use bcs_store_api::stream::{AppendId, StreamId, StreamStorePlugin};
     let f = Fixture::new().await;
     let event = text_events(1).remove(0);
@@ -484,7 +420,6 @@ async fn an_existing_final_body_without_a_stamp_finishes_with_its_original_recei
         AppendId::Explicit(StreamId { major: 1, minor: 1 }), &fields).await.unwrap();
     let key = f.layout.effect_completion(&source.effect_id).unwrap();
     let request = AppendCommittedEvents { source, previous: None, events: vec![event] };
-    assert_eq!(stream_feed(&f).append(request.clone()).await.unwrap(), AppendOutcome::Appended);
-    assert!(f.storage.read_document(&key).await.unwrap().is_some());
-    assert_eq!(stream_feed(&f).append(request).await.unwrap(), AppendOutcome::AlreadyApplied);
+    assert!(f.reopen().append(request).await.is_err());
+    assert!(f.storage.read_document(&key).await.unwrap().is_none());
 }

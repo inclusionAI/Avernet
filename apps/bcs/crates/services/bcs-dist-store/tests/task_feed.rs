@@ -68,7 +68,7 @@ async fn initial_empty_snapshot_and_append_restore_share_pure_projection() {
 }
 
 #[tokio::test]
-async fn partial_physical_append_is_not_a_visible_cut() {
+async fn restore_exposes_each_appended_session_event() {
     let f = Fixture::new().await;
     let request = f.append_request(1, None, text_events(1)).await;
     let pause = f
@@ -86,14 +86,16 @@ async fn partial_physical_append_is_not_a_visible_cut() {
     else {
         panic!("live")
     };
-    assert!(display(&view).units.is_empty());
+    assert_eq!(display(&view).units[0].content, "he");
+    assert_eq!(view.covered_through, Some(event_id(1, 1)));
     pause.resume();
     assert_eq!(pending.await.unwrap().unwrap(), AppendOutcome::Appended);
 }
 
 #[tokio::test]
 async fn append_unknown_at_each_write_resumes_same_ids_without_double_delta() {
-    for lost in 1..=8 {
+    // Two stream entries and the multi-event completion.
+    for lost in 1..=3 {
         let f = Fixture::new().await;
         let request = f.append_request(1, None, text_events(1)).await;
         f.storage.lose_write(lost);
@@ -147,7 +149,7 @@ async fn live_control_fences_old_owner_even_with_a_completed_effect() {
             Err(StoreError::NotApplied { code }) if code == "effect_control_changed"));
         assert_eq!(&f.storage.calls()[before..], &[format!("document.read {key}")]);
     }
-    // A legacy completed replay relies on retained provenance after owner changes.
+    // A replay without a live control revision uses retained completion evidence.
     request.source.control_revision = None;
     assert_eq!(f.feed.append(request).await.unwrap(), AppendOutcome::AlreadyApplied);
 }
@@ -585,7 +587,8 @@ async fn follow_rejects_missing_and_corrupt_blob_before_delivery() {
 
 #[tokio::test]
 async fn publish_and_trim_unknown_writes_recover_from_durable_progress() {
-    for lost in 1..=6 {
+    // Claim the cut, advance Task retention, commit the cut, then trim the stream.
+    for lost in 1..=4 {
         let f = Fixture::new().await;
         let events = text_events(1);
         let snapshot = hello_snapshot(1, event_id(1, 2));
@@ -780,22 +783,20 @@ async fn checkpoint_evidence_read_obeys_the_configured_io_timeout() {
 async fn cas_episode_bounds_slow_io_before_the_first_write() {
     use std::time::{Duration, Instant};
     let f = Fixture::new().await;
-    let request = f.append_request(1, None, text_events(1)).await;
+    append_and_publish(&f).await;
+    let request = RetentionRequest { sid: Sid(SID.into()), keep_from: event_id(1, 2) };
     let _pause = f.storage.pause_after(
         "document.read",
-        &f.layout.output_head(&Sid(SID.into())).unwrap(),
+        &f.layout.output_trim(&request.sid).unwrap(),
         1,
     );
     let started = Instant::now();
     assert!(matches!(
-        f.feed.append(request.clone()).await,
+        f.feed.trim(request.clone()).await,
         Err(bcs_service_api::port::repo::distributed::common::StoreError::OutcomeUnknown { .. })
     ));
     assert!(started.elapsed() < Duration::from_millis(800));
-    assert_eq!(
-        f.reopen().append(request).await.unwrap(),
-        AppendOutcome::Appended
-    );
+    assert_eq!(f.reopen().trim(request).await.unwrap(), TrimOutcome::Trimmed);
 }
 
 #[tokio::test]
@@ -842,7 +843,7 @@ async fn restore_and_list_enforce_the_whole_read_deadline() {
 #[tokio::test]
 async fn definite_later_write_failures_preserve_the_partial_effect_as_unknown() {
     use bcs_service_api::port::repo::distributed::common::StoreError;
-    for failed in 2..=7 {
+    for failed in 2..=3 {
         let f = Fixture::new().await;
         let request = f.append_request(1, None, text_events(1)).await;
         f.storage.fail_write(failed);
@@ -889,7 +890,7 @@ async fn definite_later_write_failures_preserve_the_partial_effect_as_unknown() 
 #[tokio::test]
 async fn trim_definite_later_failures_are_unknown_after_durable_progress() {
     use bcs_service_api::port::repo::distributed::common::StoreError;
-    for failed in 2..=6 {
+    for failed in 2..=4 {
         let f = Fixture::new().await;
         append_and_publish(&f).await;
         f.storage.fail_write(failed);

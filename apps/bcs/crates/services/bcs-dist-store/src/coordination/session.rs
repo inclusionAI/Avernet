@@ -29,7 +29,7 @@ fn validate_output_sequence(before: &Checkpoint, after: &Checkpoint) -> Result<(
     for effect in &batch.effects {
         let (previous, events) = match &effect.kind {
             EffectKind::AppendEvents { previous, events } => (previous, events.as_slice()),
-            EffectKind::PublishWorkingV2 { previous, event, .. } => (previous, std::slice::from_ref(event)),
+            EffectKind::PublishWorking { previous, event, .. } => (previous, std::slice::from_ref(event)),
             _ => continue,
         };
         if *previous != tip || events.is_empty() {
@@ -300,9 +300,7 @@ impl SessionStorePort for CoordinationStore {
                 }
                 return Err(not_applied("session_control_paused"));
             }
-            if self.validate_stream_output {
-                validate_output_sequence(&current.value.checkpoint, &request.candidate)?;
-            }
+            validate_output_sequence(&current.value.checkpoint, &request.candidate)?;
             preserve_frozen_results(&current.value.checkpoint, &request.candidate)?;
             let progress = business_progress(&current.value.checkpoint, &request.candidate);
             let mut value = current.value;
