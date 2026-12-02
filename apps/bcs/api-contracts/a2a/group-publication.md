@@ -38,6 +38,11 @@ organizing facts agreed in the shipped contract sources:
   [optional progress extension P](../../assets/group-a2a/call-metadata.v1.md) declared by their
   normative-doc URIs with `params.metadataSchema.$ref` pointing at the
   parameter Schema `$id`s.
+- For each JSON representation the most specific matching `Accept` range sets its
+  quality; the Card prefers the higher effective quality. A wildcard cannot undo
+  an explicit `q=0`. If both JSON types are excluded, only a streaming operation
+  with an explicitly acceptable `text/event-stream` is admitted. Otherwise Card
+  and operations return 406 `CONTENT_TYPE_NOT_SUPPORTED` (`a2a-protocol.org`).
 - `POST G/message:send`, `POST G/message:stream`,
   `POST G/tasks/{id}:cancel` — caller rides request-level `metadata[U]`.
 - `GET /tasks`, `GET /tasks/{id}`, `POST /tasks/{id}:subscribe` — caller

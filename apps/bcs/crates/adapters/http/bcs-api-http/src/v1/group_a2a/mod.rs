@@ -7,6 +7,7 @@
 //! Direct JSON-RPC binding. Wire parameter extraction, the six handlers
 //! and the single spec §5 error encoder live in the sibling modules.
 
+mod accept;
 pub(crate) mod card;
 pub(crate) mod errors;
 pub(crate) mod operations;

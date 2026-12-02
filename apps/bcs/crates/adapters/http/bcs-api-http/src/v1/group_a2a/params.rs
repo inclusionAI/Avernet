@@ -15,15 +15,13 @@ use bcs_group_a2a_card::{
     CALL_METADATA_EXTENSION_URI as PROGRESS_URI, GROUP_CALLER_EXTENSION_URI as CALLER_URI,
 };
 
-use super::errors::GroupA2aError;
+use super::{accept::{A2A_JSON, JSON}, errors::GroupA2aError};
 
 /// The header carrying the caller parameter object for the three
 /// operations that have no standard request-level metadata.
 pub(crate) const CALLER_PARAMS_HEADER: &str = "BCS-Group-Caller-Params";
 const A2A_VERSION_HEADER: &str = "A2A-Version";
 const EXTENSIONS_HEADER: &str = "A2A-Extensions";
-const A2A_MEDIA: &str = "application/a2a+json";
-const JSON_MEDIA: &str = "application/json";
 const A2A_VERSION_1: &str = "1.0";
 
 /// The activated-extension state of one request. `activated_header` echoes
@@ -100,51 +98,10 @@ pub(crate) fn require_request_media(headers: &HeaderMap) -> Result<(), GroupA2aE
         .and_then(|value| value.to_str().ok())
         .map(|value| value.split(';').next().unwrap_or("").trim().to_ascii_lowercase())
         .unwrap_or_default();
-    if media != A2A_MEDIA && media != JSON_MEDIA {
+    if media != A2A_JSON && media != JSON {
         return Err(GroupA2aError::ContentTypeNotSupported);
     }
     Ok(())
-}
-
-/// Responses travel as A2A JSON (or, for the two streaming operations
-/// whose clients SSE-subscribe, `text/event-stream` is acceptable too): a
-/// missing Accept header means "anything", an Accept that excludes every
-/// representable media answers the standard content condition with 406.
-pub(crate) fn accepts_json_media(headers: &HeaderMap, allows_sse: bool) -> bool {
-    if !headers.contains_key("accept") {
-        return true;
-    }
-    for value in headers.get_all("accept") {
-        let Ok(value) = value.to_str() else {
-            return false;
-        };
-        for part in value.split(',') {
-            let mut fields = part.split(';');
-            let Some(media_range) = fields.next().map(str::trim) else { continue };
-            let mut q = 1.0;
-            for field in fields {
-                if let Some((key, value)) = field.trim().split_once('=')
-                    && key.eq_ignore_ascii_case("q")
-                {
-                    q = value.parse::<f32>().ok().unwrap_or(0.0);
-                }
-            }
-            if q <= 0.0 {
-                continue;
-            }
-            let acceptable = match media_range {
-                "*/*" | "application/*" => true,
-                range if range.eq_ignore_ascii_case(A2A_MEDIA) => true,
-                range if range.eq_ignore_ascii_case(JSON_MEDIA) => true,
-                range if allows_sse && range.eq_ignore_ascii_case("text/event-stream") => true,
-                _ => false,
-            };
-            if acceptable {
-                return true;
-            }
-        }
-    }
-    false
 }
 
 /// The caller parameter object shared by both carriers, validated against
