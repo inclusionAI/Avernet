@@ -777,3 +777,76 @@ def put_config_manifest_on_a_pending_teclaw_bot():
     """Nothing needs the container on the platform-managed path, so there is
     nothing to warn about: the apply writes platform state and provisioning
     composes from it."""
+
+
+# ── POST …/config-manifest/export ──────────────────────────────────────────
+#
+# Export reads the same bot the group above reads and emits a document instead
+# of storing one. It is registered here rather than in a file of its own because
+# it is the same surface: one bot, one manifest, read-only vs stored.
+#
+# The happy case asserts the parts a caller depends on and that the change is
+# about: a versioned document, the workspace reference naming the source bot,
+# and no task-navigation kind (export is not a clone). The error case is the
+# unknown bot, which the addressed-owner resolve refuses before any read.
+
+
+def _assert_exported_document(_world, response) -> None:
+    """The document is a workspace reference, and declares no task navigation.
+
+    Asserted here rather than through ``json_contains`` because the document is
+    one YAML string: the shape that matters is inside it.
+    """
+    parsed = yaml.safe_load(response.json()["data"]["document"])
+    from_bot = parsed["sources"]["from_bot"]
+    assert from_bot == {
+        "protocol": "bot",
+        "bot_id": _BOT_ID,
+        "owner_id": _OWNER,
+    }
+    assert parsed["manifest"]["resources"][0]["from"] == "from_bot"
+    # Export is not a clone: the grant clone must not be here.
+    assert "task_nav" not in parsed["manifest"]["bot_config"]
+    # The workspace reference is always declared as a gap.
+    assert any("workspace is a reference" in w for w in response.json()["data"]["warnings"])
+
+
+@endpoint_test(
+    method="POST",
+    path="/openapi/v1/bots/{bot_id}/config-manifest/export",
+    scenario="emits_the_document_describing_the_bot",
+    extra_assertions=(_assert_exported_document,),
+    input=CaseInput(
+        path_params={"bot_id": _BOT_ID},
+        query_params=_QUERY,
+        headers=_HEADERS,
+        json_body={},
+    ),
+    seed=_seed_bot,
+    expect=ExpectSuccess(
+        status=200,
+        json_contains={
+            "code": 200000,
+            "data": {"bot_id": _BOT_ID},
+        },
+    ),
+)
+def export_config_manifest_emits_document():
+    """The document is a reference to the source bot, and carries no task_nav."""
+
+
+@endpoint_test(
+    method="POST",
+    path="/openapi/v1/bots/{bot_id}/config-manifest/export",
+    scenario="unknown_bot",
+    input=CaseInput(
+        path_params={"bot_id": "no-such-bot"},
+        query_params=_QUERY,
+        headers=_HEADERS,
+        json_body={},
+    ),
+    seed=_seed_no_bot,
+    expect=ExpectError(status=404, json_contains={"data": None}),
+)
+def export_config_manifest_unknown_bot():
+    """The addressed-owner resolve runs before any read."""
