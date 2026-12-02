@@ -31,6 +31,7 @@ from agentclaw.community.core.task.todos.progress_projection_service import (
 )
 from agentclaw.community.core.task.todos.progress_summary import (
     TodoProgressIncrement,
+    TodoProgressLLMUnavailableError,
     TodoProgressPhase,
 )
 
@@ -322,9 +323,29 @@ class _NoopLLM:
         )
 
 
+class _UnavailableLLM:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    async def summarize_progress(
+        self,
+        *,
+        stage_name: str,
+        stage_status: str,
+        previous_phase: TodoProgressPhase | None,
+        previous_summary: str,
+        previous_ongoing: str,
+        milestones: tuple[str, ...],
+        messages: list[Any],
+        now: datetime,
+    ) -> TodoProgressIncrement:
+        self.calls += 1
+        raise TodoProgressLLMUnavailableError("progress summarizer is unavailable")
+
+
 def _service(
     products: _Products,
-    llm: _LLM | _NoopLLM,
+    llm: _LLM | _NoopLLM | _UnavailableLLM,
     todo: TodoRecord = _todo(),
 ) -> tuple[TodoProgressProjectionService, _Projection]:
     projection = _Projection()
@@ -577,3 +598,30 @@ def test_projection_failure_is_isolated_and_logged_without_payload(caplog) -> No
         for message in messages
     )
     assert all("sensitive provider failure" not in message for message in messages)
+
+
+def test_projection_skips_todo_and_does_not_alert_when_llm_disabled(caplog) -> None:
+    caplog.set_level(logging.WARNING, logger="start")
+    products = _Products(_rollout(), [{"message_id": "m1", "text": "完成 X"}])
+    llm = _UnavailableLLM()
+    service, projection = _service(products, llm)
+
+    summary, failures = _render(
+        service.execute_once(now=NOW, batch_size=10, message_limit=20)
+    )
+
+    assert summary == {"inspected": 1, "updated": 0, "failed": 0}
+    assert failures == ()
+    assert llm.calls == 1
+    assert projection.cursor is None
+    assert projection.touches == 0
+    assert len(projection.steps) == 0
+    messages = [record.getMessage() for record in caplog.records]
+    assert any(
+        message.startswith(
+            "[todo][progress-projection] skip summarize todo_id=todo_1 "
+            "stage_rollout_id=101 reason=llm_disabled"
+        )
+        for message in messages
+    )
+    assert all(record.levelno < logging.ERROR for record in caplog.records)

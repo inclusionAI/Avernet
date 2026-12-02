@@ -22,6 +22,16 @@ _MAX_ONGOING_LENGTH = 80
 _MAX_MILESTONES = 6
 
 
+class TodoProgressLLMUnavailableError(ValueError):
+    """The backing completion port reported its documented disabled sentinel.
+
+    ``BbsLLMProtocol.summarize`` may deliberately return the disabled sentinel
+    (or a non-string payload never produced by a healthy client) when the
+    deployment has not opted into the BBS LLM endpoint. Raising this subclass
+    lets the projection loop distinguish a skipped tick from a model failure.
+    """
+
+
 @dataclass(frozen=True)
 class TodoProgressIncrement:
     """The newest material progress point and the currently ongoing work."""
@@ -104,7 +114,9 @@ class TodoProgressLLMService(TodoProgressLLMProtocol):
         )
         response = await self._summarize(prompt, max_tokens=_MAX_COMPLETION_TOKENS)
         if not isinstance(response, str) or response.strip() == _DISABLED_SENTINEL:
-            raise ValueError("progress summarizer is unavailable")
+            raise TodoProgressLLMUnavailableError(
+                "progress summarizer is unavailable"
+            )
         phase, summary, ongoing = _parse_response(response)
         return TodoProgressIncrement(
             phase=phase,
@@ -222,5 +234,6 @@ __all__ = [
     "TodoProgressPhase",
     "TodoProgressLLMProtocol",
     "TodoProgressLLMService",
+    "TodoProgressLLMUnavailableError",
     "message_digest",
 ]
