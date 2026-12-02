@@ -1,6 +1,6 @@
 # Bot→Bot 单向调用授权边：`GrantKind::AgentInvoke`（设计 Spec）
 
-> 状态：待实施前技术定稿，修订 3（在修订 2 基础上落实已确认的环境兼容与非法旧记录处理要求）。不包含业务代码，本分支与 `dev` 均未交付任何本文描述的行为。
+> 状态：待实施前技术定稿，修订 4（沿用修订 3 的确认结论，并明确外部不持有 edge_id、写入后不为 ID 补查）。不包含业务代码，本分支与 `dev` 均未交付任何本文描述的行为。
 > 代码基线：`dev=30a6fdf5d`。本文引用的文件与 `9a5b72db` 相比没有改动。
 > 本文**替代**此前"专用非 default profile（`name="agentInvoke"`）"草案的承载方式；该草案中已确认的产品要求**原样沿用**（§0.1），不因更换承载方式而改变。
 > [inclusionAI/Avernet#4428](https://github.com/inclusionAI/Avernet/pull/4428)（Draft）仅作为运行时部分的**参考实现**。它须按 §9 与本文对齐，并在新基线上重新验证；其中的"已实现/已验收"表述不能视为本方案已完成。
@@ -164,7 +164,6 @@ bcs-api-http v1 route（Provider Bearer 认证，协议转换）
 pub enum EdgeOutcome { Created, Reactivated, Revoked, Unchanged, Absent }
 
 pub struct EdgeChange {
-    pub edge_id: Option<u64>,
     pub before: Option<EdgeStatus>,
     pub after: Option<EdgeStatus>,
     pub outcome: EdgeOutcome,
@@ -179,6 +178,8 @@ pub trait AgentInvokeEdgeRepoPort: Send + Sync {
 }
 ```
 
+`EdgeChange` 只承载本次状态变化结果，不要求携带 `edge_id`。外部通过 from/to 和入口确定的环境识别关系；HTTP DTO 不暴露内部 `EdgeGrant`，get 只映射其对外需要的状态等字段，不返回内部行 ID。
+
 conformance 测试放在 `bcs-test-support/src/contract/repo/`，MySQL 与 SQLite 都跑。
 
 ### 4.2 写入语义与并发
@@ -189,9 +190,9 @@ conformance 测试放在 `bcs-test-support/src/contract/repo/`，MySQL 与 SQLit
 
 **approve（add）**，最多尝试 3 次：
 
-1. 执行 `UPDATE … SET status='approved' WHERE <按键> AND <合法形状条件> AND status='revoked'`。影响 1 行 → **Reactivated**（before=revoked，after=approved），按键回读 `edge_id`（agent_invoke 行不会被删，id 稳定）。
+1. 执行 `UPDATE … SET status='approved' WHERE <按键> AND <合法形状条件> AND status='revoked'`。影响 1 行 → **Reactivated**（before=revoked，after=approved），直接返回本次变化结果，不回读 `edge_id`；恢复仍作用于原行，不创建新行。
 2. 否则执行**普通 INSERT** 写入规范行。不用 `INSERT IGNORE`（MySQL 会把部分数据错误降级为警告），也不用盲 UPSERT。
-   - 成功 → **Created**（before=无，after=approved），`edge_id` 取 `last_insert_id`，取不到则按键回读。
+   - 成功 → **Created**（before=无，after=approved），直接返回本次变化结果。驱动已有的 `last_insert_id` 可供存储层日志使用；未提供也不补查，不影响成功结果。
    - 报唯一键冲突（`DbError::is_duplicate_key`，`bcs-db-api/src/lib.rs:81`）→ 做一次管理精确读取，先校验形状，再判断状态：
      - approved → **Unchanged**（before=after=approved，来自读取）；
      - revoked（步骤 1 之后被并发撤销）→ 重试；
@@ -204,6 +205,8 @@ conformance 测试放在 `bcs-test-support/src/contract/repo/`，MySQL 与 SQLit
 1. 执行 `UPDATE … SET status='revoked' WHERE <按键> AND <合法形状条件> AND status='approved'`。影响 1 行 → **Revoked**（before=approved，after=revoked）。
 2. 否则管理精确读取并先校验形状：非法 → 完整性错误且不修改；无行 → **Absent**；合法 revoked → **Unchanged**；合法 approved（被并发恢复）→ 重试。
 3. 3 次都未完成 → 409。
+
+**不为 ID 补查**：外部不需要持有 `edge_id`，因此成功写入后不再发起获取 ID 的查询，也不存在“写入成功、补查 ID 失败”的响应分支。完整性校验、并发冲突判定和 get 本身所需的读取仍保留，它们不是为获取 ID 而新增的查询。日志中的 ID 仅取自已有写入结果或业务必需读取；拿不到时记 `-`，使用已知业务键与 traceId 关联。真实 DB 写入失败或提交结果不明仍须传播，不能伪装成功。
 
 **为什么结果准确：**
 
@@ -224,7 +227,7 @@ conformance 测试放在 `bcs-test-support/src/contract/repo/`，MySQL 与 SQLit
 |---|---|---|
 | `add(A,B)` | Created / Reactivated（同 `edge_id`）/ Unchanged | 不写好友边、反向边、profile，不覆盖其它 kind |
 | `remove(A,B)` | Revoked / Unchanged / Absent | 只改这一行。好友、public 等其它通路仍有效时，A 仍可能调用 B——**这不是撤销失败**，响应中说明 |
-| `get(A,B)` | approved / revoked / absent，附 `edge_id` 与时间 | 不回答"A 最终能否调用 B" |
+| `get(A,B)` | approved / revoked / absent，附时间；不返回 `edge_id` | 不回答"A 最终能否调用 B" |
 
 ### 4.4 鉴权（R3）
 
@@ -270,7 +273,7 @@ DELETE /api/v1/collaboration/agent-invoke-edges/{from_bot_id}/{to_bot_id}   # re
 GET    /api/v1/collaboration/agent-invoke-edges/{from_bot_id}/{to_bot_id}   # get
 ```
 
-- 响应使用 v1 `Envelope`（含 `traceId`），`data` 为 `{from_bot_id, to_bot_id, env, edge_id, status, outcome}`。
+- 响应使用 v1 `Envelope`（含 `traceId`），管理写入的 `data` 为 `{from_bot_id, to_bot_id, env, status, outcome}`；get 返回关系标识、status 及时间。所有新增管理接口均不返回 `edge_id`，外部不持有或使用内部行 ID 管理关系。
 - 错误：400 参数非法；401 未认证；403 `agent_invoke_forbidden`；409 并发冲突；500 内部或完整性错误。
 - 边不存在时返回 `status: "absent"`，不用 404，避免与 Bot 不存在混淆。
 
@@ -320,7 +323,7 @@ GET /api/v1/collaboration/bots/{bot_id}/edge-peers?direction=in|out&cursor=<opaq
 
 | 写路径 | 能拿到的字段 | change | coverage | 阶段 |
 |---|---|---|---|---|
-| `AgentInvokeEdgeRepoPort::approve` / `revoke`（新） | 全部（键已知；before/after 来自生效语句；id 来自 insert 或回读） | created / reactivated / revoked / none | `row` | P2 |
+| `AgentInvokeEdgeRepoPort::approve` / `revoke`（新） | 完整业务键、before/after、outcome；edge_id 仅在已有写入结果或业务必需读取中可得时记录，否则为 `-`，不为 ID 补查 | created / reactivated / revoked / none | `row`（由完整业务键定位，不要求内部 ID 必填） | P2 |
 | `DbEdgeGrantStore::insert_grant`（Connect，盲 UPSERT） | env、from、to、kind、ref、写入后的 status、edge_id（现有回读） | `unknown`（无法区分新建/复活/无变化） | `partial` | P2 |
 | `revoke_grant(edge_id)`，无条件 UPDATE（unfriend：`connect/lifecycle.rs:563,583`） | env、edge_id、affected_rows | `unknown`（只知道匹配到行） | `partial`（无 from/to） | P2 |
 | `revoke_grant_if_active` / `revoke_relation_if_active`（owner 移除好友：`connect/lifecycle.rs:688`） | env、每个 edge_id 是否发生了转换 | revoked / none | `partial`（无 from/to） | P2 |
@@ -430,6 +433,7 @@ P1～P4 都属于本期，MQ 后置。每个阶段都在 MySQL 和 SQLite 上验
   - 只匹配一端、两端各异、无绑定、绑定已禁用（含 Bot 退役）、Provider 已禁用 → 403，且无写入、无 profile 或边副作用；
   - 依赖失败 → 500。
 - **结果与并发**：五种 outcome 都覆盖；§4.2 的三组并发测试。
+- **不向外返回或补查 ID**：add/remove/get 的 HTTP 响应均不包含 `edge_id`；模拟写入成功但无 `last_insert_id`，仍正常返回 Created。用 DB 调用序列断言证明成功 INSERT/状态 UPDATE 后没有为获取 ID 发起的查询；此前完整性校验、并发判断所需读取不因此移除。存储日志缺少 ID 不影响业务结果。
 - **管理完整性（R10）**：
   - 合法 revoked 行 add → Reactivated，edge_id 不变；合法 approved 行 add → Unchanged。
   - 非法 revoked 行 add → 完整性错误，所有原字段保持不变，不另建规范行掩盖错误。
@@ -467,13 +471,13 @@ MQ/CDC 通知选型与 OCB 联调。
 
 - `/admission` 是既有接口，直接沿用已经实现的请求 env 优先逻辑，本次只扩展授权类型识别（R5、§4.5）。
 - 管理写入不恢复、撤销或自动修复非法旧记录；校验与实际条件写入一致，返回完整性错误并保留原记录（R10、§2.2、§4.2）。
+- 外部不需要持有 `edge_id`，管理响应不返回该字段；成功写入后不为获取 ID 补查，因此删除此前“补查 ID 失败如何返回”的待定项（§4.1、§4.2、§4.6）。
 
 ### 实施前的技术定稿（不涉及产品范围）
 
 1. REST 路径、DTO，以及 Bot 标识用 BCS `bot_id` 还是同时支持 `provider_bot_ref`（按 v1 契约）。
 2. 对端列表的限流机制：网关是否已有按 Provider 的限流可以复用。
 3. 对端列表是否需要新增覆盖索引（看 §5 的测量结果）。
-4. §4.2 写入已明确提交成功后，补查 `edge_id` 失败的返回方式仍需定稿：不得将补充信息读取失败等同于写入未生效；应明确采用可缺省 ID 的响应还是让必要返回信息与写入结果一起取得，并补故障测试。实际写入失败或提交结果不明仍须传播，不能伪装成功。本项尚未确定具体实现，不因本次文档修订视为已解决。
 
 ### 以后另议（不阻塞本期）
 
