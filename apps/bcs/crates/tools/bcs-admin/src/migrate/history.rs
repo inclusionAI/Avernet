@@ -113,6 +113,21 @@ pub(super) async fn mysql_schema_migrations_exists(db: &dyn DbPlugin) -> Result<
     Ok(count > 0)
 }
 
+// Frozen records from #4285 and the superseded #4682 preview. Recognize
+// only their exact identities; they are never pending or executed on fresh DBs.
+const PREVIEW_HISTORY: &[(i64, &str, &str)] = &[
+    (50, "fsm_node_history", "a7d8c980edb43634148f53bded899e191cf1d6c41e7ae9a801c1c98fe3e470a6"),
+    (51, "fsm_workflow_revision", "4654ed528679f04551fa76d0d8e72d3dc31fb2d7e584fa8f1eba9d4a82f9fa7b"),
+    (52, "fsm_task_artifacts", "3ab591b425038c6179ca46276216fba27e877cf16bec7ec539794f1e6cb78332"),
+    (53, "fsm_task_artifact_pins", "63587893cab2b3bb1fd168c7cb15b89a0b82195d098c670b340e8e0abf68a672"),
+    (54, "fsm_archive_listing_bootstrap", "2164e8b5dd9e06811fd213c2d068b04596b0aa25b3f37ff2d74b9762154c711c"),
+    (55, "group_a2a_publication", "bf5f861b5777741be170533d47a22f7a61f8b96ca785d73b08c2aee765e09924"),
+];
+
+pub(super) fn is_retained_preview(row: &AppliedMysqlMigration) -> bool {
+    row.dialect == "mysql" && PREVIEW_HISTORY.contains(&(row.version, row.name.as_str(), row.checksum.as_str()))
+}
+
 pub(super) fn build_mysql_migration_report(
     datasource: String,
     plans: Vec<MysqlMigrationPlan>,
@@ -131,6 +146,9 @@ pub(super) fn build_mysql_migration_report(
 
     for applied in &applied_versions {
         let Some(plan) = plans_by_version.get(&applied.version) else {
+            if is_retained_preview(applied) {
+                continue;
+            }
             extra_versions.push(applied.version);
             continue;
         };

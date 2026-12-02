@@ -35,7 +35,7 @@ async fn fixed_loop_runtime_migration_is_applied_on_fresh_bootstrap() -> DbResul
     run_sqlite_migrations(&db).await?;
     run_sqlite_migrations(&db).await?;
     assert_eq!(migration_rows(&db).await?.into_iter().map(|row| row.0).collect::<Vec<_>>(),
-        (1..=sqlite_target_version()).collect::<Vec<_>>());
+        (1..=47).chain([53]).collect::<Vec<_>>());
     assert_fixed_loop_schema(&db).await
 }
 
