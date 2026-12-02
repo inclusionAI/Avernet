@@ -1,0 +1,31 @@
+apps/gateway/configs/schemas/bcn.openapi.json
+  s_f095cb43ebe6bc::t_e71138b08a8aef 1
+apps/gateway/configs/schemas/bcn.internal.openapi.json
+  s_f095cb43ebe6bc::t_e71138b08a8aef 1
+apps/gateway/tests/unit/scripts/test_bcn_trace_id.py
+  s_f095cb43ebe6bc::t_c4f2032993ca7b 1-29
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "4fce9435df4360b9643504a562c4f5f9c375f957",
+  "prompts": {},
+  "sessions": {
+    "s_701d80c7ae6107": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22a49-db76-7981-862c-ce1e800beaa5",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Zimin Zhang <zhangzimin.zzm@antgroup.com>"
+    },
+    "s_f095cb43ebe6bc": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22a8c-741a-72e0-b31d-efdd1f922e11",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Zimin Zhang <zhangzimin.zzm@antgroup.com>"
+    }
+  }
+}
