@@ -51,6 +51,7 @@ pub fn proof() -> CommitReceipt {
 
 pub fn source() -> EffectSource {
     EffectSource {
+        control_revision: None,
         commit: proof(),
         effect_id: EffectId {
             sid: owner().sid,

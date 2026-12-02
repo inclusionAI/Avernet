@@ -2,8 +2,9 @@
 use crate::runtime::*;
 use bcs_dist_model::*;
 use bcs_service_api::{port::repo::distributed::common::*, types::dist_runtime::RuntimeError};
-use bcs_service_api::port::repo::distributed::session::AcquiredSession;
-use bcs_service_api::port::repo::distributed::ownership::ShardClaim;
+use bcs_service_api::port::repo::distributed::{
+    inbox::DeliveryReceipt, ownership::ShardClaim, session::AcquiredSession,
+};
 
 impl WorkerRuntime {
     pub(crate) fn defer_local_reacquire(
@@ -171,6 +172,22 @@ impl WorkerRuntime {
         }
         session.phase = Phase::Idle;
         Ok(())
+    }
+    pub(crate) async fn try_resume_committed(
+        &self, owner: &SessionOwnership, proof: &CommitReceipt, delivery: Option<&DeliveryReceipt>,
+    ) -> Result<bool, RuntimeError> {
+        {
+            let state = self.state()?;
+            let session = state.sessions.get(&owner.sid).ok_or_else(|| err("session_not_active"))?;
+            if session.acquired.ownership != *owner || session.acquired.last_commit.as_ref() != Some(proof) {
+                return Err(err("processor_head_mismatch"));
+            }
+        }
+        let feed = self.feed(owner.shard).await?;
+        self.bounded(async {
+            feed.lock().await.as_mut().ok_or_else(reader_rebuilding)?
+                .resume_committed(proof, delivery).await
+        }).await
     }
     pub(crate) async fn rewatch_inputs(
         &self,

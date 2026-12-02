@@ -14,7 +14,7 @@ use bcs_service_api::{
     },
     types::dist_runtime::*,
 };
-use bcs_test_support::store_model::Model;
+use bcs_test_support::store_model::{IO_MEASUREMENT_STAGE, Model};
 use std::{
     collections::BTreeMap,
     path::Path,
@@ -286,6 +286,12 @@ impl Host {
             )
             .unwrap(),
         );
+        let inbox = Arc::new((*self.inbox).clone()
+            .with_session_store(coordination.clone()).unwrap());
+        let feed = Arc::new((*self.feed).clone()
+            .with_confirmed_working_commits(coordination.clone()).unwrap());
+        let dispatch = Arc::new((*self.dispatch).clone()
+            .with_session_store(coordination.clone()).unwrap());
         let runtime = WorkerRuntime::start(
             name.into(),
             format!("http://{name}.example.test"),
@@ -293,8 +299,8 @@ impl Host {
             coordination.clone(),
             coordination.clone(),
             coordination.clone(),
-            self.inbox.clone(),
-            self.inbox.clone(),
+            inbox.clone(),
+            inbox.clone(),
             self.peers.clone(),
             Arc::new(|_| Ok(initial())),
         )
@@ -310,16 +316,16 @@ impl Host {
                 scan_budget: self.budget.clone(),
                 control: coordination,
                 admission: Arc::new(StoreAdmissionControl::new(
-                    (*self.inbox).clone(),
-                    self.feed.clone(),
+                    (*inbox).clone(),
+                    feed.clone(),
                 )),
                 runner: self.runner.clone(),
                 projection: Arc::new(OutputProjectionService),
-                tasks: self.feed.clone(),
-                output: self.feed.clone(),
+                tasks: feed.clone(),
+                output: feed,
                 blobs: self.archive.clone(),
                 results: self.archive.clone(),
-                dispatch: self.dispatch.clone(),
+                dispatch,
                 now: Arc::new(|| SystemClock.now()),
             },
             ProcessorConfig::default(),
@@ -342,7 +348,7 @@ impl Host {
                 }
                 worker.runtime.heartbeat().await?;
                 worker.runtime.tick().await?;
-                if let Err(error) = worker.processor.tick().await {
+                if let Err(error) = IO_MEASUREMENT_STAGE.scope("processor", worker.processor.tick()).await {
                     processor_errors.push(error.code);
                 }
             }

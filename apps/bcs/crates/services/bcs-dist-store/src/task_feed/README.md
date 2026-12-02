@@ -6,22 +6,60 @@ It uses public DocumentCas, Stream and ZSet plugins, immutable Result/Blob ports
 and the same pure projection used by the Worker. It does not require native
 StreamRecovery or infer deletion evidence from a basic Stream read.
 
-An append reserves one exact source effect in the Session output-head document.
-Explicit EventIds are confirmed in the main event stream and a per-Task display
-stream before a persistent completion record advances the visible head. The
-display stream excludes Thinking and other Tasks, bounding restore independently
-of their history. Unknown appends read the exact ID and compare content; an older
-ID alone never proves success. Retained completion evidence permits exact replay
-after the checkpoint outbox advances. Changed content remains a conflict.
+## Distributed v1
 
-For a Session's first `Working` status, [`PublishWorkingV2`](working.rs) uses
-one outbox effect and one completion. A new reservation requires an absent
-output-head and empty Session and Task display streams. Both explicit-ID appends
-must succeed before the head advances; the covering Task snapshot must be
-confirmed before the completion is created. These are separate writes, not a
-cross-key transaction. An interrupted replay resumes its own reservation or
-append proof. Later output uses the ordinary append/publish path. See the
-[write-boundary and replay tests](../../tests/first_working.rs).
+The checkpoint CAS checks the output predecessor and assigns a single chain of
+committed event IDs. Writers append each event once to the session stream. An exact ID-and-content read resolves a lost append reply.
+The first Working snapshot and its replay receipt share a versioned task write.
+A Worker with the exact locally confirmed Working effect can finish it after
+handoff, including on retry. Either Worker can complete the same event. The
+event ID prevents duplicate publication, and a stale task version fails the CAS.
+Later snapshots carry the receipt forward so a losing writer can confirm completion.
+A Worker that confirmed a snapshot write can reuse its version and contents for
+the same owner and task. An update
+still compares the stored version. A failed comparison or an ambiguous write
+discards the cached version. For the first publication of a single text Delta,
+the Worker identifies the consumed Delta by its Inbox position and task. The
+provider checks the exact event against its own successful local checkpoint
+CAS and consumes its first-attempt hint before appending. This permits that
+committed fragment to finish if ownership or control changes after the CAS.
+Text Delta retries, cache misses, Final output, archive saves and terminal
+publications use durable verification.
+
+For a batch containing a single terminal event, `task-terminal-append` stores
+the append receipt. The final task CAS stores the publication receipt alongside
+the snapshot. When a commit contains only a single output artifact append followed
+by that task's SaveResult, the stream row carries the predecessor, content digest
+and receipt digest alongside its effect ID. The terminal append marker takes
+over this evidence before trim. A cold retry verifies the exact row or the
+retained receipt. A single text output update (an inline string upsert or a
+text append) uses the same stream receipt, including the first Delta in a
+response. After a lost reply or restart, the exact row proves the append.
+The terminal marker can retain the immediately preceding body. Earlier Delta
+rows remain in the stream when trim lacks a retained receipt covering them.
+Trim returns `NotCovered` at the first such row, which can pin the session’s
+retention boundary on long tasks with many text Deltas.
+Multi-event appends keep one completion for the whole batch. It lets a retry
+verify the exact batch and lets trim confirm that all its rows were written.
+
+For a point GetTask on an initial Submitted snapshot with empty event coverage,
+the reader returns the stored view immediately. Working can be in the stream
+before the task CAS, so GetTask can briefly return Submitted while follow can
+deliver Working. Subscriptions, admission and waits still restore their cuts.
+
+Restore reads the task snapshot. A published terminal snapshot is checked
+against its archive without scanning the session stream. For a live task,
+restore scans from snapshot coverage through a fixed session tail and folds
+only that task's display events. Follow starts at the last rendered position
+and delivers subsequent events, including trailing Thinking. Older tasks and
+Thinking consume the same scan budget. An empty page before the fixed tail
+restarts restore from a fresh task snapshot and tail, within the existing three
+attempts and overall deadline. Exhausting the page budget returns a retryable error.
+The trim progress document retains the session removal boundary across restarts.
+[Working replay](../../tests/stream_first_working.rs) and
+[reader handoff](../../tests/stream_output_reader.rs) exercise these boundaries.
+
+## Snapshot publication and retention
 
 Snapshot publication checks the committed outbox, frozen Task limits, confirmed
 append coverage, monotonic diagnostic usage and the original source commit. State, display
@@ -32,8 +70,8 @@ and checked before projection or follow delivery.
 
 Trimming persists a fixed scan cut and progress. Each removed event needs a
 retained append completion and durable Task snapshot coverage; terminal Tasks
-also need their archive. Per-Task logical boundaries precede display deletion,
-and the Session boundary precedes main-stream deletion. Resume compares the
+also need their archive. The provider records per-task removal boundaries and the session cut before
+it trims the session stream. Resume compares the
 highest actually removed event, preserving valid cursors between sparse IDs.
 Reads recheck logical boundaries even while native data remains present. An
 interrupted trim resumes the original cut before considering a new request.
@@ -57,7 +95,7 @@ bind namespace, scope and filter and advance scanned index members, including
 dangling members not yet created by admission.
 
 `tests/task_feed.rs` exercises actual store-provider logic with the public memory
-adapter and SQLite archive: partial append visibility, lost replies, late replay,
+adapter and SQLite archive: per-event visibility during partial appends, lost replies, late replay,
 Ref digest and large-output delivery, archive/terminal ordering, trim races, sparse
 listing and stalled-read/CAS deadlines. These tests do not prove host throughput,
 provider failover, or the complete Worker execution pipeline.

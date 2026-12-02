@@ -3,7 +3,7 @@
 //! records are retained; active membership provides durable discovery while the
 //! wake stream is only an optional accelerator.
 use super::{Clock, state::*, storage::*};
-use crate::{capability, codec::encode_wake_entry, layout::KeyLayout};
+use crate::{capability, codec::encode_wake_entry, coordination::CoordinationStore, layout::KeyLayout};
 use async_trait::async_trait;
 use bcs_dist_model::*;
 use bcs_service_api::port::repo::distributed::{common::StoreError, inbox::*};
@@ -70,6 +70,7 @@ pub const LOG_GENERATION: &str = "1";
 #[derive(Clone)]
 pub struct StoreInboxProducer {
     pub(super) inner: Arc<Inner>,
+    pub(super) sessions: Option<Arc<CoordinationStore>>,
 }
 pub(super) struct Inner {
     pub projection: Arc<dyn bcs_service_api::core::dist_projection::OutputProjectionCoreService>,
@@ -113,6 +114,7 @@ impl StoreInboxProducer {
         config.validate()?;
         crate::budget::validate_profile(&scan_budget.profile(), config.connection_pool_size)?;
         Ok(Self {
+            sessions: None,
             inner: Arc::new(Inner {
                 projection,
                 documents,
@@ -134,6 +136,15 @@ impl StoreInboxProducer {
             }),
         })
     }
+    /// Reuse committed cursor evidence from the same storage and namespace.
+    pub fn with_session_store(mut self, sessions: Arc<CoordinationStore>) -> Result<Self, StoreError> {
+        if !sessions.shares_document_backend(&self.inner.layout, self.inner.documents.as_ref()) {
+            return Err(invalid("inbox_session_backend"));
+        }
+        self.sessions = Some(sessions);
+        Ok(self)
+    }
+
     pub async fn admission_decision(
         &self,
         scope: &TaskScope,
@@ -270,8 +281,8 @@ impl StoreInboxProducer {
             None => {
                 let (_, schedule) = self.schedule(&request.input.sid).await.map_err(|_| unknown(&op))?;
                 let admission = self.new_admission(request, schedule.generation, connector)?;
-                if self.save(&key, None, &admission, &op).await? {
-                    return self.advance(&key, true).await.map_err(|_| unknown(&op));
+                if let Some(written) = self.save_version(&key, None, &admission, &op).await? {
+                    return self.advance_from(&key, true, Some((written, admission))).await.map_err(|_| unknown(&op));
                 }
                 // Another writer won create CAS. Use the same outcome as if
                 // the first read had seen its record, so Worker can reconcile

@@ -74,6 +74,7 @@ fn select(s: &State, key: &str, r: &ZSetRange) -> StoreResult<Vec<ZSetEntry>> {
 #[async_trait]
 impl ZSetStorePlugin for Model {
     async fn add(&self, key: &str, entries: &[ZSetEntry], mode: ZAddMode) -> StoreResult<u64> {
+        self.probe_call("w","zset.add",key);
         validate(entries)?;
         let mut s = self.state.lock().unwrap();
         s.kind(key, "zset")?;
@@ -86,6 +87,7 @@ impl ZSetStorePlugin for Model {
         Ok(changed)
     }
     async fn remove(&self, key: &str, members: &[String]) -> StoreResult<u64> {
+        self.probe_call("w","zset.remove",key);
         let mut s = self.state.lock().unwrap();
         s.kind(key, "zset")?;
         let v = s.next(key, WriteCondition::Any, true)?.unwrap();
@@ -95,11 +97,13 @@ impl ZSetStorePlugin for Model {
         Ok(count as u64)
     }
     async fn range(&self, key: &str, r: &ZSetRange) -> StoreResult<Vec<ZSetEntry>> {
+        self.probe_call("r","zset.range",key);
         let s = self.state.lock().unwrap();
         s.kind(key, "zset")?;
         select(&s, key, r)
     }
     async fn snapshot(&self, key: &str, r: &ZSetRange) -> StoreResult<ZSetSnapshot> {
+        self.probe_call("r","zset.snapshot",key);
         let s = self.state.lock().unwrap();
         s.kind(key, "zset")?;
         Ok(ZSetSnapshot {
@@ -113,6 +117,7 @@ impl ZSetStorePlugin for Model {
         expected: Option<Version>,
         changes: &[ZSetMutation],
     ) -> StoreResult<WriteOutcome> {
+        self.probe_call("w","zset.update_if_version",key);
         let entries: Vec<_> = changes
             .iter()
             .map(|m| match m {

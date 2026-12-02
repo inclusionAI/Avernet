@@ -57,3 +57,20 @@ pub async fn command(model: &Model, request: &Value) -> anyhow::Result<Value> {
         _ => anyhow::bail!("invalid storage action"),
     }
 }
+
+/// Capture only Processor operations on this Session. A subsequent Inbox range
+/// shows the previous delivery has completed and its watch has been restored.
+pub(super) fn trace_worker_session(model: &Model, checkpoint: &str, inbox: &str, start: bool) -> Value {
+    model.measure_io.store(start, std::sync::atomic::Ordering::Relaxed);
+    let trace = std::mem::take(&mut *model.store_operations.lock().unwrap());
+    let operations: Vec<_> = trace.iter().filter_map(|row| {
+        let (operation, key) = row.rsplit_once('|')?;
+        match operation {
+            "processor|r|json.get_json" if key == checkpoint => Some("checkpoint.read"),
+            "processor|w|json.mutate_json" if key == checkpoint => Some("checkpoint.write"),
+            "processor|r|stream.range" if key == inbox => Some("inbox.read"),
+            _ => None,
+        }
+    }).collect();
+    json!(operations)
+}

@@ -14,6 +14,11 @@ content digest and candidate survive timeout and cancellation until the provider
 confirms the outcome. Only a confirmed commit permits effect replay or Inbox ack.
 
 Effects replay one operation per visit with stable committed identities.
+After a fresh snapshot publication succeeds, the slot remembers its task and
+source commit. The next visit can reuse that exact local snapshot for the same
+owner and scope. Losing the slot, replaying the publication, or missing the
+cached version sends metadata reads back to the store. A snapshot update always
+uses a versioned write. See the [TaskFeed stream format](../../../bcs-dist-store/src/task_feed/README.md).
 A confirmed `CreateDispatch` seeds the resident immutable DispatchSpec cache;
 failed or uncertain creations do not. On handoff or a cache miss the Worker
 reads the durable Dispatch. The immediate Connector notification uses
@@ -49,6 +54,13 @@ consumed position in one fenced commit; an eligible idle Start commits its
 Running state and Dispatch effect together. Task deadlines are absolute from
 the first admitted request, including time spent queued. The local candidate
 survives unknown commit results; only durable proof permits effect replay.
+A confirmed ordinary commit supplies the local control observation for the
+next pure step. The next commit still checks owner, sequence and control
+revision by CAS. TaskFeed, Dispatch and Archive verify current normal-mode
+authority and the committed effect body from the same checkpoint read. Recovery
+and providers without that capability use a separate live control read. A
+rejected revision returns to live control reconciliation.
+
 Previously isolated Sessions retain their legacy control/replay protocol. A
 new pure computation failure must not automatically close a Session or count
 ordinary takeovers as failure evidence. Contradictory durable evidence retains

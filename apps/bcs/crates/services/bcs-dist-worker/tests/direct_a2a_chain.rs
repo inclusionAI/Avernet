@@ -411,3 +411,6 @@ impl bcs_service_api::port::dist_runtime::DistWorkerPeerPort for NoConnectorPeer
         Err(bcs_service_api::types::dist_runtime::RuntimeError { code: "peer_offline".into() })
     }
 }
+
+#[path = "direct_a2a_chain/stream_io_probe.rs"]
+mod stream_io_probe;

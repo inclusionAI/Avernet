@@ -150,8 +150,7 @@ impl DistGatewayService for DistGateway {
         let scope = scope_of(caller)?;
         let sid = session_of_task(tid)?;
         self.check_target(&scope, &sid, target).await?;
-        let cut = self.core.restore_task(&scope, tid).await.map_err(core_error)?;
-        Ok(cut.view)
+        self.core.get_task(&scope, tid).await.map_err(core_error)
     }
 
     async fn subscribe(

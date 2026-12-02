@@ -1,15 +1,21 @@
 //! Committed TaskFeed with explicit append evidence and logical retention.
 mod append;
+mod final_body;
+use final_body::{FinalBodyReceipt, FinalBodyStamp, StreamSource};
 mod follow;
 mod publish;
 mod reader;
 mod retention;
 mod storage;
+mod stream_output;
 mod terminal;
 mod working;
+mod working_receipt;
+use working_receipt::{StoredTask, StoredEffectReceipt};
 
 use crate::{
     codec::{decode_json, encode_json},
+    coordination::CoordinationStore,
     evidence::{EffectVerifier, completion_identity},
     identity::{digest_fields, digest_json, hex_of},
     layout::KeyLayout,
@@ -66,14 +72,21 @@ impl Default for TaskFeedConfig {
     }
 }
 
+struct StreamTip { sid: Sid, event: EventId, body: Option<FinalBodyReceipt> }
+
 #[derive(Clone)]
 pub struct StoreTaskFeed {
     stores: TaskFeedStores,
     projection: Arc<dyn OutputProjectionCoreService>,
     verifier: EffectVerifier,
+    working_commits: Option<Arc<CoordinationStore>>,
+    terminal_output: Arc<std::sync::Mutex<Option<(Sid, OutputEvent)>>>,
+    submitted_task: Arc<std::sync::Mutex<Option<Versioned<StoredTask>>>>,
+    published_task: Arc<std::sync::Mutex<Option<(ShardOwner, Versioned<StoredTask>)>>>,
     layout: KeyLayout,
     config: TaskFeedConfig,
     followers: Arc<tokio::sync::Semaphore>,
+    stream_tip: Arc<std::sync::Mutex<Option<StreamTip>>>,
 }
 impl StoreTaskFeed {
     pub fn new(
@@ -105,7 +118,12 @@ impl StoreTaskFeed {
             return Err(unavailable("task_feed_capabilities"));
         }
         Ok(Self {
+            stream_tip: Arc::default(),
             verifier: EffectVerifier::new(stores.documents.clone(), layout.clone()),
+            working_commits: None,
+            terminal_output: Arc::new(std::sync::Mutex::new(None)),
+            submitted_task: Arc::new(std::sync::Mutex::new(None)),
+            published_task: Arc::default(),
             stores,
             projection,
             layout,
@@ -113,44 +131,26 @@ impl StoreTaskFeed {
             config,
         })
     }
+
+    fn take_first_output_attempt(&self, source: &EffectSource) -> bool {
+        source.control_revision.is_some()
+            && self.working_commits.as_ref().is_some_and(|sessions| sessions.take_first_output_attempt(source))
+    }
+
+    /// Locally confirmed normal commits for the initial Working projection and
+    /// first publication of a text Delta. Cold recovery verifies storage.
+    pub fn with_confirmed_working_commits(mut self, sessions: Arc<CoordinationStore>) -> Result<Self, StoreError> {
+        if !sessions.shares_document_backend(&self.layout, self.stores.documents.as_ref()) {
+            return Err(invalid("task_feed_session_backend"));
+        }
+        self.working_commits = Some(sessions);
+        Ok(self)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-struct AppendReservation {
-    identity: String,
-    digest: Digest,
-    effect: EffectId,
-    previous: Option<EventId>,
-    first: EventId,
-    last: EventId,
-}
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct OutputHead {
-    schema_version: u32,
-    completed_head: Option<EventId>,
-    keep_from: Option<EventId>,
-    removed_through: Option<EventId>,
-    pending: Option<AppendReservation>,
-    // Append-side provenance only, not a completion. Needed if snapshot CAS or
-    // completion creation is interrupted after advancing the first visible head.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    first_working: Option<Digest>,
-}
-impl Default for OutputHead {
-    fn default() -> Self {
-        Self {
-            schema_version: 1,
-            completed_head: None,
-            keep_from: None,
-            removed_through: None,
-            pending: None,
-            first_working: None,
-        }
-    }
-}
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 enum CompletedOperation {
-    WorkingV2 { event: EventId, tid: Tid },
+    Working { event: EventId, tid: Tid },
     Append {
         previous: Option<EventId>,
         first: EventId,
@@ -181,61 +181,36 @@ struct TrimProgress {
     keep_from: EventId,
     fixed_head: EventId,
     after: Option<EventId>,
-    verified_through: Option<EventId>,
+    /// The last published cut remains valid while checking the next one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    stream_cut: Option<SessionTrimCut>,
     complete: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct SessionTrimCut {
+    keep_from: EventId,
+    removed_through: Option<EventId>,
 }
 
 #[async_trait]
 impl TaskPublisherPort for StoreTaskFeed {
-    async fn publish_working_v2(&self, request: PublishCommittedWorkingV2) -> Result<IdempotentWrite, StoreError> {
+    fn verifies_live_control(&self) -> bool { true }
+
+    async fn publish_working(&self, request: PublishCommittedWorking) -> Result<IdempotentWrite, StoreError> {
         self.first_working(request).await
     }
     async fn append(&self, request: AppendCommittedEvents) -> Result<AppendOutcome, StoreError> {
-        let source = request.source.clone();
-        let kind = EffectKind::AppendEvents {
-            previous: request.previous,
-            events: request.events.clone(),
-        };
-        let outcome = self.append_batch(request).await?;
-        if !matches!(
-            outcome,
-            AppendOutcome::ContentConflict | AppendOutcome::OutOfOrder
-        ) {
-            self.retain_terminal(&source, kind)
-                .await
-                .map_err(|e| after_write(e, "terminal_append_marker"))?;
-        }
-        Ok(outcome)
+        self.append_batch(request, false).await
+    }
+    async fn append_delta(&self, request: AppendCommittedEvents) -> Result<AppendOutcome, StoreError> {
+        self.append_batch(request, true).await
     }
     async fn publish(
         &self,
         request: PublishCommittedSnapshot,
     ) -> Result<PublishOutcome, StoreError> {
-        let source = request.source.clone();
-        let kind = EffectKind::PublishSnapshot {
-            snapshot: request.snapshot.clone(),
-        };
-        let outcome = self.publish_snapshot(request).await?;
-        // Older providers recorded a completion even for a superseded snapshot.
-        // On terminal replay it cannot certify publication or repair a marker
-        // unless the immutable terminal Task itself agrees.
-        if outcome == PublishOutcome::AlreadyApplied
-            && let EffectKind::PublishSnapshot { snapshot } = &kind
-            && publish::terminal_status(snapshot.content.status).is_some()
-            && !self.task(&snapshot.scope, &snapshot.tid).await?
-                .is_some_and(|stored| stored.value == *snapshot)
-        {
-            return Ok(PublishOutcome::ContentConflict);
-        }
-        if !matches!(
-            outcome,
-            PublishOutcome::ContentConflict | PublishOutcome::Superseded { .. }
-        ) {
-            self.retain_terminal(&source, kind)
-                .await
-                .map_err(|e| after_write(e, "terminal_publish_marker"))?;
-        }
-        Ok(outcome)
+        self.publish_snapshot(request).await
     }
     async fn trim(&self, request: RetentionRequest) -> Result<TrimOutcome, StoreError> {
         self.trim_output(request).await

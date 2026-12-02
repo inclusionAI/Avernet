@@ -13,12 +13,19 @@ deadline, late Cancel, independent cancellation, task-local invalid Runner
 failure, unsupported Runner state without Inbox consumption or automatic Session
 isolation, control-query authorization, takeover by a second Worker incarnation
 sharing the same memory Store, and graceful handoff with a pending task.
+The Store mock traces the Processor's checkpoint and Inbox operations for one
+Session. On takeover the new Worker reads the durable checkpoint before consuming
+the queued Cancel. For a fresh Start on that Worker and on the Direct Worker,
+the story verifies that dispatch or output publication and cursor confirmation
+finish without rereading the checkpoint between its CAS and the next Inbox poll.
 The handoff driver keeps the source processor running during drain so recovery
 and committed effects can reach a quiescent transfer point; new source rounds
 remain fenced by the runtime. Stopping that processor can leave drain unfinished
 even after the target becomes shard owner. The companion Dispatch story exercises
 HumanReply through a real held dispatch, ambiguous Sending/Cancel supervision,
-late definitive evidence, live follow, snapshot coverage, retention and cursor Gap.
+late definitive evidence, live follow and snapshot coverage. Trimming the receipt-backed
+Start batch produces a cursor Gap. A text Delta whose stream row still carries
+its only replay proof is retained and remains readable from the preceding cursor.
 The retained-obligation probe crosses a durable scan boundary before concluding
 absence; the supervisor may have already consumed the current round prefix.
 It is a bounded functional suite, not a load or capacity benchmark. Test-only

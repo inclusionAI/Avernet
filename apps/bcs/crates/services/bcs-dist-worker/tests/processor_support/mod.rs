@@ -194,6 +194,9 @@ impl SessionStorePort for FaultSessions {
             Ok(result)
         }
     }
+    fn committed_control(&self, proof: &CommitReceipt) -> Option<bcs_service_api::port::repo::distributed::control::ControlSnapshot> {
+        self.inner.committed_control(proof)
+    }
     async fn resolve_commit(
         &self,
         o: &SessionOwnership,
@@ -251,7 +254,9 @@ impl Fixture {
         receipts: usize,
         shards: Vec<ShardId>,
     ) -> Self {
-        Self::with_coordination_documents(runner, readers, watches, receipts, shards, |model| model).await
+        Self::with_coordination_documents(
+            runner, readers, watches, receipts, shards, |model| model,
+        ).await
     }
     pub async fn with_coordination_documents(
         runner: Arc<dyn DistRunnerCoreService>,
@@ -263,6 +268,7 @@ impl Fixture {
     ) -> Self {
         let model = Arc::new(Model::default());
         let coordination_documents = documents(model.clone());
+        let shared_documents = std::ptr::addr_eq(Arc::as_ptr(&coordination_documents), Arc::as_ptr(&model));
         let scan_budget = Arc::new(
             bcs_dist_store::budget::SharedScanBudget::new(
                 bcs_dist_store::budget::ScanBudgetConfig::default(),
@@ -300,19 +306,22 @@ impl Fixture {
         config.max_readers = readers;
         config.max_watches = watches;
         config.max_receipts = receipts;
-        let inbox = Arc::new(
-            StoreInboxProducer::new(
-                scan_budget.clone(),
-                Arc::new(OutputProjectionService),
-                model.clone(),
-                model.clone(),
-                model.clone(),
-                layout.clone(),
-                clock.clone(),
-                config,
-            )
-            .unwrap(),
-        );
+        let inbox = StoreInboxProducer::new(
+            scan_budget.clone(),
+            Arc::new(OutputProjectionService),
+            model.clone(),
+            model.clone(),
+            model.clone(),
+            layout.clone(),
+            clock.clone(),
+            config,
+        )
+        .unwrap();
+        let inbox = Arc::new(if shared_documents {
+            inbox.with_session_store(coordination.clone()).unwrap()
+        } else {
+            inbox
+        });
         let db = Arc::new(bcs_db_local::LocalSqliteDbPlugin::new().unwrap());
         bcs_db_migrations::run_sqlite_migrations(db.as_ref())
             .await
@@ -322,22 +331,25 @@ impl Fixture {
             inner: archive.clone(),
             fail_read: AtomicBool::new(false),
         });
-        let feed = Arc::new(
-            StoreTaskFeed::new(
-                TaskFeedStores {
-                    documents: model.clone(),
-                    streams: model.clone(),
-                    index: model.clone(),
-                    blobs: archive.clone(),
-                    results: archive.clone(),
-                },
-                Arc::new(OutputProjectionService),
-                layout.clone(),
-                TaskFeedConfig::default(),
-            )
-            .unwrap(),
-        );
+        let feed = StoreTaskFeed::new(
+            TaskFeedStores {
+                documents: model.clone(),
+                streams: model.clone(),
+                index: model.clone(),
+                blobs: archive.clone(),
+                results: archive.clone(),
+            },
+            Arc::new(OutputProjectionService),
+            layout.clone(),
+            TaskFeedConfig::default(),
+        ).unwrap();
+        let feed = Arc::new(if shared_documents {
+            feed.with_confirmed_working_commits(coordination.clone()).unwrap()
+        } else {
+            feed
+        });
         let publisher = Arc::new(FaultPublisher {
+            combined_control: AtomicBool::new(false),
             inner: feed.clone(),
             lose_append: AtomicBool::new(false),
             append_calls: AtomicUsize::new(0),
@@ -367,20 +379,23 @@ impl Fixture {
             ),
         )
         .unwrap();
-        let dispatch = Arc::new(
-            StoreDispatch::new(
-                DispatchStores {
-                    scan_budget: scan_budget.clone(),
-                    documents: model.clone(),
-                    streams: model.clone(),
-                    index: model.clone(),
-                    membership: coordination.clone(),
-                },
-                layout.clone(),
-                DispatchConfig::default(),
-            )
-            .unwrap(),
-        );
+        let dispatch = StoreDispatch::new(
+            DispatchStores {
+                scan_budget: scan_budget.clone(),
+                documents: model.clone(),
+                streams: model.clone(),
+                index: model.clone(),
+                membership: coordination.clone(),
+            },
+            layout.clone(),
+            DispatchConfig::default(),
+        )
+        .unwrap();
+        let dispatch = Arc::new(if shared_documents {
+            dispatch.with_session_store(coordination.clone()).unwrap()
+        } else {
+            dispatch
+        });
         let consumer = Arc::new(FaultConsumer {
             inner: inbox.clone(),
             event_driven: AtomicBool::new(false),

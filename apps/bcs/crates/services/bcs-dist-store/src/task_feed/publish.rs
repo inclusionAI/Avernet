@@ -115,23 +115,29 @@ impl StoreTaskFeed {
                 source_commit: snapshot.source_commit,
             },
         };
-        if let Some(existing) = self.completion(&source.effect_id).await? {
-            return Ok(if existing == completion {
-                PublishOutcome::AlreadyApplied
-            } else {
-                PublishOutcome::ContentConflict
-            });
+        let terminal = terminal_status(snapshot.content.status).is_some();
+        let verified = source.control_revision.is_some();
+        if verified {
+            self.io(self.verifier.verify(source, &kind)).await?;
+        }
+        let first_terminal = terminal && self.take_first_output_attempt(source);
+        if !first_terminal && terminal
+            && let Some(outcome) = self.replay_terminal_publication(source, snapshot, &kind, &completion).await?
+        {
+            return Ok(outcome);
+        }
+        if !terminal && let Some(existing) = self.completion(&source.effect_id).await? {
+            return Ok(Self::compare_publication(&existing, &completion));
         }
         if source.content_digest != completion.digest {
             return Err(invalid("snapshot_effect_digest"));
         }
-        if let Err(error) = self.io(self.verifier.verify(source, &kind)).await {
-            if let Some(existing) = self.completion(&source.effect_id).await? {
-                return Ok(if existing == completion {
-                    PublishOutcome::AlreadyApplied
-                } else {
-                    PublishOutcome::ContentConflict
-                });
+        if !verified && let Err(error) = self.io(self.verifier.verify(source, &kind)).await {
+            if terminal && let Some(outcome) = self.replay_terminal_publication(source, snapshot, &kind, &completion).await? {
+                return Ok(outcome);
+            }
+            if !terminal && let Some(existing) = self.completion(&source.effect_id).await? {
+                return Ok(Self::compare_publication(&existing, &completion));
             }
             return Err(error);
         }
@@ -155,25 +161,32 @@ impl StoreTaskFeed {
         } else if snapshot.content.result_ref.is_some() {
             return Err(invalid("nonterminal_result_ref"));
         }
-        let (_, head) = self.head(&snapshot.sid).await?;
-        if snapshot.snapshot_event_id > head.completed_head {
+        let covered = if let Some(status) = terminal_status(snapshot.content.status) {
+            self.stream_terminal_covers(snapshot, status).await?
+        } else {
+            self.stream_covers(&snapshot.sid, snapshot.snapshot_event_id).await?
+        };
+        if !covered {
             return Err(unavailable("snapshot_append_incomplete"));
         }
         let mut budget = CasBudget::new();
+        let mut cached = self.prior_published_task(source, &snapshot.tid)
+            .filter(|row| row.value.snapshot.scope == snapshot.scope);
         loop {
             budget.attempt(&key).await?;
-            let current = budget
-                .io(&key, self.task(&snapshot.scope, &snapshot.tid))
-                .await?
-                .ok_or_else(|| unavailable("snapshot_task_missing"))?;
+            let current = match cached.take() {
+                Some(row) => row,
+                None => budget.io(&key, self.scoped_stored_task(&snapshot.scope, &snapshot.tid))
+                    .await?.ok_or_else(|| unavailable("snapshot_task_missing"))?,
+            };
             self.projection
-                .validate_task_limits(snapshot, &current.value.output_limits)
+                .validate_task_limits(snapshot, &current.value.snapshot.output_limits)
                 .map_err(|_| invalid("snapshot_frozen_limits"))?;
-            if snapshot.sid != current.value.sid || snapshot.created_at != current.value.created_at
+            if snapshot.sid != current.value.snapshot.sid || snapshot.created_at != current.value.snapshot.created_at
             {
                 return Err(invalid("snapshot_frozen_identity"));
             }
-            if current.value.source_commit > snapshot.source_commit {
+            if current.value.snapshot.source_commit > snapshot.source_commit {
                 // Supersession is sufficient for a diagnostic snapshot, never
                 // for terminal publication: cleanup requires this exact proof.
                 if terminal_status(snapshot.content.status).is_some() {
@@ -181,35 +194,81 @@ impl StoreTaskFeed {
                 }
                 self.complete(&source.effect_id, &completion).await?;
                 return Ok(PublishOutcome::Superseded {
-                    source_commit: current.value.source_commit,
+                    source_commit: current.value.snapshot.source_commit,
                 });
             }
-            if current.value.source_commit == snapshot.source_commit {
-                if current.value != *snapshot {
+            if current.value.snapshot.source_commit == snapshot.source_commit {
+                if current.value.snapshot != *snapshot {
                     return Ok(PublishOutcome::ContentConflict);
+                }
+                if terminal {
+                    let marker = terminal::TerminalMarker::publication(&current.value)
+                        .ok_or_else(|| invalid("terminal_publication_missing"))?;
+                    self.verify_marker(&marker).await?;
+                    return Ok(if marker.effect == source.effect_id && marker.completion == completion {
+                        PublishOutcome::AlreadyApplied
+                    } else {
+                        PublishOutcome::ContentConflict
+                    });
                 }
                 self.complete(&source.effect_id, &completion).await?;
                 return Ok(PublishOutcome::AlreadyApplied);
             }
-            if snapshot.snapshot_event_id < current.value.snapshot_event_id
+            if snapshot.snapshot_event_id < current.value.snapshot.snapshot_event_id
                 || snapshot.output_usage.cumulative_bytes
-                    < current.value.output_usage.cumulative_bytes
-                || terminal_status(current.value.content.status).is_some()
+                    < current.value.snapshot.output_usage.cumulative_bytes
+                || terminal_status(current.value.snapshot.content.status).is_some()
             {
                 return Err(invalid("snapshot_regression"));
             }
+            let updated = StoredTask {
+                snapshot: snapshot.clone(),
+                first_working_receipt: current.value.first_working_receipt,
+                terminal_publication: terminal.then(|| StoredEffectReceipt {
+                    effect: source.effect_id.clone(), completion: completion.clone(),
+                }),
+            };
             if budget
                 .io(
                     &key,
-                    self.write(&key, Some(current.version), snapshot, &key),
+                    self.write_task(&key, current.version, updated, source),
                 )
                 .await?
             {
-                self.complete(&source.effect_id, &completion).await?;
+                if !terminal {
+                    self.complete(&source.effect_id, &completion).await?;
+                }
                 return Ok(PublishOutcome::Published);
             }
         }
     }
+
+    async fn replay_terminal_publication(
+        &self,
+        source: &EffectSource,
+        snapshot: &TaskSnapshot,
+        kind: &EffectKind,
+        completion: &Completion,
+    ) -> Result<Option<PublishOutcome>, StoreError> {
+        if let Some(task) = self.scoped_stored_task(&snapshot.scope, &snapshot.tid).await?
+            && let Some(marker) = terminal::TerminalMarker::publication(&task.value)
+        {
+            self.verify_marker(&marker).await?;
+            return Ok(Some(if marker.effect == source.effect_id && marker.kind == *kind
+                && marker.completion == *completion
+            {
+                PublishOutcome::AlreadyApplied
+            } else {
+                PublishOutcome::ContentConflict
+            }));
+        }
+        Ok(None)
+    }
+
+    fn compare_publication(existing: &Completion, requested: &Completion) -> PublishOutcome {
+        if existing == requested { PublishOutcome::AlreadyApplied } else { PublishOutcome::ContentConflict }
+    }
+
 }
 
 pub(super) fn terminal_status(status: TaskStatus) -> Option<TerminalStatus> {

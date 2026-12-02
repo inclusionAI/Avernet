@@ -123,7 +123,10 @@ The feed keeps each Session watch installed across IO. It reports failed watches
 separately, preserves a confirmed contiguous read position, and classifies
 physical duplicates through the admission document. `DeliveryReceipt` remains
 an ephemeral acknowledgement handle; only a committed checkpoint proof can
-advance a read position.
+advance a read position. For the same reader generation, `resume_committed`
+can verify the exact delivery cursor using the colocated coordination store's
+confirmed commit. Recovery and cache misses verify the commit from storage.
+This provider retains the physical Inbox log.
 
 ### Streaming Delta and terminal returns
 

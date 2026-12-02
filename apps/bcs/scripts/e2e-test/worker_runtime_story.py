@@ -80,6 +80,14 @@ class Host:
 
         self.until(reached, f'{tid} did not reach {status}')
 
+    def assert_start_reuses_checkpoint(self, sid):
+        # Let the Processor finish the confirmed delivery and poll the restored watch.
+        self.call('tick', count=10)
+        ops = self.call('trace_worker_session', sid=sid)
+        commit = ops.index('checkpoint.write')
+        next_poll = ops.index('inbox.read', commit + 1)
+        assert ops[commit + 1:next_poll] == [], ops
+
     def wait_for_processor_error(self, code):
         deadline = time.monotonic() + 30
         while time.monotonic() < deadline:
@@ -206,14 +214,21 @@ def run(h, checks):
     prior = h.call('checkpoint', sid=sid)
     h.call('stop_worker', index=0)
     h.call('advance_store_clock', millis=2000)
+    h.call('trace_worker_session', sid=sid, start=True)
     h.call('add_worker', name='worker-b')
     h.call('cancel', sid=sid, tid=tid, id=sid + '.cancel-after-takeover')
     h.status(tid, 'canceled')
+    recovered = h.call('trace_worker_session', sid=sid)
+    # The new owner recovers the committed head before reading the pending Cancel.
+    before_cancel = recovered[:recovered.index('inbox.read')]
+    assert 'checkpoint.read' in before_cancel and 'checkpoint.write' not in before_cancel, recovered
     assert h.call('checkpoint', sid=sid)['owner'] != prior['owner']
     checks.append('memory_store_worker_takeover')
     sid, tid = 's0001.handoff', 's0001.handoff.task'
+    h.call('trace_worker_session', sid=sid, start=True)
     h.call('admit', sid=sid, tid=tid, id=sid + '.start', payload={'mode': 'hold'})
     h.status(tid, 'working')
+    h.assert_start_reuses_checkpoint(sid)
     before_handoff_calls = h.call('tick')['runner_calls']
     handoff = h.call('handoff')
     assert handoff['outcome'] == 'Drained', handoff

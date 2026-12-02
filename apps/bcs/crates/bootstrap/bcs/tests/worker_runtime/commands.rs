@@ -136,6 +136,13 @@ impl Host {
                     .get_final(&scope(), &Tid(field(&request, "tid")?.into()))
                     .await?,
             )?),
+            "trace_worker_session" => {
+                let sid = Sid(field(&request, "sid")?.into());
+                let start = request["start"].as_bool().unwrap_or(false);
+                Ok(super::storage::trace_worker_session(
+                    &self.model, &self.layout.ckpt(&sid)?, &self.layout.inbox(&sid)?, start,
+                ))
+            }
             "checkpoint" => Ok(serde_json::to_value(
                 self.coordination
                     .load(&Sid(field(&request, "sid")?.into()))

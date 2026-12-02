@@ -136,6 +136,7 @@ impl Fixture {
         let sources = effects
             .iter()
             .map(|effect| EffectSource {
+                control_revision: None,
                 commit: receipt.clone(),
                 effect_id: effect.id.clone(),
                 content_digest: effect.content_digest.clone(),

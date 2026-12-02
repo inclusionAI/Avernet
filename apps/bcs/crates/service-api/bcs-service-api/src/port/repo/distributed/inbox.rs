@@ -128,6 +128,13 @@ pub struct ReadLimits {
 pub trait ShardFeedPort: Send {
     /// None means earliest retained required input, never "tail only".
     async fn watch(&mut self, sid: Sid, after: Option<InboxPos>) -> Result<(), StoreError>;
+    /// If supported, validate the current commit, confirm its optional delivery,
+    /// apply retention and install a watch at its consumed position as one operation.
+    /// False means unsupported and must have no side effects. Errors may be retried.
+    async fn resume_committed(
+        &mut self, _proof: &CommitReceipt, _delivery: Option<&DeliveryReceipt>,
+    ) -> Result<bool, StoreError> { Ok(false) }
+
     async fn unwatch(&mut self, sid: &Sid) -> Result<(), StoreError>;
     /// Event-driven readers must inspect only this watch (no sibling fallback).
     async fn next_for(&mut self, _sid: &Sid, _limits: ReadLimits) -> Result<FeedBatch, StoreError> {
