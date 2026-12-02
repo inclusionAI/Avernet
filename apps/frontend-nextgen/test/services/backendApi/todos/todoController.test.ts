@@ -335,6 +335,7 @@ describe('todoController', () => {
           botIds: ['bot-developer', 'bot-reviewer'],
           approvalRequired: true,
           completionGate: '代码已提交并通过验证',
+          gateFailureAction: 'automated_replan',
         },
       ],
     });
@@ -353,6 +354,7 @@ describe('todoController', () => {
             bot_ids: ['bot-developer', 'bot-reviewer'],
             approval_required: true,
             completion_gate: '代码已提交并通过验证',
+            gate_failure_action: 'automated_replan',
           },
         ],
       },

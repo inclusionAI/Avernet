@@ -101,7 +101,11 @@ hide rollout facts already produced within the same dialog. A visible stage fact
 a successor rollout expose the `trigger_interaction_id` of the latest preceding
 `RE_DO` or `OPTIMIZE` interaction. `DO_NOTHING` and `SHUTDOWN` never replace that
 execution attribution, so delayed progress and artifacts remain rendered under
-the interaction that caused the rollout. Product Bot, team, template, and runtime
+the interaction that caused the rollout. An automatic gate-failure replan creates
+no Human message: the Backend emits one `待办助手` automatic-adjustment intro that
+combines the trusted failure feedback and planner decision, then groups the exact
+successor rollout's progress and artifacts in that independent display session.
+Product Bot, team, template, and runtime
 route identities are never used as user-facing speaker names, and this display
 session is not a runtime session identity.
 Runtime-derived timeline facts are best effort; if they are unavailable, the

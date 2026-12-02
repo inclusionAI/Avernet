@@ -56,6 +56,7 @@ def control_metadata(snapshot):
             {k: a[k] for k in ("kind", "generation", "ordinal", "state", "elapsed_ms")}
             for a in c.strategy_attempts
         ],
+        automatic_adjustments=_automatic_adjustments(snapshot),
         candidates=[
             dict(
                 rollout_id=v.rollout_id,
@@ -77,3 +78,52 @@ def control_metadata(snapshot):
             for v in c.candidates
         ],
     )
+
+
+def _automatic_adjustments(snapshot):
+    c = snapshot.multi
+    result = []
+    for decision in c.decisions:
+        if (
+            decision.get("kind") != "adjustment"
+            or decision.get("automatic_reason") != "gate_failure"
+        ):
+            continue
+        source = decision.get("source")
+        generation = decision.get("generation")
+        if type(source) is not int or type(generation) is not int:
+            continue
+        target = next(
+            (
+                candidate.rollout_id
+                for candidate in c.candidates
+                if candidate.predecessor == source
+                and candidate.generation == generation + 1
+            ),
+            None,
+        )
+        if target is None:
+            continue
+        proposal = decision.get("proposal", {})
+        action = proposal.get("type", "")
+        action = getattr(action, "value", action)
+        if action == "DO_NOTHING":
+            continue
+        stage_adjustments = []
+        for adjustment in proposal.get("stage_adjustments", []):
+            item = dict(adjustment)
+            item["type"] = getattr(item.get("type"), "value", item.get("type"))
+            stage_adjustments.append(item)
+        result.append(
+            {
+                "adjustment_id": decision["key"],
+                "source_rollout_id": source,
+                "target_rollout_id": target,
+                "generation": generation,
+                "occurred_at": decision["committed_at"],
+                "action": action,
+                "message": proposal.get("message", ""),
+                "stage_adjustments": stage_adjustments,
+            }
+        )
+    return result

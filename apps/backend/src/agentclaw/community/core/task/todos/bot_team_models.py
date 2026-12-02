@@ -8,7 +8,6 @@ from enum import StrEnum
 from typing import Any, ClassVar
 
 
-
 class BotTeamStatus(StrEnum):
     """Product lifecycle of a Bot team."""
 
@@ -28,11 +27,16 @@ class BotTeamStatus(StrEnum):
             cls.__descriptions__.get(value, "") for value in values
         ]
         names = {member.value: member.name for member in cls}
-        schema["x-enum-varnames"] = [
-            names.get(value, str(value)) for value in values
-        ]
+        schema["x-enum-varnames"] = [names.get(value, str(value)) for value in values]
         schema["x-enumNames"] = list(schema["x-enum-varnames"])
         return schema
+
+
+class BotTeamGateFailureAction(StrEnum):
+    """Action taken when a Bot node fails its acceptance gate."""
+
+    HUMAN_INTERVENTION = "human_intervention"
+    AUTOMATED_REPLAN = "automated_replan"
 
 
 @dataclass(frozen=True)
@@ -44,6 +48,9 @@ class BotTeamNode:
     bot_ids: tuple[str, ...]
     approval_required: bool
     completion_gate: str
+    gate_failure_action: BotTeamGateFailureAction = (
+        BotTeamGateFailureAction.HUMAN_INTERVENTION
+    )
 
 
 @dataclass(frozen=True)

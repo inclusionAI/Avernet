@@ -47,9 +47,15 @@ validates complete, unique, finite scores and breaks ties by candidate ordinal,
 not completion order. Worker self-reported scores are not trusted inputs.
 
 `AdaptiveUntilAccepted(feedback_mode, adaptation_ref, ...)` runs one candidate at
-a time. Interactive mode enters WAITING_FEEDBACK after trusted ACCEPTANCE_FAILED
-or a confirmed RUN_FAILED; it stores one notification key and an absolute bounded
-deadline. No Agent runs and no successor is created until human feedback arrives.
+a time. Interactive mode normally enters WAITING_FEEDBACK after trusted
+ACCEPTANCE_FAILED or a confirmed RUN_FAILED; it stores one notification key and
+an absolute bounded deadline. A Stage configured with
+`gate_failure_action: automated_replan` is the narrow exception: when every
+terminal failure is such an ACCEPTANCE_FAILED, the controller gives the trusted
+failure reasons to the adaptation Agent and may create a successor without a
+Human message. Runtime failures, mixed actions and missing Stage specs still wait
+for Human feedback. Automatic replanning remains subject to the same proposal,
+budget, deadline and no-progress validation.
 Autonomous mode treats only ACCEPTANCE_FAILED as quality adaptation; runtime
 failure terminates it. Unknown delivery, unavailable authority or validator never
 becomes quality feedback in either mode. Autonomous mode requires an explicit

@@ -71,6 +71,11 @@ from agentclaw.community.core.task.todos.progress_projection_models import (
 from agentclaw.community.core.task.todos.services.todo_product_progress_service import (
     parse_product_rollouts,
 )
+from agentclaw.community.core.task.todos.services.todo_automatic_replan_timeline import (
+    AutomaticAdjustment,
+    automatic_adjustment_events,
+    automatic_adjustments,
+)
 from agentclaw.community.core.task.todos.service_protocol import TodoServiceProtocol
 from agentclaw.community.core.task.todos.stage_models import (
     TodoStageRecord,
@@ -88,6 +93,7 @@ _EXECUTION_INTERACTION_TYPES = frozenset(
 )
 _EVENT_SORT_ORDER = {
     TodoProductInteractionTimelineEventType.TODO_STARTED: 0,
+    TodoProductInteractionTimelineEventType.AUTOMATIC_ADJUSTMENT: 0,
     TodoProductInteractionTimelineEventType.STAGE_STARTED: 1,
     TodoProductInteractionTimelineEventType.PROGRESS: 2,
     TodoProductInteractionTimelineEventType.ARTIFACT: 3,
@@ -305,6 +311,7 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
         stage_by_code = _visible_stage_by_code(todo_stages)
         error_code: str | None = None
         runtime = None
+        adjustments: tuple[AutomaticAdjustment, ...] = ()
         try:
             context = ActorContext(
                 actor=PrincipalRef("human", actor_id),
@@ -318,6 +325,15 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
             runtime = parse_product_rollouts(raw_rollouts)
             events = [events[0]]
             events.extend(await self._runtime_events(todo, todo_stages, runtime))
+            adjustments = automatic_adjustments(runtime)
+            events.extend(
+                automatic_adjustment_events(
+                    todo.todo_id,
+                    adjustments,
+                    tuple(runtime.rollouts),
+                    stage_by_code,
+                )
+            )
         except Exception:
             error_code = "product_timeline_unavailable"
 
@@ -326,6 +342,7 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
                 tuple(events),
                 tuple(runtime.rollouts) if runtime is not None else (),
                 history,
+                frozenset(adjustment.target_rollout_id for adjustment in adjustments),
             )
         )
         events.sort(key=lambda event: _timeline_sort_key(event, stage_by_code))
@@ -334,6 +351,7 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
             interactions=history,
             events=tuple(events),
             rollouts=tuple(runtime.rollouts) if runtime is not None else (),
+            automatic=adjustments,
         )
         return TodoProductInteractionTimeline(
             events=tuple(events),
@@ -384,13 +402,8 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
                     )
                     for row in progress_rows
                 )
-                artifact_time = (
-                    _stage_completion_occurred_at(visible_stage)
-                    or (
-                        progress_rows[-1].occurred_at
-                        if progress_rows
-                        else stage_time
-                    )
+                artifact_time = _stage_completion_occurred_at(visible_stage) or (
+                    progress_rows[-1].occurred_at if progress_rows else stage_time
                 )
                 for index, artifact in enumerate(runtime_stage.artifacts, start=1):
                     event = _artifact_event(
@@ -680,7 +693,8 @@ def _session_event_ids(
     events: tuple[TodoProductInteractionTimelineEvent, ...],
     rollouts: tuple[object, ...],
     interaction_sessions: tuple[_InteractionSessionDraft, ...],
-) -> tuple[tuple[str, ...], ...]:
+    automatic: tuple[AutomaticAdjustment, ...],
+) -> tuple[tuple[tuple[str, ...], ...], tuple[tuple[str, ...], ...]]:
     rollout_positions = {
         rollout.rollout_id: position for position, rollout in enumerate(rollouts)
     }
@@ -694,12 +708,21 @@ def _session_event_ids(
     session_event_ids: list[list[str]] = [
         [] for _ in range(len(interaction_sessions) + 1)
     ]
+    automatic_event_ids: list[list[str]] = [[] for _ in automatic]
+    automatic_index_by_rollout = {
+        adjustment.target_rollout_id: index
+        for index, adjustment in enumerate(automatic)
+    }
     session_index_by_interaction_id = {
         interaction.interaction_id: session_index + 1
         for session_index, session in enumerate(interaction_sessions)
         for interaction in session.interactions
     }
     for event in events:
+        automatic_index = automatic_index_by_rollout.get(event.rollout_id)
+        if automatic_index is not None:
+            automatic_event_ids[automatic_index].append(event.event_id)
+            continue
         trigger_session_index = session_index_by_interaction_id.get(
             event.trigger_interaction_id or ""
         )
@@ -718,13 +741,17 @@ def _session_event_ids(
                     continue
                 index = session_index + 1
         session_event_ids[index].append(event.event_id)
-    return tuple(tuple(event_ids) for event_ids in session_event_ids)
+    return (
+        tuple(tuple(event_ids) for event_ids in session_event_ids),
+        tuple(tuple(event_ids) for event_ids in automatic_event_ids),
+    )
 
 
 def _with_trigger_interaction_ids(
     events: tuple[TodoProductInteractionTimelineEvent, ...],
     rollouts: tuple[object, ...],
     interactions: tuple[TodoProductInteraction, ...],
+    automatic_target_rollout_ids: frozenset[int] = frozenset(),
 ) -> tuple[TodoProductInteractionTimelineEvent, ...]:
     rollout_positions = {
         rollout.rollout_id: position for position, rollout in enumerate(rollouts)
@@ -749,7 +776,10 @@ def _with_trigger_interaction_ids(
             else None
         )
         trigger_interaction_id: str | None = None
-        if event_position is not None:
+        if (
+            event_position is not None
+            and event.rollout_id not in automatic_target_rollout_ids
+        ):
             for boundary_position, interaction in execution_interactions:
                 if event_position > boundary_position:
                     trigger_interaction_id = interaction.interaction_id
@@ -767,9 +797,12 @@ def _timeline_sessions(
     interactions: tuple[TodoProductInteraction, ...],
     events: tuple[TodoProductInteractionTimelineEvent, ...],
     rollouts: tuple[object, ...],
+    automatic: tuple[AutomaticAdjustment, ...] = (),
 ) -> tuple[TodoProductInteractionSession, ...]:
     interaction_sessions = _interaction_sessions(interactions)
-    event_id_groups = _session_event_ids(events, rollouts, interaction_sessions)
+    event_id_groups, automatic_event_id_groups = _session_event_ids(
+        events, rollouts, interaction_sessions, automatic
+    )
     sessions = [
         TodoProductInteractionSession(
             session_id=f"timeline_session_{todo.todo_id}_todo_assistant",
@@ -778,7 +811,7 @@ def _timeline_sessions(
             event_ids=event_id_groups[0],
         )
     ]
-    sessions.extend(
+    history_sessions = [
         TodoProductInteractionSession(
             session_id=session.session_id,
             speaker=TodoProductInteractionSessionSpeaker.HUMAN,
@@ -791,7 +824,18 @@ def _timeline_sessions(
             event_ids=event_id_groups[index + 1],
         )
         for index, session in enumerate(interaction_sessions)
+    ]
+    history_sessions.extend(
+        TodoProductInteractionSession(
+            session_id=(f"timeline_session_automatic_{adjustment.adjustment_id}"),
+            speaker=TodoProductInteractionSessionSpeaker.TODO_ASSISTANT,
+            started_at=adjustment.occurred_at,
+            event_ids=automatic_event_id_groups[index],
+        )
+        for index, adjustment in enumerate(automatic)
     )
+    history_sessions.sort(key=lambda session: (session.started_at, session.session_id))
+    sessions.extend(history_sessions)
     return tuple(sessions)
 
 

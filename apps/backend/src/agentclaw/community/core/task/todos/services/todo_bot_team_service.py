@@ -43,6 +43,7 @@ from agentclaw.community.core.task.todos.bot_team_template_lifecycle_protocol im
 from agentclaw.community.core.task.todos.bot_team_models import (
     BotTeamDefinition,
     BotTeamDetail,
+    BotTeamGateFailureAction,
     BotTeamNode,
     BotTeamPage,
     BotTeamRecord,
@@ -137,6 +138,12 @@ def build_bot_team_product_profile_spec(
                 "depends_on": [] if previous is None else [previous],
                 "acceptance": [{"condition": condition} for condition in conditions],
                 "need_manual_review": node.approval_required,
+                **(
+                    {"gate_failure_action": node.gate_failure_action.value}
+                    if node.gate_failure_action
+                    is not BotTeamGateFailureAction.HUMAN_INTERVENTION
+                    else {}
+                ),
             }
         )
         previous = node.code
@@ -456,6 +463,7 @@ class TodoBotTeamService(TodoBotTeamServiceProtocol):
                     completion_gate=TodoCompletionGate(),
                     executor_candidates=candidates,
                     completion_condition=node.completion_gate,
+                    gate_failure_action=node.gate_failure_action.value,
                 )
             )
             if node.approval_required:
@@ -536,6 +544,10 @@ class TodoBotTeamService(TodoBotTeamServiceProtocol):
             if not isinstance(node.approval_required, bool):
                 raise TodoTemplateValidationError(
                     f"Bot team node {node.code!r} approval_required must be boolean"
+                )
+            if not isinstance(node.gate_failure_action, BotTeamGateFailureAction):
+                raise TodoTemplateValidationError(
+                    f"Bot team node {node.code!r} gate_failure_action is invalid"
                 )
 
     @classmethod
@@ -644,6 +656,9 @@ class TodoBotTeamService(TodoBotTeamServiceProtocol):
                     bot_ids=bot_ids,
                     approval_required=approval_required,
                     completion_gate=completion_gate,
+                    gate_failure_action=BotTeamGateFailureAction(
+                        stage.gate_failure_action
+                    ),
                 )
             )
             index += 1
