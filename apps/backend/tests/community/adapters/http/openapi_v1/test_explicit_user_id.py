@@ -718,7 +718,8 @@ _LOGS_PREFIX = f"{PUBLIC_API_PREFIX}/bots/logs"
 # baseline carries the template self-service operations; its Agent Coding
 # work-items snapshot then adds one more no-Bot aggregate: none 199 -> 200.
 # The targeted Product state-trigger is Human/Space-scoped and adds another
-# no-Bot aggregate: none 200 -> 201.
+# no-Bot aggregate: none 200 -> 201. Config-manifest export addresses its Bot in
+# the path, like every manifest route: path 238 -> 239.
 _BOT_ID_PLACEMENT = {"path": 239, "query": 2, "none": 201}
 
 
@@ -958,7 +959,8 @@ def test_the_pinned_number_of_operations_take_it():
     # Product runtime adds four more Human/Space-scoped operations, one
     # Todo progress read and three Product interaction operations: 349 -> 353.
     # The targeted Product state trigger adds one more explicit user-scoped
-    # operation: 353 -> 354.
+    # operation: 353 -> 354. Config-manifest export is user-scoped and
+    # Bot-addressed like the manifest routes beside it: 354 -> 355.
     assert len(taking) == 355
 
 
