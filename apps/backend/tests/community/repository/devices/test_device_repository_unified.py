@@ -2702,7 +2702,11 @@ def test_passport_recovery_survives_generic_writes_and_binding_reuse(repo):
     assert cas_updated.gmt_modified.year >= 2026
 
 
-def test_device_repository_reads_its_database_as_a_unix_clock(repo):
+def test_device_repository_reads_its_database_as_a_unix_clock(repo, monkeypatch):
+    def reject_raw_session():
+        raise AttributeError("Raw database connection does not provide an ORM session")
+
+    monkeypatch.setattr(repo._db, "session", reject_raw_session)
     before = time.time()
     database_time = repo.read_clock_seconds()
     after = time.time()
