@@ -95,6 +95,33 @@ def _failure_message(error: Exception, *, fenced: bool) -> str:
 
 
 class AicodingDurableRestartMixin:
+    def assert_no_inflight_restart(self, ctx, bot, *, task_queue=None) -> None:
+        if str(ctx.active_engine or "").strip().lower() not in ENGINES:
+            return
+        execution = current_restart.get()
+        current_op = (
+            execution.operation_id
+            if execution is not None
+            and execution.state.bot_id == ctx.bot_id
+            and execution.state.owner_id == ctx.owner_id
+            else None
+        )
+        record = journal(bot)
+        if record.get("phase") in IN_PROGRESS and record.get("operation_id") != current_op:
+            raise DeviceRestartDeferred("lifecycle_in_progress")
+        if task_queue is not None:
+            existing = task_queue.find_by_idempotency_key(
+                TASK_TYPE, task_key(ctx.bot_id, ctx.owner_id)
+            )
+            if existing is not None and existing.status not in TERMINAL_STATUSES:
+                existing_op = (
+                    existing.payload.get("operation_id")
+                    if isinstance(getattr(existing, "payload", None), dict)
+                    else None
+                )
+                if current_op is None or existing_op != current_op:
+                    raise DeviceRestartDeferred("lifecycle_in_progress")
+
     async def execute_restart(self, ctx, restart, *, services=None, **kwargs):
         if str(ctx.active_engine or "").strip().lower() not in ENGINES:
             return restart(**kwargs)

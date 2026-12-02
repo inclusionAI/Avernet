@@ -2538,3 +2538,136 @@ def test_require_active_binding_id_defers_for_recycling_or_missing_binding():
     svc._repository.get_by_id_and_owner.return_value = recycling_bot
     with pytest.raises(DeviceRestartDeferred, match="lifecycle_in_progress"):
         svc.restart_bot("bot001", "user001", require_active_binding_id=42)
+
+
+@pytest.mark.parametrize("phase", ["QUEUED", "BACKING_UP"])
+def test_require_active_binding_id_defers_for_inflight_coding_journal_before_backup(phase):
+    from agentclaw.community.core.bot_management.errors import DeviceRestartDeferred
+
+    lock_repo = FakeRestartLockRepo()
+    task_queue = MagicMock()
+    task_queue.find_by_idempotency_key.return_value = None
+    svc = _make_service(lock_repo, task_queue_service=task_queue)
+    svc._repository.get_by_id_and_owner.return_value = {
+        **_make_bot(binding_id=42, active_engine="aicoding"),
+        "ext": {"coding_restart": {"operation_id": "op-other", "phase": phase}},
+    }
+
+    with patch(
+        "agentclaw.community.core.bot_management.engines.aicoding.strategy.AicodingProvisioningStrategy.prepare_restart",
+        side_effect=AssertionError("backup must not run while coding restart is in flight"),
+    ):
+        with pytest.raises(DeviceRestartDeferred, match="lifecycle_in_progress"):
+            svc.restart_bot("bot001", "user001", require_active_binding_id=42)
+    assert not lock_repo.rows
+
+
+def test_require_active_binding_id_defers_for_active_queued_coding_task_before_journal():
+    from agentclaw.community.core.bot_management.errors import DeviceRestartDeferred
+    from agentclaw.community.core.task_queue.types import TaskStatus
+
+    lock_repo = FakeRestartLockRepo()
+    task_queue = MagicMock()
+    task_queue.find_by_idempotency_key.return_value = SimpleNamespace(
+        status=TaskStatus.PENDING, payload={"operation_id": "op-queued"},
+    )
+    svc = _make_service(lock_repo, task_queue_service=task_queue)
+    svc._repository.get_by_id_and_owner.return_value = _make_bot(
+        binding_id=42, active_engine="claude_code",
+    )
+
+    with patch(
+        "agentclaw.community.core.bot_management.engines.aicoding.strategy.AicodingProvisioningStrategy.prepare_restart",
+        side_effect=AssertionError("backup must not run while coding task is pending"),
+    ):
+        with pytest.raises(DeviceRestartDeferred, match="lifecycle_in_progress"):
+            svc.restart_bot("bot001", "user001", require_active_binding_id=42)
+    assert not lock_repo.rows
+
+
+def test_require_active_binding_id_defers_under_lock_when_coding_restart_appears_during_backup():
+    from agentclaw.community.core.bot_management.errors import DeviceRestartDeferred
+
+    lock_repo = FakeRestartLockRepo()
+    task_queue = MagicMock()
+    task_queue.find_by_idempotency_key.return_value = None
+    bot_repo, state = _stateful_bot_repository(
+        _make_bot(binding_id=42, active_engine="aicoding"),
+    )
+    device_service = MagicMock()
+    device_service.get_device.return_value = SimpleNamespace(
+        id=42, status="ACTIVE", device_provider="arca", device_props={},
+    )
+    svc = _make_service(
+        lock_repo,
+        bot_repository=bot_repo,
+        device_provider=device_service,
+        task_queue_service=task_queue,
+    )
+
+    def race_during_prepare(*args, **kwargs):
+        state["ext"] = {"coding_restart": {"operation_id": "op-race", "phase": "BACKING_UP"}}
+        return lambda: None
+
+    with patch(
+        "agentclaw.community.core.bot_management.engines.aicoding.strategy.AicodingProvisioningStrategy.prepare_restart",
+        side_effect=race_during_prepare,
+    ), patch.object(
+        svc, "stop_bot", side_effect=AssertionError("stop_bot must not run"),
+    ), patch.object(
+        svc, "start_bot", side_effect=AssertionError("start_bot must not run"),
+    ):
+        with pytest.raises(DeviceRestartDeferred, match="lifecycle_in_progress"):
+            svc.restart_bot("bot001", "user001", require_active_binding_id=42)
+
+    assert state["status"] == "ACTIVE"
+    assert not lock_repo.rows
+
+
+def test_require_active_binding_id_allows_worker_own_execution_when_current_restart_matches():
+    from agentclaw.community.core.bot_management.engines.aicoding.restart_state import (
+        RestartExecution,
+        RestartState,
+        current_restart,
+    )
+    from agentclaw.community.core.task_queue.types import TaskStatus
+
+    lock_repo = FakeRestartLockRepo()
+    bot_repo, state = _stateful_bot_repository({
+        **_make_bot(binding_id=42, active_engine="aicoding"),
+        "ext": {"coding_restart": {"operation_id": "op-self", "phase": "BACKING_UP"}},
+    })
+    task_queue = MagicMock()
+    task_queue.find_by_idempotency_key.return_value = SimpleNamespace(
+        status=TaskStatus.RUNNING, payload={"operation_id": "op-self"},
+    )
+    device_service = MagicMock()
+    device_service.get_device.return_value = SimpleNamespace(
+        id=42, status="ACTIVE", device_provider="other", device_props={},
+    )
+    svc = _make_service(
+        lock_repo,
+        bot_repository=bot_repo,
+        device_provider=device_service,
+        task_queue_service=task_queue,
+    )
+
+    execution = RestartExecution(
+        state=RestartState(bot_repo, "bot001", "user001", "op-self"),
+        payload={"operation_id": "op-self", "engine": "aicoding", "binding_id": 42},
+    )
+    token = current_restart.set(execution)
+    try:
+        with patch(
+            "agentclaw.community.core.bot_management.engines.aicoding.strategy.AicodingProvisioningStrategy.prepare_restart",
+            return_value=None,
+        ), patch.object(svc, "stop_bot", return_value=True) as stop, patch.object(
+            svc, "start_bot", return_value={"status": "PENDING"}
+        ) as start:
+            result = svc.restart_bot("bot001", "user001", require_active_binding_id=42)
+    finally:
+        current_restart.reset(token)
+
+    assert result["status"] == "PENDING"
+    stop.assert_called_once()
+    start.assert_called_once()

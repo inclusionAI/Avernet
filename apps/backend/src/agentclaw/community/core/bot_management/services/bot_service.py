@@ -5043,6 +5043,10 @@ class BotService(BotServiceProtocol):
             template_type=bot.get("template_type"),
             template_config=None,
         )
+        if require_active_binding_id is not None:
+            strategy.assert_no_inflight_restart(
+                ctx, bot, task_queue=getattr(self, "_task_queue_service", None),
+            )
         try:
             strategy.apply_restart_extra_configs(
                 ctx,
@@ -5242,6 +5246,9 @@ class BotService(BotServiceProtocol):
                     current_device_provider,
                     bool(in_place),
                     expected_binding_id=require_active_binding_id,
+                )
+                strategy.assert_no_inflight_restart(
+                    ctx, bot, task_queue=getattr(self, "_task_queue_service", None),
                 )
             # Under-lock verification: the backup must still match the binding
             # and container identity we are about to replace. On failure the

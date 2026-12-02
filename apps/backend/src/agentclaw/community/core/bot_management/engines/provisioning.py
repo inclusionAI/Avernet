@@ -262,6 +262,15 @@ class EngineProvisioningStrategy(ABC):
         from .restart_contract import assert_not_recycling
         assert_not_recycling(bot)
 
+    def assert_no_inflight_restart(
+        self,
+        ctx: BotProvisioningContext,
+        bot: dict,
+        *,
+        task_queue: Any = None,
+    ) -> None:
+        """Engine-owned check: raise DeviceRestartDeferred if an async restart is in flight."""
+
     def execute_resource_release(self, ctx, bot, release, *, lifecycle):
         if ctx.bot_type not in {"personal", "service"}:
             return release()
