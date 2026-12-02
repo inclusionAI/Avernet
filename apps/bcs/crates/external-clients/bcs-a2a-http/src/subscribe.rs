@@ -57,11 +57,29 @@ pub(super) async fn post_stream<T: serde::Serialize + ?Sized>(
     post_stream_with_rpc(http, url, request, None, guard).await
 }
 
+
 pub(super) async fn post_stream_with_rpc<T: serde::Serialize + ?Sized>(
-    http: &HttpClient, url: &str, request: &T, rpc_id: Option<String>, mut guard: DigestGuard,
+    http: &HttpClient, url: &str, request: &T, rpc_id: Option<String>, guard: DigestGuard,
+) -> Result<BoxStream<'static, Result<StreamResponse, A2AError>>, A2AError> {
+    post_stream_with_headers(http, url, request, rpc_id, &[], guard).await
+}
+
+/// The group binding's POST stream: same decoder and SSE tail, with
+/// per-request headers (group negotiation callers) attached before the
+/// body is serialized.
+pub(crate) async fn post_stream_with_headers<T: serde::Serialize + ?Sized>(
+    http: &HttpClient, url: &str, request: &T, rpc_id: Option<String>,
+    headers: &[(&'static str, String)], mut guard: DigestGuard,
 ) -> Result<BoxStream<'static, Result<StreamResponse, A2AError>>, A2AError> {
     let request = http.transport.request(|http| {
-        http.post(url).header("A2A-Version", "1.0").header("Accept", "text/event-stream").json(request)
+        let mut builder = http
+            .post(url)
+            .header("A2A-Version", "1.0")
+            .header("Accept", "text/event-stream");
+        for (name, value) in headers {
+            builder = builder.header(*name, value);
+        }
+        builder.json(request)
     });
     let response = tokio::time::timeout(
         std::time::Duration::from_secs(15),

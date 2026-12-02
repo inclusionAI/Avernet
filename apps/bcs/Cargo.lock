@@ -523,6 +523,7 @@ dependencies = [
  "bcs-db-local",
  "bcs-dist-model",
  "bcs-domain",
+ "bcs-group-a2a-card",
  "bcs-interaction",
  "bcs-message-flow",
  "bcs-message-store",
