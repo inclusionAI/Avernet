@@ -3,17 +3,49 @@ import { invalidateResolvedCache } from './internal/approval-cards.js'
 import { parseApprovalCardContent } from '../../shared/approval-display.js'
 import { ApprovalWorkbenchError, activeApprovalRun, normalizeApprovalEmployee, visibleApprovalInputs, searchApprovalWorkbench, type ApprovalPrincipal, type ApprovalWorkbenchFilters, type ApprovalWorkbenchStore } from '../services/approval-workbench.js'
 
+type ApprovalWorkbenchRouterOptions = {
+  publicBaseUrl?: string
+  trustedOrigins?: readonly string[]
+  allowPost?: boolean
+  allowGet?: boolean
+}
+
+function isExactHttpOrigin(value: unknown): value is string {
+  if (typeof value !== 'string' || value.includes('*')) return false
+  try {
+    const url = new URL(value)
+    return (url.protocol === 'http:' || url.protocol === 'https:') && url.origin === value
+  } catch {
+    return false
+  }
+}
+
+function approvalOrigins({ trustedOrigins, publicBaseUrl }: ApprovalWorkbenchRouterOptions): ReadonlySet<string> {
+  const origins = new Set<string>()
+  if (trustedOrigins !== undefined) {
+    if (!Array.isArray(trustedOrigins)) throw new Error('Invalid approval workbench trustedOrigins: expected an array of exact HTTP(S) origins')
+    for (const [index, origin] of trustedOrigins.entries()) {
+      if (!isExactHttpOrigin(origin)) throw new Error(`Invalid approval workbench trustedOrigins[${index}]: expected an exact HTTP(S) origin without wildcards`)
+      origins.add(origin)
+    }
+  } else if (publicBaseUrl) {
+    try {
+      const { origin } = new URL(publicBaseUrl)
+      if (isExactHttpOrigin(origin)) origins.add(origin)
+    } catch { /* fail closed for Origin requests */ }
+  }
+  return origins
+}
+
 /** The composition root must resolve identity and admin role from verified sources. */
-export function createApprovalWorkbenchRouter(store: ApprovalWorkbenchStore, resolvePrincipal: (req: Request) => Promise<ApprovalPrincipal | null>, options: { publicBaseUrl?: string; allowPost?: boolean; allowGet?: boolean } = {}): Router {
+export function createApprovalWorkbenchRouter(store: ApprovalWorkbenchStore, resolvePrincipal: (req: Request) => Promise<ApprovalPrincipal | null>, options: ApprovalWorkbenchRouterOptions = {}): Router {
+  const trustedOrigins = approvalOrigins(options)
   const router = Router()
-  // The host's global CORS policy admits other internal sites. Approval data is
-  // sensitive, so browser reads must not be exposed cross-origin with cookies.
+  // Do not let a broader host CORS policy expose approval data cross-origin.
   const requireSameOriginRead = (req: Request, res: Response, next: NextFunction) => {
     const origin = req.get('origin'), fetchSite = req.get('sec-fetch-site')
-    let expectedOrigin = ''
-    try { if (options.publicBaseUrl) expectedOrigin = new URL(options.publicBaseUrl).origin } catch { /* fail closed for Origin requests */ }
-    if ((origin && (!expectedOrigin || origin !== expectedOrigin)) ||
-        (fetchSite && fetchSite !== 'same-origin' && fetchSite !== 'none')) {
+    if ((origin !== undefined && !trustedOrigins.has(origin)) ||
+        (fetchSite !== undefined && fetchSite !== 'same-origin' && fetchSite !== 'none')) {
       res.status(403).json({message:'审批请求来源不可信'}); return
     }
     next()
@@ -108,14 +140,14 @@ export function createApprovalWorkbenchRouter(store: ApprovalWorkbenchStore, res
     } catch { res.status(503).json({message:'审批详情暂不可用'}) }
   })
   // Mount before the legacy router: the existing UI session path must use the
-  // configured public Origin and the same transactional/current-card safeguards.
+  // trusted browser origins and the same transactional/current-card safeguards.
   if (options.allowGet !== false) router.post(['/workbench/:id/resolve', '/:id/resolve/session'], async (req, res) => {
     res.setHeader('Cache-Control', 'no-store')
+    const origin = req.get('origin'), fetchSite = req.get('sec-fetch-site')
+    if (origin === undefined || !trustedOrigins.has(origin) || (fetchSite !== undefined && fetchSite !== 'same-origin')) {
+      res.status(403).json({message:'审批请求来源不可信'}); return
+    }
     try {
-      const expectedOrigin = options.publicBaseUrl ? new URL(options.publicBaseUrl).origin : ''
-      if (!expectedOrigin || req.get('origin') !== expectedOrigin || (req.get('sec-fetch-site') && req.get('sec-fetch-site') !== 'same-origin')) {
-        res.status(403).json({message:'审批请求来源不可信'}); return
-      }
       const principal = await resolvePrincipal(req)
       if (!principal || !principal.userId.trim()) { res.status(401).json({message:'请先登录'}); return }
       const id = Number(req.params.id), { action, comment, detail } = req.body ?? {}
