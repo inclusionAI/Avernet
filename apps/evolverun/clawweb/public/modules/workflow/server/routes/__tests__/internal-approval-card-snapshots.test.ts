@@ -56,7 +56,7 @@ describe('internal approval-card write snapshots', () => {
     const response = await post({ ...valid, notification_ids: '900,,901,902', notification_names: 'Nora,ignored,,Zoe',
       params_json: '{"forged":"http-secret"}', input_json: '{"forged":true}', input_snapshot_at: 1 });
     expect(response.status).toBe(201);
-    expect(await response.json()).toEqual({ success: true, data: { id: 1 } });
+    expect(await response.json()).toEqual({ success: true, data: { id: 1, snapshot_capability: "approval-input-snapshot-v45" } });
     expect(read()[0]).toMatchObject({ notification_ids: '900,901,902', notification_names: 'Nora,901,Zoe',
       approver_ids: '001,002', approver_names: 'Alice,Bob', params_json: '{"ticketId":"PERCEPTION-123","password":"[REDACTED]"}',
       input_json: '{"requested":"source-input"}', input_snapshot_at: expect.any(Number) });
@@ -72,7 +72,7 @@ describe('internal approval-card write snapshots', () => {
     const query = vi.spyOn(db, 'query'), exec = vi.spyOn(db, 'exec');
     const response = await post({ ...valid, params_json: '"forged"' });
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ success: true, data: { id: 1 } });
+    expect(await response.json()).toEqual({ success: true, data: { id: 1, snapshot_capability: "approval-input-snapshot-v45" } });
     expect(read()).toEqual(original);
     expect(query).toHaveBeenCalledTimes(1);
     expect(exec).not.toHaveBeenCalled();
@@ -91,7 +91,7 @@ describe('internal approval-card write snapshots', () => {
     const query = vi.spyOn(db, 'query'), exec = vi.spyOn(db, 'exec');
     const retry = await post(oldPayload);
     expect(retry.status).toBe(200);
-    expect(await retry.json()).toEqual({ success: true, data: { id: 1 } });
+    expect(await retry.json()).toEqual({ success: true, data: { id: 1, snapshot_capability: "approval-input-snapshot-v45" } });
     expect(read()).toEqual(original);
     expect(query).toHaveBeenCalledTimes(1);
     expect(exec).not.toHaveBeenCalled();
@@ -160,9 +160,23 @@ describe('internal approval-card write snapshots', () => {
     const [first, second] = await Promise.all([post(valid), post(valid)]);
     const statuses = [first.status, second.status].sort();
     expect(statuses).toEqual([200, 201]);
-    const ids = [await first.json(), await second.json()].map((body: { data?: { id?: number } }) => body.data?.id);
-    expect(new Set(ids)).toEqual(new Set([1]));
+    for (const response of [first, second]) {
+      expect(await response.json()).toEqual({ success: true, data: { id: 1, snapshot_capability: "approval-input-snapshot-v45" } });
+    }
     expect(read()).toHaveLength(1);
+  });
+
+  it('advertises the capability when the transaction finds a pending card missed by the initial lookup', async () => {
+    const { repo, post, read } = await fixture();
+    expect((await post(valid)).status).toBe(201);
+    const original = read();
+    vi.spyOn(repo, 'findPendingForCreation').mockResolvedValueOnce(null);
+
+    const response = await post(valid);
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ success: true, data: { id: 1, snapshot_capability: "approval-input-snapshot-v45" } });
+    expect(read()).toEqual(original);
   });
 
   it('does not expose snapshot or recipient fields through legacy public reads or resolved polling', async () => {
@@ -208,7 +222,7 @@ it.each(['api', 'direct'])('reuses exact ID/name pairs independent of order for 
   const query = vi.spyOn(db,'query'), exec = vi.spyOn(db,'exec');
   const response = await post({...valid,notification_ids:'901,900,900',notification_names:'Zoe,Nora,Nora'});
   expect(response.status).toBe(200);
-  expect(await response.json()).toEqual({success:true,data:{id:1}});
+  expect(await response.json()).toEqual({success:true,data:{id:1,snapshot_capability:"approval-input-snapshot-v45"}});
   expect(read()).toEqual(original);
   expect(query).toHaveBeenCalledTimes(1);
   expect(query.mock.calls[0][0]).not.toMatch(/params_json|input_json/);

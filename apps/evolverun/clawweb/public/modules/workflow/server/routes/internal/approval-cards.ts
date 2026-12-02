@@ -19,6 +19,14 @@ import { asyncHandler } from "@avernet/clawweb-shared/server/middleware/async-ha
 
 const RESOLVED_CACHE_TTL_MS = 30_000; // 30 seconds
 
+/** ClawMind's API writer rejects success responses that omit this handshake. */
+const APPROVAL_INPUT_SNAPSHOT_CAPABILITY = "approval-input-snapshot-v45";
+
+/** New-card and pending-retry responses expose the same immutable snapshot protocol. */
+function approvalCardCreationData(id: number): { id: number; snapshot_capability: string } {
+  return { id, snapshot_capability: APPROVAL_INPUT_SNAPSHOT_CAPABILITY };
+}
+
 type CachedResult = { data: unknown; timestamp: number };
 
 const _resolvedCache = new Map<string, CachedResult>();
@@ -165,7 +173,7 @@ export function createInternalApprovalCardsRouter(approvalCardRepo: ApprovalCard
           return;
         }
         apiLog("WRITE", "/approval-cards", { httpStatus: 200, id: existing.id, note: "existing pending card" });
-        res.status(200).json({ success: true, data: { id: existing.id } });
+        res.status(200).json({ success: true, data: approvalCardCreationData(existing.id) });
         return;
       }
 
@@ -196,12 +204,12 @@ export function createInternalApprovalCardsRouter(approvalCardRepo: ApprovalCard
           return;
         }
         apiLog("WRITE", "/approval-cards", { httpStatus: 200, id: existing.id, note: "existing pending card" });
-        res.status(200).json({ success: true, data: { id: existing.id } });
+        res.status(200).json({ success: true, data: approvalCardCreationData(existing.id) });
         return;
       }
       const id = creation.id;
       invalidateResolvedCache();
-      res.status(201).json({ success: true, data: { id } });
+      res.status(201).json({ success: true, data: approvalCardCreationData(id) });
     } catch {
       // Driver diagnostics may include interpolated launch input; neither logs nor
       // responses should reflect them. The repository still rejects DB failures.
