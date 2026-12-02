@@ -33,6 +33,11 @@ TodoProductInteractionTimelineEventTypeSchema = Literal[
 class CreateTodoProductInteractionRequest(BaseModel):
     """Human-owned request body; identity and request id are never accepted."""
 
+    client_request_id: str = Field(
+        min_length=1,
+        max_length=128,
+        description="Client-generated idempotency identity reused for request retries.",
+    )
     message: str = Field(
         min_length=1,
         max_length=5000,
@@ -62,6 +67,10 @@ class TodoProductInteractionResponseSchema(BaseModel):
     """One request/response dialog; protocol objects are never leaked."""
 
     interaction_id: str = Field(description="Local identity and protocol request id.")
+    client_request_id: str | None = Field(
+        default=None,
+        description="Client-generated idempotency identity when supplied.",
+    )
     todo_id: str = Field(description="Owning Todo identity.")
     kind: TodoProductInteractionKindSchema = Field(description="Request kind.")
     actor_id: str = Field(description="Authenticated Human actor identity.")
@@ -104,6 +113,7 @@ class TodoProductInteractionResponseSchema(BaseModel):
     def from_record(cls, record: TodoProductInteraction) -> "TodoProductInteractionResponseSchema":
         return cls(
             interaction_id=record.interaction_id,
+            client_request_id=record.client_request_id,
             todo_id=record.todo_id,
             kind=record.kind.value,
             actor_id=record.actor_id,

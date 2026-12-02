@@ -54,6 +54,7 @@ def _interaction(
 ) -> TodoProductInteraction:
     return TodoProductInteraction(
         interaction_id=interaction_id,
+        client_request_id="client-request-1",
         todo_id="todo_1",
         kind=kind,
         actor_id="human_1",
@@ -150,7 +151,9 @@ async def test_send_route_does_not_accept_request_or_runtime_identity():
     result = await create_todo_product_interaction(
         todo_id="todo_1",
         body=CreateTodoProductInteractionRequest(
-            message="请重新执行", reply_to_interaction_id=None
+            client_request_id="client-request-1",
+            message="请重新执行",
+            reply_to_interaction_id=None,
         ),
         request=_request(),
         response=_make_response(),
@@ -186,7 +189,9 @@ async def test_send_route_passes_verified_user_display_name_snapshot():
     await create_todo_product_interaction(
         todo_id="todo_1",
         body=CreateTodoProductInteractionRequest(
-            message="请重新执行", reply_to_interaction_id=None
+            client_request_id="client-request-1",
+            message="请重新执行",
+            reply_to_interaction_id=None,
         ),
         request=_request(),
         response=_make_response(),

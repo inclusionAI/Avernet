@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from abc import abstractmethod
+from datetime import datetime
 from typing import Protocol, runtime_checkable
 
 from agentclaw.community.core.task.todos.product_interaction_models import (
@@ -34,6 +35,7 @@ class TodoProductInteractionServiceProtocol(Protocol):
         todo_id: str,
         actor_id: str,
         actor_name: str,
+        client_request_id: str,
         message: str,
         reply_to_interaction_id: str | None = None,
     ) -> TodoProductInteraction: ...
@@ -48,6 +50,13 @@ class TodoProductInteractionServiceProtocol(Protocol):
         interaction_id: str,
     ) -> TodoProductInteraction: ...
 
+    @abstractmethod
+    async def recover_due_interactions(
+        self,
+        *,
+        now: datetime,
+        batch_size: int,
+    ) -> dict[str, int | tuple[str, ...]]: ...
 
 __all__ = [
     "TodoProductInteractionDeliveryState",
