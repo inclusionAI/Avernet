@@ -204,6 +204,7 @@ jobs:
             apps/bcs/scripts/test_local_principal_env.py \
             apps/bcs/scripts/test_local_api_auth_config.py \
             apps/bcs/scripts/test_local_auth_launchers.py
+          bash apps/bcs/scripts/test_local_principal_env.sh
 
       - name: Cache instrumented Rust dependencies
         if: steps.changes.outputs.skip-bcs != 'true'

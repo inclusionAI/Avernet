@@ -278,7 +278,11 @@ change:
   unified verifier built from the explicit chain.
 - test-utils `BcsServer::new_with_secret_access_for_tests` is the supported
   constructor; paths that relied on an implicit default chain must supply the
-  explicit `[api.auth]` block and its matching secret.
+  explicit `[api.auth]` block and its matching secret. In-process
+  `BcsServerState::default()` and `memory_for_config` now compose through the
+  same explicit constructor: they inject the shared gateway test fixture and
+  the fixed test key in place of any process-environment secret (test-only
+  behavior, still not reachable on production paths).
 - Server construction preflights the required section (`InvalidConfig("api.auth
   is required for V1 server startup")`) before secrets, infrastructure, DB,
   migrations or listening.
