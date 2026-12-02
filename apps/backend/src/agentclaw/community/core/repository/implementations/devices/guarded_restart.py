@@ -18,7 +18,7 @@ class GuardedDeviceRestartRepositoryMixin:
     """Uses the existing DeviceRepository session and binding environment."""
 
     def read_clock_seconds(self) -> float:
-        with self._db.session() as db:
+        with self._db.orm_session() as db:
             dialect = db.get_bind().dialect.name
             if dialect == "sqlite":
                 clock = (func.julianday("now") - 2440587.5) * 86400.0
