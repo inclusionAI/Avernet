@@ -1,4 +1,5 @@
 /** RSI 07–09：验证判定、门禁决策与人工评审的展示和操作面。 */
+import { RsiBenchmarkScorecard } from '@/components/rsi/RsiBenchmarkScorecard';
 import { RsiManualPromotion } from '@/components/rsi/RsiManualPromotion';
 import { RevisionDiff } from '@/components/rsi/GenomeDiff';
 import { Badge, type BadgeTone } from '@/components/ui/Badge';
@@ -14,7 +15,7 @@ import {
   type RsiReviewDecision,
 } from '@/services/rsi/service';
 import type { RsiScope } from '@/types/rsi';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 export { RsiEventTimeline } from '@/components/rsi/RsiEventTimeline';
 
 const shortHash = (value: string) => {
@@ -30,7 +31,7 @@ const checkTone = (status: string): BadgeTone =>
 
 
 function SplitTable({ report }: { report: RsiCandidateReport }) {
-  if (!report.splits.length) return <p className="text-xs text-muted-foreground">判定未落定，暂无分片数据。</p>;
+  if (!report.splits.length) return <p className="text-xs text-muted-foreground">{report.verdict === 'pending' ? '判定未落定，暂无分片数据。' : '本次判定没有分片统计。'}</p>;
   return (
     <table className="w-full text-left text-xs">
       <thead>
@@ -119,11 +120,13 @@ function ReviewBlock({
 export function RsiCandidateCard({
   scope,
   candidate,
+  progress,
   act,
   busy,
 }: {
   scope: RsiScope;
   candidate: RsiCandidate;
+  progress?: string;
   act: (action: () => Promise<void>) => Promise<void>;
   busy: boolean;
 }) {
@@ -133,6 +136,19 @@ export function RsiCandidateCard({
   const [reason, setReason] = useState('');
   const [loadError, setLoadError] = useState('');
   const [keys, setKeys] = useState<{ approve?: string; reject?: string }>({});
+
+  const verdict = candidate.verdict === 'pending' ? report?.verdict ?? candidate.verdict : candidate.verdict;
+  const stale = report?.verdict === 'pending' && candidate.verdict !== 'pending';
+  const { botId, ownerId, actorId } = scope;
+  useEffect(() => {
+    if (!open || !stale) return;
+    let active = true;
+    getRsiCandidateReport({ botId, ownerId, actorId }, candidate.candidate_id).then(
+      (fresh) => { if (active) setReport(fresh); },
+      () => { if (active) setLoadError('判定已更新，请刷新候选报告。'); },
+    );
+    return () => { active = false; };
+  }, [open, stale, botId, ownerId, actorId, candidate.candidate_id]);
 
   const load = () =>
     act(async () => {
@@ -160,7 +176,8 @@ export function RsiCandidateCard({
     <div className="space-y-2 rounded-md border border-input p-2 text-xs">
       <div className="flex flex-wrap items-center gap-1.5">
         <span className="font-mono">{shortHash(candidate.candidate_id)}</span>
-        <Badge tone={verdictTone(report?.verdict ?? candidate.verdict)}>{report?.verdict ?? candidate.verdict}</Badge>
+        <Badge tone={verdictTone(verdict)}>{verdict}</Badge>
+        {progress && <span aria-live="polite">验证进度：已评分 {progress} 组（候选 / 父版本）</span>}
         <Button
           size="sm"
           variant="outline"
@@ -211,13 +228,15 @@ export function RsiCandidateCard({
           {report.rationale ? <p className="break-all text-muted-foreground">策略说明：{report.rationale}</p> : null}
           <div>
             <h5 className="font-medium">
-              验证（07） <Badge tone={verdictTone(report.verdict)}>{report.verdict}</Badge>
+              验证（07） <Badge tone={verdictTone(verdict)}>{verdict}</Badge>
               {report.flags.map((flag) => (
                 <Badge key={flag} tone="warning" className="ml-1">
                   {flag}
                 </Badge>
               ))}
             </h5>
+            {progress && <p>已评分 {progress} 组（候选 / 父版本）</p>}
+            <RsiBenchmarkScorecard report={report} />
             <SplitTable report={report} />
           </div>
           <div>

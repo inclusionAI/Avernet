@@ -57,3 +57,37 @@ test('unread candidates are not empty, and a running Run can still be cancelled'
   view.rerender(<RsiRunDetails scope={scope} selected={run} evidence={evidence} candidates={[]} act={act} busy={false} />);
   expect(screen.getByText('该运行暂无候选。')).toBeTruthy();
 });
+
+test('shows only this candidate’s platform progress and refreshes an open pending report when it settles', async () => {
+  const progress = (id: number, candidate_id: string, completed: number, authority = 'platform') => ({
+    id, at: '', kind: 'verdict.progress', authority, sandbox_id: null, details: { candidate_id, completed, total: 9 },
+  });
+  const stream = { ...evidence, events: [progress(1, report.candidate_id, 0), progress(2, report.candidate_id, 3),
+    progress(3, 'other', 7), progress(4, report.candidate_id, 8, 'worker-reported')] };
+  const detail = (verdict: string) => <RsiRunDetails scope={scope} selected={run} evidence={stream}
+    candidates={[{ candidate_id: report.candidate_id, revision: report.revision_id, verdict }]} act={act} busy={false} />;
+  jest.mocked(api.getRsiCandidateReport).mockResolvedValueOnce({ ...report, verdict: 'pending', rationale: 'pending report' });
+  const view = render(detail('pending'));
+  expect(screen.getByText(/验证进度：已评分 3\/9/)).toBeTruthy();
+  fireEvent.click(screen.getByText('候选报告'));
+  await screen.findByText(/pending report/);
+  view.rerender(detail(report.verdict));
+  await screen.findByText(/Improve clarity/);
+  expect(api.getRsiCandidateReport).toHaveBeenLastCalledWith(scope, report.candidate_id);
+});
+
+test.each([true, false])('shows benchmark grades without treating missing pairs as failures (complete=%s)', async (complete) => {
+  jest.mocked(api.getRsiCandidateReport).mockResolvedValue({ ...report, benchmark_report: {
+    benchmark: 'ifeval-mini@1', grader: 'strict@1', completed: complete ? 1 : 0, total: 1,
+    candidate_points: complete ? 1 : null, parent_points: complete ? 0 : null,
+    items: [{ case_id: 'ifeval-mini@1/1162', split: 'validation', instruction: 'punctuation:no_comma',
+      candidate: complete ? 1 : null, parent: complete ? 0 : null }],
+  } });
+  render(<RsiRunDetails scope={scope} selected={run} evidence={evidence}
+    candidates={[{ candidate_id: report.candidate_id, revision: report.revision_id, verdict: report.verdict }]} act={act} busy={false} />);
+  fireEvent.click(screen.getByText('候选报告'));
+  await screen.findByRole('table', { name: '逐题评分' });
+  expect(screen.getByText('回答中不能有英文逗号')).toBeTruthy();
+  expect(screen.getByText(complete ? '候选总分：1/1（100%）；父版本总分：0/1（0%）' : '候选总分：暂无总分；父版本总分：暂无总分')).toBeTruthy();
+  expect(screen.queryByText('0 · 未通过') !== null).toBe(complete);
+});

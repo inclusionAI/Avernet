@@ -8,6 +8,7 @@ const timeOf = (iso: string) => {
 };
 
 const EVENT_KIND_LABEL: Record<string, string> = {
+  'verdict.progress': '评测进度',
   'verdict.finalized': '验证判定落定',
   'gate.decided': '门禁决策',
   'review.decided': '评审结论',

@@ -137,7 +137,18 @@ export interface RsiPatchItem {
   tier: string;
   reason: string;
 }
+export interface RsiBenchmarkReport {
+  benchmark: string;
+  grader: string;
+  completed: number;
+  total: number;
+  candidate_points: number | null;
+  parent_points: number | null;
+  items: { case_id: string; split: string; instruction: string; candidate: number | null; parent: number | null }[];
+}
 export interface RsiCandidateReport {
+  verification_profile?: string;
+  benchmark_report?: RsiBenchmarkReport | null;
   candidate_id: string;
   revision_id: string;
   revision_seq: number | null;

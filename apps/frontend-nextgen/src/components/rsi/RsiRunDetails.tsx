@@ -8,6 +8,17 @@ import { rsiScopeKey } from '@/stores/rsiPanelStore';
 import type { RsiScope } from '@/types/rsi';
 
 const pretty = (value: unknown) => JSON.stringify(value, null, 2);
+function progressFor(events: RsiEvidence['events'], candidateId: string) {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const { kind, authority, details } = events[i];
+    if (kind !== 'verdict.progress' || authority !== 'platform' || !details || typeof details !== 'object') continue;
+    if ('candidate_id' in details && details.candidate_id === candidateId && 'completed' in details &&
+      typeof details.completed === 'number' && 'total' in details && typeof details.total === 'number') {
+      return `${details.completed}/${details.total}`;
+    }
+  }
+  return undefined;
+}
 export function RsiRunDetails({
   scope,
   selected,
@@ -63,7 +74,7 @@ export function RsiRunDetails({
         <p className="text-xs text-muted-foreground">候选尚未读取成功。</p>
       ) : candidates.length ? (
         candidates.map((candidate) => (
-          <RsiCandidateCard key={`${rsiScopeKey(scope)}:${selected.id}:${candidate.candidate_id}`} scope={scope} candidate={candidate} act={act} busy={busy} />
+          <RsiCandidateCard key={`${rsiScopeKey(scope)}:${selected.id}:${candidate.candidate_id}`} scope={scope} progress={progressFor(evidence?.events ?? [], candidate.candidate_id)} candidate={candidate} act={act} busy={busy} />
         ))
       ) : (
         <p className="text-xs text-muted-foreground">该运行暂无候选。</p>
