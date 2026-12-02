@@ -38,6 +38,25 @@ class BotTeamGateFailureAction(StrEnum):
     HUMAN_INTERVENTION = "human_intervention"
     AUTOMATED_REPLAN = "automated_replan"
 
+    __descriptions__: ClassVar[dict[str, str]] = {
+        "human_intervention": "The node stops and waits for the todo owner or a space administrator to decide the next step.",
+        "automated_replan": "The bot continues by generating another rollout without additional human action.",
+    }
+
+    @classmethod
+    def __get_pydantic_json_schema__(cls, core_schema: Any, handler: Any) -> Any:
+        schema = handler(core_schema)
+        values = list(schema.get("enum", []))
+        schema["x-enum-descriptions"] = [
+            cls.__descriptions__.get(value, "") for value in values
+        ]
+        names = {member.value: member.name for member in cls}
+        schema["x-enum-varnames"] = [
+            names.get(value, str(value)) for value in values
+        ]
+        schema["x-enumNames"] = list(schema["x-enum-varnames"])
+        return schema
+
 
 @dataclass(frozen=True)
 class BotTeamNode:

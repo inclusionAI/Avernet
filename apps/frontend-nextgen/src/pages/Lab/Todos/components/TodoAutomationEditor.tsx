@@ -1,20 +1,14 @@
-import { RoutineCronPreview } from '@/pages/BotWorkshop/ScheduledTasks/RoutineCronPreview';
 import { Button } from '@/components/ui/Button';
 import { Checkbox } from '@/components/ui/Checkbox';
 import { Input } from '@/components/ui/Input';
 import { Modal, ModalContent, ModalDescription, ModalFooter, ModalHeader, ModalTitle } from '@/components/ui/Modal';
-import { Segmented } from '@/components/ui/Segmented';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/Select';
 import { Textarea } from '@/components/ui/Textarea';
+import { TodoAutomationScheduleFields, type TodoAutomationScheduleMode } from './TodoAutomationScheduleFields';
 import type { TodoAutoImportRule, TodoBotOption, TodoExecutorOption, TodoSourceProject } from '@/domain/todos/models';
-import {
-  DEFAULT_ROUTINE_CRON,
-  isRoutineSchedulePreset,
-  ROUTINE_SCHEDULE_PRESETS,
-} from '@/services/botWorkshop/routineSchedule';
+import { DEFAULT_ROUTINE_CRON, isRoutineSchedulePreset } from '@/services/botWorkshop/routineSchedule';
 import { useEffect, useState } from 'react';
 
-type ScheduleMode = 'interval' | 'preset' | 'custom';
 
 interface TodoAutomationEditorProps {
   open: boolean;
@@ -40,7 +34,6 @@ interface TodoAutomationEditorProps {
 
 const DEFAULT_TRIGGER_INTERVAL_SECONDS = 1800;
 const DEFAULT_TIMEOUT_SECONDS = 1800;
-const CRON_TIMEZONE = 'Asia/Shanghai';
 
 export function TodoAutomationEditor({
   open,
@@ -58,7 +51,7 @@ export function TodoAutomationEditor({
   const [filterText, setFilterText] = useState('');
   const [botId, setBotId] = useState('');
   const [schedulerBotId, setSchedulerBotId] = useState('');
-  const [scheduleMode, setScheduleMode] = useState<ScheduleMode>('preset');
+  const [scheduleMode, setScheduleMode] = useState<TodoAutomationScheduleMode>('preset');
   const [cronExpression, setCronExpression] = useState<string>(DEFAULT_ROUTINE_CRON);
   const [triggerIntervalSeconds, setTriggerIntervalSeconds] = useState(
     String(DEFAULT_TRIGGER_INTERVAL_SECONDS),
@@ -162,89 +155,18 @@ export function TodoAutomationEditor({
               ))}
             </div>
           </fieldset>
-          <label className="block space-y-1.5 text-sm font-medium text-foreground">
-            <span>超时时间（秒）</span>
-            <Input
-              aria-label="超时时间（秒）"
-              type="number"
-              min={1}
-              max={86_400}
-              value={timeoutSecs}
-              onChange={(event) => setTimeoutSecs(event.target.value)}
-            />
-            {!timeoutValid ? (
-              <span className="block text-xs font-normal text-destructive">请输入 1 到 86400 之间的整数。</span>
-            ) : (
-              <span className="block text-xs font-normal text-muted-foreground">
-                单次自动化执行的最长等待时间为 {normalizedTimeout} 秒。
-              </span>
-            )}
-          </label>
-          <div className="space-y-2 text-sm font-medium text-foreground">
-            <span>执行频率</span>
-            <Segmented
-              aria-label="执行频率输入方式"
-              className="w-fit"
-              value={scheduleMode}
-              options={[
-                { value: 'interval', label: '固定间隔' },
-                { value: 'preset', label: '常用频率' },
-                { value: 'custom', label: '自定义 Cron' },
-              ]}
-              onChange={(value) => setScheduleMode(value as ScheduleMode)}
-            />
-            {scheduleMode === 'interval' ? (
-              <label className="block space-y-1.5 text-xs font-normal text-muted-foreground">
-                <span>执行间隔（秒）</span>
-                <Input
-                  aria-label="执行间隔（秒）"
-                  type="number"
-                  min={1}
-                  max={86_400}
-                  value={triggerIntervalSeconds}
-                  onChange={(event) => setTriggerIntervalSeconds(event.target.value)}
-                />
-                {!triggerIntervalValid ? (
-                  <span className="block text-xs font-normal text-destructive">请输入 1 到 86400 之间的整数。</span>
-                ) : (
-                  <span className="block text-xs font-normal text-muted-foreground">
-                    每 {normalizedTriggerInterval} 秒触发一次。
-                  </span>
-                )}
-              </label>
-            ) : scheduleMode === 'preset' ? (
-              <Select value={cronExpression} disabled={schedulerBots.length === 0} onValueChange={setCronExpression}>
-                <SelectTrigger aria-label="常用执行频率">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {ROUTINE_SCHEDULE_PRESETS.map((item) => (
-                    <SelectItem key={item.value} value={item.value}>
-                      {item.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            ) : (
-              <label className="block space-y-1.5 text-xs font-normal text-muted-foreground">
-                <span>Cron 表达式</span>
-                <Input
-                  aria-label="Cron 表达式"
-                  className="font-mono"
-                  value={cronExpression}
-                  onChange={(event) => setCronExpression(event.target.value)}
-                />
-                <span>依次为分钟、小时、日期、月份、星期，不支持秒。</span>
-              </label>
-            )}
-            {scheduleMode !== 'interval' ? (
-              <RoutineCronPreview
-                cron={cronExpression}
-                timezone={CRON_TIMEZONE}
-                enabled={rule?.status !== undefined ? rule.status === 'enabled' : true}
-              />
-            ) : null}
-          </div>
+          <TodoAutomationScheduleFields
+            enabled={rule?.status !== undefined ? rule.status === 'enabled' : true}
+            scheduleMode={scheduleMode}
+            onScheduleModeChange={setScheduleMode}
+            triggerIntervalSeconds={triggerIntervalSeconds}
+            onTriggerIntervalSecondsChange={setTriggerIntervalSeconds}
+            cronExpression={cronExpression}
+            onCronExpressionChange={setCronExpression}
+            timeoutSecs={timeoutSecs}
+            onTimeoutSecsChange={setTimeoutSecs}
+            canSelectPresetCron={schedulerBots.length > 0}
+          />
           <label className="block space-y-1.5 text-sm font-medium text-foreground">
             <span>待办执行方</span>
             <Select value={botId || undefined} onValueChange={setBotId} disabled={executorOptions.length === 0}>
