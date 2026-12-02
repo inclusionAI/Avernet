@@ -4,6 +4,7 @@ import inspect
 from typing import Any
 
 import pytest
+from fastapi import BackgroundTasks
 
 from agentclaw.community.adapters.http.openapi_v1.task.todos.product_interaction_schemas import (
     CreateTodoProductInteractionRequest,
@@ -11,6 +12,7 @@ from agentclaw.community.adapters.http.openapi_v1.task.todos.product_interaction
 from agentclaw.community.adapters.http.openapi_v1.task.todos.router import (
     cancel_todo_product_interaction,
     create_todo_product_interaction,
+    get_todo_product_interaction,
     list_todo_product_interactions,
 )
 from agentclaw.community.core.task.todos.product_interaction_models import (
@@ -96,6 +98,14 @@ class _Service:
 
     async def send_interaction(self, **kwargs):
         self.calls.append({"op": "send", **kwargs})
+        return _interaction(delivery_state=TodoProductInteractionDeliveryState.SENDING)
+
+    async def get_interaction(self, **kwargs):
+        self.calls.append({"op": "get", **kwargs})
+        return _interaction()
+
+    async def deliver_interaction(self, **kwargs):
+        self.calls.append({"op": "deliver", **kwargs})
         return _interaction()
 
     async def cancel_interaction(self, **kwargs):
@@ -147,6 +157,7 @@ async def test_send_route_does_not_accept_request_or_runtime_identity():
         body=CreateTodoProductInteractionRequest(
             message="请重新执行", reply_to_interaction_id=None
         ),
+        background_tasks=BackgroundTasks(),
         request=_request(),
         response=_make_response(),
         principal={"user_id": "human_1"},
@@ -157,9 +168,33 @@ async def test_send_route_does_not_accept_request_or_runtime_identity():
     assert "interaction_id" not in service.calls[-1]
     assert "rollout_id" not in service.calls[-1]
     assert service.calls[-1]["message"] == "请重新执行"
-    assert result.data.delivery_state == "succeeded"
+    assert result.data.delivery_state == "sending"
     inspect.signature(create_todo_product_interaction)
     assert result.code == 201000
+
+
+@pytest.mark.asyncio
+async def test_get_route_recovers_one_persisted_interaction():
+    service = _Service()
+
+    result = await get_todo_product_interaction(
+        todo_id="todo_1",
+        interaction_id="int_1",
+        request=_request(),
+        principal={"user_id": "human_1"},
+        user_id="human_1",
+        service=service,
+    )
+
+    assert service.calls == [
+        {
+            "op": "get",
+            "todo_id": "todo_1",
+            "actor_id": "human_1",
+            "interaction_id": "int_1",
+        }
+    ]
+    assert result.data.interaction_id == "int_1"
 
 
 @pytest.mark.asyncio

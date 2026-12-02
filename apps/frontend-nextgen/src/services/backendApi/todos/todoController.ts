@@ -171,6 +171,8 @@ export interface TodoProductInteractionDto extends BackendUnknownRecord {
   target_interaction_id?: string | null;
   response?: BackendUnknownRecord | null;
   failure_code?: string | null;
+  failure_reason?: string | null;
+  completed_at?: string | null;
   created_at?: string;
   updated_at?: string;
 }

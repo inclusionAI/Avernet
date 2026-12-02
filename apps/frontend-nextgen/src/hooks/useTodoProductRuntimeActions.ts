@@ -1,4 +1,4 @@
-import { notifySuccess } from '@/components/ui/notify';
+import { notifySuccess, notifyWarning } from '@/components/ui/notify';
 import type {
   CompleteTodoStageReviewInput,
   CreateTodoProductInteractionInput,
@@ -49,6 +49,15 @@ export function useTodoProductRuntimeActions({
   const draftInteractionSeqRef = useRef(0);
   const reviewKeysRef = useRef<Record<string, string>>({});
   const [draftInteractions, setDraftInteractions] = useState<TodoProductInteraction[]>([]);
+
+  const isUncertainSubmitError = (cause: unknown): boolean => {
+    if (!(cause instanceof Error)) return true;
+    const message = cause.message.toLowerCase();
+    if (/timeout|timed out|network|failed to fetch|abort/.test(message)) return true;
+    const status = (cause as Error & { status?: number; statusCode?: number }).status
+      ?? (cause as Error & { statusCode?: number }).statusCode;
+    return typeof status === 'number' ? status >= 500 : false;
+  };
 
   useEffect(() => {
     setDraftInteractions([]);
@@ -151,16 +160,48 @@ export function useTodoProductRuntimeActions({
         await onListRefresh?.();
         return true;
       } catch (cause) {
-        safeReportError(cause, { title: '提交互动失败' });
-        setDraftInteractions((current) =>
-          current.map((item) =>
-            item.interactionId === draftId
-              ? { ...item, deliveryState: 'failed', failureCode: 'submit_failed' }
-              : item,
-          ),
-        );
+        if (!isUncertainSubmitError(cause)) {
+          safeReportError(cause, { title: '提交互动失败' });
+          setDraftInteractions((current) =>
+            current.map((item) =>
+              item.interactionId === draftId
+                ? {
+                    ...item,
+                    deliveryState: 'failed',
+                    failureCode: 'submit_rejected',
+                    failureReason:
+                      cause instanceof Error ? cause.message : '互动提交失败，请稍后重试。',
+                  }
+                : item,
+            ),
+          );
+          await refreshProductInteractions();
+          return false;
+        }
+
+        // A network timeout is not an interaction failure: the record may
+        // already exist on the server. Keep the draft in an in-flight state so
+        // polling can recover the authoritative state from the persisted page.
+        notifyWarning('网络异常，正在确认互动状态');
         await refreshProductInteractions();
-        return false;
+        const recovered = useTodoStore
+          .getState()
+          .productInteractionPage?.items.find(
+            (item) =>
+              item.interactionId !== draftId &&
+              item.requestMessage === text &&
+              item.createdAt >= optimisticInteraction.createdAt,
+          );
+        setDraftInteractions((current) =>
+          recovered
+            ? current.filter((item) => item.interactionId !== draftId)
+            : current.map((item) =>
+                item.interactionId === draftId
+                  ? { ...item, deliveryState: 'delivery_unknown' }
+                  : item,
+              ),
+        );
+        return true;
       } finally {
         setMutationLoading(false);
       }

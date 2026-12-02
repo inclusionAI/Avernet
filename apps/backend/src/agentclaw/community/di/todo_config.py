@@ -56,10 +56,22 @@ class TodoStateSyncConfig:
     lock_ttl: int = 240
 
 
+@dataclass(frozen=True)
+class TodoProductInteractionConfig:
+    """Bounded background delivery and timeout recovery for Human interactions."""
+
+    enabled: bool = True
+    delivery_timeout_secs: int = 120
+    sweep_interval: int = 30
+    sweep_batch_size: int = 50
+    sweep_lock_ttl: int = 120
+
+
 __all__ = [
     "TodoDimaSourceConfig",
     "TodoSchedulerConfig",
     "TodoAutoImportSchedulerConfig",
     "TodoProgressProjectionConfig",
     "TodoStateSyncConfig",
+    "TodoProductInteractionConfig",
 ]

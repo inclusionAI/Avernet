@@ -128,6 +128,9 @@ from agentclaw.community.core.task.todos.product_interaction_protocol import (
 from agentclaw.community.core.task.todos.product_state_sync_scheduler import (
     TodoProductStateSyncScheduler,
 )
+from agentclaw.community.core.task.todos.product_interaction_timeout_scheduler import (
+    TodoProductInteractionTimeoutScheduler,
+)
 from agentclaw.community.core.task.todos.product_state_sync_protocol import (
     TodoProductStateSyncServiceProtocol,
 )
@@ -209,6 +212,7 @@ from agentclaw.community.di.modules.config_module import _as_bool, _as_int, _blo
 from agentclaw.community.di.todo_config import (
     TodoAutoImportSchedulerConfig,
     TodoDimaSourceConfig,
+    TodoProductInteractionConfig,
     TodoProgressProjectionConfig,
     TodoSchedulerConfig,
     TodoStateSyncConfig,
@@ -225,6 +229,7 @@ _TODO_KEYS = frozenset(
         "progress_projection",
         "state_sync",
         "dima_source",
+        "product_interaction",
     }
 )
 _SCHEDULER_KEYS = frozenset(field.name for field in fields(TodoSchedulerConfig))
@@ -235,6 +240,9 @@ _PROGRESS_PROJECTION_KEYS = frozenset(
     field.name for field in fields(TodoProgressProjectionConfig)
 )
 _STATE_SYNC_KEYS = frozenset(field.name for field in fields(TodoStateSyncConfig))
+_PRODUCT_INTERACTION_KEYS = frozenset(
+    field.name for field in fields(TodoProductInteractionConfig)
+)
 
 
 class TaskTodoBindings(Module):
@@ -692,6 +700,73 @@ class TaskTodoBindings(Module):
                 "todo.state_sync.lock_ttl must be greater than interval_jitter"
             )
         return config
+
+    @singleton
+    @provider
+    def todo_product_interaction_config(self) -> TodoProductInteractionConfig:
+        default = TodoProductInteractionConfig()
+        todo = _mapping(_block("todo"), where="todo")
+        _reject_unknown(todo, where="todo", allowed=_TODO_KEYS)
+        block = _mapping(
+            todo.get("product_interaction", {}),
+            where="todo.product_interaction",
+        )
+        _reject_unknown(
+            block,
+            where="todo.product_interaction",
+            allowed=_PRODUCT_INTERACTION_KEYS,
+        )
+        config = TodoProductInteractionConfig(
+            enabled=_bool(
+                block,
+                "enabled",
+                default.enabled,
+                "todo.product_interaction",
+            ),
+            delivery_timeout_secs=_bounded_int(
+                block,
+                "delivery_timeout_secs",
+                default.delivery_timeout_secs,
+                "todo.product_interaction",
+                minimum=1,
+            ),
+            sweep_interval=_bounded_int(
+                block,
+                "sweep_interval",
+                default.sweep_interval,
+                "todo.product_interaction",
+                minimum=1,
+            ),
+            sweep_batch_size=_bounded_int(
+                block,
+                "sweep_batch_size",
+                default.sweep_batch_size,
+                "todo.product_interaction",
+                minimum=1,
+            ),
+            sweep_lock_ttl=_bounded_int(
+                block,
+                "sweep_lock_ttl",
+                default.sweep_lock_ttl,
+                "todo.product_interaction",
+                minimum=1,
+            ),
+        )
+        if config.sweep_lock_ttl <= config.sweep_interval:
+            raise ValueError(
+                "todo.product_interaction.sweep_lock_ttl must be greater than sweep_interval"
+            )
+        return config
+
+    @singleton
+    @provider
+    def todo_product_interaction_timeout_scheduler(
+        self,
+        repository: TodoProductInteractionRepositoryProtocol,
+        cache: CachePlugin,
+        config: TodoProductInteractionConfig,
+    ) -> TodoProductInteractionTimeoutScheduler:
+        return TodoProductInteractionTimeoutScheduler(repository, cache, config)
 
     @singleton
     @provider

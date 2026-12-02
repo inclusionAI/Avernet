@@ -9,6 +9,7 @@ import {
   loadTodoProgress,
 } from '@/services/todos/todoService';
 import { useTodoStore } from '@/stores/todoStore';
+import { IN_FLIGHT_INTERACTION_STATES } from '@/pages/Lab/Todos/components/product-interaction/interactionConversation';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useTodoProductRuntimeActions } from './useTodoProductRuntimeActions';
 
@@ -46,17 +47,22 @@ export function useTodoProductRuntime({
   const progressRequestRef = useRef(0);
   const progressInFlightRef = useRef<Promise<void> | null>(null);
   const interactionRequestRef = useRef(0);
+  const wasPollingInteractionsRef = useRef(false);
 
-  const refreshProductInteractions = useCallback(async () => {
+  const refreshProductInteractions = useCallback(async (options?: { silent?: boolean }) => {
     if (!todoId) return;
+    const silent = options?.silent ?? false;
     const requestId = ++interactionRequestRef.current;
-    setProductInteractionLoading(true);
-    setProductInteractionError(null);
+    if (!silent) {
+      setProductInteractionLoading(true);
+      setProductInteractionError(null);
+    }
     try {
       const page = await loadTodoProductInteractionPage(todoId);
       if (requestId === interactionRequestRef.current) setPage(page);
     } catch (cause) {
       if (requestId !== interactionRequestRef.current) return;
+      if (silent) return;
       setPage(null);
       setProductInteractionError(cause instanceof Error ? cause.message : '互动加载失败');
     } finally {
@@ -153,6 +159,40 @@ export function useTodoProductRuntime({
         blockingDraft?.interactionId ?? basePage.blockingInteractionId,
     };
   }, [actions.draftInteractions, baseProductInteractionPage]);
+
+  const hasInFlightInteraction = useMemo(() => {
+    const items = baseProductInteractionPage?.items ?? [];
+    return (
+      items.some((interaction) =>
+        IN_FLIGHT_INTERACTION_STATES.has(interaction.deliveryState),
+      ) ||
+      actions.draftInteractions.some((interaction) =>
+        IN_FLIGHT_INTERACTION_STATES.has(interaction.deliveryState),
+      )
+    );
+  }, [actions.draftInteractions, baseProductInteractionPage]);
+
+  useEffect(() => {
+    if (!todoId || !hasInFlightInteraction) return undefined;
+    // The record, not the original HTTP request, is authoritative. Poll the
+    // persisted interaction page until every in-flight row reaches a terminal
+    // state; a failed poll keeps the last known state untouched.
+    const timer = window.setInterval(() => {
+      void refreshProductInteractions({ silent: true });
+    }, 2000);
+    return () => window.clearInterval(timer);
+  }, [hasInFlightInteraction, refreshProductInteractions, todoId]);
+
+  useEffect(() => {
+    if (hasInFlightInteraction) {
+      wasPollingInteractionsRef.current = true;
+      return;
+    }
+    if (!wasPollingInteractionsRef.current) return;
+    wasPollingInteractionsRef.current = false;
+    void refreshProgress();
+    void onListRefresh?.();
+  }, [hasInFlightInteraction, onListRefresh, refreshProgress]);
 
   useEffect(
     () => () => {

@@ -21,9 +21,11 @@ class TodoProductInteractionDeliveryState(StrEnum):
     """Local delivery state; it never invents a Product runtime state."""
 
     SENDING = "sending"
+    DELIVERING = "delivering"
     DELIVERY_UNKNOWN = "delivery_unknown"
     SUCCEEDED = "succeeded"
     FAILED = "failed"
+    TIMED_OUT = "timed_out"
     CANCEL_REQUESTED = "cancel_requested"
     CANCELLED = "cancelled"
 
@@ -31,10 +33,31 @@ class TodoProductInteractionDeliveryState(StrEnum):
 BLOCKING_PRODUCT_INTERACTION_STATES = frozenset(
     {
         TodoProductInteractionDeliveryState.SENDING,
+        TodoProductInteractionDeliveryState.DELIVERING,
         TodoProductInteractionDeliveryState.DELIVERY_UNKNOWN,
         TodoProductInteractionDeliveryState.CANCEL_REQUESTED,
     }
 )
+
+TERMINAL_PRODUCT_INTERACTION_STATES = frozenset(
+    {
+        TodoProductInteractionDeliveryState.SUCCEEDED,
+        TodoProductInteractionDeliveryState.FAILED,
+        TodoProductInteractionDeliveryState.TIMED_OUT,
+        TodoProductInteractionDeliveryState.CANCELLED,
+    }
+)
+
+IN_FLIGHT_PRODUCT_INTERACTION_STATES = frozenset(
+    {
+        TodoProductInteractionDeliveryState.SENDING,
+        TodoProductInteractionDeliveryState.DELIVERING,
+        TodoProductInteractionDeliveryState.DELIVERY_UNKNOWN,
+        TodoProductInteractionDeliveryState.CANCEL_REQUESTED,
+    }
+)
+
+FAILURE_REASON_MAX_LENGTH = 512
 
 
 @dataclass(frozen=True)
@@ -64,6 +87,8 @@ class TodoProductInteraction:
     target_interaction_id: str | None = None
     response: TodoProductInteractionResponse | None = None
     failure_code: str | None = None
+    failure_reason: str | None = None
+    completed_at: str | None = None
 
 
 class TodoProductInteractionTimelineEventType(StrEnum):

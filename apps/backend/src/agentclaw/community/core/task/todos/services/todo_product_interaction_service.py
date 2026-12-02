@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from dataclasses import dataclass, replace
 
 from injector import inject
@@ -49,6 +50,7 @@ from agentclaw.community.core.task.todos.product_creation_models import (
     resolve_todo_runtime_kind,
 )
 from agentclaw.community.core.task.todos.product_interaction_models import (
+    FAILURE_REASON_MAX_LENGTH,
     MAX_PRODUCT_INTERACTION_ID_LENGTH,
     MAX_PRODUCT_INTERACTION_MESSAGE_LENGTH,
     TodoProductInteraction,
@@ -62,6 +64,7 @@ from agentclaw.community.core.task.todos.product_interaction_models import (
     build_product_interaction_id,
     build_stop_request_id,
 )
+from agentclaw.community.di.todo_config import TodoProductInteractionConfig
 from agentclaw.community.core.task.todos.product_interaction_protocol import (
     TodoProductInteractionServiceProtocol,
 )
@@ -93,6 +96,15 @@ _EVENT_SORT_ORDER = {
     TodoProductInteractionTimelineEventType.ARTIFACT: 3,
 }
 
+_LOGGER = logging.getLogger(__name__)
+
+_FAILURE_REASONS = {
+    "product_runtime_unavailable": "互动服务暂时不可用，请稍后重试。",
+    "stale_rollout_revision": "待办版本已更新，请刷新页面后重试。",
+    "product_interaction_unavailable": "互动处理失败，请稍后重试。",
+    "product_interaction_invalid": "互动处理结果异常，请稍后重试。",
+}
+
 
 class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
     """Keep local interaction facts authoritative at the product boundary."""
@@ -106,6 +118,7 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
         repository: TodoProductInteractionRepositoryProtocol,
         stages: TodoStageServiceProtocol,
         projection: TodoProgressProjectionRepositoryProtocol,
+        config: TodoProductInteractionConfig | None = None,
     ) -> None:
         self._todos = todos
         self._bot_teams = bot_teams
@@ -113,6 +126,7 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
         self._repository = repository
         self._stages = stages
         self._projection = projection
+        self._config = config or TodoProductInteractionConfig()
 
     async def list_interactions(
         self,
@@ -131,6 +145,7 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
             actor_id=normalized_actor,
         )
         self._require_product_runtime(todo, normalized_actor)
+        await self._expire_stale_best_effort()
         todo_stages = await asyncio.to_thread(
             self._todos.list_stages,
             todo_id=normalized_todo,
@@ -196,7 +211,89 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
             product_collet_id=self._collet_id(todo),
             reply_to_interaction_id=normalized_reply,
         )
-        return await self._deliver(interaction, normalized_actor)
+        # The persisted row is the source of truth. Delivery is started by the
+        # HTTP delivery layer after this response, so a slow Product runtime can
+        # never hold the submit request open.
+        return interaction
+
+    async def get_interaction(
+        self,
+        *,
+        todo_id: str,
+        actor_id: str,
+        interaction_id: str,
+    ) -> TodoProductInteraction:
+        normalized_todo = self._required(todo_id, "todo_id", MAX_TODO_ID_LENGTH)
+        normalized_actor = self._required(actor_id, "actor_id", MAX_ACTOR_ID_LENGTH)
+        normalized_interaction = self._required(
+            interaction_id, "interaction_id", MAX_PRODUCT_INTERACTION_ID_LENGTH
+        )
+        todo = await asyncio.to_thread(
+            self._todos.get_todo,
+            todo_id=normalized_todo,
+            actor_id=normalized_actor,
+        )
+        self._require_product_runtime(todo, normalized_actor)
+        await self._expire_stale_best_effort()
+        return await asyncio.to_thread(
+            self._repository.get_interaction,
+            todo_id=normalized_todo,
+            interaction_id=normalized_interaction,
+        )
+
+    async def deliver_interaction(
+        self,
+        *,
+        todo_id: str,
+        actor_id: str,
+        interaction_id: str,
+    ) -> TodoProductInteraction:
+        """Execute one claimed interaction with a hard local timeout.
+
+        The persisted state is claimed with a compare-and-swap so concurrent
+        background deliveries never call the Product protocol twice for the
+        same ``interaction_id``.
+        """
+
+        normalized_todo = self._required(todo_id, "todo_id", MAX_TODO_ID_LENGTH)
+        normalized_actor = self._required(actor_id, "actor_id", MAX_ACTOR_ID_LENGTH)
+        normalized_interaction = self._required(
+            interaction_id, "interaction_id", MAX_PRODUCT_INTERACTION_ID_LENGTH
+        )
+        try:
+            claimed = await asyncio.to_thread(
+                self._repository.claim_interaction,
+                interaction_id=normalized_interaction,
+            )
+        except Exception:  # noqa: BLE001 - claim failure must not lose the row
+            _LOGGER.exception(
+                "Product interaction claim failed interaction_id=%s",
+                normalized_interaction,
+            )
+            return await asyncio.to_thread(
+                self._repository.get_interaction,
+                todo_id=normalized_todo,
+                interaction_id=normalized_interaction,
+            )
+        if claimed is None:
+            return await asyncio.to_thread(
+                self._repository.get_interaction,
+                todo_id=normalized_todo,
+                interaction_id=normalized_interaction,
+            )
+        try:
+            return await asyncio.wait_for(
+                self._deliver_claimed(claimed, normalized_actor),
+                timeout=self._config.delivery_timeout_secs,
+            )
+        except (asyncio.TimeoutError, TimeoutError):
+            return await self._timed_out(claimed)
+        except Exception:  # noqa: BLE001 - background delivery owns the record
+            _LOGGER.exception(
+                "Product interaction delivery failed interaction_id=%s",
+                normalized_interaction,
+            )
+            return await self._fail(claimed, "product_interaction_unavailable")
 
     async def cancel_interaction(
         self,
@@ -229,9 +326,17 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
         )
         if interaction.delivery_state.value != "sending":
             return interaction
-        return await self._deliver(interaction, normalized_actor, stop_target=True)
+        try:
+            return await asyncio.wait_for(
+                self._deliver_claimed(
+                    interaction, normalized_actor, stop_target=True
+                ),
+                timeout=self._config.delivery_timeout_secs,
+            )
+        except (asyncio.TimeoutError, TimeoutError):
+            return await self._timed_out(interaction)
 
-    async def _deliver(
+    async def _deliver_claimed(
         self,
         interaction: TodoProductInteraction,
         actor_id: str,
@@ -409,11 +514,59 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
     async def _fail(
         self, interaction: TodoProductInteraction, failure_code: str
     ) -> TodoProductInteraction:
-        return await asyncio.to_thread(
-            self._repository.fail_interaction,
-            interaction_id=interaction.interaction_id,
-            failure_code=failure_code,
-        )
+        reason = _FAILURE_REASONS.get(
+            failure_code, "互动处理失败，请稍后重试。"
+        )[:FAILURE_REASON_MAX_LENGTH]
+        try:
+            return await asyncio.to_thread(
+                self._repository.fail_interaction,
+                interaction_id=interaction.interaction_id,
+                failure_code=failure_code,
+                failure_reason=reason,
+            )
+        except Exception:  # noqa: BLE001 - row may already be terminal
+            _LOGGER.exception(
+                "Product interaction failure state write failed interaction_id=%s",
+                interaction.interaction_id,
+            )
+            return await asyncio.to_thread(
+                self._repository.get_interaction,
+                todo_id=interaction.todo_id,
+                interaction_id=interaction.interaction_id,
+            )
+
+    async def _timed_out(
+        self, interaction: TodoProductInteraction
+    ) -> TodoProductInteraction:
+        try:
+            return await asyncio.to_thread(
+                self._repository.mark_timed_out,
+                interaction_id=interaction.interaction_id,
+            )
+        except Exception:  # noqa: BLE001 - row may already be terminal
+            _LOGGER.exception(
+                "Product interaction timeout state write failed interaction_id=%s",
+                interaction.interaction_id,
+            )
+            return await asyncio.to_thread(
+                self._repository.get_interaction,
+                todo_id=interaction.todo_id,
+                interaction_id=interaction.interaction_id,
+            )
+
+    async def _expire_stale_best_effort(self) -> None:
+        """Finalize stale rows on read so page recovery never shows a zombie."""
+
+        try:
+            await asyncio.to_thread(
+                self._repository.expire_stale_interactions,
+                timeout_secs=self._config.delivery_timeout_secs,
+                limit=self._config.sweep_batch_size,
+            )
+        except Exception:  # noqa: BLE001 - read path must stay available
+            _LOGGER.warning(
+                "Product interaction stale-expiry sweep failed; continuing read"
+            )
 
     async def _unknown(
         self, interaction: TodoProductInteraction, failure_code: str

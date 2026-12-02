@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
+
 from injector import inject
-from sqlalchemy import asc, desc
+from sqlalchemy import asc
 
 from agentclaw.community.core.repository.protocols.task.todo_product_interactions import (
     TodoProductInteractionRepositoryProtocol,
@@ -24,10 +26,10 @@ from agentclaw.community.core.task.todos.errors import (
 from agentclaw.community.core.task.todos.models import TodoStatus
 from agentclaw.community.core.task.todos.product_interaction_models import (
     BLOCKING_PRODUCT_INTERACTION_STATES,
+    IN_FLIGHT_PRODUCT_INTERACTION_STATES,
     TodoProductInteraction,
     TodoProductInteractionDeliveryState,
     TodoProductInteractionKind,
-    TodoProductInteractionResponse,
 )
 from agentclaw.community.utils.avernet_tenant import get_current_avernet_tenant
 from agentclaw.community.utils.env_utils import get_current_env
@@ -37,6 +39,15 @@ _TERMINAL_TODO_STATUSES = {
     TodoStatus.COMPLETED,
     TodoStatus.CANCELLED,
 }
+
+_TIMEOUT_FAILURE_CODE = "interaction_timeout"
+_TIMEOUT_FAILURE_REASON = "互动处理超时，请重新发起。"
+
+
+def _utcnow() -> datetime:
+    """Naive UTC, matching the MySQL DATETIME columns used by this table."""
+
+    return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
 class TodoProductInteractionRepository(TodoProductInteractionRepositoryProtocol):
@@ -146,6 +157,7 @@ class TodoProductInteractionRepository(TodoProductInteractionRepositoryProtocol)
             )
             if target.delivery_state not in {
                 TodoProductInteractionDeliveryState.SENDING.value,
+                TodoProductInteractionDeliveryState.DELIVERING.value,
                 TodoProductInteractionDeliveryState.DELIVERY_UNKNOWN.value,
                 TodoProductInteractionDeliveryState.CANCEL_REQUESTED.value,
             }:
@@ -256,11 +268,57 @@ class TodoProductInteractionRepository(TodoProductInteractionRepositoryProtocol)
             TodoProductInteractionDeliveryState.DELIVERY_UNKNOWN,
             {
                 TodoProductInteractionDeliveryState.SENDING,
+                TodoProductInteractionDeliveryState.DELIVERING,
                 TodoProductInteractionDeliveryState.DELIVERY_UNKNOWN,
                 TodoProductInteractionDeliveryState.CANCEL_REQUESTED,
             },
             failure_code=failure_code,
         )
+
+    def claim_interaction(
+        self, *, interaction_id: str
+    ) -> TodoProductInteraction | None:
+        """Atomically take the only delivery slot for a persisted interaction.
+
+        A ``None`` return means another worker already claimed the row or the
+        row is already terminal, so the caller must not call the Product
+        protocol a second time.
+        """
+
+        with self._transaction() as db:
+            updated = (
+                db.query(TodoProductInteractionModel)
+                .filter(
+                    TodoProductInteractionModel.interaction_id == interaction_id,
+                    TodoProductInteractionModel.env == get_current_env(),
+                    TodoProductInteractionModel.avernet_tenant
+                    == get_current_avernet_tenant(),
+                    TodoProductInteractionModel.delivery_state
+                    == TodoProductInteractionDeliveryState.SENDING.value,
+                )
+                .update(
+                    {
+                        TodoProductInteractionModel.delivery_state: (
+                            TodoProductInteractionDeliveryState.DELIVERING.value
+                        )
+                    },
+                    synchronize_session=False,
+                )
+            )
+            if updated != 1:
+                return None
+            row = (
+                self._scope(db.query(TodoProductInteractionModel))
+                .filter(
+                    TodoProductInteractionModel.interaction_id == interaction_id,
+                    TodoProductInteractionModel.delivery_state
+                    == TodoProductInteractionDeliveryState.DELIVERING.value,
+                )
+                .one_or_none()
+            )
+            if row is None:
+                raise TodoNotFoundError("Product interaction not found after claim")
+            return row.to_record()
 
     def complete_interaction(
         self,
@@ -271,6 +329,7 @@ class TodoProductInteractionRepository(TodoProductInteractionRepositoryProtocol)
     ) -> TodoProductInteraction:
         allowed = {
             TodoProductInteractionDeliveryState.SENDING,
+            TodoProductInteractionDeliveryState.DELIVERING,
             TodoProductInteractionDeliveryState.DELIVERY_UNKNOWN,
             TodoProductInteractionDeliveryState.CANCEL_REQUESTED,
         }
@@ -290,22 +349,111 @@ class TodoProductInteractionRepository(TodoProductInteractionRepositoryProtocol)
             row.response_type = response_type
             row.response_message = response_message
             row.failure_code = None
+            row.failure_reason = None
+            row.completed_at = _utcnow()
             db.flush()
             return row.to_record()
 
     def fail_interaction(
-        self, *, interaction_id: str, failure_code: str
+        self,
+        *,
+        interaction_id: str,
+        failure_code: str,
+        failure_reason: str | None = None,
     ) -> TodoProductInteraction:
         return self._transition(
             interaction_id,
             TodoProductInteractionDeliveryState.FAILED,
             {
                 TodoProductInteractionDeliveryState.SENDING,
+                TodoProductInteractionDeliveryState.DELIVERING,
                 TodoProductInteractionDeliveryState.DELIVERY_UNKNOWN,
                 TodoProductInteractionDeliveryState.CANCEL_REQUESTED,
             },
             failure_code=failure_code,
+            failure_reason=failure_reason,
         )
+
+    def mark_timed_out(
+        self, *, interaction_id: str
+    ) -> TodoProductInteraction:
+        return self._transition(
+            interaction_id,
+            TodoProductInteractionDeliveryState.TIMED_OUT,
+            {
+                TodoProductInteractionDeliveryState.SENDING,
+                TodoProductInteractionDeliveryState.DELIVERING,
+                TodoProductInteractionDeliveryState.DELIVERY_UNKNOWN,
+                TodoProductInteractionDeliveryState.CANCEL_REQUESTED,
+            },
+            failure_code=_TIMEOUT_FAILURE_CODE,
+            failure_reason=_TIMEOUT_FAILURE_REASON,
+        )
+
+    def expire_stale_interactions(
+        self,
+        *,
+        timeout_secs: int,
+        limit: int,
+        now: datetime | None = None,
+    ) -> tuple[str, ...]:
+        """Finalize in-flight rows that exceeded the configured timeout.
+
+        The conditional per-row update keeps a concurrent successful completion
+        authoritative: only rows still in an in-flight state are transitioned.
+        """
+
+        if timeout_secs < 1:
+            raise ValueError("timeout_secs must be positive")
+        if limit < 1:
+            raise ValueError("limit must be positive")
+        cutoff = (now or _utcnow()) - timedelta(seconds=timeout_secs)
+        expired: list[str] = []
+        with self._transaction() as db:
+            rows = (
+                self._scope(db.query(TodoProductInteractionModel))
+                .filter(
+                    TodoProductInteractionModel.interaction_kind
+                    == TodoProductInteractionKind.HUMAN_MESSAGE.value,
+                    TodoProductInteractionModel.delivery_state.in_(
+                        state.value for state in IN_FLIGHT_PRODUCT_INTERACTION_STATES
+                    ),
+                    TodoProductInteractionModel.gmt_create < cutoff,
+                )
+                .order_by(asc(TodoProductInteractionModel.id))
+                .limit(limit)
+                .all()
+            )
+            completed_at = now or _utcnow()
+            for row in rows:
+                updated = (
+                    db.query(TodoProductInteractionModel)
+                    .filter(
+                        TodoProductInteractionModel.id == row.id,
+                        TodoProductInteractionModel.delivery_state.in_(
+                            state.value
+                            for state in IN_FLIGHT_PRODUCT_INTERACTION_STATES
+                        ),
+                    )
+                    .update(
+                        {
+                            TodoProductInteractionModel.delivery_state: (
+                                TodoProductInteractionDeliveryState.TIMED_OUT.value
+                            ),
+                            TodoProductInteractionModel.failure_code: (
+                                _TIMEOUT_FAILURE_CODE
+                            ),
+                            TodoProductInteractionModel.failure_reason: (
+                                _TIMEOUT_FAILURE_REASON
+                            ),
+                            TodoProductInteractionModel.completed_at: completed_at,
+                        },
+                        synchronize_session=False,
+                    )
+                )
+                if updated == 1:
+                    expired.append(row.interaction_id)
+        return tuple(expired)
 
     def mark_cancelled(
         self, *, todo_id: str, interaction_id: str
@@ -315,6 +463,7 @@ class TodoProductInteractionRepository(TodoProductInteractionRepositoryProtocol)
             TodoProductInteractionDeliveryState.CANCELLED,
             {
                 TodoProductInteractionDeliveryState.SENDING,
+                TodoProductInteractionDeliveryState.DELIVERING,
                 TodoProductInteractionDeliveryState.DELIVERY_UNKNOWN,
                 TodoProductInteractionDeliveryState.CANCEL_REQUESTED,
             },
@@ -327,6 +476,7 @@ class TodoProductInteractionRepository(TodoProductInteractionRepositoryProtocol)
         allowed: set[TodoProductInteractionDeliveryState],
         *,
         failure_code: str | None = None,
+        failure_reason: str | None = None,
     ) -> TodoProductInteraction:
         with self._transaction() as db:
             row = db.query(TodoProductInteractionModel).filter(
@@ -343,6 +493,15 @@ class TodoProductInteractionRepository(TodoProductInteractionRepositoryProtocol)
             row.delivery_state = new_state.value
             if failure_code is not None:
                 row.failure_code = failure_code
+            if failure_reason is not None:
+                row.failure_reason = failure_reason
+            if new_state in {
+                TodoProductInteractionDeliveryState.SUCCEEDED,
+                TodoProductInteractionDeliveryState.FAILED,
+                TodoProductInteractionDeliveryState.TIMED_OUT,
+                TodoProductInteractionDeliveryState.CANCELLED,
+            }:
+                row.completed_at = _utcnow()
             db.flush()
             return row.to_record()
 

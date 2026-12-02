@@ -1,12 +1,14 @@
 import { Badge, Button } from '@/components/ui';
 import type { TodoProductInteraction } from '@/domain/todos/models';
 import { cn } from '@/utils/cn';
-import { Bot, CircleStop, LoaderCircle, User } from 'lucide-react';
+import { Bot, CircleStop, LoaderCircle, RefreshCw, User } from 'lucide-react';
 import { useState } from 'react';
 import {
   formatInteractionTime,
+  interactionFailureText,
   INTERACTION_STATE_CLASSES,
   INTERACTION_STATE_LABELS,
+  RETRYABLE_INTERACTION_STATES,
   TODO_ASSISTANT_NAME,
 } from './interactionConversation';
 
@@ -15,6 +17,8 @@ interface InteractionMessageProps {
   blocking: boolean;
   humanName: string;
   onCancel: (interactionId: string) => Promise<boolean> | boolean;
+  retryable?: boolean;
+  onRetry?: (interaction: TodoProductInteraction) => Promise<boolean> | boolean;
 }
 
 export function InteractionMessage({
@@ -22,9 +26,18 @@ export function InteractionMessage({
   blocking,
   humanName,
   onCancel,
+  retryable = false,
+  onRetry,
 }: InteractionMessageProps) {
   const isStopRequest = interaction.kind === 'stop_request';
   const [canceling, setCanceling] = useState(false);
+  const [retrying, setRetrying] = useState(false);
+  const failureText = interactionFailureText(interaction);
+  const canRetry =
+    retryable &&
+    !isStopRequest &&
+    RETRYABLE_INTERACTION_STATES.has(interaction.deliveryState) &&
+    Boolean(onRetry);
 
   const cancelInteraction = async () => {
     if (canceling) return;
@@ -33,6 +46,16 @@ export function InteractionMessage({
       await onCancel(interaction.interactionId);
     } finally {
       setCanceling(false);
+    }
+  };
+
+  const retryInteraction = async () => {
+    if (retrying || !onRetry) return;
+    setRetrying(true);
+    try {
+      await onRetry(interaction);
+    } finally {
+      setRetrying(false);
     }
   };
 
@@ -76,8 +99,23 @@ export function InteractionMessage({
           <p className="m-0 mt-1 whitespace-pre-wrap text-sm leading-6 text-foreground/85">
             {interaction.requestMessage || (isStopRequest ? '请求停止当前处理。' : '')}
           </p>
-          {interaction.failureCode ? (
+          {failureText ? (
+            <p className="m-0 mt-1 text-xs text-destructive">{failureText}</p>
+          ) : interaction.failureCode ? (
             <p className="m-0 mt-1 text-xs text-destructive">失败码：{interaction.failureCode}</p>
+          ) : null}
+          {canRetry ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="mt-2 h-7 rounded-md px-2 text-[11px]"
+              loading={retrying}
+              leftIcon={<RefreshCw className="size-3" aria-hidden />}
+              onClick={() => void retryInteraction()}
+            >
+              重新发起
+            </Button>
           ) : null}
         </div>
       </div>

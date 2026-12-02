@@ -668,6 +668,8 @@ class TodoProductInteractionModel(Base):
     response_type = Column(String(64), nullable=True)
     response_message = Column(Text, nullable=True)
     failure_code = Column(String(64), nullable=True)
+    failure_reason = Column(String(512), nullable=True)
+    completed_at = Column(DateTime, nullable=True)
     env = Column(String(20), nullable=False, default=get_current_env)
     avernet_tenant = Column(String(64), nullable=False, server_default="teamclaw")
     gmt_create = Column(DateTime, nullable=False, server_default=func.now())
@@ -722,6 +724,10 @@ class TodoProductInteractionModel(Base):
                 else None
             ),
             failure_code=self.failure_code,
+            failure_reason=self.failure_reason,
+            completed_at=(
+                self.completed_at.isoformat() if self.completed_at is not None else None
+            ),
             created_at=self.gmt_create.isoformat(),
             updated_at=self.gmt_modified.isoformat(),
         )

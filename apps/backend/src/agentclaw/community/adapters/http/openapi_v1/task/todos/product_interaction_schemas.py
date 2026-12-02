@@ -16,9 +16,11 @@ from agentclaw.community.core.task.todos.product_interaction_models import (
 TodoProductInteractionKindSchema = Literal["human_message", "stop_request"]
 TodoProductInteractionDeliveryStateSchema = Literal[
     "sending",
+    "delivering",
     "delivery_unknown",
     "succeeded",
     "failed",
+    "timed_out",
     "cancel_requested",
     "cancelled",
 ]
@@ -97,6 +99,14 @@ class TodoProductInteractionResponseSchema(BaseModel):
         default=None,
         description="Stable internal delivery failure code.",
     )
+    failure_reason: str | None = Field(
+        default=None,
+        description="Bounded user-facing failure reason.",
+    )
+    completed_at: str | None = Field(
+        default=None,
+        description="Terminal completion timestamp, when the interaction is terminal.",
+    )
     created_at: str = Field(description="Local creation timestamp.")
     updated_at: str = Field(description="Last local delivery-state update timestamp.")
 
@@ -120,6 +130,8 @@ class TodoProductInteractionResponseSchema(BaseModel):
                 else None
             ),
             failure_code=record.failure_code,
+            failure_reason=record.failure_reason,
+            completed_at=record.completed_at,
             created_at=record.created_at,
             updated_at=record.updated_at,
         )

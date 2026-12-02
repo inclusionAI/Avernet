@@ -24,6 +24,9 @@ interface TodoProductInteractionPanelProps {
   onCancel: (interactionId: string) => Promise<boolean> | boolean;
   onRetry: () => Promise<void> | void;
   onSubmit: (input: CreateTodoProductInteractionInput) => Promise<boolean> | boolean;
+  onRetryInteraction: (
+    interaction: TodoProductInteraction,
+  ) => Promise<boolean> | boolean;
   reviewStage?: TodoStageProgress;
   onApproveReview: (stage: TodoStageProgress) => Promise<boolean> | void;
   onRejectReview: (stage: TodoStageProgress) => Promise<boolean> | void;
@@ -42,6 +45,7 @@ export function TodoProductInteractionPanel({
   onCancel,
   onRetry,
   onSubmit,
+  onRetryInteraction,
   reviewStage,
   onApproveReview,
   onRejectReview,
@@ -132,6 +136,7 @@ export function TodoProductInteractionPanel({
         blockingInteractionId={blockingInteractionId}
         humanName={humanName}
         onCancel={onCancel}
+        onRetryInteraction={onRetryInteraction}
         renderReply={() => (
           <ConversationReply
             value={replyMessage}
