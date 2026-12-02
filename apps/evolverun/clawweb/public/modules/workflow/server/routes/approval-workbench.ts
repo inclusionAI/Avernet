@@ -1,51 +1,21 @@
 import { Router, type Request, type Response, type NextFunction } from 'express'
 import { invalidateResolvedCache } from './internal/approval-cards.js'
+import { approvalOrigins, isTrustedApprovalRead, type ApprovalOriginOptions } from './approval-read-origin.js'
 import { parseApprovalCardContent } from '../../shared/approval-display.js'
 import { ApprovalWorkbenchError, activeApprovalRun, normalizeApprovalEmployee, visibleApprovalInputs, searchApprovalWorkbench, type ApprovalPrincipal, type ApprovalWorkbenchFilters, type ApprovalWorkbenchStore } from '../services/approval-workbench.js'
 
-type ApprovalWorkbenchRouterOptions = {
-  publicBaseUrl?: string
-  trustedOrigins?: readonly string[]
+type ApprovalWorkbenchRouterOptions = ApprovalOriginOptions & {
   allowPost?: boolean
   allowGet?: boolean
 }
 
-function isExactHttpOrigin(value: unknown): value is string {
-  if (typeof value !== 'string' || value.includes('*')) return false
-  try {
-    const url = new URL(value)
-    return (url.protocol === 'http:' || url.protocol === 'https:') && url.origin === value
-  } catch {
-    return false
-  }
-}
-
-function approvalOrigins({ trustedOrigins, publicBaseUrl }: ApprovalWorkbenchRouterOptions): ReadonlySet<string> {
-  const origins = new Set<string>()
-  if (trustedOrigins !== undefined) {
-    if (!Array.isArray(trustedOrigins)) throw new Error('Invalid approval workbench trustedOrigins: expected an array of exact HTTP(S) origins')
-    for (const [index, origin] of trustedOrigins.entries()) {
-      if (!isExactHttpOrigin(origin)) throw new Error(`Invalid approval workbench trustedOrigins[${index}]: expected an exact HTTP(S) origin without wildcards`)
-      origins.add(origin)
-    }
-  } else if (publicBaseUrl) {
-    try {
-      const { origin } = new URL(publicBaseUrl)
-      if (isExactHttpOrigin(origin)) origins.add(origin)
-    } catch { /* fail closed for Origin requests */ }
-  }
-  return origins
-}
-
 /** The composition root must resolve identity and admin role from verified sources. */
 export function createApprovalWorkbenchRouter(store: ApprovalWorkbenchStore, resolvePrincipal: (req: Request) => Promise<ApprovalPrincipal | null>, options: ApprovalWorkbenchRouterOptions = {}): Router {
-  const trustedOrigins = approvalOrigins(options)
+  const trustedOrigins = approvalOrigins(options, 'approval workbench')
   const router = Router()
   // Do not let a broader host CORS policy expose approval data cross-origin.
   const requireSameOriginRead = (req: Request, res: Response, next: NextFunction) => {
-    const origin = req.get('origin'), fetchSite = req.get('sec-fetch-site')
-    if ((origin !== undefined && !trustedOrigins.has(origin)) ||
-        (fetchSite !== undefined && fetchSite !== 'same-origin' && fetchSite !== 'none')) {
+    if (!isTrustedApprovalRead(req, trustedOrigins)) {
       res.status(403).json({message:'审批请求来源不可信'}); return
     }
     next()

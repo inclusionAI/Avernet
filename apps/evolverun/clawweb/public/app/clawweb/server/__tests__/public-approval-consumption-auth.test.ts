@@ -339,17 +339,22 @@ it('mounts authenticated workbench routes before legacy approval endpoints and i
   expect(workbenchBody).toMatchObject({ id: 4, canAct: true });
   expect(workbenchBody).not.toHaveProperty('params_json');
 
+  raw.prepare('UPDATE approval_cards SET notification_ids = ?, notification_names = ? WHERE id = 4')
+    .run('100,200', 'Notify One,');
   const legacyDetail = await fetch(base + '/api/approval/4', {
     headers: { cookie: 'staff_id=reviewer', Origin: publicOrigin, 'Sec-Fetch-Site': 'same-origin' },
   });
   expect(legacyDetail.status).toBe(200);
-  expect(await legacyDetail.json()).not.toHaveProperty('params_json');
+  const legacyBody = await legacyDetail.json();
+  expect(legacyBody).toMatchObject({ notificationIds: ['100', '200'], notificationNames: ['Notify One', ''] });
+  expect(legacyBody).not.toHaveProperty('params_json');
+  expect(legacyBody).not.toHaveProperty('paramsJson');
 
   const legacyByFlow = await fetch(base + '/api/approval/by-flow/flow-pending?empId=reviewer', {
     headers: { cookie: 'staff_id=reviewer', Origin: publicOrigin, 'Sec-Fetch-Site': 'same-origin' },
   });
   expect(legacyByFlow.status).toBe(200);
-  expect(await legacyByFlow.json()).toMatchObject({ items: [{ id: 4, isApprover: true }] });
+  expect(await legacyByFlow.json()).toMatchObject({ items: [{ id: 4, isApprover: true, notificationIds: ['100', '200'] }] });
 });
 
 it('retains the existing unsigned dev socket-loopback policy only when no key is configured', async () => {

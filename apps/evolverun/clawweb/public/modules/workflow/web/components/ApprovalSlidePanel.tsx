@@ -1,9 +1,11 @@
 import { useState, useEffect, useCallback } from 'react'
+import ApprovalNotificationPeople from './ApprovalNotificationPeople'
 import StatusBadge from './StatusBadge'
 import { formatTime, formatDuration } from '../utils/time'
 import { approvalDisplay, type ApprovalDisplay } from '../../shared/approval-display'
 import type { FlowRun } from '@avernet/clawweb-shared/web/types'
 import type { ApprovalCardSummary } from '@avernet/clawweb-shared/web/api/client'
+import type { ApprovalNotificationFields } from '../api/approval-notification'
 
 // ── Types ──────────────────────────────────────────────────────────────
 
@@ -41,7 +43,7 @@ type CardSection = {
 
 type SectionState = Record<string, { action: string; value?: string }>
 
-type ApprovalData = {
+type ApprovalData = ApprovalNotificationFields & {
   id: number
   flowId: string
   nodeId: string
@@ -171,7 +173,12 @@ interface ApprovalSlidePanelProps {
   onResolved?: () => void
 }
 
-export default function ApprovalSlidePanel({ card, run, onClose, onResolved, workbench = false }: ApprovalSlidePanelProps) {
+export default function ApprovalSlidePanel(props: ApprovalSlidePanelProps) {
+  // A refresh can replace the selected pending card while the drawer is open.
+  return <ApprovalSlidePanelContent key={`${props.workbench ? 'workbench' : 'run'}:${props.card.id}`} {...props} />
+}
+
+function ApprovalSlidePanelContent({ card, run, onClose, onResolved, workbench = false }: ApprovalSlidePanelProps) {
   const [data, setData] = useState<ApprovalData | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -406,6 +413,10 @@ export default function ApprovalSlidePanel({ card, run, onClose, onResolved, wor
                       )
                     })}
                   </div>
+                </div>
+                <div className="border-b border-border px-4 py-3">
+                  <div className="mb-2 text-xs font-medium text-muted-foreground">通知人</div>
+                  <ApprovalNotificationPeople notificationIds={data.notificationIds} notificationNames={data.notificationNames} />
                 </div>
                 <div className="px-4 py-3 border-b border-slate-100 flex justify-between text-xs">
                   <span className="text-slate-400">审批策略</span>

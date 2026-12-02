@@ -1,10 +1,11 @@
 import { useQuery } from '@tanstack/react-query'
 import { useFlowApprovals } from '@avernet/clawweb-shared/web/api/hooks'
-import type { ApprovalCardSummary } from '@avernet/clawweb-shared/web/api/client'
+import type { ApprovalCardWithNotifications } from '../api/approval-notification'
 import { formatTime } from '../utils/time'
 import { fetchApprovalJson } from '../pages/approval-session-fetch'
+import ApprovalNotificationPeople from './ApprovalNotificationPeople'
 
-type ApprovalRecord = ApprovalCardSummary & {
+type ApprovalRecord = ApprovalCardWithNotifications & {
   note?: string | null
   comment?: string | null
   detail?: unknown
@@ -48,7 +49,7 @@ export default function ApprovalNodeDetails({ flowId, nodeId, readOnly = false }
   )
 }
 
-function ApprovalRecordDetails({ card, readOnly }: { card: ApprovalCardSummary; readOnly: boolean }) {
+function ApprovalRecordDetails({ card, readOnly }: { card: ApprovalCardWithNotifications; readOnly: boolean }) {
   const details = useQuery({
     queryKey: ['approval-node-details', card.flowId, card.nodeId, card.id],
     queryFn: ({ signal }) => fetchApprovalJson<ApprovalRecord>(`/api/approval/${card.id}`, { signal }),
@@ -93,6 +94,10 @@ function ApprovalRecordDetails({ card, readOnly }: { card: ApprovalCardSummary; 
               })}
             </ul>
           )}
+        </dd>
+        <dt className="text-muted-foreground">通知人</dt>
+        <dd className="min-w-0">
+          <ApprovalNotificationPeople notificationIds={record.notificationIds} notificationNames={record.notificationNames} />
         </dd>
         <dt className="text-muted-foreground">审批时间</dt>
         <dd>{approvalTime}</dd>

@@ -46,7 +46,7 @@ export type ApprovalCardRow = {
   comment: string | null;
   gmt_create?: number | string;
   gmt_modified?: number | string;
-  /** Storage-only metadata, excluded from legacy public/poller projections. */
+  /** Stored delivery targets, excluded from the default reader and poller projections. */
   notification_ids?: string | null;
   notification_names?: string | null;
 };
@@ -250,12 +250,29 @@ export class ApprovalCardRepository {
     }
   }
 
+  /** Opt-in for verified browser reads only; never select launch-input snapshots here. */
+  private async readCards(where: string, params: unknown[], includeNotificationRecipients: boolean): Promise<ApprovalCardRow[]> {
+    const optionalColumns = includeNotificationRecipients ? ["notification_ids", "notification_names"] : [];
+    while (true) {
+      try {
+        const columns = [...APPROVAL_CARD_LEGACY_COLUMNS, ...optionalColumns].join(", ");
+        return await this.db.query<ApprovalCardRow>(
+          `SELECT ${columns} FROM approval_cards ${where}`, params,
+        );
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "";
+        const missing = /^(?:ER_BAD_FIELD_ERROR:\s*)?(?:no such column|unknown column):?\s+['"`]?(notification_(?:ids|names))['"`]?(?: in 'field list')?$/i.exec(message);
+        const index = missing ? optionalColumns.indexOf(missing[1].toLowerCase()) : -1;
+        if (index < 0) throw error;
+        // On partially migrated databases, keep reading the other optional column.
+        optionalColumns.splice(index, 1);
+      }
+    }
+  }
+
   /** Find an approval card by its ID. */
-  async findById(id: number): Promise<ApprovalCardRow | null> {
-    const rows = await this.db.query<ApprovalCardRow>(
-      `SELECT ${approvalCardLegacyProjection()} FROM approval_cards WHERE id = ?`,
-      [id],
-    );
+  async findById(id: number, { includeNotificationRecipients = false } = {}): Promise<ApprovalCardRow | null> {
+    const rows = await this.readCards("WHERE id = ?", [id], includeNotificationRecipients);
     return rows[0] ?? null;
   }
 
@@ -286,10 +303,11 @@ export class ApprovalCardRepository {
   }
 
   /** Find all approval cards for a given flow (run), newest first. */
-  async findByFlowId(flowId: string): Promise<ApprovalCardRow[]> {
-    return this.db.query<ApprovalCardRow>(
-      `SELECT ${approvalCardLegacyProjection()} FROM approval_cards WHERE flow_id = ? ORDER BY created_at DESC`,
+  async findByFlowId(flowId: string, { includeNotificationRecipients = false } = {}): Promise<ApprovalCardRow[]> {
+    return this.readCards(
+      "WHERE flow_id = ? ORDER BY created_at DESC",
       [flowId],
+      includeNotificationRecipients,
     );
   }
 
