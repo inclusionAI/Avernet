@@ -30,6 +30,9 @@ class Agent(BaseHTTPRequestHandler):
             self.wfile.write(data)
             return
 
+        if method in ('SendMessage', 'GetTask'):
+            self.unary(request, result)
+            return
         if method != 'SendStreamingMessage':
             self.send_error(400, f'Unexpected agent method: {method}')
             return
@@ -49,6 +52,13 @@ class Agent(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header('Content-Type', 'text/event-stream')
         self.end_headers()
+        if text == 'empty-stream':
+            # The stream closes before any event: the outcome stays unknown.
+            return
+        if text == 'first-error':
+            error = {'jsonrpc': '2.0', 'id': reply_id, 'error': {'code': -32603, 'message': 'internal'}}
+            self.wfile.write(b'data: ' + json.dumps(error).encode() + b'\n\n')
+            return
 
         def event(value):
             self.wfile.write(b'data: ' + result(value) + b'\n\n')
@@ -78,6 +88,35 @@ class Agent(BaseHTTPRequestHandler):
                                 'status': {'state': 'TASK_STATE_COMPLETED'}}})
 
 
+    def unary(self, request, result):
+        """The agent declared without streaming: one answer per SendMessage,
+        then the Connector follows the task with GetTask."""
+        params = request['params']
+        if request['method'] == 'GetTask':
+            remote = params['id']
+            context = self.server.unary[remote]
+            value = {'id': remote, 'contextId': context, 'status': {'state': 'TASK_STATE_COMPLETED'},
+                     'artifacts': [{'artifactId': 'answer', 'parts': [{'text': remote + '!'}]}]}
+        else:
+            msg = params['message']
+            text, context = msg['parts'][0]['text'], msg['contextId']
+            self.server.calls.append((text, context, 'unary-' + text))
+            assert params['configuration'].get('returnImmediately') is True, params
+            if text == 'unary-message':
+                value = {'message': {'messageId': 'direct-reply', 'role': 'ROLE_AGENT',
+                                     'parts': [{'text': 'unary-message!'}]}}
+            else:
+                self.server.unary['unary-' + text] = context
+                value = {'task': {'id': 'unary-' + text, 'contextId': context,
+                                  'status': {'state': 'TASK_STATE_WORKING'}}}
+        data = result(value)
+        self.send_response(200)
+        self.send_header('Content-Type', 'application/json')
+        self.send_header('Content-Length', str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+
 def mixed_parts():
     return [{'url': 'https://example.com/report.pdf', 'mediaType': 'application/pdf',
              'metadata': {'label': 'report'}},
@@ -86,7 +125,7 @@ def mixed_parts():
 
 def run(host, checks):
     agent = ThreadingHTTPServer(('127.0.0.1', 0), Agent)
-    agent.tasks, agent.calls = {}, []
+    agent.tasks, agent.calls, agent.unary = {}, [], {}
     agent.start_received, agent.release_reply = threading.Event(), threading.Event()
     thread = threading.Thread(target=agent.serve_forever, daemon=True)
     thread.start()
@@ -108,10 +147,12 @@ def run(host, checks):
             return rpc('SendMessage', {'message': message, 'configuration': {'returnImmediately': True}},
                        target_url)
 
-        def wait(tid, state):
+        def wait(tid, state, target_url=url):
             def inspect():
                 nonlocal current
-                current = rpc('GetTask', {'id': tid})['result']
+                current = rpc('GetTask', {'id': tid}, target_url)
+                assert 'result' in current, current
+                current = current['result']
                 assert current['status']['state'] != 'TASK_STATE_FAILED', current
                 return current['status']['state'] == state
             current = None
@@ -156,18 +197,42 @@ def run(host, checks):
         assert wait(after_tid, 'TASK_STATE_COMPLETED')['artifacts'][0]['parts'] == [{'text': 'after!'}]
         checks.append('direct_connector_drain_hands_partitions_to_peer')
 
+        # Every first result the Connector can observe, across bindings and
+        # update modes. Each call opens its own session: an unresolved call
+        # keeps its session busy.
+        base = url.rsplit('/', 1)[0]
+        unary = base + '/analyst-unary'
+        unary_task = send('unary-task', target_url=unary)['result']['task']['id']
+        assert wait(unary_task, 'TASK_STATE_COMPLETED', unary)
+        unary_message = send('unary-message', target_url=unary)['result']['task']['id']
+        assert wait(unary_message, 'TASK_STATE_COMPLETED', unary)
+        assert {'unary-task', 'unary-message'} <= {row[0] for row in agent.calls}, agent.calls
+        pending = host.call('connector_pending')
+        for text, target in [('empty-stream', 'analyst'), ('first-error', 'analyst'),
+                             ('never-attempted', 'analyst-blocked'), ('mesh-down', 'analyst-grpc')]:
+            send(text, target_url=base + '/' + target)
+        # Unknown first results are resent only while the agent declares
+        # idempotent starts; unsent ones are retried a bounded number of times.
+        # Each ends unresolved and held, never failed or completed.
+        host.until(lambda: host.call('connector_pending') == pending + 4,
+                   'unknown and unsent first results did not settle as pending')
+        texts = [row[0] for row in agent.calls]
+        assert texts.count('empty-stream') >= 1 and texts.count('first-error') >= 1, agent.calls
+        assert 'never-attempted' not in texts and 'mesh-down' not in texts, agent.calls
+        checks.append('direct_first_results_across_bindings')
+
         def dispatch(tid):
             return host.call('dispatch', action='get', did=tid + '.agent.1')
 
         ambiguous = send('lost-start-reply')['result']['task']['id']
         host.until(agent.start_received.is_set, 'agent never received the first start')
         assert dispatch(ambiguous)['view']['execution']['phase'] == 'sending'
-        assert host.call('connector_pending') == 0
+        held = host.call('connector_pending')
         # Only the Store clock moves. A retry cannot rely on the actor's earlier
         # time check: begin_send must decide against the durable deadline.
         host.call('advance_connector_store_clock', millis=120_000)
         agent.release_reply.set()
-        host.until(lambda: host.call('connector_pending') == 1, 'ambiguous start did not settle as pending')
+        host.until(lambda: host.call('connector_pending') == held + 1, 'ambiguous start did not settle as pending')
         seen = dispatch(ambiguous)
         assert seen['view']['execution']['phase'] == 'sending' and seen['terminal_evidence'] is None, seen
         assert [row[0] for row in agent.calls].count('lost-start-reply') == 1, agent.calls

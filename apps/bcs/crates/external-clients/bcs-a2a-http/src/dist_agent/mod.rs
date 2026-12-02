@@ -64,6 +64,7 @@
 //! established is kept by `crate::transport_error`.
 
 mod events;
+mod send_log;
 mod yaml_registry;
 
 pub use yaml_registry::YamlAgentResolver;
@@ -79,6 +80,7 @@ use bcs_route_security::OutboundUrlGuard;
 use bcs_service_api::port::dist_agent::*;
 use bcs_service_api::types::a2a_bot::{A2aBinding, A2aInterface, A2aUpdateMode};
 use events::Mapper;
+use send_log::{First, Route, SendLog};
 use futures::StreamExt;
 use futures::stream::BoxStream;
 use serde_json::{Value, json};
@@ -227,17 +229,21 @@ impl A2aDistAgentClient {
     /// The `(bool, bool)` says whether tools v1 / v2 were negotiated, i.e.
     /// whether tool records in the agent's messages are decoded (`events`).
     async fn client(&self, target: &AgentId) -> Result<(BindingClient, (bool, bool)), String> {
-        self.client_and_mode(target).await.map(|(client, tools, _)| (client, tools))
+        self.client_and_mode(target).await.map(|(client, tools, _, _)| (client, tools))
     }
 
-    /// `client` plus the interface's update mode (`Poll` = unary send).
+    /// `client` plus the interface's update mode (`Poll` = unary send) and
+    /// the loggable route (binding and safe destination, see `send_log`).
     /// Resolves the target, then builds the client of its binding; the error
     /// is a machine code (`custom_client_unavailable`, `grpc_not_configured`,
     /// `grpc_route_unavailable`, `credential_invalid`, `extensions_invalid`,
     /// `address_rejected`, or the resolver's own code). Building an HTTP or
     /// gRPC client sends nothing to the agent: the gRPC channel connects
     /// lazily on the first request, and the HTTP check only resolves DNS.
-    async fn client_and_mode(&self, target: &AgentId) -> Result<(BindingClient, (bool, bool), A2aUpdateMode), String> {
+    async fn client_and_mode(
+        &self,
+        target: &AgentId,
+    ) -> Result<(BindingClient, (bool, bool), A2aUpdateMode, Route), String> {
         let agent = self.resolver.resolve(target).await?;
         let tools = (
             agent.extensions.iter().any(|uri| uri == crate::tools::EXTENSION),
@@ -245,6 +251,7 @@ impl A2aDistAgentClient {
         );
         let extensions = agent.extensions.join(",");
         let interface = &agent.interface;
+        let route = route_of(interface, self.grpc.as_ref());
         let client = match interface.binding {
             A2aBinding::Custom => bcs_a2a_binding_api::registry()
                 .client(
@@ -291,7 +298,7 @@ impl A2aDistAgentClient {
                 }
             }
         };
-        Ok((client, tools, interface.update_mode))
+        Ok((client, tools, interface.update_mode, route))
     }
 
     /// One send (start or continue-input); never repeated here.
@@ -307,76 +314,33 @@ impl A2aDistAgentClient {
         remote: Option<&RemoteTaskRef>,
         request: StableSendRequest,
     ) -> SendOutcome {
-        let (client, tools, mode) = match self.client_and_mode(target).await {
+        let (client, tools, mode, route) = match self.client_and_mode(target).await {
             Ok(client) => client,
-            Err(code) => return SendOutcome::NotSent { code },
+            Err(code) => {
+                let outcome = SendOutcome::NotSent { code };
+                send_log::not_attempted(target, &request.request_id, None, &outcome);
+                return outcome;
+            }
         };
         let unary = mode == A2aUpdateMode::Poll;
         let message = match build_message(remote, &request, unary) {
             Ok(message) => message,
             // A request that cannot be expressed can never be sent.
-            Err(code) => return SendOutcome::Rejected { code: code.to_owned() },
-        };
-        let failed = |error: &A2AError| match classify(error) {
-            SendFailure::NotSent(code) => SendOutcome::NotSent { code },
-            SendFailure::Rejected(code) => SendOutcome::Rejected { code },
-            SendFailure::Unknown(code) => SendOutcome::OutcomeUnknown { code },
-        };
-        let mut responses: Responses = if unary {
-            // The agent declares no streaming: one answer, then the task is
-            // followed by the caller (query or subscribe, as declared).
-            let answer = match tokio::time::timeout(FIRST_EVENT_TIMEOUT, client.send_message(&message)).await {
-                Ok(Ok(a2a::SendMessageResponse::Task(task))) => a2a::StreamResponse::Task(task),
-                Ok(Ok(a2a::SendMessageResponse::Message(answer))) => a2a::StreamResponse::Message(answer),
-                Ok(Err(error)) => return failed(&error),
-                Err(_) => return SendOutcome::OutcomeUnknown { code: "first_event_timeout".into() },
-            };
-            futures::stream::once(async move { Ok(answer) }).boxed()
-        } else {
-            match client.send_streaming_message(&message).await {
-                Ok(responses) => responses,
-                Err(error) => return failed(&error),
+            Err(code) => {
+                let outcome = SendOutcome::Rejected { code: code.to_owned() };
+                send_log::not_attempted(target, &request.request_id, Some(&route), &outcome);
+                return outcome;
             }
         };
-        // The request is with the transport: from here nothing is "not sent".
-        // Every failure below is `OutcomeUnknown`; only the first event can
-        // show whether the agent accepted the message.
-        let first = match tokio::time::timeout(FIRST_EVENT_TIMEOUT, responses.next()).await {
-            Ok(Some(Ok(first))) => first,
-            // An error as the first stream event: the agent answered 200 and
-            // may already have created the task, so this is never a rejection.
-            Ok(Some(Err(error))) => return SendOutcome::OutcomeUnknown { code: code_of(&error) },
-            Ok(None) => return SendOutcome::OutcomeUnknown { code: "stream_ended_before_first_event".into() },
-            Err(_) => return SendOutcome::OutcomeUnknown { code: "first_event_timeout".into() },
-        };
-        let remote = match &first {
-            a2a::StreamResponse::Task(task) => events::remote_of(&task.id, &task.context_id),
-            a2a::StreamResponse::StatusUpdate(update) => events::remote_of(&update.task_id, &update.context_id),
-            a2a::StreamResponse::ArtifactUpdate(update) => events::remote_of(&update.task_id, &update.context_id),
-            // A direct answer without a task: the call is complete.
-            a2a::StreamResponse::Message(answer) => {
-                let mut result = json!({ "state": "completed" });
-                if let Ok(answer) = serde_json::to_value(answer) {
-                    result["message"] = answer;
-                }
-                return SendOutcome::Completed {
-                    result: Payload::Inline(result),
-                };
-            }
-        };
-        // A task, status update or artifact update: the agent accepted the
-        // message and the task id is the one to store. A task that cannot be
-        // addressed later must not be recorded as accepted.
-        if remote.task_id.is_empty() {
-            return SendOutcome::OutcomeUnknown { code: "invalid_agent_response".into() };
-        }
-        // The first event is put back in front, so the caller reports it too.
-        // For a unary send the stream holds only that answer.
-        let rest = futures::stream::once(async move { Ok(first) }).chain(responses).boxed();
-        SendOutcome::Accepted {
-            remote,
-            events: Some(remote_events(rest, tools)),
-        }
+        let context_id = request
+            .context_id
+            .as_deref()
+            .or_else(|| remote.and_then(|remote| remote.context_id.as_deref()));
+        let task_id = remote.map(|remote| remote.task_id.as_str());
+        let log = SendLog::started(target, &request.request_id, context_id, task_id, &route, unary);
+        let (outcome, first, remote_task_id) = exchange(&client, &message, unary, tools).await;
+        log.first(first, remote_task_id.as_deref(), &outcome);
+        outcome
     }
 
     /// One `GetTask` read of a remote task.
@@ -385,6 +349,117 @@ impl A2aDistAgentClient {
             .map_err(|_| A2AError::invalid_params("task id"))?;
         client.get_task(&request).await
     }
+}
+
+/// The loggable route of an interface: its binding and a safe destination.
+/// Never the URL itself: a custom URL encodes the binding's routing key, and
+/// an HTTP URL's path or query may carry tenant data.
+fn route_of(interface: &A2aInterface, grpc: Option<&GrpcMeshConfig>) -> Route {
+    match interface.binding {
+        A2aBinding::HttpJson | A2aBinding::JsonRpc => {
+            let (host, _) = crate::digest::split_host_and_path(&interface.url);
+            let binding = if interface.binding == A2aBinding::JsonRpc { "JSONRPC" } else { "HTTP+JSON" };
+            Route { binding: binding.into(), destination: Some(host).filter(|host| !host.is_empty()) }
+        }
+        A2aBinding::Grpc => Route {
+            binding: "GRPC".into(),
+            destination: grpc.and_then(|mesh| mesh.service_name(&interface.url)).map(str::to_owned),
+        },
+        // The binding that owns the URL names itself and, if it wants, a
+        // destination; its routing stays inside that adapter.
+        A2aBinding::Custom => match bcs_a2a_binding_api::registry().describe(&interface.url) {
+            Some((binding, destination)) => Route { binding, destination },
+            None => Route { binding: "CUSTOM".into(), destination: None },
+        },
+    }
+}
+
+/// The send itself, once the message is built: hand it to the transport, wait
+/// up to `FIRST_EVENT_TIMEOUT` for the first event (or the unary answer) and
+/// map it as in the module table. Also returns what was first observed and
+/// the remote task id the answer named, for the outbound call log.
+async fn exchange(
+    client: &BindingClient,
+    message: &a2a::SendMessageRequest,
+    unary: bool,
+    tools: (bool, bool),
+) -> (SendOutcome, First, Option<String>) {
+    let failed = |error: &A2AError| match classify(error) {
+        SendFailure::NotSent(code) => SendOutcome::NotSent { code },
+        SendFailure::Rejected(code) => SendOutcome::Rejected { code },
+        SendFailure::Unknown(code) => SendOutcome::OutcomeUnknown { code },
+    };
+    let unknown = |code: &str| SendOutcome::OutcomeUnknown { code: code.into() };
+    let (mut responses, unary_first): (Responses, Option<First>) = if unary {
+        // The agent declares no streaming: one answer, then the task is
+        // followed by the caller (query or subscribe, as declared).
+        let (answer, first) = match tokio::time::timeout(FIRST_EVENT_TIMEOUT, client.send_message(message)).await {
+            Ok(Ok(a2a::SendMessageResponse::Task(task))) => (a2a::StreamResponse::Task(task), First::TaskReply),
+            Ok(Ok(a2a::SendMessageResponse::Message(answer))) => {
+                (a2a::StreamResponse::Message(answer), First::MessageReply)
+            }
+            Ok(Err(error)) => return (failed(&error), First::CallError, None),
+            Err(_) => return (unknown("first_event_timeout"), First::Timeout, None),
+        };
+        (futures::stream::once(async move { Ok(answer) }).boxed(), Some(first))
+    } else {
+        match client.send_streaming_message(message).await {
+            Ok(responses) => (responses, None),
+            Err(error) => return (failed(&error), First::CallError, None),
+        }
+    };
+    // The request is with the transport: from here nothing is "not sent".
+    // Every failure below is `OutcomeUnknown`; only the first event can
+    // show whether the agent accepted the message.
+    let first = match tokio::time::timeout(FIRST_EVENT_TIMEOUT, responses.next()).await {
+        Ok(Some(Ok(first))) => first,
+        // An error as the first stream event: the agent answered 200 and
+        // may already have created the task, so this is never a rejection.
+        Ok(Some(Err(error))) => {
+            return (SendOutcome::OutcomeUnknown { code: code_of(&error) }, First::FirstEventError, None);
+        }
+        // The stream ended empty. That is all the Connector observed: whether
+        // the agent received or ran the request stays unknown.
+        Ok(None) => return (unknown("stream_ended_before_first_event"), First::EofBeforeFirstEvent, None),
+        Err(_) => return (unknown("first_event_timeout"), First::Timeout, None),
+    };
+    let (remote, kind) = match &first {
+        a2a::StreamResponse::Task(task) => (events::remote_of(&task.id, &task.context_id), "task"),
+        a2a::StreamResponse::StatusUpdate(update) => {
+            (events::remote_of(&update.task_id, &update.context_id), "status_update")
+        }
+        a2a::StreamResponse::ArtifactUpdate(update) => {
+            (events::remote_of(&update.task_id, &update.context_id), "artifact_update")
+        }
+        // A direct answer without a task: the call is complete.
+        a2a::StreamResponse::Message(answer) => {
+            let remote_task_id = answer.task_id.clone().filter(|id| !id.is_empty());
+            let mut result = json!({ "state": "completed" });
+            if let Ok(answer) = serde_json::to_value(answer) {
+                result["message"] = answer;
+            }
+            let outcome = SendOutcome::Completed {
+                result: Payload::Inline(result),
+            };
+            return (outcome, unary_first.unwrap_or(First::Event("message")), remote_task_id);
+        }
+    };
+    let observed = unary_first.unwrap_or(First::Event(kind));
+    // A task, status update or artifact update: the agent accepted the
+    // message and the task id is the one to store. A task that cannot be
+    // addressed later must not be recorded as accepted.
+    if remote.task_id.is_empty() {
+        return (unknown("invalid_agent_response"), observed, None);
+    }
+    let remote_task_id = Some(remote.task_id.clone());
+    // The first event is put back in front, so the caller reports it too.
+    // For a unary send the stream holds only that answer.
+    let rest = futures::stream::once(async move { Ok(first) }).chain(responses).boxed();
+    let outcome = SendOutcome::Accepted {
+        remote,
+        events: Some(remote_events(rest, tools)),
+    };
+    (outcome, observed, remote_task_id)
 }
 
 /// The A2A message of a send: the request id is the message id, so a resend

@@ -158,3 +158,24 @@ async fn a_partition_taken_by_a_peer_is_logged_as_lost_once() {
     let count = events.0.lock().unwrap().iter().filter(|l| l.contains("partition lost to another Connector")).count();
     assert_eq!(count, 1, "a loss is logged once, not on every ownership round");
 }
+
+#[tokio::test]
+async fn an_unknown_start_names_the_agent_and_keeps_its_cause_when_left_unresolved() {
+    let events = Events::default();
+    let _guard = tracing::subscriber::set_default(events.clone());
+    let rig = Rig::new().await;
+    rig.worker.create().await;
+    rig.worker.notify().await;
+    // The agent client's specific code; the SENT policy then answers with its own.
+    rig.agent.on_start(Reply::Unknown);
+    let running = rig.start();
+    until("unresolved", || async { running.pending_effects().await == 1 }).await;
+    settle().await;
+    events.print();
+
+    let id = did().0;
+    let did = format!("did={id}");
+    has(&events.find("Connector dispatch started"), &["INFO", &did, "tid=", "agent=agent-analyst", "holder_epoch="]);
+    has(&events.find("start outcome unknown"), &["WARN", &did, &format!("request_id={id}:start"), "code=timeout"]);
+    has(&events.find("call unresolved"), &["WARN", &did, "code=start_outcome_unknown", "cause=timeout"]);
+}

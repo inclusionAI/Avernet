@@ -526,9 +526,9 @@ impl ConnectorEngine {
         }
         let holder = held.holder().clone();
         // Only the ids the log needs: the spec also carries the inline request.
-        let (pool, tid, sid, attempt) = {
+        let (pool, tid, sid, attempt, agent) = {
             let spec = &held.view().spec;
-            (spec.pool.clone(), spec.tid.clone(), spec.sid.clone(), spec.attempt)
+            (spec.pool.clone(), spec.tid.clone(), spec.sid.clone(), spec.attempt, spec.agent.clone())
         };
         let status = Arc::new(CallStatus::default());
         let poke = Arc::new(Notify::new());
@@ -554,7 +554,7 @@ impl ConnectorEngine {
             return;
         }
         // Once per held generation: the receipt side of "Worker dispatch created".
-        tracing::info!(did = %did.0, pool = %pool.0, tid = %tid.0, sid = %sid.0,
+        tracing::info!(did = %did.0, pool = %pool.0, tid = %tid.0, sid = %sid.0, agent = %agent.0,
             attempt, holder_epoch = holder.epoch.0, via, "Connector dispatch started");
         // The `wake` is sent inside the task, after `run` returned: it tells a
         // main loop waiting at capacity, or a drain, that an actor ended. A
