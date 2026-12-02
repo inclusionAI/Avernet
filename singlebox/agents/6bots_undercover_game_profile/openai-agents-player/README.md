@@ -6,6 +6,8 @@
 
 接入从一张已经可以使用的本地牌桌开始。准备 Python 3.10 或更新版本、可用的 Responses 模型，并按 [原版对局教程](../../../../docs/undercover-game-tutorial.zh-CN.md) 启动本地 BCS 和工作台、注册并启动六个原版 Bot。保留小满的 .bcs 会话文件。从仓库根目录、沿用原牌桌的 Singlebox 模型设置执行下列命令。两组 profile 保留五个原版 Bot 的身份和端口。
 
+默认的 `BCN_PLUGIN_SOURCE=source` 使用当前检出的 OpenClaw BCN 插件。若是从旧提交升级已有牌桌，停 Bot 后将旧的 `apps/bcs/crates/plugins/openclaw-channel-bcn/dist` 备份到插件目录外，再执行下面的 `start bots`。Singlebox 会从源码重新编译，主持人就能从每次投递中读到自己的正式 Bot ID。
+
 ```bash
 profile=singlebox/agents/6bots_undercover_game_profile
 ./singlebox/singlebox.sh stop bots --profile-dir "$profile"
@@ -105,6 +107,6 @@ python -B -m unittest -v
 
 ### 30 分钟接入复现
 
-2026-12-02 模拟新同学按上面的命令接入。从已在线的六 Bot 牌桌开始，使用已有模型凭据、缓存的依赖和新虚拟环境。**78.4 秒**后，原版裁判确认小满的首句发言 20 字、零违规，首张票「我投2号」有效。另开默认游戏会话时，主持人报告无法确认自己的正式 ID，尚未派发首轮任务。[本次评审复验](VALIDATION.zh-CN.md#2026-年-12-月-2-日评审复验)
+2026-12-02 模拟新同学按上面的命令接入。从已在线的六 Bot 牌桌开始，使用已有模型凭据、缓存的依赖和新虚拟环境。**78.4 秒**后，原版裁判确认小满的首句发言 20 字、零违规，首张票「我投2号」有效。修正 BCN 插件的接收者身份信息后，默认源码牌桌另开会话 `a5a0dca7`，用直连的 `gpt-6-luna` 在 167.2 秒后结束了整局。真人席正常发言、投票各一次，恢复消息为零。[接入计时和默认整局记录](VALIDATION.zh-CN.md#默认整局)
 
 2026-11-27 在 WSL 2 中按上面的 Singlebox 命令，从已运行的本地牌桌开始计时。采用新的运行目录、两份新生成的 profile 和新建的 Python 虚拟环境，沿用 BCS 中原已注册的身份。从停原版 Bot 到原版裁判函数接受新玩家的两份产物，累计 15 分 57 秒，包含首次 PyPI 下载超时和重试。独立联调使用模拟游戏输入，发言和投票通过真实 BCN 节点交付。裁判确认发言 17 字且无违规，票面「我投2号」有效。
