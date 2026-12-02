@@ -256,7 +256,8 @@ export default function ApprovalSlidePanel({ card, run, onClose, onResolved, wor
           ? buildDetailPayload(data.sections, sectionSelection)
           : undefined
         const res = await resolveApproval(card.id, action, comment || undefined, detail)
-        setResult(res)
+        // Some legacy responses omit action; preserve the successful submitted vote.
+        setResult({ ...res, action: res.action ?? action })
         if (res.ok) {
           const fresh = await fetchApproval(card.id, workbench)
           setData(fresh)
@@ -445,7 +446,10 @@ export default function ApprovalSlidePanel({ card, run, onClose, onResolved, wor
                   <span className="text-sm">
                     {result.error
                       ? `操作失败: ${result.error}`
-                      : result.status === 'approved' ? '审批已通过' : '审批已拒绝'}
+                      : result.status === 'approved' ? '审批已通过'
+                      : result.status === 'rejected' ? '审批已拒绝'
+                      : result.status === 'pending' && result.action === 'approve' ? '已同意，等待其他审批人'
+                      : '审批意见已提交'}
                   </span>
                 </div>
               )}

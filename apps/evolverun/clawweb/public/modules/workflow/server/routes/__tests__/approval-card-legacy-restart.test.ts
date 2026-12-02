@@ -11,7 +11,7 @@ import { ApprovalCardRepository } from "../../repositories/approval-card-reposit
 import { createInternalApprovalCardsRouter, invalidateResolvedCache } from "../internal/approval-cards.js";
 
 type Card = { id: number; flow_id: string; node_id: string; status: string };
-const live: Array<Awaited<ReturnType<typeof openServer>>> = [];
+const live: Array<{ close(): Promise<void> }> = [];
 const directories: string[] = [];
 
 afterEach(async () => {
@@ -55,6 +55,8 @@ async function seed(decision: string) {
   instance.raw.exec(`
     CREATE TABLE approval_cards (
       id INTEGER PRIMARY KEY, flow_id TEXT NOT NULL, node_id TEXT DEFAULT 'review',
+        workflow_id TEXT, workflow_title TEXT, approval_type TEXT, message TEXT, card_fields_json TEXT,
+        approver_ids TEXT, approver_names TEXT, approval_policy TEXT, gmt_create INTEGER,
       status TEXT NOT NULL, delivery_mode TEXT DEFAULT 'card-web',
       approved_by TEXT DEFAULT '', rejected_by TEXT DEFAULT '', comment TEXT DEFAULT 'keep audit',
       created_at INTEGER DEFAULT 100, resolved_at INTEGER DEFAULT 200,

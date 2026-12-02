@@ -8,6 +8,8 @@ import { fileURLToPath } from "node:url";
 import { createClawevolveModule } from "@avernet/clawevolve";
 import { createInsightRuntime, createInsightManagementRuntime, createInsightRouter, createSessionRecoveryRouter, type SessionRecoveryRuntime } from "@avernet/clawinsight";
 import { createApprovalRouter } from "@avernet/workflow/server/routes/approval";
+import { createApprovalWorkbenchRouter } from "@avernet/workflow/server/routes/approval-workbench";
+import { createApprovalWorkbenchStore } from "@avernet/workflow/server/repositories/approval-workbench-store";
 import { createInternalRunsRouter } from "@avernet/workflow/server/routes/internal/runs";
 import { createInternalBotWorkflowPermissionsRouter } from "@avernet/workflow/server/routes/internal/bot-workflow-permissions";
 import { createInternalApprovalCardsRouter } from "@avernet/workflow/server/routes/internal/approval-cards";
@@ -269,6 +271,18 @@ export function createClawWebBootstrap(options: { sessionRecovery?: SessionRecov
         publicKeyB64: resolveSignatureConfig().publicKeyB64,
       });
       const approvalCardRepo = new ApprovalCardRepository(db);
+      // Mount first so the current-card session path and workbench search/detail
+      // cannot be shadowed by the legacy approval router.
+      app.use("/api/approval", createApprovalWorkbenchRouter(createApprovalWorkbenchStore(db), async request => {
+        const identity = resolveAuthMeIdentity(request, { environment: context.environment });
+        if (!identity) return null;
+        // Identity comes from the restricted dev-session helper; admin status is
+        // checked only for that trusted user, never from request headers or cookies
+        // trusted solely by adminAuthMiddleware.
+        const isAdmin = identity.userId === "dev_local"
+          || await adminUserRepo.hasRole([identity.userId, identity.userName], "admin");
+        return { userId: identity.userId, isAdmin };
+      }, { publicBaseUrl }));
       app.use("/api/approval", createApprovalRouter(db, {
         resolveSessionIdentity: async (request) => {
           const identity = resolveAuthMeIdentity(request, { environment: context.environment });

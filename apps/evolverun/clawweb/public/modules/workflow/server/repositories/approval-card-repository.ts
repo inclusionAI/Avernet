@@ -12,16 +12,12 @@
  */
 
 import type { IDatabase } from "@avernet/clawweb-shared/server/db";
+import { captureApprovalInputSnapshot } from "@avernet/clawweb-shared/server/approval-input-snapshot";
 
-function logDbError(context: string, err: unknown): void {
-  const e = err as Record<string, unknown>;
-  console.error(`[approval-card] ${context} failed:`, {
-    message: e?.message ?? String(err),
-    code: (e as any)?.code,
-    sql: (e as any)?.sql,
-    sqlMessage: (e as any)?.sqlMessage,
-    stack: (err instanceof Error ? err.stack : undefined),
-  });
+function logDbError(context: "create" | "recordAction"): void {
+  // Driver errors can contain interpolated SQL with launch inputs or credentials.
+  // Preserve the rejection for callers, but never log raw driver diagnostics here.
+  console.error(`[approval-card] ${context} failed`);
 }
 
 // ── Types ──────────────────────────────────────────────────────────────
@@ -48,6 +44,11 @@ export type ApprovalCardRow = {
   processed_at?: number | null;
   /** Structured or plain-text comment from the approver. */
   comment: string | null;
+  gmt_create?: number | string;
+  gmt_modified?: number | string;
+  /** Storage-only metadata, excluded from legacy public/poller projections. */
+  notification_ids?: string | null;
+  notification_names?: string | null;
 };
 
 export type ApprovalCardCreate = {
@@ -61,6 +62,9 @@ export type ApprovalCardCreate = {
   cardFields?: unknown;
   approverIds: string[];
   approverNames?: string[];
+  /** Omitted: unknown, persisted as NULL. Explicit empty is invalid for card-web. */
+  notificationIds?: string[];
+  notificationNames?: string[];
   approvalPolicy?: string;
   deliveryMode?: string;
 };
@@ -73,7 +77,44 @@ export type ApprovalActionResult = {
   error?: string;
 };
 
+/** Explicit legacy wire shape; adding storage columns must not widen public/poller reads. */
+export const APPROVAL_CARD_LEGACY_COLUMNS = [
+  "id", "flow_id", "node_id", "workflow_id", "workflow_title", "approval_type",
+  "message", "card_fields_json", "approver_ids", "approver_names", "approval_policy",
+  "approved_by", "rejected_by", "status", "delivery_mode", "created_at", "resolved_at",
+  "comment", "gmt_create", "gmt_modified", "processed_at",
+] as const;
+
+/** Opt-in only: workbench stores must use this projection behind their own authorization. */
+export const APPROVAL_CARD_WORKBENCH_COLUMNS = [
+  ...APPROVAL_CARD_LEGACY_COLUMNS,
+  "params_json", "input_json", "input_snapshot_at", "notification_ids", "notification_names",
+] as const;
+
+export function approvalCardLegacyProjection(alias?: string): string {
+  return APPROVAL_CARD_LEGACY_COLUMNS.map(column => alias ? `${alias}.${column}` : column).join(", ");
+}
+
+export function approvalCardWorkbenchProjection(alias?: string): string {
+  return APPROVAL_CARD_WORKBENCH_COLUMNS.map(column => alias ? `${alias}.${column}` : column).join(", ");
+}
+
+/** Pair names before filtering empty IDs, identically for API and direct writers. */
+export function normalizeApprovalPeople(ids: string[], names?: string[]): Array<{id: string; name: string}> {
+  if (!Array.isArray(ids) || ids.some(id => typeof id !== "string" || id.includes(",")) ||
+      (names !== undefined && (!Array.isArray(names) || names.some(name => typeof name !== "string" || name.includes(","))))) {
+    throw new Error("Recipient IDs and names must be string arrays without CSV delimiters");
+  }
+  return ids.map((id, index) => ({id: id.trim(), name: names?.[index]?.trim() || id.trim()})).filter(person => person.id);
+}
+
 // ── Repository ─────────────────────────────────────────────────────────
+
+export type ApprovalCardCreationResult = {
+  id: number;
+  inserted: boolean;
+  existing: ApprovalCardRow | null;
+};
 
 export class ApprovalCardRepository {
   constructor(private db: IDatabase) {}
@@ -81,33 +122,130 @@ export class ApprovalCardRepository {
   /** Create a new approval card. Returns the inserted row ID. */
   async create(card: ApprovalCardCreate): Promise<number> {
     try {
-    // created_at is BIGINT (unix timestamp) in MySQL / INTEGER in SQLite — always use integer.
-    // Do NOT use nowForDb() which returns datetime strings for MySQL TIMESTAMP columns.
-    const now = Math.floor(Date.now() / 1000);
-    const sql = `
-      INSERT INTO approval_cards
-        (flow_id, node_id, workflow_id, workflow_title, approval_type, message,
-         card_fields_json, approver_ids, approver_names, approval_policy,
-         approved_by, rejected_by, status, delivery_mode, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', '', 'pending', ?, ?)
-    `;
-    const result = await this.db.exec(sql, [
-      card.flowId,
-      card.nodeId,
-      card.workflowId,
-      card.workflowTitle ?? null,
-      card.approvalType ?? null,
-      card.message ?? null,
-      card.cardFields ? JSON.stringify(card.cardFields) : null,
-      card.approverIds.join(","),
-      card.approverNames?.join(",") ?? null,
-      card.approvalPolicy ?? "any",
-      card.deliveryMode ?? "card-web",
-      now,
-    ]);
-    return result.insertId ?? 0;
+      // Writers report resolved notification targets; omission is UNKNOWN, not approvers.
+      const now = Math.floor(Date.now() / 1000);
+      const approvers = normalizeApprovalPeople(card.approverIds, card.approverNames);
+      if (!approvers.length) throw new Error("nonempty approverIds required");
+      if (card.notificationNames !== undefined && card.notificationIds === undefined) {
+        throw new Error("notificationNames requires notificationIds");
+      }
+      const recipients = card.notificationIds === undefined
+        ? null : normalizeApprovalPeople(card.notificationIds, card.notificationNames);
+      if ((card.deliveryMode ?? "card-web") === "card-web" && recipients?.length === 0) {
+        throw new Error("card-web requires nonempty notificationIds");
+      }
+      // A missing source is legitimate history; a failed read must abort the write.
+      const source = await this.db.query<{ params_json: string | null; input_json: string | null }>(
+        "SELECT params_json, input_json FROM flow_runs WHERE flow_id = ? LIMIT 1", [card.flowId],
+      );
+      const snapshot = captureApprovalInputSnapshot(source[0], now);
+      const sql = `
+        INSERT INTO approval_cards
+          (flow_id, node_id, workflow_id, workflow_title, approval_type, message,
+           card_fields_json, approver_ids, approver_names, approval_policy,
+           approved_by, rejected_by, status, delivery_mode, created_at,
+           params_json, input_json, input_snapshot_at, notification_ids, notification_names)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', '', 'pending', ?, ?, ?, ?, ?, ?, ?)
+      `;
+      const result = await this.db.exec(sql, [
+        card.flowId,
+        card.nodeId,
+        card.workflowId,
+        card.workflowTitle ?? null,
+        card.approvalType ?? null,
+        card.message ?? null,
+        card.cardFields ? JSON.stringify(card.cardFields) : null,
+        approvers.map(person => person.id).join(","),
+        card.approverNames === undefined ? null : approvers.map(person => person.name).join(","),
+        card.approvalPolicy ?? "any",
+        card.deliveryMode ?? "card-web",
+        now,
+        snapshot.params_json,
+        snapshot.input_json,
+        snapshot.input_snapshot_at,
+        recipients?.map(recipient => recipient.id).join(",") ?? null,
+        recipients?.map(recipient => recipient.name).join(",") ?? null,
+      ]);
+      const { insertId } = result;
+      if (result.affectedRows !== 1 || typeof insertId !== "number" || !Number.isSafeInteger(insertId) || insertId <= 0) {
+        throw new Error("Approval card insert did not produce a row");
+      }
+      return insertId;
     } catch (err) {
-      logDbError("create", err);
+      logDbError("create");
+      throw err;
+    }
+  }
+
+  /** Reuse any current pending card for the same flow/node, or insert one under a write lock. */
+  async createWithReconciliation(card: ApprovalCardCreate): Promise<ApprovalCardCreationResult> {
+    try {
+      // SQLite's BEGIN IMMEDIATE serializes the retry. On MySQL-compatible engines,
+      // lock the owning flow row before the pending lookup and keep it until insert
+      // commit so two workers cannot both see no pending row.
+      const inserted = await this.db.transaction(async tx => {
+        if (tx.dbType === "mysql" || tx.dbType === "zdas") {
+          await tx.exec("UPDATE flow_runs SET gmt_modified = gmt_modified WHERE flow_id = ?", [card.flowId]);
+        }
+        const existing = await tx.query<ApprovalCardRow>(
+          `SELECT id, notification_ids, notification_names FROM approval_cards
+           WHERE flow_id = ? AND node_id = ? AND status = 'pending' ORDER BY id DESC LIMIT 1`,
+          [card.flowId, card.nodeId],
+        );
+        if (existing[0]) return { id: existing[0].id, inserted: false, existing: existing[0] };
+        // Writers report resolved notification targets; omission is UNKNOWN, not approvers.
+        const now = Math.floor(Date.now() / 1000);
+        const approvers = normalizeApprovalPeople(card.approverIds, card.approverNames);
+        if (!approvers.length) throw new Error("nonempty approverIds required");
+        if (card.notificationNames !== undefined && card.notificationIds === undefined) {
+          throw new Error("notificationNames requires notificationIds");
+        }
+        const recipients = card.notificationIds === undefined
+          ? null : normalizeApprovalPeople(card.notificationIds, card.notificationNames);
+        if ((card.deliveryMode ?? "card-web") === "card-web" && recipients?.length === 0) {
+          throw new Error("card-web requires nonempty notificationIds");
+        }
+        // A missing source is legitimate history; a failed read must abort the write.
+        const source = await tx.query<{ params_json: string | null; input_json: string | null }>(
+          "SELECT params_json, input_json FROM flow_runs WHERE flow_id = ? LIMIT 1", [card.flowId],
+        );
+        const snapshot = captureApprovalInputSnapshot(source[0], now);
+        const sql = `
+          INSERT INTO approval_cards
+            (flow_id, node_id, workflow_id, workflow_title, approval_type, message,
+             card_fields_json, approver_ids, approver_names, approval_policy,
+             approved_by, rejected_by, status, delivery_mode, created_at,
+             params_json, input_json, input_snapshot_at, notification_ids, notification_names)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', '', 'pending', ?, ?, ?, ?, ?, ?, ?)
+        `;
+        const result = await tx.exec(sql, [
+          card.flowId,
+          card.nodeId,
+          card.workflowId,
+          card.workflowTitle ?? null,
+          card.approvalType ?? null,
+          card.message ?? null,
+          card.cardFields ? JSON.stringify(card.cardFields) : null,
+          approvers.map(person => person.id).join(","),
+          card.approverNames === undefined ? null : approvers.map(person => person.name).join(","),
+          card.approvalPolicy ?? "any",
+          card.deliveryMode ?? "card-web",
+          now,
+          snapshot.params_json,
+          snapshot.input_json,
+          snapshot.input_snapshot_at,
+          recipients?.map(recipient => recipient.id).join(",") ?? null,
+          recipients?.map(recipient => recipient.name).join(",") ?? null,
+        ]);
+        const { insertId } = result;
+        if (result.affectedRows !== 1 || typeof insertId !== "number" || !Number.isSafeInteger(insertId) || insertId <= 0) {
+          throw new Error("Approval card insert did not produce a row");
+        }
+        return { id: insertId, inserted: true, existing: null };
+      });
+      return inserted;
+    } catch (err) {
+      logDbError("create");
       throw err;
     }
   }
@@ -115,7 +253,7 @@ export class ApprovalCardRepository {
   /** Find an approval card by its ID. */
   async findById(id: number): Promise<ApprovalCardRow | null> {
     const rows = await this.db.query<ApprovalCardRow>(
-      "SELECT * FROM approval_cards WHERE id = ?",
+      `SELECT ${approvalCardLegacyProjection()} FROM approval_cards WHERE id = ?`,
       [id],
     );
     return rows[0] ?? null;
@@ -124,7 +262,7 @@ export class ApprovalCardRepository {
   /** Find approval cards by flowId + nodeId. */
   async findByFlowNode(flowId: string, nodeId: string): Promise<ApprovalCardRow[]> {
     return this.db.query<ApprovalCardRow>(
-      "SELECT * FROM approval_cards WHERE flow_id = ? AND node_id = ? ORDER BY created_at DESC",
+      `SELECT ${approvalCardLegacyProjection()} FROM approval_cards WHERE flow_id = ? AND node_id = ? ORDER BY created_at DESC`,
       [flowId, nodeId],
     );
   }
@@ -132,7 +270,16 @@ export class ApprovalCardRepository {
   /** Find the newest pending approval card by flowId + nodeId. */
   async findPendingByFlowNode(flowId: string, nodeId: string): Promise<ApprovalCardRow | null> {
     const rows = await this.db.query<ApprovalCardRow>(
-      "SELECT * FROM approval_cards WHERE flow_id = ? AND node_id = ? AND status = 'pending' ORDER BY created_at DESC LIMIT 1",
+      `SELECT ${approvalCardLegacyProjection()} FROM approval_cards WHERE flow_id = ? AND node_id = ? AND status = 'pending' ORDER BY created_at DESC LIMIT 1`,
+      [flowId, nodeId],
+    );
+    return rows[0] ?? null;
+  }
+
+  /** Internal creation reconciliation only; never used by the legacy poller/public routes. */
+  async findPendingForCreation(flowId: string, nodeId: string): Promise<ApprovalCardRow | null> {
+    const rows = await this.db.query<ApprovalCardRow>(
+      `SELECT ${approvalCardLegacyProjection()}, notification_ids, notification_names FROM approval_cards WHERE flow_id = ? AND node_id = ? AND status = 'pending' ORDER BY id DESC LIMIT 1`,
       [flowId, nodeId],
     );
     return rows[0] ?? null;
@@ -141,7 +288,7 @@ export class ApprovalCardRepository {
   /** Find all approval cards for a given flow (run), newest first. */
   async findByFlowId(flowId: string): Promise<ApprovalCardRow[]> {
     return this.db.query<ApprovalCardRow>(
-      "SELECT * FROM approval_cards WHERE flow_id = ? ORDER BY created_at DESC",
+      `SELECT ${approvalCardLegacyProjection()} FROM approval_cards WHERE flow_id = ? ORDER BY created_at DESC`,
       [flowId],
     );
   }
@@ -152,8 +299,8 @@ export class ApprovalCardRepository {
    */
   isApprover(card: ApprovalCardRow, empId: string): boolean {
     const normalize = (s: string) => s.trim().replace(/^0+/, "") || "0";
-    const ids = card.approver_ids.split(",").map((s) => normalize(s));
-    return ids.includes(normalize(empId));
+    const ids = this.parseList(card.approver_ids).map(normalize);
+    return Boolean(empId.trim()) && ids.includes(normalize(empId));
   }
 
   /** Parse approved_by / rejected_by comma-separated strings into arrays. */
@@ -253,7 +400,7 @@ export class ApprovalCardRepository {
         card.rejected_by,
       ],
     ).catch((err) => {
-      logDbError("recordAction", err);
+      logDbError("recordAction");
       throw err;
     });
 
@@ -335,7 +482,7 @@ export class ApprovalCardRepository {
     const escapedBotId = normalizedBotId?.replace(/[!%_]/g, "!$&");
     const params = normalizedBotId ? [normalizedBotId, `${escapedBotId}:%`, limit] : [limit];
     return this.db.query<ApprovalCardRow>(
-      `SELECT ac.* FROM approval_cards ac
+      `SELECT ${approvalCardLegacyProjection("ac")} FROM approval_cards ac
        LEFT JOIN flow_runs fr ON fr.flow_id = ac.flow_id
        WHERE ac.status IN ('approved', 'rejected')
          AND ac.delivery_mode = 'card-web'
