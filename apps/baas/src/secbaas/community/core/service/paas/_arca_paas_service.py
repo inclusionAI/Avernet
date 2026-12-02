@@ -652,8 +652,12 @@ class ArcaPaasService(PaasService):
         except Exception as e:
             raise self._translate_error(e, ErrorCode.COMMAND_FAILED)
 
-    async def read_instance_observation(self, sandbox_id: str) -> tuple[int | None, str | None]:
-        return await asyncio.to_thread(self._arca_sandbox_plugin.read_instance_observation, sandbox_id)
+    async def read_instance_observation(
+        self, sandbox_id: str
+    ) -> tuple[int | None, str | None]:
+        return await asyncio.to_thread(
+            self._arca_sandbox_plugin.read_instance_observation, sandbox_id
+        )
 
     async def get_device_info(self, paas_device_id: str) -> ArcaDeviceInfo:
         """Get Arca device info by sandbox_id.

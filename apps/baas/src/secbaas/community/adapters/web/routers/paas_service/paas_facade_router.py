@@ -588,15 +588,17 @@ class ArcaInstanceObservation(BaseModel):
 async def read_arca_instance_observation(
     paas_device_id: Annotated[str, Path()],
     authorization: Annotated[str | None, Header()] = None,
-    facade: PaasServiceFacade = Depends(Provide[ApplicationContainer.services.paas_facade]),
-    secrets: SecretStorePlugin = Depends(Provide[ApplicationContainer.plugins.secret_plugin]),
+    facade: PaasServiceFacade = Depends(Provide["services.paas_facade"]),
+    secrets: SecretStorePlugin = Depends(Provide["plugins.secret_plugin"]),
 ) -> ArcaInstanceObservation:
     scheme, _, token = (authorization or "").partition(" ")
     if scheme.lower() != "bearer" or not token:
         raise HTTPException(status_code=401, detail="Observation token required")
     key = secrets.get_secret("other_manual_agentclawproxy_proxypass_secret")
     if not key:
-        raise HTTPException(status_code=503, detail="Observation authentication unavailable")
+        raise HTTPException(
+            status_code=503, detail="Observation authentication unavailable"
+        )
     valid, _, claims = verify_jwt_token(token, key)
     if (
         not valid
@@ -604,8 +606,12 @@ async def read_arca_instance_observation(
         or claims.get("target") != f"arca-instance-observation:{paas_device_id}"
         or "exp" not in claims
     ):
-        raise HTTPException(status_code=403, detail="Observation token is invalid for this device")
-    upstream_status, instance_status = await facade.read_arca_instance_observation(paas_device_id)
+        raise HTTPException(
+            status_code=403, detail="Observation token is invalid for this device"
+        )
+    upstream_status, instance_status = await facade.read_arca_instance_observation(
+        paas_device_id
+    )
     return ArcaInstanceObservation(
         paas_device_id=paas_device_id,
         upstream_status=upstream_status,

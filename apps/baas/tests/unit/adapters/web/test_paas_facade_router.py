@@ -1277,7 +1277,10 @@ class TestGenericExceptionHandlers:
     ],
 )
 def test_arca_instance_observation_requires_exact_operation_and_route(
-    client, mock_facade, target, status,
+    client,
+    mock_facade,
+    target,
+    status,
 ):
     from unittest.mock import Mock
 
@@ -1302,12 +1305,16 @@ def test_arca_instance_observation_requires_exact_operation_and_route(
         )
         headers["Authorization"] = f"Bearer {token}"
 
-    response = client.get("/api/v1/paas/devices/sandbox@5/arca-instance-observation", headers=headers)
+    response = client.get(
+        "/api/v1/paas/devices/sandbox@5/arca-instance-observation", headers=headers
+    )
 
     assert response.status_code == status
     if status == 200:
         assert response.json() == {
-            "paas_device_id": "sandbox@5", "upstream_status": 500, "instance_status": None,
+            "paas_device_id": "sandbox@5",
+            "upstream_status": 500,
+            "instance_status": None,
         }
         facade.read_arca_instance_observation.assert_awaited_once_with("sandbox@5")
     else:

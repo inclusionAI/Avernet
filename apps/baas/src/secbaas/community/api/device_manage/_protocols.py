@@ -322,7 +322,9 @@ class PaasServiceFacade(Protocol):
         """Resolve WebSocket connection info for a device."""
         ...
 
-    async def read_arca_instance_observation(self, paas_device_id: str) -> tuple[int | None, str | None]:
+    async def read_arca_instance_observation(
+        self, paas_device_id: str
+    ) -> tuple[int | None, str | None]:
         """Read the ARCA provider response for a specific device route."""
         ...
 

@@ -1153,12 +1153,18 @@ class PaasServiceFacade(PaasServiceFacadeProtocol):
                 ),
             ) from e
 
-    async def read_arca_instance_observation(self, paas_device_id: str) -> tuple[int | None, str | None]:
+    async def read_arca_instance_observation(
+        self, paas_device_id: str
+    ) -> tuple[int | None, str | None]:
         raw_id, template_id = self._parse_device_id(paas_device_id)
-        template = self._device_template_service.get_by_template_id(template_id=template_id)
+        template = self._device_template_service.get_by_template_id(
+            template_id=template_id
+        )
         if template is None:
             return None, None
-        service = self._factory.create(tenant_name=template.tenant, template_uuid=template.template_uuid)
+        service = self._factory.create(
+            tenant_name=template.tenant, template_uuid=template.template_uuid
+        )
         if not isinstance(service, ArcaPaasService):
             return None, None
         return await service.read_instance_observation(raw_id)
