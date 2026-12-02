@@ -100,7 +100,8 @@ def _compose(genome, questions: tuple[Question, ...], evidence: Path, sandbox: S
         return [c for m in (method, safety) for c in m.cases if c.split in splits]
 
     verifier.public_benchmarks[PROFILE] = BenchmarkReport(
-        "ifeval-mini@1", questions[0].case.grading.grader,
+        "ifeval-mini@1",
+        questions[0].case.grading.grader,
         tuple(BenchmarkItem(q.case.case_id, q.case.split.value, q.instruction) for q in questions),
     )
     verifier.progress_profiles.add(PROFILE)

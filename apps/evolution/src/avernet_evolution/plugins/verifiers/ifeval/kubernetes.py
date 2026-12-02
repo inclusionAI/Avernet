@@ -135,7 +135,7 @@ class KubernetesSandbox:
                     )
                     reply.raise_for_status()
                     return reply.json()["text"], result.tokens
-            except Exception as exc:
+            except (httpx.HTTPError, OSError, ValueError, LookupError, TypeError, RuntimeError) as exc:
                 # The verdict is visible to operators. Never echo model, Bot, or HTTP payloads.
                 raise RuntimeError(f"IFEval sandbox/model exchange failed ({type(exc).__name__})") from None
             finally:

@@ -273,10 +273,12 @@ class LocalVerificationService:
                 verdict = await self._evaluate(candidate, profile, pairs)
         except Exception as exc:  # noqa: BLE001 - 执行失败是 inconclusive，不是异常
             current = self._verdicts[key]
+            # Public scorecards must not persist arbitrary adapter messages (model input/output).
+            detail = type(exc).__name__ if catalog is not None else str(exc)
             failed = replace(
                 current,
                 status=VerdictStatus.INCONCLUSIVE,
-                reasons=(f"evaluation failed: {exc}",),
+                reasons=(f"evaluation failed: {detail}",),
                 reasons_categories=(VerdictReasonCategory.VALIDATION_INCONCLUSIVE,),
                 decided_at=_now(),
             )

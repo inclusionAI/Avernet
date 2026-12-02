@@ -61,7 +61,12 @@ def test_dataset_fails_closed_and_scores_strictly(data):
 
 @pytest.mark.parametrize(
     "mode,expected",
-    [("paired", "accept"), ("failed", "inconclusive"), ("scope", "inconclusive"), ("partial", "inconclusive")],
+    [
+        ("paired", "accept"),
+        ("failed", "inconclusive"),
+        ("scope", "inconclusive"),
+        ("partial", "inconclusive"),
+    ],
 )
 async def test_service(data, tmp_path, mode, expected):
     evidence = tmp_path / "out"
@@ -74,7 +79,7 @@ async def test_service(data, tmp_path, mode, expected):
 
     def respond(soul, prompt):
         if mode == "failed" or (mode == "partial" and prompt == str(ds.KEYS[2])):
-            raise RuntimeError("sandbox failed")
+            raise AssertionError("private adapter payload")
         return ('"ok"' if soul == "new" else "old, bad"), 5
 
     sandbox.turn.side_effect = respond
@@ -84,12 +89,16 @@ async def test_service(data, tmp_path, mode, expected):
     await verifier.verify(candidate, PROFILE)
     verdict = await verifier.settle("candidate", PROFILE, run_id="run")
     assert verdict.status.value == expected
+    if mode in {"failed", "partial"}:
+        assert verdict.reasons == ("evaluation failed: AssertionError",)
     scorecard = verdict.benchmark_report.public_summary()
     assert scorecard["total"] == 8
     assert scorecard["completed"] == {"paired": 8, "partial": 2}.get(mode, 0)
     for i, row in enumerate(scorecard["items"]):
         assert (row["candidate"], row["parent"]) == ((1, 0) if i < scorecard["completed"] else (None, None))
-    assert (scorecard["candidate_points"], scorecard["parent_points"]) == ((8, 0) if mode == "paired" else (None, None))
+    assert (scorecard["candidate_points"], scorecard["parent_points"]) == (
+        (8, 0) if mode == "paired" else (None, None)
+    )
     if mode == "paired":
         assert sandbox.turn.await_count == 16
         records = [json.loads(p.read_text()) for p in evidence.iterdir() if not p.suffix]
@@ -166,9 +175,8 @@ async def test_strategy_run_with_eval_only_profile_keeps_active(settings, data, 
     # The dedicated lab explicitly allows only its installed profile; the ordinary
     # LocalGovernance and production platform keep their own allowlists.
     platform.governance.profile_problems = AsyncMock(side_effect=lambda p: [] if p == PROFILE else [p])
-    from avernet_evolution.plugins.verifiers.ifeval import install_profile
-
     from avernet_evolution.plugins.verifiers import build_rule_verifier
+    from avernet_evolution.plugins.verifiers.ifeval import install_profile
 
     verifier = platform.verification = build_rule_verifier(platform.genome)
     previous = dict(verifier.profiles)
@@ -224,8 +232,13 @@ async def test_strategy_run_with_eval_only_profile_keeps_active(settings, data, 
         assert report["verification_profile"] == PROFILE
         assert scores["candidate_points"] == scores["total"] == scores["completed"] == 8
         assert scores["parent_points"] == 0
-        assert scores["items"][0] == {"case_id": "ifeval-mini@1/1162", "instruction": "punctuation:no_comma",
-                                      "split": "validation", "parent": 0, "candidate": 1}
+        assert scores["items"][0] == {
+            "case_id": "ifeval-mini@1/1162",
+            "instruction": "punctuation:no_comma",
+            "split": "validation",
+            "parent": 0,
+            "candidate": 1,
+        }
         assert report["review"] is None
         assert (await runtime.api.review_queue(BOT))["total"] == 0
         assert (await platform.genome.resolve_revision(BOT, "active")).revision.id == parent.revision.id
@@ -249,10 +262,17 @@ async def test_kubernetes_truncated_model_turn_is_not_graded_and_job_is_deleted(
     cm.__aenter__.return_value = io
     monkeypatch.setattr(k.httpx, "AsyncClient", lambda **kw: cm)
     models.complete.return_value = SimpleNamespace(text='"partial"', tokens=12, finish_reason="length")
-    s = k.KubernetesSandbox(kube, models, namespace="test", image="local/engine@sha256:" + "a"*64, model="model")
+    s = k.KubernetesSandbox(
+        kube, models, namespace="test", image="local/engine@sha256:" + "a" * 64, model="model"
+    )
     with pytest.raises(RuntimeError, match="exchange failed"):
         await s.turn("private test soul", "private test prompt")
     assert io.post.await_count == 1  # never /finish with a manufactured successful answer
     job = kube.post.await_args.kwargs["json"]
-    assert "private test" not in str(job) and not job["spec"]["template"]["spec"]["automountServiceAccountToken"]
-    assert kube.request.await_args.args == ("DELETE", f"/apis/batch/v1/namespaces/test/jobs/{job['metadata']['name']}")
+    assert (
+        "private test" not in str(job) and not job["spec"]["template"]["spec"]["automountServiceAccountToken"]
+    )
+    assert kube.request.await_args.args == (
+        "DELETE",
+        f"/apis/batch/v1/namespaces/test/jobs/{job['metadata']['name']}",
+    )
