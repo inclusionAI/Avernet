@@ -20,6 +20,7 @@ from agentclaw.community.core.task.todos.auto_import_models import (
     TodoAutoImportProgressStatus,
     TodoAutoImportRuleRecord,
     TodoAutoImportRuleStatus,
+    TodoAutoImportScheduleType,
 )
 
 NOW = datetime(2026, 11, 29, tzinfo=timezone.utc)
@@ -29,12 +30,15 @@ def _rule() -> TodoAutoImportRuleRecord:
     return TodoAutoImportRuleRecord(
         rule_id="rule_1",
         space_id=7,
+        name="自动导入",
         source_container_ids=("W1",),
         filter_text="all",
         bot_id="team_1",
         scheduler_bot_id="scheduler_bot",
         trigger_interval_seconds=1800,
+        schedule_type=TodoAutoImportScheduleType.INTERVAL,
         cron_expression="*/30 * * * *",
+        timeout_secs=1800,
         status=TodoAutoImportRuleStatus.ENABLED,
         cursor_updated_at=NOW,
         created_by="user_1",

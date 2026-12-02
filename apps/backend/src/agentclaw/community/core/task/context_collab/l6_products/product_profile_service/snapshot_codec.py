@@ -93,6 +93,11 @@ def encode_snapshot(snapshot: RuntimeSnapshot) -> str:
             "conditions": s.conditions,
             "review_required": s.review_required,
             **({"need_manual_review": True} if s.need_manual_review else {}),
+            **(
+                {"gate_failure_action": s.gate_failure_action}
+                if s.gate_failure_action != "human_intervention"
+                else {}
+            ),
         }
         for s in snapshot.specs
     ]
@@ -184,7 +189,12 @@ def decode_snapshot(value: str) -> RuntimeSnapshot:
     for item in data["specs"]:
         if type(item) is not dict:
             raise Invalid("stored stage spec must be an object")
-        item = {"review_required": False, "need_manual_review": False, **item}
+        item = {
+            "review_required": False,
+            "need_manual_review": False,
+            "gate_failure_action": "human_intervention",
+            **item,
+        }
         shape(item, {f.name for f in fields(CompiledStage)})
         specs.append(
             CompiledStage(
@@ -194,6 +204,7 @@ def decode_snapshot(value: str) -> RuntimeSnapshot:
                 tuple(item["conditions"]),
                 review_required=item["review_required"],
                 need_manual_review=item["need_manual_review"],
+                gate_failure_action=item["gate_failure_action"],
             )
         )
     snapshot = RuntimeSnapshot(

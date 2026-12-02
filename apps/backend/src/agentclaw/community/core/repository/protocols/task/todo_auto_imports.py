@@ -12,6 +12,7 @@ if TYPE_CHECKING:
         TodoAutoImportProgressRecord,
         TodoAutoImportRuleRecord,
         TodoAutoImportRuleStatus,
+        TodoAutoImportScheduleType,
         TodoAutoImportTriggerStatus,
     )
 
@@ -23,12 +24,15 @@ class TodoAutoImportRepositoryProtocol(Protocol):
         self,
         *,
         space_id: int,
+        name: str,
         source_container_ids: tuple[str, ...],
         filter_text: str,
         bot_id: str,
         scheduler_bot_id: str,
         trigger_interval_seconds: int,
+        schedule_type: TodoAutoImportScheduleType,
         cron_expression: str,
+        timeout_secs: int,
         created_by: str,
     ) -> TodoAutoImportRuleRecord: ...
 
@@ -87,12 +91,15 @@ class TodoAutoImportRepositoryProtocol(Protocol):
         *,
         rule_id: str,
         created_by: str,
+        name: str | None = None,
         source_container_ids: tuple[str, ...] | None = None,
         filter_text: str | None = None,
         bot_id: str | None = None,
         scheduler_bot_id: str | None = None,
         trigger_interval_seconds: int | None = None,
+        schedule_type: TodoAutoImportScheduleType | None = None,
         cron_expression: str | None = None,
+        timeout_secs: int | None = None,
         status: TodoAutoImportRuleStatus | None = None,
     ) -> TodoAutoImportRuleRecord: ...
 

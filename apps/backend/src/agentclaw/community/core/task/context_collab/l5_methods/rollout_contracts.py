@@ -43,10 +43,16 @@ class CompiledStage:
     conditions: tuple[str, ...]
     review_required: bool = False
     need_manual_review: bool = False
+    gate_failure_action: str = "human_intervention"
 
     def __post_init__(self) -> None:
         if type(self.need_manual_review) is not bool:
             raise Invalid("need_manual_review must be a boolean")
+        if self.gate_failure_action not in {
+            "human_intervention",
+            "automated_replan",
+        }:
+            raise Invalid("unsupported gate_failure_action")
 
 
 @dataclass(frozen=True)

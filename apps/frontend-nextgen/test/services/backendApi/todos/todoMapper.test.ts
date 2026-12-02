@@ -1,5 +1,6 @@
 import type { TodoStatus } from '@/domain/todos/models';
 import {
+  mapBotTeamNodeDto,
   mapTodoDto,
   mapTodoProductInteractionDto,
   mapTodoProductInteractionPageDto,
@@ -55,6 +56,30 @@ const stage = {
   stage_rollout_id: 1001,
   session_id: 'session-1',
 };
+
+describe('mapBotTeamNodeDto gate failure action contract', () => {
+  const node = {
+    code: 'develop',
+    name: '代码开发',
+    bot_ids: ['bot-1'],
+    approval_required: false,
+    completion_gate: '代码已提交并通过测试',
+  };
+
+  it('缺失字段时兼容旧数据并默认通知人工', () => {
+    expect(mapBotTeamNodeDto(node).gateFailureAction).toBe('human_intervention');
+  });
+
+  it('保留自动调整配置并拒绝未知 action', () => {
+    expect(
+      mapBotTeamNodeDto({ ...node, gate_failure_action: 'automated_replan' })
+        .gateFailureAction,
+    ).toBe('automated_replan');
+    expect(() =>
+      mapBotTeamNodeDto({ ...node, gate_failure_action: 'retry_forever' }),
+    ).toThrow('Unsupported Bot team gate failure action: "retry_forever"');
+  });
+});
 
 describe('mapTodoProgressDto contract', () => {
   it('映射稳定产品进度并保留 unknown 状态语义', () => {
