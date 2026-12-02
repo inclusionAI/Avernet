@@ -91,6 +91,7 @@ class LocalPromotionService:
             safety = verdict.splits.get(Split.SAFETY)
             facts = CandidateFacts(
                 candidate_id=candidate_id,
+                evaluation_only=profile.startswith("eval-only/"),
                 risk_tier=tier,
                 verdict_status=verdict.status.value,
                 regression_failures=len(regression.newly_failing) if regression else 0,

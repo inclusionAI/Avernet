@@ -45,6 +45,9 @@ def decide(facts: CandidateFacts, *, ceiling: RiskTier | None) -> GateDecision:
     )
     checks.append(GateCheck("budget", CheckStatus.FAIL if facts.budget_exceeded else CheckStatus.PASS, ""))
 
+    if facts.evaluation_only:
+        checks.append(GateCheck("evaluation_only", CheckStatus.FAIL, "experiment cannot be delivered"))
+
     hard_failure = any(check.status is CheckStatus.FAIL for check in checks)
     if hard_failure:
         return _decision(facts, ceiling, checks, GateOutcome.NOT_PROMOTABLE)

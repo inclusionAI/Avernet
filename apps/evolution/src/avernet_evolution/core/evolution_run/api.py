@@ -254,6 +254,10 @@ class EvolutionApi:
             "rationale": (_json_or_none(entry["patch"]) or {}).get("rationale", "") if entry else "",
             "evidence": (_json_or_none(entry["evidence"]) or []) if entry else [],
             "verdict": verdict.status.value if verdict is not None else "pending",
+            "verification_profile": run_row["verification_profile"],
+            "benchmark_report": (
+                verdict.benchmark_report.public_summary() if verdict and verdict.benchmark_report else None
+            ),
             "splits": split_summaries(verdict) if verdict is not None else [],
             "cost": cost_summary(verdict) if verdict is not None else {},
             "flags": report_flags(verdict) if verdict is not None else [],

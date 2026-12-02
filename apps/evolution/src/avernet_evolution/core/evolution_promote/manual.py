@@ -34,6 +34,8 @@ class ManualPromotionService:
         self, bot: BotRef, candidate_id: str, *, run_id: str, revision: str, parent: str
     ) -> dict[str, Any]:
         run = await self.runs.get(bot, run_id)
+        if run.verification_profile.startswith("eval-only/"):
+            raise PromotionNotReady("evaluation-only Run cannot authorize or apply a candidate")
         candidate = self.runs.store.get_candidate(run_id, candidate_id)
         if (
             run.status.value != "completed"

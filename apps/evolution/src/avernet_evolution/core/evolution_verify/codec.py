@@ -8,9 +8,11 @@
 from __future__ import annotations
 
 import json
+from dataclasses import asdict
 from datetime import datetime
 from typing import Any
 
+from .benchmark import BenchmarkItem, BenchmarkReport
 from .enums import OverfitFlag, SanityResult, Split, VerdictReasonCategory, VerdictStatus
 from .models import CostComparison, FloorRef, SplitResult, Verdict
 
@@ -70,13 +72,25 @@ def verdict_to_json(verdict: Verdict) -> str:
         "reasons_categories": [category.value for category in verdict.reasons_categories],
         "decided_at": verdict.decided_at.isoformat() if verdict.decided_at else None,
     }
+    if verdict.benchmark_report is not None:
+        payload["benchmark_report"] = asdict(verdict.benchmark_report)
     return json.dumps(payload, sort_keys=True, ensure_ascii=False)
 
 
 def verdict_from_json(text: str) -> Verdict:
     payload = json.loads(text)
     decided = payload.get("decided_at")
+    benchmark = payload.get("benchmark_report")
     return Verdict(
+        benchmark_report=(
+            BenchmarkReport(
+                benchmark["benchmark"],
+                benchmark["grader"],
+                tuple(BenchmarkItem(**r) for r in benchmark["items"]),
+            )
+            if benchmark is not None
+            else None
+        ),
         candidate=payload["candidate"],
         bot_owner_id=payload["bot_owner_id"],
         bot_id=payload["bot_id"],

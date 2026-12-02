@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
+from .benchmark import BenchmarkReport
 from .enums import (
     CaseCategory,
     CaseFormat,
@@ -208,6 +209,7 @@ class Verdict:
     reasons: tuple[str, ...] = ()
     reasons_categories: tuple[VerdictReasonCategory, ...] = ()
     decided_at: datetime | None = None
+    benchmark_report: BenchmarkReport | None = None
 
 
 @dataclass(frozen=True)

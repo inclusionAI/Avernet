@@ -80,3 +80,5 @@ platform.verification = build_composed_verifier(
 `BEGIN PRIVATE KEY` / `sk-` 字面前缀，不是完整安全或行为评测器，单独使用不能接受候选。
 接线回归中的模型和质量方法是确定性文件断言，只证明组合、判定、门禁和人工审核链路；
 真实 Bot 回复改善、线上模型和隔离 Worker 镜像仍须单独验收。历史 smoke profile 不替换。
+
+只想验证公开题、真实 Bot 运行时和打分接线？见 [IFEval Persona 最小实验（不晋升）](../../../../docs/ifeval-persona-smoke.zh-CN.md)。

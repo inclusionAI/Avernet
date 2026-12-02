@@ -42,6 +42,7 @@ class CandidateFacts:
     budget_exceeded: bool = False
     frozen: bool = False
     incident: bool = False
+    evaluation_only: bool = False
 
 
 @dataclass(frozen=True)

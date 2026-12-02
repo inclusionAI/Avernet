@@ -37,7 +37,12 @@ from .plugin_api import Platform
 
 def _verdict_run(store: EvolutionStore, verdict: Verdict) -> Run | None:
     run = store.get_run(verdict.run_id)
-    if run is None or (run.bot.owner_id, run.bot.bot_id, run.parent_revision, run.verification_profile) != (
+    if run is None or (
+        run.bot.owner_id,
+        run.bot.bot_id,
+        run.parent_revision,
+        run.verification_profile,
+    ) != (
         verdict.bot_owner_id,
         verdict.bot_id,
         verdict.parent_revision,
@@ -227,6 +232,20 @@ async def compose(settings: Settings, platform: Platform) -> Runtime:
                 raise ValueError("verification does not match a recorded Run candidate")
             return data_scope(run_data_scope(run))
 
+        if hasattr(verifier, "on_progress"):
+
+            def record_progress(candidate, completed, total):
+                store.events.append(
+                    "verdict.progress",
+                    run_id=candidate.run_id,
+                    details={
+                        "candidate_id": candidate.candidate_id,
+                        "completed": completed,
+                        "total": total,
+                    },
+                )
+
+            verifier.on_progress = record_progress
         if hasattr(verifier, "evaluation_scope"):
             verifier.evaluation_scope = _evaluation_scope
         if hasattr(verifier, "on_final"):
@@ -253,7 +272,12 @@ async def compose(settings: Settings, platform: Platform) -> Runtime:
         async def context(run, **kwargs):
             kwargs["experience_provider"] = platform.experience.for_bot(run.bot)
             return await build_run_context(
-                run, store=store, genome=platform.genome, budget=budget, operations=operations, **kwargs
+                run,
+                store=store,
+                genome=platform.genome,
+                budget=budget,
+                operations=operations,
+                **kwargs,
             )
 
         if platform.sandbox is not None:

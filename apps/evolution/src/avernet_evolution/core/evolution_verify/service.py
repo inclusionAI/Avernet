@@ -18,6 +18,7 @@ from datetime import UTC, datetime
 from statistics import mean
 from typing import Any
 
+from .benchmark import BenchmarkReport
 from .compare import compare_split
 from .enums import (
     CallerView,
@@ -97,6 +98,15 @@ class LocalVerificationService:
     profile_candidate_cases_for: dict[
         str, Callable[[CandidateRef, Sequence[Split]], Awaitable[Sequence[Case]]]
     ] = field(default_factory=dict, kw_only=True, repr=False)
+    # Route by the frozen profile, not a case ID shared between providers.
+    profile_methods: dict[str, tuple[Callable, Callable]] = field(
+        default_factory=dict, kw_only=True, repr=False
+    )
+    public_benchmarks: dict[str, BenchmarkReport] = field(default_factory=dict, kw_only=True)
+    progress_profiles: set[str] = field(default_factory=set, kw_only=True)
+    on_progress: Callable[[CandidateRef, int, int], None] | None = field(
+        default=None, kw_only=True, repr=False
+    )
     _verdicts: dict[tuple[str, str, str], Verdict] = field(default_factory=dict, repr=False)
     _delivering: set[tuple[str, str, str]] = field(default_factory=set, repr=False)
     _evaluations: dict[str, Evaluation] = field(default_factory=dict, repr=False)
@@ -128,7 +138,9 @@ class LocalVerificationService:
                 self.store.mark_delivered(verdict)
         except Exception as exc:  # noqa: BLE001 - immutable verdict; durable delivery retries separately
             logging.getLogger(__name__).warning(
-                "evolution.final_delivery_failed run_id=%s error_type=%s", verdict.run_id, type(exc).__name__
+                "evolution.final_delivery_failed run_id=%s error_type=%s",
+                verdict.run_id,
+                type(exc).__name__,
             )
         finally:
             self._delivering.remove(key)
@@ -252,9 +264,13 @@ class LocalVerificationService:
     async def _run_pipeline(self, candidate: CandidateRef, profile_name: str) -> None:
         profile = self.profiles[profile_name]
         key = (candidate.run_id, candidate.candidate_id, profile_name)
+        catalog = self.public_benchmarks.get(profile_name)
+        pairs: dict[str, tuple[float, float]] | None = {} if catalog is not None else None
         try:
+            if catalog is not None and (profile.seeds.default != 1 or profile.seeds.max != 1):
+                raise ValueError("public binary scorecards require a single paired seed")
             with self.evaluation_scope(candidate):
-                verdict = await self._evaluate(candidate, profile)
+                verdict = await self._evaluate(candidate, profile, pairs)
         except Exception as exc:  # noqa: BLE001 - 执行失败是 inconclusive，不是异常
             current = self._verdicts[key]
             failed = replace(
@@ -265,13 +281,20 @@ class LocalVerificationService:
                 decided_at=_now(),
             )
             verdict = failed
+        if catalog is not None and pairs is not None:
+            verdict = replace(verdict, benchmark_report=catalog.with_pairs(pairs))
         self._save(verdict)
         # Another process may already have committed the immutable terminal verdict.
         verdict = self._load(*key) or verdict
         self._verdicts[key] = verdict
         await self._notify(verdict)
 
-    async def _evaluate(self, candidate: CandidateRef, profile: VerificationProfile) -> Verdict:
+    async def _evaluate(
+        self,
+        candidate: CandidateRef,
+        profile: VerificationProfile,
+        pairs: dict[str, tuple[float, float]] | None,
+    ) -> Verdict:
         bot = _bot(candidate)
         cases_for = self.profile_cases_for.get(profile.name, self.cases_for)
         candidate_cases = self.profile_candidate_cases_for.get(profile.name, self.candidate_cases_for)
@@ -283,7 +306,7 @@ class LocalVerificationService:
         sanity_case = next((c for c in cases if c.category.value == "sanity"), None)
         sanity = SanityResult.NOT_RUN
         if sanity_case is not None:
-            records = await self._paired(candidate, sanity_case, seeds=1)
+            records = await self._paired(candidate, sanity_case, profile.name)
             candidate_grade = records[0].grade
             sanity = (
                 SanityResult.PASS
@@ -292,10 +315,10 @@ class LocalVerificationService:
             )
 
         seeds = profile.seeds.default
-        splits, rollouts, per_seed = await self._run_splits(candidate, cases, profile, seeds)
+        splits, rollouts, per_seed = await self._run_splits(candidate, cases, profile, seeds, pairs)
         while needs_more_seeds(splits, profile, seeds):
             seeds = min(profile.seeds.max, seeds + 1)
-            splits, rollouts, per_seed = await self._run_splits(candidate, cases, profile, seeds)
+            splits, rollouts, per_seed = await self._run_splits(candidate, cases, profile, seeds, pairs)
 
         agreement = await self.agreement(rollouts) if self.agreement is not None else None
         status, categories, tolerance_used = decide(_floor_ref(), sanity, splits, agreement, profile)
@@ -327,10 +350,15 @@ class LocalVerificationService:
         cases: Sequence[Case],
         profile: VerificationProfile,
         seeds: int,
+        pairs: dict[str, tuple[float, float]] | None,
     ) -> tuple[dict[Split, SplitResult], list[RolloutRecord], dict[Split, list[float]]]:
         splits: dict[Split, SplitResult] = {}
         all_rollouts: list[RolloutRecord] = []
         per_seed: dict[Split, list[float]] = {}
+        completed, total = 0, len(cases) * seeds
+        progress = self.on_progress if profile.name in self.progress_profiles else None
+        if progress:
+            progress(candidate, completed, total)
         for split in profile.splits:
             split_cases = [c for c in cases if c.split is split]
             if not split_cases:
@@ -341,7 +369,12 @@ class LocalVerificationService:
             for seed in range(1, seeds + 1):
                 deltas: list[float] = []
                 for case in split_cases:
-                    records = await self._paired(candidate, case, seeds=1, seed=seed)
+                    records = await self._paired(candidate, case, profile.name, seed=seed)
+                    if pairs is not None and records[0].grade is not None and records[1].grade is not None:
+                        pairs[case.case_id] = (records[0].grade.score, records[1].grade.score)
+                    completed += 1
+                    if progress:
+                        progress(candidate, completed, total)
                     subject_records.append(records[0])
                     baseline_records.append(records[1])
                     if records[0].grade and records[1].grade:
@@ -361,13 +394,14 @@ class LocalVerificationService:
         return splits, all_rollouts, per_seed
 
     async def _paired(
-        self, candidate: CandidateRef, case: Case, *, seeds: int = 1, seed: int = 1
+        self, candidate: CandidateRef, case: Case, profile: str, *, seed: int = 1
     ) -> tuple[RolloutRecord, RolloutRecord]:
         bot = _bot(candidate)
-        subject = await self.execute(bot, candidate.revision, case, seed)
-        baseline = await self.execute(bot, candidate.parent_revision, case, seed)
-        subject = replace(subject, grade=await self.grade(case, subject))
-        baseline = replace(baseline, grade=await self.grade(case, baseline))
+        execute, grade = self.profile_methods.get(profile, (self.execute, self.grade))
+        subject = await execute(bot, candidate.revision, case, seed)
+        baseline = await execute(bot, candidate.parent_revision, case, seed)
+        subject = replace(subject, grade=await grade(case, subject))
+        baseline = replace(baseline, grade=await grade(case, baseline))
         return subject, baseline
 
     # -- §5 train split -------------------------------------------------
