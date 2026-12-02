@@ -2035,6 +2035,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bcs-group-a2a-card"
+version = "0.1.4-beta.3"
+dependencies = [
+ "serde",
+ "serde_json",
+ "url",
+]
+
+[[package]]
 name = "bcs-group-context-store"
 version = "0.1.4-beta.3"
 dependencies = [

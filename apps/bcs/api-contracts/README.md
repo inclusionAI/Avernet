@@ -1,5 +1,20 @@
 # BCN API Contracts
 
+## Group A2A Publication (anonymous plane + management switch)
+
+`a2a/group-publication.md` records the delivered first-phase contract of
+the anonymous group A2A operation plane (`/api/v1/collaboration/a2a/groups/**`)
+and the `supportA2A` slice of the management PATCH. The operation plane is
+intentionally NOT part of the bundled OpenAPI artifacts — it speaks the
+A2A 1.0.1 HTTP binding (§4/§5 of the group-publication spec), is served
+without Gateway principals or Bearer tokens, and keeps the duplicate
+`BCS-Group-Caller-Params` header guard at the outer Gateway and BCS.
+The `supportA2A` management field itself lives in the validated public
+contract (`v1/openapi/groups.yaml` + `v1/domain-models.yaml`); the
+Gateway schema-snapshot regeneration for that patch is recorded as
+pending-drift in `a2a/group-publication.md` and is coordinated at PR
+time rather than smuggled into a wholesale snapshot update.
+
 ## Public Event Contract
 
 `events/v1/catalog.yaml` is the authoritative inventory for public BCS Event
