@@ -38,7 +38,9 @@ def test_one_route_per_method_and_path():
         (method, route.path) for route in router.routes for method in route.methods
     )
     assert all(count == 1 for count in routes.values())
-    assert len(routes) == 10  # Includes the separate conversation-only projection
+    assert (
+        len(routes) == 12
+    )  # Conversation projection and two per-library policy methods
     assert ("GET", "/api/knowledge/spaces/{space_id}/bots") not in routes
     assert (
         "GET",

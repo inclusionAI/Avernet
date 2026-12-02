@@ -11,6 +11,9 @@ from agentclaw.community.core.skills_pool.repository.models import (
 )
 from agentclaw.community.core.spaces.errors import SpaceNotFoundError
 from agentclaw.community.core.spaces.repository.models import SpaceModel
+from agentclaw.community.core.repository.implementations.bot.knowledge_effects import (
+    subject_of,
+)
 from agentclaw.community.utils.env_utils import get_current_env
 from agentclaw.community.core.skills_pool.types import (
     InitialSkillLayoutSelection,
@@ -28,10 +31,18 @@ class BotInitialLayoutRepositoryMixin:
     def _new_bot_model(self, bot_data: dict[str, Any]) -> Any: ...
 
     def insert(self, bot_data: dict[str, Any]) -> dict[str, Any]:
-        with self._db.orm_session() as db:
+        with self._knowledge_effects.transaction(self._db) as db:
             bot = self._new_bot_model(bot_data)
             db.add(bot)
             db.flush()
+            self._knowledge_effects.record(
+                db,
+                bot_pk=bot.id,
+                environment=bot.env,
+                avernet_tenant=bot.avernet_tenant,
+                before=None,
+                after=subject_of(bot),
+            )
             return bot.to_dict()
 
     def insert_with_initial_skill_layout(
@@ -82,6 +93,14 @@ class BotInitialLayoutRepositoryMixin:
                     )
                 )
                 db.flush()
+            self._knowledge_effects.record(
+                db,
+                bot_pk=bot.id,
+                environment=bot.env,
+                avernet_tenant=bot.avernet_tenant,
+                before=None,
+                after=subject_of(bot),
+            )
             return bot.to_dict()
 
 __all__ = ["BotInitialLayoutRepositoryMixin"]

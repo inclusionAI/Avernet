@@ -176,6 +176,9 @@ from agentclaw.community.di.todo_config import (
 from agentclaw.community.di.space_knowledge_capture_config import (
     SpaceKnowledgeCaptureConfig,
 )
+from agentclaw.community.di.bot_knowledge_lifecycle_config import (
+    BotKnowledgeLifecycleConfig,
+)
 from agentclaw.community.log import get_logger
 from injector import Injector, Module
 
@@ -375,6 +378,8 @@ def build_injector(
     _app_injector.get(TodoProductInteractionRetryConfig)
     _app_injector.get(TodoGateFailureSchedulerConfig)
     _app_injector.get(SpaceKnowledgeCaptureConfig)
+    # Validate before lifecycle discovery can swallow a raising provider.
+    _app_injector.get(BotKnowledgeLifecycleConfig)
     _app_injector.get(CanonicalCenterStoreConfig)
     _app_injector.get(DraftContentStoreConfig)
     _app_injector.get(DesktopSkillRecoveryConfig)
