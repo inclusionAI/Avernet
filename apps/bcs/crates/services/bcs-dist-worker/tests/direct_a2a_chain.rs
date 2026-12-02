@@ -78,7 +78,7 @@ impl DistSessionDirectoryPort for Directory {
                 digest: bcs_dist_encoding::digest_json(&config),
                 payload: Payload::Inline(config),
             },
-            limits: SessionLimits { max_task_steps: 10_000, ..processor_support::spec().limits },
+            limits: processor_support::spec().limits,
         })
     }
 }

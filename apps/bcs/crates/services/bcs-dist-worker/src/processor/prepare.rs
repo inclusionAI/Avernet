@@ -460,7 +460,10 @@ impl WorkerProcessor {
             .iter_mut()
             .find(|t| t.tid == metadata.tid)
             .ok_or_else(|| err("runner_task_missing"))?;
-        if task.steps >= spec.limits.max_task_steps {
+        // Direct A2A reduces each streaming update, not just workflow steps.
+        if spec.mode_envelope.mode != CollaborationMode::DirectA2a
+            && task.steps >= spec.limits.max_task_steps
+        {
             let candidate = finalize_independently(
                 &base,
                 &metadata,
@@ -478,10 +481,8 @@ impl WorkerProcessor {
             });
             return Ok(());
         }
-        task.steps = task
-            .steps
-            .checked_add(1)
-            .ok_or_else(|| err("task_steps_exhausted"))?;
+        // For capped modes the check above guarantees this increment cannot overflow.
+        task.steps = task.steps.saturating_add(1);
         let purpose = self.ordinary_purpose(slot)?;
         let config = if let Some(config) = &slot.mode_config {
             config.clone()

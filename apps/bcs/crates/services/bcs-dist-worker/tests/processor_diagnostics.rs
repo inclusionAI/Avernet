@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used, reason = "real processor diagnostic assertions")]
 mod processor_support;
 mod support;
-use processor_support::{Fixture, FinishingRunner};
+use processor_support::{Fixture, FinishingRunner, spec};
 use bcs_dist_model::TaskStatus;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
@@ -34,9 +34,9 @@ impl Subscriber for Events {
 #[tokio::test(start_paused = true)]
 async fn processor_reports_input_failures_and_visit_progress_without_payloads() {
     let events = Events::default();
-    async {
+    let tid = async {
         let f = Fixture::new(Arc::new(FinishingRunner { text: 64, ..Default::default() })).await;
-        let tid = f.admit("diagnostic-request-body").await;
+        let tid = f.admit("diagnostic-task").await;
         f.warm().await;
         f.consumer.fail.store(true, Ordering::SeqCst);
         let mut failed = false;
@@ -46,8 +46,16 @@ async fn processor_reports_input_failures_and_visit_progress_without_payloads() 
         }
         assert!(failed, "reader fault must actually reach the processor");
         assert_eq!(f.snapshot(&tid).await.content.status, TaskStatus::Completed);
+        tid
     }.with_subscriber(events.clone()).await;
     let lines = events.0.lock().unwrap();
+    let terminal: Vec<_> = lines.iter().filter(|line| line.contains("Worker task terminal checkpoint confirmed")).collect();
+    assert_eq!(terminal.len(), 1);
+    for field in [format!("tid={}", tid.0), format!("sid={}", spec().sid.0),
+        "status=Completed".into(), "reason=\"none\"".into(), "steps=1".into()]
+    {
+        assert!(terminal[0].contains(&field), "missing {field}: {}", terminal[0]);
+    }
     let input_failure = lines.iter().find(|line| line.contains("Worker processor timing")
         && line.contains("read_code=store_not_applied"))
         .expect("input-stage failure must be distinguishable from session-step failure");
@@ -62,6 +70,6 @@ async fn processor_reports_input_failures_and_visit_progress_without_payloads() 
     for line in visits {
         assert!(line.contains("head_before=") && line.contains("head_after=") && line.contains("elapsed_ms="));
     }
-    assert!(lines.iter().all(|line| !line.contains("diagnostic-request-body")
+    assert!(lines.iter().all(|line| !line.contains("\"start\"")
         && !line.contains(&"x".repeat(64)) && !line.contains("finished")), "payload leaked into diagnostics");
 }

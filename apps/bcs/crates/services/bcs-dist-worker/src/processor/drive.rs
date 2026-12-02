@@ -313,6 +313,7 @@ impl WorkerProcessor {
             receipt.clone(),
             effects,
         )?;
+        super::diagnostics::log_terminal_commit(&envelope.checkpoint, receipt.sequence);
         slot.dispatch_specs
             .retain(|did, _| envelope.checkpoint.dispatch_seq.contains_key(did));
         slot.acquired.envelope = envelope;

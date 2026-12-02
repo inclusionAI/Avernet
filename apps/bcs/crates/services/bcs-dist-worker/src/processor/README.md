@@ -39,7 +39,11 @@ Only after the archive receipt matches the frozen result does the Worker commit
 both without new input. The completed `Done` and its outbox may remain in an
 idle checkpoint; the next business commit retires them. Cleanup alone neither
 schedules a wake nor advances the checkpoint sequence. Metadata/count exhaustion, cancellation and task timeout use the same
-independent finalizer and do not require the Runner to cooperate.
+independent finalizer and do not require the Runner to cooperate. For Direct A2A,
+Runner evaluations count as steps for diagnostics but are not capped: each streamed
+Delta can require a separate evaluation. Other modes still enforce the frozen
+`SessionLimits.max_task_steps` before reducing. The field remains required for
+existing session contracts; task deadlines, output bounds and queue limits still apply.
 
 Raw Thinking is temporary output: it advances raw sequence/consumed and
 emits a Thinking event, but does not call Runner, charge durable-output usage or
@@ -144,9 +148,12 @@ Session durations must not be summed as serial tick cost.
 
 This adds no provider calls, tasks, retained history or payload logging. There
 is one tick event and at most `concurrency` Session-step events per completed
-tick; normal info logging is unchanged. Cancellation before a visit completes
-may omit its timing event. The [diagnostic test](../../tests/processor_diagnostics.rs)
-checks real input-failure attribution, continued finalization and payload exclusion.
+tick. Cancellation before a visit completes may omit its timing event.
+At info level, a newly confirmed terminal checkpoint logs `tid`, `sid`, `status`,
+`reason` (fixed diagnostic codes only) and `steps`. This confirms that the result
+was archived and terminal publication was committed, not that SSE delivered it.
+The [diagnostic test](../../tests/processor_diagnostics.rs) checks input-failure
+attribution, continued finalization and payload exclusion.
 
 ## Validation boundary
 
