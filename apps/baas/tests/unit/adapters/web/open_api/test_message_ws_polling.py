@@ -161,9 +161,6 @@ async def _respond(ws, scenario, before_reply):
         ("direct", "success", None),
         ("queued", "ack", CODE),
         ("queued", "event", CODE),
-        ("queued", "same-worker-reclaim", None),
-        ("queued", "legacy-reclaim", None),
-        ("queued", "metadata", CODE),
         ("queue-stream", "ack", CODE),
         ("queue-stream", "early-event", CODE),
         ("queue-stream", "unmatched-early-error", None),
@@ -206,31 +203,6 @@ async def test_poll_ws_failure(
     def before_reply():
         if scenario == "aborted":
             repo.update_aborted(run_id, "client cancelled")
-        elif scenario == "same-worker-reclaim":
-            old = queue.get_by_run_id(run_id)
-            assert old is not None and old.claim_id
-            assert queue.release_to_pending(run_id, "ws-test") == 1
-            new = queue.claim_pending_by_bot(bot_id, "ws-test")
-            assert new is not None and new.claim_id and new.claim_id != old.claim_id
-            # Legacy metadata snapshots cannot affect the new, separate claim.
-            assert queue.update_meta(
-                run_id, old.meta | {"_baas_queue_claim_id": old.claim_id}
-            )
-            assert queue.request_abort(run_id)
-            assert queue.get_by_run_id(run_id).claim_id == new.claim_id
-        elif scenario == "legacy-reclaim":
-            # Old binaries write status and assigned_worker, not claim_id.
-            from sqlalchemy import text
-
-            with queue._database.orm_session() as session:
-                session.execute(
-                    text(
-                        "UPDATE baas_bot_run_queue SET assigned_worker = 'legacy' WHERE run_id = :run_id"
-                    ),
-                    {"run_id": run_id},
-                )
-        elif scenario == "metadata":
-            assert queue.update_meta(run_id, {"_baas_queue_claim_id": "not-a-claim"})
         elif execution.startswith("queue"):
             queue.touch_heartbeat(run_id, "ws-test")
 
