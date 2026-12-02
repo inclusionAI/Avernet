@@ -1,3 +1,4 @@
+import { legacyRetryTableStatements } from './legacy-retry-audit-fixture.js';
 import Database from 'better-sqlite3';
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -32,6 +33,7 @@ async function legacyDb() {
   await db.exec('CREATE TABLE schema_version (version INTEGER, description TEXT)');
   await db.exec("INSERT INTO schema_version VALUES (158, 'pre-consumption ledger')");
   await db.exec(legacyTableDdl);
+  for (const ddl of legacyRetryTableStatements()) await db.exec(ddl);
   for (const [status, mode, comment, resolved, approved, rejected] of [
     ['pending', 'card-web', null, null, '', ''],
     ['approved', 'card-web', '{"text":"accepted"}', 101, 'approver-a', ''],

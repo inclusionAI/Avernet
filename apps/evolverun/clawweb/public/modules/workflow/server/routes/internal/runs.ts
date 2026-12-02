@@ -13,6 +13,8 @@ import { Router, type Request, type Response } from "express";
 import { FlowRunRepository } from "../../repositories/flow-run-repository.js";
 import { FanoutStorageError, type FanoutAdmissionConfig } from "../../repositories/fanout-state-repository.js";
 import { createInternalFanoutsRouter } from "./fanouts.js";
+import { createAuditedRetryRouter, hasAuditedRetryEnvelope,
+  type AuditedRetryDelivery, type RetryAuditDelivery, type AuditedRetryNodeDelivery, type AuditedRetryCloseoutDelivery } from "./audited-retry.js";
 import { NodeExecutionRepository } from "../../repositories/node-execution-repository.js";
 import { apiLog, apiLogBody, RUN_COMPLETION_LOG_PATH } from "../internal-logger.js";
 import { asyncHandler } from "@avernet/clawweb-shared/server/middleware/async-handler";
@@ -59,8 +61,13 @@ export function createInternalRunsRouter(
   flowControlConfig?: FanoutAdmissionConfig,
   observers: { onTerminal?: RunTerminalObserver } = {},
   ordinaryAuth?: OrdinaryRequestAuth,
+  auditedRetry?: AuditedRetryDelivery,
+  retryAudit?: RetryAuditDelivery,
+  retryNodes?: AuditedRetryNodeDelivery,
+  retryCloseout?: AuditedRetryCloseoutDelivery,
 ): Router {
   const router = Router();
+  router.use(createAuditedRetryRouter(auditedRetry, retryAudit, retryNodes, retryCloseout));
   router.use(createInternalFanoutsRouter(flowRunRepo?.fanoutState?.withAdmissionConfig(flowControlConfig) ?? null, flowRunRepo?.runLogs ?? null));
 
   const ready = () => !!flowRunRepo && !!ordinaryAuth && typeof ordinaryAuth.authenticate === "function"
@@ -675,6 +682,7 @@ export function createInternalRunsRouter(
 
   /** PUT /:flowId/retry-resume — complete a locally journaled retry without changing node history or started_at. */
   router.put("/:flowId/retry-resume", asyncHandler(async (req: Request, res: Response) => {
+    if (hasAuditedRetryEnvelope(req.body)) { res.status(400).json({ success: false, code: "invalid_request" }); return; }
     const flowId = String(req.params.flowId);
     if (!flowRunRepo) {
       res.status(503).json({ success: false, error: "Service Unavailable", message: "Database not configured" });

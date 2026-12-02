@@ -1,3 +1,4 @@
+import { legacyRetryTableStatements } from './legacy-retry-audit-fixture.js';
 import { dialectFor } from '../db/dialect.js';
 import { migrations } from '../schema.js';
 import { repairReleaseMigrations } from '../schema-repair-release.js';
@@ -101,6 +102,7 @@ it('adds associations with real migrations and preserves old rows on repeated mi
   for (const sql of migrations.find(m => m.version === 15)!.sql) {
     await db.exec(db.dialect.renderDdl(sql));
   }
+  for (const ddl of legacyRetryTableStatements()) await db.exec(ddl);
   await db.exec('CREATE TABLE schema_version (version INTEGER, description TEXT)');
   await db.exec('INSERT INTO schema_version VALUES (144, \'legacy\')');
   await db.exec('CREATE TABLE flow_runs (flow_id TEXT PRIMARY KEY, workflow_id TEXT, status TEXT, started_at INTEGER)');
@@ -121,6 +123,7 @@ it('does not require an analysis table to boot existing workflow deployments', a
   for (const sql of migrations.find(m => m.version === 15)!.sql) {
     await db.exec(db.dialect.renderDdl(sql));
   }
+  for (const ddl of legacyRetryTableStatements()) await db.exec(ddl);
   await db.exec('CREATE TABLE schema_version (version INTEGER, description TEXT)');
   await db.exec("INSERT INTO schema_version VALUES (144,'legacy')");
   await db.exec('CREATE TABLE flow_runs (flow_id TEXT PRIMARY KEY)');

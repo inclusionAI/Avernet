@@ -1,3 +1,5 @@
+import { INVALID_AUDITED_APPROVAL_OUTPUT } from '../contracts/audited-retry-approval.js';
+import { publicApprovalDeliveryMode } from '../repositories/approval-card-repository.js';
 /**
  * Approval API routes — card-web delivery endpoints.
  *
@@ -107,6 +109,10 @@ export function createApprovalRouter(db: IDatabase, options: ApprovalRouterOptio
     invalidateResolvedCache();
 
     if (!result.ok && result.error) {
+      if (result.code === INVALID_AUDITED_APPROVAL_OUTPUT) {
+        res.status(400).json({ error: 'Bad Request', code: result.code, message: result.error });
+        return;
+      }
       if (result.error === "审批记录未找到") {
         res.status(404).json({ error: "Not Found", message: result.error });
         return;
@@ -115,7 +121,8 @@ export function createApprovalRouter(db: IDatabase, options: ApprovalRouterOptio
         res.status(403).json({ error: "Forbidden", message: result.error });
         return;
       }
-      if (result.error === "审批已处理" || result.error === "审批状态已变更，请刷新后重试") {
+      if (result.error === "审批已处理" || result.error === "审批状态已变更，请刷新后重试"
+        || result.error === "您已处理此审批，请刷新工作台" || result.error === "该审批已过期或未绑定当前重试") {
         res.status(409).json({
           error: "Conflict",
           message: result.error,
@@ -193,7 +200,7 @@ export function createApprovalRouter(db: IDatabase, options: ApprovalRouterOptio
         approvedBy,
         rejectedBy,
         status: card.status,
-        deliveryMode: card.delivery_mode,
+        deliveryMode: publicApprovalDeliveryMode(card.delivery_mode),
         createdAt: card.created_at,
         resolvedAt: card.resolved_at,
         isApprover,
@@ -277,7 +284,7 @@ export function createApprovalRouter(db: IDatabase, options: ApprovalRouterOptio
       approvedBy,
       rejectedBy,
       status: card.status,
-      deliveryMode: card.delivery_mode,
+      deliveryMode: publicApprovalDeliveryMode(card.delivery_mode),
       createdAt: card.created_at,
       resolvedAt: card.resolved_at,
       isApprover,

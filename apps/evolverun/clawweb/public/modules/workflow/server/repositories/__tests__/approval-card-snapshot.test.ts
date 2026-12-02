@@ -160,8 +160,9 @@ it('logs only operation literals when driver errors contain interpolated inputs,
   await expect(repo.create({...card,notificationIds:['900'],notificationNames:['Nora']})).rejects.toBe(failure);
   exec.mockRestore();
   const id = await repo.create(card);
-  vi.spyOn(db,'exec').mockRejectedValueOnce(failure);
+  const write = vi.spyOn(SqliteDatabase.prototype, 'exec').mockRejectedValueOnce(failure);
   await expect(repo.recordAction(id,'001','approve','private-comment')).rejects.toBe(failure);
+  write.mockRestore();
   expect(log.mock.calls).toEqual([['[approval-card] create failed'],['[approval-card] create failed'],['[approval-card] recordAction failed']]);
   expect(JSON.stringify(log.mock.calls)).not.toMatch(/private-|Alice|Bob|Nora|INSERT|business|sqlMessage|stack/);
 });
