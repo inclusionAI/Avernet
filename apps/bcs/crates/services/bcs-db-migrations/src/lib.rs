@@ -14,6 +14,7 @@ use sha2::{Digest, Sha256};
 mod baseline;
 #[path = "migrations/schema.rs"]
 mod schema;
+mod group_support;
 use baseline::SQLITE_DDL_STATEMENTS;
 use schema::*;
 
@@ -164,6 +165,7 @@ const SQLITE_VERSIONED_MIGRATIONS: &[SqliteMigration] = &[
     SqliteMigration { version: 45, name: "message_activity_indexes" },
     SqliteMigration { version: 46, name: "configured_catalog_labels" },
     SqliteMigration { version: 47, name: "dist_immutable_objects" },
+    SqliteMigration { version: 53, name: "group_support_a2a" },
 ];
 
 pub fn sqlite_target_version() -> i64 {
@@ -291,9 +293,7 @@ async fn apply_sqlite_migration(db: &dyn DbPlugin, migration: &SqliteMigration) 
         return Ok(());
     }
 
-    apply_sqlite_migration_body(db, migration).await?;
-
-    db.execute(DbStatement::with_params(
+    let record = DbStatement::with_params(
         "INSERT INTO bcs_schema_migrations (version, name, dialect, checksum) VALUES (?, ?, ?, ?)",
         vec![
             DbValue::from(migration.version),
@@ -301,8 +301,13 @@ async fn apply_sqlite_migration(db: &dyn DbPlugin, migration: &SqliteMigration) 
             DbValue::from("sqlite"),
             DbValue::from(checksum.as_str()),
         ],
-    ))
-    .await?;
+    );
+    if migration.version == 53 {
+        group_support::apply(db, record).await?;
+    } else {
+        apply_sqlite_migration_body(db, migration).await?;
+        db.execute(record).await?;
+    }
     Ok(())
 }
 
@@ -705,12 +710,15 @@ async fn sqlite_table_columns(db: &dyn DbPlugin, table: &str) -> DbResult<Vec<St
         .collect()
 }
 
+const GROUP_SUPPORT_SQL: &str = include_str!("../../../../migrations/sqlite/053_group_support_a2a.sql");
+
 fn sqlite_migration_checksum(migration: &SqliteMigration) -> String {
     let mut hasher = Sha256::new();
     hasher.update(migration.version.to_string().as_bytes());
     hasher.update(b"\n");
     hasher.update(migration.name.as_bytes());
     hasher.update(b"\n");
+    if migration.version == 53 { hasher.update(GROUP_SUPPORT_SQL.as_bytes()); }
     if migration.version == 47 {
         hasher.update(include_bytes!("../../../../migrations/sqlite/047_dist_immutable_objects.sql"));
     }

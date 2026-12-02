@@ -1,6 +1,6 @@
 //! Run the full SQLite chain twice for each supported starting state. Bot avatar,
 //! Provider slug and webhook checks share the database, not just the setup code.
-use bcs::migrations::{run_sqlite_migrations, sqlite_target_version};
+use bcs::migrations::run_sqlite_migrations;
 use bcs_db_api::{DbPlugin, DbRow, DbStatement, DbValue};
 use bcs_db_local::LocalSqliteDbPlugin;
 
@@ -52,7 +52,7 @@ async fn migrate(db: &LocalSqliteDbPlugin) -> Vec<DbRow> {
     let history = db.query(DbStatement::new(
         "SELECT version, name, checksum FROM bcs_schema_migrations ORDER BY version",
     )).await.unwrap();
-    assert_eq!(history.len(), sqlite_target_version() as usize);
+    assert_eq!(history.len(), bcs::migrations::sqlite_migration_count());
     let avatar = history.iter().find(|r| r.get("version") == Some(&DbValue::I64(40))).unwrap();
     assert_eq!(avatar.get("name"), Some(&DbValue::String("bot_avatar".into())));
 
