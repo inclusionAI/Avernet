@@ -35,6 +35,10 @@ impl MySqlGroupStore {
     /// Create or update a session.
     pub(crate) async fn upsert_sql(&self, group: Group, labels: Option<bcs_service_api::types::catalog_labels::CatalogLabels>, create_only:bool) -> ServiceResult<()> {
         validate_catalog_labels(&group,labels.as_ref())?;
+        // Spec §3 invariant on the post-commit candidate; an explicit true on
+        // a private/DM upsert fails the whole write, while an omitted (false)
+        // value preserves the stored switch via the conflict-clause CASE.
+        validate_support_a2a(&group)?;
         let group_id = group.id.clone();
         let env = self.env.clone();
         let _start = std::time::Instant::now();
@@ -100,27 +104,43 @@ impl MySqlGroupStore {
         let g_visibility = group.visibility.clone();
         let g_notify_mode_str = Self::human_mention_notify_mode_to_str(group.human_mention_notify_mode);
 
-        let upsert_clause = if create_only {String::new()} else {self.flavor.on_conflict_update(
-            &["group_id", "env"],
-            &[
-                "label",
-                "status",
-                "driver_bot",
-                "originator",
-                "routing_policy_json",
-                "context",
-                "opening_message_json",
+        let upsert_clause = if create_only {String::new()} else {format!(
+            "{}{}",
+            self.flavor.on_conflict_update(
+                &["group_id", "env"],
+                &[
+                    "label",
+                    "status",
+                    "driver_bot",
+                    "originator",
+                    "routing_policy_json",
+                    "context",
+                    "opening_message_json",
 
-                "version",
-                "record_status",
-                "visibility",
-                "human_mention_notify_mode",
-            ],
-            &[("gmt_modified", self.flavor.now())],
+                    "version",
+                    "record_status",
+                    "visibility",
+                    "human_mention_notify_mode",
+                ],
+                &[("gmt_modified", self.flavor.now())],
+            ),
+            // The incoming switch value is authoritative only when the
+            // upsert explicitly turns it on; an omitted (false) value
+            // preserves the stored switch while the row stays a publishable
+            // public normal group. SQLite DO UPDATE sees pre-update values
+            // for unqualified columns, so the new visibility is read from
+            // `excluded`; MySQL assigns visibility before this clause.
+            match self.flavor {
+                DbSqlFlavor::Mysql => ", support_a2a = IF(VALUES(support_a2a) = 1, 1, \
+                     IF(group_kind = 'normal' AND visibility = 'public', support_a2a, 0))",
+                DbSqlFlavor::Sqlite => ", support_a2a = CASE WHEN excluded.support_a2a = 1 THEN 1 \
+                     WHEN bcs_groups.group_kind = 'normal' AND excluded.visibility = 'public' \
+                     THEN bcs_groups.support_a2a ELSE 0 END",
+            },
         )};
         let upsert_sql = format!(
-            "INSERT INTO bcs_groups (group_id, label, status, driver_bot, originator, env, routing_policy_json, context, opening_message_json, group_kind, dm_pair_key, group_strategy, service_group_uuid, service_mode, version, record_status, visibility, human_mention_notify_mode, gmt_create, gmt_modified) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, {now}, {now}) \
+            "INSERT INTO bcs_groups (group_id, label, status, driver_bot, originator, env, routing_policy_json, context, opening_message_json, group_kind, dm_pair_key, group_strategy, service_group_uuid, service_mode, version, record_status, visibility, human_mention_notify_mode, support_a2a, gmt_create, gmt_modified) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, {now}, {now}) \
              {upsert}",
             now = self.flavor.now(),
             upsert = upsert_clause,
@@ -157,6 +177,7 @@ impl MySqlGroupStore {
                 Value::from(g_record_status.as_str()),
                 Value::from(g_visibility.as_str()),
                 Value::from(g_notify_mode_str),
+                Value::from(group.support_a2a),
             ],
         )));
 
@@ -214,137 +235,16 @@ impl MySqlGroupStore {
         } else {
             info!(group_id = %group_id, duration_ms = %elapsed.as_millis(), "upsert");
         }
-        // Update cache
+        // On the conflict-update path the committed row is the preserved
+        // candidate (e.g. the stored switch that legacy inputs omit), not the
+        // local struct: drop the cached image instead of caching a stale one.
         {
             let mut cache = self.cache.write().await;
-            cache.insert(group_id, group);
-        }
-        Ok(())
-    }
-
-    pub(crate) async fn patch_mutable_fields_sql(
-        &self,
-        id: &str,
-        patch: GroupMutableFieldsPatch,
-    ) -> ServiceResult<()> {
-        if self.provider_scope_guard && patch.visibility.is_some() {
-            return self.guarded_legacy_mutation(id, GroupEventfulMutation::PatchMutableFields(patch)).await;
-        }
-        let routing_policy_snapshot = match patch.default_bot_final_delivery {
-            Some(delivery) => Some((
-                delivery,
-                self.load_raw_routing_policy_json(id)
-                    .await?
-                    .ok_or_else(|| ServiceError::GroupNotFound(id.to_string()))?,
-            )),
-            None => {
-                self.try_get(id)
-                    .await?
-                    .ok_or_else(|| ServiceError::GroupNotFound(id.to_string()))?;
-                None
-            }
-        };
-
-        if let Some(labels)=&patch.catalog_labels {
-            let current=self.try_get(id).await?.ok_or_else(||ServiceError::GroupNotFound(id.into()))?;
-            validate_catalog_labels(&current,Some(labels))?;
-        }
-        let updates_card = patch.label.is_some() || patch.context.is_some() || patch.catalog_labels.is_some();
-        let mut assignments = Vec::new();
-        let mut params = Vec::new();
-        if let Some(label) = patch.label {
-            assignments.push("label = ?".to_string());
-            params.push(Value::from(label.as_str()));
-        }
-        if let Some(context) = patch.context {
-            assignments.push("context = ?".to_string());
-            params.push(Value::from(context.as_str()));
-        }
-        if let Some(opening_message) = patch.opening_message {
-            let json = opening_message
-                .as_ref()
-                .map(serde_json::to_string)
-                .transpose()
-                .map_err(|error| {
-                    ServiceError::InternalError(format!("serialize opening_message: {error}"))
-                })?;
-            assignments.push("opening_message_json = ?".to_string());
-            params.push(Value::from(json.as_deref()));
-        }
-        if let Some(visibility) = patch.visibility {
-            assignments.push("visibility = ?".to_string());
-            params.push(Value::from(visibility.as_str()));
-        }
-        if let Some(mode) = patch.human_mention_notify_mode {
-            assignments.push("human_mention_notify_mode = ?".to_string());
-            params.push(Value::from(Self::human_mention_notify_mode_to_str(mode)));
-        }
-        let mut guard_routing_policy = false;
-        if let Some((delivery, stored_json)) = &routing_policy_snapshot {
-            let policy_json = patch_stored_routing_policy_json(stored_json.as_deref(), *delivery)?;
-            if stored_json.as_deref() != Some(policy_json.as_str()) {
-                assignments.push("routing_policy_json = ?".to_string());
-                params.push(Value::from(policy_json));
-                guard_routing_policy = true;
-            }
-        }
-        if assignments.is_empty() && patch.catalog_labels.is_none() {
-            if routing_policy_snapshot.is_some() {
-                self.cache.write().await.remove(id);
-            }
-            return Ok(());
-        }
-        assignments.push(self.flavor.set_modified_now().to_string());
-        params.push(Value::from(id));
-        params.push(Value::from(self.env.as_str()));
-        let mut sql = format!(
-            "UPDATE bcs_groups SET {} WHERE group_id = ? AND env = ?",
-            assignments.join(", ")
-        );
-        if guard_routing_policy {
-            sql.push_str(match self.flavor {
-                DbSqlFlavor::Mysql => " AND routing_policy_json <=> ?",
-                DbSqlFlavor::Sqlite => " AND routing_policy_json IS ?",
-            });
-            let stored_json = routing_policy_snapshot
-                .as_ref()
-                .and_then(|(_, stored_json)| stored_json.as_deref());
-            params.push(Value::from(stored_json));
-        }
-        let affected_rows = if updates_card {
-            let statement = DbStatement::with_params(&sql, params);
-            let write = if guard_routing_policy {
-                DbTransactionStep::ExecuteChecked { statement, expected_affected_rows: 1 }
+            if create_only {
+                cache.insert(group_id, group);
             } else {
-                DbTransactionStep::Execute(statement)
-            };
-            let mut steps=vec![write,self.card_template_upsert_step(id)?];
-            if let Some(labels)=&patch.catalog_labels { steps.push(self.catalog_labels_step(id,labels)?); }
-            match self.db.plugin().transaction(steps).await {
-                Ok(results) => match results.first() {
-                    Some(DbTransactionStepResult::Executed(result)) => result.affected_rows,
-                    _ => return Err(ServiceError::InternalError("Missing Group patch result".into())),
-                },
-                // The transaction has rolled back. Reuse the zero-row path
-                // below to invalidate cache and distinguish deletion from CAS conflict.
-                Err(DbError::ConditionFailed { .. }) if guard_routing_policy => 0,
-                Err(error) => return Err(ServiceError::InternalError(error.to_string())),
+                cache.remove(&group_id);
             }
-        } else {
-            self.db.execute_with(&self.logical_db, &sql, params).await
-                .map_err(|error| ServiceError::InternalError(error.to_string()))?
-        };
-
-        // Invalidate instead of reconstructing the row so hidden routing fields
-        // changed concurrently are always reloaded from the authoritative store.
-        self.cache.write().await.remove(id);
-        if affected_rows == 0 && self.try_get(id).await?.is_none() {
-            return Err(ServiceError::GroupNotFound(id.to_string()));
-        }
-        if affected_rows == 0 && guard_routing_policy {
-            return Err(ServiceError::Conflict(format!(
-                "Group '{id}' routing policy changed concurrently"
-            )));
         }
         Ok(())
     }
@@ -733,7 +633,7 @@ impl MySqlGroupStore {
         }
 
         let update_sql = format!(
-            "UPDATE bcs_groups SET visibility = ?, {} WHERE group_id = ? AND env = ?",
+            "UPDATE bcs_groups SET support_a2a = CASE WHEN ? = 'public' THEN support_a2a ELSE 0 END, visibility = ?, {} WHERE group_id = ? AND env = ?",
             self.flavor.set_modified_now(),
         );
         self.db
@@ -741,6 +641,7 @@ impl MySqlGroupStore {
                 &self.logical_db,
                 &update_sql,
                 vec![
+                    Value::from(visibility),
                     Value::from(visibility),
                     Value::from(id),
                     Value::from(self.env.as_str()),
@@ -758,6 +659,7 @@ impl MySqlGroupStore {
             let mut cache = self.cache.write().await;
             if let Some(group) = cache.get_mut(id) {
                 group.visibility = visibility.to_string();
+                if visibility != "public" { group.support_a2a = false; }
             }
         }
         Ok(())

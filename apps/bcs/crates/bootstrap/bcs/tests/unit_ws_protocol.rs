@@ -143,6 +143,7 @@ async fn test_group_chat_routing_no_mention() {
         version: 1,
         record_status: "active".to_string(),
         visibility: "private".to_string(),
+        support_a2a: false,
     };
 
     // No @mention → driver gets Send, expert gets Inject
@@ -206,6 +207,7 @@ async fn test_group_chat_routing_with_mention() {
         version: 1,
         record_status: "active".to_string(),
         visibility: "private".to_string(),
+        support_a2a: false,
     };
 
     // @mention → mentioned gets Send, others get Inject
@@ -269,6 +271,7 @@ async fn test_group_chat_sender_exclusion() {
         version: 1,
         record_status: "active".to_string(),
         visibility: "private".to_string(),
+        support_a2a: false,
     };
 
     // Bot sender → sender excluded from targets
@@ -330,6 +333,7 @@ async fn test_real_person_sends_to_group() {
         version: 1,
         record_status: "active".to_string(),
         visibility: "private".to_string(),
+        support_a2a: false,
     };
 
     // Real person "user_zhangsan" sends message (not a participant bot_id)
@@ -543,6 +547,7 @@ async fn test_all_mention_routing() {
         version: 1,
         record_status: "active".to_string(),
         visibility: "private".to_string(),
+        support_a2a: false,
     };
 
     // @ALL → everyone gets Send
@@ -592,6 +597,7 @@ async fn test_invalid_mention_ignored() {
         version: 1,
         record_status: "active".to_string(),
         visibility: "private".to_string(),
+        support_a2a: false,
     };
 
     // @unknown is not a participant
@@ -641,6 +647,7 @@ async fn test_single_participant_group() {
         version: 1,
         record_status: "active".to_string(),
         visibility: "private".to_string(),
+        support_a2a: false,
     };
 
     // Message from the only participant → no targets (self excluded)

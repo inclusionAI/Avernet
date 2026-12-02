@@ -469,6 +469,7 @@ impl GroupManagementService for RecordingGroupManagement {
             latest_running_session_id: None,
             initial_run: None,
             visibility: "private".to_string(),
+            support_a2a: false,
             human_mention_notify_mode: bcs_service_api::HumanMentionNotifyMode::All,
         };
         self.create_dm_calls.lock().await.push(cmd);
@@ -517,6 +518,7 @@ impl GroupManagementService for RecordingGroupManagement {
             latest_running_session_id: None,
             initial_run: None,
             visibility: "private".to_string(),
+            support_a2a: false,
             human_mention_notify_mode: bcs_service_api::HumanMentionNotifyMode::All,
         };
         self.status_calls.lock().await.push(cmd);
@@ -583,6 +585,7 @@ impl GroupManagementService for RecordingGroupManagement {
             latest_running_session_id: None,
             initial_run: None,
             visibility: "private".to_string(),
+            support_a2a: false,
             human_mention_notify_mode: bcs_service_api::HumanMentionNotifyMode::All,
         };
         self.terminate_calls.lock().await.push(cmd);
@@ -615,6 +618,7 @@ impl GroupManagementService for RecordingGroupManagement {
             latest_running_session_id: None,
             initial_run: None,
             visibility: "private".to_string(),
+            support_a2a: false,
             human_mention_notify_mode: bcs_service_api::HumanMentionNotifyMode::All,
         };
         self.label_calls.lock().await.push(cmd);
@@ -842,6 +846,7 @@ fn detail_from_create(cmd: &GroupCreateCommand) -> GroupDetailResult {
         latest_running_session_id: None,
         initial_run: None,
         visibility: "private".to_string(),
+        support_a2a: false,
         human_mention_notify_mode: bcs_service_api::HumanMentionNotifyMode::All,
     }
 }

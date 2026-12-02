@@ -45,6 +45,7 @@ fn openapi_request(visibility: GroupVisibility) -> CreateGroup {
             context: None,
             opening_message: None,
             visibility,
+            support_a2a: None,
             driver_bot_uuid: LEAD.into(),
             participants: vec![CreateParticipant {
                 actor_id: MEMBER.into(),
@@ -93,6 +94,7 @@ fn core_request(strategy: GroupStrategy) -> GroupCreateCommand {
         group_strategy: Some(strategy),
         originator: Some(HUMAN.into()),
         visibility: None,
+        support_a2a: false,
         provisioning: false,
     }
 }

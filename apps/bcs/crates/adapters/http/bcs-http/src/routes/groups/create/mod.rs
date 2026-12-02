@@ -65,6 +65,18 @@ pub(crate) async fn create_group_without_inline_subscriptions(
     let start_initial_run = req.create_initial_session && req.start_initial_run.unwrap_or(true);
     let caller_actor_id = resolve_group_create_caller(&state, &headers, &uri).await?;
     validate_legacy_opening_message(&req)?;
+    // An explicit A2A enable is judged against this write's final kind and
+    // visibility here, before any DM pair reuse, definition save, or Group
+    // write (spec §3): DM Groups and non-public visibility can never carry
+    // the switch. The management use case re-decides the same gates on the
+    // committed row.
+    if req.support_a2a == Some(true)
+        && (req.group_kind.as_deref() == Some("dm") || req.visibility.as_deref() != Some("public"))
+    {
+        return Err(HttpAdapterError::BadRequest(
+            "support_a2a requires a public normal collaboration group".to_string(),
+        ));
+    }
     let collaboration_definition_yaml = req.collaboration_definition_yaml.clone();
     let auto_start_on_service_invocation = req.auto_start_on_service_invocation.unwrap_or(false);
     let group_kind = req
@@ -182,6 +194,9 @@ pub(crate) async fn create_group_without_inline_subscriptions(
     };
     let cmd = GroupCreateCommand {
         catalog_labels:req.catalog_labels.map(|input|state.services.group_management.normalize_catalog_labels(input)).transpose().map_err(|e|group_use_case_error_to_http(e.into()))?,
+        // The create command resolves the omitted value to a concrete
+        // false here; only an explicit request can persist a true switch.
+        support_a2a: req.support_a2a.unwrap_or(false),
         human_mention_notify_mode: req.human_mention_notify_mode,
         create_initial_session: req.create_initial_session,
         group_id: req.id,

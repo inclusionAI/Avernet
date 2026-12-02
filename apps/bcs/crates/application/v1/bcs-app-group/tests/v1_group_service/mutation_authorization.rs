@@ -128,6 +128,7 @@ async fn tenant_metadata_does_not_restrict_bot_collaboration() {
                 context: None,
                 opening_message: None,
                 visibility: GroupVisibility::Private,
+                support_a2a: None,
                 driver_bot_uuid: "driver".into(),
                 participants: vec![CreateParticipant {
                     actor_id: "worker".into(),
@@ -246,6 +247,7 @@ async fn state_machine_patch_failure_does_not_commit_requested_changes() {
                 context: None,
                 opening_message: None,
                 visibility: GroupVisibility::Private,
+                support_a2a: None,
                 driver_bot_uuid: "driver".into(),
                 participants: vec![CreateParticipant {
                     actor_id: "helper".into(),
@@ -326,6 +328,7 @@ async fn create_gates_driver_against_bot_originator_by_friendship() {
                 context: None,
                 opening_message: None,
                 visibility: GroupVisibility::Private,
+                support_a2a: None,
                 driver_bot_uuid: "driver".into(),
                 participants: Vec::new(),
                 collaboration: CollaborationConfiguration::Chat(ChatConfiguration {
@@ -359,6 +362,7 @@ async fn bot_originator_rejects_non_friend_protected_participant() {
                 context: None,
                 opening_message: None,
                 visibility: GroupVisibility::Private,
+                support_a2a: None,
                 driver_bot_uuid: "driver".into(),
                 participants: vec![CreateParticipant {
                     actor_id: "helper".into(),
@@ -395,6 +399,7 @@ async fn create_propagates_protected_participant_friendship_lookup_failure() {
                 context: None,
                 opening_message: None,
                 visibility: GroupVisibility::Private,
+                support_a2a: None,
                 driver_bot_uuid: "driver".into(),
                 participants: vec![CreateParticipant {
                     actor_id: "helper".into(),

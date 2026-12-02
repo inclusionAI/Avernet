@@ -6,8 +6,8 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
 use bcs_service_api::application::v1::{
     AddGroupParticipant, AuthenticatedCaller, CreateGroup, DeleteGroup, DeleteGroupParticipant,
-    EventSubscription, GetGroup, GroupDetail, ListGroups, ListPublicGroups, UpdateGroup,
-    UpdateGroupParticipant,
+    EventSubscription, GetGroup, GroupDetail, GroupPatch, ListGroups, ListPublicGroups,
+    DisableGroupA2a, UpdateGroup, UpdateGroupParticipant,
 };
 use serde::Serialize;
 
@@ -171,12 +171,29 @@ async fn update_group(
 ) -> Result<Response, ErrorResponse> {
     let Path(group_id) = path.map_err(|error| invalid_request(&request_id, error.body_text()))?;
     let Json(body) = body.map_err(|error| invalid_request(&request_id, error.body_text()))?;
+    let patch: GroupPatch = body.into();
+    if patch.is_a2a_withdrawal_only() {
+        // Standalone A2A withdrawal (spec §3 switch constraint 2): after the
+        // ordinary parse/auth gates this request disables the switch
+        // without a StateMachine definition/Runner and returns the
+        // withdrawal receipt inside the management envelope.
+        let receipt = state
+            .group_service
+            .disable_a2a(DisableGroupA2a { caller, group_id })
+            .await
+            .map_err(|error| application_error_response(&request_id, error))?;
+        return Ok((
+            StatusCode::OK,
+            Json(Envelope::success(20_000, "OK", receipt, request_id.0)),
+        )
+            .into_response());
+    }
     let result = state
         .group_service
         .update(UpdateGroup {
             caller,
             group_id,
-            patch: body.into(),
+            patch,
         })
         .await
         .map_err(|error| application_error_response(&request_id, error))?;

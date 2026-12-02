@@ -34,11 +34,27 @@ pub struct GroupCore {
 impl GroupCore {
     async fn mutate_snapshot_impl(&self, command: GroupMutationCommand, capture_labels: bool) -> ServiceResult<bcs_service_api::types::GroupMutationSnapshot> {
         let _policy_read = match &self.policy_gate { Some(gate) => Some(gate.read().await), None => None };
-        let current = self
-            .repo
-            .try_get(&command.group_id)
-            .await?
-            .ok_or_else(|| ServiceError::GroupNotFound(command.group_id.clone()))?;
+        // Spec §3 evaluation rule 1: an explicit `support_a2a` or visibility
+        // PATCH re-decides eligibility from one authoritative master read —
+        // never the display cache — and the no-op result below is
+        // linearized at that same read.
+        let patch_reread_required = matches!(
+            &command.mutation,
+            GroupMutationKind::PatchMutableFields(patch)
+                if patch.support_a2a.is_some() || patch.visibility.is_some()
+        );
+        let current = if patch_reread_required {
+            self.repo
+                .read_detail_snapshot(&command.group_id)
+                .await?
+                .ok_or_else(|| ServiceError::GroupNotFound(command.group_id.clone()))?
+                .group
+        } else {
+            self.repo
+                .try_get(&command.group_id)
+                .await?
+                .ok_or_else(|| ServiceError::GroupNotFound(command.group_id.clone()))?
+        };
         if let Some(registry) = &self.collaboration_registry {
             let mut actors = current.participants.iter().map(|p| p.bot_uuid.clone()).collect::<Vec<_>>();
             match &command.mutation {
@@ -246,6 +262,13 @@ impl GroupCoreService for GroupCore {
         self.repo.read_human_notify_policy(group_id).await
     }
 
+    async fn read_publication_snapshot(
+        &self,
+        group_id: &str,
+    ) -> ServiceResult<Option<bcs_service_api::types::GroupPublicationSnapshot>> {
+        self.repo.read_publication_snapshot(group_id).await
+    }
+
     async fn finalize_provisioning(&self, command: FinalizeGroupProvisioning) -> ServiceResult<()> {
         let id = command.group_id.clone();
         self.repo.finalize_provisioning(command).await?;
@@ -344,7 +367,9 @@ impl GroupCoreService for GroupCore {
     }
 
     async fn update_status(&self, id: &str, status: GroupStatus) -> ServiceResult<()> {
-        self.repo.update_status(id, status).await
+        self.repo.update_status(id, status).await?;
+        self.catalog_changed(id);
+        Ok(())
     }
 
     async fn terminate(&self, id: &str, caller_bot_id: &str) -> ServiceResult<Group> {
@@ -363,7 +388,7 @@ impl GroupCoreService for GroupCore {
             )));
         }
 
-        self.repo.update_status(id, GroupStatus::Completed).await?;
+        self.update_status(id, GroupStatus::Completed).await?;
         self.repo
             .get(id)
             .await
@@ -695,6 +720,27 @@ fn prepare_group_mutation(
                 && group.human_mention_notify_mode != mode
             {
                 changed_fields.push("human_mention_notify_mode");
+            }
+            if let Some(supported) = patch.support_a2a {
+                // Validate the request against the post-commit candidate:
+                // an explicit true is only legal while the group stays a
+                // publishable public normal group. The candidate functions
+                // enforce it again under the row lock.
+                let effective_visibility =
+                    patch.visibility.as_deref().unwrap_or(&group.visibility);
+                if supported
+                    && (group.group_kind != GroupKind::Normal
+                        || effective_visibility != "public")
+                {
+                    return Err(ServiceError::InvalidOperation {
+                        message: "support_a2a requires a public normal collaboration group"
+                            .to_string(),
+                        request_id: None,
+                    });
+                }
+                if group.support_a2a != supported {
+                    changed_fields.push("support_a2a");
+                }
             }
             if changed_fields.is_empty() {
                 return Ok(None);
