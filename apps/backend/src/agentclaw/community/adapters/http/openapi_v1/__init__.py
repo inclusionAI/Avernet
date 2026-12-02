@@ -195,6 +195,7 @@ from .bots.acli_clis import router as acli_clis_router
 from .bots.cli_tools import router as cli_tools_router
 from .bots.config_manifest import router as config_manifest_router
 from .bots.config_manifest_apply import router as config_manifest_apply_router
+from .bots.config_manifest_export import router as config_manifest_export_router
 from .bots.create_with_manifest import router as create_with_manifest_router
 from .bots.copy import router as bot_copy_router
 from .bots.collaboration_repair import router as collaboration_repair_router
@@ -428,6 +429,9 @@ _ADDRESSED_BOT_SUBGROUPS = [
     # grant rather than the own-bot one.
     config_manifest_router,
     config_manifest_apply_router,
+    # Export reads a bot's configuration on the manifest's own read bar and
+    # addresses a shared bot the same way; it writes nothing.
+    config_manifest_export_router,
     # The genome registry is collaborator-scoped on the manifest's bars
     # (MEMBER to read, ADMIN to record) and addresses a shared bot the same way.
     genome_router,

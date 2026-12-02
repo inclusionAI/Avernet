@@ -205,6 +205,13 @@ ADMISSION: dict[tuple[str, str], AdmissionMode] = {
         "GET",
         "/openapi/v1/bots/{bot_id}/config-manifest/last-apply",
     ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
+    # Export reads the same bot configuration the group above reads, at the same
+    # MEMBER bar, so it takes the same mode: the owner arrives on the wire and
+    # the grant is checked against that addressed owner.
+    (
+        "POST",
+        "/openapi/v1/bots/{bot_id}/config-manifest/export",
+    ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
     **TASK_BBS_ADMISSION,
     # W9's CLI tools sit beside the config manifest and for the same reason:
     # collaborator-scoped (MEMBER to read, ADMIN to write), so the owner arrives
