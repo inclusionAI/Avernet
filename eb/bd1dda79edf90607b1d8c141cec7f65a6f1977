@@ -1,0 +1,31 @@
+apps/bcs/crates/application/bcs-app-a2a-bot/Cargo.toml
+  s_574509ea4d8883::t_8b6e6f6d4d2578 27
+apps/bcs/crates/application/bcs-app-a2a-bot/src/management.rs
+  s_574509ea4d8883::t_40c9e7b74b88fc 261,297
+apps/bcs/crates/application/bcs-app-a2a-bot/tests/support/catalog_label_updates.rs
+  s_574509ea4d8883::t_d9ee6c96da91a7 69-70
+apps/bcs/crates/application/bcs-app-a2a-bot/tests/support/catalog_notifications.rs
+  s_574509ea4d8883::t_f9429ea6307d0e 42-50,76
+apps/bcs/crates/service-api/bcs-service-api/src/core/a2a_bot.rs
+  s_574509ea4d8883::t_fa9bb0cfb8e832 38-40
+apps/bcs/crates/services/bcs-bot/src/core/a2a_bot.rs
+  s_574509ea4d8883::t_1b34c64f587ab5 86
+apps/bcs/specs/2026-11-13-agentcard-fuse-sync/spec.md
+  s_574509ea4d8883::t_3f68627ae7d657 76,129-130
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "ebbd1dda79edf90607b1d8c141cec7f65a6f1977",
+  "prompts": {},
+  "sessions": {
+    "s_574509ea4d8883": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22f9f-0cfa-79e2-9df1-ef405fdc0b1a",
+        "model": "gpt-6-sol"
+      },
+      "human_author": "lifang-yangwang <lifang.shen@antgroup.com>"
+    }
+  }
+}

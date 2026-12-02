@@ -1,0 +1,30 @@
+apps/evolution/src/avernet_evolution/core/evolution_strategy/strategies/clawevolve.py
+  h_7a798d84ef6599 41-45
+apps/evolution/tests/test_clawevolve.py
+  h_7a798d84ef6599 41-48
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-plan/clawevolve_plan/discovery/agent.py
+  h_7a798d84ef6599 65,125-127,213-235,237,239,241,446,450
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-plan/tests/test_discovery_agent.py
+  h_7a798d84ef6599 328-366
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-workflow/scripts/handlers/clawevolve_optimize_run.py
+  h_7a798d84ef6599 4820,4822-4823,4827-4828
+apps/evolverun/clawweb-skills/clawevolve-skills/platform/clawevolve_runtime/runtime.py
+  h_7a798d84ef6599 138-139,141
+apps/evolverun/clawweb-skills/clawevolve-skills/scripts/clawevolve_async_runner.sh
+  h_7a798d84ef6599 175,181-182,184
+apps/evolverun/clawweb-skills/clawevolve-skills/scripts/clawevolve_message_initializer.sh
+  h_7a798d84ef6599 42,48-49,51
+apps/evolverun/clawweb-skills/clawevolve-skills/scripts/clawevolve_startup_failure.py
+  h_7a798d84ef6599 4,28-30
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8ac42c410826818bd1dd03e1eda8573877d0d231",
+  "prompts": {},
+  "humans": {
+    "h_7a798d84ef6599": {
+      "author": "chongwen.zcw <chongwen.zcw@antfin.com>"
+    }
+  }
+}
