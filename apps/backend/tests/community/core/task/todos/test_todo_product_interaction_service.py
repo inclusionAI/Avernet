@@ -861,7 +861,10 @@ def test_send_uses_local_request_id_and_current_rollout_metadata() -> None:
 
     result = asyncio.run(
         service.send_interaction(
-            todo_id="todo_1", actor_id="human_1", message="请重新执行"
+            todo_id="todo_1",
+            actor_id="human_1",
+            actor_name="Human One",
+            message="请重新执行",
         )
     )
 
@@ -873,6 +876,7 @@ def test_send_uses_local_request_id_and_current_rollout_metadata() -> None:
     assert products.calls[-1]["interactive_context"] == "请重新执行"
     assert repository.rows[result.interaction_id].expected_revision == 7
     assert repository.rows[result.interaction_id].request_message == "请重新执行"
+    assert repository.rows[result.interaction_id].actor_name == "Human One"
 
 
 def test_version_conflict_is_failed_not_replayed() -> None:
@@ -884,7 +888,10 @@ def test_version_conflict_is_failed_not_replayed() -> None:
 
     result = asyncio.run(
         service.send_interaction(
-            todo_id="todo_1", actor_id="human_1", message="请重新执行"
+            todo_id="todo_1",
+            actor_id="human_1",
+            actor_name="Human One",
+            message="请重新执行",
         )
     )
 
@@ -902,7 +909,10 @@ def test_timeout_becomes_delivery_unknown() -> None:
 
     result = asyncio.run(
         service.send_interaction(
-            todo_id="todo_1", actor_id="human_1", message="请重新执行"
+            todo_id="todo_1",
+            actor_id="human_1",
+            actor_name="Human One",
+            message="请重新执行",
         )
     )
 
@@ -927,7 +937,10 @@ def test_cancel_only_project_cancelled_after_protocol_shutdown() -> None:
 
     stop = asyncio.run(
         service.cancel_interaction(
-            todo_id="todo_1", actor_id="human_1", interaction_id="int_1"
+            todo_id="todo_1",
+            actor_id="human_1",
+            actor_name="Human One",
+            interaction_id="int_1",
         )
     )
 
@@ -946,7 +959,10 @@ def test_local_rollout_fence_write_failure_is_not_hidden_as_runtime_failure() ->
     with pytest.raises(RuntimeError, match="database write failed"):
         asyncio.run(
             service.send_interaction(
-                todo_id="todo_1", actor_id="human_1", message="请重新执行"
+                todo_id="todo_1",
+                actor_id="human_1",
+                actor_name="Human One",
+                message="请重新执行",
             )
         )
 
@@ -960,7 +976,10 @@ def test_failed_state_write_failure_is_reported() -> None:
     with pytest.raises(RuntimeError, match="database write failed"):
         asyncio.run(
             service.send_interaction(
-                todo_id="todo_1", actor_id="human_1", message="请重新执行"
+                todo_id="todo_1",
+                actor_id="human_1",
+                actor_name="Human One",
+                message="请重新执行",
             )
         )
     assert repository is not None
@@ -975,7 +994,10 @@ def test_unknown_state_write_failure_is_reported() -> None:
     with pytest.raises(RuntimeError, match="database write failed"):
         asyncio.run(
             service.send_interaction(
-                todo_id="todo_1", actor_id="human_1", message="请重新执行"
+                todo_id="todo_1",
+                actor_id="human_1",
+                actor_name="Human One",
+                message="请重新执行",
             )
         )
     assert repository is not None

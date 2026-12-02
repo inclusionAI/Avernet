@@ -33,6 +33,7 @@ class TodoProductInteractionServiceProtocol(Protocol):
         *,
         todo_id: str,
         actor_id: str,
+        actor_name: str,
         message: str,
         reply_to_interaction_id: str | None = None,
     ) -> TodoProductInteraction: ...
@@ -43,6 +44,7 @@ class TodoProductInteractionServiceProtocol(Protocol):
         *,
         todo_id: str,
         actor_id: str,
+        actor_name: str,
         interaction_id: str,
     ) -> TodoProductInteraction: ...
 

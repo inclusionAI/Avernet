@@ -22,6 +22,7 @@ from agentclaw.community.adapters.http.openapi_v1.principal import (
     call_user,
     USER_ID_DESCRIPTION,
     caller_owner_id,
+    caller_user_display_name,
     refuse_app_only_caller,
 )
 from agentclaw.community.adapters.http.openapi_v1.responses import (
@@ -703,6 +704,7 @@ async def create_todo_product_interaction(
     result = await service.send_interaction(
         todo_id=todo_id,
         actor_id=actor_id,
+        actor_name=caller_user_display_name(principal),
         message=body.message,
         reply_to_interaction_id=body.reply_to_interaction_id,
     )
@@ -730,6 +732,7 @@ async def cancel_todo_product_interaction(
     result = await service.cancel_interaction(
         todo_id=todo_id,
         actor_id=actor_id,
+        actor_name=caller_user_display_name(principal),
         interaction_id=interaction_id,
     )
     return envelope(TodoProductInteractionResponseSchema.from_record(result), request)
