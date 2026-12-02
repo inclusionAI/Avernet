@@ -59,11 +59,6 @@ substring/leading-zero identity inference, snapshot refresh or NULL backfill occ
 Pending creation is serialized by the write transaction; MySQL-compatible writers
 lock the owning `flow_runs` row before the pending lookup, so concurrent workers
 reuse the committed pending card or fail without inserting a second pending row.
-In direct mode the same transaction checks the shared audited-retry mailbox
-before pending reuse or insert. A `v2_managed` owner blocks both, including when
-the parent row is missing. The reserved `audited-retry-card-web` delivery mode
-is neither writable nor reusable by this path. An older schema with no mailbox
-still permits ordinary creation.
 
 Direct creation captures trusted `flow_runs.params_json`/`input_json` in its
 transaction. API creation sends notification fields only: source JSON and snapshot

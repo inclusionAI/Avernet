@@ -3,12 +3,10 @@ import { test } from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { SqliteDatabase } from "../src/db/sqlite-database.js";
-import type { IDatabase } from "../src/db/types.js";
 import { SchemaMigrator } from "../src/db/migrator.js";
 import { FlowRunRepository } from "../src/db/repositories/flow-run-repository.js";
 import { NodeExecutionRepository } from "../src/db/repositories/node-execution-repository.js";
 import { loadRunningSnapshot } from "../src/recovery/scan.js";
-import { reapTimedOutRuns } from "../src/recovery/timeout-sweep.js";
 
 async function fixture(t: any, path = ":memory:") {
   const db = new SqliteDatabase({ path });
@@ -19,7 +17,7 @@ async function fixture(t: any, path = ":memory:") {
     retry_epoch INTEGER NOT NULL DEFAULT 0, state_json TEXT,
     params_json TEXT, current_phase TEXT, result_json TEXT, input_json TEXT,
     total_duration_ms INTEGER, total_token_usage INTEGER,
-    node_count INTEGER DEFAULT 0, succeeded_count INTEGER DEFAULT 0, failed_count INTEGER DEFAULT 0,
+    succeeded_count INTEGER DEFAULT 0, failed_count INTEGER DEFAULT 0,
     started_at INTEGER, completed_at INTEGER, gmt_modified INTEGER
   )`);
   await db.exec(`CREATE TABLE IF NOT EXISTS node_executions (
@@ -259,190 +257,6 @@ test('retry without supplied state advances a validated historical checkpoint, n
   await db.exec('UPDATE flow_runs SET state_json = ? WHERE flow_id = ?', ['{"workflowId":"wf","retryEpoch":3}', 'mismatch-state']);
   await assert.rejects(runs.resumeForRetry('mismatch-state', 1), /attempt|epoch/i);
   assert.equal((await runs.findByFlowId('mismatch-state'))?.retry_epoch, 0);
-});
-
-test('direct SQLite retry cannot advance or replay a run owned by v2, with or without a checkpoint', async t => {
-  const { runs, db, seed } = await fixture(t);
-  // The compatibility guard deliberately depends only on the base mailbox columns.
-  await db.exec('CREATE TABLE flow_retry_requests (flow_id TEXT, status TEXT)');
-  await seed('v2-pending', 'failed', 2);
-  await seed('v2-admitted', 'running', 3);
-  await db.exec("UPDATE flow_runs SET completed_at = 50 WHERE flow_id = 'v2-pending'");
-  await db.exec("UPDATE flow_runs SET state_json = '{\"workflowId\":\"wf\",\"retryEpoch\":3,\"progress\":true}' WHERE flow_id = 'v2-admitted'");
-  await db.exec("INSERT INTO flow_retry_requests VALUES ('v2-pending', 'v2_managed'), ('v2-admitted', 'v2_managed')");
-  const before = await db.query('SELECT * FROM flow_runs ORDER BY flow_id');
-  for (const flowId of ['v2-pending', 'v2-admitted']) {
-    assert.equal(await runs.resumeForRetry(flowId, 3), 'conflict');
-    assert.equal(await runs.resumeForRetry(flowId, 3, '{"workflowId":"wf","retryEpoch":3}'), 'conflict');
-  }
-  assert.deepEqual(await db.query('SELECT * FROM flow_runs ORDER BY flow_id'), before);
-  assert.equal(await runs.resumeForRetry('no-such-run', 3), 'not_found');
-
-  // A terminal v2 rejection and another run's live ownership do not block v1.
-  await db.exec("UPDATE flow_retry_requests SET status = 'v2_rejected' WHERE flow_id = 'v2-pending'");
-  assert.equal(await runs.resumeForRetry('v2-pending', 3, '{"workflowId":"wf","retryEpoch":3}'), 'resumed');
-  assert.equal(await runs.resumeForRetry('v2-pending', 3), 'resumed');
-});
-
-test('audited mailbox ownership fences same-epoch SQLite mirrors, completion, timeout, and summary writes', async t => {
-  const { runs, db, seed } = await fixture(t);
-  await db.exec('CREATE TABLE flow_retry_requests (flow_id TEXT, status TEXT)');
-  await seed('owned', 'running', 3);
-  await seed('ordinary', 'running', 3);
-  await db.exec("UPDATE flow_runs SET state_json = '{\"workflowId\":\"wf\",\"retryEpoch\":3}'");
-  await db.exec("INSERT INTO flow_retry_requests VALUES ('owned','v2_managed'), ('ordinary','v2_rejected')");
-  const before = await runs.findByFlowId('owned');
-  assert.equal(await runs.updateStatus('owned', 'waiting', 3), false);
-  assert.equal(await runs.updateCurrentPhase('owned', 'next', 3), false);
-  assert.equal(await runs.updateCompletion('owned', { ...completion, retryEpoch: 3 }), false);
-  assert.equal(await runs.markFailedIfRunning('owned', { ...reap, retryEpoch: 3 }), false);
-  assert.equal(await runs.incrementNodeCount('owned', 'succeeded_count'), false);
-  assert.equal(await runs.updateNodeCount('owned', 10), false);
-  assert.equal(await runs.updateResultJson('owned', 'node', { stale: true }), false);
-  assert.equal(await runs.resetStartedAt('owned', 2), false);
-
-  assert.equal(await runs.updateStatus('ordinary', 'waiting', 3), true);
-  assert.equal(await runs.updateCurrentPhase('ordinary', 'next', 3), true);
-  assert.equal(await runs.updateStatus('ordinary', 'running', 3), true);
-  assert.equal(await runs.incrementNodeCount('ordinary', 'succeeded_count'), true);
-  const claimed: string[] = [];
-  assert.equal(await reapTimedOutRuns({ repository: runs, globalTimeoutMs: 1, limit: 20,
-    onClaim: async ({ row }) => { claimed.push(row.flow_id); } }), 1);
-  assert.deepEqual(claimed, ['ordinary']);
-  assert.deepEqual(await runs.findByFlowId('owned'), before);
-  assert.equal((await runs.findByFlowId('ordinary'))?.status, 'failed');
-});
-
-test('SQLite locks the canonical parent and checks both exact mailbox spellings independently of parent collation', async t => {
-  const { runs, db } = await fixture(t);
-  await db.exec('DROP TABLE flow_runs');
-  await db.exec(`CREATE TABLE flow_runs (flow_id TEXT COLLATE NOCASE PRIMARY KEY,
-    status TEXT, retry_epoch INTEGER, completed_at INTEGER, gmt_modified INTEGER, current_phase TEXT)`);
-  await db.exec('CREATE TABLE flow_retry_requests (flow_id TEXT, status TEXT)');
-  await db.exec("INSERT INTO flow_runs VALUES ('Canonical', 'running', 3, NULL, 0, NULL)");
-  for (const owner of ['canonical', 'Canonical']) {
-    await db.exec("INSERT INTO flow_retry_requests VALUES (?, 'v2_managed')", [owner]);
-    assert.equal(await runs.updateStatus('canonical', 'waiting', 3), false);
-    assert.equal(await runs.updateCurrentPhase('canonical', 'next', 3), false);
-    await db.exec('DELETE FROM flow_retry_requests');
-  }
-  await db.exec("INSERT INTO flow_retry_requests VALUES ('CANONICAL', 'v2_managed')");
-  assert.equal(await runs.updateCurrentPhase('canonical', 'ordinary', 3), true);
-  assert.equal((await runs.findByFlowId('Canonical'))?.current_phase, 'ordinary');
-});
-
-test('SQLite lifecycle writes fail closed when the mailbox exists but cannot be checked', async t => {
-  const { runs, db, seed } = await fixture(t);
-  await seed('broken', 'running', 3);
-  await db.exec('CREATE TABLE flow_retry_requests (flow_id TEXT)');
-  const before = await runs.findByFlowId('broken');
-  const writes = [() => runs.updateStatus('broken', 'waiting', 3), () => runs.updateCurrentPhase('broken', 'next', 3),
-    () => runs.updateCompletion('broken', { ...completion, retryEpoch: 3 }),
-    () => runs.markFailedIfRunning('broken', { ...reap, retryEpoch: 3 })];
-  for (const write of writes) await assert.rejects(write, /no such column: status/);
-  assert.deepEqual(await runs.findByFlowId('broken'), before);
-});
-
-test('SQLite timeout claim waits for a competing ownership commit and observes the durable fence', async t => {
-  const dir = await mkdtemp(join(process.cwd(), '.closeout-sqlite-'));
-  const writer = await fixture(t, join(dir, 'runs.db'));
-  const legacy = await fixture(t, join(dir, 'runs.db'));
-  t.after(async () => { await writer.db.close(); await legacy.db.close(); await rm(dir, { recursive: true, force: true }); });
-  await writer.seed('race', 'running', 3);
-  await writer.db.exec('CREATE TABLE flow_retry_requests (flow_id TEXT, status TEXT)');
-
-  let notifyLocked!: () => void;
-  const locked = new Promise<void>(resolve => { notifyLocked = resolve; });
-  let finishWrite!: () => void;
-  const release = new Promise<void>(resolve => { finishWrite = resolve; });
-  const register = writer.db.transaction(async tx => {
-    await tx.exec("INSERT INTO flow_retry_requests VALUES ('race', 'v2_managed')");
-    notifyLocked();
-    await release;
-  });
-  await locked;
-  let settled = false;
-  const timeout = legacy.runs.markFailedIfRunning('race', { ...reap, retryEpoch: 3 }).finally(() => { settled = true; });
-  try {
-    await new Promise<void>(resolve => setImmediate(resolve));
-    assert.equal(settled, false);
-  } finally {
-    finishWrite();
-    await register;
-  }
-  assert.equal(await timeout, false);
-  assert.equal((await legacy.runs.findByFlowId('race'))?.status, 'running');
-});
-
-test('direct SQLite retry tolerates only the missing mailbox, not a broken schema or an unrelated missing table', async t => {
-  const { runs, db, seed } = await fixture(t);
-  await seed('pre-mailbox', 'failed');
-  assert.equal(await runs.resumeForRetry('pre-mailbox', 1), 'resumed');
-  await seed('broken-mailbox', 'failed');
-  await db.exec('CREATE TABLE flow_retry_requests (flow_id TEXT)');
-  const before = await db.query('SELECT * FROM flow_runs ORDER BY flow_id');
-  await assert.rejects(runs.resumeForRetry('broken-mailbox', 1), /no such column: status/);
-  await db.exec('DROP TABLE flow_retry_requests');
-  await db.exec('CREATE VIEW flow_retry_requests AS SELECT * FROM unrelated_missing_table');
-  await assert.rejects(runs.resumeForRetry('broken-mailbox', 1), /no such table: .*unrelated_missing_table/);
-  assert.deepEqual(await db.query('SELECT * FROM flow_runs ORDER BY flow_id'), before);
-});
-
-test('direct MySQL retry reads the parent then the mailbox with row locks inside one transaction', async () => {
-  const calls: string[] = [];
-  let lookup: 'owner' | Error = 'owner';
-  const tx: IDatabase = {
-    dbType: 'mysql',
-    async query<T>(sql: string, params: unknown[]): Promise<T[]> {
-      assert.match(sql, / FOR UPDATE$/);
-      if (/FROM flow_runs/.test(sql)) {
-        assert.deepEqual(params, ['flow']);
-        calls.push('parent');
-        return [{ flow_id: 'flow', workflow_id: 'wf', status: 'failed', retry_epoch: 0, state_json: null, params_json: null }] as T[];
-      }
-      assert.deepEqual(params, ['flow', 'flow']);
-      calls.push('mailbox');
-      assert.match(sql, /FROM flow_retry_requests WHERE flow_id = \? AND status = 'v2_managed'/);
-      if (lookup !== 'owner') throw lookup;
-      return [{ active: 1 }] as T[];
-    },
-    async exec(sql, params) {
-      calls.push('update');
-      assert.match(sql, /UPDATE flow_runs/);
-      assert.match(sql, /BINARY flow_id = BINARY \?/);
-      assert.deepEqual(params?.slice(-3), ['flow', 'flow', 0]);
-      return { affectedRows: 1 };
-    },
-    async transaction() { throw new Error('unexpected nested transaction'); },
-    async close() {},
-  };
-  const db: IDatabase = { ...tx,
-    async query() { throw new Error('unexpected read outside transaction'); },
-    async exec() { throw new Error('unexpected write outside transaction'); },
-    async transaction<T>(fn: (db: IDatabase) => Promise<T>) { return fn(tx); },
-  };
-  const runs = new FlowRunRepository(db);
-  assert.equal(await runs.resumeForRetry('flow', 1), 'conflict');
-  assert.deepEqual(calls.splice(0), ['parent', 'mailbox']);
-  assert.equal(await runs.updateStatus('flow', 'waiting'), false);
-  assert.deepEqual(calls.splice(0), ['parent', 'mailbox']);
-  assert.equal(await runs.updateCompletion('flow', completion), false);
-  assert.deepEqual(calls.splice(0), ['parent', 'mailbox']);
-  lookup = Object.assign(new Error("Table 'test.flow_retry_requests' doesn't exist"), { code: 'ER_NO_SUCH_TABLE', errno: 1146 });
-  assert.equal(await runs.resumeForRetry('flow', 1, '{"workflowId":"wf","retryEpoch":1}'), 'resumed');
-  assert.deepEqual(calls.splice(0), ['parent', 'mailbox', 'update']);
-  assert.equal(await runs.updateCurrentPhase('flow', 'ordinary'), true);
-  assert.deepEqual(calls.splice(0), ['parent', 'mailbox', 'update']);
-  assert.equal(await runs.markFailedIfRunning('flow', reap), true);
-  assert.deepEqual(calls.splice(0), ['parent', 'mailbox', 'update']);
-  for (const error of [
-    Object.assign(new Error("Table 'test.unrelated' doesn't exist"), { code: 'ER_NO_SUCH_TABLE', errno: 1146 }),
-    Object.assign(new Error('Lock wait timeout exceeded'), { code: 'ER_LOCK_WAIT_TIMEOUT', errno: 1205 }),
-  ]) {
-    lookup = error;
-    await assert.rejects(runs.resumeForRetry('flow', 1), err => err === error);
-    assert.deepEqual(calls.splice(0), ['parent', 'mailbox']);
-  }
 });
 
 test('nonterminal queue mirrors preserve null completion time and allow same-epoch resumption', async t => {

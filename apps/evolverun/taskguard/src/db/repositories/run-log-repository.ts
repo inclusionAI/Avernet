@@ -85,37 +85,29 @@ export class RunLogRepository implements IRunLogRepository {
   }
 
   async deleteByFlowId(flowId: string): Promise<number> {
-    return this.deleteOrdinaryLogs("flow_id = ?", flowId, "deleteByFlowId");
+    try {
+      const result = await this.db.exec(
+        `DELETE FROM run_logs WHERE flow_id = ?`,
+        [flowId],
+      );
+      return result.affectedRows ?? 0;
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      console.warn(`[db] RunLogRepository.deleteByFlowId failed: ${msg}`);
+      return 0;
+    }
   }
 
   async deleteOlderThan(olderThan: number): Promise<number> {
-    return this.deleteOrdinaryLogs("gmt_create < ?", olderThan, "deleteOlderThan");
-  }
-
-  private async deleteOrdinaryLogs(predicate: "flow_id = ?" | "gmt_create < ?", value: string | number, operation: string): Promise<number> {
     try {
-      try {
-        const result = await this.db.exec(`DELETE FROM run_logs WHERE ${predicate} AND retry_id IS NULL`, [value]);
-        return result.affectedRows ?? 0;
-      } catch (error) {
-        const { code, errno, message } = (error ?? {}) as { code?: string; errno?: number; message?: string };
-        const missing = this.db.dbType === "sqlite"
-          ? code === "ERR_SQLITE_ERROR" && message === "no such column: retry_id"
-          : this.db.dbType === "mysql" && (code === "ER_BAD_FIELD_ERROR" || errno === 1054)
-            && /^Unknown column ['"]retry_id['"] in ['"]where clause['"]$/i.test(message ?? "");
-        if (!missing) throw error;
-        // Test for the old schema in the DELETE itself. A migration between
-        // the missing-column error and this statement must not expose audit rows.
-        const columns = this.db.dbType === "sqlite"
-          ? `SELECT 1 FROM pragma_table_xinfo('run_logs') WHERE name = 'retry_id' COLLATE NOCASE`
-          : `SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
-             AND TABLE_NAME = 'run_logs' AND COLUMN_NAME = 'retry_id'`;
-        const result = await this.db.exec(`DELETE FROM run_logs WHERE ${predicate} AND NOT EXISTS (${columns})`, [value]);
-        return result.affectedRows ?? 0;
-      }
+      const result = await this.db.exec(
+        `DELETE FROM run_logs WHERE gmt_create < ?`,
+        [olderThan],
+      );
+      return result.affectedRows ?? 0;
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
-      console.warn(`[db] RunLogRepository.${operation} failed: ${msg}`);
+      console.warn(`[db] RunLogRepository.deleteOlderThan failed: ${msg}`);
       return 0;
     }
   }
