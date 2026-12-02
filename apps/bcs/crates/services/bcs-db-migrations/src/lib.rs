@@ -626,7 +626,8 @@ fn validate_applied_sqlite_migration(
     applied: &AppliedMigration,
 ) -> DbResult<()> {
     let checksum = sqlite_migration_checksum(migration);
-    if applied.name == migration.name && applied.dialect == "sqlite" && applied.checksum == checksum
+    if applied.name == migration.name && applied.dialect == "sqlite"
+        && (applied.checksum == checksum || group_support::is_previous_revision(migration, &checksum, &applied.checksum))
     {
         return Ok(());
     }

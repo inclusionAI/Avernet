@@ -309,6 +309,13 @@ async fn check_full_mysql_chain(db: Arc<dyn DbPlugin>, global: &MigrateGlobalArg
         assert!(report.contains("applied_versions=0\npending_versions=0"), "{report}");
         assert_eq!(chain_history(db).await?, records);
 
+        // DDL leaves even pre-existing public groups off. Only the operator's
+        // separate cutover statement, bound to the chosen env, turns them on.
+        let enabled = "SELECT group_id FROM bcs_groups WHERE group_id LIKE 'legacy-%' AND support_a2a = 1";
+        assert!(db.query(DbStatement::new(enabled)).await?.is_empty());
+        let manual_backfill = || DbStatement::with_params(
+            include_str!("../../../../scripts/backfill_group_support_a2a.sql"), vec![DbValue::from("test")]);
+        db.execute(manual_backfill()).await?;
         let rows = db.query(DbStatement::new(
             "SELECT group_id, support_a2a FROM bcs_groups WHERE group_id LIKE 'legacy-%' ORDER BY group_id",
         )).await?;
@@ -319,6 +326,16 @@ async fn check_full_mysql_chain(db: Arc<dyn DbPlugin>, global: &MigrateGlobalArg
             ("legacy-public-chat".to_string(), true),
             ("legacy-public-fsm".to_string(), true),
         ]);
+        // A retained pre-split 056 already performed the backfill. Its
+        // recorded identity and subsequent administrator choices must survive.
+        db.execute(DbStatement::new("UPDATE bcs_groups SET support_a2a=0 WHERE env='test'")).await?;
+        db.execute(DbStatement::new("UPDATE bcs_schema_migrations SET checksum='1446dd375a1212854cfd97e1788e8af5e4322ca8804c2f13e5d0592696ca72d5' WHERE version=56")).await?;
+        let previous_history = chain_history(db).await?;
+        let report = apply_mysql_migrations(&args, global).await?;
+        assert!(report.contains("applied_versions=0\npending_versions=0"), "{report}");
+        assert_eq!(chain_history(db).await?, previous_history);
+        assert_eq!(db.execute(manual_backfill()).await?.affected_rows, 0);
+        assert!(db.query(DbStatement::new(enabled)).await?.is_empty());
         // A completed pre-simplification installation owns its earlier switch values.
         // Remove only the new record in this disposable DB to model that upgrade.
         db.execute(DbStatement::new("DELETE FROM bcs_schema_migrations WHERE version=56")).await?;
@@ -326,6 +343,7 @@ async fn check_full_mysql_chain(db: Arc<dyn DbPlugin>, global: &MigrateGlobalArg
         db.execute(DbStatement::new("INSERT INTO bcs_schema_migrations(version,name,dialect,checksum) VALUES(55,'group_a2a_publication','mysql','bf5f861b5777741be170533d47a22f7a61f8b96ca785d73b08c2aee765e09924')")).await?;
         let report = apply_mysql_migrations(&args, global).await?;
         assert!(report.contains("applied_versions=1\npending_versions=0"), "{report}");
+        assert_eq!(db.execute(manual_backfill()).await?.affected_rows, 0);
         let row = db.query(DbStatement::new("SELECT support_a2a FROM bcs_groups WHERE group_id='legacy-public-chat'")).await?;
         assert!(!db_get_column::<bool>(&row[0], "support_a2a")?);
         db.execute(DbStatement::new("UPDATE bcs_schema_migrations SET checksum = REPEAT('0', 64) WHERE version = 2")).await?;
