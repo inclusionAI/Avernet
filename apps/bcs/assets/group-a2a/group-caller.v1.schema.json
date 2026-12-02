@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/inclusionAI/Avernet/blob/dev/apps/bcs/specs/2026-12-01-group-a2a-publication/group-caller.v1.schema.json",
+  "$id": "https://github.com/inclusionAI/Avernet/blob/dev/apps/bcs/assets/group-a2a/group-caller.v1.schema.json",
   "title": "BCS group caller parameters",
   "type": "object",
   "required": ["caller"],

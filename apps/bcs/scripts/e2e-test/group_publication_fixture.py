@@ -29,12 +29,12 @@ GATEWAY_DIR = REPO_ROOT / "apps" / "gateway"
 BCSFUSE_DIR = REPO_ROOT / "apps" / "bcsfuse"
 
 U = (
-    "https://github.com/inclusionAI/Avernet/blob/dev/apps/bcs/specs/"
-    "2026-12-01-group-a2a-publication/group-caller.v1.md"
+    "https://github.com/inclusionAI/Avernet/blob/dev/apps/bcs/assets/group-a2a/"
+    "group-caller.v1.md"
 )
 P = (
-    "https://github.com/inclusionAI/Avernet/blob/dev/apps/bcs/specs/"
-    "2026-12-01-group-a2a-publication/call-metadata.v1.md"
+    "https://github.com/inclusionAI/Avernet/blob/dev/apps/bcs/assets/group-a2a/"
+    "call-metadata.v1.md"
 )
 
 STORY_SDK_MARKER = "GROUP_PUBLICATION_STORY_SDK_LEG=PASS"

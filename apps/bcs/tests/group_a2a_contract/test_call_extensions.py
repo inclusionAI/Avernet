@@ -10,12 +10,13 @@ from jsonschema import Draft202012Validator
 
 ROOT = Path(__file__).resolve().parents[4]
 PUBLICATION_SPEC = ROOT / "apps/bcs/specs/2026-12-01-group-a2a-publication"
+EXTENSION_ASSETS = ROOT / "apps/bcs/assets/group-a2a"
 URI_PREFIX = "https://github.com/inclusionAI/Avernet/blob/dev/"
 
 
 def extension(name):
-    spec = PUBLICATION_SPEC / f"{name}.v1.md"
-    schema_file = PUBLICATION_SPEC / f"{name}.v1.schema.json"
+    spec = EXTENSION_ASSETS / f"{name}.v1.md"
+    schema_file = EXTENSION_ASSETS / f"{name}.v1.schema.json"
     schema = json.loads(schema_file.read_text())
     Draft202012Validator.check_schema(schema)
     assert schema["$id"] == URI_PREFIX + str(schema_file.relative_to(ROOT))
@@ -27,7 +28,7 @@ def extension(name):
 def test_send_and_list_examples_match_the_advertised_contracts():
     caller_uri, caller = extension("group-caller")
     progress_uri, progress = extension("call-metadata")
-    examples = (PUBLICATION_SPEC / "group-caller.v1.md").read_text()
+    examples = (EXTENSION_ASSETS / "group-caller.v1.md").read_text()
     send_headers, list_headers = re.findall(r"```http\n(.*?)\n```", examples, re.S)
     assert f"A2A-Extensions: {caller_uri}, {progress_uri}" in send_headers
     assert f"A2A-Extensions: {caller_uri}" in list_headers and progress_uri not in list_headers
