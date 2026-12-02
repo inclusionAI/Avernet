@@ -108,10 +108,11 @@ impl StoreDispatch {
         let did = intent.did()?;
         let shard = KeyLayout::shard_of(&Sid(did.0.clone()))?;
         let create = matches!(intent.kind, EffectKind::CreateDispatch { .. });
-        let (result, new, generation) = self.apply(intent, create).await?;
-        // Until this succeeds the Worker must retain its committed outbox effect.
-        // Replaying after either lost reply finds the receipt and repeats ZADD NX.
-        self.register_generation(shard, did, generation).await?;
+        let (result, new, due_generation) = self.apply(intent, create).await?;
+        // Replay repairs a lost registration while the dispatch still has a due obligation.
+        if let Some(generation) = due_generation {
+            self.register_generation(shard, did, generation).await?;
+        }
         if let EffectKind::CreateDispatch { spec } = &intent.kind
             && result == ReceiptResult::Applied
             && let Ok(mut slot) = self.last_create.lock()

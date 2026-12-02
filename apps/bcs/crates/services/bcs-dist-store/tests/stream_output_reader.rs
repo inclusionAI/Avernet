@@ -184,6 +184,64 @@ async fn logical_trim_survives_restart_without_head_and_rejects_an_old_cursor() 
 }
 
 #[tokio::test]
+async fn restore_retries_when_trim_removes_another_tasks_rows_after_the_tail_read() {
+    let f = Fixture::new().await;
+    let mut queued = task();
+    queued.tid = Tid(format!("{SID}.queued"));
+    f.storage
+        .create_document(&f.layout.task(&queued.tid).unwrap(), &serde_json::to_value(&queued).unwrap())
+        .await
+        .unwrap();
+
+    let events = text_events(1);
+    let tail = events.last().unwrap().id;
+    let snapshot = hello_snapshot(1, tail);
+    let sources = f.commit(1, vec![
+        EffectKind::AppendEvents { previous: None, events: events.clone() },
+        EffectKind::PublishSnapshot { snapshot: snapshot.clone() },
+    ]).await;
+    f.feed.append(AppendCommittedEvents { source: sources[0].clone(), previous: None, events })
+        .await.unwrap();
+    f.feed.publish(PublishCommittedSnapshot { source: sources[1].clone(), snapshot })
+        .await.unwrap();
+
+    // Restore observes the previous task's tail before the queued task starts.
+    let pause = f.storage.pause_after("stream.range", &f.layout.ev(&queued.sid).unwrap(), 1);
+    let reader = f.with_config(config());
+    let tid = queued.tid.clone();
+    let reading = tokio::spawn(async move { reader.restore(&scope(), &tid).await });
+    pause.reached().await;
+    let working = OutputEvent {
+        id: event_id(2, 1),
+        tid: queued.tid.clone(),
+        body: OutputBody::Status { status: TaskStatus::Working, interactions: vec![] },
+    };
+    let keep_from = working.id;
+    let request = f.append_request(2, Some(tail), vec![working]).await;
+    assert_eq!(f.feed.append(request).await.unwrap(), AppendOutcome::Appended);
+    assert_eq!(
+        f.feed.trim(RetentionRequest { sid: queued.sid, keep_from }).await.unwrap(),
+        TrimOutcome::Trimmed
+    );
+    pause.resume();
+
+    let RestoredTask::Live { view, cursor } = reading.await.unwrap().unwrap().unwrap() else {
+        panic!("live")
+    };
+    assert_eq!(view.content.status, TaskStatus::Working);
+    assert_eq!(view.covered_through, Some(keep_from));
+    assert_eq!(f.feed.validate_resume(&scope(), &cursor).await.unwrap(), ResumeCheck::Valid);
+
+    let answer = OutputEvent { tid: queued.tid, ..text_events(3).remove(0) };
+    let request = f.append_request(3, Some(keep_from), vec![answer.clone()]).await;
+    f.feed.append(request).await.unwrap();
+    let FollowItem::Events { items, .. } = f.feed.follow(scope(), cursor).next().await.unwrap().unwrap() else {
+        panic!("events")
+    };
+    assert_eq!(items, vec![answer]);
+}
+
+#[tokio::test]
 async fn queued_get_ignores_a_busy_sessions_history_and_subscribe_keeps_its_cursor_contract() {
     let f = Fixture::new().await;
     let mut waiting = task();

@@ -111,6 +111,38 @@ async fn worker_replay_repairs_each_creation_gap_and_lost_command() {
 }
 
 #[tokio::test]
+async fn replaying_a_settled_create_leaves_it_off_the_schedule() {
+    let f = Fixture::new().await;
+    let request = f.create().await;
+    let did = &request.spec.did;
+    f.claim()
+        .await
+        .finish(FinalDispatchOutcome::Completed, "remote-done".into())
+        .await
+        .unwrap();
+    let ended = f.board.get(did).await.unwrap().unwrap();
+    assert_eq!(
+        f.board
+            .reschedule(did, ended.revision, TimestampMillis(1))
+            .await
+            .unwrap(),
+        RecheckOutcome::Ended
+    );
+
+    // The committed create is still in the outbox when a new Worker replays it.
+    f.base.storage.clear();
+    assert_eq!(
+        f.reopen().create(request).await.unwrap(),
+        IdempotentWrite::AlreadyApplied
+    );
+    let calls = f.base.storage.calls();
+    assert!(
+        !calls.iter().any(|op| op.starts_with("zset.add ")),
+        "{calls:?}"
+    );
+}
+
+#[tokio::test]
 async fn terminal_wakeup_and_stale_removal_preserve_late_control() {
     let f = Fixture::new().await;
     let did = f.create().await.spec.did;

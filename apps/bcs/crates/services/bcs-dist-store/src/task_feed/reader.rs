@@ -190,7 +190,7 @@ impl StoreTaskFeed {
         tid: &Tid,
         point_lookup: bool,
     ) -> Result<Option<RestoredTask>, StoreError> {
-        for _ in 0..3 {
+        'restore: for _ in 0..3 {
             let Some(stored) = self.task(scope, tid).await? else {
                 return Ok(None);
             };
@@ -236,9 +236,9 @@ impl StoreTaskFeed {
                         .page(&stream_key, after, through)
                         .await?;
                     if events.is_empty() {
-                        // A concurrent trim can remove the display cut. Retry with the
-                        // current snapshot, rather than minting a cursor past unseen rows.
-                        break;
+                        // Trim can remove another task's rows up to the observed tail
+                        // without advancing this task's retention marker.
+                        continue 'restore;
                     }
                     for event in events {
                         after = Some(event.id);

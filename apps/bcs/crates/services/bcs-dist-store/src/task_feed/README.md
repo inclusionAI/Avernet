@@ -11,18 +11,20 @@ StreamRecovery or infer deletion evidence from a basic Stream read.
 The checkpoint CAS checks the output predecessor and assigns a single chain of
 committed event IDs. Writers append each event once to the session stream. An exact ID-and-content read resolves a lost append reply.
 The first Working snapshot and its replay receipt share a versioned task write.
-Later snapshots carry that receipt forward. A Worker that confirmed a snapshot
-write can reuse its version and contents for the same owner and task. An update
+A Worker with the exact locally confirmed Working effect can finish it after
+handoff, including on retry. Either Worker can complete the same event. The
+event ID prevents duplicate publication, and a stale task version fails the CAS.
+Later snapshots carry the receipt forward so a losing writer can confirm completion.
+A Worker that confirmed a snapshot write can reuse its version and contents for
+the same owner and task. An update
 still compares the stored version. A failed comparison or an ambiguous write
 discards the cached version. For the first publication of a single text Delta,
 the Worker identifies the consumed Delta by its Inbox position and task. The
 provider checks the exact event against its own successful local checkpoint
 CAS and consumes its first-attempt hint before appending. This permits that
 committed fragment to finish if ownership or control changes after the CAS.
-Retries, cache misses, Final output, archive saves and terminal publications
-keep their existing durable verification. A freshly committed output effect
-tries its writes directly on the first local attempt. Replays consult durable
-receipts.
+Text Delta retries, cache misses, Final output, archive saves and terminal
+publications use durable verification.
 
 For a batch containing a single terminal event, `task-terminal-append` stores
 the append receipt. The final task CAS stores the publication receipt alongside
@@ -35,6 +37,8 @@ text append) uses the same stream receipt, including the first Delta in a
 response. After a lost reply or restart, the exact row proves the append.
 The terminal marker can retain the immediately preceding body. Earlier Delta
 rows remain in the stream when trim lacks a retained receipt covering them.
+Trim returns `NotCovered` at the first such row, which can pin the session’s
+retention boundary on long tasks with many text Deltas.
 Multi-event appends keep one completion for the whole batch. It lets a retry
 verify the exact batch and lets trim confirm that all its rows were written.
 
@@ -48,7 +52,9 @@ against its archive without scanning the session stream. For a live task,
 restore scans from snapshot coverage through a fixed session tail and folds
 only that task's display events. Follow starts at the last rendered position
 and delivers subsequent events, including trailing Thinking. Older tasks and
-Thinking consume the same scan budget. Exhaustion returns a retryable error.
+Thinking consume the same scan budget. An empty page before the fixed tail
+restarts restore from a fresh task snapshot and tail, within the existing three
+attempts and overall deadline. Exhausting the page budget returns a retryable error.
 The trim progress document retains the session removal boundary across restarts.
 [Working replay](../../tests/stream_first_working.rs) and
 [reader handoff](../../tests/stream_output_reader.rs) exercise these boundaries.

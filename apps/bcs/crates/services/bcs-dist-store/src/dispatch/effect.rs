@@ -64,7 +64,11 @@ impl StoreDispatch {
         }
         Ok((intent, None))
     }
-    pub(super) async fn apply(&self, intent: &Intent, mut fresh_create: bool) -> Result<(ReceiptResult, bool, usize), StoreError> {
+    pub(super) async fn apply(
+        &self,
+        intent: &Intent,
+        mut fresh_create: bool,
+    ) -> Result<(ReceiptResult, bool, Option<usize>), StoreError> {
         let did = intent.did()?;
         let key = self.layout.disp(did)?;
         let mut budget = Budget::new();
@@ -80,7 +84,8 @@ impl StoreDispatch {
             if let Some(d) = &current
                 && let Some(receipt) = d.value.receipt(intent)
             {
-                return Ok((receipt, false, d.value.receipts.len()));
+                let due_generation = d.value.due.is_some().then_some(d.value.receipts.len());
+                return Ok((receipt, false, due_generation));
             }
             let (version, mut doc, result) = match current {
                 None => {
@@ -135,7 +140,7 @@ impl StoreDispatch {
                 .io(&key, self.mutate_disp(&key, version, &doc, patch))
                 .await?
             {
-                return Ok((result, true, doc.receipts.len()));
+                return Ok((result, true, Some(doc.receipts.len())));
             }
         }
     }

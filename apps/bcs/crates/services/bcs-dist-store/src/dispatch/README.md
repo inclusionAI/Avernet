@@ -15,9 +15,11 @@ The committed checkpoint outbox owns recovery until dispatch creation
 and its schedule registration have both succeeded. A create-only write records
 the dispatch and receipt. A second write adds its generation to the shard's
 `sched`. The Worker then appends the Connector command using the confirmed
-pool. A lost reply at either boundary replays the same effect. The Supervisor
-recovers lost commands. The dispatch CAS enforces receipt count, byte budget and reserved
-cancel headroom. The immutable receipt also proves replays after outbox advance.
+pool. A lost reply at either boundary replays the same effect. Replay repairs
+the schedule registration while the dispatch still has a due obligation. Once
+settlement has cleared `due`, replay returns the receipt and skips registration.
+The Supervisor recovers lost commands. The dispatch CAS enforces receipt count,
+byte budget and reserved cancel headroom. The immutable receipt also proves replays after outbox advance.
 
 The Supervisor traverses the active schedule by a stable hashed score and
 member. It reads the authoritative due time from each dispatch so a Connector

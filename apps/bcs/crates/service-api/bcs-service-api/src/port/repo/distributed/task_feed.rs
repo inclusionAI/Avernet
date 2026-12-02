@@ -56,10 +56,10 @@ pub enum TrimOutcome {
 
 #[async_trait]
 pub trait TaskPublisherPort: Send + Sync {
-    /// The provider checks the optional control revision in EffectSource along
-    /// with effect provenance, including on retries. Initial Working and
-    /// first-attempt text Delta publications can use
-    /// an exact, locally confirmed ordinary commit for both checks.
+    /// Verify effect provenance and the optional control revision. For initial Working,
+    /// a Worker may finish the exact locally confirmed effect, including a retry after
+    /// handoff. Its event ID and task snapshot CAS also apply on retry. A text Delta
+    /// may use local confirmation only on its first attempt. Cold replay uses durable evidence.
     fn verifies_live_control(&self) -> bool { false }
 
     /// Append the initial Working event after its committed predecessor, then
