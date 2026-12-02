@@ -247,6 +247,11 @@ SC Public 引用已是持久异步批量 Operation：
 
 状态以 `reference_contract.py` 为准：QUEUED、RESOLVING_VERSION、MATERIALIZING、ADDING_TO_SKILL_SET、PROJECTING_RUNTIME、COMPLETED、FAILED。不要恢复旧的同步批量设计，也不要把 COMPLETED 自动解释为 Runtime 完全收敛。
 
+成员写入成功且 Runtime 要求重启时，引用项以 `COMPLETED` 结束，独立保存
+`runtime_notice_code=CENTER_RUNTIME_RESTART_REQUIRED`，失败字段保持为 `null`。GET collection/detail
+通过 `runtime_projection` 返回该 `PENDING` 通知。Worker 重试遇到已处于 `PROJECTING_RUNTIME` 的项时，
+通过 `add_skills(reconcile_existing=True)` 重新投影，即使成员已提交也按本次结果保存终态和通知。
+
 `SkillCenterSyncService` 只巡检已物化的 Public 资产，排除 Space-bound 等不适用项；周期和手动同步复用服务。Lifecycle 启动只注册 periodic loop，首次自动巡检等待完整周期，不执行启动扫描。旧的 `SkillScanService` Center daily scheduler 已删除；它只保留独立的 Git archive 安全扫描。手动 OpenAPI `/openapi/v1/bots/market/skill-center/sync` 与 Legacy `/api/v1/skill-center/bootstrap` 仍是立即对账入口。配置/周期读取 `di/modules/skill_center_group4_module.py` 和服务构造参数，文档不固定部署值。新版本走同一 Materializer 与 Track Latest，不全量导入 SC 市场。
 
 ## 7. Runtime、Track Latest 与 Service Artifact
@@ -254,6 +259,13 @@ SC Public 引用已是持久异步批量 Operation：
 修改投影时依次读 `services/bot_runtime_projector.py`、`runtime_resolver.py`、`services/runtime_projections/{per_domain,whole_artifact,registry}.py`。Reader 负责 DB 有效态，Resolver 负责计算，Projector/策略负责设备副作用；flush 本身没有设备 I/O。
 
 `services/runtime_projections/skill_runtime_delivery.py` 是文件型 Engine 的日常 Skill 交付边界：它接收已解析的 `ResolvedSkillPlan + retired_mappings`，内部统一维护 Legacy DeviceSync 与 Pool/Repo/Center Mapping 的布局分流、协议编排和 Skill 结果解释。`PerDomainRuntimeProjection` 只保留 Skill/MCP scope、异常隔离和结果组合；Pool cutover/rollback/recovery 仍直接消费 `SkillsPoolRuntimeProtocol`，Teclaw 仍走 Whole Artifact。
+
+日常逻辑映射回退时，只有当前或待移除映射含 Center 且探针未声明 v3，才评估
+`CENTER_RUNTIME_RESTART_REQUIRED`。探针明确返回 `center_mount.restart_required=true` 时返回 `PENDING`。
+若缺少 `center_mount`，旧实例兼容分支还要求 OpenClaw 映射端点返回标准路由 404、布局为
+`READY` 且为 v2，并在同一设备绑定上确认版本 `0.1.153`。该分支要求 personal Bot 使用 ARCA 或带
+设备亲和性的 BaaS，绑定须已通过产品重启验证且列入 `CENTER_SKILL_VERIFIED_RESTART_BINDINGS`，
+默认名单为空。`restart_required=false`、证据不足及 Local/Repo-only 继续按原有投影合同处理。
 
 `services/track_latest.py` 把 Version 发布转成 fanout 和逐 Bot reconcile 任务。候选 Bot 查询兼容尚未物化的历史 Set；最终有效态仍经 Reader。MCP 变化使用 claimed/released delta；投影 PENDING 可重试，DEGRADED 依当前任务语义记录后继续。Published Service Bot 的历史 Artifact 不跟随 latest。
 
