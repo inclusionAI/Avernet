@@ -21,6 +21,7 @@ mod bot_authority;
 mod a2a_input;
 mod a2a_card_bcs_interfaces;
 mod collaboration;
+mod group_publication;
 mod http;
 mod invite;
 mod loading;
@@ -68,6 +69,7 @@ pub use collaboration::{
     CollaborationConfig, CollaborationTemplateStorageKind, CollaborationTemplatesConfig,
     OpenApiV1Config,
 };
+pub use group_publication::GroupPublicationConfig;
 #[allow(unused_imports)]
 pub use a2a_card_bcs_interfaces::A2aCardBcsInterfacesConfig;
 pub use invite::InviteConfig;

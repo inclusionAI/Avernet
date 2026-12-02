@@ -251,6 +251,7 @@ chrono = { workspace = true }
 [dev-dependencies]
 bcs-dist-encoding.workspace = true
 bcs-edge-log-context = { workspace = true }
+bcs-group-a2a-card = { workspace = true }
 log = "0.4"
 dirs = "5.0"
 futures-util = "0.3"

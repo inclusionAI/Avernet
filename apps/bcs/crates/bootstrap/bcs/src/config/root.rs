@@ -398,6 +398,10 @@ pub struct BcsConfig {
     pub chat_a2a_gray: bcs_config_api::ChatA2aGrayConfig,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chat_a2a_gateway: Option<bcs_service_api::types::a2a::ChatGatewayConfig>,
+    /// Trusted group A2A publication entry configuration (spec §3/§4/§6.5):
+    /// the anonymous public Card route plus its trusted addresses.
+    #[serde(default)]
+    pub group_publication: super::group_publication::GroupPublicationConfig,
 }
 
 fn default_bind() -> String {
@@ -552,6 +556,7 @@ impl Default for BcsConfig {
             provider_stream_gray_created_by: Vec::new(),
             chat_a2a_gray: bcs_config_api::ChatA2aGrayConfig::default(),
             chat_a2a_gateway: None,
+            group_publication: Default::default(),
         }
     }
 }

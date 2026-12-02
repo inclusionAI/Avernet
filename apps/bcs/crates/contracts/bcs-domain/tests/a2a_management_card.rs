@@ -177,9 +177,20 @@ fn raw_card_parser_preserves_extension_values_and_rejects_ambiguous_json() {
         br#"{"extensions":[{"params":{"key":1,"key":2}}]}"#.as_slice(),
         br#"{"name":"one"} {"name":"two"}"#.as_slice(),
         br#"{"future":1e999}"#.as_slice(),
+        br#"[]"#.as_slice(),
+        br#"true"#.as_slice(),
     ] {
         assert!(parse_card_json(raw).is_err());
     }
+}
+
+#[test]
+fn untrusted_wire_objects_are_size_and_depth_bounded_before_admission() {
+    use bcs_domain::a2a_management::parse_card_json;
+    let oversized = format!("{{\"s\":\"{}\"}}", "x".repeat(2 * 1024 * 1024));
+    assert!(parse_card_json(oversized.as_bytes()).is_err());
+    let deep = format!("{{\"s\":{}0{}}}", "[".repeat(150), "]".repeat(150));
+    assert!(parse_card_json(deep.as_bytes()).is_err());
 }
 
 #[test]
