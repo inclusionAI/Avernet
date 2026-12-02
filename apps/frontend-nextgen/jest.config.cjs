@@ -71,7 +71,12 @@ module.exports = {
       transform,
       moduleNameMapper,
       transformIgnorePatterns,
-      setupFiles: ['<rootDir>/test/mocks/resizeObserverMock.js'],
+      setupFiles: [
+        '<rootDir>/test/mocks/resizeObserverMock.js',
+        // 死循环熔断：Maximum update depth exceeded 出现的第一帧即抛错变红，
+        // 防止同步渲染循环饿死事件循环把 jest 挂死到 CI OOM（见该文件头注释）。
+        '<rootDir>/test/mocks/renderLoopTripwire.js',
+      ],
       testTimeout: 30000,
     },
   ],

@@ -65,6 +65,7 @@ from agentclaw.community.core.skills_pool.types import (
 from agentclaw.community.core.workspace.constants import DEFAULT_ENGINE_TYPE
 from agentclaw.community.core.errors import NotFound
 from agentclaw.community.log import get_logger
+from agentclaw.community.plugin_api.http_client import HttpClient
 from agentclaw.community.plugin_api.passport import PassportPlugin, PassportError
 from agentclaw.community.utils.avernet_tenant import bind_current_avernet_tenant
 from agentclaw.community.utils.env_utils import get_current_env
@@ -115,6 +116,7 @@ class DesktopBotService(DesktopBotServiceProtocol):
     def __init__(
         self,
         baas_service: BaasService,
+        baas_http: HttpClient,
         passport_plugin: PassportPlugin,
         device_binding_repo: DeviceBindingRepository,
         bot_repository: BotRepository,
@@ -127,6 +129,7 @@ class DesktopBotService(DesktopBotServiceProtocol):
         bot_service_provider: Callable[[], BotService],
     ):
         self._baas = baas_service
+        self._baas_http = baas_http
         self._bot_service_provider = bot_service_provider
         self._passport = passport_plugin
         self._binding_repo = device_binding_repo
@@ -1905,23 +1908,24 @@ class DesktopBotService(DesktopBotServiceProtocol):
             BaaS 返回的 data 字典，通常包含 status、device_id 等信息。
             若请求失败则抛出 DesktopBotServiceError。
         """
-        url = f"{self._baas_api_base}/api/v1/bots/{bot_uuid}/device-status"
+        path = f"/api/v1/bots/{bot_uuid}/device-status"
         try:
-            with httpx.Client(timeout=10.0) as client:
-                response = client.get(url, params={"tenant": self._tenant})
-                response.raise_for_status()
+            response = self._baas_http.get(
+                path, params={"tenant": self._tenant}, timeout=10.0,
+            )
+            response.raise_for_status()
 
-                data = response.json()
-                logger.info(
-                    "[DesktopBotService.query_device_status] "
-                    "bot_uuid=%s url=%s status_code=%s response=%s",
-                    bot_uuid, url, response.status_code, data,
+            data = response.json()
+            logger.info(
+                "[DesktopBotService.query_device_status] "
+                "bot_uuid=%s url=%s status_code=%s response=%s",
+                bot_uuid, f"{self._baas_api_base}{path}", response.status_code, data,
+            )
+            if data.get("code") != 0:
+                raise DesktopBotServiceError(
+                    f"device-status API error: {data.get('message', 'Unknown')}"
                 )
-                if data.get("code") != 0:
-                    raise DesktopBotServiceError(
-                        f"device-status API error: {data.get('message', 'Unknown')}"
-                    )
-                return data.get("data", {})
+            return data.get("data", {})
 
         except httpx.HTTPStatusError as e:
             if e.response.status_code == 404:
