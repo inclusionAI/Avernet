@@ -1,0 +1,14 @@
+apps/evolverun/clawweb/public/shared/server/services/bot-runtime/__tests__/http-observation.test.ts
+  h_b601d8706f5d44 15,28,103
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "37f442be51444c126af572d3a715c00a19af10c2",
+  "prompts": {},
+  "humans": {
+    "h_b601d8706f5d44": {
+      "author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}
