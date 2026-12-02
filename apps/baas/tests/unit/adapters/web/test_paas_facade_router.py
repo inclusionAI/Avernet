@@ -1274,6 +1274,7 @@ class TestGenericExceptionHandlers:
         ("ARCA_sandbox@5:20003", 403),
         ("arca-instance-observation:sandbox@6", 403),
         ("arca-instance-observation:sandbox@5", 200),
+        ("arca-instance-observation:sandbox@5", 503),
     ],
 )
 def test_arca_instance_observation_requires_exact_operation_and_route(
@@ -1294,7 +1295,12 @@ def test_arca_instance_observation_requires_exact_operation_and_route(
             for dependency in route.dependant.dependencies:
                 if dependency.name == "secrets":
                     app.dependency_overrides[dependency.call] = lambda: Mock(
-                        get_secret=Mock(return_value=key)
+                        get_secret=Mock(
+                            return_value=key,
+                            side_effect=RuntimeError("secret missing")
+                            if status == 503
+                            else None,
+                        )
                     )
     headers = {}
     if target:

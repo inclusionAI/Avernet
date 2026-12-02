@@ -594,7 +594,15 @@ async def read_arca_instance_observation(
     scheme, _, token = (authorization or "").partition(" ")
     if scheme.lower() != "bearer" or not token:
         raise HTTPException(status_code=401, detail="Observation token required")
-    key = secrets.get_secret("other_manual_agentclawproxy_proxypass_secret")
+    try:
+        key = secrets.get_secret("other_manual_agentclawproxy_proxypass_secret")
+    except Exception as exc:
+        logger.warning(
+            "ARCA observation authentication unavailable: %s", type(exc).__name__
+        )
+        raise HTTPException(
+            status_code=503, detail="Observation authentication unavailable"
+        ) from exc
     if not key:
         raise HTTPException(
             status_code=503, detail="Observation authentication unavailable"
