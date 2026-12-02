@@ -45,6 +45,10 @@ class TaskInfoRecord:
     # Bot/staff services and are not persisted in task_info.
     owner_bot_name: Optional[str] = None
     owner_user_name: Optional[str] = None
+    # Immutable creation anchor (ac_bots.entity_id) of the owner bot, enriched
+    # alongside owner_bot_name. None means the bot row could not be resolved —
+    # never fabricate it from owner_id (owner may have been handed off).
+    owner_bot_entity_id: Optional[str] = None
     graph_run_id: Optional[str] = None
     graph_loop_round: int = 0
     graph_output: Optional[dict[str, Any]] = None

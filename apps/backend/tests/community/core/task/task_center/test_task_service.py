@@ -613,6 +613,68 @@ class TestLegacyIdentityCompatibility:
         assert result.owner_bot_id == "legacy-bot"
         assert result.owner_user_id == "146836"
 
+    def test_task_list_enriches_owner_bot_entity_anchor(self):
+        from agentclaw.community.core.task.repository.types import TaskInfoRecord
+
+        class BotService:
+            def list_bots_by_owner_bot_pairs(self, *, pairs, page, page_size):
+                # Transferred bot: current owner differs from the immutable
+                # creation anchor. The list must surface the anchor, never
+                # fabricate the entity from the owner column.
+                assert list(pairs) == [("my-bot", "328947")]
+                return {
+                    "total": 1,
+                    "items": [
+                        {
+                            "bot_id": "my-bot",
+                            "owner_id": "328947",
+                            "entity_id": "447147",
+                            "bot_name": "已转交",
+                        }
+                    ],
+                }
+
+        facade = TaskService(None, bot_service=BotService())
+        record = TaskInfoRecord(
+            id=1,
+            task_id="entity-anchor",
+            source_type="bot",
+            owner_user_id="328947",
+            owner_bot_id="my-bot",
+            execution_config={},
+            task_spec={},
+            status=Status.PENDING,
+        )
+
+        result = facade._enrich_task_owner_display([record])[0]
+
+        assert result.owner_bot_entity_id == "447147"
+        assert result.owner_bot_name == "已转交"
+
+    def test_task_list_owner_bot_entity_anchor_stays_none_when_row_missing(self):
+        from agentclaw.community.core.task.repository.types import TaskInfoRecord
+
+        class BotService:
+            def list_bots_by_owner_bot_pairs(self, *, pairs, page, page_size):
+                # Bot row deleted / unresolvable: no anchor, no owner fake.
+                return {"total": 0, "items": []}
+
+        facade = TaskService(None, bot_service=BotService())
+        record = TaskInfoRecord(
+            id=2,
+            task_id="no-bot-row",
+            source_type="bot",
+            owner_user_id="328947",
+            owner_bot_id="my-bot",
+            execution_config={},
+            task_spec={},
+            status=Status.PENDING,
+        )
+
+        result = facade._enrich_task_owner_display([record])[0]
+
+        assert result.owner_bot_entity_id is None
+
 
 class TestZeroCase:
     def test_no_node_name_literals(self):
