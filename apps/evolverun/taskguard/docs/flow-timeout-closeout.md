@@ -103,6 +103,11 @@ remain independently bounded by the configured API client.
   write is used for retry; deprecated-route rejection is not swallowed.
 - Waiting/blocked queue transitions use nonterminal status/phase mirrors, never
   completion timestamps, so an admitted same-epoch resume remains possible.
+- In direct SQL mode, the shared `flow_retry_requests.status = 'v2_managed'`
+  marker fences legacy run mirrors, completion, timeout, retry admission and
+  summary updates even when the epoch matches. The parent lock, ownership read
+  and write share one transaction. Only a genuinely absent mailbox table is
+  treated as an older schema; other read errors never permit the write.
 
 SQLite installations apply schema migration 36 (`retry_epoch`, `state_json`).
 API installations require the matching public-server epoch-admission contract

@@ -3,10 +3,11 @@
  *
  * Each row represents a single attempt (start → completion) of a node.
  * Retries create new rows with incremented attempt numbers.
- * Best-effort writes: DB failure is logged but doesn't throw.
+ * Legacy writes skip runs owned by audited retry.
  */
-import type { IDatabase, Row } from "../types.js";
+import type { ExecResult, IDatabase } from "../types.js";
 import { nowForDb } from "../types.js";
+import { exactFlowIdSql, hasAuditedRetryOwner } from "./flow-run-lifecycle.js";
 import { expectedRetryEpoch } from "./retry-epoch.js";
 import type { INodeExecutionRepository } from "./types.js";
 
@@ -223,6 +224,12 @@ export function truncateError(text: string | null | undefined): string | null {
 
 // ── Repository ──
 
+type CheckedFlowIds = readonly [requested: string, canonical?: string];
+
+function checkedFlowScopeSql(tx: IDatabase, flowIds: CheckedFlowIds): string {
+  return `(${flowIds.map(() => exactFlowIdSql(tx)).join(" OR ")})`;
+}
+
 export class NodeExecutionRepository implements INodeExecutionRepository {
   private maxIoBytes: number;
 
@@ -233,9 +240,42 @@ export class NodeExecutionRepository implements INodeExecutionRepository {
     this.maxIoBytes = maxIoSizeKb * 1024;
   }
 
+  private execLegacyWrite(
+    target: { flowId: string } | { executionId: number },
+    write: (tx: IDatabase, flowIds: CheckedFlowIds, parentFlowId: string | undefined) => Promise<ExecResult | undefined>,
+  ): Promise<ExecResult | undefined> {
+    return this.db.transaction(async tx => {
+      let flowId: string;
+      if ("executionId" in target) {
+        // Resolve the candidate without locking the node before its parent.
+        const [candidate] = await tx.query<{ flow_id: string }>(
+          "SELECT flow_id FROM node_executions WHERE id = ?", [target.executionId],
+        );
+        if (!candidate) return;
+        flowId = candidate.flow_id;
+      } else {
+        flowId = target.flowId;
+      }
+
+      const rowLock = tx.dbType === "mysql" ? " FOR UPDATE" : "";
+      // Registration also locks the parent first. Even if it's absent, an
+      // orphan can still have a durable mailbox marker for this flow.
+      const [parent] = await tx.query<{ flow_id: string }>(
+        `SELECT flow_id FROM flow_runs WHERE flow_id = ?${rowLock}`, [flowId],
+      );
+      // The legacy parent lookup can match an alias. Check both exact keys and
+      // never let the node table's own collation extend the write beyond them.
+      const flowIds: CheckedFlowIds = parent && parent.flow_id !== flowId ? [flowId, parent.flow_id] : [flowId];
+      for (const id of flowIds) {
+        if (await hasAuditedRetryOwner(tx, id, rowLock, { exact: true })) return;
+      }
+      return write(tx, flowIds, parent?.flow_id);
+    });
+  }
+
   /**
    * Insert a new node execution record (at node start or retry).
-   * Returns the insert ID on success, or -1 on failure.
+   * Returns the insert ID on success, or -1 on rejection or failure.
    */
   async insert(exec: NodeExecutionInsert): Promise<{ insertId: number; affectedRows: number }> {
     try {
@@ -251,7 +291,7 @@ export class NodeExecutionRepository implements INodeExecutionRepository {
         ? `INSERT OR IGNORE INTO node_executions`
         : `INSERT IGNORE INTO node_executions`;
 
-      const result = await this.db.exec(
+      const result = await this.execLegacyWrite({ flowId: exec.flowId }, (tx, [flowId]) => tx.exec(
         `${insertIgnoreSql}
           (flow_id, workflow_id, node_id, executor_type, status, attempt,
            input_json, output_json, error_text, duration_ms, token_usage_json,
@@ -259,7 +299,7 @@ export class NodeExecutionRepository implements INodeExecutionRepository {
            resolved_prompt, started_at, completed_at, gmt_create)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
-          exec.flowId,
+          flowId,
           exec.workflowId,
           exec.nodeId,
           exec.executorType ?? null,
@@ -281,8 +321,8 @@ export class NodeExecutionRepository implements INodeExecutionRepository {
           exec.completedAt ?? null,
           now,
         ],
-      );
-      return { insertId: result.insertId ?? -1, affectedRows: result.affectedRows ?? 0 };
+      ));
+      return { insertId: result?.insertId ?? -1, affectedRows: result?.affectedRows ?? 0 };
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       console.warn(`[db] NodeExecutionRepository.insert failed: ${msg}`);
@@ -292,7 +332,7 @@ export class NodeExecutionRepository implements INodeExecutionRepository {
 
   /**
    * Update an existing node execution row on completion (success or failure).
-   * Returns true on success, false on failure.
+   * Returns true when updated, false when not matched or fenced; DB errors reject.
    */
   async updateCompletion(id: number, completion: NodeExecutionCompletion): Promise<boolean> {
     try {
@@ -303,12 +343,13 @@ export class NodeExecutionRepository implements INodeExecutionRepository {
       const embeddedKey = completion.embeddedSessionKey
         ? completion.embeddedSessionKey.substring(0, 512)
         : undefined;
-      const result = await this.db.exec(
+      // A collation-equivalent spelling is not the original stored flow ID.
+      const result = await this.execLegacyWrite({ executionId: id }, (tx, [flowId]) => tx.exec(
         `UPDATE node_executions
          SET status = ?, output_json = ?, error_text = ?, duration_ms = ?,
              token_usage_json = ?, embedded_session_key = COALESCE(?, embedded_session_key), system_context_json = ?,
              resolved_prompt = COALESCE(?, resolved_prompt), completed_at = ?
-         WHERE id = ?`,
+         WHERE id = ? AND ${exactFlowIdSql(tx)}`,
         [
           completion.status,
           outputJson,
@@ -319,10 +360,12 @@ export class NodeExecutionRepository implements INodeExecutionRepository {
           systemContextJson,
           completion.resolvedPrompt ?? null,
           completion.completedAt,
+          // The ID must still belong to the flow whose ownership was checked.
           id,
+          flowId,
         ],
-      );
-      const changes = result.affectedRows ?? 0;
+      ));
+      const changes = result?.affectedRows ?? 0;
       if (changes === 0) {
         console.warn(`[db] NodeExecutionRepository.updateCompletion matched 0 rows: id=${id}`);
       }
@@ -337,7 +380,7 @@ export class NodeExecutionRepository implements INodeExecutionRepository {
   /**
    * Update a node execution row on completion, matched by flow+node+attempt instead of row ID.
    * This avoids the race condition where insert hasn't resolved yet when completion fires.
-   * Returns true on success, false on failure.
+   * Returns true when updated, false when not matched or fenced; DB errors reject.
    */
   async updateCompletionByFlowNode(
     flowId: string,
@@ -356,21 +399,17 @@ export class NodeExecutionRepository implements INodeExecutionRepository {
 
       // Build the WHERE clause — if expectedVersion is provided, use
       // optimistic locking: only update when version matches.
-      let whereClause = `WHERE flow_id = ? AND node_id = ? AND attempt = ?`;
-      const params: any[] = [];
+      const expectedVersion = completion.expectedVersion;
+      const whereClause = `WHERE flow_id = ? AND node_id = ? AND attempt = ?${expectedVersion === undefined ? "" : " AND version = ?"}`;
 
-      if (completion.expectedVersion !== undefined) {
-        whereClause += ` AND version = ?`;
-      }
-
-      const result = await this.db.exec(
+      const result = await this.execLegacyWrite({ flowId }, (tx, checkedFlowIds) => tx.exec(
         `UPDATE node_executions
          SET status = ?, output_json = ?, error_text = ?, duration_ms = ?,
              token_usage_json = ?, embedded_session_key = COALESCE(?, embedded_session_key), system_context_json = ?,
              resolved_prompt = COALESCE(?, resolved_prompt), completed_at = ?,
              started_at = COALESCE(?, started_at),
              version = version + 1
-         ${whereClause}`,
+         ${whereClause} AND ${checkedFlowScopeSql(tx, checkedFlowIds)}`,
         [
           completion.status,
           outputJson,
@@ -385,12 +424,13 @@ export class NodeExecutionRepository implements INodeExecutionRepository {
           flowId,
           nodeId,
           attempt,
-          ...(completion.expectedVersion !== undefined ? [completion.expectedVersion] : []),
+          ...(expectedVersion === undefined ? [] : [expectedVersion]),
+          ...checkedFlowIds,
         ],
-      );
-      const changes = result.affectedRows ?? 0;
+      ));
+      const changes = result?.affectedRows ?? 0;
       if (changes === 0) {
-        console.warn(`[db] NodeExecutionRepository.updateCompletionByFlowNode matched 0 rows: flowId=${flowId} nodeId=${nodeId} attempt=${attempt}${completion.expectedVersion !== undefined ? ` expectedVersion=${completion.expectedVersion}` : ''}`);
+        console.warn(`[db] NodeExecutionRepository.updateCompletionByFlowNode matched 0 rows: flowId=${flowId} nodeId=${nodeId} attempt=${attempt}${expectedVersion === undefined ? '' : ` expectedVersion=${expectedVersion}`}`);
       }
       return changes > 0;
     } catch (error) {
@@ -402,17 +442,17 @@ export class NodeExecutionRepository implements INodeExecutionRepository {
 
   /**
    * Update the progress_message of a node execution row.
-   * Returns true on success, false on failure.
+   * Returns true when updated, false when not matched, fenced, or on DB error.
    */
   async updateProgressMessage(flowId: string, nodeId: string, attempt: number, message: string): Promise<boolean> {
     try {
       const now = nowForDb(this.db.dbType);
-      const result = await this.db.exec(
+      const result = await this.execLegacyWrite({ flowId }, (tx, checkedFlowIds) => tx.exec(
         `UPDATE node_executions SET progress_message = ?, gmt_modified = ?
-         WHERE flow_id = ? AND node_id = ? AND attempt = ?`,
-        [message, now, flowId, nodeId, attempt],
-      );
-      const changes = result.affectedRows ?? 0;
+         WHERE flow_id = ? AND node_id = ? AND attempt = ? AND ${checkedFlowScopeSql(tx, checkedFlowIds)}`,
+        [message, now, flowId, nodeId, attempt, ...checkedFlowIds],
+      ));
+      const changes = result?.affectedRows ?? 0;
       if (changes === 0) {
         console.warn(`[db] NodeExecutionRepository.updateProgressMessage matched 0 rows: flowId=${flowId} nodeId=${nodeId} attempt=${attempt}`);
       }
@@ -516,7 +556,7 @@ export class NodeExecutionRepository implements INodeExecutionRepository {
    * Reconcile stale "running" node_executions when a flow reaches a terminal state.
    * The atomic parent guard must match both terminal status and expected epoch.
    * Failed parents reconcile nodes to failed; success/cancellation uses skipped.
-   * Returns the number of reconciled rows; persistence failures reject.
+   * Returns the number of reconciled rows (zero if fenced); persistence failures reject.
    */
   async reconcileStaleRunning(flowId: string, flowStatus: string, customErrorText?: string, retryEpoch?: number): Promise<number> {
     const expectedEpoch = expectedRetryEpoch(retryEpoch);
@@ -549,15 +589,21 @@ export class NodeExecutionRepository implements INodeExecutionRepository {
         errorText = "Node still running when workflow failed — reconciled to failed";
       }
       const parentStatuses = normalizedFlowStatus === "succeeded" ? ["succeeded", "completed"] : [normalizedFlowStatus];
-      const result = await this.db.exec(
-        `UPDATE node_executions SET status = ?, error_text = ?, completed_at = ?, gmt_modified = ?
-         WHERE flow_id = ? AND status = 'running'
-         AND EXISTS (SELECT 1 FROM flow_runs parent
-           WHERE parent.flow_id = node_executions.flow_id AND parent.retry_epoch = ?
-           AND parent.status IN (${parentStatuses.map(() => "?").join(", ")}))`,
-        [targetStatus, truncateError(customErrorText ?? errorText), completedAt, now, flowId, expectedEpoch, ...parentStatuses],
-      );
-      const changes = result.affectedRows ?? 0;
+      const result = await this.execLegacyWrite({ flowId }, async (tx, checkedFlowIds, parentFlowId) => {
+        if (parentFlowId === undefined) return;
+        // Check the locked parent explicitly; don't compare two columns that
+        // can have different collations.
+        return tx.exec(
+          `UPDATE node_executions SET status = ?, error_text = ?, completed_at = ?, gmt_modified = ?
+           WHERE flow_id = ? AND status = 'running' AND ${checkedFlowScopeSql(tx, checkedFlowIds)}
+           AND EXISTS (SELECT 1 FROM flow_runs parent
+             WHERE parent.flow_id = ? AND ${exactFlowIdSql(tx, "parent.flow_id")}
+             AND parent.retry_epoch = ? AND parent.status IN (${parentStatuses.map(() => "?").join(", ")}))`,
+          [targetStatus, truncateError(customErrorText ?? errorText), completedAt, now, flowId, ...checkedFlowIds,
+            parentFlowId, parentFlowId, expectedEpoch, ...parentStatuses],
+        );
+      });
+      const changes = result?.affectedRows ?? 0;
       if (changes > 0) {
         console.log(`[db] NodeExecutionRepository.reconcileStaleRunning: flowId=${flowId} flowStatus=${flowStatus} reconciled=${changes} rows -> ${targetStatus}`);
       }

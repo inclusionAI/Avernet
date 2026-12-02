@@ -1,4 +1,5 @@
 import type { IApiClient } from "../db/api-client/types.js";
+import { exactFlowIdSql, withLegacyFlowWrite } from "../db/repositories/flow-run-lifecycle.js";
 import type { IDatabase } from "../db/types.js";
 import { captureApprovalInputSnapshot } from "./approval-input-snapshot.js";
 
@@ -24,6 +25,8 @@ export type ApprovalCardInsert = {
 type PersistenceTarget =
   | { mode: "direct"; db: IDatabase | null }
   | { mode: "api"; client: Pick<IApiClient, "post"> };
+
+const AUDITED_CARD_WEB_MODE = "audited-retry-card-web";
 
 function validId(id: unknown): id is number {
   return typeof id === "number" && Number.isSafeInteger(id) && id > 0;
@@ -119,18 +122,19 @@ export async function insertApprovalCard(
   }
 
   if (!target.db) throw new Error("Database not available for approval card insertion");
-  return target.db.transaction(async (db) => {
-    // SQLite's BEGIN IMMEDIATE serializes the whole creation. MySQL/compatible
-    // engines need a row lock before the pending lookup; otherwise two retries
-    // can both observe no pending row. The lock lives until this insert commits.
-    if (db.dbType === "mysql") {
-      await db.exec("UPDATE flow_runs SET gmt_modified = gmt_modified WHERE flow_id = ?", [card.flowId]);
-    }
+  if (card.deliveryMode?.trim().toLowerCase() === AUDITED_CARD_WEB_MODE) {
+    throw new Error("AUDITED_RETRY_CARD_MODE_RESERVED: direct approval creation cannot use the audited delivery mode");
+  }
+  const id = await withLegacyFlowWrite<number | undefined>(target.db, card.flowId, undefined, async (db, canonical) => {
+    // Under the parent/mailbox locks, a wider card collation cannot adopt a third ID.
+    const allowedIds = canonical === undefined || canonical === card.flowId ? [card.flowId] : [card.flowId, canonical];
     const pending = await db.query<{ id: number } & NotificationValues>(
       `SELECT id, notification_ids, notification_names FROM approval_cards
        WHERE flow_id = ? AND node_id = ? AND status = 'pending'
+         AND (${allowedIds.map(() => exactFlowIdSql(db)).join(" OR ")})
+         AND (delivery_mode IS NULL OR LOWER(TRIM(delivery_mode)) <> ?)
        ORDER BY id DESC LIMIT 1`,
-      [card.flowId, card.nodeId],
+      [card.flowId, card.nodeId, ...allowedIds, AUDITED_CARD_WEB_MODE],
     );
     if (pending.length > 0) {
       if (!validId(pending[0].id)) throw new Error("Database insertApprovalCard found an invalid pending id");
@@ -141,10 +145,9 @@ export async function insertApprovalCard(
     }
 
     const values = creationValues(card, notifications);
+    const sourceFlowId = canonical ?? card.flowId;
     const [source] = await db.query<{ params_json: unknown; input_json: unknown }>(
-      "SELECT params_json, input_json FROM flow_runs WHERE flow_id = ? LIMIT 1",
-      [card.flowId],
-    );
+      `SELECT params_json, input_json FROM flow_runs WHERE flow_id = ? AND ${exactFlowIdSql(db)} LIMIT 1`, [sourceFlowId, sourceFlowId]);
     const createdAt = Math.floor(Date.now() / 1000);
     const snapshot = captureApprovalInputSnapshot(source, createdAt);
     const result = await db.exec(
@@ -166,4 +169,6 @@ export async function insertApprovalCard(
     }
     return result.insertId;
   });
+  if (id === undefined) throw new Error("AUDITED_RETRY_OWNED: direct approval creation is not allowed for this run");
+  return id;
 }

@@ -1,4 +1,4 @@
-import { mirrorRunPhase, mirrorRunStatus, resumeRunForRetry } from "./flow-run-lifecycle.js";
+import { mirrorRunPhase, mirrorRunStatus, resumeRunForRetry, updateLegacyRun } from "./flow-run-lifecycle.js";
 /**
  * FlowRunRepository — persists and queries flow run summaries.
  *
@@ -153,11 +153,7 @@ export class FlowRunRepository implements IFlowRunRepository {
   async incrementNodeCount(flowId: string, field: "succeeded_count" | "failed_count"): Promise<boolean> {
     try {
       const now = nowForDb(this.db.dbType);
-      await this.db.exec(
-        `UPDATE flow_runs SET ${field} = ${field} + 1, gmt_modified = ? WHERE flow_id = ?`,
-        [now, flowId],
-      );
-      return true;
+      return (await updateLegacyRun(this.db, flowId, `${field} = ${field} + 1, gmt_modified = ?`, [now])) !== undefined;
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       console.warn(`[db] FlowRunRepository.incrementNodeCount failed: ${msg}`);
@@ -214,13 +210,9 @@ export class FlowRunRepository implements IFlowRunRepository {
         sets.push("failed_count = (SELECT COUNT(*) FROM node_executions WHERE flow_id = ? AND status = 'failed')");
         values.push(flowId);
       }
-      values.push(flowId, retryEpoch);
-      const result = await this.db.exec(
-        `UPDATE flow_runs SET ${sets.join(", ")} WHERE flow_id = ? AND retry_epoch = ?
-         AND status IN ('running', 'waiting', 'blocked', 'pending') AND completed_at IS NULL`,
-        values,
-      );
-      return result.affectedRows > 0;
+      const result = await updateLegacyRun(this.db, flowId, sets.join(", "), values,
+        "retry_epoch = ? AND status IN ('running', 'waiting', 'blocked', 'pending') AND completed_at IS NULL", [retryEpoch]);
+      return (result?.affectedRows ?? 0) > 0;
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       console.warn(`[db] FlowRunRepository.updateCompletion failed: ${msg}`);
@@ -249,11 +241,7 @@ export class FlowRunRepository implements IFlowRunRepository {
   async updateNodeCount(flowId: string, nodeCount: number): Promise<boolean> {
     try {
       const now = nowForDb(this.db.dbType);
-      await this.db.exec(
-        `UPDATE flow_runs SET node_count = ?, gmt_modified = ? WHERE flow_id = ?`,
-        [nodeCount, now, flowId],
-      );
-      return true;
+      return (await updateLegacyRun(this.db, flowId, "node_count = ?, gmt_modified = ?", [nodeCount, now])) !== undefined;
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       console.warn(`[db] FlowRunRepository.updateNodeCount failed: ${msg}`);
@@ -266,21 +254,13 @@ export class FlowRunRepository implements IFlowRunRepository {
    * Called after each node succeeds during workflow execution.
    * Format: { nodeId: "...", ...nodeResult }
    *
-   * Safety guard: atomically skips the write when the flow has already reached
-   * a terminal status (succeeded / failed / cancelled / completed). The
-   * WHERE status NOT IN (...) clause is evaluated atomically by the database,
-   * eliminating the TOCTOU race between findByFlowId() and UPDATE that existed
-   * with the prior two-step approach.
+   * Audited retries own their result writes; keep the legacy behavior for other runs.
    */
   async updateResultJson(flowId: string, nodeId: string, result: Record<string, unknown>): Promise<boolean> {
     try {
       const now = nowForDb(this.db.dbType);
       const resultJson = JSON.stringify({ nodeId, ...result });
-      await this.db.exec(
-        `UPDATE flow_runs SET result_json = ?, gmt_modified = ? WHERE flow_id = ?`,
-        [resultJson, now, flowId],
-      );
-      return true;
+      return (await updateLegacyRun(this.db, flowId, "result_json = ?, gmt_modified = ?", [resultJson, now])) !== undefined;
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       console.warn(`[db] FlowRunRepository.updateResultJson failed: ${msg}`);
@@ -398,20 +378,18 @@ export class FlowRunRepository implements IFlowRunRepository {
     const retryEpoch = expectedRetryEpoch(fields.retryEpoch);
     try {
       const now = nowForDb(this.db.dbType);
-      const result = await this.db.exec(
-        `UPDATE flow_runs SET status = 'failed', result_json = ?, current_phase = ?, total_duration_ms = ?, completed_at = ?, gmt_modified = ?
-         WHERE flow_id = ? AND status = 'running' AND retry_epoch = ?`,
+      const result = await updateLegacyRun(this.db, flowId,
+        "status = 'failed', result_json = ?, current_phase = ?, total_duration_ms = ?, completed_at = ?, gmt_modified = ?",
         [
           fields.reason,
           fields.currentPhase,
           fields.totalDurationMs ?? null,
           fields.completedAt,
           now,
-          flowId,
-          retryEpoch,
         ],
+        "status = 'running' AND retry_epoch = ?", [retryEpoch],
       );
-      return result.affectedRows > 0;
+      return (result?.affectedRows ?? 0) > 0;
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       console.warn(`[db] FlowRunRepository.markFailedIfRunning failed: ${msg}`);
@@ -426,11 +404,7 @@ export class FlowRunRepository implements IFlowRunRepository {
   async resetStartedAt(flowId: string, startedAt: number): Promise<boolean> {
     try {
       const now = nowForDb(this.db.dbType);
-      await this.db.exec(
-        `UPDATE flow_runs SET started_at = ?, gmt_modified = ? WHERE flow_id = ?`,
-        [startedAt, now, flowId],
-      );
-      return true;
+      return (await updateLegacyRun(this.db, flowId, "started_at = ?, gmt_modified = ?", [startedAt, now])) !== undefined;
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       console.warn(`[db] FlowRunRepository.resetStartedAt failed: ${msg}`);

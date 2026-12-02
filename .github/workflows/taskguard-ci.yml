@@ -3,6 +3,7 @@ name: TaskGuard CI
 on:
   pull_request:
     branches:
+      - dev
       - main
       - fudp_open
     paths:
@@ -39,7 +40,8 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          # The real SQLite adapters are part of this suite.
+          node-version: '22'
           cache: 'npm'
           cache-dependency-path: apps/evolverun/taskguard/package-lock.json
 

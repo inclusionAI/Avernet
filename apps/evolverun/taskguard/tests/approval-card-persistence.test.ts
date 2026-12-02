@@ -80,9 +80,70 @@ test("retry reuses the pending row byte-for-byte without refreshing snapshots or
   const retry = card({ notificationIds: ["watcher", "observer"], notificationNames: ["Watcher", "Observer"], approverIds: ["other-reviewer"], message: "changed" });
   assert.equal(await insertApprovalCard(retry, { mode: "direct", db }), id);
   assert.deepEqual(await row(db, id), original);
+  await db.exec("ALTER TABLE flow_runs DROP COLUMN params_json");
+  assert.equal(await insertApprovalCard(retry, { mode: "direct", db }), id, "pending reuse locks the parent but does not reread snapshot fields");
   await db.exec("DROP TABLE flow_runs");
-  assert.equal(await insertApprovalCard(retry, { mode: "direct", db }), id, "pending reuse must not even read the source again");
+  await assert.rejects(insertApprovalCard(retry, { mode: "direct", db }), /no such table: flow_runs/);
   assert.deepEqual(await row(db, id), original);
+});
+
+test("direct creation never reuses reserved audited cards or writes their delivery mode", async t => {
+  const db = await database(t);
+  await source(db, '{}', '{}');
+  for (const mode of ["audited-retry-card-web", " AUDITED-RETRY-CARD-WEB "]) {
+    await assert.rejects(insertApprovalCard(card({ deliveryMode: mode }), { mode: "direct", db }), /AUDITED_RETRY_CARD_MODE_RESERVED/);
+    await db.exec(`INSERT INTO approval_cards (flow_id, node_id, workflow_id, approver_ids, delivery_mode, status)
+      VALUES ('flow-test', 'review', 'workflow-test', 'reviewer', ?, 'pending')`, [mode]);
+  }
+  const audited = await db.query("SELECT * FROM approval_cards ORDER BY id");
+  const ordinary = await insertApprovalCard(card(), { mode: "direct", db });
+  assert.equal(ordinary, 3);
+  assert.equal(await insertApprovalCard(card(), { mode: "direct", db }), ordinary);
+  assert.deepEqual(await db.query("SELECT * FROM approval_cards WHERE id < 3 ORDER BY id"), audited);
+});
+
+for (const parent of [true, false]) {
+  test(`direct creation rejects an audited owner ${parent ? "before ordinary pending reuse" : "without a parent row"}`, async t => {
+    const db = await database(t);
+    if (parent) await source(db, '{}', '{}');
+    await insertApprovalCard(card(), { mode: "direct", db });
+    await db.exec("CREATE TABLE flow_retry_requests (flow_id TEXT, status TEXT)");
+    await db.exec("INSERT INTO flow_retry_requests VALUES ('flow-test', 'v2_managed')");
+    const before = await db.query("SELECT * FROM approval_cards");
+    await assert.rejects(insertApprovalCard(card(), { mode: "direct", db }), /AUDITED_RETRY_OWNED/);
+    await assert.rejects(insertApprovalCard(card({ nodeId: 'new-node' }), { mode: "direct", db }), /AUDITED_RETRY_OWNED/);
+    assert.deepEqual(await db.query("SELECT * FROM approval_cards"), before);
+  });
+}
+
+test("direct creation fails closed on a malformed mailbox, including pending reuse", async t => {
+  const db = await database(t);
+  await insertApprovalCard(card(), { mode: "direct", db });
+  await db.exec("CREATE TABLE flow_retry_requests (flow_id TEXT)");
+  const before = await db.query("SELECT * FROM approval_cards");
+  await assert.rejects(insertApprovalCard(card(), { mode: "direct", db }), /no such column: status/);
+  assert.deepEqual(await db.query("SELECT * FROM approval_cards"), before);
+});
+
+test("a broader approval_cards collation cannot reuse an ordinary pending card from a different flow", async t => {
+  const db = new SqliteDatabase({ path: ":memory:" });
+  await db.connect();
+  t.after(() => db.close());
+  await db.exec("CREATE TABLE flow_runs (flow_id TEXT PRIMARY KEY, params_json TEXT, input_json TEXT)");
+  await db.exec(`CREATE TABLE approval_cards (
+    id INTEGER PRIMARY KEY, flow_id TEXT COLLATE NOCASE, node_id TEXT, workflow_id TEXT, workflow_title TEXT,
+    approval_type TEXT, message TEXT, card_fields_json TEXT, approver_ids TEXT, approver_names TEXT, approval_policy TEXT,
+    delivery_mode TEXT, notification_ids TEXT, notification_names TEXT, params_json TEXT, input_json TEXT,
+    input_snapshot_at INTEGER, approved_by TEXT, rejected_by TEXT, status TEXT, created_at INTEGER
+  )`);
+  await db.exec("CREATE TABLE flow_retry_requests (flow_id TEXT, status TEXT)");
+  await db.exec("INSERT INTO flow_runs (flow_id) VALUES ('flow-test'), ('FLOW-TEST')");
+  const other = await insertApprovalCard(card({ flowId: "FLOW-TEST" }), { mode: "direct", db });
+  await db.exec("INSERT INTO flow_retry_requests VALUES ('FLOW-TEST', 'v2_managed')");
+  const newId = await insertApprovalCard(card(), { mode: "direct", db });
+  assert.notEqual(newId, other);
+  assert.equal((await row(db, newId)).flow_id, "flow-test");
+  assert.equal(await insertApprovalCard(card(), { mode: "direct", db }), newId);
 });
 
 for (const status of ["approved", "rejected"]) {
@@ -166,7 +227,7 @@ for (const [label, overrides] of [
     await source(db, '{"original":true}', '{}');
     const id = await insertApprovalCard(card(), { mode: "direct", db });
     const original = await row(db, id);
-    await db.exec("DROP TABLE flow_runs");
+    await db.exec("ALTER TABLE flow_runs DROP COLUMN params_json");
     await assert.rejects(insertApprovalCard(card(overrides as Partial<ApprovalCardInsert>), { mode: "direct", db }), /NOTIFICATION_RECIPIENTS_RECONCILE_REQUIRED/);
     assert.deepEqual(await row(db, id), original);
     assert.equal((await db.query("SELECT id FROM approval_cards")).length, 1);
@@ -269,27 +330,36 @@ test("missing database rejects explicitly", async () => {
   await assert.rejects(insertApprovalCard(card(), { mode: "direct", db: null }), /Database not available/);
 });
 
-test("direct SQL uses bound integer epoch seconds and works without a SQLite-specific clock", async t => {
+test("direct MySQL SQL locks parent and mailbox before reconciliation and uses bound epoch seconds", async t => {
   const db = await database(t);
+  await source(db, '{}', '{}');
+  await db.exec("CREATE TABLE flow_retry_requests (flow_id TEXT, status TEXT)");
   // A MySQL-shaped facade delegates statements to real SQLite, but rejects the
   // former SQLite-only INSERT expression. This is not a live MySQL test.
   const queries: string[] = [];
   const facade: IDatabase = {
     dbType: "mysql",
-    query: db.query.bind(db),
+    query: <T>(sql: string, params?: unknown[]) => {
+      queries.push(sql);
+      return db.query<T>(sql.replace(/ FOR UPDATE$/, "").replaceAll("BINARY flow_id = BINARY ?", "flow_id COLLATE BINARY = ?"), params);
+    },
     exec: async (sql, params) => {
       queries.push(sql);
       assert.doesNotMatch(sql, /unixepoch/);
-      const insert = queries.find(sql => sql.startsWith("INSERT INTO approval_cards"));
-      assert.equal(Number.isSafeInteger(params?.at(-1)), insert === sql);
+      assert.match(sql, /^INSERT INTO approval_cards/);
+      assert.ok(Number.isSafeInteger(params?.at(-1)));
       return db.exec(sql, params);
     },
     transaction: fn => db.transaction(() => fn(facade)),
     close: async () => {},
   };
   assert.ok(await insertApprovalCard(card(), { mode: "direct", db: facade }) > 0);
-  assert.equal(queries[0], "UPDATE flow_runs SET gmt_modified = gmt_modified WHERE flow_id = ?");
-  assert.equal(queries.length, 2);
+  assert.match(queries[0], /^SELECT flow_id FROM flow_runs WHERE flow_id = \? FOR UPDATE$/);
+  assert.match(queries[1], /FROM flow_retry_requests .*BINARY flow_id = BINARY \?[\s\S]* FOR UPDATE$/);
+  assert.match(queries[2], /FROM approval_cards/);
+  assert.match(queries[3], /SELECT params_json, input_json FROM flow_runs/);
+  assert.match(queries[4], /^INSERT INTO approval_cards/);
+  assert.equal(queries.length, 5);
 });
 
 test("API wire payload sends resolved recipients but NEVER caller snapshots or launch inputs", async t => {
