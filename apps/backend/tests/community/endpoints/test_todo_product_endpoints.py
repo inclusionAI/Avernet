@@ -176,7 +176,9 @@ class _FixedProgress:
         )
 
 
-def _interaction() -> TodoProductInteraction:
+def _interaction(
+    state: TodoProductInteractionDeliveryState = TodoProductInteractionDeliveryState.SUCCEEDED,
+) -> TodoProductInteraction:
     return TodoProductInteraction(
         interaction_id=_PROTOCOL_ID,
         todo_id=TODO_ID,
@@ -184,7 +186,7 @@ def _interaction() -> TodoProductInteraction:
         actor_id=USER_ID,
         actor_name=USER_ID,
         request_message="请继续处理当前待办。",
-        delivery_state=TodoProductInteractionDeliveryState.SUCCEEDED,
+        delivery_state=state,
         product_collet_id=1001,
         created_at=_NOW.isoformat(),
         updated_at=_NOW.isoformat(),
@@ -204,6 +206,12 @@ class _FixedProductInteractions:
         )
 
     async def send_interaction(self, **_kwargs: Any) -> TodoProductInteraction:
+        return _interaction(TodoProductInteractionDeliveryState.SENDING)
+
+    async def get_interaction(self, **_kwargs: Any) -> TodoProductInteraction:
+        return _interaction()
+
+    async def deliver_interaction(self, **_kwargs: Any) -> TodoProductInteraction:
         return _interaction()
 
     async def cancel_interaction(self, **_kwargs: Any) -> TodoProductInteraction:
@@ -583,7 +591,7 @@ def list_todo_product_interactions_forbidden():
             "code": 201000,
             "data": {
                 "interaction_id": _PROTOCOL_ID,
-                "delivery_state": "succeeded",
+                "delivery_state": "sending",
             },
         },
     ),

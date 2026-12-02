@@ -38,6 +38,24 @@ class TodoProductInteractionServiceProtocol(Protocol):
     ) -> TodoProductInteraction: ...
 
     @abstractmethod
+    async def get_interaction(
+        self,
+        *,
+        todo_id: str,
+        actor_id: str,
+        interaction_id: str,
+    ) -> TodoProductInteraction: ...
+
+    @abstractmethod
+    async def deliver_interaction(
+        self,
+        *,
+        todo_id: str,
+        actor_id: str,
+        interaction_id: str,
+    ) -> TodoProductInteraction: ...
+
+    @abstractmethod
     async def cancel_interaction(
         self,
         *,

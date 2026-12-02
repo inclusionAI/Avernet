@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from abc import abstractmethod
+from datetime import datetime
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
@@ -74,6 +75,11 @@ class TodoProductInteractionRepositoryProtocol(Protocol):
     ) -> TodoProductInteraction: ...
 
     @abstractmethod
+    def claim_interaction(
+        self, *, interaction_id: str
+    ) -> TodoProductInteraction | None: ...
+
+    @abstractmethod
     def complete_interaction(
         self,
         *,
@@ -84,8 +90,26 @@ class TodoProductInteractionRepositoryProtocol(Protocol):
 
     @abstractmethod
     def fail_interaction(
-        self, *, interaction_id: str, failure_code: str
+        self,
+        *,
+        interaction_id: str,
+        failure_code: str,
+        failure_reason: str | None = None,
     ) -> TodoProductInteraction: ...
+
+    @abstractmethod
+    def mark_timed_out(
+        self, *, interaction_id: str
+    ) -> TodoProductInteraction: ...
+
+    @abstractmethod
+    def expire_stale_interactions(
+        self,
+        *,
+        timeout_secs: int,
+        limit: int,
+        now: datetime | None = None,
+    ) -> tuple[str, ...]: ...
 
     @abstractmethod
     def mark_cancelled(

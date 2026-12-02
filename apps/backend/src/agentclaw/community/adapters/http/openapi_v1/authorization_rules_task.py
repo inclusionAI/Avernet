@@ -362,6 +362,10 @@ TASK_TODO_AUTHORIZATION: dict[tuple[str, str], Authorization] = {
         "/openapi/v1/collaboration/tasks/todos/{todo_id}/product-interactions",
     ): NoCheck("Product interaction history inherits Todo Space membership"),
     (
+        "GET",
+        "/openapi/v1/collaboration/tasks/todos/{todo_id}/product-interactions/{interaction_id}",
+    ): NoCheck("Product interaction recovery inherits Todo Space membership"),
+    (
         "POST",
         "/openapi/v1/collaboration/tasks/todos/{todo_id}/product-interactions",
     ): NoCheck("Product interaction sending inherits Todo Space membership"),

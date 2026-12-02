@@ -318,9 +318,11 @@ const TODO_PRODUCT_INTERACTION_KINDS = new Set<TodoProductInteractionKind>([
 
 const TODO_PRODUCT_INTERACTION_STATES = new Set<TodoProductInteractionDeliveryState>([
   'sending',
+  'delivering',
   'delivery_unknown',
   'succeeded',
   'failed',
+  'timed_out',
   'cancel_requested',
   'cancelled',
 ]);
@@ -493,6 +495,8 @@ export function mapTodoProductInteractionDto(dto: TodoProductInteractionDto): To
     targetInteractionId: optionalString(dto.target_interaction_id),
     response: productInteractionResponse(dto.response),
     failureCode: optionalString(dto.failure_code),
+    failureReason: optionalString(dto.failure_reason),
+    completedAt: optionalString(dto.completed_at),
     createdAt,
     updatedAt,
   };

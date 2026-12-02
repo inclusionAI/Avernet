@@ -403,9 +403,11 @@ export type TodoProductInteractionKind = 'human_message' | 'stop_request';
 
 export type TodoProductInteractionDeliveryState =
   | 'sending'
+  | 'delivering'
   | 'delivery_unknown'
   | 'succeeded'
   | 'failed'
+  | 'timed_out'
   | 'cancel_requested'
   | 'cancelled';
 
@@ -431,6 +433,8 @@ export interface TodoProductInteraction {
   targetInteractionId?: string;
   response?: TodoProductInteractionResponse;
   failureCode?: string;
+  failureReason?: string;
+  completedAt?: string;
   createdAt: string;
   updatedAt: string;
 }

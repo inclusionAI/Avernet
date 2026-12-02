@@ -64,7 +64,10 @@ jest.mock('@/domain/botAvatar', () => ({
   resolveBotAvatarUrl: jest.fn(() => ''),
 }));
 
-jest.mock('@/components/ui/notify', () => ({ notifySuccess: jest.fn() }));
+jest.mock('@/components/ui/notify', () => ({
+  notifySuccess: jest.fn(),
+  notifyWarning: jest.fn(),
+}));
 jest.mock('@/utils/errorToast', () => ({ safeReportError: jest.fn() }));
 
 const mockedService = jest.mocked(todoService);
@@ -514,7 +517,7 @@ describe('Todo Product interaction', () => {
     });
     fireEvent.click(within(interactionView).getByRole('button', { name: '发送回复' }));
     expect(within(interactionView).getByLabelText('继续当前互动')).toHaveValue('');
-    expect(within(interactionView).getByText('发送中')).toBeInTheDocument();
+    expect(within(interactionView).getByText('处理中')).toBeInTheDocument();
 
     await waitFor(() =>
       expect(mockedService.addTodoProductInteraction).toHaveBeenCalledWith('todo-1', {
@@ -656,6 +659,65 @@ describe('Todo Product interaction', () => {
     await waitFor(() =>
       expect(mockedService.addTodoProductInteraction).toHaveBeenCalledWith('todo-1', {
         message: '当前进展如何？',
+      }),
+    );
+  });
+
+  it('提交网络超时不会把互动标记为失败，而是等待服务端记录确认', async () => {
+    mockedService.addTodoProductInteraction.mockRejectedValue(
+      new Error('timeout of 30000ms exceeded'),
+    );
+
+    render(<TodoDetailPage />);
+    await screen.findByRole('heading', { name: 'Q3 竞品分析' });
+    fireEvent.click(screen.getByRole('tab', { name: '互动' }));
+
+    const interactionView = await screen.findByRole('region', { name: 'Product 待办互动' });
+    fireEvent.change(within(interactionView).getByLabelText('继续当前互动'), {
+      target: { value: '补充价格来源' },
+    });
+    fireEvent.click(within(interactionView).getByRole('button', { name: '发送回复' }));
+
+    await waitFor(() =>
+      expect(mockedService.addTodoProductInteraction).toHaveBeenCalledWith('todo-1', {
+        message: '补充价格来源',
+        replyToInteractionId: 'pi-1',
+      }),
+    );
+    expect(await within(interactionView).findByText('结果确认中')).toBeInTheDocument();
+    expect(within(interactionView).queryByText('失败')).not.toBeInTheDocument();
+  });
+
+  it('超时互动可以重新发起并生成新的互动请求', async () => {
+    mockedService.loadTodoProductInteractionPage.mockResolvedValue({
+      items: [
+        productInteraction({
+          interactionId: 'pi-timeout',
+          deliveryState: 'timed_out',
+          response: undefined,
+          failureCode: 'interaction_timeout',
+          failureReason: '互动处理超时，请重新发起。',
+        }),
+      ],
+      canSend: true,
+      timeline: productTimeline,
+    });
+
+    render(<TodoDetailPage />);
+    await screen.findByRole('heading', { name: 'Q3 竞品分析' });
+    fireEvent.click(screen.getByRole('tab', { name: '互动' }));
+
+    const interactionView = await screen.findByRole('region', { name: 'Product 待办互动' });
+    expect(within(interactionView).getByText('处理超时')).toBeInTheDocument();
+    expect(
+      within(interactionView).getByText('互动处理超时，请重新发起。'),
+    ).toBeInTheDocument();
+    fireEvent.click(within(interactionView).getByRole('button', { name: '重新发起' }));
+
+    await waitFor(() =>
+      expect(mockedService.addTodoProductInteraction).toHaveBeenCalledWith('todo-1', {
+        message: '请补充价格来源',
+        replyToInteractionId: 'pi-timeout',
       }),
     );
   });

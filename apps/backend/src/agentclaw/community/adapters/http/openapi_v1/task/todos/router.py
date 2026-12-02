@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Annotated, Literal
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, Path, Query, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, Path, Query, Request, Response
 from fastapi.concurrency import run_in_threadpool
 
 from agentclaw.community.adapters.http.openapi_v1.authorization import PublicAPIRoute
@@ -34,12 +34,6 @@ from agentclaw.community.adapters.http.openapi_v1.responses import (
 )
 from agentclaw.community.api.task.todo_artifact_query_service import (
     TodoArtifactQueryServiceProtocol,
-)
-from agentclaw.community.api.task.todo_auto_import_service import (
-    TodoAutoImportServiceProtocol,
-)
-from agentclaw.community.api.task.todo_product_creation_service import (
-    TodoProductCreationServiceProtocol,
 )
 from agentclaw.community.api.task.todo_auto_import_service import (
     TodoAutoImportServiceProtocol,
@@ -690,6 +684,7 @@ async def list_todo_product_interactions(
 async def create_todo_product_interaction(
     todo_id: Annotated[str, Path(description="A-owned Todo identifier.")],
     body: CreateTodoProductInteractionRequest,
+    background_tasks: BackgroundTasks,
     request: Request,
     response: Response,
     principal: PrincipalDep,
@@ -706,8 +701,39 @@ async def create_todo_product_interaction(
         message=body.message,
         reply_to_interaction_id=body.reply_to_interaction_id,
     )
+    background_tasks.add_task(
+        service.deliver_interaction,
+        todo_id=todo_id,
+        actor_id=actor_id,
+        interaction_id=result.interaction_id,
+    )
     response.status_code = 201
     return created(TodoProductInteractionResponseSchema.from_record(result), request)
+
+
+@router.get(
+    "/{todo_id}/product-interactions/{interaction_id}",
+    response_model=Envelope[TodoProductInteractionResponseSchema],
+)
+@envelope_errors
+async def get_todo_product_interaction(
+    todo_id: Annotated[str, Path(description="A-owned Todo identifier.")],
+    interaction_id: Annotated[str, Path(description="Persisted interaction identity.")],
+    request: Request,
+    principal: PrincipalDep,
+    user_id: str = Query(min_length=1, description=USER_ID_DESCRIPTION),
+    service: TodoProductInteractionServiceProtocol = Injected(
+        TodoProductInteractionServiceProtocol
+    ),
+) -> Envelope[TodoProductInteractionResponseSchema]:
+    """Recover one interaction state by identity after a page reload."""
+    actor_id = call_user(user_id=user_id, principal=principal)
+    result = await service.get_interaction(
+        todo_id=todo_id,
+        actor_id=actor_id,
+        interaction_id=interaction_id,
+    )
+    return envelope(TodoProductInteractionResponseSchema.from_record(result), request)
 
 
 @router.post(

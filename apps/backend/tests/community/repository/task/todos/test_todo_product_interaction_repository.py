@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
+
 import pytest
 
 from agentclaw.community.core.repository.implementations.task.todos.models import (
     TodoModel,
+    TodoProductInteractionModel,
 )
 from agentclaw.community.core.repository.implementations.task.todos.product_interaction_repository import (
     TodoProductInteractionRepository,
@@ -175,3 +178,47 @@ def test_state_transitions_fail_closed_after_terminal_state(db, repository) -> N
             message="停止",
             product_collet_id=22,
         )
+
+
+def test_claim_is_exclusive_and_stale_rows_expire_to_timed_out(
+    db, repository
+) -> None:
+    todo_id = _todo_id(db, "todo_4")
+    interaction_id = build_product_interaction_id()
+    repository.create_interaction_single_flight(
+        todo_id=todo_id,
+        interaction_id=interaction_id,
+        kind=TodoProductInteractionKind.HUMAN_MESSAGE,
+        actor_id="human_1",
+        actor_name=None,
+        message="需要长时间处理",
+        product_collet_id=22,
+    )
+
+    claimed = repository.claim_interaction(interaction_id=interaction_id)
+    assert claimed is not None
+    assert claimed.delivery_state is TodoProductInteractionDeliveryState.DELIVERING
+    assert repository.claim_interaction(interaction_id=interaction_id) is None
+
+    stale_at = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(
+        seconds=120
+    )
+    with db.orm_session() as session:
+        row = (
+            session.query(TodoProductInteractionModel)
+            .filter(TodoProductInteractionModel.interaction_id == interaction_id)
+            .one()
+        )
+        row.gmt_create = stale_at
+
+    expired = repository.expire_stale_interactions(timeout_secs=30, limit=10)
+    assert interaction_id in expired
+    timed_out = repository.get_interaction(
+        todo_id=todo_id, interaction_id=interaction_id
+    )
+    assert timed_out.delivery_state is TodoProductInteractionDeliveryState.TIMED_OUT
+    assert timed_out.failure_code == "interaction_timeout"
+    assert timed_out.failure_reason
+    assert timed_out.completed_at is not None
+    # A terminal row is never re-delivered.
+    assert repository.claim_interaction(interaction_id=interaction_id) is None

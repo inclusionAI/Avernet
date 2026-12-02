@@ -25,6 +25,7 @@ interface TodoProductInteractionTimelineViewProps {
   blockingInteractionId?: string;
   humanName: string;
   onCancel: (interactionId: string) => Promise<boolean> | boolean;
+  onRetryInteraction?: (interaction: TodoProductInteraction) => Promise<boolean> | boolean;
   renderReply?: (interaction?: TodoProductInteraction) => ReactNode;
 }
 
@@ -34,6 +35,7 @@ export function TodoProductInteractionTimelineView({
   blockingInteractionId,
   humanName,
   onCancel,
+  onRetryInteraction,
   renderReply,
 }: TodoProductInteractionTimelineViewProps) {
   const sessions = useMemo(
@@ -149,6 +151,11 @@ export function TodoProductInteractionTimelineView({
                             }
                             humanName={humanName}
                             onCancel={onCancel}
+                            retryable={
+                              block.interaction.interactionId ===
+                              interactions.at(-1)?.interactionId
+                            }
+                            onRetry={onRetryInteraction}
                           />
                         );
                       }

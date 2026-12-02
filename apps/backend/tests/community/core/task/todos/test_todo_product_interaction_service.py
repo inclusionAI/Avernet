@@ -58,6 +58,7 @@ from agentclaw.community.core.task.todos.product_interaction_models import (
 from agentclaw.community.core.task.todos.services.todo_product_interaction_service import (
     TodoProductInteractionService,
 )
+from agentclaw.community.di.todo_config import TodoProductInteractionConfig
 
 NOW = datetime(2026, 11, 28, tzinfo=timezone.utc)
 STEP_AT = "2026-11-28T01:02:03+00:00"
@@ -187,6 +188,17 @@ class _Repository:
             failure_code=failure_code,
         )
 
+    def claim_interaction(
+        self, *, interaction_id: str
+    ) -> TodoProductInteraction | None:
+        row = self._row(interaction_id)
+        if row.delivery_state is not TodoProductInteractionDeliveryState.SENDING:
+            return None
+        return self._update(
+            interaction_id,
+            delivery_state=TodoProductInteractionDeliveryState.DELIVERING,
+        )
+
     def complete_interaction(
         self, *, interaction_id: str, response_type: str, response_message: str
     ) -> TodoProductInteraction:
@@ -200,13 +212,31 @@ class _Repository:
         )
 
     def fail_interaction(
-        self, *, interaction_id: str, failure_code: str
+        self,
+        *,
+        interaction_id: str,
+        failure_code: str,
+        failure_reason: str | None = None,
     ) -> TodoProductInteraction:
         return self._update(
             interaction_id,
             delivery_state=TodoProductInteractionDeliveryState.FAILED,
             failure_code=failure_code,
+            failure_reason=failure_reason,
         )
+
+    def mark_timed_out(self, *, interaction_id: str) -> TodoProductInteraction:
+        return self._update(
+            interaction_id,
+            delivery_state=TodoProductInteractionDeliveryState.TIMED_OUT,
+            failure_code="interaction_timeout",
+            failure_reason="互动处理超时，请重新发起。",
+        )
+
+    def expire_stale_interactions(
+        self, *, timeout_secs: int, limit: int, now=None
+    ) -> tuple[str, ...]:
+        return ()
 
     def mark_cancelled(self, *, todo_id: str, interaction_id: str) -> TodoProductInteraction:
         return self._update(
@@ -289,11 +319,13 @@ class _ProductProfiles:
         result: InteractiveResult | None = None,
         query_failure: Exception | None = None,
         interactive_failure: Exception | None = None,
+        interactive_delay: float = 0,
         rollouts: tuple[ColletRollout, ...] | None = None,
     ) -> None:
         self.result = result or InteractiveResult(type="RE_DO", message="已重新执行")
         self.query_failure = query_failure
         self.interactive_failure = interactive_failure
+        self.interactive_delay = interactive_delay
         self.rollouts = rollouts
         self.calls: list[dict[str, Any]] = []
 
@@ -350,6 +382,8 @@ class _ProductProfiles:
         )
         if self.interactive_failure is not None:
             raise self.interactive_failure
+        if self.interactive_delay:
+            await asyncio.sleep(self.interactive_delay)
         return self.result
 
 
@@ -507,6 +541,7 @@ def _service(
     product: _ProductProfiles | None = None,
     repository: _Repository | None = None,
     stages: _Stages | None = None,
+    config: TodoProductInteractionConfig | None = None,
 ) -> tuple[
     TodoProductInteractionService,
     _Repository,
@@ -526,6 +561,7 @@ def _service(
             repository=repository,
             stages=stages,
             projection=projection,
+            config=config,
         ),
         repository,
         recorder.product,
@@ -860,12 +896,34 @@ def test_list_timeline_keeps_local_history_when_runtime_is_unavailable() -> None
 
 
 
-def test_send_uses_local_request_id_and_current_rollout_metadata() -> None:
+def test_send_returns_before_product_delivery() -> None:
     service, repository, products, _stages, _projection = _service()
 
     result = asyncio.run(
         service.send_interaction(
             todo_id="todo_1", actor_id="human_1", message="请重新执行"
+        )
+    )
+
+    assert result.delivery_state is TodoProductInteractionDeliveryState.SENDING
+    assert result.response is None
+    assert products.calls == []
+    assert repository.rows[result.interaction_id].request_message == "请重新执行"
+
+
+def test_delivery_uses_local_request_id_and_current_rollout_metadata() -> None:
+    service, repository, products, _stages, _projection = _service()
+
+    sent = asyncio.run(
+        service.send_interaction(
+            todo_id="todo_1", actor_id="human_1", message="请重新执行"
+        )
+    )
+    result = asyncio.run(
+        service.deliver_interaction(
+            todo_id="todo_1",
+            actor_id="human_1",
+            interaction_id=sent.interaction_id,
         )
     )
 
@@ -879,22 +937,58 @@ def test_send_uses_local_request_id_and_current_rollout_metadata() -> None:
     assert repository.rows[result.interaction_id].request_message == "请重新执行"
 
 
+def test_same_interaction_is_delivered_only_once() -> None:
+    service, _repository, products, _stages, _projection = _service()
+
+    sent = asyncio.run(
+        service.send_interaction(
+            todo_id="todo_1", actor_id="human_1", message="请重新执行"
+        )
+    )
+    first = asyncio.run(
+        service.deliver_interaction(
+            todo_id="todo_1",
+            actor_id="human_1",
+            interaction_id=sent.interaction_id,
+        )
+    )
+    second = asyncio.run(
+        service.deliver_interaction(
+            todo_id="todo_1",
+            actor_id="human_1",
+            interaction_id=sent.interaction_id,
+        )
+    )
+
+    assert first.delivery_state is TodoProductInteractionDeliveryState.SUCCEEDED
+    assert second.delivery_state is TodoProductInteractionDeliveryState.SUCCEEDED
+    assert [call["op"] for call in products.calls].count("interactive") == 1
+
+
 def test_version_conflict_is_failed_not_replayed() -> None:
-    service, repository, _products, _stages, _projection = _service(
+    service, _repository, products, _stages, _projection = _service(
         product=_ProductProfiles(
             interactive_failure=ContextCollabVersionConflict("stale")
         )
     )
 
-    result = asyncio.run(
+    sent = asyncio.run(
         service.send_interaction(
             todo_id="todo_1", actor_id="human_1", message="请重新执行"
+        )
+    )
+    result = asyncio.run(
+        service.deliver_interaction(
+            todo_id="todo_1",
+            actor_id="human_1",
+            interaction_id=sent.interaction_id,
         )
     )
 
     assert result.delivery_state is TodoProductInteractionDeliveryState.FAILED
     assert result.failure_code == "stale_rollout_revision"
-    assert len(_products.calls) == 2
+    assert result.failure_reason
+    assert [call["op"] for call in products.calls].count("interactive") == 1
 
 
 def test_timeout_becomes_delivery_unknown() -> None:
@@ -904,14 +998,45 @@ def test_timeout_becomes_delivery_unknown() -> None:
         )
     )
 
-    result = asyncio.run(
+    sent = asyncio.run(
         service.send_interaction(
             todo_id="todo_1", actor_id="human_1", message="请重新执行"
+        )
+    )
+    result = asyncio.run(
+        service.deliver_interaction(
+            todo_id="todo_1",
+            actor_id="human_1",
+            interaction_id=sent.interaction_id,
         )
     )
 
     assert result.delivery_state is TodoProductInteractionDeliveryState.DELIVERY_UNKNOWN
     assert result.failure_code == "interaction_delivery_unknown"
+
+
+def test_hard_delivery_timeout_marks_timed_out() -> None:
+    service, _repository, _products, _stages, _projection = _service(
+        product=_ProductProfiles(interactive_delay=0.2),
+        config=TodoProductInteractionConfig(delivery_timeout_secs=0.01),
+    )
+
+    sent = asyncio.run(
+        service.send_interaction(
+            todo_id="todo_1", actor_id="human_1", message="请重新执行"
+        )
+    )
+    result = asyncio.run(
+        service.deliver_interaction(
+            todo_id="todo_1",
+            actor_id="human_1",
+            interaction_id=sent.interaction_id,
+        )
+    )
+
+    assert result.delivery_state is TodoProductInteractionDeliveryState.TIMED_OUT
+    assert result.failure_code == "interaction_timeout"
+    assert result.failure_reason
 
 
 def test_cancel_only_project_cancelled_after_protocol_shutdown() -> None:
@@ -943,46 +1068,72 @@ def test_cancel_only_project_cancelled_after_protocol_shutdown() -> None:
     assert stages.calls[0]["todo_id"] == "todo_1"
 
 
-def test_local_rollout_fence_write_failure_is_not_hidden_as_runtime_failure() -> None:
+def test_local_rollout_fence_write_failure_finalizes_failed() -> None:
     repository = _RepositorySaveFailure({})
     service, _repository, _products, _stages, _projection = _service(repository=repository)
 
-    with pytest.raises(RuntimeError, match="database write failed"):
-        asyncio.run(
-            service.send_interaction(
-                todo_id="todo_1", actor_id="human_1", message="请重新执行"
-            )
+    sent = asyncio.run(
+        service.send_interaction(
+            todo_id="todo_1", actor_id="human_1", message="请重新执行"
         )
+    )
+    result = asyncio.run(
+        service.deliver_interaction(
+            todo_id="todo_1",
+            actor_id="human_1",
+            interaction_id=sent.interaction_id,
+        )
+    )
+
+    assert result.delivery_state is TodoProductInteractionDeliveryState.FAILED
+    assert result.failure_code == "product_interaction_unavailable"
 
 
-def test_failed_state_write_failure_is_reported() -> None:
-    service, repository, _products, _stages, _projection = _service(
+def test_failed_state_write_failure_keeps_claim_visible() -> None:
+    repository = _RepositoryFailWriteFailure({})
+    service, _repository, _products, _stages, _projection = _service(
         product=_ProductProfiles(query_failure=RuntimeError("runtime unavailable")),
-        repository=_RepositoryFailWriteFailure({}),
+        repository=repository,
     )
 
-    with pytest.raises(RuntimeError, match="database write failed"):
-        asyncio.run(
-            service.send_interaction(
-                todo_id="todo_1", actor_id="human_1", message="请重新执行"
-            )
+    sent = asyncio.run(
+        service.send_interaction(
+            todo_id="todo_1", actor_id="human_1", message="请重新执行"
         )
-    assert repository is not None
+    )
+    result = asyncio.run(
+        service.deliver_interaction(
+            todo_id="todo_1",
+            actor_id="human_1",
+            interaction_id=sent.interaction_id,
+        )
+    )
+
+    assert result.delivery_state is TodoProductInteractionDeliveryState.DELIVERING
 
 
-def test_unknown_state_write_failure_is_reported() -> None:
-    service, repository, _products, _stages, _projection = _service(
+def test_unknown_state_write_failure_keeps_claim_visible() -> None:
+    repository = _RepositoryUnknownWriteFailure({})
+    service, _repository, _products, _stages, _projection = _service(
         product=_ProductProfiles(interactive_failure=TimeoutError("timeout")),
-        repository=_RepositoryUnknownWriteFailure({}),
+        repository=repository,
     )
 
-    with pytest.raises(RuntimeError, match="database write failed"):
-        asyncio.run(
-            service.send_interaction(
-                todo_id="todo_1", actor_id="human_1", message="请重新执行"
-            )
+    sent = asyncio.run(
+        service.send_interaction(
+            todo_id="todo_1", actor_id="human_1", message="请重新执行"
         )
-    assert repository is not None
+    )
+    result = asyncio.run(
+        service.deliver_interaction(
+            todo_id="todo_1",
+            actor_id="human_1",
+            interaction_id=sent.interaction_id,
+        )
+    )
+
+    assert result.delivery_state is TodoProductInteractionDeliveryState.FAILED
+    assert result.failure_code == "product_interaction_unavailable"
 
 
 def test_pending_runtime_service_errors_construct_bare() -> None:
