@@ -232,6 +232,32 @@ class GroupPublicationStory(GroupPublicationFixture):
             self.step.that(status == 400, f"invalid send returned {status}")
             self.assert_error_contract(payload, status, reason)
 
+    def phase_accept_negotiation(self) -> None:
+        excluded = "application/json;q=0, application/a2a+json;q=0, */*;q=1"
+        body = {"message": {"messageId": "accept-probe", "role": "ROLE_USER", "parts": [{"text": "hi"}]},
+                "metadata": {U: {"caller": {"id": "probe"}}}}
+        for base in (self.bcs_url, self.gateway_url):
+            group = base + self.group_path("a2a-story")
+            for accept, media in [("application/json;q=0.1, application/*;q=1", "application/a2a+json"),
+                                  ("application/a2a+json;q=0.1, application/*;q=1", "application/json"),
+                                  ("application/*, application/a2a+json;q=0", "application/json"),
+                                  (excluded, None), ("image/png", None)]:
+                status, headers, payload = urllib_json("GET", group + "/agent-card.json", headers={"accept": accept})
+                vary = {name.strip().lower() for name in headers.get("vary", "").split(",")}
+                self.step.that("accept" in vary, f"Card varies by Accept: {vary}")
+                if media is None:
+                    self.step.that(status == 406, "Card refuses excluded types")
+                    self.assert_error_contract(payload, 406, "CONTENT_TYPE_NOT_SUPPORTED")
+                else:
+                    self.step.that(status == 200 and headers["content-type"] == media, f"{accept} selects {media}")
+            for op, accept, expected in [("send", excluded, 406), ("stream", excluded, 406),
+                                         ("send", "image/png", 406), ("stream", excluded + ", text/event-stream", 503)]:
+                status, _, payload = urllib_json("POST", group + "/message:" + op, body=body,
+                    headers={"a2a-version": "1.0", "a2a-extensions": U, "content-type": "application/json", "accept": accept})
+                self.step.that(status == expected, f"{op} with {accept} returned {status}")
+                reason = "CONTENT_TYPE_NOT_SUPPORTED" if expected == 406 else "GROUP_EXECUTION_NOT_CONFIGURED"
+                self.assert_error_contract(payload, expected, reason)
+
     def phase_fault_boundaries(self) -> None:
         # A corrupt snapshot is not a revoked card. The anonymous HTTP plane
         # distinguishes a dependency error from a legitimate withdrawal.
@@ -250,11 +276,6 @@ class GroupPublicationStory(GroupPublicationFixture):
                 finally:
                     db.execute(f"UPDATE bcs_groups SET {field}=? WHERE group_id=?", (previous, group))
                     db.commit()
-        for accept, expected in [("image/png", 406), ("application/*, application/a2a+json;q=0", 200)]:
-            status, headers, _ = urllib_json("GET", self.card_url(group), headers={"Accept": accept})
-            self.step.that(status == expected, "Card Accept negotiation")
-            if status == 200:
-                self.step.that(headers["content-type"] == "application/json", "honor the excluded representation")
         headers = {"a2a-version": "1.0", "a2a-extensions": U, "content-type": "application/json"}
         base = self.gateway_url + self.group_path(group)
         for caller in [{}, {"id": " "}, {"id": "x", "unknown": 2}, {"id": "x", "name": None}]:
@@ -831,6 +852,7 @@ runtime:
         self.phase_zero_side_effects()
         print(f"[ok] zero-side-effect typed refusals ({self.step.checks} checks)", flush=True)
         self.phase_protocol_contract()
+        self.phase_accept_negotiation()
         self.phase_fault_boundaries()
         self.phase_disabled_entry_cleanup()
         self.phase_toggles()

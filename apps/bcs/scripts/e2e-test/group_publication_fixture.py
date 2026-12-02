@@ -132,6 +132,9 @@ def urllib_http(
         status = response.code
         payload = response.read()
         response_headers = {key.lower(): value for key, value in response.headers.items()}
+        # Vary is a list field; the host may append compression/CORS on a separate line.
+        if vary := response.headers.get_all("Vary"):
+            response_headers["vary"] = ",".join(vary)
     return status, response_headers, payload
 
 

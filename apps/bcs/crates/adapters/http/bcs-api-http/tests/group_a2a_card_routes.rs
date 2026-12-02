@@ -374,14 +374,31 @@ async fn not_published_answers_404_and_dependency_faults_answer_503() {
 }
 
 #[tokio::test]
+async fn card_ranks_representations_by_effective_quality() {
+    let service = test_router(Arc::new(StubPublication::published("orders")));
+    for (accept, expected) in [
+        (["application/json;q=0.1", "application/*;q=1"], "application/a2a+json"),
+        (["application/*;q=1", "application/a2a+json;q=0.1"], "application/json"),
+        (["application/json;q=1", "application/a2a+json;q=1"], "application/a2a+json"),
+    ] {
+        let response = service.clone().oneshot(card_request(Some(&accept))).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()["content-type"], expected);
+        assert_eq!(response.headers()["vary"], "Accept");
+    }
+}
+
+#[tokio::test]
 async fn an_unacceptable_accept_list_is_rejected_with_406() {
     let service = test_router(Arc::new(StubPublication::published("orders")));
-    let response = service
-        .oneshot(card_request(Some(&["text/plain"])))
-        .await
-        .expect("unacceptable Accept");
-    assert_eq!(response.status(), StatusCode::NOT_ACCEPTABLE);
-    assert_eq!(response.headers()["vary"], "Accept");
+    for accept in ["image/png", "application/json;q=0, application/a2a+json;q=0, */*;q=1"] {
+        let response = service.clone().oneshot(card_request(Some(&[accept]))).await.unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_ACCEPTABLE);
+        assert_eq!(response.headers()["vary"], "Accept");
+        let body = body_json(response).await;
+        assert_eq!(body["error"]["details"][0]["reason"], "CONTENT_TYPE_NOT_SUPPORTED");
+        assert_eq!(body["error"]["details"][0]["domain"], "a2a-protocol.org");
+    }
 }
 
 #[tokio::test]

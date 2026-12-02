@@ -371,7 +371,7 @@ def test_group_a2a_duplicate_caller_params_headers_are_refused_with_zero_upstrea
             )
 
 
-def test_group_a2a_extensions_lines_are_merged_before_forwarding() -> None:
+def test_group_a2a_list_headers_are_merged_before_forwarding() -> None:
     with _CountingUpstream() as upstream:
         with TestClient(_group_a2a_gateway(upstream.url)) as client:
             # U on the FIRST physical line and P on the second: collapsing
@@ -380,6 +380,8 @@ def test_group_a2a_extensions_lines_are_merged_before_forwarding() -> None:
                 GROUP_A2A_SEND_PATH,
                 headers=[
                     ("a2a-version", "1.0"),
+                    ("Accept", "application/json;q=0, application/a2a+json;q=0"),
+                    ("accept", "*/*;q=1"),
                     ("A2A-Extensions", _U),
                     ("a2a-extensions", _P),
                 ],
@@ -401,6 +403,16 @@ def test_group_a2a_extensions_lines_are_merged_before_forwarding() -> None:
         )
         listed = {part.strip() for part in merged_line.split(":", 1)[1].split(",")}
         assert listed == {_U, _P}, merged_line
+        accept = [
+            line
+            for line in forwarded.split("\r\n")
+            if line.lower().startswith("accept:")
+        ]
+        assert len(accept) == 1
+        assert (
+            accept[0].split(":", 1)[1].strip()
+            == "application/json;q=0, application/a2a+json;q=0,*/*;q=1"
+        )
         assert "x-avernet-principal" not in forwarded.lower(), (
             "the anonymous group surface travels without a principal header"
         )

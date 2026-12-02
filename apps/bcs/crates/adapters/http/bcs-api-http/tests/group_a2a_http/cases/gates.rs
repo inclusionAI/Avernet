@@ -129,6 +129,32 @@ async fn version_and_media_gates_answer_their_standard_conditions() {
 }
 
 #[tokio::test]
+async fn wildcard_cannot_override_json_exclusions_or_implicitly_opt_in_to_sse() {
+    let execution = RecordingGroupExecution::new();
+    let service = test_router(StubPublication::publishing("orders"), execution.clone());
+    for (operation, sse, admitted) in [
+        ("send", "", false), ("stream", "", false),
+        ("send", ", text/event-stream", false), ("stream", ", text/event-stream;q=0.5", true),
+        ("stream", ", text/event-stream;q=0", false),
+    ] {
+        let accept = format!("application/json;q=0, application/a2a+json;q=0, */*;q=1{sse}");
+        let response = service.clone().oneshot(request("POST", &format!("{GROUP}/message:{operation}"), &[
+            ("accept", &accept), ("a2a-version", "1.0"), ("a2a-extensions", GROUP_CALLER_URI),
+            ("content-type", "application/json"),
+        ], Some(json!({"message":{"messageId":"m", "role":"ROLE_USER", "parts":[{"text":"hi"}]},
+                      "metadata":{GROUP_CALLER_URI:{"caller":{"id":"app"}}}})))).await.unwrap();
+        assert_eq!(response.status(), if admitted { StatusCode::SERVICE_UNAVAILABLE } else { StatusCode::NOT_ACCEPTABLE }, "{operation}: {accept}");
+        let body = body_json(response).await;
+        if admitted {
+            assert_a2a_error_contract(503, &body, "UNAVAILABLE", "GROUP_EXECUTION_NOT_CONFIGURED", "bcs.avernet.com");
+        } else {
+            assert_a2a_error_contract(406, &body, "INVALID_ARGUMENT", "CONTENT_TYPE_NOT_SUPPORTED", "a2a-protocol.org");
+        }
+        assert_eq!(execution.take_calls().len(), usize::from(admitted));
+    }
+}
+
+#[tokio::test]
 async fn oversized_request_bodies_answer_413_without_consuming_a_message_id() {
     let execution = RecordingGroupExecution::new();
     let service = test_router(StubPublication::publishing("orders"), execution.clone());

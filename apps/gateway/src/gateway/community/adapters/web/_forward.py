@@ -143,23 +143,15 @@ def _bundle(connection: HTTPConnection) -> CredentialBundle:
 
 
 def _forward_headers(request: Request) -> dict[str, str]:
-    """Forwarded headers, minus the inbound-strip set (Host, forged
-    principal), and with `A2A-Extensions` — a URI LIST header — merged
-    across its repeated physical lines before forwarding, so BCS receives
-    every negotiated URI, never just the last line."""
+    """Strip inbound-only headers and preserve all group A2A list-header values."""
     headers = {
         k: v for k, v in request.headers.items() if k.lower() not in _INBOUND_STRIP
     }
     if request.url.path.startswith(_GROUP_A2A_PREFIX):
-        lines = request.headers.getlist(_A2A_EXTENSIONS_HEADER)
-        if len(lines) > 1:
-            merged = ",".join(line.strip() for line in lines)
-            logger.info(
-                "merged %s physical A2A-Extensions lines for %s",
-                len(lines),
-                request.url.path,
-            )
-            headers[_A2A_EXTENSIONS_HEADER] = merged
+        for name in (_A2A_EXTENSIONS_HEADER, "accept"):
+            lines = request.headers.getlist(name)
+            if len(lines) > 1:
+                headers[name] = ",".join(line.strip() for line in lines)
     return headers
 
 

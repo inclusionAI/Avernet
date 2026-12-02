@@ -28,9 +28,10 @@ use bcs_service_api::application::group_a2a::{
 };
 use bcs_group_a2a_card::GROUP_CALLER_EXTENSION_URI;
 
+use super::accept::{A2A_JSON, Accept, SSE};
 use super::errors::{GroupA2aError, call_error_response};
 use super::params::{
-    Negotiation, accepts_json_media, caller_from_header, caller_from_request_metadata, include_progress,
+    Negotiation, caller_from_header, caller_from_request_metadata, include_progress,
     negotiate, parse_unique_json, require_request_media, require_version_1, reserved_progress_in_body,
     reserved_progress_in_query, wrong_metadata_carrier,
 };
@@ -38,8 +39,6 @@ use super::params::{
 /// The request-body ceiling agreed with the outer Gateway (spec §5: the
 /// messageId of an oversized request is never consumed).
 const MAX_REQUEST_BYTES: usize = 2 * 1024 * 1024;
-const A2A_MEDIA: &str = "application/a2a+json";
-const SSE_MEDIA: &str = "text/event-stream";
 
 /// The six operation routes under `G`. They mount under the SAME presence
 /// gate as the Card read and carry none of the management envelope.
@@ -107,7 +106,7 @@ async fn admit(
     {
         return Err(error.into_response());
     }
-    if !accepts_json_media(headers, allows_sse) {
+    if !Accept::from_headers(headers).admits_operation(allows_sse) {
         return Err(GroupA2aError::UnacceptableMedia.into_response());
     }
     if let Err(error) = require_version_1(headers) {
@@ -558,7 +557,7 @@ fn success(reply: GroupReply, activated: Option<&str>) -> Response {
         GroupReply::SendMessage(value)
         | GroupReply::Task(value)
         | GroupReply::ListTasks(value) => {
-            (axum::body::Body::from(value.to_string()), A2A_MEDIA)
+            (axum::body::Body::from(value.to_string()), A2A_JSON)
         }
         GroupReply::Stream(stream) => {
             let body = axum::body::Body::from_stream(stream.map(|event| match event {
@@ -567,7 +566,7 @@ fn success(reply: GroupReply, activated: Option<&str>) -> Response {
                 }
                 Err(..) => Err(std::io::Error::other("group stream interrupted")),
             }));
-            (body, SSE_MEDIA)
+            (body, SSE)
         }
     };
     let mut response = (StatusCode::OK, body).into_response();
