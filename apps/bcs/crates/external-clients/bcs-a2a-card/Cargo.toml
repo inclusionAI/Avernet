@@ -23,3 +23,4 @@ tokio = { workspace = true }
 
 [dev-dependencies]
 bcs-test-support = { workspace = true }
+bcs-group-a2a-card.workspace = true

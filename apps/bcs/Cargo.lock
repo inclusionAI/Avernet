@@ -475,7 +475,7 @@ dependencies = [
 
 [[package]]
 name = "bcs-a2a-binding-api"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "a2a-lf",
  "async-trait",
@@ -484,6 +484,7 @@ dependencies = [
  "bcs-service-api",
  "futures",
  "hex",
+ "http",
  "serde_json",
 ]
 
@@ -494,6 +495,7 @@ dependencies = [
  "async-trait",
  "bcs-a2a-binding-api",
  "bcs-a2a-client-support",
+ "bcs-group-a2a-card",
  "bcs-network-tracing",
  "bcs-route-security",
  "bcs-service-api",
@@ -512,12 +514,16 @@ dependencies = [
  "bcs-a2a-binding-api",
  "bcs-app-identity-api",
  "bcs-dist-model",
+ "bcs-group-a2a-card",
  "bcs-observability",
  "bcs-route-security",
  "bcs-service-api",
  "bcs-tracing-api",
  "chrono",
+ "futures",
  "http",
+ "percent-encoding",
+ "reqwest 0.13.5",
  "serde",
  "serde_json",
  "serde_yaml",

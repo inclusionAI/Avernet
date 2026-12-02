@@ -30,3 +30,5 @@ start and end of an actual transport call and optional request and response
 byte counts to the configured observer once. Resolution and validation alone
 produce no interval. `ResponseProgress` inspects typed replies without retaining
 content. Working status messages and tool progress do not count as reply content.
+
+The [group client](src/group_client.rs) encodes six group HTTP+JSON operations with per-call caller negotiation. It has no network implementation: the caller binds a selected interface to a host-supplied `GroupHttpPeer`. The host owns URL policy, credentials, transport, response limits, SSE and typed error decoding. Ordinary Bot delivery is unchanged.
