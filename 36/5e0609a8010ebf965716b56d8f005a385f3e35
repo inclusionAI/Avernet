@@ -1,0 +1,37 @@
+apps/bcs/crates/services/bcs-bot-store/CONTEXT.md
+  s_5481370397a033::t_520587df03276c 175-183
+apps/bcs/crates/services/bcs-bot-store/src/a2a.rs
+  s_5481370397a033::t_47a6cbcb27f55e 114,222,224,269
+apps/bcs/crates/services/bcs-bot-store/src/bot_provider_storage.rs
+  s_5481370397a033::t_e814d909cb001e 152
+apps/bcs/crates/services/bcs-bot-store/src/lib.rs
+  s_5481370397a033::t_fbfed8e5960ffa 18,85-102,104,117-118,124-141
+apps/bcs/crates/services/bcs-bot-store/src/persistent_repo/control_plane.rs
+  s_5481370397a033::t_0bfe7be54cb1f1 697
+apps/bcs/crates/services/bcs-bot-store/src/persistent_repo/profile.rs
+  s_5481370397a033::t_8749f98d2b789e 57
+apps/bcs/crates/services/bcs-bot-store/src/persistent_repo/registry_storage.rs
+  s_5481370397a033::t_e51be906a642fe 10,45,60,113,115,159
+apps/bcs/crates/services/bcs-bot-store/tests/conformance_a2a_storage.rs
+  s_5481370397a033::t_e2cc5fa9affab8 102-143
+apps/bcs/crates/services/bcs-bot-store/tests/conformance_bot_repo.rs
+  s_5481370397a033::t_3c2ba1f35ee870 35,76,119,170,219,348,415,441,507,557,570,586,601,626,688,744
+apps/bcs/crates/services/bcs-bot-store/tests/support/streaming_regressions.rs
+  s_5481370397a033::t_643d4e7e90c950 100,115,132,143,171,174,188,195
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "365e0609a8010ebf965716b56d8f005a385f3e35",
+  "prompts": {},
+  "sessions": {
+    "s_5481370397a033": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23563-3afa-7c13-a68c-75163070cdfa",
+        "model": "gpt-6-sol"
+      },
+      "human_author": "lifang-yangwang <lifang.shen@antgroup.com>"
+    }
+  }
+}

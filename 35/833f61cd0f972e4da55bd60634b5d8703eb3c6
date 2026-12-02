@@ -1,0 +1,31 @@
+apps/backend/src/agentclaw/community/core/repository/implementations/config/knowledge_automation.py
+  s_b660e1f6e78323::t_a2759631a8c6c4 519-520
+  s_b660e1f6e78323::t_d5286122ebc3e8 118-124,130,142-145,161-171,495-496,507-518,521-525,590-603,606,615-622,633,648-649,653-658
+apps/backend/tests/community/knowledge_management/test_auto_authorization_recovery.py
+  s_b660e1f6e78323::t_a2759631a8c6c4 37-39,63,88,104,123,133,150,155-156,167-168,182,198,204,207,234,251,271,286,301-302,304,311-313,327-329,344,362-365,367-617
+  s_b660e1f6e78323::t_cd192fb4fa1f94 1-36,40-62,64-87,89-103,105-122,124-132,134-149,151-154,157-166,169-181,183-197,199-203,205-206,208-233,235-250,252-270,272-285,287-300,303,305-310,314-326,330-343,345-361,366,618-623
+apps/backend/src/agentclaw/community/core/common_config/service.py
+  s_b660e1f6e78323::t_ef8f112f277961 238-246,283-289
+apps/backend/src/agentclaw/community/core/knowledge_management/automation/executor.py
+  s_b660e1f6e78323::t_d5de30210c1710 60,68-69,77,82,87,91,100,115-122,137-140,145-146,205,236-242,293
+apps/backend/src/agentclaw/community/core/knowledge_management/automation/manual.py
+  s_b660e1f6e78323::t_26552d8949c204 59-61
+apps/backend/src/agentclaw/community/core/repository/protocols/knowledge_automation.py
+  s_b660e1f6e78323::t_9b738a61eab3c1 33-42,45,74-76
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "35833f61cd0f972e4da55bd60634b5d8703eb3c6",
+  "prompts": {},
+  "sessions": {
+    "s_b660e1f6e78323": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20b74-2b1a-7db2-ba27-c69db6d8656c",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "qiaoyifan <28057829+qiaoyifan@users.noreply.github.com>"
+    }
+  }
+}
