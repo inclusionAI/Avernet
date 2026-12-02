@@ -23,6 +23,7 @@ let skillAssetRepo: SkillAssetRepository;
 let stageSkillRepo: StageSkillRepository;
 let server: ReturnType<express.Application["listen"]> | null;
 let baseUrl: string;
+let delegatedTaskId: string | undefined;
 let seededImprovementId: number | null;
 const dispatch = vi.fn();
 const dispatchTaskLogArchive = vi.fn();
@@ -73,6 +74,11 @@ beforeEach(async () => {
   hostLocalSkills.replaceLocalSkill.mockResolvedValue({ sha256: `sha256:${"b".repeat(64)}` });
   const app = express();
   app.use(express.json());
+  delegatedTaskId = undefined;
+  app.use((_req, res, next) => {
+    res.locals.rsiTaskId = delegatedTaskId;
+    next();
+  });
   app.use("/api/evolve", createEvolveRouter(repo, {
     dispatch, dispatchTaskLogArchive, cancelExecution, improvementRepo, benchDomainRepo, benchTemplateRepo, benchRunRepo,
     artifactStore: { getObject, putObject, createSignedUrl },
@@ -790,6 +796,21 @@ describe("ClawEvolve frozen Diagnose Plan Source", () => {
 });
 
 describe("ClawEvolve Stage extensions and Skill candidates", () => {
+  it("reuses one delegated Task across concurrent creates and rejects a changed goal", async () => {
+    delegatedTaskId = "EV-RSI-test";
+    const create = (goal: string) => fetch(`${baseUrl}/api/evolve/tasks`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-User-Id": "user-1" },
+      body: JSON.stringify({ taskType: "full", taskName: "RSI run_test", userId: "user-1",
+        botId: "bot-1", goal, maxRounds: 1, inputMode: "direct_goal" }),
+    });
+    const results = await Promise.all([create("improve"), create("improve")]);
+    expect(results.map(response => response.status).sort()).toEqual([200, 201]);
+    for (const response of results) expect((await response.json()).task_id).toBe(delegatedTaskId);
+    expect((await create("changed")).status).toBe(409);
+    expect(await repo.listSteps(delegatedTaskId)).toHaveLength(1);
+  });
+
   it("freezes the fixed Bot flow and permits direct-goal mode to skip Diagnose", async () => {
     const created = await fetch(`${baseUrl}/api/evolve/tasks`, {
       method: "POST",

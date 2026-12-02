@@ -34,6 +34,7 @@ function RsiPanelBody({ scope }: { scope: RsiScope }) {
   const [document, setDocument] = useState<BindingDocument | null>(null);
   const [draft, setDraft] = useState('[]');
   const [strategies, setStrategies] = useState<RsiStrategy[]>([]);
+  const [templateRef, setTemplateRef] = useState('');
   const [bindingId, setBindingId] = useState('');
   const [runs, setRuns] = useState<RsiRun[]>([]);
   const [total, setTotal] = useState(0);
@@ -167,10 +168,11 @@ function RsiPanelBody({ scope }: { scope: RsiScope }) {
       }
     });
   }
-  const defaultClawEvolve = strategies.find(
-    (item) => item.enabled && item.id === 'clawevolve/bot-evolution' && item.version === '1.0.0',
-  );
-  const templateStrategy = defaultClawEvolve ?? strategies.find((item) => item.enabled);
+  const enabledStrategies = strategies.filter((item) => item.enabled);
+  const templateStrategy = templateRef
+    ? enabledStrategies.find((item) => `${item.id}@${item.version}` === templateRef)
+    : enabledStrategies[0];
+  const isClawEvolveTemplate = templateStrategy?.id === 'clawevolve/bot-evolution';
   const selected = runs.find((item) => item.id === runId);
   return (
     <aside
@@ -213,6 +215,16 @@ function RsiPanelBody({ scope }: { scope: RsiScope }) {
             disabled={!loaded || busy || Boolean(pending)}
             onChange={(event) => setDraft(event.target.value)}
           />
+          <label className="block text-sm">
+            手动绑定的策略
+            <select className={field} value={templateStrategy ? `${templateStrategy.id}@${templateStrategy.version}` : ''}
+              disabled={!loaded || busy || Boolean(pending)} onChange={(event) => setTemplateRef(event.target.value)}>
+              {!templateStrategy && <option value="">请选择策略</option>}
+              {enabledStrategies.map(({ id, version }) => (
+                <option key={`${id}@${version}`} value={`${id}@${version}`}>{id}@{version}</option>
+              ))}
+            </select>
+          </label>
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" disabled={busy || Boolean(pending)} onClick={() => void act(loadConfiguration)}>
               重新读取配置
@@ -237,10 +249,10 @@ function RsiPanelBody({ scope }: { scope: RsiScope }) {
                       parent: 'active',
                       allowed_genes: ['persona'],
                       verification_profile: 'rules-file@1',
-                      budget: defaultClawEvolve
+                      budget: isClawEvolveTemplate
                         ? { max_usd: 0.5, max_wall_clock_s: 600 }
                         : { max_usd: 0.1, max_wall_clock_s: 60 },
-                      params: defaultClawEvolve
+                      params: isClawEvolveTemplate
                         ? { goal: '回答前核实工具执行结果，并在最终答复中引用证据', max_rounds: 1 }
                         : {},
                       auto_promote_ceiling: null,
@@ -249,11 +261,13 @@ function RsiPanelBody({ scope }: { scope: RsiScope }) {
                 );
               })}
             >
-              {defaultClawEvolve ? '新增 ClawEvolve 手动绑定' : '新增手动绑定示例'}
+              {isClawEvolveTemplate ? '新增 ClawEvolve 手动绑定' : '新增手动绑定示例'}
             </Button>
           </div>
           <p className="text-xs text-muted-foreground">
-            示例默认仅允许 persona，不是本地 Skill 的现成配置。修改 Skill 时须按注册能力配置 allowed_genes / mutation_scope、params 和预算；保存使用 ETag，冲突时不会覆盖别人的修改。
+            {isClawEvolveTemplate
+              ? '请填写进化目标，并为 Plan、Optimize 和 Bench 预留整轮执行时间。模板中的 allowed_genes 仅供 RSI 登记。'
+              : '示例默认允许 persona。请按策略注册能力配置 allowed_genes、mutation_scope、params 和预算。'}
           </p>
           <label className="block text-sm" htmlFor="rsi-binding">
             运行绑定
@@ -272,6 +286,9 @@ function RsiPanelBody({ scope }: { scope: RsiScope }) {
               </option>
             ))}
           </select>
+          {document?.bindings.find((item) => item.id === bindingId)?.strategy.startsWith('clawevolve/bot-evolution@') && (
+            <p className="text-sm">此策略在专用 Bot 的工作区执行。原生 Bench 可直接保留改动；allowed_genes 暂不限制 Skills 的写入范围。</p>
+          )}
           <Button disabled={!loaded || busy || (!pending && (!bindingId || dirty))} onClick={() => void act(submit)}>
             {pending ? '重试同一次提交' : '启动RSI任务'}
           </Button>
