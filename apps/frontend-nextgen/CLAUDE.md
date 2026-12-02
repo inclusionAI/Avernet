@@ -34,6 +34,8 @@ CI for this module is `.github/workflows/frontend-nextgen.yml`: `npm ci` → `ch
 
 Test environment: **node by default**; tests needing DOM must start with a `/** @jest-environment jsdom */` docblock. Jest maps `@tc-chat/ui/es/*` → its CJS `lib/` and transforms ESM `@tc-chat/*`; see the comments in `jest.config.cjs` if imports fail in tests.
 
+Hook mocks must return stable references: a `jest.mock` factory like `useRunPolling: () => ({ run: {...} })` creates a fresh object every render, and any component effect keyed on that hook (`useEffect(..., [polling.run])`) will loop setState → rerender → effect → setState forever. jsdom never converges, the loop starves jest's timeout machinery, and CI dies of heap OOM. Hoist the snapshot to a module-level `mock`-prefixed constant and return it (`useRunPolling: () => ({ run: mockPollingRun })`). `test/mocks/renderLoopTripwire.js` turns this class of bug into an instant test failure — run `npm test` before pushing.
+
 ## Open Core boundary (critical)
 
 This directory is a public open-source artifact. Internal-TeamClaw capabilities are deliberately stripped and must stay out:
