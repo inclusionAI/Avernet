@@ -48,7 +48,6 @@ impl Runner {
 }
 pub fn session() -> SessionSpec {
     let mut s = processor_support::spec();
-    s.limits.max_task_steps = 1024;
     s.authorized_agents = vec![AuthorizedAgent {
         agent: AgentId("agent".into()),
     }];

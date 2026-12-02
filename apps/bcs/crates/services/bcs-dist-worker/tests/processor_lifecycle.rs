@@ -214,13 +214,17 @@ async fn cancel_before_finish_is_independent_and_retires_only_after_dispatch_can
 async fn state_machine_completes_beyond_the_legacy_step_limit() {
     let runner = Runner::new(Mode::Interaction);
     let f = Fixture::new(runner.clone()).await;
-    let mut s = session();
+    let s = session();
     assert_eq!(s.mode_envelope.mode, CollaborationMode::StateMachine);
-    s.limits.max_task_steps = 1;
     let tid = f.admit_for(s, "past-step-limit").await;
     f.warm().await;
     until_status(&f, &f.processor, &tid, TaskStatus::InputRequired).await;
-    assert_eq!(runner.calls(), 1);
+    for seq in 1..=100 {
+        let consumed = f.checkpoint().await.consumed;
+        delta(&f, &tid, seq, "update").await;
+        until_consumed_changes(&f, &f.processor, consumed).await;
+    }
+    assert_eq!(runner.calls(), 101); // Start + 100 updates
     send(
         &f,
         &tid,
@@ -233,7 +237,7 @@ async fn state_machine_completes_beyond_the_legacy_step_limit() {
     )
     .await;
     until_status(&f, &f.processor, &tid, TaskStatus::Completed).await;
-    assert_eq!(runner.calls(), 2);
+    assert_eq!(runner.calls(), 102);
     let record = f
         .archive
         .get_final(&session().scope, &tid)

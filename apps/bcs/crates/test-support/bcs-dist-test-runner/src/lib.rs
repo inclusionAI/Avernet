@@ -207,7 +207,6 @@ pub fn specification(sid: Sid) -> SessionSpec {
         authorized_agents: vec![participant()],
         limits: SessionLimits {
             max_queued_tasks: 32,
-            max_task_steps: 100,
             task_timeout_millis: 60_000,
             max_inline_bytes: 65_536,
         },
