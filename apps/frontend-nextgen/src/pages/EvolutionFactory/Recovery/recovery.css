@@ -6,6 +6,10 @@
   display: none;
 }
 
+.tc-recovery-list-table table {
+  min-width: 1240px;
+}
+
 @container recovery-list (min-width: 930px) {
   .tc-recovery-list-table {
     display: block;
