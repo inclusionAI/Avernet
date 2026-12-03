@@ -1,6 +1,7 @@
 import { Button, Card } from '@/components/ui';
 import type {
   CreateTodoProductInteractionInput,
+  TodoArtifact,
   TodoProductInteraction,
   TodoProductInteractionTimeline as TodoProductInteractionTimelineModel,
   TodoStageProgress,
@@ -14,6 +15,7 @@ import { TodoProductInteractionTimelineView } from './product-interaction/TodoPr
 interface TodoProductInteractionPanelProps {
   todoId: string;
   interactions: TodoProductInteraction[];
+  artifacts: TodoArtifact[];
   canSend: boolean;
   blockingInteractionId?: string;
   todoStatus: TodoStatus;
@@ -21,6 +23,10 @@ interface TodoProductInteractionPanelProps {
   error: string | null;
   timeline?: TodoProductInteractionTimelineModel;
   onCancel: (interactionId: string) => Promise<boolean> | boolean;
+  onReadArtifact: (
+    artifactId: string,
+    disposition: 'inline' | 'attachment',
+  ) => Promise<Blob>;
   onRetry: () => Promise<void> | void;
   onSubmit: (input: CreateTodoProductInteractionInput) => Promise<boolean> | boolean;
   reviewStage?: TodoStageProgress;
@@ -31,6 +37,7 @@ interface TodoProductInteractionPanelProps {
 export function TodoProductInteractionPanel({
   todoId,
   interactions,
+  artifacts,
   canSend,
   blockingInteractionId,
   todoStatus,
@@ -38,6 +45,7 @@ export function TodoProductInteractionPanel({
   error,
   timeline,
   onCancel,
+  onReadArtifact,
   onRetry,
   onSubmit,
   reviewStage,
@@ -127,6 +135,8 @@ export function TodoProductInteractionPanel({
       <TodoProductInteractionTimelineView
         timeline={timeline ?? { events: [], sessions: [] }}
         interactions={interactions}
+        artifacts={artifacts}
+        onReadArtifact={onReadArtifact}
         blockingInteractionId={blockingInteractionId}
         onCancel={onCancel}
         renderReply={() => (

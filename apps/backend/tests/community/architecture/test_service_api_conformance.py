@@ -454,6 +454,8 @@ from agentclaw.community.core.task.todos.services.todo_template_service import (
 from agentclaw.community.api.task.task_commission_service import TaskCommissionServiceProtocol
 from agentclaw.community.core.task.context_collab.products.task_commission.service import TaskCommissionService
 
+from agentclaw.community.api.task.product_profile_config_admin import ProductProfileConfigAdminProtocol
+from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.config_admin import ProductProfileConfigAdmin
 from agentclaw.community.api.task.product_profile_service import ProductProfileServiceProtocol
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.service import ProductProfileService
 
@@ -478,6 +480,7 @@ _PAIRS = [
     (RolloutProgressServiceProtocol, RolloutEngine),
     (TodoArtifactQueryServiceProtocol, TodoArtifactQueryService),
     (ProductProfileServiceProtocol, ProductProfileService),
+    (ProductProfileConfigAdminProtocol, ProductProfileConfigAdmin),
     (TodoProductCreationServiceProtocol, TodoProductCreationService),
     (TodoProductStateSyncServiceProtocol, TodoProductStateSyncService),
     (TodoBotTeamServiceProtocol, TodoBotTeamService),

@@ -1,0 +1,61 @@
+"""Super-admin-only config replacement by global primary key, with no scope filter."""
+
+from sqlalchemy import select, update
+
+from agentclaw.community.core.task.context_collab.errors import (
+    ContextCollabNotFoundError,
+)
+from agentclaw.community.core.task.context_collab.g1_secure_govern.actor_context import (
+    ActorContext,
+)
+from agentclaw.community.core.task.context_collab.g1_secure_govern.profile_config import (
+    require_profile_config_admin,
+)
+from agentclaw.community.core.task.context_collab.l4_context_primitives.product_values import (
+    positive_id,
+)
+from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.ports import (
+    ProductProfileConfigRepository,
+)
+from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.profile_config_yaml import (
+    decode_config,
+)
+from agentclaw.community.plugin_api.database import DatabasePlugin
+
+from .product_relational_models import ProductProfileRow
+
+
+class SqlProductProfileConfigRepository(ProductProfileConfigRepository):
+    def __init__(self, db: DatabasePlugin) -> None:
+        self._db = db
+
+    def replace_config(
+        self, profile_id: int, config: str, context: ActorContext
+    ) -> None:
+        # Keep authorization at the capability boundary as well as the service:
+        # an ordinary library caller must not inherit this isolation exception.
+        require_profile_config_admin(context)
+        positive_id(profile_id)
+        decode_config(config)
+        with self._db.transactional_orm_session() as session:
+            identity = session.execute(
+                select(ProductProfileRow.id)
+                .where(ProductProfileRow.id == profile_id)
+                .with_for_update()
+                .execution_options(skip_avernet_tenant_guard=True)
+            ).scalar_one_or_none()
+            if identity is None:
+                raise ContextCollabNotFoundError("ProductProfile not found")
+            session.execute(
+                update(ProductProfileRow)
+                .where(ProductProfileRow.id == profile_id)
+                .values(
+                    config=config,
+                    # Suppress both SQLAlchemy onupdate and MySQL TIMESTAMP
+                    # ON UPDATE. Even audit/timestamp columns must not change.
+                    gmt_modified=ProductProfileRow.gmt_modified,
+                )
+                .execution_options(
+                    skip_avernet_tenant_guard=True, synchronize_session=False
+                )
+            )

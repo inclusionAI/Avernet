@@ -88,11 +88,18 @@ from agentclaw.community.core.task.context_collab.l6_products.persistence.replan
 from agentclaw.community.core.task.context_collab.l6_products.persistence.product_business_repository_adapter import (
     ProductBusinessRepositoryAdapter,
 )
+from agentclaw.community.core.task.context_collab.l6_products.persistence.product_profile_config_repository import (
+    SqlProductProfileConfigRepository,
+)
+from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.config_admin import (
+    ProductProfileConfigAdmin,
+)
 from agentclaw.community.core.task.context_collab.l6_products.persistence.product_relational_repository import (
     SqlProductBusinessRepository,
 )
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.ports import (
     ProductProfileRepository,
+    ProductProfileConfigRepository,
     ProductInteractionActivity,
 )
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.candidate_skills import (
@@ -103,6 +110,7 @@ from agentclaw.community.core.task.context_collab.l6_products.product_profile_se
 )
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.contracts import (
     ProductProfileServiceProtocol,
+    ProductProfileConfigAdminProtocol,
 )
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.capabilities import (
     UnavailableRolloutExecution,
@@ -250,6 +258,20 @@ class ProductProfileRuntimeModule(Module):
             AuthenticatedProductProfileUse(),
             OwnerProductRuntimeAuthorization(),
         )
+
+    @singleton
+    @provider
+    def profile_config_repository(
+        self, db: DatabasePlugin
+    ) -> ProductProfileConfigRepository:
+        return SqlProductProfileConfigRepository(db)
+
+    @singleton
+    @provider
+    def profile_config_admin(
+        self, repository: ProductProfileConfigRepository
+    ) -> ProductProfileConfigAdminProtocol:
+        return ProductProfileConfigAdmin(repository)
 
     @singleton
     @provider

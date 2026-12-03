@@ -22,11 +22,11 @@ class MultiRolloutLimits:
 
     def __post_init__(self):
         for name, high in (
-            ("max_rollouts", 32),
-            ("max_elapsed_seconds", 86400),
-            ("max_stage_dispatches", 3200),
-            ("max_strategy_calls", 64),
-            ("max_no_progress", 8),
+            ("max_rollouts", 500),
+            ("max_elapsed_seconds", 7_776_000),
+            ("max_stage_dispatches", 250_000),
+            ("max_strategy_calls", 10_000),
+            ("max_no_progress", 10_000),
         ):
             bounded(getattr(self, name), 1, high, name)
 
@@ -58,7 +58,9 @@ class AdaptiveUntilAccepted:
             raise Invalid("unknown feedback_mode")
         text(self.adaptation_ref, maximum=128)
         if self.feedback_mode == "interactive":
-            bounded(self.feedback_timeout_seconds, 1, 86400, "feedback_timeout_seconds")
+            bounded(
+                self.feedback_timeout_seconds, 1, 2_592_000, "feedback_timeout_seconds"
+            )
         elif self.feedback_timeout_seconds is not None:
             raise Invalid("autonomous policy must omit feedback_timeout_seconds")
 
