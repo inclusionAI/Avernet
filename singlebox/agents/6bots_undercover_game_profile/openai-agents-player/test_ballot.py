@@ -1,12 +1,13 @@
 import json
 import unittest
+from unittest.mock import patch
 
-from agents import set_tracing_disabled
+from agents import ModelBehaviorError, set_tracing_disabled
 import httpx2
 from openai import AsyncOpenAI
 
 from ballot import public_clues, resolve_ballot
-from player import AgentsPlayer, parse_task
+from player import AgentsPlayer, Runner, parse_task, vote_request
 from test_player import SESSION, VOTE
 
 
@@ -54,8 +55,33 @@ class BallotTest(unittest.TestCase):
             with self.subTest(ranked=ranked), self.assertRaisesRegex(ValueError, "vote_evidence_ranking"):
                 resolve_ballot(json.dumps({"most_to_least": ranked}), (1, 2), clues)
 
+    def test_sparse_matcher_receives_only_the_card_and_anonymous_descriptions(self):
+        task = parse_task(VOTE.replace('{"round": 1}', json.dumps({"history": HISTORY[:1]}, ensure_ascii=False)))
+        prompt, clues = vote_request(task)
+        self.assertIn(task.word, prompt)
+        self.assertEqual({ref: clue.text for ref, clue in clues.items()}, json.loads(prompt.splitlines()[-1]))
+        for hidden in ("未公布原稿", "own_seat", "eligible_seats", "1号", "2号", "4号"):
+            self.assertNotIn(hidden, prompt)
+
 
 class ChatBallotTest(unittest.IsolatedAsyncioTestCase):
+    async def test_empty_regular_vote_abstains_without_starting_a_model(self):
+        async with AsyncOpenAI(api_key="fixture", base_url="http://127.0.0.1:1/v1") as client:
+            player = AgentsPlayer(client, "fixture")
+            with patch.object(Runner, "run") as model:
+                self.assertEqual(await player(parse_task(VOTE), SESSION, lambda *_a, **_kw: None), "我弃权")
+                model.assert_not_called()
+
+    async def test_incomplete_model_votes_follow_the_same_retry_and_abstention_rules(self):
+        task = parse_task(VOTE.replace('{"round": 1}', json.dumps({"history": HISTORY}, ensure_ascii=False)))
+        events = []
+        async with AsyncOpenAI(api_key="fixture", base_url="http://127.0.0.1:1/v1") as client:
+            player = AgentsPlayer(client, "fixture")
+            with patch.object(Runner, "run", side_effect=ModelBehaviorError("Incomplete model output")) as model:
+                self.assertEqual(await player(task, SESSION, lambda e, **kw: events.append((e, kw))), "我弃权")
+                self.assertEqual(model.await_count, 2)
+        self.assertEqual(events[-1], ("fallback_abstain", {"reason": "vote_model_output", "attempt": 2}))
+
     async def test_pk_through_chat_completions_returns_only_the_ballot(self):
         set_tracing_disabled(True)
         requests, events = [], []
