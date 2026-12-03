@@ -692,12 +692,8 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
         || evidence.executionId !== task.execution!.executionId
         || !["session_read", "trajectory_read", "runtime_inspect", "logs_search"].includes(evidence.toolName)) fail(422, "必须引用本次执行中、未知操作之后的成功读取证据");
     }
-    const receipt = await this.tool(task, body, "reconcile_write", false, async () => ({ sourceToolCallId: source.callId,
+    return this.tool(task, body, "reconcile_write", false, async () => ({ sourceToolCallId: source.callId,
       outcome: body.outcome, summary: body.summary, evidenceToolCallIds: body.evidenceToolCallIds }));
-    if (receipt.status === "succeeded") logRepairEvent("session-recovery", "session_recovery_tool", "write_reconciled", {
-      environment: this.deps.controlPlaneEnvironment, taskId: task.taskId, executionId: task.execution?.executionId,
-      toolCallId: source.callId, requestId: receipt.toolCallId, operation: source.operation, outcome: String(body.outcome) });
-    return receipt;
   }
   async conclusion(task: RecoveryStoredTask, body: Record<string, unknown>) {
     if (task.execution?.effectRecheck) fail(403, "离线补验只接受验效回报");
@@ -922,6 +918,12 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
     if (write || status !== "succeeded") logRepairEvent("session-recovery", "session_recovery_tool", "tool_settled", {
       environment: this.deps.controlPlaneEnvironment, taskId: task.taskId, executionId: execution.executionId,
       toolCallId: call.callId, operation: name, phase: task.phase, outcome: status, ...failure });
+    if (name === "reconcile_write" && status === "succeeded") {
+      const reconciled = result as { sourceToolCallId: string; outcome: string };
+      logRepairEvent("session-recovery", "session_recovery_tool", "write_reconciled", {
+        environment: this.deps.controlPlaneEnvironment, taskId: task.taskId, executionId: task.execution?.executionId,
+        toolCallId: reconciled.sourceToolCallId, requestId: call.callId, operation: name, outcome: reconciled.outcome });
+    }
     const evidenceId = await this.recordToolEvidence(task.taskId, call.callId, name, body, status, result);
     return { toolCallId: call.callId, status, result, evidenceId };
   }
