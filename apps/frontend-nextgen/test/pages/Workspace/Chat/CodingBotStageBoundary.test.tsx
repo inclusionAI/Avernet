@@ -6,7 +6,9 @@ import type { BotChatSessionView, ChatBotView } from '@/services/workspace/botSe
 import { resolveServiceBotPublishSelection } from '@/services/workspace/serviceBotPublishResolver';
 import '@testing-library/jest-dom';
 import '@testing-library/jest-dom/jest-globals';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
+
+import { useConversationStore } from '@/stores/conversationStore';
 
 jest.mock('@/services/workspace/serviceBotPublishResolver', () => ({
   resolveServiceBotPublishSelection: jest.fn(),
@@ -336,4 +338,39 @@ it('retains a single stage across Coding/ordinary/Coding selection and clears it
   expect(Stage.mock.calls.at(-1)?.[0]).toEqual(expect.objectContaining({ workspaceActive: true, botId: 'b' }));
   view.rerender(<RetainedCodingBotStage {...props} bot={null} human={null} />);
   expect(screen.queryByTestId('single-stage')).toBeNull();
+});
+
+it('waits for service instance scope, then follows the sidebar device selection without remounting', async () => {
+  const Stage = jest.fn((props: CodingBotConversationHostProps) => <div data-testid="instance-stage" data-device={props.deviceUuid} />);
+  let scopeState = { service: true, multiInstance: false, ready: false };
+  let notify = () => {};
+  const serviceBot = { ...bot, botType: 'service', runtimeStage: 'online' as const };
+  const ensureInstancesLoaded = jest.fn();
+  extendCapabilities({
+    getCodingBotConversationHost: () => ({ status: 'available', value: { Stage } }),
+    getConversationInstanceScope: () => ({ status: 'available', value: {
+      InstancePicker: () => null,
+      getState: () => scopeState,
+      subscribe: (_id, listener) => { notify = listener; return () => {}; },
+      ensureInstancesLoaded,
+      getSessionRange: () => {
+        const deviceUuid = useConversationStore.getState().instanceSelectionByBotId[bot.botId];
+        return deviceUuid ? { deviceUuid, stage: 'online' } : null;
+      },
+    } }),
+  });
+  useConversationStore.setState({ instanceSelectionByBotId: {} });
+  (resolveServiceBotPublishSelection as jest.Mock).mockResolvedValue({ publishId: '42', stage: 'online' });
+  render(<CodingBotStageBoundary bot={serviceBot} session={session} human={human} />);
+  await act(async () => {});
+  expect(Stage).not.toHaveBeenCalled();
+  expect(ensureInstancesLoaded).toHaveBeenCalledWith(serviceBot);
+  act(() => { scopeState = { service: true, multiInstance: true, ready: true }; notify(); });
+  expect(Stage).not.toHaveBeenCalled();
+  act(() => useConversationStore.getState().setBotInstanceSelection(bot.botId, 'device-b'));
+  await waitFor(() => expect(screen.getByTestId('instance-stage')).toHaveAttribute('data-device', 'device-b'));
+  const node = screen.getByTestId('instance-stage');
+  act(() => useConversationStore.getState().setBotInstanceSelection(bot.botId, 'device-a'));
+  expect(screen.getByTestId('instance-stage')).toBe(node);
+  expect(node).toHaveAttribute('data-device', 'device-a');
 });
