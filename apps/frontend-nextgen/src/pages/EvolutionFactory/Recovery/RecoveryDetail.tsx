@@ -1,5 +1,6 @@
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { recoveryListStatus, recoveryStatus, recoveryTime } from '@/domain/recovery/presentation';
 import type { RecoveryRecordDetail } from '@/domain/recovery/records';
 import { userContinuationEvent } from '@/domain/recovery/report';
@@ -11,12 +12,29 @@ import { ErrorBox, Section } from '../shared';
 import { OriginalSessionLink } from './RecoveryBot';
 import { RecoveryDiagnosis, RecoveryOutcome } from './RecoveryDetailSections';
 import { RecoveryHistory, RecoveryPlans } from './RecoveryHistory';
-import { RecoveryOwnerAction, RecoveryPlanView, StopRecovery } from './RecoveryPlan';
+import { RecoveryOwnerAction, RecoveryPlanView } from './RecoveryPlan';
 
 type RecoveryDetailProps = { onBack(): void } & (
   | { taskId: string; recordId?: never; spaceId?: never }
   | { taskId?: never; recordId: string; spaceId: string }
 );
+
+function StopRecovery({ busy, onConfirm, error }: { busy: boolean; onConfirm(): Promise<void>; error: string }) {
+  return (
+    <ConfirmDialog
+      title="停止本次自愈？"
+      description={error || '后续自愈处理将取消，已经完成的操作不会撤销。'}
+      disabled={busy}
+      confirmText="停止自愈"
+      confirmVariant="destructive"
+      onConfirm={onConfirm}
+    >
+      <Button type="button" variant="outline" size="sm">
+        停止自愈
+      </Button>
+    </ConfirmDialog>
+  );
+}
 
 export function RecoveryDetail({ taskId, recordId, spaceId, onBack }: RecoveryDetailProps) {
   const [task, setTask] = useState<RecoveryTask>();

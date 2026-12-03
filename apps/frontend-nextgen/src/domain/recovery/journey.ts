@@ -1,3 +1,4 @@
+import { isOwnerHandoff } from './presentation';
 import {
   guidanceBody,
   object,
@@ -20,7 +21,7 @@ type Entry = {
   status?: string;
   originalMessage?: string;
   cardContent?: string;
-  phase?: 'verify';
+  phase?: 'verify' | 'handoff';
   progress?: { label: string; state?: string; approval?: boolean };
   link?: { label: string; target: string };
 };
@@ -29,13 +30,14 @@ export const recoveryEntryAnchor = (id: string) => 'recovery-entry-' + encodeURI
 
 function operationContent(event: RecoveryEvent) {
   const request = object(event.payload.request);
-  const result = object(event.payload.result);
+  const envelope = object(event.payload.result);
+  const result = event.kind === 'message' && envelope.delivery ? object(envelope.delivery) : envelope;
   return {
     request,
     result,
     toolName: text(event.payload.tool_name) || text(request.operation),
     status: text(event.payload.status),
-    message: text(result.message) || text(request.message),
+    message: text(result.message) || text(request.message) || text(event.payload.message),
     error: text(result.error) || text(object(result.error).message),
   };
 }
@@ -104,7 +106,7 @@ function messageEntry(task: RecoveryTask, event: RecoveryEvent): Entry {
   if (purpose) details.push({ label: '处理目的', body: purpose });
   if (message && message !== purpose) details.push({ label: '恢复消息摘录', body: message });
   const entry = { title: '向 Bot 发送恢复指引', progress: { label: '发送恢复指引' }, details, originalMessage };
-  if (c.status === 'failed' || c.result.dispatched === false) {
+  if (c.status === 'failed' || c.result.status === 'failed' || c.result.dispatched === false) {
     return { ...entry, status: '发送失败', body: readableRecoveryText(c.error), tone: 'failed' };
   }
   const key = text(c.result.delivery_key);
@@ -153,10 +155,14 @@ export function recoveryJourney(task: RecoveryTask) {
   const showCurrentRequest = task.status === 'waiting_owner' && request?.status === 'pending';
   const requestEntry = (sent: boolean, id: string): Entry => {
     const current = request?.requestId === id ? request : undefined;
+    const confirmed = current?.status === 'confirmed';
     return {
       title: sent ? '通知负责人' : '请负责人配合处理',
-      progress: { label: sent ? '发送待办卡片' : '请求负责人配合', state: sent ? '已发送' : '待处理' },
-      tone: sent ? 'success' : 'needs-attention',
+      progress: {
+        label: sent ? '发送待办卡片' : '请求负责人配合',
+        state: sent ? '已发送' : confirmed ? '已处理' : '待处理',
+      },
+      tone: sent || confirmed ? 'success' : 'needs-attention',
       status: sent ? '已发待办卡片' : undefined,
       details: current && !showCurrentRequest ? cooperationDetails(current) : undefined,
       link: current && showCurrentRequest ? { label: '查看待办', target: 'owner-cooperation' } : undefined,
@@ -193,6 +199,38 @@ export function recoveryJourney(task: RecoveryTask) {
           details: message ? [{ label: '用户续聊原文', body: message }] : undefined,
           link: { label: '查看让路结果', target: 'recovery-result' },
         };
+      } else if (
+        !task.simulation &&
+        event.kind === 'termination' &&
+        isOwnerHandoff({ completionReason: text(p.completion_reason) })
+      ) {
+        entry = {
+          title: '转交 Owner',
+          phase: 'handoff',
+          status: '自愈已结束',
+          progress: { label: '转交 Owner', state: '自愈已结束' },
+          tone: 'needs-attention',
+          link: { label: '查看处理指引', target: 'owner-cooperation' },
+        };
+      } else if (event.kind === 'termination' && p.completion_reason === 'target_unavailable') {
+        entry = {
+          title: '目标不可用',
+          status: '自愈已结束',
+          body: event.summary,
+          progress: { label: '结束自愈', state: '目标不可用' },
+          tone: 'needs-attention',
+        };
+      } else if (event.kind === 'message' && !task.simulation) {
+        const key = text(operationContent(event).result.delivery_key);
+        const audited =
+          key &&
+          events.some(
+            (other) =>
+              other.kind === 'operation' &&
+              operationContent(other).toolName === 'retry_message' &&
+              text(operationContent(other).result.delivery_key) === key,
+          );
+        if (!audited) entry = messageEntry(task, event);
       } else if (event.kind === 'plan') {
         const saved = object(p.plan);
         const summary = text(saved.summary) || event.summary;
@@ -214,9 +252,24 @@ export function recoveryJourney(task: RecoveryTask) {
           tone: p.sent ? 'success' : 'needs-attention',
           link: source ? { label: '查看对应方案', target: planAnchor(source, latestPlan) } : undefined,
         };
+      } else if (
+        event.kind === 'notification' &&
+        p.kind === 'result' &&
+        p.channel !== 'group_webhook' &&
+        typeof p.sent === 'boolean' &&
+        isOwnerHandoff(task) &&
+        !task.simulation
+      ) {
+        entry = {
+          title: '发送 Owner 转交通知',
+          status: p.sent ? '已发送' : '发送未确认',
+          progress: { label: '通知 Owner', state: p.sent ? '已发送' : '发送未确认' },
+          tone: p.sent ? 'success' : 'needs-attention',
+        };
       } else if (event.kind === 'owner_decision' && typeof p.approved === 'boolean') {
         entry = {
           title: '负责人确认方案',
+          progress: { label: '负责人确认方案', state: p.approved ? '已确认' : '未同意' },
           status: p.approved ? '已确认' : '未同意',
           tone: p.approved ? 'success' : 'needs-attention',
           body: text(p.feedback),
@@ -236,6 +289,13 @@ export function recoveryJourney(task: RecoveryTask) {
         };
       } else if (event.kind === 'observation') {
         entry = outcomeEntry(task, event);
+      } else if (event.kind === 'resumed') {
+        entry = {
+          title: '继续核验原任务',
+          body: event.summary,
+          progress: { label: '继续核验', state: '已续接' },
+          tone: 'success',
+        };
       }
       return entry ? [{ ...entry, id: event.event_id, atMs: event.at_ms }] : [];
     })

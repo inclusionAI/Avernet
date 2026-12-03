@@ -1,6 +1,7 @@
 import { Button } from '@/components/ui/Button';
-import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Textarea } from '@/components/ui/Textarea';
+import { isOwnerHandoff } from '@/domain/recovery/presentation';
+import { readableReport, reportSection } from '@/domain/recovery/report';
 import type { RecoveryPlan, RecoveryTask } from '@/domain/recovery/types';
 import { type ReactNode, useState } from 'react';
 import { MarkdownReport } from '../OutputPrimitives';
@@ -218,22 +219,43 @@ export function RecoveryOwnerAction({
 }) {
   const request = task.ownerRequest;
   const [feedback, setFeedback] = useState('');
-  if (task.status !== 'waiting_owner' || request?.status !== 'pending') return null;
+  const handoff = !task.simulation && isOwnerHandoff(task);
+  if (!handoff && (task.status !== 'waiting_owner' || request?.status !== 'pending')) return null;
+  const recovered = task.judgment?.effect === 'recovered';
+  const ended = task.timeline.findLast(
+    (event) =>
+      event.kind === 'termination' && isOwnerHandoff({ completionReason: String(event.payload.completion_reason) }),
+  );
+  const report = handoff ? readableReport(task.judgment?.summary || ended?.summary || task.final_summary || '') : '';
+  const summary = handoff ? reportSection(report, ['剩余阻塞', '当前阻塞', '根因']) : request?.summary;
+  const instructions = handoff
+    ? reportSection(report, ['具体 Owner 事项', 'Owner 配合事项', 'Owner 处理指引', '后续建议'])
+    : request?.instructions;
   return (
     <div id="owner-cooperation" tabIndex={-1} className="scroll-mt-6 outline-none">
-      <Section title="需要你处理">
+      <Section title={handoff ? (recovered ? 'Owner 优化建议' : 'Owner 处理指引') : '需要你处理'}>
         <div className={`${panel} space-y-3`}>
-          {request.summary && (
+          {handoff && (
+            <p className="m-0 text-sm text-muted-foreground">
+              {recovered
+                ? '原任务已恢复，后续建议可按需处理，本次自愈已结束。'
+                : '本次自愈已结束，剩余事项需你接手处理。'}
+            </p>
+          )}
+          {summary && (
             <Note label="需要你配合的原因">
-              <MarkdownReport content={request.summary} />
+              <MarkdownReport content={summary} />
             </Note>
           )}
-          {request.instructions && (
+          {instructions && (
             <Note label="怎么处理">
-              <MarkdownReport content={request.instructions} />
+              <MarkdownReport content={instructions} />
             </Note>
           )}
-          {task.canOperate && !task.simulation && (
+          {handoff && (
+            <RecoveryDisclosure title={instructions ? '查看完整处理记录' : '查看处理指引'} content={report} />
+          )}
+          {!handoff && request && task.canOperate && !task.simulation && (
             <>
               <details>
                 <summary className="cursor-pointer text-sm">补充处理说明（可选）</summary>
@@ -260,22 +282,5 @@ export function RecoveryOwnerAction({
         </div>
       </Section>
     </div>
-  );
-}
-
-export function StopRecovery({ busy, onConfirm, error }: { busy: boolean; onConfirm(): Promise<void>; error: string }) {
-  return (
-    <ConfirmDialog
-      title="停止本次自愈？"
-      description={error || '后续自愈处理将取消，已经完成的操作不会撤销。'}
-      disabled={busy}
-      confirmText="停止自愈"
-      confirmVariant="destructive"
-      onConfirm={onConfirm}
-    >
-      <Button type="button" variant="outline" size="sm">
-        停止自愈
-      </Button>
-    </ConfirmDialog>
   );
 }
