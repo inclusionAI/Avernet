@@ -1,0 +1,19 @@
+apps/frontend-nextgen/test/evolution/recovery.test.tsx
+  s_bffa39660e2c66::t_4153de1ab7a2f3 142-146,148,227,253
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "69a3c07b94181eea592403f7455340ba033585f2",
+  "prompts": {},
+  "sessions": {
+    "s_bffa39660e2c66": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23a05-df6b-7c20-a848-738aecc701df",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}
