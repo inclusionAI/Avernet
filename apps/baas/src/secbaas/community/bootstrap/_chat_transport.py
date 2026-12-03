@@ -42,3 +42,11 @@ def build_chat_transport(
         ignore_case=ignore_case,
         proxypass_token_minter=proxypass_token_minter,
     )
+
+
+def build_pinned_chat_transport(uri: str, headers: dict[str, str]) -> ChatTransport:
+    from ..core.service.bot_run._async_chat_client_ws import (
+        PinnedWebSocketChatTransport,
+    )
+
+    return PinnedWebSocketChatTransport(uri, headers=headers)

@@ -113,6 +113,14 @@ class BotBindingNotFoundError(BotServiceError):
         super().__init__(f"Bot binding not found: {bot_id}")
 
 
+class OwnerMessageUnconfirmedError(Exception):
+    """The pinned attempt may have written chat.send but lacks a positive ACK."""
+
+    def __init__(self, *, timed_out: bool) -> None:
+        super().__init__("Owner delivery not confirmed; do not replay")
+        self.timed_out = timed_out
+
+
 class TooManyRequestsError(BotServiceError):
     """任务并发数超限
 

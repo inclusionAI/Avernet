@@ -251,6 +251,8 @@ class AsyncChatClient(AsyncChatEvents):
         app_id: str | None = None,
         chat_metadata: dict[str, str] | None = None,
         attachments: list[Any] | None = None,
+        *,
+        on_accepted: Callable[[], None] | None = None,
     ) -> tuple[str, list[Any]]:
         """发送消息并等待 chat 完成
 
@@ -333,7 +335,7 @@ class AsyncChatClient(AsyncChatEvents):
 
                 # 4. 发送消息
                 try:
-                    await self._send_chat_request(
+                    ack = await self._send_chat_request(
                         session_key=session_key,
                         message=message,
                         auth_token=auth_token,
@@ -346,6 +348,14 @@ class AsyncChatClient(AsyncChatEvents):
                 except ChatRequestError:
                     state.chat_complete.set()
                     raise
+
+                if on_accepted is not None:
+                    if ack.get("ok") is not True:
+                        raise ChatRequestError("Invalid chat.send acknowledgement")
+                    on_accepted()
+                    payload = ack.get("payload")
+                    if isinstance(payload, dict) and payload.get("status") == "ok":
+                        return state.content, state.agent_payloads
 
                 if not wait_result:
                     return state.content, state.agent_payloads

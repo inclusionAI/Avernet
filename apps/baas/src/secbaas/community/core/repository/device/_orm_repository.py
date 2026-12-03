@@ -713,6 +713,8 @@ class OrmDeviceRepository(OrmConnectionMixin, DeviceRepository):
             )
             .filter(
                 BotDeviceRelModel.bot_id == bot_id,
+                BotDeviceRelModel.tenant == tenant,
+                BotDeviceRelModel.env == env,
                 DeviceModel.tenant == tenant,
                 DeviceModel.env == env,
                 DeviceModel.is_deleted == 0,

@@ -7,12 +7,13 @@ import json
 import time
 
 from dependency_injector.wiring import Provide, inject
-from fastapi import APIRouter, Depends, Header, HTTPException, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Response, status
 from fastapi.responses import StreamingResponse
 
 from secbaas.community.adapters.web.routers.open_api.dependencies import (
     get_bot_chat_context,
     normalize_bot_id,
+    normalize_owner_message_bot_id,
     validate_api_key,
     validate_policy,
 )
@@ -30,6 +31,7 @@ from secbaas.community.adapters.web.routers.open_api.model import (
     MessageResponse,
     MessageResponseData,
     MessageResultData,
+    OwnerMessageRequest,
     StreamMessageRequest,
 )
 from secbaas.community.adapters.web.session_id import extract_response_session_id
@@ -40,11 +42,14 @@ from secbaas.community.api.bot_interaction import (
     InteractionServiceError,
 )
 from secbaas.community.api.bot_runtime import (
+    BotBindingNotFoundError,
     BotChatContext,
     BotNotAvailableError,
     BotNotFoundError,
     BotRunner,
     BotServiceError,
+    OwnerMessageService,
+    OwnerMessageUnconfirmedError,
     TooManyRequestsError,
 )
 from secbaas.community.api.open_api import OpenAPICode, get_code_message
@@ -62,6 +67,42 @@ logger = get_logger("router-open-api")
 
 
 router = APIRouter(prefix="/openapi/v1", tags=["messages"])
+
+
+def _require_message_app(api_key_record: APIKeyRecord) -> None:
+    if api_key_record.app_type not in ("system", "app"):
+        logger.warning(
+            "deliver_message forbidden: app_type=%s", api_key_record.app_type
+        )
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": OpenAPICode.FORBIDDEN,
+                "message": get_code_message(OpenAPICode.FORBIDDEN),
+            },
+        )
+
+
+def _require_owner_message_app(api_key_record: APIKeyRecord) -> None:
+    _require_message_app(api_key_record)
+    if not (api_key_record.tenant or "").strip():
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"code": OpenAPICode.FORBIDDEN, "message": "BaaS tenant required"},
+        )
+
+
+def _authorize_message_bot(
+    api_key_record: APIKeyRecord, requested_bot_id: str, *, exact_target: bool = False
+) -> str:
+    if exact_target:
+        _require_owner_message_app(api_key_record)
+    else:
+        _require_message_app(api_key_record)
+    if exact_target:
+        bot_id = normalize_owner_message_bot_id(requested_bot_id)
+        return validate_policy(api_key_record, bot_id, exact_target=True)
+    return validate_policy(api_key_record, normalize_bot_id(requested_bot_id))
 
 
 @router.post(
@@ -101,19 +142,7 @@ async def deliver_message(
     Returns:
         MessageResponse: Message delivery response
     """
-    if api_key_record.app_type not in ("system", "app"):
-        logger.warning(f"deliver_message forbidden: app_type={api_key_record.app_type}")
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail={
-                "code": OpenAPICode.FORBIDDEN,
-                "message": get_code_message(OpenAPICode.FORBIDDEN),
-            },
-        )
-
-    bot_id = normalize_bot_id(request.bot_id)
-
-    bot_id = validate_policy(api_key_record, bot_id)
+    bot_id = _authorize_message_bot(api_key_record, request.bot_id)
 
     metadata = request.metadata or {}
     callback = None
@@ -199,6 +228,103 @@ async def deliver_message(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail={"code": 50001, "message": f"Internal server error: {str(e)}"},
         )
+
+
+@router.head(
+    "/messages/owner",
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_class=Response,
+    summary="Check that the authenticated owner-message API is available",
+    responses={
+        400: {"description": "Malformed Bearer header"},
+        401: {"description": "Missing or invalid API key"},
+        403: {"description": "Caller is not an app/system key with a BaaS tenant"},
+    },
+)
+async def check_owner_message_endpoint(
+    api_key_record: APIKeyRecord = Depends(validate_api_key),
+) -> Response:
+    """Probe the route without resolving a target or sending a message."""
+    _require_owner_message_app(api_key_record)
+    return Response(
+        status_code=status.HTTP_204_NO_CONTENT, headers={"Cache-Control": "no-store"}
+    )
+
+
+def _owner_delivery_error(
+    status_code: int, message: str, *, unconfirmed: bool = False
+) -> HTTPException:
+    return HTTPException(
+        status_code=status_code,
+        detail={
+            "disposition": "unconfirmed" if unconfirmed else "not_sent",
+            "message": message,
+        },
+    )
+
+
+@router.post(
+    "/messages/owner",
+    response_model=MessageResponse,
+    summary="Deliver an owner message to the exact BaaS device",
+    description="Returns only after the pinned device acknowledges chat.send.",
+    responses={
+        400: {"description": "Malformed Bearer header"},
+        401: {"description": "Missing or invalid API key"},
+        403: {"description": "Caller or exact Bot/owner not authorized"},
+        404: {"description": "Bot or stage binding not found; not_sent"},
+        409: {
+            "description": "Target unavailable, changed, or request ID already used; not_sent"
+        },
+        502: {"description": "Delivery failed; see detail.disposition"},
+        504: {"description": "Delivery timed out; see detail.disposition"},
+    },
+)
+@inject
+async def deliver_owner_message(
+    request: OwnerMessageRequest,
+    api_key_record: APIKeyRecord = Depends(validate_api_key),
+    context: BotChatContext = Depends(get_bot_chat_context),
+    service: OwnerMessageService = Depends(
+        Provide[ApplicationContainer.services.owner_message_service]
+    ),
+) -> MessageResponse:
+    bot_id = _authorize_message_bot(api_key_record, request.bot_id, exact_target=True)
+
+    try:
+        message_id, session_id = await service.deliver(
+            bot_id=bot_id,
+            expected_device_id=request.expected_device_id,
+            lifecycle_stage=request.metadata.bot_options.lifecycle_stage,
+            session_id=request.metadata.session_id,
+            message_id=request.message_id,
+            message=request.message,
+            context=context,
+        )
+    except (BotBindingNotFoundError, BotNotFoundError) as exc:
+        raise _owner_delivery_error(404, str(exc)) from exc
+    except BotNotAvailableError as exc:
+        raise _owner_delivery_error(409, str(exc)) from exc
+    except OwnerMessageUnconfirmedError as exc:
+        logger.warning("Owner delivery not confirmed: bot_id=%s", bot_id, exc_info=True)
+        raise _owner_delivery_error(
+            504 if exc.timed_out else 502, str(exc), unconfirmed=True
+        ) from exc
+    except TimeoutError as exc:
+        raise _owner_delivery_error(
+            504, "Owner delivery timed out before chat.send"
+        ) from exc
+    except Exception as exc:
+        logger.exception("Owner delivery failed before chat.send: bot_id=%s", bot_id)
+        raise _owner_delivery_error(
+            502, "Owner delivery failed before chat.send"
+        ) from exc
+
+    return MessageResponse(
+        code=0,
+        message="success",
+        data=MessageResponseData(message_id=message_id, session_id=session_id),
+    )
 
 
 @router.post(

@@ -36,3 +36,5 @@ class WsConnectionInfo:
     """Empty for direct HTTP; ``proxypass`` reuses ``token`` / ``expires_at``
     in the X-PROXYPASS-TOKEN header for both card and RPC requests.
     """
+    device_uuid: str = ""
+    """BaaS device UUID attested by the targeted dispatcher; not the PaaS device ID."""

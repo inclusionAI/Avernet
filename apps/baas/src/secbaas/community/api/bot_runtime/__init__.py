@@ -5,6 +5,7 @@ from ._exceptions import (
     BotServiceError,
     NoActiveDevicesError,
     NoDevicesFoundError,
+    OwnerMessageUnconfirmedError,
     SessionClosedError,
     SessionError,
     SessionNotFoundError,
@@ -45,6 +46,7 @@ from ._protocols import (
     BotOpenFolderDispatcher,
     BotRunner,
     BotWssDispatcher,
+    OwnerMessageService,
 )
 from ._session_runtime_status import SessionRuntimeStatus
 from ._ws_connection_info import WsConnectionInfo
@@ -57,6 +59,7 @@ __all__ = [
     "BotServiceError",
     "NoActiveDevicesError",
     "NoDevicesFoundError",
+    "OwnerMessageUnconfirmedError",
     "StagingObjectNotFoundError",
     "SessionClosedError",
     "SessionError",
@@ -84,6 +87,7 @@ __all__ = [
     "BotWssDispatcher",
     "BotOpenFolderDispatcher",
     "BotRunner",
+    "OwnerMessageService",
     # File Transfer Models
     "CancelUploadResponse",
     "CompleteUploadResponse",
