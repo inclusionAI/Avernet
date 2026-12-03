@@ -733,4 +733,4 @@ no additional table or duplicated configuration is introduced. Metadata, capabil
 and derived `AGENT_CONFIG` are not user-owned overrides. See the
 [provenance tests](test/services/botWorkshop/configUserOverrides.test.ts).
 
-Defaults emitted by a fixed application form are inherited, not manual edits. Derived form environment data omits credential fields, including inside arrays. Bot detail returns an optional `template_config_hash` with the visible snapshot; clients replacing a snapshot on restart must pass this revision as `extra_configs.expected_template_config_hash`. A hidden snapshot does not expose its revision.
+Defaults emitted by a fixed application form are inherited, not manual edits. Derived form environment data omits credential fields, including inside arrays.

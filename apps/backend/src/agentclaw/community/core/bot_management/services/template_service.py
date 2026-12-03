@@ -448,8 +448,7 @@ class TemplateService:
             candidate = self._invoke_write_hook(bot_id, template_config, 'update')
             self._validate_ext_content(candidate)
             candidate = self._encrypt_token_field(candidate, template_type, active_engine)
-            guard = partial(validate_snapshot_write, candidate=candidate, expected_hash=expected_hash,
-                            initial_coding_key=template_type if active_engine in ('aicoding', 'claude_code') else None)
+            guard = partial(validate_snapshot_write, candidate=candidate, expected_hash=expected_hash)
             saved = self._repository.update_by_bot_id(bot_id, {'ext': candidate}, validator=guard)
             if saved is None:
                 raise ManagedSnapshotConflictError('managed snapshot no longer exists')

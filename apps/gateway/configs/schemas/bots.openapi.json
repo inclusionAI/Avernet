@@ -1832,18 +1832,6 @@
             "description": "Stored template snapshot, copied verbatim from the bot's creation input (no field filtering). Null without a template. May carry sensitive values the creator supplied (e.g. 'token', 'bot_template_config.ext_config.thetaKey') and the server-managed 'engine_form' marker — treat as sensitive.",
             "title": "Template Config"
           },
-          "template_config_hash": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Opaque revision of the visible detail snapshot for conditional restart.",
-            "title": "Template Config Hash"
-          },
           "template_type": {
             "anyOf": [
               {

@@ -91,7 +91,6 @@ def _to_bot(
         owner_entity_id=d.get("owner_id") or "",
         expert_name=expert_name_from_ext(d.get("ext")),
         template_type=str(d["template_type"]) if has_template else None,
-        template_config_hash=d.get("template_config_hash") if has_template and include_template else None,
         template_config=(
             template_config_for_public(d.get("template_config"))
             if has_template and include_template

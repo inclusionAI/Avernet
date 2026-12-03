@@ -6,7 +6,6 @@ from agentclaw.community.core.bot_management.snapshot_guard import (
     ManagedSnapshotConflictError,
     template_snapshot_hash,
     validate_snapshot_write,
-    detail_snapshot_fields,
 )
 from agentclaw.community.core.repository.implementations.bot.template import (
     TemplateRepository,
@@ -47,16 +46,3 @@ def test_same_version_concurrent_form_change_is_protected_from_stale_merge():
     candidate = {**old, 'envs': {'CUSTOM': 'old', 'DOMAIN_POLICY': 'published'}}
     with pytest.raises(ManagedSnapshotConflictError):
         validate_snapshot_write(current, candidate=candidate, expected_hash=template_snapshot_hash(old))
-
-
-def test_ordinary_restart_uses_server_revision_and_only_allows_its_own_initial_identity():
-    current = {'image': 'custom', 'ratio': 1.0}
-    revision = detail_snapshot_fields(current)['template_config_hash']
-    assert revision == template_snapshot_hash(current)
-    assert 'template_config_hash' not in detail_snapshot_fields(None)
-    candidate = {'template_key': 'personalCoding', 'template_version_id': 2, 'template_uid': 'uid',
-                 'legacy_template_migration': {'version': 1}}
-    validate_snapshot_write(current, candidate=candidate, expected_hash=revision, initial_coding_key='personalCoding')
-    for saved, key in [(current, None), (current, 'applicationCoding'), ({**current, 'cwd': '/changed'}, 'personalCoding')]:
-        with pytest.raises(ManagedSnapshotConflictError):
-            validate_snapshot_write(saved, candidate=candidate, expected_hash=revision, initial_coding_key=key)

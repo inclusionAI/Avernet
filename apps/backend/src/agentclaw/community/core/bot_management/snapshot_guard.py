@@ -21,14 +21,6 @@ def template_snapshot_hash(config: dict[str, Any]) -> str:
     return hashlib.sha256(document.encode('utf-8')).hexdigest()
 
 
-def detail_snapshot_fields(snapshot: Any) -> dict[str, Any]:
-    """Return a revision of exactly the stored document, not a client re-serialization."""
-    result = {'template_config': snapshot}
-    if isinstance(snapshot, dict):
-        result['template_config_hash'] = template_snapshot_hash(snapshot)
-    return result
-
-
 def _version(config: dict[str, Any]) -> int | None:
     value = config.get('template_version_id')
     if isinstance(value, bool) or not isinstance(value, (str, int, float)):
@@ -45,19 +37,8 @@ def validate_snapshot_write(
     *,
     candidate: dict[str, Any],
     expected_hash: str,
-    initial_coding_key: str | None = None,
 ) -> None:
-    # Only an existing legacy Coding draft may acquire its own template identity.
-    same_key = current.get('template_key') == candidate.get('template_key')
-    initial_migration = (
-        initial_coding_key in ('personalCoding', 'applicationCoding')
-        and not current.get('template_key') and _version(current) is None
-        and candidate.get('template_key') == initial_coding_key
-        and candidate.get('legacy_template_migration') == {'version': 1}
-        and isinstance(candidate.get('template_uid'), str) and bool(candidate['template_uid'].strip())
-        and _version(candidate) is not None
-    )
-    if template_snapshot_hash(current) != expected_hash or not (same_key or initial_migration):
+    if template_snapshot_hash(current) != expected_hash or current.get('template_key') != candidate.get('template_key'):
         raise ManagedSnapshotConflictError('managed snapshot changed')
     old_version, new_version = _version(current), _version(candidate)
     if old_version is not None and (new_version is None or new_version < old_version):

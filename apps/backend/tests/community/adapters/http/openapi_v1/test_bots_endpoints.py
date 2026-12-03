@@ -408,7 +408,6 @@ def test_a_collaborators_detail_carries_no_template_snapshot(collaborator_client
     assert data["bot_id"] == "b1"
     assert data["template_type"] == "applicationCoding"
     assert data["template_config"] is None
-    assert data["template_config_hash"] is None
 
 
 def test_the_owner_still_receives_the_snapshot_verbatim(client):
@@ -2435,13 +2434,3 @@ def test_startup_script_audit_names_the_application_not_the_delegating_user():
     actor = _audit_actor(app, "alice")
     assert actor != "alice", "an app's write must not read as the user's own"
     assert "7" in actor and "alice" in actor, "name the app, keep who it acted for"
-
-
-def test_revision_is_forwarded_only_with_the_visible_snapshot():
-    from agentclaw.community.adapters.http.openapi_v1.bots.converter_bot import _to_bot
-    from agentclaw.community.core.bot_management.snapshot_guard import detail_snapshot_fields
-
-    fields = detail_snapshot_fields({'template_key': 'personalCoding', 'ratio': 1.0})
-    bot = {'bot_id': 'b1', 'owner_id': 'u1', 'entity_id': 'bot-b1', 'active_engine': 'aicoding', 'template_type': 'personalCoding', **fields}
-    assert _to_bot(bot).template_config_hash == fields['template_config_hash']
-    assert _to_bot(bot, include_template=False).template_config_hash is None

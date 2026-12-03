@@ -141,7 +141,6 @@ class Bot(ExtensibleResponse):
         description="Template type of the bot, e.g. 'applicationCoding'; null for "
         "bots created without a template.",
     )
-    template_config_hash: str | None = Field(default=None, description="Opaque revision of the visible detail snapshot for conditional restart.")
     template_config: dict | None = Field(
         default=None,
         description="Stored template snapshot, copied verbatim from the bot's "
